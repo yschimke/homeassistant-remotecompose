@@ -2,6 +2,11 @@ name: Simulator tests
 
 # The phone app in android-simulator (Robolectric on the JVM: no emulator, no KVM) against a real
 # Home Assistant test instance in Docker. See simulator/README.md. Not a required check yet.
+#
+# Runs through android-simulator's reusable workflow against a released CLI: it sets up the JDKs,
+# the Android SDK, Gradle and Python with the client, installs the release (SIM_CLI,
+# COMPOSE_PREVIEW_SIMULATOR_JAVA, SIM_ARTIFACTS), and uploads and summarises the evidence. Keep the
+# `@v…` ref and `version` on the same release.
 on:
   pull_request:
     branches: [main]
@@ -17,8 +22,10 @@ on:
   workflow_dispatch:
     inputs:
       simulator-ref:
-        description: android-simulator ref to build the CLI from
-        default: main
+        description: >
+          An unreleased android-simulator ref to build the CLI from (and take the install action and
+          Python client from). Empty: the release below.
+        default: ''
 
 permissions:
   contents: read
@@ -30,45 +37,34 @@ concurrency:
 jobs:
   simulator-tests:
     name: Zero-tap restore (simulator, real Home Assistant)
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: actions/checkout@v7.0.1
-        with:
-          repository: yschimke/android-simulator
-          ref: ${{ inputs.simulator-ref || 'main' }}
-          path: android-simulator
-      - uses: actions/setup-java@v6.3.0
-        with:
-          distribution: temurin
-          java-version: 21.0.13+100000002.0.LTS
-      - uses: gradle/actions/setup-gradle@v6.4.1
-      - uses: ./.github/actions/buildfetch-cache
-        with:
-          rw-token: ${{ github.event_name == 'push' && secrets.BUILDFETCH_GRADLE_REMOTE_CACHE_TOKEN || '' }}
-          ro-token: ${{ secrets.BUILDFETCH_GRADLE_REMOTE_CACHE_TOKEN_RO }}
-      - uses: ./.github/actions/android-sdk
-      - name: Build the app
-        run: ./gradlew :app:assembleDebug --stacktrace --max-workers=2
-      - name: Build the simulator CLI
-        working-directory: android-simulator
-        run: |
-          echo "sdk.dir=$ANDROID_HOME" > local.properties
-          ./gradlew :simulator-cli:installDist --stacktrace
-      - name: Pull the Home Assistant image
-        run: docker pull "$(grep -oE 'ghcr.io/home-assistant/home-assistant:\S+' deploy/demo-ha/compose.yaml)"
-      - name: Run the simulator tests
-        env:
-          SIM_CLI: ${{ github.workspace }}/android-simulator/simulator/cli/build/install/android-simulator/bin/android-simulator
-          PYTHONPATH: ${{ github.workspace }}/android-simulator/clients/python
-          COMPOSE_PREVIEW_SIMULATOR_JAVA: ${{ env.JAVA_HOME }}
-          HARC_BROWSER: host
-        run: python3 simulator/zero_tap_restore_test.py
-      - name: Upload simulator test evidence
-        if: always()
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: simulator-tests
-          path: simulator/build/
-          if-no-files-found: ignore
+    uses: yschimke/android-simulator/.github/workflows/simulator-tests.yml@v0.7.0
+    # Only the read-only BuildFetch cache token is exported (secret-env); this workflow never runs
+    # on a push, so it never writes the remote cache.
+    secrets: inherit
+    with:
+      version: 0.7.0
+      java-version: 21.0.13+100000002.0.LTS
+      # The simulator's platform, and the app's compile platform and build tools
+      # (.github/actions/android-sdk).
+      sdk-packages: platform-tools platforms;android-36 platforms;android-37.2 build-tools;37.0.0
+      secret-env: BUILDFETCH_GRADLE_REMOTE_CACHE_TOKEN_RO
+      build: |
+        BUILDFETCH_GRADLE_REMOTE_CACHE_TOKEN="${BUILDFETCH_GRADLE_REMOTE_CACHE_TOKEN_RO:-}" ON_CI=false \
+          ./gradlew :app:assembleDebug --stacktrace --max-workers=2
+        docker pull "$(grep -oE 'ghcr.io/home-assistant/home-assistant:\S+' deploy/demo-ha/compose.yaml)"
+        ${{ inputs.simulator-ref && format('git clone --quiet https://github.com/yschimke/android-simulator android-simulator && git -C android-simulator checkout --quiet ''{0}'' && cd android-simulator && echo "sdk.dir=$ANDROID_HOME" > local.properties && ./gradlew :simulator-cli:installDist --stacktrace', inputs.simulator-ref) || '' }}
+      # HARC_BROWSER defaults to `host` (the runner's Chrome). A plain `python3 -m unittest` runs
+      # as `python3 -m android_simulator.testing`, for the JUnit table in the summary.
+      test: python3 -m unittest discover -v -s simulator -p '*_test.py'
+      # android-simulator's common checks on the same APK, in the same report. All but
+      # ignoredPermissions: the app declares ACCESS_LOCAL_NETWORK, an API 37 permission, and the
+      # simulator runs API 36, where it is not a permission, so that check fails on the platform
+      # gap rather than on the app. Add it back once the simulator runs API 37.
+      common-checks: true
+      apk: app/build/outputs/apk/debug/app-debug.apk
+      check-args: --only firstFrame,navigation,recreate,darkTheme,fontScale,rightToLeft,offline,notifications,unhandledIntents,deniedPermissions
+      # A dispatch with simulator-ref: that ref's action and client, and the CLI the build made.
+      simulator-ref: ${{ inputs.simulator-ref }}
+      cli-path: ${{ inputs.simulator-ref && 'android-simulator/simulator/cli/build/install/android-simulator/bin/android-simulator' || '' }}
+      artifact-name: simulator-tests
+      artifacts-path: simulator/build
