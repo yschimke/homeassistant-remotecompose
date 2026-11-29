@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -26,6 +27,31 @@ PORT = 8123
 # The device reaches the host at 10.0.2.2, as from an emulator; the simulator maps it.
 DEVICE_HOST = "10.0.2.2"
 OWNER = ("restore", "restore-test-password")
+# What the simulator tests add to that configuration, so a signed-in app has something real to
+# show: `mobile_app`, which the app registers with, and one entity.
+EXTRA_CONFIG = """
+mobile_app:
+input_boolean:
+  porch_light:
+    name: Porch light
+"""
+PORCH_LIGHT = "input_boolean.porch_light"
+PORCH_LIGHT_NAME = "Porch light"
+# The default dashboard as Home Assistant stores one a person has edited (`.storage/lovelace`), so
+# `lovelace/config` answers with it: an instance never edited has none ("No config found").
+DASHBOARD_TITLE = "Outside"
+
+
+def dashboard(card_title: str = DASHBOARD_TITLE) -> dict:
+    """The default dashboard as `.storage/lovelace` holds it: one entities card, [card_title]."""
+    return {
+        "version": 1,
+        "minor_version": 1,
+        "key": "lovelace",
+        "data": {"config": {"views": [{"title": "Home", "path": "home", "cards": [
+            {"type": "entities", "title": card_title, "entities": [PORCH_LIGHT]},
+        ]}]}},
+    }
 
 
 def pinned_image() -> str:
@@ -86,10 +112,15 @@ class HomeAssistant:
         )
         if self._mirror:
             self._mirror.prepare(self.name, self.image)
-        subprocess.run(
-            ["docker", "cp", str(CONFIG), f"{self.name}:/config/configuration.yaml"],
-            check=True, capture_output=True,
-        )
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "config"
+            (config / ".storage").mkdir(parents=True)
+            (config / "configuration.yaml").write_text(CONFIG.read_text() + EXTRA_CONFIG)
+            (config / ".storage/lovelace").write_text(json.dumps(dashboard(), indent=2))
+            subprocess.run(
+                ["docker", "cp", f"{config}/.", f"{self.name}:/config/"],
+                check=True, capture_output=True,
+            )
         subprocess.run(["docker", "start", self.name], check=True, capture_output=True)
 
     def stop(self) -> None:
@@ -186,6 +217,44 @@ class HomeAssistant:
                     return token
             time.sleep(2)
         raise AssertionError(f"refresh token {token_id[:8]} was not used after {after}")
+
+    def edit_dashboard(self, card_title: str) -> dict:
+        """Saves a new default dashboard whose card is titled [card_title], as the dashboard editor
+        does (`lovelace/config/save`), and returns what `lovelace/config` then answers. Run with the
+        container's own Python, which has aiohttp."""
+        script = (
+            "import asyncio, aiohttp, json, sys\n"
+            "async def main():\n"
+            "    async with aiohttp.ClientSession() as s, s.ws_connect("
+            f"'http://localhost:{PORT}/api/websocket') as ws:\n"
+            "        await ws.receive_json()\n"
+            "        await ws.send_json({'type': 'auth', 'access_token': sys.argv[1]})\n"
+            "        assert (await ws.receive_json())['type'] == 'auth_ok'\n"
+            "        await ws.send_json({'id': 1, 'type': 'lovelace/config/save',"
+            " 'config': json.loads(sys.argv[2])})\n"
+            "        assert (await ws.receive_json())['success']\n"
+            "        await ws.send_json({'id': 2, 'type': 'lovelace/config'})\n"
+            "        print(json.dumps((await ws.receive_json())['result']))\n"
+            "asyncio.run(main())\n"
+        )
+        config = dashboard(card_title)["data"]["config"]
+        done = subprocess.run(
+            ["docker", "exec", self.name, "python3", "-c", script, self._access_token(),
+             json.dumps(config)],
+            check=True, capture_output=True, text=True,
+        )
+        return json.loads(done.stdout)
+
+    def _access_token(self) -> str:
+        """A fresh access token of the owner's, from Home Assistant's own login flow."""
+        client_id = f"{self.url}/"
+        flow = self.post_json("/auth/login_flow", {
+            "client_id": client_id, "handler": ["homeassistant", None], "redirect_uri": client_id})
+        step = self.post_json(f"/auth/login_flow/{flow['flow_id']}", {
+            "client_id": client_id, "username": OWNER[0], "password": OWNER[1]})
+        return self.post_form("/auth/token", {
+            "client_id": client_id, "code": step["result"], "grant_type": "authorization_code",
+        })["access_token"]
 
     def post_json(self, path: str, body: dict, bearer: str | None = None) -> dict:
         headers = {"Content-Type": "application/json"}

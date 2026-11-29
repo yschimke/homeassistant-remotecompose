@@ -6,14 +6,16 @@ End-to-end tests of the phone app in [android-simulator](https://github.com/ysch
 Nothing here simulates Home Assistant. The instance is the release the demo server runs
 (`deploy/demo-ha/compose.yaml`), started in Docker with the backup and restore test's minimal
 configuration (`app-container-tests/src/test/resources/ha-config/configuration.yaml`), and
-onboarded through Home Assistant's own REST API. The app signs in through its real AppAuth flow, and
+onboarded through Home Assistant's own REST API. So that a signed-in app has something real to
+show, `ha_instance.py` adds `mobile_app` and one entity (a porch light) to that configuration, and
+saves a default dashboard showing it, as Home Assistant stores one a person has edited. The app signs in through its real AppAuth flow, and
 the tests read the instance's auth store to see what the app did. Only the phone is simulated: its
 browser, backup and restore, Credential Manager's Restore Credentials. The app is the debug APK as
 it ships, with no simulator checks in it.
 
 | File | What it is |
 | --- | --- |
-| `ha_instance.py` | The Home Assistant test instance: start, onboard, its login flow, its refresh tokens |
+| `ha_instance.py` | The Home Assistant test instance: start, onboard, its dashboard, its login flow, its refresh tokens |
 | `client_id_mirror.py` | Opt-in, for sandboxes only: serves the app's `client_id` page to an instance with no route to github.io |
 | `terrazzo.py` | The app's own steps on the simulator's Python client: launch, connect, sign in |
 | `zero_tap_restore_test.py` | Zero-tap sign-in restoration (#1595, #1636): a new phone signs in with no taps; a reinstall does not |
@@ -60,9 +62,12 @@ before Home Assistant starts. Home Assistant itself is unchanged, and still does
 1. The app signs in and escrows its token vault key in a cloud-backed restore credential.
 2. A cloud backup, then a restore on a new phone (a fresh simulator: an empty keystore, no
    `noBackupFilesDir`).
-3. The restored app reads the restore credential (Play's "restore key retrieval"), logs
-   `Recovered the token vault key from the restore credential`, and opens on Home with no taps.
-4. Home Assistant's auth store shows the old phone's refresh token used again after the restore.
+3. Between the backup and the restore, the dashboard is edited on Home Assistant
+   (`lovelace/config/save`, as the dashboard editor does): a change the backup cannot hold.
+4. The restored app reads the restore credential (Play's "restore key retrieval"), logs
+   `Recovered the token vault key from the restore credential`, and with no taps shows the edited
+   dashboard, connected: its session with Home Assistant is live, not the app's cache.
+5. Home Assistant's auth store shows the old phone's refresh token used again after the restore.
 
 The control, `reinstall` (an uninstall deletes the restore credential), opens on the pre-filled
 sign-in screen ("…but not your sign-in").
