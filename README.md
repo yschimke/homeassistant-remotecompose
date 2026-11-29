@@ -192,7 +192,7 @@ Auth is a long-lived access token (HA Profile → Security → create token).
 
 ### Desktop downloads
 
-Release tags publish desktop installers to [GitHub Releases](https://github.com/yschimke/homeassistant-remotecompose/releases): Linux x64 (`.deb`), Windows x64 (`.msi`), and macOS Intel/Apple Silicon (`.dmg`). Each installer bundles Java; a separate Java installation is unnecessary. Installers are currently unsigned and macOS builds are not notarized.
+Release tags publish desktop installers to [GitHub Releases](https://github.com/yschimke/homeassistant-remotecompose/releases): Linux x64 (`.deb`), Windows x64 (`.msi`), and macOS on Apple silicon (`.dmg`; Intel Macs are not supported). Each installer bundles Java; a separate Java installation is unnecessary. Installers are currently unsigned and macOS builds are not notarized.
 
 Enter your HTTPS Home Assistant URL and choose **Sign in with Home Assistant** to log in through
 your browser. The app remembers your sign-in in the OS credential store and refreshes it
