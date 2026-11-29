@@ -23,22 +23,27 @@ it ships, with no simulator checks in it.
 ## Running
 
 Needs Docker, Java 21, an Android SDK platform, and the simulator CLI with `--browser` (android-simulator
-#105 and later; the released CLI may lag, so build `main`):
+0.7.0 and later). CI runs these tests through android-simulator's reusable workflow against the
+release named in `.github/workflows/simulator-tests.yml`; locally, the same release:
 
 ```bash
 ./gradlew :app:assembleDebug
 ```
 
 ```bash
-git clone https://github.com/yschimke/android-simulator ../android-simulator && (cd ../android-simulator && ./gradlew :simulator-cli:installDist)
+curl -fsSL https://github.com/yschimke/android-simulator/releases/download/v0.7.0/android-simulator-0.7.0.tar.gz | tar -xz -C ..
+git clone --depth 1 --branch v0.7.0 https://github.com/yschimke/android-simulator ../android-simulator
 ```
 
 ```bash
-export SIM_CLI=../android-simulator/simulator/cli/build/install/android-simulator/bin/android-simulator
+export SIM_CLI=../android-simulator-0.7.0/bin/android-simulator
 export PYTHONPATH=../android-simulator/clients/python
 export COMPOSE_PREVIEW_SIMULATOR_JAVA=/path/to/jdk-21
 python3 simulator/zero_tap_restore_test.py
 ```
+
+To try an unreleased android-simulator, build its `main` (`./gradlew :simulator-cli:installDist`)
+and point `SIM_CLI` at `simulator/cli/build/install/android-simulator/bin/android-simulator`.
 
 Screenshots, the simulator's log and Home Assistant's log go to `simulator/build/`.
 
