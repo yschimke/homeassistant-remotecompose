@@ -19,7 +19,7 @@ except ImportError as e:  # pragma: no cover - a setup error, said plainly
         "or put that checkout's clients/python on PYTHONPATH"
     ) from e
 
-from ha_instance import OWNER, REPO, HomeAssistant
+from ha_instance import OWNER, PORCH_LIGHT_NAME, REPO, HomeAssistant
 
 APK = Path(os.environ.get("HARC_APK", REPO / "app/build/outputs/apk/debug/app-debug.apk"))
 # `device`: Home Assistant's real login page in the device's own browser, on the phone's screen,
@@ -29,7 +29,10 @@ APK = Path(os.environ.get("HARC_APK", REPO / "app/build/outputs/apk/debug/app-de
 BROWSER = os.environ.get("HARC_BROWSER", "host")
 KEYCODE_DEL = 67
 
-SIGNED_IN = "Home"
+# Signed in and connected: the app's live status, and the test instance's dashboard
+# (`ha_instance.DASHBOARD`), which only a working session with Home Assistant can fetch.
+CONNECTED = "Connected"
+SIGNED_IN = PORCH_LIGHT_NAME
 SIGN_IN_SCREEN = "Connect to Home Assistant"
 SIGN_IN_AGAIN = "but not your sign-in"
 
@@ -57,20 +60,23 @@ def sign_in(sim: Simulator, ha: HomeAssistant, browser: str = BROWSER) -> None:
     if browser == "script":
         sim.cmd("browser", url=ha.login(opened["url"]))
     else:
-        _log_in(sim, browser, mark)
-    sim.wait_for(SIGNED_IN, timeout=60)
+        _log_in(sim, mark)
+    wait_signed_in(sim)
 
 
-def _log_in(sim: Simulator, browser: str, since: int) -> None:
+def wait_signed_in(sim: Simulator, shown: str = SIGNED_IN, timeout: float = 90) -> None:
+    """Waits for the app's dashboard to show [shown] with a live connection to Home Assistant."""
+    sim.wait_for(shown, timeout=timeout)
+    sim.wait_for(CONNECTED, timeout=timeout)
+
+
+def _log_in(sim: Simulator, since: int) -> None:
     """Logs in on Home Assistant's own login page, as a person would: in `device` mode with taps
     and typing on the phone's screen, in `host` mode in the host's Chromium."""
     page = sim.browser()
     username, password = OWNER
-    # In `device` a page's field is a node whose resourceId is its id; `host` takes CSS.
-    if browser == "device":
-        user_field, password_field = "#username", "#password"
-    else:
-        user_field, password_field = "input[name=username]", "input[name=password]"
+    # `#id` picks a field alike in both modes: a node's resourceId in `device`, CSS in `host`.
+    user_field, password_field = "#username", "#password"
     if not page.wait(user_field, timeout=30):
         raise AssertionError(f"Home Assistant's login page never showed {user_field}")
     page.fill(user_field, username)

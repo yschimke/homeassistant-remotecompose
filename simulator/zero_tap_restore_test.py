@@ -9,7 +9,9 @@ Credential Manager restore credential. Terrazzo keeps its token vault's key in o
 3. Back the app up (cloud, end-to-end encrypted: the phone has a screen lock), then restore it on
    a new phone: a fresh simulator, so an empty keystore and no `noBackupFilesDir`.
 4. The restored app reads its restore credential, recovers the vault key and opens signed in, with
-   no taps; Home Assistant's own auth store shows the same refresh token used again.
+   no taps, connected: it shows a dashboard edited after the backup, so its session with Home
+   Assistant is live, not the app's cache. Home Assistant's own auth store shows the same refresh token used
+   again.
 
 The control: a restore after an uninstall (`reinstall`), which deletes the restore credential,
 must not come back signed in silently; it opens on the pre-filled sign-in screen.
@@ -36,12 +38,15 @@ from terrazzo import (  # noqa: E402
     launch,
     restore_credential_calls,
     sign_in,
+    wait_signed_in,
 )
 
 OUT = Path(os.environ.get("HARC_SIMULATOR_OUT", Path(__file__).resolve().parent / "build"))
 RECOVERED = "Recovered the token vault key from the restore credential"
 NOT_ESCROWED = "No escrowed key for the restored token vault"
 CLIENT = "terrazzo-auth"
+# The dashboard's card title once it is edited after the backup: only a live session sees it.
+AFTER_BACKUP = "Edited after the backup"
 
 
 class ZeroTapRestoreTest(unittest.TestCase):
@@ -83,6 +88,8 @@ class ZeroTapRestoreTest(unittest.TestCase):
 
         backup = sim.cmd("backup", to=str(out / "backup-set"), transport=transport)
         self.assertGreater(backup.get("files", 0), 0, f"the {transport} backup took no files")
+        # Something the backup cannot hold: a restored app shows it only from a live connection.
+        self.ha.edit_dashboard(AFTER_BACKUP)
         restored_at = datetime.now(timezone.utc).isoformat()
         sim.cmd("restore", timeout=600, **{"from": str(out / "backup-set")})
         return sim, log, token, restored_at, out
@@ -90,7 +97,7 @@ class ZeroTapRestoreTest(unittest.TestCase):
     def test_a_new_phone_is_signed_in_with_no_taps(self) -> None:
         sim, log, token, restored_at, out = self._signed_in_then_restored("cloud", "cloud")
 
-        sim.wait_for(SIGNED_IN, timeout=60)
+        wait_signed_in(sim, shown=AFTER_BACKUP)
         sim.screenshot(str(out / "2-new-phone.png"))
         self.assertNotIn(SIGN_IN_SCREEN, sim.texts())
         self.assertIn(
@@ -108,6 +115,7 @@ class ZeroTapRestoreTest(unittest.TestCase):
         sim.wait_for(SIGN_IN_AGAIN, timeout=60)
         sim.screenshot(str(out / "2-reinstalled.png"))
         self.assertNotIn(SIGNED_IN, sim.texts())
+        self.assertNotIn(AFTER_BACKUP, sim.texts())
         self.assertIn(
             {"op": "get", "package": "ee.schimke.harc", "outcome": "no restore credential"},
             restore_credential_calls(sim),
