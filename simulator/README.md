@@ -42,7 +42,7 @@ Screenshots, the simulator's log and Home Assistant's log go to `simulator/build
 
 | Variable | Default | |
 | --- | --- | --- |
-| `HARC_BROWSER` | `host` | `host`: Home Assistant's real login page, in the host's Chromium (`--browser host`), filled in like a person would. `script`: no browser; the test completes the same login flow over the API the page uses and answers with the redirect (`--browser script`) |
+| `HARC_BROWSER` | `host` | `device`: Home Assistant's real login page in the phone's own browser (`--browser device`), signed in to with taps and typing on its screen. `host`: the same page in the host's Chromium (`--browser host`), filled in over DevTools. `script`: no browser; the test completes the same login flow over the API the page uses and answers with the redirect (`--browser script`) |
 | `HARC_APK` | `app/build/outputs/apk/debug/app-debug.apk` | the app under test |
 | `HA_SERVE_CLIENT_ID` | unset | `1` in a sandbox whose Docker cannot reach github.io (see below) |
 | `HARC_SIMULATOR_OUT` | `simulator/build` | evidence |

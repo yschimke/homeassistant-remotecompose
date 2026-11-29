@@ -22,8 +22,10 @@ except ImportError as e:  # pragma: no cover - a setup error, said plainly
 from ha_instance import OWNER, REPO, HomeAssistant
 
 APK = Path(os.environ.get("HARC_APK", REPO / "app/build/outputs/apk/debug/app-debug.apk"))
-# `host`: Home Assistant's real login page, in the host's Chromium. `script`: no browser; the test
-# completes the login flow over the API the page uses, and answers with the redirect.
+# `device`: Home Assistant's real login page in the device's own browser, on the phone's screen,
+# signed in to with taps and typing. `host`: the same page in the host's Chromium, filled in over
+# DevTools. `script`: no browser; the test completes the login flow over the API the page uses,
+# and answers with the redirect.
 BROWSER = os.environ.get("HARC_BROWSER", "host")
 KEYCODE_DEL = 67
 
@@ -55,13 +57,26 @@ def sign_in(sim: Simulator, ha: HomeAssistant, browser: str = BROWSER) -> None:
     if browser == "script":
         sim.cmd("browser", url=ha.login(opened["url"]))
     else:
-        username, password = OWNER
-        sim.cmd("browser", op="wait", selector="input[name=username]", timeoutMs=30000)
-        sim.cmd("browser", op="fill", selector="input[name=username]", value=username)
-        sim.cmd("browser", op="fill", selector="input[name=password]", value=password)
-        sim.cmd("browser", op="click", selector="text=Log in")
-        sim.wait_event("browser", op="return", since=mark, timeout=60, ok=True)
+        _log_in(sim, browser, mark)
     sim.wait_for(SIGNED_IN, timeout=60)
+
+
+def _log_in(sim: Simulator, browser: str, since: int) -> None:
+    """Logs in on Home Assistant's own login page, as a person would: in `device` mode with taps
+    and typing on the phone's screen, in `host` mode in the host's Chromium."""
+    page = sim.browser()
+    username, password = OWNER
+    # In `device` a page's field is a node whose resourceId is its id; `host` takes CSS.
+    if browser == "device":
+        user_field, password_field = "#username", "#password"
+    else:
+        user_field, password_field = "input[name=username]", "input[name=password]"
+    if not page.wait(user_field, timeout=30):
+        raise AssertionError(f"Home Assistant's login page never showed {user_field}")
+    page.fill(user_field, username)
+    page.fill(password_field, password)
+    page.click("text=Log in")
+    page.wait_return(since=since, timeout=60, ok=True)
 
 
 def restore_credential_calls(sim: Simulator) -> list[dict]:
