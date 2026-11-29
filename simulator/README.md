@@ -1,0 +1,71 @@
+# Simulator tests
+
+End-to-end tests of the phone app in [android-simulator](https://github.com/yschimke/android-simulator)
+(Robolectric on the JVM: no emulator, no KVM), against a **real Home Assistant test instance**.
+
+Nothing here simulates Home Assistant. The instance is the release the demo server runs
+(`deploy/demo-ha/compose.yaml`), started in Docker with the backup and restore test's minimal
+configuration (`app-container-tests/src/test/resources/ha-config/configuration.yaml`), and
+onboarded through Home Assistant's own REST API. The app signs in through its real AppAuth flow, and
+the tests read the instance's auth store to see what the app did. Only the phone is simulated: its
+browser, backup and restore, Credential Manager's Restore Credentials. The app is the debug APK as
+it ships, with no simulator checks in it.
+
+| File | What it is |
+| --- | --- |
+| `ha_instance.py` | The Home Assistant test instance: start, onboard, its login flow, its refresh tokens |
+| `client_id_mirror.py` | Opt-in, for sandboxes only: serves the app's `client_id` page to an instance with no route to github.io |
+| `terrazzo.py` | The app's own steps on the simulator's Python client: launch, connect, sign in |
+| `zero_tap_restore_test.py` | Zero-tap sign-in restoration (#1595, #1636): a new phone signs in with no taps; a reinstall does not |
+
+## Running
+
+Needs Docker, Java 21, an Android SDK platform, and the simulator CLI with `--browser` (android-simulator
+#105 and later; the released CLI may lag, so build `main`):
+
+```bash
+./gradlew :app:assembleDebug
+```
+
+```bash
+git clone https://github.com/yschimke/android-simulator ../android-simulator && (cd ../android-simulator && ./gradlew :simulator-cli:installDist)
+```
+
+```bash
+export SIM_CLI=../android-simulator/simulator/cli/build/install/android-simulator/bin/android-simulator
+export PYTHONPATH=../android-simulator/clients/python
+export COMPOSE_PREVIEW_SIMULATOR_JAVA=/path/to/jdk-21
+python3 simulator/zero_tap_restore_test.py
+```
+
+Screenshots, the simulator's log and Home Assistant's log go to `simulator/build/`.
+
+| Variable | Default | |
+| --- | --- | --- |
+| `HARC_BROWSER` | `host` | `host`: Home Assistant's real login page, in the host's Chromium (`--browser host`), filled in like a person would. `script`: no browser; the test completes the same login flow over the API the page uses and answers with the redirect (`--browser script`) |
+| `HARC_APK` | `app/build/outputs/apk/debug/app-debug.apk` | the app under test |
+| `HA_SERVE_CLIENT_ID` | unset | `1` in a sandbox whose Docker cannot reach github.io (see below) |
+| `HARC_SIMULATOR_OUT` | `simulator/build` | evidence |
+
+### The `client_id` page
+
+Home Assistant approves the app's `rcha://auth-callback` redirect by fetching its `client_id` page
+(`HaAuthService.CLIENT_ID`, published from `docs/terrazzo-auth/index.html`). On a GitHub runner the
+instance fetches the real one. Where it cannot, `HA_SERVE_CLIENT_ID=1` serves the repo's copy under
+the same name: a throwaway CA, a hosts entry and that CA in the container's trust stores, all set
+before Home Assistant starts. Home Assistant itself is unchanged, and still does the check.
+
+## What the zero-tap test shows
+
+1. The app signs in and escrows its token vault key in a cloud-backed restore credential.
+2. A cloud backup, then a restore on a new phone (a fresh simulator: an empty keystore, no
+   `noBackupFilesDir`).
+3. The restored app reads the restore credential (Play's "restore key retrieval"), logs
+   `Recovered the token vault key from the restore credential`, and opens on Home with no taps.
+4. Home Assistant's auth store shows the old phone's refresh token used again after the restore.
+
+The control, `reinstall` (an uninstall deletes the restore credential), opens on the pre-filled
+sign-in screen ("…but not your sign-in").
+
+This covers what `:app-container-tests` `BackupRestoreTest` does on an emulator, plus the new-phone
+half that needs Play services' Restore Credentials, and needs no KVM.

@@ -1,0 +1,74 @@
+name: Simulator tests
+
+# The phone app in android-simulator (Robolectric on the JVM: no emulator, no KVM) against a real
+# Home Assistant test instance in Docker. See simulator/README.md. Not a required check yet.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'terrazzo-core/src/androidMain/kotlin/ee/schimke/terrazzo/core/auth/**'
+      - 'app/src/main/AndroidManifest.xml'
+      - 'app/src/main/res/xml/data_extraction_rules.xml'
+      - 'app-container-tests/src/test/resources/ha-config/**'
+      - 'deploy/demo-ha/compose.yaml'
+      - 'docs/terrazzo-auth/**'
+      - 'simulator/**'
+      - '.github/workflows/simulator-tests.yml'
+  workflow_dispatch:
+    inputs:
+      simulator-ref:
+        description: android-simulator ref to build the CLI from
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: simulator-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator-tests:
+    name: Zero-tap restore (simulator, real Home Assistant)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: yschimke/android-simulator
+          ref: ${{ inputs.simulator-ref || 'main' }}
+          path: android-simulator
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21.0.13+100000002.0.LTS
+      - uses: gradle/actions/setup-gradle@v6.4.1
+      - uses: ./.github/actions/buildfetch-cache
+        with:
+          rw-token: ${{ github.event_name == 'push' && secrets.BUILDFETCH_GRADLE_REMOTE_CACHE_TOKEN || '' }}
+          ro-token: ${{ secrets.BUILDFETCH_GRADLE_REMOTE_CACHE_TOKEN_RO }}
+      - uses: ./.github/actions/android-sdk
+      - name: Build the app
+        run: ./gradlew :app:assembleDebug --stacktrace --max-workers=2
+      - name: Build the simulator CLI
+        working-directory: android-simulator
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          ./gradlew :simulator-cli:installDist --stacktrace
+      - name: Pull the Home Assistant image
+        run: docker pull "$(grep -oE 'ghcr.io/home-assistant/home-assistant:\S+' deploy/demo-ha/compose.yaml)"
+      - name: Run the simulator tests
+        env:
+          SIM_CLI: ${{ github.workspace }}/android-simulator/simulator/cli/build/install/android-simulator/bin/android-simulator
+          PYTHONPATH: ${{ github.workspace }}/android-simulator/clients/python
+          COMPOSE_PREVIEW_SIMULATOR_JAVA: ${{ env.JAVA_HOME }}
+          HARC_BROWSER: host
+        run: python3 simulator/zero_tap_restore_test.py
+      - name: Upload simulator test evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: simulator-tests
+          path: simulator/build/
+          if-no-files-found: ignore
