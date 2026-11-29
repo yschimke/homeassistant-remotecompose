@@ -10,15 +10,6 @@ name: Simulator tests
 on:
   pull_request:
     branches: [main]
-    paths:
-      - 'terrazzo-core/src/androidMain/kotlin/ee/schimke/terrazzo/core/auth/**'
-      - 'app/src/main/AndroidManifest.xml'
-      - 'app/src/main/res/xml/data_extraction_rules.xml'
-      - 'app-container-tests/src/test/resources/ha-config/**'
-      - 'deploy/demo-ha/compose.yaml'
-      - 'docs/terrazzo-auth/**'
-      - 'simulator/**'
-      - '.github/workflows/simulator-tests.yml'
   workflow_dispatch:
     inputs:
       simulator-ref:
@@ -29,14 +20,44 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: simulator-tests-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # The simulator tests run when the PR touches what they exercise (these were the workflow's paths).
+  # The workflow itself always runs, so `Simulator` below reports on every PR and can be required.
+  changes:
+    name: Simulator changes
+    runs-on: ubuntu-latest
+    outputs:
+      simulator: ${{ steps.files.outputs.simulator }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != pull_request ]; then echo "simulator=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          # Its own command, so a failed lookup fails the job rather than reading as "nothing relevant".
+          files="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename')"
+          run=false
+          while IFS= read -r file; do
+            case "$file" in
+              terrazzo-core/src/androidMain/kotlin/ee/schimke/terrazzo/core/auth/*|app/src/main/AndroidManifest.xml|app/src/main/res/xml/data_extraction_rules.xml|app-container-tests/src/test/resources/ha-config/*|deploy/demo-ha/compose.yaml|docs/terrazzo-auth/*|simulator/*|.github/workflows/simulator-tests.yml) run=true ;;
+            esac
+          done <<< "$files"
+          echo "simulator=$run" >> "$GITHUB_OUTPUT"
+          echo "Simulator tests needed: $run"
+
   simulator-tests:
     name: Zero-tap restore (simulator, real Home Assistant)
+    needs: changes
+    if: ${{ needs.changes.outputs.simulator == 'true' }}
     uses: yschimke/android-simulator/.github/workflows/simulator-tests.yml@v0.7.0
     # Only the read-only BuildFetch cache token is exported (secret-env); this workflow never runs
     # on a push, so it never writes the remote cache.
@@ -68,3 +89,22 @@ jobs:
       cli-path: ${{ inputs.simulator-ref && 'android-simulator/simulator/cli/build/install/android-simulator/bin/android-simulator' || '' }}
       artifact-name: simulator-tests
       artifacts-path: simulator/build
+
+  # The check to require: the tests' own checks only exist when they run (and are named after the
+  # reusable workflow's job), this one reports on every PR.
+  status:
+    name: Simulator
+    if: always()
+    needs: [changes, simulator-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          TESTS: ${{ needs.simulator-tests.result }}
+        run: |
+          echo "changes: $CHANGES, simulator tests: $TESTS"
+          [ "$CHANGES" = success ] || { echo "::error::the changes job $CHANGES"; exit 1; }
+          case "$TESTS" in
+            success|skipped) ;;
+            *) echo "::error::simulator tests: $TESTS"; exit 1 ;;
+          esac
