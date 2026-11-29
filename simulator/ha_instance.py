@@ -165,6 +165,17 @@ class HomeAssistant:
         tokens = json.loads(done.stdout)["data"]["refresh_tokens"]
         return [t for t in tokens if client_id_contains in (t.get("client_id") or "")]
 
+    def wait_token_created_after(self, client_id_contains: str, after: str, timeout: float = 60) -> dict:
+        """The newest refresh token of the client issued after ISO time [after], once Home
+        Assistant has saved it (a few seconds after the token exchange)."""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            issued = [t for t in self.refresh_tokens(client_id_contains) if t["created_at"] > after]
+            if issued:
+                return max(issued, key=lambda t: t["created_at"])
+            time.sleep(2)
+        raise AssertionError(f"no refresh token for {client_id_contains} issued after {after}")
+
     def wait_token_used_after(self, token_id: str, after: str, timeout: float = 60) -> dict:
         """Waits until refresh token [token_id] was last used after ISO time [after]. Home
         Assistant saves its auth store a few seconds after a change."""

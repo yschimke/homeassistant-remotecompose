@@ -19,6 +19,7 @@ Run: `python3 simulator/zero_tap_restore_test.py` (see simulator/README.md).
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 import unittest
 from datetime import datetime, timezone
@@ -63,12 +64,14 @@ class ZeroTapRestoreTest(unittest.TestCase):
         """Signs in, backs up over [transport] and restores on a new phone. Returns the session,
         its log, the refresh token the app signed in with, and when the restore started."""
         out = OUT / name
-        out.mkdir(parents=True, exist_ok=True)
+        shutil.rmtree(out, ignore_errors=True)
+        out.mkdir(parents=True)
         log = out / "simulator.log"
         sim = launch(log).__enter__()
         self.addCleanup(sim.close)
         sim.permissions(grant=["android.permission.POST_NOTIFICATIONS"])
 
+        signing_in_at = datetime.now(timezone.utc).isoformat()
         sign_in(sim, self.ha)
         sim.screenshot(str(out / "1-signed-in.png"))
         self.assertIn(
@@ -76,7 +79,7 @@ class ZeroTapRestoreTest(unittest.TestCase):
             restore_credential_calls(sim),
             "signing in escrows the vault key in a cloud-backed restore credential",
         )
-        token = max(self.ha.refresh_tokens(CLIENT), key=lambda t: t["created_at"])
+        token = self.ha.wait_token_created_after(CLIENT, signing_in_at)
 
         backup = sim.cmd("backup", to=str(out / "backup-set"), transport=transport)
         self.assertGreater(backup.get("files", 0), 0, f"the {transport} backup took no files")
