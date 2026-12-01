@@ -1,9 +1,5 @@
 name: Publish simulator build
 
-# Posts a sticky `<!-- sim-build -->` comment with a checkbox on open PRs. When a maintainer ticks
-# the box (or comments `/sim publish` / dispatches this workflow manually), builds the PR's phone
-# and Wear OS debug APKs and publishes an ephemeral test build to sim.coo.ee.
-
 on:
   pull_request:
     types: [opened]
@@ -19,40 +15,11 @@ on:
 permissions: {}
 
 jobs:
-  comment:
-    name: Simulator build checkbox
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      !startsWith(github.head_ref, 'release-please--')
-    permissions:
-      issues: write
-    uses: yschimke/android-simulator/.github/workflows/sim-publish-comment.yml@v0.14.0
-
   publish:
-    name: Publish simulator build
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (
-        github.event_name == 'issue_comment' &&
-        github.event.issue.pull_request != null &&
-        (
-          (
-            github.event.action == 'edited' &&
-            github.event.comment.user.type == 'Bot' &&
-            startsWith(github.event.comment.body, '<!-- sim-build -->') &&
-            contains(github.event.changes.body.from, '- [ ] Publish simulator build') &&
-            (
-              contains(github.event.comment.body, '- [x] Publish simulator build') ||
-              contains(github.event.comment.body, '- [X] Publish simulator build')
-            )
-          ) ||
-          (
-            github.event.action == 'created' &&
-            startsWith(github.event.comment.body, '/sim publish')
-          )
-        )
-      )
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'release-please--')) ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request != null && (startsWith(github.event.comment.body, '<!-- sim-build -->') || startsWith(github.event.comment.body, '/sim publish')))
     permissions:
       contents: read
       id-token: write
@@ -60,10 +27,7 @@ jobs:
       issues: write
     uses: yschimke/android-simulator/.github/workflows/sim-publish.yml@v0.14.0
     with:
-      pr: ${{ inputs.pr || '' }}
       build: ON_CI=false ./gradlew :app:assembleDebug :wear:assembleDebug --stacktrace --max-workers=2
       phone-apk: app/build/outputs/apk/debug/app-debug.apk
       watch-apk: wear/build/outputs/apk/debug/wear-debug.apk
       sdk-packages: platform-tools platforms;android-36 platforms;android-37.2 build-tools;37.0.0
-      visibility: write
-      environment: sim-publish
