@@ -1,0 +1,41 @@
+name: Publish simulator build
+
+# Builds a pull request's phone and Wear OS debug APKs and publishes an ephemeral test build to
+# sim.coo.ee, posting or updating a sticky PR comment with a link to run the app in the browser.
+#
+# Never runs automatically on pull_request: a repository maintainer requests a build by commenting
+# `/sim publish` on an open PR or triggering this workflow manually with the PR number.
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number to build and publish.
+        type: string
+        required: true
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  publish:
+    name: Publish simulator build
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.issue.pull_request != null &&
+       startsWith(github.event.comment.body, '/sim publish'))
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+      issues: write
+    uses: yschimke/android-simulator/.github/workflows/sim-publish.yml@v0.14.0
+    with:
+      pr: ${{ inputs.pr || '' }}
+      build: ON_CI=false ./gradlew :app:assembleDebug :wear:assembleDebug --stacktrace --max-workers=2
+      phone-apk: app/build/outputs/apk/debug/app-debug.apk
+      watch-apk: wear/build/outputs/apk/debug/wear-debug.apk
+      sdk-packages: platform-tools platforms;android-36 platforms;android-37.2 build-tools;37.0.0
+      visibility: write
+      environment: sim-publish
