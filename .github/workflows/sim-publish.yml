@@ -1,30 +1,58 @@
 name: Publish simulator build
 
-# Builds a pull request's phone and Wear OS debug APKs and publishes an ephemeral test build to
-# sim.coo.ee, posting or updating a sticky PR comment with a link to run the app in the browser.
-#
-# Never runs automatically on pull_request: a repository maintainer requests a build by commenting
-# `/sim publish` on an open PR or triggering this workflow manually with the PR number.
+# Posts a sticky `<!-- sim-build -->` comment with a checkbox on open PRs. When a maintainer ticks
+# the box (or comments `/sim publish` / dispatches this workflow manually), builds the PR's phone
+# and Wear OS debug APKs and publishes an ephemeral test build to sim.coo.ee.
 
 on:
+  pull_request:
+    types: [opened]
+  issue_comment:
+    types: [created, edited]
   workflow_dispatch:
     inputs:
       pr:
         description: Pull request number to build and publish.
         type: string
         required: true
-  issue_comment:
-    types: [created]
 
 permissions: {}
 
 jobs:
+  comment:
+    name: Simulator build checkbox
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !startsWith(github.head_ref, 'release-please--')
+    permissions:
+      issues: write
+    uses: yschimke/android-simulator/.github/workflows/sim-publish-comment.yml@v0.14.0
+
   publish:
     name: Publish simulator build
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event.issue.pull_request != null &&
-       startsWith(github.event.comment.body, '/sim publish'))
+      (
+        github.event_name == 'issue_comment' &&
+        github.event.issue.pull_request != null &&
+        (
+          (
+            github.event.action == 'edited' &&
+            github.event.comment.user.type == 'Bot' &&
+            startsWith(github.event.comment.body, '<!-- sim-build -->') &&
+            contains(github.event.changes.body.from, '- [ ] Publish simulator build') &&
+            (
+              contains(github.event.comment.body, '- [x] Publish simulator build') ||
+              contains(github.event.comment.body, '- [X] Publish simulator build')
+            )
+          ) ||
+          (
+            github.event.action == 'created' &&
+            startsWith(github.event.comment.body, '/sim publish')
+          )
+        )
+      )
     permissions:
       contents: read
       id-token: write
