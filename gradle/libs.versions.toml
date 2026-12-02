@@ -24,11 +24,11 @@ compose-bom = "2026.11.01"
 # declare `remote-creation*` in their POMs, and a skewed set has historically produced runtime
 # NoClassDefFoundErrors inside the wear components. So when bumping either, or the Compose BOM,
 # check that the `remote-creation*` version they declare matches the one the BOM manages.
-remote-material3 = "1.0.0-alpha16"
+remote-material3 = "1.0.0-alpha17"
 
 # AndroidX Glance Wear (runtime feature gated on Wear OS 7+ / API 37 inside the
 # library; we use it for the per-slot wear widgets). Lockstep — see above.
-glance-wear = "1.0.0-alpha23"
+glance-wear = "1.0.0-alpha24"
 
 # Baseline profiles + macrobenchmarks (`:app-benchmark`, `:wear-benchmark`). The
 # Gradle plugin and the macrobenchmark runtime ship together; keep them on one version.
