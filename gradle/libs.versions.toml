@@ -63,7 +63,7 @@ indriya = "2.2.4"
 # of the plugin marker. The preview-baselines / preview-comment GitHub
 # Actions read this key (`catalog-key: compose-preview-plugin`) to pin
 # the CLI release they install on the runner.
-compose-preview-plugin = "2.107.0"
+compose-preview-plugin = "2.108.0"
 # The compose-ai-tools release BOM can advance independently on partial releases where the plugin
 # marker itself is unchanged; modules such as preview-discovery resolve versionless through it.
 compose-ai-tools = "2.107.0"
