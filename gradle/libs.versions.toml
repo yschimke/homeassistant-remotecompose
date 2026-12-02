@@ -16,7 +16,7 @@ ksp = "2.3.14"
 # Compose: the alpha-channel BOM, for the Compose 1.13 line (1.13.0-beta02 in 2026.10.01). Compose
 # Multiplatform 1.13 already pulled the Android modules onto 1.13, past the stable BOM's 1.12, and
 # Glimmer needs 1.13; this lines every module up on one 1.13 release.
-compose-bom = "2026.11.01"
+compose-bom = "2026.12.00"
 
 # The Wear widget stack on RemoteCompose (APIs change per alpha). RemoteCompose itself
 # (`androidx.compose.remote:*`) and Remote Foundation come from the Compose BOM above: their
