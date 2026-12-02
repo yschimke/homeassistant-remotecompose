@@ -204,7 +204,7 @@ jobs:
         if: steps.creds.outputs.mode != 'none'
         with:
           ref: ${{ env.TAG_NAME }}
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         if: steps.creds.outputs.mode != 'none'
         with:
           node-version: 26.14.0
