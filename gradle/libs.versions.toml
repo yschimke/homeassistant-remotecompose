@@ -16,7 +16,7 @@ ksp = "2.3.15"
 # Compose: the alpha-channel BOM, for the Compose 1.13 line (1.13.0-beta02 in 2026.10.01). Compose
 # Multiplatform 1.13 already pulled the Android modules onto 1.13, past the stable BOM's 1.12, and
 # Glimmer needs 1.13; this lines every module up on one 1.13 release.
-compose-bom = "2026.11.01"
+compose-bom = "2026.12.00"
 
 # The Wear widget stack on RemoteCompose (APIs change per alpha). RemoteCompose itself
 # (`androidx.compose.remote:*`) and Remote Foundation come from the Compose BOM above: their
@@ -24,11 +24,11 @@ compose-bom = "2026.11.01"
 # declare `remote-creation*` in their POMs, and a skewed set has historically produced runtime
 # NoClassDefFoundErrors inside the wear components. So when bumping either, or the Compose BOM,
 # check that the `remote-creation*` version they declare matches the one the BOM manages.
-remote-material3 = "1.0.0-alpha16"
+remote-material3 = "1.0.0-alpha17"
 
 # AndroidX Glance Wear (runtime feature gated on Wear OS 7+ / API 37 inside the
 # library; we use it for the per-slot wear widgets). Lockstep — see above.
-glance-wear = "1.0.0-alpha23"
+glance-wear = "1.0.0-alpha24"
 
 # Baseline profiles + macrobenchmarks (`:app-benchmark`, `:wear-benchmark`). The
 # Gradle plugin and the macrobenchmark runtime ship together; keep them on one version.
