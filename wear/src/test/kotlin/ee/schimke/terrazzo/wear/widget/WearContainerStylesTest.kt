@@ -204,7 +204,8 @@ class WearContainerStylesTest {
     val directFrame = androidFrame(clipped.rcDocument)
     assertEquals(android.graphics.Color.MAGENTA, directFrame.getPixel(0, 0))
     assertEquals(android.graphics.Color.RED, directFrame.getPixel(width / 2, height / 2))
-    assertEquals(android.graphics.Color.RED, androidFrame(raw.rcDocument).getPixel(0, 0))
+    // glance-wear 1.0.0-alpha24 clips WearWidgetContainer to its rounded frame directly.
+    assertEquals(android.graphics.Color.MAGENTA, androidFrame(raw.rcDocument).getPixel(0, 0))
   }
 
   @Test

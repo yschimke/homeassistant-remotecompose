@@ -64,7 +64,7 @@ internal fun RemoteMaterial3Sticker(content: @Composable @RemoteComposable () ->
                       .background(theme.dashboardBackground.rc)
                       .padding(8.rdp),
                   contentAlignment = RemoteAlignment.Center,
-                  content = content,
+                  content = { content() },
                 )
               }
             }
