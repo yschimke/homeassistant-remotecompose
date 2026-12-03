@@ -105,7 +105,7 @@ jobs:
       # `refs/design-artifacts/source/homeassistant-remotecompose` here, which
       # has to stay in this repository (it points at a source commit).
       contents: write
-    uses: yschimke/compose-ai-tools/.github/workflows/design-artifacts-reusable.yml@8a06c7e7fbfc20928851f5cd38d1b61c96d201bc # main
+    uses: yschimke/compose-ai-tools/.github/workflows/design-artifacts-reusable.yml@ddc7f94365a18271a193a40cd92828198cb44cf3 # main
     with:
       system: homeassistant-remotecompose
       ui-builder-catalog-task: ':ui-builder-catalog:exportTypedCatalog'
