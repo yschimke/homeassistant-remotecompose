@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.1.108](https://github.com/yschimke/homeassistant-remotecompose/compare/v0.1.107...v0.1.108) (2026-12-05)
+
+
+### Bug Fixes
+
+* **deps:** update compose-ai-tools ([#1840](https://github.com/yschimke/homeassistant-remotecompose/issues/1840)) ([9081eb4](https://github.com/yschimke/homeassistant-remotecompose/commit/9081eb4d275e320755343bf90d6e9d9dc2a8b13f))
+* **deps:** update compose-ai-tools ([#1843](https://github.com/yschimke/homeassistant-remotecompose/issues/1843)) ([b597278](https://github.com/yschimke/homeassistant-remotecompose/commit/b597278b4cbd3c2f95a30372262c179bc759b553))
+* **deps:** update compose-ai-tools to v2.105.0 ([#1839](https://github.com/yschimke/homeassistant-remotecompose/issues/1839)) ([ad87a09](https://github.com/yschimke/homeassistant-remotecompose/commit/ad87a09278383bef867653f37c8289943947f4e6))
+* **deps:** update dependency androidx.compose:compose-bom-alpha to v2026.12.00 ([#1874](https://github.com/yschimke/homeassistant-remotecompose/issues/1874)) ([41c84c6](https://github.com/yschimke/homeassistant-remotecompose/commit/41c84c6bf4ed65ca28a68f629f148fe7a614c4a7))
+* **deps:** update dependency androidx.xr.glimmer:glimmer to v1.0.0-alpha23 ([#1869](https://github.com/yschimke/homeassistant-remotecompose/issues/1869)) ([75fa1a6](https://github.com/yschimke/homeassistant-remotecompose/commit/75fa1a60ee0b995765a694eca79d620047f1c7d1))
+* **deps:** update dependency ee.schimke.composeai:compose-ai-tools-bom to v2.108.1 ([#1865](https://github.com/yschimke/homeassistant-remotecompose/issues/1865)) ([0a097d1](https://github.com/yschimke/homeassistant-remotecompose/commit/0a097d1cde0f44ef29b9f1b5651dbf64c302c70e))
+* **deps:** update dependency ee.schimke.composeai:compose-preview-contracts-bom to v3.48.0 ([#1866](https://github.com/yschimke/homeassistant-remotecompose/issues/1866)) ([5baaa3f](https://github.com/yschimke/homeassistant-remotecompose/commit/5baaa3f482a94291ad0b727ff0b0078bb2bf7b42))
+* **deps:** update dependency ee.schimke.composeai:compose-preview-daemon-bom to v3.30.0 ([#1857](https://github.com/yschimke/homeassistant-remotecompose/issues/1857)) ([82e1a04](https://github.com/yschimke/homeassistant-remotecompose/commit/82e1a0489a4eee461cd797573f92a6a907b29c41))
+* **deps:** update dependency ee.schimke.composeai:compose-preview-daemon-bom to v3.30.2 ([#1887](https://github.com/yschimke/homeassistant-remotecompose/issues/1887)) ([f533d84](https://github.com/yschimke/homeassistant-remotecompose/commit/f533d84e2195b37f2957b3b6dc2eae25cdd83e59))
+* **deps:** update dependency ee.schimke.composeai:compose-preview-ui-builder-bom to v3.162.0 ([#1867](https://github.com/yschimke/homeassistant-remotecompose/issues/1867)) ([67cb24c](https://github.com/yschimke/homeassistant-remotecompose/commit/67cb24c42f6f722b7506e747bacd35c8fe00c144))
+* **deps:** update kotlin to v2.5.0 ([#1864](https://github.com/yschimke/homeassistant-remotecompose/issues/1864)) ([a7cdeb5](https://github.com/yschimke/homeassistant-remotecompose/commit/a7cdeb5c8a098b3827635f9bfc3a04f43fd210c9))
+* **deps:** update ktfmt.gradle to v0.29.0 ([#1837](https://github.com/yschimke/homeassistant-remotecompose/issues/1837)) ([1340d81](https://github.com/yschimke/homeassistant-remotecompose/commit/1340d8104ecd7140414fc5214dcdbdd898f14c3e))
+* **deps:** update ktor to v3.6.2 ([#1812](https://github.com/yschimke/homeassistant-remotecompose/issues/1812)) ([7cc72b8](https://github.com/yschimke/homeassistant-remotecompose/commit/7cc72b8cc0067feda6e7cbce4fcf855c67bd406c))
+* **deps:** update metro to v1.6.1 ([#1870](https://github.com/yschimke/homeassistant-remotecompose/issues/1870)) ([f375074](https://github.com/yschimke/homeassistant-remotecompose/commit/f375074b6387e7b74668d393fef052b518bbbd40))
+* **deps:** update mockserver to v9.4.1 ([#1859](https://github.com/yschimke/homeassistant-remotecompose/issues/1859)) ([0d3555a](https://github.com/yschimke/homeassistant-remotecompose/commit/0d3555a9cda737415c2f0235a164a3ca2a095bc6))
+
 ## [0.1.107](https://github.com/yschimke/homeassistant-remotecompose/compare/v0.1.106...v0.1.107) (2026-11-25)
 
 
