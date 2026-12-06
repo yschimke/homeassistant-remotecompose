@@ -4,8 +4,8 @@ package ee.schimke.terrazzo.tv.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -47,7 +47,7 @@ fun TvKioskCards(
 ) {
   val registry = remember { defaultRegistry() }
   val palette = remember(cardStyle, style) { cardStyle.cardPalette(style, darkTheme = true) }
-  Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+  Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
     KioskCards.forEach { card ->
       // Re-encode cards (the thermostat) refresh by their data signature; binding cards push
       // their new values into the running player.
@@ -55,7 +55,7 @@ fun TvKioskCards(
       CachedCardPreview(
         cacheKey = KioskCardKey(card, style, cardStyle.id, signature),
         profile = androidXExperimentalWrap,
-        modifier = Modifier.width(220.dp).height(132.dp),
+        modifier = Modifier.weight(1f).height(132.dp),
         card = card,
         snapshot = snapshot,
         liveBindings = signature == null,
@@ -64,7 +64,7 @@ fun TvKioskCards(
           ProvideCardStyle(cardStyle, palette, darkTheme = true) {
             // A kiosk is glanced at from across the room: calm, critically damped motion.
             CompositionLocalProvider(LocalRcMotionMode provides RcMotionMode.Ambient) {
-              ProvideCardSizeMode(CardSizeMode.Fixed) {
+              ProvideCardSizeMode(CardSizeMode.Fixed, entityAvailability = true) {
                 RenderChild(card, snapshot, RemoteModifier.fillMaxSize())
               }
             }
