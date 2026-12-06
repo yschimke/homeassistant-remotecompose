@@ -71,13 +71,16 @@ fun TvKioskPreview(
 
   val tiles = if (demoMode) TvDemoData.tiles(nowMs) else PLACEHOLDER_TILES
 
+  val designLabel =
+    if (cardStyle.id == HaUberTheme.Classic.id) style.displayName else cardStyle.displayName
+
   Column(
     modifier =
       modifier
         .fillMaxHeight()
         .clip(RoundedCornerShape(if (shape == null) 24.dp else (shape.cornerDp * 1.5f).dp))
         .background(cs.surfaceContainerLow)
-        .padding(28.dp),
+        .padding(24.dp),
     verticalArrangement = Arrangement.spacedBy(20.dp),
   ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -100,7 +103,7 @@ fun TvKioskPreview(
         }
       }
       Text(
-        text = "Preview · ${style.displayName}" + if (demoMode) " · animated" else "",
+        text = "Preview · $designLabel" + if (demoMode) " · animated" else "",
         style = MaterialTheme.typography.titleSmall,
         color = cs.onSurfaceVariant,
       )
@@ -140,7 +143,7 @@ fun TvKioskPreview(
       }
     }
 
-    SwatchRow()
+    SwatchRow(cs)
   }
 }
 
@@ -169,6 +172,10 @@ private fun ColorScheme.withCardStyle(style: HaUberTheme): ColorScheme {
   if (style.id == HaUberTheme.Classic.id) return this
   val p = style.palette(darkTheme = true)
   return copy(
+    primary = p.linkText,
+    secondary = p.placeholderAccent,
+    surface = p.cardBackground,
+    outline = p.divider,
     surfaceContainerLow = p.dashboardBackground,
     surfaceContainerHigh = p.cardBackground,
     onSurface = p.primaryText,
@@ -184,8 +191,7 @@ private fun ColorScheme.withCardStyle(style: HaUberTheme): ColorScheme {
 }
 
 @Composable
-private fun SwatchRow() {
-  val cs = MaterialTheme.colorScheme
+private fun SwatchRow(cs: ColorScheme) {
   val swatches =
     listOf(
       "primary" to cs.primary,

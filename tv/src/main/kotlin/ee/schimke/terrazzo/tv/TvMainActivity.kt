@@ -65,12 +65,12 @@ private fun TvApp() {
       modifier =
         Modifier.fillMaxSize()
           .background(colors.background)
-          .padding(horizontal = 48.dp, vertical = 36.dp),
-      horizontalArrangement = Arrangement.spacedBy(32.dp),
+          .padding(horizontal = 40.dp, vertical = 32.dp),
+      horizontalArrangement = Arrangement.spacedBy(24.dp),
     ) {
       Column(
-        modifier = Modifier.width(360.dp).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
+        modifier = Modifier.width(300.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
       ) {
         ReportFeedbackButton(
           version =

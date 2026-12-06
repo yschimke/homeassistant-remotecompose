@@ -6,7 +6,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -54,6 +56,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ee.schimke.ha.rc.components.HaAction
 import kotlin.math.roundToInt
@@ -239,12 +242,19 @@ private fun ButtonsRow(
       dismissButton = { TextButton(onClick = { confirming = null }) { Text("Cancel") } },
     )
   }
-  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+  val compact = control.buttons.size >= 3
+  Row(
+    Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
+  ) {
     control.buttons.forEach { button ->
       FilledTonalButton(
         onClick = { if (button.confirm != null) confirming = button else onAction(button.action) },
         enabled = enabled,
         shape = RoundedCornerShape(skin.controlCorner),
+        contentPadding =
+          if (compact) PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+          else PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         modifier = Modifier.weight(1f),
       ) {
         Icon(
@@ -253,8 +263,13 @@ private fun ButtonsRow(
           modifier = Modifier.size(18.dp),
           tint = if (button.active) MaterialTheme.colorScheme.primary else Color.Unspecified,
         )
-        Spacer8()
-        Text(skin.label(button.label), maxLines = 1)
+        Spacer(Modifier.width(if (compact) 4.dp else 8.dp))
+        Text(
+          skin.label(button.label),
+          maxLines = 1,
+          softWrap = false,
+          overflow = TextOverflow.Ellipsis,
+        )
       }
     }
   }

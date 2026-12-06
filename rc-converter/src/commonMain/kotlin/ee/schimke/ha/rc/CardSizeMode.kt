@@ -50,15 +50,19 @@ val LocalCardSizeMode = staticCompositionLocalOf { CardSizeMode.Wrap }
 /**
  * Wrap [content] so converters inside it observe [mode] via [LocalCardSizeMode]. Phone widget /
  * wear widget capture sites pass [CardSizeMode.Fixed]; the dashboard inherits the
- * [CardSizeMode.Wrap] default and doesn't need to provide. Fixed mode also turns off the entity
- * availability look ([ee.schimke.ha.rc.components.LocalEntityAvailability]).
+ * [CardSizeMode.Wrap] default and doesn't need to provide. [entityAvailability] defaults to false
+ * in [CardSizeMode.Fixed] because widget captures never receive live bindings; in-app fixed-size
+ * hosts that push live bindings (such as the TV kiosk) pass `entityAvailability = true`.
  */
 @Composable
-fun ProvideCardSizeMode(mode: CardSizeMode, content: @Composable () -> Unit) {
+fun ProvideCardSizeMode(
+  mode: CardSizeMode,
+  entityAvailability: Boolean = (mode == CardSizeMode.Wrap),
+  content: @Composable () -> Unit,
+) {
   CompositionLocalProvider(
     LocalCardSizeMode provides mode,
-    // Widget captures never receive bindings; see LocalEntityAvailability.
-    ee.schimke.ha.rc.components.LocalEntityAvailability provides (mode == CardSizeMode.Wrap),
+    ee.schimke.ha.rc.components.LocalEntityAvailability provides entityAvailability,
     content = content,
   )
 }

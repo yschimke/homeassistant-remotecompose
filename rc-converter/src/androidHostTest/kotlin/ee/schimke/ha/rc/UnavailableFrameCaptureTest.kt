@@ -188,4 +188,59 @@ class UnavailableFrameCaptureTest {
     compose.waitForIdle()
     assertEquals(1, compose.onAllNodesWithText("----").fetchSemanticsNodes().size)
   }
+
+  /**
+   * Live fixed-size hosts (such as the TV kiosk) opt into `entityAvailability = true` on
+   * [ProvideCardSizeMode] so a card first captured while unavailable clears its stamp when the
+   * entity recovers over live bindings without re-encoding.
+   */
+  @Test
+  fun fixedCardWithLiveEntityAvailabilityClearsLabelWhenEntityRecovers() {
+    val registry = defaultRegistry()
+    val tile = card("tile", "light.porch")
+    val unavailableSnap =
+      HaSnapshot(
+        states =
+          mapOf("light.porch" to entity("light.porch", "unavailable", "friendly_name" to "Porch")),
+      )
+    val availableSnap =
+      HaSnapshot(
+        states = mapOf("light.porch" to entity("light.porch", "on", "friendly_name" to "Porch")),
+      )
+    val current = androidx.compose.runtime.mutableStateOf(unavailableSnap)
+    compose.setContent {
+      val snap = current.value
+      Box(Modifier.width(240.dp)) {
+        CachedCardPreview(
+          cacheKey = "fixed-live-availability",
+          profile = androidXExperimentalWrap,
+          card = tile,
+          snapshot = snap,
+          liveBindings = true,
+        ) {
+          ProvideCardRegistry(registry) {
+            ProvideHaUberTheme(HaUberTheme.Lcd, false) {
+              ProvideCardSizeMode(CardSizeMode.Fixed, entityAvailability = true) {
+                RenderChild(tile, snap, RemoteModifier.fillMaxWidth())
+              }
+            }
+          }
+        }
+      }
+    }
+    compose.waitForIdle()
+    assertEquals(
+      1,
+      compose.onAllNodesWithText("----").fetchSemanticsNodes().size,
+      "unavailable entity shows the theme's unavailable stamp",
+    )
+
+    current.value = availableSnap
+    compose.waitForIdle()
+    assertEquals(
+      0,
+      compose.onAllNodesWithText("----").fetchSemanticsNodes().size,
+      "live availability update clears the unavailable stamp without re-encoding",
+    )
+  }
 }
