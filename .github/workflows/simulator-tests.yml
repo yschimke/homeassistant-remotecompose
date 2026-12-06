@@ -58,7 +58,7 @@ jobs:
     name: Zero-tap restore (simulator, real Home Assistant)
     needs: changes
     if: ${{ needs.changes.outputs.simulator == 'true' }}
-    uses: yschimke/android-simulator/.github/workflows/simulator-tests.yml@v0.33.0
+    uses: yschimke/android-simulator/.github/workflows/simulator-tests.yml@v0.34.0
     # Only the read-only BuildFetch cache token is exported (secret-env); this workflow never runs
     # on a push, so it never writes the remote cache.
     secrets: inherit
