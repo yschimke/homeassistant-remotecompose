@@ -385,6 +385,13 @@ jobs:
           HARC_KEY_PASSWORD: ${{ secrets.HARC_KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease :wear:assembleRelease --stacktrace
 
+      # The TV, glasses and Quest apps have no release signing config yet, so their debug builds
+      # ship, named -debug: what sim.coo.ee's ha-rc apps run on those form factors.
+      # Not built by CI elsewhere yet: a failure here leaves those assets out, never the release.
+      - name: Assemble TV, glasses and Quest debug APKs
+        continue-on-error: true
+        run: ./gradlew :tv:assembleDebug :glasses:assembleDebug :quest:assembleDebug --stacktrace
+
       - name: Assemble release bundle (Play)
         if: env.HAS_SIGNING_KEYSTORE == 'true'
         env:
@@ -492,6 +499,11 @@ jobs:
           done
           for f in wear/build/outputs/bundle/release/*.aab; do
             cp "$f" "_release/harc-wear-${version}.aab"
+          done
+          for m in tv glasses quest; do
+            for f in "${m}"/build/outputs/apk/debug/"${m}"-debug.apk; do
+              cp "$f" "_release/harc-${m}-debug-${version}.apk"
+            done
           done
           cp _release-ios/* _release/
           ls -la _release/
