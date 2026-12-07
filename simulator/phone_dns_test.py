@@ -4,7 +4,7 @@ A watch on Bluetooth reaches the internet through its phone, but resolves names 
 which doesn't know the home network's: `http://homeassistant.local:8123`. The watch asks the phone
 (`/wear/dns-lookup/v1`), which, on the home network, does. The simulator plays it realistically:
 `homeassistant.local` is a home network name (`lanHosts`), resolvable on the phone's Wi-Fi and not
-on a watch's Bluetooth.
+on a watch's Bluetooth. Skipped on an android-simulator without home network names.
 
 The control channel plays the watch (`--data-layer agent`): it connects, finds the phone advertising
 `terrazzo_phone_dns`, and sends the request a watch sends. The app is the debug APK as it ships;
@@ -33,7 +33,7 @@ OUT = Path(os.environ.get("HARC_SIMULATOR_OUT", Path(__file__).resolve().parent 
 DNS_LOOKUP = "/wear/dns-lookup/v1"
 CAPABILITY = "terrazzo_phone_dns"
 HOME_ADDRESS = "192.168.1.40"
-LAN = {"network": {"lanHosts": {"homeassistant.local": HOME_ADDRESS}}}
+LAN_HOSTS = {"homeassistant.local": HOME_ADDRESS}
 
 
 def lookup_request(hostname: str) -> str:
@@ -64,9 +64,14 @@ class PhoneDnsTest(unittest.TestCase):
         cls.sim = Simulator(
             [str(APK)],
             args=["--data-layer", "agent"],
-            state=[LAN],
             log=str(OUT / "phone-dns-simulator.log"),
         )
+        cls.sim.wait_ready()
+        if "lan" not in cls.sim.cmd("network"):
+            # An android-simulator without the home network (lanHosts): nothing to test against.
+            cls.sim.close()
+            raise unittest.SkipTest("this android-simulator has no home network names (lanHosts)")
+        cls.sim.cmd("network", lanHosts=LAN_HOSTS)
         cls.sim.cmd("dataLayer", action="connect", node="watch-agent", name="Pixel Watch 3")
 
     @classmethod
@@ -75,14 +80,17 @@ class PhoneDnsTest(unittest.TestCase):
 
     def ask(self, hostname: str) -> list[str]:
         mark = self.sim.mark()
-        self.sim.cmd(
+        sent = self.sim.cmd(
             "dataLayer", action="request", node="watch-agent", path=DNS_LOOKUP,
             data=lookup_request(hostname),
         )
         response = self.sim.wait_event(
-            lambda e: e.get("event") == "datalayer" and e.get("type") == "response",
+            lambda e: e.get("event") == "datalayer"
+            and e.get("type") == "response"
+            and e.get("requestId") == sent["requestId"],
             since=mark, timeout=30,
         )
+        self.assertNotIn("error", response, f"the phone failed the lookup: {response}")
         return answer_addresses(response.get("data"))
 
     def test_the_phone_advertises_it_and_resolves_the_home_networks_names(self) -> None:

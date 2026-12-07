@@ -116,7 +116,9 @@ class WearPhoneDns(
     private fun literalAddress(hostname: String, literal: String): InetAddress? {
       if (!IP_LITERAL.matches(literal)) return null
       // A literal is parsed, never looked up.
-      return runCatching { InetAddress.getByAddress(hostname, InetAddress.getByName(literal).address) }
+      return runCatching {
+        InetAddress.getByAddress(hostname, InetAddress.getByName(literal).address)
+      }
         .getOrNull()
     }
 

@@ -12,12 +12,16 @@ import kotlin.test.assertSame
 import okhttp3.Dns
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** The watch's DNS: its own, then its phone's ([WearPhoneDns]). */
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class WearPhoneDnsTest {
-  private val ha = InetAddress.getByAddress("homeassistant.local", byteArrayOf(192.toByte(), 168.toByte(), 1, 40))
-  private val public = InetAddress.getByAddress("example.com", byteArrayOf(93, 184.toByte(), 215.toByte(), 14))
+  private val ha =
+    InetAddress.getByAddress("homeassistant.local", byteArrayOf(192.toByte(), 168.toByte(), 1, 40))
+  private val public =
+    InetAddress.getByAddress("example.com", byteArrayOf(93, 184.toByte(), 215.toByte(), 14))
 
   /** Resolves only public names, as a watch's DNS over Bluetooth does. */
   private val watchDns =
@@ -30,7 +34,14 @@ class WearPhoneDnsTest {
   @Test
   fun aNameTheWatchResolvesNeverAsksThePhone() {
     val asked = mutableListOf<String>()
-    val dns = WearPhoneDns(askPhone = { asked += it; listOf(ha) }, system = watchDns)
+    val dns =
+      WearPhoneDns(
+        askPhone = {
+          asked += it
+          listOf(ha)
+        },
+        system = watchDns,
+      )
     assertEquals(listOf(public), dns.lookup("example.com"))
     assertEquals(emptyList(), asked)
   }
@@ -40,7 +51,14 @@ class WearPhoneDnsTest {
     var nowMs = 0L
     val asked = mutableListOf<String>()
     val dns =
-      WearPhoneDns(askPhone = { asked += it; listOf(ha) }, system = watchDns, now = { nowMs })
+      WearPhoneDns(
+        askPhone = {
+          asked += it
+          listOf(ha)
+        },
+        system = watchDns,
+        now = { nowMs },
+      )
     assertEquals(listOf(ha), dns.lookup("homeassistant.local"))
     nowMs += WearPhoneDns.CACHE_MS - 1
     assertEquals(listOf(ha), dns.lookup("HomeAssistant.local"))
@@ -53,7 +71,14 @@ class WearPhoneDnsTest {
   @Test
   fun aNameNeitherResolvesFailsWithTheWatchsOwnErrorAndIsNotAskedAgainAtOnce() {
     var asked = 0
-    val dns = WearPhoneDns(askPhone = { asked++; null }, system = watchDns)
+    val dns =
+      WearPhoneDns(
+        askPhone = {
+          asked++
+          null
+        },
+        system = watchDns,
+      )
     val first = assertFailsWith<UnknownHostException> { dns.lookup("nas.lan") }
     assertEquals("Unable to resolve host \"nas.lan\"", first.message)
     assertFailsWith<UnknownHostException> { dns.lookup("nas.lan") }
@@ -95,7 +120,10 @@ class WearPhoneDnsTest {
         encodeProto(WearDnsAnswer(listOf("192.168.1.40", "fd00::40", "not-an-address"))),
       )!!
     assertEquals(listOf("192.168.1.40", "fd00:0:0:0:0:0:0:40"), addresses.map { it.hostAddress })
-    assertEquals(listOf("homeassistant.local", "homeassistant.local"), addresses.map { it.hostName })
+    assertEquals(
+      listOf("homeassistant.local", "homeassistant.local"),
+      addresses.map { it.hostName },
+    )
     assertNull(WearPhoneDns.decodeAnswer("nas.lan", encodeProto(WearDnsAnswer())))
   }
 }

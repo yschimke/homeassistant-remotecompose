@@ -19,8 +19,8 @@ import okhttp3.OkHttpClient
 object SharedOkHttpClient {
   /**
    * How [client] resolves names: the system's, unless the platform replaces it (a watch asks its
-   * phone for the home network's names, `WearPhoneDns`). Read on each lookup, so it may be set after
-   * [client] is built.
+   * phone for the home network's names, `WearPhoneDns`). Read on each lookup, so it may be set
+   * after [client] is built.
    */
   @Volatile var dns: Dns = Dns.SYSTEM
 
@@ -29,7 +29,7 @@ object SharedOkHttpClient {
       .dns(
         object : Dns {
           override fun lookup(hostname: String) = dns.lookup(hostname)
-        }
+        },
       )
       .hostnameVerifier(ForbiddenCertificatesHostnameVerifier())
       .pingInterval(30, TimeUnit.SECONDS)

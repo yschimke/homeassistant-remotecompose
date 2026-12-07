@@ -290,8 +290,8 @@ enum class SlotSizePref(val wireValue: Int) {
 /**
  * Wear → phone over `MessageClient.sendRequest` at [WearSyncPaths.DNS_LOOKUP_REQUEST]: resolve
  * [hostname] with the phone's DNS. A watch on Bluetooth reaches the internet through its phone but
- * resolves names with its own DNS, which doesn't know the home network's (`homeassistant.local`,
- * a router's `*.lan`, a VPN's split DNS); the phone, on that network, does.
+ * resolves names with its own DNS, which doesn't know the home network's (`homeassistant.local`, a
+ * router's `*.lan`, a VPN's split DNS); the phone, on that network, does.
  */
 @Serializable data class WearDnsLookup(val hostname: String = "")
 

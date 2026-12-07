@@ -4,12 +4,12 @@ import android.app.Application
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import ee.schimke.ha.client.SharedOkHttpClient
 import ee.schimke.ha.rc.CardDesignLibrary
 import ee.schimke.ha.rc.CardMemory
 import ee.schimke.ha.rc.FileLocalDesignStore
 import ee.schimke.ha.rc.components.LauncherIcons
 import ee.schimke.ha.rc.components.ThemeStyle
-import ee.schimke.ha.client.SharedOkHttpClient
 import ee.schimke.terrazzo.wear.sync.WearOfflineStore
 import ee.schimke.terrazzo.wear.sync.WearPhoneDns
 import ee.schimke.terrazzo.wear.ui.observeWearSystemColors
