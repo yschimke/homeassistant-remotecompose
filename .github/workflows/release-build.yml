@@ -500,10 +500,14 @@ jobs:
           for f in wear/build/outputs/bundle/release/*.aab; do
             cp "$f" "_release/harc-wear-${version}.aab"
           done
+          # Optional: the assemble step may have left any of these out.
           for m in tv glasses quest; do
-            for f in "${m}"/build/outputs/apk/debug/"${m}"-debug.apk; do
+            f="${m}/build/outputs/apk/debug/${m}-debug.apk"
+            if [ -f "$f" ]; then
               cp "$f" "_release/harc-${m}-debug-${version}.apk"
-            done
+            else
+              echo "::warning::no ${m} debug APK; leaving it out of this release"
+            fi
           done
           cp _release-ios/* _release/
           ls -la _release/
