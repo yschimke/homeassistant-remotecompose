@@ -19,6 +19,7 @@ it ships, with no simulator checks in it.
 | `client_id_mirror.py` | Opt-in, for sandboxes only: serves the app's `client_id` page to an instance with no route to github.io |
 | `terrazzo.py` | The app's own steps on the simulator's Python client: launch, connect, sign in |
 | `zero_tap_restore_test.py` | Zero-tap sign-in restoration (#1595, #1636): a new phone signs in with no taps; a reinstall does not |
+| `phone_dns_test.py` | The phone resolving home network names for its watch (`PhoneDnsService`): no Home Assistant needed; the control channel plays the watch. Skipped on an android-simulator without home network names (`lanHosts`) |
 
 ## Running
 

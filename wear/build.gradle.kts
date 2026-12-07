@@ -198,6 +198,8 @@ dependencies {
   implementation(project(":ha-model"))
   // Reads the cards' values from Home Assistant when the phone has none to send.
   implementation(project(":ha-client"))
+  // WearPhoneDns: the shared client's Dns, which asks the phone for the home network's names.
+  implementation(libs.okhttp)
 
   implementation(platform(libs.compose.bom))
   implementation(libs.compose.ui)

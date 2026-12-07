@@ -4,12 +4,14 @@ import android.app.Application
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import ee.schimke.ha.client.SharedOkHttpClient
 import ee.schimke.ha.rc.CardDesignLibrary
 import ee.schimke.ha.rc.CardMemory
 import ee.schimke.ha.rc.FileLocalDesignStore
 import ee.schimke.ha.rc.components.LauncherIcons
 import ee.schimke.ha.rc.components.ThemeStyle
 import ee.schimke.terrazzo.wear.sync.WearOfflineStore
+import ee.schimke.terrazzo.wear.sync.WearPhoneDns
 import ee.schimke.terrazzo.wear.ui.observeWearSystemColors
 import ee.schimke.terrazzo.wear.ui.wearCardLook
 import ee.schimke.terrazzo.wear.widget.WearNeutralTemplateStore
@@ -31,6 +33,8 @@ import kotlinx.coroutines.launch
 class TerrazzoWearApplication : Application() {
   override fun onCreate() {
     super.onCreate()
+    // Over Bluetooth the watch's own DNS can't resolve the home network's names: ask the phone.
+    SharedOkHttpClient.dns = WearPhoneDns(this)
     CardMemory.install(this, release = ::releaseWidgetTemplates)
     FileLocalDesignStore.of(applicationContext).also { store ->
       CardDesignLibrary.store = store

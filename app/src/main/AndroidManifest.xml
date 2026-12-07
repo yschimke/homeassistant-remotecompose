@@ -419,6 +419,21 @@
         </service>
 
         <!--
+          Resolves names for the watch with the phone's DNS: the home network's names
+          (homeassistant.local) a watch on Bluetooth can't resolve itself. Advertised as the
+          `terrazzo_phone_dns` capability (res/values/wear.xml).
+        -->
+        <service
+            android:name=".wearsync.PhoneDnsService"
+            android:exported="true"
+            tools:ignore="Instantiatable">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.REQUEST_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:path="/wear/dns-lookup/v1" />
+            </intent-filter>
+        </service>
+
+        <!--
           AppFunctions (Android 16+): the Home Assistant functions an on-device agent with
           EXECUTE_APP_FUNCTIONS may call. The compiler generates both the service class and the
           function XML asset from assistant/TerrazzoAppFunctions.kt; every function starts
