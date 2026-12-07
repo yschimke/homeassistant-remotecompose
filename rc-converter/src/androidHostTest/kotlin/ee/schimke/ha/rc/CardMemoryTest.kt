@@ -50,6 +50,23 @@ class CardMemoryTest {
   }
 
   @Test
+  fun runningLowShrinksDocumentCacheAndRunningCriticalEmptiesIt() {
+    defaultCardDocumentCache.clear()
+    val count = CardMemory.HIDDEN_DOCUMENTS + 10
+    repeat(count) { defaultCardDocumentCache.put("run-$it", document(it)) }
+
+    assertFalse(CardMemory.trim(ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE))
+    assertEquals(count, (0 until count).count { defaultCardDocumentCache.get("run-$it") != null })
+
+    assertFalse(CardMemory.trim(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW))
+    val kept = (0 until count).count { defaultCardDocumentCache.get("run-$it") != null }
+    assertEquals(CardMemory.HIDDEN_DOCUMENTS, kept)
+
+    assertTrue(CardMemory.trim(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL))
+    assertTrue((0 until count).none { defaultCardDocumentCache.get("run-$it") != null })
+  }
+
+  @Test
   fun aTrimReportsHowManyOfThePreviousTrimsDocumentsCameBack() {
     val cache = InMemoryCardDocumentCache(maxEntries = 16)
     repeat(10) { cache.put(it, document(it)) }

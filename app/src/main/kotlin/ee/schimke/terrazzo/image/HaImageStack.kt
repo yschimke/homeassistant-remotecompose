@@ -129,11 +129,7 @@ class HaImageStack(
       .build()
   }
 
-  /**
-   * The shared Coil loader. Lazy so a process that never renders an image (background services,
-   * tests) doesn't pay the OkHttp / disk cache construction cost.
-   */
-  val imageLoader: ImageLoader by lazy {
+  private val imageLoaderLazy = lazy {
     val client = httpClient
     Log.d(
       TAG,
@@ -163,12 +159,29 @@ class HaImageStack(
   }
 
   /**
+   * The shared Coil loader. Lazy so a process that never renders an image (background services,
+   * tests) doesn't pay the OkHttp / disk cache construction cost.
+   */
+  val imageLoader: ImageLoader by imageLoaderLazy
+
+  /**
+   * Drops decoded bitmaps from Coil's memory cache without constructing [imageLoader] if this
+   * process has never loaded a picture. Safe to call on UI stop or memory-trim callbacks while
+   * keeping the on-disk cache intact.
+   */
+  fun clearMemoryCache() {
+    if (imageLoaderLazy.isInitialized()) {
+      imageLoaderLazy.value.memoryCache?.clear()
+    }
+  }
+
+  /**
    * Forgets every picture, in memory and on disk: sign-out calls it so the next account on the
    * device can't see the last one's camera frames and people. The disk cache is in app storage that
    * only this clears.
    */
   suspend fun clearCaches() {
-    imageLoader.memoryCache?.clear()
+    clearMemoryCache()
     withContext(Dispatchers.IO) { diskCache.clear() }
   }
 
