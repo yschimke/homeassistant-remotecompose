@@ -33,6 +33,8 @@ import kotlinx.serialization.Serializable
  *     - `/wear/access/request` — [WearAccessRequest] (wear → phone: "I have no token")
  *     - `/wear/access` — [WearAccess] (phone → wear: the watch's own token)
  *     - `/wear/notification-tap/v1` — [WearNotificationTap] (wear → phone: a notification button)
+ *     - `/wear/dns-lookup/v1` — [WearDnsLookup] request, [WearDnsAnswer] response (wear → phone:
+ *       resolve a name the watch's own DNS can't)
  */
 
 /** Wear-side settings written by the phone. Drives demo badge and routing. */
@@ -286,6 +288,20 @@ enum class SlotSizePref(val wireValue: Int) {
 @Serializable data class WearAccessRequest(val sentAtMs: Long = 0L)
 
 /**
+ * Wear → phone over `MessageClient.sendRequest` at [WearSyncPaths.DNS_LOOKUP_REQUEST]: resolve
+ * [hostname] with the phone's DNS. A watch on Bluetooth reaches the internet through its phone but
+ * resolves names with its own DNS, which doesn't know the home network's (`homeassistant.local`,
+ * a router's `*.lan`, a VPN's split DNS); the phone, on that network, does.
+ */
+@Serializable data class WearDnsLookup(val hostname: String = "")
+
+/**
+ * Phone → wear, the answer to a [WearDnsLookup]: the addresses the phone resolved its name to, as
+ * IP literals; none when it couldn't resolve it either.
+ */
+@Serializable data class WearDnsAnswer(val addresses: List<String> = emptyList())
+
+/**
  * Phone → wear over MessageClient, never a DataItem, so it isn't kept in the Data Layer: a
  * long-lived access token the phone made for this watch alone, named for it in the user's Home
  * Assistant profile, so the watch can read its cards' values itself when the phone has none to
@@ -378,6 +394,15 @@ object WearSyncPaths {
   const val STREAM_MESSAGE: String = "/wear/stream"
   const val ACCESS_REQUEST_MESSAGE: String = "/wear/access/request"
   const val ACCESS_MESSAGE: String = "/wear/access"
+
+  /** [WearDnsLookup] request, [WearDnsAnswer] response: see [PHONE_DNS_CAPABILITY]. */
+  const val DNS_LOOKUP_REQUEST: String = "/wear/dns-lookup/v1"
+
+  /**
+   * The capability a phone that answers [DNS_LOOKUP_REQUEST] advertises (`app`'s
+   * `android_wear_capabilities`).
+   */
+  const val PHONE_DNS_CAPABILITY: String = "terrazzo_phone_dns"
 
   /**
    * A tap on a watch card: `{id, card, action}`, the card's `rawJson` as the phone sent it and the

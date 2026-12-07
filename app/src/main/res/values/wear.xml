@@ -3,8 +3,10 @@
     <!--
       Capabilities this phone advertises on the Wearable Data Layer. Horologist's DataLayerAppHelper
       looks for `data_layer_app_helper_device_phone` to tell a watch the companion app is installed.
+      `terrazzo_phone_dns` says it answers the watch's DNS lookups (PhoneDnsService).
     -->
     <string-array name="android_wear_capabilities" translatable="false" tools:ignore="UnusedResources">
         <item>data_layer_app_helper_device_phone</item>
+        <item>terrazzo_phone_dns</item>
     </string-array>
 </resources>

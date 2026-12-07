@@ -4,6 +4,7 @@ import ee.schimke.ha.client.tls.ForbiddenCertificatesHostnameVerifier
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.okhttp.OkHttp
 import java.util.concurrent.TimeUnit
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 
 /**
@@ -16,8 +17,20 @@ import okhttp3.OkHttpClient
  * certificates.
  */
 object SharedOkHttpClient {
+  /**
+   * How [client] resolves names: the system's, unless the platform replaces it (a watch asks its
+   * phone for the home network's names, `WearPhoneDns`). Read on each lookup, so it may be set after
+   * [client] is built.
+   */
+  @Volatile var dns: Dns = Dns.SYSTEM
+
   val client: OkHttpClient by lazy {
     OkHttpClient.Builder()
+      .dns(
+        object : Dns {
+          override fun lookup(hostname: String) = dns.lookup(hostname)
+        }
+      )
       .hostnameVerifier(ForbiddenCertificatesHostnameVerifier())
       .pingInterval(30, TimeUnit.SECONDS)
       .build()

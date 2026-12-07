@@ -244,6 +244,17 @@ message WearAccessRequest {
     int64 sent_at_ms = 1;
 }
 
+// Wear → phone as a MessageClient request at /wear/dns-lookup/v1: resolve a name with the phone's
+// DNS, which knows the home network's names the watch's own (over Bluetooth) doesn't.
+message WearDnsLookup {
+    string hostname = 1;
+}
+
+// Phone → wear, the request's response: the addresses as IP literals; none when unresolved.
+message WearDnsAnswer {
+    repeated string addresses = 1;
+}
+
 // Phone → wear over MessageClient at /wear/access (never a DataItem): a long-lived access token
 // made for this watch alone, so it can read its cards' values when the phone has none to send.
 message WearAccess {
