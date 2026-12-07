@@ -7,6 +7,7 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
 import android.appwidget.AppWidgetManager
+import android.content.ComponentCallbacks2
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -19,7 +20,11 @@ import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import ee.schimke.ha.model.CardConfig
+import ee.schimke.ha.rc.CardMemory
 import ee.schimke.ha.rc.captureCardDocument
 import ee.schimke.ha.rc.cardHeightDp
 import ee.schimke.ha.rc.cards.defaultRegistry
@@ -62,6 +67,20 @@ class MonitoringService : Service() {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
   private var loopJob: Job? = null
 
+  // Android does not dispatch TRIM_MEMORY_UI_HIDDEN while a foreground service keeps the process
+  // elevated; shrink card caches explicitly when the UI leaves the screen during monitoring.
+  private val uiStopObserver =
+    object : DefaultLifecycleObserver {
+      override fun onStop(owner: LifecycleOwner) {
+        CardMemory.trim(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+      }
+    }
+
+  override fun onCreate() {
+    super.onCreate()
+    ProcessLifecycleOwner.get().lifecycle.addObserver(uiStopObserver)
+  }
+
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -88,6 +107,7 @@ class MonitoringService : Service() {
   }
 
   override fun onDestroy() {
+    ProcessLifecycleOwner.get().lifecycle.removeObserver(uiStopObserver)
     scope.cancel()
     super.onDestroy()
   }
