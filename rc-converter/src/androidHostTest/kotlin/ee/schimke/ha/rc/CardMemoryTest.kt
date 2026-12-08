@@ -118,4 +118,80 @@ class CardMemoryTest {
       CardMemory.onDocumentTrim = null
     }
   }
+
+  @Test
+  fun overBudgetBackoffEmitsFirstImmediatelyThenBacksOffWithWindowCountsAndResets() {
+    val mb = 1024L * 1024L
+    val backoff =
+      OverBudgetBackoff(
+        initialBackoffMs = 60_000L,
+        maxBackoffMs = 240_000L,
+        resetAfterMs = 600_000L,
+      )
+
+    // First hit emits immediately with count=1 and windowSeconds=0.
+    val first = backoff.onHit(nowMs = 1_000L, usageBytes = 130 * mb, budgetBytes = 128 * mb)
+    assertEquals(
+      OverBudgetReport(
+        count = 1,
+        usageBytes = 130 * mb,
+        peakUsageBytes = 130 * mb,
+        budgetBytes = 128 * mb,
+        windowSeconds = 0L,
+      ),
+      first,
+    )
+    assertEquals(0L, backoff.flushDelayMs(1_000L))
+
+    // Hits inside the 60s window are suppressed and counted with peak usage tracked.
+    assertNull(backoff.onHit(nowMs = 11_000L, usageBytes = 140 * mb, budgetBytes = 128 * mb))
+    assertEquals(50_000L, backoff.flushDelayMs(11_000L))
+    assertNull(backoff.onHit(nowMs = 25_000L, usageBytes = 155 * mb, budgetBytes = 128 * mb))
+    assertNull(backoff.onHit(nowMs = 40_000L, usageBytes = 135 * mb, budgetBytes = 128 * mb))
+
+    // Window expiry flushes the 3 accumulated hits and doubles backoff to 120s.
+    val flushed = backoff.flush(nowMs = 61_000L)
+    assertEquals(
+      OverBudgetReport(
+        count = 3,
+        usageBytes = 135 * mb,
+        peakUsageBytes = 155 * mb,
+        budgetBytes = 128 * mb,
+        windowSeconds = 60L,
+      ),
+      flushed,
+    )
+    assertNull(backoff.flush(nowMs = 61_000L))
+
+    // Next hit within the doubled 120s window is suppressed until t = 181_000L.
+    assertNull(backoff.onHit(nowMs = 101_000L, usageBytes = 142 * mb, budgetBytes = 128 * mb))
+    assertEquals(80_000L, backoff.flushDelayMs(101_000L))
+
+    // A hit after the 120s window emits pending + current and doubles backoff to 240s (cap).
+    val nextWindow = backoff.onHit(nowMs = 181_000L, usageBytes = 150 * mb, budgetBytes = 128 * mb)
+    assertEquals(
+      OverBudgetReport(
+        count = 2,
+        usageBytes = 150 * mb,
+        peakUsageBytes = 150 * mb,
+        budgetBytes = 128 * mb,
+        windowSeconds = 120L,
+      ),
+      nextWindow,
+    )
+
+    // Backoff caps at maxBackoffMs (240s).
+    assertNull(backoff.onHit(nowMs = 200_000L, usageBytes = 145 * mb, budgetBytes = 128 * mb))
+    assertNotNull(backoff.flush(nowMs = 421_000L))
+    assertNull(backoff.onHit(nowMs = 422_000L, usageBytes = 145 * mb, budgetBytes = 128 * mb))
+    assertEquals(239_000L, backoff.flushDelayMs(422_000L))
+    assertNotNull(backoff.flush(nowMs = 661_000L))
+
+    // After >= 10 minutes of quiet (lastHitMs = 422_000L), next hit starts a fresh burst (60s).
+    val fresh = backoff.onHit(nowMs = 1_100_000L, usageBytes = 132 * mb, budgetBytes = 128 * mb)
+    assertEquals(1, fresh?.count)
+    assertEquals(0L, fresh?.windowSeconds)
+    assertNull(backoff.onHit(nowMs = 1_110_000L, usageBytes = 134 * mb, budgetBytes = 128 * mb))
+    assertEquals(50_000L, backoff.flushDelayMs(1_110_000L))
+  }
 }
