@@ -56,25 +56,37 @@ internal class OverBudgetBackoff(
   private var lastBudgetBytes: Long = -1L
 
   /**
-   * Records a hit at [nowMs]. Returns a report to emit immediately when outside the active backoff
-   * window, or `null` when accumulated into the current window.
+   * Records a hit at [nowMs]. Returns reports to emit immediately (empty when accumulated into the
+   * current backoff window, one for a normal emit, or two when a quiet period ended a prior window
+   * that still had pending hits and started a fresh burst).
    */
-  fun onHit(nowMs: Long, usageBytes: Long, budgetBytes: Long): OverBudgetReport? {
-    val firstOrQuiet =
-      lastEmitMs == UNSET || (pendingCount == 0 && nowMs - lastHitMs >= resetAfterMs)
-    if (firstOrQuiet) {
+  fun onHit(nowMs: Long, usageBytes: Long, budgetBytes: Long): List<OverBudgetReport> {
+    if (lastEmitMs == UNSET || nowMs - lastHitMs >= resetAfterMs) {
+      val reports = ArrayList<OverBudgetReport>(2)
+      if (pendingCount > 0 && lastEmitMs != UNSET) {
+        reports +=
+          OverBudgetReport(
+            count = pendingCount,
+            usageBytes = lastUsageBytes,
+            peakUsageBytes = pendingPeakUsageBytes,
+            budgetBytes = lastBudgetBytes,
+            windowSeconds = (nowMs - lastEmitMs).coerceAtLeast(0L) / 1000L,
+          )
+      }
       lastEmitMs = nowMs
       lastHitMs = nowMs
       currentBackoffMs = initialBackoffMs
       pendingCount = 0
       pendingPeakUsageBytes = -1L
-      return OverBudgetReport(
-        count = 1,
-        usageBytes = usageBytes,
-        peakUsageBytes = usageBytes,
-        budgetBytes = budgetBytes,
-        windowSeconds = 0L,
-      )
+      reports +=
+        OverBudgetReport(
+          count = 1,
+          usageBytes = usageBytes,
+          peakUsageBytes = usageBytes,
+          budgetBytes = budgetBytes,
+          windowSeconds = 0L,
+        )
+      return reports
     }
 
     val elapsedSinceEmit = (nowMs - lastEmitMs).coerceAtLeast(0L)
@@ -84,10 +96,9 @@ internal class OverBudgetBackoff(
       lastUsageBytes = usageBytes
       lastBudgetBytes = budgetBytes
       lastHitMs = nowMs
-      return null
+      return emptyList()
     }
 
-    val quietBeforeThisHit = nowMs - lastHitMs >= resetAfterMs
     val report =
       OverBudgetReport(
         count = pendingCount + 1,
@@ -100,10 +111,8 @@ internal class OverBudgetBackoff(
     lastHitMs = nowMs
     pendingCount = 0
     pendingPeakUsageBytes = -1L
-    currentBackoffMs =
-      if (quietBeforeThisHit) initialBackoffMs
-      else (currentBackoffMs * 2L).coerceAtMost(maxBackoffMs)
-    return report
+    currentBackoffMs = (currentBackoffMs * 2L).coerceAtMost(maxBackoffMs)
+    return listOf(report)
   }
 
   /**
@@ -133,7 +142,9 @@ internal class OverBudgetBackoff(
     lastEmitMs = nowMs
     pendingCount = 0
     pendingPeakUsageBytes = -1L
-    currentBackoffMs = (currentBackoffMs * 2L).coerceAtMost(maxBackoffMs)
+    currentBackoffMs =
+      if (nowMs - lastHitMs >= resetAfterMs) initialBackoffMs
+      else (currentBackoffMs * 2L).coerceAtMost(maxBackoffMs)
     return report
   }
 
@@ -240,13 +251,13 @@ object CardMemory {
       if (trim(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)) release()
       val usageBytes = runCatching { manager.processCurrentUsageBytes }.getOrDefault(-1L)
       val nowMs = SystemClock.elapsedRealtime()
-      val report = backoff.onHit(nowMs, usageBytes, budgetBytes)
-      if (report != null) {
+      val reports = backoff.onHit(nowMs, usageBytes, budgetBytes)
+      if (reports.isNotEmpty()) {
         if (flushScheduled) {
           handler.removeCallbacks(flushRunnable)
           flushScheduled = false
         }
-        runCatching { onOverBudget?.invoke(report) }
+        reports.forEach { report -> runCatching { onOverBudget?.invoke(report) } }
       } else if (!flushScheduled) {
         val delayMs = backoff.flushDelayMs(nowMs)
         if (delayMs > 0L) {
