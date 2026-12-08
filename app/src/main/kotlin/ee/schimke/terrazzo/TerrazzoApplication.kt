@@ -87,6 +87,18 @@ class TerrazzoApplication :
         ),
       )
     }
+    CardMemory.onOverBudget = { report ->
+      graph.crashReporter.logEvent(
+        "memory_over_budget",
+        mapOf(
+          "count" to report.count.toLong(),
+          "usage_mb" to report.usageMb,
+          "peak_usage_mb" to report.peakUsageMb,
+          "budget_mb" to report.budgetMb,
+          "window_s" to report.windowSeconds,
+        ),
+      )
+    }
     CardMemory.install(this, release = { graph.haImageStack.clearMemoryCache() })
     // Release hidden UI bitmap caches promptly on stop: Android does not dispatch
     // TRIM_MEMORY_UI_HIDDEN while an active foreground service keeps the process running.
