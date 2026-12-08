@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!--
+      Release-only soft memory budgets (Android 17 QPR2 / SDK 37.2+, ignored on older versions).
+      Foreground stays unconstrained so visible dashboard rendering never hits synchronous reclaim;
+      perceptible and background states activate CardMemory's MemoryBudgetManager listener.
+    -->
+    <application>
+        <memory-budget
+            android:maxMb="128"
+            android:state="perceptible" />
+        <memory-budget
+            android:maxMb="80"
+            android:state="background" />
+    </application>
+</manifest>
