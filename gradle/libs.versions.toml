@@ -90,7 +90,7 @@ compose-ui-builder = "3.162.0"
 tapmoc = "0.5.0"
 
 # Image loading (BitmapLoader / RemoteCompose named-bitmap resolution)
-coil = "3.6.3"
+coil = "3.7.0"
 
 # Formatting
 ktfmt-gradle = "0.29.0"
