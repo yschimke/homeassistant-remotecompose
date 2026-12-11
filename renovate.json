@@ -85,6 +85,15 @@
       "groupName": "rc-players",
       "enabled": true,
       "schedule": ["at any time"]
+    },
+    {
+      "description": "compose-ai-tools 2.109.2 updated rc-players-bom to 4.7.0 (Remote Compose 1.0.0-alpha25), causing NoSuchMethodError on RemoteCreationDisplayInfoKt.RemoteCreationDisplayInfo$default in CardDesignTemplates (rc-players 3.12.1) across :design-server:test. Skipped from https://github.com/yschimke/homeassistant-remotecompose/pull/1916. Remove when homeassistant-remotecompose migrates rc-players to 4.7.0 / Remote Compose 1.0.0-alpha25.",
+      "matchPackageNames": [
+        "yschimke/compose-ai-tools",
+        "/^ee\\.schimke\\.composeai\\.preview($|[.:])/",
+        "ee.schimke.composeai:compose-ai-tools-bom"
+      ],
+      "allowedVersions": "!/^(v?2\\.109\\.2|.*-SNAPSHOT|.*-compat)$/"
     }
   ]
 }
