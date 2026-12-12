@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.1.109](https://github.com/yschimke/homeassistant-remotecompose/compare/v0.1.108...v0.1.109) (2026-12-12)
+
+
+### Features
+
+* log MemoryBudgetManager over-budget events with exponential backoff ([#1914](https://github.com/yschimke/homeassistant-remotecompose/issues/1914)) ([aed91a1](https://github.com/yschimke/homeassistant-remotecompose/commit/aed91a1d12cee837fd2458bab84b20490f02769c))
+* **wear:** resolve home network names through the phone ([#1902](https://github.com/yschimke/homeassistant-remotecompose/issues/1902)) ([9dd6f57](https://github.com/yschimke/homeassistant-remotecompose/commit/9dd6f57fbe475370bf728f7d70d75157d868b38f))
+
+
+### Bug Fixes
+
+* **deps:** update coil to v3.7.0 ([#1912](https://github.com/yschimke/homeassistant-remotecompose/issues/1912)) ([12e4d17](https://github.com/yschimke/homeassistant-remotecompose/commit/12e4d17644eecd39f31e385ea73149508bf4b7ca))
+* **deps:** update dependency com.google.firebase:firebase-bom to v35.3.0 ([#1922](https://github.com/yschimke/homeassistant-remotecompose/issues/1922)) ([a1dddc9](https://github.com/yschimke/homeassistant-remotecompose/commit/a1dddc956aad75bcdbfcd17cc9d5ee1cf86a389c))
+* **deps:** update dependency ee.schimke.composeai:compose-preview-daemon-bom to v3.30.3 ([#1913](https://github.com/yschimke/homeassistant-remotecompose/issues/1913)) ([aa9bc04](https://github.com/yschimke/homeassistant-remotecompose/commit/aa9bc04182ffdb2d00ffe0ac571c0acc97fa030f))
+* **deps:** update dependency ee.schimke.composeai:compose-preview-ui-builder-bom to v3.164.0 ([#1917](https://github.com/yschimke/homeassistant-remotecompose/issues/1917)) ([3645bae](https://github.com/yschimke/homeassistant-remotecompose/commit/3645bae29baadd69f5101a5e258a35d8a6fd057d))
+* **deps:** update dependency firebase-admin to v14.6.0 ([#1918](https://github.com/yschimke/homeassistant-remotecompose/issues/1918)) ([dd25bb3](https://github.com/yschimke/homeassistant-remotecompose/commit/dd25bb39d86907f1b6f2ad86f9a3d20651722276))
+
+
+### Performance Improvements
+
+* declare release-only perceptible and background memory budgets ([#1911](https://github.com/yschimke/homeassistant-remotecompose/issues/1911)) ([b878b01](https://github.com/yschimke/homeassistant-remotecompose/commit/b878b01134fa22b4897cb4ba2aa0dec6323d4c57))
+* respond to Android 18 soft-limit trims, MemoryBudgetManager, and UI-stop cache cleanup ([#1906](https://github.com/yschimke/homeassistant-remotecompose/issues/1906)) ([9e2fc22](https://github.com/yschimke/homeassistant-remotecompose/commit/9e2fc22de78268d92203a1bee47ea6354cc7d3cd))
+
 ## [0.1.108](https://github.com/yschimke/homeassistant-remotecompose/compare/v0.1.107...v0.1.108) (2026-12-07)
 
 
