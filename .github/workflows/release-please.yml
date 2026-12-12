@@ -45,6 +45,7 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           outcome: ${{ steps.release.outcome }}
+          manifest: .github/.release-please-manifest.json
 
   preview-release-diff:
     # Compare every preview with the previous release, add it to the release notes, and audit
