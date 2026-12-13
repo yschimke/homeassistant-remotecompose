@@ -13,6 +13,8 @@ inputs:
 runs:
   using: 'composite'
   steps:
+    # Maven Central answers runners with HTTP 429 under load; Google's mirror doesn't.
+    - uses: yschimke/renovate-config/.github/actions/gradle-central-mirror@main # zizmor: ignore[unpinned-uses]
     - uses: actions/setup-java@v6.3.0
       with:
         distribution: temurin

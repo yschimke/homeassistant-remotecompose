@@ -264,6 +264,8 @@ jobs:
     env:
       TAG_NAME: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
     steps:
+      # Maven Central answers runners with HTTP 429 under load; Google's mirror doesn't.
+      - uses: yschimke/renovate-config/.github/actions/gradle-central-mirror@main # zizmor: ignore[unpinned-uses]
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
@@ -446,6 +448,7 @@ jobs:
 
 
       - name: Publish Wear to Play (wear:internal track)
+        id: play_publish_wear
         if: env.PUBLISH_WEAR == 'true' && env.HAS_PLAY_CREDENTIALS == 'true' && env.HAS_SIGNING_KEYSTORE == 'true'
         env:
           HARC_KEYSTORE_PASSWORD: ${{ secrets.HARC_KEYSTORE_PASSWORD }}
@@ -453,6 +456,31 @@ jobs:
           HARC_KEY_PASSWORD: ${{ secrets.HARC_KEY_PASSWORD }}
           ANDROID_PUBLISHER_CREDENTIALS: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: ./gradlew :wear:publishReleaseBundle --stacktrace
+
+      # Tells play-promote-scheduled.yml that this release reached internal testing, when, and for
+      # which apps: it times the day before closed testing from this, and skips a release without it.
+      # A later re-upload for the same tag (e.g. Wear only) adds its app and restarts the clock.
+      - name: Record the Play upload on the GitHub release
+        if: ${{ !cancelled() && (steps.play_publish.outcome == 'success' || steps.play_publish_wear.outcome == 'success') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          APP: ${{ steps.play_publish.outcome == 'success' }}
+          WEAR: ${{ steps.play_publish_wear.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          # A manual dispatch may publish a tag that has no GitHub release; nothing to record on.
+          if ! gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            echo "::notice::$TAG_NAME has no GitHub release; not recording the upload, so it won't be promoted automatically"
+            exit 0
+          fi
+          out="${RUNNER_TEMP}/play-internal.json"
+          prev="$(gh release download "$TAG_NAME" -p play-internal.json -O - 2>/dev/null || echo '{}')"
+          jq -n --argjson prev "$prev" --arg tag "$TAG_NAME" --argjson app "$APP" --argjson wear "$WEAR" \
+            --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{tag: $tag, uploaded_at: $at, app: ($app or ($prev.app // false)), wear: ($wear or ($prev.wear // false))}' > "$out"
+          cat "$out"
+          gh release upload "$TAG_NAME" "$out" --clobber
 
       - name: Release publish summary
         if: always()
@@ -469,6 +497,8 @@ jobs:
               echo "- Phone publish enabled: ${PUBLISH_APP} (internal track)"
               echo "- Wear publish enabled: ${PUBLISH_WEAR} (wear:internal track)"
               echo "- Store listing publish enabled: ${PUBLISH_LISTING}"
+            echo "- Promote to closed testing (alpha) a day later: ${{ vars.PLAY_AUTO_CLOSED_TESTING != 'false' }}"
+            echo "- Then to production: ${{ vars.PLAY_AUTO_PRODUCTION == 'true' }}"
             else
               echo "- Play publish step: skipped"
               echo "- Reason: release secrets were not fully configured"
@@ -557,6 +587,8 @@ jobs:
     env:
       TAG_NAME: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
     steps:
+      # Maven Central answers runners with HTTP 429 under load; Google's mirror doesn't.
+      - uses: yschimke/renovate-config/.github/actions/gradle-central-mirror@main # zizmor: ignore[unpinned-uses]
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}

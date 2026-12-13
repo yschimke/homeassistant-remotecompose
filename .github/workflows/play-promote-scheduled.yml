@@ -1,0 +1,77 @@
+name: Play promote (scheduled)
+
+# Promotes each release from internal testing to closed testing (`alpha` / `wear:alpha`) once it has
+# been on internal for a day, by dispatching play-promote.yml; with PLAY_AUTO_PRODUCTION=true that
+# run goes on to production. A job can't wait a day, so this checks hourly instead.
+#
+# release-build.yml attaches play-internal.json to the GitHub release when its Play upload succeeds:
+# the day counts from that upload, only the apps it lists are promoted, and a release without it
+# (upload failed or skipped) is never promoted.
+#
+# Only the latest GitHub release is promoted: one superseded within its day is skipped, and the
+# newer one gets its own full day on internal. Each upload is dispatched once (found by run name);
+# to retry a failed promotion, run **Play promote** by hand.
+#
+# Repository variables:
+#   PLAY_AUTO_CLOSED_TESTING   'false' turns this off
+#   PLAY_PROMOTE_DELAY_HOURS   hours on internal before promoting (default 24)
+#   PLAY_AUTO_PRODUCTION       'true' also promotes on to production
+#   PLAY_PRODUCTION_USER_FRACTION  staged rollout fraction for production (e.g. 0.2)
+
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: play-promote-scheduled
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    name: Promote a release that is due
+    if: vars.PLAY_AUTO_CLOSED_TESTING != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # dispatch play-promote.yml and read its runs
+      contents: read # read releases
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      DELAY_HOURS: ${{ vars.PLAY_PROMOTE_DELAY_HOURS || '24' }}
+      THEN_PRODUCTION: ${{ vars.PLAY_AUTO_PRODUCTION == 'true' }}
+    steps:
+      - name: Dispatch the promotion when due
+        run: |
+          set -euo pipefail
+          tag="$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)"
+          if ! record="$(gh release download "$tag" -p play-internal.json -O - 2>/dev/null)"; then
+            echo "$tag has no Play upload recorded; nothing to promote" >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          uploaded="$(jq -r .uploaded_at <<<"$record")"
+          promote_app="$(jq -r '.app // false' <<<"$record")"
+          promote_wear="$(jq -r '.wear // false' <<<"$record")"
+          age_hours=$(( ($(date +%s) - $(date -d "$uploaded" +%s)) / 3600 ))
+          echo "Latest release $tag reached internal testing $uploaded (${age_hours}h ago); app=$promote_app wear=$promote_wear"
+          if (( age_hours < DELAY_HOURS )); then
+            echo "Not due: promotes after ${DELAY_HOURS}h on internal" >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          # Past a week it was either promoted or deliberately left; don't surprise anyone with it.
+          if (( age_hours > DELAY_HOURS + 7 * 24 )); then
+            echo "$tag is over a week past due; leaving it" >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          label="$tag (uploaded $uploaded)"
+          title="Play promote $label"
+          seen=$(gh api "repos/$GH_REPO/actions/workflows/play-promote.yml/runs?event=workflow_dispatch&per_page=100" \
+            --jq "[.workflow_runs[] | select(.display_title == \"$title\")] | length")
+          if (( seen > 0 )); then
+            echo "$tag was already dispatched" >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          gh workflow run play-promote.yml --ref "${GITHUB_REF_NAME}" \
+            -f tag="$label" -f from_track=internal -f to_track=alpha -f release_status=completed \
+            -f promote_app="$promote_app" -f promote_wear="$promote_wear" -f then_production="$THEN_PRODUCTION"
+          echo "Dispatched $title (internal → alpha, then production: $THEN_PRODUCTION)" >> "$GITHUB_STEP_SUMMARY"

@@ -269,7 +269,7 @@ tapmoc {
 play {
   track.set("internal")
   defaultToAppBundles.set(true)
-  // Roll straight out to internal testers; promote beyond internal in the Console.
+  // Roll straight out to internal testers; release-build.yml then promotes to closed testing.
   releaseStatus.set(ReleaseStatus.COMPLETED)
   // Skip API calls in CI runs that build but don't publish (e.g. PRs).
   enabled.set(System.getenv("ANDROID_PUBLISHER_CREDENTIALS") != null)
