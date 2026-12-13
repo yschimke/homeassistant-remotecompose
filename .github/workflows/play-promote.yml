@@ -12,9 +12,10 @@ name: Play promote
 # Closed testing and production releases go through Play review before
 # testers see them; a `draft` status stops short of sending for review.
 #
-# release-build.yml also calls this after every Play upload: internal → alpha
-# unless PLAY_AUTO_CLOSED_TESTING is 'false', then alpha → production once
-# PLAY_AUTO_PRODUCTION is 'true' (see docs/wear-play-publishing.md).
+# play-promote-scheduled.yml dispatches this a day after each release reaches
+# internal testing (see docs/wear-play-publishing.md).
+
+run-name: ${{ inputs.tag != '' && format('Play promote {0}', inputs.tag) || format('Play promote {0} → {1}', inputs.from_track, inputs.to_track) }}
 
 on:
   workflow_dispatch:
@@ -46,32 +47,18 @@ on:
         required: false
         default: true
         type: boolean
-      promote_wear:
-        description: 'Promote the Wear app'
-        required: false
-        default: false
-        type: boolean
-  workflow_call:
-    inputs:
-      from_track:
-        required: true
-        type: string
-      to_track:
-        required: true
-        type: string
-      release_status:
-        required: false
-        default: 'completed'
-        type: string
-      user_fraction:
+      tag:
+        description: 'Release tag this promotes (names the run; the scheduler uses it to promote each release once)'
         required: false
         default: ''
         type: string
-      promote_app:
+      then_production:
+        description: 'After promoting, also promote to_track → production (staged by PLAY_PRODUCTION_USER_FRACTION if set)'
         required: false
-        default: true
+        default: false
         type: boolean
       promote_wear:
+        description: 'Promote the Wear app'
         required: false
         default: false
         type: boolean
@@ -95,6 +82,7 @@ jobs:
       TO_TRACK: ${{ inputs.to_track }}
       RELEASE_STATUS: ${{ inputs.release_status }}
       USER_FRACTION: ${{ inputs.user_fraction }}
+      PRODUCTION_FRACTION: ${{ vars.PLAY_PRODUCTION_USER_FRACTION }}
     steps:
       # Maven Central answers runners with HTTP 429 under load; Google's mirror doesn't.
       - uses: yschimke/renovate-config/.github/actions/gradle-central-mirror@main # zizmor: ignore[unpinned-uses]
@@ -126,4 +114,30 @@ jobs:
           set -euo pipefail
           args=(--from-track "wear:$FROM_TRACK" --promote-track "wear:$TO_TRACK" --release-status "$RELEASE_STATUS")
           [ "$RELEASE_STATUS" = inProgress ] && args+=(--user-fraction "$USER_FRACTION")
+          ./gradlew :wear:promoteReleaseArtifact "${args[@]}" --stacktrace
+
+      # Production right after: Play reviews it, then it goes live (or waits for Publish
+      # with managed publishing on). PLAY_PRODUCTION_USER_FRACTION makes it a staged rollout.
+      - name: Promote phone to production
+        if: inputs.then_production && inputs.promote_app
+        run: |
+          set -euo pipefail
+          args=(--from-track "$TO_TRACK" --promote-track production)
+          if [ -n "$PRODUCTION_FRACTION" ]; then
+            args+=(--release-status inProgress --user-fraction "$PRODUCTION_FRACTION")
+          else
+            args+=(--release-status completed)
+          fi
+          ./gradlew :app:promoteReleaseArtifact "${args[@]}" --stacktrace
+
+      - name: Promote Wear to production
+        if: inputs.then_production && inputs.promote_wear
+        run: |
+          set -euo pipefail
+          args=(--from-track "wear:$TO_TRACK" --promote-track wear:production)
+          if [ -n "$PRODUCTION_FRACTION" ]; then
+            args+=(--release-status inProgress --user-fraction "$PRODUCTION_FRACTION")
+          else
+            args+=(--release-status completed)
+          fi
           ./gradlew :wear:promoteReleaseArtifact "${args[@]}" --stacktrace

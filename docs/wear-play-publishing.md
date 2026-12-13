@@ -74,19 +74,22 @@ releases (`releaseStatus = COMPLETED`), so merging the release-please PR is the
 only manual step: the phone build reaches `internal` testers and the Wear build
 `wear:internal` testers without a Console visit.
 
-The release then promotes whatever it uploaded on to closed testing (`alpha` /
-`wear:alpha`) with the **Play promote** workflow, without rebuilding. Closed
-testing goes through Play review before testers get it. Repository variables
-control how far it goes:
+A day after a release reaches internal testing, **Play promote (scheduled)**
+(`play-promote-scheduled.yml`, hourly) promotes it on to closed testing (`alpha` /
+`wear:alpha`) with **Play promote** (`play-promote.yml`), without rebuilding. Only
+the latest GitHub release is promoted: one superseded within its day is skipped,
+and the newer one gets its own full day. Closed testing goes through Play review
+before testers get it. Repository variables control it:
 
 | Variable | Effect |
 | --- | --- |
 | `PLAY_AUTO_CLOSED_TESTING` | `false` stops releases at internal testing. Unset or anything else promotes to `alpha`. |
-| `PLAY_AUTO_PRODUCTION` | `true` also promotes `alpha` → `production` (and `wear:production`). Set it once Play has granted production access. Play reviews it, then it goes live (or waits for **Publish** if managed publishing is on). |
+| `PLAY_PROMOTE_DELAY_HOURS` | Hours on internal before promoting. Default `24`. |
+| `PLAY_AUTO_PRODUCTION` | `true` also promotes `alpha` → `production` (and `wear:production`) in the same run. Set it once Play has granted production access. Play reviews it, then it goes live (or waits for **Publish** if managed publishing is on). |
 | `PLAY_PRODUCTION_USER_FRACTION` | e.g. `0.2` makes the production release a staged rollout to that fraction instead of 100%. |
 
-The service account needs **Release to production** (or Release manager) for
-the production step. To promote by hand, run **Actions → Play promote**.
+Each release is dispatched once. To retry a failed promotion, or promote early,
+run **Actions → Play promote**.
 
 Without the variable, publish one release by hand: **Actions → Release → Run
 workflow** with the tag and **publish_wear** ticked. For a version whose phone

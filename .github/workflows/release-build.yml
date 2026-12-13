@@ -332,10 +332,6 @@ jobs:
     permissions:
       contents: write
       packages: write
-    outputs:
-      # What reached Play's internal tracks, for play-closed-testing below.
-      play_app: ${{ steps.play_publish.outcome == 'success' }}
-      play_wear: ${{ steps.play_publish_wear.outcome == 'success' }}
     env:
       TAG_NAME: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
       HAS_SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE != '' }}
@@ -478,8 +474,8 @@ jobs:
               echo "- Phone publish enabled: ${PUBLISH_APP} (internal track)"
               echo "- Wear publish enabled: ${PUBLISH_WEAR} (wear:internal track)"
               echo "- Store listing publish enabled: ${PUBLISH_LISTING}"
-            echo "- Auto-promote to closed testing (alpha): ${{ vars.PLAY_AUTO_CLOSED_TESTING != 'false' }}"
-            echo "- Auto-promote to production: ${{ vars.PLAY_AUTO_PRODUCTION == 'true' }}"
+            echo "- Promote to closed testing (alpha) a day later: ${{ vars.PLAY_AUTO_CLOSED_TESTING != 'false' }}"
+            echo "- Then to production: ${{ vars.PLAY_AUTO_PRODUCTION == 'true' }}"
             else
               echo "- Play publish step: skipped"
               echo "- Reason: release secrets were not fully configured"
@@ -652,49 +648,6 @@ jobs:
             echo "Published \`${projects}\` at $version (skipped libraries stay at their last version);"
             echo "import \`ee.schimke.ha:ha-bom:$version\`."
           } >> "$GITHUB_STEP_SUMMARY"
-
-  # Whatever this release put on Play's internal tracks moves on to closed testing (`alpha` /
-  # `wear:alpha`) without a rebuild; Play reviews it before testers see it. Keyed on the upload
-  # steps, not the whole job, so a later asset failure doesn't strand a build on internal.
-  # Set the repository variable PLAY_AUTO_CLOSED_TESTING=false to stop at internal.
-  play-closed-testing:
-    name: Play closed testing
-    needs: release
-    if: >-
-      !cancelled() && vars.PLAY_AUTO_CLOSED_TESTING != 'false' &&
-      (needs.release.outputs.play_app == 'true' || needs.release.outputs.play_wear == 'true')
-    uses: ./.github/workflows/play-promote.yml
-    with:
-      from_track: internal
-      to_track: alpha
-      release_status: completed
-      promote_app: ${{ needs.release.outputs.play_app == 'true' }}
-      promote_wear: ${{ needs.release.outputs.play_wear == 'true' }}
-    secrets: inherit
-    permissions:
-      contents: read
-
-  # Then on to production (`production` / `wear:production`) once the app may publish there: set
-  # PLAY_AUTO_PRODUCTION=true after Play grants production access. Play reviews the release and it
-  # goes live when approved (or when you press Publish, with managed publishing on). Set
-  # PLAY_PRODUCTION_USER_FRACTION (e.g. 0.2) for a staged rollout instead of 100%.
-  play-production:
-    name: Play production
-    needs: [release, play-closed-testing]
-    if: >-
-      !cancelled() && vars.PLAY_AUTO_PRODUCTION == 'true' &&
-      needs.play-closed-testing.result == 'success'
-    uses: ./.github/workflows/play-promote.yml
-    with:
-      from_track: alpha
-      to_track: production
-      release_status: ${{ vars.PLAY_PRODUCTION_USER_FRACTION != '' && 'inProgress' || 'completed' }}
-      user_fraction: ${{ vars.PLAY_PRODUCTION_USER_FRACTION }}
-      promote_app: ${{ needs.release.outputs.play_app == 'true' }}
-      promote_wear: ${{ needs.release.outputs.play_wear == 'true' }}
-    secrets: inherit
-    permissions:
-      contents: read
 
   # The release goes public only when the Home Assistant packages, the desktop installers and the
   # Android/Apple assets are all attached. If any of them fails it stays a draft: re-run the failed
