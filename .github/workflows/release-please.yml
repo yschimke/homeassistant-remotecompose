@@ -27,9 +27,11 @@ jobs:
       contents: write
       pull-requests: write
     outputs:
-      release_created: ${{ steps.release.outputs.release_created }}
-      tag_name: ${{ steps.release.outputs.tag_name }}
-      pr: ${{ steps.release.outputs.pr }}
+      # Read only on success, as the release-please guard asks: a run that lost the race with a
+      # release PR's merge fails, and its outputs aren't the release's.
+      release_created: ${{ steps.release.outcome == 'success' && steps.release.outputs.release_created || '' }}
+      tag_name: ${{ steps.release.outcome == 'success' && steps.release.outputs.tag_name || '' }}
+      pr: ${{ steps.release.outcome == 'success' && steps.release.outputs.pr || '' }}
     steps:
       - uses: googleapis/release-please-action@v5.0.2
         id: release

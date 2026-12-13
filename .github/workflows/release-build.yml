@@ -264,6 +264,8 @@ jobs:
     env:
       TAG_NAME: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
     steps:
+      # Maven Central answers runners with HTTP 429 under load; Google's mirror doesn't.
+      - uses: yschimke/renovate-config/.github/actions/gradle-central-mirror@main # zizmor: ignore[unpinned-uses]
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
@@ -346,6 +348,8 @@ jobs:
       PUBLISH_APP: ${{ format('{0}', inputs.publish_app) != 'false' }}
       PUBLISH_LISTING: ${{ vars.PLAY_PUBLISH_LISTING == 'true' }}
     steps:
+      # Maven Central answers runners with HTTP 429 under load; Google's mirror doesn't.
+      - uses: yschimke/renovate-config/.github/actions/gradle-central-mirror@main # zizmor: ignore[unpinned-uses]
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
@@ -564,6 +568,8 @@ jobs:
     env:
       TAG_NAME: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
     steps:
+      # Maven Central answers runners with HTTP 429 under load; Google's mirror doesn't.
+      - uses: yschimke/renovate-config/.github/actions/gradle-central-mirror@main # zizmor: ignore[unpinned-uses]
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}

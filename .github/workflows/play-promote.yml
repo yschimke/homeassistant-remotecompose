@@ -96,6 +96,8 @@ jobs:
       RELEASE_STATUS: ${{ inputs.release_status }}
       USER_FRACTION: ${{ inputs.user_fraction }}
     steps:
+      # Maven Central answers runners with HTTP 429 under load; Google's mirror doesn't.
+      - uses: yschimke/renovate-config/.github/actions/gradle-central-mirror@main # zizmor: ignore[unpinned-uses]
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup
         with:
