@@ -23,7 +23,7 @@
 # gradle/libs.versions.toml. An older runtime refuses components newer designs use
 # (UNKNOWN_COMPONENT). Renovate proposes it with the UI Builder BOM.
 # renovate: datasource=github-releases depName=yschimke/compose-preview-server extractVersion=^v(?<version>.+)$
-ARG UI_BUILDER_VERSION=3.214.0
+ARG UI_BUILDER_VERSION=3.215.0
 
 FROM eclipse-temurin:21-jre AS ui-builder
 ARG UI_BUILDER_VERSION
