@@ -1,7 +1,7 @@
 import com.github.triplet.gradle.androidpublisher.ReleaseStatus
 import javax.inject.Inject
 
-val appVersionName = "0.1.108" // x-release-please-version
+val appVersionName = "0.1.109" // x-release-please-version
 
 // Pack MAJOR.MINOR.PATCH into a monotonic int, times ten for a form-factor
 // lane: phone ends in 0, `:wear` (same package) in 2. Both share the base so
@@ -269,7 +269,7 @@ tapmoc {
 play {
   track.set("internal")
   defaultToAppBundles.set(true)
-  // Roll straight out to internal testers; release-build.yml then promotes to closed testing.
+  // Roll straight out to internal testers; promote beyond internal in the Console.
   releaseStatus.set(ReleaseStatus.COMPLETED)
   // Skip API calls in CI runs that build but don't publish (e.g. PRs).
   enabled.set(System.getenv("ANDROID_PUBLISHER_CREDENTIALS") != null)
