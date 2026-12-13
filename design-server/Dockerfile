@@ -18,10 +18,12 @@
 # - The baked library only seeds the server: what it serves lives in LIBRARY_STORE (/data/library)
 #   and is replaced by publishing, with no new image (LIBRARY_PUBLISH_TOKEN; card-design-server.md,
 #   "Publishing"). A newer image's library replaces an older publish, never a newer one.
-# Keep in step with compose-ui-builder in gradle/libs.versions.toml: a server older than the
-# catalog rejects the components newer designs use (UNKNOWN_COMPONENT). Renovate groups the two.
+# The server's release line is its own: pick a release whose bundled
+# compose-preview-ui-builder-runtime (lib/) is at least the catalog's compose-ui-builder in
+# gradle/libs.versions.toml. An older runtime refuses components newer designs use
+# (UNKNOWN_COMPONENT). Renovate proposes it with the UI Builder BOM.
 # renovate: datasource=github-releases depName=yschimke/compose-preview-server extractVersion=^v(?<version>.+)$
-ARG UI_BUILDER_VERSION=3.164.0
+ARG UI_BUILDER_VERSION=3.214.0
 
 FROM eclipse-temurin:21-jre AS ui-builder
 ARG UI_BUILDER_VERSION

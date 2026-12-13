@@ -203,7 +203,7 @@ jobs:
           echo "editor: $location"
           id=$(echo "$location" | sed -E 's#.*/ui-builder/([^?]+)\?.*#\1#')
           test -n "$id"
-          curl -sf -o seeded.png "localhost:8724/api/ui-builder/v1/designs/$id/export.png?token=ci-token"
+          curl -sS --fail-with-body -o seeded.png "localhost:8724/api/ui-builder/v1/designs/$id/export.png?token=ci-token" || { cat seeded.png; echo; exit 1; }
           file seeded.png | grep -q PNG
           # Resolve the actual published catalog, not just the static dashboard shell.
           curl -fsS localhost:8081/api/studio/dashboard/catalog -o dashboard-catalog.json
