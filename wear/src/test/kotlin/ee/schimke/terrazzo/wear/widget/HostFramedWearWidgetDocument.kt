@@ -16,7 +16,7 @@ import ee.schimke.composeai.rccreation.compose.modifier.fillMaxSize
 import ee.schimke.composeai.rccreation.compose.modifier.padding
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
 import ee.schimke.composeai.rccreation.compose.state.RemotePaint
-import ee.schimke.composeai.rccreation.compose.state.RemoteState
+import ee.schimke.composeai.rccreation.compose.state.RemoteValue
 import ee.schimke.composeai.rccreation.compose.state.asRemoteDp
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
@@ -106,7 +106,7 @@ private fun HostFramedWearWidgetContainer(
   content: @RemoteComposable @Composable () -> Unit,
 ) {
   fun named(frame: HostFramedWearWidgetDocument.HostFrame): RemoteFloat =
-    RemoteFloat.createNamedRemoteFloat(frame.valueName, frame.of(params), RemoteState.Domain.User)
+    RemoteFloat.createNamedRemoteFloat(frame.valueName, frame.of(params), RemoteValue.Domain.User)
   val horizontalPadding = named(HostFramedWearWidgetDocument.HostFrame.HorizontalPadding)
   val verticalPadding = named(HostFramedWearWidgetDocument.HostFrame.VerticalPadding)
   val cornerRadius = named(HostFramedWearWidgetDocument.HostFrame.CornerRadius).asRemoteDp()
@@ -128,7 +128,8 @@ private fun HostFramedWearWidgetContainer(
             horizontal = horizontalPadding.asRemoteDp(),
             vertical = verticalPadding.asRemoteDp(),
           ),
-      content = content,
-    )
+    ) {
+      content()
+    }
   }
 }

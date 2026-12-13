@@ -14,8 +14,8 @@ import ee.schimke.composeai.rccreation.compose.modifier.clip
 import ee.schimke.composeai.rccreation.compose.modifier.padding
 import ee.schimke.composeai.rccreation.compose.shapes.RemoteRoundedCornerShape
 import ee.schimke.composeai.rccreation.compose.state.RemoteColor
-import ee.schimke.composeai.rccreation.compose.state.RemoteState
 import ee.schimke.composeai.rccreation.compose.state.RemoteString
+import ee.schimke.composeai.rccreation.compose.state.RemoteValue
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rs
@@ -45,7 +45,7 @@ internal object HaCardDesignLayouts {
   private fun CardDesignNode.text(name: String): RemoteString {
     val initial = string(name)
     return stateOf(name)?.let {
-      RemoteString.createNamedRemoteString(it, initial, RemoteState.Domain.User)
+      RemoteString.createNamedRemoteString(it, initial, RemoteValue.Domain.User)
     } ?: initial.rs
   }
 

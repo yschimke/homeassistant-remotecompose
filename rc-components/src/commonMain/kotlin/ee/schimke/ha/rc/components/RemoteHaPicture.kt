@@ -28,7 +28,7 @@ import ee.schimke.composeai.rccreation.compose.modifier.visibility
 import ee.schimke.composeai.rccreation.compose.shapes.RemoteRoundedCornerShape
 import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
-import ee.schimke.composeai.rccreation.compose.state.RemoteState
+import ee.schimke.composeai.rccreation.compose.state.RemoteValue
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
 import ee.schimke.composeai.rccreation.compose.state.ri
@@ -534,7 +534,7 @@ private fun namedPx(name: String, px: RemoteFloat): RemoteFloat =
   RemoteFloat.createNamedRemoteFloat(
     name = name,
     defaultValue = px,
-    domain = RemoteState.Domain.User,
+    domain = RemoteValue.Domain.User,
   )
 
 private val Visible = 1.ri

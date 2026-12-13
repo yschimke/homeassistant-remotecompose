@@ -7,14 +7,17 @@ import ee.schimke.composeai.rccreation.common.NamedVariable
 import ee.schimke.composeai.rccreation.common.RemoteDocumentWriter
 import ee.schimke.composeai.rccreation.compose.capture.RemoteComposeCaptureState
 import ee.schimke.composeai.rccreation.compose.capture.RemoteComposeCreationState
+import ee.schimke.composeai.rccreation.compose.capture.RemoteComposeWriterAdapter
 import ee.schimke.composeai.rccreation.compose.state.DecimalFormat
 import ee.schimke.composeai.rccreation.compose.state.MutableRemoteImageBitmap
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
 import ee.schimke.composeai.rccreation.compose.state.RemoteImageBitmap
 import ee.schimke.composeai.rccreation.compose.state.RemoteInt
 import ee.schimke.composeai.rccreation.compose.state.RemoteNamedCacheKey
-import ee.schimke.composeai.rccreation.compose.state.RemoteState
 import ee.schimke.composeai.rccreation.compose.state.RemoteString
+import ee.schimke.composeai.rccreation.compose.state.RemoteValue
+import ee.schimke.composeai.rccreation.compose.state.toRemoteString
+import ee.schimke.composeai.rccreation.document.RemoteBitmapId
 
 /**
  * The writer calls the creation API has no composable for. Cards are written against rc-players'
@@ -28,7 +31,7 @@ internal expect fun encodeBitmapPng(bitmap: ImageBitmap): ByteArray
 /** A bitmap named [name] in [domain], baked into the document from [bitmap]. */
 internal fun namedRemoteBitmap(
   name: String,
-  domain: RemoteState.Domain,
+  domain: RemoteValue.Domain,
   bitmap: ImageBitmap,
 ): RemoteImageBitmap {
   val png by lazy { encodeBitmapPng(bitmap) }
@@ -36,16 +39,18 @@ internal fun namedRemoteBitmap(
     /* constantValueOrNull= */ null,
     RemoteNamedCacheKey(domain, name),
   ) { creationState ->
-    creationState
-      .documentWriter()
-      .addNamedBitmapPng(domain.prefixed(name), png, bitmap.width, bitmap.height)
+    RemoteBitmapId(
+      creationState
+        .documentWriter()
+        .addNamedBitmapPng(domain.prefixed(name), png, bitmap.width, bitmap.height),
+    )
   }
 }
 
 /** A URL bitmap named [name] in [domain], with real [width] and [height]. */
 internal fun namedRemoteBitmapUrl(
   name: String,
-  domain: RemoteState.Domain,
+  domain: RemoteValue.Domain,
   url: String,
   width: Int,
   height: Int,
@@ -53,7 +58,7 @@ internal fun namedRemoteBitmapUrl(
   MutableRemoteImageBitmap(/* constantValueOrNull= */ null, RemoteNamedCacheKey(domain, name)) {
     creationState ->
     val id = creationState.document.addBitmapUrl(url, width, height)
-    creationState.document.setNamedVariable(id, domain.prefixed(name), NamedVariable.IMAGE_TYPE)
+    creationState.document.setNamedVariable(id.id, domain.prefixed(name), NamedVariable.IMAGE_TYPE)
     id
   }
 
@@ -92,7 +97,7 @@ private fun paddedFormat(digits: Int): DecimalFormat =
   }
 
 private fun RemoteComposeCreationState.documentWriter(): RemoteDocumentWriter =
-  document as? RemoteDocumentWriter
+  (document as? RemoteComposeWriterAdapter)?.delegate as? RemoteDocumentWriter
     ?: error("Named bitmaps need a document writer, not ${document::class.simpleName}")
 
 /** Remote Compose protocol values the player defines, which neither creation library exports. */

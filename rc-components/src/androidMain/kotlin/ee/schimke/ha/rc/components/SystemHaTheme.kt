@@ -40,7 +40,7 @@ private fun systemThemeColor(
   ) { creationState ->
     creationState.document
       .addThemedColor(Rc.AndroidColors.GROUP, lightResource, darkResource, lightArgb, darkArgb)
-      .toInt()
+      .id
   }
 }
 

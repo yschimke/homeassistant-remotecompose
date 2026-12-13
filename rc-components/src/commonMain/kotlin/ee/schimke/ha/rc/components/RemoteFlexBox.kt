@@ -1,4 +1,4 @@
-@file:Suppress("RestrictedApi")
+@file:Suppress("RestrictedApi", "INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
 
 package ee.schimke.ha.rc.components
 
@@ -31,12 +31,13 @@ import ee.schimke.composeai.rccreation.compose.layout.RemoteAlignment
 import ee.schimke.composeai.rccreation.compose.layout.RemoteArrangement
 import ee.schimke.composeai.rccreation.compose.layout.RemoteColumn
 import ee.schimke.composeai.rccreation.compose.layout.RemoteColumnScope
+import ee.schimke.composeai.rccreation.compose.layout.RemoteColumnScopeInstance
 import ee.schimke.composeai.rccreation.compose.layout.RemoteComposable
 import ee.schimke.composeai.rccreation.compose.layout.RemoteFlowRow
 import ee.schimke.composeai.rccreation.compose.layout.RemoteRow
 import ee.schimke.composeai.rccreation.compose.layout.RemoteRowScope
+import ee.schimke.composeai.rccreation.compose.layout.RemoteRowScopeInstance
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
-import ee.schimke.composeai.rccreation.compose.modifier.alignByBaseline
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxHeight
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
 import ee.schimke.composeai.rccreation.compose.modifier.fillParentMaxHeight
@@ -422,14 +423,15 @@ private class RemoteFlexBoxScopeInstance(private val box: ResolvedRemoteFlexBox)
   private fun RemoteModifier.crossAxis(align: FlexAlignItems): RemoteModifier =
     when (align) {
       FlexAlignItems.Stretch -> if (box.isRow) fillMaxHeight() else fillMaxWidth()
-      FlexAlignItems.Baseline -> if (box.isRow) alignByBaseline() else this
+      FlexAlignItems.Baseline -> if (box.isRow) with(RowScope) { alignByBaseline() } else this
       else -> this
     }
 
   private companion object {
-    // Only their weight() extensions are used; both scopes are stateless.
-    val RowScope = RemoteRowScope()
-    val ColumnScope = RemoteColumnScope()
+    // Only their weight() and alignByBaseline() extensions are used; both scopes are stateless,
+    // and the creation API keeps their one instance internal.
+    val RowScope: RemoteRowScope = RemoteRowScopeInstance
+    val ColumnScope: RemoteColumnScope = RemoteColumnScopeInstance
   }
 }
 

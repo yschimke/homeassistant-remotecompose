@@ -8,12 +8,12 @@ import ee.schimke.composeai.rccreation.compose.action.combinedAction
 import ee.schimke.composeai.rccreation.compose.action.valueChangeAction
 import ee.schimke.composeai.rccreation.compose.capture.toRemoteImageVector
 import ee.schimke.composeai.rccreation.compose.layout.RemoteAlignment
+import ee.schimke.composeai.rccreation.compose.layout.RemoteAllStatesLayout
 import ee.schimke.composeai.rccreation.compose.layout.RemoteArrangement
 import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
 import ee.schimke.composeai.rccreation.compose.layout.RemoteColumn
 import ee.schimke.composeai.rccreation.compose.layout.RemoteComposable
 import ee.schimke.composeai.rccreation.compose.layout.RemoteRow
-import ee.schimke.composeai.rccreation.compose.layout.RemoteStateLayout
 import ee.schimke.composeai.rccreation.compose.layout.RemoteText
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.modifier.background
@@ -132,7 +132,8 @@ fun RemoteHaAlarmPanelWide(data: HaAlarmPanelData, modifier: RemoteModifier = Re
   val theme = haTheme()
   val statusByKey = data.statuses.associateBy { it.stateKey }
   val initialStatus = statusByKey[data.initialStateInt] ?: data.statuses.first()
-  val keys = data.statuses.map { it.stateKey }.toIntArray()
+  // One branch per key, in key order: the player shows the branch at the live int's index.
+  val keys = data.statuses.map { it.stateKey }.sorted()
   val stateInt = LiveValues.intState(data.entityId, data.initialStateInt)
   RemoteBox(
     modifier =
@@ -143,7 +144,8 @@ fun RemoteHaAlarmPanelWide(data: HaAlarmPanelData, modifier: RemoteModifier = Re
         // itself on taller cells.
         .padding(horizontal = 12.rdp, vertical = 2.rdp),
   ) {
-    RemoteStateLayout(stateInt, *keys, modifier = RemoteModifier.fillMaxSize()) { key ->
+    RemoteAllStatesLayout(stateInt, keys.size, modifier = RemoteModifier.fillMaxSize()) { index ->
+      val key = keys[index]
       val status = statusByKey[key] ?: initialStatus
       RemoteRow(
         modifier = RemoteModifier.fillMaxSize(),
@@ -199,9 +201,11 @@ private fun StatusRow(
   initialStatus: HaAlarmStatus,
   theme: RemoteHaTheme,
 ) {
-  val keys = data.statuses.map { it.stateKey }.toIntArray()
+  // One branch per key, in key order: the player shows the branch at the live int's index.
+  val keys = data.statuses.map { it.stateKey }.sorted()
   val stateInt = LiveValues.intState(data.entityId, data.initialStateInt)
-  RemoteStateLayout(stateInt, *keys) { key ->
+  RemoteAllStatesLayout(stateInt, keys.size) { index ->
+    val key = keys[index]
     val status = statusByKey[key] ?: initialStatus
     RemoteRow(
       modifier = RemoteModifier.fillMaxWidth(),
@@ -294,7 +298,7 @@ private fun Keypad(
   val digitCount = remember { MutableRemoteInt(0) }
 
   if (localLength != null && entityId != null) {
-    RemoteStateLayout(digitCount, *IntArray(localLength) { it }) { count ->
+    RemoteAllStatesLayout(digitCount, localLength) { count ->
       KeypadContent(
         entityId = entityId,
         accent = accent,

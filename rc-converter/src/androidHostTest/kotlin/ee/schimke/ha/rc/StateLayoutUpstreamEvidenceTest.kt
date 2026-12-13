@@ -15,8 +15,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import ee.schimke.composeai.rccreation.compose.capture.RemoteCreationDisplayInfo
 import ee.schimke.composeai.rccreation.compose.layout.RemoteAlignment
+import ee.schimke.composeai.rccreation.compose.layout.RemoteAllStatesLayout
 import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
-import ee.schimke.composeai.rccreation.compose.layout.RemoteStateLayout
 import ee.schimke.composeai.rccreation.compose.layout.RemoteText
 import ee.schimke.composeai.rccreation.compose.layout.remoteComponent
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
@@ -25,7 +25,7 @@ import ee.schimke.composeai.rccreation.compose.modifier.fillMaxSize
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
 import ee.schimke.composeai.rccreation.compose.modifier.height
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
-import ee.schimke.composeai.rccreation.compose.state.RemoteState
+import ee.schimke.composeai.rccreation.compose.state.RemoteValue
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
@@ -89,7 +89,7 @@ class StateLayoutUpstreamEvidenceTest {
   @Composable
   private fun width(name: String, materialized: Boolean): RemoteFloat {
     val width =
-      RemoteFloat.createNamedRemoteFloat(name, remoteComponent().width, RemoteState.Domain.User)
+      RemoteFloat.createNamedRemoteFloat(name, remoteComponent().width, RemoteValue.Domain.User)
     if (materialized) {
       RemoteText(text = width.toPaddedRemoteString(1), color = Color.Transparent.rc)
     }
@@ -136,7 +136,7 @@ class StateLayoutUpstreamEvidenceTest {
       "intOverload",
       document {
         val wide = width("__probe_int", materialized = true).isGreaterThanOrEqualTo(200f.rf)
-        RemoteStateLayout(wide.select(1.ri, 0.ri), 0, 1) { index: Int -> Branch(index == 1) }
+        RemoteAllStatesLayout(wide.select(1.ri, 0.ri), 2) { index: Int -> Branch(index == 1) }
       },
     )
   }
@@ -147,7 +147,7 @@ class StateLayoutUpstreamEvidenceTest {
       "intOverloadBare",
       document {
         val wide = width("__probe_int_bare", materialized = false).isGreaterThanOrEqualTo(200f.rf)
-        RemoteStateLayout(wide.select(1.ri, 0.ri), 0, 1) { index: Int -> Branch(index == 1) }
+        RemoteAllStatesLayout(wide.select(1.ri, 0.ri), 2) { index: Int -> Branch(index == 1) }
       },
     )
   }
@@ -165,7 +165,7 @@ class StateLayoutUpstreamEvidenceTest {
         document {
           val wide =
             width("__probe_transitive", materialized = false).isGreaterThanOrEqualTo(200f.rf)
-          RemoteStateLayout(wide) { on -> Branch(on) }
+          RemoteAllStatesLayout(wide) { on -> Branch(on) }
         },
       )
     // Each width's own branch being drawn is asserted, not the other one having cleared by the last
@@ -180,7 +180,7 @@ class StateLayoutUpstreamEvidenceTest {
       "overlay",
       document {
         val wide = width("__probe_overlay", materialized = true).isGreaterThanOrEqualTo(200f.rf)
-        RemoteStateLayout(wide) { on -> Branch(on) }
+        RemoteAllStatesLayout(wide) { on -> Branch(on) }
       },
     )
   }

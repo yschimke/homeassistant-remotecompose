@@ -60,8 +60,9 @@ fun HaCardSticker(content: @Composable @RemoteComposable () -> Unit) {
                       .background(currentRemoteHaTheme().dashboardBackground)
                       .padding(8.rdp),
                   contentAlignment = RemoteAlignment.Center,
-                  content = content,
-                )
+                ) {
+                  content()
+                }
               }
             }
             .bytes

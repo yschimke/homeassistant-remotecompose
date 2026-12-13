@@ -17,7 +17,7 @@ import ee.schimke.composeai.rccreation.compose.modifier.fillMaxSize
 import ee.schimke.composeai.rccreation.compose.modifier.padding
 import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteDp
-import ee.schimke.composeai.rccreation.compose.state.RemoteState
+import ee.schimke.composeai.rccreation.compose.state.RemoteValue
 import ee.schimke.composeai.rcplayer.edit.RcApproximation
 import ee.schimke.composeai.rcplayer.edit.RcDisplay
 import ee.schimke.composeai.rcplayer.edit.RcHardcodedValue
@@ -172,7 +172,7 @@ internal object WearWidgetTemplate {
       RemoteColor.createNamedRemoteColor(
         CONTAINER_COLOR,
         (background?.base ?: SURFACE_CONTAINER_LOW).toArgb(),
-        RemoteState.Domain.User,
+        RemoteValue.Domain.User,
       )
     RemoteWearContainer(background, fill, corner, level, cardStyle.wearLevelLook()) {
       RemoteBox(modifier = RemoteModifier.fillMaxSize().padding(horizontal, vertical)) { content() }
@@ -196,7 +196,7 @@ internal object WearWidgetTemplate {
   private val FRAME_NAMES = setOf(HORIZONTAL_PADDING, VERTICAL_PADDING, CORNER_RADIUS)
 
   private fun named(name: String, defaultDp: Float) =
-    RemoteDp.createNamedRemoteDp(name, defaultDp, RemoteState.Domain.User)
+    RemoteDp.createNamedRemoteDp(name, defaultDp, RemoteValue.Domain.User)
 
   /**
    * [template] in [frame], for the Wear app's own player: the container values [instantiate] fills

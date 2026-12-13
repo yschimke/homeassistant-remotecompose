@@ -18,14 +18,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import ee.schimke.composeai.rccreation.compose.layout.RemoteAllStatesLayout
 import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
-import ee.schimke.composeai.rccreation.compose.layout.RemoteStateLayout
 import ee.schimke.composeai.rccreation.compose.layout.RemoteText
 import ee.schimke.composeai.rccreation.compose.layout.remoteComponent
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxSize as rcFillMaxSize
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
-import ee.schimke.composeai.rccreation.compose.state.RemoteState
+import ee.schimke.composeai.rccreation.compose.state.RemoteValue
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rf
 import ee.schimke.composeai.rccreation.compose.state.rs
@@ -85,14 +85,14 @@ private fun InlineCell(widthDp: Int, heightDp: Int) {
         RemoteFloat.createNamedRemoteFloat(
           name = "__cw_probe_inline",
           defaultValue = remoteComponent().width,
-          domain = RemoteState.Domain.User,
+          domain = RemoteValue.Domain.User,
         )
       val isLarge = width.isGreaterThanOrEqualTo(315f.rf) // 120 dp at 2.625 density
       // No modifier on the state-layout (matches v4 setup). Width
       // string drawn alongside as a sibling so the named expression
       // is materialized in the document.
       RemoteText(text = width.toPaddedRemoteString(1), color = Color.White.rc)
-      RemoteStateLayout(isLarge) { on ->
+      RemoteAllStatesLayout(isLarge) { on ->
         RemoteText(text = if (on) "INLINE-ON".rs else "INLINE-OFF".rs, color = Color.White.rc)
       }
     }

@@ -3,13 +3,16 @@
 package ee.schimke.ha.rc.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
 import ee.schimke.composeai.rccreation.compose.layout.RemoteComposable
 import ee.schimke.composeai.rccreation.compose.layout.RemoteContentScale
 import ee.schimke.composeai.rccreation.compose.layout.RemoteImage
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
-import ee.schimke.composeai.rccreation.compose.state.RemoteState
+import ee.schimke.composeai.rccreation.compose.state.RemoteImageBitmap
 import ee.schimke.composeai.rccreation.compose.state.RemoteString
+import ee.schimke.composeai.rccreation.compose.state.RemoteValue
+import ee.schimke.composeai.rccreation.compose.state.createNamedRemoteImageBitmap
 import ee.schimke.composeai.rccreation.compose.state.rememberMutableRemoteImageBitmap
 import ee.schimke.composeai.rccreation.compose.state.rememberNamedRemoteImageBitmap
 
@@ -68,9 +71,10 @@ fun RemoteHaImageNamed(
   contentDescription: RemoteString,
   modifier: RemoteModifier = RemoteModifier,
   contentScale: RemoteContentScale = RemoteContentScale.Fit,
-  domain: RemoteState.Domain = RemoteState.Domain.User,
+  domain: RemoteValue.Domain = RemoteValue.Domain.User,
 ) {
-  val rb = rememberNamedRemoteImageBitmap(name = name, domain = domain, value = { bitmap })
+  val rb =
+    remember(name, domain) { RemoteImageBitmap.createNamedRemoteImageBitmap(name, bitmap, domain) }
   RemoteImage(
     bitmap = rb,
     contentDescription = contentDescription,
@@ -95,7 +99,7 @@ fun RemoteHaImageUrl(
   modifier: RemoteModifier = RemoteModifier,
   contentScale: RemoteContentScale = RemoteContentScale.Fit,
   name: String = url,
-  domain: RemoteState.Domain = RemoteState.Domain.User,
+  domain: RemoteValue.Domain = RemoteValue.Domain.User,
 ) {
   val rb = rememberNamedRemoteImageBitmap(name = name, url = url, domain = domain)
   RemoteImage(

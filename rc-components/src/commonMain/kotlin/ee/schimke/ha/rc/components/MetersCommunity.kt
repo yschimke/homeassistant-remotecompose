@@ -200,7 +200,7 @@ internal fun RemoteDrawScope.communityBar(
 ) {
   // Emit the state-only semantic colour before canvas-size arithmetic. The widget baker can
   // resolve it independently of dimensions that are measured only during playback.
-  look.value.getIdForCreationState(remoteComposeCreationState)
+  remoteComposeCreationState.getId(look.value)
   val len = if (vertical) canvasHeight else canvasWidth
   val thick = if (vertical) canvasWidth else canvasHeight
   fun rect(
