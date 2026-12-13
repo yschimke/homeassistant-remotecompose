@@ -10,7 +10,7 @@ import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
 import ee.schimke.composeai.rccreation.compose.modifier.height
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
-import ee.schimke.composeai.rccreation.compose.state.RemoteState
+import ee.schimke.composeai.rccreation.compose.state.RemoteValue
 import ee.schimke.composeai.rccreation.compose.state.toRemoteDp
 
 /**
@@ -47,7 +47,7 @@ fun RemoteAspectRatioBox(
         ?: RemoteFloat.createNamedRemoteFloat(
           name = name,
           defaultValue = remoteComponent().width,
-          domain = RemoteState.Domain.User,
+          domain = RemoteValue.Domain.User,
         )
     // Layout modifiers take dp; a component's width is px, so convert at playback density.
     val height = (widthPx / ratio).toRemoteDp()

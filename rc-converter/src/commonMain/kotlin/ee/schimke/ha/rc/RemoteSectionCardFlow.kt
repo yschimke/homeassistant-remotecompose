@@ -17,7 +17,7 @@ import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
 import ee.schimke.composeai.rccreation.compose.modifier.padding
 import ee.schimke.composeai.rccreation.compose.modifier.width
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
-import ee.schimke.composeai.rccreation.compose.state.RemoteState
+import ee.schimke.composeai.rccreation.compose.state.RemoteValue
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
@@ -72,7 +72,7 @@ fun RemoteSectionCardFlow(
       RemoteFloat.createNamedRemoteFloat(
         name = name,
         defaultValue = remoteComponent().width,
-        domain = RemoteState.Domain.User,
+        domain = RemoteValue.Domain.User,
       )
     val gapPx = gapDp.rdp.toPx()
     val rowGapPx = SectionCardGrid.ROW_GAP_DP.rdp.toPx()

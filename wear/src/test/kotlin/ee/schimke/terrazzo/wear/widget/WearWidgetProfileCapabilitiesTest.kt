@@ -41,7 +41,7 @@ import ee.schimke.composeai.rccreation.compose.state.RemoteDp
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
 import ee.schimke.composeai.rccreation.compose.state.RemotePaint
 import ee.schimke.composeai.rccreation.compose.state.RemotePaintingStyle
-import ee.schimke.composeai.rccreation.compose.state.RemoteState
+import ee.schimke.composeai.rccreation.compose.state.RemoteValue
 import ee.schimke.composeai.rccreation.compose.state.clamp
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
@@ -94,7 +94,7 @@ class WearWidgetProfileCapabilitiesTest {
   private val colors = listOf(Color.Red.rc, Color.Blue.rc)
 
   private fun level(): RemoteFloat =
-    RemoteFloat.createNamedRemoteFloat("sensor.x.numeric_state", 40f, RemoteState.Domain.User)
+    RemoteFloat.createNamedRemoteFloat("sensor.x.numeric_state", 40f, RemoteValue.Domain.User)
 
   private val probes: List<Pair<String, @Composable () -> Unit>> =
     listOf(
@@ -136,7 +136,7 @@ class WearWidgetProfileCapabilitiesTest {
         },
       "clip to named radius" to
         {
-          val corner = RemoteDp.createNamedRemoteDp("probe.corner", 26f, RemoteState.Domain.User)
+          val corner = RemoteDp.createNamedRemoteDp("probe.corner", 26f, RemoteValue.Domain.User)
           RemoteBox(
             RemoteModifier.fillMaxSize()
               .clip(RemoteRoundedCornerShape(corner))

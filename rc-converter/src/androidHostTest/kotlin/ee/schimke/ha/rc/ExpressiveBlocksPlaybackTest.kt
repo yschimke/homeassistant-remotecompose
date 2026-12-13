@@ -36,7 +36,7 @@ import ee.schimke.composeai.rccreation.compose.modifier.fillMaxSize
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
 import ee.schimke.composeai.rccreation.compose.state.RemotePaint
 import ee.schimke.composeai.rccreation.compose.state.RemotePaintingStyle
-import ee.schimke.composeai.rccreation.compose.state.RemoteState
+import ee.schimke.composeai.rccreation.compose.state.RemoteValue
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rf
 import ee.schimke.composeai.rcplayer.compose.composeSupportReport
@@ -324,7 +324,7 @@ class ExpressiveBlocksPlaybackTest {
    * A bar as wide as the host's `test.level` (`0..1`), on the expressive scheme's spatial spring.
    */
   private fun bar() = document {
-    val level = RemoteFloat.createNamedRemoteFloat("test.level", 0.2f, RemoteState.Domain.User)
+    val level = RemoteFloat.createNamedRemoteFloat("test.level", 0.2f, RemoteValue.Domain.User)
     val shown = level.animate(RcMotionScheme.expressive().spatial)
     // Two animated values: the document still declares the ambient flag once.
     val alpha = level.animate(RcMotionScheme.expressive().effects)

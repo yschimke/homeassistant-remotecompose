@@ -32,9 +32,9 @@ import ee.schimke.composeai.rccreation.compose.state.RemoteBoolean
 import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteDp
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
-import ee.schimke.composeai.rccreation.compose.state.RemoteState
 import ee.schimke.composeai.rccreation.compose.state.RemoteString
 import ee.schimke.composeai.rccreation.compose.state.RemoteTimeVariables
+import ee.schimke.composeai.rccreation.compose.state.RemoteValue
 import ee.schimke.composeai.rccreation.compose.state.abs as rAbs
 import ee.schimke.composeai.rccreation.compose.state.acos as rAcos
 import ee.schimke.composeai.rccreation.compose.state.asRemoteDp
@@ -143,13 +143,13 @@ class UiBuilderDesignCompiler(
             RemoteDp.createNamedRemoteDp(
               "wear.container.horizontal_padding",
               8f,
-              RemoteState.Domain.User,
+              RemoteValue.Domain.User,
             )
           val vertical =
             RemoteDp.createNamedRemoteDp(
               "wear.container.vertical_padding",
               8f,
-              RemoteState.Domain.User,
+              RemoteValue.Domain.User,
             )
           RemoteBox(modifier.fillMaxSize().padding(horizontal, vertical)) {
             design.Render(RemoteModifier.fillMaxSize())
@@ -323,7 +323,7 @@ class UiBuilderDesignCompiler(
             ?: RemoteFloat.createNamedRemoteFloat(
               name = sceneWidthName,
               defaultValue = remoteComponent().width,
-              domain = RemoteState.Domain.User,
+              domain = RemoteValue.Domain.User,
             )
         val scale = widthPx / scene.width.rdp.toPx()
         RemoteBox(
@@ -714,8 +714,8 @@ class UiBuilderDesignCompiler(
      * A state variable's named-value domain: a shared value's own (`HA:sun.sun.elevation`, pushed
      * by every host as [HaSharedValues]), else `USER`, where a card's own values are pushed.
      */
-    private fun domainOf(name: String): RemoteState.Domain =
-      if (HaSharedValues.isShared(name)) SHARED_DOMAIN else RemoteState.Domain.User
+    private fun domainOf(name: String): RemoteValue.Domain =
+      if (HaSharedValues.isShared(name)) SHARED_DOMAIN else RemoteValue.Domain.User
 
     /** [name] without its domain: the domain prefixes it again in the document. */
     private fun bare(name: String): String =
@@ -803,7 +803,7 @@ class UiBuilderDesignCompiler(
         colorTokens = COLOR_TOKENS.toList(),
       )
 
-    private val SHARED_DOMAIN = RemoteState.Domain(HaSharedValues.DOMAIN)
+    private val SHARED_DOMAIN = RemoteValue.Domain(HaSharedValues.DOMAIN)
     private const val BOX = "layout/box"
     private const val COLUMN = "layout/column"
     private const val ROW = "layout/row"

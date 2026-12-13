@@ -22,8 +22,8 @@ import ee.schimke.composeai.rccreation.compose.shapes.RemoteCircleShape
 import ee.schimke.composeai.rccreation.compose.state.RemoteBoolean
 import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
-import ee.schimke.composeai.rccreation.compose.state.RemoteState
 import ee.schimke.composeai.rccreation.compose.state.RemoteString
+import ee.schimke.composeai.rccreation.compose.state.RemoteValue
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
@@ -407,12 +407,12 @@ private fun unitFraction(value: RemoteFloat, min: RemoteFloat, span: RemoteFloat
  * [initial]; [initial] as a literal without one.
  */
 internal fun boundString(binding: String?, initial: String): RemoteString =
-  binding?.let { RemoteString.createNamedRemoteString(it, initial, RemoteState.Domain.User) }
+  binding?.let { RemoteString.createNamedRemoteString(it, initial, RemoteValue.Domain.User) }
     ?: initial.rs
 
 /** [boundString] for a number. */
 internal fun boundFloat(binding: String?, initial: Float): RemoteFloat =
-  binding?.let { RemoteFloat.createNamedRemoteFloat(it, initial, RemoteState.Domain.User) }
+  binding?.let { RemoteFloat.createNamedRemoteFloat(it, initial, RemoteValue.Domain.User) }
     ?: initial.rf
 
 /**
@@ -800,7 +800,7 @@ fun HaCardUberTheme(
   content: @Composable @RemoteComposable () -> Unit,
 ) {
   ProvideHaUberTheme(HaUberTheme.byId(theme), dark) {
-    RemoteBox(modifier = modifier, content = content)
+    RemoteBox(modifier = modifier) { content() }
   }
 }
 
@@ -819,7 +819,7 @@ fun HaCardTemplate(
 ) {
   val bindings = remember { TemplateBindings() }
   CompositionLocalProvider(LocalTemplateBindings provides bindings) {
-    RemoteBox(modifier = modifier, content = content)
+    RemoteBox(modifier = modifier) { content() }
   }
 }
 

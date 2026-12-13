@@ -6,7 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
 import ee.schimke.composeai.rccreation.compose.state.RemoteImageBitmap
-import ee.schimke.composeai.rccreation.compose.state.RemoteState
+import ee.schimke.composeai.rccreation.compose.state.RemoteValue
 
 /**
  * Local replacements for `ee.schimke.composeai.rccreation.compose.state.rememberNamedRemoteBitmap`
@@ -45,7 +45,7 @@ import ee.schimke.composeai.rccreation.compose.state.RemoteState
 @Composable
 fun rememberLocalNamedRemoteBitmap(
   name: String,
-  domain: RemoteState.Domain = RemoteState.Domain.User,
+  domain: RemoteValue.Domain = RemoteValue.Domain.User,
   value: () -> ImageBitmap,
 ): RemoteImageBitmap = remember(name, domain) { namedRemoteBitmap(name, domain, value()) }
 
@@ -66,6 +66,6 @@ fun rememberLocalNamedRemoteBitmap(
   url: String,
   width: Int,
   height: Int,
-  domain: RemoteState.Domain = RemoteState.Domain.User,
+  domain: RemoteValue.Domain = RemoteValue.Domain.User,
 ): RemoteImageBitmap =
   remember(name, domain) { namedRemoteBitmapUrl(name, domain, url, width, height) }

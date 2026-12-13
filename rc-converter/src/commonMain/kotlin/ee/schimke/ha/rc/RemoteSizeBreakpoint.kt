@@ -5,12 +5,12 @@ package ee.schimke.ha.rc
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import ee.schimke.composeai.rccreation.compose.layout.RemoteAllStatesLayout
 import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
-import ee.schimke.composeai.rccreation.compose.layout.RemoteStateLayout
 import ee.schimke.composeai.rccreation.compose.layout.remoteComponent
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
-import ee.schimke.composeai.rccreation.compose.state.RemoteState
+import ee.schimke.composeai.rccreation.compose.state.RemoteValue
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.ha.rc.components.immediateSwap
 import ee.schimke.ha.rc.components.rememberExpressionName
@@ -106,7 +106,7 @@ fun RemoteSizeBreakpoint(
             BreakpointAxis.Width -> component.width
             BreakpointAxis.Height -> component.height
           },
-        domain = RemoteState.Domain.User,
+        domain = RemoteValue.Domain.User,
       )
     BreakpointTier(
       dimension = dimension,
@@ -170,7 +170,7 @@ private fun BreakpointTier(
   val highestIndex = thresholdsDp.size - 1
   val highestThresholdPx = thresholdsDp[highestIndex].rdp.toPx()
   val isAtOrAbove = dimension.isGreaterThanOrEqualTo(highestThresholdPx)
-  RemoteStateLayout(isAtOrAbove, modifier = modifier) { atOrAbove ->
+  RemoteAllStatesLayout(isAtOrAbove, modifier = modifier) { atOrAbove ->
     if (atOrAbove) {
       RemoteBox(modifier = RemoteModifier.immediateSwap()) { content(baseTier + thresholdsDp.size) }
     } else {

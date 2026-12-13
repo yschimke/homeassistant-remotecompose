@@ -19,7 +19,7 @@ import ee.schimke.composeai.rccreation.compose.modifier.fillMaxSize
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
 import ee.schimke.composeai.rccreation.compose.modifier.width
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
-import ee.schimke.composeai.rccreation.compose.state.RemoteState
+import ee.schimke.composeai.rccreation.compose.state.RemoteValue
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
@@ -60,7 +60,7 @@ fun RemoteHaHorizontalStack(
       RemoteFloat.createNamedRemoteFloat(
         name = name,
         defaultValue = remoteComponent().width,
-        domain = RemoteState.Domain.User,
+        domain = RemoteValue.Domain.User,
       )
     // Each column's width, from the stack's own width as [RemoteHaGrid] computes its cells': a
     // picture sizes its height from it rather than from what a player reports for a weighted child.
@@ -121,7 +121,7 @@ fun RemoteHaGrid(
       RemoteFloat.createNamedRemoteFloat(
         name = name,
         defaultValue = remoteComponent().width,
-        domain = RemoteState.Domain.User,
+        domain = RemoteValue.Domain.User,
       )
     val gapPx = HaGridLayout.GAP_DP.rdp.toPx()
     fun cellWidthPx(slots: Int) = (gridWidthPx - gapPx * (slots - 1).toFloat()) / slots.toFloat()

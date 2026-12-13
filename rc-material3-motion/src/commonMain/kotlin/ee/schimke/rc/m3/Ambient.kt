@@ -7,7 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
-import ee.schimke.composeai.rccreation.compose.state.RemoteState
+import ee.schimke.composeai.rccreation.compose.state.RemoteValue
 import ee.schimke.composeai.rccreation.compose.state.animateRemoteFloat
 import ee.schimke.composeai.rccreation.compose.state.clamp
 import ee.schimke.composeai.rccreation.compose.state.lerp
@@ -105,7 +105,7 @@ internal fun rcAmbientFlag(): RemoteFloat? {
   if (!LocalRcAmbientAware.current) return null
   val initial = if (LocalRcAmbientInitial.current) 1f else 0f
   return remember(initial) {
-    RemoteFloat.createNamedRemoteFloat(RcAmbientValue, initial, RemoteState.Domain.User)
+    RemoteFloat.createNamedRemoteFloat(RcAmbientValue, initial, RemoteValue.Domain.User)
   }
 }
 

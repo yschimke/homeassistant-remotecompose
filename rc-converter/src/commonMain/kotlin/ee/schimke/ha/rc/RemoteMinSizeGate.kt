@@ -4,13 +4,13 @@ package ee.schimke.ha.rc
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import ee.schimke.composeai.rccreation.compose.layout.RemoteAllStatesLayout
 import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
-import ee.schimke.composeai.rccreation.compose.layout.RemoteStateLayout
 import ee.schimke.composeai.rccreation.compose.layout.RemoteText
 import ee.schimke.composeai.rccreation.compose.layout.remoteComponent
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
-import ee.schimke.composeai.rccreation.compose.state.RemoteState
+import ee.schimke.composeai.rccreation.compose.state.RemoteValue
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
@@ -62,12 +62,12 @@ fun RemoteMinSizeGate(
       RemoteFloat.createNamedRemoteFloat(
         gateName,
         component.width.min(component.height * ratio.rf),
-        RemoteState.Domain.User,
+        RemoteValue.Domain.User,
       )
     val roomy = gate.isGreaterThanOrEqualTo(minWidthDp.rdp.toPx())
     // Materialise the gate expression in the document — the state layout reads it via a derived
     // boolean, which alone doesn't pull the named float into the capture (#224).
     RemoteText(text = gate.toPaddedRemoteString(1), color = Color.Transparent.rc)
-    RemoteStateLayout(roomy) { isRoomy -> content(isRoomy) }
+    RemoteAllStatesLayout(roomy) { isRoomy -> content(isRoomy) }
   }
 }

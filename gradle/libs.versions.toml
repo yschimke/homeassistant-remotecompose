@@ -63,10 +63,10 @@ indriya = "2.2.4"
 # of the plugin marker. The preview-baselines / preview-comment GitHub
 # Actions read this key (`catalog-key: compose-preview-plugin`) to pin
 # the CLI release they install on the runner.
-compose-preview-plugin = "2.109.1"
+compose-preview-plugin = "2.109.2"
 # The compose-ai-tools release BOM can advance independently on partial releases where the plugin
 # marker itself is unchanged; modules such as preview-discovery resolve versionless through it.
-compose-ai-tools = "2.109.1"
+compose-ai-tools = "2.109.2"
 # The `ee.schimke.composeai:*-core` / `*-protocol` wire contracts are versioned on their
 # own 3.x line, NOT with the plugin, and partial releases publish only changed modules while
 # updating `compose-preview-contracts-bom`. Tying `data-render-core` to
@@ -123,7 +123,7 @@ cmp-adaptive = "1.3.0"
 # (`ee.schimke.composeai.rccreation`) and modules (`rc-creation-*`), so it sits beside AndroidX's
 # `remote-creation-compose` on Android. Cards are written against it on every target, which needs
 # 3.1.0: its writer keeps a declaration where it is made and its capture takes a `Profile`.
-rc-players = "3.12.1"
+rc-players = "4.7.0"
 # Livery (yschimke/livery): the agent session relay design-server runs on.
 livery = "0.24.0"
 compose-webview = "2.0.3"

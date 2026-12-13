@@ -4,10 +4,10 @@ package ee.schimke.ha.rc.components
 
 import ee.schimke.composeai.rccreation.compose.state.RemoteInt
 import ee.schimke.composeai.rccreation.compose.state.RemoteString
-import ee.schimke.composeai.rccreation.compose.state.RemoteTimeVariables
 import ee.schimke.composeai.rccreation.compose.state.max
 import ee.schimke.composeai.rccreation.compose.state.ri
 import ee.schimke.composeai.rccreation.compose.state.rs
+import ee.schimke.composeai.rccreation.document.RemoteContextIds
 
 /**
  * How long ago [since] was, in Home Assistant's words, computed by the document against the
@@ -28,7 +28,7 @@ import ee.schimke.composeai.rccreation.compose.state.rs
  * shows the label of its last update.
  */
 fun relativeTimeText(since: RemoteInt, offset: RemoteInt): RemoteString {
-  val age = max(RemoteTimeVariables.epochSecond - since, 0.ri)
+  val age = max(epochSecond - since, 0.ri)
   val minutes = (age + 30) / 60
   val hours = (age + 1800) / 3600
   val days = (age + 43200) / 86400
@@ -85,3 +85,10 @@ private fun dateText(localSeconds: RemoteInt): RemoteString {
 
 private const val SECONDS_PER_DAY = 86400
 private const val MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec"
+
+/**
+ * The player's clock in whole Unix seconds: the system variable `RemoteTimeVariables.epochSecond`
+ * reads, which the creation API keeps internal.
+ */
+private val epochSecond: RemoteInt
+  get() = RemoteInt.createForId(RemoteContextIds.INT_EPOCH_SECOND)

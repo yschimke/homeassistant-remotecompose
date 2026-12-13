@@ -3,8 +3,11 @@
 package ee.schimke.ha.rc.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
+import ee.schimke.composeai.rccreation.common.TextFromFloat
+import ee.schimke.composeai.rccreation.compose.capture.LocalIs24HourFormat
 import ee.schimke.composeai.rccreation.compose.layout.RemoteAlignment
 import ee.schimke.composeai.rccreation.compose.layout.RemoteArrangement
 import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
@@ -26,12 +29,14 @@ import ee.schimke.composeai.rccreation.compose.modifier.width
 import ee.schimke.composeai.rccreation.compose.shapes.RemoteRoundedCornerShape
 import ee.schimke.composeai.rccreation.compose.state.RemoteBoolean
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
+import ee.schimke.composeai.rccreation.compose.state.RemoteImageBitmap
 import ee.schimke.composeai.rccreation.compose.state.RemoteString
+import ee.schimke.composeai.rccreation.compose.state.RemoteTimeVariables
 import ee.schimke.composeai.rccreation.compose.state.asRemoteTextUnit
+import ee.schimke.composeai.rccreation.compose.state.createNamedRemoteImageBitmap
 import ee.schimke.composeai.rccreation.compose.state.floor
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
-import ee.schimke.composeai.rccreation.compose.state.rememberNamedRemoteImageBitmap
 import ee.schimke.composeai.rccreation.compose.state.rf
 import ee.schimke.composeai.rccreation.compose.state.rs
 import ee.schimke.composeai.rccreation.compose.state.rsp
@@ -39,7 +44,6 @@ import ee.schimke.composeai.rccreation.compose.text.RemoteFontFamily
 import ee.schimke.composeai.rccreation.compose.text.RemoteFontWeight
 import ee.schimke.composeai.rccreation.compose.text.RemoteTextOverflow
 import ee.schimke.composeai.rccreation.compose.text.RemoteTextStyle
-import ee.schimke.composeai.rccreation.compose.text.RemoteTimeDefaults
 
 /**
  * `clock` card — local time text. The default path binds `RemoteTimeDefaults.defaultTimeString` so
@@ -113,9 +117,9 @@ fun RemoteHaClock(
               use24Hour = data.use24Hour,
             )
           } else {
-            RemoteTimeDefaults.defaultTimeString(
+            defaultTimeString(
               is24HourFormat =
-                if (data.use24Hour) RemoteBoolean(true) else RemoteTimeDefaults.is24HourFormat(),
+                if (data.use24Hour) RemoteBoolean(true) else LocalIs24HourFormat.current,
             )
           }
       if (console) {
@@ -170,7 +174,10 @@ fun RemoteHaClock(
       // host that can't decode it (a plain-JVM bake) sets the name in text instead.
       val logo = if (wordmark && data.title == null) HaBundledImages.gSpotWordmarkBitmap else null
       if (logo != null) {
-        val bitmap = rememberNamedRemoteImageBitmap(name = "ha.gspot_wordmark", value = { logo })
+        val bitmap =
+          remember(logo) {
+            RemoteImageBitmap.createNamedRemoteImageBitmap("ha.gspot_wordmark", logo)
+          }
         RemoteCanvas(
           RemoteModifier.padding(top = 4.rdp).width(200.rdp).height(48.rdp).semantics {
             contentDescription = LcdWindowWordmark.rs
@@ -208,6 +215,30 @@ fun RemoteHaClock(
       }
     }
   }
+}
+
+/**
+ * The time as `HH:mm` when [is24HourFormat] holds and `h:mm` otherwise, ticking with the player's
+ * clock: the creation API's `RemoteTimeDefaults.defaultTimeString`, operation for operation. That
+ * object moved to Wear Remote Material 3 (`RemoteTimeTextDefaults`), which cards don't depend on.
+ */
+private fun defaultTimeString(is24HourFormat: RemoteBoolean): RemoteString {
+  val mins =
+    (RemoteTimeVariables.minuteOfDay.toRemoteFloat() % 60f).toRemoteStringOptions(
+      2,
+      0,
+      TextFromFloat.PAD_PRE_ZERO,
+    )
+  val currentHour = RemoteTimeVariables.hourOfDay.toRemoteFloat()
+  val hours24String: RemoteString =
+    currentHour.toRemoteStringOptions(2, 0, TextFromFloat.PAD_PRE_ZERO)
+  val hour12: RemoteFloat =
+    ((currentHour % 12f).isEqualTo(0.rf)).select(RemoteFloat(12f), currentHour % 12f)
+  val hours12String: RemoteString = hour12.toRemoteStringOptions(2, 0, TextFromFloat.PAD_PRE_NONE)
+
+  val time24 = hours24String + ":" + mins
+  val time12 = hours12String + ":" + mins
+  return is24HourFormat.select(time24, time12)
 }
 
 /** How much larger a card's LCD-window digits are than the text time it would set. */

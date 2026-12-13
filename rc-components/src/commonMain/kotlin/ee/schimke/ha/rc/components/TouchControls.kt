@@ -4,13 +4,13 @@ package ee.schimke.ha.rc.components
 
 import ee.schimke.composeai.rccreation.common.AnimatedFloatExpression
 import ee.schimke.composeai.rccreation.common.RemoteContext
+import ee.schimke.composeai.rccreation.common.RemoteWriter
 import ee.schimke.composeai.rccreation.common.TouchStop
 import ee.schimke.composeai.rccreation.common.Utils
 import ee.schimke.composeai.rccreation.compose.capture.RemoteComposeCreationState
+import ee.schimke.composeai.rccreation.compose.capture.RemoteComposeWriterAdapter
 import ee.schimke.composeai.rccreation.compose.layout.RemoteDrawScope
 import ee.schimke.composeai.rccreation.compose.state.LazyRemoteString
-import ee.schimke.composeai.rccreation.compose.state.MutableRemoteFloat
-import ee.schimke.composeai.rccreation.compose.state.MutableRemoteString
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
 import ee.schimke.composeai.rccreation.compose.state.RemoteStateCacheKey
 import ee.schimke.composeai.rccreation.compose.state.RemoteString
@@ -50,16 +50,24 @@ private class ReservedKey(private val slot: ReservedId) : RemoteStateCacheKey {
   override fun toDebugString(): String = "reserved:${slot.debugName}"
 }
 
+/**
+ * The fork's own writer under a creation state's document: the reserved ids, the free-standing
+ * touch expression and the merge into a reserved text id are its operations, not the document
+ * interface's.
+ */
+private val RemoteComposeCreationState.writer: RemoteWriter
+  get() = (document as RemoteComposeWriterAdapter).delegate
+
 private fun ReservedId.id(state: RemoteComposeCreationState): Int =
-  ids.getOrPut(state) { state.document.nextId() }
+  ids.getOrPut(state) { state.writer.nextId() }
 
 /** The float [slot] names: usable in any expression before [defineTouch] writes it. */
 internal fun reservedFloat(slot: ReservedId): RemoteFloat =
-  MutableRemoteFloat(ReservedKey(slot)) { state -> Utils.asNan(slot.id(state)) }
+  RemoteFloat(null, ReservedKey(slot)) { state -> floatArrayOf(Utils.asNan(slot.id(state))) }
 
 /** The string [slot] names: usable in an action's payload before [defineString] writes it. */
 internal fun reservedString(slot: ReservedId): RemoteString =
-  MutableRemoteString(
+  RemoteString(
     null,
     ReservedKey(slot),
     object : LazyRemoteString {
@@ -89,14 +97,14 @@ internal fun RemoteDrawScope.defineTouch(
   val state = remoteComposeCreationState
   val exp = buildList {
     add(RemoteContext.FLOAT_TOUCH_POS_X)
-    add(unitsPerPx.getFloatIdForCreationState(state))
+    add(state.getFloatId(unitsPerPx))
     add(AnimatedFloatExpression.MUL)
     if (gate != null) {
-      add(gate.getFloatIdForCreationState(state))
+      add(state.getFloatId(gate))
       add(AnimatedFloatExpression.MUL)
     }
   }
-  state.document.addTouchExpression(
+  state.writer.addTouchExpression(
     id = slot.id(state),
     value = initial,
     min = min,
@@ -111,7 +119,7 @@ internal fun RemoteDrawScope.defineTouch(
 /** Write [value] into [slot]'s string from this canvas, so it follows [value] as it changes. */
 internal fun RemoteDrawScope.defineString(slot: ReservedId, value: RemoteString) {
   val state = remoteComposeCreationState
-  val document = state.document
+  val writer = state.writer
   // A merge with the empty string copies [value] into the reserved id, and keeps it following.
-  document.textMerge(slot.id(state), value.getIdForCreationState(state), document.addText(""))
+  writer.textMerge(slot.id(state), state.getId(value), writer.addText(""))
 }

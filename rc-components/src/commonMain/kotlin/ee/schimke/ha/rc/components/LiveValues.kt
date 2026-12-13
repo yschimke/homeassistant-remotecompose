@@ -5,8 +5,8 @@ package ee.schimke.ha.rc.components
 import ee.schimke.composeai.rccreation.compose.state.RemoteBoolean
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
 import ee.schimke.composeai.rccreation.compose.state.RemoteInt
-import ee.schimke.composeai.rccreation.compose.state.RemoteState
 import ee.schimke.composeai.rccreation.compose.state.RemoteString
+import ee.schimke.composeai.rccreation.compose.state.RemoteValue
 import ee.schimke.composeai.rccreation.compose.state.rf
 import ee.schimke.composeai.rccreation.compose.state.ri
 import ee.schimke.composeai.rccreation.compose.state.rs
@@ -18,7 +18,7 @@ import ee.schimke.composeai.rccreation.compose.state.rs
  * Component data classes carry the underlying entity (`entityId`) plus initial values as Kotlin
  * `String` / `Boolean`. The wrapper combines the entity id with a per-field suffix (`state`,
  * `is_on`, `attributes.<key>`, …) and creates a named `RemoteString` / `RemoteBoolean` in the
- * [RemoteState.Domain.User] domain. A running player updates by name; the captured document bytes
+ * [RemoteValue.Domain.User] domain. A running player updates by name; the captured document bytes
  * don't move.
  *
  * When [entityId] is null (preview, unmatched entity), the wrapper falls back to a constant value —
@@ -67,7 +67,7 @@ object LiveValues {
    */
   fun namedInt(entityId: String?, suffix: String, initial: Int): RemoteInt {
     if (entityId == null) return initial.ri
-    return RemoteInt.createNamedRemoteInt(name(entityId, suffix), initial, RemoteState.Domain.User)
+    return RemoteInt.createNamedRemoteInt(name(entityId, suffix), initial, RemoteValue.Domain.User)
   }
 
   /**
@@ -86,7 +86,7 @@ object LiveValues {
   fun actionVisibility(actionName: String, initialVisible: Boolean = true): RemoteInt {
     val initial = if (initialVisible) 1 else 0
     val key = actionVisibilityKey(actionName) ?: return initial.ri
-    return RemoteInt.createNamedRemoteInt(key, initial, RemoteState.Domain.User)
+    return RemoteInt.createNamedRemoteInt(key, initial, RemoteValue.Domain.User)
   }
 
   /** Entity active flag ↔ `<entityId>.is_on`. */
@@ -95,7 +95,7 @@ object LiveValues {
     return RemoteBoolean.createNamedRemoteBoolean(
       name(entityId, "is_on"),
       initial,
-      RemoteState.Domain.User,
+      RemoteValue.Domain.User,
     )
   }
 
@@ -108,7 +108,7 @@ object LiveValues {
     return RemoteBoolean.createNamedRemoteBoolean(
       name(entityId, "is_available"),
       initial,
-      RemoteState.Domain.User,
+      RemoteValue.Domain.User,
     )
   }
 
@@ -134,7 +134,7 @@ object LiveValues {
     return RemoteFloat.createNamedRemoteFloat(
       name(entityId, suffix),
       initial,
-      RemoteState.Domain.User,
+      RemoteValue.Domain.User,
     )
   }
 
@@ -167,7 +167,7 @@ object LiveValues {
     return RemoteString.createNamedRemoteString(
       name(entityId, suffix),
       initial,
-      RemoteState.Domain.User,
+      RemoteValue.Domain.User,
     )
   }
 }
