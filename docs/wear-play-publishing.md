@@ -72,8 +72,21 @@ Once `PLAY_PUBLISH_WEAR` is `true`, every release the release-please PR cuts
 also runs `:wear:publishReleaseBundle`. Both bundles go out as **completed**
 releases (`releaseStatus = COMPLETED`), so merging the release-please PR is the
 only manual step: the phone build reaches `internal` testers and the Wear build
-`wear:internal` testers without a Console visit. Promote beyond internal
-testing (`production` / `wear:production`) in the Console when ready.
+`wear:internal` testers without a Console visit.
+
+The release then promotes whatever it uploaded on to closed testing (`alpha` /
+`wear:alpha`) with the **Play promote** workflow, without rebuilding. Closed
+testing goes through Play review before testers get it. Repository variables
+control how far it goes:
+
+| Variable | Effect |
+| --- | --- |
+| `PLAY_AUTO_CLOSED_TESTING` | `false` stops releases at internal testing. Unset or anything else promotes to `alpha`. |
+| `PLAY_AUTO_PRODUCTION` | `true` also promotes `alpha` → `production` (and `wear:production`). Set it once Play has granted production access. Play reviews it, then it goes live (or waits for **Publish** if managed publishing is on). |
+| `PLAY_PRODUCTION_USER_FRACTION` | e.g. `0.2` makes the production release a staged rollout to that fraction instead of 100%. |
+
+The service account needs **Release to production** (or Release manager) for
+the production step. To promote by hand, run **Actions → Play promote**.
 
 Without the variable, publish one release by hand: **Actions → Release → Run
 workflow** with the tag and **publish_wear** ticked. For a version whose phone

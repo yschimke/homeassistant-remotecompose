@@ -11,6 +11,10 @@ name: Play promote
 #
 # Closed testing and production releases go through Play review before
 # testers see them; a `draft` status stops short of sending for review.
+#
+# release-build.yml also calls this after every Play upload: internal → alpha
+# unless PLAY_AUTO_CLOSED_TESTING is 'false', then alpha → production once
+# PLAY_AUTO_PRODUCTION is 'true' (see docs/wear-play-publishing.md).
 
 on:
   workflow_dispatch:
@@ -44,6 +48,30 @@ on:
         type: boolean
       promote_wear:
         description: 'Promote the Wear app'
+        required: false
+        default: false
+        type: boolean
+  workflow_call:
+    inputs:
+      from_track:
+        required: true
+        type: string
+      to_track:
+        required: true
+        type: string
+      release_status:
+        required: false
+        default: 'completed'
+        type: string
+      user_fraction:
+        required: false
+        default: ''
+        type: string
+      promote_app:
+        required: false
+        default: true
+        type: boolean
+      promote_wear:
         required: false
         default: false
         type: boolean
