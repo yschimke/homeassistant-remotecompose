@@ -81,7 +81,7 @@
       "schedule": ["at any time"]
     },
     {
-      "description": "Update compose-preview-ui-builder-bom on its own 3.x release line; compose-preview-ui-builder-runtime takes its version from its constraints. The design-server image's UI Builder server (yschimke/compose-preview-server, pinned in design-server/Dockerfile) joins the same PR: a server older than the catalog refuses newer designs with UNKNOWN_COMPONENT.",
+      "description": "Update compose-preview-ui-builder-bom on its own 3.x release line; compose-preview-ui-builder-runtime takes its version from its constraints. The design-server image's UI Builder server (yschimke/compose-preview-server, pinned in design-server/Dockerfile) joins the same PR: its version line is its own, but a server whose bundled ui-builder runtime is older than the catalog's refuses newer designs with UNKNOWN_COMPONENT.",
       "matchPackageNames": ["ee.schimke.composeai:compose-preview-ui-builder-bom", "yschimke/compose-preview-server"],
       "groupName": "compose-ui-builder",
       "enabled": true,
