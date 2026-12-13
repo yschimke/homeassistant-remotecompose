@@ -469,6 +469,11 @@ jobs:
           WEAR: ${{ steps.play_publish_wear.outcome == 'success' }}
         run: |
           set -euo pipefail
+          # A manual dispatch may publish a tag that has no GitHub release; nothing to record on.
+          if ! gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            echo "::notice::$TAG_NAME has no GitHub release; not recording the upload, so it won't be promoted automatically"
+            exit 0
+          fi
           out="${RUNNER_TEMP}/play-internal.json"
           prev="$(gh release download "$TAG_NAME" -p play-internal.json -O - 2>/dev/null || echo '{}')"
           jq -n --argjson prev "$prev" --arg tag "$TAG_NAME" --argjson app "$APP" --argjson wear "$WEAR" \
