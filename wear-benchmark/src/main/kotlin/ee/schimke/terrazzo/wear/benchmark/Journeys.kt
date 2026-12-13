@@ -54,7 +54,12 @@ private fun sectionRow(state: String) = By.text("4 cards · $state")
 internal fun MacrobenchmarkScope.openSettings() {
   // The list opens on its header and the line saying everything is chosen on the phone, with the
   // button that opens it; "Report a bug" sits further down.
-  open("Settings", "Open on phone", "Report a bug")
+  open(
+    "Settings",
+    "What your watch shows, its theme and card designs are all chosen on your phone.",
+    "Open on phone",
+    "Report a bug",
+  )
 }
 
 /** Opens the dashboard library from the top-level list. */
@@ -85,7 +90,7 @@ internal fun MacrobenchmarkScope.scrollList() {
 private fun MacrobenchmarkScope.open(entry: String, vararg landmarks: String) {
   findScrollingTo(entry).click()
   if (waitForAny(landmarks, UI_TIMEOUT_MS / 3)) return
-  device.findObject(By.text(entry))?.click()
+  findScrollingTo(entry).click()
   awaitText(*landmarks)
 }
 
@@ -93,14 +98,21 @@ private fun MacrobenchmarkScope.open(entry: String, vararg landmarks: String) {
  * Finds [text] in the current list, dragging it up a little at a time. Slow drags rather than
  * flings: a fling can carry a short round-screen list past its last rows, which then sit scaled at
  * the edge where uiautomator does not report them.
+ *
+ * A TransformingLazyColumn reports a row while it still peeks past the round screen's bottom edge,
+ * where a tap at its centre misses (off the display, or outside the morphed button), so the row is
+ * dragged clear of the edge first, or as far up as the end of the list lets it go.
  */
 private fun MacrobenchmarkScope.findScrollingTo(text: String): UiObject2 =
   findScrollingTo(By.text(text))
 
 private fun MacrobenchmarkScope.findScrollingTo(selector: BySelector): UiObject2 {
+  var lastTop = Int.MIN_VALUE
   repeat(MAX_DRAGS) {
-    device.wait(Until.findObject(selector), 1_000)?.let {
-      return it
+    device.wait(Until.findObject(selector), 1_000)?.let { found ->
+      val bounds = found.visibleBounds
+      if (bounds.bottom <= device.displayHeight * 7 / 8 || bounds.top == lastTop) return found
+      lastTop = bounds.top
     }
     drag(up = true)
   }
