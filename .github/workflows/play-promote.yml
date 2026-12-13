@@ -84,8 +84,6 @@ jobs:
       USER_FRACTION: ${{ inputs.user_fraction }}
       PRODUCTION_FRACTION: ${{ vars.PLAY_PRODUCTION_USER_FRACTION }}
     steps:
-      # Maven Central answers runners with HTTP 429 under load; Google's mirror doesn't.
-      - uses: yschimke/renovate-config/.github/actions/gradle-central-mirror@main # zizmor: ignore[unpinned-uses]
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup
         with:
