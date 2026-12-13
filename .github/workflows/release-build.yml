@@ -459,6 +459,26 @@ jobs:
           ANDROID_PUBLISHER_CREDENTIALS: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: ./gradlew :wear:publishReleaseBundle --stacktrace
 
+      # Tells play-promote-scheduled.yml that this release reached internal testing, when, and for
+      # which apps: it times the day before closed testing from this, and skips a release without it.
+      # A later re-upload for the same tag (e.g. Wear only) adds its app and restarts the clock.
+      - name: Record the Play upload on the GitHub release
+        if: ${{ !cancelled() && (steps.play_publish.outcome == 'success' || steps.play_publish_wear.outcome == 'success') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          APP: ${{ steps.play_publish.outcome == 'success' }}
+          WEAR: ${{ steps.play_publish_wear.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/play-internal.json"
+          prev="$(gh release download "$TAG_NAME" -p play-internal.json -O - 2>/dev/null || echo '{}')"
+          jq -n --argjson prev "$prev" --arg tag "$TAG_NAME" --argjson app "$APP" --argjson wear "$WEAR" \
+            --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{tag: $tag, uploaded_at: $at, app: ($app or ($prev.app // false)), wear: ($wear or ($prev.wear // false))}' > "$out"
+          cat "$out"
+          gh release upload "$TAG_NAME" "$out" --clobber
+
       - name: Release publish summary
         if: always()
         run: |

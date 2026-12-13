@@ -78,7 +78,12 @@ A day after a release reaches internal testing, **Play promote (scheduled)**
 (`play-promote-scheduled.yml`, hourly) promotes it on to closed testing (`alpha` /
 `wear:alpha`) with **Play promote** (`play-promote.yml`), without rebuilding. Only
 the latest GitHub release is promoted: one superseded within its day is skipped,
-and the newer one gets its own full day. Closed testing goes through Play review
+and the newer one gets its own full day. The day counts from the Play upload:
+the release job attaches `play-internal.json` to the GitHub release when the
+upload succeeds, listing which apps it uploaded, and only those are promoted. A
+release without it (upload failed or skipped) is never promoted, and a later
+re-upload for the same tag (e.g. Wear only) adds its app and restarts the day.
+Closed testing goes through Play review
 before testers get it. Repository variables control it:
 
 | Variable | Effect |
@@ -88,7 +93,7 @@ before testers get it. Repository variables control it:
 | `PLAY_AUTO_PRODUCTION` | `true` also promotes `alpha` → `production` (and `wear:production`) in the same run. Set it once Play has granted production access. Play reviews it, then it goes live (or waits for **Publish** if managed publishing is on). |
 | `PLAY_PRODUCTION_USER_FRACTION` | e.g. `0.2` makes the production release a staged rollout to that fraction instead of 100%. |
 
-Each release is dispatched once. To retry a failed promotion, or promote early,
+Each upload is dispatched once. To retry a failed promotion, or promote early,
 run **Actions → Play promote**.
 
 Without the variable, publish one release by hand: **Actions → Release → Run
