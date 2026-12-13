@@ -1,4 +1,4 @@
-val wearVersionName = "0.1.108" // x-release-please-version
+val wearVersionName = "0.1.109" // x-release-please-version
 
 // Keep Wear version tied to release-please while reserving a unique code
 // lane for the shared package id (`ee.schimke.harc`): same base as `:app`
@@ -182,7 +182,7 @@ play {
   // track instead would replace the phone bundle's release on it.
   track.set("wear:internal")
   defaultToAppBundles.set(true)
-  // Roll straight out to internal testers; release-build.yml then promotes to wear:alpha.
+  // Roll straight out to internal testers; promote to wear:production in the Console.
   releaseStatus.set(com.github.triplet.gradle.androidpublisher.ReleaseStatus.COMPLETED)
   // Only publish when CI/local env provides a Play service-account json file path.
   enabled.set(System.getenv("ANDROID_PUBLISHER_CREDENTIALS") != null)
