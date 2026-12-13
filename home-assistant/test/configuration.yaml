@@ -5,11 +5,17 @@ input_boolean:
   wall_light:
     name: Wall light
 lovelace:
-  mode: yaml
+  # Home Assistant 2026.12 removed `lovelace: mode`: YAML resources take `resource_mode`, and the
+  # default dashboard is the `lovelace` entry under `dashboards`.
+  resource_mode: yaml
   resources:
     - url: /terrazzo-static/remote-compose-card.js
       type: module
   dashboards:
+    lovelace:
+      mode: yaml
+      title: Overview
+      filename: ui-lovelace.yaml
     second-panel:
       mode: yaml
       title: Second panel

@@ -68,6 +68,8 @@ jobs:
         -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors=EMULATOR
         ${{ inputs.dry-run == true && '-Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.dryRunMode.enable=true' || '' }}
     steps:
+      # Maven Central answers runners with HTTP 429 under load; Google's mirror doesn't.
+      - uses: yschimke/renovate-config/.github/actions/gradle-central-mirror@main # zizmor: ignore[unpinned-uses]
       - uses: actions/checkout@v7.0.1
       - name: Enable KVM
         run: |

@@ -27,16 +27,27 @@ jobs:
       contents: write
       pull-requests: write
     outputs:
-      release_created: ${{ steps.release.outputs.release_created }}
-      tag_name: ${{ steps.release.outputs.tag_name }}
-      pr: ${{ steps.release.outputs.pr }}
+      # Read only on success, as the release-please guard asks: a run that lost the race with a
+      # release PR's merge fails, and its outputs aren't the release's.
+      release_created: ${{ steps.release.outcome == 'success' && steps.release.outputs.release_created || '' }}
+      tag_name: ${{ steps.release.outcome == 'success' && steps.release.outputs.tag_name || '' }}
+      pr: ${{ steps.release.outcome == 'success' && steps.release.outputs.pr || '' }}
     steps:
       - uses: googleapis/release-please-action@v5.0.2
         id: release
+        # A release PR merged while this runs leaves a duplicate PR and a failure;
+        # the guard below closes the one and passes the other.
+        continue-on-error: true
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           config-file: .github/release-please-config.json
           manifest-file: .github/.release-please-manifest.json
+
+      - uses: yschimke/renovate-config/.github/actions/release-please-guard@main # zizmor: ignore[unpinned-uses]
+        if: ${{ !cancelled() }}
+        with:
+          outcome: ${{ steps.release.outcome }}
+          manifest: .github/.release-please-manifest.json
 
   preview-release-diff:
     # Compare every preview with the previous release, add it to the release notes, and audit
