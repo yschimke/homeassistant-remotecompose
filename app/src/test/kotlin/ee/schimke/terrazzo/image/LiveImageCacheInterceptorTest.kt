@@ -9,6 +9,21 @@ import kotlin.test.assertTrue
 class LiveImageCacheInterceptorTest {
 
   @Test
+  fun onlyLoopbackPicturesAreReachableWithoutANetwork() {
+    assertTrue(
+      LiveImageCacheInterceptor.reachableWithoutNetwork(
+        "http://127.0.0.1:41234/api/camera_proxy/camera.driveway?frame=12",
+      ),
+    )
+    assertFalse(
+      LiveImageCacheInterceptor.reachableWithoutNetwork(
+        "http://192.168.1.50:8123/api/camera_proxy/camera.driveway?token=abc",
+      ),
+    )
+    assertFalse(LiveImageCacheInterceptor.reachableWithoutNetwork("demo://terrazzo/api/x"))
+  }
+
+  @Test
   fun liveImagesAreKeyedWithoutTheirRotatingToken() {
     assertEquals(
       "http://ha.local:8123/api/camera_proxy/camera.yard",
