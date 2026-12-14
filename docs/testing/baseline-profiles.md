@@ -62,6 +62,16 @@ December 2026 ([#1936](https://github.com/yschimke/homeassistant-remotecompose/i
   `getPackageBudgetBytes`. The `perceptible` and `background` clauses were **not** enforced, in a
   cached process or in one cold-started by a WorkManager job (`getPackageBudgetBytes` read 0 and
   the UID cgroup `memory.high` read `max`). So on this image the declared budgets never fire.
+  The [budgets guide](https://developer.android.com/topic/performance/memory/app-memory-budgets)
+  says otherwise. A clause with no `state` cascades to `perceptible` and `background`, and a
+  cached process keeps its `background` budget. The build met the guide's prerequisites: a
+  non-debuggable, minified build with `minorApiLevel = 2`. Treat it as an image issue until a
+  newer 37.2 image says otherwise.
+- `getProcessBudgetBytes` read 2048 MB visible and 1024 MB hidden. Those are the Memory Limiter's
+  ceilings, which the guide gives as 2 GB and 1 GB on a 4 GB device (the AVD had 4 GB). The
+  limiter is a separate Android 17 mechanism: it kills a process that runs away
+  (`REASON_MEMORY_LIMITER` from 37.2, `REASON_OTHER` with `MemoryLimiter:AnonSwap` before), where
+  a budget only reclaims. `ProcessExitDiagnostics` reports both forms as `process_exit_memory`.
 - After a breach the limiter raises the limit by 100 MB on its own (`MemoryLimiter:
   onLimitExceeded … limit=100MB` in logcat, then `memory.high` = 200 MB). Sustained pressure
   doesn't produce a callback every second; the next one comes only when usage crosses the
