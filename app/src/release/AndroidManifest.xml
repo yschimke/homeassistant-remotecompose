@@ -6,19 +6,22 @@
       synchronous reclaim. Going over a budget makes the system reclaim; it never kills.
       CardMemory's package over-budget listener releases the card caches.
 
-      136 MB comes from a calibration on the Android 18 Beta 1 emulator (#1936; see
-      docs/testing/baseline-profiles.md). Two flows were measured: return from Home, and a
-      WorkManager widget refresh rendering three launcher widgets. Both have their knee near
-      120 MB; the budget is about 13% above it. At the previous 80 MB, return from Home read back
-      about 11,000 pages from swap and used twice the CPU. Background work (widget broadcasts, jobs,
-      cached) gets the same budget as perceptible: the widget render is the same work either way.
+      176 MB comes from calibrations on the Android 18 Beta 1 emulator (#1936; see
+      docs/testing/baseline-profiles.md). Against a real Home Assistant over HTTPS, the routine
+      widget refresh (WidgetRoutineRefreshWorker: token refresh, websocket snapshot, camera frames,
+      three launcher widgets) peaks at 152-170 MB. At 176 MB it reclaims a little with no anon
+      refaults or extra CPU; at the previous 136 MB it read thousands of pages back from swap.
+      Return from Home fits either way: the app drops to under 100 MB once its UI is hidden. Demo
+      mode alone showed a 120 MB knee, because it has no session and draws its images locally.
+      Background work (widget broadcasts, jobs, cached) gets the same budget as perceptible: the
+      render is the same work.
     -->
     <application>
         <memory-budget
-            android:maxMb="136"
+            android:maxMb="176"
             android:state="perceptible" />
         <memory-budget
-            android:maxMb="136"
+            android:maxMb="176"
             android:state="background" />
     </application>
 </manifest>
