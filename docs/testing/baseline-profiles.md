@@ -44,7 +44,7 @@ asked for again before this trim, each a re-encode). A high `prev_rerequested` a
 ## Memory budgets (Android 17 QPR2)
 
 Release builds of both apps declare `<memory-budget>` clauses in `src/release/AndroidManifest.xml`
-(phone 136 MB perceptible and background, calibrated below; watch 64 / 48 MB, not yet measured;
+(phone 176 MB perceptible and background, calibrated below; watch 64 / 48 MB, not yet measured;
 foreground unconstrained), read
 from Android 17 QPR2 (API 37.2) on. `CardMemory.install` registers a `MemoryBudgetManager`
 over-budget listener for both the **package** budget and the **process** budget. Manifest clauses
@@ -127,9 +127,43 @@ in a fresh process and measured for 15 s.
   500.
 
 Both flows have their knee near 120 MB. The guide's 10–20 % headroom gives 132–144 MB, so the
-phone declares 136 MB for perceptible and background. No candidate killed the process. Warm resume
-stayed at 45–60 ms, so the cost of a tight budget showed only in refaults and CPU. Not yet
-measured with a real server, where the routine refresh adds a websocket session and network images.
+phone first declared 136 MB for perceptible and background; the real-server round below raised it. No candidate killed the process. Warm resume
+stayed at 45–60 ms, so the cost of a tight budget showed only in refaults and CPU.
+
+### Calibration against a real server (phone)
+
+The same emulator, signed in over HTTPS to a local Home Assistant: the integration reference
+dashboard plus HA's `demo:` cameras, behind Caddy with an internal CA that the emulator trusts as a
+user CA. `adb reverse` serves it as `https://localhost:8443`. Three camera widgets were pinned. Each
+candidate is the current code: `benchmarkRelease` with no budget, or with 136 MB. Three
+interleaved runs each.
+
+- **Return from Home** (every view browsed, camera cards included, then Home, 15 s, warm resume):
+  the foreground peaks at 200–245 MB with live data, twice demo mode. On Home the app releases its
+  caches: 85 MB resident with no budget, 62–69 MB at 136 MB, with no refaults in either case. Warm
+  resume took 45–51 ms. The first run after install did read back about 20,000 pages at 136 MB.
+- **`WidgetRoutineRefreshWorker`** (the process killed, the clock moved past the periodic due time,
+  the job forced): it refreshes a token, loads the snapshot over the websocket, and renders the three
+  widgets. That costs three `camera_proxy` frames, about 340 KB. With no budget the process peaks at
+  **152–160 MB**. At 136 MB it is held at 130 MB: 72–569 `high` events and 2,300–31,000 anon
+  refaults per run (median 3,476), and median CPU is 13 % above the unbudgeted runs.
+
+So the network job, not the foreground return, sets the background need. Its 152–160 MB peak
+plus the guide's 10–20 % headroom gives about 170–190 MB. Demo mode's 120 MB knee understated it:
+demo has no websocket session or token refresh, and draws its camera frames locally.
+
+At **176 MB**, the phone's budget now, three more runs from a build of a later `main`: the return
+flow sat at 64–99 MB after Home with no anon refaults. The two job runs that rendered (three camera
+frames each; the third found its periodic work not yet due) peaked at 167–170 MB. They had 8–34
+`high` events, no anon refaults and 16–20 file refaults, and CPU matched the unbudgeted runs. That
+peak is higher than the 152–160 MB measured on the earlier build, so the headroom over it is thin
+(about 4 %), but reclaim at that size costs nothing measurable. If the job grows, cut its peak
+(the snapshot and decoded frames held across all renders) rather than raise the budget again.
+
+WorkManager declines a forced run of periodic work before its due time ("not doing any work and
+rescheduling"), so the clock was moved forward with `cmd alarm set-time` (automatic time off)
+before each forced run. On Android 17+, the app also needs `ACCESS_LOCAL_NETWORK` (the "nearby
+devices" prompt) to reach a server on the local network.
 
 To repeat this on an emulator, use a `benchmarkRelease` build (it merges `src/release`) and
 `adb root`:
