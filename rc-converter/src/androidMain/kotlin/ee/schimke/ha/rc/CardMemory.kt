@@ -14,11 +14,11 @@ import ee.schimke.ha.rc.icons.mdi.MdiIcons
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Which [MemoryBudgetManager] budget a callback came from. Manifest `<memory-budget>` clauses land
- * on the package budget (measured on an Android 17 QPR2 emulator: `getPackageBudgetBytes` carries
- * the manifest value, `getProcessBudgetBytes` the memory limiter's system default), while a runtime
- * `setProcessBudgetBytes` or `am memory-limiter manual -p` lands on the process budget. Each has
- * its own listener, so [CardMemory] registers both.
+ * Which [MemoryBudgetManager] budget a callback came from. Manifest `<memory-budget>` clauses under
+ * `<application>` are the package budget (on 37.2 and Android 18 Beta 1 emulators,
+ * `getPackageBudgetBytes` carries the manifest value and `getProcessBudgetBytes` stays unset),
+ * while a runtime `setProcessBudgetBytes` or `am memory-limiter manual -p` lands on the process
+ * budget. Each has its own listener, so [CardMemory] registers both.
  */
 enum class BudgetScope {
   Package,

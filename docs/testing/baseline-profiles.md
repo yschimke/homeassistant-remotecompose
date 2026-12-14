@@ -50,34 +50,38 @@ lands on the process budget. Each callback runs a `RUNNING_CRITICAL` trim and th
 On the phone with the Firebase backend, each reported window logs `memory_over_budget`: `scope`
 (`package` or `process`), `count`, `usage_mb`, `peak_usage_mb`, `budget_mb`, `window_s`. The first
 breach in a burst reports straight away; later ones back off exponentially (1 min doubling to
-30 min, reset after 10 quiet minutes). `budget_mb` is the limit the callback receives. On the
-37.2 emulator that is the limit after the memory limiter raised it in response: a 100 MB budget
-crossed reports 200.
+30 min, reset after 10 quiet minutes). `budget_mb` is the budget the callback receives.
 
-What a 37.2 emulator (`system-images;android-37.2;google_apis_ps16k;x86_64` rev 7) showed,
-December 2026 ([#1936](https://github.com/yschimke/homeassistant-remotecompose/issues/1936)):
+What the emulators showed, December 2026
+([#1936](https://github.com/yschimke/homeassistant-remotecompose/issues/1936)). Phone images were
+4 GB. The phone test used `benchmarkRelease`: non-debuggable, minified, with `minorApiLevel = 2`.
 
-- `PackageManager.getMemoryBudgets` returns the declared clauses. A clause with no `state`
-  (foreground) is enforced: it becomes the UID cgroup's `memory.high` and
-  `getPackageBudgetBytes`. The `perceptible` and `background` clauses were **not** enforced, in a
-  cached process or in one cold-started by a WorkManager job (`getPackageBudgetBytes` read 0 and
-  the UID cgroup `memory.high` read `max`). So on this image the declared budgets never fire.
-  The [budgets guide](https://developer.android.com/topic/performance/memory/app-memory-budgets)
-  says otherwise. A clause with no `state` cascades to `perceptible` and `background`, and a
-  cached process keeps its `background` budget. The build met the guide's prerequisites: a
-  non-debuggable, minified build with `minorApiLevel = 2`. Treat it as an image issue until a
-  newer 37.2 image says otherwise.
-- `getProcessBudgetBytes` read 2048 MB visible and 1024 MB hidden. Those are the Memory Limiter's
-  ceilings, which the guide gives as 2 GB and 1 GB on a 4 GB device (the AVD had 4 GB). The
-  limiter is a separate Android 17 mechanism: it kills a process that runs away
-  (`REASON_MEMORY_LIMITER` from 37.2, `REASON_OTHER` with `MemoryLimiter:AnonSwap` before), where
-  a budget only reclaims. `ProcessExitDiagnostics` reports both forms as `process_exit_memory`.
-- After a breach the limiter raises the limit by 100 MB on its own (`MemoryLimiter:
-  onLimitExceeded … limit=100MB` in logcat, then `memory.high` = 200 MB). Sustained pressure
-  doesn't produce a callback every second; the next one comes only when usage crosses the
-  raised limit.
-- A cached process is frozen, so no callback runs there. The kernel reclaims against
-  `memory.high` without the app.
+| Image | Background clause | Foreground clause (100 MB test) |
+| --- | --- | --- |
+| `android-37.2;google_apis_ps16k` rev 7 (built 5 Oct) | Not enforced: package budget 0, UID `memory.high` `max` | Enforced; after one callback the limiter raised the limit by 100 MB |
+| `android-canary-20261104` rev 18 (37.2, built 28 Oct) | Enforced: package budget 80 MB, UID `memory.high` 80 MB, package callback on Home and in a job-started process | Enforced; repeated callbacks at 100 MB, no raise |
+| `android-38.0-beta1` (Android 18 Beta 1, reports 37.2, built 29 Nov) | Enforced, as Canary | Enforced, as Canary |
+| `android-37.2;android-wear-signed` (Wear OS 7.1) | Not enforced; the memory limiter is off on this image (`am memory-limiter status`: `limits=false`) | Not tested |
+
+- Rev 7 is stale. It disagrees with the
+  [budgets guide](https://developer.android.com/topic/performance/memory/app-memory-budgets),
+  which says a cached process keeps its `background` budget; the two newer images agree with it.
+- Manifest clauses are the **package** budget on every image. `getProcessBudgetBytes` read 0 on
+  the newer images. On rev 7 it read 2048 MB visible and 1024 MB hidden: the Memory Limiter's
+  ceilings for a 4 GB device. The limiter is a separate Android 17 mechanism that kills a process
+  that runs away (`REASON_MEMORY_LIMITER` from 37.2, `REASON_OTHER` with `MemoryLimiter:AnonSwap`
+  before). A budget only reclaims. `ProcessExitDiagnostics` reports both forms of limiter kill as
+  `process_exit_memory`.
+- On the newer images a process held over budget gets callbacks again and again, which is what
+  `OverBudgetReleaseGate` is for. Usage was held at the budget by reclaim, and no process was
+  killed.
+- After Home the 80 MB budget fired once (usage 116 MB) before the process was frozen. Reclaim
+  then held the cached process at 62–77 MB. A WorkManager widget refresh, which peaks around
+  120 MB unconstrained, ran capped at 80 MB and finished.
+- Android 18 Beta 1 sent no `RUNNING_LOW` or `RUNNING_CRITICAL` with the soft limit, only
+  `UI_HIDDEN` (20) and `BACKGROUND` (40). The Beta 1 post says later betas will.
+- Once the callback has fired, a cached process is frozen, so no further callback runs there.
+  The kernel reclaims against `memory.high` without the app.
 - Background sweep, phone. Each run: the expanded 3D Printing board browsed, Home, a
   `BACKGROUND` trim, then `am memory-limiter manual -p` at the candidate for 15 s. Three
   interleaved runs. Before the limit the process sat at 79–116 MB `memory.current`.
@@ -86,9 +90,9 @@ December 2026 ([#1936](https://github.com/yschimke/homeassistant-remotecompose/i
   - 80 and 60 MB: every run swapped (10–60 MB), with 2,600–11,200 anonymous refaults.
 
   No run killed the process, and warm resume stayed at 1.03–1.10 s. The knee is between 80 and
-  100 MB, so the guide's 10–20 % headroom gives about 100–115 MB rather than the declared 80. Leave
-  the size alone until a `background` clause is actually enforced and the sweep can run against
-  it.
+  100 MB, so the guide's 10–20 % headroom gives about 100–115 MB rather than the declared 80. This
+  sweep ran on rev 7 with `am memory-limiter manual`, which also sets `memory.max`. Repeat it
+  against the manifest budget on an image that enforces it before changing the size.
 
 To repeat this on an emulator, use a `benchmarkRelease` build (it merges `src/release`) and
 `adb root`:
