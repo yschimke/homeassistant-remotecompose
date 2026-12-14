@@ -14,9 +14,11 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.binding
 import ee.schimke.terrazzo.core.di.AppScope
 import ee.schimke.terrazzo.core.prefs.PreferencesStore
+import ee.schimke.terrazzo.core.session.DemoData
 import ee.schimke.terrazzo.core.widget.WidgetStore
 import ee.schimke.terrazzo.di.AssistedWorkerFactory
 import ee.schimke.terrazzo.di.WorkerKey
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.first
 
 /**
@@ -42,6 +44,19 @@ constructor(
     WidgetSync.reconcile(applicationContext)
     val ids = widgetStore.installed.first().map { it.widgetId }.toIntArray()
 
+    val demo = inputData.getBoolean(KEY_CHAIN_DEMO, false) && preferencesStore.demoModeNow()
+    if (demo && ids.isNotEmpty()) {
+      // Read the demo through its loopback Home Assistant, as the routine refresh reads a real
+      // one, so a demo widget refresh pays for the socket, the full state snapshot and the
+      // pictures it downloads. The provider draws the same values from DemoData.
+      try {
+        WidgetActionRunner.withSession(applicationContext, DemoData.BASE_URL) { it.loadSnapshot() }
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (failure: Exception) {
+        Log.w(TAG, "Couldn't read the demo server", failure)
+      }
+    }
     if (ids.isNotEmpty()) {
       val intent =
         Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).apply {
@@ -53,7 +68,7 @@ constructor(
       Log.d(TAG, "no pinned widgets; skipping broadcast")
     }
 
-    if (inputData.getBoolean(KEY_CHAIN_DEMO, false) && preferencesStore.demoModeNow()) {
+    if (demo) {
       val delay = inputData.getLong(KEY_CHAIN_DELAY_MINUTES, DEFAULT_DEMO_INTERVAL_MINUTES)
       WidgetRefreshScheduler(applicationContext).scheduleDemo(delayMinutes = delay)
     }

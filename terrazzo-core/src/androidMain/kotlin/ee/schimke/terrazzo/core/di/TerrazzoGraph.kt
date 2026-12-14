@@ -15,7 +15,6 @@ import ee.schimke.terrazzo.core.network.RemoteUrlStore
 import ee.schimke.terrazzo.core.pin.PinStore
 import ee.schimke.terrazzo.core.prefs.PreferencesStore
 import ee.schimke.terrazzo.core.session.CachedHaSession
-import ee.schimke.terrazzo.core.session.DemoHaSession
 import ee.schimke.terrazzo.core.session.HaAccessTokens
 import ee.schimke.terrazzo.core.session.HaReauthRequiredException
 import ee.schimke.terrazzo.core.session.HaSession
@@ -77,6 +76,8 @@ class HaSessionFactory(
   private val httpEngineFactory: HttpEngineFactory,
   private val tokenVault: TokenVault,
   private val authService: HaAuthService,
+  /** Bound only in builds that serve demo mode over loopback (the benchmark build). */
+  private val demoNetwork: DemoNetwork = DemoNetwork.InProcess,
 ) {
   /**
    * [lifetime] is how long [accessToken] lives, when the token response said; else HA's default.
@@ -117,5 +118,8 @@ class HaSessionFactory(
 
   fun createCachedOnly(baseUrl: String): HaSession = CachedHaSession.cacheOnly(baseUrl, cache)
 
-  fun createDemo(): HaSession = DemoHaSession()
+  /**
+   * Demo mode: through [demoNetwork]'s loopback server where the build has one, else in process.
+   */
+  fun createDemo(): HaSession = demoNetwork.createSession()
 }

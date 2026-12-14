@@ -245,7 +245,8 @@ internal object WidgetActionRunner {
   ) {
     val session =
       newSessionFactory?.invoke(baseUrl)
-        ?: graph.sessionFactory.createLive(baseUrl, accessToken(graph, baseUrl))
+        ?: if (DemoData.isDemo(baseUrl)) graph.sessionFactory.createDemo()
+        else graph.sessionFactory.createLive(baseUrl, accessToken(graph, baseUrl))
     try {
       session.connect()
       block(session)
