@@ -28,15 +28,158 @@ RSS), with the baseline profile and a fresh process each iteration. Its browse t
 expanded 3D Printing board dragged down and back; the watch's pins and pinned section flung)
 reports the peak (`Max`) and where memory settles (`Last`). Its `trimInBackground` test browses
 the same way in its setup, then goes home, sends `am send-trim-memory <package> BACKGROUND` and
-waits for ART's background collection: `CardMemory` (in `rc-converter`, installed by both
-`Application`s) drops every rebuildable card cache at that level, so `Last` there should sit
+waits for ART's background collection: `CardMemory` (in `rc-converter`, installed by the
+phone, watch and TV `Application`s) drops every rebuildable card cache at that level, so `Last` there should sit
 well below the browse's. While the UI is only hidden the document cache keeps its 32 most recent
-documents; Coil trims its own memory cache. Whether 32 is enough is measured in the field: on
+documents, and Coil's decoded bitmaps stay warm for a quick return. Coil clears them itself at
+`BACKGROUND`, and so does `CardMemory`'s full release. While the experimental `MonitoringService`
+runs, Android sends no `UI_HIDDEN`, so the service does that trim itself on UI stop and clears
+Coil's memory cache too. Whether 32 is enough is measured in the field: on
 phone builds with the Firebase backend each document-cache trim logs a `card_cache_trim`
 Analytics event (`level`, `size_before`, `kept`, `keep_limit`, and for the trim before it
 `prev_level`, `prev_dropped` and `prev_rerequested`: how many of the documents it dropped were
 asked for again before this trim, each a re-encode). A high `prev_rerequested` after a
 `UI_HIDDEN` (20) trim means the app should keep more. The watch has no Analytics.
+
+## Memory budgets (Android 17 QPR2)
+
+Release builds of both apps declare `<memory-budget>` clauses in `src/release/AndroidManifest.xml`
+(phone 176 MB perceptible and background, calibrated below; watch 64 / 48 MB, not yet measured;
+foreground unconstrained), read
+from Android 17 QPR2 (API 37.2) on. `CardMemory.install` registers a `MemoryBudgetManager`
+over-budget listener for both the **package** budget and the **process** budget. Manifest clauses
+land on the package budget; a runtime `setProcessBudgetBytes` or `am memory-limiter manual -p`
+lands on the process budget. Each callback runs a `RUNNING_CRITICAL` trim and the host's
+`release`, at most once every 30 s (`OverBudgetReleaseGate`). Every callback is still reported.
+On the phone with the Firebase backend, each reported window logs `memory_over_budget`: `scope`
+(`package` or `process`), `count`, `usage_mb`, `peak_usage_mb`, `budget_mb`, `window_s`. The first
+breach in a burst reports straight away; later ones back off exponentially (1 min doubling to
+30 min, reset after 10 quiet minutes). `budget_mb` is the budget the callback receives.
+
+What the emulators showed, December 2026
+([#1936](https://github.com/yschimke/homeassistant-remotecompose/issues/1936)). Phone images were
+4 GB. The phone test used `benchmarkRelease`: non-debuggable, minified, with `minorApiLevel = 2`.
+
+| Image | Background clause | Foreground clause (100 MB test) |
+| --- | --- | --- |
+| `android-37.2;google_apis_ps16k` rev 7 (built 5 Oct) | Not enforced: package budget 0, UID `memory.high` `max` | Enforced; after one callback the limiter raised the limit by 100 MB |
+| `android-canary-20261104` rev 18 (37.2, built 28 Oct) | Enforced: package budget 80 MB, UID `memory.high` 80 MB, package callback on Home and in a job-started process | Enforced; repeated callbacks at 100 MB, no raise |
+| `android-38.0-beta1` (Android 18 Beta 1, reports 37.2, built 29 Nov) | Enforced, as Canary | Enforced, as Canary |
+| `android-37.2;android-wear-signed` (Wear OS 7.1) | Not enforced; the memory limiter is off on this image (`am memory-limiter status`: `limits=false`) | Not tested |
+
+- Rev 7 is stale. It disagrees with the
+  [budgets guide](https://developer.android.com/topic/performance/memory/app-memory-budgets),
+  which says a cached process keeps its `background` budget; the two newer images agree with it.
+- Manifest clauses are the **package** budget on every image. `getProcessBudgetBytes` read 0 on
+  the newer images. On rev 7 it read 2048 MB visible and 1024 MB hidden: the Memory Limiter's
+  ceilings for a 4 GB device. The limiter is a separate Android 17 mechanism that kills a process
+  that runs away (`REASON_MEMORY_LIMITER` from 37.2, `REASON_OTHER` with `MemoryLimiter:AnonSwap`
+  before). A budget only reclaims. `ProcessExitDiagnostics` reports both forms of limiter kill as
+  `process_exit_memory`.
+- On the newer images a process held over budget gets callbacks again and again, which is what
+  `OverBudgetReleaseGate` is for. Usage was held at the budget by reclaim, and no process was
+  killed.
+- After Home the 80 MB budget fired once (usage 116 MB) before the process was frozen. Reclaim
+  then held the cached process at 62–77 MB. A WorkManager widget refresh, which peaks around
+  120 MB unconstrained, ran capped at 80 MB and finished.
+- Android 18 Beta 1 sent no `RUNNING_LOW` or `RUNNING_CRITICAL` with the soft limit, only
+  `UI_HIDDEN` (20) and `BACKGROUND` (40). The Beta 1 post says later betas will.
+- Once the callback has fired, a cached process is frozen, so no further callback runs there.
+  The kernel reclaims against `memory.high` without the app.
+- Background sweep, phone. Each run: the expanded 3D Printing board browsed, Home, a
+  `BACKGROUND` trim, then `am memory-limiter manual -p` at the candidate for 15 s. Three
+  interleaved runs. Before the limit the process sat at 79–116 MB `memory.current`.
+  - 120 MB: no swap.
+  - 100 MB: one run of three swapped.
+  - 80 and 60 MB: every run swapped (10–60 MB), with 2,600–11,200 anonymous refaults.
+
+  No run killed the process, and warm resume stayed at 1.03–1.10 s. The knee is between 80 and
+  100 MB, so the guide's 10–20 % headroom gives about 100–115 MB rather than the declared 80. This
+  sweep ran on rev 7 with `am memory-limiter manual`, which also sets `memory.max`. Repeat it
+  against the manifest budget on an image that enforces it before changing the size.
+
+### Calibration on Android 18 Beta 1 (phone)
+
+This follows the [budgets guide](https://developer.android.com/topic/performance/memory/app-memory-budgets)'s
+method on the `android-38.0-beta1` emulator (4 GB): one `benchmarkRelease` build per background
+`maxMb`, three interleaved runs of each candidate, all in demo mode with no network. With the
+background clause removed, the 128 MB perceptible clause applied in the background too, so the
+baseline is 128 MB.
+
+Return from Home: the 3D Printing board browsed, Home, 15 s under the budget, then a warm resume.
+Figures are medians of three runs.
+
+| Background `maxMb` | `memory.current` | Swap | Anon refaults | CPU vs baseline | Warm resume |
+| --- | --- | --- | --- | --- | --- |
+| 128 (baseline) | 122 MB | 0 | 84 | — | 52 ms |
+| 120 | 111 MB | 5 MB | 103 | 0 % | 47 ms |
+| 105 | 81 MB | 14 MB | 4,009 | +38 % | 50 ms |
+| 90 | 77 MB | 19 MB | 7,017 | +88 % | 49 ms |
+| 80 | 78 MB | 33 MB | 10,935 | +117 % | 51 ms |
+| 70 | 69 MB | 45 MB | 4,020 | +83 % | 57 ms |
+
+Widget refresh: the process killed, then `WidgetRefreshWorker` forced with `cmd jobscheduler run`
+in a fresh process and measured for 15 s.
+
+- **No widgets:** the job peaks at about 101 MB. Refaults start at 90 MB.
+- **Three launcher widgets pinned** (garage door, camera, printer): a run that renders peaks at
+  about 120 MB. At 105 MB a render costs about 2,500 refaults and 14 % more CPU; at 120 MB, about
+  500.
+
+Both flows have their knee near 120 MB. The guide's 10–20 % headroom gives 132–144 MB, so the
+phone first declared 136 MB for perceptible and background; the real-server round below raised it. No candidate killed the process. Warm resume
+stayed at 45–60 ms, so the cost of a tight budget showed only in refaults and CPU.
+
+### Calibration against a real server (phone)
+
+The same emulator, signed in over HTTPS to a local Home Assistant: the integration reference
+dashboard plus HA's `demo:` cameras, behind Caddy with an internal CA that the emulator trusts as a
+user CA. `adb reverse` serves it as `https://localhost:8443`. Three camera widgets were pinned. Each
+candidate is the current code: `benchmarkRelease` with no budget, or with 136 MB. Three
+interleaved runs each.
+
+- **Return from Home** (every view browsed, camera cards included, then Home, 15 s, warm resume):
+  the foreground peaks at 200–245 MB with live data, twice demo mode. On Home the app releases its
+  caches: 85 MB resident with no budget, 62–69 MB at 136 MB, with no refaults in either case. Warm
+  resume took 45–51 ms. The first run after install did read back about 20,000 pages at 136 MB.
+- **`WidgetRoutineRefreshWorker`** (the process killed, the clock moved past the periodic due time,
+  the job forced): it refreshes a token, loads the snapshot over the websocket, and renders the three
+  widgets. That costs three `camera_proxy` frames, about 340 KB. With no budget the process peaks at
+  **152–160 MB**. At 136 MB it is held at 130 MB: 72–569 `high` events and 2,300–31,000 anon
+  refaults per run (median 3,476), and median CPU is 13 % above the unbudgeted runs.
+
+So the network job, not the foreground return, sets the background need. Its 152–160 MB peak
+plus the guide's 10–20 % headroom gives about 170–190 MB. Demo mode's 120 MB knee understated it:
+demo has no websocket session or token refresh, and draws its camera frames locally.
+
+At **176 MB**, the phone's budget now, three more runs from a build of a later `main`: the return
+flow sat at 64–99 MB after Home with no anon refaults. The two job runs that rendered (three camera
+frames each; the third found its periodic work not yet due) peaked at 167–170 MB. They had 8–34
+`high` events, no anon refaults and 16–20 file refaults, and CPU matched the unbudgeted runs. That
+peak is higher than the 152–160 MB measured on the earlier build, so the headroom over it is thin
+(about 4 %), but reclaim at that size costs nothing measurable. If the job grows, cut its peak
+(the snapshot and decoded frames held across all renders) rather than raise the budget again.
+
+WorkManager declines a forced run of periodic work before its due time ("not doing any work and
+rescheduling"), so the clock was moved forward with `cmd alarm set-time` (automatic time off)
+before each forced run. On Android 17+, the app also needs `ACCESS_LOCAL_NETWORK` (the "nearby
+devices" prompt) to reach a server on the local network.
+
+To repeat this on an emulator, use a `benchmarkRelease` build (it merges `src/release`) and
+`adb root`:
+
+```sh
+PID=$(adb shell pidof ee.schimke.harc)
+CG=/sys/fs/cgroup$(adb shell "sed -n 's/^0:://p' /proc/$PID/cgroup")
+adb shell "cat $CG/memory.current $CG/memory.high $CG/memory.events"   # per process
+adb shell "cat ${CG%/pid_*}/memory.high"                               # per package (UID)
+adb shell am memory-limiter manual -p $PID 100MB   # also sets memory.max: can kill
+adb shell am memory-limiter manual -p $PID none
+adb logcat -s MemoryLimiter MemoryBudgetWatcher
+```
+
+There is no shell getter for an app's budget. Read `MemoryBudgetManager.packageBudgetBytes` /
+`processBudgetBytes` from inside the app.
 
 ## Demo mode for the phone
 

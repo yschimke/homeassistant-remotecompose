@@ -164,6 +164,12 @@ android {
 androidComponents {
   onVariants(selector().withBuildType("nonMinifiedRelease")) { it.enableTestHooks() }
   onVariants(selector().withBuildType("benchmarkRelease")) { it.enableTestHooks() }
+  // `experimental` is `initWith(release)`, which copies build-type settings but not the release
+  // source set. Merge the release manifest's <memory-budget> clauses so MonitoringService (the
+  // only foreground service, experimental-only) runs under the same budgets as a shipped build.
+  onVariants(selector().withBuildType("experimental")) { variant ->
+    variant.sources.manifests.addStaticManifestFile("src/release/AndroidManifest.xml")
+  }
   // The Firebase source set's manifest (its FCM service) joins only builds that compile it.
   if (crashlyticsEnabled) {
     onVariants { variant ->

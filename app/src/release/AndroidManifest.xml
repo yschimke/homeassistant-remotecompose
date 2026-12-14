@@ -1,16 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!--
-      Release-only soft memory budgets (Android 17 QPR2 / SDK 37.2+, ignored on older versions).
-      Foreground stays unconstrained so visible dashboard rendering never hits synchronous reclaim;
-      perceptible and background states activate CardMemory's MemoryBudgetManager listener.
+      Release-only soft package memory budgets (Android 17 QPR2 / SDK 37.2+, ignored on older
+      versions). Foreground stays unconstrained so visible dashboard rendering never hits
+      synchronous reclaim. Going over a budget makes the system reclaim; it never kills.
+      CardMemory's package over-budget listener releases the card caches.
+
+      176 MB comes from calibrations on the Android 18 Beta 1 emulator (#1936; see
+      docs/testing/baseline-profiles.md). Against a real Home Assistant over HTTPS, the routine
+      widget refresh (WidgetRoutineRefreshWorker: token refresh, websocket snapshot, camera frames,
+      three launcher widgets) peaks at 152-170 MB. At 176 MB it reclaims a little with no anon
+      refaults or extra CPU; at the previous 136 MB it read thousands of pages back from swap.
+      Return from Home fits either way: the app drops to under 100 MB once its UI is hidden. Demo
+      mode alone showed a 120 MB knee, because it has no session and draws its images locally.
+      Background work (widget broadcasts, jobs, cached) gets the same budget as perceptible: the
+      render is the same work.
     -->
     <application>
         <memory-budget
-            android:maxMb="128"
+            android:maxMb="176"
             android:state="perceptible" />
         <memory-budget
-            android:maxMb="80"
+            android:maxMb="176"
             android:state="background" />
     </application>
 </manifest>
