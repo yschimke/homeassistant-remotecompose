@@ -15,6 +15,16 @@ class LanConnectionPolicyTest {
   }
 
   @Test
+  fun only_loopback_hosts_are_loopback() {
+    assertTrue(LanConnectionPolicy.isLoopbackHost("127.0.0.1"))
+    assertTrue(LanConnectionPolicy.isLoopbackHost("localhost"))
+    assertTrue(LanConnectionPolicy.isLoopbackHost("[::1]"))
+    assertFalse(LanConnectionPolicy.isLoopbackHost("10.0.2.2"))
+    assertFalse(LanConnectionPolicy.isLoopbackHost("192.168.1.50"))
+    assertFalse(LanConnectionPolicy.isLoopbackHost("homeassistant.local"))
+  }
+
+  @Test
   fun rfc1918_addresses_are_lan() {
     assertTrue(LanConnectionPolicy.isLanHost("192.168.1.50"))
     assertTrue(LanConnectionPolicy.isLanHost("10.0.0.1"))
