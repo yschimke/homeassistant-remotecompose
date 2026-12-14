@@ -7,10 +7,27 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import android.os.SystemClock
 import androidx.annotation.RequiresApi
 import ee.schimke.ha.rc.icons.mdi.MdiIcons
 import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Which [MemoryBudgetManager] budget a callback came from. Manifest `<memory-budget>` clauses land
+ * on the package budget (measured on an Android 17 QPR2 emulator: `getPackageBudgetBytes` carries
+ * the manifest value, `getProcessBudgetBytes` the memory limiter's system default), while a runtime
+ * `setProcessBudgetBytes` or `am memory-limiter manual -p` lands on the process budget. Each has
+ * its own listener, so [CardMemory] registers both.
+ */
+enum class BudgetScope {
+  Package,
+  Process;
+
+  /** Analytics value: `package` or `process`. */
+  val key: String
+    get() = name.lowercase()
+}
 
 /**
  * One reported window of [MemoryBudgetManager] over-budget callbacks: the first hit in a burst
@@ -19,6 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * analytics.
  */
 data class OverBudgetReport(
+  val scope: BudgetScope,
   val count: Int,
   val usageBytes: Long,
   val peakUsageBytes: Long,
@@ -43,6 +61,7 @@ data class OverBudgetReport(
  * `HandlerThread`).
  */
 internal class OverBudgetBackoff(
+  private val scope: BudgetScope = BudgetScope.Process,
   private val initialBackoffMs: Long = DEFAULT_INITIAL_BACKOFF_MS,
   private val maxBackoffMs: Long = DEFAULT_MAX_BACKOFF_MS,
   private val resetAfterMs: Long = DEFAULT_RESET_AFTER_MS,
@@ -66,6 +85,7 @@ internal class OverBudgetBackoff(
       if (pendingCount > 0 && lastEmitMs != UNSET) {
         reports +=
           OverBudgetReport(
+            scope = scope,
             count = pendingCount,
             usageBytes = lastUsageBytes,
             peakUsageBytes = pendingPeakUsageBytes,
@@ -80,6 +100,7 @@ internal class OverBudgetBackoff(
       pendingPeakUsageBytes = -1L
       reports +=
         OverBudgetReport(
+          scope = scope,
           count = 1,
           usageBytes = usageBytes,
           peakUsageBytes = usageBytes,
@@ -101,6 +122,7 @@ internal class OverBudgetBackoff(
 
     val report =
       OverBudgetReport(
+        scope = scope,
         count = pendingCount + 1,
         usageBytes = usageBytes,
         peakUsageBytes = maxOf(pendingPeakUsageBytes, usageBytes),
@@ -133,6 +155,7 @@ internal class OverBudgetBackoff(
     val elapsedSinceEmit = (nowMs - lastEmitMs).coerceAtLeast(0L)
     val report =
       OverBudgetReport(
+        scope = scope,
         count = pendingCount,
         usageBytes = lastUsageBytes,
         peakUsageBytes = pendingPeakUsageBytes,
@@ -152,6 +175,29 @@ internal class OverBudgetBackoff(
     const val DEFAULT_INITIAL_BACKOFF_MS: Long = 60_000L
     const val DEFAULT_MAX_BACKOFF_MS: Long = 30L * 60_000L
     const val DEFAULT_RESET_AFTER_MS: Long = 10L * 60_000L
+    private const val UNSET: Long = Long.MIN_VALUE
+  }
+}
+
+/**
+ * Gates the full release an over-budget callback triggers. Android may call back up to once a
+ * second while the app stays over budget; once the caches are empty, releasing again only throws
+ * away what the next frames rebuilt (Coil's decoded bitmaps, the document cache) and churns. A
+ * release runs at most once per [minIntervalMs], across both [BudgetScope]s; the callbacks in
+ * between are still reported. Callers own threading (the budget `HandlerThread`).
+ */
+internal class OverBudgetReleaseGate(private val minIntervalMs: Long = DEFAULT_MIN_INTERVAL_MS) {
+  private var lastReleaseMs: Long = UNSET
+
+  /** True when a release should run at [nowMs], recording it. */
+  fun tryRelease(nowMs: Long): Boolean {
+    if (lastReleaseMs != UNSET && nowMs - lastReleaseMs < minIntervalMs) return false
+    lastReleaseMs = nowMs
+    return true
+  }
+
+  companion object {
+    const val DEFAULT_MIN_INTERVAL_MS: Long = 30_000L
     private const val UNSET: Long = Long.MIN_VALUE
   }
 }
@@ -197,8 +243,9 @@ object CardMemory {
 
   /**
    * Told about rate-limited [MemoryBudgetManager] over-budget windows (with exponential backoff and
-   * per-window hit counts): for the host's analytics. Called on the memory-budget listener thread
-   * after caches have been trimmed.
+   * per-window hit counts, kept apart per [BudgetScope]): for the host's analytics. Called on the
+   * memory-budget listener thread after caches have been trimmed (or, within
+   * [OverBudgetReleaseGate]'s interval of the last release, left alone).
    */
   @Volatile var onOverBudget: ((OverBudgetReport) -> Unit)? = null
 
@@ -239,7 +286,38 @@ object CardMemory {
     val manager = context.getSystemService(MemoryBudgetManager::class.java) ?: return
     val thread = HandlerThread("CardMemoryBudget").apply { start() }
     val handler = Handler(thread.looper)
-    val backoff = OverBudgetBackoff()
+    val gate = OverBudgetReleaseGate()
+    val onBreach = {
+      if (gate.tryRelease(SystemClock.elapsedRealtime())) {
+        if (trim(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)) release()
+      }
+    }
+    // Manifest budgets: the package's.
+    listenForBudget(
+      handler,
+      OverBudgetBackoff(BudgetScope.Package),
+      register = manager::registerPackageOverBudgetListener,
+      usageBytes = { manager.packageCurrentUsageBytes },
+      onBreach = onBreach,
+    )
+    // Runtime and `am memory-limiter manual -p` budgets: this process's.
+    listenForBudget(
+      handler,
+      OverBudgetBackoff(BudgetScope.Process),
+      register = manager::registerProcessOverBudgetListener,
+      usageBytes = { manager.processCurrentUsageBytes },
+      onBreach = onBreach,
+    )
+  }
+
+  @RequiresApi(Build.VERSION_CODES_FULL.CINNAMON_BUN_2)
+  private fun listenForBudget(
+    handler: Handler,
+    backoff: OverBudgetBackoff,
+    register: (Looper, MemoryBudgetManager.OnOverBudgetListener) -> Unit,
+    usageBytes: () -> Long,
+    onBreach: () -> Unit,
+  ) {
     var flushScheduled = false
     val flushRunnable = Runnable {
       flushScheduled = false
@@ -247,11 +325,11 @@ object CardMemory {
         runCatching { onOverBudget?.invoke(report) }
       }
     }
-    manager.registerProcessOverBudgetListener(thread.looper) { budgetBytes ->
-      if (trim(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)) release()
-      val usageBytes = runCatching { manager.processCurrentUsageBytes }.getOrDefault(-1L)
+    register(handler.looper) { budgetBytes ->
+      onBreach()
+      val usage = runCatching(usageBytes).getOrDefault(-1L)
       val nowMs = SystemClock.elapsedRealtime()
-      val reports = backoff.onHit(nowMs, usageBytes, budgetBytes)
+      val reports = backoff.onHit(nowMs, usage, budgetBytes)
       if (reports.isNotEmpty()) {
         if (flushScheduled) {
           handler.removeCallbacks(flushRunnable)

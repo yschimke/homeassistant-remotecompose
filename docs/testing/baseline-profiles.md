@@ -38,6 +38,64 @@ Analytics event (`level`, `size_before`, `kept`, `keep_limit`, and for the trim 
 asked for again before this trim, each a re-encode). A high `prev_rerequested` after a
 `UI_HIDDEN` (20) trim means the app should keep more. The watch has no Analytics.
 
+## Memory budgets (Android 17 QPR2)
+
+Release builds of both apps declare `<memory-budget>` clauses in `src/release/AndroidManifest.xml`
+(phone 128 MB perceptible / 80 MB background, watch 64 / 48 MB; foreground unconstrained), read
+from Android 17 QPR2 (API 37.2) on. `CardMemory.install` registers a `MemoryBudgetManager`
+over-budget listener for both the **package** budget and the **process** budget. Manifest clauses
+land on the package budget; a runtime `setProcessBudgetBytes` or `am memory-limiter manual -p`
+lands on the process budget. Each callback runs a `RUNNING_CRITICAL` trim and the host's
+`release`, at most once every 30 s (`OverBudgetReleaseGate`). Every callback is still reported.
+On the phone with the Firebase backend, each reported window logs `memory_over_budget`: `scope`
+(`package` or `process`), `count`, `usage_mb`, `peak_usage_mb`, `budget_mb`, `window_s`. The first
+breach in a burst reports straight away; later ones back off exponentially (1 min doubling to
+30 min, reset after 10 quiet minutes). `budget_mb` is the limit the callback receives. On the
+37.2 emulator that is the limit after the memory limiter raised it in response: a 100 MB budget
+crossed reports 200.
+
+What a 37.2 emulator (`system-images;android-37.2;google_apis_ps16k;x86_64` rev 7) showed,
+December 2026 ([#1936](https://github.com/yschimke/homeassistant-remotecompose/issues/1936)):
+
+- `PackageManager.getMemoryBudgets` returns the declared clauses. A clause with no `state`
+  (foreground) is enforced: it becomes the UID cgroup's `memory.high` and
+  `getPackageBudgetBytes`. The `perceptible` and `background` clauses were **not** enforced, in a
+  cached process or in one cold-started by a WorkManager job (`getPackageBudgetBytes` read 0 and
+  the UID cgroup `memory.high` read `max`). So on this image the declared budgets never fire.
+- After a breach the limiter raises the limit by 100 MB on its own (`MemoryLimiter:
+  onLimitExceeded … limit=100MB` in logcat, then `memory.high` = 200 MB). Sustained pressure
+  doesn't produce a callback every second; the next one comes only when usage crosses the
+  raised limit.
+- A cached process is frozen, so no callback runs there. The kernel reclaims against
+  `memory.high` without the app.
+- Background sweep, phone. Each run: the expanded 3D Printing board browsed, Home, a
+  `BACKGROUND` trim, then `am memory-limiter manual -p` at the candidate for 15 s. Three
+  interleaved runs. Before the limit the process sat at 79–116 MB `memory.current`.
+  - 120 MB: no swap.
+  - 100 MB: one run of three swapped.
+  - 80 and 60 MB: every run swapped (10–60 MB), with 2,600–11,200 anonymous refaults.
+
+  No run killed the process, and warm resume stayed at 1.03–1.10 s. The knee is between 80 and
+  100 MB, so the guide's 10–20 % headroom gives about 100–115 MB rather than the declared 80. Leave
+  the size alone until a `background` clause is actually enforced and the sweep can run against
+  it.
+
+To repeat this on an emulator, use a `benchmarkRelease` build (it merges `src/release`) and
+`adb root`:
+
+```sh
+PID=$(adb shell pidof ee.schimke.harc)
+CG=/sys/fs/cgroup$(adb shell "sed -n 's/^0:://p' /proc/$PID/cgroup")
+adb shell "cat $CG/memory.current $CG/memory.high $CG/memory.events"   # per process
+adb shell "cat ${CG%/pid_*}/memory.high"                               # per package (UID)
+adb shell am memory-limiter manual -p $PID 100MB   # also sets memory.max: can kill
+adb shell am memory-limiter manual -p $PID none
+adb logcat -s MemoryLimiter MemoryBudgetWatcher
+```
+
+There is no shell getter for an app's budget. Read `MemoryBudgetManager.packageBudgetBytes` /
+`processBudgetBytes` from inside the app.
+
 ## Demo mode for the phone
 
 The benchmarks launch `MainActivity` with `terrazzo.test.demo_mode=true`, which skips sign-in and

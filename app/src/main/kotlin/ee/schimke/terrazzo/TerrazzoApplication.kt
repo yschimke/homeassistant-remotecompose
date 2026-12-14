@@ -91,6 +91,7 @@ class TerrazzoApplication :
       graph.crashReporter.logEvent(
         "memory_over_budget",
         mapOf(
+          "scope" to report.scope.key,
           "count" to report.count.toLong(),
           "usage_mb" to report.usageMb,
           "peak_usage_mb" to report.peakUsageMb,
