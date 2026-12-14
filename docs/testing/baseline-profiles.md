@@ -41,7 +41,8 @@ asked for again before this trim, each a re-encode). A high `prev_rerequested` a
 ## Memory budgets (Android 17 QPR2)
 
 Release builds of both apps declare `<memory-budget>` clauses in `src/release/AndroidManifest.xml`
-(phone 128 MB perceptible / 80 MB background, watch 64 / 48 MB; foreground unconstrained), read
+(phone 136 MB perceptible and background, calibrated below; watch 64 / 48 MB, not yet measured;
+foreground unconstrained), read
 from Android 17 QPR2 (API 37.2) on. `CardMemory.install` registers a `MemoryBudgetManager`
 over-budget listener for both the **package** budget and the **process** budget. Manifest clauses
 land on the package budget; a runtime `setProcessBudgetBytes` or `am memory-limiter manual -p`
@@ -93,6 +94,39 @@ What the emulators showed, December 2026
   100 MB, so the guide's 10–20 % headroom gives about 100–115 MB rather than the declared 80. This
   sweep ran on rev 7 with `am memory-limiter manual`, which also sets `memory.max`. Repeat it
   against the manifest budget on an image that enforces it before changing the size.
+
+### Calibration on Android 18 Beta 1 (phone)
+
+This follows the [budgets guide](https://developer.android.com/topic/performance/memory/app-memory-budgets)'s
+method on the `android-38.0-beta1` emulator (4 GB): one `benchmarkRelease` build per background
+`maxMb`, three interleaved runs of each candidate, all in demo mode with no network. With the
+background clause removed, the 128 MB perceptible clause applied in the background too, so the
+baseline is 128 MB.
+
+Return from Home: the 3D Printing board browsed, Home, 15 s under the budget, then a warm resume.
+Figures are medians of three runs.
+
+| Background `maxMb` | `memory.current` | Swap | Anon refaults | CPU vs baseline | Warm resume |
+| --- | --- | --- | --- | --- | --- |
+| 128 (baseline) | 122 MB | 0 | 84 | — | 52 ms |
+| 120 | 111 MB | 5 MB | 103 | 0 % | 47 ms |
+| 105 | 81 MB | 14 MB | 4,009 | +38 % | 50 ms |
+| 90 | 77 MB | 19 MB | 7,017 | +88 % | 49 ms |
+| 80 | 78 MB | 33 MB | 10,935 | +117 % | 51 ms |
+| 70 | 69 MB | 45 MB | 4,020 | +83 % | 57 ms |
+
+Widget refresh: the process killed, then `WidgetRefreshWorker` forced with `cmd jobscheduler run`
+in a fresh process and measured for 15 s.
+
+- **No widgets:** the job peaks at about 101 MB. Refaults start at 90 MB.
+- **Three launcher widgets pinned** (garage door, camera, printer): a run that renders peaks at
+  about 120 MB. At 105 MB a render costs about 2,500 refaults and 14 % more CPU; at 120 MB, about
+  500.
+
+Both flows have their knee near 120 MB. The guide's 10–20 % headroom gives 132–144 MB, so the
+phone declares 136 MB for perceptible and background. No candidate killed the process. Warm resume
+stayed at 45–60 ms, so the cost of a tight budget showed only in refaults and CPU. Not yet
+measured with a real server, where the routine refresh adds a websocket session and network images.
 
 To repeat this on an emulator, use a `benchmarkRelease` build (it merges `src/release`) and
 `adb root`:
