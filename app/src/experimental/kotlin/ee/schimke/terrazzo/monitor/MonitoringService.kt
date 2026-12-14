@@ -31,6 +31,7 @@ import ee.schimke.ha.rc.cards.defaultRegistry
 import ee.schimke.ha.rc.cards.shutter.withEnhancedShutter
 import ee.schimke.terrazzo.MainActivity
 import ee.schimke.terrazzo.core.session.DemoData
+import ee.schimke.terrazzo.terrazzoGraph
 import ee.schimke.terrazzo.widget.TerrazzoWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,11 +69,14 @@ class MonitoringService : Service() {
   private var loopJob: Job? = null
 
   // Android does not dispatch TRIM_MEMORY_UI_HIDDEN while a foreground service keeps the process
-  // elevated; shrink card caches explicitly when the UI leaves the screen during monitoring.
+  // elevated. During monitoring, do what that trim would have done when the UI leaves the screen:
+  // shrink the card caches and drop Coil's decoded UI bitmaps (the disk cache stays). Without the
+  // service the app gets UI_HIDDEN itself, and Coil trims its own memory cache.
   private val uiStopObserver =
     object : DefaultLifecycleObserver {
       override fun onStop(owner: LifecycleOwner) {
         CardMemory.trim(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+        terrazzoGraph().haImageStack.clearMemoryCache()
       }
     }
 

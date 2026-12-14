@@ -134,6 +134,7 @@ class CardMemoryTest {
     assertEquals(
       listOf(
         OverBudgetReport(
+          scope = BudgetScope.Process,
           count = 1,
           usageBytes = 130 * mb,
           peakUsageBytes = 130 * mb,
@@ -164,6 +165,7 @@ class CardMemoryTest {
     val flushed = backoff.flush(nowMs = 61_000L)
     assertEquals(
       OverBudgetReport(
+        scope = BudgetScope.Process,
         count = 3,
         usageBytes = 135 * mb,
         peakUsageBytes = 155 * mb,
@@ -186,6 +188,7 @@ class CardMemoryTest {
     assertEquals(
       listOf(
         OverBudgetReport(
+          scope = BudgetScope.Process,
           count = 2,
           usageBytes = 150 * mb,
           peakUsageBytes = 150 * mb,
@@ -251,6 +254,7 @@ class CardMemoryTest {
     assertEquals(
       listOf(
         OverBudgetReport(
+          scope = BudgetScope.Process,
           count = 1,
           usageBytes = 150 * mb,
           peakUsageBytes = 150 * mb,
@@ -258,6 +262,7 @@ class CardMemoryTest {
           windowSeconds = 610L,
         ),
         OverBudgetReport(
+          scope = BudgetScope.Process,
           count = 1,
           usageBytes = 135 * mb,
           peakUsageBytes = 135 * mb,
@@ -271,5 +276,32 @@ class CardMemoryTest {
     // Follow-up hit uses the reset 60s backoff window rather than 960s/1800s.
     assertEquals(emptyList(), backoff.onHit(renewedAt + 10_000L, 140 * mb, 128 * mb))
     assertEquals(50_000L, backoff.flushDelayMs(renewedAt + 10_000L))
+  }
+
+  @Test
+  fun overBudgetReportsCarryTheirBudgetScope() {
+    val mb = 1024L * 1024L
+    val backoff = OverBudgetBackoff(BudgetScope.Package)
+
+    val first = backoff.onHit(nowMs = 0L, usageBytes = 100 * mb, budgetBytes = 200 * mb).single()
+    assertEquals(BudgetScope.Package, first.scope)
+    assertEquals("package", first.scope.key)
+    assertTrue(
+      backoff.onHit(nowMs = 1_000L, usageBytes = 110 * mb, budgetBytes = 200 * mb).isEmpty(),
+    )
+    assertEquals(BudgetScope.Package, backoff.flush(nowMs = 61_000L)?.scope)
+  }
+
+  @Test
+  fun overBudgetReleaseRunsAtMostOncePerInterval() {
+    val gate = OverBudgetReleaseGate(minIntervalMs = 30_000L)
+
+    // The first callback releases; the once-a-second repeats that follow while still over budget
+    // don't, until the interval has passed.
+    assertTrue(gate.tryRelease(nowMs = 5_000L))
+    for (t in 6_000L until 35_000L step 1_000L) assertFalse(gate.tryRelease(t), "t=$t")
+    assertTrue(gate.tryRelease(nowMs = 35_000L))
+    assertFalse(gate.tryRelease(nowMs = 36_000L))
+    assertTrue(gate.tryRelease(nowMs = 200_000L))
   }
 }

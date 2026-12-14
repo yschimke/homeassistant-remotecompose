@@ -91,6 +91,7 @@ class TerrazzoApplication :
       graph.crashReporter.logEvent(
         "memory_over_budget",
         mapOf(
+          "scope" to report.scope.key,
           "count" to report.count.toLong(),
           "usage_mb" to report.usageMb,
           "peak_usage_mb" to report.peakUsageMb,
@@ -100,9 +101,6 @@ class TerrazzoApplication :
       )
     }
     CardMemory.install(this, release = { graph.haImageStack.clearMemoryCache() })
-    // Release hidden UI bitmap caches promptly on stop: Android does not dispatch
-    // TRIM_MEMORY_UI_HIDDEN while an active foreground service keeps the process running.
-    trimHiddenUiOnStop()
     (ProcessLifecycleOwner.get().lifecycleScope + Dispatchers.IO).launch {
       ee.schimke.terrazzo.crash.ProcessExitDiagnostics.reportRecentMemoryExits(
         applicationContext,
@@ -181,23 +179,6 @@ class TerrazzoApplication :
           CardDesignSync.apply(applicationContext, choice.serverUrl, syncNow = true)
         }
     }
-  }
-
-  /**
-   * Releases decoded UI bitmaps from Coil's memory cache whenever the UI moves to the background
-   * (disk cache stays intact). Necessary alongside [CardMemory] because Android suppresses
-   * `TRIM_MEMORY_UI_HIDDEN` while a foreground service keeps the process running.
-   */
-  private fun trimHiddenUiOnStop() {
-    ProcessLifecycleOwner.get()
-      .lifecycle
-      .addObserver(
-        object : androidx.lifecycle.DefaultLifecycleObserver {
-          override fun onStop(owner: androidx.lifecycle.LifecycleOwner) {
-            graph.haImageStack.clearMemoryCache()
-          }
-        },
-      )
   }
 
   /**
