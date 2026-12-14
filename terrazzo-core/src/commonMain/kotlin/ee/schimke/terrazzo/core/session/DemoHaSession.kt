@@ -26,7 +26,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * Offline session for the "Demo mode" toggle — no login, no network.
+ * Session for the "Demo mode" toggle — no login, and in shipped builds no network. The benchmark
+ * build reads the same data through a loopback Home Assistant (`network`), so its memory
+ * calibrations see what a real server costs.
  *
  * Delegates to [DemoData] for dashboards and state so pinned home-screen widgets (which don't hold
  * a session) can render against the same fake data just by calling `DemoData.snapshot()`.
@@ -39,26 +41,49 @@ class DemoHaSession(
    * isolated instance.
    */
   val actionRouter: DemoActionRouter = DemoData.actionRouter,
+  /**
+   * The live session demo mode really reads through: a [LiveHaSession] on the in-process demo
+   * server (`DemoHaServer`), so a demo session connects, parses and allocates what a real one does.
+   * Null keeps everything in process (tests, previews, and platforms without the server).
+   */
+  private val network: HaSession? = null,
 ) : HaSession {
   override val baseUrl: String = DemoData.BASE_URL
   override val connectionStatus: StateFlow<SessionConnectionStatus> =
-    MutableStateFlow(SessionConnectionStatus.Connected)
+    network?.connectionStatus ?: MutableStateFlow(SessionConnectionStatus.Connected)
 
   /**
-   * Refresh every second so demo-mode taps produce visible motion — cover animations sample at a
-   * sub-second cadence, and a one-second dashboard refresh keeps the UI on the leading edge of that
-   * without burning battery (the active surface is one user-driven screen, not a background
-   * widget).
+   * In process, refresh every second so demo-mode taps produce visible motion — cover animations
+   * sample at a sub-second cadence, and a one-second dashboard refresh keeps the UI on the leading
+   * edge of that without burning battery (the active surface is one user-driven screen, not a
+   * background widget). Over the network the server pushes `state_changed` events instead.
    */
-  override val refreshIntervalMillis: Long = 1_000L
+  override val refreshIntervalMillis: Long? = if (network == null) 1_000L else null
 
-  override suspend fun connect() = Unit
+  override val accessToken: String?
+    get() = network?.accessToken
 
-  override suspend fun listDashboards(): List<DashboardSummary> = DemoData.dashboards
+  override val liveStates: StateFlow<HaSnapshot?>
+    get() = network?.liveStates ?: super.liveStates
+
+  override suspend fun connect() {
+    network?.connect()
+  }
+
+  override suspend fun disconnect() {
+    network?.disconnect()
+  }
+
+  override suspend fun listDashboards(): List<DashboardSummary> =
+    network?.listDashboards()?.map {
+      // The server lists the default board as Home Assistant does; demo mode names it null.
+      if (it.urlPath == DEFAULT_URL_PATH) it.copy(urlPath = null) else it
+    } ?: DemoData.dashboards
 
   override suspend fun loadDashboard(urlPath: String?): Pair<Dashboard, HaSnapshot> =
-    dashboardNow(urlPath)
+    network?.loadDashboard(urlPath) ?: dashboardNow(urlPath)
 
+  /** What the first frame paints before the network answers: the same data, read in process. */
   override fun dashboardsNow(): List<DashboardSummary> = DemoData.dashboards
 
   override fun dashboardNow(urlPath: String?): Pair<Dashboard, HaSnapshot> =
@@ -67,9 +92,28 @@ class DemoHaSession(
   override suspend fun fetchHistory(
     entityIds: List<String>,
     hours: Int,
-  ): Map<String, List<HistoryPoint>> = DemoData.history(entityIds, hours, clock())
+  ): Map<String, List<HistoryPoint>> =
+    network?.fetchHistory(entityIds, hours) ?: DemoData.history(entityIds, hours, clock())
 
-  override suspend fun close() = Unit
+  override suspend fun callService(
+    domain: String,
+    service: String,
+    entityId: String?,
+    serviceData: JsonObject,
+  ) {
+    network?.callService(domain, service, entityId, serviceData)
+  }
+
+  override suspend fun loadSnapshot(): HaSnapshot =
+    network?.loadSnapshot() ?: loadDashboard(null).second
+
+  override suspend fun close() {
+    network?.close()
+  }
+
+  private companion object {
+    const val DEFAULT_URL_PATH = "lovelace"
+  }
 }
 
 /**
@@ -204,6 +248,13 @@ object DemoData {
       }
     }
   }
+
+  /**
+   * The bundled Lovelace config for [urlPath], as Home Assistant's `lovelace/config` answers it:
+   * the raw JSON text, for the demo server to send. Null when the board has no captured config.
+   */
+  fun rawDashboardConfig(urlPath: String?): String? =
+    readResource("/dashboards/${urlPathToSlug(urlPath)}/lovelace_config.json")
 
   private fun urlPathToSlug(urlPath: String?): String {
     if (urlPath == null) return BOARDS.first().slug

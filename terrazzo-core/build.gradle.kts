@@ -88,6 +88,11 @@ kotlin {
       kotlin.srcDir("src/jdkMain/kotlin")
       // The demo dashboards, as Android has them: `/dashboards/<slug>/<file>.json`.
       resources.srcDir("src/androidMain/resources")
+      dependencies {
+        // DemoHaServer: demo mode's Home Assistant, on loopback.
+        implementation(libs.ktor.server.cio)
+        implementation(libs.ktor.server.websockets)
+      }
     }
     // Wasm has no classpath: the same files, compiled in (`bundledDemoDashboards`).
     wasmJsMain { kotlin.srcDir(bundledDemoDashboards) }
@@ -106,6 +111,7 @@ kotlin {
     }
     jvmTest.dependencies {
       implementation(libs.ktor.server.test.host)
+      implementation(libs.ktor.client.cio)
       implementation(libs.ktor.server.websockets)
     }
     androidMain.dependencies {
@@ -115,6 +121,9 @@ kotlin {
       implementation(libs.androidx.credentials)
       implementation(libs.androidx.credentials.play.services.auth)
       implementation(libs.ktor.client.okhttp)
+      // DemoHaServer: demo mode's Home Assistant, on loopback.
+      implementation(libs.ktor.server.cio)
+      implementation(libs.ktor.server.websockets)
     }
   }
 }

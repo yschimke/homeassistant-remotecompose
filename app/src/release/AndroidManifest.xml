@@ -12,7 +12,9 @@
       three launcher widgets) peaks at 152-170 MB. At 176 MB it reclaims a little with no anon
       refaults or extra CPU; at the previous 136 MB it read thousands of pages back from swap.
       Return from Home fits either way: the app drops to under 100 MB once its UI is hidden. Demo
-      mode alone showed a 120 MB knee, because it has no session and draws its images locally.
+      mode in process showed a 120 MB knee, because it has no session and draws its images
+      locally; the benchmark build's demo now runs over a loopback Home Assistant (DemoHaServer)
+      and its widget job peaks at 150-152 MB, in line with the real server.
       Background work (widget broadcasts, jobs, cached) gets the same budget as perceptible: the
       render is the same work.
     -->

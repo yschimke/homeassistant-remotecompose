@@ -163,7 +163,12 @@ android {
 // demo-mode hatch needs its own switch; `:app-benchmark` launches straight into demo data.
 androidComponents {
   onVariants(selector().withBuildType("nonMinifiedRelease")) { it.enableTestHooks() }
-  onVariants(selector().withBuildType("benchmarkRelease")) { it.enableTestHooks() }
+  onVariants(selector().withBuildType("benchmarkRelease")) {
+    it.enableTestHooks()
+    // Demo mode over a loopback Home Assistant (DemoHaServer), so calibrations measure what a real
+    // server costs. Shipped builds don't compile it, and R8 drops the server.
+    it.sources.kotlin?.addStaticSourceDirectory("src/demoServer/kotlin")
+  }
   // `experimental` is `initWith(release)`, which copies build-type settings but not the release
   // source set. Merge the release manifest's <memory-budget> clauses so MonitoringService (the
   // only foreground service, experimental-only) runs under the same budgets as a shipped build.

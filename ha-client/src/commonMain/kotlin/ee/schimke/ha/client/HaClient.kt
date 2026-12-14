@@ -83,7 +83,16 @@ import kotlinx.serialization.json.put
  * via the WebSocket `lovelace/config` command after auth with an access token. See
  * `homeassistant/components/lovelace/websocket.py`.
  */
-data class HaConfig(val baseUrl: String, val accessToken: String)
+data class HaConfig(
+  val baseUrl: String,
+  val accessToken: String,
+  /**
+   * Where the WebSocket actually connects, when that differs from [baseUrl], the instance's
+   * identity. Demo mode names its instance `demo://terrazzo` but talks to an in-process server on
+   * loopback.
+   */
+  val endpointUrl: String = baseUrl,
+)
 
 /**
  * HA WebSocket client — open a connection, authenticate with an access token, run commands, read
@@ -174,7 +183,7 @@ class HaClient(
       var socket: DefaultWebSocketSession? = null
       try {
         val accessToken = accessTokenProvider?.invoke() ?: config.accessToken
-        val wsUrl = config.baseUrl.toWsUrl() + "/api/websocket"
+        val wsUrl = config.endpointUrl.toWsUrl() + "/api/websocket"
         withTimeout(handshakeTimeout) {
           val s = httpClient.webSocketSession { url(wsUrl) }.also { socket = it }
           handshake(s, accessToken)

@@ -25,6 +25,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import ee.schimke.ha.client.SharedOkHttpClient
 import ee.schimke.terrazzo.core.di.AppScope
+import ee.schimke.terrazzo.core.di.DemoNetwork
 import ee.schimke.terrazzo.core.network.LanConnectionPolicy
 import ee.schimke.terrazzo.core.network.LanConnectionPolicyInterceptor
 import ee.schimke.terrazzo.core.network.RemoteUrlInterceptor
@@ -62,6 +63,8 @@ class HaImageStack(
   private val context: Context,
   private val lanPolicy: LanConnectionPolicy,
   private val remoteUrls: RemoteUrlStore,
+  /** Demo mode's loopback server, in builds that have one (the benchmark build). */
+  private val demoNetwork: DemoNetwork = DemoNetwork.InProcess,
 ) {
 
   @Volatile private var baseUrl: String? = null
@@ -137,6 +140,9 @@ class HaImageStack(
     )
     ImageLoader.Builder(context.applicationContext)
       .components {
+        // Demo mode's pictures come from its loopback server once one is running; first, so the
+        // cache interceptor below sees the URL that is actually fetched.
+        add(DemoServerImageInterceptor { demoNetwork.url })
         // Camera and image-entity pictures: one disk entry per entity, network first, the last
         // one on disk when offline. Other pictures that can change in place refresh once a day.
         add(
@@ -147,8 +153,9 @@ class HaImageStack(
             },
           ),
         )
-        // Demo mode's pictures are on a host nothing serves; draw stand-ins for them. Answers only
-        // for `DemoData.BASE_URL` URLs, so real sessions' fetches are untouched.
+        // Demo mode's pictures with no demo server running (a widget update in a process whose UI
+        // never ran demo mode): draw them in place. Answers only for `DemoData.BASE_URL` URLs, so
+        // real sessions' fetches are untouched.
         add(DemoImageFetcher.Factory())
         add(OkHttpNetworkFetcherFactory(callFactory = { client }))
       }

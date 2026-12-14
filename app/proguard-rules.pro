@@ -48,3 +48,9 @@
 # v0.1.73 through v0.1.75.
 -dontwarn com.android.extensions.xr.**
 -dontwarn android.extensions.xr.**
+
+# Ktor's server (DemoHaServer, demo mode's loopback Home Assistant) asks whether an IntelliJ
+# debugger is attached through java.lang.management, which Android doesn't have. It only checks
+# for a debugger, so the missing classes are never reached.
+-dontwarn java.lang.management.ManagementFactory
+-dontwarn java.lang.management.RuntimeMXBean

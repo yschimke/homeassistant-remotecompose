@@ -181,6 +181,28 @@ adb logcat -s MemoryLimiter MemoryBudgetWatcher
 There is no shell getter for an app's budget. Read `MemoryBudgetManager.packageBudgetBytes` /
 `processBudgetBytes` from inside the app.
 
+### One process, not two
+
+The budget belongs to the package: one UID cgroup `memory.high` covers every process the app
+runs, so moving background work into its own process gives it no allowance of its own. It adds a
+second runtime under the same 176 MB. We measured it anyway: a throwaway build of `main` put
+WorkManager's services and the three widget receivers in `android:process=":bg"`. It ran against
+the real server above with three camera widgets, three interleaved runs each. The UID cgroup's
+`memory.current` was sampled every 0.25 s while the routine refresh was forced.
+
+| Flow | One process | Split |
+|---|---|---|
+| Warm: browse, Home, 15 s, refresh forced while the UI is cached | UID max 79–95 MB, within 1 MB of before; no refaults | UID max 96–175 MB; 1,300–9,100 anon refaults every run; one run hit the budget (140 `high` events) |
+| Cold: every process killed, refresh forced | UID max 125–128 MB | UID max 120–173 MB (`:bg` alone) |
+
+A split saves nothing cold, because the background process is the whole app either way: a widget
+render loads the same capture, Coil, OkHttp and session stack as the dashboard. Warm, it costs:
+the refresh can't reuse the cached UI's classes and caches, and live widget redraws land in the
+`:bg` process while the app is in use, so `:bg` peaked at 163–188 MB beside a 151–160 MB UI
+process. Nothing in release outlives the UI long enough to want its own process
+(`MonitoringService` is `experimental`-only), so the app stays in one process. A long-lived
+service with a small footprint of its own would change that.
+
 ## Demo mode for the phone
 
 The benchmarks launch `MainActivity` with `terrazzo.test.demo_mode=true`, which skips sign-in and
@@ -188,6 +210,29 @@ lands on the demo **Security** board, sections collapsed unless the launch also 
 `terrazzo.test.expand_sections=true`. The extras are honoured only where `BuildConfig.TEST_HOOKS`
 is set: debug, and the `nonMinifiedRelease` / `benchmarkRelease` variants the baseline profile
 plugin derives from `release`. Release and experimental builds ignore it.
+
+In `benchmarkRelease`, demo mode runs over a Home Assistant of its own: `DemoHaServer`, a Ktor
+server on `127.0.0.1` that serves the demo data over HA's WebSocket protocol. It handles token auth,
+`get_states`, `state_changed` events, dashboards, registries, history and `call_service`, and serves
+pictures encoded as HA sends them (camera frames as JPEG). The session keeps `demo://terrazzo` as
+its identity and connects to the loopback address (`HaConfig.endpointUrl`). Pictures go through
+Coil's network fetcher and disk cache, and the demo widget refresh reads a snapshot through the
+server before it redraws. The binding (`DemoNetwork`) lives in `app/src/demoServer`, which only
+`benchmarkRelease` compiles. Every other variant keeps demo mode in process, and R8 drops the server
+from release.
+
+In-process demo had understated background memory by about a third. Measured on the Android 18
+Beta 1 emulator at 176 MB, with three camera widgets in demo mode, three interleaved runs each:
+
+| Flow | Demo in process (`main`) | Demo over the loopback server | Real server (above) |
+|---|---|---|---|
+| Demo widget job, fresh process: peak | 124–125 MB | **150–152 MB** (1–3 `high` events, no anon refaults) | 152–170 MB |
+| Security board browsed: foreground peak | 137–162 MB | 130–131 MB | 200–245 MB (every view) |
+| After Home, 15 s | 100–114 MB | 80–88 MB | 64–99 MB |
+
+The background job is now within a few MB of the real server's, so demo-mode calibrations of the
+background budget can be trusted. The foreground still browses one board rather than every view,
+so it stays lower than a full real-server browse.
 
 The watch app has no demo of its own (the phone drives it over the data layer), so on an
 unpaired emulator its journeys cover the top-level, Settings and dashboard-library screens only.

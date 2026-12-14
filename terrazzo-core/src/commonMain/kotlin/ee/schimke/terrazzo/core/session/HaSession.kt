@@ -278,6 +278,8 @@ class LiveHaSession(
   override val baseUrl: String,
   private val tokens: HaAccessTokens,
   engine: HttpClientEngine? = null,
+  /** Where the socket connects, when not [baseUrl]: see [HaConfig.endpointUrl]. */
+  endpointUrl: String = baseUrl,
 ) : HaSession, TerrazzoSession {
   /** A session pinned to one access token, never refreshed. */
   constructor(
@@ -297,7 +299,11 @@ class LiveHaSession(
 
   private val client =
     HaClient(
-      HaConfig(baseUrl = baseUrl, accessToken = tokens.current.orEmpty()),
+      HaConfig(
+        baseUrl = baseUrl,
+        accessToken = tokens.current.orEmpty(),
+        endpointUrl = endpointUrl,
+      ),
       engine = engine,
       accessTokenProvider = { tokens.get().also { offeredToken = it } },
     )

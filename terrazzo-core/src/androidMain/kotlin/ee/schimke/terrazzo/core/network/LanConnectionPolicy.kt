@@ -106,6 +106,10 @@ class LanConnectionPolicy(context: Context) {
       )
     }
 
+    // Loopback never leaves the device (the benchmark build's demo server, a Home Assistant
+    // running on the phone itself): no network, cellular or Wi-Fi, makes it any less local.
+    if (isLoopbackHost(host)) return Verdict.Allow
+
     return when (transport.get()) {
       Transport.WifiOrEthernet -> Verdict.Allow
       Transport.Cellular ->
@@ -145,6 +149,13 @@ class LanConnectionPolicy(context: Context) {
       if ('.' !in h && '[' !in h) return true
       if (LAN_SUFFIXES.any { h.endsWith(it) }) return true
       return parseLiteral(h)?.let(::isPrivateAddress) ?: false
+    }
+
+    /** `localhost` or a loopback literal (`127.0.0.0/8`, `::1`), which never leaves the device. */
+    fun isLoopbackHost(host: String): Boolean {
+      val h = host.trim().trimEnd('.').lowercase()
+      if (h == "localhost") return true
+      return parseLiteral(h)?.isLoopbackAddress ?: false
     }
 
     private fun transportFromCaps(caps: NetworkCapabilities): Transport =

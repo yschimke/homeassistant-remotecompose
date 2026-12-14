@@ -4,6 +4,7 @@ import coil3.intercept.Interceptor
 import coil3.request.CachePolicy
 import coil3.request.ImageResult
 import coil3.request.SuccessResult
+import ee.schimke.terrazzo.core.network.LanConnectionPolicy
 import ee.schimke.terrazzo.dashboard.LiveCameras
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -40,22 +41,28 @@ internal class LiveImageCacheInterceptor(
 
   override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
     val url = chain.request.data.toString()
+    // A server on the phone itself (the benchmark build's demo server) answers with no network.
+    val online = { isOnline() || reachableWithoutNetwork(url) }
     liveImageDiskKey(url)?.let {
-      return networkFirst(chain, it)
+      return networkFirst(chain, it, online)
     }
     // Anything else that can change at the same URL (`/local/` files, other sites' pictures) is
     // served from disk as Coil does, until its copy is a day old: then fetched again, the old copy
     // standing in when that fails. Looked up off the main thread, and only when Coil's memory
     // cache missed (the players read it themselves first).
-    if (!refreshesDaily(url) || !isOnline()) return chain.proceed()
+    if (!refreshesDaily(url) || !online()) return chain.proceed()
     val key = chain.request.diskCacheKey ?: url
     val saved = withContext(Dispatchers.IO) { savedAtMs(key) } ?: return chain.proceed()
     if (nowMs() - saved < REFRESH_AFTER_MS) return chain.proceed()
-    return networkFirst(chain, key)
+    return networkFirst(chain, key, online)
   }
 
   /** A fresh copy into [key]'s disk entry, or the entry when the network fails or is down. */
-  private suspend fun networkFirst(chain: Interceptor.Chain, key: String): ImageResult {
+  private suspend fun networkFirst(
+    chain: Interceptor.Chain,
+    key: String,
+    online: () -> Boolean,
+  ): ImageResult {
     val request = chain.request
     val fromDisk =
       request
@@ -64,7 +71,7 @@ internal class LiveImageCacheInterceptor(
         .diskCachePolicy(CachePolicy.READ_ONLY)
         .networkCachePolicy(CachePolicy.DISABLED)
         .build()
-    if (!isOnline()) return chain.withRequest(fromDisk).proceed()
+    if (!online()) return chain.withRequest(fromDisk).proceed()
     val fresh =
       chain
         .withRequest(
@@ -76,6 +83,10 @@ internal class LiveImageCacheInterceptor(
   }
 
   companion object {
+    /** Whether [url] is on this phone (a loopback host), so fetching it needs no network. */
+    fun reachableWithoutNetwork(url: String): Boolean =
+      url.toHttpUrlOrNull()?.host?.let(LanConnectionPolicy::isLoopbackHost) == true
+
     /**
      * How old a disk copy of a picture that can change in place gets before it is fetched again.
      */
