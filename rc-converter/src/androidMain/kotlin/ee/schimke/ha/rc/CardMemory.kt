@@ -325,22 +325,30 @@ object CardMemory {
         runCatching { onOverBudget?.invoke(report) }
       }
     }
-    register(handler.looper) { budgetBytes ->
-      onBreach()
-      val usage = runCatching(usageBytes).getOrDefault(-1L)
-      val nowMs = SystemClock.elapsedRealtime()
-      val reports = backoff.onHit(nowMs, usage, budgetBytes)
-      if (reports.isNotEmpty()) {
-        if (flushScheduled) {
-          handler.removeCallbacks(flushRunnable)
-          flushScheduled = false
-        }
-        reports.forEach { report -> runCatching { onOverBudget?.invoke(report) } }
-      } else if (!flushScheduled) {
-        val delayMs = backoff.flushDelayMs(nowMs)
-        if (delayMs > 0L) {
-          flushScheduled = true
-          handler.postDelayed(flushRunnable, delayMs)
+    // Register on the listener's own thread, inside runCatching: registering from another thread
+    // can hand the work to that looper, where a failure (no per-app memory cgroup, say) would
+    // escape
+    // this call and take down the budget thread instead of leaving the app without the listener.
+    handler.post {
+      runCatching {
+        register(handler.looper) { budgetBytes ->
+          onBreach()
+          val usage = runCatching(usageBytes).getOrDefault(-1L)
+          val nowMs = SystemClock.elapsedRealtime()
+          val reports = backoff.onHit(nowMs, usage, budgetBytes)
+          if (reports.isNotEmpty()) {
+            if (flushScheduled) {
+              handler.removeCallbacks(flushRunnable)
+              flushScheduled = false
+            }
+            reports.forEach { report -> runCatching { onOverBudget?.invoke(report) } }
+          } else if (!flushScheduled) {
+            val delayMs = backoff.flushDelayMs(nowMs)
+            if (delayMs > 0L) {
+              flushScheduled = true
+              handler.postDelayed(flushRunnable, delayMs)
+            }
+          }
         }
       }
     }

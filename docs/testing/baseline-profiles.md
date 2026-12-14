@@ -28,10 +28,13 @@ RSS), with the baseline profile and a fresh process each iteration. Its browse t
 expanded 3D Printing board dragged down and back; the watch's pins and pinned section flung)
 reports the peak (`Max`) and where memory settles (`Last`). Its `trimInBackground` test browses
 the same way in its setup, then goes home, sends `am send-trim-memory <package> BACKGROUND` and
-waits for ART's background collection: `CardMemory` (in `rc-converter`, installed by both
-`Application`s) drops every rebuildable card cache at that level, so `Last` there should sit
+waits for ART's background collection: `CardMemory` (in `rc-converter`, installed by the
+phone, watch and TV `Application`s) drops every rebuildable card cache at that level, so `Last` there should sit
 well below the browse's. While the UI is only hidden the document cache keeps its 32 most recent
-documents; Coil trims its own memory cache. Whether 32 is enough is measured in the field: on
+documents, and Coil's decoded bitmaps stay warm for a quick return. Coil clears them itself at
+`BACKGROUND`, and so does `CardMemory`'s full release. While the experimental `MonitoringService`
+runs, Android sends no `UI_HIDDEN`, so the service does that trim itself on UI stop and clears
+Coil's memory cache too. Whether 32 is enough is measured in the field: on
 phone builds with the Firebase backend each document-cache trim logs a `card_cache_trim`
 Analytics event (`level`, `size_before`, `kept`, `keep_limit`, and for the trim before it
 `prev_level`, `prev_dropped` and `prev_rerequested`: how many of the documents it dropped were
