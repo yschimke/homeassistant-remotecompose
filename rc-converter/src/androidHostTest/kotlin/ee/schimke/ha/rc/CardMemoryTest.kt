@@ -272,4 +272,22 @@ class CardMemoryTest {
     assertEquals(emptyList(), backoff.onHit(renewedAt + 10_000L, 140 * mb, 128 * mb))
     assertEquals(50_000L, backoff.flushDelayMs(renewedAt + 10_000L))
   }
+
+  @Test
+  fun overBudgetReleaseThrottleReleasesOncePerEpisodeAndThenEveryInterval() {
+    val throttle = OverBudgetReleaseThrottle(minIntervalMs = 60_000L, episodeGapMs = 5_000L)
+
+    // The first callback releases; the once-a-second repeats that follow do not.
+    assertTrue(throttle.shouldRelease(nowMs = 0L))
+    for (t in 1_000L..59_000L step 1_000L) assertFalse(throttle.shouldRelease(t), "at $t")
+
+    // A sustained episode releases again once the interval has passed, then waits again.
+    assertTrue(throttle.shouldRelease(nowMs = 60_000L))
+    assertFalse(throttle.shouldRelease(nowMs = 61_000L))
+
+    // A gap means the process went back under budget: the next callback is a new episode and
+    // releases at once, even inside the interval.
+    assertTrue(throttle.shouldRelease(nowMs = 67_000L))
+    assertFalse(throttle.shouldRelease(nowMs = 68_000L))
+  }
 }

@@ -157,6 +157,40 @@ internal class OverBudgetBackoff(
 }
 
 /**
+ * Decides which [MemoryBudgetManager] over-budget callbacks release the card caches. Android
+ * repeats the callback up to once a second for as long as the process stays over budget, and after
+ * the first release the caches are empty: releasing again on each callback frees nothing and only
+ * churns whatever the host rebuilds in between (Coil's memory cache, a widget's templates).
+ *
+ * So a release happens on the first callback of an episode (no callback for [episodeGapMs]: the
+ * process went back under budget, or reclaim paused, and has grown again since), and then at most
+ * once per [minIntervalMs] while the episode lasts, to catch caches the host refilled meanwhile.
+ * Callers own threading (invoked on the dedicated budget `HandlerThread`).
+ */
+internal class OverBudgetReleaseThrottle(
+  private val minIntervalMs: Long = DEFAULT_MIN_INTERVAL_MS,
+  private val episodeGapMs: Long = DEFAULT_EPISODE_GAP_MS,
+) {
+  private var lastHitMs: Long = UNSET
+  private var lastReleaseMs: Long = UNSET
+
+  /** Records a callback at [nowMs]; true when this one should release the caches. */
+  fun shouldRelease(nowMs: Long): Boolean {
+    val newEpisode = lastHitMs == UNSET || nowMs - lastHitMs >= episodeGapMs
+    lastHitMs = nowMs
+    if (!newEpisode && nowMs - lastReleaseMs < minIntervalMs) return false
+    lastReleaseMs = nowMs
+    return true
+  }
+
+  companion object {
+    const val DEFAULT_MIN_INTERVAL_MS: Long = 60_000L
+    const val DEFAULT_EPISODE_GAP_MS: Long = 5_000L
+    private const val UNSET: Long = Long.MIN_VALUE
+  }
+}
+
+/**
  * Gives memory back when the system asks for it ([ComponentCallbacks2.onTrimMemory]) or when the
  * process crosses its memory budget ([MemoryBudgetManager] on Android 17 QPR2+). The card pipeline
  * keeps several process-wide caches purely for speed — encoded card documents, captured design and
@@ -197,8 +231,8 @@ object CardMemory {
 
   /**
    * Told about rate-limited [MemoryBudgetManager] over-budget windows (with exponential backoff and
-   * per-window hit counts): for the host's analytics. Called on the memory-budget listener thread
-   * after caches have been trimmed.
+   * per-window hit counts): for the host's analytics. Called on the memory-budget listener thread,
+   * after the caches were released if [OverBudgetReleaseThrottle] let this callback release them.
    */
   @Volatile var onOverBudget: ((OverBudgetReport) -> Unit)? = null
 
@@ -240,6 +274,7 @@ object CardMemory {
     val thread = HandlerThread("CardMemoryBudget").apply { start() }
     val handler = Handler(thread.looper)
     val backoff = OverBudgetBackoff()
+    val releaseThrottle = OverBudgetReleaseThrottle()
     var flushScheduled = false
     val flushRunnable = Runnable {
       flushScheduled = false
@@ -248,9 +283,11 @@ object CardMemory {
       }
     }
     manager.registerProcessOverBudgetListener(thread.looper) { budgetBytes ->
-      if (trim(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)) release()
-      val usageBytes = runCatching { manager.processCurrentUsageBytes }.getOrDefault(-1L)
       val nowMs = SystemClock.elapsedRealtime()
+      if (releaseThrottle.shouldRelease(nowMs)) {
+        if (trim(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)) release()
+      }
+      val usageBytes = runCatching { manager.processCurrentUsageBytes }.getOrDefault(-1L)
       val reports = backoff.onHit(nowMs, usageBytes, budgetBytes)
       if (reports.isNotEmpty()) {
         if (flushScheduled) {
