@@ -130,6 +130,26 @@ class RestoreKeyEscrowTest {
   }
 
   @Test
+  fun aSignInWhileTheEscrowCantBeReadDoesNotReplaceIt(): Unit = runBlocking {
+    tokenVault.put(HOME, "home-refresh")
+    moveToNewPhone()
+
+    escrow.unavailable = true
+    val restored = TokenVault(context, escrow)
+    restored.put(CABIN, "cabin-refresh")
+    val escrowed = escrow.payload!!.decodeToString()
+    assertTrue("The old phone's escrow is kept", escrowed.contains("home-refresh"))
+    assertFalse(escrowed.contains("cabin-refresh"))
+
+    escrow.unavailable = false
+    // A later signed-in read merges the restored instances, then escrows both.
+    assertEquals("cabin-refresh", restored.get(CABIN))
+    assertEquals("home-refresh", restored.get(HOME))
+    val merged = escrow.payload!!.decodeToString()
+    assertTrue(merged, merged.contains("home-refresh") && merged.contains("cabin-refresh"))
+  }
+
+  @Test
   fun aFailedEscrowIsRetriedOnTheNextSignedInRead(): Unit = runBlocking {
     escrow.failStores = true
     tokenVault.put(HOME, "home-refresh")

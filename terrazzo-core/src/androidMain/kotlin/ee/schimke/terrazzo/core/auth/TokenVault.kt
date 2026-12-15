@@ -215,6 +215,17 @@ class TokenVault(private val context: Context, private val escrow: RestoreKeyEsc
    * escrow. Records in [escrowedFile] whether that worked.
    */
   private suspend fun escrowLocked() {
+    if (!restoreCheckedFile.exists()) {
+      // This install hasn't read the escrow yet: on a restored phone it holds instances this one
+      // doesn't have, so replacing it now would lose them. Read it first; if it still can't be
+      // read, owe the escrow, and a later signed-in read merges and escrows.
+      restoreLocked()
+      if (!restoreCheckedFile.exists()) {
+        escrowedFile.delete()
+        Log.i(TAG, "Escrow deferred until the restored sign-in can be read")
+        return
+      }
+    }
     val instances = mutableMapOf<String, EscrowedToken>()
     for ((instanceId, entry) in readLocked().entries) {
       val ciphertext = entry.ciphertext ?: continue
