@@ -198,8 +198,15 @@ class TokenVault(
     // Before this install has read the escrow, it may still hold this instance: remember the
     // sign-out, so that reading it later doesn't sign the user back in.
     val unread = !restoreCheckedFile.exists()
-    updateLocked(removed = { if (unread) it.add(instanceId) }) { entries ->
-      entries.remove(instanceId)
+    val left =
+      updateLocked(removed = { if (unread) it.add(instanceId) }) { entries ->
+        entries.remove(instanceId)
+      }
+    // The last sign-in gone: owe the escrow's deletion before anything can suspend, so a sign-out
+    // cancelled from here on still deletes it on a later launch. (Unread, the escrow is the old
+    // phone's: the tombstone above covers it.)
+    if (!unread && left.entries.values.none { it.ciphertext != null }) {
+      clearPendingFile.createNewFile()
     }
     // Rewrites the escrow without this instance; signed out of everything, deletes it, so a later
     // restore doesn't sign the user back in.
@@ -303,7 +310,9 @@ class TokenVault(
     }
     if (instances.isEmpty()) {
       escrowedFile.delete()
-      if (escrow.clear()) clearPendingFile.delete() else clearPendingFile.createNewFile()
+      // Owed until the provider says it is done: a sign-out cancelled mid-call still retries.
+      clearPendingFile.createNewFile()
+      if (escrow.clear()) clearPendingFile.delete()
       return
     }
     val payload =

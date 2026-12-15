@@ -215,6 +215,18 @@ class RestoreKeyEscrowTest {
   }
 
   @Test
+  fun aSignOutCancelledWhileDeletingTheEscrowIsRetried(): Unit = runBlocking {
+    tokenVault.put(HOME, "home-refresh")
+    escrow.cancelClears = true
+    runCatching { tokenVault.clear(HOME) }
+    assertNotNull(escrow.payload)
+
+    escrow.cancelClears = false
+    assertNull(TokenVault(context, escrow) { secure }.get(HOME))
+    assertNull("The escrow was deleted on the next launch", escrow.payload)
+  }
+
+  @Test
   fun aFailedEscrowIsRetriedOnTheNextSignedInRead(): Unit = runBlocking {
     escrow.failStores = true
     tokenVault.put(HOME, "home-refresh")
@@ -329,6 +341,7 @@ class RestoreKeyEscrowTest {
     var unavailable = false
     var failStores = false
     var failClears = false
+    var cancelClears = false
     var recoveries = 0
 
     override suspend fun store(payload: ByteArray): Boolean {
@@ -346,6 +359,7 @@ class RestoreKeyEscrowTest {
 
     override suspend fun clear(): Boolean {
       if (failClears) return false
+      if (cancelClears) throw kotlinx.coroutines.CancellationException("sign-out's scope ended")
       payload = null
       return true
     }
