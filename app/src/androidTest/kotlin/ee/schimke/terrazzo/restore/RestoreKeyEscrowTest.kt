@@ -1,28 +1,40 @@
 package ee.schimke.terrazzo.restore
 
 import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import ee.schimke.terrazzo.core.auth.RestoreKeyEscrow
 import ee.schimke.terrazzo.core.auth.TokenVault
 import java.io.File
 import java.security.KeyStore
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Zero-tap sign-in restoration (issue #1595): the token vault's ciphertext comes back with the
- * app's backup, its data key comes back from the restore-key escrow, and every instance is signed
- * in again with no taps.
+ * Zero-tap sign-in restoration (issue #1595): the refresh tokens are escrowed in the restore key's
+ * `largeBlob`, never in the app's backup, and come back from it on a new phone, so every instance
+ * is signed in again with no taps.
  *
- * A new phone is reproduced by deleting what never leaves a device, the Keystore key and the
- * wrapped data key in `noBackupFilesDir`, and keeping what is backed up: the vault in `filesDir`
- * and the escrow (in memory here; in the app, Credential Manager's restore credential).
+ * A new phone is reproduced by deleting what never leaves a device, the Keystore key and
+ * `noBackupFilesDir`, and keeping the escrow (in memory here; in the app, Credential Manager's
+ * restore key).
  */
 @RunWith(AndroidJUnit4::class)
 class RestoreKeyEscrowTest {
@@ -30,6 +42,13 @@ class RestoreKeyEscrowTest {
   private val context = ApplicationProvider.getApplicationContext<Context>()
   private val escrow = InMemoryEscrow()
   private val tokenVault = TokenVault(context, escrow)
+
+  @Before
+  fun setUp() {
+    moveToNewPhone()
+    // Not a restored phone: these tests restore only after moveToNewPhone.
+    File(context.noBackupFilesDir, RESTORE_CHECKED_FILE).createNewFile()
+  }
 
   @After
   fun tearDown(): Unit = runBlocking {
@@ -42,7 +61,7 @@ class RestoreKeyEscrowTest {
     tokenVault.put(HOME, "home-refresh")
     tokenVault.put(CABIN, "cabin-refresh")
     tokenVault.putClientId(CABIN, "http://cabin.invalid:8123/")
-    assertNotNull("Signing in escrows the vault key", escrow.key)
+    assertNotNull("Signing in escrows the tokens", escrow.payload)
 
     moveToNewPhone()
 
@@ -53,16 +72,29 @@ class RestoreKeyEscrowTest {
     assertEquals("http://cabin.invalid:8123/", restored.clientId(CABIN))
     assertEquals(1, escrow.recoveries)
 
-    // The recovered key is wrapped under this phone's Keystore; later reads don't ask again.
+    // Stored under this phone's Keystore; later reads don't ask again.
     assertEquals("home-refresh", TokenVault(context, escrow).get(HOME))
     assertEquals(1, escrow.recoveries)
   }
 
   @Test
+  fun theTokensAreNotInTheBackup(): Unit = runBlocking {
+    tokenVault.put(HOME, "home-refresh")
+    val backedUp = context.filesDir.walkTopDown().filter { it.isFile }.toList()
+    for (file in backedUp) {
+      assertFalse("$file holds a token", file.readBytes().decodeToString().contains("home-refresh"))
+    }
+    assertTrue(
+      "The escrow holds the token, for Play services to back up",
+      escrow.payload!!.decodeToString().contains("home-refresh"),
+    )
+  }
+
+  @Test
   fun nothingEscrowedSignsInAgain(): Unit = runBlocking {
     tokenVault.put(HOME, "home-refresh")
-    // An uninstall deletes the app's restore credential.
-    escrow.key = null
+    // An uninstall deletes the app's restore key.
+    escrow.payload = null
 
     moveToNewPhone()
 
@@ -73,17 +105,7 @@ class RestoreKeyEscrowTest {
   }
 
   @Test
-  fun aKeyThatDoesNotOpenTheVaultSignsInAgain(): Unit = runBlocking {
-    tokenVault.put(HOME, "home-refresh")
-    escrow.key = ByteArray(32) { 7 }
-
-    moveToNewPhone()
-
-    assertNull(TokenVault(context, escrow).get(HOME))
-  }
-
-  @Test
-  fun escrowUnavailableKeepsTheTokensForALaterRead(): Unit = runBlocking {
+  fun escrowUnavailableAsksAgainOnALaterRead(): Unit = runBlocking {
     tokenVault.put(HOME, "home-refresh")
     moveToNewPhone()
 
@@ -95,58 +117,149 @@ class RestoreKeyEscrowTest {
   }
 
   @Test
+  fun aSignInBeforeTheFirstReadKeepsTheRestoredInstances(): Unit = runBlocking {
+    tokenVault.put(HOME, "home-refresh")
+    moveToNewPhone()
+
+    val restored = TokenVault(context, escrow)
+    restored.put(CABIN, "cabin-refresh")
+    assertEquals("home-refresh", restored.get(HOME))
+    assertEquals("cabin-refresh", restored.get(CABIN))
+    val escrowed = escrow.payload!!.decodeToString()
+    assertTrue(escrowed, escrowed.contains("home-refresh") && escrowed.contains("cabin-refresh"))
+  }
+
+  @Test
   fun aFailedEscrowIsRetriedOnTheNextSignedInRead(): Unit = runBlocking {
     escrow.failStores = true
     tokenVault.put(HOME, "home-refresh")
-    assertNull("Credential Manager was unavailable at sign-in", escrow.key)
+    assertNull("Credential Manager was unavailable at sign-in", escrow.payload)
 
     escrow.failStores = false
     // A later launch, signed in without a new sign-in or a rotated token.
     assertEquals("home-refresh", TokenVault(context, escrow).get(HOME))
-    assertNotNull("The signed-in read escrowed the key", escrow.key)
+    assertNotNull("The signed-in read escrowed the tokens", escrow.payload)
 
     moveToNewPhone()
     assertEquals("home-refresh", TokenVault(context, escrow).get(HOME))
   }
 
   @Test
-  fun signingOutOfEverythingClearsTheEscrow(): Unit = runBlocking {
+  fun signingOutRewritesTheEscrowThenClearsIt(): Unit = runBlocking {
     tokenVault.put(HOME, "home-refresh")
     tokenVault.put(CABIN, "cabin-refresh")
 
     tokenVault.clear(HOME)
-    assertNotNull("Still signed in to the cabin", escrow.key)
+    val escrowed = escrow.payload!!.decodeToString()
+    assertFalse("A signed-out instance isn't restored", escrowed.contains("home-refresh"))
+    assertTrue("Still signed in to the cabin", escrowed.contains("cabin-refresh"))
     tokenVault.clear(CABIN)
-    assertNull("A signed-out user isn't signed back in by a restore", escrow.key)
+    assertNull("A signed-out user isn't signed back in by a restore", escrow.payload)
+  }
+
+  @Test
+  fun theDataKeyVaultMigratesAndIsEscrowedAnew(): Unit = runBlocking {
+    writeDataKeyVault(HOME to "home-refresh")
+
+    // An updated app's first read.
+    val updated = TokenVault(context, escrow)
+    assertEquals("home-refresh", updated.get(HOME))
+    assertFalse("The backed-up vault is gone", File(context.filesDir, DEK_VAULT_FILE).exists())
+    assertFalse(File(context.noBackupFilesDir, DEK_FILE).exists())
+    assertTrue(escrow.payload!!.decodeToString().contains("home-refresh"))
+    assertEquals("An updated install isn't a restored phone", 0, escrow.recoveries)
+  }
+
+  @Test
+  fun aRestoredDataKeyVaultWithoutItsKeySignsInAgain(): Unit = runBlocking {
+    // A backup from before the update, restored on a new phone: the vault without its data key.
+    writeDataKeyVault(HOME to "home-refresh")
+    File(context.noBackupFilesDir, DEK_FILE).delete()
+    File(context.noBackupFilesDir, RESTORE_CHECKED_FILE).delete()
+
+    assertNull(TokenVault(context, escrow).get(HOME))
+    assertFalse(File(context.filesDir, DEK_VAULT_FILE).exists())
   }
 
   private fun moveToNewPhone() {
     KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(KEY_ALIAS)
-    File(context.noBackupFilesDir, DATA_KEY_FILE).delete()
-    File(context.noBackupFilesDir, ESCROWED_FILE).delete()
+    for (name in NO_BACKUP_FILES) File(context.noBackupFilesDir, name).delete()
+    File(context.filesDir, DEK_VAULT_FILE).delete()
   }
 
+  /** The vault as the previous release wrote it: tokens under a data key the Keystore wraps. */
+  private fun writeDataKeyVault(vararg tokens: Pair<String, String>) {
+    val random = SecureRandom()
+    val dataKey = SecretKeySpec(ByteArray(32).also(random::nextBytes), "AES")
+    val entries =
+      tokens.joinToString(",") { (instanceId, token) ->
+        val (iv, ciphertext) = encrypt(dataKey, instanceId, token.toByteArray())
+        "\"$instanceId\":{\"ciphertext\":\"${ciphertext.b64()}\",\"iv\":\"${iv.b64()}\"}"
+      }
+    File(context.filesDir, DEK_VAULT_FILE).writeText("{\"entries\":{$entries}}")
+    val (iv, wrapped) = encrypt(keystoreKey(), null, dataKey.encoded)
+    File(context.noBackupFilesDir, DEK_FILE)
+      .writeText("{\"iv\":\"${iv.b64()}\",\"ciphertext\":\"${wrapped.b64()}\"}")
+  }
+
+  private fun encrypt(
+    key: SecretKey,
+    aad: String?,
+    plaintext: ByteArray,
+  ): Pair<ByteArray, ByteArray> {
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    if (key is SecretKeySpec) {
+      cipher.init(
+        Cipher.ENCRYPT_MODE,
+        key,
+        GCMParameterSpec(128, ByteArray(12).also(SecureRandom()::nextBytes)),
+      )
+    } else {
+      cipher.init(Cipher.ENCRYPT_MODE, key)
+    }
+    aad?.let { cipher.updateAAD(it.toByteArray()) }
+    val ciphertext = cipher.doFinal(plaintext)
+    return cipher.iv to ciphertext
+  }
+
+  private fun keystoreKey(): SecretKey {
+    val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+    generator.init(
+      KeyGenParameterSpec.Builder(
+          KEY_ALIAS,
+          KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+        )
+        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+        .setKeySize(256)
+        .build(),
+    )
+    return generator.generateKey()
+  }
+
+  private fun ByteArray.b64(): String = Base64.encodeToString(this, Base64.NO_WRAP)
+
   private class InMemoryEscrow : RestoreKeyEscrow {
-    var key: ByteArray? = null
+    var payload: ByteArray? = null
     var unavailable = false
     var failStores = false
     var recoveries = 0
 
-    override suspend fun store(key: ByteArray): Boolean {
+    override suspend fun store(payload: ByteArray): Boolean {
       if (failStores) return false
-      this.key = key.copyOf()
+      this.payload = payload.copyOf()
       return true
     }
 
     override suspend fun recover(): RestoreKeyEscrow.Recovery {
       recoveries++
       if (unavailable) return RestoreKeyEscrow.Recovery.Unavailable
-      return key?.let { RestoreKeyEscrow.Recovery.Found(it.copyOf()) }
+      return payload?.let { RestoreKeyEscrow.Recovery.Found(it.copyOf()) }
         ?: RestoreKeyEscrow.Recovery.None
     }
 
     override suspend fun clear() {
-      key = null
+      payload = null
     }
   }
 
@@ -154,9 +267,20 @@ class RestoreKeyEscrowTest {
     const val HOME = "http://home.invalid:8123"
     const val CABIN = "http://cabin.invalid:8123"
 
-    // TokenVault's private names; renaming one makes moveToNewPhone keep the key, and these fail.
+    // TokenVault's private names; renaming one makes moveToNewPhone keep it, and these fail.
     const val KEY_ALIAS = "terrazzo-token-vault-v1"
-    const val DATA_KEY_FILE = "terrazzo_vault_dek.json"
-    const val ESCROWED_FILE = "terrazzo_vault_dek.escrowed"
+    const val RESTORE_CHECKED_FILE = "terrazzo_tokens.restore_checked"
+    val NO_BACKUP_FILES =
+      listOf(
+        "terrazzo_tokens.json",
+        "terrazzo_tokens.escrowed",
+        RESTORE_CHECKED_FILE,
+        "terrazzo_vault_dek.json",
+        "terrazzo_vault_dek.escrowed",
+      )
+
+    // The previous release's data-key vault, which an update migrates.
+    const val DEK_VAULT_FILE = "terrazzo_token_vault_backup.json"
+    const val DEK_FILE = "terrazzo_vault_dek.json"
   }
 }

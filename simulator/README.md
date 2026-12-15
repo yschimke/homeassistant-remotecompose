@@ -25,7 +25,9 @@ it ships, with no simulator checks in it.
 
 Needs Docker, Java 21, an Android SDK platform, and the simulator CLI with `--browser` (android-simulator
 0.7.0 and later). CI runs these tests through android-simulator's reusable workflow against the
-release named in `.github/workflows/simulator-tests.yml`; locally, the same release:
+release named in `.github/workflows/simulator-tests.yml`; locally, the same release. The zero-tap
+test needs Restore Credentials' `largeBlob` (yschimke/android-simulator#618): until a release has
+it, run it against that branch, as `simulator-ref` below or `SIM_CLI`:
 
 ```bash
 ./gradlew :app:assembleDebug
@@ -65,13 +67,15 @@ before Home Assistant starts. Home Assistant itself is unchanged, and still does
 
 ## What the zero-tap test shows
 
-1. The app signs in and escrows its token vault key in a cloud-backed restore credential.
+1. The app signs in and escrows its refresh tokens in a cloud-backed restore credential's
+   `largeBlob`.
 2. A cloud backup, then a restore on a new phone (a fresh simulator: an empty keystore, no
    `noBackupFilesDir`).
 3. Between the backup and the restore, the dashboard is edited on Home Assistant
    (`lovelace/config/save`, as the dashboard editor does): a change the backup cannot hold.
-4. The restored app reads the restore credential (Play's "restore key retrieval"), logs
-   `Recovered the token vault key from the restore credential`, and with no taps shows the edited
+4. The restored app reads the restore credential's `largeBlob` (Play's "restore key retrieval"),
+   logs `Restored the sign-in to 1 instance(s) from the restore credential`, and with no taps shows
+   the edited
    dashboard, connected: its session with Home Assistant is live, not the app's cache.
 5. Home Assistant's auth store shows the old phone's refresh token used again after the restore.
 
