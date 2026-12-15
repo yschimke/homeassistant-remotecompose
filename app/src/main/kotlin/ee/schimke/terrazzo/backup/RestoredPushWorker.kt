@@ -33,7 +33,7 @@ constructor(
 ) : CoroutineWorker(context, params) {
 
   override suspend fun doWork(): Result {
-    val instances = inputData.getStringArray(INSTANCES)?.toSet().orEmpty()
+    val instances = inputData.getNullableStringArray(INSTANCES)?.filterNotNull()?.toSet().orEmpty()
     if (instances.isEmpty()) return Result.success()
     PushRelay.registerRestored(applicationContext, applicationContext.terrazzoGraph(), instances)
     return Result.success()
