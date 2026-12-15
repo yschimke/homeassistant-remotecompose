@@ -150,6 +150,23 @@ class RestoreKeyEscrowTest {
   }
 
   @Test
+  fun aSignOutWhileTheEscrowCantBeReadStaysSignedOut(): Unit = runBlocking {
+    tokenVault.put(HOME, "home-refresh")
+    moveToNewPhone()
+
+    escrow.unavailable = true
+    val restored = TokenVault(context, escrow)
+    restored.put(HOME, "home-new-refresh")
+    // Signed out (forgetInstance) before the escrow could be read.
+    restored.clear(HOME)
+
+    escrow.unavailable = false
+    assertNull("Reading the escrow doesn't undo the sign-out", restored.get(HOME))
+    assertNull("Nor does a later launch", TokenVault(context, escrow).get(HOME))
+    assertNull("The escrow was cleared of it", escrow.payload)
+  }
+
+  @Test
   fun aFailedEscrowIsRetriedOnTheNextSignedInRead(): Unit = runBlocking {
     escrow.failStores = true
     tokenVault.put(HOME, "home-refresh")

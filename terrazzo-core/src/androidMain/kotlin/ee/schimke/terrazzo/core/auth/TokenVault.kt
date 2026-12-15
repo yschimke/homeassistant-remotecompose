@@ -88,7 +88,7 @@ class TokenVault(private val context: Context, private val escrow: RestoreKeyEsc
     // escrow below would replace them with this one alone.
     restoreLocked()
     val (iv, ciphertext) = seal(instanceId, refreshToken.toByteArray(Charsets.UTF_8))
-    updateLocked { entries ->
+    updateLocked(removed = { it.remove(instanceId) }) { entries ->
       val current = entries[instanceId] ?: VaultEntry()
       entries[instanceId] = current.copy(ciphertext = ciphertext.base64(), iv = iv.base64())
     }
@@ -163,7 +163,12 @@ class TokenVault(private val context: Context, private val escrow: RestoreKeyEsc
   }
 
   private suspend fun clearLocked(instanceId: String) {
-    updateLocked { entries -> entries.remove(instanceId) }
+    // Before this install has read the escrow, it may still hold this instance: remember the
+    // sign-out, so that reading it later doesn't sign the user back in.
+    val unread = !restoreCheckedFile.exists()
+    updateLocked(removed = { if (unread) it.add(instanceId) }) { entries ->
+      entries.remove(instanceId)
+    }
     // Rewrites the escrow without this instance; signed out of everything, deletes it, so a later
     // restore doesn't sign the user back in.
     escrowLocked()
@@ -187,10 +192,13 @@ class TokenVault(private val context: Context, private val escrow: RestoreKeyEsc
         is RestoreKeyEscrow.Recovery.Found -> decodeEscrow(recovery.payload)
       }
     var count = 0
-    if (restored.isNotEmpty()) {
-      updateLocked { entries ->
+    val signedOut = readLocked().removed
+    if (restored.isNotEmpty() || signedOut.isNotEmpty()) {
+      // Once read, the escrow is rewritten from this install's tokens: the sign-outs are done with.
+      updateLocked(removed = { it.clear() }) { entries ->
         for ((instanceId, escrowed) in restored) {
-          if (entries[instanceId]?.ciphertext != null) continue
+          // Signed in here already, or signed out here before the escrow could be read.
+          if (entries[instanceId]?.ciphertext != null || instanceId in signedOut) continue
           val (iv, ciphertext) = seal(instanceId, escrowed.refreshToken.toByteArray(Charsets.UTF_8))
           entries[instanceId] =
             VaultEntry(
@@ -201,11 +209,11 @@ class TokenVault(private val context: Context, private val escrow: RestoreKeyEsc
           count++
         }
       }
-      // The restored key is the old phone's: this install escrows to a key of its own.
-      escrowedFile.delete()
       Log.i(TAG, "Restored the sign-in to $count instance(s) from the restore credential")
     }
     restoreCheckedFile.createNewFile()
+    // The escrow still holds what was signed out of: rewrite it now, not at the next change.
+    if (signedOut.isNotEmpty()) escrowLocked()
     return count > 0
   }
 
@@ -279,13 +287,19 @@ class TokenVault(private val context: Context, private val escrow: RestoreKeyEsc
     }
   }
 
-  private fun updateLocked(transform: (MutableMap<String, VaultEntry>) -> Unit): VaultData {
-    val updated = readLocked().entries.toMutableMap()
+  private fun updateLocked(
+    removed: (MutableSet<String>) -> Unit = {},
+    transform: (MutableMap<String, VaultEntry>) -> Unit,
+  ): VaultData {
+    val current = readLocked()
+    val updated = current.entries.toMutableMap()
     transform(updated)
+    val updatedRemoved = current.removed.toMutableSet()
+    removed(updatedRemoved)
     // The escrow no longer matches until escrowLocked says so: if the process dies first, the next
     // signed-in read sees the marker missing and escrows again.
     escrowedFile.delete()
-    return VaultData(updated).also(::writeLocked)
+    return VaultData(updated, updatedRemoved).also(::writeLocked)
   }
 
   private fun writeLocked(data: VaultData) {
@@ -514,7 +528,15 @@ class TokenVault(private val context: Context, private val escrow: RestoreKeyEsc
 
   @Serializable private data class WrappedKey(val iv: String, val ciphertext: String)
 
-  @Serializable private data class VaultData(val entries: Map<String, VaultEntry> = emptyMap())
+  /**
+   * [removed]: instances signed out of before this install could read the escrow, which may still
+   * hold them; dropped once it is read.
+   */
+  @Serializable
+  private data class VaultData(
+    val entries: Map<String, VaultEntry> = emptyMap(),
+    val removed: Set<String> = emptySet(),
+  )
 
   @Serializable
   private data class VaultEntry(
