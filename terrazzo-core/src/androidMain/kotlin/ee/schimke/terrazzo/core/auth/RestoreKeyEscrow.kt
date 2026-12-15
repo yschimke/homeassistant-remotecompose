@@ -103,10 +103,14 @@ interface RestoreKeyEscrow {
  * signs in again rather than restoring silently. On a Play services older than 26.43 the key is
  * made without `largeBlob`: [store] answers false and a new phone signs in again.
  */
-class CredentialManagerRestoreKeyEscrow(context: Context) : RestoreKeyEscrow {
+class CredentialManagerRestoreKeyEscrow(
+  context: Context,
+  /** Play services' Credential Manager unless given; tests pass a fake authenticator. */
+  manager: CredentialManager? = null,
+) : RestoreKeyEscrow {
 
   private val context = context.applicationContext
-  private val credentialManager by lazy { CredentialManager.create(this.context) }
+  private val credentialManager by lazy { manager ?: CredentialManager.create(this.context) }
   private val json = Json { ignoreUnknownKeys = true }
   private val random = SecureRandom()
 
