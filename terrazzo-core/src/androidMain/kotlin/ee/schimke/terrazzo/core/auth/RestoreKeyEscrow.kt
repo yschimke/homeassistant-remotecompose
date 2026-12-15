@@ -325,9 +325,9 @@ class CredentialManagerRestoreKeyEscrow(
 
     /**
      * The relying party the credential is created for. The restore key is bound to this app's
-     * package and signing certificate, not checked against a server, so this only has to be stable:
-     * a read for another `rpId` finds no key. It is the host of the app's OAuth redirect page
-     * ([HaAuthService]).
+     * package and signing certificate, not checked against a server, and there is one per app: Play
+     * services 26.48 returns it for a read naming any `rpId`, so this doesn't scope the key. It is
+     * the host of the app's OAuth redirect page ([HaAuthService]).
      */
     const val RP_ID = "yschimke.github.io"
 
