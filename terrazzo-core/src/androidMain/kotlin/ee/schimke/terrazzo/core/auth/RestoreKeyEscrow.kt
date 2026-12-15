@@ -47,8 +47,11 @@ interface RestoreKeyEscrow {
   /** The escrowed payload, read back on a restored phone. */
   suspend fun recover(): Recovery
 
-  /** Forgets the escrowed payload, so a signed-out user isn't signed back in by a later restore. */
-  suspend fun clear()
+  /**
+   * Forgets the escrowed payload, so a signed-out user isn't signed back in by a later restore.
+   * False when it can't: call it again later.
+   */
+  suspend fun clear(): Boolean
 
   sealed interface Recovery {
     /** The payload [store] escrowed. */
@@ -70,7 +73,7 @@ interface RestoreKeyEscrow {
 
     override suspend fun recover(): Recovery = Recovery.None
 
-    override suspend fun clear() {}
+    override suspend fun clear(): Boolean = true
   }
 
   companion object {
@@ -232,25 +235,27 @@ class CredentialManagerRestoreKeyEscrow(context: Context) : RestoreKeyEscrow {
     }
   }
 
-  override suspend fun clear() {
+  override suspend fun clear(): Boolean {
     keyFile.delete()
     // The guide's dual clear: the provider's session state, then the restore key, which a plain
-    // clear leaves in place. Each on its own, so one failing doesn't skip the other.
+    // clear leaves in place. Each on its own, so one failing doesn't skip the other. Only the
+    // restore key holds the payload.
     clearState(ClearCredentialStateRequest())
-    clearState(
+    return clearState(
       ClearCredentialStateRequest(ClearCredentialStateRequest.TYPE_CLEAR_RESTORE_CREDENTIAL),
     )
   }
 
-  private suspend fun clearState(request: ClearCredentialStateRequest) {
+  private suspend fun clearState(request: ClearCredentialStateRequest): Boolean =
     try {
       credentialManager.clearCredentialState(request)
+      true
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
       Log.w(TAG, "Can't clear the credential state (${request.requestType})", e)
+      false
     }
-  }
 
   private suspend fun restoreCredential(requestJson: String): RestoreCredential {
     val response =

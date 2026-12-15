@@ -69,6 +69,9 @@ class TokenVault(private val context: Context, private val escrow: RestoreKeyEsc
   /** Whether this process already retried an escrow that hadn't succeeded ([escrowedFile]). */
   private var escrowRetried = false
 
+  /** Whether this process already retried a failed escrow deletion ([clearPendingFile]). */
+  private var clearRetried = false
+
   private val noBackupDir: File
     get() = context.applicationContext.noBackupFilesDir
 
@@ -78,6 +81,10 @@ class TokenVault(private val context: Context, private val escrow: RestoreKeyEsc
   /** Present once the current tokens are escrowed; missing means an escrow is owed. */
   private val escrowedFile: File
     get() = File(noBackupDir, ESCROWED_FILE_NAME)
+
+  /** Present while the escrow of a signed-out user still has to be deleted. */
+  private val clearPendingFile: File
+    get() = File(noBackupDir, CLEAR_PENDING_FILE_NAME)
 
   /** Present once this install looked in the escrow for a restored sign-in. */
   private val restoreCheckedFile: File
@@ -158,8 +165,20 @@ class TokenVault(private val context: Context, private val escrow: RestoreKeyEsc
   private suspend fun <T> locked(block: suspend () -> T): T = mutex.withLock {
     withContext(Dispatchers.IO) {
       migrateLegacyLocked()
+      retryClearLocked()
       block()
     }
+  }
+
+  /**
+   * Signed out of everything while the escrow couldn't be deleted: tries again, once per process,
+   * as no signed-in read will. Until it works, a restored phone would sign the user back in.
+   */
+  private suspend fun retryClearLocked() {
+    if (clearRetried || !clearPendingFile.exists()) return
+    clearRetried = true
+    if (readLocked().entries.values.any { it.ciphertext != null }) return
+    if (escrow.clear()) clearPendingFile.delete()
   }
 
   private suspend fun clearLocked(instanceId: String) {
@@ -256,7 +275,7 @@ class TokenVault(private val context: Context, private val escrow: RestoreKeyEsc
     }
     if (instances.isEmpty()) {
       escrowedFile.delete()
-      escrow.clear()
+      if (escrow.clear()) clearPendingFile.delete() else clearPendingFile.createNewFile()
       return
     }
     val payload =
@@ -268,7 +287,13 @@ class TokenVault(private val context: Context, private val escrow: RestoreKeyEsc
       } else {
         escrow.store(payload)
       }
-    if (stored) escrowedFile.createNewFile() else escrowedFile.delete()
+    if (stored) {
+      escrowedFile.createNewFile()
+      // The new payload replaced the one a failed deletion left.
+      clearPendingFile.delete()
+    } else {
+      escrowedFile.delete()
+    }
   }
 
   private fun readLocked(): VaultData {
@@ -557,6 +582,9 @@ class TokenVault(private val context: Context, private val escrow: RestoreKeyEsc
 
     /** In `noBackupFilesDir`: marks [TOKENS_FILE_NAME]'s tokens as escrowed. */
     const val ESCROWED_FILE_NAME = "terrazzo_tokens.escrowed"
+
+    /** In `noBackupFilesDir`: the escrow still has to be deleted (signed out of everything). */
+    const val CLEAR_PENDING_FILE_NAME = "terrazzo_tokens.escrow_clear_pending"
 
     /** In `noBackupFilesDir`: this install already looked for an escrowed sign-in. */
     const val RESTORE_CHECKED_FILE_NAME = "terrazzo_tokens.restore_checked"

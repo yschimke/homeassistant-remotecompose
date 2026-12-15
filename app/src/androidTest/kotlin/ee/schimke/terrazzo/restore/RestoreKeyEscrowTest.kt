@@ -167,6 +167,19 @@ class RestoreKeyEscrowTest {
   }
 
   @Test
+  fun aFailedEscrowDeletionIsRetriedOnTheNextLaunch(): Unit = runBlocking {
+    tokenVault.put(HOME, "home-refresh")
+    escrow.failClears = true
+    tokenVault.clear(HOME)
+    assertNotNull("Credential Manager was unavailable at sign-out", escrow.payload)
+
+    escrow.failClears = false
+    // A later launch, signed out, so no signed-in read escrows anything.
+    assertNull(TokenVault(context, escrow).get(HOME))
+    assertNull("The escrow was deleted", escrow.payload)
+  }
+
+  @Test
   fun aFailedEscrowIsRetriedOnTheNextSignedInRead(): Unit = runBlocking {
     escrow.failStores = true
     tokenVault.put(HOME, "home-refresh")
@@ -280,6 +293,7 @@ class RestoreKeyEscrowTest {
     var payload: ByteArray? = null
     var unavailable = false
     var failStores = false
+    var failClears = false
     var recoveries = 0
 
     override suspend fun store(payload: ByteArray): Boolean {
@@ -295,8 +309,10 @@ class RestoreKeyEscrowTest {
         ?: RestoreKeyEscrow.Recovery.None
     }
 
-    override suspend fun clear() {
+    override suspend fun clear(): Boolean {
+      if (failClears) return false
       payload = null
+      return true
     }
   }
 
@@ -311,6 +327,7 @@ class RestoreKeyEscrowTest {
       listOf(
         "terrazzo_tokens.json",
         "terrazzo_tokens.escrowed",
+        "terrazzo_tokens.escrow_clear_pending",
         RESTORE_CHECKED_FILE,
         "terrazzo_vault_dek.json",
         "terrazzo_vault_dek.escrowed",
