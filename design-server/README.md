@@ -64,7 +64,10 @@ Designs reach the server without a new image ([`card-design-server.md`, "Publish
   (the browser, which lists every in-flight pull request). `GET /api/library/channels` lists them.
 - **CI publishes.** `design-server.yml` runs `.github/scripts/publish-design-library.py` after the
   library passes its checks: `main` on a push to main, `pr-<n>` on a pull request, which it links
-  in a comment. `design-library-channels.yml` deletes `pr-<n>` when the pull request closes. Each
+  in a comment. `design-library-channels.yml` deletes `pr-<n>` when the pull request closes, and
+  `design-library-prune.yml` sweeps daily for the channels that event misses: a pull request
+  merged by `github-actions[bot]` (auto-merge) fires no workflow (`publish-design-library.py
+  prune`). Each
   publish uploads only the files the server lacks (`POST /api/library/channels/missing`, then
   `PUT /api/library/channels/<channel>` with a zip and `files.json`).
 - **Library edits publish themselves.** A save to a library design in UI Builder is captured on

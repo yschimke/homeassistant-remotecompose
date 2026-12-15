@@ -4,6 +4,12 @@
   publish-design-library.py publish <library dir> <channel> [--commit SHA] [--title T]
       [--url URL] [--branch B] [--author A]
   publish-design-library.py delete <channel>
+  publish-design-library.py prune
+
+`prune` deletes every `pr-<n>` channel whose pull request is no longer open. The `closed` event
+that deletes a channel (design-library-channels.yml) never fires for a pull request merged or
+closed with GITHUB_TOKEN, as auto-merge does, so channels outlive their pull requests; a scheduled
+prune collects them. It needs GITHUB_TOKEN and GITHUB_REPOSITORY (owner/name) as well.
 
 The library is what `./gradlew :card-designs:generateCardDesigns` writes
 (card-designs/build/card-designs). The server keeps every file it was ever sent, by
@@ -126,6 +132,44 @@ def delete(args):
         print(f"deleted {args.channel}")
 
 
+def open_pull_requests():
+    """The numbers of the repository's open pull requests, every page of them."""
+    repository = os.environ["GITHUB_REPOSITORY"]
+    numbers = set()
+    page = 1
+    while True:
+        req = urllib.request.Request(
+            f"https://api.github.com/repos/{repository}/pulls?state=open&per_page=100&page={page}"
+        )
+        req.add_header("Authorization", "Bearer " + os.environ["GITHUB_TOKEN"])
+        req.add_header("Accept", "application/vnd.github+json")
+        req.add_header("User-Agent", "publish-design-library")
+        with urllib.request.urlopen(req, timeout=60) as response:
+            pulls = json.load(response)
+        numbers.update(pull["number"] for pull in pulls)
+        if len(pulls) < 100:
+            return numbers
+        page += 1
+
+
+def prune(args):
+    status, body = request("GET", CHANNELS)
+    if status != 200:
+        sys.exit(f"listing channels failed: {status} {body.decode(errors='replace')}")
+    # Asked after listing, so a pull request opened in between keeps its new channel.
+    open_numbers = open_pull_requests()
+    stale = [
+        info["channel"]
+        for info in json.loads(body)
+        if info["channel"].startswith("pr-")
+        and info["channel"][3:].isdigit()
+        and int(info["channel"][3:]) not in open_numbers
+    ]
+    print(f"{len(stale)} channel(s) whose pull request is closed; {len(open_numbers)} open")
+    for channel in stale:
+        delete(argparse.Namespace(channel=channel))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -138,6 +182,7 @@ def main():
     d = commands.add_parser("delete")
     d.add_argument("channel")
     d.set_defaults(run=delete)
+    commands.add_parser("prune").set_defaults(run=prune)
     args = parser.parse_args()
     args.run(args)
 

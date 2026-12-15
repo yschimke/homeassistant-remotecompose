@@ -1,0 +1,38 @@
+name: Prune card design preview channels
+
+# design-library-channels.yml drops a pull request's channel when it closes, but GitHub starts no
+# workflow for an event GITHUB_TOKEN caused, so a pull request auto-merged by github-actions[bot]
+# never fires its `closed` run and its channel stays listed as in flight. This sweeps every
+# `pr-<n>` channel whose pull request is no longer open.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: design-library-prune
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    name: Drop channels of closed pull requests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+      - name: Prune
+        env:
+          DESIGN_SERVER_URL: ${{ vars.DESIGN_SERVER_URL || 'https://ha.coo.ee' }}
+          LIBRARY_PUBLISH_TOKEN: ${{ secrets.LIBRARY_PUBLISH_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$LIBRARY_PUBLISH_TOKEN" ]; then
+            echo "No LIBRARY_PUBLISH_TOKEN: nothing was published."
+            exit 0
+          fi
+          python3 .github/scripts/publish-design-library.py prune
