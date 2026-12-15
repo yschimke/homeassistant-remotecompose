@@ -3,6 +3,7 @@ package ee.schimke.ha.designs
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -10,16 +11,21 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
+import ee.schimke.composeai.rcplayer.compose.LocalRcTimeSource
 import ee.schimke.composeai.rcplayer.compose.RcComposePlayer
 import ee.schimke.composeai.rcplayer.runtime.RcNamedValue
+import ee.schimke.composeai.rcplayer.runtime.RcTimeSnapshot
+import ee.schimke.composeai.rcplayer.runtime.RcTimeSource
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.CardTemplatePlayback
 import ee.schimke.ha.rc.CommonCaptureHost
-import ee.schimke.ha.rc.SystemHaClock
 import java.io.File
 import kotlin.system.exitProcess
+import kotlin.time.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.skia.EncodedImageFormat
 
 /**
@@ -108,7 +114,9 @@ class JvmCardPreviewRenderer(private val density: Float = 2f) : CardPreviewRende
     snapshot: HaSnapshot?,
   ): ByteArray {
     val values =
-      if (snapshot != null) namedValues(playback.bindings(snapshot, SystemHaClock)) else emptyMap()
+      if (snapshot != null)
+        namedValues(playback.bindings(snapshot, CardPreviewRenderer.PREVIEW_CLOCK))
+      else emptyMap()
     return render(playback.bytes, values)
   }
 
@@ -141,11 +149,15 @@ class JvmCardPreviewRenderer(private val density: Float = 2f) : CardPreviewRende
 
   @Composable
   private fun Card(bytes: ByteArray, values: Map<String, RcNamedValue>) {
-    Box(Modifier.width(CardPreviewRenderer.CARD_WIDTH_DP.dp)) {
-      RcComposePlayer(
-        bytes,
-        namedValues = mutableStateMapOf<String, RcNamedValue>().apply { putAll(values) },
-      )
+    // The player's own clock too (a clock card's time, the calendar variables), not only the
+    // bindings: at the wall clock every build would draw different clock previews.
+    CompositionLocalProvider(LocalRcTimeSource provides PreviewTimeSource) {
+      Box(Modifier.width(CardPreviewRenderer.CARD_WIDTH_DP.dp)) {
+        RcComposePlayer(
+          bytes,
+          namedValues = mutableStateMapOf<String, RcNamedValue>().apply { putAll(values) },
+        )
+      }
     }
   }
 
@@ -154,6 +166,28 @@ class JvmCardPreviewRenderer(private val density: Float = 2f) : CardPreviewRende
     bindings.booleans.forEach { (k, v) -> put(k, RcNamedValue.Integer(if (v) 1 else 0)) }
     bindings.ints.forEach { (k, v) -> put(k, RcNamedValue.Integer(v)) }
     bindings.floats.forEach { (k, v) -> put(k, RcNamedValue.FloatValue(v)) }
+  }
+
+  /** [CardPreviewRenderer.PREVIEW_INSTANT], in UTC, as the player's wall clock. */
+  private object PreviewTimeSource : RcTimeSource {
+    override fun currentTimeMillis(): Long =
+      CardPreviewRenderer.PREVIEW_INSTANT.toEpochMilliseconds()
+
+    override fun snapshot(epochMillis: Long): RcTimeSnapshot {
+      val local = Instant.fromEpochMilliseconds(epochMillis).toLocalDateTime(TimeZone.UTC)
+      return RcTimeSnapshot(
+        epochMillis = epochMillis,
+        year = local.year,
+        month = local.month.ordinal + 1,
+        dayOfMonth = local.day,
+        dayOfYear = local.dayOfYear,
+        hour = local.hour,
+        minute = local.minute,
+        second = local.second,
+        isoDayOfWeek = local.dayOfWeek.ordinal + 1,
+        offsetSeconds = 0,
+      )
+    }
   }
 
   companion object {

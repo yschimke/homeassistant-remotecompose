@@ -19,11 +19,14 @@ import ee.schimke.ha.rc.CaptureHost
 import ee.schimke.ha.rc.CardDesignTemplates
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.CardTemplatePlayback
-import ee.schimke.ha.rc.SystemHaClock
+import ee.schimke.ha.rc.FixedHaClock
+import ee.schimke.ha.rc.HaClock
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.ThemeStyle
 import java.io.File
+import kotlin.time.Instant
+import kotlinx.datetime.TimeZone
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -369,7 +372,7 @@ object CardDesignLibrary {
 
   /** The values [playback] pushes for [example]: its preview's bindings, for the catalog. */
   private fun exampleBindings(playback: CardTemplatePlayback, example: Example) =
-    playback.bindings(example.snapshot, SystemHaClock).let { b ->
+    playback.bindings(example.snapshot, CardPreviewRenderer.PREVIEW_CLOCK).let { b ->
       buildMap<String, JsonPrimitive> {
         b.strings.forEach { (k, v) -> put(k, JsonPrimitive(v)) }
         b.booleans.forEach { (k, v) -> put(k, JsonPrimitive(v)) }
@@ -500,5 +503,15 @@ fun interface CardPreviewRenderer {
   companion object {
     /** The width previews are drawn at. */
     const val CARD_WIDTH_DP: Int = 360
+
+    /**
+     * The one instant every preview is drawn at, in UTC: a clock card's time and date, and any
+     * binding read from the clock. Drawn at the wall clock instead, every build changed every clock
+     * preview (a minute apart) and a pull request's channel listed them all as changed.
+     */
+    val PREVIEW_INSTANT: Instant = Instant.parse("2026-01-01T10:09:00Z")
+
+    /** [PREVIEW_INSTANT] as the clock a card's bindings read. */
+    val PREVIEW_CLOCK: HaClock = FixedHaClock(PREVIEW_INSTANT, TimeZone.UTC)
   }
 }
