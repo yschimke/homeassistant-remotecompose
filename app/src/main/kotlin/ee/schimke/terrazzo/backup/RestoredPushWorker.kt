@@ -6,6 +6,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.Operation
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -53,7 +54,11 @@ constructor(
     private const val WORK_NAME = "terrazzo.restore.push"
     private const val INSTANCES = "instances"
 
-    fun enqueue(context: Context, instances: Set<String>) {
+    /**
+     * Queues the registration. The [Operation] completes once WorkManager has saved the job; the
+     * agent waits for that, since Android may end the process when the agent returns.
+     */
+    fun enqueue(context: Context, instances: Set<String>): Operation {
       val request =
         OneTimeWorkRequestBuilder<RestoredPushWorker>()
           .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
@@ -62,7 +67,7 @@ constructor(
           )
           .setInputData(workDataOf(INSTANCES to instances.toTypedArray()))
           .build()
-      WorkManager.getInstance(context)
+      return WorkManager.getInstance(context)
         .enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, request)
     }
   }

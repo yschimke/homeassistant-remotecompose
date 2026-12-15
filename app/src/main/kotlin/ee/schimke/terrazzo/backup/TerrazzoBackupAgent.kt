@@ -5,8 +5,10 @@ import android.app.backup.BackupDataInput
 import android.app.backup.BackupDataOutput
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import androidx.work.await
 import ee.schimke.terrazzo.TerrazzoGraphProvider
 import ee.schimke.terrazzo.core.auth.TokenVault
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -24,7 +26,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * the agent and may end the process. So the sign-in gets [RESTORE_TIMEOUT_MS], one Credential
  * Manager read that normally takes a second or two, and the network work, connecting to each Home
  * Assistant and registering `mobile_app`, goes to an expedited WorkManager job instead of running
- * here. Before this agent there was no restore-time work at all; the first launch is unchanged.
+ * here; the agent waits only until WorkManager has saved that job. Before this agent there was no
+ * restore-time work at all; the first launch is unchanged.
  *
  * On Android 15 the restore always runs in restricted mode, with the base `Application` and so no
  * app graph (`PROPERTY_USE_RESTRICTED_BACKUP_MODE` takes effect from Android 16): the sign-in is
@@ -56,8 +59,20 @@ class TerrazzoBackupAgent : BackupAgent() {
         Log.i(TAG, "Restricted restore: push registration left to the app's first connection")
         return@runBlocking
       }
-      runCatching { RestoredPushWorker.enqueue(applicationContext, restored) }
-        .onFailure { Log.w(TAG, "Push registration left to the app's first connection", it) }
+      // Wait for WorkManager to save the job, not for the job: enqueueing is asynchronous, and
+      // Android may end the process as soon as this returns (killAfterRestore).
+      val queued =
+        try {
+          withTimeoutOrNull(ENQUEUE_TIMEOUT_MS) {
+            RestoredPushWorker.enqueue(applicationContext, restored).await()
+          }
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          Log.w(TAG, "Can't queue push registration", e)
+          null
+        }
+      if (queued == null) Log.i(TAG, "Push registration left to the app's first connection")
     }
   }
 
@@ -81,5 +96,8 @@ class TerrazzoBackupAgent : BackupAgent() {
      * restores instead.
      */
     const val RESTORE_TIMEOUT_MS = 10_000L
+
+    /** Saving the push job to WorkManager's database: normally milliseconds. */
+    const val ENQUEUE_TIMEOUT_MS = 5_000L
   }
 }
