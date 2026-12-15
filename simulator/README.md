@@ -26,20 +26,19 @@ it ships, with no simulator checks in it.
 Needs Docker, Java 21, an Android SDK platform, and the simulator CLI with `--browser` (android-simulator
 0.7.0 and later). CI runs these tests through android-simulator's reusable workflow against the
 release named in `.github/workflows/simulator-tests.yml`; locally, the same release. The zero-tap
-test needs Restore Credentials' `largeBlob` (yschimke/android-simulator#618): until a release has
-it, run it against that branch, as `simulator-ref` below or `SIM_CLI`:
+test needs Restore Credentials' `largeBlob`, in android-simulator 1.7.0 and later:
 
 ```bash
 ./gradlew :app:assembleDebug
 ```
 
 ```bash
-curl -fsSL https://github.com/yschimke/android-simulator/releases/download/v0.7.0/android-simulator-0.7.0.tar.gz | tar -xz -C ..
-git clone --depth 1 --branch v0.7.0 https://github.com/yschimke/android-simulator ../android-simulator
+curl -fsSL https://github.com/yschimke/android-simulator/releases/download/v1.7.0/android-simulator-1.7.0.tar.gz | tar -xz -C ..
+git clone --depth 1 --branch v1.7.0 https://github.com/yschimke/android-simulator ../android-simulator
 ```
 
 ```bash
-export SIM_CLI=../android-simulator-0.7.0/bin/android-simulator
+export SIM_CLI=../android-simulator-1.7.0/bin/android-simulator
 export PYTHONPATH=../android-simulator/clients/python
 export COMPOSE_PREVIEW_SIMULATOR_JAVA=/path/to/jdk-21
 python3 simulator/zero_tap_restore_test.py
