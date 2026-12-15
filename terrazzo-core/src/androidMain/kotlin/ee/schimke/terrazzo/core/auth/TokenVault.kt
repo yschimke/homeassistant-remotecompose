@@ -1,5 +1,6 @@
 package ee.schimke.terrazzo.core.auth
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -48,6 +49,12 @@ import kotlinx.serialization.json.Json
  * 26.43, or the app was uninstalled, which deletes its restore key) the user signs in again, with
  * the restored instance and dashboards kept.
  *
+ * A restored sign-in is only taken on a phone with a screen lock
+ * ([KeyguardManager.isDeviceSecure]): restoring needs no user verification, so without a lock,
+ * whoever holds the phone would control the home. Without one, the escrow stays unread (setup may
+ * add the lock later), and Home Assistant's own sign-in is the step-up; signing in or out there
+ * settles it, without the old phone's instances.
+ *
  * The restored refresh token is the old phone's own: Home Assistant can't rotate one, so both
  * phones share that session until one signs out.
  *
@@ -58,7 +65,11 @@ import kotlinx.serialization.json.Json
  * independent credentials; all of them restore together.
  */
 @SingleIn(AppScope::class)
-class TokenVault(private val context: Context, private val escrow: RestoreKeyEscrow) {
+class TokenVault(
+  private val context: Context,
+  private val escrow: RestoreKeyEscrow,
+  private val deviceSecure: () -> Boolean = { context.isDeviceSecure() },
+) {
 
   @Inject constructor(context: Context) : this(context, CredentialManagerRestoreKeyEscrow(context))
 
@@ -93,7 +104,7 @@ class TokenVault(private val context: Context, private val escrow: RestoreKeyEsc
   suspend fun put(instanceId: String, refreshToken: String): Unit = locked {
     // A sign-in on a restored phone before any read: bring the restored instances in first, or the
     // escrow below would replace them with this one alone.
-    restoreLocked()
+    restoreLocked(signingIn = true)
     val (iv, ciphertext) = seal(instanceId, refreshToken.toByteArray(Charsets.UTF_8))
     updateLocked(removed = { it.remove(instanceId) }) { entries ->
       val current = entries[instanceId] ?: VaultEntry()
@@ -112,7 +123,9 @@ class TokenVault(private val context: Context, private val escrow: RestoreKeyEsc
    */
   suspend fun get(instanceId: String): String? = locked {
     var entry = readLocked().entries[instanceId]
-    if (entry?.ciphertext == null && restoreLocked()) entry = readLocked().entries[instanceId]
+    if (entry?.ciphertext == null && restoreLocked().isNotEmpty()) {
+      entry = readLocked().entries[instanceId]
+    }
     val ciphertext = entry?.ciphertext ?: return@locked null
     val iv = entry.iv ?: return@locked null
     try {
@@ -139,9 +152,9 @@ class TokenVault(private val context: Context, private val escrow: RestoreKeyEsc
   /**
    * Recovers the escrowed tokens now, rather than on the first read: for the restore's
    * `BackupAgent.onRestoreFinished`, so a restored phone is signed in before the app is first
-   * opened. True when something was restored; false too when this install already looked.
+   * opened. The instances restored: none when this install already looked.
    */
-  suspend fun restore(): Boolean = locked { restoreLocked() }
+  suspend fun restore(): Set<String> = locked { restoreLocked() }
 
   /**
    * Records the OAuth `client_id` [instanceId]'s refresh token was issued to, when it isn't the
@@ -196,21 +209,36 @@ class TokenVault(private val context: Context, private val escrow: RestoreKeyEsc
   /**
    * Recovers the escrowed tokens, the first time this install asks (a restored phone has no
    * [restoreCheckedFile], as `noBackupFilesDir` isn't restored). Instances this device already has
-   * a token for keep it. True when something was restored.
+   * a token for keep it. The instances restored.
+   *
+   * Without a screen lock nothing is restored (see the class doc). [signingIn]: the user is signing
+   * in or out on this phone, which settles the restore without the old phone's instances; otherwise
+   * a later read asks again.
    */
-  private suspend fun restoreLocked(): Boolean {
-    if (restoreCheckedFile.exists()) return false
+  private suspend fun restoreLocked(signingIn: Boolean = false): Set<String> {
+    if (restoreCheckedFile.exists()) return emptySet()
+    if (!deviceSecure()) {
+      if (!signingIn) {
+        Log.i(TAG, "No screen lock: the restored sign-in waits for one, or a new sign-in")
+        return emptySet()
+      }
+      Log.i(TAG, "No screen lock: signed in again without the restored sign-in")
+      restoreCheckedFile.createNewFile()
+      // Nothing restored: what was signed out of before is done with.
+      if (readLocked().removed.isNotEmpty()) updateLocked(removed = { it.clear() }) {}
+      return emptySet()
+    }
     val restored =
       when (val recovery = escrow.recover()) {
         // Maybe Play services isn't ready yet: ask again on a later read.
-        RestoreKeyEscrow.Recovery.Unavailable -> return false
+        RestoreKeyEscrow.Recovery.Unavailable -> return emptySet()
         RestoreKeyEscrow.Recovery.None -> {
           Log.i(TAG, "No sign-in escrowed for this install; signing in again")
           emptyMap()
         }
         is RestoreKeyEscrow.Recovery.Found -> decodeEscrow(recovery.payload)
       }
-    var count = 0
+    val imported = mutableSetOf<String>()
     val signedOut = readLocked().removed
     if (restored.isNotEmpty() || signedOut.isNotEmpty()) {
       // Once read, the escrow is rewritten from this install's tokens: the sign-outs are done with.
@@ -225,15 +253,15 @@ class TokenVault(private val context: Context, private val escrow: RestoreKeyEsc
               iv = iv.base64(),
               clientId = escrowed.clientId ?: entries[instanceId]?.clientId,
             )
-          count++
+          imported += instanceId
         }
       }
-      Log.i(TAG, "Restored the sign-in to $count instance(s) from the restore credential")
+      Log.i(TAG, "Restored the sign-in to ${imported.size} instance(s) from the restore credential")
     }
     restoreCheckedFile.createNewFile()
     // The escrow still holds what was signed out of: rewrite it now, not at the next change.
     if (signedOut.isNotEmpty()) escrowLocked()
-    return count > 0
+    return imported
   }
 
   private fun decodeEscrow(payload: ByteArray): Map<String, EscrowedToken> =
@@ -253,7 +281,7 @@ class TokenVault(private val context: Context, private val escrow: RestoreKeyEsc
       // This install hasn't read the escrow yet: on a restored phone it holds instances this one
       // doesn't have, so replacing it now would lose them. Read it first; if it still can't be
       // read, owe the escrow, and a later signed-in read merges and escrows.
-      restoreLocked()
+      restoreLocked(signingIn = true)
       if (!restoreCheckedFile.exists()) {
         escrowedFile.delete()
         Log.i(TAG, "Escrow deferred until the restored sign-in can be read")
@@ -599,6 +627,9 @@ class TokenVault(private val context: Context, private val escrow: RestoreKeyEsc
     /** In `noBackupFilesDir`: tokens under the Keystore key, before the data key existed. */
     const val LEGACY_VAULT_FILE_NAME = "terrazzo_token_vault.json"
     const val LEGACY_STORE_NAME = "terrazzo_token_vault"
+
+    fun Context.isDeviceSecure(): Boolean =
+      getSystemService(KeyguardManager::class.java)?.isDeviceSecure ?: false
 
     fun ByteArray.base64(): String = Base64.encodeToString(this, Base64.NO_WRAP)
 

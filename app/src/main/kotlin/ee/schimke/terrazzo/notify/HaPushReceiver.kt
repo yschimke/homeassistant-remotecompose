@@ -144,7 +144,7 @@ object HaPushReceiver {
    * This install's `mobile_app` webhook for [session]'s server. A registration made before the push
    * channel existed is made again (the same device id), so HA has somewhere to send.
    */
-  private suspend fun webhookId(graph: TerrazzoGraph, session: HaSession): String? {
+  internal suspend fun webhookId(graph: TerrazzoGraph, session: HaSession): String? {
     val stored = graph.mobileAppStore.get(session.baseUrl)
     if (stored?.pushChannel == true) return stored.webhookId
     val token = session.accessToken ?: return stored?.webhookId

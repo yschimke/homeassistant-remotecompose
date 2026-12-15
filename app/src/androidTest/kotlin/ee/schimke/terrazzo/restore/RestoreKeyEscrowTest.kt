@@ -41,7 +41,10 @@ class RestoreKeyEscrowTest {
 
   private val context = ApplicationProvider.getApplicationContext<Context>()
   private val escrow = InMemoryEscrow()
-  private val tokenVault = TokenVault(context, escrow)
+
+  /** Whether the phone has a screen lock; a restored sign-in waits for one. */
+  private var secure = true
+  private val tokenVault = TokenVault(context, escrow) { secure }
 
   @Before
   fun setUp() {
@@ -66,14 +69,14 @@ class RestoreKeyEscrowTest {
     moveToNewPhone()
 
     // A fresh instance, as the restored app's first launch has.
-    val restored = TokenVault(context, escrow)
+    val restored = TokenVault(context, escrow) { secure }
     assertEquals("home-refresh", restored.get(HOME))
     assertEquals("cabin-refresh", restored.get(CABIN))
     assertEquals("http://cabin.invalid:8123/", restored.clientId(CABIN))
     assertEquals(1, escrow.recoveries)
 
     // Stored under this phone's Keystore; later reads don't ask again.
-    assertEquals("home-refresh", TokenVault(context, escrow).get(HOME))
+    assertEquals("home-refresh", TokenVault(context, escrow) { secure }.get(HOME))
     assertEquals(1, escrow.recoveries)
   }
 
@@ -98,7 +101,7 @@ class RestoreKeyEscrowTest {
 
     moveToNewPhone()
 
-    val restored = TokenVault(context, escrow)
+    val restored = TokenVault(context, escrow) { secure }
     assertNull(restored.get(HOME))
     restored.put(HOME, "home-again")
     assertEquals("home-again", restored.get(HOME))
@@ -110,10 +113,10 @@ class RestoreKeyEscrowTest {
     moveToNewPhone()
 
     escrow.unavailable = true
-    assertNull(TokenVault(context, escrow).get(HOME))
+    assertNull(TokenVault(context, escrow) { secure }.get(HOME))
 
     escrow.unavailable = false
-    assertEquals("home-refresh", TokenVault(context, escrow).get(HOME))
+    assertEquals("home-refresh", TokenVault(context, escrow) { secure }.get(HOME))
   }
 
   @Test
@@ -121,7 +124,7 @@ class RestoreKeyEscrowTest {
     tokenVault.put(HOME, "home-refresh")
     moveToNewPhone()
 
-    val restored = TokenVault(context, escrow)
+    val restored = TokenVault(context, escrow) { secure }
     restored.put(CABIN, "cabin-refresh")
     assertEquals("home-refresh", restored.get(HOME))
     assertEquals("cabin-refresh", restored.get(CABIN))
@@ -135,7 +138,7 @@ class RestoreKeyEscrowTest {
     moveToNewPhone()
 
     escrow.unavailable = true
-    val restored = TokenVault(context, escrow)
+    val restored = TokenVault(context, escrow) { secure }
     restored.put(CABIN, "cabin-refresh")
     val escrowed = escrow.payload!!.decodeToString()
     assertTrue("The old phone's escrow is kept", escrowed.contains("home-refresh"))
@@ -155,14 +158,14 @@ class RestoreKeyEscrowTest {
     moveToNewPhone()
 
     escrow.unavailable = true
-    val restored = TokenVault(context, escrow)
+    val restored = TokenVault(context, escrow) { secure }
     restored.put(HOME, "home-new-refresh")
     // Signed out (forgetInstance) before the escrow could be read.
     restored.clear(HOME)
 
     escrow.unavailable = false
     assertNull("Reading the escrow doesn't undo the sign-out", restored.get(HOME))
-    assertNull("Nor does a later launch", TokenVault(context, escrow).get(HOME))
+    assertNull("Nor does a later launch", TokenVault(context, escrow) { secure }.get(HOME))
     assertNull("The escrow was cleared of it", escrow.payload)
   }
 
@@ -175,8 +178,40 @@ class RestoreKeyEscrowTest {
 
     escrow.failClears = false
     // A later launch, signed out, so no signed-in read escrows anything.
-    assertNull(TokenVault(context, escrow).get(HOME))
+    assertNull(TokenVault(context, escrow) { secure }.get(HOME))
     assertNull("The escrow was deleted", escrow.payload)
+  }
+
+  @Test
+  fun withoutAScreenLockTheRestoredSignInWaitsForOne(): Unit = runBlocking {
+    tokenVault.put(HOME, "home-refresh")
+    moveToNewPhone()
+
+    secure = false
+    val restored = TokenVault(context, escrow) { secure }
+    assertTrue("The agent restores nothing", restored.restore().isEmpty())
+    assertNull(restored.get(HOME))
+    assertEquals(0, escrow.recoveries)
+
+    // Setup set a screen lock after restoring the app.
+    secure = true
+    assertEquals("home-refresh", restored.get(HOME))
+  }
+
+  @Test
+  fun signingInWithoutAScreenLockLeavesTheRestoredSignInOut(): Unit = runBlocking {
+    tokenVault.put(HOME, "home-refresh")
+    moveToNewPhone()
+
+    secure = false
+    val restored = TokenVault(context, escrow) { secure }
+    restored.put(CABIN, "cabin-refresh")
+    val escrowed = escrow.payload!!.decodeToString()
+    assertTrue(escrowed.contains("cabin-refresh"))
+    assertFalse("The old phone's instances aren't merged in", escrowed.contains("home-refresh"))
+
+    secure = true
+    assertNull("A later screen lock doesn't bring them back", restored.get(HOME))
   }
 
   @Test
@@ -187,11 +222,11 @@ class RestoreKeyEscrowTest {
 
     escrow.failStores = false
     // A later launch, signed in without a new sign-in or a rotated token.
-    assertEquals("home-refresh", TokenVault(context, escrow).get(HOME))
+    assertEquals("home-refresh", TokenVault(context, escrow) { secure }.get(HOME))
     assertNotNull("The signed-in read escrowed the tokens", escrow.payload)
 
     moveToNewPhone()
-    assertEquals("home-refresh", TokenVault(context, escrow).get(HOME))
+    assertEquals("home-refresh", TokenVault(context, escrow) { secure }.get(HOME))
   }
 
   @Test
@@ -212,7 +247,7 @@ class RestoreKeyEscrowTest {
     writeDataKeyVault(HOME to "home-refresh")
 
     // An updated app's first read.
-    val updated = TokenVault(context, escrow)
+    val updated = TokenVault(context, escrow) { secure }
     assertEquals("home-refresh", updated.get(HOME))
     assertFalse("The backed-up vault is gone", File(context.filesDir, DEK_VAULT_FILE).exists())
     assertFalse(File(context.noBackupFilesDir, DEK_FILE).exists())
@@ -227,7 +262,7 @@ class RestoreKeyEscrowTest {
     File(context.noBackupFilesDir, DEK_FILE).delete()
     File(context.noBackupFilesDir, RESTORE_CHECKED_FILE).delete()
 
-    assertNull(TokenVault(context, escrow).get(HOME))
+    assertNull(TokenVault(context, escrow) { secure }.get(HOME))
     assertFalse(File(context.filesDir, DEK_VAULT_FILE).exists())
   }
 

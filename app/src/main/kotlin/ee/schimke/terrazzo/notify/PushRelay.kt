@@ -99,6 +99,32 @@ object PushRelay {
   }
 }
 
+/**
+ * After a restore ([ee.schimke.terrazzo.backup.TerrazzoBackupAgent]): connects to each instance
+ * whose sign-in was restored, registers this phone with its `mobile_app` (the registration isn't
+ * backed up) and hands the integration this install's FCM token, so notifications arrive before the
+ * app is first opened. The Restore Credentials guide's push step. Best effort: the app's first
+ * connection does the same.
+ */
+suspend fun PushRelay.registerRestored(
+  context: Context,
+  graph: TerrazzoGraph,
+  instances: Set<String>,
+) {
+  val watchHasApp = TestNotification.watchHasApp(context)
+  for (baseUrl in instances) {
+    try {
+      WidgetActionRunner.withSession(context, baseUrl) { session ->
+        val webhookId = HaPushReceiver.webhookId(graph, session) ?: return@withSession
+        sync(context, graph, session, webhookId, watchHasApp)
+      }
+    } catch (failure: Exception) {
+      // A timeout too: the next instance gets its own.
+      Log.w("PushRelay", "Couldn't register push for restored $baseUrl", failure)
+    }
+  }
+}
+
 /** An FCM token, from the Firebase source set's `FirebasePushTokens`. */
 interface PushTokenSource {
   suspend fun token(): String?
