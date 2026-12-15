@@ -264,6 +264,9 @@ class TokenVault(private val context: Context, private val escrow: RestoreKeyEsc
   private fun updateLocked(transform: (MutableMap<String, VaultEntry>) -> Unit): VaultData {
     val updated = readLocked().entries.toMutableMap()
     transform(updated)
+    // The escrow no longer matches until escrowLocked says so: if the process dies first, the next
+    // signed-in read sees the marker missing and escrows again.
+    escrowedFile.delete()
     return VaultData(updated).also(::writeLocked)
   }
 
