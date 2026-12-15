@@ -100,11 +100,11 @@ object PushRelay {
 }
 
 /**
- * After a restore ([ee.schimke.terrazzo.backup.TerrazzoBackupAgent]): connects to each instance
- * whose sign-in was restored, registers this phone with its `mobile_app` (the registration isn't
- * backed up) and hands the integration this install's FCM token, so notifications arrive before the
- * app is first opened. The Restore Credentials guide's push step. Best effort: the app's first
- * connection does the same.
+ * After a restore ([ee.schimke.terrazzo.backup.RestoredPushWorker], queued by the backup agent):
+ * connects to each instance whose sign-in was restored, registers this phone with its `mobile_app`
+ * (the registration isn't backed up) and hands the integration this install's FCM token, so
+ * notifications arrive before the app is first opened. The Restore Credentials guide's push step.
+ * Best effort: the app's first connection does the same.
  */
 suspend fun PushRelay.registerRestored(
   context: Context,
