@@ -234,14 +234,21 @@ class CredentialManagerRestoreKeyEscrow(context: Context) : RestoreKeyEscrow {
 
   override suspend fun clear() {
     keyFile.delete()
+    // The guide's dual clear: the provider's session state, then the restore key, which a plain
+    // clear leaves in place. Each on its own, so one failing doesn't skip the other.
+    clearState(ClearCredentialStateRequest())
+    clearState(
+      ClearCredentialStateRequest(ClearCredentialStateRequest.TYPE_CLEAR_RESTORE_CREDENTIAL),
+    )
+  }
+
+  private suspend fun clearState(request: ClearCredentialStateRequest) {
     try {
-      credentialManager.clearCredentialState(
-        ClearCredentialStateRequest(ClearCredentialStateRequest.TYPE_CLEAR_RESTORE_CREDENTIAL),
-      )
+      credentialManager.clearCredentialState(request)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      Log.w(TAG, "Can't clear the restore credential", e)
+      Log.w(TAG, "Can't clear the credential state (${request.requestType})", e)
     }
   }
 

@@ -130,6 +130,13 @@ class TokenVault(private val context: Context, private val escrow: RestoreKeyEsc
   suspend fun clear(instanceId: String): Unit = locked { clearLocked(instanceId) }
 
   /**
+   * Recovers the escrowed tokens now, rather than on the first read: for the restore's
+   * `BackupAgent.onRestoreFinished`, so a restored phone is signed in before the app is first
+   * opened. True when something was restored; false too when this install already looked.
+   */
+  suspend fun restore(): Boolean = locked { restoreLocked() }
+
+  /**
    * Records the OAuth `client_id` [instanceId]'s refresh token was issued to, when it isn't the
    * app's own ([HaAuthService.CLIENT_ID]): a password sign-in ([HaAuthService.passwordLogin]) signs
    * in as the server's own frontend. Home Assistant only refreshes a token for the client it was

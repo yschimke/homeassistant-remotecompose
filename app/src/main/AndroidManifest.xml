@@ -55,8 +55,18 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="Terrazzo"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:backupAgent=".backup.TerrazzoBackupAgent"
+        android:fullBackupOnly="true"
         android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/Theme.Terrazzo">
+
+        <!--
+          Restore Credentials (TerrazzoBackupAgent): Android 16 and later restore in a restricted
+          mode that skips the app's own Application class, which the agent needs for the graph.
+        -->
+        <property
+            android:name="android.app.backup.PROPERTY_USE_RESTRICTED_BACKUP_MODE"
+            android:value="false" />
 
         <!--
           WorkManager is initialized on demand via TerrazzoApplication.workManagerConfiguration so
