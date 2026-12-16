@@ -13,7 +13,9 @@ The recipes are declared in
 design's catalog. The engine and the template format are compose-ui-builder's
 ([`docs/design/REMOTE_JSON_RECIPES.md`](https://github.com/yschimke/compose-ui-builder/blob/main/docs/design/REMOTE_JSON_RECIPES.md),
 `RemoteJsonRecipeBook`): this book uses its number, colour, string-choice and Boolean-default
-directives, `states` built from `entityId`, event-declared host actions, and recipe canvases.
+directives, `states` built from `entityId` (some seeded from the design's own values), event-declared
+host actions, recipe canvases, slot contexts (a card surface tells the cards it holds to drop their
+own chrome) and unwrapping (a dashboard card lowers the one card it holds in its place).
 yschimke/remote-m3-catalog declares `remote-m3`'s book the same way.
 
 ## What has a recipe
@@ -44,6 +46,23 @@ class discriminator holding the subclass's serial name):
 
 The proof compares these payloads with the ones in the component's own document.
 
+### Cards, rows and readings
+
+The repaired ha-cards designs on ui.coo.ee place these too:
+
+| Component | Reads | Writes |
+| --- | --- | --- |
+| `ha-cards/dashboard-card` (the dashboard card a design's root holds) | one card in `content` | That card in its place, with the dashboard card's modifiers first: a whole card (button, tile, gauge, thermometer, any of the converted cards) draws its own chrome. Anything else in it, such as a heading or an entity row, sits on the card surface. |
+| `ha-cards/card-surface` (`HaCardSurface`) | `content` | A box clipped to 12 dp on the `WearM3.surfaceContainerHigh` surface with the 1 dp `outlineVariant` border, holding its content; the cards it holds draw no chrome of their own, only their padding, as inside the component. |
+| `ha-cards/dashboard-section` | `content` | A full-width box holding its cards. |
+| `ha-cards/heading` (`HaCardHeading`) | `title`, `subtitle` | The title at 22 sp, or the subtitle at 17 sp, weight 500 in `onSurface`, padded 8 dp above and below. |
+| `ha-cards/metric` (`HaCardMetric`) | `label`, `value`, `unit`, `entityId`, `valueColor` | A column padded 8 × 6 dp: the label at 13 sp in `onSurfaceVariant`, then the value at 24 sp, weight 600, and the unit at 13 sp. With `entityId` set, one text follows `<entityId>.state`, seeded `<value> <unit>`. |
+| `ha-cards/tile` (`HaCardTile`) | `name`, `state`, `entityId`, `icon`, `toggleable`, `isOn`, `activeColor`, `inactiveColor` | The card chrome padded 12 × 8 dp around a row of a 32 dp chip (the accent at 20 % behind a 20 dp glyph) and the name (15 sp, weight 500) over the state (15 sp). The accent and tap are the button's. |
+| `ha-cards/entity-row` (`HaCardEntityRow`) | the tile's properties | A 48 dp row: a 20 dp glyph, the name at 15 sp, and the state text, or for a toggleable entity a 36 × 22 dp switch whose track tweens on `isOn`. The tap is the button's. |
+| `ha-cards/gauge` (`HaCardGauge`) | `name`, `value`, `min` (0), `max` (100), `unit`, `entityId` | The card chrome padded 14 × 12 dp around a centred column: a 72 dp canvas of two 180° arcs, stroke 10 dp with round caps, the track in `outlineVariant` and the value's share in HA gauge blue; the value at 24 sp, weight 600; the name at 15 sp and the range `min – max unit` at 12 sp, both in `onSurfaceVariant`. With `entityId` set the arc follows `<entityId>.numeric_state` and the value text `<entityId>.state`. |
+| `ha-cards/thermometer` (`HaCardThermometer`, standard presentation) | `name`, `value`, `unit` (°C), `entityId` | A row of the 26 × 68 dp thermometer glyph, filled from the bulb by the reading's share of −10..40 in the comfort ramp's colour (blue below 10, cyan to 18, green to 25, amber to 30, red above), and the value (24 sp, weight 600) over the name (13 sp). With `entityId` set they follow `<entityId>.numeric_state` and `<entityId>.state`. |
+| `ha-cards/remote-switch-button` | `checked` | remote-m3-catalog's recipe for `remote-m3/switch-button`, under this catalog's id (proven there). |
+
 ## Evidence
 
 [`evidence/remote-json-recipes/`](evidence/remote-json-recipes/) holds the native documents and
@@ -73,6 +92,10 @@ them ([`renders/`](evidence/remote-json-recipes/renders/): native above, recipe 
 | Icon at density 2 | 0 of 204,800 |
 | Bar meter: 45 of 0..100 in `#FF38BDF8`; 130 of 100..160; 140 (clamped); width only, no height; vertical; bound by `entityId`, seeded and pushed to 80; equal bounds (50 of 0..0, 30 of 40..40, vertical, and bound) read as 0..100 | 0 of 51,200 each |
 | Button: plain; more-info; toggleable; the designs' entity action (no name, own colours); toggleable pushed on, off and unavailable | 69 of 51,200 each, all on the card's four rounded corners (below) |
+| Heading: title, subtitle; dashboard section; metric: plain, bound by `entityId`; entity row: plain | 0 of 51,200 each |
+| Card surface; dashboard card holding a heading; a tile in a dashboard card and on a card surface; tile: plain, toggleable; gauge: plain, bound | 69 of 51,200 each, the card's corners |
+| Entity row: toggleable, on and off | 4 and 6 of 51,200, the switch track's anti-aliased edge one level off |
+| Thermometer: 21.5, 5 and 28 °C, bound by `entityId` | 0 of 51,200 each |
 
 The status chip's paddings and text style are also compared at density 2.
 
@@ -113,6 +136,19 @@ Each recipe lists its own gaps under `gaps`. In short:
   document's density, as remote-m3's recipes do; the component's sp also follow the host's font
   scale.
 
+- **Readings.** The gauge's and thermometer's value texts are seeded with the value as written,
+  whole numbers bare, where the components format it with Home Assistant's rules for the unit; the
+  first state push replaces it. The gauge draws HA gauge blue, not severity colours. The
+  thermometer restates only the standard presentation with no stated range; its ramp is the fill
+  drawn once per band, each opaque only while the reading is in it (a colour tween's fraction must
+  be a declared state, not an expression), in colours named `__rc_ha_ramp_*`.
+- **The entity row's switch** is a canvas track and thumb; an unavailable toggleable entity keeps
+  it, and the state text the component writes hidden behind it is not written.
+- **Unwrapping** keeps the dashboard card's modifiers on the card it holds; a dashboard card holding
+  `ha-cards/uber-theme` is refused, as the theme has no recipe.
+
 There is no `ha-cards/remote-slider` in this catalog: the name is the one the design server's tests
-use for a component it refuses. The other HA cards (tile, gauge, thermostat, measurements, the
-card-type parts) have no recipe yet.
+use for a component it refuses. The other HA cards (thermostat, the other measurements, the
+card-type parts, `ha-cards/uber-theme`) have no recipe yet. Images, a box's `contentAlignment` and
+collapsible layouts are the builder's own elements, and `kobento/document` belongs to the kobento
+catalog: none is this catalog's to restate.

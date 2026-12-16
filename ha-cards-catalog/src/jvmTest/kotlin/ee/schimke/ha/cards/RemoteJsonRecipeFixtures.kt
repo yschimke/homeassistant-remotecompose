@@ -157,3 +157,36 @@ internal fun sonosDesign(): UiBuilderDocument {
     Json.parseToJsonElement(text).jsonObject,
   )
 }
+
+/** A node of [componentId] with literal [properties] and [content] in its `content` slot. */
+internal fun cardNode(
+  id: String,
+  componentId: String,
+  vararg properties: Pair<String, JsonElement>,
+  content: List<String> = emptyList(),
+) =
+  UiBuilderNode(
+    id,
+    componentId,
+    properties = JsonObject(properties.toMap()),
+    slots = if (content.isEmpty()) emptyMap() else mapOf("content" to content),
+  )
+
+/** [root] and the nodes under it, at the fixtures' canvas. */
+internal fun treeFixture(root: UiBuilderNode, vararg nodes: UiBuilderNode, density: Int = 1) =
+  UiBuilderDocument(
+    schema = "ui-builder-design-v1",
+    id = root.id,
+    title = root.id,
+    revision = 1,
+    catalogPin = buildJsonObject { put("systemId", "ha-cards") },
+    environment =
+      buildJsonObject {
+        put("widthDp", FIXTURE_WIDTH_DP)
+        put("heightDp", FIXTURE_HEIGHT_DP)
+        put("density", density)
+      },
+    stateVariables = JsonObject(emptyMap()),
+    roots = listOf(root.id),
+    nodes = (listOf(root) + nodes).associateBy { it.id },
+  )
