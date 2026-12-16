@@ -445,6 +445,53 @@ class RemoteJsonRecipeProofTest {
             modifiers = barModifiers,
           ),
         ),
+        // Equal bounds are "the kind's typical scale" to the component: Generic's 0..100.
+        Triple(
+          "bar-meter-equal-bounds",
+          capture {
+            HaCardBarMeter(50f, RemoteModifier.fillMaxWidth().height(8.rdp), min = 0f, max = 0f)
+          },
+          componentFixture(
+            "ha-cards/bar-meter",
+            "value" to literal("float", 50.0),
+            "min" to literal("float", 0.0),
+            "max" to literal("float", 0.0),
+            modifiers = barModifiers,
+          ),
+        ),
+        Triple(
+          "bar-meter-equal-bounds-nonzero",
+          capture {
+            HaCardBarMeter(30f, RemoteModifier.fillMaxWidth().height(8.rdp), min = 40f, max = 40f)
+          },
+          componentFixture(
+            "ha-cards/bar-meter",
+            "value" to literal("float", 30.0),
+            "min" to literal("float", 40.0),
+            "max" to literal("float", 40.0),
+            modifiers = barModifiers,
+          ),
+        ),
+        Triple(
+          "bar-meter-equal-bounds-vertical",
+          capture {
+            HaCardBarMeter(
+              50f,
+              RemoteModifier.size(8.rdp, 60.rdp),
+              min = 0f,
+              max = 0f,
+              vertical = true,
+            )
+          },
+          componentFixture(
+            "ha-cards/bar-meter",
+            "value" to literal("float", 50.0),
+            "min" to literal("float", 0.0),
+            "max" to literal("float", 0.0),
+            "vertical" to literal("bool", true),
+            modifiers = listOf(sized("size", "widthDp" to 8, "heightDp" to 60)),
+          ),
+        ),
         // As the designs place it: a width and no height, so the canvas takes what is left.
         Triple(
           "bar-meter-unsized",
@@ -492,6 +539,34 @@ class RemoteJsonRecipeProofTest {
       "bar-meter-bound-pushed",
       native,
       recipe,
+      mapOf(bound to RcNamedValue.FloatValue(80f)),
+    )
+    // Equal bounds, bound: the entity's reading on 0..100, as HaReading.live() scales it.
+    val nativeEqual = capture {
+      HaCardBarMeter(
+        45f,
+        RemoteModifier.fillMaxWidth().height(8.rdp),
+        min = 0f,
+        max = 0f,
+        entityId = entity,
+      )
+    }
+    val recipeEqual =
+      compile(
+        componentFixture(
+          "ha-cards/bar-meter",
+          "value" to literal("float", 45.0),
+          "min" to literal("float", 0.0),
+          "max" to literal("float", 0.0),
+          "entityId" to literal("string", entity),
+          modifiers = barModifiers,
+        ),
+      )
+    assertSamePixels("bar-meter-equal-bounds-bound", nativeEqual, recipeEqual)
+    assertSamePixels(
+      "bar-meter-equal-bounds-bound-pushed",
+      nativeEqual,
+      recipeEqual,
       mapOf(bound to RcNamedValue.FloatValue(80f)),
     )
   }

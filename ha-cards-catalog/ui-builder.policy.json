@@ -3691,7 +3691,7 @@
                   "drawRoundRect": {
                     "left": 0,
                     "top": 0,
-                    "right": "componentWidth() * max(min(({{number:value|0}} - {{number:min|0}}) / max({{number:max|100}} - {{number:min|0}}, 0.0001), 1.0), 0.0)",
+                    "right": "componentWidth() * max(min(ifElse({{number:value|0}} / 100.0, ({{number:value|0}} - {{number:min|0}}) / max({{number:max|100}} - {{number:min|0}}, 0.0001), abs({{number:max|100}} - {{number:min|0}})), 1.0), 0.0)",
                     "bottom": "componentHeight()",
                     "rx": "componentHeight() * 0.5",
                     "ry": "componentHeight() * 0.5"
@@ -3700,7 +3700,7 @@
                 "true": {
                   "drawRoundRect": {
                     "left": 0,
-                    "top": "componentHeight() - componentHeight() * max(min(({{number:value|0}} - {{number:min|0}}) / max({{number:max|100}} - {{number:min|0}}, 0.0001), 1.0), 0.0)",
+                    "top": "componentHeight() - componentHeight() * max(min(ifElse({{number:value|0}} / 100.0, ({{number:value|0}} - {{number:min|0}}) / max({{number:max|100}} - {{number:min|0}}, 0.0001), abs({{number:max|100}} - {{number:min|0}})), 1.0), 0.0)",
                     "right": "componentWidth()",
                     "bottom": "componentHeight()",
                     "rx": "componentWidth() * 0.5",
