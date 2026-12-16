@@ -63,10 +63,12 @@ indriya = "2.2.4"
 # of the plugin marker. The preview-baselines / preview-comment GitHub
 # Actions read this key (`catalog-key: compose-preview-plugin`) to pin
 # the CLI release they install on the runner.
-compose-preview-plugin = "2.110.1"
+# 2.112.0 is the first to publish a policy's `remoteJson` (its Remote JSON recipes) as
+# `statusSemantics.remoteJson` in ui-builder.json; ha-cards-catalog/ui-builder.policy.json has one.
+compose-preview-plugin = "2.112.0"
 # The compose-ai-tools release BOM can advance independently on partial releases where the plugin
 # marker itself is unchanged; modules such as preview-discovery resolve versionless through it.
-compose-ai-tools = "2.110.1"
+compose-ai-tools = "2.112.0"
 # The `ee.schimke.composeai:*-core` / `*-protocol` wire contracts are versioned on their
 # own 3.x line, NOT with the plugin, and partial releases publish only changed modules while
 # updating `compose-preview-contracts-bom`. Tying `data-render-core` to
@@ -85,8 +87,9 @@ composeai-contracts = "3.48.0"
 # through the BOM. It must not predate the daemon baked into the preview plugin.
 compose-preview-daemon = "3.30.4"
 # `compose-preview-ui-builder-bom` from yschimke/compose-ui-builder, constraining the typed-catalog
-# consumer runtime on its own 3.x release line.
-compose-ui-builder = "3.164.0"
+# consumer runtime on its own 3.x release line. 3.166.0+ carries `RemoteJsonRecipeBook`, which the
+# ha-cards Remote JSON recipe proof (ha-cards-catalog's jvmTest) exports with.
+compose-ui-builder = "3.169.0"
 tapmoc = "0.5.0"
 
 # Image loading (BitmapLoader / RemoteCompose named-bitmap resolution)
@@ -223,6 +226,10 @@ composeai-preview-discovery = { module = "ee.schimke.composeai:preview-discovery
 composeai-dwf-remote-compose = { module = "ee.schimke.composeai:dwf-remote-compose" }
 composeai-ui-builder-bom = { module = "ee.schimke.composeai:compose-preview-ui-builder-bom", version.ref = "compose-ui-builder" }
 composeai-ui-builder-runtime = { module = "ee.schimke.composeai:compose-preview-ui-builder-runtime" }
+# Test-only: the UI builder's Remote JSON export lane and the authoring-JSON compiler it feeds,
+# which prove ha-cards' Remote JSON recipes (docs/REMOTE_JSON_RECIPES.md).
+composeai-ui-builder-export = { module = "ee.schimke.composeai:compose-preview-ui-builder-export" }
+composeai-remotecompose-json = { module = "ee.schimke.composeai:remotecompose-json" }
 
 # Compose
 compose-bom = { module = "androidx.compose:compose-bom-alpha", version.ref = "compose-bom" }

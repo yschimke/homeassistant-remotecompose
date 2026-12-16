@@ -161,6 +161,17 @@ kotlin {
       implementation(libs.kotlin.test)
       implementation(libs.kotlin.test.junit)
       implementation(libs.kotlinx.serialization.json)
+      // RemoteJsonRecipeProofTest: this catalog's Remote JSON recipes (ui-builder.policy.json's
+      // `remoteJson`), exported by the UI builder's JSON lane and compiled by the released
+      // authoring-JSON compiler, against the documents the real components write, played by the
+      // Compose Multiplatform player for a pixel comparison.
+      implementation(project.dependencies.platform(libs.composeai.ui.builder.bom))
+      implementation(libs.composeai.ui.builder.export)
+      implementation(project.dependencies.platform(libs.composeai.tools.bom))
+      implementation(libs.composeai.remotecompose.json)
+      implementation(project.dependencies.platform(libs.rc.players.bom))
+      implementation(libs.rc.player.compose)
+      implementation(compose.desktop.currentOs)
     }
   }
 }
@@ -172,6 +183,10 @@ tasks.withType<Test>().configureEach {
   inputs.file("ui-builder.policy.json").withPropertyName("uiBuilderPolicy")
   inputs.dir(rootProject.file("card-designs/ui-builder/designs")).withPropertyName("cardDesigns")
   inputs.dir(rootProject.file("card-designs/ui-builder/packs")).withPropertyName("devicePacks")
+  // RemoteJsonRecipeProofTest compares its recipes with the committed native captures.
+  inputs
+    .dir(rootProject.file("docs/evidence/remote-json-recipes/native"))
+    .withPropertyName("remoteJsonEvidence")
 }
 
 // CI runs `./gradlew test` across modules; a multiplatform module has no `test` of its own, so

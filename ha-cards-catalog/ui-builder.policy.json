@@ -3543,5 +3543,157 @@
   "newDesign": {
     "label": "Home Assistant",
     "order": 0
+  },
+  "$comment_remoteJson": "Remote JSON recipes: how the UI builder's JSON export lane (export.rc on the hosted server, which ha.coo.ee calls) writes this catalog's components, whose libraries it cannot run. compose-ai-tools (>= 2.112.0) publishes this block as ui-builder.json's statusSemantics.remoteJson. A component, property, slot or event without a recipe is refused with its path. Evidence, proof and known gaps: docs/REMOTE_JSON_RECIPES.md.",
+  "remoteJson": {
+    "schema": "compose-ui-builder-remote-json-recipes/v1",
+    "library": "ha-cards-catalog: HaCardComponents.kt on rc-players' creation API; androidx.wear.compose.remote:remote-material3 1.0.0-alpha17 on androidx.compose.remote 1.0.0-alpha25",
+    "evidence": "Each recipe restates what the catalog's component writes, read from native captures of it (docs/evidence/remote-json-recipes/) and proved by ha-cards-catalog's RemoteJsonRecipeProofTest (docs/REMOTE_JSON_RECIPES.md).",
+    "colors": {
+      "haActive": {
+        "name": "__rc_ha_active",
+        "value": "#FFFFC107"
+      },
+      "haInactive": {
+        "name": "__rc_ha_inactive",
+        "value": "#FF8F8F8F"
+      }
+    },
+    "recipes": {
+      "ha-cards/remote-text": {
+        "component": "androidx.wear.compose.remote.material3.RemoteText",
+        "gaps": [
+          "fontSize, fontWeight and color are refused: the recipe format reads no number (fontSize is a float), no string as a choice (fontWeight is a string, and $switch reads only enum literals) and no colour property. Every ha-cards design sets fontSize, so until the format can read them this recipe lowers only a text that keeps RemoteText's defaults.",
+          "maxLines reads an integer literal only: a design that holds it as a float (1.0) is refused.",
+          "Captured outside RemoteMaterialTheme, as the Remote Kotlin export writes a design that reads no theme token: RemoteText's own default style, 12 sp at weight 400 in white."
+        ],
+        "properties": {
+          "text": "string",
+          "maxLines": "int"
+        },
+        "body": {
+          "type": "text",
+          "value": {
+            "$text": "text"
+          },
+          "fontSize": {
+            "$dp": 12
+          },
+          "fontWeight": 400,
+          "color": "#FFFFFFFF",
+          "maxLines": {
+            "$int": "maxLines"
+          },
+          "modifiers": [
+            {
+              "$modifiers": "authored"
+            }
+          ]
+        }
+      },
+      "ha-cards/status-chip": {
+        "component": "ee.schimke.ha.cards.HaCardStatusChip",
+        "gaps": [
+          "entityId is refused: a recipe cannot build the <entityId>.is_on and <entityId>.state names from a property. Bind isOn and status to those states instead; the component's own binding writes the same tween.",
+          "activeColor and inactiveColor are refused: the recipe format has no directive that reads a colour property. The component's defaults, HA amber and grey, are written.",
+          "isOn has no default: the format's $fraction reads a set Boolean only, so an unset isOn is refused where the component reads false.",
+          "The accent is a colour tween on isOn even when isOn is a literal, where the component writes a constant colour: the same pixels."
+        ],
+        "properties": {
+          "status": "string",
+          "isOn": "bool"
+        },
+        "declare": [
+          {
+            "type": "colorTween",
+            "name": "{{local:accent}}",
+            "from": "@colors.{{color:haInactive}}",
+            "to": "@colors.{{color:haActive}}",
+            "fraction": {
+              "$fraction": "isOn"
+            }
+          }
+        ],
+        "body": {
+          "type": "row",
+          "horizontalAlignment": "start",
+          "verticalAlignment": "center",
+          "modifiers": [
+            {
+              "$modifiers": "authored"
+            },
+            {
+              "padding": {
+                "start": {
+                  "$dp": 8
+                },
+                "top": {
+                  "$dp": 4
+                },
+                "end": {
+                  "$dp": 8
+                },
+                "bottom": {
+                  "$dp": 4
+                }
+              }
+            }
+          ],
+          "children": [
+            {
+              "type": "box",
+              "horizontalAlignment": "start",
+              "verticalAlignment": "top",
+              "modifiers": [
+                {
+                  "width": {
+                    "$dp": 8
+                  }
+                },
+                {
+                  "height": {
+                    "$dp": 8
+                  }
+                },
+                {
+                  "clip": {
+                    "type": "roundedRect",
+                    "radius": {
+                      "$dp": 4
+                    }
+                  }
+                },
+                {
+                  "background": "@colors.{{local:accent}}"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "value": {
+                "$text": "status"
+              },
+              "fontSize": {
+                "$dp": 12
+              },
+              "fontWeight": 400,
+              "color": "@colors.{{local:accent}}",
+              "modifiers": [
+                {
+                  "padding": {
+                    "start": {
+                      "$dp": 6
+                    },
+                    "top": 0,
+                    "end": 0,
+                    "bottom": 0
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
   }
 }
