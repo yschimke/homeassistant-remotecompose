@@ -12,12 +12,14 @@
     before TokenVault moved them. This keeps a legacy file that hasn't migrated yet out.
   - terrazzo_mobile_app: the mobile_app webhook registration. A restored phone registers as a new
     device instead of sharing the old phone's webhook.
+  - terrazzo_token_vault_backup.json: the refresh tokens under a data key, as an older release kept
+    them. TokenVault moves them to noBackupFilesDir on its first use; this keeps a copy that
+    hasn't moved yet out.
 
-  Kept: files/terrazzo_token_vault_backup.json, the refresh tokens encrypted under the vault's own
-  data key. The backup alone can't read it: the data key is wrapped by the Keystore in
-  noBackupFilesDir on this phone, and reaches a new phone separately, escrowed in Credential
-  Manager's Restore Credentials (RestoreKeyEscrow). That is Google Play's zero-tap sign-in
-  restoration: the restored app is signed in to every instance.
+  The refresh tokens never go in the backup. TokenVault keeps them in noBackupFilesDir, and they
+  reach a new phone separately, escrowed in Credential Manager's Restore Credentials: the restore
+  key's largeBlob (RestoreKeyEscrow), end-to-end encrypted by Play services. That is Google Play's
+  zero-tap sign-in restoration: the restored app is signed in to every instance.
 
   Cloud backups are made only when they are end-to-end encrypted (a screen lock is set).
   Device-to-device transfer is always end-to-end, so it has no such flag.
@@ -27,10 +29,12 @@
 -->
 <data-extraction-rules>
     <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <exclude domain="file" path="terrazzo_token_vault_backup.json" />
         <exclude domain="file" path="datastore/terrazzo_token_vault.preferences_pb" />
         <exclude domain="file" path="datastore/terrazzo_mobile_app.preferences_pb" />
     </cloud-backup>
     <device-transfer>
+        <exclude domain="file" path="terrazzo_token_vault_backup.json" />
         <exclude domain="file" path="datastore/terrazzo_token_vault.preferences_pb" />
         <exclude domain="file" path="datastore/terrazzo_mobile_app.preferences_pb" />
     </device-transfer>

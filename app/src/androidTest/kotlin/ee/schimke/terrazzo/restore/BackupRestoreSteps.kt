@@ -2,6 +2,7 @@ package ee.schimke.terrazzo.restore
 
 import android.Manifest
 import android.content.Context
+import android.util.Log
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -67,10 +68,10 @@ class BackupRestoreSteps {
    * After the reinstall and restore: the app still knows its home, holds no token it can't read,
    * opens on sign-in with that home filled in and its dashboards kept, and signs in again normally.
    *
-   * The vault's ciphertext is restored, but the uninstall deleted the restore credential that
-   * escrows its key, so it can't be read: a reinstall on the same phone signs in again. A real new
-   * phone gets the key back from Play services and is signed in with no taps
-   * (`RestoreKeyEscrowTest` covers that half).
+   * No token is restored: the vault is in `noBackupFilesDir`, and the uninstall deleted the restore
+   * key that escrows the tokens, so a reinstall on the same phone signs in again. A real new phone
+   * gets the tokens back from Play services and is signed in with no taps (`RestoreKeyEscrowTest`
+   * covers that half).
    */
   @Test
   fun signedOutAfterRestore(): Unit = runBlocking {
@@ -88,8 +89,8 @@ class BackupRestoreSteps {
       datastoreFile("terrazzo_token_vault").exists(),
     )
     assertFalse(
-      "The vault's wrapped data key in noBackupFilesDir is never backed up",
-      File(context.noBackupFilesDir, "terrazzo_vault_dek.json").exists(),
+      "The token vault in noBackupFilesDir is never backed up",
+      File(context.noBackupFilesDir, "terrazzo_tokens.json").exists(),
     )
     assertFalse(
       "The mobile_app registration is left out of backups",
@@ -118,10 +119,10 @@ class BackupRestoreSteps {
     val device = UiDevice.getInstance(instrumentation)
     val host = baseUrl.removePrefix("http://").removePrefix("https://")
     ActivityScenario.launch(MainActivity::class.java).use {
-      assertTrue(
-        "The sign-in screen should say which Home Assistant to sign in to again",
-        device.wait(Until.hasObject(By.textContains("but not your sign-in")), UI_TIMEOUT_MS),
-      )
+      val notice =
+        device.wait(Until.hasObject(By.textContains("but not your sign-in")), UI_TIMEOUT_MS)
+      if (notice != true) logScreen(device)
+      assertTrue("The sign-in screen should say which Home Assistant to sign in to again", notice)
       assertTrue(
         "The sign-in notice should name $host",
         device.hasObject(By.textContains("dashboards from $host")),
@@ -156,7 +157,14 @@ class BackupRestoreSteps {
 
   private fun datastoreFile(name: String) = File(context.filesDir, "datastore/$name.preferences_pb")
 
+  /** What was on screen instead, to logcat (the job's artifact), for a failed wait. */
+  private fun logScreen(device: UiDevice) {
+    val dump = java.io.ByteArrayOutputStream().also { device.dumpWindowHierarchy(it) }.toString()
+    dump.chunked(3_000).forEach { Log.i(TAG, "On screen: $it") }
+  }
+
   private companion object {
+    const val TAG = "BackupRestoreSteps"
     const val UI_TIMEOUT_MS = 20_000L
   }
 }

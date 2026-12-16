@@ -26,7 +26,7 @@ import org.junit.runner.RunWith
  * without a backup round trip.
  *
  * The token vault here has no restore-key escrow, as on a phone without Play services or after an
- * uninstall: `RestoreKeyEscrowTest` covers the key coming back from the escrow.
+ * uninstall: `RestoreKeyEscrowTest` covers the tokens coming back from the escrow.
  */
 @RunWith(AndroidJUnit4::class)
 class KeystoreKeyLossTest {
