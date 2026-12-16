@@ -16,6 +16,7 @@ import androidx.credentials.exceptions.restorecredential.E2eeUnavailableExceptio
 import java.io.File
 import java.security.SecureRandom
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -250,10 +251,16 @@ class CredentialManagerRestoreKeyEscrow(
     )
   }
 
+  /**
+   * Bounded by [CLEAR_TIMEOUT_MS]: [TokenVault] signs out under its lock, so a provider that never
+   * answers would otherwise hold up every token read. (Robolectric's framework provider never
+   * answers the plain clear.) Unanswered counts as not cleared, and [TokenVault] tries again.
+   */
   private suspend fun clearState(request: ClearCredentialStateRequest): Boolean =
     try {
-      credentialManager.clearCredentialState(request)
-      true
+      withTimeoutOrNull(CLEAR_TIMEOUT_MS) { credentialManager.clearCredentialState(request) }
+        ?.let { true }
+        ?: false.also { Log.w(TAG, "No answer to the clear (${request.requestType})") }
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
@@ -322,6 +329,9 @@ class CredentialManagerRestoreKeyEscrow(
 
   private companion object {
     const val TAG = "RestoreKeyEscrow"
+
+    /** How long [clear] waits on each of its two requests. */
+    const val CLEAR_TIMEOUT_MS = 5_000L
 
     /**
      * The relying party the credential is created for. The restore key is bound to this app's

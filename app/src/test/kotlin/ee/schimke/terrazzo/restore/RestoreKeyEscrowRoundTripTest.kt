@@ -34,6 +34,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -144,6 +145,18 @@ class RestoreKeyEscrowRoundTripTest {
   }
 
   @Test
+  fun aProviderThatNeverAnswersTheClearDoesNotHangIt() = runTest {
+    // As Robolectric's framework provider does for the plain clear: the restore key is still
+    // deleted, and the clear returns.
+    authenticator.answersPlainClear = false
+    assertTrue(escrow().store("signed in".toByteArray()))
+
+    assertTrue(escrow().clear())
+
+    assertEquals(RestoreKeyEscrow.Recovery.None, escrow().recover())
+  }
+
+  @Test
   fun withoutLargeBlobSupportNothingIsStored() = runTest {
     authenticator.supportsLargeBlob = false
 
@@ -164,6 +177,7 @@ class RestoreKeyEscrowRoundTripTest {
  */
 private class LargeBlobAuthenticator : CredentialManager {
   var supportsLargeBlob = true
+  var answersPlainClear = true
   var keysCreated = 0
   var lastWrite: String? = null
 
@@ -236,6 +250,8 @@ private class LargeBlobAuthenticator : CredentialManager {
   override suspend fun clearCredentialState(request: ClearCredentialStateRequest) {
     if (request.requestType == ClearCredentialStateRequest.TYPE_CLEAR_RESTORE_CREDENTIAL) {
       key = null
+    } else if (!answersPlainClear) {
+      awaitCancellation()
     }
   }
 
