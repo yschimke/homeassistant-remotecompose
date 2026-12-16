@@ -3557,18 +3557,4439 @@
       "haInactive": {
         "name": "__rc_ha_inactive",
         "value": "#FF8F8F8F"
+      },
+      "surfaceContainerHigh": {
+        "name": "WearM3.surfaceContainerHigh",
+        "value": "#FF494453"
+      },
+      "outlineVariant": {
+        "name": "WearM3.outlineVariant",
+        "value": "#FF615D67"
+      },
+      "onSurface": {
+        "name": "WearM3.onSurface",
+        "value": "#FFF6EDFF"
+      },
+      "unavailable": {
+        "name": "__rc_ha_unavailable",
+        "value": "#4DCAC4D0"
+      },
+      "onSurfaceDim": {
+        "name": "__rc_ha_on_surface_dim",
+        "value": "#80F6EDFF"
       }
     },
     "recipes": {
+      "ha-cards/bar-meter": {
+        "component": "ee.schimke.ha.cards.HaCardBarMeter",
+        "gaps": [
+          "attribute is refused: the component then follows `<entityId>.<attribute>` and shows an absent reading as empty, which the recipe does not restate.",
+          "The component eases a new reading in over 0.45 s and settles it in ambient mode (`host.ambient`); the recipe draws the reading as it is.",
+          "The value colour is a literal; the track is the named WearM3.outlineVariant role, as the component's."
+        ],
+        "properties": {
+          "value": "float",
+          "min": "float",
+          "max": "float",
+          "entityId": "string",
+          "vertical": "bool",
+          "color": "color"
+        },
+        "states": {
+          "value": "{{string:entityId}}.numeric_state"
+        },
+        "body": {
+          "type": "canvas",
+          "modifiers": [
+            {
+              "$modifiers": "authored"
+            }
+          ],
+          "commands": [
+            {
+              "paint": {
+                "ops": [
+                  {
+                    "color": "@colors.{{color:outlineVariant}}"
+                  },
+                  {
+                    "style": "fill"
+                  },
+                  {
+                    "strokeWidth": 0
+                  },
+                  {
+                    "strokeCap": "butt"
+                  },
+                  {
+                    "strokeJoin": "miter"
+                  },
+                  {
+                    "shader": 0
+                  }
+                ]
+              }
+            },
+            {
+              "$switch": "vertical",
+              "default": "false",
+              "cases": {
+                "false": {
+                  "drawRoundRect": {
+                    "left": 0,
+                    "top": 0,
+                    "right": "componentWidth()",
+                    "bottom": "componentHeight()",
+                    "rx": "componentHeight() * 0.5",
+                    "ry": "componentHeight() * 0.5"
+                  }
+                },
+                "true": {
+                  "drawRoundRect": {
+                    "left": 0,
+                    "top": 0,
+                    "right": "componentWidth()",
+                    "bottom": "componentHeight()",
+                    "rx": "componentWidth() * 0.5",
+                    "ry": "componentWidth() * 0.5"
+                  }
+                }
+              }
+            },
+            {
+              "paint": {
+                "ops": [
+                  {
+                    "color": {
+                      "$color": "color",
+                      "default": "#FF03A9F4"
+                    }
+                  },
+                  {
+                    "style": "fill"
+                  },
+                  {
+                    "strokeWidth": 0
+                  },
+                  {
+                    "strokeCap": "butt"
+                  },
+                  {
+                    "strokeJoin": "miter"
+                  },
+                  {
+                    "shader": 0
+                  }
+                ]
+              }
+            },
+            {
+              "$switch": "vertical",
+              "default": "false",
+              "cases": {
+                "false": {
+                  "drawRoundRect": {
+                    "left": 0,
+                    "top": 0,
+                    "right": "componentWidth() * max(min(({{number:value|0}} - {{number:min|0}}) / max({{number:max|100}} - {{number:min|0}}, 0.0001), 1.0), 0.0)",
+                    "bottom": "componentHeight()",
+                    "rx": "componentHeight() * 0.5",
+                    "ry": "componentHeight() * 0.5"
+                  }
+                },
+                "true": {
+                  "drawRoundRect": {
+                    "left": 0,
+                    "top": "componentHeight() - componentHeight() * max(min(({{number:value|0}} - {{number:min|0}}) / max({{number:max|100}} - {{number:min|0}}, 0.0001), 1.0), 0.0)",
+                    "right": "componentWidth()",
+                    "bottom": "componentHeight()",
+                    "rx": "componentWidth() * 0.5",
+                    "ry": "componentWidth() * 0.5"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "ha-cards/button": {
+        "component": "ee.schimke.ha.cards.HaCardButton",
+        "gaps": [
+          "isAvailable is not one of the component's parameters: it carries `<entityId>.is_available`, which the component binds itself to dim an unavailable entity. A design leaves it unset (available).",
+          "The toggle's accent snaps to a new on/off state, where the component eases it over 0.2 s (and snaps in ambient mode, `host.ambient`).",
+          "The icon chip is a canvas circle in the accent at 20 % alpha, where the component clips a background of the accent at 20 % to a circle: a colour reference has no alpha the format can scale.",
+          "The card's 1 dp border is a rounded outlineVariant background under a surface inset by 1 dp, where the component writes a border modifier: the stock parser's `border` is the legacy drawing, centred on the edge, and takes no colour reference. The card's four corners' anti-aliased pixels differ (69 of 51,200 in the proof, by up to 11/255).",
+          "The tap's control lock (`haControlLock`) and a launcher widget's numeric host actions are the component's capture-time choices and are not written; nor are the button's semantics (its role, and the icon's content description when the name is hidden)."
+        ],
+        "properties": {
+          "name": "string",
+          "entityId": "string",
+          "icon": "string",
+          "showName": "bool",
+          "toggleable": "bool",
+          "isOn": "bool",
+          "isAvailable": "bool",
+          "activeColor": "color",
+          "inactiveColor": "color",
+          "action": "string"
+        },
+        "states": {
+          "isOn": "{{string:entityId}}.is_on",
+          "isAvailable": "{{string:entityId}}.is_available"
+        },
+        "events": {
+          "click": {
+            "actions": [
+              {
+                "$switch": "entityId",
+                "default": "",
+                "cases": {
+                  "": null
+                },
+                "else": {
+                  "$switch": "action",
+                  "default": "",
+                  "cases": {
+                    "": {
+                      "$switch": "toggleable",
+                      "default": "false",
+                      "cases": {
+                        "true": {
+                          "type": "hostAction",
+                          "name": "ha",
+                          "value": "{\"type\":\"ee.schimke.ha.rc.components.HaAction.Toggle\",\"entityId\":\"{{json:entityId}}\"}"
+                        },
+                        "false": {
+                          "type": "hostAction",
+                          "name": "ha",
+                          "value": "{\"type\":\"ee.schimke.ha.rc.components.HaAction.MoreInfo\",\"entityId\":\"{{json:entityId}}\"}"
+                        }
+                      }
+                    }
+                  },
+                  "else": {
+                    "type": "hostAction",
+                    "name": "ha.entity_action",
+                    "value": "{\"entityId\":\"{{json:entityId}}\",\"action\":\"{{json:action}}\"}"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "declare": [
+          {
+            "type": "resources",
+            "paths": {
+              "$switch": "icon",
+              "default": "light",
+              "cases": {
+                "home": {
+                  "__rc_ha_icon_home": [
+                    {
+                      "type": "moveTo",
+                      "x": 10.0,
+                      "y": 20.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 10.0,
+                      "y": 14.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 14.0,
+                      "y": 14.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 14.0,
+                      "y": 20.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 19.0,
+                      "y": 20.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 19.0,
+                      "y": 12.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 22.0,
+                      "y": 12.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 12.0,
+                      "y": 3.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 2.0,
+                      "y": 12.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 5.0,
+                      "y": 12.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 5.0,
+                      "y": 20.0
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "light": {
+                  "__rc_ha_icon_light": [
+                    {
+                      "type": "moveTo",
+                      "x": 9.0,
+                      "y": 21.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 9.0,
+                      "y1": 21.5,
+                      "x2": 9.4,
+                      "y2": 22.0,
+                      "x3": 10.0,
+                      "y3": 22.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 14.0,
+                      "y": 22.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 14.6,
+                      "y1": 22.0,
+                      "x2": 15.0,
+                      "y2": 21.5,
+                      "x3": 15.0,
+                      "y3": 21.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 15.0,
+                      "y": 20.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 9.0,
+                      "y": 20.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 9.0,
+                      "y": 21.0
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 12.0,
+                      "y": 2.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 8.1,
+                      "y1": 2.0,
+                      "x2": 5.0,
+                      "y2": 5.1,
+                      "x3": 5.0,
+                      "y3": 9.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 5.0,
+                      "y1": 11.4,
+                      "x2": 6.2,
+                      "y2": 13.5,
+                      "x3": 8.0,
+                      "y3": 14.7
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 8.0,
+                      "y": 17.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 8.0,
+                      "y1": 17.5,
+                      "x2": 8.4,
+                      "y2": 18.0,
+                      "x3": 9.0,
+                      "y3": 18.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 15.0,
+                      "y": 18.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 15.6,
+                      "y1": 18.0,
+                      "x2": 16.0,
+                      "y2": 17.5,
+                      "x3": 16.0,
+                      "y3": 17.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 16.0,
+                      "y": 14.7
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 17.8,
+                      "y1": 13.4,
+                      "x2": 19.0,
+                      "y2": 11.299999,
+                      "x3": 19.0,
+                      "y3": 9.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 19.0,
+                      "y1": 5.1,
+                      "x2": 15.9,
+                      "y2": 2.0,
+                      "x3": 12.0,
+                      "y3": 2.0
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "switch": {
+                  "__rc_ha_icon_switch": [
+                    {
+                      "type": "moveTo",
+                      "x": 13.0,
+                      "y": 3.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 11.0,
+                      "y": 3.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 11.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 3.0
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 17.83,
+                      "y": 5.17
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 16.41,
+                      "y": 6.59
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 17.99,
+                      "y1": 7.86,
+                      "x2": 19.0,
+                      "y2": 9.81,
+                      "x3": 19.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 19.0,
+                      "y1": 15.87,
+                      "x2": 15.87,
+                      "y2": 19.0,
+                      "x3": 12.0,
+                      "y3": 19.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 8.13,
+                      "y1": 19.0,
+                      "x2": 5.0,
+                      "y2": 15.87,
+                      "x3": 5.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 5.0,
+                      "y1": 9.809999,
+                      "x2": 6.01,
+                      "y2": 7.86,
+                      "x3": 7.58,
+                      "y3": 6.58
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 6.17,
+                      "y": 5.17
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 4.23,
+                      "y1": 6.82,
+                      "x2": 3.0,
+                      "y2": 9.26,
+                      "x3": 3.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 3.0,
+                      "y1": 16.97,
+                      "x2": 7.03,
+                      "y2": 21.0,
+                      "x3": 12.0,
+                      "y3": 21.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 16.97,
+                      "y1": 21.0,
+                      "x2": 21.0,
+                      "y2": 16.97,
+                      "x3": 21.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 21.0,
+                      "y1": 9.26,
+                      "x2": 19.77,
+                      "y2": 6.82,
+                      "x3": 17.83,
+                      "y3": 5.17
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "climate": {
+                  "__rc_ha_icon_climate": [
+                    {
+                      "type": "moveTo",
+                      "x": 15.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 15.0,
+                      "y": 5.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 15.0,
+                      "y1": 3.3400002,
+                      "x2": 13.66,
+                      "y2": 2.0,
+                      "x3": 12.0,
+                      "y3": 2.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 10.34,
+                      "y1": 2.0,
+                      "x2": 9.0,
+                      "y2": 3.34,
+                      "x3": 9.0,
+                      "y3": 5.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 9.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 7.79,
+                      "y1": 13.91,
+                      "x2": 7.0,
+                      "y2": 15.37,
+                      "x3": 7.0,
+                      "y3": 17.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 7.0,
+                      "y1": 19.76,
+                      "x2": 9.24,
+                      "y2": 22.0,
+                      "x3": 12.0,
+                      "y3": 22.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 14.76,
+                      "y1": 22.0,
+                      "x2": 17.0,
+                      "y2": 19.76,
+                      "x3": 17.0,
+                      "y3": 17.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 17.0,
+                      "y1": 15.37,
+                      "x2": 16.21,
+                      "y2": 13.91,
+                      "x3": 15.0,
+                      "y3": 13.0
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 11.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 11.0,
+                      "y": 5.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 11.0,
+                      "y1": 4.45,
+                      "x2": 11.45,
+                      "y2": 4.0,
+                      "x3": 12.0,
+                      "y3": 4.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 12.55,
+                      "y1": 4.0,
+                      "x2": 13.0,
+                      "y2": 4.45,
+                      "x3": 13.0,
+                      "y3": 5.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 6.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 12.0,
+                      "y": 6.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 12.0,
+                      "y": 7.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 7.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 8.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 9.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 12.0,
+                      "y": 9.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 12.0,
+                      "y": 10.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 10.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 11.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "sensor": {
+                  "__rc_ha_icon_sensor": [
+                    {
+                      "type": "moveTo",
+                      "x": 7.76,
+                      "y": 16.24
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 6.67,
+                      "y1": 15.16,
+                      "x2": 6.0,
+                      "y2": 13.66,
+                      "x3": 6.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 6.0,
+                      "y1": 10.34,
+                      "x2": 6.67,
+                      "y2": 8.84,
+                      "x3": 7.76,
+                      "y3": 7.76
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 9.18,
+                      "y": 9.18
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 8.45,
+                      "y1": 9.9,
+                      "x2": 8.0,
+                      "y2": 10.9,
+                      "x3": 8.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 8.0,
+                      "y1": 13.1,
+                      "x2": 8.45,
+                      "y2": 14.1,
+                      "x3": 9.17,
+                      "y3": 14.83
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 7.76,
+                      "y": 16.24
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 16.24,
+                      "y": 16.24
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 17.33,
+                      "y1": 15.16,
+                      "x2": 18.0,
+                      "y2": 13.66,
+                      "x3": 18.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 18.0,
+                      "y1": 10.34,
+                      "x2": 17.33,
+                      "y2": 8.84,
+                      "x3": 16.24,
+                      "y3": 7.76
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 14.82,
+                      "y": 9.18
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 15.55,
+                      "y1": 9.9,
+                      "x2": 16.0,
+                      "y2": 10.9,
+                      "x3": 16.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 16.0,
+                      "y1": 13.1,
+                      "x2": 15.55,
+                      "y2": 14.1,
+                      "x3": 14.83,
+                      "y3": 14.83
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 16.24,
+                      "y": 16.24
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 12.0,
+                      "y": 10.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 10.9,
+                      "y1": 10.0,
+                      "x2": 10.0,
+                      "y2": 10.9,
+                      "x3": 10.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 10.0,
+                      "y1": 13.1,
+                      "x2": 10.9,
+                      "y2": 14.0,
+                      "x3": 12.0,
+                      "y3": 14.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 13.1,
+                      "y1": 14.0,
+                      "x2": 14.0,
+                      "y2": 13.1,
+                      "x3": 14.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 14.0,
+                      "y1": 10.9,
+                      "x2": 13.1,
+                      "y2": 10.0,
+                      "x3": 12.0,
+                      "y3": 10.0
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 20.0,
+                      "y": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 20.0,
+                      "y1": 14.21,
+                      "x2": 19.1,
+                      "y2": 16.21,
+                      "x3": 17.65,
+                      "y3": 17.65
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 19.07,
+                      "y": 19.07
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 20.88,
+                      "y1": 17.26,
+                      "x2": 22.0,
+                      "y2": 14.76,
+                      "x3": 22.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 22.0,
+                      "y1": 9.24,
+                      "x2": 20.88,
+                      "y2": 6.74,
+                      "x3": 19.07,
+                      "y3": 4.93
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 17.65,
+                      "y": 6.35
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 19.1,
+                      "y1": 7.79,
+                      "x2": 20.0,
+                      "y2": 9.79,
+                      "x3": 20.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 6.35,
+                      "y": 6.35
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 4.93,
+                      "y": 4.93
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 3.12,
+                      "y1": 6.74,
+                      "x2": 2.0,
+                      "y2": 9.24,
+                      "x3": 2.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 2.0,
+                      "y1": 14.76,
+                      "x2": 3.12,
+                      "y2": 17.26,
+                      "x3": 4.9300003,
+                      "y3": 19.07
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 6.3500004,
+                      "y": 17.65
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 4.9,
+                      "y1": 16.21,
+                      "x2": 4.0,
+                      "y2": 14.21,
+                      "x3": 4.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 4.0,
+                      "y1": 9.79,
+                      "x2": 4.9,
+                      "y2": 7.79,
+                      "x3": 6.35,
+                      "y3": 6.35
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "fan": {
+                  "__rc_ha_icon_fan": [
+                    {
+                      "type": "moveTo",
+                      "x": 14.5,
+                      "y": 17.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 14.5,
+                      "y1": 18.65,
+                      "x2": 13.15,
+                      "y2": 20.0,
+                      "x3": 11.5,
+                      "y3": 20.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 9.85,
+                      "y1": 20.0,
+                      "x2": 8.5,
+                      "y2": 18.65,
+                      "x3": 8.5,
+                      "y3": 17.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 10.5,
+                      "y": 17.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 10.5,
+                      "y1": 17.55,
+                      "x2": 10.95,
+                      "y2": 18.0,
+                      "x3": 11.5,
+                      "y3": 18.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 12.05,
+                      "y1": 18.0,
+                      "x2": 12.5,
+                      "y2": 17.55,
+                      "x3": 12.5,
+                      "y3": 17.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 12.5,
+                      "y1": 16.45,
+                      "x2": 12.05,
+                      "y2": 16.0,
+                      "x3": 11.5,
+                      "y3": 16.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 2.0,
+                      "y": 16.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 2.0,
+                      "y": 14.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 11.5,
+                      "y": 14.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 13.15,
+                      "y1": 14.0,
+                      "x2": 14.5,
+                      "y2": 15.35,
+                      "x3": 14.5,
+                      "y3": 17.0
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 19.0,
+                      "y": 6.5
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 19.0,
+                      "y1": 4.57,
+                      "x2": 17.43,
+                      "y2": 3.0,
+                      "x3": 15.5,
+                      "y3": 3.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 13.57,
+                      "y1": 3.0,
+                      "x2": 12.0,
+                      "y2": 4.57,
+                      "x3": 12.0,
+                      "y3": 6.5
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 14.0,
+                      "y": 6.5
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 14.0,
+                      "y1": 5.67,
+                      "x2": 14.67,
+                      "y2": 5.0,
+                      "x3": 15.5,
+                      "y3": 5.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 16.33,
+                      "y1": 5.0,
+                      "x2": 17.0,
+                      "y2": 5.67,
+                      "x3": 17.0,
+                      "y3": 6.5
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 17.0,
+                      "y1": 7.33,
+                      "x2": 16.33,
+                      "y2": 8.0,
+                      "x3": 15.5,
+                      "y3": 8.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 2.0,
+                      "y": 8.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 2.0,
+                      "y": 10.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 15.5,
+                      "y": 10.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 17.43,
+                      "y1": 10.0,
+                      "x2": 19.0,
+                      "y2": 8.43,
+                      "x3": 19.0,
+                      "y3": 6.5
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 18.5,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 2.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 2.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 18.5,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 19.33,
+                      "y1": 13.0,
+                      "x2": 20.0,
+                      "y2": 13.67,
+                      "x3": 20.0,
+                      "y3": 14.5
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 20.0,
+                      "y1": 15.33,
+                      "x2": 19.33,
+                      "y2": 16.0,
+                      "x3": 18.5,
+                      "y3": 16.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 18.5,
+                      "y": 18.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 20.43,
+                      "y1": 18.0,
+                      "x2": 22.0,
+                      "y2": 16.43,
+                      "x3": 22.0,
+                      "y3": 14.5
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 22.0,
+                      "y1": 12.57,
+                      "x2": 20.43,
+                      "y2": 11.0,
+                      "x3": 18.5,
+                      "y3": 11.0
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "lock": {
+                  "__rc_ha_icon_lock": [
+                    {
+                      "type": "moveTo",
+                      "x": 18.0,
+                      "y": 8.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 17.0,
+                      "y": 8.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 17.0,
+                      "y": 6.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 17.0,
+                      "y1": 3.24,
+                      "x2": 14.76,
+                      "y2": 1.0,
+                      "x3": 12.0,
+                      "y3": 1.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 9.24,
+                      "y1": 1.0,
+                      "x2": 7.0,
+                      "y2": 3.24,
+                      "x3": 7.0,
+                      "y3": 6.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 7.0,
+                      "y": 8.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 6.0,
+                      "y": 8.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 4.9,
+                      "y1": 8.0,
+                      "x2": 4.0,
+                      "y2": 8.9,
+                      "x3": 4.0,
+                      "y3": 10.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 4.0,
+                      "y": 20.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 4.0,
+                      "y1": 21.1,
+                      "x2": 4.9,
+                      "y2": 22.0,
+                      "x3": 6.0,
+                      "y3": 22.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 18.0,
+                      "y": 22.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 19.1,
+                      "y1": 22.0,
+                      "x2": 20.0,
+                      "y2": 21.1,
+                      "x3": 20.0,
+                      "y3": 20.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 20.0,
+                      "y": 10.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 20.0,
+                      "y1": 8.9,
+                      "x2": 19.1,
+                      "y2": 8.0,
+                      "x3": 18.0,
+                      "y3": 8.0
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 12.0,
+                      "y": 17.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 10.9,
+                      "y1": 17.0,
+                      "x2": 10.0,
+                      "y2": 16.1,
+                      "x3": 10.0,
+                      "y3": 15.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 10.0,
+                      "y1": 13.9,
+                      "x2": 10.9,
+                      "y2": 13.0,
+                      "x3": 12.0,
+                      "y3": 13.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 13.1,
+                      "y1": 13.0,
+                      "x2": 14.0,
+                      "y2": 13.9,
+                      "x3": 14.0,
+                      "y3": 15.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 14.0,
+                      "y1": 16.1,
+                      "x2": 13.1,
+                      "y2": 17.0,
+                      "x3": 12.0,
+                      "y3": 17.0
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 15.1,
+                      "y": 8.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 8.9,
+                      "y": 8.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 8.9,
+                      "y": 6.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 8.9,
+                      "y1": 4.29,
+                      "x2": 10.29,
+                      "y2": 2.9,
+                      "x3": 12.0,
+                      "y3": 2.9
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 13.71,
+                      "y1": 2.9,
+                      "x2": 15.1,
+                      "y2": 4.29,
+                      "x3": 15.1,
+                      "y3": 6.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 15.1,
+                      "y": 8.0
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "door": {
+                  "__rc_ha_icon_door": [
+                    {
+                      "type": "moveTo",
+                      "x": 14.0,
+                      "y": 6.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 14.0,
+                      "y": 21.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 3.0,
+                      "y": 21.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 3.0,
+                      "y": 19.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 5.0,
+                      "y": 19.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 5.0,
+                      "y": 3.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 14.0,
+                      "y": 3.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 14.0,
+                      "y": 4.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 19.0,
+                      "y": 4.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 19.0,
+                      "y": 19.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 21.0,
+                      "y": 19.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 21.0,
+                      "y": 21.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 17.0,
+                      "y": 21.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 17.0,
+                      "y": 6.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 14.0,
+                      "y": 6.0
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 10.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 10.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 12.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 12.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 10.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "power": {
+                  "__rc_ha_icon_power": [
+                    {
+                      "type": "moveTo",
+                      "x": 11.0,
+                      "y": 21.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 10.0,
+                      "y": 21.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 11.0,
+                      "y": 14.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 7.5,
+                      "y": 14.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 6.92,
+                      "y1": 14.0,
+                      "x2": 6.93,
+                      "y2": 13.68,
+                      "x3": 7.12,
+                      "y3": 13.34
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 7.31,
+                      "y1": 13.0,
+                      "x2": 7.17,
+                      "y2": 13.26,
+                      "x3": 7.19,
+                      "y3": 13.22
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 8.48,
+                      "y1": 10.94,
+                      "x2": 10.42,
+                      "y2": 7.54,
+                      "x3": 13.0,
+                      "y3": 3.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 14.0,
+                      "y": 3.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 10.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 16.5,
+                      "y": 10.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 16.99,
+                      "y1": 10.0,
+                      "x2": 17.06,
+                      "y2": 10.33,
+                      "x3": 16.97,
+                      "y3": 10.51
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 16.9,
+                      "y": 10.66
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 12.96,
+                      "y1": 17.55,
+                      "x2": 11.0,
+                      "y2": 21.0,
+                      "x3": 11.0,
+                      "y3": 21.0
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "water": {
+                  "__rc_ha_icon_water": [
+                    {
+                      "type": "moveTo",
+                      "x": 12.0,
+                      "y": 2.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 6.67,
+                      "y1": 6.55,
+                      "x2": 4.0,
+                      "y2": 10.48,
+                      "x3": 4.0,
+                      "y3": 13.8
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 4.0,
+                      "y1": 18.78,
+                      "x2": 7.8,
+                      "y2": 22.0,
+                      "x3": 12.0,
+                      "y3": 22.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 16.2,
+                      "y1": 22.0,
+                      "x2": 20.0,
+                      "y2": 18.78,
+                      "x3": 20.0,
+                      "y3": 13.8
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 20.0,
+                      "y1": 10.48,
+                      "x2": 17.33,
+                      "y2": 6.55,
+                      "x3": 12.0,
+                      "y3": 2.0
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 7.83,
+                      "y": 14.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 8.2,
+                      "y1": 14.0,
+                      "x2": 8.5,
+                      "y2": 14.26,
+                      "x3": 8.57,
+                      "y3": 14.62
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 8.98,
+                      "y1": 16.84,
+                      "x2": 10.849999,
+                      "y2": 17.6,
+                      "x3": 12.21,
+                      "y3": 17.49
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 12.64,
+                      "y1": 17.47,
+                      "x2": 13.0,
+                      "y2": 17.81,
+                      "x3": 13.0,
+                      "y3": 18.24
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 13.0,
+                      "y1": 18.64,
+                      "x2": 12.68,
+                      "y2": 18.97,
+                      "x3": 12.28,
+                      "y3": 18.99
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 10.15,
+                      "y1": 19.119999,
+                      "x2": 7.66,
+                      "y2": 17.9,
+                      "x3": 7.0899997,
+                      "y3": 14.87
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 7.01,
+                      "y1": 14.42,
+                      "x2": 7.37,
+                      "y2": 14.0,
+                      "x3": 7.83,
+                      "y3": 14.0
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "media": {
+                  "__rc_ha_icon_media": [
+                    {
+                      "type": "moveTo",
+                      "x": 21.0,
+                      "y": 3.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 3.0,
+                      "y": 3.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 1.9,
+                      "y1": 3.0,
+                      "x2": 1.0,
+                      "y2": 3.9,
+                      "x3": 1.0,
+                      "y3": 5.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 1.0,
+                      "y": 17.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 1.0,
+                      "y1": 18.1,
+                      "x2": 1.9,
+                      "y2": 19.0,
+                      "x3": 3.0,
+                      "y3": 19.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 8.0,
+                      "y": 19.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 8.0,
+                      "y": 21.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 16.0,
+                      "y": 21.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 16.0,
+                      "y": 19.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 21.0,
+                      "y": 19.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 22.1,
+                      "y1": 19.0,
+                      "x2": 22.99,
+                      "y2": 18.1,
+                      "x3": 22.99,
+                      "y3": 17.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 23.0,
+                      "y": 5.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 23.0,
+                      "y1": 3.9,
+                      "x2": 22.1,
+                      "y2": 3.0,
+                      "x3": 21.0,
+                      "y3": 3.0
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 21.0,
+                      "y": 17.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 3.0,
+                      "y": 17.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 3.0,
+                      "y": 5.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 21.0,
+                      "y": 5.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 21.0,
+                      "y": 17.0
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "alert": {
+                  "__rc_ha_icon_alert": [
+                    {
+                      "type": "moveTo",
+                      "x": 12.0,
+                      "y": 22.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 13.1,
+                      "y1": 22.0,
+                      "x2": 14.0,
+                      "y2": 21.1,
+                      "x3": 14.0,
+                      "y3": 20.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 10.0,
+                      "y": 20.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 10.0,
+                      "y1": 21.1,
+                      "x2": 10.89,
+                      "y2": 22.0,
+                      "x3": 12.0,
+                      "y3": 22.0
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 18.0,
+                      "y": 16.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 18.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 18.0,
+                      "y1": 7.9300003,
+                      "x2": 16.36,
+                      "y2": 5.36,
+                      "x3": 13.5,
+                      "y3": 4.68
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.5,
+                      "y": 4.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 13.5,
+                      "y1": 3.17,
+                      "x2": 12.83,
+                      "y2": 2.5,
+                      "x3": 12.0,
+                      "y3": 2.5
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 11.17,
+                      "y1": 2.5,
+                      "x2": 10.5,
+                      "y2": 3.17,
+                      "x3": 10.5,
+                      "y3": 4.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 10.5,
+                      "y": 4.68
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 7.63,
+                      "y1": 5.36,
+                      "x2": 6.0,
+                      "y2": 7.92,
+                      "x3": 6.0,
+                      "y3": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 6.0,
+                      "y": 16.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 4.0,
+                      "y": 18.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 4.0,
+                      "y": 19.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 20.0,
+                      "y": 19.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 20.0,
+                      "y": 18.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 18.0,
+                      "y": 16.0
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "minus": {
+                  "__rc_ha_icon_minus": [
+                    {
+                      "type": "moveTo",
+                      "x": 19.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 5.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 5.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 19.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 19.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "plus": {
+                  "__rc_ha_icon_plus": [
+                    {
+                      "type": "moveTo",
+                      "x": 19.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 19.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 11.0,
+                      "y": 19.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 11.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 5.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 5.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 11.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 11.0,
+                      "y": 5.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 5.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 19.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 19.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                }
+              },
+              "else": {
+                "__rc_ha_icon_home": [
+                  {
+                    "type": "moveTo",
+                    "x": 10.0,
+                    "y": 20.0
+                  },
+                  {
+                    "type": "lineTo",
+                    "x": 10.0,
+                    "y": 14.0
+                  },
+                  {
+                    "type": "lineTo",
+                    "x": 14.0,
+                    "y": 14.0
+                  },
+                  {
+                    "type": "lineTo",
+                    "x": 14.0,
+                    "y": 20.0
+                  },
+                  {
+                    "type": "lineTo",
+                    "x": 19.0,
+                    "y": 20.0
+                  },
+                  {
+                    "type": "lineTo",
+                    "x": 19.0,
+                    "y": 12.0
+                  },
+                  {
+                    "type": "lineTo",
+                    "x": 22.0,
+                    "y": 12.0
+                  },
+                  {
+                    "type": "lineTo",
+                    "x": 12.0,
+                    "y": 3.0
+                  },
+                  {
+                    "type": "lineTo",
+                    "x": 2.0,
+                    "y": 12.0
+                  },
+                  {
+                    "type": "lineTo",
+                    "x": 5.0,
+                    "y": 12.0
+                  },
+                  {
+                    "type": "lineTo",
+                    "x": 5.0,
+                    "y": 20.0
+                  },
+                  {
+                    "type": "close"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "type": "colorTween",
+            "name": "{{local:toggle}}",
+            "from": {
+              "$color": "inactiveColor",
+              "as": "reference",
+              "default": "@colors.{{color:haInactive}}"
+            },
+            "to": {
+              "$color": "activeColor",
+              "as": "reference",
+              "default": "@colors.{{color:haActive}}"
+            },
+            "fraction": {
+              "$switch": "toggleable",
+              "default": "false",
+              "cases": {
+                "true": {
+                  "$fraction": "isOn",
+                  "default": 0
+                },
+                "false": 1
+              }
+            }
+          },
+          {
+            "type": "colorTween",
+            "name": "{{local:accent}}",
+            "from": "@colors.{{color:unavailable}}",
+            "to": "@colors.{{local:toggle}}",
+            "fraction": {
+              "$fraction": "isAvailable",
+              "default": 1
+            }
+          },
+          {
+            "type": "colorTween",
+            "name": "{{local:ink}}",
+            "from": "@colors.{{color:onSurfaceDim}}",
+            "to": "@colors.{{color:onSurface}}",
+            "fraction": {
+              "$fraction": "isAvailable",
+              "default": 1
+            }
+          }
+        ],
+        "body": {
+          "type": "box",
+          "horizontalAlignment": "center",
+          "verticalAlignment": "center",
+          "modifiers": [
+            {
+              "$modifiers": "authored"
+            },
+            {
+              "$event": "click"
+            },
+            {
+              "clip": {
+                "type": "roundedRect",
+                "radius": {
+                  "$dp": 12
+                }
+              }
+            },
+            {
+              "background": "@colors.{{color:outlineVariant}}"
+            },
+            {
+              "padding": {
+                "start": {
+                  "$dp": 1
+                },
+                "top": {
+                  "$dp": 1
+                },
+                "end": {
+                  "$dp": 1
+                },
+                "bottom": {
+                  "$dp": 1
+                }
+              }
+            },
+            {
+              "clip": {
+                "type": "roundedRect",
+                "radius": {
+                  "$dp": 11
+                }
+              }
+            },
+            {
+              "background": "@colors.{{color:surfaceContainerHigh}}"
+            },
+            {
+              "padding": {
+                "start": {
+                  "$dp": 11
+                },
+                "top": {
+                  "$dp": 7
+                },
+                "end": {
+                  "$dp": 11
+                },
+                "bottom": {
+                  "$dp": 7
+                }
+              }
+            }
+          ],
+          "children": [
+            {
+              "type": "column",
+              "horizontalAlignment": "center",
+              "verticalAlignment": "top",
+              "children": [
+                {
+                  "type": "box",
+                  "horizontalAlignment": "center",
+                  "verticalAlignment": "center",
+                  "modifiers": [
+                    {
+                      "width": {
+                        "$dp": 48
+                      }
+                    },
+                    {
+                      "height": {
+                        "$dp": 48
+                      }
+                    }
+                  ],
+                  "children": [
+                    {
+                      "type": "canvas",
+                      "modifiers": [
+                        {
+                          "fillMaxSize": 1.0
+                        }
+                      ],
+                      "commands": [
+                        {
+                          "paint": {
+                            "ops": [
+                              {
+                                "color": "@colors.{{local:accent}}"
+                              },
+                              {
+                                "alpha": 0.2
+                              },
+                              {
+                                "style": "fill"
+                              },
+                              {
+                                "strokeWidth": 0
+                              },
+                              {
+                                "strokeCap": "butt"
+                              },
+                              {
+                                "strokeJoin": "miter"
+                              },
+                              {
+                                "shader": 0
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "drawRoundRect": {
+                            "left": 0,
+                            "top": 0,
+                            "right": "componentWidth()",
+                            "bottom": "componentHeight()",
+                            "rx": "min(componentWidth(), componentHeight()) / 2.0",
+                            "ry": "min(componentWidth(), componentHeight()) / 2.0"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "box",
+                      "horizontalAlignment": "start",
+                      "verticalAlignment": "top",
+                      "modifiers": [
+                        {
+                          "width": {
+                            "$dp": 28
+                          }
+                        },
+                        {
+                          "height": {
+                            "$dp": 28
+                          }
+                        }
+                      ],
+                      "children": [
+                        {
+                          "type": "canvas",
+                          "modifiers": [
+                            {
+                              "fillMaxSize": 1.0
+                            }
+                          ],
+                          "commands": [
+                            {
+                              "save": {
+                                "commands": [
+                                  {
+                                    "scale": {
+                                      "sx": "componentWidth() / 24.0",
+                                      "sy": "componentHeight() / 24.0"
+                                    }
+                                  },
+                                  {
+                                    "paint": {
+                                      "ops": [
+                                        {
+                                          "color": "@colors.{{local:accent}}"
+                                        },
+                                        {
+                                          "style": "fill"
+                                        },
+                                        {
+                                          "strokeWidth": 0
+                                        },
+                                        {
+                                          "strokeCap": "butt"
+                                        },
+                                        {
+                                          "strokeJoin": "miter"
+                                        },
+                                        {
+                                          "shader": 0
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  {
+                                    "drawPath": {
+                                      "path": {
+                                        "$switch": "icon",
+                                        "default": "light",
+                                        "cases": {
+                                          "home": "@paths.__rc_ha_icon_home",
+                                          "light": "@paths.__rc_ha_icon_light",
+                                          "switch": "@paths.__rc_ha_icon_switch",
+                                          "climate": "@paths.__rc_ha_icon_climate",
+                                          "sensor": "@paths.__rc_ha_icon_sensor",
+                                          "fan": "@paths.__rc_ha_icon_fan",
+                                          "lock": "@paths.__rc_ha_icon_lock",
+                                          "door": "@paths.__rc_ha_icon_door",
+                                          "power": "@paths.__rc_ha_icon_power",
+                                          "water": "@paths.__rc_ha_icon_water",
+                                          "media": "@paths.__rc_ha_icon_media",
+                                          "alert": "@paths.__rc_ha_icon_alert",
+                                          "minus": "@paths.__rc_ha_icon_minus",
+                                          "plus": "@paths.__rc_ha_icon_plus"
+                                        },
+                                        "else": "@paths.__rc_ha_icon_home"
+                                      }
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "$switch": "showName",
+                  "default": "true",
+                  "cases": {
+                    "true": {
+                      "type": "box",
+                      "horizontalAlignment": "start",
+                      "verticalAlignment": "top",
+                      "modifiers": [
+                        {
+                          "padding": {
+                            "start": 0,
+                            "top": {
+                              "$dp": 6
+                            },
+                            "end": 0,
+                            "bottom": 0
+                          }
+                        }
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "value": {
+                            "$text": "name"
+                          },
+                          "fontSize": {
+                            "$dp": 15
+                          },
+                          "fontWeight": 500,
+                          "color": "@colors.{{local:ink}}",
+                          "maxLines": 1,
+                          "overflow": "ellipsis"
+                        }
+                      ]
+                    },
+                    "false": null
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "ha-cards/icon": {
+        "component": "ee.schimke.ha.cards.HaCardIcon",
+        "gaps": [
+          "The glyph is drawn in the tint itself, where RemoteBasicIcon draws it black under a SRC_IN colour filter of the tint: the same pixels for an opaque tint.",
+          "The glyphs are path resources of HaCardIcons' own points, named by key (`__rc_ha_icon_<key>`), not SVG path data: the stock parser pads an SVG `drawPath` with trailing zeros, which the player's strict decoder refuses.",
+          "The icon's content description (its key) is not written."
+        ],
+        "properties": {
+          "icon": "string",
+          "color": "color",
+          "sizeDp": "float"
+        },
+        "declare": [
+          {
+            "type": "resources",
+            "paths": {
+              "$switch": "icon",
+              "default": "light",
+              "cases": {
+                "home": {
+                  "__rc_ha_icon_home": [
+                    {
+                      "type": "moveTo",
+                      "x": 10.0,
+                      "y": 20.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 10.0,
+                      "y": 14.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 14.0,
+                      "y": 14.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 14.0,
+                      "y": 20.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 19.0,
+                      "y": 20.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 19.0,
+                      "y": 12.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 22.0,
+                      "y": 12.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 12.0,
+                      "y": 3.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 2.0,
+                      "y": 12.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 5.0,
+                      "y": 12.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 5.0,
+                      "y": 20.0
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "light": {
+                  "__rc_ha_icon_light": [
+                    {
+                      "type": "moveTo",
+                      "x": 9.0,
+                      "y": 21.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 9.0,
+                      "y1": 21.5,
+                      "x2": 9.4,
+                      "y2": 22.0,
+                      "x3": 10.0,
+                      "y3": 22.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 14.0,
+                      "y": 22.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 14.6,
+                      "y1": 22.0,
+                      "x2": 15.0,
+                      "y2": 21.5,
+                      "x3": 15.0,
+                      "y3": 21.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 15.0,
+                      "y": 20.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 9.0,
+                      "y": 20.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 9.0,
+                      "y": 21.0
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 12.0,
+                      "y": 2.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 8.1,
+                      "y1": 2.0,
+                      "x2": 5.0,
+                      "y2": 5.1,
+                      "x3": 5.0,
+                      "y3": 9.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 5.0,
+                      "y1": 11.4,
+                      "x2": 6.2,
+                      "y2": 13.5,
+                      "x3": 8.0,
+                      "y3": 14.7
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 8.0,
+                      "y": 17.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 8.0,
+                      "y1": 17.5,
+                      "x2": 8.4,
+                      "y2": 18.0,
+                      "x3": 9.0,
+                      "y3": 18.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 15.0,
+                      "y": 18.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 15.6,
+                      "y1": 18.0,
+                      "x2": 16.0,
+                      "y2": 17.5,
+                      "x3": 16.0,
+                      "y3": 17.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 16.0,
+                      "y": 14.7
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 17.8,
+                      "y1": 13.4,
+                      "x2": 19.0,
+                      "y2": 11.299999,
+                      "x3": 19.0,
+                      "y3": 9.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 19.0,
+                      "y1": 5.1,
+                      "x2": 15.9,
+                      "y2": 2.0,
+                      "x3": 12.0,
+                      "y3": 2.0
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "switch": {
+                  "__rc_ha_icon_switch": [
+                    {
+                      "type": "moveTo",
+                      "x": 13.0,
+                      "y": 3.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 11.0,
+                      "y": 3.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 11.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 3.0
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 17.83,
+                      "y": 5.17
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 16.41,
+                      "y": 6.59
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 17.99,
+                      "y1": 7.86,
+                      "x2": 19.0,
+                      "y2": 9.81,
+                      "x3": 19.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 19.0,
+                      "y1": 15.87,
+                      "x2": 15.87,
+                      "y2": 19.0,
+                      "x3": 12.0,
+                      "y3": 19.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 8.13,
+                      "y1": 19.0,
+                      "x2": 5.0,
+                      "y2": 15.87,
+                      "x3": 5.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 5.0,
+                      "y1": 9.809999,
+                      "x2": 6.01,
+                      "y2": 7.86,
+                      "x3": 7.58,
+                      "y3": 6.58
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 6.17,
+                      "y": 5.17
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 4.23,
+                      "y1": 6.82,
+                      "x2": 3.0,
+                      "y2": 9.26,
+                      "x3": 3.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 3.0,
+                      "y1": 16.97,
+                      "x2": 7.03,
+                      "y2": 21.0,
+                      "x3": 12.0,
+                      "y3": 21.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 16.97,
+                      "y1": 21.0,
+                      "x2": 21.0,
+                      "y2": 16.97,
+                      "x3": 21.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 21.0,
+                      "y1": 9.26,
+                      "x2": 19.77,
+                      "y2": 6.82,
+                      "x3": 17.83,
+                      "y3": 5.17
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "climate": {
+                  "__rc_ha_icon_climate": [
+                    {
+                      "type": "moveTo",
+                      "x": 15.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 15.0,
+                      "y": 5.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 15.0,
+                      "y1": 3.3400002,
+                      "x2": 13.66,
+                      "y2": 2.0,
+                      "x3": 12.0,
+                      "y3": 2.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 10.34,
+                      "y1": 2.0,
+                      "x2": 9.0,
+                      "y2": 3.34,
+                      "x3": 9.0,
+                      "y3": 5.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 9.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 7.79,
+                      "y1": 13.91,
+                      "x2": 7.0,
+                      "y2": 15.37,
+                      "x3": 7.0,
+                      "y3": 17.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 7.0,
+                      "y1": 19.76,
+                      "x2": 9.24,
+                      "y2": 22.0,
+                      "x3": 12.0,
+                      "y3": 22.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 14.76,
+                      "y1": 22.0,
+                      "x2": 17.0,
+                      "y2": 19.76,
+                      "x3": 17.0,
+                      "y3": 17.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 17.0,
+                      "y1": 15.37,
+                      "x2": 16.21,
+                      "y2": 13.91,
+                      "x3": 15.0,
+                      "y3": 13.0
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 11.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 11.0,
+                      "y": 5.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 11.0,
+                      "y1": 4.45,
+                      "x2": 11.45,
+                      "y2": 4.0,
+                      "x3": 12.0,
+                      "y3": 4.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 12.55,
+                      "y1": 4.0,
+                      "x2": 13.0,
+                      "y2": 4.45,
+                      "x3": 13.0,
+                      "y3": 5.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 6.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 12.0,
+                      "y": 6.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 12.0,
+                      "y": 7.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 7.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 8.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 9.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 12.0,
+                      "y": 9.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 12.0,
+                      "y": 10.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 10.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 11.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "sensor": {
+                  "__rc_ha_icon_sensor": [
+                    {
+                      "type": "moveTo",
+                      "x": 7.76,
+                      "y": 16.24
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 6.67,
+                      "y1": 15.16,
+                      "x2": 6.0,
+                      "y2": 13.66,
+                      "x3": 6.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 6.0,
+                      "y1": 10.34,
+                      "x2": 6.67,
+                      "y2": 8.84,
+                      "x3": 7.76,
+                      "y3": 7.76
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 9.18,
+                      "y": 9.18
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 8.45,
+                      "y1": 9.9,
+                      "x2": 8.0,
+                      "y2": 10.9,
+                      "x3": 8.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 8.0,
+                      "y1": 13.1,
+                      "x2": 8.45,
+                      "y2": 14.1,
+                      "x3": 9.17,
+                      "y3": 14.83
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 7.76,
+                      "y": 16.24
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 16.24,
+                      "y": 16.24
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 17.33,
+                      "y1": 15.16,
+                      "x2": 18.0,
+                      "y2": 13.66,
+                      "x3": 18.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 18.0,
+                      "y1": 10.34,
+                      "x2": 17.33,
+                      "y2": 8.84,
+                      "x3": 16.24,
+                      "y3": 7.76
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 14.82,
+                      "y": 9.18
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 15.55,
+                      "y1": 9.9,
+                      "x2": 16.0,
+                      "y2": 10.9,
+                      "x3": 16.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 16.0,
+                      "y1": 13.1,
+                      "x2": 15.55,
+                      "y2": 14.1,
+                      "x3": 14.83,
+                      "y3": 14.83
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 16.24,
+                      "y": 16.24
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 12.0,
+                      "y": 10.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 10.9,
+                      "y1": 10.0,
+                      "x2": 10.0,
+                      "y2": 10.9,
+                      "x3": 10.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 10.0,
+                      "y1": 13.1,
+                      "x2": 10.9,
+                      "y2": 14.0,
+                      "x3": 12.0,
+                      "y3": 14.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 13.1,
+                      "y1": 14.0,
+                      "x2": 14.0,
+                      "y2": 13.1,
+                      "x3": 14.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 14.0,
+                      "y1": 10.9,
+                      "x2": 13.1,
+                      "y2": 10.0,
+                      "x3": 12.0,
+                      "y3": 10.0
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 20.0,
+                      "y": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 20.0,
+                      "y1": 14.21,
+                      "x2": 19.1,
+                      "y2": 16.21,
+                      "x3": 17.65,
+                      "y3": 17.65
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 19.07,
+                      "y": 19.07
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 20.88,
+                      "y1": 17.26,
+                      "x2": 22.0,
+                      "y2": 14.76,
+                      "x3": 22.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 22.0,
+                      "y1": 9.24,
+                      "x2": 20.88,
+                      "y2": 6.74,
+                      "x3": 19.07,
+                      "y3": 4.93
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 17.65,
+                      "y": 6.35
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 19.1,
+                      "y1": 7.79,
+                      "x2": 20.0,
+                      "y2": 9.79,
+                      "x3": 20.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 6.35,
+                      "y": 6.35
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 4.93,
+                      "y": 4.93
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 3.12,
+                      "y1": 6.74,
+                      "x2": 2.0,
+                      "y2": 9.24,
+                      "x3": 2.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 2.0,
+                      "y1": 14.76,
+                      "x2": 3.12,
+                      "y2": 17.26,
+                      "x3": 4.9300003,
+                      "y3": 19.07
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 6.3500004,
+                      "y": 17.65
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 4.9,
+                      "y1": 16.21,
+                      "x2": 4.0,
+                      "y2": 14.21,
+                      "x3": 4.0,
+                      "y3": 12.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 4.0,
+                      "y1": 9.79,
+                      "x2": 4.9,
+                      "y2": 7.79,
+                      "x3": 6.35,
+                      "y3": 6.35
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "fan": {
+                  "__rc_ha_icon_fan": [
+                    {
+                      "type": "moveTo",
+                      "x": 14.5,
+                      "y": 17.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 14.5,
+                      "y1": 18.65,
+                      "x2": 13.15,
+                      "y2": 20.0,
+                      "x3": 11.5,
+                      "y3": 20.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 9.85,
+                      "y1": 20.0,
+                      "x2": 8.5,
+                      "y2": 18.65,
+                      "x3": 8.5,
+                      "y3": 17.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 10.5,
+                      "y": 17.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 10.5,
+                      "y1": 17.55,
+                      "x2": 10.95,
+                      "y2": 18.0,
+                      "x3": 11.5,
+                      "y3": 18.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 12.05,
+                      "y1": 18.0,
+                      "x2": 12.5,
+                      "y2": 17.55,
+                      "x3": 12.5,
+                      "y3": 17.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 12.5,
+                      "y1": 16.45,
+                      "x2": 12.05,
+                      "y2": 16.0,
+                      "x3": 11.5,
+                      "y3": 16.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 2.0,
+                      "y": 16.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 2.0,
+                      "y": 14.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 11.5,
+                      "y": 14.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 13.15,
+                      "y1": 14.0,
+                      "x2": 14.5,
+                      "y2": 15.35,
+                      "x3": 14.5,
+                      "y3": 17.0
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 19.0,
+                      "y": 6.5
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 19.0,
+                      "y1": 4.57,
+                      "x2": 17.43,
+                      "y2": 3.0,
+                      "x3": 15.5,
+                      "y3": 3.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 13.57,
+                      "y1": 3.0,
+                      "x2": 12.0,
+                      "y2": 4.57,
+                      "x3": 12.0,
+                      "y3": 6.5
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 14.0,
+                      "y": 6.5
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 14.0,
+                      "y1": 5.67,
+                      "x2": 14.67,
+                      "y2": 5.0,
+                      "x3": 15.5,
+                      "y3": 5.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 16.33,
+                      "y1": 5.0,
+                      "x2": 17.0,
+                      "y2": 5.67,
+                      "x3": 17.0,
+                      "y3": 6.5
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 17.0,
+                      "y1": 7.33,
+                      "x2": 16.33,
+                      "y2": 8.0,
+                      "x3": 15.5,
+                      "y3": 8.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 2.0,
+                      "y": 8.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 2.0,
+                      "y": 10.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 15.5,
+                      "y": 10.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 17.43,
+                      "y1": 10.0,
+                      "x2": 19.0,
+                      "y2": 8.43,
+                      "x3": 19.0,
+                      "y3": 6.5
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 18.5,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 2.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 2.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 18.5,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 19.33,
+                      "y1": 13.0,
+                      "x2": 20.0,
+                      "y2": 13.67,
+                      "x3": 20.0,
+                      "y3": 14.5
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 20.0,
+                      "y1": 15.33,
+                      "x2": 19.33,
+                      "y2": 16.0,
+                      "x3": 18.5,
+                      "y3": 16.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 18.5,
+                      "y": 18.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 20.43,
+                      "y1": 18.0,
+                      "x2": 22.0,
+                      "y2": 16.43,
+                      "x3": 22.0,
+                      "y3": 14.5
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 22.0,
+                      "y1": 12.57,
+                      "x2": 20.43,
+                      "y2": 11.0,
+                      "x3": 18.5,
+                      "y3": 11.0
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "lock": {
+                  "__rc_ha_icon_lock": [
+                    {
+                      "type": "moveTo",
+                      "x": 18.0,
+                      "y": 8.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 17.0,
+                      "y": 8.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 17.0,
+                      "y": 6.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 17.0,
+                      "y1": 3.24,
+                      "x2": 14.76,
+                      "y2": 1.0,
+                      "x3": 12.0,
+                      "y3": 1.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 9.24,
+                      "y1": 1.0,
+                      "x2": 7.0,
+                      "y2": 3.24,
+                      "x3": 7.0,
+                      "y3": 6.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 7.0,
+                      "y": 8.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 6.0,
+                      "y": 8.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 4.9,
+                      "y1": 8.0,
+                      "x2": 4.0,
+                      "y2": 8.9,
+                      "x3": 4.0,
+                      "y3": 10.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 4.0,
+                      "y": 20.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 4.0,
+                      "y1": 21.1,
+                      "x2": 4.9,
+                      "y2": 22.0,
+                      "x3": 6.0,
+                      "y3": 22.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 18.0,
+                      "y": 22.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 19.1,
+                      "y1": 22.0,
+                      "x2": 20.0,
+                      "y2": 21.1,
+                      "x3": 20.0,
+                      "y3": 20.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 20.0,
+                      "y": 10.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 20.0,
+                      "y1": 8.9,
+                      "x2": 19.1,
+                      "y2": 8.0,
+                      "x3": 18.0,
+                      "y3": 8.0
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 12.0,
+                      "y": 17.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 10.9,
+                      "y1": 17.0,
+                      "x2": 10.0,
+                      "y2": 16.1,
+                      "x3": 10.0,
+                      "y3": 15.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 10.0,
+                      "y1": 13.9,
+                      "x2": 10.9,
+                      "y2": 13.0,
+                      "x3": 12.0,
+                      "y3": 13.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 13.1,
+                      "y1": 13.0,
+                      "x2": 14.0,
+                      "y2": 13.9,
+                      "x3": 14.0,
+                      "y3": 15.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 14.0,
+                      "y1": 16.1,
+                      "x2": 13.1,
+                      "y2": 17.0,
+                      "x3": 12.0,
+                      "y3": 17.0
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 15.1,
+                      "y": 8.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 8.9,
+                      "y": 8.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 8.9,
+                      "y": 6.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 8.9,
+                      "y1": 4.29,
+                      "x2": 10.29,
+                      "y2": 2.9,
+                      "x3": 12.0,
+                      "y3": 2.9
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 13.71,
+                      "y1": 2.9,
+                      "x2": 15.1,
+                      "y2": 4.29,
+                      "x3": 15.1,
+                      "y3": 6.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 15.1,
+                      "y": 8.0
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "door": {
+                  "__rc_ha_icon_door": [
+                    {
+                      "type": "moveTo",
+                      "x": 14.0,
+                      "y": 6.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 14.0,
+                      "y": 21.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 3.0,
+                      "y": 21.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 3.0,
+                      "y": 19.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 5.0,
+                      "y": 19.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 5.0,
+                      "y": 3.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 14.0,
+                      "y": 3.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 14.0,
+                      "y": 4.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 19.0,
+                      "y": 4.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 19.0,
+                      "y": 19.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 21.0,
+                      "y": 19.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 21.0,
+                      "y": 21.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 17.0,
+                      "y": 21.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 17.0,
+                      "y": 6.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 14.0,
+                      "y": 6.0
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 10.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 10.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 12.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 12.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 10.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "power": {
+                  "__rc_ha_icon_power": [
+                    {
+                      "type": "moveTo",
+                      "x": 11.0,
+                      "y": 21.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 10.0,
+                      "y": 21.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 11.0,
+                      "y": 14.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 7.5,
+                      "y": 14.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 6.92,
+                      "y1": 14.0,
+                      "x2": 6.93,
+                      "y2": 13.68,
+                      "x3": 7.12,
+                      "y3": 13.34
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 7.31,
+                      "y1": 13.0,
+                      "x2": 7.17,
+                      "y2": 13.26,
+                      "x3": 7.19,
+                      "y3": 13.22
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 8.48,
+                      "y1": 10.94,
+                      "x2": 10.42,
+                      "y2": 7.54,
+                      "x3": 13.0,
+                      "y3": 3.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 14.0,
+                      "y": 3.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 10.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 16.5,
+                      "y": 10.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 16.99,
+                      "y1": 10.0,
+                      "x2": 17.06,
+                      "y2": 10.33,
+                      "x3": 16.97,
+                      "y3": 10.51
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 16.9,
+                      "y": 10.66
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 12.96,
+                      "y1": 17.55,
+                      "x2": 11.0,
+                      "y2": 21.0,
+                      "x3": 11.0,
+                      "y3": 21.0
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "water": {
+                  "__rc_ha_icon_water": [
+                    {
+                      "type": "moveTo",
+                      "x": 12.0,
+                      "y": 2.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 6.67,
+                      "y1": 6.55,
+                      "x2": 4.0,
+                      "y2": 10.48,
+                      "x3": 4.0,
+                      "y3": 13.8
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 4.0,
+                      "y1": 18.78,
+                      "x2": 7.8,
+                      "y2": 22.0,
+                      "x3": 12.0,
+                      "y3": 22.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 16.2,
+                      "y1": 22.0,
+                      "x2": 20.0,
+                      "y2": 18.78,
+                      "x3": 20.0,
+                      "y3": 13.8
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 20.0,
+                      "y1": 10.48,
+                      "x2": 17.33,
+                      "y2": 6.55,
+                      "x3": 12.0,
+                      "y3": 2.0
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 7.83,
+                      "y": 14.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 8.2,
+                      "y1": 14.0,
+                      "x2": 8.5,
+                      "y2": 14.26,
+                      "x3": 8.57,
+                      "y3": 14.62
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 8.98,
+                      "y1": 16.84,
+                      "x2": 10.849999,
+                      "y2": 17.6,
+                      "x3": 12.21,
+                      "y3": 17.49
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 12.64,
+                      "y1": 17.47,
+                      "x2": 13.0,
+                      "y2": 17.81,
+                      "x3": 13.0,
+                      "y3": 18.24
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 13.0,
+                      "y1": 18.64,
+                      "x2": 12.68,
+                      "y2": 18.97,
+                      "x3": 12.28,
+                      "y3": 18.99
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 10.15,
+                      "y1": 19.119999,
+                      "x2": 7.66,
+                      "y2": 17.9,
+                      "x3": 7.0899997,
+                      "y3": 14.87
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 7.01,
+                      "y1": 14.42,
+                      "x2": 7.37,
+                      "y2": 14.0,
+                      "x3": 7.83,
+                      "y3": 14.0
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "media": {
+                  "__rc_ha_icon_media": [
+                    {
+                      "type": "moveTo",
+                      "x": 21.0,
+                      "y": 3.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 3.0,
+                      "y": 3.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 1.9,
+                      "y1": 3.0,
+                      "x2": 1.0,
+                      "y2": 3.9,
+                      "x3": 1.0,
+                      "y3": 5.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 1.0,
+                      "y": 17.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 1.0,
+                      "y1": 18.1,
+                      "x2": 1.9,
+                      "y2": 19.0,
+                      "x3": 3.0,
+                      "y3": 19.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 8.0,
+                      "y": 19.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 8.0,
+                      "y": 21.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 16.0,
+                      "y": 21.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 16.0,
+                      "y": 19.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 21.0,
+                      "y": 19.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 22.1,
+                      "y1": 19.0,
+                      "x2": 22.99,
+                      "y2": 18.1,
+                      "x3": 22.99,
+                      "y3": 17.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 23.0,
+                      "y": 5.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 23.0,
+                      "y1": 3.9,
+                      "x2": 22.1,
+                      "y2": 3.0,
+                      "x3": 21.0,
+                      "y3": 3.0
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 21.0,
+                      "y": 17.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 3.0,
+                      "y": 17.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 3.0,
+                      "y": 5.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 21.0,
+                      "y": 5.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 21.0,
+                      "y": 17.0
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "alert": {
+                  "__rc_ha_icon_alert": [
+                    {
+                      "type": "moveTo",
+                      "x": 12.0,
+                      "y": 22.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 13.1,
+                      "y1": 22.0,
+                      "x2": 14.0,
+                      "y2": 21.1,
+                      "x3": 14.0,
+                      "y3": 20.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 10.0,
+                      "y": 20.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 10.0,
+                      "y1": 21.1,
+                      "x2": 10.89,
+                      "y2": 22.0,
+                      "x3": 12.0,
+                      "y3": 22.0
+                    },
+                    {
+                      "type": "close"
+                    },
+                    {
+                      "type": "moveTo",
+                      "x": 18.0,
+                      "y": 16.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 18.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 18.0,
+                      "y1": 7.9300003,
+                      "x2": 16.36,
+                      "y2": 5.36,
+                      "x3": 13.5,
+                      "y3": 4.68
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.5,
+                      "y": 4.0
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 13.5,
+                      "y1": 3.17,
+                      "x2": 12.83,
+                      "y2": 2.5,
+                      "x3": 12.0,
+                      "y3": 2.5
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 11.17,
+                      "y1": 2.5,
+                      "x2": 10.5,
+                      "y2": 3.17,
+                      "x3": 10.5,
+                      "y3": 4.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 10.5,
+                      "y": 4.68
+                    },
+                    {
+                      "type": "cubicTo",
+                      "x1": 7.63,
+                      "y1": 5.36,
+                      "x2": 6.0,
+                      "y2": 7.92,
+                      "x3": 6.0,
+                      "y3": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 6.0,
+                      "y": 16.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 4.0,
+                      "y": 18.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 4.0,
+                      "y": 19.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 20.0,
+                      "y": 19.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 20.0,
+                      "y": 18.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 18.0,
+                      "y": 16.0
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "minus": {
+                  "__rc_ha_icon_minus": [
+                    {
+                      "type": "moveTo",
+                      "x": 19.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 5.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 5.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 19.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 19.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                },
+                "plus": {
+                  "__rc_ha_icon_plus": [
+                    {
+                      "type": "moveTo",
+                      "x": 19.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 19.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 11.0,
+                      "y": 19.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 11.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 5.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 5.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 11.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 11.0,
+                      "y": 5.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 5.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 13.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 19.0,
+                      "y": 11.0
+                    },
+                    {
+                      "type": "lineTo",
+                      "x": 19.0,
+                      "y": 13.0
+                    },
+                    {
+                      "type": "close"
+                    }
+                  ]
+                }
+              },
+              "else": {
+                "__rc_ha_icon_home": [
+                  {
+                    "type": "moveTo",
+                    "x": 10.0,
+                    "y": 20.0
+                  },
+                  {
+                    "type": "lineTo",
+                    "x": 10.0,
+                    "y": 14.0
+                  },
+                  {
+                    "type": "lineTo",
+                    "x": 14.0,
+                    "y": 14.0
+                  },
+                  {
+                    "type": "lineTo",
+                    "x": 14.0,
+                    "y": 20.0
+                  },
+                  {
+                    "type": "lineTo",
+                    "x": 19.0,
+                    "y": 20.0
+                  },
+                  {
+                    "type": "lineTo",
+                    "x": 19.0,
+                    "y": 12.0
+                  },
+                  {
+                    "type": "lineTo",
+                    "x": 22.0,
+                    "y": 12.0
+                  },
+                  {
+                    "type": "lineTo",
+                    "x": 12.0,
+                    "y": 3.0
+                  },
+                  {
+                    "type": "lineTo",
+                    "x": 2.0,
+                    "y": 12.0
+                  },
+                  {
+                    "type": "lineTo",
+                    "x": 5.0,
+                    "y": 12.0
+                  },
+                  {
+                    "type": "lineTo",
+                    "x": 5.0,
+                    "y": 20.0
+                  },
+                  {
+                    "type": "close"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "body": {
+          "type": "box",
+          "horizontalAlignment": "start",
+          "verticalAlignment": "top",
+          "modifiers": [
+            {
+              "$modifiers": "authored"
+            },
+            {
+              "width": {
+                "$number": "sizeDp",
+                "unit": "dp",
+                "default": {
+                  "$dp": 24
+                }
+              }
+            },
+            {
+              "height": {
+                "$number": "sizeDp",
+                "unit": "dp",
+                "default": {
+                  "$dp": 24
+                }
+              }
+            }
+          ],
+          "children": [
+            {
+              "type": "canvas",
+              "modifiers": [
+                {
+                  "fillMaxSize": 1.0
+                }
+              ],
+              "commands": [
+                {
+                  "save": {
+                    "commands": [
+                      {
+                        "scale": {
+                          "sx": "componentWidth() / 24.0",
+                          "sy": "componentHeight() / 24.0"
+                        }
+                      },
+                      {
+                        "paint": {
+                          "ops": [
+                            {
+                              "color": {
+                                "$color": "color",
+                                "default": "#FFFFC107"
+                              }
+                            },
+                            {
+                              "style": "fill"
+                            },
+                            {
+                              "strokeWidth": 0
+                            },
+                            {
+                              "strokeCap": "butt"
+                            },
+                            {
+                              "strokeJoin": "miter"
+                            },
+                            {
+                              "shader": 0
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "drawPath": {
+                          "path": {
+                            "$switch": "icon",
+                            "default": "light",
+                            "cases": {
+                              "home": "@paths.__rc_ha_icon_home",
+                              "light": "@paths.__rc_ha_icon_light",
+                              "switch": "@paths.__rc_ha_icon_switch",
+                              "climate": "@paths.__rc_ha_icon_climate",
+                              "sensor": "@paths.__rc_ha_icon_sensor",
+                              "fan": "@paths.__rc_ha_icon_fan",
+                              "lock": "@paths.__rc_ha_icon_lock",
+                              "door": "@paths.__rc_ha_icon_door",
+                              "power": "@paths.__rc_ha_icon_power",
+                              "water": "@paths.__rc_ha_icon_water",
+                              "media": "@paths.__rc_ha_icon_media",
+                              "alert": "@paths.__rc_ha_icon_alert",
+                              "minus": "@paths.__rc_ha_icon_minus",
+                              "plus": "@paths.__rc_ha_icon_plus"
+                            },
+                            "else": "@paths.__rc_ha_icon_home"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
       "ha-cards/remote-text": {
         "component": "androidx.wear.compose.remote.material3.RemoteText",
         "gaps": [
-          "fontSize, fontWeight and color are refused: the recipe format reads no number (fontSize is a float), no string as a choice (fontWeight is a string, and $switch reads only enum literals) and no colour property. Every ha-cards design sets fontSize, so until the format can read them this recipe lowers only a text that keeps RemoteText's defaults.",
-          "maxLines reads an integer literal only: a design that holds it as a float (1.0) is refused.",
-          "Captured outside RemoteMaterialTheme, as the Remote Kotlin export writes a design that reads no theme token: RemoteText's own default style, 12 sp at weight 400 in white."
+          "Captured outside RemoteMaterialTheme, as the Remote Kotlin export writes a design that reads no theme token: an unset fontSize, fontWeight and color are RemoteText's own defaults, 12 sp at weight 400 in white.",
+          "fontSize is written in dp at the document's density: the component's sp also follow the host's font scale."
         ],
         "properties": {
           "text": "string",
+          "fontSize": "float",
+          "fontWeight": "string",
+          "color": "color",
           "maxLines": "int"
         },
         "body": {
@@ -3577,10 +7998,25 @@
             "$text": "text"
           },
           "fontSize": {
-            "$dp": 12
+            "$number": "fontSize",
+            "unit": "dp",
+            "default": {
+              "$dp": 12
+            }
           },
-          "fontWeight": 400,
-          "color": "#FFFFFFFF",
+          "fontWeight": {
+            "$switch": "fontWeight",
+            "default": "normal",
+            "cases": {
+              "normal": 400,
+              "medium": 500,
+              "bold": 700
+            }
+          },
+          "color": {
+            "$color": "color",
+            "default": "#FFFFFFFF"
+          },
           "maxLines": {
             "$int": "maxLines"
           },
@@ -3594,23 +8030,37 @@
       "ha-cards/status-chip": {
         "component": "ee.schimke.ha.cards.HaCardStatusChip",
         "gaps": [
-          "entityId is refused: a recipe cannot build the <entityId>.is_on and <entityId>.state names from a property. Bind isOn and status to those states instead; the component's own binding writes the same tween.",
-          "activeColor and inactiveColor are refused: the recipe format has no directive that reads a colour property. The component's defaults, HA amber and grey, are written.",
-          "isOn has no default: the format's $fraction reads a set Boolean only, so an unset isOn is refused where the component reads false.",
-          "The accent is a colour tween on isOn even when isOn is a literal, where the component writes a constant colour: the same pixels."
+          "The accent is a colour tween on isOn even when isOn is a literal, where the component writes a constant colour: the same pixels.",
+          "activeColor and inactiveColor, and the HA defaults, are named colour resources in the recipe's document; the component writes them as unnamed constants."
         ],
         "properties": {
           "status": "string",
-          "isOn": "bool"
+          "isOn": "bool",
+          "entityId": "string",
+          "activeColor": "color",
+          "inactiveColor": "color"
+        },
+        "states": {
+          "isOn": "{{string:entityId}}.is_on",
+          "status": "{{string:entityId}}.state"
         },
         "declare": [
           {
             "type": "colorTween",
             "name": "{{local:accent}}",
-            "from": "@colors.{{color:haInactive}}",
-            "to": "@colors.{{color:haActive}}",
+            "from": {
+              "$color": "inactiveColor",
+              "as": "reference",
+              "default": "@colors.{{color:haInactive}}"
+            },
+            "to": {
+              "$color": "activeColor",
+              "as": "reference",
+              "default": "@colors.{{color:haActive}}"
+            },
             "fraction": {
-              "$fraction": "isOn"
+              "$fraction": "isOn",
+              "default": 0
             }
           }
         ],

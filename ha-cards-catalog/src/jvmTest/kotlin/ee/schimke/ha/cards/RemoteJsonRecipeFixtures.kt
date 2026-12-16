@@ -3,6 +3,8 @@ package ee.schimke.ha.cards
 import ee.schimke.composeai.uibuilder.export.UiBuilderDocument
 import ee.schimke.composeai.uibuilder.export.UiBuilderNode
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -16,7 +18,7 @@ internal const val FIXTURE_HEIGHT_DP = 160
 /** The entity the bound fixtures follow, as `HaCardStatusChip(entityId = …)` binds it. */
 internal const val FIXTURE_ENTITY = "media_player.kitchen"
 
-private fun literal(type: String, value: Any) = buildJsonObject {
+internal fun literal(type: String, value: Any) = buildJsonObject {
   put("type", type)
   when (value) {
     is String -> put("value", value)
@@ -26,7 +28,7 @@ private fun literal(type: String, value: Any) = buildJsonObject {
   }
 }
 
-private fun stateRead(variable: String) = buildJsonObject {
+internal fun stateRead(variable: String) = buildJsonObject {
   put("type", "state")
   put("variable", variable)
 }
@@ -95,7 +97,7 @@ internal fun statusChipFixture(
     ),
   )
 
-/** One `ha-cards/remote-text` with only the properties its recipe reads. */
+/** One `ha-cards/remote-text`, with [maxLines] held as an integer literal. */
 internal fun remoteTextFixture(text: String = "Sonos Era 100", maxLines: Int? = null) =
   document(
     "remote-text",
@@ -109,6 +111,34 @@ internal fun remoteTextFixture(text: String = "Sonos Era 100", maxLines: Int? = 
           put("text", literal("string", text))
           if (maxLines != null) put("maxLines", literal("int", maxLines))
         },
+    ),
+  )
+
+/** A width, height or size modifier as a design writes it. */
+internal fun sized(type: String, vararg dps: Pair<String, Number>): JsonObject = buildJsonObject {
+  put("type", type)
+  for ((key, value) in dps) put(key, value)
+}
+
+/**
+ * One [componentId] node with [properties] (each a literal or a state read) and [modifiers], at the
+ * fixtures' canvas and [density].
+ */
+internal fun componentFixture(
+  componentId: String,
+  vararg properties: Pair<String, JsonElement>,
+  modifiers: List<JsonObject> = emptyList(),
+  density: Int = 1,
+) =
+  document(
+    componentId.substringAfter('/'),
+    density,
+    JsonObject(emptyMap()),
+    UiBuilderNode(
+      "node",
+      componentId,
+      properties = JsonObject(properties.toMap()),
+      modifiers = JsonArray(modifiers),
     ),
   )
 
