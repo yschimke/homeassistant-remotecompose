@@ -20,8 +20,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 /**
  * The icons an `ha-cards` design names by key. A Remote icon is an `ImageVector` captured into the
  * document, which no design value can spell, so the wrappers take one of these keys instead: the
- * `icon` property's allowed values in `ui-builder.policy.json` are exactly [keys], and
- * `HaCardIconsTest` holds the two together.
+ * `icon` property's allowed values in `ui-builder.policy.json` are exactly [keys] (and its Remote
+ * JSON recipes carry each glyph's points, which `RemoteJsonRecipeProofTest` draws against these),
+ * and `HaCardIconsTest` holds the two together.
  *
  * Keys are Home Assistant's own domain vocabulary where one fits (`light`, `switch`, `climate`, …),
  * so a template seeded from a card can pick its icon from the entity's domain.

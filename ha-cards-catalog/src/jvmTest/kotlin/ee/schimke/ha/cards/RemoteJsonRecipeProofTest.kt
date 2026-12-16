@@ -1,0 +1,762 @@
+@file:Suppress("RestrictedApi")
+
+package ee.schimke.ha.cards
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.use
+import ee.schimke.composeai.rccreation.compose.capture.RemoteCreationDisplayInfo
+import ee.schimke.composeai.rccreation.compose.capture.captureCommonRemoteDocument
+import ee.schimke.composeai.rccreation.compose.layout.RemoteComposable
+import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
+import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
+import ee.schimke.composeai.rccreation.compose.modifier.height
+import ee.schimke.composeai.rccreation.compose.modifier.size
+import ee.schimke.composeai.rccreation.compose.state.rc
+import ee.schimke.composeai.rccreation.compose.state.rdp
+import ee.schimke.composeai.rcplayer.compose.RcComposePlayer
+import ee.schimke.composeai.rcplayer.protocol.RcCoreText
+import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
+import ee.schimke.composeai.rcplayer.protocol.RcWireLimits
+import ee.schimke.composeai.rcplayer.runtime.RcNamedValue
+import ee.schimke.composeai.remotecompose.json.RemoteComposeJson
+import ee.schimke.composeai.uibuilder.export.RemoteDocumentJsonExporter
+import ee.schimke.composeai.uibuilder.export.RemoteJsonRecipeBook
+import ee.schimke.composeai.uibuilder.export.UiBuilderDocument
+import java.io.File
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.Color
+import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.Image
+
+/**
+ * This catalog's Remote JSON recipes (`ui-builder.policy.json`'s `remoteJson`), exported by the UI
+ * builder's JSON lane with the book exactly as published and compiled by the released
+ * authoring-JSON compiler, against what the real components write: `HaCardStatusChip` captured
+ * here, and Remote Material 3's `RemoteText` (Android only) from the committed captures in
+ * `docs/evidence/remote-json-recipes/native`. Both are played by the Compose Multiplatform player
+ * and compared pixel by pixel (docs/REMOTE_JSON_RECIPES.md records the numbers).
+ */
+class RemoteJsonRecipeProofTest {
+  private val evidence = File("../docs/evidence/remote-json-recipes")
+
+  /** Where the renders of a run land, for the evidence directory. */
+  private val out = File("build/remote-json-recipes")
+
+  private val recipes: RemoteJsonRecipeBook =
+    RemoteJsonRecipeBook.of(
+      Json.parseToJsonElement(File("ui-builder.policy.json").readText()).jsonObject,
+    )
+
+  private fun export(document: UiBuilderDocument): RemoteDocumentJsonExporter.Result =
+    RemoteDocumentJsonExporter.export(document, recipes)
+
+  private fun compile(document: UiBuilderDocument): ByteArray {
+    val result = export(document)
+    assertTrue(result is RemoteDocumentJsonExporter.Result.Emitted, "$result")
+    return RemoteComposeJson.compile(result.source)
+  }
+
+  /** [content] as the catalog's own component writes it, at the fixtures' canvas and [density]. */
+  private fun capture(
+    density: Int = 1,
+    content: @Composable @RemoteComposable () -> Unit,
+  ): ByteArray = runBlocking {
+    captureCommonRemoteDocument(
+      creationDisplayInfo =
+        RemoteCreationDisplayInfo(
+          FIXTURE_WIDTH_DP * density,
+          FIXTURE_HEIGHT_DP * density,
+          160 * density,
+        ),
+      content = content,
+    )
+  }
+
+  private fun operations(document: ByteArray): List<JsonObject> = buildList {
+    fun walk(value: JsonElement) {
+      when (value) {
+        is JsonObject -> {
+          if ("type" in value) add(value)
+          value.values.forEach(::walk)
+        }
+        is JsonArray -> value.forEach(::walk)
+        else -> Unit
+      }
+    }
+    walk(RemoteComposeJson.dumpToJsonObject(document)["operations"]!!)
+  }
+
+  private fun List<JsonObject>.ofType(type: String) = filter {
+    it["type"]?.jsonPrimitive?.contentOrNull == type
+  }
+
+  /** Each text's size, weight, family, alignment and flags, in document order. */
+  private fun texts(document: ByteArray) =
+    operations(document).ofType("CORE_TEXT").map { text ->
+      listOf("fontSize", "fontWeight", "fontStyle", "fontFamilyId", "textAlign", "flags").map {
+        text[it].toString()
+      }
+    }
+
+  /**
+   * Each text's style properties as the player decodes them: size, weight, colour, line count and
+   * overflow, which the document dump does not all show.
+   */
+  private fun textStyles(document: ByteArray) =
+    RcDocumentCodec.decode(document, RcWireLimits()).operations.filterIsInstance<RcCoreText>().map {
+      it.properties
+    }
+
+  /** Each layout's padding, in document order. */
+  private fun paddings(document: ByteArray) =
+    operations(document).ofType("PaddingModifierOperation").map { padding ->
+      listOf("left", "top", "right", "bottom").map { padding[it].toString() }
+    }
+
+  /** The state names a document declares, without their domain. */
+  private fun names(document: ByteArray) =
+    operations(document).ofType("NamedVariable").map {
+      it["varName"]!!.jsonPrimitive.content.substringAfter(':')
+    }
+
+  private fun play(
+    document: ByteArray,
+    values: Map<String, RcNamedValue> = emptyMap(),
+    density: Int = 1,
+  ): Bitmap {
+    val image =
+      ImageComposeScene(
+          FIXTURE_WIDTH_DP * density,
+          FIXTURE_HEIGHT_DP * density,
+          Density(density.toFloat()),
+        ) {
+          Box(Modifier.width(FIXTURE_WIDTH_DP.dp)) {
+            RcComposePlayer(
+              document,
+              namedValues = mutableStateMapOf<String, RcNamedValue>().apply { putAll(values) },
+            )
+          }
+        }
+        .use { scene ->
+          scene.render()
+          scene.render(2_000_000_000L)
+        }
+    return Bitmap.makeFromImage(image)
+  }
+
+  /** How many pixels differ by more than 8/255 in any channel. */
+  private fun differing(a: Bitmap, b: Bitmap): Int {
+    assertEquals(a.width to a.height, b.width to b.height)
+    var count = 0
+    for (y in 0 until a.height) for (x in 0 until a.width) {
+      val p = a.getColor(x, y)
+      val q = b.getColor(x, y)
+      val channels =
+        listOf(Color::getA, Color::getR, Color::getG, Color::getB).map { abs(it(p) - it(q)) }
+      if (channels.max() > 8) count++
+    }
+    return count
+  }
+
+  /**
+   * Native above, recipe below, on a dark ground, as `build/remote-json-recipes/<name>.png`, beside
+   * both documents (`<name>.native.rc`, `<name>.recipe.rc`).
+   */
+  private fun record(name: String, native: Bitmap, recipe: Bitmap) {
+    val stacked = Bitmap().apply { allocN32Pixels(native.width, native.height * 2) }
+    val canvas = org.jetbrains.skia.Canvas(stacked)
+    // Dark, as a dashboard card's ground: RemoteText's default ink is white.
+    canvas.clear(Color.makeRGB(0x1C, 0x1C, 0x1C))
+    canvas.drawImage(Image.makeFromBitmap(native), 0f, 0f)
+    canvas.drawImage(Image.makeFromBitmap(recipe), 0f, native.height.toFloat())
+    out.mkdirs()
+    File(out, "$name.png")
+      .writeBytes(Image.makeFromBitmap(stacked).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+  }
+
+  private fun assertSamePixels(
+    name: String,
+    native: ByteArray,
+    recipe: ByteArray,
+    values: Map<String, RcNamedValue> = emptyMap(),
+    tolerance: Int = 0,
+    density: Int = 1,
+  ) {
+    val a = play(native, values, density)
+    val b = play(recipe, values, density)
+    record(name, a, b)
+    File(out, "$name.native.rc").writeBytes(native)
+    File(out, "$name.recipe.rc").writeBytes(recipe)
+    val count = differing(a, b)
+    println("$name: $count of ${a.width * a.height} pixels differ")
+    assertTrue(count <= tolerance, "$name: $count pixels differ")
+  }
+
+  // ── ha-cards/status-chip ──────────────────────────────────────────────────────────────────────
+
+  @Test
+  fun `the status chip writes what HaCardStatusChip writes`() {
+    for (on in listOf(true, false)) {
+      val native = capture { HaCardStatusChip("Playing", isOn = on) }
+      val recipe = compile(statusChipFixture("Playing", isOn = on))
+      assertEquals(texts(native), texts(recipe), "isOn = $on")
+      assertEquals(paddings(native), paddings(recipe), "isOn = $on")
+      assertSamePixels("status-chip-${if (on) "on" else "off"}", native, recipe)
+    }
+  }
+
+  @Test
+  fun `a bound status chip follows the states the entity's chip binds`() {
+    val native = capture {
+      HaCardStatusChip("Playing", entityId = FIXTURE_ENTITY, isOn = true)
+    }
+    val recipe = compile(statusChipFixture("Playing", isOn = true, bound = true))
+    val bound = listOf("$FIXTURE_ENTITY.is_on", "$FIXTURE_ENTITY.state")
+    assertEquals(bound, names(native).filter { it in bound }.sorted())
+    assertEquals(bound, names(recipe).filter { it in bound }.sorted())
+    val tweens = { d: ByteArray ->
+      operations(d).ofType("ColorExpression").count {
+        it["mode"]?.jsonPrimitive?.contentOrNull == "TWEEN"
+      }
+    }
+    assertEquals(1, tweens(native))
+    assertEquals(tweens(native), tweens(recipe))
+    for (on in listOf(true, false)) {
+      val values =
+        mapOf(
+          "$FIXTURE_ENTITY.is_on" to RcNamedValue.Integer(if (on) 1 else 0),
+          "$FIXTURE_ENTITY.state" to RcNamedValue.Text(if (on) "Playing" else "Paused"),
+        )
+      assertSamePixels("status-chip-bound-${if (on) "on" else "off"}", native, recipe, values)
+    }
+  }
+
+  @Test
+  fun `the status chip scales with the document's density`() {
+    val native = capture(density = 2) { HaCardStatusChip("Playing", isOn = true) }
+    val recipe = compile(statusChipFixture("Playing", isOn = true, density = 2))
+    assertEquals(paddings(native), paddings(recipe))
+    assertEquals(texts(native), texts(recipe))
+  }
+
+  // ── ha-cards/remote-text ─────────────────────────────────────────────────────────────────────
+
+  /** A Remote Material 3 `RemoteText` capture (Android only) from the evidence directory. */
+  private fun native(name: String) = File(evidence, "native/$name.rc").readBytes()
+
+  @Test
+  fun `the text writes what RemoteText writes`() {
+    for ((name, fixture) in
+      listOf(
+        "text-default" to remoteTextFixture("Sonos Era 100"),
+        "text-maxlines" to remoteTextFixture("Sonos Era 100", maxLines = 1),
+      )) {
+      val native = native(name)
+      val recipe = compile(fixture)
+      assertEquals(texts(native), texts(recipe), name)
+      assertEquals(textStyles(native), textStyles(recipe), name)
+      assertSamePixels(name, native, recipe)
+    }
+  }
+
+  @Test
+  fun `a styled text writes what RemoteText writes`() {
+    for ((name, fixture) in
+      listOf(
+        "text-styled" to
+          componentFixture(
+            "ha-cards/remote-text",
+            "text" to literal("string", "Sonos Era 100"),
+            "color" to literal("string", "#FFF2EFEA"),
+            "fontSize" to literal("float", 18.0),
+            "fontWeight" to literal("string", "bold"),
+            // As the designs hold it: a whole number written as a float.
+            "maxLines" to literal("float", 1.0),
+          ),
+        "text-medium" to
+          componentFixture(
+            "ha-cards/remote-text",
+            "text" to literal("string", "Kitchen"),
+            "fontSize" to literal("float", 13.0),
+            "fontWeight" to literal("string", "medium"),
+          ),
+      )) {
+      val native = native(name)
+      val recipe = compile(fixture)
+      assertEquals(texts(native), texts(recipe), name)
+      assertEquals(textStyles(native), textStyles(recipe), name)
+      assertSamePixels(name, native, recipe)
+    }
+  }
+
+  // ── ha-cards/status-chip, by entity and colour ────────────────────────────────────────────────
+
+  @Test
+  fun `a status chip bound by entityId writes what HaCardStatusChip(entityId) writes`() {
+    val native = capture {
+      HaCardStatusChip(
+        "Playing",
+        entityId = FIXTURE_ENTITY,
+        isOn = true,
+        activeColor = ComposeColor(0xFF34D17A).rc,
+        inactiveColor = ComposeColor(0xFF6B7078).rc,
+      )
+    }
+    val recipe =
+      compile(
+        componentFixture(
+          "ha-cards/status-chip",
+          "status" to literal("string", "Playing"),
+          "isOn" to literal("bool", true),
+          "entityId" to literal("string", FIXTURE_ENTITY),
+          "activeColor" to literal("string", "#FF34D17A"),
+          "inactiveColor" to literal("string", "#FF6B7078"),
+        ),
+      )
+    val bound = listOf("$FIXTURE_ENTITY.is_on", "$FIXTURE_ENTITY.state")
+    assertEquals(bound, names(native).filter { it in bound }.sorted())
+    assertEquals(bound, names(recipe).filter { it in bound }.sorted())
+    assertEquals(texts(native), texts(recipe))
+    assertEquals(paddings(native), paddings(recipe))
+    assertSamePixels("status-chip-entity", native, recipe)
+    for (on in listOf(true, false)) {
+      val values =
+        mapOf(
+          "$FIXTURE_ENTITY.is_on" to RcNamedValue.Integer(if (on) 1 else 0),
+          "$FIXTURE_ENTITY.state" to RcNamedValue.Text(if (on) "Playing" else "Paused"),
+        )
+      assertSamePixels("status-chip-entity-${if (on) "on" else "off"}", native, recipe, values)
+    }
+  }
+
+  @Test
+  fun `a status chip with no isOn is off, as HaCardStatusChip's default`() {
+    val native = capture { HaCardStatusChip("Off") }
+    val recipe =
+      compile(componentFixture("ha-cards/status-chip", "status" to literal("string", "Off")))
+    assertSamePixels("status-chip-default", native, recipe)
+  }
+
+  // ── ha-cards/icon ────────────────────────────────────────────────────────────────────────────
+
+  @Test
+  fun `every icon key draws HaCardIcon's glyph`() {
+    for (key in HaCardIcons.keys + "unknown-key") {
+      val native = capture { HaCardIcon(key, color = ComposeColor(0xFF38BDF8).rc) }
+      val recipe =
+        compile(
+          componentFixture(
+            "ha-cards/icon",
+            "icon" to literal("string", key),
+            "color" to literal("string", "#FF38BDF8"),
+          ),
+        )
+      assertSamePixels("icon-$key", native, recipe)
+    }
+  }
+
+  @Test
+  fun `an icon's size and default tint follow HaCardIcon`() {
+    for ((name, size) in
+      listOf("icon-size-int" to literal("int", 40), "icon-size-float" to literal("float", 40.0))) {
+      val native = capture { HaCardIcon("media", sizeDp = 40) }
+      val recipe =
+        compile(
+          componentFixture("ha-cards/icon", "icon" to literal("string", "media"), "sizeDp" to size),
+        )
+      assertSamePixels(name, native, recipe)
+    }
+    val native = capture(density = 2) { HaCardIcon("light") }
+    val recipe =
+      compile(componentFixture("ha-cards/icon", "icon" to literal("string", "light"), density = 2))
+    assertSamePixels("icon-density-2", native, recipe, density = 2)
+  }
+
+  // ── ha-cards/bar-meter ───────────────────────────────────────────────────────────────────────
+
+  private val barModifiers = listOf(sized("fillMaxWidth"), sized("height", "heightDp" to 8))
+
+  @Test
+  fun `a bar meter draws HaCardBarMeter's track and value`() {
+    val cases =
+      listOf(
+        Triple(
+          "bar-meter",
+          capture {
+            HaCardBarMeter(
+              45f,
+              RemoteModifier.fillMaxWidth().height(8.rdp),
+              color = ComposeColor(0xFF38BDF8).rc,
+            )
+          },
+          componentFixture(
+            "ha-cards/bar-meter",
+            "value" to literal("float", 45.0),
+            "min" to literal("float", 0.0),
+            "max" to literal("float", 100.0),
+            "color" to literal("string", "#FF38BDF8"),
+            modifiers = barModifiers,
+          ),
+        ),
+        Triple(
+          "bar-meter-range",
+          capture {
+            HaCardBarMeter(
+              130f,
+              RemoteModifier.fillMaxWidth().height(8.rdp),
+              min = 100f,
+              max = 160f,
+            )
+          },
+          componentFixture(
+            "ha-cards/bar-meter",
+            "value" to literal("float", 130.0),
+            "min" to literal("float", 100.0),
+            "max" to literal("float", 160.0),
+            modifiers = barModifiers,
+          ),
+        ),
+        Triple(
+          "bar-meter-clamped",
+          capture { HaCardBarMeter(140f, RemoteModifier.fillMaxWidth().height(8.rdp)) },
+          componentFixture(
+            "ha-cards/bar-meter",
+            "value" to literal("float", 140.0),
+            modifiers = barModifiers,
+          ),
+        ),
+        // Equal bounds are "the kind's typical scale" to the component: Generic's 0..100.
+        Triple(
+          "bar-meter-equal-bounds",
+          capture {
+            HaCardBarMeter(50f, RemoteModifier.fillMaxWidth().height(8.rdp), min = 0f, max = 0f)
+          },
+          componentFixture(
+            "ha-cards/bar-meter",
+            "value" to literal("float", 50.0),
+            "min" to literal("float", 0.0),
+            "max" to literal("float", 0.0),
+            modifiers = barModifiers,
+          ),
+        ),
+        Triple(
+          "bar-meter-equal-bounds-nonzero",
+          capture {
+            HaCardBarMeter(30f, RemoteModifier.fillMaxWidth().height(8.rdp), min = 40f, max = 40f)
+          },
+          componentFixture(
+            "ha-cards/bar-meter",
+            "value" to literal("float", 30.0),
+            "min" to literal("float", 40.0),
+            "max" to literal("float", 40.0),
+            modifiers = barModifiers,
+          ),
+        ),
+        Triple(
+          "bar-meter-equal-bounds-vertical",
+          capture {
+            HaCardBarMeter(
+              50f,
+              RemoteModifier.size(8.rdp, 60.rdp),
+              min = 0f,
+              max = 0f,
+              vertical = true,
+            )
+          },
+          componentFixture(
+            "ha-cards/bar-meter",
+            "value" to literal("float", 50.0),
+            "min" to literal("float", 0.0),
+            "max" to literal("float", 0.0),
+            "vertical" to literal("bool", true),
+            modifiers = listOf(sized("size", "widthDp" to 8, "heightDp" to 60)),
+          ),
+        ),
+        // As the designs place it: a width and no height, so the canvas takes what is left.
+        Triple(
+          "bar-meter-unsized",
+          capture { HaCardBarMeter(45f, RemoteModifier.fillMaxWidth()) },
+          componentFixture(
+            "ha-cards/bar-meter",
+            "value" to literal("float", 45.0),
+            modifiers = listOf(sized("fillMaxWidth")),
+          ),
+        ),
+        Triple(
+          "bar-meter-vertical",
+          capture { HaCardBarMeter(45f, RemoteModifier.size(8.rdp, 60.rdp), vertical = true) },
+          componentFixture(
+            "ha-cards/bar-meter",
+            "value" to literal("float", 45.0),
+            "vertical" to literal("bool", true),
+            modifiers = listOf(sized("size", "widthDp" to 8, "heightDp" to 60)),
+          ),
+        ),
+      )
+    for ((name, native, fixture) in cases) assertSamePixels(name, native, compile(fixture))
+  }
+
+  @Test
+  fun `a bar meter bound by entityId follows the entity's numeric state`() {
+    val entity = "input_number.kitchen_speaker_volume"
+    val native = capture {
+      HaCardBarMeter(45f, RemoteModifier.fillMaxWidth().height(8.rdp), entityId = entity)
+    }
+    val recipe =
+      compile(
+        componentFixture(
+          "ha-cards/bar-meter",
+          "value" to literal("float", 45.0),
+          "entityId" to literal("string", entity),
+          modifiers = barModifiers,
+        ),
+      )
+    val bound = "$entity.numeric_state"
+    assertTrue(bound in names(native))
+    assertTrue(bound in names(recipe))
+    assertSamePixels("bar-meter-bound", native, recipe)
+    assertSamePixels(
+      "bar-meter-bound-pushed",
+      native,
+      recipe,
+      mapOf(bound to RcNamedValue.FloatValue(80f)),
+    )
+    // Equal bounds, bound: the entity's reading on 0..100, as HaReading.live() scales it.
+    val nativeEqual = capture {
+      HaCardBarMeter(
+        45f,
+        RemoteModifier.fillMaxWidth().height(8.rdp),
+        min = 0f,
+        max = 0f,
+        entityId = entity,
+      )
+    }
+    val recipeEqual =
+      compile(
+        componentFixture(
+          "ha-cards/bar-meter",
+          "value" to literal("float", 45.0),
+          "min" to literal("float", 0.0),
+          "max" to literal("float", 0.0),
+          "entityId" to literal("string", entity),
+          modifiers = barModifiers,
+        ),
+      )
+    assertSamePixels("bar-meter-equal-bounds-bound", nativeEqual, recipeEqual)
+    assertSamePixels(
+      "bar-meter-equal-bounds-bound-pushed",
+      nativeEqual,
+      recipeEqual,
+      mapOf(bound to RcNamedValue.FloatValue(80f)),
+    )
+  }
+
+  // ── ha-cards/button ──────────────────────────────────────────────────────────────────────────
+
+  /** The host actions a document's taps send: each payload text that names an entity. */
+  private fun hostPayloads(document: ByteArray) =
+    operations(document)
+      .ofType("TextData")
+      .mapNotNull { it["text"]?.jsonPrimitive?.contentOrNull }
+      .filter { "entityId" in it }
+      .sorted()
+
+  @Test
+  fun `a button writes what HaCardButton writes`() {
+    val cases =
+      listOf(
+        Triple(
+          "button-plain",
+          capture { HaCardButton("Play") },
+          componentFixture("ha-cards/button", "name" to literal("string", "Play")),
+        ),
+        Triple(
+          "button-more-info",
+          capture { HaCardButton("Lamp", entityId = "light.lamp", icon = "light") },
+          componentFixture(
+            "ha-cards/button",
+            "name" to literal("string", "Lamp"),
+            "entityId" to literal("string", "light.lamp"),
+            "icon" to literal("string", "light"),
+          ),
+        ),
+        Triple(
+          "button-toggle",
+          capture {
+            HaCardButton("Lamp", entityId = "light.lamp", toggleable = true, isOn = false)
+          },
+          componentFixture(
+            "ha-cards/button",
+            "name" to literal("string", "Lamp"),
+            "entityId" to literal("string", "light.lamp"),
+            "toggleable" to literal("bool", true),
+            "isOn" to literal("bool", false),
+          ),
+        ),
+        // As the Sonos designs place it: an entity action, no name, the design's own colours.
+        Triple(
+          "button-entity-action",
+          capture {
+            HaCardButton(
+              "Play / Pause",
+              entityId = "input_boolean.kitchen_speaker_playing",
+              icon = "media",
+              showName = false,
+              toggleable = true,
+              isOn = true,
+              activeColor = ComposeColor(0xFF34D17A).rc,
+              inactiveColor = ComposeColor(0xFF2A2D32).rc,
+              action = "toggle",
+            )
+          },
+          componentFixture(
+            "ha-cards/button",
+            "name" to literal("string", "Play / Pause"),
+            "entityId" to literal("string", "input_boolean.kitchen_speaker_playing"),
+            "icon" to literal("string", "media"),
+            "showName" to literal("bool", false),
+            "toggleable" to literal("bool", true),
+            "isOn" to literal("bool", true),
+            "activeColor" to literal("string", "#FF34D17A"),
+            "inactiveColor" to literal("string", "#FF2A2D32"),
+            "action" to literal("string", "toggle"),
+          ),
+        ),
+      )
+    for ((name, native, fixture) in cases) {
+      val recipe = compile(fixture)
+      assertEquals(hostPayloads(native), hostPayloads(recipe), name)
+      assertEquals(texts(native), texts(recipe), name)
+      // The card's border is two nested backgrounds (docs/REMOTE_JSON_RECIPES.md): its 12 × 8 dp
+      // padding is written as 1 dp, then 11 × 7 dp.
+      assertEquals(
+        paddings(native).drop(1),
+        paddings(recipe).drop(2),
+        name,
+      )
+      assertSamePixels(name, native, recipe, tolerance = BUTTON_CORNERS)
+    }
+  }
+
+  @Test
+  fun `a toggle button follows the entity's on and available states`() {
+    val native = capture {
+      HaCardButton("Lamp", entityId = "light.lamp", toggleable = true, isOn = false)
+    }
+    val recipe =
+      compile(
+        componentFixture(
+          "ha-cards/button",
+          "name" to literal("string", "Lamp"),
+          "entityId" to literal("string", "light.lamp"),
+          "toggleable" to literal("bool", true),
+          "isOn" to literal("bool", false),
+        ),
+      )
+    val bound = listOf("light.lamp.is_available", "light.lamp.is_on")
+    assertEquals(bound, names(native).filter { it in bound }.sorted())
+    assertEquals(bound, names(recipe).filter { it in bound }.sorted())
+    for ((name, on, available) in
+      listOf(Triple("on", 1, 1), Triple("off", 0, 1), Triple("unavailable", 0, 0))) {
+      assertSamePixels(
+        "button-toggle-$name",
+        native,
+        recipe,
+        mapOf(
+          "light.lamp.is_on" to RcNamedValue.Integer(on),
+          "light.lamp.is_available" to RcNamedValue.Integer(available),
+        ),
+        tolerance = BUTTON_CORNERS,
+      )
+    }
+  }
+
+  // ── A real design ─────────────────────────────────────────────────────────────────────────────
+
+  @Test
+  fun `a real design exports, compiles and plays`() {
+    val result = export(sonosDesign())
+    assertTrue(result is RemoteDocumentJsonExporter.Result.Emitted, "$result")
+    val document = RemoteComposeJson.compile(result.source)
+    val design = sonosDesign().environment
+    val width = design["widthDp"]!!.jsonPrimitive.content.toDouble().toInt()
+    val height = design["heightDp"]!!.jsonPrimitive.content.toDouble().toInt()
+    val density = design["density"]?.jsonPrimitive?.content?.toFloat() ?: 1f
+    val image =
+      ImageComposeScene((width * density).toInt(), (height * density).toInt(), Density(density)) {
+          Box(Modifier.width(width.dp)) { RcComposePlayer(document) }
+        }
+        .use { scene ->
+          scene.render()
+          scene.render(2_000_000_000L)
+        }
+    out.mkdirs()
+    File(out, "sonos-era100-card.png")
+      .writeBytes(image.encodeToData(EncodedImageFormat.PNG)!!.bytes)
+    File(out, "sonos-era100-card.recipe.rc").writeBytes(document)
+    // Every ha-cards component the design places is written: its texts, the chip's bound states
+    // and each button's tap.
+    val written = operations(document)
+    val texts = written.ofType("TextData").mapNotNull { it["text"]?.jsonPrimitive?.contentOrNull }
+    for (text in listOf("Sonos Era 100", "Kitchen", "Midnight City", "Volume", "45%")) assertTrue(
+      text in texts,
+      "$text: $texts",
+    )
+    assertEquals(
+      listOf(
+        """{"entityId":"input_boolean.kitchen_speaker_playing","action":"toggle"}""",
+        // Both volume buttons send this one: the document holds the text once.
+        """{"type":"ee.schimke.ha.rc.components.HaAction.MoreInfo","entityId":"input_number.kitchen_speaker_volume"}""",
+      ),
+      hostPayloads(document).distinct(),
+    )
+    for (name in
+      listOf(
+        "media_player.kitchen_speaker_speaker.is_on",
+        "media_player.kitchen_speaker_speaker.state",
+        "input_number.kitchen_speaker_volume.numeric_state",
+        "input_boolean.kitchen_speaker_playing.is_on",
+      )) assertTrue(name in names(document), "$name: ${names(document)}")
+  }
+
+  @Test
+  fun `the catalog declares recipes for exactly these components`() {
+    assertEquals(
+      setOf(
+        "ha-cards/bar-meter",
+        "ha-cards/button",
+        "ha-cards/icon",
+        "ha-cards/remote-text",
+        "ha-cards/status-chip",
+      ),
+      recipes.recipes.keys,
+    )
+  }
+}
+
+/**
+ * The button's card corners: its 1 dp border is two nested rounded backgrounds where the component
+ * strokes a border (docs/REMOTE_JSON_RECIPES.md), and the anti-aliased pixels on the four corners
+ * differ by up to 11/255.
+ */
+private const val BUTTON_CORNERS = 80

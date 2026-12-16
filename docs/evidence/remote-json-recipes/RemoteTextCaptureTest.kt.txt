@@ -1,0 +1,64 @@
+// How native/text-*.rc were captured: run as a test in :card-designs' androidHostTest (Robolectric,
+// SDK 35, mdpi), which links Remote Material 3 through :ha-cards-catalog, on remote-material3
+// 1.0.0-alpha17 and androidx.compose.remote 1.0.0-alpha25. No RemoteMaterialTheme is written around
+// the text, as the Remote Kotlin export writes none for a design that reads no theme token. Kept as
+// text, not compiled, so the captures are the committed evidence and not retaken on every build.
+@file:Suppress("RestrictedApi")
+
+package ee.schimke.ha.designs
+
+import androidx.compose.remote.creation.compose.capture.captureSingleRemoteDocument
+import androidx.compose.remote.creation.compose.layout.RemoteComposable
+import androidx.compose.remote.creation.compose.state.rc
+import androidx.compose.remote.creation.compose.state.rs
+import androidx.compose.remote.creation.compose.state.rsp
+import androidx.compose.remote.creation.profile.RcPlatformProfiles
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.remote.creation.compose.text.RemoteFontWeight
+import androidx.wear.compose.remote.material3.RemoteText
+import java.io.File
+import kotlin.test.Test
+import kotlinx.coroutines.runBlocking
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w320dp-h160dp-mdpi")
+class RemoteTextCaptureTest {
+  private val out = File("build/remote-text-captures")
+
+  private fun capture(name: String, content: @Composable @RemoteComposable () -> Unit) {
+    val bytes = runBlocking {
+      captureSingleRemoteDocument(
+          context = RuntimeEnvironment.getApplication(),
+          profile = RcPlatformProfiles.ANDROIDX,
+        ) {
+          content()
+        }
+        .bytes
+    }
+    out.mkdirs()
+    File(out, "$name.rc").writeBytes(bytes)
+  }
+
+  @Test
+  fun captureAll() {
+    capture("text-default") { RemoteText("Sonos Era 100".rs) }
+    capture("text-maxlines") { RemoteText("Sonos Era 100".rs, maxLines = 1) }
+    capture("text-styled") {
+      RemoteText(
+        "Sonos Era 100".rs,
+        color = Color(0xFFF2EFEA).rc,
+        fontSize = 18.rsp,
+        fontWeight = RemoteFontWeight.Bold,
+        maxLines = 1,
+      )
+    }
+    capture("text-medium") {
+      RemoteText("Kitchen".rs, fontSize = 13.rsp, fontWeight = RemoteFontWeight.Medium)
+    }
+  }
+}

@@ -1,0 +1,4631 @@
+{
+  "schema": "compose-ui-builder-document/v1-candidate",
+  "id": "eval-sonos-era100-opus55-v2",
+  "title": "Sonos Era 100 · Kitchen Speaker (Opus 5.5)",
+  "revision": 2,
+  "catalogPin": {
+    "systemId": "ha-cards",
+    "catalogRevision": "sha256:e50b18667cf122b2404be99e8bcf63cd",
+    "capabilityDigest": "candidate",
+    "nativeRuntimeId": "candidate"
+  },
+  "environment": {
+    "widthDp": 380,
+    "heightDp": 210,
+    "density": 2.0,
+    "theme": "dark",
+    "locale": "en-US",
+    "fontScale": 1.0,
+    "layoutDirection": "ltr",
+    "exportDevices": []
+  },
+  "stateVariables": {},
+  "roots": [
+    "root"
+  ],
+  "nodes": {
+    "era-body": {
+      "id": "era-body",
+      "componentId": "draw/rect",
+      "properties": {
+        "xDp": {
+          "type": "float",
+          "value": 6.0
+        },
+        "yDp": {
+          "type": "float",
+          "value": 2.0
+        },
+        "widthDp": {
+          "type": "float",
+          "value": 100.0
+        },
+        "heightDp": {
+          "type": "float",
+          "value": 174.0
+        },
+        "cornerRadiusDp": {
+          "type": "float",
+          "value": 34.0
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF1A1B1E"
+        },
+        "style": {
+          "type": "string",
+          "value": "fill"
+        },
+        "gradient": {
+          "type": "string",
+          "value": "vertical"
+        },
+        "gradientColors": {
+          "type": "string",
+          "value": "#FF23252A,#FF141518"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "era-edge": {
+      "id": "era-edge",
+      "componentId": "draw/rect",
+      "properties": {
+        "xDp": {
+          "type": "float",
+          "value": 6.0
+        },
+        "yDp": {
+          "type": "float",
+          "value": 2.0
+        },
+        "widthDp": {
+          "type": "float",
+          "value": 100.0
+        },
+        "heightDp": {
+          "type": "float",
+          "value": 174.0
+        },
+        "cornerRadiusDp": {
+          "type": "float",
+          "value": 34.0
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF2A2C30"
+        },
+        "style": {
+          "type": "string",
+          "value": "stroke"
+        },
+        "strokeWidthDp": {
+          "type": "float",
+          "value": 1.0
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "era-touch-groove": {
+      "id": "era-touch-groove",
+      "componentId": "draw/rect",
+      "properties": {
+        "xDp": {
+          "type": "float",
+          "value": 30.0
+        },
+        "yDp": {
+          "type": "float",
+          "value": 12.0
+        },
+        "widthDp": {
+          "type": "float",
+          "value": 52.0
+        },
+        "heightDp": {
+          "type": "float",
+          "value": 5.0
+        },
+        "cornerRadiusDp": {
+          "type": "float",
+          "value": 2.5
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF0A0A0C"
+        },
+        "style": {
+          "type": "string",
+          "value": "fill"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "era-touch-play": {
+      "id": "era-touch-play",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 56.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 14.5
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.6
+        },
+        "color": {
+          "type": "string",
+          "value": "#FFE9E4DA"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "era-touch-voldown": {
+      "id": "era-touch-voldown",
+      "componentId": "draw/line",
+      "properties": {
+        "startXDp": {
+          "type": "float",
+          "value": 36.0
+        },
+        "startYDp": {
+          "type": "float",
+          "value": 14.5
+        },
+        "endXDp": {
+          "type": "float",
+          "value": 40.0
+        },
+        "endYDp": {
+          "type": "float",
+          "value": 14.5
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF8E9096"
+        },
+        "strokeWidthDp": {
+          "type": "float",
+          "value": 1.0
+        },
+        "strokeCap": {
+          "type": "string",
+          "value": "round"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "era-touch-volup-h": {
+      "id": "era-touch-volup-h",
+      "componentId": "draw/line",
+      "properties": {
+        "startXDp": {
+          "type": "float",
+          "value": 72.0
+        },
+        "startYDp": {
+          "type": "float",
+          "value": 14.5
+        },
+        "endXDp": {
+          "type": "float",
+          "value": 76.0
+        },
+        "endYDp": {
+          "type": "float",
+          "value": 14.5
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF8E9096"
+        },
+        "strokeWidthDp": {
+          "type": "float",
+          "value": 1.0
+        },
+        "strokeCap": {
+          "type": "string",
+          "value": "round"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "era-touch-volup-v": {
+      "id": "era-touch-volup-v",
+      "componentId": "draw/line",
+      "properties": {
+        "startXDp": {
+          "type": "float",
+          "value": 74.0
+        },
+        "startYDp": {
+          "type": "float",
+          "value": 12.5
+        },
+        "endXDp": {
+          "type": "float",
+          "value": 74.0
+        },
+        "endYDp": {
+          "type": "float",
+          "value": 16.5
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF8E9096"
+        },
+        "strokeWidthDp": {
+          "type": "float",
+          "value": 1.0
+        },
+        "strokeCap": {
+          "type": "string",
+          "value": "round"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-0-0": {
+      "id": "grille-0-0",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 20.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 30.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-0-1": {
+      "id": "grille-0-1",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 29.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 30.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-0-2": {
+      "id": "grille-0-2",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 38.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 30.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-0-3": {
+      "id": "grille-0-3",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 47.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 30.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-0-4": {
+      "id": "grille-0-4",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 56.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 30.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-0-5": {
+      "id": "grille-0-5",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 65.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 30.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-0-6": {
+      "id": "grille-0-6",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 74.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 30.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-0-7": {
+      "id": "grille-0-7",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 83.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 30.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-0-8": {
+      "id": "grille-0-8",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 92.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 30.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-1-0": {
+      "id": "grille-1-0",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 24.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 39.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-1-1": {
+      "id": "grille-1-1",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 33.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 39.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-1-2": {
+      "id": "grille-1-2",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 42.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 39.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-1-3": {
+      "id": "grille-1-3",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 51.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 39.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-1-4": {
+      "id": "grille-1-4",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 60.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 39.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-1-5": {
+      "id": "grille-1-5",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 69.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 39.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-1-6": {
+      "id": "grille-1-6",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 78.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 39.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-1-7": {
+      "id": "grille-1-7",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 87.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 39.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-2-0": {
+      "id": "grille-2-0",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 20.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 48.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-2-1": {
+      "id": "grille-2-1",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 29.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 48.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-2-2": {
+      "id": "grille-2-2",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 38.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 48.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-2-3": {
+      "id": "grille-2-3",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 47.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 48.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-2-4": {
+      "id": "grille-2-4",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 56.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 48.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-2-5": {
+      "id": "grille-2-5",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 65.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 48.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-2-6": {
+      "id": "grille-2-6",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 74.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 48.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-2-7": {
+      "id": "grille-2-7",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 83.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 48.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-2-8": {
+      "id": "grille-2-8",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 92.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 48.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-3-0": {
+      "id": "grille-3-0",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 24.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 58.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-3-1": {
+      "id": "grille-3-1",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 33.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 58.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-3-2": {
+      "id": "grille-3-2",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 42.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 58.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-3-3": {
+      "id": "grille-3-3",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 51.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 58.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-3-4": {
+      "id": "grille-3-4",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 60.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 58.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-3-5": {
+      "id": "grille-3-5",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 69.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 58.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-3-6": {
+      "id": "grille-3-6",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 78.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 58.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-3-7": {
+      "id": "grille-3-7",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 87.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 58.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-4-0": {
+      "id": "grille-4-0",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 20.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 67.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-4-1": {
+      "id": "grille-4-1",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 29.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 67.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-4-2": {
+      "id": "grille-4-2",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 38.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 67.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-4-3": {
+      "id": "grille-4-3",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 47.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 67.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-4-4": {
+      "id": "grille-4-4",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 56.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 67.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-4-5": {
+      "id": "grille-4-5",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 65.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 67.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-4-6": {
+      "id": "grille-4-6",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 74.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 67.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-4-7": {
+      "id": "grille-4-7",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 83.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 67.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-4-8": {
+      "id": "grille-4-8",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 92.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 67.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-5-0": {
+      "id": "grille-5-0",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 24.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 77.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-5-1": {
+      "id": "grille-5-1",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 33.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 77.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-5-2": {
+      "id": "grille-5-2",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 42.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 77.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-5-3": {
+      "id": "grille-5-3",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 51.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 77.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-5-4": {
+      "id": "grille-5-4",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 60.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 77.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-5-5": {
+      "id": "grille-5-5",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 69.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 77.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-5-6": {
+      "id": "grille-5-6",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 78.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 77.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-5-7": {
+      "id": "grille-5-7",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 87.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 77.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-6-0": {
+      "id": "grille-6-0",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 20.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 86.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-6-1": {
+      "id": "grille-6-1",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 29.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 86.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-6-2": {
+      "id": "grille-6-2",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 38.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 86.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-6-3": {
+      "id": "grille-6-3",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 47.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 86.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-6-4": {
+      "id": "grille-6-4",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 56.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 86.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-6-5": {
+      "id": "grille-6-5",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 65.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 86.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-6-6": {
+      "id": "grille-6-6",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 74.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 86.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-6-7": {
+      "id": "grille-6-7",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 83.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 86.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-6-8": {
+      "id": "grille-6-8",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 92.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 86.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-7-0": {
+      "id": "grille-7-0",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 24.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 95.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-7-1": {
+      "id": "grille-7-1",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 33.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 95.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-7-2": {
+      "id": "grille-7-2",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 42.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 95.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-7-3": {
+      "id": "grille-7-3",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 51.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 95.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-7-4": {
+      "id": "grille-7-4",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 60.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 95.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-7-5": {
+      "id": "grille-7-5",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 69.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 95.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-7-6": {
+      "id": "grille-7-6",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 78.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 95.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-7-7": {
+      "id": "grille-7-7",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 87.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 95.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-8-0": {
+      "id": "grille-8-0",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 20.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 105.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-8-1": {
+      "id": "grille-8-1",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 29.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 105.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-8-2": {
+      "id": "grille-8-2",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 38.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 105.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-8-3": {
+      "id": "grille-8-3",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 47.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 105.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-8-4": {
+      "id": "grille-8-4",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 56.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 105.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-8-5": {
+      "id": "grille-8-5",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 65.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 105.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-8-6": {
+      "id": "grille-8-6",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 74.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 105.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-8-7": {
+      "id": "grille-8-7",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 83.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 105.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-8-8": {
+      "id": "grille-8-8",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 92.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 105.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-9-0": {
+      "id": "grille-9-0",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 24.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 114.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-9-1": {
+      "id": "grille-9-1",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 33.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 114.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-9-2": {
+      "id": "grille-9-2",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 42.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 114.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-9-3": {
+      "id": "grille-9-3",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 51.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 114.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-9-4": {
+      "id": "grille-9-4",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 60.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 114.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-9-5": {
+      "id": "grille-9-5",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 69.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 114.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-9-6": {
+      "id": "grille-9-6",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 78.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 114.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-9-7": {
+      "id": "grille-9-7",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 87.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 114.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-10-0": {
+      "id": "grille-10-0",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 20.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 124.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-10-1": {
+      "id": "grille-10-1",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 29.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 124.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-10-2": {
+      "id": "grille-10-2",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 38.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 124.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-10-3": {
+      "id": "grille-10-3",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 47.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 124.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-10-4": {
+      "id": "grille-10-4",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 56.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 124.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-10-5": {
+      "id": "grille-10-5",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 65.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 124.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-10-6": {
+      "id": "grille-10-6",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 74.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 124.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-10-7": {
+      "id": "grille-10-7",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 83.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 124.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-10-8": {
+      "id": "grille-10-8",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 92.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 124.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-11-0": {
+      "id": "grille-11-0",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 24.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 133.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-11-1": {
+      "id": "grille-11-1",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 33.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 133.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-11-2": {
+      "id": "grille-11-2",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 42.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 133.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-11-3": {
+      "id": "grille-11-3",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 51.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 133.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-11-4": {
+      "id": "grille-11-4",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 60.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 133.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-11-5": {
+      "id": "grille-11-5",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 69.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 133.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-11-6": {
+      "id": "grille-11-6",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 78.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 133.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-11-7": {
+      "id": "grille-11-7",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 87.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 133.4
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-12-0": {
+      "id": "grille-12-0",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 20.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 142.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-12-1": {
+      "id": "grille-12-1",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 29.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 142.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-12-2": {
+      "id": "grille-12-2",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 38.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 142.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-12-3": {
+      "id": "grille-12-3",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 47.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 142.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-12-4": {
+      "id": "grille-12-4",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 56.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 142.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-12-5": {
+      "id": "grille-12-5",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 65.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 142.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-12-6": {
+      "id": "grille-12-6",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 74.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 142.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-12-7": {
+      "id": "grille-12-7",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 83.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 142.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-12-8": {
+      "id": "grille-12-8",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 92.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 142.8
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-13-0": {
+      "id": "grille-13-0",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 24.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 152.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-13-1": {
+      "id": "grille-13-1",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 33.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 152.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-13-2": {
+      "id": "grille-13-2",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 42.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 152.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-13-3": {
+      "id": "grille-13-3",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 51.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 152.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-13-4": {
+      "id": "grille-13-4",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 60.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 152.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-13-5": {
+      "id": "grille-13-5",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 69.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 152.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-13-6": {
+      "id": "grille-13-6",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 78.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 152.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-13-7": {
+      "id": "grille-13-7",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 87.5
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 152.2
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-14-0": {
+      "id": "grille-14-0",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 20.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 161.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-14-1": {
+      "id": "grille-14-1",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 29.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 161.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-14-2": {
+      "id": "grille-14-2",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 38.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 161.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-14-3": {
+      "id": "grille-14-3",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 47.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 161.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-14-4": {
+      "id": "grille-14-4",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 56.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 161.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-14-5": {
+      "id": "grille-14-5",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 65.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 161.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-14-6": {
+      "id": "grille-14-6",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 74.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 161.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-14-7": {
+      "id": "grille-14-7",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 83.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 161.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "grille-14-8": {
+      "id": "grille-14-8",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 92.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 161.6
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.9
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF050506"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "era-grille": {
+      "id": "era-grille",
+      "componentId": "draw/clip",
+      "properties": {
+        "xDp": {
+          "type": "float",
+          "value": 14.0
+        },
+        "yDp": {
+          "type": "float",
+          "value": 24.0
+        },
+        "widthDp": {
+          "type": "float",
+          "value": 84.0
+        },
+        "heightDp": {
+          "type": "float",
+          "value": 144.0
+        }
+      },
+      "modifiers": [],
+      "slots": {
+        "ops": [
+          "grille-0-0",
+          "grille-0-1",
+          "grille-0-2",
+          "grille-0-3",
+          "grille-0-4",
+          "grille-0-5",
+          "grille-0-6",
+          "grille-0-7",
+          "grille-0-8",
+          "grille-1-0",
+          "grille-1-1",
+          "grille-1-2",
+          "grille-1-3",
+          "grille-1-4",
+          "grille-1-5",
+          "grille-1-6",
+          "grille-1-7",
+          "grille-2-0",
+          "grille-2-1",
+          "grille-2-2",
+          "grille-2-3",
+          "grille-2-4",
+          "grille-2-5",
+          "grille-2-6",
+          "grille-2-7",
+          "grille-2-8",
+          "grille-3-0",
+          "grille-3-1",
+          "grille-3-2",
+          "grille-3-3",
+          "grille-3-4",
+          "grille-3-5",
+          "grille-3-6",
+          "grille-3-7",
+          "grille-4-0",
+          "grille-4-1",
+          "grille-4-2",
+          "grille-4-3",
+          "grille-4-4",
+          "grille-4-5",
+          "grille-4-6",
+          "grille-4-7",
+          "grille-4-8",
+          "grille-5-0",
+          "grille-5-1",
+          "grille-5-2",
+          "grille-5-3",
+          "grille-5-4",
+          "grille-5-5",
+          "grille-5-6",
+          "grille-5-7",
+          "grille-6-0",
+          "grille-6-1",
+          "grille-6-2",
+          "grille-6-3",
+          "grille-6-4",
+          "grille-6-5",
+          "grille-6-6",
+          "grille-6-7",
+          "grille-6-8",
+          "grille-7-0",
+          "grille-7-1",
+          "grille-7-2",
+          "grille-7-3",
+          "grille-7-4",
+          "grille-7-5",
+          "grille-7-6",
+          "grille-7-7",
+          "grille-8-0",
+          "grille-8-1",
+          "grille-8-2",
+          "grille-8-3",
+          "grille-8-4",
+          "grille-8-5",
+          "grille-8-6",
+          "grille-8-7",
+          "grille-8-8",
+          "grille-9-0",
+          "grille-9-1",
+          "grille-9-2",
+          "grille-9-3",
+          "grille-9-4",
+          "grille-9-5",
+          "grille-9-6",
+          "grille-9-7",
+          "grille-10-0",
+          "grille-10-1",
+          "grille-10-2",
+          "grille-10-3",
+          "grille-10-4",
+          "grille-10-5",
+          "grille-10-6",
+          "grille-10-7",
+          "grille-10-8",
+          "grille-11-0",
+          "grille-11-1",
+          "grille-11-2",
+          "grille-11-3",
+          "grille-11-4",
+          "grille-11-5",
+          "grille-11-6",
+          "grille-11-7",
+          "grille-12-0",
+          "grille-12-1",
+          "grille-12-2",
+          "grille-12-3",
+          "grille-12-4",
+          "grille-12-5",
+          "grille-12-6",
+          "grille-12-7",
+          "grille-12-8",
+          "grille-13-0",
+          "grille-13-1",
+          "grille-13-2",
+          "grille-13-3",
+          "grille-13-4",
+          "grille-13-5",
+          "grille-13-6",
+          "grille-13-7",
+          "grille-14-0",
+          "grille-14-1",
+          "grille-14-2",
+          "grille-14-3",
+          "grille-14-4",
+          "grille-14-5",
+          "grille-14-6",
+          "grille-14-7",
+          "grille-14-8"
+        ]
+      },
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "era-sheen": {
+      "id": "era-sheen",
+      "componentId": "draw/rect",
+      "properties": {
+        "xDp": {
+          "type": "float",
+          "value": 6.0
+        },
+        "yDp": {
+          "type": "float",
+          "value": 2.0
+        },
+        "widthDp": {
+          "type": "float",
+          "value": 100.0
+        },
+        "heightDp": {
+          "type": "float",
+          "value": 60.0
+        },
+        "cornerRadiusDp": {
+          "type": "float",
+          "value": 34.0
+        },
+        "color": {
+          "type": "string",
+          "value": "#FFFFFFFF"
+        },
+        "alpha": {
+          "type": "float",
+          "value": 0.04
+        },
+        "style": {
+          "type": "string",
+          "value": "fill"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "era-led": {
+      "id": "era-led",
+      "componentId": "draw/circle",
+      "properties": {
+        "centerXDp": {
+          "type": "float",
+          "value": 56.0
+        },
+        "centerYDp": {
+          "type": "float",
+          "value": 22.0
+        },
+        "radiusDp": {
+          "type": "float",
+          "value": 1.2
+        },
+        "color": {
+          "type": "string",
+          "value": "#FFF5F5F5"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "speaker-art": {
+      "id": "speaker-art",
+      "componentId": "draw/canvas",
+      "properties": {
+        "viewportWidth": {
+          "type": "float",
+          "value": 112.0
+        },
+        "viewportHeight": {
+          "type": "float",
+          "value": 178.0
+        },
+        "viewportMode": {
+          "type": "string",
+          "value": "fit"
+        }
+      },
+      "modifiers": [
+        {
+          "type": "size",
+          "widthDp": 112.0,
+          "heightDp": 178.0
+        }
+      ],
+      "slots": {
+        "ops": [
+          "era-body",
+          "era-edge",
+          "era-touch-groove",
+          "era-touch-play",
+          "era-touch-voldown",
+          "era-touch-volup-h",
+          "era-touch-volup-v",
+          "era-grille",
+          "era-sheen",
+          "era-led"
+        ]
+      },
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "title": {
+      "id": "title",
+      "componentId": "ha-cards/remote-text",
+      "properties": {
+        "text": {
+          "type": "string",
+          "value": "Sonos Era 100"
+        },
+        "fontSize": {
+          "type": "float",
+          "value": 18.0
+        },
+        "fontWeight": {
+          "type": "string",
+          "value": "bold"
+        },
+        "color": {
+          "type": "string",
+          "value": "#FFF2EFEA"
+        },
+        "maxLines": {
+          "type": "float",
+          "value": 1.0
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "room": {
+      "id": "room",
+      "componentId": "ha-cards/remote-text",
+      "properties": {
+        "text": {
+          "type": "string",
+          "value": "Kitchen"
+        },
+        "fontSize": {
+          "type": "float",
+          "value": 13.0
+        },
+        "fontWeight": {
+          "type": "string",
+          "value": "medium"
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF8E9096"
+        },
+        "maxLines": {
+          "type": "float",
+          "value": 1.0
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "name-col": {
+      "id": "name-col",
+      "componentId": "layout/column",
+      "properties": {
+        "verticalSpacingDp": {
+          "type": "float",
+          "value": 0.0
+        },
+        "weight": {
+          "type": "float",
+          "value": 1.0
+        }
+      },
+      "modifiers": [],
+      "slots": {
+        "children": [
+          "title",
+          "room"
+        ]
+      },
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "status": {
+      "id": "status",
+      "componentId": "ha-cards/status-chip",
+      "properties": {
+        "status": {
+          "type": "string",
+          "value": "Playing"
+        },
+        "entityId": {
+          "type": "string",
+          "value": "media_player.kitchen_speaker_speaker"
+        },
+        "isOn": {
+          "type": "bool",
+          "value": true
+        },
+        "activeColor": {
+          "type": "string",
+          "value": "#FFE9E4DA"
+        },
+        "inactiveColor": {
+          "type": "string",
+          "value": "#FF8E9096"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "header": {
+      "id": "header",
+      "componentId": "layout/row",
+      "properties": {
+        "horizontalArrangement": {
+          "type": "string",
+          "value": "spaceBetween"
+        },
+        "verticalAlignment": {
+          "type": "string",
+          "value": "top"
+        }
+      },
+      "modifiers": [
+        {
+          "type": "fillMaxWidth"
+        }
+      ],
+      "slots": {
+        "children": [
+          "name-col",
+          "status"
+        ]
+      },
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "track-title": {
+      "id": "track-title",
+      "componentId": "ha-cards/remote-text",
+      "properties": {
+        "text": {
+          "type": "string",
+          "value": "Midnight City"
+        },
+        "fontSize": {
+          "type": "float",
+          "value": 15.0
+        },
+        "fontWeight": {
+          "type": "string",
+          "value": "medium"
+        },
+        "color": {
+          "type": "string",
+          "value": "#FFF2EFEA"
+        },
+        "maxLines": {
+          "type": "float",
+          "value": 1.0
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "track-artist": {
+      "id": "track-artist",
+      "componentId": "ha-cards/remote-text",
+      "properties": {
+        "text": {
+          "type": "string",
+          "value": "M83 · Hurry Up, We're Dreaming"
+        },
+        "fontSize": {
+          "type": "float",
+          "value": 12.0
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF8E9096"
+        },
+        "maxLines": {
+          "type": "float",
+          "value": 1.0
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "now-playing": {
+      "id": "now-playing",
+      "componentId": "layout/column",
+      "properties": {
+        "verticalSpacingDp": {
+          "type": "float",
+          "value": 2.0
+        }
+      },
+      "modifiers": [
+        {
+          "type": "fillMaxWidth"
+        }
+      ],
+      "slots": {
+        "children": [
+          "track-title",
+          "track-artist"
+        ]
+      },
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "vol-down": {
+      "id": "vol-down",
+      "componentId": "ha-cards/button",
+      "properties": {
+        "name": {
+          "type": "string",
+          "value": "Volume down"
+        },
+        "entityId": {
+          "type": "string",
+          "value": "input_number.kitchen_speaker_volume"
+        },
+        "icon": {
+          "type": "string",
+          "value": "minus"
+        },
+        "showName": {
+          "type": "bool",
+          "value": false
+        },
+        "toggleable": {
+          "type": "bool",
+          "value": false
+        },
+        "inactiveColor": {
+          "type": "string",
+          "value": "#FF8E9096"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "play-pause": {
+      "id": "play-pause",
+      "componentId": "ha-cards/button",
+      "properties": {
+        "name": {
+          "type": "string",
+          "value": "Play/Pause"
+        },
+        "entityId": {
+          "type": "string",
+          "value": "input_boolean.kitchen_speaker_playing"
+        },
+        "icon": {
+          "type": "string",
+          "value": "media"
+        },
+        "showName": {
+          "type": "bool",
+          "value": false
+        },
+        "toggleable": {
+          "type": "bool",
+          "value": true
+        },
+        "isOn": {
+          "type": "bool",
+          "value": true
+        },
+        "action": {
+          "type": "string",
+          "value": "toggle"
+        },
+        "activeColor": {
+          "type": "string",
+          "value": "#FFE9E4DA"
+        },
+        "inactiveColor": {
+          "type": "string",
+          "value": "#FF8E9096"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "vol-up": {
+      "id": "vol-up",
+      "componentId": "ha-cards/button",
+      "properties": {
+        "name": {
+          "type": "string",
+          "value": "Volume up"
+        },
+        "entityId": {
+          "type": "string",
+          "value": "input_number.kitchen_speaker_volume"
+        },
+        "icon": {
+          "type": "string",
+          "value": "plus"
+        },
+        "showName": {
+          "type": "bool",
+          "value": false
+        },
+        "toggleable": {
+          "type": "bool",
+          "value": false
+        },
+        "inactiveColor": {
+          "type": "string",
+          "value": "#FF8E9096"
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "controls": {
+      "id": "controls",
+      "componentId": "layout/row",
+      "properties": {
+        "horizontalArrangement": {
+          "type": "string",
+          "value": "spaceBetween"
+        },
+        "verticalAlignment": {
+          "type": "string",
+          "value": "center"
+        }
+      },
+      "modifiers": [
+        {
+          "type": "fillMaxWidth"
+        }
+      ],
+      "slots": {
+        "children": [
+          "vol-down",
+          "play-pause",
+          "vol-up"
+        ]
+      },
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "vol-label": {
+      "id": "vol-label",
+      "componentId": "ha-cards/remote-text",
+      "properties": {
+        "text": {
+          "type": "string",
+          "value": "Volume"
+        },
+        "fontSize": {
+          "type": "float",
+          "value": 11.0
+        },
+        "color": {
+          "type": "string",
+          "value": "#FF8E9096"
+        },
+        "maxLines": {
+          "type": "float",
+          "value": 1.0
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "vol-pct": {
+      "id": "vol-pct",
+      "componentId": "ha-cards/remote-text",
+      "properties": {
+        "text": {
+          "type": "string",
+          "value": "45%"
+        },
+        "fontSize": {
+          "type": "float",
+          "value": 11.0
+        },
+        "fontWeight": {
+          "type": "string",
+          "value": "bold"
+        },
+        "color": {
+          "type": "string",
+          "value": "#FFF2EFEA"
+        },
+        "maxLines": {
+          "type": "float",
+          "value": 1.0
+        }
+      },
+      "modifiers": [],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "vol-head": {
+      "id": "vol-head",
+      "componentId": "layout/row",
+      "properties": {
+        "horizontalArrangement": {
+          "type": "string",
+          "value": "spaceBetween"
+        }
+      },
+      "modifiers": [
+        {
+          "type": "fillMaxWidth"
+        }
+      ],
+      "slots": {
+        "children": [
+          "vol-label",
+          "vol-pct"
+        ]
+      },
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "vol-bar": {
+      "id": "vol-bar",
+      "componentId": "ha-cards/bar-meter",
+      "properties": {
+        "value": {
+          "type": "float",
+          "value": 45.0
+        },
+        "min": {
+          "type": "float",
+          "value": 0.0
+        },
+        "max": {
+          "type": "float",
+          "value": 100.0
+        },
+        "entityId": {
+          "type": "string",
+          "value": "input_number.kitchen_speaker_volume"
+        },
+        "vertical": {
+          "type": "bool",
+          "value": false
+        },
+        "color": {
+          "type": "string",
+          "value": "#FFE9E4DA"
+        }
+      },
+      "modifiers": [
+        {
+          "type": "fillMaxWidth"
+        }
+      ],
+      "slots": {},
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "volume": {
+      "id": "volume",
+      "componentId": "layout/column",
+      "properties": {
+        "verticalSpacingDp": {
+          "type": "float",
+          "value": 4.0
+        }
+      },
+      "modifiers": [
+        {
+          "type": "fillMaxWidth"
+        }
+      ],
+      "slots": {
+        "children": [
+          "vol-head",
+          "vol-bar"
+        ]
+      },
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "info": {
+      "id": "info",
+      "componentId": "layout/column",
+      "properties": {
+        "verticalArrangement": {
+          "type": "string",
+          "value": "spaceBetween"
+        },
+        "weight": {
+          "type": "float",
+          "value": 1.0
+        }
+      },
+      "modifiers": [
+        {
+          "type": "fillMaxHeight"
+        }
+      ],
+      "slots": {
+        "children": [
+          "header",
+          "now-playing",
+          "volume",
+          "controls"
+        ]
+      },
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "body": {
+      "id": "body",
+      "componentId": "layout/row",
+      "properties": {
+        "horizontalSpacingDp": {
+          "type": "float",
+          "value": 16.0
+        },
+        "verticalAlignment": {
+          "type": "string",
+          "value": "center"
+        }
+      },
+      "modifiers": [
+        {
+          "type": "fillMaxSize"
+        },
+        {
+          "type": "padding",
+          "startDp": 16.0,
+          "topDp": 16.0,
+          "endDp": 16.0,
+          "bottomDp": 16.0
+        }
+      ],
+      "slots": {
+        "children": [
+          "speaker-art",
+          "info"
+        ]
+      },
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    },
+    "root": {
+      "id": "root",
+      "componentId": "layout/box",
+      "properties": {},
+      "modifiers": [
+        {
+          "type": "fillMaxSize"
+        }
+      ],
+      "slots": {
+        "children": [
+          "body"
+        ]
+      },
+      "eventBindings": {},
+      "assetBindings": {},
+      "tokenBindings": {}
+    }
+  },
+  "assets": {},
+  "tokenBindings": {},
+  "components": {}
+}
