@@ -77,7 +77,7 @@ compose-ai-tools = "2.112.0"
 # Renovate bump past it failed to resolve
 # (`Could not find ee.schimke.composeai:data-render-core:1.70.0`) and could
 # never merge. Resolve contracts versionless through `composeai-contracts-bom`.
-composeai-contracts = "3.48.0"
+composeai-contracts = "3.49.1"
 # `preview-annotations` (and the rest of the preview runtime) ships from
 # yschimke/compose-preview-daemon, not compose-ai-tools, on its own 3.x line.
 # That repository publishes only the modules a release changed, and each
@@ -87,9 +87,11 @@ composeai-contracts = "3.48.0"
 # through the BOM. It must not predate the daemon baked into the preview plugin.
 compose-preview-daemon = "3.30.4"
 # `compose-preview-ui-builder-bom` from yschimke/compose-ui-builder, constraining the typed-catalog
-# consumer runtime on its own 3.x release line. 3.166.0+ carries `RemoteJsonRecipeBook`, which the
-# ha-cards Remote JSON recipe proof (ha-cards-catalog's jvmTest) exports with.
-compose-ui-builder = "3.169.0"
+# consumer runtime on its own 3.x release line. 3.171.0+ carries the `RemoteJsonRecipeBook`
+# directives (numbers, colours, entity-derived state names, host actions) and the `draw/*` canvas
+# lowering the ha-cards Remote JSON recipe proof (ha-cards-catalog's jvmTest) exports with; it pins
+# contracts 3.49.1, whose `statusSemantics` carries `remoteJson`.
+compose-ui-builder = "3.171.0"
 tapmoc = "0.5.0"
 
 # Image loading (BitmapLoader / RemoteCompose named-bitmap resolution)
