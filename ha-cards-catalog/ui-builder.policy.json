@@ -8243,57 +8243,84 @@
               "fillMaxWidth": 1.0
             },
             {
-              "clip": {
-                "type": "roundedRect",
-                "radius": {
-                  "$dp": 12
-                }
-              }
-            },
-            {
-              "background": "@colors.{{color:outlineVariant}}"
-            },
-            {
-              "padding": {
-                "start": {
-                  "$dp": 1
-                },
-                "top": {
-                  "$dp": 1
-                },
-                "end": {
-                  "$dp": 1
-                },
-                "bottom": {
-                  "$dp": 1
-                }
-              }
-            },
-            {
-              "clip": {
-                "type": "roundedRect",
-                "radius": {
-                  "$dp": 11
-                }
-              }
-            },
-            {
-              "background": "@colors.{{color:surfaceContainerHigh}}"
-            },
-            {
-              "padding": {
-                "start": {
-                  "$dp": 11
-                },
-                "top": {
-                  "$dp": 11
-                },
-                "end": {
-                  "$dp": 11
-                },
-                "bottom": {
-                  "$dp": 11
-                }
+              "$switch": "cardChrome",
+              "source": "context",
+              "default": "true",
+              "cases": {
+                "true": [
+                  {
+                    "clip": {
+                      "type": "roundedRect",
+                      "radius": {
+                        "$dp": 12
+                      }
+                    }
+                  },
+                  {
+                    "background": "@colors.{{color:outlineVariant}}"
+                  },
+                  {
+                    "padding": {
+                      "start": {
+                        "$dp": 1
+                      },
+                      "top": {
+                        "$dp": 1
+                      },
+                      "end": {
+                        "$dp": 1
+                      },
+                      "bottom": {
+                        "$dp": 1
+                      }
+                    }
+                  },
+                  {
+                    "clip": {
+                      "type": "roundedRect",
+                      "radius": {
+                        "$dp": 11
+                      }
+                    }
+                  },
+                  {
+                    "background": "@colors.{{color:surfaceContainerHigh}}"
+                  },
+                  {
+                    "padding": {
+                      "start": {
+                        "$dp": 11
+                      },
+                      "top": {
+                        "$dp": 11
+                      },
+                      "end": {
+                        "$dp": 11
+                      },
+                      "bottom": {
+                        "$dp": 11
+                      }
+                    }
+                  }
+                ],
+                "false": [
+                  {
+                    "padding": {
+                      "start": {
+                        "$dp": 12
+                      },
+                      "top": {
+                        "$dp": 12
+                      },
+                      "end": {
+                        "$dp": 12
+                      },
+                      "bottom": {
+                        "$dp": 12
+                      }
+                    }
+                  }
+                ]
               }
             }
           ],
@@ -8420,57 +8447,84 @@
               "fillMaxWidth": 1.0
             },
             {
-              "clip": {
-                "type": "roundedRect",
-                "radius": {
-                  "$dp": 12
-                }
-              }
-            },
-            {
-              "background": "@colors.{{color:outlineVariant}}"
-            },
-            {
-              "padding": {
-                "start": {
-                  "$dp": 1
-                },
-                "top": {
-                  "$dp": 1
-                },
-                "end": {
-                  "$dp": 1
-                },
-                "bottom": {
-                  "$dp": 1
-                }
-              }
-            },
-            {
-              "clip": {
-                "type": "roundedRect",
-                "radius": {
-                  "$dp": 11
-                }
-              }
-            },
-            {
-              "background": "@colors.{{color:surfaceContainerHigh}}"
-            },
-            {
-              "padding": {
-                "start": {
-                  "$dp": 11
-                },
-                "top": {
-                  "$dp": 11
-                },
-                "end": {
-                  "$dp": 11
-                },
-                "bottom": {
-                  "$dp": 11
-                }
+              "$switch": "cardChrome",
+              "source": "context",
+              "default": "true",
+              "cases": {
+                "true": [
+                  {
+                    "clip": {
+                      "type": "roundedRect",
+                      "radius": {
+                        "$dp": 12
+                      }
+                    }
+                  },
+                  {
+                    "background": "@colors.{{color:outlineVariant}}"
+                  },
+                  {
+                    "padding": {
+                      "start": {
+                        "$dp": 1
+                      },
+                      "top": {
+                        "$dp": 1
+                      },
+                      "end": {
+                        "$dp": 1
+                      },
+                      "bottom": {
+                        "$dp": 1
+                      }
+                    }
+                  },
+                  {
+                    "clip": {
+                      "type": "roundedRect",
+                      "radius": {
+                        "$dp": 11
+                      }
+                    }
+                  },
+                  {
+                    "background": "@colors.{{color:surfaceContainerHigh}}"
+                  },
+                  {
+                    "padding": {
+                      "start": {
+                        "$dp": 11
+                      },
+                      "top": {
+                        "$dp": 11
+                      },
+                      "end": {
+                        "$dp": 11
+                      },
+                      "bottom": {
+                        "$dp": 11
+                      }
+                    }
+                  }
+                ],
+                "false": [
+                  {
+                    "padding": {
+                      "start": {
+                        "$dp": 12
+                      },
+                      "top": {
+                        "$dp": 12
+                      },
+                      "end": {
+                        "$dp": 12
+                      },
+                      "bottom": {
+                        "$dp": 12
+                      }
+                    }
+                  }
+                ]
               }
             }
           ],

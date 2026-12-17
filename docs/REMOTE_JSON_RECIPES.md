@@ -53,7 +53,7 @@ The repaired ha-cards designs on ui.coo.ee place these too:
 | Component | Reads | Writes |
 | --- | --- | --- |
 | `ha-cards/dashboard-card` (the dashboard card a design's root holds) | one card in `content` | That card in its place, with the dashboard card's modifiers first: a whole card (button, tile, gauge, thermometer, any of the converted cards) draws its own chrome. Anything else in it, such as a heading or an entity row, sits on the card surface. |
-| `ha-cards/card-surface` (`HaCardSurface`) | `content` | A box clipped to 12 dp on the `WearM3.surfaceContainerHigh` surface with the 1 dp `outlineVariant` border, holding its content; the cards it holds (button, tile, gauge) draw no chrome of their own, only their padding, as inside the component. |
+| `ha-cards/card-surface` (`HaCardSurface`) | `content` | A box clipped to 12 dp on the `WearM3.surfaceContainerHigh` surface with the 1 dp `outlineVariant` border, holding its content (with no chrome of its own inside another surface); the cards it holds (button, tile, gauge, surface) draw no chrome of their own, only their padding, as inside the component. |
 | `ha-cards/dashboard-section` | `content` | A full-width box holding its cards. |
 | `ha-cards/heading` (`HaCardHeading`) | `title`, `subtitle` | The title at 22 sp, or the subtitle at 17 sp, weight 500 in `onSurface`, padded 8 dp above and below. |
 | `ha-cards/metric` (`HaCardMetric`) | `label`, `value`, `unit`, `entityId`, `valueColor` | A column padded 8 × 6 dp: the label at 13 sp in `onSurfaceVariant`, then the value at 24 sp, weight 600, and the unit at 13 sp. With `entityId` set, one text follows `<entityId>.state`, seeded `<value> <unit>`. |
@@ -93,7 +93,7 @@ them ([`renders/`](evidence/remote-json-recipes/renders/): native above, recipe 
 | Bar meter: 45 of 0..100 in `#FF38BDF8`; 130 of 100..160; 140 (clamped); width only, no height; vertical; bound by `entityId`, seeded and pushed to 80; equal bounds (50 of 0..0, 30 of 40..40, vertical, and bound) read as 0..100 | 0 of 51,200 each |
 | Button: plain; more-info; toggleable; the designs' entity action (no name, own colours); toggleable pushed on, off and unavailable | 69 of 51,200 each, all on the card's four rounded corners (below) |
 | Heading: title, subtitle; dashboard section; metric: plain, bound by `entityId`; entity row: plain | 0 of 51,200 each |
-| Card surface; dashboard card holding a heading; a tile in a dashboard card and on a card surface; a button on a card surface; tile: plain, toggleable; gauge: plain, bound, no unit | 69 of 51,200 each, the card's corners |
+| Card surface; dashboard card holding a heading; a tile in a dashboard card and on a card surface; a button on a card surface; a card surface in a card surface; tile: plain, toggleable; gauge: plain, bound, no unit | 69 of 51,200 each, the card's corners |
 | Entity row: toggleable, on and off | 4 and 6 of 51,200, the switch track's anti-aliased edge one level off |
 | Thermometer: 21.5, 5 and 28 °C, bound by `entityId`; 45, 68 and 90 °F | 0 of 51,200 each |
 

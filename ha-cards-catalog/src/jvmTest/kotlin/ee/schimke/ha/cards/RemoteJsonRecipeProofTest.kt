@@ -813,6 +813,16 @@ class RemoteJsonRecipeProofTest {
       tolerance = CARD_CORNERS,
     )
     proves(
+      "card-surface-nested",
+      capture { HaCardSurface { HaCardSurface { HaCardTile("Kitchen", "On") } } },
+      treeFixture(
+        cardNode("root", "ha-cards/card-surface", content = listOf("inner")),
+        cardNode("inner", "ha-cards/card-surface", content = listOf("t")),
+        tile,
+      ),
+      tolerance = CARD_CORNERS,
+    )
+    proves(
       "card-surface-button",
       capture { HaCardSurface { HaCardButton("Kitchen") } },
       treeFixture(
