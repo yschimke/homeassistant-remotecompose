@@ -13626,7 +13626,7 @@
       "ha-cards/thermometer": {
         "component": "ee.schimke.ha.cards.HaCardThermometer",
         "gaps": [
-          "Only the standard presentation, with no stated range (min = max), is restated: any other presentation, a range, or attribute is refused.",
+          "Only the standard presentation, with no stated range (min = max), is restated: any other presentation, a range, or attribute is refused. A unit of exactly `°F` reads the Fahrenheit scale (14..104, stops at 50, 64.4, 77 and 86), any other the Celsius one, as `HaMeasureKind.Temperature` does.",
           "The fill's comfort ramp is the fill drawn once per band, each opaque only while the reading is in it, where the component tweens between the colours; the colours are named resources (`__rc_ha_ramp_*`) where the component writes unnamed constants.",
           "The component eases a new reading in over 0.45 s and settles it in ambient mode (`host.ambient`); the recipe draws the reading as it is.",
           "The value text is seeded with the value as written, whole numbers bare, and the unit, where the component formats it with Home Assistant's rules for the unit (`63.5 %` reads `64 %`); the first `<entityId>.state` push replaces it either way."
@@ -13696,292 +13696,586 @@
                   ],
                   "children": [
                     {
-                      "type": "canvas",
-                      "modifiers": [
-                        {
-                          "width": {
-                            "$dp": 26
-                          }
-                        },
-                        {
-                          "height": {
-                            "$dp": 68
-                          }
+                      "$switch": "unit",
+                      "default": "°C",
+                      "cases": {
+                        "°F": {
+                          "type": "canvas",
+                          "modifiers": [
+                            {
+                              "width": {
+                                "$dp": 26
+                              }
+                            },
+                            {
+                              "height": {
+                                "$dp": 68
+                              }
+                            }
+                          ],
+                          "commands": [
+                            {
+                              "paint": {
+                                "ops": [
+                                  {
+                                    "color": "@colors.{{color:outlineVariant}}"
+                                  },
+                                  {
+                                    "style": "fill"
+                                  },
+                                  {
+                                    "strokeWidth": 0
+                                  },
+                                  {
+                                    "strokeCap": "butt"
+                                  },
+                                  {
+                                    "strokeJoin": "miter"
+                                  },
+                                  {
+                                    "shader": 0
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "drawRoundRect": {
+                                "left": "{{dp:6.5}}",
+                                "top": "{{dp:0.2}}",
+                                "right": "{{dp:19.5}}",
+                                "bottom": "{{dp:54.8}}",
+                                "rx": "{{dp:6.5}}",
+                                "ry": "{{dp:6.5}}"
+                              }
+                            },
+                            {
+                              "drawCircle": {
+                                "cx": "{{dp:13}}",
+                                "cy": "{{dp:54.8}}",
+                                "radius": "{{dp:13}}"
+                              }
+                            },
+                            {
+                              "drawRoundRect": {
+                                "left": "{{dp:9.75}}",
+                                "top": "{{dp:3.45}}",
+                                "right": "{{dp:16.25}}",
+                                "bottom": "{{dp:54.8}}",
+                                "rx": "{{dp:3.25}}",
+                                "ry": "{{dp:3.25}}"
+                              }
+                            },
+                            {
+                              "paint": {
+                                "ops": [
+                                  {
+                                    "color": "@colors.{{color:rampCold}}"
+                                  },
+                                  {
+                                    "alpha": "1.0 - ifElse(1.0, 0.0, 50 - {{number:value|0}})"
+                                  },
+                                  {
+                                    "style": "fill"
+                                  },
+                                  {
+                                    "strokeWidth": 0
+                                  },
+                                  {
+                                    "strokeCap": "butt"
+                                  },
+                                  {
+                                    "strokeJoin": "miter"
+                                  },
+                                  {
+                                    "shader": 0
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "drawRoundRect": {
+                                "left": "{{dp:9.75}}",
+                                "top": "{{dp:54.8}} - {{dp:51.35}} * max(min(({{number:value|0}} - 14.0) / 90.0, 1.0), 0.0)",
+                                "right": "{{dp:16.25}}",
+                                "bottom": "{{dp:54.8}}",
+                                "rx": "{{dp:3.25}}",
+                                "ry": "{{dp:3.25}}"
+                              }
+                            },
+                            {
+                              "drawCircle": {
+                                "cx": "{{dp:13}}",
+                                "cy": "{{dp:54.8}}",
+                                "radius": "{{dp:9.1}}"
+                              }
+                            },
+                            {
+                              "paint": {
+                                "ops": [
+                                  {
+                                    "color": "@colors.{{color:rampCool}}"
+                                  },
+                                  {
+                                    "alpha": "ifElse(1.0, 0.0, 50 - {{number:value|0}}) - ifElse(1.0, 0.0, 64.4 - {{number:value|0}})"
+                                  },
+                                  {
+                                    "style": "fill"
+                                  },
+                                  {
+                                    "strokeWidth": 0
+                                  },
+                                  {
+                                    "strokeCap": "butt"
+                                  },
+                                  {
+                                    "strokeJoin": "miter"
+                                  },
+                                  {
+                                    "shader": 0
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "drawRoundRect": {
+                                "left": "{{dp:9.75}}",
+                                "top": "{{dp:54.8}} - {{dp:51.35}} * max(min(({{number:value|0}} - 14.0) / 90.0, 1.0), 0.0)",
+                                "right": "{{dp:16.25}}",
+                                "bottom": "{{dp:54.8}}",
+                                "rx": "{{dp:3.25}}",
+                                "ry": "{{dp:3.25}}"
+                              }
+                            },
+                            {
+                              "drawCircle": {
+                                "cx": "{{dp:13}}",
+                                "cy": "{{dp:54.8}}",
+                                "radius": "{{dp:9.1}}"
+                              }
+                            },
+                            {
+                              "paint": {
+                                "ops": [
+                                  {
+                                    "color": "@colors.{{color:rampComfort}}"
+                                  },
+                                  {
+                                    "alpha": "ifElse(1.0, 0.0, 64.4 - {{number:value|0}}) - ifElse(1.0, 0.0, 77 - {{number:value|0}})"
+                                  },
+                                  {
+                                    "style": "fill"
+                                  },
+                                  {
+                                    "strokeWidth": 0
+                                  },
+                                  {
+                                    "strokeCap": "butt"
+                                  },
+                                  {
+                                    "strokeJoin": "miter"
+                                  },
+                                  {
+                                    "shader": 0
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "drawRoundRect": {
+                                "left": "{{dp:9.75}}",
+                                "top": "{{dp:54.8}} - {{dp:51.35}} * max(min(({{number:value|0}} - 14.0) / 90.0, 1.0), 0.0)",
+                                "right": "{{dp:16.25}}",
+                                "bottom": "{{dp:54.8}}",
+                                "rx": "{{dp:3.25}}",
+                                "ry": "{{dp:3.25}}"
+                              }
+                            },
+                            {
+                              "drawCircle": {
+                                "cx": "{{dp:13}}",
+                                "cy": "{{dp:54.8}}",
+                                "radius": "{{dp:9.1}}"
+                              }
+                            },
+                            {
+                              "paint": {
+                                "ops": [
+                                  {
+                                    "color": "@colors.{{color:rampWarm}}"
+                                  },
+                                  {
+                                    "alpha": "ifElse(1.0, 0.0, 77 - {{number:value|0}}) - ifElse(1.0, 0.0, 86 - {{number:value|0}})"
+                                  },
+                                  {
+                                    "style": "fill"
+                                  },
+                                  {
+                                    "strokeWidth": 0
+                                  },
+                                  {
+                                    "strokeCap": "butt"
+                                  },
+                                  {
+                                    "strokeJoin": "miter"
+                                  },
+                                  {
+                                    "shader": 0
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "drawRoundRect": {
+                                "left": "{{dp:9.75}}",
+                                "top": "{{dp:54.8}} - {{dp:51.35}} * max(min(({{number:value|0}} - 14.0) / 90.0, 1.0), 0.0)",
+                                "right": "{{dp:16.25}}",
+                                "bottom": "{{dp:54.8}}",
+                                "rx": "{{dp:3.25}}",
+                                "ry": "{{dp:3.25}}"
+                              }
+                            },
+                            {
+                              "drawCircle": {
+                                "cx": "{{dp:13}}",
+                                "cy": "{{dp:54.8}}",
+                                "radius": "{{dp:9.1}}"
+                              }
+                            },
+                            {
+                              "paint": {
+                                "ops": [
+                                  {
+                                    "color": "@colors.{{color:rampHot}}"
+                                  },
+                                  {
+                                    "alpha": "ifElse(1.0, 0.0, 86 - {{number:value|0}})"
+                                  },
+                                  {
+                                    "style": "fill"
+                                  },
+                                  {
+                                    "strokeWidth": 0
+                                  },
+                                  {
+                                    "strokeCap": "butt"
+                                  },
+                                  {
+                                    "strokeJoin": "miter"
+                                  },
+                                  {
+                                    "shader": 0
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "drawRoundRect": {
+                                "left": "{{dp:9.75}}",
+                                "top": "{{dp:54.8}} - {{dp:51.35}} * max(min(({{number:value|0}} - 14.0) / 90.0, 1.0), 0.0)",
+                                "right": "{{dp:16.25}}",
+                                "bottom": "{{dp:54.8}}",
+                                "rx": "{{dp:3.25}}",
+                                "ry": "{{dp:3.25}}"
+                              }
+                            },
+                            {
+                              "drawCircle": {
+                                "cx": "{{dp:13}}",
+                                "cy": "{{dp:54.8}}",
+                                "radius": "{{dp:9.1}}"
+                              }
+                            }
+                          ]
                         }
-                      ],
-                      "commands": [
-                        {
-                          "paint": {
-                            "ops": [
-                              {
-                                "color": "@colors.{{color:outlineVariant}}"
-                              },
-                              {
-                                "style": "fill"
-                              },
-                              {
-                                "strokeWidth": 0
-                              },
-                              {
-                                "strokeCap": "butt"
-                              },
-                              {
-                                "strokeJoin": "miter"
-                              },
-                              {
-                                "shader": 0
-                              }
-                            ]
+                      },
+                      "else": {
+                        "type": "canvas",
+                        "modifiers": [
+                          {
+                            "width": {
+                              "$dp": 26
+                            }
+                          },
+                          {
+                            "height": {
+                              "$dp": 68
+                            }
                           }
-                        },
-                        {
-                          "drawRoundRect": {
-                            "left": "{{dp:6.5}}",
-                            "top": "{{dp:0.2}}",
-                            "right": "{{dp:19.5}}",
-                            "bottom": "{{dp:54.8}}",
-                            "rx": "{{dp:6.5}}",
-                            "ry": "{{dp:6.5}}"
+                        ],
+                        "commands": [
+                          {
+                            "paint": {
+                              "ops": [
+                                {
+                                  "color": "@colors.{{color:outlineVariant}}"
+                                },
+                                {
+                                  "style": "fill"
+                                },
+                                {
+                                  "strokeWidth": 0
+                                },
+                                {
+                                  "strokeCap": "butt"
+                                },
+                                {
+                                  "strokeJoin": "miter"
+                                },
+                                {
+                                  "shader": 0
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "drawRoundRect": {
+                              "left": "{{dp:6.5}}",
+                              "top": "{{dp:0.2}}",
+                              "right": "{{dp:19.5}}",
+                              "bottom": "{{dp:54.8}}",
+                              "rx": "{{dp:6.5}}",
+                              "ry": "{{dp:6.5}}"
+                            }
+                          },
+                          {
+                            "drawCircle": {
+                              "cx": "{{dp:13}}",
+                              "cy": "{{dp:54.8}}",
+                              "radius": "{{dp:13}}"
+                            }
+                          },
+                          {
+                            "drawRoundRect": {
+                              "left": "{{dp:9.75}}",
+                              "top": "{{dp:3.45}}",
+                              "right": "{{dp:16.25}}",
+                              "bottom": "{{dp:54.8}}",
+                              "rx": "{{dp:3.25}}",
+                              "ry": "{{dp:3.25}}"
+                            }
+                          },
+                          {
+                            "paint": {
+                              "ops": [
+                                {
+                                  "color": "@colors.{{color:rampCold}}"
+                                },
+                                {
+                                  "alpha": "1.0 - ifElse(1.0, 0.0, 10 - {{number:value|0}})"
+                                },
+                                {
+                                  "style": "fill"
+                                },
+                                {
+                                  "strokeWidth": 0
+                                },
+                                {
+                                  "strokeCap": "butt"
+                                },
+                                {
+                                  "strokeJoin": "miter"
+                                },
+                                {
+                                  "shader": 0
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "drawRoundRect": {
+                              "left": "{{dp:9.75}}",
+                              "top": "{{dp:54.8}} - {{dp:51.35}} * max(min(({{number:value|0}} + 10.0) / 50.0, 1.0), 0.0)",
+                              "right": "{{dp:16.25}}",
+                              "bottom": "{{dp:54.8}}",
+                              "rx": "{{dp:3.25}}",
+                              "ry": "{{dp:3.25}}"
+                            }
+                          },
+                          {
+                            "drawCircle": {
+                              "cx": "{{dp:13}}",
+                              "cy": "{{dp:54.8}}",
+                              "radius": "{{dp:9.1}}"
+                            }
+                          },
+                          {
+                            "paint": {
+                              "ops": [
+                                {
+                                  "color": "@colors.{{color:rampCool}}"
+                                },
+                                {
+                                  "alpha": "ifElse(1.0, 0.0, 10 - {{number:value|0}}) - ifElse(1.0, 0.0, 18 - {{number:value|0}})"
+                                },
+                                {
+                                  "style": "fill"
+                                },
+                                {
+                                  "strokeWidth": 0
+                                },
+                                {
+                                  "strokeCap": "butt"
+                                },
+                                {
+                                  "strokeJoin": "miter"
+                                },
+                                {
+                                  "shader": 0
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "drawRoundRect": {
+                              "left": "{{dp:9.75}}",
+                              "top": "{{dp:54.8}} - {{dp:51.35}} * max(min(({{number:value|0}} + 10.0) / 50.0, 1.0), 0.0)",
+                              "right": "{{dp:16.25}}",
+                              "bottom": "{{dp:54.8}}",
+                              "rx": "{{dp:3.25}}",
+                              "ry": "{{dp:3.25}}"
+                            }
+                          },
+                          {
+                            "drawCircle": {
+                              "cx": "{{dp:13}}",
+                              "cy": "{{dp:54.8}}",
+                              "radius": "{{dp:9.1}}"
+                            }
+                          },
+                          {
+                            "paint": {
+                              "ops": [
+                                {
+                                  "color": "@colors.{{color:rampComfort}}"
+                                },
+                                {
+                                  "alpha": "ifElse(1.0, 0.0, 18 - {{number:value|0}}) - ifElse(1.0, 0.0, 25 - {{number:value|0}})"
+                                },
+                                {
+                                  "style": "fill"
+                                },
+                                {
+                                  "strokeWidth": 0
+                                },
+                                {
+                                  "strokeCap": "butt"
+                                },
+                                {
+                                  "strokeJoin": "miter"
+                                },
+                                {
+                                  "shader": 0
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "drawRoundRect": {
+                              "left": "{{dp:9.75}}",
+                              "top": "{{dp:54.8}} - {{dp:51.35}} * max(min(({{number:value|0}} + 10.0) / 50.0, 1.0), 0.0)",
+                              "right": "{{dp:16.25}}",
+                              "bottom": "{{dp:54.8}}",
+                              "rx": "{{dp:3.25}}",
+                              "ry": "{{dp:3.25}}"
+                            }
+                          },
+                          {
+                            "drawCircle": {
+                              "cx": "{{dp:13}}",
+                              "cy": "{{dp:54.8}}",
+                              "radius": "{{dp:9.1}}"
+                            }
+                          },
+                          {
+                            "paint": {
+                              "ops": [
+                                {
+                                  "color": "@colors.{{color:rampWarm}}"
+                                },
+                                {
+                                  "alpha": "ifElse(1.0, 0.0, 25 - {{number:value|0}}) - ifElse(1.0, 0.0, 30 - {{number:value|0}})"
+                                },
+                                {
+                                  "style": "fill"
+                                },
+                                {
+                                  "strokeWidth": 0
+                                },
+                                {
+                                  "strokeCap": "butt"
+                                },
+                                {
+                                  "strokeJoin": "miter"
+                                },
+                                {
+                                  "shader": 0
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "drawRoundRect": {
+                              "left": "{{dp:9.75}}",
+                              "top": "{{dp:54.8}} - {{dp:51.35}} * max(min(({{number:value|0}} + 10.0) / 50.0, 1.0), 0.0)",
+                              "right": "{{dp:16.25}}",
+                              "bottom": "{{dp:54.8}}",
+                              "rx": "{{dp:3.25}}",
+                              "ry": "{{dp:3.25}}"
+                            }
+                          },
+                          {
+                            "drawCircle": {
+                              "cx": "{{dp:13}}",
+                              "cy": "{{dp:54.8}}",
+                              "radius": "{{dp:9.1}}"
+                            }
+                          },
+                          {
+                            "paint": {
+                              "ops": [
+                                {
+                                  "color": "@colors.{{color:rampHot}}"
+                                },
+                                {
+                                  "alpha": "ifElse(1.0, 0.0, 30 - {{number:value|0}})"
+                                },
+                                {
+                                  "style": "fill"
+                                },
+                                {
+                                  "strokeWidth": 0
+                                },
+                                {
+                                  "strokeCap": "butt"
+                                },
+                                {
+                                  "strokeJoin": "miter"
+                                },
+                                {
+                                  "shader": 0
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "drawRoundRect": {
+                              "left": "{{dp:9.75}}",
+                              "top": "{{dp:54.8}} - {{dp:51.35}} * max(min(({{number:value|0}} + 10.0) / 50.0, 1.0), 0.0)",
+                              "right": "{{dp:16.25}}",
+                              "bottom": "{{dp:54.8}}",
+                              "rx": "{{dp:3.25}}",
+                              "ry": "{{dp:3.25}}"
+                            }
+                          },
+                          {
+                            "drawCircle": {
+                              "cx": "{{dp:13}}",
+                              "cy": "{{dp:54.8}}",
+                              "radius": "{{dp:9.1}}"
+                            }
                           }
-                        },
-                        {
-                          "drawCircle": {
-                            "cx": "{{dp:13}}",
-                            "cy": "{{dp:54.8}}",
-                            "radius": "{{dp:13}}"
-                          }
-                        },
-                        {
-                          "drawRoundRect": {
-                            "left": "{{dp:9.75}}",
-                            "top": "{{dp:3.45}}",
-                            "right": "{{dp:16.25}}",
-                            "bottom": "{{dp:54.8}}",
-                            "rx": "{{dp:3.25}}",
-                            "ry": "{{dp:3.25}}"
-                          }
-                        },
-                        {
-                          "paint": {
-                            "ops": [
-                              {
-                                "color": "@colors.{{color:rampCold}}"
-                              },
-                              {
-                                "alpha": "1.0 - ifElse(1.0, 0.0, 10 - {{number:value|0}})"
-                              },
-                              {
-                                "style": "fill"
-                              },
-                              {
-                                "strokeWidth": 0
-                              },
-                              {
-                                "strokeCap": "butt"
-                              },
-                              {
-                                "strokeJoin": "miter"
-                              },
-                              {
-                                "shader": 0
-                              }
-                            ]
-                          }
-                        },
-                        {
-                          "drawRoundRect": {
-                            "left": "{{dp:9.75}}",
-                            "top": "{{dp:54.8}} - {{dp:51.35}} * max(min(({{number:value|0}} + 10.0) / 50.0, 1.0), 0.0)",
-                            "right": "{{dp:16.25}}",
-                            "bottom": "{{dp:54.8}}",
-                            "rx": "{{dp:3.25}}",
-                            "ry": "{{dp:3.25}}"
-                          }
-                        },
-                        {
-                          "drawCircle": {
-                            "cx": "{{dp:13}}",
-                            "cy": "{{dp:54.8}}",
-                            "radius": "{{dp:9.1}}"
-                          }
-                        },
-                        {
-                          "paint": {
-                            "ops": [
-                              {
-                                "color": "@colors.{{color:rampCool}}"
-                              },
-                              {
-                                "alpha": "ifElse(1.0, 0.0, 10 - {{number:value|0}}) - ifElse(1.0, 0.0, 18 - {{number:value|0}})"
-                              },
-                              {
-                                "style": "fill"
-                              },
-                              {
-                                "strokeWidth": 0
-                              },
-                              {
-                                "strokeCap": "butt"
-                              },
-                              {
-                                "strokeJoin": "miter"
-                              },
-                              {
-                                "shader": 0
-                              }
-                            ]
-                          }
-                        },
-                        {
-                          "drawRoundRect": {
-                            "left": "{{dp:9.75}}",
-                            "top": "{{dp:54.8}} - {{dp:51.35}} * max(min(({{number:value|0}} + 10.0) / 50.0, 1.0), 0.0)",
-                            "right": "{{dp:16.25}}",
-                            "bottom": "{{dp:54.8}}",
-                            "rx": "{{dp:3.25}}",
-                            "ry": "{{dp:3.25}}"
-                          }
-                        },
-                        {
-                          "drawCircle": {
-                            "cx": "{{dp:13}}",
-                            "cy": "{{dp:54.8}}",
-                            "radius": "{{dp:9.1}}"
-                          }
-                        },
-                        {
-                          "paint": {
-                            "ops": [
-                              {
-                                "color": "@colors.{{color:rampComfort}}"
-                              },
-                              {
-                                "alpha": "ifElse(1.0, 0.0, 18 - {{number:value|0}}) - ifElse(1.0, 0.0, 25 - {{number:value|0}})"
-                              },
-                              {
-                                "style": "fill"
-                              },
-                              {
-                                "strokeWidth": 0
-                              },
-                              {
-                                "strokeCap": "butt"
-                              },
-                              {
-                                "strokeJoin": "miter"
-                              },
-                              {
-                                "shader": 0
-                              }
-                            ]
-                          }
-                        },
-                        {
-                          "drawRoundRect": {
-                            "left": "{{dp:9.75}}",
-                            "top": "{{dp:54.8}} - {{dp:51.35}} * max(min(({{number:value|0}} + 10.0) / 50.0, 1.0), 0.0)",
-                            "right": "{{dp:16.25}}",
-                            "bottom": "{{dp:54.8}}",
-                            "rx": "{{dp:3.25}}",
-                            "ry": "{{dp:3.25}}"
-                          }
-                        },
-                        {
-                          "drawCircle": {
-                            "cx": "{{dp:13}}",
-                            "cy": "{{dp:54.8}}",
-                            "radius": "{{dp:9.1}}"
-                          }
-                        },
-                        {
-                          "paint": {
-                            "ops": [
-                              {
-                                "color": "@colors.{{color:rampWarm}}"
-                              },
-                              {
-                                "alpha": "ifElse(1.0, 0.0, 25 - {{number:value|0}}) - ifElse(1.0, 0.0, 30 - {{number:value|0}})"
-                              },
-                              {
-                                "style": "fill"
-                              },
-                              {
-                                "strokeWidth": 0
-                              },
-                              {
-                                "strokeCap": "butt"
-                              },
-                              {
-                                "strokeJoin": "miter"
-                              },
-                              {
-                                "shader": 0
-                              }
-                            ]
-                          }
-                        },
-                        {
-                          "drawRoundRect": {
-                            "left": "{{dp:9.75}}",
-                            "top": "{{dp:54.8}} - {{dp:51.35}} * max(min(({{number:value|0}} + 10.0) / 50.0, 1.0), 0.0)",
-                            "right": "{{dp:16.25}}",
-                            "bottom": "{{dp:54.8}}",
-                            "rx": "{{dp:3.25}}",
-                            "ry": "{{dp:3.25}}"
-                          }
-                        },
-                        {
-                          "drawCircle": {
-                            "cx": "{{dp:13}}",
-                            "cy": "{{dp:54.8}}",
-                            "radius": "{{dp:9.1}}"
-                          }
-                        },
-                        {
-                          "paint": {
-                            "ops": [
-                              {
-                                "color": "@colors.{{color:rampHot}}"
-                              },
-                              {
-                                "alpha": "ifElse(1.0, 0.0, 30 - {{number:value|0}})"
-                              },
-                              {
-                                "style": "fill"
-                              },
-                              {
-                                "strokeWidth": 0
-                              },
-                              {
-                                "strokeCap": "butt"
-                              },
-                              {
-                                "strokeJoin": "miter"
-                              },
-                              {
-                                "shader": 0
-                              }
-                            ]
-                          }
-                        },
-                        {
-                          "drawRoundRect": {
-                            "left": "{{dp:9.75}}",
-                            "top": "{{dp:54.8}} - {{dp:51.35}} * max(min(({{number:value|0}} + 10.0) / 50.0, 1.0), 0.0)",
-                            "right": "{{dp:16.25}}",
-                            "bottom": "{{dp:54.8}}",
-                            "rx": "{{dp:3.25}}",
-                            "ry": "{{dp:3.25}}"
-                          }
-                        },
-                        {
-                          "drawCircle": {
-                            "cx": "{{dp:13}}",
-                            "cy": "{{dp:54.8}}",
-                            "radius": "{{dp:9.1}}"
-                          }
-                        }
-                      ]
+                        ]
+                      }
                     },
                     {
                       "type": "column",

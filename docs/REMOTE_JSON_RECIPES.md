@@ -60,7 +60,7 @@ The repaired ha-cards designs on ui.coo.ee place these too:
 | `ha-cards/tile` (`HaCardTile`) | `name`, `state`, `entityId`, `icon`, `toggleable`, `isOn`, `activeColor`, `inactiveColor` | The card chrome padded 12 × 8 dp around a row of a 32 dp chip (the accent at 20 % behind a 20 dp glyph) and the name (15 sp, weight 500) over the state (15 sp). The accent and tap are the button's. |
 | `ha-cards/entity-row` (`HaCardEntityRow`) | the tile's properties | A 48 dp row: a 20 dp glyph, the name at 15 sp, and the state text, or for a toggleable entity a 36 × 22 dp switch whose track tweens on `isOn`. The tap is the button's. |
 | `ha-cards/gauge` (`HaCardGauge`) | `name`, `value`, `min` (0), `max` (100), `unit`, `entityId` | The card chrome padded 14 × 12 dp around a centred column: a 72 dp canvas of two 180° arcs, stroke 10 dp with round caps, the track in `outlineVariant` and the value's share in HA gauge blue; the value at 24 sp, weight 600; the name at 15 sp and the range `min – max unit` at 12 sp, both in `onSurfaceVariant`. With `entityId` set the arc follows `<entityId>.numeric_state` and the value text `<entityId>.state`. |
-| `ha-cards/thermometer` (`HaCardThermometer`, standard presentation) | `name`, `value`, `unit` (°C), `entityId` | A row of the 26 × 68 dp thermometer glyph, filled from the bulb by the reading's share of −10..40 in the comfort ramp's colour (blue below 10, cyan to 18, green to 25, amber to 30, red above), and the value (24 sp, weight 600) over the name (13 sp). With `entityId` set they follow `<entityId>.numeric_state` and `<entityId>.state`. |
+| `ha-cards/thermometer` (`HaCardThermometer`, standard presentation) | `name`, `value`, `unit` (°C), `entityId` | A row of the 26 × 68 dp thermometer glyph, filled from the bulb by the reading's share of −10..40 °C (14..104 for a unit of exactly `°F`) in the comfort ramp's colour (blue below 10 °C, cyan to 18, green to 25, amber to 30, red above; the same stops in °F), and the value (24 sp, weight 600) over the name (13 sp). With `entityId` set they follow `<entityId>.numeric_state` and `<entityId>.state`. |
 | `ha-cards/remote-switch-button` | `checked` | remote-m3-catalog's recipe for `remote-m3/switch-button`, under this catalog's id (proven there). |
 
 ## Evidence
@@ -95,7 +95,7 @@ them ([`renders/`](evidence/remote-json-recipes/renders/): native above, recipe 
 | Heading: title, subtitle; dashboard section; metric: plain, bound by `entityId`; entity row: plain | 0 of 51,200 each |
 | Card surface; dashboard card holding a heading; a tile in a dashboard card and on a card surface; tile: plain, toggleable; gauge: plain, bound | 69 of 51,200 each, the card's corners |
 | Entity row: toggleable, on and off | 4 and 6 of 51,200, the switch track's anti-aliased edge one level off |
-| Thermometer: 21.5, 5 and 28 °C, bound by `entityId` | 0 of 51,200 each |
+| Thermometer: 21.5, 5 and 28 °C, bound by `entityId`; 45, 68 and 90 °F | 0 of 51,200 each |
 
 The status chip's paddings and text style are also compared at density 2.
 

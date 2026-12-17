@@ -952,6 +952,22 @@ class RemoteJsonRecipeProofTest {
         ),
       )
     }
+    // °F reads HaMeasureKind.Temperature's Fahrenheit scale and stops: cold, comfort and hot.
+    for (value in listOf(45f, 68f, 90f)) {
+      proves(
+        "thermometer-f-$value",
+        capture {
+          HaCardThermometer("Porch", value, unit = "°F", presentation = "standard")
+        },
+        componentFixture(
+          "ha-cards/thermometer",
+          "name" to s("Porch"),
+          "value" to literal("float", value.toDouble()),
+          "unit" to s("°F"),
+          "presentation" to s("standard"),
+        ),
+      )
+    }
     proves(
       "thermometer-bound",
       capture {
