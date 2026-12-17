@@ -739,20 +739,311 @@ class RemoteJsonRecipeProofTest {
       )) assertTrue(name in names(document), "$name: ${names(document)}")
   }
 
+  // ── Cards, surfaces and readings ──────────────────────────────────────────────────────────────
+
+  private fun s(value: String) = literal("string", value)
+
+  private fun proves(
+    name: String,
+    native: ByteArray,
+    fixture: UiBuilderDocument,
+    tolerance: Int = 0,
+    values: Map<String, RcNamedValue> = emptyMap(),
+    sameTexts: Boolean = true,
+  ) {
+    val recipe = compile(fixture)
+    assertEquals(hostPayloads(native), hostPayloads(recipe), name)
+    if (sameTexts) assertEquals(texts(native), texts(recipe), name)
+    assertSamePixels(name, native, recipe, values, tolerance)
+  }
+
+  @Test
+  fun `a heading writes what HaCardHeading writes`() {
+    proves(
+      "heading-title",
+      capture { HaCardHeading("Climate") },
+      componentFixture("ha-cards/heading", "title" to s("Climate")),
+    )
+    proves(
+      "heading-subtitle",
+      capture { HaCardHeading("Climate", subtitle = true) },
+      componentFixture(
+        "ha-cards/heading",
+        "title" to s("Climate"),
+        "subtitle" to literal("bool", true),
+      ),
+    )
+  }
+
+  @Test
+  fun `surfaces and sections hold their content as the catalog's components do`() {
+    val heading = cardNode("h", "ha-cards/heading", "title" to s("Climate"))
+    proves(
+      "card-surface",
+      capture { HaCardSurface { HaCardHeading("Climate") } },
+      treeFixture(cardNode("root", "ha-cards/card-surface", content = listOf("h")), heading),
+      tolerance = CARD_CORNERS,
+    )
+    proves(
+      "dashboard-card-surface",
+      capture { HaCardSurface { HaCardHeading("Climate") } },
+      treeFixture(cardNode("root", "ha-cards/dashboard-card", content = listOf("h")), heading),
+      tolerance = CARD_CORNERS,
+    )
+    proves(
+      "dashboard-section",
+      capture { HaDashboardSection { HaCardHeading("Climate") } },
+      treeFixture(cardNode("root", "ha-cards/dashboard-section", content = listOf("h")), heading),
+    )
+  }
+
+  @Test
+  fun `a dashboard card holding one whole card is that card, and a surface turns its chrome off`() {
+    val tile = cardNode("t", "ha-cards/tile", "name" to s("Kitchen"), "state" to s("On"))
+    proves(
+      "dashboard-card-tile",
+      capture { HaCardTile("Kitchen", "On") },
+      treeFixture(cardNode("root", "ha-cards/dashboard-card", content = listOf("t")), tile),
+      tolerance = CARD_CORNERS,
+    )
+    proves(
+      "card-surface-tile",
+      capture { HaCardSurface { HaCardTile("Kitchen", "On") } },
+      treeFixture(cardNode("root", "ha-cards/card-surface", content = listOf("t")), tile),
+      tolerance = CARD_CORNERS,
+    )
+    proves(
+      "card-surface-nested",
+      capture { HaCardSurface { HaCardSurface { HaCardTile("Kitchen", "On") } } },
+      treeFixture(
+        cardNode("root", "ha-cards/card-surface", content = listOf("inner")),
+        cardNode("inner", "ha-cards/card-surface", content = listOf("t")),
+        tile,
+      ),
+      tolerance = CARD_CORNERS,
+    )
+    proves(
+      "card-surface-button",
+      capture { HaCardSurface { HaCardButton("Kitchen") } },
+      treeFixture(
+        cardNode("root", "ha-cards/card-surface", content = listOf("b")),
+        cardNode("b", "ha-cards/button", "name" to s("Kitchen")),
+      ),
+      tolerance = CARD_CORNERS,
+    )
+  }
+
+  @Test
+  fun `a metric writes what HaCardMetric writes`() {
+    proves(
+      "metric-plain",
+      capture { HaCardMetric("Living room", "21.5", unit = "°C") },
+      componentFixture(
+        "ha-cards/metric",
+        "label" to s("Living room"),
+        "value" to s("21.5"),
+        "unit" to s("°C"),
+      ),
+    )
+    proves(
+      "metric-bound",
+      capture {
+        HaCardMetric("Living room", "21.5", unit = "°C", entityId = "sensor.living_room")
+      },
+      componentFixture(
+        "ha-cards/metric",
+        "label" to s("Living room"),
+        "value" to s("21.5"),
+        "unit" to s("°C"),
+        "entityId" to s("sensor.living_room"),
+      ),
+    )
+  }
+
+  @Test
+  fun `a tile writes what HaCardTile writes`() {
+    proves(
+      "tile-plain",
+      capture { HaCardTile("Kitchen", "On") },
+      componentFixture("ha-cards/tile", "name" to s("Kitchen"), "state" to s("On")),
+      tolerance = CARD_CORNERS,
+    )
+    proves(
+      "tile-toggle",
+      capture {
+        HaCardTile("Kitchen", "On", entityId = "light.kitchen", toggleable = true, isOn = true)
+      },
+      componentFixture(
+        "ha-cards/tile",
+        "name" to s("Kitchen"),
+        "state" to s("On"),
+        "entityId" to s("light.kitchen"),
+        "toggleable" to literal("bool", true),
+        "isOn" to literal("bool", true),
+      ),
+      tolerance = CARD_CORNERS,
+    )
+  }
+
+  @Test
+  fun `an entity row writes what HaCardEntityRow writes`() {
+    proves(
+      "entity-row-plain",
+      capture { HaCardEntityRow("Temperature", "21.5 °C", icon = "sensor") },
+      componentFixture(
+        "ha-cards/entity-row",
+        "name" to s("Temperature"),
+        "state" to s("21.5 °C"),
+        "icon" to s("sensor"),
+      ),
+    )
+    for (on in listOf(true, false)) {
+      proves(
+        "entity-row-toggle-${if (on) "on" else "off"}",
+        capture {
+          HaCardEntityRow(
+            "Ceiling light",
+            if (on) "On" else "Off",
+            entityId = "light.living_room",
+            toggleable = true,
+            isOn = on,
+          )
+        },
+        componentFixture(
+          "ha-cards/entity-row",
+          "name" to s("Ceiling light"),
+          "state" to s(if (on) "On" else "Off"),
+          "entityId" to s("light.living_room"),
+          "toggleable" to literal("bool", true),
+          "isOn" to literal("bool", on),
+        ),
+        // The component also writes the state text, hidden while the entity is available; the
+        // recipe writes only the switch (docs/REMOTE_JSON_RECIPES.md).
+        sameTexts = false,
+        // The switch's track edge: the component's tween lands one level off the colour itself.
+        tolerance = 8,
+      )
+    }
+  }
+
+  @Test
+  fun `a gauge writes what HaCardGauge writes`() {
+    proves(
+      "gauge-plain",
+      capture { HaCardGauge("Humidity", 46f, unit = "%") },
+      componentFixture(
+        "ha-cards/gauge",
+        "name" to s("Humidity"),
+        "value" to literal("float", 46.0),
+        "unit" to s("%"),
+      ),
+      tolerance = CARD_CORNERS,
+    )
+    proves(
+      "gauge-unitless",
+      capture { HaCardGauge("Humidity", 46f) },
+      componentFixture(
+        "ha-cards/gauge",
+        "name" to s("Humidity"),
+        "value" to literal("float", 46.0),
+      ),
+      tolerance = CARD_CORNERS,
+    )
+    proves(
+      "gauge-bound",
+      capture {
+        HaCardGauge("Humidity", 46f, min = 0f, max = 100f, unit = "%", entityId = "sensor.humidity")
+      },
+      componentFixture(
+        "ha-cards/gauge",
+        "name" to s("Humidity"),
+        "value" to literal("float", 46.0),
+        "min" to literal("float", 0.0),
+        "max" to literal("float", 100.0),
+        "unit" to s("%"),
+        "entityId" to s("sensor.humidity"),
+      ),
+      tolerance = CARD_CORNERS,
+    )
+  }
+
+  @Test
+  fun `a thermometer writes what HaCardThermometer writes`() {
+    for (value in listOf(21.5f, 5f, 28f)) {
+      proves(
+        "thermometer-$value",
+        capture { HaCardThermometer("Living room", value, presentation = "standard") },
+        componentFixture(
+          "ha-cards/thermometer",
+          "name" to s("Living room"),
+          "value" to literal("float", value.toDouble()),
+          "presentation" to s("standard"),
+        ),
+      )
+    }
+    // °F reads HaMeasureKind.Temperature's Fahrenheit scale and stops: cold, comfort and hot.
+    for (value in listOf(45f, 68f, 90f)) {
+      proves(
+        "thermometer-f-$value",
+        capture {
+          HaCardThermometer("Porch", value, unit = "°F", presentation = "standard")
+        },
+        componentFixture(
+          "ha-cards/thermometer",
+          "name" to s("Porch"),
+          "value" to literal("float", value.toDouble()),
+          "unit" to s("°F"),
+          "presentation" to s("standard"),
+        ),
+      )
+    }
+    proves(
+      "thermometer-bound",
+      capture {
+        HaCardThermometer(
+          "Living room",
+          21.5f,
+          entityId = "sensor.living_room",
+          presentation = "standard",
+        )
+      },
+      componentFixture(
+        "ha-cards/thermometer",
+        "name" to s("Living room"),
+        "value" to literal("float", 21.5),
+        "entityId" to s("sensor.living_room"),
+        "presentation" to s("standard"),
+      ),
+    )
+  }
+
   @Test
   fun `the catalog declares recipes for exactly these components`() {
     assertEquals(
       setOf(
         "ha-cards/bar-meter",
         "ha-cards/button",
+        "ha-cards/card-surface",
+        "ha-cards/dashboard-card",
+        "ha-cards/dashboard-section",
+        "ha-cards/entity-row",
+        "ha-cards/gauge",
+        "ha-cards/heading",
         "ha-cards/icon",
+        "ha-cards/metric",
+        "ha-cards/remote-switch-button",
         "ha-cards/remote-text",
         "ha-cards/status-chip",
+        "ha-cards/thermometer",
+        "ha-cards/tile",
       ),
       recipes.recipes.keys,
     )
   }
 }
+
+/** A card surface's corners: its border is drawn as the button's ([BUTTON_CORNERS]). */
+private const val CARD_CORNERS = 80
 
 /**
  * The button's card corners: its 1 dp border is two nested rounded backgrounds where the component
