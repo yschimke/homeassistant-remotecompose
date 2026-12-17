@@ -5766,57 +5766,84 @@
               "$event": "click"
             },
             {
-              "clip": {
-                "type": "roundedRect",
-                "radius": {
-                  "$dp": 12
-                }
-              }
-            },
-            {
-              "background": "@colors.{{color:outlineVariant}}"
-            },
-            {
-              "padding": {
-                "start": {
-                  "$dp": 1
-                },
-                "top": {
-                  "$dp": 1
-                },
-                "end": {
-                  "$dp": 1
-                },
-                "bottom": {
-                  "$dp": 1
-                }
-              }
-            },
-            {
-              "clip": {
-                "type": "roundedRect",
-                "radius": {
-                  "$dp": 11
-                }
-              }
-            },
-            {
-              "background": "@colors.{{color:surfaceContainerHigh}}"
-            },
-            {
-              "padding": {
-                "start": {
-                  "$dp": 11
-                },
-                "top": {
-                  "$dp": 7
-                },
-                "end": {
-                  "$dp": 11
-                },
-                "bottom": {
-                  "$dp": 7
-                }
+              "$switch": "cardChrome",
+              "source": "context",
+              "default": "true",
+              "cases": {
+                "true": [
+                  {
+                    "clip": {
+                      "type": "roundedRect",
+                      "radius": {
+                        "$dp": 12
+                      }
+                    }
+                  },
+                  {
+                    "background": "@colors.{{color:outlineVariant}}"
+                  },
+                  {
+                    "padding": {
+                      "start": {
+                        "$dp": 1
+                      },
+                      "top": {
+                        "$dp": 1
+                      },
+                      "end": {
+                        "$dp": 1
+                      },
+                      "bottom": {
+                        "$dp": 1
+                      }
+                    }
+                  },
+                  {
+                    "clip": {
+                      "type": "roundedRect",
+                      "radius": {
+                        "$dp": 11
+                      }
+                    }
+                  },
+                  {
+                    "background": "@colors.{{color:surfaceContainerHigh}}"
+                  },
+                  {
+                    "padding": {
+                      "start": {
+                        "$dp": 11
+                      },
+                      "top": {
+                        "$dp": 7
+                      },
+                      "end": {
+                        "$dp": 11
+                      },
+                      "bottom": {
+                        "$dp": 7
+                      }
+                    }
+                  }
+                ],
+                "false": [
+                  {
+                    "padding": {
+                      "start": {
+                        "$dp": 12
+                      },
+                      "top": {
+                        "$dp": 8
+                      },
+                      "end": {
+                        "$dp": 12
+                      },
+                      "bottom": {
+                        "$dp": 8
+                      }
+                    }
+                  }
+                ]
               }
             }
           ],
@@ -13608,15 +13635,22 @@
                   "overflow": "ellipsis"
                 },
                 {
-                  "type": "text",
-                  "value": "{{reading:min|0}} – {{reading:max|100}} {{string:unit|}}",
-                  "fontSize": {
-                    "$dp": 12
+                  "$switch": "unit",
+                  "default": "",
+                  "cases": {
+                    "": null
                   },
-                  "fontWeight": 400,
-                  "color": "@colors.{{color:onSurfaceVariant}}",
-                  "maxLines": 1,
-                  "overflow": "ellipsis"
+                  "else": {
+                    "type": "text",
+                    "value": "{{reading:min|0}} – {{reading:max|100}} {{string:unit|}}",
+                    "fontSize": {
+                      "$dp": 12
+                    },
+                    "fontWeight": 400,
+                    "color": "@colors.{{color:onSurfaceVariant}}",
+                    "maxLines": 1,
+                    "overflow": "ellipsis"
+                  }
                 }
               ]
             }

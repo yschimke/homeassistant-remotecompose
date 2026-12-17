@@ -812,6 +812,15 @@ class RemoteJsonRecipeProofTest {
       treeFixture(cardNode("root", "ha-cards/card-surface", content = listOf("t")), tile),
       tolerance = CARD_CORNERS,
     )
+    proves(
+      "card-surface-button",
+      capture { HaCardSurface { HaCardButton("Kitchen") } },
+      treeFixture(
+        cardNode("root", "ha-cards/card-surface", content = listOf("b")),
+        cardNode("b", "ha-cards/button", "name" to s("Kitchen")),
+      ),
+      tolerance = CARD_CORNERS,
+    )
   }
 
   @Test
@@ -917,6 +926,16 @@ class RemoteJsonRecipeProofTest {
         "name" to s("Humidity"),
         "value" to literal("float", 46.0),
         "unit" to s("%"),
+      ),
+      tolerance = CARD_CORNERS,
+    )
+    proves(
+      "gauge-unitless",
+      capture { HaCardGauge("Humidity", 46f) },
+      componentFixture(
+        "ha-cards/gauge",
+        "name" to s("Humidity"),
+        "value" to literal("float", 46.0),
       ),
       tolerance = CARD_CORNERS,
     )
