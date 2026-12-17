@@ -87,11 +87,12 @@ composeai-contracts = "3.49.1"
 # through the BOM. It must not predate the daemon baked into the preview plugin.
 compose-preview-daemon = "3.30.4"
 # `compose-preview-ui-builder-bom` from yschimke/compose-ui-builder, constraining the typed-catalog
-# consumer runtime on its own 3.x release line. 3.171.0+ carries the `RemoteJsonRecipeBook`
-# directives (numbers, colours, entity-derived state names, host actions) and the `draw/*` canvas
-# lowering the ha-cards Remote JSON recipe proof (ha-cards-catalog's jvmTest) exports with; it pins
-# contracts 3.49.1, whose `statusSemantics` carries `remoteJson`.
-compose-ui-builder = "3.171.0"
+# consumer runtime on its own 3.x release line. 3.172.0+ carries the `RemoteJsonRecipeBook`
+# directives (numbers, colours, entity-derived state names, host actions, slot-context switches,
+# seeded states, unwrapping) and the `draw/*` canvas lowering the ha-cards Remote JSON recipe proof
+# (ha-cards-catalog's jvmTest) exports with; it pins contracts 3.49.1, whose `statusSemantics`
+# carries `remoteJson`.
+compose-ui-builder = "3.172.0"
 tapmoc = "0.5.0"
 
 # Image loading (BitmapLoader / RemoteCompose named-bitmap resolution)
