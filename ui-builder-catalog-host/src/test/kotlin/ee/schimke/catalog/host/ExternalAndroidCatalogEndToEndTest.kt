@@ -44,8 +44,10 @@ class ExternalAndroidCatalogEndToEndTest {
     val bundle = File(requireNotNull(System.getProperty("typedCatalogAndroidBundle")))
     val evidence =
       File(requireNotNull(System.getProperty("typedCatalogRenders"))).also { it.mkdirs() }
-    val records =
-      Json.decodeFromString<ComponentRecordFile>(bundle.resolve("components.json").readText())
+    val records = Json {
+      ignoreUnknownKeys = true
+    }
+      .decodeFromString<ComponentRecordFile>(bundle.resolve("components.json").readText())
     val policy = Json.parseToJsonElement(bundle.resolve("ui-builder.json").readText()).jsonObject
     assertEquals(
       "homeassistant-remotecompose",

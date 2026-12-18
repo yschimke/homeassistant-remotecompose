@@ -6,6 +6,7 @@ plugins {
 kotlin { jvmToolchain(21) }
 
 dependencies {
+  implementation(platform(libs.composeai.tools.bom))
   implementation(platform(libs.composeai.ui.builder.bom))
   implementation(libs.composeai.ui.builder.runtime)
   testImplementation(kotlin("test"))
