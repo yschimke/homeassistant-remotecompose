@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.1.110](https://github.com/yschimke/homeassistant-remotecompose/compare/v0.1.109...v0.1.110) (2026-12-18)
+
+
+### Features
+
+* **ha-cards:** Remote JSON recipes for cards, rows and readings ([#1950](https://github.com/yschimke/homeassistant-remotecompose/issues/1950)) ([0491f01](https://github.com/yschimke/homeassistant-remotecompose/commit/0491f01449b53d4be1348d946a52ddfe32035fbc))
+* **ha-cards:** Remote JSON recipes for the catalog's components ([#1949](https://github.com/yschimke/homeassistant-remotecompose/issues/1949)) ([5703b54](https://github.com/yschimke/homeassistant-remotecompose/commit/5703b5462eda3ad7b85a25cd7537d16c257e7c12))
+* restore sign-in from the restore key's largeBlob ([#1943](https://github.com/yschimke/homeassistant-remotecompose/issues/1943)) ([8bdfec7](https://github.com/yschimke/homeassistant-remotecompose/commit/8bdfec7e86ed9b4d35fb81fd78331a25035734cd))
+* run the benchmark build's demo mode over a loopback Home Assistant ([#1940](https://github.com/yschimke/homeassistant-remotecompose/issues/1940)) ([c313018](https://github.com/yschimke/homeassistant-remotecompose/commit/c3130185f2fac089640408c07170fe5dea4dde6c))
+
+
+### Bug Fixes
+
+* **card-designs:** draw previews at one fixed instant ([#1948](https://github.com/yschimke/homeassistant-remotecompose/issues/1948)) ([9f6e2cb](https://github.com/yschimke/homeassistant-remotecompose/commit/9f6e2cbf7d3bbb87dfeee25bed5005b1d879733b))
+* **ci:** prune card design preview channels whose pull request closed ([#1947](https://github.com/yschimke/homeassistant-remotecompose/issues/1947)) ([5c365d8](https://github.com/yschimke/homeassistant-remotecompose/commit/5c365d89bc10a0b6d04825f4915e6aeeb26b2181))
+* **deps:** update compose-ai-tools ([#1916](https://github.com/yschimke/homeassistant-remotecompose/issues/1916)) ([df1245d](https://github.com/yschimke/homeassistant-remotecompose/commit/df1245d674482498f0b8b1e9fd7ea4a37306a8a1))
+* **deps:** update compose-ai-tools to v2.110.1 ([#1935](https://github.com/yschimke/homeassistant-remotecompose/issues/1935)) ([9a15a10](https://github.com/yschimke/homeassistant-remotecompose/commit/9a15a10a06015fec614a58c5c3680d1930d33473))
+* **deps:** update compose-preview-server to 3.216.0 ([#1934](https://github.com/yschimke/homeassistant-remotecompose/issues/1934)) ([dd4cd9f](https://github.com/yschimke/homeassistant-remotecompose/commit/dd4cd9ff4ae2f96ced38c7f158c69d3781ff8df5))
+* **deps:** update compose-preview-server to 3.217.0 ([#1946](https://github.com/yschimke/homeassistant-remotecompose/issues/1946)) ([eaf818b](https://github.com/yschimke/homeassistant-remotecompose/commit/eaf818bc7c4b7ee7fdcf540e3eddbe555138035a))
+* **deps:** update dependency firebase-admin to v14.7.0 ([#1945](https://github.com/yschimke/homeassistant-remotecompose/issues/1945)) ([f728c10](https://github.com/yschimke/homeassistant-remotecompose/commit/f728c10e9edcafb66e0cd30cc7c62e9c61b59a37))
+* **deps:** update dependency firebase-functions to v7.4.1 ([#1944](https://github.com/yschimke/homeassistant-remotecompose/issues/1944)) ([b46033d](https://github.com/yschimke/homeassistant-remotecompose/commit/b46033da4eb4f4b9379b8fc8cc2dafef4eaeb05f))
+* **deps:** update Remote Compose to 1.0.0-alpha26 and Glance Wear to 1.0.0-alpha25 ([#1951](https://github.com/yschimke/homeassistant-remotecompose/issues/1951)) ([09f4601](https://github.com/yschimke/homeassistant-remotecompose/commit/09f46017b73d57d37133bbcbe08789cdc648f131))
+* **design-server:** run a UI Builder server that bundles the catalog's runtime ([#1932](https://github.com/yschimke/homeassistant-remotecompose/issues/1932)) ([5308559](https://github.com/yschimke/homeassistant-remotecompose/commit/5308559bd0d11bf636064f02a61f0da35e4f726e))
+* listen for package memory budgets and calibrate the phone's background budget ([#1938](https://github.com/yschimke/homeassistant-remotecompose/issues/1938)) ([99bae3f](https://github.com/yschimke/homeassistant-remotecompose/commit/99bae3fe72e25245972d885a1953687efe5d9af4))
+
+
+### Performance Improvements
+
+* raise the phone's memory budget to 176 MB from a real-server calibration ([#1939](https://github.com/yschimke/homeassistant-remotecompose/issues/1939)) ([cdc98d3](https://github.com/yschimke/homeassistant-remotecompose/commit/cdc98d351bd848573a3e26580cf6c1304e83215b))
+
 ## [0.1.109](https://github.com/yschimke/homeassistant-remotecompose/compare/v0.1.108...v0.1.109) (2026-12-13)
 
 
