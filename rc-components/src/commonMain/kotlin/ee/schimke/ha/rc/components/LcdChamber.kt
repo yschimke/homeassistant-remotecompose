@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Color
 import ee.schimke.composeai.rccreation.compose.layout.RemoteAlignment
 import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
 import ee.schimke.composeai.rccreation.compose.layout.RemoteComposable
+import ee.schimke.composeai.rccreation.compose.layout.RemoteCornerRadius
 import ee.schimke.composeai.rccreation.compose.layout.RemoteDrawScope
 import ee.schimke.composeai.rccreation.compose.layout.RemoteOffset
 import ee.schimke.composeai.rccreation.compose.layout.RemoteSize
@@ -174,7 +175,7 @@ internal fun lcdChamber(
         strokePaint(1.3f, Color.Black.copy(alpha = 0.45f).rc, round = false),
         RemoteOffset(x0w - 0.8f.rf, y0w - 0.8f.rf),
         RemoteSize(ww + 1.6f.rf, wh + 1.6f.rf),
-        RemoteOffset(wr + 0.8f.rf, wr + 0.8f.rf),
+        RemoteCornerRadius(wr + 0.8f.rf, wr + 0.8f.rf),
       )
       fillRound(theme.dashboardBackground, x0w, y0w, ww, wh, wr)
       // The wafer.
@@ -207,7 +208,7 @@ internal fun lcdChamber(
           gradientPaint(from, to, stops.toList()),
           RemoteOffset(x0w, y0w),
           RemoteSize(ww, wh),
-          RemoteOffset(wr, wr),
+          RemoteCornerRadius(wr, wr),
         )
       // Deepest under the top edge, softer down the left (the light's from the upper left), a
       // short fall down the right, and occlusion at the floor's foot.

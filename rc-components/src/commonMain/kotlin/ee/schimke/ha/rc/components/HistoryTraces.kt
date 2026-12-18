@@ -2,6 +2,7 @@
 
 package ee.schimke.ha.rc.components
 
+import ee.schimke.composeai.rccreation.compose.layout.RemoteCornerRadius
 import ee.schimke.composeai.rccreation.compose.layout.RemoteDrawScope
 import ee.schimke.composeai.rccreation.compose.layout.RemoteOffset
 import ee.schimke.composeai.rccreation.compose.layout.RemoteSize
@@ -241,7 +242,7 @@ private fun RemoteDrawScope.nixieTrace(look: MeterLook, fractions: List<RemoteFl
     strokePaint(2f, glass),
     RemoteOffset(1f.rf, 1f.rf),
     RemoteSize(width - 2f.rf, height - 2f.rf),
-    RemoteOffset(radius, radius),
+    RemoteCornerRadius(radius, radius),
   )
   // Electrode caps: a short dark band inside each end of the tube.
   fillRound(look.track, radius * 0.45f.rf, height * 0.3f.rf, 3f.rf, height * 0.4f.rf, 1.5f.rf)

@@ -4,6 +4,7 @@ package ee.schimke.ha.rc.components
 
 import androidx.compose.runtime.Composable
 import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
+import ee.schimke.composeai.rccreation.compose.layout.RemoteCornerRadius
 import ee.schimke.composeai.rccreation.compose.layout.RemoteDrawScope
 import ee.schimke.composeai.rccreation.compose.layout.RemoteOffset
 import ee.schimke.composeai.rccreation.compose.layout.RemoteSize
@@ -118,7 +119,7 @@ fun RemoteWearContainer(
   RemoteBox(
     modifier =
       modifier.fillMaxSize().clip(RemoteRoundedCornerShape(cornerRadius)).drawWithContent {
-        val corner = RemoteOffset(cornerPx, cornerPx)
+        val corner = RemoteCornerRadius(cornerPx, cornerPx)
         drawRoundRect(RemotePaint { color = fill }, cornerRadius = corner)
         var band = 0
         for (layer in background?.layers.orEmpty()) {
@@ -259,7 +260,7 @@ private class Outline(
       paint,
       RemoteOffset(left, top),
       RemoteSize(right - left, bottom - top),
-      RemoteOffset(r, r),
+      RemoteCornerRadius(r, r),
     )
   }
 
@@ -349,7 +350,7 @@ private fun RemoteDrawScope.drawFill(
 ) {
   val width = size.width
   val height = size.height
-  val radius = RemoteOffset(corner, corner)
+  val radius = RemoteCornerRadius(corner, corner)
   val solid = RemotePaint { color = look.color.copy(alpha = look.alpha).rc }
   // The container's rounded rect within the straight cut from [from] to [to] along the fill.
   fun cut(paint: RemotePaint, from: RemoteFloat, to: RemoteFloat) {

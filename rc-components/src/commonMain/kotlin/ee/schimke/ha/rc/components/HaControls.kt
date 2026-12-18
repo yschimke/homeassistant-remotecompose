@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import ee.schimke.composeai.rccreation.compose.capture.toRemoteImageVector
 import ee.schimke.composeai.rccreation.compose.layout.RemoteAlignment
 import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
+import ee.schimke.composeai.rccreation.compose.layout.RemoteCornerRadius
 import ee.schimke.composeai.rccreation.compose.layout.RemoteOffset
 import ee.schimke.composeai.rccreation.compose.layout.RemoteSize
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
@@ -22,8 +23,8 @@ import ee.schimke.composeai.rccreation.compose.shaders.verticalGradient
 import ee.schimke.composeai.rccreation.compose.shapes.RemoteCircleShape
 import ee.schimke.composeai.rccreation.compose.shapes.RemoteRoundedCornerShape
 import ee.schimke.composeai.rccreation.compose.state.RemoteColor
+import ee.schimke.composeai.rccreation.compose.state.RemoteDp
 import ee.schimke.composeai.rccreation.compose.state.RemoteString
-import ee.schimke.composeai.rccreation.compose.state.asRemoteDp
 import ee.schimke.composeai.rccreation.compose.state.lerp
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
@@ -142,7 +143,7 @@ internal object TokenSwitch : HaSwitchRenderer {
     val knobFill =
       if (metal) RemoteModifier.background(RemoteBrush.verticalGradient(ConsoleMetal.map { it.rc }))
       else RemoteModifier.background(knobColor)
-    val startPaddingDp = (KnobInsetDp.rf + spec.progress * KnobTravelDp.rf).asRemoteDp()
+    val startPaddingDp = RemoteDp(KnobInsetDp.rf + spec.progress * KnobTravelDp.rf)
     val trackShape = RemoteRoundedCornerShape(shape.controlCornerDp.rdp)
 
     RemoteBox(
@@ -249,20 +250,20 @@ internal object FamilyControls {
             metalPaint(0f.rf, height),
             RemoteOffset(0f.rf, 0f.rf),
             RemoteSize(width, height - depth),
-            RemoteOffset(3f.rf, 3f.rf),
+            RemoteCornerRadius(3f.rf, 3f.rf),
           )
           drawRoundRect(
             consoleCapPaint(0f.rf, height),
             RemoteOffset(edge, edge),
             RemoteSize(width - edge * 2f.rf, height - depth - edge * 2f.rf),
-            RemoteOffset(2f.rf, 2f.rf),
+            RemoteCornerRadius(2f.rf, 2f.rf),
           )
           if (accent != null)
             drawRoundRect(
               strokePaint(1f, accent),
               RemoteOffset(edge, edge),
               RemoteSize(width - edge * 2f.rf, height - depth - edge * 2f.rf),
-              RemoteOffset(2f.rf, 2f.rf),
+              RemoteCornerRadius(2f.rf, 2f.rf),
             )
           if (selected != null) {
             val lamp = RemoteOffset(width - 7f.rf, 6f.rf)
@@ -449,7 +450,7 @@ internal object GrammarKey : HaKeyRenderer {
           strokePaint(rim, rimColor, round = false),
           RemoteOffset((rim / 2f).rf, (rim / 2f).rf),
           RemoteSize(width - rim.rf, height - rim.rf),
-          RemoteOffset(corner.rf, corner.rf),
+          RemoteCornerRadius(corner.rf, corner.rf),
         )
       }
       if (selected == true) {

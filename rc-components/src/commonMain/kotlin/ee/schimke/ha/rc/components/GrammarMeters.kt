@@ -2,6 +2,7 @@
 
 package ee.schimke.ha.rc.components
 
+import ee.schimke.composeai.rccreation.compose.layout.RemoteCornerRadius
 import ee.schimke.composeai.rccreation.compose.layout.RemoteDrawScope
 import ee.schimke.composeai.rccreation.compose.layout.RemoteOffset
 import ee.schimke.composeai.rccreation.compose.layout.RemoteSize
@@ -86,7 +87,7 @@ private fun RemoteDrawScope.haloPaint(
     if (strokeWidth != null) strokePaint(strokeWidth, base, round = true) else fillPaint(base)
   if (colors != null) {
     val brush = RemoteBrush.linearGradient(colors.map { it.copy(alpha = HaloAlpha).rc }, from, to)
-    with(brush) { this@haloPaint.applyTo(paint, RemoteSize(width, height)) }
+    brush.applyTo(paint, RemoteSize(width, height))
   }
   return paint
 }
@@ -337,14 +338,14 @@ private fun RemoteDrawScope.levelRun(
             halo,
             RemoteOffset(x + hc, y + h - filled),
             RemoteSize(ht, filled),
-            RemoteOffset(corner(ht), corner(ht)),
+            RemoteCornerRadius(corner(ht), corner(ht)),
           )
         else
           drawRoundRect(
             halo,
             RemoteOffset(x, y + hc),
             RemoteSize(filled, ht),
-            RemoteOffset(corner(ht), corner(ht)),
+            RemoteCornerRadius(corner(ht), corner(ht)),
           )
       }
       rect(look.value, 0f.rf, filled, c0, t)
@@ -625,7 +626,7 @@ private fun RemoteDrawScope.grammarLock(spec: HaVisualSpec) {
       it,
       RemoteOffset(box.left - halo, bodyTop - halo),
       RemoteSize(bw + halo * 2f.rf, bodyH + halo * 2f.rf),
-      RemoteOffset(corner + halo, corner + halo),
+      RemoteCornerRadius(corner + halo, corner + halo),
     )
   }
 

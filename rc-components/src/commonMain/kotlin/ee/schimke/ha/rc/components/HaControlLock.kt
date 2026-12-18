@@ -16,6 +16,7 @@ import ee.schimke.composeai.rccreation.compose.layout.RemoteAlignment
 import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
 import ee.schimke.composeai.rccreation.compose.layout.RemoteCanvas
 import ee.schimke.composeai.rccreation.compose.layout.RemoteComposable
+import ee.schimke.composeai.rccreation.compose.layout.RemoteCornerRadius
 import ee.schimke.composeai.rccreation.compose.layout.RemoteOffset
 import ee.schimke.composeai.rccreation.compose.layout.RemoteSize
 import ee.schimke.composeai.rccreation.compose.layout.RemoteText
@@ -297,7 +298,7 @@ private fun UnlockStrip(
             .apply { color = accent.copy(alpha = 0.22f.rf) },
           RemoteOffset(inset, inset),
           RemoteSize(x + d - inset, d),
-          RemoteOffset(d / 2f.rf, d / 2f.rf),
+          RemoteCornerRadius(d / 2f.rf, d / 2f.rf),
         )
         val r = d / 2f.rf
         val cx = x + r

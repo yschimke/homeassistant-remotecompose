@@ -37,7 +37,6 @@ import ee.schimke.composeai.rccreation.compose.state.RemoteTimeVariables
 import ee.schimke.composeai.rccreation.compose.state.RemoteValue
 import ee.schimke.composeai.rccreation.compose.state.abs as rAbs
 import ee.schimke.composeai.rccreation.compose.state.acos as rAcos
-import ee.schimke.composeai.rccreation.compose.state.asRemoteDp
 import ee.schimke.composeai.rccreation.compose.state.asin as rAsin
 import ee.schimke.composeai.rccreation.compose.state.atan as rAtan
 import ee.schimke.composeai.rccreation.compose.state.ceil as rCeil
@@ -503,9 +502,9 @@ class UiBuilderDesignCompiler(
         when (m.string("type")) {
           "offset" -> {
             translationX =
-              translationX.plus(fit(animated(number(m["xDp"]) ?: 0f.rf)).asRemoteDp().toPx())
+              translationX.plus(RemoteDp(fit(animated(number(m["xDp"]) ?: 0f.rf))).toPx())
             translationY =
-              translationY.plus(fit(animated(number(m["yDp"]) ?: 0f.rf)).asRemoteDp().toPx())
+              translationY.plus(RemoteDp(fit(animated(number(m["yDp"]) ?: 0f.rf))).toPx())
           }
           "scale" -> {
             scaleX = scaleX.times(animated(number(m["scaleX"]) ?: 1f.rf))
@@ -556,22 +555,22 @@ class UiBuilderDesignCompiler(
             "fillMaxSize" -> applied.fillMaxSize()
             "size" ->
               applied.size(
-                fit(size(m["widthDp"])).asRemoteDp(),
-                fit(size(m["heightDp"])).asRemoteDp(),
+                RemoteDp(fit(size(m["widthDp"]))),
+                RemoteDp(fit(size(m["heightDp"]))),
               )
-            "width" -> applied.width(fit(size(m["widthDp"])).asRemoteDp())
-            "height" -> applied.height(fit(size(m["heightDp"])).asRemoteDp())
+            "width" -> applied.width(RemoteDp(fit(size(m["widthDp"]))))
+            "height" -> applied.height(RemoteDp(fit(size(m["heightDp"]))))
             "offset" ->
               applied.offset(
-                fit(size(m["xDp"])).asRemoteDp(),
-                fit(size(m["yDp"])).asRemoteDp(),
+                RemoteDp(fit(size(m["xDp"]))),
+                RemoteDp(fit(size(m["yDp"]))),
               )
             "padding" ->
               applied.padding(
-                start = fit(size(m["startDp"])).asRemoteDp(),
-                top = fit(size(m["topDp"])).asRemoteDp(),
-                end = fit(size(m["endDp"])).asRemoteDp(),
-                bottom = fit(size(m["bottomDp"])).asRemoteDp(),
+                start = RemoteDp(fit(size(m["startDp"]))),
+                top = RemoteDp(fit(size(m["topDp"]))),
+                end = RemoteDp(fit(size(m["endDp"]))),
+                bottom = RemoteDp(fit(size(m["bottomDp"]))),
               )
             "background" -> color(m["color"])?.let { applied.background(it) } ?: applied
             else -> applied

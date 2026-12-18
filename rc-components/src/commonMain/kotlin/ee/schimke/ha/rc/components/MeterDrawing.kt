@@ -3,6 +3,7 @@
 package ee.schimke.ha.rc.components
 
 import androidx.compose.runtime.Composable
+import ee.schimke.composeai.rccreation.compose.layout.RemoteCornerRadius
 import ee.schimke.composeai.rccreation.compose.layout.RemoteDrawScope
 import ee.schimke.composeai.rccreation.compose.layout.RemoteOffset
 import ee.schimke.composeai.rccreation.compose.layout.RemoteSize
@@ -181,7 +182,7 @@ internal fun RemoteDrawScope.fillRound(
     fillPaint(color),
     RemoteOffset(x, y),
     RemoteSize(w, h),
-    RemoteOffset(radius, radius),
+    RemoteCornerRadius(radius, radius),
   )
 
 /** A bar with fully round ends on its cross axis. */
@@ -194,7 +195,7 @@ internal fun RemoteDrawScope.roundedBar(
   vertical: Boolean,
 ) {
   val radius = (if (vertical) w else h) / 2f.rf
-  drawRoundRect(paint, RemoteOffset(x, y), RemoteSize(w, h), RemoteOffset(radius, radius))
+  drawRoundRect(paint, RemoteOffset(x, y), RemoteSize(w, h), RemoteCornerRadius(radius, radius))
 }
 
 /**

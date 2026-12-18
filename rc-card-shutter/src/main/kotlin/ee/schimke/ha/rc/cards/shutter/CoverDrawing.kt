@@ -15,6 +15,7 @@ import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
 import ee.schimke.composeai.rccreation.compose.layout.RemoteCanvas
 import ee.schimke.composeai.rccreation.compose.layout.RemoteColumn
 import ee.schimke.composeai.rccreation.compose.layout.RemoteComposable
+import ee.schimke.composeai.rccreation.compose.layout.RemoteCornerRadius
 import ee.schimke.composeai.rccreation.compose.layout.RemoteDrawScope
 import ee.schimke.composeai.rccreation.compose.layout.RemoteOffset
 import ee.schimke.composeai.rccreation.compose.layout.RemoteSize
@@ -107,7 +108,7 @@ internal fun GarageDoorDrawing(cover: CoverLive, widthDp: Int = 120, heightDp: I
       fillPaint(handle.select(groove, Transparent)),
       RemoteOffset(left + (openingWidth - dp * 16f) / 2f, bottom - dp * 6f),
       RemoteSize(dp * 16f, dp * 3f),
-      RemoteOffset(dp * 2f, dp * 2f),
+      RemoteCornerRadius(dp * 2f, dp * 2f),
     )
   }
 }

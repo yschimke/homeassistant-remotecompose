@@ -22,6 +22,7 @@ import androidx.glance.wear.core.ContainerInfo
 import androidx.glance.wear.core.WearWidgetParams
 import androidx.glance.wear.core.WidgetInstanceId
 import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
+import ee.schimke.composeai.rccreation.compose.layout.RemoteCornerRadius
 import ee.schimke.composeai.rccreation.compose.layout.RemoteOffset
 import ee.schimke.composeai.rccreation.compose.layout.RemoteSize
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
@@ -153,7 +154,7 @@ class WearWidgetProfileCapabilitiesTest {
                   strokeWidth = 4f.rf
                   color = Color.Red.rc
                 },
-                cornerRadius = RemoteOffset(20f.rf, 20f.rf),
+                cornerRadius = RemoteCornerRadius(20f.rf, 20f.rf),
               )
             },
           )
@@ -167,7 +168,7 @@ class WearWidgetProfileCapabilitiesTest {
                 strokeWidth = 4f.rf
               }
               with(RemoteBrush.sweepGradient(colors)) { applyTo(paint, size) }
-              drawRoundRect(paint, cornerRadius = RemoteOffset(20f.rf, 20f.rf))
+              drawRoundRect(paint, cornerRadius = RemoteCornerRadius(20f.rf, 20f.rf))
             },
           )
         },
@@ -236,7 +237,7 @@ class WearWidgetProfileCapabilitiesTest {
               clipRect(0f.rf, 0f.rf, size.width * 0.5f, size.height) {
                 drawRoundRect(
                   RemotePaint { color = Color.Red.rc },
-                  cornerRadius = RemoteOffset(20f.rf, 20f.rf),
+                  cornerRadius = RemoteCornerRadius(20f.rf, 20f.rf),
                 )
               }
             },

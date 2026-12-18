@@ -9,6 +9,7 @@ import ee.schimke.composeai.rccreation.compose.layout.RemoteAlignment
 import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
 import ee.schimke.composeai.rccreation.compose.layout.RemoteColumn
 import ee.schimke.composeai.rccreation.compose.layout.RemoteComposable
+import ee.schimke.composeai.rccreation.compose.layout.RemoteCornerRadius
 import ee.schimke.composeai.rccreation.compose.layout.RemoteOffset
 import ee.schimke.composeai.rccreation.compose.layout.RemoteRow
 import ee.schimke.composeai.rccreation.compose.layout.RemoteText
@@ -257,7 +258,7 @@ internal object LcdWindowKey : HaKeyRenderer {
           strokePaint(2f, accent ?: theme.linkText, round = false),
           RemoteOffset(x + 1f.rf, y + 1f.rf),
           ee.schimke.composeai.rccreation.compose.layout.RemoteSize(w - 2f.rf, h - 2f.rf),
-          RemoteOffset(r, r),
+          RemoteCornerRadius(r, r),
         )
       } else {
         fillRound(theme.divider, x, y, w, h, r)

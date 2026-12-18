@@ -10,7 +10,6 @@ import ee.schimke.composeai.rccreation.compose.modifier.*
 import ee.schimke.composeai.rccreation.compose.shapes.RemoteCircleShape
 import ee.schimke.composeai.rccreation.compose.shapes.RemoteRoundedCornerShape
 import ee.schimke.composeai.rccreation.compose.state.*
-import ee.schimke.composeai.rccreation.compose.state.asRemoteTextUnit
 import ee.schimke.composeai.rccreation.compose.text.RemoteFontFamily
 import ee.schimke.composeai.rccreation.compose.text.RemoteFontWeight
 import ee.schimke.composeai.rccreation.compose.text.RemoteTextOverflow
@@ -46,7 +45,7 @@ internal fun trackedTextStyle(
   return RemoteTextStyle.Default.merge(
     RemoteTextStyle(
       fontFamily = family ?: theme.fontFamily,
-      letterSpacing = trackingSp.sp.asRemoteTextUnit(),
+      letterSpacing = trackingSp.sp.toRemoteTextUnit(),
     ),
   )
 }
