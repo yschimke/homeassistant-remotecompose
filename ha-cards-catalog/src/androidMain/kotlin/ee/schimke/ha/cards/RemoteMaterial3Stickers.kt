@@ -4,6 +4,7 @@ package ee.schimke.ha.cards
 
 import androidx.compose.remote.creation.compose.action.hostAction
 import androidx.compose.remote.creation.compose.capture.captureSingleRemoteDocument
+import androidx.compose.remote.creation.compose.capture.toRemoteProfile
 import androidx.compose.remote.creation.compose.layout.RemoteAlignment
 import androidx.compose.remote.creation.compose.layout.RemoteBox
 import androidx.compose.remote.creation.compose.layout.RemoteComposable
@@ -56,7 +57,10 @@ internal fun RemoteMaterial3Sticker(content: @Composable @RemoteComposable () ->
     remember(content, theme) {
       runCatching {
         runBlocking {
-          captureSingleRemoteDocument(context = context, profile = RcPlatformProfiles.ANDROIDX) {
+          captureSingleRemoteDocument(
+              context = context,
+              profile = RcPlatformProfiles.ANDROIDX.toRemoteProfile(),
+            ) {
               RemoteMaterialTheme(colorScheme = RemoteColorScheme(theme.asWearColorScheme())) {
                 RemoteBox(
                   modifier =
