@@ -107,6 +107,19 @@ jobs:
             docker logs ha-plugin 2>&1 | tail -200
             exit 1
           fi
+          # /api/onboarding answers as soon as HA's web server is up, before the integrations in
+          # configuration.yaml have set up. Terrazzo registers its panel during that setup, and a
+          # page opened before then gets a 404 it never recovers from, so wait for the panel too.
+          ready=false
+          for _ in $(seq 1 60); do
+            if curl -fsS -o /dev/null http://127.0.0.1:8123/terrazzo; then ready=true; break; fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then
+            echo "::error::Home Assistant did not serve the /terrazzo panel within 120 s of answering /api/onboarding"
+            docker logs ha-plugin 2>&1 | tail -200
+            exit 1
+          fi
           node --test home-assistant/test/installed.test.mjs
           node --test home-assistant/test/installed-mcp.test.mjs
           node --test home-assistant/test/installed-llm-api.test.mjs
