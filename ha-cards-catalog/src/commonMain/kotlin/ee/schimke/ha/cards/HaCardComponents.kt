@@ -24,6 +24,7 @@ import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
 import ee.schimke.composeai.rccreation.compose.state.RemoteString
 import ee.schimke.composeai.rccreation.compose.state.RemoteValue
+import ee.schimke.composeai.rccreation.compose.state.min as remoteMin
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
@@ -349,7 +350,7 @@ internal fun BoundThermostat(
   val unitLive = boundString(unitBinding, unit)
   val minLive = boundFloat(minBinding, min)
   // The span, never below 0.0001: -min(-(max − min), -0.0001).
-  val spanLive = -((-(boundFloat(maxBinding, max) - minLive)).min((-0.0001f).rf))
+  val spanLive = -remoteMin(-(boundFloat(maxBinding, max) - minLive), (-0.0001f).rf)
   val currentLive = LiveValues.namedFloat(entity, HaLiveBindings.CURRENT_TEMPERATURE, current)
   val targetLive =
     if (hasTarget) LiveValues.namedFloat(entity, HaLiveBindings.TARGET_TEMPERATURE, target)
@@ -399,7 +400,7 @@ private const val PresentAbove = -1000f
 /** ([value] − [min]) ÷ [span], clamped to 0..1, in-document. */
 private fun unitFraction(value: RemoteFloat, min: RemoteFloat, span: RemoteFloat): RemoteFloat {
   val f = (value - min) / span
-  return -((-f.min(1f.rf)).min(0f.rf))
+  return -remoteMin(-remoteMin(f, 1f.rf), 0f.rf)
 }
 
 /**

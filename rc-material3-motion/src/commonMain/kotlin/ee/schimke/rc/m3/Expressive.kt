@@ -9,6 +9,7 @@ import ee.schimke.composeai.rccreation.compose.layout.RemoteAlignment
 import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
 import ee.schimke.composeai.rccreation.compose.layout.RemoteCanvas
 import ee.schimke.composeai.rccreation.compose.layout.RemoteComposable
+import ee.schimke.composeai.rccreation.compose.layout.RemoteCornerRadius
 import ee.schimke.composeai.rccreation.compose.layout.RemoteDrawScope
 import ee.schimke.composeai.rccreation.compose.layout.RemoteOffset
 import ee.schimke.composeai.rccreation.compose.layout.RemoteSize
@@ -95,14 +96,14 @@ fun RemoteM3ShapeMorph(
         fill(color.copy(alpha = color.alpha * ambient.fade)),
         RemoteOffset(0f.rf, 0f.rf),
         RemoteSize(width, height),
-        RemoteOffset(radius, radius),
+        RemoteCornerRadius(radius, radius),
       )
       val line = min(width, height) / 16f.rf
       drawRoundRect(
         stroke(color.copy(alpha = color.alpha * ambient.fraction), line),
         RemoteOffset(line / 2f.rf, line / 2f.rf),
         RemoteSize(width - line, height - line),
-        RemoteOffset(radius - line / 2f.rf, radius - line / 2f.rf),
+        RemoteCornerRadius(radius - line / 2f.rf, radius - line / 2f.rf),
       )
     }
     content()
@@ -296,7 +297,7 @@ fun RemoteM3LoadingIndicator(color: RemoteColor, modifier: RemoteModifier = Remo
         fill(color.copy(alpha = color.alpha * ambient.fade)),
         RemoteOffset(centre.x - size / 2f.rf, centre.y - size / 2f.rf),
         RemoteSize(size, size),
-        RemoteOffset(radius, radius),
+        RemoteCornerRadius(radius, radius),
       )
       val line = size / 12f.rf
       drawRoundRect(
@@ -306,7 +307,7 @@ fun RemoteM3LoadingIndicator(color: RemoteColor, modifier: RemoteModifier = Remo
           centre.y - size / 2f.rf + line / 2f.rf,
         ),
         RemoteSize(size - line, size - line),
-        RemoteOffset(radius - line / 2f.rf, radius - line / 2f.rf),
+        RemoteCornerRadius(radius - line / 2f.rf, radius - line / 2f.rf),
       )
     }
   }
@@ -411,7 +412,7 @@ fun RemoteDrawScope.drawM3Slider(
     fill(colors.handle),
     RemoteOffset(handle - handleWidth / 2f.rf, 0f.rf),
     RemoteSize(handleWidth, height),
-    RemoteOffset(handleWidth / 2f.rf, handleWidth / 2f.rf),
+    RemoteCornerRadius(handleWidth / 2f.rf, handleWidth / 2f.rf),
   )
   return RcM3SliderLayout(handle, activeEnd, inactiveStart, trackHeight, middle)
 }

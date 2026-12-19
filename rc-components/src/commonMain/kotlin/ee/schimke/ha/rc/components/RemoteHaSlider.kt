@@ -8,6 +8,7 @@ import ee.schimke.composeai.rccreation.compose.action.valueChangeAction
 import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
 import ee.schimke.composeai.rccreation.compose.layout.RemoteCanvas
 import ee.schimke.composeai.rccreation.compose.layout.RemoteComposable
+import ee.schimke.composeai.rccreation.compose.layout.RemoteCornerRadius
 import ee.schimke.composeai.rccreation.compose.layout.RemoteDrawScope
 import ee.schimke.composeai.rccreation.compose.layout.RemoteOffset
 import ee.schimke.composeai.rccreation.compose.layout.RemoteSize
@@ -191,7 +192,7 @@ fun RemoteHaSlider(
             },
           RemoteOffset(x - pillWidth / 2f.rf, layout.middle - pillHeight / 2f.rf),
           RemoteSize(pillWidth, pillHeight),
-          RemoteOffset(pillHeight / 2f.rf, pillHeight / 2f.rf),
+          RemoteCornerRadius(pillHeight / 2f.rf, pillHeight / 2f.rf),
         )
         drawAnchoredText(
           valueText,
@@ -236,7 +237,7 @@ fun RemoteHaSlider(
         RemotePaint { style = RemotePaintingStyle.Fill }.apply { color = theme.cardBackground },
         RemoteOffset(centre - half, inset),
         RemoteSize(bubbleWidth, bubbleHeight),
-        RemoteOffset(bubbleHeight / 2f.rf, bubbleHeight / 2f.rf),
+        RemoteCornerRadius(bubbleHeight / 2f.rf, bubbleHeight / 2f.rf),
       )
       drawAnchoredText(
         valueText,

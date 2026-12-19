@@ -5,6 +5,7 @@ package ee.schimke.ha.rc.components
 import ee.schimke.composeai.rccreation.compose.layout.RemoteDrawScope
 import ee.schimke.composeai.rccreation.compose.layout.RemoteOffset
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
+import ee.schimke.composeai.rccreation.compose.state.min
 import ee.schimke.composeai.rccreation.compose.state.rf
 
 // ---------------------------------------------------------------------------------------------
@@ -168,7 +169,7 @@ internal object GrammarCharts : HaChartRenderer {
       val x = plot.left + slot * i.toFloat().rf + slot * ((1f - share) / 2f).rf
       val bw = slot * share.rf
       val r = if (grammar.roundCaps) bw / 2f.rf else bw * 0.12f.rf
-      fillRound(look.value, x, y, bw, plot.bottom - y, r.min(plot.bottom - y))
+      fillRound(look.value, x, y, bw, plot.bottom - y, min(r, plot.bottom - y))
     }
   }
 

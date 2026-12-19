@@ -5,6 +5,7 @@ package ee.schimke.rc.m3
 import androidx.compose.runtime.Composable
 import ee.schimke.composeai.rccreation.compose.layout.RemoteCanvas
 import ee.schimke.composeai.rccreation.compose.layout.RemoteComposable
+import ee.schimke.composeai.rccreation.compose.layout.RemoteCornerRadius
 import ee.schimke.composeai.rccreation.compose.layout.RemoteOffset
 import ee.schimke.composeai.rccreation.compose.layout.RemoteSize
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
@@ -82,13 +83,13 @@ fun RemoteM3SwitchByProgress(
       fill(track),
       RemoteOffset(0f.rf, 0f.rf),
       RemoteSize(width, height),
-      RemoteOffset(radius, radius),
+      RemoteCornerRadius(radius, radius),
     )
     drawRoundRect(
       outline(border, stroke),
       RemoteOffset(stroke / 2f.rf, stroke / 2f.rf),
       RemoteSize(width - stroke, height - stroke),
-      RemoteOffset(radius - stroke / 2f.rf, radius - stroke / 2f.rf),
+      RemoteCornerRadius(radius - stroke / 2f.rf, radius - stroke / 2f.rf),
     )
     // M3: a 16 dp thumb off, 24 dp on. The centre rests a half-height in from either end.
     val thumbRadius = height * (0.25f.rf + position * 0.125f.rf)

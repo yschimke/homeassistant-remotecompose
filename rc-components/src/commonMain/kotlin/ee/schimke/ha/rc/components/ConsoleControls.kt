@@ -6,11 +6,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import ee.schimke.composeai.rccreation.compose.layout.RemoteCanvas
 import ee.schimke.composeai.rccreation.compose.layout.RemoteComposable
+import ee.schimke.composeai.rccreation.compose.layout.RemoteCornerRadius
 import ee.schimke.composeai.rccreation.compose.layout.RemoteOffset
 import ee.schimke.composeai.rccreation.compose.layout.RemoteSize
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
+import ee.schimke.composeai.rccreation.compose.state.min
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rf
 
@@ -27,7 +29,7 @@ internal fun ConsoleControlFace(
   progress: RemoteFloat? = null,
 ) {
   RemoteCanvas(modifier = modifier) {
-    val u = width.min(height)
+    val u = min(width, height)
     val x = 0f.rf
     val y = (height - u) / 2f.rf
     val keyW = width - u * 0.28f.rf
@@ -40,7 +42,7 @@ internal fun ConsoleControlFace(
       metalPaint(top, keyH),
       RemoteOffset(x + u * 0.025f.rf, top),
       RemoteSize(keyW - u * 0.05f.rf, keyH),
-      RemoteOffset(corner, corner),
+      RemoteCornerRadius(corner, corner),
     )
     val depression = (progress ?: 0f.rf) * u * 0.045f.rf
     val capTop = top + u * 0.065f.rf + depression
@@ -49,7 +51,7 @@ internal fun ConsoleControlFace(
       consoleCapPaint(capTop, capH),
       RemoteOffset(x + u * 0.065f.rf, capTop),
       RemoteSize(keyW - u * 0.13f.rf, capH),
-      RemoteOffset(corner * 0.65f.rf, corner * 0.65f.rf),
+      RemoteCornerRadius(corner * 0.65f.rf, corner * 0.65f.rf),
     )
     fillRect(
       Color(0xFF62727A).rc,

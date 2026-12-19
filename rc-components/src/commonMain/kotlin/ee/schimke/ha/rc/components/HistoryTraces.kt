@@ -2,6 +2,7 @@
 
 package ee.schimke.ha.rc.components
 
+import ee.schimke.composeai.rccreation.compose.layout.RemoteCornerRadius
 import ee.schimke.composeai.rccreation.compose.layout.RemoteDrawScope
 import ee.schimke.composeai.rccreation.compose.layout.RemoteOffset
 import ee.schimke.composeai.rccreation.compose.layout.RemoteSize
@@ -9,6 +10,7 @@ import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
 import ee.schimke.composeai.rccreation.compose.state.RemotePaint
 import ee.schimke.composeai.rccreation.compose.state.RemotePaintingStyle
+import ee.schimke.composeai.rccreation.compose.state.min
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rf
 
@@ -116,7 +118,7 @@ private fun Plot.area(
   for (i in 0 until n) {
     val y = y(fractions[i])
     val x0 = remoteMax(x(i, n) - slot / 2f.rf, left)
-    val x1 = (x(i, n) + slot / 2f.rf).min(left + width)
+    val x1 = min(x(i, n) + slot / 2f.rf, left + width)
     // Columns abut exactly and are drawn without anti-aliasing: soft edges would leave a seam
     // between neighbours, and an overlap would double a translucent tone into stripes.
     scope.drawRect(
@@ -241,7 +243,7 @@ private fun RemoteDrawScope.nixieTrace(look: MeterLook, fractions: List<RemoteFl
     strokePaint(2f, glass),
     RemoteOffset(1f.rf, 1f.rf),
     RemoteSize(width - 2f.rf, height - 2f.rf),
-    RemoteOffset(radius, radius),
+    RemoteCornerRadius(radius, radius),
   )
   // Electrode caps: a short dark band inside each end of the tube.
   fillRound(look.track, radius * 0.45f.rf, height * 0.3f.rf, 3f.rf, height * 0.4f.rf, 1.5f.rf)
@@ -376,7 +378,7 @@ private fun RemoteDrawScope.lcarsTrace(look: MeterLook, fractions: List<RemoteFl
   val w = slot * 0.7f.rf
   val bands = listOf(look.value, look.accent, look.muted)
   bars.forEachIndexed { b, i ->
-    val y = p.y(fractions[i]).min(p.bottom - w)
+    val y = min(p.y(fractions[i]), p.bottom - w)
     roundedBar(
       fillPaint(bands[(b / 4) % bands.size]),
       p.left + slot * b.toFloat().rf + (slot - w) / 2f.rf,

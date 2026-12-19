@@ -32,7 +32,6 @@ import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
 import ee.schimke.composeai.rccreation.compose.state.RemoteImageBitmap
 import ee.schimke.composeai.rccreation.compose.state.RemoteString
 import ee.schimke.composeai.rccreation.compose.state.RemoteTimeVariables
-import ee.schimke.composeai.rccreation.compose.state.asRemoteTextUnit
 import ee.schimke.composeai.rccreation.compose.state.createNamedRemoteImageBitmap
 import ee.schimke.composeai.rccreation.compose.state.floor
 import ee.schimke.composeai.rccreation.compose.state.rc
@@ -40,6 +39,7 @@ import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
 import ee.schimke.composeai.rccreation.compose.state.rs
 import ee.schimke.composeai.rccreation.compose.state.rsp
+import ee.schimke.composeai.rccreation.compose.state.toRemoteTextUnit
 import ee.schimke.composeai.rccreation.compose.text.RemoteFontFamily
 import ee.schimke.composeai.rccreation.compose.text.RemoteFontWeight
 import ee.schimke.composeai.rccreation.compose.text.RemoteTextOverflow
@@ -205,7 +205,7 @@ fun RemoteHaClock(
             RemoteTextStyle.Default.merge(
               RemoteTextStyle(
                 fontFamily = RemoteFontFamily.SansSerif,
-                letterSpacing = 3.sp.asRemoteTextUnit(),
+                letterSpacing = 3.sp.toRemoteTextUnit(),
               ),
             ),
           maxLines = 1,

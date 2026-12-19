@@ -5,6 +5,7 @@ package ee.schimke.ha.rc.components
 import ee.schimke.composeai.rccreation.compose.layout.RemoteDrawScope
 import ee.schimke.composeai.rccreation.compose.layout.RemoteOffset
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
+import ee.schimke.composeai.rccreation.compose.state.min
 import ee.schimke.composeai.rccreation.compose.state.rf
 import ee.schimke.composeai.rccreation.compose.state.selectIfGe
 
@@ -32,7 +33,7 @@ internal fun RemoteDrawScope.trinitronArc(
   val peak: RemoteFloat =
     // A VU meter always has a peak zone: a live mark of 1 (no hot end) falls back to PeakFrom.
     zones.hotFromLive?.let {
-      selectIfGe(it, 0.999f.rf, PeakFrom.rf, remoteMax(it, 0.05f.rf).min(1f.rf))
+      selectIfGe(it, 0.999f.rf, PeakFrom.rf, min(remoteMax(it, 0.05f.rf), 1f.rf))
     } ?: (zones.hotFrom ?: PeakFrom).coerceIn(0.05f, 1f).rf
   // Scale: a hairline to the peak zone, then a heavier red band to the end.
   drawArc(
@@ -109,7 +110,7 @@ internal fun RemoteDrawScope.trinitronThermometer(
   val columnX = box.left + box.width * 0.42f.rf
   val columnW = box.width * 0.58f.rf
   // The scale: a hairline spine and ticks at 0, 25, 50, 75, 100 %.
-  val stroke = (box.width * 0.04f.rf).min(2f.rf)
+  val stroke = min(box.width * 0.04f.rf, 2f.rf)
   fillRect(look.muted, box.left + scaleW, box.top, stroke, box.height)
   for (i in 0..4) {
     val y = box.bottom - box.height * (i / 4f).rf
@@ -138,7 +139,7 @@ internal fun RemoteDrawScope.trinitronBattery(
   val box = FitBox(width, height, 2.4f)
   val nubW = box.width * 0.05f.rf
   val bodyW = box.width - nubW
-  val stroke = (box.height * 0.07f.rf).min(2f.rf)
+  val stroke = min(box.height * 0.07f.rf, 2f.rf)
   outlineRect(look.muted, box.left, box.top, bodyW, box.height, stroke)
   fillRect(
     look.muted,

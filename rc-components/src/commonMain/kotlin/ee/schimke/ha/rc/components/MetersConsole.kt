@@ -3,6 +3,7 @@
 package ee.schimke.ha.rc.components
 
 import androidx.compose.ui.graphics.Color
+import ee.schimke.composeai.rccreation.compose.layout.RemoteCornerRadius
 import ee.schimke.composeai.rccreation.compose.layout.RemoteDrawScope
 import ee.schimke.composeai.rccreation.compose.layout.RemoteOffset
 import ee.schimke.composeai.rccreation.compose.layout.RemoteSize
@@ -15,6 +16,7 @@ import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
 import ee.schimke.composeai.rccreation.compose.state.RemotePaint
 import ee.schimke.composeai.rccreation.compose.state.RemotePaintingStyle
+import ee.schimke.composeai.rccreation.compose.state.min
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rf
 import ee.schimke.composeai.rccreation.compose.state.selectIfGe
@@ -63,7 +65,7 @@ private fun shaderPaint(
   isAntiAlias = true
   style = RemotePaintingStyle.Fill
 }
-  .also { paint -> with(brush) { scope.applyTo(paint, size) } }
+  .also { paint -> brush.applyTo(paint, size) }
 
 /** A vertical metal gradient over the box at [y] of height [h]: light at the top, dark below. */
 internal fun RemoteDrawScope.metalPaint(y: RemoteFloat, h: RemoteFloat): RemotePaint =
@@ -100,9 +102,9 @@ internal fun RemoteDrawScope.consoleArc(
   zones: HaMeterZones,
 ) {
   val faceH = height * baseline.rf
-  val faceW = width.min(faceH * 1.9f.rf)
+  val faceW = min(width, faceH * 1.9f.rf)
   val left = (width - faceW) / 2f.rf
-  val bezel = (faceW * 0.035f.rf).min(5f.rf)
+  val bezel = min(faceW * 0.035f.rf, 5f.rf)
   fillRound(Bezel.rc, left, 0f.rf, faceW, faceH, bezel * 2f.rf)
   val fx = left + bezel
   val fy = bezel
@@ -122,17 +124,17 @@ internal fun RemoteDrawScope.consoleArc(
     ),
     RemoteOffset(fx, fy),
     RemoteSize(fw, fh),
-    RemoteOffset(bezel, bezel),
+    RemoteCornerRadius(bezel, bezel),
   )
   // The pivot sits at the foot of the face; the scale is the largest arc of the sweep that fits.
   val pivotY = fy + fh * 0.96f.rf
   val halfSpan = sin(toRadians((VuSweep / 2f).toDouble())).toFloat()
-  val radius = (fw * (0.42f / halfSpan).rf).min(fh * 0.72f.rf)
+  val radius = min(fw * (0.42f / halfSpan).rf, fh * 0.72f.rf)
   val oval = RemoteOffset(cx - radius, pivotY - radius)
   val ovalSize = RemoteSize(radius * 2f.rf, radius * 2f.rf)
   val hot: RemoteFloat =
     zones.hotFromLive?.let {
-      selectIfGe(it, 0.999f.rf, ZeroVu.rf, remoteMax(it, 0.05f.rf).min(1f.rf))
+      selectIfGe(it, 0.999f.rf, ZeroVu.rf, min(remoteMax(it, 0.05f.rf), 1f.rf))
     } ?: (zones.hotFrom ?: ZeroVu).coerceIn(0.05f, 1f).rf
   drawArc(
     strokePaint(2f, ScaleInk.rc, round = false),
@@ -194,7 +196,7 @@ internal fun RemoteDrawScope.consoleArc(
     ),
     RemoteOffset(fx, fy),
     RemoteSize(fw, fh * 0.5f.rf),
-    RemoteOffset(bezel, bezel),
+    RemoteCornerRadius(bezel, bezel),
   )
 }
 
@@ -211,7 +213,7 @@ private fun RemoteDrawScope.fader(
   cross: RemoteFloat,
   thick: RemoteFloat,
 ) {
-  val capLen = (thick * 0.9f.rf).min(len * 0.22f.rf)
+  val capLen = min(thick * 0.9f.rf, len * 0.22f.rf)
   val travel = len - capLen
   val slot = thick * 0.34f.rf
   val slotAt = cross + (thick - slot) / 2f.rf
@@ -229,7 +231,7 @@ private fun RemoteDrawScope.fader(
       metalPaint(capY, capLen),
       RemoteOffset(cross, capY),
       RemoteSize(thick, capLen),
-      RemoteOffset(2f.rf, 2f.rf),
+      RemoteCornerRadius(2f.rf, 2f.rf),
     )
     fillRect(ScaleInk.rc, cross, capY + capLen / 2f.rf - 1f.rf, thick, 2f.rf)
   } else {
@@ -242,7 +244,7 @@ private fun RemoteDrawScope.fader(
       metalPaint(cross, thick),
       RemoteOffset(capX, cross),
       RemoteSize(capLen, thick),
-      RemoteOffset(2f.rf, 2f.rf),
+      RemoteCornerRadius(2f.rf, 2f.rf),
     )
     fillRect(ScaleInk.rc, capX + capLen / 2f.rf - 1f.rf, cross, 2f.rf, thick)
   }
@@ -348,13 +350,13 @@ internal fun RemoteDrawScope.consoleBattery(
     metalPaint(box.top, box.height),
     RemoteOffset(box.left, box.top),
     RemoteSize(bodyW, box.height),
-    RemoteOffset(corner, corner),
+    RemoteCornerRadius(corner, corner),
   )
   drawRoundRect(
     metalPaint(box.top + box.height * 0.3f.rf, box.height * 0.4f.rf),
     RemoteOffset(box.left + bodyW - 1f.rf, box.top + box.height * 0.3f.rf),
     RemoteSize(nubW + 1f.rf, box.height * 0.4f.rf),
-    RemoteOffset(nubW / 2f.rf, nubW / 2f.rf),
+    RemoteCornerRadius(nubW / 2f.rf, nubW / 2f.rf),
   )
   val wx = box.left + frame
   val wy = box.top + frame
@@ -385,7 +387,7 @@ internal fun RemoteDrawScope.consoleBattery(
     ),
     RemoteOffset(wx, wy),
     RemoteSize(ww, wh * 0.5f.rf),
-    RemoteOffset(corner / 2f.rf, corner / 2f.rf),
+    RemoteCornerRadius(corner / 2f.rf, corner / 2f.rf),
   )
 }
 
@@ -411,7 +413,7 @@ internal fun RemoteDrawScope.consoleDial(
   val cy = top + r
   // The lamps: unlit ones are dark glass with a faint rim, lit ones the accent.
   val ringR = r * 0.92f.rf
-  val lampR = (r * 0.035f.rf).min(5f.rf)
+  val lampR = min(r * 0.035f.rf, 5f.rf)
   if (mechanical) {
     // Silk-screened scale on the stationary panel. No electronic fill or travelling target lamp.
     for (i in 0..28) {

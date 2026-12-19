@@ -11,6 +11,7 @@ import ee.schimke.composeai.rccreation.compose.layout.remoteComponent
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
 import ee.schimke.composeai.rccreation.compose.state.RemoteValue
+import ee.schimke.composeai.rccreation.compose.state.min
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
@@ -61,7 +62,7 @@ fun RemoteMinSizeGate(
     val gate =
       RemoteFloat.createNamedRemoteFloat(
         gateName,
-        component.width.min(component.height * ratio.rf),
+        min(component.width, component.height * ratio.rf),
         RemoteValue.Domain.User,
       )
     val roomy = gate.isGreaterThanOrEqualTo(minWidthDp.rdp.toPx())

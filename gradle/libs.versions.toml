@@ -65,10 +65,10 @@ indriya = "2.2.4"
 # the CLI release they install on the runner.
 # 2.112.0 is the first to publish a policy's `remoteJson` (its Remote JSON recipes) as
 # `statusSemantics.remoteJson` in ui-builder.json; ha-cards-catalog/ui-builder.policy.json has one.
-compose-preview-plugin = "2.113.1"
+compose-preview-plugin = "2.113.4"
 # The compose-ai-tools release BOM can advance independently on partial releases where the plugin
 # marker itself is unchanged; modules such as preview-discovery resolve versionless through it.
-compose-ai-tools = "2.113.1"
+compose-ai-tools = "2.113.4"
 # The `ee.schimke.composeai:*-core` / `*-protocol` wire contracts are versioned on their
 # own 3.x line, NOT with the plugin, and partial releases publish only changed modules while
 # updating `compose-preview-contracts-bom`. Tying `data-render-core` to
@@ -85,7 +85,7 @@ composeai-contracts = "3.49.1"
 # pin at a release version 404s the first time a release skips a module (the
 # daemon BOM 3.15.0 carries preview-annotations 3.13.2). Resolve it versionless
 # through the BOM. It must not predate the daemon baked into the preview plugin.
-compose-preview-daemon = "3.30.5"
+compose-preview-daemon = "3.30.7"
 # `compose-preview-ui-builder-bom` from yschimke/compose-ui-builder, constraining the typed-catalog
 # consumer runtime on its own 3.x release line. 3.172.0+ carries the `RemoteJsonRecipeBook`
 # directives (numbers, colours, entity-derived state names, host actions, slot-context switches,
@@ -129,7 +129,7 @@ cmp-adaptive = "1.3.0"
 # (`ee.schimke.composeai.rccreation`) and modules (`rc-creation-*`), so it sits beside AndroidX's
 # `remote-creation-compose` on Android. Cards are written against it on every target, which needs
 # 3.1.0: its writer keeps a declaration where it is made and its capture takes a `Profile`.
-rc-players = "4.14.0"
+rc-players = "4.16.0"
 # Livery (yschimke/livery): the agent session relay design-server runs on.
 livery = "0.34.0"
 compose-webview = "2.0.3"

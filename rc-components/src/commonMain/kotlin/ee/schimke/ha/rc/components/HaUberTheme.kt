@@ -16,9 +16,9 @@ import ee.schimke.composeai.rccreation.compose.shapes.RemoteCircleShape
 import ee.schimke.composeai.rccreation.compose.shapes.RemoteRoundedCornerShape
 import ee.schimke.composeai.rccreation.compose.shapes.RemoteShape
 import ee.schimke.composeai.rccreation.compose.state.RemoteColor
-import ee.schimke.composeai.rccreation.compose.state.asRemoteTextUnit
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
+import ee.schimke.composeai.rccreation.compose.state.toRemoteTextUnit
 import ee.schimke.composeai.rccreation.compose.text.RemoteFontFamily
 import ee.schimke.composeai.rccreation.compose.text.RemoteFontWeight
 import ee.schimke.composeai.rccreation.compose.text.RemoteTextStyle
@@ -633,7 +633,7 @@ fun haTextStyle(): RemoteTextStyle {
   return RemoteTextStyle.Default.merge(
     RemoteTextStyle(
       fontFamily = theme.fontFamily,
-      letterSpacing = theme.letterSpacingSp.sp.asRemoteTextUnit(),
+      letterSpacing = theme.letterSpacingSp.sp.toRemoteTextUnit(),
     ),
   )
 }

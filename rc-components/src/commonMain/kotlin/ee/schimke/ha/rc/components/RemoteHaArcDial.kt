@@ -31,6 +31,7 @@ import ee.schimke.composeai.rccreation.compose.modifier.size
 import ee.schimke.composeai.rccreation.compose.modifier.width
 import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteString
+import ee.schimke.composeai.rccreation.compose.state.min
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
@@ -682,7 +683,7 @@ private fun ArcCanvas(
     val padTwice = (pad * 2f).rf
     val byHeight = h - padTwice
     val byWidth = w - padTwice
-    val side = byHeight.min(byWidth)
+    val side = min(byHeight, byWidth)
     val left = (w - side) / 2f.rf
     val top = (h - side) / 2f.rf
     if (themedRing != null) {
