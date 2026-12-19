@@ -71,6 +71,20 @@ class LlmToolsTest(unittest.TestCase):
         self.assertEqual(designs[0]['config']['design_id'], 'pack:garage-door-controls-skeuomorphic')
         self.assertIn('remote_compose', run('get_card_guide'))
 
+    def test_results_are_home_assistants_tool_result_where_it_has_one(self):
+        class ToolResult:  # homeassistant.helpers.llm.ToolResult's shape (2026.11 and later).
+            def __init__(self, data, error=False):
+                self.data, self.error = data, error
+
+        wrapped = llm_tools.tool_result({'designs': []}, ToolResult)
+        self.assertIsInstance(wrapped, ToolResult)
+        self.assertEqual(wrapped.data, {'designs': []})
+        # A refusal is still a successful result: the model reads the reason and corrects itself.
+        refused = llm_tools.tool_result({'error': 'No such entity'}, ToolResult)
+        self.assertEqual((refused.data, refused.error), ({'error': 'No such entity'}, False))
+        # An older Home Assistant takes the JSON object itself.
+        self.assertEqual(llm_tools.tool_result({'designs': []}), {'designs': []})
+
     def test_a_draft_render_reaches_the_llm_api_as_json_without_image_bytes(self):
         rendered = {'draft_id': 'd1', 'drawn_by': 'app', mcp.IMAGE: [b'\x89PNG1', b'\x89PNG2']}
         result = llm_tools.text_only(rendered)

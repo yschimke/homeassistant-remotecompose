@@ -23,6 +23,7 @@ from homeassistant.components import frontend
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import SOURCE_IMPORT
 from homeassistant.const import EVENT_PANELS_UPDATED
+from homeassistant.core import callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.collection import ItemNotFound
@@ -207,6 +208,9 @@ async def async_setup_entry(hass, entry):
     state["panel_manager"] = panel_manager
     await panel_manager.async_configure(options, version)
 
+    # A callback, so the bus runs it in the event loop: a plain function would run in an executor
+    # thread, where hass.async_create_task is unsafe and the sync coroutine is never awaited.
+    @callback
     def _sync_panels(_event):
         hass.async_create_task(panel_manager.async_sync())
 

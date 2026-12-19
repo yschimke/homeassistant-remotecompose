@@ -43,6 +43,17 @@ class Conflict(SessionError):
     """The dashboard changed since the session started (or since its draft was applied)."""
 
 
+class Closed(SessionError):
+    """The session was applied or discarded, so it takes no more drafts or notes; an agent opens a
+    new one on [url_path] to keep editing."""
+
+    def __init__(self, session):
+        super().__init__(f"Edit session {session['id']} is {session['status']}")
+        self.session_id = session["id"]
+        self.status = session["status"]
+        self.url_path = session["url_path"]
+
+
 REMOTE_COMPOSE_CARD = "custom:remote-compose-card"
 # Shown in refusals so an agent can fix a draft in one more try, not several.
 REMOTE_COMPOSE_EXAMPLE = (
@@ -507,7 +518,7 @@ class EditSessions:
     def _open(self, session_id, now):
         session = self.get(session_id, now)
         if session["status"] != OPEN:
-            raise SessionError(f"Edit session {session_id} is {session['status']}")
+            raise Closed(session)
         return session
 
     def submit(self, session_id, config, summary, entity_exists, user_id, now, relay_id=None):
@@ -831,22 +842,57 @@ def waiting_notes(session):
     return [n for n in session["notes"] if last_draft is None or n["at"] > last_draft]
 
 
-def next_step(session):
+def next_step(session, offered=None):
     """What an agent reading [session] does now: act on notes that are waiting (a person can
-    comment before any agent joins), else say hello and wait for them."""
+    comment before any agent joins), else say hello and wait for them. [offered] is the tool names
+    the agent has (None: every one Terrazzo's own MCP server has); the hint names only those, so an
+    agent on Home Assistant's LLM API, which has no long-polling await_feedback, isn't sent to it."""
     if session["status"] != OPEN:
-        return f"This session was {session['status']}: nothing to do."
+        return (
+            f"This session was {session['status']}: it takes no more drafts. To change the "
+            "dashboard again, submit_draft without a session_id, with its url_path and the "
+            "revision get_dashboard returns, which opens a new session."
+        )
     seq = session.get("seq", 0)
+    waits = offered is None or "await_feedback" in offered
+    messages = offered is None or "send_message" in offered
+    tell = "tell the person what you changed" + (" with send_message" if messages else "")
     if waiting_notes(session):
+        then = f"await_feedback with since {seq}" if waits else tell
         return (
             "The person has already left notes (notes) since the last draft: act on them now and "
-            f"submit_draft, then await_feedback with since {seq}."
+            f"submit_draft, then {then}."
         )
     if session["drafts"]:
-        return f"await_feedback with since {seq} for what the person thinks of the draft."
+        if waits:
+            return f"await_feedback with since {seq} for what the person thinks of the draft."
+        return (
+            f"The person reviews your draft in the Terrazzo preview: {tell}, and call "
+            "get_edit_session again later for notes they leave there (notes)."
+        )
+    if waits:
+        return (
+            "Say hello with send_message, then await_feedback with since "
+            f"{seq} for the person's comments on the preview."
+        )
+    hello = "Say hello with send_message, then d" if messages else "D"
     return (
-        "Say hello with send_message, then await_feedback with since "
-        f"{seq} for the person's comments on the preview."
+        f"{hello}raft from dashboard and submit_draft the whole new config with this session_id; "
+        "the person reviews it in the Terrazzo preview."
+    )
+
+
+def draft_submitted_next(offered=None):
+    """submit_draft's `next`, naming only the tools in [offered] (see [next_step])."""
+    if offered is None or "await_feedback" in offered:
+        return (
+            "The person sees this draft now, drawn with their own cards. Call await_feedback to "
+            "hear what they think."
+        )
+    messages = " with send_message" if "send_message" in offered else ""
+    return (
+        "The person sees this draft now, drawn with their own cards. Tell them what you changed"
+        f"{messages}; get_edit_session later returns the notes they leave on it (notes)."
     )
 
 

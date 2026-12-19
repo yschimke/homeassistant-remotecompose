@@ -161,6 +161,40 @@ class ConversationTest(unittest.TestCase):
         sessions.note(sid, 'Now the doorbell', 'person', 3)
         self.assertIn('already left notes', es.next_step(sessions.get(sid, 3)))
 
+    def test_hints_name_only_the_tools_the_agent_has(self):
+        # Home Assistant's LLM API (and its MCP Server) offers no long-polling await_feedback.
+        offered = {'get_edit_session', 'submit_draft'}
+        sessions = es.EditSessions()
+        sid = sessions.create(None, 'Garden', BASELINE, 'person', 0)['id']
+        hints = [es.next_step(sessions.get(sid, 0), offered)]
+        sessions.note(sid, 'Bigger camera', 'person', 1)
+        hints.append(es.next_step(sessions.get(sid, 1), offered))
+        sessions.submit(sid, DRAFT, 'Bigger camera', exists, 'agent', 2)
+        hints.append(es.next_step(sessions.get(sid, 2), offered))
+        hints.append(es.draft_submitted_next(offered))
+        for hint in hints:
+            self.assertNotIn('await_feedback', hint)
+            self.assertNotIn('send_message', hint)
+        self.assertIn('get_edit_session', hints[2])
+        # With send_message on the path, the hints use it.
+        with_messages = offered | {'send_message'}
+        self.assertIn('send_message', es.next_step(sessions.get(sid, 2), with_messages))
+        self.assertIn('send_message', es.draft_submitted_next(with_messages))
+        # Terrazzo's own MCP server has every tool.
+        self.assertIn('await_feedback', es.draft_submitted_next())
+
+    def test_a_closed_session_refuses_drafts_and_says_where_it_was(self):
+        sessions = es.EditSessions()
+        sid = sessions.create('garden', 'Garden', BASELINE, 'person', 0)['id']
+        draft = sessions.submit(sid, DRAFT, 'Soil', exists, 'agent', 1)
+        sessions.applied(sid, draft['id'], 'person', 2)
+        with self.assertRaises(es.Closed) as refused:
+            sessions.submit(sid, DRAFT, 'Again', exists, 'agent', 3)
+        self.assertIsInstance(refused.exception, es.SessionError)
+        self.assertEqual((refused.exception.status, refused.exception.url_path), (es.APPLIED, 'garden'))
+        self.assertIn('is applied', str(refused.exception))
+        self.assertIn('without a session_id', es.next_step(sessions.get(sid, 3)))
+
     def test_notes_and_messages_share_a_cursor_and_notes_name_cards(self):
         sessions = es.EditSessions()
         session = sessions.create(None, 'Garden', BASELINE, 'person', 0)

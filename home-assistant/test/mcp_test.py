@@ -460,5 +460,98 @@ class LiveFeedbackToolsTest(unittest.TestCase):
         self.assertEqual(home.status, ('s1', 'Drafting'))
 
 
+    def test_a_draft_to_a_closed_session_says_how_to_open_a_new_one(self):
+        home = FakeHome()
+
+        async def applied(session_id, config, summary):
+            raise mcp.SessionClosed(f'Edit session {session_id} is applied', 'garden')
+        home.submit_draft = applied
+        refused = call(home, 'submit_draft', {'session_id': 's1', 'config': {'views': []}})
+        self.assertTrue(refused['isError'])
+        text = refused['content'][0]['text']
+        self.assertIn('is applied', text)
+        self.assertIn('without session_id', text)
+        self.assertIn('url_path "garden"', text)
+        # The revision of the dashboard as it is now, so the next call needs no get_dashboard.
+        revision = mcp.dashboard_revision(asyncio.run(home.dashboard('garden')))
+        self.assertIn(f'revision "{revision}"', text)
+
+        async def gone(session_id, config, summary):
+            raise mcp.SessionClosed(f'Edit session {session_id} is discarded', 'missing')
+        home.submit_draft = gone
+        text = call(home, 'submit_draft', {'session_id': 's1', 'config': {'views': []}})['content'][0]['text']
+        self.assertIn('the revision get_dashboard returns', text)
+
+    def test_submit_draft_warns_of_design_ids_that_wont_draw_but_takes_the_draft(self):
+        home = FakeHome()
+
+        async def published():
+            return {'pack:garage-door-controls-skeuomorphic': {'card_type': 'tile', 'title': 'Door'}}
+        home.published_designs = published
+        config = {'views': [{'cards': [
+            {'type': 'custom:remote-compose-card', 'card': {'type': 'tile', 'entity': 'cover.garage_door'},
+             'design_id': 'pack:garage-door-controls-skeuomorphic'},
+            {'type': 'custom:remote-compose-card', 'card': {'type': 'tile', 'entity': 'cover.garage_door'},
+             'design_id': 'user:garage-door-yschimke'},
+            {'type': 'vertical-stack', 'cards': [
+                {'type': 'custom:remote-compose-card', 'card': {'type': 'tile', 'entity': 'light.kitchen'},
+                 'design_id': 'pack:made-up'}]},
+        ]}]}
+        result = call(home, 'submit_draft', {'session_id': 's1', 'config': config, 'summary': 'Door'})
+        self.assertFalse(result.get('isError'))
+        structured = result['structuredContent']
+        self.assertEqual(structured['draft_id'], 'd1')
+        warnings = structured['warnings']
+        self.assertEqual(len(warnings), 2)
+        self.assertIn('user:garage-door-yschimke', warnings[0])
+        self.assertIn('Card Studio', warnings[0])
+        self.assertIn('pack:made-up', warnings[1])
+        # Every id known: no warnings. The library unreachable (or no lookup): none either.
+        self.assertNotIn('warnings', call(home, 'submit_draft', {
+            'session_id': 's1', 'config': {'views': [{'cards': [config['views'][0]['cards'][0]]}]}})['structuredContent'])
+        self.assertNotIn('warnings', call(FakeHome(), 'submit_draft', {
+            'session_id': 's1', 'config': config})['structuredContent'])
+
+        async def unreachable():
+            return None
+        home.published_designs = unreachable
+        self.assertNotIn('warnings', call(home, 'submit_draft', {'session_id': 's1', 'config': config})['structuredContent'])
+
+    def test_published_designs_reads_the_library_manifest(self):
+        manifest = json.dumps({'designs': [
+            {'designId': 'pack:door', 'title': 'Door', 'key': {'cardType': 'tile'}},
+            {'designId': 'pack:door', 'title': 'Door (dark)', 'key': {'cardType': 'tile'}},
+            {'designId': 'user:gone', 'revoked': True, 'key': {'cardType': 'tile'}},
+            {'sha256': 'no-id'},
+        ]}).encode()
+        self.assertEqual(mcp.published_designs(manifest), {'pack:door': {'card_type': 'tile', 'title': 'Door'}})
+        self.assertEqual(mcp.draft_design_ids({'views': [{'cards': [
+            {'type': 'custom:remote-compose-card', 'design_id': 'a'},
+            {'type': 'custom:remote-compose-card', 'design_id': 'a'},
+            {'type': 'tile', 'design_id': 'not-a-design-card'}]}]}), ['a'])
+
+    def test_find_designs_explains_a_ui_builder_design(self):
+        for query in ('https://ui.coo.ee/garage-door-yschimke', 'https://preview.coo.ee/ui-builder/garage-door-yschimke',
+                      'user:garage-door-yschimke'):
+            result = call(FakeHome(), 'find_designs', {'query': query, 'entity_id': 'cover.garage_door'})['structuredContent']
+            design = result['designs'][0]
+            self.assertEqual(design['design_id'], 'user:garage-door-yschimke', query)
+            self.assertEqual(design['config']['design_id'], 'user:garage-door-yschimke')
+            self.assertEqual(design['config']['card']['entity'], 'cover.garage_door')
+            self.assertIsNone(design['published'])
+            self.assertIn('Card Studio', result['next'])
+        home = FakeHome()
+
+        async def published():
+            return {'user:garage-door-yschimke': {'card_type': 'button', 'title': 'My garage'}}
+        home.published_designs = published
+        result = call(home, 'find_designs', {'query': 'https://ui.coo.ee/garage-door-yschimke'})['structuredContent']
+        design = result['designs'][0]
+        self.assertEqual((design['published'], design['title'], design['config']['card']), (True, 'My garage', {'type': 'button'}))
+        self.assertIn('is published', result['next'])
+        self.assertIsNone(mcp.ui_builder_design('dishwasher'))
+        self.assertIsNone(mcp.ui_builder_design('https://ui.coo.ee/'))
+
+
 if __name__ == '__main__':
     unittest.main()
