@@ -3,6 +3,7 @@
 Plain data in and out (nothing from HA), so the rules are tested without it; `design_server.py`
 does the I/O. The add-on is design-server/addon in this repository.
 """
+import re
 
 # Installed from a repository the Supervisor names it `<repository hash>_card_designs`; installed
 # as a local add-on, `local_card_designs`.
@@ -56,6 +57,31 @@ def page_path(path):
     """[path] (a design server page, as its API names one: `/ui-builder/<id>`) when a one-time
     link may open it, else None."""
     return _under(path, PAGE_PATHS)
+
+
+# The root ingress serves the add-on under: `/api/hassio_ingress/<token>`, a token_urlsafe.
+_INGRESS_ROOT = re.compile(r"(/api/hassio_ingress/[A-Za-z0-9_-]+)(?:/|$)")
+
+
+def ingress_root(info):
+    """Where ingress serves the add-on's root (`/api/hassio_ingress/<token>`, no trailing slash),
+    from its Supervisor info, or None when it has no ingress.
+
+    Not `ingress_url`: that is the panel's entry page, the root plus the add-on's `ingress_entry`
+    option (`/designs` for this add-on, the design server's front page), with a doubled slash
+    between them. The Supervisor's `ingress_entry` field is the root itself."""
+    for key in ("ingress_entry", "ingress_url"):
+        found = _INGRESS_ROOT.match(str(info.get(key) or ""))
+        if found:
+            return found.group(1)
+    return None
+
+
+def page_url(info, path):
+    """Where a browser opens the add-on's page [path] (as page_path returned it) through ingress,
+    or None when the add-on has no ingress."""
+    root = ingress_root(info)
+    return None if root is None else f"{root}/{path}"
 
 
 def _under(path, prefixes):

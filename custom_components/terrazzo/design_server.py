@@ -27,6 +27,7 @@ from .design_route import (
     downstream_headers,
     find_addon,
     page_path,
+    page_url,
     upstream_headers,
 )
 
@@ -147,7 +148,8 @@ class TerrazzoDesignsOpenView(HomeAssistantView):
             )
         user_id, path, _ = link
         info = await async_find(self.hass)
-        if info is None or not info.get("ingress_url"):
+        target = page_url(info, path) if info is not None else None
+        if target is None:
             return web.Response(status=404, text="The card design add-on isn't running.")
         try:
             session = (
@@ -156,7 +158,7 @@ class TerrazzoDesignsOpenView(HomeAssistantView):
         except (ClientError, TimeoutError, KeyError, ValueError) as failure:
             _LOGGER.warning("Couldn't open an ingress session for the card design add-on: %s", failure)
             return web.Response(status=502, text="Home Assistant couldn't open the add-on.")
-        response = web.HTTPFound(info["ingress_url"].rstrip("/") + "/" + path)
+        response = web.HTTPFound(target)
         # As Home Assistant's frontend sets it for an ingress panel.
         response.set_cookie(
             "ingress_session",

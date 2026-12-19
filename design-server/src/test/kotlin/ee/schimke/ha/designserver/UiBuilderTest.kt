@@ -579,6 +579,23 @@ class UiBuilderTest {
   }
 
   @Test
+  fun theAddOnNamesItsEditorByARootRelativePath() {
+    // design-server/addon/run.sh: nginx adds the ingress prefix, and the Terrazzo integration's
+    // one-time link (design_route.py PAGE_PATHS) opens exactly these paths under the ingress root.
+    val (config, _) =
+      assertNotNull(
+        UiBuilderConfig.fromEnvironment(
+          mapOf(
+            "UI_BUILDER_BINARY" to "/app/ui-builder",
+            "UI_BUILDER_TOKEN" to "operator",
+            "UI_BUILDER_BROWSER_URL" to "",
+          ),
+        ),
+      )
+    assertEquals("/ui-builder/card-abc", config.designUrl("card-abc"))
+  }
+
+  @Test
   fun signInOnlyReturnsToAPathOnThisSite() {
     assertEquals("/designs/x", GithubAuth.safeReturn("/designs/x"))
     assertEquals("/", GithubAuth.safeReturn("https://evil.example/"))

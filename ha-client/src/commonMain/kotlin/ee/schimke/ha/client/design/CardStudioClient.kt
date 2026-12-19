@@ -231,9 +231,7 @@ private constructor(
     }
     val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject
     val url = body["url"]?.jsonPrimitive?.contentOrNull ?: error("Missing editor link")
-    require(Url(url).protocol.let { it == URLProtocol.HTTPS || it == URLProtocol.HTTP }) {
-      "Invalid editor link"
-    }
+    require(isEditorLink(url)) { "Invalid editor link" }
     return CardStudioOpened(
       document,
       url,
@@ -431,6 +429,18 @@ private fun io.ktor.client.HttpClientConfig<*>.configure(
 const val PRIVATE_DESIGNS_PATH = "/api/terrazzo/designs"
 
 /** The design add-on's API on the Home Assistant at [haBaseUrl] ([PRIVATE_DESIGNS_PATH]). */
+/**
+ * Whether [url], the editor link `/api/studio/open` answered, is one the app can open: an absolute
+ * http(s) URL (ha.coo.ee's), or a page on this server named by its root-relative path
+ * (`/ui-builder/<id>`, a Home Assistant add-on's, which only the integration's one-time link opens
+ * through ingress: [ee.schimke.ha.client.HaClient.terrazzoDesignLink]).
+ */
+internal fun isEditorLink(url: String): Boolean =
+  if (url.startsWith("/")) !url.startsWith("//") && '\\' !in url
+  else
+    (url.startsWith("https://") || url.startsWith("http://")) &&
+      Url(url).protocol.let { it == URLProtocol.HTTPS || it == URLProtocol.HTTP }
+
 fun privateDesignServerUrl(haBaseUrl: String): String =
   haBaseUrl.trim().trimEnd('/') + PRIVATE_DESIGNS_PATH
 

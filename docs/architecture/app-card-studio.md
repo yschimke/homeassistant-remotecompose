@@ -6,6 +6,12 @@ person writes what should change and sends it; their connected agent drafts it w
 ([agent-sessions.md](agent-sessions.md)); **Use it** puts the design on the card, **Not this**
 tells the agent to try again, **Stop** ends the request.
 
+**Where it appears on Android.** The long-press sheet offers it only while an agent is connected
+(labelled **Ask your agent**) or when **Settings → Designers → Card Studio** is switched on
+(labelled **Card Studio**; `PreferencesStore.cardStudioEntry`, off by default, read in
+`TerrazzoApp.kt` as `studioEntry`). With neither, the sheet has no Card Studio entry at all, so to
+design a card yourself in UI Builder with no agent, turn that switch on first.
+
 - **Connect once.** The first time, the screen shows **Connect an agent** above the request
   (as Settings do). After that a request goes straight to the agent: no code, nothing to copy.
 - **Use it, with no browser.** The design server opens the agent's draft as the person's own
@@ -147,6 +153,16 @@ On a Home Assistant with the private design add-on, the app still uses that add-
 publish; the configured upstream receives the limited preview for the cloud session. The seeded
 draft is refreshed against the private server's own contract when opened there. The upstream and
 the private add-on must both run a version that supports the relevant routes and catalog.
+
+The add-on names its editor by a root-relative path (`/ui-builder/<id>`: `run.sh` leaves
+`UI_BUILDER_BROWSER_URL` empty). The app never opens that path itself: it asks the Terrazzo
+integration for a one-time link (`terrazzo/design_server/open`, `HaClient.terrazzoDesignLink`),
+which the browser spends at `/api/terrazzo/designs-open/<nonce>`. That sets the `ingress_session`
+cookie and redirects to the page under the add-on's **ingress root**, `/api/hassio_ingress/<token>`
+(`design_route.page_url`). Not the Supervisor's `ingress_url`: that is the panel's entry page, the
+root plus `config.yaml`'s `ingress_entry` (`/designs`, the design server's front page), as
+`/api/hassio_ingress/<token>//designs`. Joining a page onto it sent the browser to
+`…//designs/ui-builder/<id>`, a design-server path with no such page.
 
 In the shared Wasm app, including a Wasmo install without backend services, the configured design
 server is used directly. Creating and retrieving the agent request does not need a Wasmo backend or

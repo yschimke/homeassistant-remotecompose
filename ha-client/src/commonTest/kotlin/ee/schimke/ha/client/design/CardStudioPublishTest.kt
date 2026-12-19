@@ -76,6 +76,42 @@ class CardStudioPublishTest {
   }
 
   @Test
+  fun aHomeAssistantsAddOnNamesItsEditorByPathForTheOneTimeLink() = runTest {
+    // The add-on runs with UI_BUILDER_BROWSER_URL empty: its editor is a page on itself, which the
+    // app hands to `terrazzo/design_server/open` (whose PAGE_PATHS start `ui-builder/`) as is.
+    val engine = MockEngine { request ->
+      assertEquals("/api/terrazzo/designs/api/studio/open", request.url.encodedPath)
+      respond("""{"url":"/ui-builder/card-abc","handoff":"h1"}""", HttpStatusCode.OK, json)
+    }
+    val client =
+      CardStudioClient.throughHomeAssistant("https://home.example", { "ha-token" }, engine)
+    val opened =
+      client.openAsUser(
+        "ha-token",
+        JsonObject(emptyMap()),
+        ee.schimke.ha.model.CardConfig("tile"),
+        ee.schimke.ha.model.HaSnapshot(),
+      )
+    assertEquals("/ui-builder/card-abc", opened.url)
+    assertEquals("h1", opened.handoff)
+  }
+
+  @Test
+  fun anEditorLinkIsAnHttpUrlOrAPageOnTheServer() {
+    assertTrue(isEditorLink("https://ha.coo.ee/ui-builder/card-x?token=t"))
+    assertTrue(isEditorLink("http://homeassistant.local:8123/ui-builder/card-x"))
+    assertTrue(isEditorLink("/ui-builder/card-x"))
+    for (url in
+      listOf(
+        "//evil.example/ui-builder/x",
+        "/\\evil.example",
+        "javascript:alert(1)",
+        "ui-builder/x",
+        "ftp://ha.coo.ee/x",
+      )) assertFalse(isEditorLink(url), url)
+  }
+
+  @Test
   fun publishesPrivatelyAndReturnsTheSkinToSwitchTo() = runTest {
     val engine = MockEngine { request ->
       assertEquals("/api/my/designs", request.url.encodedPath)
