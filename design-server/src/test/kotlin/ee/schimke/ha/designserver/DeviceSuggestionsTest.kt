@@ -6,6 +6,7 @@ import ee.schimke.ha.design.DesignKey
 import ee.schimke.ha.design.DesignManifest
 import ee.schimke.ha.design.DesignSurface
 import ee.schimke.ha.design.DeviceMatch
+import ee.schimke.ha.designs.DevicePackLibrary
 import ee.schimke.ha.model.EntityState
 import java.io.File
 import java.nio.file.Files
@@ -181,6 +182,46 @@ class DeviceSuggestionsTest {
         ),
       ),
       DeviceSuggestions.index(3, output.manifest.designs).designs,
+    )
+  }
+
+  @Test
+  fun aDomainsPackIsListedForItsDomainWithNoDevice() {
+    // The thermostat pack is for every climate entity: no device, so the picker never suggests
+    // it, but its domain lets the dashboard agent offer it for one.
+    val wall =
+      DevicePackLibrary.published.first { it.designId == "thermostat-controls-skeuomorphic" }
+    val pack =
+      BuiltDesign(
+        key()
+          .copy(
+            cardType = "thermostat",
+            shape = "has_target=*",
+            variant = DevicePackLibrary.variant(wall),
+          ),
+        1,
+        template,
+        designId = DevicePackLibrary.designId(wall),
+        title = wall.title,
+      )
+    val output = DesignPublisher.publish(listOf(BuiltDesign(key(), 1, template), pack), 3, 1)
+    assertEquals(
+      listOf(
+        DeviceSuggestions.Suggestion(
+          designId = "pack:thermostat-controls-skeuomorphic",
+          cardType = "thermostat",
+          device = null,
+          title = "Thermostat · Wall unit",
+          domain = "climate",
+        ),
+      ),
+      DeviceSuggestions.index(3, output.manifest.designs).designs,
+    )
+    // In JSON it carries no device at all, which the card picker reads as no match.
+    assertEquals(
+      false,
+      DeviceSuggestions.encode(DeviceSuggestions.index(3, output.manifest.designs))
+        .contains("\"device\""),
     )
   }
 

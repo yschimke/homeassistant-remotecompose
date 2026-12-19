@@ -36,3 +36,12 @@ Task: open a card in UI Builder from the Android app, with the Terrazzo Card Des
 |---|----------|------|--------------|--------|
 | 1 | On Android with the private add-on, **Design it myself in UI Builder** opened `…/api/hassio_ingress/<token>//designs/ui-builder/card-<id>` and Chrome showed ERR_INVALID_RESPONSE; fixing the doubled slash by hand still failed. The one-time link (`TerrazzoDesignsOpenView`) built its redirect from the Supervisor's `ingress_url`, which is the ingress root **plus** the add-on's `ingress_entry` (`/designs`), so every page landed under the design server's `/designs/` instead of UI Builder's `/ui-builder/`. | UI Builder unreachable from the app for every add-on user | `custom_components/terrazzo/design_route.py` (`ingress_root`, `page_url`), `design_server.py` | **Fixed** in `agent/studio-ingress-link` |
 | 2 | Card Studio is missing from a card's long-press sheet unless an agent is connected or **Settings → Designers → Card Studio** is on; the docs said only "a card's long-press sheet", so the entry looked broken. | Time lost hunting for the entry | `docs/architecture/app-card-studio.md` (switch documented); the sheet could say why it's absent | Docs **fixed** in `agent/studio-ingress-link` |
+
+## 2026-12-19 — Climate: Nest room thermostats
+
+Task: draw each room's Nest thermostat with the round dial pack design.
+
+| # | Friction | Cost | Fix lives in | Status |
+|---|----------|------|--------------|--------|
+| 1 | `find_designs` never offered a thermostat design: the suggestion index listed only device-matched designs, and the thermostat pack is a whole domain's (no `DeviceMatch`). | The agent had to know `pack:thermostat-controls-*` from the repo | `design-server` `DeviceSuggestions.index`, `mcp.find_designs` | **Fixed** in `agent/thermostat-designs-discovery`: the index lists domain packs with their `domain` and no `device`; `find_designs` lists them for every entity of that domain, after device matches |
+| 2 | The fit check and `custom:remote-compose-card` refused a thermostat card, so even a known design id couldn't be drafted, though `/api/cards/resolve` resolves it. | A draft the wrapper would reject | `mcp.py` (`DESIGN_CARD_TYPES`, `_thermostat`), `remote-compose-card.js` (`BOUND_CARD_TYPES`) | **Fixed** in `agent/thermostat-designs-discovery`: the wrapper takes a thermostat card; the fit check keys it as `DialCard` does (`has_target`); `publish_design` still publishes only the four cards the add-on captures |

@@ -250,11 +250,50 @@ class McpProtocolTest(unittest.TestCase):
             'card': {'type': 'tile', 'entity': 'cover.garage_door'},
             'design_id': 'pack:garage-door-controls-skeuomorphic',
         })
-        # Only cards the wrapper takes: no thermostat or picture-elements design is offered.
+        # Only cards the wrapper takes, for an entity they draw: a thermostat design made for a
+        # garage's device class is no card for its cover, and picture-elements is never wrapped.
         # A gate is no garage door; a light has nothing made for its device here.
         gate = call(FakeHome(), 'find_designs', {'entity_id': 'cover.side_gate'})['structuredContent']['designs']
         self.assertEqual([d['design_id'] for d in gate], ['user:ratgdo'])
         self.assertEqual(call(FakeHome(), 'find_designs', {'entity_id': 'light.kitchen'})['structuredContent']['designs'], [])
+
+    def test_find_designs_lists_a_domains_pack_for_every_entity_of_it(self):
+        index = {'designs': [
+            {'designId': 'pack:thermostat-controls-round', 'cardType': 'thermostat', 'domain': 'climate',
+             'title': 'Thermostat · Round dial'},
+            {'designId': 'pack:nest-only', 'cardType': 'thermostat', 'domain': 'climate',
+             'device': {'manufacturer': 'Google Nest'}, 'title': 'Nest'},
+            {'designId': 'pack:any-dial', 'cardType': 'thermostat', 'title': 'A dial for anything'},
+        ]}
+        nest = {'entity_id': 'climate.upstairs', 'state': 'heat', 'attributes': {'temperature': 20}}
+        found = mcp.find_designs(index, nest, {'manufacturer': 'Google Nest'})
+        # The device's own design first, then the domain's pack; both bound to the entity.
+        self.assertEqual([d['design_id'] for d in found], ['pack:nest-only', 'pack:thermostat-controls-round'])
+        self.assertEqual(found[1]['config']['card'], {'type': 'thermostat', 'entity': 'climate.upstairs'})
+        self.assertEqual(found[1]['made_for'], {})
+        # Another brand still gets the domain's pack; a light gets no thermostat at all.
+        self.assertEqual([d['design_id'] for d in mcp.find_designs(index, nest, {})], ['pack:thermostat-controls-round'])
+        light = {'entity_id': 'light.kitchen', 'state': 'on', 'attributes': {}}
+        self.assertEqual(mcp.find_designs(index, light, {}), [])
+        # Found by words for a light, a thermostat design leaves the entity for a climate one.
+        worded = mcp.find_designs(index, light, {}, query='round dial')
+        self.assertEqual([d['config']['card'] for d in worded], [{'type': 'thermostat'}])
+        self.assertEqual(worded[0]['domain'], 'climate')
+
+    def test_a_thermostat_card_is_keyed_like_the_app_keys_it(self):
+        heating = {'entity_id': 'climate.upstairs', 'state': 'heat', 'attributes': {'temperature': 20.5}}
+        card = {'type': 'thermostat', 'entity': 'climate.upstairs'}
+        self.assertEqual(mcp.card_design_properties(card, heating), ('thermostat', {'has_target': '1'}))
+        off = {'entity_id': 'climate.upstairs', 'state': 'off', 'attributes': {'temperature': None}}
+        self.assertEqual(mcp.card_design_properties(card, off), ('thermostat', {'has_target': '0'}))
+        gone = {'entity_id': 'climate.upstairs', 'state': 'unavailable', 'attributes': {}}
+        self.assertEqual(mcp.card_design_properties(card, gone)[1].get('unavailable'), '1')
+        # A key the converter doesn't take is no thermostat design's card.
+        self.assertNotEqual((mcp.card_design_properties({**card, 'features': []}, heating) or ('',))[0], 'thermostat')
+
+    def test_publishing_keeps_to_the_cards_the_add_on_captures(self):
+        self.assertIn('thermostat', mcp.DESIGN_CARD_TYPES)
+        self.assertNotIn('thermostat', mcp.PUBLISH_CARD_TYPES)
 
     def test_every_argument_is_a_plain_value_or_the_config_object(self):
         # A property's own schema, never a nested input schema: an agent would send an object.

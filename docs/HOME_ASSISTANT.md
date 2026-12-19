@@ -248,7 +248,8 @@ lovelace:
 
 In a dashboard's editor, **Add card** lists **Remote Compose** with a live preview. Its visual
 editor sets the Home Assistant card it draws (tile, button, entity or gauge, its entity and name)
-and the card style. When you pick an entity under **By entity**, and a design was made for that
+and the card style. A thermostat card is drawn too when its YAML sets a thermostat design's
+`design_id` (the dashboard agent's `find_designs` offers one for every climate entity). When you pick an entity under **By entity**, and a design was made for that
 entity's device (a printer, a boiler), the design is offered under **Community**, below Home
 Assistant's own suggestions; entities with nothing made for their device get none. Matching runs
 in your browser against `https://ha.coo.ee/designs/v1/suggestions.json`, which only an

@@ -54,6 +54,8 @@ class Closed(SessionError):
         self.url_path = session["url_path"]
 
 
+# Cards the wrapper draws only with a design named for them (remote-compose-card.js).
+DESIGNED_CARD_TYPES = ("thermostat",)
 REMOTE_COMPOSE_CARD = "custom:remote-compose-card"
 # Shown in refusals so an agent can fix a draft in one more try, not several.
 REMOTE_COMPOSE_EXAMPLE = (
@@ -138,6 +140,13 @@ def _validate_remote_compose_cards(config):
                 design_id = node.get("design_id")
                 if design_id is not None and (not isinstance(design_id, str) or not design_id.strip()):
                     raise SessionError("custom:remote-compose-card design_id must be a design id from find_designs")
+                if card["type"] in DESIGNED_CARD_TYPES and not given:
+                    # remote-compose-card.js refuses it: the library's default would need converter
+                    # bindings the browser doesn't push.
+                    raise SessionError(
+                        f"custom:remote-compose-card draws a {card['type']} card only with a design_id "
+                        "from find_designs"
+                    )
                 device_id = node.get("device_id")
                 if device_id is not None and (not isinstance(device_id, str) or not device_id.strip()):
                     raise SessionError("custom:remote-compose-card device_id must be a non-empty string")

@@ -329,6 +329,22 @@ class DraftNoticeTest(unittest.TestCase):
         self.assertEqual(notice['data']['tag'], f"terrazzo-edit-{session['id']}")
         self.assertEqual(es.draft_notice(session, {'summary': ''})['message'], 'Garden')
 
+    def test_a_wrapped_thermostat_needs_a_design(self):
+        sessions = es.EditSessions()
+        session = sessions.create('climate', 'Thermostats', BASELINE, 'person', 100)
+        known = {'climate.upstairs'}
+
+        def draft(**design):
+            return {'views': [{'cards': [{
+                'type': 'custom:remote-compose-card',
+                'card': {'type': 'thermostat', 'entity': 'climate.upstairs'}, **design,
+            }]}]}
+
+        designed = draft(design_id='pack:thermostat-controls-round')
+        self.assertEqual(sessions.submit(session['id'], designed, '', known.__contains__, 'agent', 110)['config'], designed)
+        with self.assertRaisesRegex(es.SessionError, 'thermostat card only with a design_id'):
+            sessions.submit(session['id'], draft(), '', known.__contains__, 'agent', 111)
+
     def test_remote_compose_card_bindings_actions_and_device_id_validate_in_drafts(self):
         sessions = es.EditSessions()
         session = sessions.create('kitchen', 'Dishwasher fascia', BASELINE, 'person', 100)

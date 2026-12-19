@@ -199,13 +199,18 @@ console and overlay designs, and the thermostat's (with its round dial).
 - **Suggested for its class.** A pack for a `device_class` is a class design
   (`DeviceMatch(deviceClass = "garage")`): the suggestion index lists it, so the card picker offers
   the garage door designs on any garage door, after any design made for that device. A pack for a
-  whole domain (the thermostat) has no match: it is chosen by id, not suggested on every climate
-  entity. Only cards `custom:remote-compose-card` wraps (tile, button, entity, gauge) are
-  suggested; the thermostat's designs are keyed as the thermostat card, which the app and the
-  `<ha-card>` embed draw and the Home Assistant card's visual editor doesn't offer.
+  whole domain (the thermostat) has no match: the index lists it with its `domain` and no
+  `device`, and the card picker, which suggests only designs made for a device, skips it. The
+  wrapper takes the thermostat card too, but only in YAML with a `design_id`: a pack design binds
+  through named slots, while the library's default thermostat needs converter bindings the
+  browser doesn't push, so the visual editor doesn't offer it and `submit_draft` refuses one
+  without a design.
 - **To the dashboard agent.** The agent's `find_designs` tool reads the same index (see
   [dashboard-editing.md](../architecture/dashboard-editing.md)), so asking for "the actual garage
-  door" gets a draft card set to it.
+  door" gets a draft card set to it. It lists designs made for the entity's device first, then a
+  domain's packs (every thermostat design for any `climate` entity), then word matches; a design
+  wrapping the thermostat card fits only a climate entity. Its fit check keys a thermostat card as
+  the app does (`has_target`, from the `temperature` attribute).
 
 Alerts, toolbar items and real-world views are placements other than a dashboard card (and an
 alert shows only while its rule holds), so they stay out of the library until those placements

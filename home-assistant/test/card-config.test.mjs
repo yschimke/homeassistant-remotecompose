@@ -150,6 +150,25 @@ test('an entity is offered the designs made for its device, most specific first'
   for (const { config } of suggestions) host().setConfig(config);
 });
 
+test('a thermostat card takes a thermostat design, and a whole domain\'s pack is never suggested', () => {
+  // A device pack for every climate entity is chosen by id (design_id), as find_designs offers it.
+  host().setConfig({
+    type: 'custom:remote-compose-card',
+    card: { type: 'thermostat', entity: 'climate.upstairs' },
+    design_id: 'pack:thermostat-controls-skeuomorphic',
+  });
+  const hass = { states: { 'climate.upstairs': { state: 'heat', attributes: {} } }, entities: {}, devices: {} };
+  const index = { designs: [
+    { designId: 'pack:thermostat-controls-skeuomorphic', cardType: 'thermostat', domain: 'climate', title: 'Thermostat · Wall unit' },
+  ] };
+  assert.deepEqual(card.entitySuggestions(hass, 'climate.upstairs', index), []);
+  assert.throws(() => host().setConfig({ card: { type: 'history-graph', entities: ['sensor.t'] } }), /thermostat/);
+  // Without a design it would fall back to the library's thermostat, which needs converter
+  // bindings this host doesn't push; and the visual editor never offers it.
+  assert.throws(() => host().setConfig({ card: { type: 'thermostat', entity: 'climate.upstairs' } }), /design_id/);
+  assert.ok(!card.BOUND_CARD_TYPES.includes('thermostat'));
+});
+
 test('a model design is listed before a brand design that sets more fields', () => {
   const index = { designs: [
     { designId: 'user:brand', cardType: 'tile', device: { integration: 'bambu_lab', manufacturer: 'Bambu Lab' } },
