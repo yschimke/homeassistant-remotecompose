@@ -117,9 +117,31 @@ async def call(home, name, arguments):
             return home.overview()
         if name not in MCP_TOOL_NAMES:
             return {"error": f"Unknown tool {name}"}
-        return await mcp.call_tool(home, name, arguments if isinstance(arguments, dict) else {})
+        return text_only(
+            await mcp.call_tool(home, name, arguments if isinstance(arguments, dict) else {})
+        )
     except mcp.ToolError as failure:
         return {"error": str(failure)}
+
+
+def text_only(result):
+    """[result] without image bytes. Home Assistant's LLM API hands a tool's result back as JSON
+    (its MCP Server as one text block), so a draft render's PNGs (`mcp.IMAGE`) can't travel this
+    way: say how many there were and where the person and agent can see them instead."""
+    if not isinstance(result, dict) or mcp.IMAGE not in result:
+        return result
+    images = result[mcp.IMAGE]
+    count = len(images) if isinstance(images, list) else 1
+    rest = {key: value for key, value in result.items() if key != mcp.IMAGE}
+    return {
+        **rest,
+        "images": count,
+        "images_note": (
+            "The render's images can't be returned through Home Assistant's LLM tools. The person "
+            "sees the draft in the Terrazzo preview; an agent connected to Terrazzo's own MCP "
+            "endpoint (/api/terrazzo/mcp) gets the images from get_draft_render there."
+        ),
+    }
 
 
 def for_turn(name, arguments, session_id):

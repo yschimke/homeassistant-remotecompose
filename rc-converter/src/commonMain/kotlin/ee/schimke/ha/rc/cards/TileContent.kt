@@ -2,15 +2,20 @@ package ee.schimke.ha.rc.cards
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import ee.schimke.composeai.rccreation.compose.state.RemoteBoolean
+import ee.schimke.composeai.rccreation.compose.state.rf
+import ee.schimke.composeai.rccreation.compose.state.ri
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaLiveBindings
 import ee.schimke.ha.model.temperatureUnitFor
 import ee.schimke.ha.rc.HaStateColor
 import ee.schimke.ha.rc.components.HaAction
+import ee.schimke.ha.rc.components.HaTileCommand
 import ee.schimke.ha.rc.components.HaTileFeature
 import ee.schimke.ha.rc.components.HaTileFeaturePosition
 import ee.schimke.ha.rc.components.HaTileModeOption
+import ee.schimke.ha.rc.components.LiveValues
 import ee.schimke.ha.rc.decimalPlaces
 import ee.schimke.ha.rc.decimalSum
 import ee.schimke.ha.rc.formatDateTime
@@ -204,6 +209,7 @@ internal object TileContent {
     card: CardConfig,
     entity: EntityState?,
     unitSystem: String? = null,
+    includeLive: Boolean = true,
   ): List<HaTileFeature> {
     entity ?: return emptyList()
     val configs = card.raw["features"] as? JsonArray ?: return emptyList()
@@ -219,7 +225,7 @@ internal object TileContent {
         "cover-position",
         "media-player-volume-slider",
         "numeric-input" -> sliderFeature(entity, obj)
-        "cover-open-close" -> coverOpenClose(entity)
+        "cover-open-close" -> if (includeLive) coverOpenClose(entity) else null
         else -> null
       }
     }
@@ -240,7 +246,8 @@ internal object TileContent {
   fun bakes(card: CardConfig, entityId: String?, entity: EntityState?): Boolean =
     stateContent(card, entityId)?.takeUnless { isLivePositionLine(it, entityId) } != null ||
       badge(entity) != null ||
-      features(card, entity).isNotEmpty()
+      // Live features ([coverOpenClose]) bind their values: only the others bake.
+      features(card, entity, includeLive = false).isNotEmpty()
 
   // --- target-temperature ---------------------------------------------------------------------
 
@@ -425,45 +432,112 @@ internal object TileContent {
     )
   }
 
-  // --- cover open / close ---------------------------------------------------------------------
+  // --- cover open / close -------------------------------------------------------------------
 
   private const val COVER_OPEN = 1
   private const val COVER_CLOSE = 2
   private const val COVER_STOP = 8
 
+  /** What a cover is taken to support when it reports no `supported_features` (as the shutters). */
+  private const val COVER_DEFAULT_FEATURES = COVER_OPEN or COVER_CLOSE or COVER_STOP
+
+  /** Below this a position or feature float is [HaLiveBindings.ABSENT]. */
+  private const val PRESENT_ABOVE = -1000f
+
   /**
    * HA's `cover-open-close` feature (`hui-cover-open-close-card-feature`): open, stop and close
-   * buttons for the moves the cover supports, as icons. As HA does, open is disabled while the
-   * cover is fully open or opening, close while fully closed or closing, and every button while the
-   * cover is unavailable ([HaAction.None] draws no tap). Nothing is selected: these are commands,
-   * not modes. The enabled set is baked: the tile re-encodes on a data change ([bakes]).
+   * buttons. Everything that changes with the cover is computed in the document from the host's
+   * `<id>.state_int`, `<id>.current_position` and `<id>.supported_features`, as the shutter cards'
+   * `CoverLive` does, so the tile never re-encodes for it: a command is shown while the cover
+   * supports it; open is disabled fully open or opening, close fully closed or closing, stop while
+   * the cover isn't moving, and all of them while it's unavailable — as HA does.
    */
-  fun coverOpenClose(entity: EntityState): HaTileFeature.ModeSelect? {
-    if (domainOf(entity.entityId) != "cover") return null
-    val features = entity.number("supported_features")?.toInt() ?: 0
-    val available = HaLiveBindings.isAvailable(entity.state)
-    val position = entity.number("current_position")
-    val fullyOpen = if (position != null) position >= 100.0 else entity.state == "open"
-    val fullyClosed = if (position != null) position <= 0.0 else entity.state == "closed"
-    fun button(service: String, label: String, icon: String, enabled: Boolean) =
-      HaTileModeOption(
+  fun coverOpenClose(entity: EntityState): HaTileFeature.Commands? {
+    val id = entity.entityId
+    if (domainOf(id) != "cover") return null
+    val floats = HaLiveBindings.attributeFloats(id, entity.attributes)
+    fun float(suffix: String) =
+      LiveValues.namedFloat(id, suffix, floats[suffix] ?: HaLiveBindings.ABSENT)
+    val stateInt = LiveValues.intState(id, HaLiveBindings.coverStateInt(entity.state))
+    val position = float(HaLiveBindings.CURRENT_POSITION)
+    val features = float(HaLiveBindings.SUPPORTED_FEATURES)
+    fun stateIs(key: Int): RemoteBoolean = stateInt.isEqualTo(key.ri)
+    val open = stateIs(HaLiveBindings.COVER_OPEN)
+    val closed = stateIs(HaLiveBindings.COVER_CLOSED)
+    val opening = stateIs(HaLiveBindings.COVER_OPENING)
+    val closing = stateIs(HaLiveBindings.COVER_CLOSING)
+    val usable =
+      stateInt.isGreaterThanOrEqualTo(0.ri).and(stateIs(HaLiveBindings.COVER_UNAVAILABLE).not())
+    val hasPosition = position.isGreaterThan(PRESENT_ABOVE.rf)
+    val clamped = -((-position.min(100f)).min(0f))
+    val fullyOpen = hasPosition.select(clamped.isGreaterThanOrEqualTo(100f.rf), open)
+    val fullyClosed = hasPosition.select(clamped.isLessThan(1f.rf), closed)
+    val supported =
+      features.isLessThan(0f.rf).select(COVER_DEFAULT_FEATURES.toFloat().rf, features).toRemoteInt()
+    fun supports(feature: Int): RemoteBoolean = supported.and(feature.ri).isNotEqualTo(0.ri)
+
+    // The same rules on the captured state, for a host that can't evaluate the live ones.
+    val now = coverNow(entity)
+    fun command(
+      feature: Int,
+      service: String,
+      label: String,
+      icon: String,
+      live: RemoteBoolean,
+      enabledNow: Boolean,
+    ) =
+      HaTileCommand(
         label = label,
         icon = requireNotNull(HaIconMap.mdi(icon)) { "mdi:$icon is not bundled" },
-        selected = false,
-        action =
-          if (!available || !enabled) HaAction.None
-          else
-            HaAction.CallService(domain = "cover", service = service, entityId = entity.entityId),
+        action = HaAction.CallService(domain = "cover", service = service, entityId = id),
+        shown = supports(feature),
+        enabled = usable.and(live),
+        enabledNow = now.usable && enabledNow,
       )
-    val options = buildList {
-      if (features and COVER_OPEN != 0)
-        add(button("open_cover", "Open", "arrow-up", !fullyOpen && entity.state != "opening"))
-      if (features and COVER_STOP != 0) add(button("stop_cover", "Stop", "stop", true))
-      if (features and COVER_CLOSE != 0)
-        add(button("close_cover", "Close", "arrow-down", !fullyClosed && entity.state != "closing"))
-    }
-    if (options.isEmpty()) return null
-    return HaTileFeature.ModeSelect(options, showIcons = true)
+    return HaTileFeature.Commands(
+      listOf(
+        command(
+          COVER_OPEN,
+          "open_cover",
+          "Open",
+          "arrow-up",
+          fullyOpen.or(opening).not(),
+          !now.fullyOpen && entity.state != "opening",
+        ),
+        command(
+          COVER_STOP,
+          "stop_cover",
+          "Stop",
+          "stop",
+          opening.or(closing),
+          entity.state == "opening" || entity.state == "closing",
+        ),
+        command(
+          COVER_CLOSE,
+          "close_cover",
+          "Close",
+          "arrow-down",
+          fullyClosed.or(closing).not(),
+          !now.fullyClosed && entity.state != "closing",
+        ),
+      ),
+    )
+  }
+
+  /** [coverOpenClose]'s rules on [entity] as captured. */
+  internal data class CoverNow(
+    val usable: Boolean,
+    val fullyOpen: Boolean,
+    val fullyClosed: Boolean,
+  )
+
+  internal fun coverNow(entity: EntityState): CoverNow {
+    val position = entity.number("current_position")?.coerceIn(0.0, 100.0)
+    return CoverNow(
+      usable = HaLiveBindings.isAvailable(entity.state),
+      fullyOpen = if (position != null) position >= 100.0 else entity.state == "open",
+      fullyClosed = if (position != null) position < 1.0 else entity.state == "closed",
+    )
   }
 
   // --- mode selects ---------------------------------------------------------------------------
