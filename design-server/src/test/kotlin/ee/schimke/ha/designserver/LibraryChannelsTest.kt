@@ -273,6 +273,63 @@ class LibraryChannelsTest {
   }
 
   @Test
+  fun aPreviewLinkNamesItsPullRequestAndHandsItToTheApp() {
+    val channels = LibraryChannels(store(), library())
+    serve(channels) {
+      val published =
+        client.put(
+          "$LIBRARY_CHANNELS_PATH/pr-42?commit=abc1234def&title=Wrap+markdown&url=https%3A%2F%2Fgithub.com%2Fx%2Fy%2Fpull%2F42",
+        ) {
+          header(HttpHeaders.Authorization, "Bearer ci-token")
+          setBody(zip(library(generatedAt = 2_000, withDark = false)))
+        }
+      assertEquals(HttpStatusCode.OK, published.status, published.bodyAsText())
+
+      val page = client.get("$PREVIEW_LINK_PATH/pr-42")
+      assertEquals(HttpStatusCode.OK, page.status)
+      val html = page.bodyAsText()
+      assertTrue("pull request #42" in html, html)
+      assertTrue("<a href=\"https://github.com/x/y/pull/42\">#42 Wrap markdown</a>" in html, html)
+      assertTrue("abc1234def" in html)
+      // The button re-opens this very link in the app, falling back to the channel's browser.
+      assertTrue(
+        "intent://localhost$PREVIEW_LINK_PATH/pr-42#Intent;scheme=https;package=ee.schimke.harc;" +
+          "S.browser_fallback_url=https%3A%2F%2Flocalhost%2Fdesigns%3Fchannel%3Dpr-42;end" in html,
+        html,
+      )
+      assertTrue("$API_BASE/channels/pr-42" in html, "the manual setting")
+
+      // main takes the app back to the published library.
+      assertTrue("published" in client.get("$PREVIEW_LINK_PATH/main").bodyAsText())
+      // Unknown, closed or malformed channels say so.
+      assertEquals(HttpStatusCode.NotFound, client.get("$PREVIEW_LINK_PATH/pr-7").status)
+      assertEquals(HttpStatusCode.NotFound, client.get("$PREVIEW_LINK_PATH/..%2Fx").status)
+      // No apps configured: an empty statement list, never an error.
+      assertEquals("[]", client.get("/.well-known/assetlinks.json").bodyAsText())
+    }
+  }
+
+  @Test
+  fun appLinksAreParsedFromTheEnvironmentAndServedAsAssetLinks() {
+    val fp = (0 until 32).joinToString(":") { "%02x".format(it) }
+    val other = (0 until 32).joinToString(":") { "AB" }
+    val targets = AppLinkTarget.parse("ee.schimke.harc=$fp, ee.schimke.harc=$other,bad=nothex,=$fp")
+    assertEquals(
+      listOf(AppLinkTarget("ee.schimke.harc", listOf(fp.uppercase(), other))),
+      targets,
+    )
+    val json =
+      Json.parseToJsonElement(PreviewLinks.assetLinks(targets)).jsonArray.single().jsonObject
+    assertEquals(
+      "delegate_permission/common.handle_all_urls",
+      json["relation"]!!.jsonArray.single().jsonPrimitive.content,
+    )
+    val target = json["target"]!!.jsonObject
+    assertEquals("ee.schimke.harc", target["package_name"]!!.jsonPrimitive.content)
+    assertEquals(2, target["sha256_cert_fingerprints"]!!.jsonArray.size)
+  }
+
+  @Test
   fun onlyTheTokenPublishesAndMainIsNeverDeleted() {
     val channels = LibraryChannels(store(), library())
     serve(channels) {

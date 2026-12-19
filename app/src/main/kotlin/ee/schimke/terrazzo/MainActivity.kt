@@ -30,6 +30,8 @@ import ee.schimke.terrazzo.core.session.HaSession
 import ee.schimke.terrazzo.core.widget.WidgetStore
 import ee.schimke.terrazzo.dashboard.CardDesignPreload
 import ee.schimke.terrazzo.dashboard.DESIGN_PRELOAD_WAIT_MS
+import ee.schimke.terrazzo.dashboard.DesignPreviewLinks
+import ee.schimke.terrazzo.dashboard.DesignPreviewPrompt
 import ee.schimke.terrazzo.image.HaImageStack
 import ee.schimke.terrazzo.shared.LocalDeveloperMode
 import ee.schimke.terrazzo.shared.promptForPlayStoreUpgrade
@@ -96,7 +98,11 @@ class MainActivity(
     // A launcher widget's more-info or navigate tap (a warm start arrives in onNewIntent). Only on
     // a
     // fresh start: a recreated activity keeps its launch intent, already opened.
-    if (savedInstanceState == null) WidgetOpenRequests.offer(intent, ::widgetEntry)
+    if (savedInstanceState == null) {
+      WidgetOpenRequests.offer(intent, ::widgetEntry)
+      // A card design preview link (https://ha.coo.ee/designs/try/...): asked about once drawn.
+      DesignPreviewLinks.offer(intent)
+    }
 
     // The session lives in a ViewModel so rotation and other
     // configuration changes keep the live connection. `start` only
@@ -149,6 +155,7 @@ class MainActivity(
           CompositionLocalProvider(LocalDeveloperMode provides developerMode) {
             AndroidImeHost {
               TerrazzoApp(initialDashboard = initialDashboard, sessionHolder = sessionHolder)
+              DesignPreviewPrompt(preferencesStore)
             }
           }
         }
@@ -160,6 +167,7 @@ class MainActivity(
     super.onNewIntent(intent)
     setIntent(intent)
     WidgetOpenRequests.offer(intent, ::widgetEntry)
+    DesignPreviewLinks.offer(intent)
   }
 
   /**

@@ -173,6 +173,7 @@ fun main(args: Array<String>) {
         googleFonts = googleFonts,
         watchFaces = watchFaces,
         version = System.getenv("DESIGN_SERVER_VERSION")?.takeIf { it.isNotBlank() },
+        appLinks = AppLinkTarget.parse(System.getenv("ANDROID_APP_LINKS")),
       )
     }
     .start(wait = true)

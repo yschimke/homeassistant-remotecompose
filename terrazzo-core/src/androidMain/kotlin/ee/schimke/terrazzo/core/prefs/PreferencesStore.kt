@@ -463,6 +463,19 @@ class PreferencesStore(private val context: Context) {
     context.store.edit { it[PRIVATE_DESIGN_SERVER_KEY] = haBaseUrl.trim() }
   }
 
+  /**
+   * A design library channel on ha.coo.ee to draw from in place of the usual design server, a pull
+   * request's preview (`pr-123`) opened from a link the person agreed to; blank for none. While set
+   * it wins over both [designServerUrl] and [privateDesignServer]; only the channel name is kept,
+   * so a link can never point the app at another host.
+   */
+  val designPreviewChannel: Flow<String>
+    get() = context.store.data.map { it[DESIGN_PREVIEW_CHANNEL_KEY] ?: "" }
+
+  suspend fun setDesignPreviewChannel(channel: String) {
+    context.store.edit { it[DESIGN_PREVIEW_CHANNEL_KEY] = channel.trim() }
+  }
+
   /** The card design variant to prefer (`DesignKey.variant`); cards without one use `default`. */
   val designVariant: Flow<String>
     get() = context.store.data.map { it[DESIGN_VARIANT_KEY] ?: DEFAULT_DESIGN_VARIANT }
@@ -558,6 +571,7 @@ class PreferencesStore(private val context: Context) {
     private val DESIGN_AUTHOR_KEY = stringPreferencesKey("design_author")
     private val DESIGN_TOKEN_KEY = stringPreferencesKey("design_token")
     private val PRIVATE_DESIGN_SERVER_KEY = stringPreferencesKey("private_design_server")
+    private val DESIGN_PREVIEW_CHANNEL_KEY = stringPreferencesKey("design_preview_channel")
     private val CARD_STUDIO_DEFAULTS_KEY = stringPreferencesKey("card_studio_defaults")
     private val WEAR_PROMPTS_SHOWN_KEY = stringSetPreferencesKey("wear_prompts_shown")
 

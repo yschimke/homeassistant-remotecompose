@@ -170,6 +170,8 @@ internal fun SettingsScreen(
     graph.preferencesStore.designToken.collectAsStateWithLifecycle(initialValue = "")
   val privateDesignServer by
     graph.preferencesStore.privateDesignServer.collectAsStateWithLifecycle(initialValue = "")
+  val designPreviewChannel by
+    graph.preferencesStore.designPreviewChannel.collectAsStateWithLifecycle(initialValue = "")
   val usageSharing by
     graph.preferencesStore.usageSharing.collectAsStateWithLifecycle(
       initialValue = UsageSharing.Default,
@@ -373,6 +375,23 @@ internal fun SettingsScreen(
           checked = soundsEnabled,
           onCheckedChange = { scope.launch { graph.preferencesStore.setInterfaceSounds(it) } },
         )
+      }
+
+      // Shown only while previewing: the one way out that isn't a link.
+      if (designPreviewChannel.isNotBlank()) {
+        SettingsGroup("Card design preview") {
+          Text(
+            "Cards draw from ${ee.schimke.terrazzo.dashboard.label(designPreviewChannel)}'s " +
+              "designs on ha.coo.ee, which aren't reviewed or merged yet, in place of your usual " +
+              "design server.",
+            style = MaterialTheme.typography.bodyMedium,
+          )
+          OutlinedButton(
+            onClick = { scope.launch { graph.preferencesStore.setDesignPreviewChannel("") } },
+          ) {
+            Text("Stop previewing")
+          }
+        }
       }
 
       SettingsGroup("Privacy") {

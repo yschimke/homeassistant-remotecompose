@@ -73,6 +73,8 @@ object CardDesignSync {
       }
       .combine(prefs.designToken) { choice, token -> choice.copy(token = token) }
       .combine(prefs.privateDesignServer) { choice, ha -> choice.withPrivateServer(ha) }
+      // A pull request's preview the person opened from a link wins over both servers.
+      .combine(prefs.designPreviewChannel) { choice, channel -> choice.withPreview(channel) }
       .combine(context.terrazzoGraph().skinStore.installed) { choice, skins ->
         choice.copy(skins = skins)
       }
