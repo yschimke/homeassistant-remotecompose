@@ -940,9 +940,7 @@ async def _picture(hass, request, source):
                 raise wall_api.WallError(502, f"The picture answered {response.status}.")
             if response.content_length and response.content_length > MAX_PICTURE_BYTES:
                 raise wall_api.WallError(502, "The picture is too large.")
-            body = await response.content.read(MAX_PICTURE_BYTES + 1)
-            if len(body) > MAX_PICTURE_BYTES:
-                raise wall_api.WallError(502, "The picture is too large.")
+            body = await wall_api.read_bounded(response.content, MAX_PICTURE_BYTES)
             return body, response.content_type
     except (ClientError, TimeoutError) as failure:
         raise wall_api.WallError(502, f"The picture didn't load: {failure}") from None

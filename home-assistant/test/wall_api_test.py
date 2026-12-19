@@ -330,6 +330,36 @@ class PictureTest(unittest.TestCase):
         self.assertEqual((100, 50, (0, 0, 100, 50)), wall.picture_box(100, 50, 400, 400, 'cover'))
         self.assertEqual((1920, 1080, None), wall.picture_box(1920, 1080, None, None, 'contain'))
 
+    def test_read_bounded_collects_multiple_chunks_and_enforces_limit(self):
+        import asyncio
+
+        class FakeStream:
+            def __init__(self, chunks):
+                self._chunks = list(chunks)
+                self.reads = []
+
+            async def read(self, n):
+                self.reads.append(n)
+                if not self._chunks:
+                    return b''
+                chunk = self._chunks.pop(0)
+                if len(chunk) > n:
+                    self._chunks.insert(0, chunk[n:])
+                    return chunk[:n]
+                return chunk
+
+        # Multi-chunk body within limit is assembled in full (not truncated after the first chunk).
+        stream = FakeStream([b'abc', b'def', b'gh'])
+        self.assertEqual(b'abcdefgh', asyncio.run(wall.read_bounded(stream, 8)))
+        self.assertEqual([9, 6, 3, 1], stream.reads)
+
+        # Body exceeding limit across chunks raises 502 without reading the rest of the stream.
+        oversized = FakeStream([b'1234', b'5678', b'9', b'ignored'])
+        with self.assertRaises(wall.WallError) as ctx:
+            asyncio.run(wall.read_bounded(oversized, 8))
+        self.assertEqual(502, ctx.exception.status)
+        self.assertEqual([b'ignored'], oversized._chunks)
+
 
 class FontTest(unittest.TestCase):
     sha = 'a' * 64
