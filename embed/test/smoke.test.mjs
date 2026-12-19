@@ -207,25 +207,23 @@ test('a signed-out viewer is offered sign-in, and the OAuth callback signs them 
     assert.equal(authorize.searchParams.get('redirect_uri'), 'https://page.test/card.html?ha_card_auth=1');
     const state = authorize.searchParams.get('state');
 
-    // HA redirects back with a code; the card exchanges it and goes live.
+    // HA redirects back to the same tab with a code; sessionStorage still holds the pending nonce,
+    // so the card verifies state, exchanges the code, and goes live.
     let tokenRequest = null;
-    const back = await openPage(browser, {
-      url: `${PAGE}?ha_card_auth=1&code=the-code&state=${encodeURIComponent(state)}`,
-      setup: (p) =>
-        p.route('https://ha.test/auth/token', (route) => {
-          tokenRequest = new URLSearchParams(route.request().postData());
-          return route.fulfill({
-            headers: { 'Access-Control-Allow-Origin': '*' },
-            contentType: 'application/json',
-            body: JSON.stringify({ access_token: 'live-token', refresh_token: 'refresh', expires_in: 1800, token_type: 'Bearer' }),
-          });
-        }),
+    await page.route('https://ha.test/auth/token', (route) => {
+      tokenRequest = new URLSearchParams(route.request().postData());
+      return route.fulfill({
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        contentType: 'application/json',
+        body: JSON.stringify({ access_token: 'live-token', refresh_token: 'refresh', expires_in: 1800, token_type: 'Bearer' }),
+      });
     });
-    await back.page.waitForFunction(() => document.querySelector('ha-card')?.dataset.status === 'live');
+    await page.goto(`${PAGE}?ha_card_auth=1&code=the-code&state=${encodeURIComponent(state)}`);
+    await page.waitForFunction(() => document.querySelector('ha-card')?.dataset.status === 'live');
     assert.equal(tokenRequest.get('grant_type'), 'authorization_code');
     assert.equal(tokenRequest.get('code'), 'the-code');
     assert.equal(tokenRequest.get('client_id'), 'https://page.test/');
-    assert.equal(back.page.url(), PAGE, 'the callback parameters are cleared');
+    assert.equal(page.url(), PAGE, 'the callback parameters are cleared');
   } finally {
     await browser.close();
   }

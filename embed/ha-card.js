@@ -1823,10 +1823,23 @@ export class HaAuth {
 
   /** Send the viewer to Home Assistant's sign-in page; it comes back to this page with a code. */
   signIn() {
-    const state = btoa(JSON.stringify({ hassUrl: this.hassUrl, clientId: pageClientId() }));
+    const nonce =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+    const clientId = pageClientId();
+    try {
+      sessionStorage.setItem(
+        `terrazzo.embed.oauth.pending.${this.hassUrl}`,
+        JSON.stringify({ hassUrl: this.hassUrl, clientId, nonce }),
+      );
+    } catch {
+      // Storage blocked: completeSignIn will refuse without a matching pending nonce.
+    }
+    const state = btoa(JSON.stringify({ hassUrl: this.hassUrl, clientId, nonce }));
     const url = new URL(`${this.hassUrl}/auth/authorize`);
     url.searchParams.set('response_type', 'code');
-    url.searchParams.set('client_id', pageClientId());
+    url.searchParams.set('client_id', clientId);
     url.searchParams.set('redirect_uri', pageRedirectUri());
     url.searchParams.set('state', state);
     location.assign(url.toString());
@@ -1848,11 +1861,33 @@ export class HaAuth {
       return false;
     }
     if (state.hassUrl !== this.hassUrl) return false;
+    const pendingKey = `terrazzo.embed.oauth.pending.${this.hassUrl}`;
+    let expected = null;
+    try {
+      const raw = sessionStorage.getItem(pendingKey);
+      sessionStorage.removeItem(pendingKey);
+      expected = raw ? JSON.parse(raw) : null;
+    } catch {
+      // Storage blocked: no sign-in can be completed.
+    }
+    const expectedClientId = pageClientId();
+    if (
+      !expected ||
+      !expected.nonce ||
+      state.nonce !== expected.nonce ||
+      state.hassUrl !== expected.hassUrl ||
+      state.clientId !== expectedClientId
+    ) {
+      const url = new URL(location.href);
+      for (const p of [AUTH_CALLBACK_PARAM, 'code', 'state']) url.searchParams.delete(p);
+      history.replaceState(history.state, '', url.toString());
+      return false;
+    }
     const code = params.get('code');
     exchanges[code] ??= tokenRequest(this.hassUrl, {
       grant_type: 'authorization_code',
       code,
-      client_id: state.clientId,
+      client_id: expectedClientId,
     });
     try {
       this.tokens = await exchanges[code];
