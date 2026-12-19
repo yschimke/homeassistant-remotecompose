@@ -476,8 +476,15 @@ internal object TileContent {
       features.isLessThan(0f.rf).select(COVER_DEFAULT_FEATURES.toFloat().rf, features).toRemoteInt()
     fun supports(feature: Int): RemoteBoolean = supported.and(feature.ri).isNotEqualTo(0.ri)
 
-    // The same rules on the captured state, for a host that can't evaluate the live ones.
+    // An optimistic cover (`assumed_state`) can't tell where it is: every supported command stays
+    // enabled while it's available, as HA and the shutter cards (`CoverLive`) do. Baked: it is a
+    // fixed property of the integration, never of the door's state.
+    val assumed = (entity.attributes["assumed_state"] as? JsonPrimitive)?.contentOrNull == "true"
+
+    // The same rules on the captured state, for a host that can't evaluate the live ones (a
+    // widget registers its taps from these alone, so an unsupported command must be off too).
     val now = coverNow(entity)
+    val supportedNow = entity.number("supported_features")?.toInt() ?: COVER_DEFAULT_FEATURES
     fun command(
       feature: Int,
       service: String,
@@ -491,8 +498,8 @@ internal object TileContent {
         icon = requireNotNull(HaIconMap.mdi(icon)) { "mdi:$icon is not bundled" },
         action = HaAction.CallService(domain = "cover", service = service, entityId = id),
         shown = supports(feature),
-        enabled = usable.and(live),
-        enabledNow = now.usable && enabledNow,
+        enabled = if (assumed) usable else usable.and(live),
+        enabledNow = now.usable && supportedNow and feature != 0 && (assumed || enabledNow),
       )
     return HaTileFeature.Commands(
       listOf(

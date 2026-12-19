@@ -59,6 +59,36 @@ class TileCoverOpenCloseFeatureTest {
   }
 
   @Test
+  fun anUnsupportedCommandIsNeverEnabled() {
+    // Open and close only (1 + 2), moving: stop would be enabled, but the cover can't stop.
+    val commands = commands(cover("opening", 40, features = 3))
+    assertEquals(listOf(false, false, true), commands.map { it.enabledNow })
+  }
+
+  @Test
+  fun anAssumedStateCoverKeepsEverySupportedCommand() {
+    val optimistic =
+      EntityState(
+        "cover.garage_door",
+        "open",
+        JsonObject(
+          mapOf(
+            "supported_features" to JsonPrimitive(11),
+            "assumed_state" to JsonPrimitive(true),
+          ),
+        ),
+      )
+    assertEquals(listOf(true, true, true), commands(optimistic).map { it.enabledNow })
+    val gone =
+      EntityState(
+        "cover.garage_door",
+        "unavailable",
+        JsonObject(mapOf("assumed_state" to JsonPrimitive(true))),
+      )
+    assertTrue(commands(gone).none { it.enabledNow })
+  }
+
+  @Test
   fun onlyCoversHaveIt() {
     assertNull(
       TileContent.coverOpenClose(EntityState("light.porch", "on", JsonObject(emptyMap()))),
