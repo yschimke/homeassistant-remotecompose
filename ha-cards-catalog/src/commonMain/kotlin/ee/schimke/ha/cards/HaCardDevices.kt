@@ -44,10 +44,13 @@ import ee.schimke.composeai.rccreation.compose.state.rsp
 import ee.schimke.composeai.rccreation.compose.text.RemoteFontWeight
 import ee.schimke.ha.model.HaLiveBindings
 import ee.schimke.ha.rc.components.HaEntityAction
+import ee.schimke.ha.rc.components.HaType
 import ee.schimke.ha.rc.components.LiveValues
 import ee.schimke.ha.rc.components.animateRemoteFloat
 import ee.schimke.ha.rc.components.haClickable
 import ee.schimke.ha.rc.components.haMotion
+import ee.schimke.ha.rc.components.haTextStyle
+import ee.schimke.ha.rc.components.haValueWeight
 import ee.schimke.ha.rc.components.toDecimalRemoteString
 import ee.schimke.ha.rc.components.toRemoteAction
 import kotlin.math.PI
@@ -485,7 +488,7 @@ internal fun BoundRoundThermostat(
                 RemotePaint {
                   isAntiAlias = true
                   style = RemotePaintingStyle.Fill
-                  textSize = dp * 12f
+                  textSize = HaType.Caption.toPx()
                 }
                   .apply { color = TickLit },
               )
@@ -514,8 +517,9 @@ internal fun BoundRoundThermostat(
         RemoteText(
           text = heating.select("HEATING".rs, cooling.select("COOLING".rs, "".rs)),
           color = FaceInk,
-          fontSize = 10.rsp,
+          fontSize = HaType.Micro,
           fontWeight = RemoteFontWeight.Medium,
+          style = haTextStyle(),
           maxLines = 1,
         )
         RemoteText(
@@ -525,8 +529,11 @@ internal fun BoundRoundThermostat(
               LiveValues.state(entity, mode).uppercase(),
             ),
           color = FaceInk,
-          fontSize = 44.rsp,
-          fontWeight = RemoteFontWeight.Light,
+          // Sized to the dial, not to a role (as the clock face\'s numerals are), in the theme\'s
+          // own type and value weight.
+          fontSize = (sizeDp * SetPointScale).rsp,
+          fontWeight = haValueWeight(),
+          style = haTextStyle(),
           maxLines = 1,
         )
         RemoteText(
@@ -536,7 +543,8 @@ internal fun BoundRoundThermostat(
               unitLive,
             ),
           color = FaceInkSoft,
-          fontSize = 10.rsp,
+          fontSize = HaType.Micro,
+          style = haTextStyle(),
           maxLines = 1,
         )
       }
@@ -563,7 +571,13 @@ private fun RoundKey(glyph: String, label: String, action: HaEntityAction?) {
         .border(1.rdp, Steel2, RemoteCircleShape),
     contentAlignment = RemoteAlignment.Center,
   ) {
-    RemoteText(text = glyph.rs, color = KeyInk, fontSize = 22.rsp, maxLines = 1)
+    RemoteText(
+      text = glyph.rs,
+      color = KeyInk,
+      fontSize = HaType.Headline,
+      style = haTextStyle(),
+      maxLines = 1,
+    )
   }
 }
 
@@ -590,6 +604,9 @@ private const val PresentAbove = -1000f
 private const val TickCount = 61
 private const val ScaleStart = 120f
 private const val ScaleSweep = 300f
+
+/** The set point\'s size as a share of the dial\'s diameter: 44sp on the 184dp dial. */
+private const val SetPointScale = 0.24f
 
 @Composable
 @RemoteComposable
