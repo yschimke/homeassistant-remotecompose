@@ -13,6 +13,8 @@ name: Baseline profiles
 # `:app-benchmark` / `:wear-benchmark` against a physical device for numbers to compare.
 
 on:
+  schedule:
+    - cron: '17 4 * * 0' # Sundays 04:17 UTC
   pull_request:
     branches: [main]
     paths:
@@ -26,13 +28,21 @@ on:
         description: Run each benchmark once instead of every iteration (faster, no usable numbers)
         type: boolean
         default: false
+      skip-benchmarks:
+        description: Only generate baseline profiles (skip macrobenchmarks)
+        type: boolean
+        default: false
+      open-pr:
+        description: Open or update a refresh PR with the generated profiles
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: baseline-profiles-${{ github.ref }}
-  cancel-in-progress: true
+  group: baseline-profiles-${{ github.event_name == 'schedule' && 'weekly' || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 jobs:
   generate:
@@ -67,6 +77,7 @@ jobs:
       BENCHMARK_ARGS: >-
         -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors=EMULATOR
         ${{ inputs.dry-run == true && '-Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.dryRunMode.enable=true' || '' }}
+      SKIP_BENCHMARKS: ${{ (github.event_name == 'schedule' || inputs.skip-benchmarks == true) && 'true' || 'false' }}
     steps:
       # Maven Central answers runners with HTTP 429 under load; Google's mirror doesn't.
       - uses: yschimke/renovate-config/.github/actions/gradle-central-mirror@main # zizmor: ignore[unpinned-uses]
@@ -162,3 +173,61 @@ jobs:
             ${{ matrix.module }}-benchmark/build/reports/androidTests/**
             build/baseline-profiles/**
           if-no-files-found: warn
+
+  open-pr:
+    name: Open or update refresh PR
+    needs: [generate]
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.open-pr == true)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      BRANCH: baseline-profiles/refresh
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Download phone baseline profile
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: baseline-profiles-app
+          path: app/src/main/generated/baselineProfiles
+
+      - name: Download Wear baseline profile
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: baseline-profiles-wear
+          path: wear/src/release/generated/baselineProfiles
+
+      - name: Open or update the refresh PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          paths=(
+            app/src/main/generated/baselineProfiles
+            wear/src/release/generated/baselineProfiles
+          )
+          if [[ -z "$(git status --porcelain -- "${paths[@]}")" ]]; then
+            echo "Baseline profiles are up to date." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git status --short -- "${paths[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -C "$BRANCH"
+          git add -A -- "${paths[@]}"
+          git commit -m 'perf: refresh phone and Wear baseline profiles' \
+            -m "Refreshed by the ${GITHUB_WORKFLOW} workflow (${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
+          git push --force origin "$BRANCH"
+
+          existing=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [[ -n "$existing" ]]; then
+            echo "Updated PR #${existing}." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            gh pr create --base main --head "$BRANCH" \
+              --title 'perf: refresh phone and Wear baseline profiles' \
+              --body "Weekly baseline profile refresh for phone and Wear apps (run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
+          fi
