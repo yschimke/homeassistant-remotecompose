@@ -194,14 +194,14 @@ def _open_for(hass, user, now):
     return sorted(found, key=lambda s: s["updated_at"], reverse=True)
 
 
-async def async_session_for_agent(hass, user, session_id):
+async def async_session_for_agent(hass, user, session_id, offered=None):
     """What an agent reads: the session without its stored configs, the dashboard as it is now,
-    and the newest draft."""
+    and the newest draft. [offered]: the tools the agent has, which its `next` hint names."""
     _, session = _visible_session(hass, user, session_id)
     result = edit_sessions.summary(session)
     result["dashboard"] = await async_session_config(hass, user, session)
     result["latest_draft"] = session["drafts"][-1]["config"] if session["drafts"] else None
-    result["next"] = edit_sessions.next_step(session)
+    result["next"] = edit_sessions.next_step(session, offered)
     return result
 
 

@@ -31,6 +31,9 @@ TURN = contextvars.ContextVar("terrazzo_dashboard_turn", default=None)
 class DashboardHome(HassHome):
     """The MCP server's home for one person, plus `home_overview`."""
 
+    # Only these tools are on this path, so the `next` hints name only them (no await_feedback).
+    offered_tools = frozenset(llm_tools.MCP_TOOL_NAMES)
+
     def overview(self):
         """This home's areas with their entities, and entity counts per domain: what the person
         could put on a dashboard."""
@@ -95,6 +98,10 @@ def _annotations(spec):
     return kind(**llm_tools.annotations(spec)) if kind is not None else None
 
 
+# What a tool returns (2026.11 and later); None on a Home Assistant from before it.
+_TOOL_RESULT = getattr(llm, "ToolResult", None)
+
+
 class _DashboardTool(llm.Tool):
     """One of `llm_tools.tool_specs()`, run by `llm_tools.call`."""
 
@@ -117,7 +124,10 @@ class _DashboardTool(llm.Tool):
         user_id = llm_context.context.user_id if llm_context.context else None
         user = await hass.auth.async_get_user(user_id) if user_id else None
         if user is None or not user.is_active:
-            return {"error": "Terrazzo's dashboard tools need a signed-in Home Assistant user"}
+            return llm_tools.tool_result(
+                {"error": "Terrazzo's dashboard tools need a signed-in Home Assistant user"},
+                _TOOL_RESULT,
+            )
         turn = TURN.get()
         arguments = dict(tool_input.tool_args or {})
         if turn is not None and turn.user_id == user.id:
@@ -126,7 +136,7 @@ class _DashboardTool(llm.Tool):
         result = await llm_tools.call(DashboardHome(hass, user, base_url(hass)), self.name, arguments)
         if turn is not None and turn.user_id == user.id:
             turn.called(self.name, arguments, result)
-        return result
+        return llm_tools.tool_result(result, _TOOL_RESULT)
 
 
 class TerrazzoDashboardsApi(llm.API):

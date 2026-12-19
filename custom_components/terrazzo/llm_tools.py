@@ -117,6 +117,15 @@ async def call(home, name, arguments):
         return {"error": str(failure)}
 
 
+def tool_result(result, result_type=None):
+    """[result] as Home Assistant's `llm.ToolResult` ([result_type]), which a tool returns from
+    2026.11; a plain JSON object there is deprecated (and stops working in 2027.11). A refusal
+    (`{"error": …}`) stays a successful result, so the model reads the reason as text and corrects
+    itself rather than seeing a failed call. With no [result_type] (an older Home Assistant), the
+    JSON object itself."""
+    return result if result_type is None else result_type(data=result)
+
+
 def for_turn(name, arguments, session_id):
     """[arguments] for a call in the dashboard agent's turn on [session_id]: a draft with no session
     and no other dashboard named goes to that session, never a new one opened beside it."""

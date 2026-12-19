@@ -33,6 +33,14 @@ class Unauthorized(ToolError):
     """Home Assistant's permissions don't let the pinned user do this."""
 
 
+class SessionClosed(ToolError):
+    """The edit session was applied or discarded; drafting goes on in a new one on [url_path]."""
+
+    def __init__(self, message, url_path):
+        super().__init__(message)
+        self.url_path = url_path
+
+
 def _entity_id_schema(description):
     return {
         "type": "object",
@@ -206,7 +214,9 @@ EDIT_TOOLS = [
             "helper or bridged entities whose device isn't the one a design names. Results list "
             "different devices before a second style of one; each says its variant and the "
             "device's other variants, and variant narrows a search to one style. An empty list "
-            "means Home Assistant's own cards are the right choice."
+            "means Home Assistant's own cards are the right choice. A UI Builder design's URL "
+            "(https://ui.coo.ee/<id> or …/ui-builder/<id>) or user:<id> as query answers with the "
+            "design_id it draws by and whether the app can draw it yet."
         ),
         "inputSchema": {
             "type": "object",
@@ -217,7 +227,8 @@ EDIT_TOOLS = [
                 },
                 "query": {
                     "type": "string",
-                    "description": "Words to search designs for, e.g. dishwasher or bosch.",
+                    "description": "Words to search designs for, e.g. dishwasher or bosch; or a "
+                    "UI Builder design's URL or user:<id>.",
                 },
                 "variant": {
                     "type": "string",
@@ -414,6 +425,8 @@ CARD_GUIDE = {
         "customizing formatting.",
         "Get design ids only from find_designs, for the entity the card shows, and use the config "
         "it returns. Never invent a design_id or wrap a card no design was found for.",
+        "A design made in UI Builder draws by design_id user:<its UI Builder id>, once it has been "
+        "published to Card Studio; give find_designs its URL to check.",
         "When the user asks for a device to look like the real thing (skeuomorphic, the actual "
         "garage door, a wall thermostat) or for a design made for their device, call find_designs "
         "on its main entity first.",
@@ -609,6 +622,145 @@ def find_designs(index, entity=None, device=None, limit=DESIGN_LIMIT, query=None
     return out
 
 
+# A UI Builder design named in a find_designs query: its URL on the hosted builder
+# (https://ui.coo.ee/<id>, or any host's …/ui-builder/<id>), or the design id it draws by.
+USER_DESIGN_PREFIX = "user:"
+_UI_BUILDER_REF = re.compile(
+    r"^(?:user:(?P<user>[A-Za-z0-9._-]+)"
+    r"|https?://[^/\s?#]+(?:/[^\s?#]*)?/ui-builder/(?P<path>[A-Za-z0-9._-]+)(?:[/?#]\S*)?"
+    r"|https?://ui\.coo\.ee/(?P<short>[A-Za-z0-9._-]+)/?(?:[?#]\S*)?)$"
+)
+
+
+def ui_builder_design(text):
+    """The UI Builder design id [text] names (a URL or `user:<id>`), else None."""
+    match = _UI_BUILDER_REF.match((text or "").strip())
+    if match is None:
+        return None
+    found = match.group("user") or match.group("path") or match.group("short")
+    return None if found in ("ui-builder", "api", "mcp") else found
+
+
+def published_designs(manifest):
+    """The design ids a library manifest ([manifest], its JSON bytes or text) serves, each with
+    its card type and title: the library's own and the designs people shared. A private design is
+    served only to its owner's signed-in app, so it is never here."""
+    body = json.loads(manifest)
+    found = {}
+    for entry in (body or {}).get("designs") or []:
+        if not isinstance(entry, dict) or entry.get("revoked"):
+            continue
+        design_id = entry.get("designId")
+        if not isinstance(design_id, str) or design_id in found:
+            continue
+        key = entry.get("key") if isinstance(entry.get("key"), dict) else {}
+        found[design_id] = {"card_type": key.get("cardType"), "title": entry.get("title")}
+    return found
+
+
+def draft_design_ids(config):
+    """The design_id of every custom:remote-compose-card in a draft [config], in order, once each."""
+    found = []
+
+    def visit(node):
+        if isinstance(node, dict):
+            design_id = node.get("design_id")
+            if node.get("type") == "custom:remote-compose-card" and isinstance(design_id, str):
+                if design_id.strip() and design_id not in found:
+                    found.append(design_id)
+            for value in node.values():
+                visit(value)
+        elif isinstance(node, list):
+            for value in node:
+                visit(value)
+
+    visit(config)
+    return found
+
+
+def _publish_note(design_id):
+    return (
+        f"{design_id} is a UI Builder design: the app draws it only once it has been published to "
+        "Card Studio (the person publishes it there, privately or shared). Until then the card "
+        "falls back to the plain Home Assistant card."
+    )
+
+
+def design_warnings(design_ids, published):
+    """Why each of [design_ids] may not draw, given [published] (`published_designs`; None when
+    the library couldn't be read, which warns of nothing). A design that isn't published to anyone
+    may still be the person's private one, which only their signed-in app sees, so a `user:` id is
+    a warning, never a refusal."""
+    if published is None:
+        return []
+    warnings = []
+    for design_id in design_ids:
+        if design_id in published:
+            continue
+        if design_id.startswith(USER_DESIGN_PREFIX):
+            warnings.append(
+                f"{design_id} isn't a shared design in the card design library. "
+                + _publish_note(design_id)
+                + " If the person published it privately, only their signed-in app draws it."
+            )
+        else:
+            warnings.append(
+                f"{design_id} isn't a design in the card design library, so the card will be drawn "
+                "as the plain Home Assistant card. Use a design_id find_designs returned."
+            )
+    return warnings
+
+
+async def _published(home):
+    lookup = getattr(home, "published_designs", None)
+    return await lookup() if lookup is not None else None
+
+
+async def _with_design_warnings(home, config, result):
+    """[result] with `warnings` for any of [config]'s design ids that may not draw. The draft is
+    taken either way: an id can't always be checked from here (a private design)."""
+    design_ids = draft_design_ids(config)
+    warnings = design_warnings(design_ids, await _published(home)) if design_ids else []
+    return {**result, "warnings": warnings} if warnings else result
+
+
+async def _ui_builder_result(home, query, design_id, entity):
+    """find_designs' answer for a UI Builder design: the design_id it draws by, and whether the
+    app can draw it yet."""
+    full_id = USER_DESIGN_PREFIX + design_id
+    published = await _published(home)
+    entry = (published or {}).get(full_id)
+    card = {"type": (entry or {}).get("card_type") or "tile"}
+    if entity is not None:
+        card["entity"] = entity["entity_id"]
+    item = {
+        "design_id": full_id,
+        "title": (entry or {}).get("title") or f"UI Builder design {design_id}",
+        "source": "ui-builder",
+        "published": True if entry else None,
+        "config": {"type": "custom:remote-compose-card", "card": card, "design_id": full_id},
+    }
+    if entry:
+        next_step = (
+            f"{full_id} is published: use its config as a card in the draft, with the entity it "
+            "should show."
+        )
+    else:
+        next_step = (
+            _publish_note(full_id)
+            + " It isn't among the shared designs; a private one can't be checked from here."
+            + " Its card type is a guess (tile): wrap the Home Assistant card the design was made "
+            "for. submit_draft takes it either way and warns if it can't be checked."
+        )
+    return {
+        "entity_id": entity["entity_id"] if entity else None,
+        "query": query,
+        "designs": [item],
+        "more": 0,
+        "next": next_step,
+    }
+
+
 def domain_of(entity_id):
     return entity_id.split(".", 1)[0] if "." in entity_id else ""
 
@@ -762,6 +914,22 @@ async def _start(home, arguments):
     return await home.start_edit_session(url_path or None, _optional_text(arguments, "request"))
 
 
+async def _closed_message(home, closed):
+    """The refusal for a draft sent to an applied or discarded session, with how to go on: a draft
+    without session_id opens a new session, given the dashboard's url_path and revision now."""
+    url_path = closed.url_path
+    where = f'url_path "{url_path}"' if url_path else "no url_path (the Overview dashboard)"
+    try:
+        revision = f'revision "{dashboard_revision(await home.dashboard(url_path))}"'
+    except ToolError:
+        revision = "the revision get_dashboard returns"
+    return (
+        f"{closed}: it takes no more drafts. To keep editing, call submit_draft again without "
+        f"session_id, with {where} and {revision} (the dashboard as it is now), which opens a new "
+        "session; redo your change on get_dashboard's config if it changed since your draft."
+    )
+
+
 async def call_tool(home, name, arguments):
     """Runs tool [name]; returns its structured result or raises ToolError."""
     if name == "find_entities":
@@ -791,6 +959,8 @@ async def call_tool(home, name, arguments):
         if arguments.get("entity_id") is None and not query:
             raise ToolError("Give entity_id, query (words like dishwasher or bosch), or both")
         entity = _entity(home, arguments) if arguments.get("entity_id") is not None else None
+        if (ui_builder := ui_builder_design(query)) is not None:
+            return await _ui_builder_result(home, query, ui_builder, entity)
         index = await home.design_index()
         if index is None:
             raise ToolError("The card design library can't be reached right now; use Home Assistant's own cards")
@@ -850,7 +1020,11 @@ async def call_tool(home, name, arguments):
             raise ToolError("config must be the dashboard config object")
         summary_text = _optional_text(arguments, "summary")
         if arguments.get("session_id") is not None:
-            return await home.submit_draft(_session_id(arguments), config, summary_text)
+            try:
+                result = await home.submit_draft(_session_id(arguments), config, summary_text)
+            except SessionClosed as closed:
+                raise ToolError(await _closed_message(home, closed)) from closed
+            return await _with_design_warnings(home, config, result)
         request = _optional_text(arguments, "request").strip() or summary_text
         new_dashboard = bool(_optional_text(arguments, "new_dashboard_title").strip())
         revision = _optional_text(arguments, "revision")
@@ -872,7 +1046,7 @@ async def call_tool(home, name, arguments):
             result = await home.submit_draft(session_id, config, summary_text)
         except ToolError as failure:
             raise ToolError(f"{failure} (edit session {session_id} is open: pass it as session_id next time)") from failure
-        return {**result, "session_id": session_id}
+        return await _with_design_warnings(home, config, {**result, "session_id": session_id})
     if name == "get_dashboard":
         url_path = arguments.get("url_path")
         if url_path is not None and not isinstance(url_path, str):

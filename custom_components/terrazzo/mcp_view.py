@@ -151,6 +151,10 @@ def _started(session):
 class HassHome:
     """What the MCP tools may see and do: this instance, through one user's permissions."""
 
+    # The tool names the agent on the other end has, for the `next` hints it is given; None for
+    # all of them (Terrazzo's own MCP server). See `edit_sessions.next_step`.
+    offered_tools = None
+
     def __init__(self, hass, user, base_url):
         self._hass = hass
         self._user = user
@@ -197,6 +201,27 @@ class HassHome:
             return cached[1] if cached else None
         self._hass.data[DOMAIN][_DESIGN_INDEX] = (now, index)
         return index
+
+    async def published_designs(self):
+        """The designs the card design library serves anyone (`mcp.published_designs`: its own and
+        those people shared, never a private one), cached an hour; None when it can't be reached.
+        Read only to check a draft's design ids, so the library's manifest isn't fetched otherwise."""
+        cached = self._hass.data.setdefault(DOMAIN, {}).get(_DESIGN_MANIFEST)
+        now = time.monotonic()
+        if cached and now - cached[0] < DESIGN_MANIFEST_FOR:
+            return cached[1]
+        try:
+            async with async_get_clientsession(self._hass).get(
+                DESIGN_MANIFEST_URL, timeout=ClientTimeout(total=20)
+            ) as response:
+                response.raise_for_status()
+                body = await response.read()
+            # A large JSON document: parsed off the event loop.
+            published = await self._hass.async_add_executor_job(mcp.published_designs, body)
+        except (ClientError, TimeoutError, ValueError):
+            return cached[1] if cached else None
+        self._hass.data[DOMAIN][_DESIGN_MANIFEST] = (now, published)
+        return published
 
     def state(self, entity_id):
         state = self._hass.states.get(entity_id)
@@ -276,7 +301,9 @@ class HassHome:
     async def edit_session(self, session_id):
         try:
             edits.agent_seen(self._hass, self._user, session_id, "Reading the request")
-            return await edits.async_session_for_agent(self._hass, self._user, session_id)
+            return await edits.async_session_for_agent(
+                self._hass, self._user, session_id, self.offered_tools
+            )
         except edits.SessionError as failure:
             raise mcp.ToolError(str(failure)) from failure
 
@@ -285,13 +312,14 @@ class HassHome:
             draft = edits.submit(self._hass, self._user, session_id, config, summary)
             edits.agent_seen(self._hass, self._user, session_id, "Draft submitted")
             await edits.async_notice_draft(self._hass, session_id, draft)
+        except edits.edit_sessions.Closed as failure:
+            raise mcp.SessionClosed(str(failure), failure.url_path) from failure
         except edits.SessionError as failure:
             raise mcp.ToolError(str(failure)) from failure
         return {
             "draft_id": draft["id"],
             "status": "submitted",
-            "next": "The person sees this draft now, drawn with their own cards. Call "
-            "await_feedback to hear what they think.",
+            "next": edits.edit_sessions.draft_submitted_next(self.offered_tools),
         }
 
     async def draft_render(self, session_id):
@@ -370,6 +398,10 @@ _SAMPLE_RENDERS = "sample_renders"
 SAMPLE_RENDERS_KEPT = 20
 DESIGN_INDEX_FOR = 600
 _DESIGN_INDEX = "design_index"
+# Every design the library serves anyone, for checking a draft's design ids (`published_designs`).
+DESIGN_MANIFEST_URL = DESIGN_SERVER_URL + "/designs/v1/manifest.json"
+DESIGN_MANIFEST_FOR = 3600
+_DESIGN_MANIFEST = "design_manifest"
 
 
 def _entity(state):
