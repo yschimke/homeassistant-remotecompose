@@ -294,6 +294,25 @@ class UiBuilderTest {
   }
 
   @Test
+  fun theLibraryPageLinksToUiBuilderWithoutTheToken() = testApplication {
+    // As the add-on runs it: UI_BUILDER_BROWSER_URL is empty, so the link is root-relative and the
+    // add-on's nginx prefixes it with the ingress path. The panel always opens /designs, so this
+    // link is the only way into UI Builder from Home Assistant.
+    val config = UiBuilderConfig(apiUrl = "http://uib", browserUrl = "", token = "secret")
+    val uiBuilder = UiBuilderIntegration(config, UiBuilderClient(config, createClient {}))
+    application { designServer(LibraryHolder(library()), uiBuilder) }
+    val page = client.get("/designs").bodyAsText()
+    assertTrue("<a href=\"/ui-builder/ha-cards/\">Open UI Builder</a>" in page, page)
+    assertFalse("secret" in page, "the operator token never reaches a browser")
+  }
+
+  @Test
+  fun theLibraryPageHasNoUiBuilderLinkWithoutUiBuilder() = testApplication {
+    application { designServer(LibraryHolder(library())) }
+    assertFalse("Open UI Builder" in client.get("/designs").bodyAsText())
+  }
+
+  @Test
   fun seedsAUiBuilderDesignForAnAuthorizedBrowser() = testApplication {
     var created: JsonObject? = null
     var precondition: String? = null

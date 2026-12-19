@@ -777,6 +777,34 @@ class DesignRepositoryTest {
   }
 
   @Test
+  fun aKeyFetchedByKeySendsTheToken() = runTest {
+    // Through Home Assistant (`/api/terrazzo/designs/designs/v1`) every call needs its token: Core
+    // refuses one without it as invalid authentication, and counts it toward an IP ban.
+    val files = withGenerated(published().files)
+    val sent = mutableMapOf<String, String?>()
+    val client =
+      HttpClient(
+        MockEngine { request ->
+          val path = request.url.encodedPath.removePrefix("/v1/")
+          sent[path] = request.headers["Authorization"]
+          val body = files[path] ?: return@MockEngine respondError(HttpStatusCode.NotFound)
+          respond(body, HttpStatusCode.OK)
+        },
+      )
+    val repository =
+      DesignRepository(
+        config.copy(token = { "ha-token" }),
+        InMemoryDesignStore(),
+        client,
+        clock = { now },
+      )
+    repository.refresh()
+    assertEquals(true, repository.generate(unlisted))
+    assertEquals("Bearer ha-token", sent["generate"])
+    assertEquals("Bearer ha-token", sent[DesignManifest.blobPath(Sha256.hex(generatedBytes))])
+  }
+
+  @Test
   fun aKeyTheManifestListsIsNeverFetchedByKey() = runTest {
     val host = FakeHost(withGenerated(published().files))
     val repository = repo(host)

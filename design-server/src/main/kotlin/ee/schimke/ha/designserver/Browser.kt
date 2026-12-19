@@ -225,6 +225,11 @@ object Pages {
     channels: List<LibraryChannels.ChannelInfo> = emptyList(),
     /** How this channel differs from the published library; null on main. */
     diff: LibraryDiff? = null,
+    /**
+     * UI Builder's page for the served catalog ([UiBuilderConfig.catalogUrl]), where the server has
+     * one: the one way in from the Home Assistant add-on's panel, which always opens `/designs`.
+     */
+    uiBuilderUrl: String? = null,
   ): String {
     val paths = library.paths
     val designs = filter.apply(library, diff)
@@ -249,6 +254,9 @@ object Pages {
         "</p><p class=\"hint\">App design server URL: <code>&lt;this host&gt;${esc(paths.api)}</code> · " +
           "<a href=\"/schema\">Schema from a card's JSON</a></p>",
       )
+      uiBuilderUrl?.let {
+        append("<p class=\"ui-builder\"><a href=\"${esc(it)}\">Open UI Builder</a></p>")
+      }
       channelBanner(library)
       diff?.let { changeSummary(it, filter) }
       channelPicker(channels, paths.channel)

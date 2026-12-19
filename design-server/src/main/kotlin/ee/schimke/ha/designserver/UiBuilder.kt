@@ -64,6 +64,14 @@ data class UiBuilderConfig(
   fun designUrl(designId: String): String =
     "${browserUrl.trimEnd('/')}/ui-builder/${designId.encodeURLPathPart()}"
 
+  /**
+   * UI Builder's own page for [catalog]: its design list and New design, with no operator token.
+   * Root-relative where [browserUrl] is empty (the Home Assistant add-on), so the add-on's nginx
+   * gives it the ingress prefix as it does every `href="/…"`.
+   */
+  fun catalogUrl(catalog: String = HaCardsSeed.CATALOG): String =
+    "${browserUrl.trimEnd('/')}/ui-builder/${catalog.encodeURLPathPart()}/"
+
   companion object {
     /**
      * From the environment:

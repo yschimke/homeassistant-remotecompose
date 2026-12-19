@@ -309,7 +309,13 @@ fun Application.designServer(
       val library = call.libraryOf(channels)?.current() ?: return@get call.notFound()
       val filter = BrowserFilter.from(call.request.queryParameters, library, defaults = true)
       call.respondText(
-        Pages.browser(library, filter, channels.list(), channels.diffOf(library)),
+        Pages.browser(
+          library,
+          filter,
+          channels.list(),
+          channels.diffOf(library),
+          uiBuilderUrl = uiBuilder?.config?.catalogUrl(),
+        ),
         ContentType.Text.Html,
       )
     }
