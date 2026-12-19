@@ -3,15 +3,14 @@
   "release-type": "simple",
   "include-component-in-tag": false,
   "include-v-in-tag": true,
-  "bump-minor-pre-major": true,
-  "bump-patch-for-minor-pre-major": true,
-  "versioning": "always-bump-patch",
+  "versioning": "always-bump-minor",
   "draft": true,
   "force-tag-creation": true,
   "prerelease": false,
   "packages": {
     ".": {
       "package-name": "terrazzo",
+      "release-as": "1.0.0",
       "extra-files": [
         {
           "type": "generic",
