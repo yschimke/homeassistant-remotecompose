@@ -96,6 +96,9 @@ def summarize(studio, published):
         found["published"] = True
         found["shared"] = found["shared"] or bool(design.get("shared"))
         found["title"] = found["title"] or entry.get("title")
+        # A design made in UI Builder itself was seeded for no card: the card it was published for
+        # is the one it draws on.
+        found["card_type"] = found["card_type"] or key.get("cardType")
         target = {"card_type": key.get("cardType"), "card_style": card_style(key.get("theme"))}
         if target not in found["published_for"]:
             found["published_for"].append(target)

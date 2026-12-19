@@ -211,6 +211,16 @@ class OwnDesignsTest(unittest.TestCase):
         # Without an add-on, find_designs is as it was.
         self.assertNotIn('your_designs', call(AddonHome(None), 'find_designs', {'entity_id': 'cover.garage_door'})['structuredContent'])
 
+    def test_a_published_design_with_no_seeded_card_type_wraps_the_card_it_was_published_for(self):
+        # Made in UI Builder directly: the studio entry has no cardType; its publish says gauge.
+        addon = FakeAddon()
+        addon.studio = [{'designId': 'gauge-3', 'login': 'yuri', 'createdAtEpochMs': 3}]
+        addon.published = [{'entry': {'key': {**TILE_KEY, 'cardType': 'gauge', 'variant': 'mine-x'},
+                                      'designId': 'user:gauge-3'}, 'sourceDesignId': 'gauge-3'}]
+        result = call(AddonHome(addon), 'find_designs', {'entity_id': 'cover.garage_door'})['structuredContent']
+        mine = result['your_designs'][0]
+        self.assertEqual(mine['config']['card'], {'type': 'gauge', 'entity': 'cover.garage_door'})
+
     def test_a_query_for_an_own_design_says_whether_it_is_published(self):
         result = call(AddonHome(FakeAddon()), 'find_designs', {'query': 'user:door-1', 'entity_id': 'cover.garage_door'})['structuredContent']
         self.assertEqual(result['your_designs'][0]['design_id'], 'user:door-1')
