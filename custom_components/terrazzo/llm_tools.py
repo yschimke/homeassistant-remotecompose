@@ -31,6 +31,9 @@ MCP_TOOL_NAMES = (
     "find_entities",
     "get_entity_state",
     "find_designs",
+    # Publishes the person's own Card Designs add-on design privately, so a draft's card draws it
+    # without the person publishing it first: never shares, saves or switches anything.
+    "publish_design",
     "get_card_guide",
     "list_edit_sessions",
     "start_edit_session",
@@ -69,6 +72,10 @@ API_PROMPT = "\n".join(
         "- find_designs takes entity_id, query (words like dishwasher or bosch), or both: a "
         "helper or bridged entity often has no device a design names, so search by its kind or "
         "brand once instead of trying entity after entity. Use only design ids it returns.",
+        "- find_designs also lists the person's own designs in this Home Assistant's Card Designs "
+        "add-on (your_designs), each with whether it is published. publish_design publishes one "
+        "privately for the card it is drawn on, so it draws without the person publishing it; it "
+        "never shares a design or saves a dashboard.",
         "- A draft is the whole config with a views list, e.g. "
         '{"views": [{"title": "Home", "path": "home", "type": "sections", "sections": '
         '[{"type": "grid", "cards": [<cards>]}]}]}. A design card is '

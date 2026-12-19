@@ -341,6 +341,7 @@ DRAFTING = "drafting"
 RETRYING = "retrying"
 TOOL_PHASES = {
     "find_designs": SEARCHING_DESIGNS,
+    "publish_design": SEARCHING_DESIGNS,
     "get_card_guide": SEARCHING_DESIGNS,
     "submit_draft": DRAFTING,
 }

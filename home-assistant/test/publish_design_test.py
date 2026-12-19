@@ -1,0 +1,269 @@
+"""publish_design, and the person's own designs in find_designs and submit_draft, against a fake
+Card Designs add-on. `addon_designs.py` and `mcp.py` import nothing from Home Assistant; the home
+here wires them as `HassHome` does (mcp_view.py), with the fake add-on standing in for
+`design_server.async_as_user`'s ingress call."""
+import asyncio
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import unittest
+
+from mcp_test import FakeHome, call, mcp
+
+spec = importlib.util.spec_from_file_location(
+    'terrazzo_addon_designs',
+    Path(__file__).resolve().parents[2] / 'custom_components/terrazzo/addon_designs.py')
+addon_designs = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(addon_designs)
+
+TILE_KEY = {'cardType': 'tile', 'variant': 'default', 'surface': 'mobile-app', 'rcApiLevel': 7,
+            'shape': 'domain=cover', 'theme': 'baked:Terrazzo:light', 'schema': 1}
+
+
+class FakeAddon:
+    """The add-on's app API for one signed-in person, as the design server answers it: their
+    studio designs, their published ones, resolve and publish. Publishing checks who may edit the
+    design, as `mayPublish` does."""
+
+    def __init__(self, login='yuri'):
+        self.login = login
+        self.studio = [{'designId': 'door-1', 'login': login, 'cardType': 'tile', 'createdAtEpochMs': 2},
+                       {'designId': 'dial-2', 'login': login, 'createdAtEpochMs': 1}]
+        self.editors = {'door-1': [login], 'dial-2': [login], 'theirs': ['someone-else']}
+        self.published = []
+        self.requests = []
+
+    async def request(self, method, path, body):
+        self.requests.append((method, path, body))
+        if (method, path) == ('GET', 'api/my/studio'):
+            return 200, json.dumps(self.studio)
+        if (method, path) == ('GET', 'api/my/designs'):
+            return 200, json.dumps(self.published)
+        if (method, path) == ('POST', 'api/cards/resolve'):
+            card = body['card']
+            if card['type'] != 'tile':
+                return 404, f"no library design draws this card in {body['cardStyle']}"
+            if card['entity'] not in body['states']:
+                return 200, json.dumps({'key': TILE_KEY, 'exact': False})
+            return 200, json.dumps({'key': TILE_KEY, 'exact': True, 'design': 'tile-cover'})
+        if (method, path) == ('POST', 'api/my/designs'):
+            if self.login not in self.editors.get(body['designId'], []):
+                return 403, 'Only a design you own or edit in UI Builder can be published.'
+            key = {**body['key'], 'variant': body['variant']}
+            design = {'entry': {'key': key, 'designId': 'user:' + body['designId'], 'title': 'My door',
+                                'author': 'github:' + self.login},
+                      'shared': False, 'sourceDesignId': body['designId']}
+            self.published.append(design)
+            return 201, json.dumps(design)
+        return 404, 'not found'
+
+
+class AddonHome(FakeHome):
+    """FakeHome with the add-on wired as HassHome wires it."""
+
+    def __init__(self, addon=None, offered_tools=None):
+        super().__init__()
+        self.addon = addon
+        self.offered_tools = offered_tools
+
+    def _designs(self):
+        async def request(method, path, body):
+            if self.addon is None:
+                raise addon_designs.NoAddon('no running Card Designs add-on')
+            return await self.addon.request(method, path, body)
+        return addon_designs.AddonDesigns(request)
+
+    async def own_designs(self):
+        try:
+            return await self._designs().designs()
+        except (addon_designs.NoAddon, addon_designs.Refused):
+            return None
+
+    async def publish_design(self, ui_id, card, states, style):
+        try:
+            return await self._designs().publish(ui_id, card, states, style)
+        except addon_designs.NoAddon as failure:
+            raise mcp.NoDesignAddon(str(failure)) from failure
+        except addon_designs.Refused as failure:
+            raise mcp.DesignRefused(str(failure), failure.status) from failure
+
+
+def text(result):
+    return result['content'][0]['text']
+
+
+class PublishDesignTest(unittest.TestCase):
+    def test_publishes_privately_for_the_card_and_returns_a_ready_config(self):
+        addon = FakeAddon()
+        home = AddonHome(addon)
+        result = call(home, 'publish_design', {'design': 'user:door-1', 'entity_id': 'cover.garage_door'})
+        self.assertFalse(result.get('isError'), result)
+        out = result['structuredContent']
+        self.assertEqual(out['design_id'], 'user:door-1')
+        self.assertEqual((out['published'], out['shared'], out['draws']), (True, False, True))
+        self.assertEqual(out['card_style'], 'classic')
+        self.assertEqual(out['config'], {'type': 'custom:remote-compose-card',
+                                         'card': {'type': 'tile', 'entity': 'cover.garage_door'},
+                                         'design_id': 'user:door-1'})
+        self.assertIn('submit_draft', out['next'])
+        # The card's key comes from resolve, with its entity's state; the variant is the app's own.
+        resolve = next(r for r in addon.requests if r[1] == 'api/cards/resolve')
+        self.assertEqual(resolve[2]['states']['cover.garage_door']['state'], 'closed')
+        self.assertEqual(resolve[2]['cardStyle'], 'classic')
+        publish = next(r for r in addon.requests if r[:2] == ('POST', 'api/my/designs'))
+        expected_variant = 'mine-' + hashlib.sha256(b'door-1').hexdigest()[:12]
+        self.assertEqual(publish[2], {'designId': 'door-1', 'key': TILE_KEY, 'variant': expected_variant})
+        # Never shared, and nothing but the add-on's app API was asked.
+        self.assertFalse(any('share' in path for _, path, _ in addon.requests))
+        self.assertEqual(home.calls, [])
+        self.assertFalse(hasattr(home, 'submitted'))
+
+    def test_takes_the_card_as_a_config_and_a_url_from_the_addon(self):
+        addon = FakeAddon()
+        config = {'type': 'custom:remote-compose-card', 'design_id': 'user:door-1',
+                  'card': {'type': 'tile', 'entity': 'cover.garage_door', 'features': [{'type': 'cover-open-close'}]}}
+        for design in ('door-1', 'https://ha.local:8123/api/hassio_ingress/abc_DEF-1/ui-builder/door-1'):
+            out = call(AddonHome(addon), 'publish_design', {'design': design, 'config': config})['structuredContent']
+            self.assertEqual(out['design_id'], 'user:door-1')
+            self.assertEqual(out['config']['card'], config['card'])
+
+    def test_refuses_a_design_the_person_cant_edit(self):
+        addon = FakeAddon()
+        result = call(AddonHome(addon), 'publish_design', {'design': 'user:theirs', 'entity_id': 'cover.garage_door'})
+        self.assertTrue(result['isError'])
+        self.assertIn('Only a design you own or edit', text(result))
+        self.assertIn('hosted designs', text(result))
+        self.assertEqual(addon.published, [])
+
+    def test_refuses_without_an_addon(self):
+        result = call(AddonHome(None), 'publish_design', {'design': 'user:door-1', 'entity_id': 'cover.garage_door'})
+        self.assertTrue(result['isError'])
+        self.assertIn("can't reach a Card Designs add-on", text(result))
+        self.assertIn('no running Card Designs add-on', text(result))
+        # A home with no add-on support at all says so too.
+        result = call(FakeHome(), 'publish_design', {'design': 'user:door-1', 'entity_id': 'cover.garage_door'})
+        self.assertTrue(result['isError'])
+        self.assertIn('no Card Designs add-on', text(result))
+
+    def test_refuses_for_someone_who_isnt_an_administrator(self):
+        home = AddonHome(FakeAddon())
+
+        async def refused(*_):
+            raise mcp.NoDesignAddon("only an administrator can use the Card Designs add-on's panel")
+        home.publish_design = refused
+        result = call(home, 'publish_design', {'design': 'user:door-1', 'entity_id': 'cover.garage_door'})
+        self.assertTrue(result['isError'])
+        self.assertIn('only an administrator', text(result))
+
+    def test_refuses_a_hosted_design_without_asking_the_addon(self):
+        addon = FakeAddon()
+        for design in ('https://ui.coo.ee/door-1', 'https://preview.coo.ee/ui-builder/door-1'):
+            result = call(AddonHome(addon), 'publish_design', {'design': design, 'entity_id': 'cover.garage_door'})
+            self.assertTrue(result['isError'], design)
+            self.assertIn("hosted designs can't be published from here yet", text(result))
+        self.assertEqual(addon.requests, [])
+
+    def test_refuses_to_republish_a_shared_design(self):
+        addon = FakeAddon()
+        addon.published = [{'entry': {'key': {**TILE_KEY, 'variant': 'mine-x'}, 'designId': 'user:door-1'},
+                            'shared': True, 'sourceDesignId': 'door-1'}]
+        result = call(AddonHome(addon), 'publish_design', {'design': 'user:door-1', 'entity_id': 'cover.garage_door'})
+        self.assertTrue(result['isError'])
+        self.assertIn('shared with everyone', text(result))
+        self.assertFalse(any(r[:2] == ('POST', 'api/my/designs') for r in addon.requests))
+
+    def test_refuses_a_card_no_design_draws_and_bad_arguments(self):
+        home = AddonHome(FakeAddon())
+        gauge = call(home, 'publish_design', {'design': 'user:door-1', 'entity_id': 'cover.garage_door', 'card_type': 'gauge'})
+        self.assertIn('No card design draws a gauge card', text(gauge))
+        for arguments, said in (
+            ({'design': 'user:door-1'}, 'Give entity_id'),
+            ({'design': 'user:door-1', 'entity_id': 'cover.nope'}, 'No entity cover.nope'),
+            ({'design': 'user:door-1', 'entity_id': 'cover.garage_door', 'card_type': 'picture-elements'}, 'card_type must be'),
+            ({'design': 'not a design', 'entity_id': 'cover.garage_door'}, 'design must be'),
+        ):
+            result = call(home, 'publish_design', arguments)
+            self.assertTrue(result['isError'], arguments)
+            self.assertIn(said, text(result))
+
+
+class OwnDesignsTest(unittest.TestCase):
+    def test_find_designs_lists_the_persons_designs_with_their_publish_state(self):
+        addon = FakeAddon()
+        addon.published = [{'entry': {'key': {**TILE_KEY, 'variant': 'mine-x'}, 'designId': 'user:dial-2', 'title': 'Dial'},
+                            'shared': False, 'sourceDesignId': 'dial-2'},
+                           # A Wear widget made with it isn't a second listing.
+                           {'entry': {'key': {**TILE_KEY, 'surface': 'wear-widget'}, 'designId': 'user:dial-2'},
+                            'sourceDesignId': 'dial-2'}]
+        result = call(AddonHome(addon), 'find_designs', {'entity_id': 'cover.garage_door'})['structuredContent']
+        self.assertTrue(result['designs'])  # The packs are still there.
+        mine = {d['design_id']: d for d in result['your_designs']}
+        self.assertEqual(set(mine), {'user:door-1', 'user:dial-2'})
+        self.assertFalse(mine['user:door-1']['published'])
+        self.assertEqual(mine['user:door-1']['seeded_for'], 'tile')
+        self.assertEqual(mine['user:door-1']['config']['card'], {'type': 'tile', 'entity': 'cover.garage_door'})
+        self.assertTrue(mine['user:dial-2']['published'])
+        self.assertEqual(mine['user:dial-2']['title'], 'Dial')
+        self.assertEqual(mine['user:dial-2']['published_for'], [{'card_type': 'tile', 'card_style': 'classic'}])
+        self.assertIn('publish_design', result['next'])
+        self.assertIn('user:door-1', result['next'])
+        # Without an add-on, find_designs is as it was.
+        self.assertNotIn('your_designs', call(AddonHome(None), 'find_designs', {'entity_id': 'cover.garage_door'})['structuredContent'])
+
+    def test_a_query_for_an_own_design_says_whether_it_is_published(self):
+        result = call(AddonHome(FakeAddon()), 'find_designs', {'query': 'user:door-1', 'entity_id': 'cover.garage_door'})['structuredContent']
+        self.assertEqual(result['your_designs'][0]['design_id'], 'user:door-1')
+        self.assertIn('publish_design (design user:door-1', result['next'])
+
+    def test_hints_name_publish_design_only_when_the_agent_has_it(self):
+        offered = frozenset({'find_designs', 'submit_draft'})
+        result = call(AddonHome(FakeAddon(), offered), 'find_designs', {'entity_id': 'cover.garage_door'})['structuredContent']
+        self.assertNotIn('publish_design', result['next'])
+        self.assertIn('Card Studio', result['next'])
+
+    def test_submit_draft_sends_the_agent_to_publish_an_unpublished_own_design(self):
+        addon = FakeAddon()
+        addon.published = [{'entry': {'key': {**TILE_KEY, 'variant': 'mine-x'}, 'designId': 'user:dial-2'},
+                            'sourceDesignId': 'dial-2'}]
+
+        async def published():
+            return {}
+        config = {'views': [{'cards': [
+            {'type': 'custom:remote-compose-card', 'card': {'type': 'tile', 'entity': 'cover.garage_door'},
+             'design_id': 'user:door-1'},
+            {'type': 'custom:remote-compose-card', 'card': {'type': 'tile', 'entity': 'cover.garage_door'},
+             'design_id': 'user:dial-2'}]}]}
+        for offered, named in ((None, True), (frozenset({'submit_draft'}), False)):
+            home = AddonHome(addon, offered)
+            home.published_designs = published
+            out = call(home, 'submit_draft', {'session_id': 's1', 'config': config})['structuredContent']
+            # The published one draws for them: no warning. The other one is theirs to publish.
+            self.assertEqual(len(out['warnings']), 1, out['warnings'])
+            self.assertIn('user:door-1', out['warnings'][0])
+            self.assertEqual('publish_design' in out['warnings'][0], named)
+            self.assertEqual('publish_design' in out.get('next', ''), named)
+            self.assertEqual(out['draft_id'], 'd1')
+
+        # Once published, the draft draws: no warnings at all.
+        call(AddonHome(addon), 'publish_design', {'design': 'user:door-1', 'entity_id': 'cover.garage_door'})
+        home = AddonHome(addon)
+        home.published_designs = published
+        self.assertNotIn('warnings', call(home, 'submit_draft', {'session_id': 's1', 'config': config})['structuredContent'])
+
+
+class AddonDesignsTest(unittest.TestCase):
+    def test_card_style_reads_a_design_key_theme(self):
+        self.assertEqual(addon_designs.card_style('baked:Terrazzo:dark'), 'classic')
+        self.assertEqual(addon_designs.card_style('style:neon:light'), 'neon')
+        self.assertEqual(addon_designs.card_style('baked:Terrazzo:dark:retro'), 'retro')
+
+    def test_a_card_whose_key_cant_be_told_is_refused(self):
+        designs = addon_designs.AddonDesigns(FakeAddon().request)
+        with self.assertRaises(addon_designs.Refused) as refused:
+            asyncio.run(designs.publish('door-1', {'type': 'tile', 'entity': 'cover.x'}, {}))
+        self.assertIn('exact design', str(refused.exception))
+
+
+if __name__ == '__main__':
+    unittest.main()

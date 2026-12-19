@@ -21,7 +21,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from . import edits, mcp
+from . import addon_designs, design_server, edits, mcp
 from .const import CONF_MCP_USER, DOMAIN, MCP_METADATA_URL, MCP_URL, PANEL_URL_PATH
 
 SERVER_VERSION = json.loads((Path(__file__).parent / "manifest.json").read_text())["version"]
@@ -222,6 +222,33 @@ class HassHome:
             return cached[1] if cached else None
         self._hass.data[DOMAIN][_DESIGN_MANIFEST] = (now, published)
         return published
+
+    def _addon(self):
+        """The Card Designs add-on's app API as this person (`addon_designs.AddonDesigns`)."""
+
+        async def request(method, path, body):
+            return await design_server.async_as_user(self._hass, self._user, method, path, body)
+
+        return addon_designs.AddonDesigns(request)
+
+    async def own_designs(self):
+        """This person's designs in the Card Designs add-on, with their publish state
+        (`addon_designs.summarize`); None when there is no add-on they can use (none running, or
+        not an administrator) or it couldn't list them."""
+        try:
+            return await self._addon().designs()
+        except (addon_designs.NoAddon, addon_designs.Refused):
+            return None
+
+    async def publish_design(self, ui_id, card, states, style):
+        """Publishes UI Builder design [ui_id] privately for this person (`addon_designs.publish`):
+        never shared, no dashboard saved."""
+        try:
+            return await self._addon().publish(ui_id, card, states, style)
+        except addon_designs.NoAddon as failure:
+            raise mcp.NoDesignAddon(str(failure)) from failure
+        except addon_designs.Refused as failure:
+            raise mcp.DesignRefused(str(failure), failure.status) from failure
 
     def state(self, entity_id):
         state = self._hass.states.get(entity_id)

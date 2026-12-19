@@ -6,6 +6,7 @@ DESIGNS_URL with its own Home Assistant token: this view passes the call on to t
 token (the add-on checks it with Core) and the person's username. A browser opens the add-on's
 pages, UI Builder among them, through its admin-only ingress panel instead.
 """
+import json
 import logging
 import os
 import secrets
@@ -18,6 +19,7 @@ from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+from . import addon_designs
 from .const import DOMAIN
 from .design_route import (
     ADDON_PORT,
@@ -26,6 +28,7 @@ from .design_route import (
     app_path,
     downstream_headers,
     find_addon,
+    ingress_request,
     page_path,
     upstream_headers,
 )
@@ -83,6 +86,77 @@ def _username(user):
         if credential.auth_provider_type == "homeassistant":
             return credential.data.get("username")
     return None
+
+
+async def async_as_user(hass, user, method, path, body=None):
+    """Calls the add-on's app API at [path] (APP_PATHS) as [user], from inside Home Assistant: the
+    `(status, text)` it answers. For an agent's tool call, which has the person's user id but no
+    token of theirs to forward (the app's own calls go through TerrazzoDesignsView with its token).
+
+    It goes the way the add-on's admin-only panel does: an ingress session the Supervisor makes for
+    [user] (`POST /ingress/session`, as TerrazzoDesignsOpenView does for a browser; held in memory
+    and used again for a few minutes, it lapses after 15 minutes unused), then the Supervisor's
+    ingress gateway, which names the person to the add-on itself (X-Remote-User-Name, never ours)
+    and lets only an administrator into an admin-only panel.
+    Nothing long-lived is made, no Home Assistant token is minted or sent, and the add-on's nginx
+    check is unchanged: the gateway is the one caller it trusts without a token.
+
+    Raises `addon_designs.NoAddon` when there is no Supervisor, no running add-on, or [user] isn't
+    an administrator (the panel is admin-only; the gateway would refuse them as well)."""
+    if not user.is_admin:
+        raise addon_designs.NoAddon("only an administrator can use the Card Designs add-on's panel")
+    info = await async_find(hass)
+    if info is None or info.get("state") != "started":
+        raise addon_designs.NoAddon("no running Card Designs add-on")
+    for fresh in (False, True):
+        session = await _ingress_session(hass, user, fresh)
+        target = ingress_request(info, session, path)
+        if target is None:
+            raise addon_designs.NoAddon("the Card Designs add-on has no ingress")
+        supervisor_path, headers = target
+        try:
+            async with async_get_clientsession(hass).request(
+                method,
+                f"http://{os.environ['SUPERVISOR']}{supervisor_path}",
+                data=None if body is None else json.dumps(body),
+                headers=headers,
+                allow_redirects=False,
+                timeout=DESIGN_TIMEOUT,
+            ) as response:
+                status, text = response.status, await response.text()
+        except (ClientError, TimeoutError) as failure:
+            hass.data.get(DOMAIN, {}).pop("design_server", None)
+            _LOGGER.warning("Couldn't reach the card design add-on: %s", failure)
+            raise addon_designs.NoAddon("the Card Designs add-on didn't answer") from failure
+        # The gateway's own 401: the session lapsed (or the Supervisor restarted). Once more anew.
+        if status != 401 or fresh:
+            return status, text
+    return status, text
+
+
+# How long an agent's ingress session is used again: under the Supervisor's 15 minutes, which each
+# request renews.
+SESSION_FOR = 600
+
+
+async def _ingress_session(hass, user, fresh):
+    """An ingress session the Supervisor made for [user], used again for a few minutes so a run of
+    tool calls doesn't leave one behind each. Raises NoAddon when the Supervisor won't make one."""
+    sessions = hass.data.setdefault(DOMAIN, {}).setdefault("design_sessions", {})
+    now = time.monotonic()
+    held = sessions.get(user.id)
+    if not fresh and held is not None and now - held[1] < SESSION_FOR:
+        sessions[user.id] = (held[0], now)
+        return held[0]
+    try:
+        session = (await _supervisor(hass, "POST", "/ingress/session", {"user_id": user.id}))[
+            "session"
+        ]
+    except (ClientError, TimeoutError, KeyError, ValueError) as failure:
+        _LOGGER.warning("Couldn't open an ingress session for the card design add-on: %s", failure)
+        raise addon_designs.NoAddon("the Supervisor didn't open the add-on") from failure
+    sessions[user.id] = (session, now)
+    return session
 
 
 @websocket_api.websocket_command({vol.Required("type"): "terrazzo/design_server"})

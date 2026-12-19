@@ -444,7 +444,20 @@ each as a ready card config. Given a UI Builder design's URL (`https://ui.coo.ee
 `user:<id>`, `find_designs` answers with the `design_id` it draws by (`user:<id>`) and whether the
 app can draw it yet: a UI Builder design draws only once it is published to Card Studio.
 `submit_draft` takes a draft whose `design_id`s it can't find in the card design library, with a
-`warnings` list saying which won't draw. The assistant never saves a dashboard: it submits drafts to an edit session, and a
+`warnings` list saying which won't draw.
+
+With the **Terrazzo Card Designs** add-on, an administrator's own designs there (the ones its UI
+Builder opened from Card Studio) are listed by `find_designs` under `your_designs`, each saying
+whether it is published, and `publish_design` publishes one for them, privately, for the card it
+is drawn on: the add-on's own *Publish privately*, in each theme of one card style (Classic by
+default). So the agent can draft with your design without you publishing it first; you still
+apply the draft. `publish_design` never shares a design (and refuses to republish one you shared),
+never saves a dashboard and never controls a device. `submit_draft` points the agent at it for a
+`user:` design of yours that isn't published yet. Designs on hosted UI Builder (ui.coo.ee) are
+refused: you publish those yourself in Card Studio. How it reaches the add-on as you is in
+[Card Studio: agents publish too](architecture/app-card-studio.md#agents-publish-too).
+
+The assistant never saves a dashboard: it submits drafts to an edit session, and a
 person previews one and applies it with their own Home Assistant administrator account, only while
 the dashboard is still as it was when the session started. Home Assistant lets only
 administrators save dashboards anyway, so an MCP server user who isn't one can draft but not
@@ -536,9 +549,11 @@ key: OpenAI, Google Gemini, Anthropic, Ollama or any other LLM integration.
   [dashboard agent](#dashboard-agent), and editing a dashboard in the Terrazzo panel or app chats
   with it there, with each draft drawn beside the conversation.
 - **Its tools:** `list_dashboards`, `get_dashboard`, `find_entities`, `get_entity_state`,
-  `home_overview`, `find_designs`, `get_card_guide`, `list_edit_sessions`, `start_edit_session`,
-  `get_edit_session` and `submit_draft`. They are the MCP server's, without switching (Assist
-  does that, for exposed entities) or waiting on notes.
+  `home_overview`, `find_designs`, `publish_design`, `get_card_guide`, `list_edit_sessions`,
+  `start_edit_session`, `get_edit_session`, `submit_draft`, `get_draft_render` and
+  `send_message`. They are the MCP server's, without switching (Assist does that, for exposed
+  entities) or waiting on notes. `publish_design` works for an administrator with the Card
+  Designs add-on, and Home Assistant's MCP Server set to read only leaves it out.
 - **It only drafts.** It works through edit sessions like any agent: each draft appears in the
   Terrazzo panel and apps, drawn with your cards and live states, and an administrator applies it
   there. The agent says where to look.
@@ -565,9 +580,11 @@ key: OpenAI, Google Gemini, Anthropic, Ollama or any other LLM integration.
   control (*Control Home Assistant*), choose **Terrazzo dashboards** (beside **Assist**, or
   instead of it). Then ask Assist, by text or voice, to change a dashboard.
 - **Its tools:** `list_dashboards`, `get_dashboard`, `find_entities`, `get_entity_state`,
-  `home_overview`, `find_designs`, `get_card_guide`, `list_edit_sessions`, `start_edit_session`,
-  `get_edit_session` and `submit_draft`. They are the MCP server's, without switching (Assist
-  does that, for exposed entities) or waiting on notes.
+  `home_overview`, `find_designs`, `publish_design`, `get_card_guide`, `list_edit_sessions`,
+  `start_edit_session`, `get_edit_session`, `submit_draft`, `get_draft_render` and
+  `send_message`. They are the MCP server's, without switching (Assist does that, for exposed
+  entities) or waiting on notes. `publish_design` works for an administrator with the Card
+  Designs add-on, and Home Assistant's MCP Server set to read only leaves it out.
 - **It only drafts.** It works through edit sessions like any agent: each draft appears in the
   Terrazzo panel and apps, drawn with your cards and live states, and an administrator applies it
   there. The agent says where to look.

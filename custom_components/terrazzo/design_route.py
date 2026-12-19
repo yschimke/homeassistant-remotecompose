@@ -86,3 +86,44 @@ def upstream_headers(headers, username, host):
 def downstream_headers(headers):
     """The design server's response headers the app sees."""
     return {name: value for name, value in headers.items() if name.lower() in FORWARDED_RESPONSE}
+
+
+# How Home Assistant itself reaches the add-on as one of its people, for an agent's tool call
+# (`design_server.async_as_user`): through the Supervisor's ingress gateway, the admin-only panel's
+# own way in, with an ingress session the Supervisor made for that person. The gateway names them
+# (X-Remote-User-Name) and refuses anyone but an administrator for an admin-only panel; nginx trusts
+# it as it trusts every ingress request. No Home Assistant token is made or sent.
+INGRESS_COOKIE = "ingress_session"
+_INGRESS_PREFIX = "/api/hassio_ingress/"
+
+
+def ingress_token(info):
+    """The add-on's ingress token from its Supervisor info (`ingress_entry`, else `ingress_url`:
+    `/api/hassio_ingress/<token>/…`), or None when it has no ingress."""
+    for field in ("ingress_entry", "ingress_url"):
+        value = info.get(field) if isinstance(info, dict) else None
+        if isinstance(value, str) and value.startswith(_INGRESS_PREFIX):
+            token = value[len(_INGRESS_PREFIX):].split("/", 1)[0]
+            if token and all(c.isalnum() or c in "-_" for c in token):
+                return token
+    return None
+
+
+def ingress_request(info, session, path):
+    """Where on the Supervisor a call to the add-on's [path] (one of APP_PATHS) goes through ingress
+    in [session], and its headers: `(supervisor path, headers)`, or None when [path] isn't the app
+    API or the add-on has no ingress. Only the session cookie is sent: who the person is, the
+    gateway says itself."""
+    path = app_path(path)
+    token = ingress_token(info)
+    if path is None or token is None or not session:
+        return None
+    return (
+        f"/ingress/{token}/{path}",
+        {
+            "Cookie": f"{INGRESS_COOKIE}={session}",
+            "X-Ingress-Path": _INGRESS_PREFIX + token,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+    )
