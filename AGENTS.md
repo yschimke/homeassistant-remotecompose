@@ -83,6 +83,13 @@
   takes a `catalog` argument; the endpoint is the aggregate one
   deliberately, so the reference design systems (`m3-catalog`,
   `wear-m3-catalog`) stay reachable when you want to compare against them.
+  Before using the `ui_builder_*` tools, load or install the
+  `compose-ui-builder` and `compose-catalog` skills
+  ([yschimke/skills](https://github.com/yschimke/skills);
+  `npx skills add yschimke/skills --skill compose-ui-builder --skill compose-catalog`),
+  and ask `request_access` for every `capabilities` entry the task needs
+  (`ui-builder-read`, `-write`, `-export`) in one request: UI Builder reads
+  are gated on capabilities, not scope.
   No credential is committed: the file passes `X-Compose-Preview-Token:
   ${COMPOSE_PREVIEW_TOKEN:-}`, which sends an empty header — read exactly
   like no header — unless the session exports a grant token. Reading a
