@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.1.111](https://github.com/yschimke/homeassistant-remotecompose/compare/v0.1.110...v0.1.111) (2026-12-19)
+
+
+### Features
+
+* draw tile cover-open-close and expose draft render to HA MCP agents ([#1953](https://github.com/yschimke/homeassistant-remotecompose/issues/1953)) ([9198c68](https://github.com/yschimke/homeassistant-remotecompose/commit/9198c68d6456eccbd02fc8c2ef184bec69c4b483))
+* let agents publish add-on card designs ([#1960](https://github.com/yschimke/homeassistant-remotecompose/issues/1960)) ([db08885](https://github.com/yschimke/homeassistant-remotecompose/commit/db08885a05041760af42eae9f8250201f631032c))
+* offer thermostat pack designs to find_designs and wrap thermostat cards ([#1964](https://github.com/yschimke/homeassistant-remotecompose/issues/1964)) ([eee3be4](https://github.com/yschimke/homeassistant-remotecompose/commit/eee3be420a4659bcd6dfc858fe3cfc90867977f1))
+* open a pull request's card designs in the app from a link ([#1955](https://github.com/yschimke/homeassistant-remotecompose/issues/1955)) ([c1cdf82](https://github.com/yschimke/homeassistant-remotecompose/commit/c1cdf824291a296b1234a7f21a91cea5c710bfa1))
+* round thermostat dial with heating glow, eco leaf and humidity ([#1963](https://github.com/yschimke/homeassistant-remotecompose/issues/1963)) ([1e83efc](https://github.com/yschimke/homeassistant-remotecompose/commit/1e83efc1b478eb8be426b8c0e08839932d413d08))
+
+
+### Bug Fixes
+
+* **deps:** update rc-players to 4.16.0 ([#1952](https://github.com/yschimke/homeassistant-remotecompose/issues/1952)) ([90d65b6](https://github.com/yschimke/homeassistant-remotecompose/commit/90d65b6e7c0b2e0e98b1bbff15be4f7ba3e59180))
+* open UI Builder under the add-on ingress root, not its panel entry ([#1958](https://github.com/yschimke/homeassistant-remotecompose/issues/1958)) ([8b4a039](https://github.com/yschimke/homeassistant-remotecompose/commit/8b4a039527bd892598af188e32520a8d5766a7f2))
+* **terrazzo:** thread-safe panel sync, ToolResult returns and agent friction fixes ([#1954](https://github.com/yschimke/homeassistant-remotecompose/issues/1954)) ([1568781](https://github.com/yschimke/homeassistant-remotecompose/commit/1568781b764ec61760590b1fb64708e257527dfe))
+
 ## [0.1.110](https://github.com/yschimke/homeassistant-remotecompose/compare/v0.1.109...v0.1.110) (2026-12-18)
 
 
