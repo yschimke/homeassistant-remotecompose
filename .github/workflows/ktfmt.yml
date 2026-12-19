@@ -22,6 +22,10 @@ jobs:
     steps:
       # Maven Central answers runners with HTTP 429 under load; Google's mirror doesn't.
       - uses: yschimke/renovate-config/.github/actions/gradle-central-mirror@main # zizmor: ignore[unpinned-uses]
+        with:
+          coo-maven-url: ${{ vars.COO_MAVEN_URL }}
+          coo-maven-user: ${{ vars.COO_MAVEN_USER }}
+          coo-maven-token: ${{ secrets.COO_MAVEN_TOKEN }}
       - uses: actions/checkout@v7.0.1
       # Kotlin toolchain and Gradle daemon both run on JVM 21 (libs.versions.toml).
       - uses: actions/setup-java@v6.3.0
