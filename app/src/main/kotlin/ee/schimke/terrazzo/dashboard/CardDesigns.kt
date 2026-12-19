@@ -97,10 +97,14 @@ data class CardDesignChoice(
   /**
    * This choice drawn from design library [channel] on ha.coo.ee ([DesignPreviewLinks]) when one is
    * set, in place of any other server, the Home Assistant add-on's included: a preview is a choice
-   * the person made for now. Designs are on while it lasts, even if the server field is blank.
+   * the person made for now. Designs are on while it lasts, even if the server field is blank. No
+   * credential goes with it: a channel serves no private designs, and the token saved for the usual
+   * server must never be sent to ha.coo.ee ([CardDesignSync.tokenFor]).
    */
   fun withPreview(channel: String): CardDesignChoice =
-    DesignPreviewLinks.serverUrl(channel)?.let { copy(serverUrl = it, homeAssistant = "") } ?: this
+    DesignPreviewLinks.serverUrl(channel)?.let {
+      copy(serverUrl = it, homeAssistant = "", token = "")
+    } ?: this
 
   private val authors: List<String>
     get() = listOf(author.trim(), DesignEntry.BUILTIN_AUTHOR).filter { it.isNotEmpty() }.distinct()

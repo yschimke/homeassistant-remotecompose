@@ -64,6 +64,17 @@ class DesignPreviewLinksTest {
     assertEquals("", preview.homeAssistant, "no add-on token on ha.coo.ee")
     assertEquals(addOn, addOn.withPreview(""), "no preview: unchanged")
 
+    // The usual server's device token is never sent to ha.coo.ee.
+    val signedIn =
+      CardDesignChoice(
+        "https://designs.example/v1",
+        ThemeStyle.TerrazzoHome,
+        HaUberTheme.Classic,
+        token = "secret",
+      )
+    assertEquals("", signedIn.withPreview("pr-42").token)
+    assertEquals("secret", signedIn.withPreview("").token, "no preview: kept")
+
     val off = CardDesignChoice("", ThemeStyle.TerrazzoHome, HaUberTheme.Classic)
     assertEquals(true, off.withPreview("pr-42").enabled)
   }
