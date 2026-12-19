@@ -259,3 +259,40 @@ fun Tile_LightBrightness_Expressive() =
       }
     }
   }
+
+/** A closed garage door: open can be tapped, stop and close are faded (HA's rules, bound live). */
+private val garageClosed: HaSnapshot =
+  snapshot(
+    "cover.garage_door" to
+      EntityState(
+        "cover.garage_door",
+        "closed",
+        JsonObject(
+          mapOf(
+            "friendly_name" to JsonPrimitive("Garage Door"),
+            "device_class" to JsonPrimitive("garage"),
+            "current_position" to JsonPrimitive(0),
+            "supported_features" to JsonPrimitive(15),
+          ),
+        ),
+      ),
+  )
+
+/** `cover-open-close` inline: open, stop and close beside the name and state. */
+@Preview(
+  name = "tile — garage door, inline open/close",
+  showBackground = false,
+  widthDp = 360,
+  heightDp = 72,
+)
+@Composable
+fun Tile_Cover_OpenClose_Inline() =
+  TileHost(HaTheme.Light) {
+    RenderChild(
+      card(
+        """{"type":"tile","entity":"cover.garage_door","name":"Garage Door","icon":"mdi:garage",
+        "features_position":"inline","features":[{"type":"cover-open-close"}]}""",
+      ),
+      garageClosed,
+    )
+  }
