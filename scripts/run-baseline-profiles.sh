@@ -63,9 +63,11 @@ if [[ "$status" -eq 0 ]]; then
   echo "BASELINE-PROFILES-END $module"
   echo "::endgroup::"
 
-  # shellcheck disable=SC2086 # BENCHMARK_ARGS is a list of Gradle arguments.
-  ./gradlew --stacktrace --max-workers=2 "$benchmark_task" ${BENCHMARK_ARGS:-}
-  status=$?
+  if [[ "${SKIP_BENCHMARKS:-false}" != "true" ]]; then
+    # shellcheck disable=SC2086 # BENCHMARK_ARGS is a list of Gradle arguments.
+    ./gradlew --stacktrace --max-workers=2 "$benchmark_task" ${BENCHMARK_ARGS:-}
+    status=$?
+  fi
 fi
 
 if [[ "$status" -ne 0 ]]; then
