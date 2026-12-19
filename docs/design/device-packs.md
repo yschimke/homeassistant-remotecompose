@@ -197,8 +197,10 @@ console and overlay designs, and the thermostat's.
   the garage door designs on any garage door, after any design made for that device. A pack for a
   whole domain (the thermostat) has no match: the index lists it with its `domain` and no
   `device`, and the card picker, which suggests only designs made for a device, skips it. The
-  wrapper takes the thermostat card too (tile, button, entity, gauge, thermostat), so a thermostat
-  design set by `design_id` draws through `custom:remote-compose-card` with live bindings.
+  wrapper takes the thermostat card too, but only in YAML with a `design_id`: a pack design binds
+  through named slots, while the library's default thermostat needs converter bindings the
+  browser doesn't push, so the visual editor doesn't offer it and `submit_draft` refuses one
+  without a design.
 - **To the dashboard agent.** The agent's `find_designs` tool reads the same index (see
   [dashboard-editing.md](../architecture/dashboard-editing.md)), so asking for "the actual garage
   door" gets a draft card set to it. It lists designs made for the entity's device first, then a

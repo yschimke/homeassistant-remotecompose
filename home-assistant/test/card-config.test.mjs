@@ -163,6 +163,10 @@ test('a thermostat card takes a thermostat design, and a whole domain\'s pack is
   ] };
   assert.deepEqual(card.entitySuggestions(hass, 'climate.upstairs', index), []);
   assert.throws(() => host().setConfig({ card: { type: 'history-graph', entities: ['sensor.t'] } }), /thermostat/);
+  // Without a design it would fall back to the library's thermostat, which needs converter
+  // bindings this host doesn't push; and the visual editor never offers it.
+  assert.throws(() => host().setConfig({ card: { type: 'thermostat', entity: 'climate.upstairs' } }), /design_id/);
+  assert.ok(!card.BOUND_CARD_TYPES.includes('thermostat'));
 });
 
 test('a model design is listed before a brand design that sets more fields', () => {

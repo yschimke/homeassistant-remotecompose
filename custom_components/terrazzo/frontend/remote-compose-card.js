@@ -7,11 +7,14 @@ const WATCH_FACE_DEFAULT_SIZE = 450;
 export const DEFAULT_LIBRARY = 'https://ha.coo.ee/designs/v1/';
 const DOCUMENTATION_URL =
   'https://github.com/yschimke/homeassistant-remotecompose/blob/main/docs/HOME_ASSISTANT.md#add-a-remote-compose-lovelace-card';
+/** The Home Assistant cards this card draws with live bindings, and the visual editor offers. */
+export const BOUND_CARD_TYPES = ['tile', 'button', 'entity', 'gauge'];
 /**
- * The Home Assistant cards this card draws with live bindings, and the visual editor offers. A
- * thermostat draws a thermostat design (a device pack's, chosen by `design_id`), else the library's.
+ * Cards drawn only with a design named for them (`design_id`, `design` or `template_url`), so YAML
+ * only. A thermostat pack design (`pack:thermostat-…`) is bound through named slots; the library's
+ * default thermostat needs converter bindings this host doesn't push, so it is never the fallback.
  */
-export const BOUND_CARD_TYPES = ['tile', 'button', 'entity', 'gauge', 'thermostat'];
+export const DESIGNED_CARD_TYPES = ['thermostat'];
 /** `HaUberTheme` ids, as the visual editor offers them. */
 const CARD_STYLES = [
   ['classic', 'Classic'], ['home-assistant', 'Home Assistant'], ['expressive', 'Material 3 Expressive'],
@@ -231,8 +234,12 @@ export class RemoteComposeCard extends HaCardElement {
   static get observedAttributes() { return HaCardElement.observedAttributes; }
   setConfig(config) {
     const watchFace = config.card?.type === WATCH_FACE_CARD_TYPE;
-    if (!config.card || !(watchFace || [...BOUND_CARD_TYPES, MESSAGE_CARD_TYPE].includes(config.card.type))) {
+    if (!config.card || !(watchFace || [...BOUND_CARD_TYPES, ...DESIGNED_CARD_TYPES, MESSAGE_CARD_TYPE].includes(config.card.type))) {
       throw new Error('Remote Compose requires a tile, button, entity, gauge, thermostat or watchface card.');
+    }
+    if (DESIGNED_CARD_TYPES.includes(config.card.type)
+        && config.design_id == null && config.design == null && config.template_url == null) {
+      throw new Error(`A ${config.card.type} card needs a design_id, such as pack:thermostat-controls-round.`);
     }
     if (watchFace) {
       // A published Wear OS face (design server WatchFaces): it ticks on the player's clock and
