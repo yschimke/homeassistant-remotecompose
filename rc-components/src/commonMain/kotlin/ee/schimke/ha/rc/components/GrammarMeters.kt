@@ -13,6 +13,7 @@ import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
 import ee.schimke.composeai.rccreation.compose.state.RemotePaint
 import ee.schimke.composeai.rccreation.compose.state.RemotePaintingStyle
 import ee.schimke.composeai.rccreation.compose.state.RemoteStrokeCap
+import ee.schimke.composeai.rccreation.compose.state.min
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rf
 import ee.schimke.composeai.rccreation.compose.state.selectIfGe
@@ -289,7 +290,7 @@ private fun RemoteDrawScope.levelRun(
       }
     }
     HaLevelStyle.Pointer -> {
-      val line = (cross * 0.1f.rf).min(2f.rf)
+      val line = min(cross * 0.1f.rf, 2f.rf)
       val spine = cross * 0.5f.rf - line / 2f.rf
       val count = g.ticks.takeIf { it > 0 } ?: 10
       for (i in 0..count) {
@@ -309,7 +310,7 @@ private fun RemoteDrawScope.levelRun(
       }
       if (vertical) fillRect(look.track, x + spine, y, line, len)
       else fillRect(look.track, x, y + spine, len, line)
-      val pointer = (cross * 0.16f.rf).min(6f.rf)
+      val pointer = min(cross * 0.16f.rf, 6f.rf)
       val at = len * f - pointer / 2f.rf
       if (vertical) fillRect(look.value, x, y + h - at - pointer, cross, pointer)
       else fillRect(look.value, x + at, y, pointer, cross)
@@ -330,7 +331,7 @@ private fun RemoteDrawScope.levelRun(
       val end = if (vertical) RemoteOffset(x, y) else RemoteOffset(x + w, y)
       haloPaint(spec, start, end)?.let { halo ->
         // The halo spreads into the run's spare cross axis, never past the canvas.
-        val spread = (cross - t).min(t)
+        val spread = min(cross - t, t)
         val ht = t + spread
         val hc = c0 - spread / 2f.rf
         if (vertical)

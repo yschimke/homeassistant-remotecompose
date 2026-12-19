@@ -16,6 +16,7 @@ import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
 import ee.schimke.composeai.rccreation.compose.state.RemotePaint
 import ee.schimke.composeai.rccreation.compose.state.RemotePaintingStyle
+import ee.schimke.composeai.rccreation.compose.state.min
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rf
 import ee.schimke.composeai.rccreation.compose.state.selectIfGe
@@ -101,9 +102,9 @@ internal fun RemoteDrawScope.consoleArc(
   zones: HaMeterZones,
 ) {
   val faceH = height * baseline.rf
-  val faceW = width.min(faceH * 1.9f.rf)
+  val faceW = min(width, faceH * 1.9f.rf)
   val left = (width - faceW) / 2f.rf
-  val bezel = (faceW * 0.035f.rf).min(5f.rf)
+  val bezel = min(faceW * 0.035f.rf, 5f.rf)
   fillRound(Bezel.rc, left, 0f.rf, faceW, faceH, bezel * 2f.rf)
   val fx = left + bezel
   val fy = bezel
@@ -128,12 +129,12 @@ internal fun RemoteDrawScope.consoleArc(
   // The pivot sits at the foot of the face; the scale is the largest arc of the sweep that fits.
   val pivotY = fy + fh * 0.96f.rf
   val halfSpan = sin(toRadians((VuSweep / 2f).toDouble())).toFloat()
-  val radius = (fw * (0.42f / halfSpan).rf).min(fh * 0.72f.rf)
+  val radius = min(fw * (0.42f / halfSpan).rf, fh * 0.72f.rf)
   val oval = RemoteOffset(cx - radius, pivotY - radius)
   val ovalSize = RemoteSize(radius * 2f.rf, radius * 2f.rf)
   val hot: RemoteFloat =
     zones.hotFromLive?.let {
-      selectIfGe(it, 0.999f.rf, ZeroVu.rf, remoteMax(it, 0.05f.rf).min(1f.rf))
+      selectIfGe(it, 0.999f.rf, ZeroVu.rf, min(remoteMax(it, 0.05f.rf), 1f.rf))
     } ?: (zones.hotFrom ?: ZeroVu).coerceIn(0.05f, 1f).rf
   drawArc(
     strokePaint(2f, ScaleInk.rc, round = false),
@@ -212,7 +213,7 @@ private fun RemoteDrawScope.fader(
   cross: RemoteFloat,
   thick: RemoteFloat,
 ) {
-  val capLen = (thick * 0.9f.rf).min(len * 0.22f.rf)
+  val capLen = min(thick * 0.9f.rf, len * 0.22f.rf)
   val travel = len - capLen
   val slot = thick * 0.34f.rf
   val slotAt = cross + (thick - slot) / 2f.rf
@@ -412,7 +413,7 @@ internal fun RemoteDrawScope.consoleDial(
   val cy = top + r
   // The lamps: unlit ones are dark glass with a faint rim, lit ones the accent.
   val ringR = r * 0.92f.rf
-  val lampR = (r * 0.035f.rf).min(5f.rf)
+  val lampR = min(r * 0.035f.rf, 5f.rf)
   if (mechanical) {
     // Silk-screened scale on the stationary panel. No electronic fill or travelling target lamp.
     for (i in 0..28) {

@@ -19,6 +19,7 @@ import ee.schimke.composeai.rccreation.compose.modifier.padding
 import ee.schimke.composeai.rccreation.compose.modifier.width
 import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
+import ee.schimke.composeai.rccreation.compose.state.min
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
@@ -404,7 +405,7 @@ private fun gaugeSeverityColor(data: HaGaugeData): RemoteColor {
     )
 }
 
-private fun maxOf(a: RemoteFloat, b: RemoteFloat): RemoteFloat = -((-a).min(-b))
+private fun maxOf(a: RemoteFloat, b: RemoteFloat): RemoteFloat = -min(-a, -b)
 
 /** Threshold for a severity band the card doesn't set: no reading reaches it. */
 private const val UnsetThreshold = 1e30f

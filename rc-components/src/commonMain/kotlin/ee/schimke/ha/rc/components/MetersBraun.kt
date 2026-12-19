@@ -5,6 +5,7 @@ package ee.schimke.ha.rc.components
 import ee.schimke.composeai.rccreation.compose.layout.RemoteDrawScope
 import ee.schimke.composeai.rccreation.compose.layout.RemoteOffset
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
+import ee.schimke.composeai.rccreation.compose.state.min
 import ee.schimke.composeai.rccreation.compose.state.rf
 
 // Braun: Dieter Rams's instruments. Nothing is filled. A dial is a hairline half circle with index
@@ -48,7 +49,7 @@ private fun RemoteDrawScope.tuningScale(
   cross: RemoteFloat,
   thick: RemoteFloat,
 ) {
-  val line = (thick * 0.08f.rf).min(Hairline.rf)
+  val line = min(thick * 0.08f.rf, Hairline.rf)
   val spine = cross + thick * 0.5f.rf - line / 2f.rf
   val hot = zones.hotFrom
   for (i in 0..10) {
@@ -61,7 +62,7 @@ private fun RemoteDrawScope.tuningScale(
       fillRect(tickColor, start + at - line / 2f.rf, spine - tickLen + line, line, tickLen)
     }
   }
-  val pointer = (thick * 0.14f.rf).min(6f.rf)
+  val pointer = min(thick * 0.14f.rf, 6f.rf)
   if (vertical) {
     fillRect(look.muted, spine, start, line, len)
     val y = start + len * (1f.rf - fraction)
@@ -93,7 +94,7 @@ internal fun RemoteDrawScope.braunBattery(look: MeterLook, fraction: RemoteFloat
   val box = FitBox(width, height, 2.2f)
   val nubW = box.width * 0.05f.rf
   val bodyW = box.width - nubW
-  val stroke = (box.height * 0.07f.rf).min(Hairline.rf)
+  val stroke = min(box.height * 0.07f.rf, Hairline.rf)
   val corner = box.height * 0.3f.rf
   fillRound(look.muted, box.left, box.top, bodyW, box.height, corner)
   fillRound(

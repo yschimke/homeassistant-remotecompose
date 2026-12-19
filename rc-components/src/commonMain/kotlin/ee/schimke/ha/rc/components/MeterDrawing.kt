@@ -12,6 +12,7 @@ import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
 import ee.schimke.composeai.rccreation.compose.state.RemotePaint
 import ee.schimke.composeai.rccreation.compose.state.RemotePaintingStyle
 import ee.schimke.composeai.rccreation.compose.state.RemoteStrokeCap
+import ee.schimke.composeai.rccreation.compose.state.min
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rf
 import kotlin.math.cos
@@ -113,7 +114,7 @@ internal fun meterLook(color: RemoteColor, trackColor: RemoteColor?): MeterLook 
 
 /** A box of aspect [aspectWOverH], the largest that fits [w] × [h], centred. */
 internal class FitBox(w: RemoteFloat, h: RemoteFloat, aspectWOverH: Float) {
-  val width: RemoteFloat = w.min(h * aspectWOverH.rf)
+  val width: RemoteFloat = min(w, h * aspectWOverH.rf)
   val height: RemoteFloat = width / aspectWOverH.rf
   val left: RemoteFloat = (w - width) / 2f.rf
   val top: RemoteFloat = (h - height) / 2f.rf
@@ -130,7 +131,7 @@ internal class FitBox(w: RemoteFloat, h: RemoteFloat, aspectWOverH: Float) {
 /** The half-circle an arc meter draws in: centre ([cx], [baseY]) and [radius], fitted. */
 internal class ArcBox(w: RemoteFloat, h: RemoteFloat, pad: Float, baseline: Float) {
   val baseY: RemoteFloat = h * baseline.rf - pad.rf
-  val radius: RemoteFloat = (baseY - pad.rf).min((w - (pad * 2f).rf) / 2f.rf)
+  val radius: RemoteFloat = min(baseY - pad.rf, (w - (pad * 2f).rf) / 2f.rf)
   val cx: RemoteFloat = w / 2f.rf
   val topLeft: RemoteOffset = RemoteOffset(cx - radius, baseY - radius)
   val size: RemoteSize = RemoteSize(radius * 2f.rf, radius * 2f.rf)
@@ -152,7 +153,7 @@ internal fun polar(cx: RemoteFloat, cy: RemoteFloat, degrees: Float, r: RemoteFl
   return RemoteOffset(cx + r * cos(rad).toFloat().rf, cy + r * sin(rad).toFloat().rf)
 }
 
-internal fun remoteMax(a: RemoteFloat, b: RemoteFloat): RemoteFloat = -((-a).min(-b))
+internal fun remoteMax(a: RemoteFloat, b: RemoteFloat): RemoteFloat = -min(-a, -b)
 
 internal fun RemoteDrawScope.fillCircle(
   paint: RemotePaint,

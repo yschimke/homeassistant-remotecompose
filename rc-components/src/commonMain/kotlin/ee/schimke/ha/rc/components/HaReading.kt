@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Color
 import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
 import ee.schimke.composeai.rccreation.compose.state.RemoteString
+import ee.schimke.composeai.rccreation.compose.state.min as remoteMin
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rf
 import ee.schimke.composeai.rccreation.compose.state.rs
@@ -265,7 +266,7 @@ fun normalizedFraction(value: RemoteFloat, min: RemoteFloat, max: RemoteFloat): 
   val span = (max - min).let { selectIfLt(it, 0.0001f.rf, 0.0001f.rf, it) }
   val raw = (value - min) / span
   // clamp: min(raw, 1) then max(…, 0) spelled as -min(-x, 0).
-  return -((-(raw.min(1f.rf))).min(0f.rf))
+  return -remoteMin(-remoteMin(raw, 1f.rf), 0f.rf)
 }
 
 /** The reading's name: the template `<id>.name` binding, else the literal. */

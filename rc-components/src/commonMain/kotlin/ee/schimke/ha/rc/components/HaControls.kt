@@ -26,6 +26,7 @@ import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteDp
 import ee.schimke.composeai.rccreation.compose.state.RemoteString
 import ee.schimke.composeai.rccreation.compose.state.lerp
+import ee.schimke.composeai.rccreation.compose.state.min
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
@@ -243,7 +244,7 @@ internal object FamilyControls {
       @Composable
       override fun chrome(accent: RemoteColor?, selected: Boolean?): RemoteModifier =
         RemoteModifier.drawWithContent {
-          val edge = width.min(height) * 0.045f.rf
+          val edge = min(width, height) * 0.045f.rf
           val depth = edge + 1f.rf
           fillRound(ConsoleSlot.rc, 0f.rf, 0f.rf, width, height, 3f.rf)
           drawRoundRect(

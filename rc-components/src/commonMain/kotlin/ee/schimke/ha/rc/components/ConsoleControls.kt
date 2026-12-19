@@ -12,6 +12,7 @@ import ee.schimke.composeai.rccreation.compose.layout.RemoteSize
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
+import ee.schimke.composeai.rccreation.compose.state.min
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rf
 
@@ -28,7 +29,7 @@ internal fun ConsoleControlFace(
   progress: RemoteFloat? = null,
 ) {
   RemoteCanvas(modifier = modifier) {
-    val u = width.min(height)
+    val u = min(width, height)
     val x = 0f.rf
     val y = (height - u) / 2f.rf
     val keyW = width - u * 0.28f.rf

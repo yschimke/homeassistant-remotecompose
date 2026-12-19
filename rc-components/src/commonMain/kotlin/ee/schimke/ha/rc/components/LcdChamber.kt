@@ -25,6 +25,7 @@ import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
 import ee.schimke.composeai.rccreation.compose.state.RemotePaint
 import ee.schimke.composeai.rccreation.compose.state.RemotePaintingStyle
+import ee.schimke.composeai.rccreation.compose.state.min
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
@@ -161,7 +162,7 @@ internal fun lcdChamber(
     // than the face's window (a tall note), when its width sets it instead, so the corners and
     // edge never outgrow a narrow box. The window then fills the box both ways.
     val unit =
-      unitPx ?: (height / (ChamberWinH + p * 2f).rf).min(width / (ChamberMinWinW + p * 2f).rf)
+      unitPx ?: min(height / (ChamberWinH + p * 2f).rf, width / (ChamberMinWinW + p * 2f).rf)
     val ww = width / unit - (p * 2f).rf
     val wh = height / unit - (p * 2f).rf
     val wr = ChamberWinR.rf
