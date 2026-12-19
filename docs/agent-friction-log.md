@@ -1,0 +1,25 @@
+# Agent friction log
+
+Running notes from agent sessions that edit dashboards and card designs end to end (Home
+Assistant's MCP Server with the Terrazzo tools, the hosted catalog, UI Builder). Each entry says
+what got in the way, its cost, and where the fix lives. Mark an entry **Fixed** with the PR when
+it lands; leave it here so the log shows what was learned.
+
+## 2026-12-19 — Security dashboard: garage section
+
+Task: move the garage camera into the Garage section, draw the garage card with the UI Builder
+design `garage-door-yschimke`, and keep open/close buttons on the card.
+
+| # | Friction | Cost | Fix lives in | Status |
+|---|----------|------|--------------|--------|
+| 1 | Home Assistant's MCP Server exposes no way to see a draft. `get_draft_render` exists in `custom_components/terrazzo/mcp.py` but `llm_tools.MCP_TOOL_NAMES` left it out, so the agent submitted blind and the person had to screenshot the result. | One wasted round trip with the person | `custom_components/terrazzo/llm_tools.py` | **Fixed** in this branch |
+| 2 | `get_edit_session`'s `next` says "Say hello with send_message, then await_feedback", and neither tool is offered over HA's MCP Server. | Agent can't follow the guidance it is given; replies only in chat | `llm_tools.py` (`send_message` added); `next` should only name tools the caller has, and `await_feedback` is deliberately excluded (long poll) | `send_message` **fixed**; `next` hint open |
+| 3 | A UI Builder design can't be found from the Terrazzo tools. `find_designs` searches packs only; nothing maps a ui.coo.ee design URL to the `design_id` harc resolves (`user:<designId>`, see `DesignEntry.userDesignId`). The agent had to grep the repo to learn the prefix. | Repo spelunking; guide says "never invent a design_id" | `find_designs` (`custom_components/terrazzo/mcp.py`) should list the person's published `user:` designs and accept a UI Builder URL or id | Open |
+| 4 | `user:garage-door-yschimke` was accepted by `submit_draft` but the app silently fell back to the plain tile: a `user:` id resolves only once the design has been exported to Card Studio (`CardStudioClient.publish`), and a newly made UI Builder design hasn't been. **Requirement (from the person): a design must work by id as soon as it exists in UI Builder, with no publish step.** The design server already compiles designs on demand (`UiBuilder.exportRc(designId)`) and knows their editors (`UiBuilder.editors`), so a `user:` miss in `/api/cards/resolve` and the private manifest can export it live for a signed-in editor. Until then `submit_draft` should at least warn on an id it can't resolve. | The person saw "it didn't work" with no reason | `design-server` (`CardResolve`, `UserDesignRoutes`), `edit_sessions._validate_remote_compose_cards` | Open — next |
+| 5 | The `cover-open-close` tile feature (HA's open/stop/close buttons) isn't drawn by harc: `TileContent.features` dropped it silently, so "buttons on the garage card" had no native answer and the first draft used separate button cards. | Wrong layout in the first draft | `rc-converter/.../TileContent.kt` | **Fixed** in this branch |
+| 6 | Catalog access: the first `request_access` asked for no capabilities, so `ui_builder_get_design` was refused, and the first refusal ("actor may not read design") didn't name the missing `ui-builder-read`. The person approved twice. | Two approval round trips | compose-preview-server (refusal should name the capability; `request_access` docs should say which tools need which); `AGENTS.md` catalog note | Open |
+| 7 | The approval link was buried in prose; the person had to ask for "a url to click". The server's instructions say to use `poll_access` with `urlMode=true` when the client supports URL elicitation. | One round trip | `compose-ui-builder` skills (`harness-notes` / `compose-ui-builder-setup`): print `approveUrl` on its own line, prefer `urlMode` | Open |
+| 8 | No way for the agent to preview a dashboard over HA's MCP Server at all (no sample-state render either). The design-server relay has `render_dashboard` and `get_render`; the HA MCP path has neither. | Blind drafting | Same as #1 for drafts; consider exposing a sample render of any config | Partly fixed (#1) |
+| 9 | A design card with `features` on its tile: `AuthenticatedCard` draws the explicit design, which doesn't draw tile features, so a design and inline buttons can't live on one card. | Layout trade-off the person has to choose | Card designs could take a `features` slot (`TileDesignParts` has one) | Open |
+| 10 | The compose-render plugin's PostToolUse hook fails on every file write: `compose-edit-reminder.sh` sources `scripts/lib/harness.sh`, which isn't in the 0.19.0 plugin cache. | Noise on every edit | compose-agent-plugins (`compose-render` 0.19.0 packaging) | Open |
+| 11 | `submit_draft` to a session the person already applied fails ("is applied") and the agent must reopen from `get_dashboard`'s revision. The result doesn't say so or offer the new revision. | One extra call | `custom_components/terrazzo/mcp.py` error text | Open |

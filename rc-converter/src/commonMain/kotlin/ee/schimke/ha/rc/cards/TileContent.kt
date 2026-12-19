@@ -219,6 +219,7 @@ internal object TileContent {
         "cover-position",
         "media-player-volume-slider",
         "numeric-input" -> sliderFeature(entity, obj)
+        "cover-open-close" -> coverOpenClose(entity)
         else -> null
       }
     }
@@ -422,6 +423,47 @@ internal object TileContent {
         available = available && entity.state.toDoubleOrNull() != null,
       ),
     )
+  }
+
+  // --- cover open / close ---------------------------------------------------------------------
+
+  private const val COVER_OPEN = 1
+  private const val COVER_CLOSE = 2
+  private const val COVER_STOP = 8
+
+  /**
+   * HA's `cover-open-close` feature (`hui-cover-open-close-card-feature`): open, stop and close
+   * buttons for the moves the cover supports, as icons. As HA does, open is disabled while the
+   * cover is fully open or opening, close while fully closed or closing, and every button while the
+   * cover is unavailable ([HaAction.None] draws no tap). Nothing is selected: these are commands,
+   * not modes. The enabled set is baked: the tile re-encodes on a data change ([bakes]).
+   */
+  fun coverOpenClose(entity: EntityState): HaTileFeature.ModeSelect? {
+    if (domainOf(entity.entityId) != "cover") return null
+    val features = entity.number("supported_features")?.toInt() ?: 0
+    val available = HaLiveBindings.isAvailable(entity.state)
+    val position = entity.number("current_position")
+    val fullyOpen = if (position != null) position >= 100.0 else entity.state == "open"
+    val fullyClosed = if (position != null) position <= 0.0 else entity.state == "closed"
+    fun button(service: String, label: String, icon: String, enabled: Boolean) =
+      HaTileModeOption(
+        label = label,
+        icon = requireNotNull(HaIconMap.mdi(icon)) { "mdi:$icon is not bundled" },
+        selected = false,
+        action =
+          if (!available || !enabled) HaAction.None
+          else
+            HaAction.CallService(domain = "cover", service = service, entityId = entity.entityId),
+      )
+    val options = buildList {
+      if (features and COVER_OPEN != 0)
+        add(button("open_cover", "Open", "arrow-up", !fullyOpen && entity.state != "opening"))
+      if (features and COVER_STOP != 0) add(button("stop_cover", "Stop", "stop", true))
+      if (features and COVER_CLOSE != 0)
+        add(button("close_cover", "Close", "arrow-down", !fullyClosed && entity.state != "closing"))
+    }
+    if (options.isEmpty()) return null
+    return HaTileFeature.ModeSelect(options, showIcons = true)
   }
 
   // --- mode selects ---------------------------------------------------------------------------

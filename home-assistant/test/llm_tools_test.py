@@ -45,7 +45,8 @@ class LlmToolsTest(unittest.TestCase):
         names = [spec['name'] for spec in llm_tools.tool_specs()]
         self.assertEqual(len(names), len(set(names)))
         self.assertTrue(set(names) - {'home_overview'} <= mcp.TOOL_NAMES)
-        for name in ('start_edit_session', 'submit_draft', 'find_designs', 'get_card_guide', 'home_overview'):
+        for name in ('start_edit_session', 'submit_draft', 'find_designs', 'get_card_guide', 'home_overview',
+                     'get_draft_render', 'send_message'):
             self.assertIn(name, names)
         for name in ('turn_on', 'turn_off', 'toggle', 'await_feedback', 'await_request'):
             self.assertNotIn(name, names)
@@ -92,7 +93,7 @@ class LlmToolsTest(unittest.TestCase):
     def test_a_read_only_mcp_server_keeps_the_reading_tools(self):
         # Home Assistant's MCP Server, set to read only, serves only tools marked read only.
         read_only = {spec['name'] for spec in llm_tools.tool_specs() if llm_tools.annotations(spec)['read_only']}
-        self.assertEqual({'start_edit_session', 'submit_draft'}, {s['name'] for s in llm_tools.tool_specs()} - read_only)
+        self.assertEqual({'start_edit_session', 'submit_draft', 'send_message'}, {s['name'] for s in llm_tools.tool_specs()} - read_only)
         self.assertIn('home_overview', read_only)
         for spec in llm_tools.tool_specs():
             hints = llm_tools.annotations(spec)

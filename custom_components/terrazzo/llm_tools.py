@@ -36,6 +36,11 @@ MCP_TOOL_NAMES = (
     "start_edit_session",
     "get_edit_session",
     "submit_draft",
+    # An external agent on Home Assistant's own MCP Server sees its draft and talks to the person
+    # through these, as get_edit_session's `next` tells it to. Long polls (await_feedback,
+    # await_request) stay out: a tool call here must answer within the turn.
+    "get_draft_render",
+    "send_message",
 )
 
 HOME_OVERVIEW = {
