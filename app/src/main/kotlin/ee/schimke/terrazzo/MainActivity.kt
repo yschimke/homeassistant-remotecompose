@@ -148,7 +148,9 @@ class MainActivity(
           SideEffect { updateSystemBars(darkTheme) }
           CompositionLocalProvider(LocalDeveloperMode provides developerMode) {
             AndroidImeHost {
-              TerrazzoApp(initialDashboard = initialDashboard, sessionHolder = sessionHolder)
+              SimPrBanner {
+                TerrazzoApp(initialDashboard = initialDashboard, sessionHolder = sessionHolder)
+              }
             }
           }
         }
