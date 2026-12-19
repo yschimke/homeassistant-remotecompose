@@ -6,7 +6,8 @@ FROM ${BUILD_FROM}
 USER root
 RUN apt-get update \
   && apt-get install -y --no-install-recommends nginx jq \
-  && rm -rf /var/lib/apt/lists/* /etc/nginx/sites-enabled/default
+  && rm -rf /var/lib/apt/lists/* /etc/nginx/sites-enabled/default \
+  && ln -sf /dev/stderr /var/log/nginx/error.log
 
 COPY nginx.conf /etc/nginx/card-designs.conf.template
 COPY ingress.js /etc/nginx/ingress.js
