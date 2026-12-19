@@ -824,6 +824,18 @@ places:
   plays it when its card design server is set to `<server>/designs/v1/channels/pr-<n>` (the app
   caches each server URL apart, so switching back to `main` is clean). `design-library-channels.yml`
   drops the channel when the pull request closes.
+- **Opening a preview from a link.** The pull request comment's "Open them in the app" link is
+  `<server>/designs/try/pr-<n>` (`PreviewLinks.kt`). The Android app claims that path on ha.coo.ee
+  (an `autoVerify` intent filter on `MainActivity`), asks before it switches
+  (`DesignPreviewPrompt`), and keeps only the channel name (`PreferencesStore.designPreviewChannel`):
+  the server URL is always built on ha.coo.ee, so no link can point the app at another host. The
+  preview wins over both the configured server and the Home Assistant add-on until the person stops
+  it from Settings → Card design preview, or opens `/designs/try/main`. Without the app, or before
+  Android has verified the link, it lands on a page naming the pull request whose button hands the
+  same link to the app by an `intent:` URL. Android opens it with no chooser once
+  `/.well-known/assetlinks.json` lists the app's signing certificates: set `ANDROID_APP_LINKS` on
+  the server to `ee.schimke.harc=<SHA-256>` pairs, comma separated (the Play app signing key and
+  the upload key, from Play Console → App integrity); unset, it serves an empty list.
 - **An edit in UI Builder.** A library editor's save to a card type's library design
   (`library-<cardType>`, [server-owned-card-designs.md](server-owned-card-designs.md)) is published to
   `main` by the server itself (`LibraryEditPublisher`, every `LIBRARY_EDIT_POLL_SECONDS`, default

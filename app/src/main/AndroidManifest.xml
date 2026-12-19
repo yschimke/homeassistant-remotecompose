@@ -106,7 +106,23 @@
             android:exported="true"
             android:windowSoftInputMode="adjustResize"
             android:launchMode="singleTask"
-            tools:ignore="Instantiatable" />
+            tools:ignore="Instantiatable">
+            <!--
+              Card design preview links (dashboard/DesignPreviewLinks.kt): a pull request's
+              designs, or /designs/try/main for the published ones. The app asks before it
+              switches. ha.coo.ee's /.well-known/assetlinks.json (ANDROID_APP_LINKS on the design
+              server) lets Android open them here without a chooser; until then its landing page
+              hands the link over by an intent: URL.
+            -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https"
+                      android:host="ha.coo.ee"
+                      android:pathPrefix="/designs/try/" />
+            </intent-filter>
+        </activity>
 
         <!--
           The launcher entry, one alias per icon: LauncherIcons enables the one matching the

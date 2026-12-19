@@ -156,6 +156,8 @@ fun Application.designServer(
   watchFaces: WatchFaces? = null,
   /** This build's release, for `<base>/info`; null when it wasn't built with one. */
   version: String? = null,
+  /** The Android apps that may open [PREVIEW_LINK_PATH] links ([previewLinkRoutes]). */
+  appLinks: List<AppLinkTarget> = emptyList(),
 ) {
   install(DefaultHeaders)
   install(AutoHeadResponse)
@@ -234,6 +236,7 @@ fun Application.designServer(
       call.parameters["channel"]?.takeIf { it != LibraryPaths.MAIN }?.let(channels::holder)
     }
     libraryChannelRoutes(channels, generators, publishToken)
+    previewLinkRoutes(channels, appLinks)
     val info =
       ServerInfo.of(
         version = version,

@@ -110,12 +110,16 @@ jobs:
           server="${DESIGN_SERVER_URL%/}"
           if [ "$channel" = main ]; then browse="$server/designs"; app="$server/designs/v1"
           else browse="$server/designs?channel=$channel"; app="$server/designs/v1/channels/$channel"; fi
+          # Opens the Android app, which asks before it draws from the channel (PreviewLinks.kt).
+          open="$server/designs/try/$channel"
           echo "browse=$browse" >> "$GITHUB_OUTPUT"
+          echo "open=$open" >> "$GITHUB_OUTPUT"
           echo "app=$app" >> "$GITHUB_OUTPUT"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           {
             echo "### Card designs published to \`$channel\`"
             echo "- Browse: $browse"
+            echo "- Open in the app: $open"
             echo "- App design server URL: \`$app\`"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Link the preview from the pull request
@@ -124,6 +128,7 @@ jobs:
         env:
           BROWSE: ${{ steps.publish.outputs.browse }}
           APP: ${{ steps.publish.outputs.app }}
+          OPEN: ${{ steps.publish.outputs.open }}
           COMMIT: ${{ steps.publish.outputs.commit }}
         with:
           script: |
@@ -135,7 +140,8 @@ jobs:
               `This pull request's card designs are live on the design server, built from \`${process.env.COMMIT.slice(0, 12)}\`, before it merges:`,
               '',
               `- Browse them: ${process.env.BROWSE}`,
-              `- Try them in the app: set Settings → Card design server to \`${process.env.APP}\``,
+              `- **[Open them in the app](${process.env.OPEN})**: on Android, the app asks before it switches; Settings → Card design preview stops it`,
+              `- Or set Settings → Card design server to \`${process.env.APP}\` by hand`,
               '',
               'Updated on every push; removed when the pull request closes.',
             ].join('\n');
