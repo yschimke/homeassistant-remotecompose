@@ -46,7 +46,8 @@ class FakeAddon:
                 return 404, f"no library design draws this card in {body['cardStyle']}"
             if card['entity'] not in body['states']:
                 return 200, json.dumps({'key': TILE_KEY, 'exact': False})
-            return 200, json.dumps({'key': TILE_KEY, 'exact': True, 'design': 'tile-cover'})
+            key = TILE_KEY if body['cardStyle'] == 'classic' else {**TILE_KEY, 'theme': f"style:{body['cardStyle']}:light"}
+            return 200, json.dumps({'key': key, 'exact': True, 'design': 'tile-cover'})
         if (method, path) == ('POST', 'api/my/designs'):
             if self.login not in self.editors.get(body['designId'], []):
                 return 403, 'Only a design you own or edit in UI Builder can be published.'
@@ -118,6 +119,20 @@ class PublishDesignTest(unittest.TestCase):
         self.assertFalse(any('share' in path for _, path, _ in addon.requests))
         self.assertEqual(home.calls, [])
         self.assertFalse(hasattr(home, 'submitted'))
+
+    def test_a_card_style_other_than_classic_is_named_on_the_config(self):
+        # remote-compose-card draws an omitted card_style as classic, and a key matches one theme.
+        addon = FakeAddon()
+        out = call(AddonHome(addon), 'publish_design', {'design': 'user:door-1', 'entity_id': 'cover.garage_door',
+                                                        'card_style': 'braun'})['structuredContent']
+        self.assertEqual(out['card_style'], 'braun')
+        self.assertEqual(out['config']['card_style'], 'braun')
+        listed = call(AddonHome(addon), 'find_designs', {'entity_id': 'cover.garage_door'})['structuredContent']
+        mine = {d['design_id']: d for d in listed['your_designs']}
+        self.assertEqual(mine['user:door-1']['config']['card_style'], 'braun')
+        # Classic is the default and stays unnamed.
+        classic = call(AddonHome(FakeAddon()), 'publish_design', {'design': 'user:door-1', 'entity_id': 'cover.garage_door'})
+        self.assertNotIn('card_style', classic['structuredContent']['config'])
 
     def test_takes_the_card_as_a_config_and_a_url_from_the_addon(self):
         addon = FakeAddon()

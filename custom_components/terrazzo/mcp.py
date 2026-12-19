@@ -891,6 +891,33 @@ def published_key_fits(key, card_type, entity):
     return True
 
 
+CLASSIC_STYLE = "classic"
+
+
+def _with_card_style(config, style):
+    """[config] naming card style [style] (`card_style:`, which remote-compose-card and the app
+    read, classic when it is left out) whenever it isn't classic: a design is published per theme,
+    so a card in another style wouldn't draw it."""
+    if style and style != CLASSIC_STYLE:
+        return {**config, "card_style": style}
+    return config
+
+
+def _published_style(design, card_type, entity=None):
+    """The card style [design] is published in for a [card_type] card (of [entity], when given):
+    classic when it is published there, else the first other; None when it isn't published for
+    that card."""
+    styles = [
+        key.get("card_style") or CLASSIC_STYLE
+        for key in design.get("published_keys") or []
+        if key.get("card_type") == card_type
+        and (entity is None or published_key_fits(key, card_type, entity))
+    ]
+    if not styles:
+        return None
+    return CLASSIC_STYLE if CLASSIC_STYLE in styles else styles[0]
+
+
 def _own_card_type(design):
     """The card a person's design wraps: the one it was seeded or published for, a tile when that
     isn't one a design wraps."""
@@ -904,7 +931,8 @@ def _own_design_card(design, entity, card_type=None):
     card = {"type": card_type or _own_card_type(design)}
     if entity is not None:
         card["entity"] = entity["entity_id"]
-    return {"type": "custom:remote-compose-card", "card": card, "design_id": design["design_id"]}
+    config = {"type": "custom:remote-compose-card", "card": card, "design_id": design["design_id"]}
+    return _with_card_style(config, _published_style(design, card["type"], entity))
 
 
 def _fitting_card_type(design, entity):
@@ -1146,7 +1174,10 @@ async def _publish_design(home, arguments):
     design_id = result["design_id"]
     return {
         **result,
-        "config": {"type": "custom:remote-compose-card", "card": card, "design_id": design_id},
+        "config": _with_card_style(
+            {"type": "custom:remote-compose-card", "card": card, "design_id": design_id},
+            result.get("card_style"),
+        ),
         "next": (
             f"{design_id} now draws for this person in the {result['card_style']} card style (in "
             "their own Terrazzo app; it is private, so others see the plain card). Use config as "

@@ -225,7 +225,9 @@ the draft in the edit session.
      (`mine-<hash>`): every theme of one card style (Classic by default, `card_style`
      for another), private, refused unless the person may edit the design.
   It returns `design_id` `user:<id>`, `draws`, and a ready `custom:remote-compose-card`
-  config.
+  config. That config names `card_style` when the style isn't Classic, because an omitted
+  style draws as Classic and a published key matches only its own theme. `your_designs`
+  configs do the same.
 - `publish_design` never calls the share route. It refuses to republish a design the
   person shared, since that would change what everyone sees. It never saves a dashboard
   and never switches a device.
