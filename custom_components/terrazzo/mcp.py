@@ -941,10 +941,10 @@ def card_fit_warnings(home, config, published, mine, can_publish):
         entity = home.state(entity_id) if entity_id else None
         style = wrapper.get("card_style") if isinstance(wrapper.get("card_style"), str) else None
         style = (style or "").strip() or CLASSIC_STYLE
-        if fitting_style(keys, card_type, entity, style) is not None:
+        if fitting_style(keys, card, entity, style) is not None:
             continue
         what = f"a {card_type} card" + (f" of {entity_id}" if entity_id else "")
-        other = fitting_style(keys, card_type, entity)
+        other = fitting_style(keys, card, entity)
         if other is not None:
             warning = (
                 f"{design_id} is published for {what} only in the {other} card style, not "
@@ -964,40 +964,242 @@ def card_fit_warnings(home, config, published, mine, can_publish):
     return warnings
 
 
-# The shape properties (`DesignProperties`) a card's entity says, so a published key's can be
-# checked from here: its domain, and the attributes a converter reads into its shape.
+# A mirror of the shape (`DesignProperties`) the app keys a wrapped card by, so a published key can
+# be matched from here as the app matches it (`DesignKey.accepts`). The app picks a design chosen by
+# id with `CardDesignTemplates.selectedDesignKeyFor`: the card's own converter's
+# `framedDesignProperties`, or, when that converter can't key the card, a plain tile of its one
+# entity. Each converter's `designProperties()` (rc-converter: TileCardConverter,
+# ButtonCardConverter, EntityCardConverter, GaugeCardConverter, through EntityDesign.entity) is
+# copied below; the table is in docs/architecture/app-card-studio.md ("What a published key fits").
 _ANY_PROPERTY = "*"
-_SHAPE_ATTRIBUTES = ("device_class", "unit_of_measurement")
+
+
+class _Unchecked:
+    """A property this home can't work out the value of (see UNCHECKABLE_PROPERTIES)."""
+
+    def __repr__(self):
+        return "UNCHECKED"
+
+
+UNCHECKED = _Unchecked()
+
+# The one place a property the card's key has but this integration can't compute is recorded.
+# Its name is still checked (the key must have it); any value passes, and publish_design's
+# resolve (the design server keying the card itself) decides.
+UNCHECKABLE_PROPERTIES = {
+    "state_icon": (
+        "the glyph a tile outside light/switch/sensor/binary_sensor draws now "
+        "(HaIconMap.resolveName, from the app's icon tables): can't check, rely on "
+        "publish_design's resolve"
+    ),
+}
+
+_LAYOUT_KEYS = ("grid_options", "layout_options", "view_layout")
+_ENTITY_DOMAINS = ("light", "switch", "sensor", "binary_sensor")
+_TILE_DOMAINS = _ENTITY_DOMAINS + (
+    "cover", "alarm_control_panel", "person", "device_tracker", "update", "sun", "event", "button",
+)
+_DEVICE_CLASS_DOMAINS = ("sensor", "binary_sensor", "cover", "event", "button")
+_CONFIG_KEYS = {
+    "tile": {"type", "entity", "name", "icon", "color"},
+    "entity": {"type", "entity", "name", "icon"},
+    "button": {"type", "entity", "name", "icon", "show_name"},
+    "gauge": {"type", "entity", "name", "unit", "min", "max", "severity", "needle"},
+}
+_SEVERITY_KEYS = {"green", "yellow", "red"}
+# HaMeasureKind.of: the device classes and units a sensor tile draws a meter glyph for.
+_MEASURE_DEVICE_CLASSES = ("temperature", "humidity", "moisture", "battery", "power", "energy",
+                           "illuminance")
+_MEASURE_UNITS = ("°C", "°F", "W", "kW", "lx", "%")
+
+
+class _NoKey(Exception):
+    """The app can't key this card (a value DesignProperties refuses)."""
+
+
+def _content(value):
+    """`JsonPrimitive.contentOrNull`: a JSON scalar as the app reads it; None for null. An object
+    or list isn't a primitive, which the app can't read as one either."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (str, int, float)):
+        return str(value)
+    raise _NoKey
+
+
+def _put(properties, name, value):
+    """`DesignProperties.Builder.string`: null leaves it out; a value with `;` can't be keyed."""
+    if value is None:
+        return
+    if value is not UNCHECKED and ";" in value:
+        raise _NoKey
+    properties[name] = value
+
+
+def _entity_design(properties, card, entity, domains):
+    """`EntityDesign.entity` for a single-entity card; False when it can't be templated."""
+    entity_id = _primitive(card.get("entity"))
+    if entity_id is None:
+        return False
+    domain = domain_of(entity_id)
+    if domain not in domains or entity is None or entity.get("entity_id") != entity_id:
+        return False
+    attributes = entity.get("attributes") or {}
+    _put(properties, "domain", domain)
+    if domain in _DEVICE_CLASS_DOMAINS:
+        _put(properties, "device_class", _content(attributes.get("device_class")))
+    if domain in _ENTITY_DOMAINS:
+        icon = _content(attributes.get("icon"))
+        _put(properties, "icon", icon.strip().lower() if icon is not None else None)
+        card_icon = _primitive(card.get("icon"))
+        _put(properties, "card_icon", card_icon.strip() if card_icon is not None else None)
+    else:
+        _put(properties, "state_icon", UNCHECKED)
+    return True
+
+
+def _single(card, entity, card_type, domains, extra=None):
+    """`EntityDesign.single`: the card's config keys all allowed, and its entity templated."""
+    if not set(card) <= _CONFIG_KEYS[card_type]:
+        return None
+    properties = {}
+    if not _entity_design(properties, card, entity, domains):
+        return None
+    if extra:
+        extra(properties)
+    return properties
+
+
+def _primitive(value):
+    """`(value as? JsonPrimitive)?.contentOrNull`: None for an object or list."""
+    return None if isinstance(value, (dict, list)) else _content(value)
+
+
+def _tile_extra(card, entity):
+    def extra(properties):
+        # A configured colour is baked as the active accent.
+        color = _primitive(card.get("color"))
+        color = color.strip() if color is not None else ""
+        if color and ";" not in color:
+            _put(properties, "color", color)
+        # A sensor reading that draws a meter glyph (TileCardConverter.measureKind).
+        attributes = entity.get("attributes") or {}
+        device_class = _content(attributes.get("device_class"))
+        unit = _content(attributes.get("unit_of_measurement"))
+        if (
+            entity["entity_id"].startswith("sensor.")
+            and device_class != "energy"
+            and (
+                device_class in _MEASURE_DEVICE_CLASSES
+                or (unit is not None and unit.strip() in _MEASURE_UNITS)
+            )
+        ):
+            _put(properties, "unit", unit)
+
+    return extra
+
+
+def _button_extra(card):
+    def extra(properties):
+        show = _primitive(card.get("show_name"))
+        properties["show_name"] = "0" if show == "false" else "1"
+    return extra
+
+
+def _gauge(card, entity):
+    if not set(card) <= _CONFIG_KEYS["gauge"]:
+        return None
+    severity = card.get("severity")
+    if "severity" in card and (not isinstance(severity, dict) or not set(severity) <= _SEVERITY_KEYS):
+        return None
+    entity_id = _content(card.get("entity"))
+    if entity_id is None or entity is None or entity.get("entity_id") != entity_id:
+        return None
+    attributes = entity.get("attributes") or {}
+    # `jsonPrimitive.content`: a present key counts, null included.
+    has_unit = "unit" in card or "unit_of_measurement" in attributes
+    return {"domain": domain_of(entity_id), "has_unit": "1" if has_unit else "0"}
+
+
+def _converter_properties(card_type, card, entity):
+    """The card's own converter's `designProperties()`, or None when it can't key the card."""
+    if card_type == "tile":
+        return _single(card, entity, "tile", _TILE_DOMAINS, _tile_extra(card, entity))
+    if card_type == "button":
+        return _single(card, entity, "button", _ENTITY_DOMAINS, _button_extra(card))
+    if card_type == "entity":
+        return _single(card, entity, "entity", _ENTITY_DOMAINS)
+    if card_type == "gauge":
+        return _gauge(card, entity)
+    return None
+
+
+def _framed(card_type, card, entity):
+    """`framedDesignProperties`: without layout keys, plus `unavailable=1` when the card's entity
+    is unavailable or unknown (`HaLiveBindings.isAvailable`)."""
+    card = {k: v for k, v in card.items() if k not in _LAYOUT_KEYS}
+    properties = _converter_properties(card_type, card, entity)
+    if properties is None:
+        return None
+    entity_id = card.get("entity")
+    if isinstance(entity_id, str) and "." in entity_id:
+        state = entity.get("state") if entity and entity.get("entity_id") == entity_id else None
+        if state is None or state in ("unavailable", "unknown"):
+            properties["unavailable"] = "1"
+    return properties
+
+
+def card_design_properties(card, entity):
+    """The (card type, properties) the app keys wrapped [card] by when its config picks a design
+    by id (`selectedDesignKeyFor`), [entity] being the state of the card's entity; None when no
+    design draws it (the card falls back). A value this home can't work out is UNCHECKED."""
+    card_type = card.get("type") if isinstance(card, dict) else None
+    try:
+        if card_type in DESIGN_CARD_TYPES:
+            properties = _framed(card_type, card, entity)
+            if properties is not None:
+                return card_type, properties
+        entity_id = _content(card.get("entity")) if isinstance(card, dict) else None
+        if entity_id is None:
+            return None
+        properties = _framed("tile", {"type": "tile", "entity": entity_id}, entity)
+    except _NoKey:
+        return None
+    return ("tile", properties) if properties is not None else None
 
 
 def _shape_properties(shape):
-    """A design key's shape (`name=value;…`) as a dict; empty when it can't be read."""
+    """A design key's shape (`name=value;…`, `DesignProperties.parse`) as a dict; None when it
+    can't be read."""
     found = {}
     for part in str(shape or "").split(";"):
+        if not part:
+            continue
         name, sep, value = part.partition("=")
-        if sep and name:
-            found[name] = value
+        if not sep or not name:
+            return None
+        found[name] = value
     return found
 
 
-def published_key_fits(key, card_type, entity):
-    """Whether a design published under [key] (`published_keys`: card_type, shape) draws a
-    [card_type] card of [entity], as far as this home can tell: the same card type, and the
-    domain, entity and attributes its shape names (each equal, or published as any). The app
-    decides with the card's whole shape (`DesignKey.accepts`); a property not checkable here is
-    left to publish_design, which keys the card exactly."""
-    if key.get("card_type") != card_type:
+def published_key_fits(key, card, entity):
+    """Whether a design published under [key] (`published_keys`: card_type, shape) draws wrapped
+    [card] of [entity], as the app decides (`DesignKey.accepts`): the card type it keys the card
+    as, and exactly the same property names, each value equal or published as `*`. A property in
+    UNCHECKABLE_PROPERTIES passes whatever its value; publish_design keys the card exactly."""
+    keyed = card_design_properties(card, entity)
+    published = _shape_properties(key.get("shape"))
+    if keyed is None or published is None or key.get("card_type") != keyed[0]:
         return False
-    entity_id = entity["entity_id"]
-    attributes = entity.get("attributes") or {}
-    actual = {"domain": domain_of(entity_id), "entity": entity_id}
-    actual.update({name: attributes.get(name) for name in _SHAPE_ATTRIBUTES})
-    for name, value in _shape_properties(key.get("shape")).items():
-        if name not in actual or value == _ANY_PROPERTY:
-            continue
-        if actual[name] is None or str(actual[name]) != value:
-            return False
-    return True
+    actual = keyed[1]
+    if set(published) != set(actual):
+        return False
+    return all(
+        value == _ANY_PROPERTY or actual[name] is UNCHECKED or actual[name] == value
+        for name, value in published.items()
+    )
 
 
 def _with_card_style(config, style):
@@ -1009,15 +1211,21 @@ def _with_card_style(config, style):
     return config
 
 
-def fitting_style(keys, card_type, entity=None, style=None):
-    """The card style a [card_type] card (of [entity], when given; in [style], when given) draws a
-    design published under [keys] in: classic when a fitting key is classic, else the first
-    fitting one's; None when no key fits (`published_key_fits`), so the card would fall back."""
+def fitting_style(keys, card, entity=None, style=None):
+    """The card style [card] (a wrapped card config, or a card type for a plain card of [entity])
+    draws a design published under [keys] in, [entity] being its entity's state when given; in
+    [style], when given: classic when a fitting key is classic, else the first fitting one's;
+    None when no key fits (`published_key_fits`), so the card would fall back."""
+    if not isinstance(card, dict):
+        card = {"type": card, **({"entity": entity["entity_id"]} if entity is not None else {})}
     styles = [
         key.get("card_style") or CLASSIC_STYLE
         for key in keys or []
-        if key.get("card_type") == card_type
-        and (entity is None or published_key_fits(key, card_type, entity))
+        if (
+            published_key_fits(key, card, entity)
+            if entity is not None
+            else key.get("card_type") == card.get("type")
+        )
         and (style is None or (key.get("card_style") or CLASSIC_STYLE) == style)
     ]
     if not styles:
@@ -1293,8 +1501,14 @@ async def _publish_design(home, arguments):
             raise ToolError("Give entity_id (the entity the card shows), or config")
         card_type = _optional_text(arguments, "card_type").strip() or "tile"
         card = {"type": card_type, "entity": _entity_id(arguments)}
+    # The card style: card_style when given, else the one the wrapper it was handed names (a
+    # config find_designs or publish_design gave), classic when neither does.
+    style = _optional_text(arguments, "card_style").strip()
     if card.get("type") == "custom:remote-compose-card":
+        if not style and isinstance(card.get("card_style"), str):
+            style = card["card_style"].strip()
         card = dict(card.get("card") or {})
+    style = style or CLASSIC_STYLE
     if card.get("type") not in DESIGN_CARD_TYPES:
         raise ToolError(f"card_type must be one a design wraps: {', '.join(DESIGN_CARD_TYPES)}")
     entity_ids = _card_entities(card)
@@ -1306,7 +1520,6 @@ async def _publish_design(home, arguments):
         if entity is None:
             raise ToolError(f"No entity {entity_id}; use find_entities")
         states[entity_id] = {"state": entity["state"], "attributes": entity["attributes"]}
-    style = _optional_text(arguments, "card_style").strip() or "classic"
     if getattr(home, "publish_design", None) is None:
         raise ToolError("This Home Assistant has no Card Designs add-on to publish designs to")
     mine = await _own_designs(home)

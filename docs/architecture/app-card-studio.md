@@ -256,6 +256,44 @@ reaches only the design server's app API (`design_route.APP_PATHS`), never UI Bu
 The tool is therefore admin-only, as the panel is, and checks that before asking the
 Supervisor.
 
+#### What a published key fits
+
+The integration only offers a ready config for a design (`find_designs`'s `your_designs`,
+`submit_draft`'s fit warnings) when one of its published keys would draw that card in the app.
+`mcp.card_design_properties` mirrors the shape the app keys a wrapped card by when the card picks
+a design by id (`CardDesignTemplates.selectedDesignKeyFor`). That shape is the card's own
+converter's `framedDesignProperties`, or a plain `tile` of its one entity when that converter
+can't key the card, as with a button on a cover. `mcp.published_key_fits` then applies
+`DesignKey.accepts`. The card type and card style have to match. The key and the card must have
+**exactly the same property names**: a property the card has that the key lacks fails, and so
+does one the key has that the card lacks. Each value must be equal, or published as `*`.
+
+| Card | Config keys allowed | Domains | Properties, and where each comes from |
+| --- | --- | --- | --- |
+| tile | type, entity, name, icon, color | light, switch, sensor, binary_sensor, cover, alarm_control_panel, person, device_tracker, update, sun, event, button | entity properties (below); `color`: config `color` trimmed, when non-empty and without `;`; `unit`: attribute `unit_of_measurement`, only for a `sensor.` whose reading draws a meter (device class temperature, humidity, moisture, battery, power or illuminance, or else a unit of °C, °F, W, kW, lx or %; never device class energy) |
+| entity | type, entity, name, icon | light, switch, sensor, binary_sensor | entity properties |
+| button | type, entity, name, icon, show_name | light, switch, sensor, binary_sensor | entity properties; `show_name`: `0` when config `show_name` is false, else `1` |
+| gauge | type, entity, name, unit, min, max, severity (green, yellow, red only), needle | any | `domain`: the entity's domain; `has_unit`: `1` when config `unit` or attribute `unit_of_measurement` is set, else `0` |
+
+The entity properties come from `EntityDesign.entity`:
+
+- `domain`: the entity id's domain.
+- `device_class`: the `device_class` attribute, for sensor, binary_sensor, cover, event and button
+  only, and only when it is set.
+- For light, switch, sensor and binary_sensor: `icon`, the `icon` attribute trimmed and
+  lowercased, and `card_icon`, config `icon` trimmed.
+- For every other domain: `state_icon`, the glyph the tile draws now.
+
+Every card's properties go through `framedDesignProperties`, which works on the config without
+its layout keys (`grid_options`, `layout_options`, `view_layout`). It also adds `unavailable=1`
+when the card's entity is unavailable or unknown. An absent value leaves its property out, and a
+card whose entity isn't in the home has no key at all.
+
+`state_icon` is the one property the integration can't compute, because it needs the app's icon
+tables (`HaIconMap.resolveName`). `mcp.UNCHECKABLE_PROPERTIES` lists it: its name is checked, but
+any value passes, and `publish_design`'s resolve, which keys the card on the design server, has
+the final word. If a converter gains a property, add it to the mirror, or list it there.
+
 **Hosted designs (not yet).** A design on hosted UI Builder (ui.coo.ee) is refused with a
 pointer to Card Studio. Publishing one needs the person's GitHub identity on ha.coo.ee,
 which the integration doesn't hold. That would plug in beside the add-on path, in

@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 import unittest
 
-from mcp_test import FakeHome, call, mcp
+from mcp_test import FakeHome, call, entity as ha_entity, mcp
 
 spec = importlib.util.spec_from_file_location(
     'terrazzo_addon_designs',
@@ -18,7 +18,7 @@ addon_designs = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(addon_designs)
 
 TILE_KEY = {'cardType': 'tile', 'variant': 'default', 'surface': 'mobile-app', 'rcApiLevel': 7,
-            'shape': 'domain=cover', 'theme': 'baked:Terrazzo:light', 'schema': 1}
+            'shape': 'device_class=garage;domain=cover;state_icon=garage', 'theme': 'baked:Terrazzo:light', 'schema': 1}
 
 
 class FakeAddon:
@@ -134,6 +134,20 @@ class PublishDesignTest(unittest.TestCase):
         classic = call(AddonHome(FakeAddon()), 'publish_design', {'design': 'user:door-1', 'entity_id': 'cover.garage_door'})
         self.assertNotIn('card_style', classic['structuredContent']['config'])
 
+    def test_publishes_in_the_card_style_of_the_config_it_is_given(self):
+        addon = FakeAddon()
+        config = {'type': 'custom:remote-compose-card', 'design_id': 'user:door-1', 'card_style': 'braun',
+                  'card': {'type': 'tile', 'entity': 'cover.garage_door'}}
+        out = call(AddonHome(addon), 'publish_design', {'design': 'door-1', 'config': config})['structuredContent']
+        self.assertEqual(out['card_style'], 'braun')
+        self.assertEqual(out['config']['card_style'], 'braun')
+        resolve = [r for r in addon.requests if r[1] == 'api/cards/resolve'][-1]
+        self.assertEqual(resolve[2]['cardStyle'], 'braun')
+        # An explicit card_style still wins.
+        out = call(AddonHome(addon), 'publish_design', {'design': 'door-1', 'config': config, 'card_style': 'classic'})['structuredContent']
+        self.assertEqual(out['card_style'], 'classic')
+        self.assertNotIn('card_style', out['config'])
+
     def test_takes_the_card_as_a_config_and_a_url_from_the_addon(self):
         addon = FakeAddon()
         config = {'type': 'custom:remote-compose-card', 'design_id': 'user:door-1',
@@ -230,7 +244,8 @@ class OwnDesignsTest(unittest.TestCase):
         # Made in UI Builder directly: the studio entry has no cardType; its publish says gauge.
         addon = FakeAddon()
         addon.studio = [{'designId': 'gauge-3', 'login': 'yuri', 'createdAtEpochMs': 3}]
-        addon.published = [{'entry': {'key': {**TILE_KEY, 'cardType': 'gauge', 'variant': 'mine-x'},
+        addon.published = [{'entry': {'key': {**TILE_KEY, 'cardType': 'gauge', 'shape': 'domain=cover;has_unit=*',
+                                              'variant': 'mine-x'},
                                       'designId': 'user:gauge-3'}, 'sourceDesignId': 'gauge-3'}]
         result = call(AddonHome(addon), 'find_designs', {'entity_id': 'cover.garage_door'})['structuredContent']
         mine = result['your_designs'][0]
@@ -253,12 +268,11 @@ class OwnDesignsTest(unittest.TestCase):
         self.assertTrue(mine['draws_for_this_card'])
         self.assertEqual(mine['config']['card'], {'type': 'tile', 'entity': 'cover.garage_door'})
         # Its shape's device_class is checked too, and a published "any" matches every value.
-        self.assertFalse(mcp.published_key_fits({'card_type': 'tile', 'shape': 'device_class=gate;domain=cover'},
-                                                'tile', {'entity_id': 'cover.garage_door', 'attributes': {'device_class': 'garage'}}))
-        self.assertTrue(mcp.published_key_fits({'card_type': 'tile', 'shape': 'device_class=*;domain=cover'},
-                                               'tile', {'entity_id': 'cover.garage_door', 'attributes': {'device_class': 'garage'}}))
-        self.assertFalse(mcp.published_key_fits({'card_type': 'button', 'shape': 'domain=cover'},
-                                                'tile', {'entity_id': 'cover.garage_door', 'attributes': {}}))
+        door = {'entity_id': 'cover.garage_door', 'state': 'closed', 'attributes': {'device_class': 'garage'}}
+        tile = {'type': 'tile', 'entity': 'cover.garage_door'}
+        self.assertFalse(mcp.published_key_fits({'card_type': 'tile', 'shape': 'device_class=gate;domain=cover;state_icon=*'}, tile, door))
+        self.assertTrue(mcp.published_key_fits({'card_type': 'tile', 'shape': 'device_class=*;domain=cover;state_icon=*'}, tile, door))
+        self.assertFalse(mcp.published_key_fits({'card_type': 'button', 'shape': 'device_class=garage;domain=cover;state_icon=*'}, tile, door))
 
     def test_own_designs_are_listed_when_the_public_library_cant_be_reached(self):
         home = AddonHome(FakeAddon())
@@ -340,10 +354,10 @@ class PublishedStyleTest(unittest.TestCase):
     offered only for a card a published key fits."""
 
     BRAUN_ONLY = {'designs': [
-        {**keyed('tile', 'style:braun:light', 'domain=cover'), 'designId': 'user:door-shared', 'title': 'Shared door'},
-        {**keyed('tile', 'style:braun:dark', 'domain=cover'), 'designId': 'user:door-shared'},
-        {**keyed('tile', 'baked:Material3:light', 'domain=cover'), 'designId': 'user:both'},
-        {**keyed('tile', 'style:braun:light', 'domain=cover'), 'designId': 'user:both'},
+        {**keyed('tile', 'style:braun:light', 'device_class=garage;domain=cover;state_icon=garage'), 'designId': 'user:door-shared', 'title': 'Shared door'},
+        {**keyed('tile', 'style:braun:dark', 'device_class=garage;domain=cover;state_icon=garage'), 'designId': 'user:door-shared'},
+        {**keyed('tile', 'baked:Material3:light', 'device_class=garage;domain=cover;state_icon=garage'), 'designId': 'user:both'},
+        {**keyed('tile', 'style:braun:light', 'device_class=garage;domain=cover;state_icon=garage'), 'designId': 'user:both'},
         # A Wear widget key says nothing about the phone card.
         {**keyed('tile', 'baked:Material3:light', 'domain=light'), 'designId': 'user:door-shared',
          'key': {'cardType': 'tile', 'surface': 'wear-widget', 'theme': 'baked:Material3:light', 'shape': 'domain=light'}},
@@ -363,7 +377,7 @@ class PublishedStyleTest(unittest.TestCase):
         self.assertEqual(published['user:door-shared']['card_type'], 'tile')
         self.assertEqual(published['user:door-shared']['title'], 'Shared door')
         self.assertEqual(published['user:door-shared']['keys'],
-                         [{'card_type': 'tile', 'card_style': 'braun', 'shape': 'domain=cover'}])
+                         [{'card_type': 'tile', 'card_style': 'braun', 'shape': 'device_class=garage;domain=cover;state_icon=garage'}])
 
     def test_a_shared_design_looked_up_by_url_carries_its_style_and_prefers_classic(self):
         home = self.home()
@@ -429,6 +443,98 @@ class PublishedStyleTest(unittest.TestCase):
 
     def test_the_card_guide_says_to_keep_card_style(self):
         self.assertTrue(any('card_style' in rule for rule in mcp.CARD_GUIDE['remote_compose']))
+
+
+def state(entity_id, value='on', **attributes):
+    return {'entity_id': entity_id, 'state': value, 'attributes': attributes}
+
+
+class CardDesignPropertiesTest(unittest.TestCase):
+    """`mcp.card_design_properties` mirrors each wrapped converter's `designProperties()`
+    (rc-converter: TileCardConverter, ButtonCardConverter, EntityCardConverter,
+    GaugeCardConverter, through EntityDesign and framedDesignProperties), and
+    `selectedDesignKeyFor`'s tile fallback for a card with no shape of its own."""
+
+    U = 'unchecked'
+    CASES = [
+        # (name, card, entity, expected card type and properties, or None: no design draws it)
+        ('tile light', {'type': 'tile', 'entity': 'light.a'}, state('light.a'), ('tile', {'domain': 'light'})),
+        ('tile icons', {'type': 'tile', 'entity': 'light.a', 'icon': ' mdi:lamp '},
+         state('light.a', icon=' MDI:Bulb '), ('tile', {'domain': 'light', 'icon': 'mdi:bulb', 'card_icon': 'mdi:lamp'})),
+        ('tile colour', {'type': 'tile', 'entity': 'light.a', 'color': ' red '}, state('light.a'),
+         ('tile', {'domain': 'light', 'color': 'red'})),
+        ('tile meter by class', {'type': 'tile', 'entity': 'sensor.t'},
+         state('sensor.t', '21', device_class='temperature', unit_of_measurement='°C'),
+         ('tile', {'domain': 'sensor', 'device_class': 'temperature', 'unit': '°C'})),
+        ('tile meter by unit', {'type': 'tile', 'entity': 'sensor.p'}, state('sensor.p', '5', unit_of_measurement='%'),
+         ('tile', {'domain': 'sensor', 'unit': '%'})),
+        ('tile energy has no meter', {'type': 'tile', 'entity': 'sensor.e'},
+         state('sensor.e', '5', device_class='energy', unit_of_measurement='kWh'),
+         ('tile', {'domain': 'sensor', 'device_class': 'energy'})),
+        ('tile generic reading', {'type': 'tile', 'entity': 'sensor.c'}, state('sensor.c', '400', unit_of_measurement='ppm'),
+         ('tile', {'domain': 'sensor'})),
+        ('tile cover glyph', {'type': 'tile', 'entity': 'cover.g'}, state('cover.g', 'closed', device_class='garage'),
+         ('tile', {'domain': 'cover', 'device_class': 'garage', 'state_icon': U})),
+        ('tile unavailable', {'type': 'tile', 'entity': 'light.a'}, state('light.a', 'unavailable'),
+         ('tile', {'domain': 'light', 'unavailable': '1'})),
+        ('tile layout keys', {'type': 'tile', 'entity': 'light.a', 'grid_options': {'columns': 6}}, state('light.a'),
+         ('tile', {'domain': 'light'})),
+        ('tile features: the plain tile', {'type': 'tile', 'entity': 'light.a', 'features': [{'type': 'toggle'}]},
+         state('light.a'), ('tile', {'domain': 'light'})),
+        ('tile climate', {'type': 'tile', 'entity': 'climate.a'}, state('climate.a', 'heat'), None),
+        ('button', {'type': 'button', 'entity': 'switch.a'}, state('switch.a'), ('button', {'domain': 'switch', 'show_name': '1'})),
+        ('button no name', {'type': 'button', 'entity': 'switch.a', 'show_name': False}, state('switch.a'),
+         ('button', {'domain': 'switch', 'show_name': '0'})),
+        ('button cover: the tile', {'type': 'button', 'entity': 'cover.g'}, state('cover.g', 'open'),
+         ('tile', {'domain': 'cover', 'state_icon': U})),
+        ('entity', {'type': 'entity', 'entity': 'binary_sensor.d'}, state('binary_sensor.d', 'off', device_class='door'),
+         ('entity', {'domain': 'binary_sensor', 'device_class': 'door'})),
+        ('entity light has no device_class', {'type': 'entity', 'entity': 'light.a'}, state('light.a', device_class='x'),
+         ('entity', {'domain': 'light'})),
+        ('gauge unit', {'type': 'gauge', 'entity': 'sensor.t', 'min': 0, 'max': 40, 'severity': {'green': 10}},
+         state('sensor.t', '21', unit_of_measurement='°C'), ('gauge', {'domain': 'sensor', 'has_unit': '1'})),
+        ('gauge no unit', {'type': 'gauge', 'entity': 'input_number.n'}, state('input_number.n', '3'),
+         ('gauge', {'domain': 'input_number', 'has_unit': '0'})),
+        ('gauge card unit', {'type': 'gauge', 'entity': 'input_number.n', 'unit': 'x'}, state('input_number.n', '3'),
+         ('gauge', {'domain': 'input_number', 'has_unit': '1'})),
+        ('gauge unknown severity: no tile for its domain', {'type': 'gauge', 'entity': 'input_number.n', 'severity': {'blue': 1}},
+         state('input_number.n', '3'), None),
+        ('no entity state', {'type': 'tile', 'entity': 'light.gone'}, None, None),
+    ]
+
+    def test_each_converter_property(self):
+        for name, card, entity, expected in self.CASES:
+            found = mcp.card_design_properties(card, entity)
+            if found is not None:
+                found = (found[0], {k: (self.U if v is mcp.UNCHECKED else v) for k, v in found[1].items()})
+            self.assertEqual(found, expected, name)
+
+    def test_accepts_needs_the_same_names_and_equal_or_any_values(self):
+        sensor = state('sensor.t', '70', device_class='temperature', unit_of_measurement='°F')
+        celsius = {'card_type': 'tile', 'shape': 'device_class=temperature;domain=sensor;unit=°C'}
+        any_unit = {'card_type': 'tile', 'shape': 'device_class=temperature;domain=sensor;unit=*'}
+        no_unit = {'card_type': 'tile', 'shape': 'device_class=temperature;domain=sensor'}
+        extra = {'card_type': 'tile', 'shape': 'color=red;device_class=temperature;domain=sensor;unit=°F'}
+        card = {'type': 'tile', 'entity': 'sensor.t'}
+        self.assertFalse(mcp.published_key_fits(celsius, card, sensor))   # A °C design on a °F sensor.
+        self.assertTrue(mcp.published_key_fits(any_unit, card, sensor))
+        self.assertFalse(mcp.published_key_fits(no_unit, card, sensor))   # The card has unit, the key doesn't.
+        self.assertFalse(mcp.published_key_fits(extra, card, sensor))     # The key has color, the card doesn't.
+        # A glyph this home can't work out is left to publish_design's resolve.
+        door = state('cover.g', 'closed', device_class='garage')
+        self.assertTrue(mcp.published_key_fits(
+            {'card_type': 'tile', 'shape': 'device_class=garage;domain=cover;state_icon=garage'}, {'type': 'tile', 'entity': 'cover.g'}, door))
+        self.assertIn('state_icon', mcp.UNCHECKABLE_PROPERTIES)
+
+    def test_a_meter_design_is_not_offered_for_a_sensor_in_another_unit(self):
+        addon = FakeAddon()
+        addon.published = [{'entry': {'key': {**TILE_KEY, 'shape': 'device_class=temperature;domain=sensor;unit=°C',
+                                              'variant': 'mine-x'}, 'designId': 'user:door-1'}, 'sourceDesignId': 'door-1'}]
+        home = AddonHome(addon)
+        home.entities.append(ha_entity('sensor.outside', 'Outside', '70', device_class='temperature', unit_of_measurement='°F'))
+        mine = call(home, 'find_designs', {'entity_id': 'sensor.outside'})['structuredContent']['your_designs']
+        door = next(d for d in mine if d['design_id'] == 'user:door-1')
+        self.assertFalse(door['draws_for_this_card'])
 
 
 if __name__ == '__main__':
