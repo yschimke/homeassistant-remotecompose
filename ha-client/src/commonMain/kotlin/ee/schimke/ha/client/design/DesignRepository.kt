@@ -377,6 +377,7 @@ class DesignRepository(
         val response =
           client.post("$baseUrl/generate") {
             config.userAgent?.let { header(HttpHeaders.UserAgent, it.header) }
+            bearer()
             contentType(ContentType.Application.Json)
             setBody(json.encodeToString(DesignKey.serializer(), key))
           }
@@ -390,6 +391,7 @@ class DesignRepository(
         val response =
           client.get("$baseUrl/${DesignManifest.blobPath(design.sha256)}") {
             config.userAgent?.let { header(HttpHeaders.UserAgent, it.header) }
+            bearer()
           }
         if (response.status.isSuccess()) response.bodyAsBytes() else null
       }
