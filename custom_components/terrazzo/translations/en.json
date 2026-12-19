@@ -18,11 +18,39 @@
           "sidebar_dashboards": "Used when Top-level sidebar dashboards is set to \"Selected dashboards\".",
           "default_dashboard": "Optionally make one of the promoted Terrazzo dashboards Home Assistant's system default panel."
         }
+      },
+      "designs": {
+        "title": "Card designs",
+        "description": "Terrazzo's cards are drawn from card designs. By default they come from ha.coo.ee, and nothing about your home is sent there.\n\nThe **Terrazzo Card Designs** add-on keeps them on this Home Assistant instead, and adds UI Builder for making your own. It installs from this project's add-on repository and runs on this machine.",
+        "menu_options": {
+          "install_addon": "Install the Card Designs add-on",
+          "assistants": "Not now: use ha.coo.ee's designs"
+        }
+      },
+      "addon_failed": {
+        "title": "The add-on didn't install",
+        "description": "Terrazzo couldn't install the Card Designs add-on: {error}.\n\nTerrazzo works without it, using ha.coo.ee's designs. To try again later, choose **Reconfigure** on the Terrazzo integration, or add {repository} under Settings → Add-ons → Add-on store → Repositories and install **Terrazzo Card Designs** yourself."
+      },
+      "assistants": {
+        "title": "AI assistants",
+        "description": "Your AI assistants can build and edit dashboards with Terrazzo. {agents}\n\n{mcp}",
+        "data": {
+          "assistants": "Assistants that may edit dashboards",
+          "agent": "Assistant for the dashboard chat"
+        },
+        "data_description": {
+          "assistants": "Turns on the \"{api}\" AI tool in each one's own settings, keeping its other tools. Each assistant acts as the person talking to it, with their permissions, and a draft is only applied when someone applies it.",
+          "agent": "Answers the chat in the Terrazzo panel and apps. It gets the tools too. Leave empty for no chat."
+        }
       }
     },
     "abort": {
       "single_instance_allowed": "Terrazzo is already set up. Use Configure to change it.",
-      "already_configured": "Terrazzo is already set up."
+      "already_configured": "Terrazzo is already set up.",
+      "reconfigure_successful": "Terrazzo's designs and assistants are set up."
+    },
+    "progress": {
+      "install_addon": "Installing the Terrazzo Card Designs add-on. Home Assistant downloads it first, which can take a few minutes."
     }
   },
   "options": {

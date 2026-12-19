@@ -19,7 +19,7 @@ from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from . import addon_designs
+from . import addon_designs, onboarding
 from .const import DOMAIN
 from .design_route import (
     ADDON_PORT,
@@ -40,6 +40,8 @@ _LOGGER = logging.getLogger(__name__)
 # How long a found add-on is trusted before the Supervisor is asked again.
 FOUND_FOR = 300
 SUPERVISOR_TIMEOUT = ClientTimeout(total=10)
+# Installing pulls the add-on's image, which takes minutes on a slow connection or a Raspberry Pi.
+INSTALL_TIMEOUT = ClientTimeout(total=900)
 DESIGN_TIMEOUT = ClientTimeout(total=60)
 # How long a one-time link to the add-on's pages stays good.
 LINK_FOR = 60
@@ -64,20 +66,81 @@ async def async_find(hass, fresh=False):
     return info
 
 
+def can_install(hass):
+    """Whether this Home Assistant runs under a Supervisor, which can install the add-on."""
+    return _has_supervisor()
+
+
+class SupervisorError(ClientError):
+    """The Supervisor refused a call; the message is its own reason."""
+
+
+class InstallFailed(Exception):
+    """Installing or starting the Card Designs add-on failed; the message says where."""
+
+
+async def async_install(hass):
+    """Adds the add-on repository to the Supervisor's store if it lacks it, then installs and
+    starts the Card Designs add-on, as Home Assistant's own Z-Wave JS and Matter setups install
+    theirs. Returns the add-on's info once started; raises InstallFailed."""
+    if not _has_supervisor():
+        raise InstallFailed("this Home Assistant has no Supervisor, so it can't run add-ons")
+    step = "reading the add-on store"
+    try:
+        if onboarding.needs_repository(await _supervisor(hass, "GET", "/store/repositories")):
+            step = "adding the add-on repository"
+            await _supervisor(
+                hass,
+                "POST",
+                "/store/repositories",
+                {"repository": onboarding.ADDON_REPOSITORY},
+                timeout=INSTALL_TIMEOUT,  # The Supervisor clones and checks it before answering.
+            )
+            await _supervisor(hass, "POST", "/store/reload", timeout=INSTALL_TIMEOUT)
+        step = "finding the Card Designs add-on"
+        listed = await _supervisor(hass, "GET", "/store/addons")
+        addon = find_addon(listed["addons"] if isinstance(listed, dict) else listed)
+        if addon is None:
+            raise InstallFailed("the add-on store doesn't list the Card Designs add-on")
+        if addon.get("installed"):
+            # The store doesn't say whether it runs; its own info does.
+            addon = {**addon, **await _supervisor(hass, "GET", f"/addons/{addon['slug']}/info")}
+        for action in onboarding.install_steps(addon):
+            if action == "install":
+                step = "installing the Card Designs add-on"
+                await _supervisor(
+                    hass, "POST", f"/store/addons/{addon['slug']}/install", timeout=INSTALL_TIMEOUT
+                )
+            else:
+                step = "starting the Card Designs add-on"
+                await _supervisor(hass, "POST", f"/addons/{addon['slug']}/start", timeout=INSTALL_TIMEOUT)
+    except (ClientError, TimeoutError, KeyError, ValueError) as failure:
+        raise InstallFailed(f"{step}: {failure}") from failure
+    info = await async_find(hass, fresh=True)
+    if info is None:
+        raise InstallFailed("the Supervisor doesn't report the add-on after installing it")
+    return info
+
+
 def _has_supervisor():
     return bool(os.environ.get("SUPERVISOR") and os.environ.get("SUPERVISOR_TOKEN"))
 
 
-async def _supervisor(hass, method, path, body=None):
+async def _supervisor(hass, method, path, body=None, timeout=SUPERVISOR_TIMEOUT):
     """The `data` of the Supervisor's answer to [method] [path], as Core asks it."""
     async with async_get_clientsession(hass).request(
         method,
         f"http://{os.environ['SUPERVISOR']}{path}",
         json=body,
         headers={"Authorization": f"Bearer {os.environ['SUPERVISOR_TOKEN']}"},
-        timeout=SUPERVISOR_TIMEOUT,
+        timeout=timeout,
     ) as response:
-        response.raise_for_status()
+        if response.status >= 400:
+            try:
+                message = (await response.json()).get("message")
+            except (ClientError, ValueError, AttributeError):
+                message = None
+            raise SupervisorError(message or f"the Supervisor answered {response.status}")
         return (await response.json())["data"]
 
 
