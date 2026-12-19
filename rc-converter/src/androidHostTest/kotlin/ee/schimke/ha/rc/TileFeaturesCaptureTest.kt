@@ -81,9 +81,37 @@ class TileFeaturesCaptureTest {
   private val kitchen = climate("climate.kids_room", "Kitchen", "heating", 21.8, 22.0)
   private val upstairs = climate("climate.upstairs", "Upstairs", "idle", 22.8, 22.7)
   private val status = EntityState("sensor.status", "Online")
+  private val garage =
+    EntityState(
+      "cover.garage_door",
+      "closed",
+      JsonObject(
+        mapOf(
+          "friendly_name" to JsonPrimitive("Garage Door"),
+          "device_class" to JsonPrimitive("garage"),
+          "current_position" to JsonPrimitive(0),
+          "supported_features" to JsonPrimitive(15),
+        ),
+      ),
+    )
 
   private val snapshot =
-    HaSnapshot(states = listOf(kitchen, upstairs, status).associateBy { it.entityId })
+    HaSnapshot(states = listOf(kitchen, upstairs, status, garage).associateBy { it.entityId })
+
+  /** A garage door tile with HA's open/stop/close buttons beside its name. */
+  private val garageTile =
+    CardConfig(
+      type = "tile",
+      raw =
+        buildJsonObject {
+          put("type", "tile")
+          put("entity", "cover.garage_door")
+          put("name", "Garage Door")
+          put("icon", "mdi:garage")
+          put("features_position", "inline")
+          putJsonArray("features") { addJsonObject { put("type", "cover-open-close") } }
+        },
+    )
 
   private fun climateTile(entity: String, name: String, position: String? = null) =
     CardConfig(
@@ -158,6 +186,26 @@ class TileFeaturesCaptureTest {
     }
   }
 
+  /**
+   * `cover-open-close`: the three commands reach the document, labelled with the tile, and which
+   * can be tapped is bound to the cover's live values rather than baked.
+   */
+  @Test
+  fun theCoverTileBindsItsOpenStopAndCloseButtons() {
+    val text = documentText(garageTile)
+    for (label in listOf("Garage Door, Open", "Garage Door, Stop", "Garage Door, Close")) {
+      assertTrue(label in text, "spoken label \"$label\"")
+    }
+    for (name in
+      listOf(
+        "cover.garage_door.state_int",
+        "cover.garage_door.current_position",
+        "cover.garage_door.supported_features",
+      )) {
+      assertTrue(name in text, "live binding $name")
+    }
+  }
+
   @Test fun rendersClimateTilesLight() = renderAll(dark = false)
 
   @Test fun rendersClimateTilesDark() = renderAll(dark = true)
@@ -171,6 +219,7 @@ class TileFeaturesCaptureTest {
         "kitchen-inline-$suffix" to
           climateTile("climate.kids_room", "Kitchen", position = "inline"),
         "status-blue-$suffix" to colouredTile,
+        "garage-inline-$suffix" to garageTile,
       )
     val theme = haThemeFor(ThemeStyle.TerrazzoHome, dark)
     compose.setContent {

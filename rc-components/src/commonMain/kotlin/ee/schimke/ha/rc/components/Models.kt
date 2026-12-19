@@ -138,7 +138,29 @@ sealed interface HaTileFeature {
    * [RemoteHaSlider], sending [HaSliderSpec.action] on release.
    */
   data class Slider(val spec: HaSliderSpec) : HaTileFeature
+
+  /**
+   * Command buttons (HA `cover-open-close`): one segment per command on the feature track, none
+   * selected. Whether each is drawn ([HaTileCommand.shown]) and can be tapped
+   * ([HaTileCommand.enabled]) is worked out in the document from the entity's live bindings, so the
+   * tile never re-encodes for them (live-card-updates.md, path 1).
+   */
+  data class Commands(val commands: List<HaTileCommand>) : HaTileFeature
 }
+
+/**
+ * One button of a [HaTileFeature.Commands]. [action] is the write it sends; [enabledNow] is
+ * [enabled] for the state the document was captured in, which a host that can't evaluate [enabled]
+ * (a widget) goes by.
+ */
+data class HaTileCommand(
+  val label: String,
+  val icon: ImageVector,
+  val action: HaAction,
+  val shown: RemoteBoolean,
+  val enabled: RemoteBoolean,
+  val enabledNow: Boolean,
+)
 
 /** One option of a [HaTileFeature.ModeSelect]. */
 data class HaTileModeOption(

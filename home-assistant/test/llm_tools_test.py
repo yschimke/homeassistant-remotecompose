@@ -1,6 +1,7 @@
 """The dashboard tools as a Home Assistant LLM API (llm_tools.py), without Home Assistant: which
 tools, their schemas, and how a call runs; installed-llm-api.test.mjs plays them in a real one."""
 import asyncio
+import json
 import importlib.util
 from pathlib import Path
 import unittest
@@ -45,7 +46,8 @@ class LlmToolsTest(unittest.TestCase):
         names = [spec['name'] for spec in llm_tools.tool_specs()]
         self.assertEqual(len(names), len(set(names)))
         self.assertTrue(set(names) - {'home_overview'} <= mcp.TOOL_NAMES)
-        for name in ('start_edit_session', 'submit_draft', 'find_designs', 'get_card_guide', 'home_overview'):
+        for name in ('start_edit_session', 'submit_draft', 'find_designs', 'get_card_guide', 'home_overview',
+                     'get_draft_render', 'send_message'):
             self.assertIn(name, names)
         for name in ('turn_on', 'turn_off', 'toggle', 'await_feedback', 'await_request'):
             self.assertNotIn(name, names)
@@ -68,6 +70,15 @@ class LlmToolsTest(unittest.TestCase):
         designs = run('find_designs', {'entity_id': 'cover.garage_door'})['designs']
         self.assertEqual(designs[0]['config']['design_id'], 'pack:garage-door-controls-skeuomorphic')
         self.assertIn('remote_compose', run('get_card_guide'))
+
+    def test_a_draft_render_reaches_the_llm_api_as_json_without_image_bytes(self):
+        rendered = {'draft_id': 'd1', 'drawn_by': 'app', mcp.IMAGE: [b'\x89PNG1', b'\x89PNG2']}
+        result = llm_tools.text_only(rendered)
+        self.assertNotIn(mcp.IMAGE, result)
+        self.assertEqual(result['images'], 2)
+        self.assertEqual(result['draft_id'], 'd1')
+        json.dumps(result)  # Home Assistant's MCP Server encodes the result as JSON text.
+        self.assertEqual(llm_tools.text_only({'status': 'none'}), {'status': 'none'})
 
     def test_refusals_and_unoffered_tools_are_errors_for_the_model(self):
         self.assertIn('error', run('get_entity_state', {'entity_id': 'light.nope'}))
@@ -92,7 +103,7 @@ class LlmToolsTest(unittest.TestCase):
     def test_a_read_only_mcp_server_keeps_the_reading_tools(self):
         # Home Assistant's MCP Server, set to read only, serves only tools marked read only.
         read_only = {spec['name'] for spec in llm_tools.tool_specs() if llm_tools.annotations(spec)['read_only']}
-        self.assertEqual({'start_edit_session', 'submit_draft'}, {s['name'] for s in llm_tools.tool_specs()} - read_only)
+        self.assertEqual({'start_edit_session', 'submit_draft', 'send_message'}, {s['name'] for s in llm_tools.tool_specs()} - read_only)
         self.assertIn('home_overview', read_only)
         for spec in llm_tools.tool_specs():
             hints = llm_tools.annotations(spec)
