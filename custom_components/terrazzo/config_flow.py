@@ -37,6 +37,7 @@ from .const import (
     DEFAULT_TITLE,
     DOMAIN,
     MCP_OFF,
+    MCP_URL,
     TOP_LEVEL_HIDDEN,
     TOP_LEVEL_OFF,
     TOP_LEVEL_SELECTED,
@@ -160,8 +161,6 @@ def _schema(hass, options, mcp_users=None):
     return vol.Schema(fields)
 
 
-# Home Assistant's MCP Server serves each LLM API on its own URL, which ignores the main URL's settings.
-HA_MCP_PATH = f"/api/mcp/{API_ID}"
 LLM_HASS_API = "llm_hass_api"
 
 
@@ -211,22 +210,19 @@ def _set_tools(hass, agent, on):
 
 
 def _mcp_hint(hass):
-    """Where an AI app outside Home Assistant connects, for the assistants step's description."""
+    """Where an AI app outside Home Assistant connects (Terrazzo's own MCP server, MCP_URL), for
+    the assistants step's description."""
     try:
         base = get_url(hass, prefer_external=True, allow_internal=True)
     except NoURLAvailableError:
         base = "https://YOUR-HOME-ASSISTANT"
-    if not hass.config_entries.async_entries("mcp_server"):
-        return (
-            "To use Claude, ChatGPT or another AI app outside Home Assistant too, add the "
-            "**Model Context Protocol Server** integration, then open this step again "
-            "(Reconfigure) for the address to give it."
-        )
-    url = f"{base}{HA_MCP_PATH}"
+    url = f"{base}{MCP_URL}"
     return (
-        f"AI apps outside Home Assistant connect to **{url}** (Model Context Protocol). "
-        f"For Claude Code: `claude mcp add --transport http terrazzo {url}`. Claude and ChatGPT "
-        "take the same address as a custom connector, and sign in to Home Assistant."
+        f"AI apps outside Home Assistant (Claude, ChatGPT, Claude Code, …) connect to **{url}** "
+        "as the user chosen below, with that user's permissions. Claude and ChatGPT take it as a "
+        "custom connector and sign in to Home Assistant; for Claude Code: "
+        f"`claude mcp add --transport http terrazzo {url} --header \"Authorization: Bearer "
+        "<that user's long-lived token>\"`."
     )
 
 
@@ -320,6 +316,7 @@ class TerrazzoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 if on != agent.tools_on:
                     _set_tools(self.hass, agent, on)
             self._options[CONF_AGENT] = edit_agent
+            self._options[CONF_MCP_USER] = user_input.get(CONF_MCP_USER) or MCP_OFF
             return self._finish()
 
         fields = {}
@@ -338,6 +335,13 @@ class TerrazzoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             current = agents[0].entity_id
         fields[vol.Optional(CONF_AGENT, description={"suggested_value": current} if current else None)] = (
             ConversationAgentSelector()
+        )
+        mcp_users = await _mcp_user_options(self.hass)
+        mcp_user = self._options.get(CONF_MCP_USER) or MCP_OFF
+        if mcp_user not in {option["value"] for option in mcp_users}:
+            mcp_user = MCP_OFF  # The chosen user was deleted or deactivated.
+        fields[vol.Required(CONF_MCP_USER, default=mcp_user)] = SelectSelector(
+            SelectSelectorConfig(options=mcp_users, mode=SelectSelectorMode.DROPDOWN)
         )
         return self.async_show_form(
             step_id="assistants",

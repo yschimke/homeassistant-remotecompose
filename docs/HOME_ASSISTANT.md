@@ -98,9 +98,9 @@ Setup then walks through two more steps:
 - **AI assistants**: tick the AI agents (Anthropic, OpenAI, Google Gemini, Ollama, …) that may
   edit dashboards, and pick the one that answers the dashboard chat. Terrazzo turns on the
   **Terrazzo dashboards** AI tool in each ticked agent's own settings and keeps its other tools;
-  unticking one turns it off again. With Home Assistant's **Model Context Protocol Server**
-  integration set up, the step also shows the address to give Claude, ChatGPT or Claude Code
-  (`…/api/mcp/terrazzo_dashboards`).
+  unticking one turns it off again. The same step sets the **MCP server user** for AI apps outside
+  Home Assistant and shows the address to give Claude, ChatGPT or Claude Code: Terrazzo's own
+  [MCP server](#mcp-server-for-ai-assistants), `…/api/terrazzo/mcp`.
 
 Choose **Reconfigure** on the Terrazzo integration to run these two steps again, for example after
 adding an AI integration.
