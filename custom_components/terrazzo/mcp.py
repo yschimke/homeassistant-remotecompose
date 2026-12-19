@@ -516,8 +516,15 @@ _SWITCH_SERVICES = {"turn_on": "turn_on", "turn_off": "turn_off", "toggle": "tog
 # The Home Assistant cards a design can wrap, and how many designs find_designs lists.
 # The card style a card draws in when its config names none (remote-compose-card.js).
 CLASSIC_STYLE = "classic"
-# The cards custom:remote-compose-card wraps (its setConfig refuses any other).
-DESIGN_CARD_TYPES = ("tile", "button", "entity", "gauge")
+# The cards custom:remote-compose-card wraps (its setConfig refuses any other). A thermostat draws
+# a thermostat design: a device pack's for every climate entity (`pack:thermostat-…`).
+DESIGN_CARD_TYPES = ("tile", "button", "entity", "gauge", "thermostat")
+# The cards publish_design publishes a person's own design for: the Card Designs add-on captures
+# these.
+PUBLISH_CARD_TYPES = ("tile", "button", "entity", "gauge")
+# The one domain a card type draws (Home Assistant's thermostat card takes a climate entity only):
+# a design wrapping it fits no other entity, whatever device it was made for.
+CARD_DOMAINS = {"thermostat": "climate"}
 DESIGN_LIMIT = 5
 # How many of the person's own add-on designs find_designs lists (`your_designs`).
 OWN_DESIGN_LIMIT = 10
@@ -643,7 +650,7 @@ def find_designs(index, entity=None, device=None, limit=DESIGN_LIMIT, query=None
     facts = dict(device or {})
     if entity:
         facts["deviceClass"] = (entity.get("attributes") or {}).get("device_class")
-    by_device, by_words = {}, {}
+    by_device, by_domain, by_words = {}, {}, {}
     for design in (index or {}).get("designs") or []:
         if not isinstance(design, dict):
             continue
@@ -651,12 +658,17 @@ def find_designs(index, entity=None, device=None, limit=DESIGN_LIMIT, query=None
         if not isinstance(design_id, str) or card_type not in DESIGN_CARD_TYPES:
             continue
         key = (design_id, card_type)
-        if entity and design.get("domain") in (None, domain) and design_matches(design.get("device"), facts):
+        own = entity is not None and CARD_DOMAINS.get(card_type) in (None, domain)
+        if own and design.get("domain") in (None, domain) and design_matches(design.get("device"), facts):
             by_device.setdefault(key, design)
+        elif own and not _set_fields(design.get("device")) and design.get("domain") == domain:
+            # A device pack for a whole domain (the thermostat's): made for every entity of it.
+            by_domain.setdefault(key, design)
         elif design_text_matches(design, query):
             by_words.setdefault(key, design)
     ranked = sorted(by_device.values(), key=lambda d: -design_rank(d.get("device"), facts))
-    ranked += [d for key, d in by_words.items() if key not in by_device]
+    ranked += list(by_domain.values())
+    ranked += [d for key, d in by_words.items() if key not in by_device and key not in by_domain]
     variants = {}
     for d in ranked:
         group, style = design_group(d)
@@ -673,6 +685,7 @@ def find_designs(index, entity=None, device=None, limit=DESIGN_LIMIT, query=None
         made_class = (d.get("device") or {}).get("deviceClass")
         fits = (
             entity_id is not None
+            and CARD_DOMAINS.get(d["cardType"]) in (None, domain)
             and d.get("domain") in (None, domain)
             and (not made_class or made_class == facts.get("deviceClass"))
         )
@@ -1005,6 +1018,7 @@ _CONFIG_KEYS = {
     "entity": {"type", "entity", "name", "icon"},
     "button": {"type", "entity", "name", "icon", "show_name"},
     "gauge": {"type", "entity", "name", "unit", "min", "max", "severity", "needle"},
+    "thermostat": {"type", "entity", "name"},
 }
 _SEVERITY_KEYS = {"green", "yellow", "red"}
 # HaMeasureKind.of: the device classes and units a sensor tile draws a meter glyph for.
@@ -1123,6 +1137,32 @@ def _gauge(card, entity):
     return {"domain": domain_of(entity_id), "has_unit": "1" if has_unit else "0"}
 
 
+def _number(value):
+    """`content?.toFloatOrNull()`: [value] as the app reads a number attribute, None when it isn't
+    one."""
+    text = _primitive(value)
+    if text is None:
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def _thermostat(card, entity):
+    """`ThermostatCardConverter`'s `DialCard.properties`: a climate entity's card keyed by whether
+    it has a set point (`has_target`), its `temperature` attribute."""
+    if not set(card) <= _CONFIG_KEYS["thermostat"]:
+        return None
+    entity_id = _primitive(card.get("entity"))
+    if entity_id is None or domain_of(entity_id) != "climate":
+        return None
+    if entity is None or entity.get("entity_id") != entity_id:
+        return None
+    target = _number((entity.get("attributes") or {}).get("temperature"))
+    return {"has_target": "1" if target is not None else "0"}
+
+
 def _converter_properties(card_type, card, entity):
     """The card's own converter's `designProperties()`, or None when it can't key the card."""
     if card_type == "tile":
@@ -1133,6 +1173,8 @@ def _converter_properties(card_type, card, entity):
         return _single(card, entity, "entity", _ENTITY_DOMAINS)
     if card_type == "gauge":
         return _gauge(card, entity)
+    if card_type == "thermostat":
+        return _thermostat(card, entity)
     return None
 
 
@@ -1509,8 +1551,10 @@ async def _publish_design(home, arguments):
             style = card["card_style"].strip()
         card = dict(card.get("card") or {})
     style = style or CLASSIC_STYLE
-    if card.get("type") not in DESIGN_CARD_TYPES:
-        raise ToolError(f"card_type must be one a design wraps: {', '.join(DESIGN_CARD_TYPES)}")
+    if card.get("type") not in PUBLISH_CARD_TYPES:
+        raise ToolError(
+            f"card_type must be one a design is published for: {', '.join(PUBLISH_CARD_TYPES)}"
+        )
     entity_ids = _card_entities(card)
     if not entity_ids:
         raise ToolError("The card needs an entity: give entity_id")

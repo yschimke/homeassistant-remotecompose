@@ -4,6 +4,7 @@ import ee.schimke.ha.design.DesignEntry
 import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.design.DesignSurface
 import ee.schimke.ha.design.DeviceMatch
+import ee.schimke.ha.designs.DevicePackLibrary
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -21,6 +22,11 @@ import kotlinx.serialization.json.Json
  *
  * Generic designs are left out on purpose: Home Assistant's own cards are the right suggestion for
  * an entity with nothing made for its device, so the index stays small and the picker quiet.
+ *
+ * A device pack for a whole domain (the thermostat's, `DevicePackLibrary`) is listed too, with no
+ * [Suggestion.device] and its [Suggestion.domain]: the card picker matches devices only, so it
+ * still suggests nothing on every climate entity, while the dashboard agent (`find_designs`) can
+ * offer a domain's designs to someone building a card for one.
  */
 object DeviceSuggestions {
   const val PATH = "suggestions.json"
@@ -29,7 +35,8 @@ object DeviceSuggestions {
   data class Suggestion(
     val designId: String,
     val cardType: String,
-    val device: DeviceMatch,
+    /** The devices it is made for; null for a whole domain's pack design, made for [domain]. */
+    val device: DeviceMatch? = null,
     val title: String? = null,
     /** The entity domain the design draws (`light`), or null when its key doesn't say. */
     val domain: String? = null,
@@ -49,6 +56,7 @@ object DeviceSuggestions {
   fun index(
     serial: Long,
     entries: List<DesignEntry>,
+    domainPack: (DesignEntry) -> String? = ::domainPackDomain,
     namedValues: (DesignEntry) -> List<String>? = { null },
   ): Index =
     Index(
@@ -60,32 +68,38 @@ object DeviceSuggestions {
           .mapNotNull { entry ->
             val id = entry.stableDesignId ?: return@mapNotNull null
             val device = entry.device?.normalized()?.takeIf { it.specificity > 0 }
-            val domain = runCatching {
-              DesignProperties.parse(entry.key.shape)["domain"]
-            }
-              .getOrNull()
-            device?.let {
-              val (inputs, actions) = contract(namedValues(entry).orEmpty())
-              Suggestion(
-                id,
-                entry.key.cardType,
-                it,
-                entry.title,
-                domain,
-                inputs = inputs.ifEmpty { null },
-                actions = actions.ifEmpty { null },
-              )
-            }
+            val packDomain = if (device == null) domainPack(entry) else null
+            if (device == null && packDomain == null) return@mapNotNull null
+            val domain =
+              runCatching { DesignProperties.parse(entry.key.shape)["domain"] }.getOrNull()
+                ?: packDomain
+            val (inputs, actions) = contract(namedValues(entry).orEmpty())
+            Suggestion(
+              id,
+              entry.key.cardType,
+              device,
+              entry.title,
+              domain,
+              inputs = inputs.ifEmpty { null },
+              actions = actions.ifEmpty { null },
+            )
           }
           .distinct()
           .sortedWith(
-            compareByDescending<Suggestion> { it.device.rank }
+            compareByDescending<Suggestion> { it.device?.rank ?: -1 }
               .thenBy { it.designId }
               .thenBy { it.cardType }
               .thenBy { it.domain.orEmpty() },
           )
           .toList(),
     )
+
+  /**
+   * The domain a library device pack for a whole domain draws (a thermostat's `climate`), for
+   * [entry] one of its keys; null for any other entry, a class's pack included (it has a device).
+   */
+  fun domainPackDomain(entry: DesignEntry): String? =
+    DevicePackLibrary.designFor(entry.key)?.takeIf { it.deviceClass == null }?.domain
 
   /**
    * A template's contract from the names it binds ([names], `USER:` already taken off), as the

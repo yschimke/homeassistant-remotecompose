@@ -7,8 +7,11 @@ const WATCH_FACE_DEFAULT_SIZE = 450;
 export const DEFAULT_LIBRARY = 'https://ha.coo.ee/designs/v1/';
 const DOCUMENTATION_URL =
   'https://github.com/yschimke/homeassistant-remotecompose/blob/main/docs/HOME_ASSISTANT.md#add-a-remote-compose-lovelace-card';
-/** The Home Assistant cards this card draws with live bindings, and the visual editor offers. */
-export const BOUND_CARD_TYPES = ['tile', 'button', 'entity', 'gauge'];
+/**
+ * The Home Assistant cards this card draws with live bindings, and the visual editor offers. A
+ * thermostat draws a thermostat design (a device pack's, chosen by `design_id`), else the library's.
+ */
+export const BOUND_CARD_TYPES = ['tile', 'button', 'entity', 'gauge', 'thermostat'];
 /** `HaUberTheme` ids, as the visual editor offers them. */
 const CARD_STYLES = [
   ['classic', 'Classic'], ['home-assistant', 'Home Assistant'], ['expressive', 'Material 3 Expressive'],
@@ -228,8 +231,8 @@ export class RemoteComposeCard extends HaCardElement {
   static get observedAttributes() { return HaCardElement.observedAttributes; }
   setConfig(config) {
     const watchFace = config.card?.type === WATCH_FACE_CARD_TYPE;
-    if (!config.card || !(watchFace || ['tile', 'button', 'entity', 'gauge', MESSAGE_CARD_TYPE].includes(config.card.type))) {
-      throw new Error('Remote Compose requires a tile, button, entity, gauge or watchface card.');
+    if (!config.card || !(watchFace || [...BOUND_CARD_TYPES, MESSAGE_CARD_TYPE].includes(config.card.type))) {
+      throw new Error('Remote Compose requires a tile, button, entity, gauge, thermostat or watchface card.');
     }
     if (watchFace) {
       // A published Wear OS face (design server WatchFaces): it ticks on the player's clock and
