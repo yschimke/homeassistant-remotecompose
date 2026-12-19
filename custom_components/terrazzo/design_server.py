@@ -89,7 +89,11 @@ async def async_install(hass):
         if onboarding.needs_repository(await _supervisor(hass, "GET", "/store/repositories")):
             step = "adding the add-on repository"
             await _supervisor(
-                hass, "POST", "/store/repositories", {"repository": onboarding.ADDON_REPOSITORY}
+                hass,
+                "POST",
+                "/store/repositories",
+                {"repository": onboarding.ADDON_REPOSITORY},
+                timeout=INSTALL_TIMEOUT,  # The Supervisor clones and checks it before answering.
             )
             await _supervisor(hass, "POST", "/store/reload", timeout=INSTALL_TIMEOUT)
         step = "finding the Card Designs add-on"
