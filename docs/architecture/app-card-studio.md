@@ -205,6 +205,102 @@ server reads designs with UI Builder's operator token, which opens every design,
 without this check one person could publish another's private design, photos and
 all, into their own manifest.
 
+### Agents publish too
+
+An agent editing a dashboard through the Terrazzo integration's tools (Home Assistant's
+LLM API and MCP Server, or `/api/terrazzo/mcp`) publishes the same way, so the person
+isn't a step between the agent's design and its draft. Their one step stays applying
+the draft in the edit session.
+
+- `find_designs` lists the caller's designs in this Home Assistant's Card Designs add-on
+  under `your_designs`: what `GET /api/my/studio` returns, joined with
+  `GET /api/my/designs` for whether each is published, and for which card types and card
+  styles.
+- `publish_design` takes a design (`user:<id>`, the UI Builder id, or its URL in the
+  add-on) and the card it is drawn on (`entity_id` and `card_type`, or the draft's card
+  `config`), then:
+  1. `POST /api/cards/resolve` with the card and its entities' states gives the card's
+     exact design key, from the app's own converter on the server.
+  2. `POST /api/my/designs` publishes it under that key with the app's variant
+     (`mine-<hash>`): every theme of one card style (Classic by default, `card_style`
+     for another), private, refused unless the person may edit the design.
+  It returns `design_id` `user:<id>`, `draws`, and a ready `custom:remote-compose-card`
+  config. That config names `card_style` when the style isn't Classic, because an omitted
+  style draws as Classic and a published key matches only its own theme. `your_designs`
+  configs do the same.
+- `publish_design` never calls the share route. It refuses to republish a design the
+  person shared, since that would change what everyone sees. It never saves a dashboard
+  and never switches a device.
+- `submit_draft` warns about a `user:` id of theirs that isn't published, and its `next`
+  names `publish_design`, only when the agent has that tool and an add-on to publish to.
+
+The logic is `custom_components/terrazzo/addon_designs.py`, tested against a fake add-on
+in `home-assistant/test/publish_design_test.py`.
+
+**How the integration calls the add-on as the person.** An agent's tool call has the
+person's Home Assistant user, but no token of theirs to forward, and the add-on's nginx
+lets a non-ingress caller in only with a token Core accepts. Minting one, from a new
+refresh token or from one of theirs, would leave a long-lived credential or borrow a
+session that isn't the call's. Instead `design_server.async_as_user` goes the way the
+admin-only panel does:
+
+1. It asks the Supervisor for an ingress session for that user (`POST /ingress/session`,
+   as the one-time panel link already does). The session is in memory, is used again for
+   a few minutes, and lapses 15 minutes after its last use.
+2. It calls `http://supervisor/ingress/<token>/api/my/…` with only that session's cookie.
+
+The Supervisor's gateway sets `X-Remote-User-Name` itself, and strips any the caller sent.
+It refuses anyone but an administrator for an admin-only panel. nginx trusts the gateway
+as it trusts every ingress request, so its token check is unchanged, and the request
+reaches only the design server's app API (`design_route.APP_PATHS`), never UI Builder.
+The tool is therefore admin-only, as the panel is, and checks that before asking the
+Supervisor.
+
+#### What a published key fits
+
+The integration only offers a ready config for a design (`find_designs`'s `your_designs`,
+`submit_draft`'s fit warnings) when one of its published keys would draw that card in the app.
+`mcp.card_design_properties` mirrors the shape the app keys a wrapped card by when the card picks
+a design by id (`CardDesignTemplates.selectedDesignKeyFor`). That shape is the card's own
+converter's `framedDesignProperties`, or a plain `tile` of its one entity when that converter
+can't key the card, as with a button on a cover. `mcp.published_key_fits` then applies
+`DesignKey.accepts`. The card type and card style have to match. The key and the card must have
+**exactly the same property names**: a property the card has that the key lacks fails, and so
+does one the key has that the card lacks. Each value must be equal, or published as `*`.
+
+| Card | Config keys allowed | Domains | Properties, and where each comes from |
+| --- | --- | --- | --- |
+| tile | type, entity, name, icon, color | light, switch, sensor, binary_sensor, cover, alarm_control_panel, person, device_tracker, update, sun, event, button | entity properties (below); `color`: config `color` trimmed, when non-empty and without `;`; `unit`: attribute `unit_of_measurement`, only for a `sensor.` whose reading draws a meter (device class temperature, humidity, moisture, battery, power or illuminance, or else a unit of °C, °F, W, kW, lx or %; never device class energy) |
+| entity | type, entity, name, icon | light, switch, sensor, binary_sensor | entity properties |
+| button | type, entity, name, icon, show_name | light, switch, sensor, binary_sensor | entity properties; `show_name`: `0` when config `show_name` is false, else `1` |
+| gauge | type, entity, name, unit, min, max, severity (green, yellow, red only), needle | any | `domain`: the entity's domain; `has_unit`: `1` when config `unit` or attribute `unit_of_measurement` is set, else `0` |
+
+The entity properties come from `EntityDesign.entity`:
+
+- `domain`: the entity id's domain.
+- `device_class`: the `device_class` attribute, for sensor, binary_sensor, cover, event and button
+  only, and only when it is set.
+- For light, switch, sensor and binary_sensor: `icon`, the `icon` attribute trimmed and
+  lowercased, and `card_icon`, config `icon` trimmed.
+- For every other domain: `state_icon`, the glyph the tile draws now.
+
+Every card's properties go through `framedDesignProperties`, which works on the config without
+its layout keys (`grid_options`, `layout_options`, `view_layout`). It also adds `unavailable=1`
+when the card's entity is unavailable or unknown. An absent value leaves its property out, and a
+card whose entity isn't in the home has no key at all.
+
+`state_icon` is the one property the integration can't compute, because it needs the app's icon
+tables (`HaIconMap.resolveName`). `mcp.UNCHECKABLE_PROPERTIES` lists it: its name is checked, but
+any value passes, and `publish_design`'s resolve, which keys the card on the design server, has
+the final word. If a converter gains a property, add it to the mirror, or list it there.
+
+**Hosted designs (not yet).** A design on hosted UI Builder (ui.coo.ee) is refused with a
+pointer to Card Studio. Publishing one needs the person's GitHub identity on ha.coo.ee,
+which the integration doesn't hold. That would plug in beside the add-on path, in
+`addon_designs.AddonDesigns`: its `request` is the only part bound to the add-on, so a
+linked device token sent to ha.coo.ee's `/api/my/…` could drive the same two calls.
+`mcp.design_ref` already tells hosted designs apart.
+
 ### Building the template
 
 UI Builder's `export.rc` is a build feature of compose-preview-server, and the hosted

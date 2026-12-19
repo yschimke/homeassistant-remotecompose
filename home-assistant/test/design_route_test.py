@@ -67,5 +67,26 @@ class HeadersTest(unittest.TestCase):
                                       'Set-Cookie': 'a=b', 'Server': 'nginx'}))
 
 
+class IngressRequestTest(unittest.TestCase):
+    INFO = {'slug': 'local_card_designs', 'ingress_entry': '/api/hassio_ingress/Tok_en-1',
+            'ingress_url': '/api/hassio_ingress/Tok_en-1/designs'}
+
+    def test_an_agent_call_goes_through_the_supervisor_ingress_with_only_the_session(self):
+        path, headers = route.ingress_request(self.INFO, 'sess', '/api/my/designs')
+        self.assertEqual(path, '/ingress/Tok_en-1/api/my/designs')
+        self.assertEqual(headers['Cookie'], 'ingress_session=sess')
+        # Who the person is, the Supervisor's gateway says: never this call, and no token goes.
+        self.assertNotIn('X-Remote-User-Name', headers)
+        self.assertNotIn('Authorization', headers)
+
+    def test_only_the_app_api_and_only_with_ingress(self):
+        self.assertIsNone(route.ingress_request(self.INFO, 'sess', 'ui-builder/door'))
+        self.assertIsNone(route.ingress_request(self.INFO, 'sess', 'api/my/../../x'))
+        self.assertIsNone(route.ingress_request({'slug': 'x'}, 'sess', 'api/my/studio'))
+        self.assertIsNone(route.ingress_request(self.INFO, '', 'api/my/studio'))
+        self.assertEqual(route.ingress_token({'ingress_url': '/api/hassio_ingress/abc/'}), 'abc')
+        self.assertIsNone(route.ingress_token({'ingress_entry': '/api/hassio_ingress/a%2Fb'}))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -524,7 +524,9 @@ class LiveFeedbackToolsTest(unittest.TestCase):
             {'designId': 'user:gone', 'revoked': True, 'key': {'cardType': 'tile'}},
             {'sha256': 'no-id'},
         ]}).encode()
-        self.assertEqual(mcp.published_designs(manifest), {'pack:door': {'card_type': 'tile', 'title': 'Door'}})
+        self.assertEqual(mcp.published_designs(manifest), {
+            'pack:door': {'card_type': 'tile', 'title': 'Door',
+                          'keys': [{'card_type': 'tile', 'card_style': 'classic', 'shape': ''}]}})
         self.assertEqual(mcp.draft_design_ids({'views': [{'cards': [
             {'type': 'custom:remote-compose-card', 'design_id': 'a'},
             {'type': 'custom:remote-compose-card', 'design_id': 'a'},

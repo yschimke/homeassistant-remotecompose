@@ -72,8 +72,8 @@ test('the dashboard tools are an LLM API a conversation agent or the MCP Server 
   const tools = (await rpc('tools/list', {})).tools;
   const names = tools.map((t) => t.name).sort();
   assert.deepEqual(names, ['find_designs', 'find_entities', 'get_card_guide', 'get_dashboard', 'get_draft_render',
-    'get_edit_session', 'get_entity_state', 'home_overview', 'list_dashboards', 'list_edit_sessions', 'send_message',
-    'start_edit_session', 'submit_draft']);
+    'get_edit_session', 'get_entity_state', 'home_overview', 'list_dashboards', 'list_edit_sessions', 'publish_design',
+    'send_message', 'start_edit_session', 'submit_draft']);
   const designs = tools.find((t) => t.name === 'find_designs');
   assert.equal(designs.inputSchema.properties.entity_id.type, 'string', 'arguments are plain values');
 
@@ -85,6 +85,12 @@ test('the dashboard tools are an LLM API a conversation agent or the MCP Server 
   assert.ok((await tool('list_dashboards')).dashboards.length > 0);
   // A refusal reaches the model as text, not a failed call.
   assert.ok((await tool('get_entity_state', {entity_id:'light.does_not_exist'})).error);
+  // This Home Assistant has no Supervisor, so no Card Designs add-on: publish_design says so and
+  // asks nothing; a hosted design is refused before any add-on is looked for.
+  const noAddon = await tool('publish_design', {design:'user:door', entity_id:'input_boolean.wall_light'});
+  assert.match(noAddon.error ?? '', /Card Designs add-on/, JSON.stringify(noAddon));
+  const hosted = await tool('publish_design', {design:'https://ui.coo.ee/door', entity_id:'input_boolean.wall_light'});
+  assert.match(hosted.error ?? '', /hosted designs can't be published/, JSON.stringify(hosted));
 
   // Drafting a new dashboard: the session reserves its path and takes a draft, but nothing is
   // created or saved until a person applies it, so the other tests' dashboards are untouched.

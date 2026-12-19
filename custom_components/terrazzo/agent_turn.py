@@ -43,6 +43,7 @@ STATUS = {
     "get_entity_state": "Reading an entity",
     "home_overview": "Looking around the home",
     "find_designs": "Looking for card designs",
+    "publish_design": "Publishing a card design",
     "list_dashboards": "Reading dashboards",
     "get_dashboard": "Reading a dashboard",
     "get_edit_session": "Reading the dashboard",
@@ -226,6 +227,8 @@ def describe_step(name, arguments, result):
     elif name == "find_designs":
         designs = result.get("designs") or []
         output = ", ".join(d.get("title", "") for d in designs[:3]) or "Nothing made for it"
+    elif name == "publish_design":
+        output = f"Published {result.get('design_id', '')}".strip()
     elif name == "list_dashboards":
         dashboards = result.get("dashboards") or []
         output = ", ".join(d.get("title", "") for d in dashboards[:8]) or "None"
