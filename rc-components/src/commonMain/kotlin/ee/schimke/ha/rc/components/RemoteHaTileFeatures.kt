@@ -25,10 +25,12 @@ import ee.schimke.composeai.rccreation.compose.modifier.height
 import ee.schimke.composeai.rccreation.compose.modifier.padding
 import ee.schimke.composeai.rccreation.compose.modifier.semantics
 import ee.schimke.composeai.rccreation.compose.modifier.size
+import ee.schimke.composeai.rccreation.compose.modifier.visibility
 import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
+import ee.schimke.composeai.rccreation.compose.state.ri
 import ee.schimke.composeai.rccreation.compose.state.rs
 import ee.schimke.composeai.rccreation.compose.text.RemoteFontWeight
 import ee.schimke.composeai.rccreation.compose.text.RemoteTextAlign
@@ -172,6 +174,7 @@ internal fun TileFeature(
     is HaTileFeature.NumberButtons -> NumberButtons(feature, heightDp, subject)
     is HaTileFeature.ModeSelect -> ModeSelect(feature, accent, heightDp, subject)
     is HaTileFeature.Slider -> RemoteHaSlider(feature.spec, accent, heightDp, subject)
+    is HaTileFeature.Commands -> Commands(feature, heightDp, subject)
   }
 }
 
@@ -313,6 +316,56 @@ private fun ModeSelect(
             overflow = RemoteTextOverflow.Ellipsis,
           )
         }
+      }
+    }
+  }
+}
+
+/**
+ * HA's `ha-control-button-group` (the `cover-open-close` feature): one icon button per command on
+ * the feature track, in the primary ink, faded while [HaTileCommand.enabled] is false. A command
+ * the entity doesn't support is gone, and sends nothing.
+ */
+@Composable
+private fun Commands(feature: HaTileFeature.Commands, heightDp: Int, subject: String) {
+  val theme = haTheme()
+  RemoteRow(
+    modifier =
+      RemoteModifier.fillMaxWidth()
+        .height(heightDp.rdp)
+        .clip(haControlShape(FeatureCornerDp))
+        .background(featureTrack()),
+    verticalAlignment = RemoteAlignment.CenterVertically,
+  ) {
+    feature.commands.forEach { command ->
+      // A gone component can still take touches inside its bounds: gate the tap on shown too.
+      val click =
+        command.action.toRemoteAction(command.enabled.and(command.shown), command.enabledNow)?.let {
+          RemoteModifier.haClickable(it)
+        } ?: RemoteModifier
+      val ink =
+        command.enabled.select(
+          theme.primaryText,
+          theme.secondaryText.copy(alpha = theme.secondaryText.alpha * 0.45f.rf),
+        )
+      RemoteBox(
+        modifier =
+          RemoteModifier.weight(1f.rf)
+            .height(heightDp.rdp)
+            .visibility(command.shown.select(1.ri, 0.ri))
+            .then(click),
+        contentAlignment = RemoteAlignment.Center,
+      ) {
+        RemoteBasicIcon(
+          imageVector = command.icon.toRemoteImageVector(),
+          contentDescription =
+            command.enabled.select(
+              spoken(subject, command.label).rs,
+              spoken(subject, "${command.label} (unavailable)").rs,
+            ),
+          modifier = RemoteModifier.size(20.rdp),
+          tint = ink,
+        )
       }
     }
   }

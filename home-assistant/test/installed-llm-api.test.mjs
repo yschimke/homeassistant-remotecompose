@@ -71,8 +71,9 @@ test('the dashboard tools are an LLM API a conversation agent or the MCP Server 
 
   const tools = (await rpc('tools/list', {})).tools;
   const names = tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ['find_designs', 'find_entities', 'get_card_guide', 'get_dashboard', 'get_edit_session',
-    'get_entity_state', 'home_overview', 'list_dashboards', 'list_edit_sessions', 'start_edit_session', 'submit_draft']);
+  assert.deepEqual(names, ['find_designs', 'find_entities', 'get_card_guide', 'get_dashboard', 'get_draft_render',
+    'get_edit_session', 'get_entity_state', 'home_overview', 'list_dashboards', 'list_edit_sessions', 'send_message',
+    'start_edit_session', 'submit_draft']);
   const designs = tools.find((t) => t.name === 'find_designs');
   assert.equal(designs.inputSchema.properties.entity_id.type, 'string', 'arguments are plain values');
 
@@ -93,6 +94,10 @@ test('the dashboard tools are an LLM API a conversation agent or the MCP Server 
     {type:'heading', heading:'Switches'}, {type:'tile', entity:'input_boolean.wall_light'}]}]}]};
   const draft = await tool('submit_draft', {session_id:session.session_id, config, summary:'One switch'});
   assert.ok(draft.draft_id, JSON.stringify(draft));
+  // The draft's render crosses the MCP Server as JSON text: never image bytes, which it can't encode.
+  const render = await tool('get_draft_render', {session_id:session.session_id});
+  assert.ok(!('_png' in render), JSON.stringify(render).slice(0, 200));
+  assert.ok((await tool('send_message', {session_id:session.session_id, text:'Drafted one switch.'})));
   const dashboards = (await tool('list_dashboards')).dashboards.map((d) => d.url_path);
   assert.ok(!dashboards.includes(session.url_path), 'not created until applied');
   // A draft naming an entity the home doesn't have is refused, with the reason for the model.
