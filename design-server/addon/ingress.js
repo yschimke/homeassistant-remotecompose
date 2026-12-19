@@ -24,6 +24,27 @@
     return url.href;
   };
 
+  // The editor's Wasm (uiBuilder.wasm is 17 MB, skiko.wasm 7 MB) from ui.coo.ee. Home Assistant
+  // ingress streams any response over 4 MB, and on some installs it cuts that stream short ("Response
+  // body loading was aborted"), so the editor never starts. ui.coo.ee keeps every recent
+  // compose-preview-server release's bundle at the same immutable /ui-builder/v/<digest>/ address
+  // this add-on's UI Builder uses (yschimke/preview-coo-ee, ui-builder-bundles), so the bytes are the
+  // same. If it does not answer with them (offline, or a release it no longer keeps), the add-on's
+  // own copy is fetched as before. nginx.conf lets the page connect there.
+  const wasmOrigin = 'https://ui.coo.ee';
+  const versionedWasm = /\/ui-builder\/v\/[0-9a-f]{16}\/[A-Za-z0-9._-]+\.wasm$/;
+  const fromWasmOrigin = (url) => {
+    let parsed;
+    try {
+      parsed = new URL(url, location.href);
+    } catch {
+      return null;
+    }
+    if (parsed.host !== location.host || !parsed.pathname.startsWith(prefix + '/')) return null;
+    const path = parsed.pathname.slice(prefix.length);
+    return versionedWasm.test(path) && !parsed.search ? wasmOrigin + path : null;
+  };
+
   const fetch = globalThis.fetch;
   globalThis.fetch = function (input, init) {
     if (input instanceof Request) {
@@ -31,6 +52,14 @@
       if (url !== input.url) input = new Request(url, input);
     } else {
       input = prefixed(input);
+    }
+    const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+    const remote = method === 'GET' ? fromWasmOrigin(input instanceof Request ? input.url : input) : null;
+    if (remote) {
+      const local = () => fetch.call(this, input, init);
+      return fetch
+        .call(this, remote, { mode: 'cors', credentials: 'omit', signal: init?.signal })
+        .then((response) => (response.ok ? response : local()), local);
     }
     return fetch.call(this, input, init);
   };
