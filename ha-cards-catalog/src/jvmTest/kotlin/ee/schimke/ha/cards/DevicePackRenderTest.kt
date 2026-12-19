@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 class DevicePackRenderTest {
   @Test
   fun everyPackDesignIsBundled() {
-    assertEquals(12, DevicePacks.paths.size, DevicePacks.paths.toString())
+    assertEquals(13, DevicePacks.paths.size, DevicePacks.paths.toString())
     assertTrue(DevicePacks.paths.all { DevicePacks.design(it) != null })
   }
 

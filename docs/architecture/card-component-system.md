@@ -175,6 +175,7 @@ The [`ha-cards` catalog](../../ha-cards-catalog/) offers each layer as a builder
 | `ha-cards/thermometer`, `ha-cards/battery` | 3 | typed |
 | `ha-cards/measurement` | 3 | `kind` picks the visual, and `auto` reads the unit |
 | `ha-cards/thermostat` | 3 | a climate entity's 270° dial; live through `<id>.current_temperature` / `<id>.target_temperature`; a set-point knob beside a separate temperature window under `console` |
+| `ha-cards/round-thermostat` | device | a round learning thermostat drawn as the thing itself (Devices group, beside `wall-thermostat`): face glow from `<id>.hvac_action_code`, eco leaf from `<id>.preset_code`, humidity from `<id>.current_humidity` |
 
 Every measurement takes `presentation`: one of the five rungs, or `adaptive`. The policy's
 `allowedValues` are held to the code by `HaCardMeasurementsTest`. The starter templates use

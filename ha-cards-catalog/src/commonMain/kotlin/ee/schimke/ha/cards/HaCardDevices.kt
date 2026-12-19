@@ -24,6 +24,8 @@ import ee.schimke.composeai.rccreation.compose.modifier.height
 import ee.schimke.composeai.rccreation.compose.modifier.padding
 import ee.schimke.composeai.rccreation.compose.modifier.size
 import ee.schimke.composeai.rccreation.compose.modifier.width
+import ee.schimke.composeai.rccreation.compose.shaders.RemoteBrush
+import ee.schimke.composeai.rccreation.compose.shaders.linearGradient
 import ee.schimke.composeai.rccreation.compose.shapes.RemoteCircleShape
 import ee.schimke.composeai.rccreation.compose.shapes.RemoteRoundedCornerShape
 import ee.schimke.composeai.rccreation.compose.state.RemoteBoolean
@@ -31,6 +33,8 @@ import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
 import ee.schimke.composeai.rccreation.compose.state.RemotePaint
 import ee.schimke.composeai.rccreation.compose.state.RemotePaintingStyle
+import ee.schimke.composeai.rccreation.compose.state.RemoteStrokeCap
+import ee.schimke.composeai.rccreation.compose.state.min as remoteMin
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
@@ -40,12 +44,18 @@ import ee.schimke.composeai.rccreation.compose.state.rsp
 import ee.schimke.composeai.rccreation.compose.text.RemoteFontWeight
 import ee.schimke.ha.model.HaLiveBindings
 import ee.schimke.ha.rc.components.HaEntityAction
+import ee.schimke.ha.rc.components.HaType
 import ee.schimke.ha.rc.components.LiveValues
 import ee.schimke.ha.rc.components.animateRemoteFloat
 import ee.schimke.ha.rc.components.haClickable
 import ee.schimke.ha.rc.components.haMotion
+import ee.schimke.ha.rc.components.haTextStyle
+import ee.schimke.ha.rc.components.haValueWeight
 import ee.schimke.ha.rc.components.toDecimalRemoteString
 import ee.schimke.ha.rc.components.toRemoteAction
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 // ---------------------------------------------------------------------------------------------
 // Device drawings for the device packs' skeuomorphic designs (docs/design/device-packs.md): the
@@ -303,6 +313,301 @@ internal fun BoundWallThermostat(
   }
 }
 
+/**
+ * A round learning thermostat on the wall: a polished steel ring round a glass face that is black
+ * while it rests and glows orange while it heats (blue while it cools). The set point sits large in
+ * the middle, a ring of ticks runs round the face with the ones between the room temperature and
+ * the set point lit, the room temperature rides beside its own tick, a leaf shows in the gap at the
+ * bottom in eco, and the room humidity reads under the set point. A − and a + below step the set
+ * point.
+ *
+ * Bound to [entityId] (a climate entity) it follows `<entityId>.current_temperature` and
+ * `<entityId>.target_temperature` (the set point shows the mode, `OFF`, while there is none),
+ * `<entityId>.current_humidity`, and `<entityId>.hvac_action_code` and `<entityId>.preset_code`
+ * (`HaLiveBindings.hvacActionCode`, `presetCode`): the glow follows what it is doing now, not its
+ * mode, so it rests black between bursts of heat. − and + send the `temperature_down` and
+ * `temperature_up` entity actions. The scale runs from [min] to [max]. The other parameters seed
+ * the first frame and draw a design canvas with no entity.
+ */
+@Composable
+@RemoteComposable
+fun HaCardRoundThermostat(
+  modifier: RemoteModifier = RemoteModifier,
+  entityId: String = "",
+  current: Float = 20.8f,
+  target: Float = 22f,
+  min: Float = 10f,
+  max: Float = 32f,
+  humidity: Float = 57f,
+  hvacAction: String = "heating",
+  preset: String = "none",
+  mode: String = "Heat",
+  unit: String = "°C",
+  sizeDp: Int = 184,
+) =
+  BoundRoundThermostat(
+    modifier,
+    entityId,
+    current,
+    target,
+    min,
+    max,
+    humidity,
+    hvacAction,
+    preset,
+    mode,
+    unit,
+    sizeDp,
+  )
+
+/**
+ * [HaCardRoundThermostat] with its unit and scale bound to named values when the bindings name them
+ * (a design's `state` properties, `climate.s0.unit`, `.min_temp`, `.max_temp`), so a °F thermostat
+ * reads °F on its own range.
+ */
+@Composable
+@RemoteComposable
+internal fun BoundRoundThermostat(
+  modifier: RemoteModifier = RemoteModifier,
+  entityId: String = "",
+  current: Float = 20.8f,
+  target: Float = 22f,
+  min: Float = 10f,
+  max: Float = 32f,
+  humidity: Float = 57f,
+  hvacAction: String = "heating",
+  preset: String = "none",
+  mode: String = "Heat",
+  unit: String = "°C",
+  sizeDp: Int = 184,
+  unitBinding: String? = null,
+  minBinding: String? = null,
+  maxBinding: String? = null,
+) {
+  val entity = entityId.ifBlank { null }
+  val unitLive = boundString(unitBinding, unit)
+  val lowest = boundFloat(minBinding, min)
+  // The span, never below 0.0001: -min(-(max − min), -0.0001).
+  val span = -remoteMin(-(boundFloat(maxBinding, max) - lowest), (-0.0001f).rf)
+  val room = LiveValues.namedFloat(entity, HaLiveBindings.CURRENT_TEMPERATURE, current)
+  val setPoint = LiveValues.namedFloat(entity, HaLiveBindings.TARGET_TEMPERATURE, target)
+  val damp = LiveValues.namedFloat(entity, HaLiveBindings.CURRENT_HUMIDITY, humidity)
+  val action =
+    LiveValues.namedFloat(
+      entity,
+      HaLiveBindings.HVAC_ACTION_CODE,
+      HaLiveBindings.hvacActionCode(hvacAction).toFloat(),
+    )
+  val presetCode =
+    LiveValues.namedFloat(
+      entity,
+      HaLiveBindings.PRESET_CODE,
+      HaLiveBindings.presetCode(preset).toFloat(),
+    )
+  val roomPresent = room.isGreaterThan(PresentAbove.rf)
+  val setPresent = setPoint.isGreaterThan(PresentAbove.rf)
+  val dampPresent = damp.isGreaterThanOrEqualTo(0f.rf)
+  val heating = action.isEqualTo(HaLiveBindings.HVAC_ACTION_HEATING.toFloat().rf)
+  val cooling = action.isEqualTo(HaLiveBindings.HVAC_ACTION_COOLING.toFloat().rf)
+  val eco = presetCode.isEqualTo(HaLiveBindings.PRESET_ECO.toFloat().rf)
+  // Where each reading sits on the scale, 0..1, sliding there on a change.
+  fun along(value: RemoteFloat) = -remoteMin(-remoteMin((value - lowest) / span, 1f.rf), 0f.rf)
+  val roomAt = animateRemoteFloat(along(room), haMotion().spatial)
+  val setAt = animateRemoteFloat(along(setPoint), haMotion().spatial)
+  val face = heating.select(FaceHeat, cooling.select(FaceCool, FaceRest))
+  val roomText = room.toDecimalRemoteString(1)
+
+  RemoteColumn(
+    modifier = modifier,
+    horizontalAlignment = RemoteAlignment.CenterHorizontally,
+    verticalArrangement = RemoteArrangement.spacedBy(10.rdp),
+  ) {
+    RemoteBox(RemoteModifier.size(sizeDp.rdp), contentAlignment = RemoteAlignment.Center) {
+      RemoteCanvas(RemoteModifier.size(sizeDp.rdp)) {
+        val dp = width / sizeDp.toFloat()
+        val centre = RemoteOffset(width / 2f, height / 2f)
+        val outer = width / 2f
+        // The steel ring, lit from the top left, and its dark inner lip.
+        drawCircle(
+          RemotePaint {
+            isAntiAlias = true
+            style = RemotePaintingStyle.Fill
+          }
+            .also {
+              RemoteBrush.linearGradient(
+                  listOf(Steel1, Steel2, Steel3, Steel4),
+                  RemoteOffset(0f.rf, 0f.rf),
+                  RemoteOffset(width, height),
+                )
+                .applyTo(it, RemoteSize(width, height))
+            },
+          outer,
+          centre,
+        )
+        val r = outer * 0.88f
+        drawCircle(fillPaint(Lip), r + dp * 1.5f, centre)
+        drawCircle(fillPaint(face), r, centre)
+        // The scale: ticks round all but the bottom, lit between the room and the set point.
+        val low = remoteMinOf(roomAt, setAt)
+        val high = -remoteMinOf(-roomAt, -setAt)
+        val showRange = roomPresent.and(setPresent)
+        for (i in 0 until TickCount) {
+          val at = i / (TickCount - 1f)
+          val deg = ScaleStart + at * ScaleSweep
+          val lit =
+            showRange
+              .and(low.isLessThanOrEqualTo((at + 0.004f).rf))
+              .and(
+                high.isGreaterThanOrEqualTo((at - 0.004f).rf),
+              )
+          drawLine(
+            strokePaint(dp * 1.6f, lit.select(TickLit, TickDim)),
+            around(centre, deg, r * lit.select(0.76f.rf, 0.80f.rf)),
+            around(centre, deg, r * 0.92f),
+          )
+        }
+        // The set point's own tick, longer and bolder, swung round to it.
+        drawConditionally(setPresent) {
+          rotate(setAt * ScaleSweep, centre) {
+            drawLine(
+              strokePaint(dp * 3.2f, TickLit),
+              around(centre, ScaleStart, r * 0.70f),
+              around(centre, ScaleStart, r * 0.95f),
+            )
+          }
+        }
+        // The room temperature beside its tick, kept upright as it rides round.
+        drawConditionally(roomPresent) {
+          rotate(roomAt * ScaleSweep, centre) {
+            val spot = around(centre, ScaleStart, r * 0.62f)
+            rotate(-roomAt * ScaleSweep, spot) {
+              drawAnchoredText(
+                roomText,
+                spot.x,
+                spot.y,
+                RemotePaint {
+                  isAntiAlias = true
+                  style = RemotePaintingStyle.Fill
+                  textSize = HaType.Caption.toPx()
+                }
+                  .apply { color = TickLit },
+              )
+            }
+          }
+        }
+        // Eco: a leaf in the gap at the bottom of the scale.
+        drawConditionally(eco) {
+          val leaf = RemoteOffset(centre.x, centre.y + r * 0.78f)
+          rotate((-35f).rf, leaf) {
+            drawOval(
+              fillPaint(Leaf),
+              RemoteOffset(leaf.x - dp * 11f, leaf.y - dp * 5.5f),
+              RemoteSize(dp * 22f, dp * 11f),
+            )
+            drawLine(
+              strokePaint(dp * 1.2f, LeafVein),
+              RemoteOffset(leaf.x - dp * 13f, leaf.y),
+              RemoteOffset(leaf.x + dp * 8f, leaf.y),
+            )
+          }
+        }
+      }
+      // The middle: what it is doing, the set point large, and the room's humidity.
+      RemoteColumn(horizontalAlignment = RemoteAlignment.CenterHorizontally) {
+        RemoteText(
+          text = heating.select("HEATING".rs, cooling.select("COOLING".rs, "".rs)),
+          color = FaceInk,
+          fontSize = HaType.Micro,
+          fontWeight = RemoteFontWeight.Medium,
+          style = haTextStyle(),
+          maxLines = 1,
+        )
+        RemoteText(
+          text =
+            setPresent.select(
+              setPoint.toDecimalRemoteString(1),
+              LiveValues.state(entity, mode).uppercase(),
+            ),
+          color = FaceInk,
+          // Sized to the dial, not to a role (as the clock face\'s numerals are), in the theme\'s
+          // own type and value weight.
+          fontSize = (sizeDp * SetPointScale).rsp,
+          fontWeight = haValueWeight(),
+          style = haTextStyle(),
+          maxLines = 1,
+        )
+        RemoteText(
+          text =
+            dampPresent.select(
+              "Humidity ".rs + damp.toDecimalRemoteString(0) + "%".rs,
+              unitLive,
+            ),
+          color = FaceInkSoft,
+          fontSize = HaType.Micro,
+          style = haTextStyle(),
+          maxLines = 1,
+        )
+      }
+    }
+    // − and +: step the set point within the thermostat's own range and step.
+    RemoteRow(horizontalArrangement = RemoteArrangement.spacedBy(28.rdp)) {
+      RoundKey("−", "Lower set point", entity?.let { HaEntityAction(it, "temperature_down") })
+      RoundKey("+", "Raise set point", entity?.let { HaEntityAction(it, "temperature_up") })
+    }
+  }
+}
+
+@Composable
+@RemoteComposable
+private fun RoundKey(glyph: String, label: String, action: HaEntityAction?) {
+  val base =
+    action?.toRemoteAction()?.let { RemoteModifier.haClickable(it, label.rs) } ?: RemoteModifier
+  RemoteBox(
+    modifier =
+      base
+        .size(48.rdp)
+        .clip(RemoteCircleShape)
+        .background(Steel3)
+        .border(1.rdp, Steel2, RemoteCircleShape),
+    contentAlignment = RemoteAlignment.Center,
+  ) {
+    RemoteText(
+      text = glyph.rs,
+      color = KeyInk,
+      fontSize = HaType.Headline,
+      style = haTextStyle(),
+      maxLines = 1,
+    )
+  }
+}
+
+/** The point [r] from [centre] at [degrees] (clockwise from three o'clock). */
+private fun around(centre: RemoteOffset, degrees: Float, r: RemoteFloat): RemoteOffset {
+  val rad = degrees * PI.toFloat() / 180f
+  return RemoteOffset(centre.x + r * cos(rad), centre.y + r * sin(rad))
+}
+
+private fun remoteMinOf(a: RemoteFloat, b: RemoteFloat): RemoteFloat = remoteMin(a, b)
+
+private fun strokePaint(width: RemoteFloat, color: RemoteColor) = RemotePaint {
+  isAntiAlias = true
+  style = RemotePaintingStyle.Stroke
+  strokeWidth = width
+  strokeCap = RemoteStrokeCap.Round
+}
+  .apply { this.color = color }
+
+/** A pushed temperature above this is real; `HaLiveBindings.ABSENT` is far below it. */
+private const val PresentAbove = -1000f
+
+/** Ticks round the round thermostat's scale, which starts at the bottom left and sweeps 300°. */
+private const val TickCount = 61
+private const val ScaleStart = 120f
+private const val ScaleSweep = 300f
+
+/** The set point\'s size as a share of the dial\'s diameter: 44sp on the 184dp dial. */
+private const val SetPointScale = 0.24f
+
 @Composable
 @RemoteComposable
 private fun StepKey(glyph: String, action: RemoteAction? = null) {
@@ -364,3 +669,19 @@ private val Key = Color(0xFFEDEDEA).rc
 private val KeyInk = Color(0xFF4A4A48).rc
 private val StatusOn = Color(0xFFE65100).rc
 private val StatusOff = Color(0xFFBDBDBD).rc
+
+// The round thermostat: a polished steel ring and a glass face that glows while it works.
+private val Steel1 = Color(0xFFF7F8F9).rc
+private val Steel2 = Color(0xFFAEB4BA).rc
+private val Steel3 = Color(0xFFE6E8EB).rc
+private val Steel4 = Color(0xFF878E95).rc
+private val Lip = Color(0xFF2B2E31).rc
+private val FaceRest = Color(0xFF131517).rc
+private val FaceHeat = Color(0xFFE9661C).rc
+private val FaceCool = Color(0xFF1F7FD6).rc
+private val FaceInk = Color.White.rc
+private val FaceInkSoft = Color.White.copy(alpha = 0.72f).rc
+private val TickLit = Color.White.rc
+private val TickDim = Color.White.copy(alpha = 0.32f).rc
+private val Leaf = Color(0xFF6CCB5F).rc
+private val LeafVein = Color(0xFF2F7D32).rc

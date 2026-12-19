@@ -598,3 +598,32 @@ fun HaCardGarageDoorSticker() = HaCardSticker {
 fun HaCardWallThermostatSticker() = HaCardSticker {
   HaCardWallThermostat(entityId = "climate.hallway")
 }
+
+@CatalogComponent(
+  id = "HaCard/RoundThermostat",
+  group = "Devices",
+  noReference = NO_KIT,
+  caption =
+    "A round learning thermostat: a steel ring round a face that glows orange while it heats, " +
+      "the set point large, lit ticks from the room temperature to the set point, a leaf in " +
+      "eco and the room's humidity, all following the climate entity live.",
+)
+@Preview(widthDp = 220, heightDp = 260)
+@Composable
+fun HaCardRoundThermostatSticker() = HaCardSticker {
+  HaCardRoundThermostat(entityId = "climate.upstairs")
+}
+
+/** At rest in eco: a black face, the leaf, and the room above its set point. */
+@Preview(widthDp = 220, heightDp = 260)
+@Composable
+fun HaCardRoundThermostatEcoSticker() = HaCardSticker {
+  HaCardRoundThermostat(
+    entityId = "climate.upstairs",
+    current = 23.3f,
+    target = 17.5f,
+    humidity = 50f,
+    hvacAction = "idle",
+    preset = "eco",
+  )
+}

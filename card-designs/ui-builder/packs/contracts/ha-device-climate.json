@@ -1,7 +1,7 @@
 {
   "id": "ha-device/climate",
   "major": 1,
-  "minor": 1,
+  "minor": 2,
   "title": "A Home Assistant climate entity: a thermostat, heat pump or air conditioner",
   "dataSource": "App",
   "inputs": {
@@ -72,6 +72,12 @@
       "maxLength": 20,
       "description": "What it is doing now, where it reports it: `heating`, `cooling`, `idle`, `drying`, `fan`, `off`; empty when it doesn't."
     },
+    "climate.s0.hvac_action_code": {
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "description": "What it is doing now as a number a design can test (a document can't compare words): 0 none, 1 off, 2 idle, 3 heating, 4 cooling, 5 drying, 6 fan, 7 preheating, 8 defrosting (HaLiveBindings.HVAC_ACTIONS)."
+    },
     "climate.s0.hvac_mode": {
       "type": "string",
       "default": "",
@@ -124,6 +130,12 @@
       "default": "",
       "maxLength": 30,
       "description": "The active preset (`eco`, `away`, `boost`); empty for none."
+    },
+    "climate.s0.preset_code": {
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "description": "Its preset as a number: 0 none (or a preset of the device's own), 1 eco, 2 away, 3 boost, 4 comfort, 5 home, 6 sleep, 7 activity (HaLiveBindings.CLIMATE_PRESETS)."
     },
     "climate.s0.state": {
       "type": "string",
@@ -243,7 +255,8 @@
       "climate.s0.target_temperature": 21,
       "climate.s0.attributes.current_temperature_label": "19.5°C",
       "climate.s0.attributes.temperature_label": "↑ 21°C",
-      "climate.s0.attributes.hvac_action_label": "Heating"
+      "climate.s0.attributes.hvac_action_label": "Heating",
+      "climate.s0.hvac_action_code": 3
     },
     "idle": {
       "climate.s0.name": "Hallway",
@@ -253,7 +266,8 @@
       "climate.s0.hvac_action": "idle",
       "climate.s0.current_temperature": 21.2,
       "climate.s0.target_temperature": 21,
-      "climate.s0.current_humidity": 44
+      "climate.s0.current_humidity": 44,
+      "climate.s0.hvac_action_code": 2
     },
     "off": {
       "climate.s0.name": "Hallway",
@@ -269,7 +283,8 @@
       "climate.s0.current_temperature": 23,
       "climate.s0.target_temp_low": 20,
       "climate.s0.target_temp_high": 24,
-      "climate.s0.preset": "eco"
+      "climate.s0.preset": "eco",
+      "climate.s0.preset_code": 1
     },
     "fahrenheit": {
       "climate.s0.name": "Den",
@@ -283,7 +298,8 @@
       "climate.s0.min_temp": 45,
       "climate.s0.max_temp": 95,
       "climate.s0.target_temp_step": 1,
-      "climate.s0.fan_mode": "auto"
+      "climate.s0.fan_mode": "auto",
+      "climate.s0.hvac_action_code": 4
     },
     "not-reaching": {
       "climate.s0.name": "Hallway",
@@ -295,7 +311,8 @@
       "climate.s0.target_temperature": 21,
       "alert.message": "Not reaching 21 °C",
       "alert.detail": "Heating for 2 hours and the room is still 16 °C. Check the boiler pressure.",
-      "alert.help_url": "https://www.home-assistant.io/integrations/climate/"
+      "alert.help_url": "https://www.home-assistant.io/integrations/climate/",
+      "climate.s0.hvac_action_code": 3
     },
     "unavailable": {
       "climate.s0.name": "Hallway",

@@ -118,8 +118,9 @@ every dataset passes.
 - **Hosts don't push every optional input yet.** They push `name`, `state`, `is_on`,
   `is_available`, `status`, `last_changed`, a cover's `state_int`, `current_position` and
   `supported_features`, and a climate's two temperatures, `min_temp`, `max_temp`,
-  `target_temp_step`, `unit` and the three `*_label`s (`CardBindingRecipes.CLIMATE`). The others
-  take their defaults until a recipe pushes them.
+  `target_temp_step`, `unit`, the three `*_label`s, `current_humidity`, `hvac_action`, `hvac_mode`,
+  `preset`, and `hvac_action_code` and `preset_code`, the last two as numbers a design can test
+  (`CardBindingRecipes.CLIMATE`). The others take their defaults until a recipe pushes them.
 - **Designs emit only the actions that need no value from the person:** the entity actions (Open,
   Stop, Close, a toggle, a thermostat's step). The `set` actions (a dragged position, a chosen
   mode) and `help` aren't emitted yet: see below.
@@ -143,6 +144,7 @@ every dataset passes.
 | --- | --- |
 | `controls-material3` | Name and mode chip, the thermostat dial (room temperature and set point, on the entity's own range and in its unit), and − / set point / +, which step the set point (`temperature_down`, `temperature_up`). |
 | `controls-skeuomorphic` | A plain wall thermostat (`ha-cards/wall-thermostat`): a white plate with a grey display of the room temperature, the set point and mode, ▲ ▼ (which step the set point) and a status light. |
+| `controls-round` | A round learning thermostat (`ha-cards/round-thermostat`): a steel ring round a face that is black at rest and glows orange while heating (blue while cooling, from `hvac_action_code`), the set point large, ticks lit from the room temperature to the set point with the room reading beside its tick, a leaf in eco (`preset_code`), the room humidity, and − / + under it (`temperature_down`, `temperature_up`). The scale follows the entity's own range and unit. |
 | `controls-overlay` | Dark, `cockpit` style: the room reading as a glyph, the mode, the target. |
 | `alert` | Unavailable, not reaching the set point for two hours, or frost risk: what is wrong, the room and target readings, **Turn off** and **Help**. |
 | `toolbar` | The room temperature as a chip. |
@@ -152,7 +154,7 @@ every dataset passes.
 
 The card design library (`:card-designs:generateCardDesigns`, served by the design server)
 publishes every pack's controls designs (`DevicePackLibrary`): the garage door's Material 3, wall
-console and overlay designs, and the thermostat's.
+console and overlay designs, and the thermostat's (with its round dial).
 
 - **Their own designs.** Each is a library design of its own, `pack:<designId>`
   (`pack:garage-door-controls-skeuomorphic`), titled as `pack.json` names it. It is captured for
@@ -173,7 +175,9 @@ console and overlay designs, and the thermostat's.
     template carries a binding recipe for the attributes it reads (`DevicePackLibrary.recipe`).
     `CardBindingRecipes.COVER` gives the door's `current_position`; `CLIMATE` gives the room
     temperature and the set point, the range (`min_temp`, `max_temp`) and step, the unit, and the
-    overlay's labels (`current_temperature_label`, `temperature_label`, `hvac_action_label`).
+    overlay's labels (`current_temperature_label`, `temperature_label`, `hvac_action_label`), and
+    the humidity, action and preset the round dial reads (`index_of` turns a word into its code; a
+    host older than it pushes 0, so the dial shows neither glow nor leaf rather than a wrong one).
   - **The thermostat's own unit:** `climate.s0.unit` is the entity's `temperature_unit` (or
     `unit_of_measurement`), else Home Assistant's own unit system (the recipe's `host` expression:
     `HaSnapshot.temperatureUnit` in the app, `hass.config.unit_system` or `get_config` in the

@@ -25,10 +25,38 @@ class LiveBindingsMultiplatformTest {
     // other domains publish no attribute floats.
     val noTarget = buildJsonObject { put("current_temperature", 19) }
     assertEquals(
-      mapOf("current_temperature" to 19f, "target_temperature" to HaLiveBindings.ABSENT),
+      mapOf(
+        "current_temperature" to 19f,
+        "target_temperature" to HaLiveBindings.ABSENT,
+        "current_humidity" to HaLiveBindings.ABSENT,
+        "hvac_action_code" to HaLiveBindings.HVAC_ACTION_NONE.toFloat(),
+        "preset_code" to HaLiveBindings.PRESET_NONE.toFloat(),
+      ),
       HaLiveBindings.attributeFloats(id, noTarget),
     )
     assertEquals(emptyMap(), HaLiveBindings.attributeFloats("sensor.temp", attributes))
+  }
+
+  @Test
+  fun climateActionAndPresetArriveAsCodes() {
+    val id = "climate.upstairs"
+    val nest = buildJsonObject {
+      put("current_humidity", 57)
+      put("hvac_action", "heating")
+      put("preset_mode", "eco")
+    }
+    val floats = HaLiveBindings.attributeFloats(id, nest)
+    assertEquals(57f, floats["current_humidity"])
+    assertEquals(HaLiveBindings.HVAC_ACTION_HEATING.toFloat(), floats["hvac_action_code"])
+    assertEquals(HaLiveBindings.PRESET_ECO.toFloat(), floats["preset_code"])
+    // Wire keys: the codes are positions in these lists, which only ever grow at the end.
+    assertEquals(
+      listOf(0, 1, 2, 3, 4),
+      listOf("", "off", "idle", "heating", "cooling").map(HaLiveBindings::hvacActionCode),
+    )
+    assertEquals(0, HaLiveBindings.hvacActionCode("warming up"))
+    assertEquals(0, HaLiveBindings.presetCode(null))
+    assertEquals(0, HaLiveBindings.presetCode("Vacation"))
   }
 
   @Test

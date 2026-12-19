@@ -26,6 +26,14 @@
     },
     {
       "kind": "controls",
+      "variant": "round",
+      "surface": "card",
+      "file": "controls-round.uid",
+      "designId": "thermostat-controls-round",
+      "title": "Thermostat · Round dial"
+    },
+    {
+      "kind": "controls",
       "variant": "overlay",
       "surface": "spatial",
       "file": "controls-overlay.uid",

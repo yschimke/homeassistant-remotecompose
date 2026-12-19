@@ -67,6 +67,20 @@ test('a host expression or function this host doesn\'t know is null, so a fallba
   assert.equal(hvacLabel(null, ''), null);
 });
 
+test('index_of turns a word into its position, as CardBindingRecipe\'s does', () => {
+  const recipe = parseRecipe({
+    v: 1, prototype: 'p', strings: {},
+    floats: {
+      eco: { first: [{ fn: 'index_of', args: [{ attr: 'preset_mode', slot: 0 }, 'none', 'eco'] }, 0] },
+      own: { first: [{ fn: 'index_of', args: [{ attr: 'hvac_action', slot: 0 }, '', 'off'] }, 0] },
+    },
+  });
+  const states = { 'climate.x': { state: 'heat', attributes: { preset_mode: 'eco', hvac_action: 'warming' } } };
+  const { floats } = cardBindings({ type: 'thermostat', entity: 'climate.x' }, states, recipe);
+  assert.equal(floats.eco, 1);
+  assert.equal(floats.own, 0);
+});
+
 test('semantic bindings format explicit entries with all options and push typed values', async () => {
   const { formatSemanticBinding } = await import('../ha-card.js');
   const states = {

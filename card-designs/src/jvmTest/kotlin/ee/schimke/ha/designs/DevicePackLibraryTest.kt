@@ -46,6 +46,7 @@ class DevicePackLibraryTest {
         "garage-door-controls-overlay",
         "thermostat-controls-material3",
         "thermostat-controls-skeuomorphic",
+        "thermostat-controls-round",
         "thermostat-controls-overlay",
       ),
       DevicePackLibrary.published.map { it.designId },

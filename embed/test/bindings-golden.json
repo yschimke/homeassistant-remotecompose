@@ -3242,6 +3242,62 @@
                             },
                             0.5
                         ]
+                    },
+                    "$0.current_humidity": {
+                        "first": [
+                            {
+                                "number": {
+                                    "attr": "current_humidity",
+                                    "slot": 0
+                                }
+                            },
+                            -9999.0
+                        ]
+                    },
+                    "$0.hvac_action_code": {
+                        "first": [
+                            {
+                                "fn": "index_of",
+                                "args": [
+                                    {
+                                        "attr": "hvac_action",
+                                        "slot": 0
+                                    },
+                                    "",
+                                    "off",
+                                    "idle",
+                                    "heating",
+                                    "cooling",
+                                    "drying",
+                                    "fan",
+                                    "preheating",
+                                    "defrosting"
+                                ]
+                            },
+                            0
+                        ]
+                    },
+                    "$0.preset_code": {
+                        "first": [
+                            {
+                                "fn": "index_of",
+                                "args": [
+                                    {
+                                        "attr": "preset_mode",
+                                        "slot": 0
+                                    },
+                                    "none",
+                                    "eco",
+                                    "away",
+                                    "boost",
+                                    "comfort",
+                                    "home",
+                                    "sleep",
+                                    "activity"
+                                ]
+                            },
+                            0
+                        ]
                     }
                 },
                 "strings": {
@@ -3321,6 +3377,32 @@
                             },
                             ""
                         ]
+                    },
+                    "$0.hvac_action": {
+                        "first": [
+                            {
+                                "attr": "hvac_action",
+                                "slot": 0
+                            },
+                            ""
+                        ]
+                    },
+                    "$0.hvac_mode": {
+                        "first": [
+                            {
+                                "state": 0
+                            },
+                            ""
+                        ]
+                    },
+                    "$0.preset": {
+                        "first": [
+                            {
+                                "attr": "preset_mode",
+                                "slot": 0
+                            },
+                            ""
+                        ]
                     }
                 }
             },
@@ -3331,7 +3413,10 @@
                     "climate.s0.unit": "°F",
                     "climate.s0.attributes.current_temperature_label": "68.5°F",
                     "climate.s0.attributes.temperature_label": "↑ 70°F",
-                    "climate.s0.attributes.hvac_action_label": "Heating"
+                    "climate.s0.attributes.hvac_action_label": "Heating",
+                    "climate.s0.hvac_action": "heating",
+                    "climate.s0.hvac_mode": "heat",
+                    "climate.s0.preset": ""
                 },
                 "booleans": {
                     "climate.s0.is_on": true,
@@ -3349,7 +3434,10 @@
                     "climate.s0.target_temperature": 70.0,
                     "climate.s0.min_temp": 45.0,
                     "climate.s0.max_temp": 95.0,
-                    "climate.s0.target_temp_step": 1.0
+                    "climate.s0.target_temp_step": 1.0,
+                    "climate.s0.current_humidity": -9999.0,
+                    "climate.s0.hvac_action_code": 3.0,
+                    "climate.s0.preset_code": 0.0
                 }
             }
         },
@@ -3430,6 +3518,62 @@
                             },
                             0.5
                         ]
+                    },
+                    "$0.current_humidity": {
+                        "first": [
+                            {
+                                "number": {
+                                    "attr": "current_humidity",
+                                    "slot": 0
+                                }
+                            },
+                            -9999.0
+                        ]
+                    },
+                    "$0.hvac_action_code": {
+                        "first": [
+                            {
+                                "fn": "index_of",
+                                "args": [
+                                    {
+                                        "attr": "hvac_action",
+                                        "slot": 0
+                                    },
+                                    "",
+                                    "off",
+                                    "idle",
+                                    "heating",
+                                    "cooling",
+                                    "drying",
+                                    "fan",
+                                    "preheating",
+                                    "defrosting"
+                                ]
+                            },
+                            0
+                        ]
+                    },
+                    "$0.preset_code": {
+                        "first": [
+                            {
+                                "fn": "index_of",
+                                "args": [
+                                    {
+                                        "attr": "preset_mode",
+                                        "slot": 0
+                                    },
+                                    "none",
+                                    "eco",
+                                    "away",
+                                    "boost",
+                                    "comfort",
+                                    "home",
+                                    "sleep",
+                                    "activity"
+                                ]
+                            },
+                            0
+                        ]
                     }
                 },
                 "strings": {
@@ -3509,6 +3653,32 @@
                             },
                             ""
                         ]
+                    },
+                    "$0.hvac_action": {
+                        "first": [
+                            {
+                                "attr": "hvac_action",
+                                "slot": 0
+                            },
+                            ""
+                        ]
+                    },
+                    "$0.hvac_mode": {
+                        "first": [
+                            {
+                                "state": 0
+                            },
+                            ""
+                        ]
+                    },
+                    "$0.preset": {
+                        "first": [
+                            {
+                                "attr": "preset_mode",
+                                "slot": 0
+                            },
+                            ""
+                        ]
                     }
                 }
             },
@@ -3519,7 +3689,10 @@
                     "climate.s0.unit": "°C",
                     "climate.s0.attributes.current_temperature_label": "21.3°C",
                     "climate.s0.attributes.temperature_label": "—",
-                    "climate.s0.attributes.hvac_action_label": "Heat cool"
+                    "climate.s0.attributes.hvac_action_label": "Heat cool",
+                    "climate.s0.hvac_action": "",
+                    "climate.s0.hvac_mode": "heat_cool",
+                    "climate.s0.preset": ""
                 },
                 "booleans": {
                     "climate.s0.is_on": true,
@@ -3537,7 +3710,10 @@
                     "climate.s0.target_temperature": -9999.0,
                     "climate.s0.min_temp": 7.0,
                     "climate.s0.max_temp": 35.0,
-                    "climate.s0.target_temp_step": 0.5
+                    "climate.s0.target_temp_step": 0.5,
+                    "climate.s0.current_humidity": -9999.0,
+                    "climate.s0.hvac_action_code": 0.0,
+                    "climate.s0.preset_code": 0.0
                 }
             }
         },
@@ -3612,6 +3788,62 @@
                             },
                             0.5
                         ]
+                    },
+                    "$0.current_humidity": {
+                        "first": [
+                            {
+                                "number": {
+                                    "attr": "current_humidity",
+                                    "slot": 0
+                                }
+                            },
+                            -9999.0
+                        ]
+                    },
+                    "$0.hvac_action_code": {
+                        "first": [
+                            {
+                                "fn": "index_of",
+                                "args": [
+                                    {
+                                        "attr": "hvac_action",
+                                        "slot": 0
+                                    },
+                                    "",
+                                    "off",
+                                    "idle",
+                                    "heating",
+                                    "cooling",
+                                    "drying",
+                                    "fan",
+                                    "preheating",
+                                    "defrosting"
+                                ]
+                            },
+                            0
+                        ]
+                    },
+                    "$0.preset_code": {
+                        "first": [
+                            {
+                                "fn": "index_of",
+                                "args": [
+                                    {
+                                        "attr": "preset_mode",
+                                        "slot": 0
+                                    },
+                                    "none",
+                                    "eco",
+                                    "away",
+                                    "boost",
+                                    "comfort",
+                                    "home",
+                                    "sleep",
+                                    "activity"
+                                ]
+                            },
+                            0
+                        ]
                     }
                 },
                 "strings": {
@@ -3691,6 +3923,32 @@
                             },
                             ""
                         ]
+                    },
+                    "$0.hvac_action": {
+                        "first": [
+                            {
+                                "attr": "hvac_action",
+                                "slot": 0
+                            },
+                            ""
+                        ]
+                    },
+                    "$0.hvac_mode": {
+                        "first": [
+                            {
+                                "state": 0
+                            },
+                            ""
+                        ]
+                    },
+                    "$0.preset": {
+                        "first": [
+                            {
+                                "attr": "preset_mode",
+                                "slot": 0
+                            },
+                            ""
+                        ]
                     }
                 }
             },
@@ -3701,7 +3959,10 @@
                     "climate.s0.unit": "°C",
                     "climate.s0.attributes.current_temperature_label": "—",
                     "climate.s0.attributes.temperature_label": "—",
-                    "climate.s0.attributes.hvac_action_label": "Off"
+                    "climate.s0.attributes.hvac_action_label": "Off",
+                    "climate.s0.hvac_action": "",
+                    "climate.s0.hvac_mode": "off",
+                    "climate.s0.preset": ""
                 },
                 "booleans": {
                     "climate.s0.is_on": false,
@@ -3719,7 +3980,10 @@
                     "climate.s0.target_temperature": -9999.0,
                     "climate.s0.min_temp": 7.0,
                     "climate.s0.max_temp": 35.0,
-                    "climate.s0.target_temp_step": 0.5
+                    "climate.s0.target_temp_step": 0.5,
+                    "climate.s0.current_humidity": -9999.0,
+                    "climate.s0.hvac_action_code": 0.0,
+                    "climate.s0.preset_code": 0.0
                 }
             }
         }

@@ -2,6 +2,7 @@ package ee.schimke.ha.design
 
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
+import ee.schimke.ha.model.HaLiveBindings
 import ee.schimke.ha.model.HaSnapshot
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -69,6 +70,9 @@ class ClimateRecipeTest {
         "climate.s0.min_temp" to 45f,
         "climate.s0.max_temp" to 95f,
         "climate.s0.target_temp_step" to 1f,
+        "climate.s0.current_humidity" to -9999f,
+        "climate.s0.hvac_action_code" to 3f,
+        "climate.s0.preset_code" to 0f,
       ),
       bindings.floats,
     )
@@ -78,9 +82,41 @@ class ClimateRecipeTest {
         "climate.s0.attributes.current_temperature_label" to "68.5°F",
         "climate.s0.attributes.temperature_label" to "↑ 70°F",
         "climate.s0.attributes.hvac_action_label" to "Heating",
+        "climate.s0.hvac_action" to "heating",
+        "climate.s0.hvac_mode" to "heat",
+        "climate.s0.preset" to "",
       ),
       bindings.strings,
     )
+  }
+
+  @Test
+  fun aNestThermostatInEcoReadsItsHumidityActionAndPreset() {
+    val bindings =
+      CardBindingRecipes.CLIMATE.evaluate(
+        card,
+        snapshot(
+          "heat",
+          null,
+          "current_temperature" to 20.8,
+          "temperature" to 22,
+          "current_humidity" to 57,
+          "hvac_action" to "idle",
+          "preset_mode" to "eco",
+        ),
+      )
+    assertEquals(57f, bindings.floats["climate.s0.current_humidity"])
+    // The same codes the direct path pushes (HaLiveBindings.attributeFloats).
+    assertEquals(
+      HaLiveBindings.HVAC_ACTION_IDLE.toFloat(),
+      bindings.floats["climate.s0.hvac_action_code"],
+    )
+    assertEquals(HaLiveBindings.PRESET_ECO.toFloat(), bindings.floats["climate.s0.preset_code"])
+    assertEquals("eco", bindings.strings["climate.s0.preset"])
+    // A preset of the device's own reads as none.
+    val own =
+      CardBindingRecipes.CLIMATE.evaluate(card, snapshot("heat", null, "preset_mode" to "Holiday"))
+    assertEquals(0f, own.floats["climate.s0.preset_code"])
   }
 
   @Test
@@ -116,7 +152,8 @@ class ClimateRecipeTest {
             .toString()
             .replace("\"host\"", "\"unknown_expression\"")
             .replace("\"with_unit\"", "\"unknown_fn\"")
-            .replace("\"hvac_label\"", "\"unknown_fn\""),
+            .replace("\"hvac_label\"", "\"unknown_fn\"")
+            .replace("\"index_of\"", "\"unknown_fn\""),
         ) as JsonObject,
       )!!
     val bindings = older.evaluate(card, snapshot("heat", "°F", "current_temperature" to 68.5))
@@ -124,6 +161,9 @@ class ClimateRecipeTest {
     assertEquals("—", bindings.strings["climate.s0.attributes.current_temperature_label"])
     assertEquals("", bindings.strings["climate.s0.attributes.hvac_action_label"])
     assertEquals(68.5f, bindings.floats["climate.s0.current_temperature"])
+    // No glow, no leaf: codes fall back to none rather than a guess.
+    assertEquals(0f, bindings.floats["climate.s0.hvac_action_code"])
+    assertEquals(0f, bindings.floats["climate.s0.preset_code"])
   }
 
   @Test
@@ -138,5 +178,9 @@ class ClimateRecipeTest {
     assertEquals("Idle", CardBindingRecipe.hvacLabel("idle", "heat"))
     assertEquals("Fan only", CardBindingRecipe.hvacLabel(null, "fan_only"))
     assertEquals(null, CardBindingRecipe.hvacLabel(null, ""))
+    val indexOf = CardBindingRecipe.FUNCTIONS.getValue("index_of")
+    assertEquals(1.0, indexOf(listOf("eco", "none", "eco")))
+    assertEquals(null, indexOf(listOf("holiday", "none", "eco")))
+    assertEquals(null, indexOf(listOf(null, "none")))
   }
 }
