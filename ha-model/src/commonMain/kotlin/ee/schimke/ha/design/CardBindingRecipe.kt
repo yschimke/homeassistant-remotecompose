@@ -253,6 +253,13 @@ class CardBindingRecipe(
           { args ->
             hvacLabel(args.getOrNull(0) as? String, args.getOrNull(1) as? String)
           },
+        // The first argument's position among the rest, null when it isn't one of them (or is
+        // null): a word as a number a document can test, `HaLiveBindings.hvacActionCode`.
+        "index_of" to
+          { args ->
+            val value = args.firstOrNull()
+            if (value == null) null else args.drop(1).indexOf(value).takeIf { it >= 0 }?.toDouble()
+          },
       )
 
     /**
@@ -386,13 +393,21 @@ object CardBindingRecipes {
    *   wrong unit;
    * - `<slot>.attributes.current_temperature_label` (`19.5°C`) and `temperature_label` (`↑ 21°C`),
    *   `—` without one, and `hvac_action_label` (`Heating`, else the mode): for a design that shows
-   *   them as text. An older host shows `—` and nothing.
+   *   them as text. An older host shows `—` and nothing;
+   * - `<slot>.current_humidity`, [HaLiveBindings.ABSENT] without one;
+   * - `<slot>.hvac_action_code` and `<slot>.preset_code`: what it is doing and its preset as the
+   *   numbers `HaLiveBindings.attributeFloats` pushes (a document can't compare words), 0 for none;
+   * - `<slot>.hvac_action`, `<slot>.hvac_mode` and `<slot>.preset` as words, empty for none.
    *
    * What a device pack's thermostat designs read.
    */
   val CLIMATE: CardBindingRecipe =
     with(CardBindingRecipe) {
       fun attribute(name: String, absent: Number) = first(number(attr(name, 0)), literal(absent))
+      // A word's position in its wire list, 0 (none) for any other, and on a host older than
+      // `index_of`: a dial then shows neither a glow nor a leaf, never a wrong one.
+      fun code(word: JsonElement, words: List<String>) =
+        first(fn("index_of", word, *words.map { literal(it) }.toTypedArray()), literal(0))
       CardBindingRecipe(
         prototype = "climate",
         floats =
@@ -402,6 +417,9 @@ object CardBindingRecipes {
             "\$0.min_temp" to attribute("min_temp", CLIMATE_MIN_TEMP),
             "\$0.max_temp" to attribute("max_temp", CLIMATE_MAX_TEMP),
             "\$0.target_temp_step" to attribute("target_temp_step", CLIMATE_TEMP_STEP),
+            "\$0.current_humidity" to attribute("current_humidity", HaLiveBindings.ABSENT),
+            "\$0.hvac_action_code" to code(attr("hvac_action", 0), HaLiveBindings.HVAC_ACTIONS),
+            "\$0.preset_code" to code(attr("preset_mode", 0), HaLiveBindings.CLIMATE_PRESETS),
           ),
         strings =
           linkedMapOf(
@@ -428,6 +446,9 @@ object CardBindingRecipes {
               ),
             "\$0.attributes.hvac_action_label" to
               first(fn("hvac_label", attr("hvac_action", 0), state(0)), literal("")),
+            "\$0.hvac_action" to first(attr("hvac_action", 0), literal("")),
+            "\$0.hvac_mode" to first(state(0), literal("")),
+            "\$0.preset" to first(attr("preset_mode", 0), literal("")),
           ),
       )
     }

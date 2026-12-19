@@ -57,6 +57,10 @@ fun ThermostatControlsMaterial3Preview() = PackDesign("thermostat/controls-mater
 @Composable
 fun ThermostatControlsSkeuomorphicPreview() = PackDesign("thermostat/controls-skeuomorphic.uid")
 
+@Preview(name = "Thermostat · Round dial", group = "Device packs", widthDp = 280, heightDp = 300)
+@Composable
+fun ThermostatControlsRoundPreview() = PackDesign("thermostat/controls-round.uid")
+
 @Preview(name = "Thermostat · Overlay", group = "Device packs", widthDp = 280, heightDp = 96)
 @Composable
 fun ThermostatControlsOverlayPreview() = PackDesign("thermostat/controls-overlay.uid")

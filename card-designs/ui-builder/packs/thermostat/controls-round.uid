@@ -1,0 +1,148 @@
+{
+  "schema": "compose-ui-builder-document/v1-candidate",
+  "id": "thermostat-controls-round",
+  "title": "Thermostat · Round dial",
+  "revision": 0,
+  "catalogPin": {
+    "systemId": "ha-cards",
+    "catalogRevision": "candidate",
+    "capabilityDigest": "candidate",
+    "nativeRuntimeId": "candidate"
+  },
+  "environment": {
+    "widthDp": 280,
+    "heightDp": 300,
+    "density": 2,
+    "theme": "light",
+    "locale": "en-US",
+    "fontScale": 1,
+    "layoutDirection": "ltr"
+  },
+  "stateVariables": {
+    "climate.s0.name": {
+      "type": "text",
+      "valueType": "string",
+      "initialValue": "Hallway",
+      "persistence": "host"
+    },
+    "climate.s0.unit": {
+      "type": "text",
+      "valueType": "string",
+      "initialValue": "°C",
+      "persistence": "host"
+    },
+    "climate.s0.min_temp": {
+      "type": "value",
+      "valueType": "float",
+      "initialValue": 7.0,
+      "persistence": "host"
+    },
+    "climate.s0.max_temp": {
+      "type": "value",
+      "valueType": "float",
+      "initialValue": 35.0,
+      "persistence": "host"
+    }
+  },
+  "roots": [
+    "root"
+  ],
+  "nodes": {
+    "root": {
+      "id": "root",
+      "componentId": "ha-cards/dashboard-card",
+      "properties": {},
+      "modifiers": [],
+      "slots": {
+        "content": [
+          "column"
+        ]
+      }
+    },
+    "column": {
+      "id": "column",
+      "componentId": "layout/collapsible-column",
+      "properties": {
+        "verticalSpacingDp": {
+          "type": "float",
+          "value": 8.0
+        },
+        "horizontalAlignment": {
+          "type": "enum",
+          "value": "center"
+        }
+      },
+      "modifiers": [
+        {
+          "type": "fillMaxWidth"
+        }
+      ],
+      "slots": {
+        "children": [
+          "round-thermostat",
+          "name"
+        ]
+      }
+    },
+    "round-thermostat": {
+      "id": "round-thermostat",
+      "componentId": "ha-cards/round-thermostat",
+      "properties": {
+        "entityId": {
+          "type": "string",
+          "value": "climate.hallway"
+        },
+        "current": {
+          "type": "float",
+          "value": 19.5
+        },
+        "target": {
+          "type": "float",
+          "value": 21.0
+        },
+        "min": {
+          "type": "state",
+          "variable": "climate.s0.min_temp"
+        },
+        "max": {
+          "type": "state",
+          "variable": "climate.s0.max_temp"
+        },
+        "unit": {
+          "type": "state",
+          "variable": "climate.s0.unit"
+        },
+        "hvacAction": {
+          "type": "string",
+          "value": "heating"
+        },
+        "mode": {
+          "type": "string",
+          "value": "Heat"
+        }
+      },
+      "modifiers": [],
+      "slots": {}
+    },
+    "name": {
+      "id": "name",
+      "componentId": "ha-cards/remote-text",
+      "properties": {
+        "text": {
+          "type": "state",
+          "variable": "climate.s0.name"
+        },
+        "fontSize": {
+          "type": "float",
+          "value": 13.0
+        },
+        "maxLines": {
+          "type": "int",
+          "value": 1
+        }
+      },
+      "modifiers": [],
+      "slots": {}
+    }
+  }
+}

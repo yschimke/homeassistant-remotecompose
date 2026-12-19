@@ -760,6 +760,11 @@ const RECIPE_FUNCTIONS = {
   concat: (args) => (args.some((a) => a === null || a === undefined) ? null : args.map(recipeText).join('')),
   hvac_label: ([action, mode]) =>
     hvacLabel(typeof action === 'string' ? action : null, typeof mode === 'string' ? mode : null),
+  index_of: ([value, ...options]) => {
+    if (value === null || value === undefined) return null;
+    const index = options.indexOf(value);
+    return index < 0 ? null : index;
+  },
 };
 
 /** `CardBindingRecipe.HOST_TEMPERATURE_UNIT`: what a `host` expression may name. */

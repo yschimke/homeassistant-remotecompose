@@ -228,6 +228,26 @@ internal object HaCardDesignLayouts {
             unitBinding = node.stateOf("unit"),
           )
         },
+      "ha-cards/round-thermostat" to
+        { node, modifier ->
+          BoundRoundThermostat(
+            modifier,
+            entityId = node.string("entityId"),
+            current = node.float("current", 20.8f),
+            target = node.float("target", 22f),
+            min = node.float("min", 10f),
+            max = node.float("max", 32f),
+            humidity = node.float("humidity", 57f),
+            hvacAction = node.string("hvacAction", "heating"),
+            preset = node.string("preset", "none"),
+            mode = node.string("mode", "Heat"),
+            unit = node.string("unit", "°C"),
+            sizeDp = node.int("sizeDp", 184),
+            unitBinding = node.stateOf("unit"),
+            minBinding = node.stateOf("min"),
+            maxBinding = node.stateOf("max"),
+          )
+        },
       "ha-cards/bar-meter" to
         { node, modifier ->
           HaCardBarMeter(

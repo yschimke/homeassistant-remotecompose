@@ -136,9 +136,10 @@ object HaLiveBindings {
    * Numeric attributes a domain publishes as their own float bindings, by binding suffix:
    * `<entityId>.<suffix>`. A climate entity's state is its mode (`heat`), so a thermostat dial
    * can't sweep on `numeric_state`; it binds `current_temperature` and `target_temperature` instead
-   * and computes its fraction and labels in-document. A cover publishes its `current_position` and
-   * `supported_features`, from which the shutter cards draw the door and pick their buttons.
-   * Attributes that are missing or not numeric have no binding.
+   * and computes its fraction and labels in-document, and `current_humidity`; its `hvac_action` and
+   * `preset_mode` arrive as codes ([hvacActionCode], [presetCode]), always present. A cover
+   * publishes its `current_position` and `supported_features`, from which the shutter cards draw
+   * the door and pick their buttons. Attributes that are missing or not numeric have no binding.
    */
   fun attributeFloats(entityId: String, attributes: JsonObject): Map<String, Float> {
     val keys = AttributeFloats[entityId.substringBefore('.', missingDelimiterValue = "")]
@@ -148,8 +149,44 @@ object HaLiveBindings {
         val value = (attributes[attribute] as? JsonPrimitive)?.contentOrNull?.toFloatOrNull()
         put(suffix, value?.takeIf { it.isFinite() } ?: ABSENT)
       }
+      if (entityId.startsWith("climate.")) {
+        fun text(name: String) = (attributes[name] as? JsonPrimitive)?.contentOrNull
+        put(HVAC_ACTION_CODE, hvacActionCode(text("hvac_action")).toFloat())
+        put(PRESET_CODE, presetCode(text("preset_mode")).toFloat())
+      }
     }
   }
+
+  /**
+   * A thermostat's `hvac_action` as a number ↔ `<climate>.hvac_action_code`: its position in
+   * [HVAC_ACTIONS], 0 ([HVAC_ACTION_NONE]) for none or one Home Assistant doesn't define. A
+   * document can't compare text, so a dial that glows while heating tests this number instead. Wire
+   * keys: never reorder [HVAC_ACTIONS], only append.
+   */
+  fun hvacActionCode(action: String?): Int = HVAC_ACTIONS.indexOf(action).coerceAtLeast(0)
+
+  /**
+   * A thermostat's `preset_mode` as a number ↔ `<climate>.preset_code`: its position in
+   * [CLIMATE_PRESETS] (Home Assistant's own preset constants), 0 ([PRESET_NONE]) for none or a
+   * preset of the device's own. Wire keys: never reorder [CLIMATE_PRESETS], only append.
+   */
+  fun presetCode(preset: String?): Int = CLIMATE_PRESETS.indexOf(preset).coerceAtLeast(0)
+
+  /** `HVACAction`'s values, by [hvacActionCode]; the empty first entry is none. */
+  val HVAC_ACTIONS: List<String> =
+    listOf("", "off", "idle", "heating", "cooling", "drying", "fan", "preheating", "defrosting")
+
+  /** Home Assistant's `PRESET_*` constants, by [presetCode]; `none` first. */
+  val CLIMATE_PRESETS: List<String> =
+    listOf("none", "eco", "away", "boost", "comfort", "home", "sleep", "activity")
+
+  const val HVAC_ACTION_NONE: Int = 0
+  const val HVAC_ACTION_OFF: Int = 1
+  const val HVAC_ACTION_IDLE: Int = 2
+  const val HVAC_ACTION_HEATING: Int = 3
+  const val HVAC_ACTION_COOLING: Int = 4
+  const val PRESET_NONE: Int = 0
+  const val PRESET_ECO: Int = 1
 
   /** Binding suffix → attribute, per domain, for [attributeFloats]. */
   private val AttributeFloats: Map<String, Map<String, String>> =
@@ -158,6 +195,7 @@ object HaLiveBindings {
         mapOf(
           CURRENT_TEMPERATURE to "current_temperature",
           TARGET_TEMPERATURE to "temperature",
+          CURRENT_HUMIDITY to "current_humidity",
         ),
       "cover" to
         mapOf(
@@ -184,4 +222,13 @@ object HaLiveBindings {
 
   /** `<climate>.target_temperature`: the set point (HA's `temperature` attribute). */
   const val TARGET_TEMPERATURE: String = "target_temperature"
+
+  /** `<climate>.current_humidity`: the room humidity, 0 to 100, [ABSENT] without one. */
+  const val CURRENT_HUMIDITY: String = "current_humidity"
+
+  /** `<climate>.hvac_action_code`: [hvacActionCode]. */
+  const val HVAC_ACTION_CODE: String = "hvac_action_code"
+
+  /** `<climate>.preset_code`: [presetCode]. */
+  const val PRESET_CODE: String = "preset_code"
 }
