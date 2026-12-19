@@ -6,6 +6,9 @@ remote URL included, and needs no GitHub sign-in.
 
 ## Install
 
+The Terrazzo integration's setup offers to install it for you (or **Reconfigure** on the
+integration, later). To install it by hand:
+
 1. Settings → Add-ons → Add-on store → ⋮ → Repositories: add
    `https://github.com/yschimke/homeassistant-remotecompose`.
 2. Install **Terrazzo Card Designs** and start it. The Supervisor pulls the released

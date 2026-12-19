@@ -86,6 +86,23 @@ or go to **Settings → Devices & services → Add integration** and search for
 - **Dashboard to open first**: a Lovelace dashboard from the list, or any
   dashboard URL path typed in. Leave it empty to start on the dashboard picker.
 
+Setup then walks through two more steps:
+
+- **Card designs** (Home Assistant OS and Supervised only, while the add-on isn't running): install
+  the private [Terrazzo Card Designs add-on](../design-server/addon/README.md) from here. Terrazzo
+  adds this repository to the add-on store, installs and starts the add-on, and shows progress
+  while the image downloads. Choose **Not now** to keep using ha.coo.ee's designs. If the install
+  fails, setup says why and carries on without it.
+- **AI assistants**: tick the AI agents (Anthropic, OpenAI, Google Gemini, Ollama, …) that may
+  edit dashboards, and pick the one that answers the dashboard chat. Terrazzo turns on the
+  **Terrazzo dashboards** AI tool in each ticked agent's own settings and keeps its other tools;
+  unticking one turns it off again. With Home Assistant's **Model Context Protocol Server**
+  integration set up, the step also shows the address to give Claude, ChatGPT or Claude Code
+  (`…/api/mcp/terrazzo_dashboards`).
+
+Choose **Reconfigure** on the Terrazzo integration to run these two steps again, for example after
+adding an AI integration.
+
 Open `/terrazzo`. The existing shared WASM app loads the chosen Lovelace
 configuration and live entities over HA's authenticated WebSocket API. Existing
 dashboard selection, card rendering and service dispatch are reused. Do not copy
