@@ -221,6 +221,47 @@ class OwnDesignsTest(unittest.TestCase):
         mine = result['your_designs'][0]
         self.assertEqual(mine['config']['card'], {'type': 'gauge', 'entity': 'cover.garage_door'})
 
+    def test_a_design_published_for_another_kind_of_card_isnt_offered_ready_for_this_one(self):
+        # Published for a cover tile: the app's DesignKey.accepts() won't draw it on a light.
+        addon = FakeAddon()
+        addon.studio = []
+        addon.published = [{'entry': {'key': {**TILE_KEY, 'variant': 'mine-x'}, 'designId': 'user:door-1'},
+                            'sourceDesignId': 'door-1'}]
+        light = call(AddonHome(addon), 'find_designs', {'entity_id': 'light.kitchen'})['structuredContent']
+        mine = light['your_designs'][0]
+        self.assertFalse(mine['draws_for_this_card'])
+        self.assertNotIn('config', mine)
+        self.assertIn('publish_design', mine['note'])
+        self.assertIn('publish_design', light['next'])
+        cover = call(AddonHome(addon), 'find_designs', {'entity_id': 'cover.garage_door'})['structuredContent']
+        mine = cover['your_designs'][0]
+        self.assertTrue(mine['draws_for_this_card'])
+        self.assertEqual(mine['config']['card'], {'type': 'tile', 'entity': 'cover.garage_door'})
+        # Its shape's device_class is checked too, and a published "any" matches every value.
+        self.assertFalse(mcp.published_key_fits({'card_type': 'tile', 'shape': 'device_class=gate;domain=cover'},
+                                                'tile', {'entity_id': 'cover.garage_door', 'attributes': {'device_class': 'garage'}}))
+        self.assertTrue(mcp.published_key_fits({'card_type': 'tile', 'shape': 'device_class=*;domain=cover'},
+                                               'tile', {'entity_id': 'cover.garage_door', 'attributes': {'device_class': 'garage'}}))
+        self.assertFalse(mcp.published_key_fits({'card_type': 'button', 'shape': 'domain=cover'},
+                                                'tile', {'entity_id': 'cover.garage_door', 'attributes': {}}))
+
+    def test_own_designs_are_listed_when_the_public_library_cant_be_reached(self):
+        home = AddonHome(FakeAddon())
+
+        async def offline():
+            return None
+        home.design_index = offline
+        result = call(home, 'find_designs', {'entity_id': 'cover.garage_door'})
+        self.assertFalse(result.get('isError'), result)
+        out = result['structuredContent']
+        self.assertEqual(out['designs'], [])
+        self.assertEqual({d['design_id'] for d in out['your_designs']}, {'user:door-1', 'user:dial-2'})
+        self.assertIn("can't be reached", out['next'])
+        # With nothing of their own either, it still refuses as before.
+        nothing = AddonHome(None)
+        nothing.design_index = offline
+        self.assertTrue(call(nothing, 'find_designs', {'entity_id': 'cover.garage_door'})['isError'])
+
     def test_a_query_for_an_own_design_says_whether_it_is_published(self):
         result = call(AddonHome(FakeAddon()), 'find_designs', {'query': 'user:door-1', 'entity_id': 'cover.garage_door'})['structuredContent']
         self.assertEqual(result['your_designs'][0]['design_id'], 'user:door-1')

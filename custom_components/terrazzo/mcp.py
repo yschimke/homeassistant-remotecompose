@@ -855,32 +855,100 @@ async def _with_design_warnings(home, config, result):
     return result
 
 
-def _own_design_card(design, entity):
-    """A ready config for one of the person's add-on designs: the card it was seeded for (a tile
-    when that isn't one a design wraps), for [entity] when given."""
+# The shape properties (`DesignProperties`) a card's entity says, so a published key's can be
+# checked from here: its domain, and the attributes a converter reads into its shape.
+_ANY_PROPERTY = "*"
+_SHAPE_ATTRIBUTES = ("device_class", "unit_of_measurement")
+
+
+def _shape_properties(shape):
+    """A design key's shape (`name=value;…`) as a dict; empty when it can't be read."""
+    found = {}
+    for part in str(shape or "").split(";"):
+        name, sep, value = part.partition("=")
+        if sep and name:
+            found[name] = value
+    return found
+
+
+def published_key_fits(key, card_type, entity):
+    """Whether a design published under [key] (`published_keys`: card_type, shape) draws a
+    [card_type] card of [entity], as far as this home can tell: the same card type, and the
+    domain, entity and attributes its shape names (each equal, or published as any). The app
+    decides with the card's whole shape (`DesignKey.accepts`); a property not checkable here is
+    left to publish_design, which keys the card exactly."""
+    if key.get("card_type") != card_type:
+        return False
+    entity_id = entity["entity_id"]
+    attributes = entity.get("attributes") or {}
+    actual = {"domain": domain_of(entity_id), "entity": entity_id}
+    actual.update({name: attributes.get(name) for name in _SHAPE_ATTRIBUTES})
+    for name, value in _shape_properties(key.get("shape")).items():
+        if name not in actual or value == _ANY_PROPERTY:
+            continue
+        if actual[name] is None or str(actual[name]) != value:
+            return False
+    return True
+
+
+def _own_card_type(design):
+    """The card a person's design wraps: the one it was seeded or published for, a tile when that
+    isn't one a design wraps."""
     card_type = design.get("card_type")
-    card = {"type": card_type if card_type in DESIGN_CARD_TYPES else "tile"}
+    return card_type if card_type in DESIGN_CARD_TYPES else "tile"
+
+
+def _own_design_card(design, entity, card_type=None):
+    """A ready config for one of the person's add-on designs: a [card_type] card (its own by
+    default), for [entity] when given."""
+    card = {"type": card_type or _own_card_type(design)}
     if entity is not None:
         card["entity"] = entity["entity_id"]
     return {"type": "custom:remote-compose-card", "card": card, "design_id": design["design_id"]}
 
 
+def _fitting_card_type(design, entity):
+    """The card type one of [design]'s published keys draws for [entity] (its own card type
+    first), or None when none of them would."""
+    keys = design.get("published_keys") or []
+    own = _own_card_type(design)
+    for card_type in [own] + [k.get("card_type") for k in keys if k.get("card_type") != own]:
+        if card_type in DESIGN_CARD_TYPES and any(
+            published_key_fits(key, card_type, entity) for key in keys
+        ):
+            return card_type
+    return None
+
+
 def your_designs(mine, entity, limit=None):
-    """[mine] (`addon_designs.summarize`) as find_designs lists them under `your_designs`."""
+    """[mine] (`addon_designs.summarize`) as find_designs lists them under `your_designs`. With
+    [entity], a published design comes with a ready config only when it was published for a card
+    like that one (`published_key_fits`); otherwise it says it needs publish_design for it."""
     listed = []
     for design in (mine or [])[: limit or len(mine or [])]:
-        listed.append(
-            {
-                "design_id": design["design_id"],
-                "title": design.get("title") or f"UI Builder design {design['ui_builder_id']}",
-                "source": "card-designs-add-on",
-                "seeded_for": design.get("card_type"),
-                "published": design["published"],
-                "shared": design.get("shared", False),
-                "published_for": design.get("published_for") or [],
-                "config": _own_design_card(design, entity),
-            }
-        )
+        item = {
+            "design_id": design["design_id"],
+            "title": design.get("title") or f"UI Builder design {design['ui_builder_id']}",
+            "source": "card-designs-add-on",
+            "seeded_for": design.get("card_type"),
+            "published": design["published"],
+            "shared": design.get("shared", False),
+            "published_for": design.get("published_for") or [],
+        }
+        if entity is not None and design["published"]:
+            card_type = _fitting_card_type(design, entity)
+            item["draws_for_this_card"] = card_type is not None
+            if card_type is None:
+                item["note"] = (
+                    f"Published for another kind of card, so it won't draw on {entity['entity_id']} "
+                    "as it is: publish_design it for this card (design and this entity_id) first, "
+                    "which gives its config."
+                )
+            else:
+                item["config"] = _own_design_card(design, entity, card_type)
+        else:
+            item["config"] = _own_design_card(design, entity)
+        listed.append(item)
     return listed
 
 
@@ -888,14 +956,19 @@ def _your_designs_hint(listed, can_publish):
     """find_designs' `next` about the person's own designs ([listed])."""
     if not listed:
         return ""
-    waiting = [d["design_id"] for d in listed if not d["published"]]
+    waiting = [
+        d["design_id"]
+        for d in listed
+        if not d["published"] or d.get("draws_for_this_card") is False
+    ]
     hint = (
         " your_designs are the person's own designs in this Home Assistant's Card Designs add-on; "
         "use one when they ask for their design."
     )
     if waiting:
         hint += (
-            f" {', '.join(waiting)} {'is' if len(waiting) == 1 else 'are'} not published yet: "
+            f" {', '.join(waiting)} {'is' if len(waiting) == 1 else 'are'} not published for "
+            "this card yet: "
             + (
                 "publish_design it (design and the card's entity_id) before drafting it."
                 if can_publish
@@ -913,7 +986,9 @@ async def _ui_builder_result(home, query, design_id, entity):
     own = next((d for d in mine or [] if d["design_id"] == full_id), None)
     if own is not None:
         listed = your_designs([own], entity)
-        if own["published"]:
+        if listed[0].get("draws_for_this_card") is False:
+            next_step = listed[0]["note"]
+        elif own["published"]:
             next_step = (
                 f"{full_id} is the person's design, published for them: use its config as a card "
                 "in the draft, with the entity it should show."
@@ -1282,8 +1357,25 @@ async def call_tool(home, name, arguments):
         if (ui_builder := ui_builder_design(query)) is not None:
             return await _ui_builder_result(home, query, ui_builder, entity)
         index = await home.design_index()
+        # The person's own designs come from this Home Assistant's add-on, not the public library:
+        # listed whether or not the library can be reached.
+        mine = await _own_designs(home)
         if index is None:
-            raise ToolError("The card design library can't be reached right now; use Home Assistant's own cards")
+            if not mine:
+                raise ToolError("The card design library can't be reached right now; use Home Assistant's own cards")
+            listed = your_designs(mine, entity, limit=OWN_DESIGN_LIMIT)
+            return {
+                "entity_id": entity["entity_id"] if entity else None,
+                "query": query or None,
+                "designs": [],
+                "your_designs": listed,
+                "more": 0,
+                "next": (
+                    "The public card design library can't be reached right now, so only the "
+                    "person's own designs are listed."
+                    + _your_designs_hint(listed, _can_publish(home, mine))
+                ),
+            }
         device = home.device_info(entity["entity_id"]) if entity else None
         variant = _optional_text(arguments, "variant").strip()
         found = find_designs(index, entity, device, limit=None, query=query, variant=variant)
@@ -1315,7 +1407,6 @@ async def call_tool(home, name, arguments):
             "more": len(found) - len(designs),
             "next": next_step,
         }
-        mine = await _own_designs(home)
         if mine:
             listed = your_designs(mine, entity, limit=OWN_DESIGN_LIMIT)
             result["your_designs"] = listed

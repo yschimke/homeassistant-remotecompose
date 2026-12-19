@@ -72,6 +72,9 @@ def summarize(studio, published):
                 "published": False,
                 "shared": False,
                 "published_for": [],
+                # Each key it is published under, so a ready config is offered only for a card
+                # the app would draw it on (`DesignKey.accepts`: card type and shape).
+                "published_keys": [],
             }
             order.append(ui_id)
         return by_id[ui_id]
@@ -102,6 +105,9 @@ def summarize(studio, published):
         target = {"card_type": key.get("cardType"), "card_style": card_style(key.get("theme"))}
         if target not in found["published_for"]:
             found["published_for"].append(target)
+        published_key = {**target, "shape": key.get("shape") or ""}
+        if published_key not in found["published_keys"]:
+            found["published_keys"].append(published_key)
     return [by_id[ui_id] for ui_id in order]
 
 
