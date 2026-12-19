@@ -57,5 +57,20 @@ class ApisTest(unittest.TestCase):
         self.assertTrue(onboarding.has_api(('assist', API), API))
 
 
+class OlderTest(unittest.TestCase):
+    def test_only_an_older_plain_version_is_updated(self):
+        self.assertTrue(onboarding.older('0.1.110', '0.1.111'))
+        self.assertTrue(onboarding.older('0.1.9', '0.1.10'))
+        self.assertTrue(onboarding.older('0.9', '0.10.0'))
+        self.assertFalse(onboarding.older('0.1.111', '0.1.111'))
+        self.assertFalse(onboarding.older('0.1.112', '0.1.111'))
+
+    def test_unknown_versions_are_left_alone(self):
+        for installed, wanted in (('dev', '0.1.111'), ('0.1.110', 'dev'), (None, '0.1.111'),
+                                  ('0.1.110', ''), ('0.1.110-beta', '0.1.111')):
+            self.assertFalse(onboarding.older(installed, wanted), (installed, wanted))
+        self.assertTrue(onboarding.older('v0.1.110', '0.1.111'))
+
+
 if __name__ == '__main__':
     unittest.main()

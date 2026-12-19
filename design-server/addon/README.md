@@ -28,6 +28,14 @@ where it starts.
 
 ## Updates
 
+When the Terrazzo integration's setup installed the add-on, or found it running, the integration
+keeps it at least as new as itself, as Home Assistant's Z-Wave JS and Matter integrations do for
+their add-ons: each time Home Assistant starts with a newer integration, Terrazzo refreshes the
+add-on store, backs the add-on up and updates it. If that fails, a repair notice says why. Updating
+the integration is then enough; the automation below is only needed for an add-on installed by
+hand, or to take add-on releases between integration updates. Choose **Reconfigure** on the
+integration to let it manage an add-on you installed by hand.
+
 Each Terrazzo release sets the add-on's `version`, so the Supervisor offers it as an update
 (`update.terrazzo_card_designs_update`) once it reloads the store, every three hours. Updating
 pulls that release's add-on image, built on the newest design server image when the release was

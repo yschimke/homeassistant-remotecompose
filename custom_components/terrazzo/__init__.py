@@ -30,6 +30,7 @@ from homeassistant.helpers.collection import ItemNotFound
 from homeassistant.loader import async_get_integration
 
 from .const import (
+    DATA_USE_ADDON,
     AGENT_OPTIONS,
     CARD_URL,
     CONF_DASHBOARD,
@@ -187,6 +188,17 @@ async def async_setup_entry(hass, entry):
     # and renderer for hours after an update. Each release gets its own URLs instead.
     version = str((await async_get_integration(hass, DOMAIN)).version)
     state["version"] = version
+    # Keep the Card Designs add-on setup installed at least this release (design_server.py), once a
+    # run: in the background, since Terrazzo works with an older one meanwhile.
+    if (
+        entry.data.get(DATA_USE_ADDON)
+        and design_server.can_install(hass)
+        and state.get("addon_checked") != version
+    ):
+        state["addon_checked"] = version
+        entry.async_create_background_task(
+            hass, design_server.async_ensure_updated(hass, version), "terrazzo_addon_update"
+        )
 
     def _save_default_state(default_state):
         data = dict(entry.data)

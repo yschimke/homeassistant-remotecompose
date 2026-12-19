@@ -56,3 +56,18 @@ def apis_with(apis, api_id, on):
     others kept in their order. Returns a list; an agent without any API gets `[api_id]`."""
     kept = [api for api in _api_list(apis) if api != api_id]
     return kept + [api_id] if on else kept
+
+
+def _version(text):
+    """`0.1.111` as (0, 1, 111); None for anything else (`dev`, a hash)."""
+    parts = str(text or "").strip().lstrip("v").split(".")
+    if not parts or not all(part.isdigit() for part in parts):
+        return None
+    return tuple(int(part) for part in parts)
+
+
+def older(installed, wanted):
+    """Whether the add-on's [installed] version is older than [wanted], the integration's own: they
+    are released together with the same version. False when either isn't a plain version."""
+    have, want = _version(installed), _version(wanted)
+    return have is not None and want is not None and have < want

@@ -92,7 +92,9 @@ Setup then walks through two more steps:
   the private [Terrazzo Card Designs add-on](../design-server/addon/README.md) from here. Terrazzo
   adds this repository to the add-on store, installs and starts the add-on, and shows progress
   while the image downloads. Choose **Not now** to keep using ha.coo.ee's designs. If the install
-  fails, setup says why and carries on without it.
+  fails, setup says why and carries on without it. An add-on that setup installed or found running
+  is then kept at least as new as the integration: after an integration update, Home Assistant's
+  next start backs the add-on up and updates it.
 - **AI assistants**: tick the AI agents (Anthropic, OpenAI, Google Gemini, Ollama, …) that may
   edit dashboards, and pick the one that answers the dashboard chat. Terrazzo turns on the
   **Terrazzo dashboards** AI tool in each ticked agent's own settings and keeps its other tools;

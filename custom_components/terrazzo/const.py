@@ -35,6 +35,9 @@ CONF_AGENT = "agent"
 # The built-in agent's options before Home Assistant's agents answered sessions: the migration to
 # entry version 1.2 removes them, with the API key.
 LEGACY_AGENT_OPTIONS = ("agent_provider", "agent_api_key", "agent_model", "agent_base_url")
+# Entry data: True once setup installed or found the Card Designs add-on, so Terrazzo keeps it at
+# least as new as itself (design_server.async_ensure_updated), as Z-Wave JS and Matter do theirs.
+DATA_USE_ADDON = "use_addon"
 MCP_URL = "/api/terrazzo/mcp"
 # RFC 9728's well-known location for MCP_URL's protected-resource metadata.
 MCP_METADATA_URL = f"/.well-known/oauth-protected-resource{MCP_URL}"
