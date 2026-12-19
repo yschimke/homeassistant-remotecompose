@@ -389,26 +389,19 @@ class UiBuilderClient(private val config: UiBuilderConfig, private val http: Htt
    * as nothing would publish them.
    */
   suspend fun designsFor(login: String): Result<List<MadeDesign>> = runCatching {
-    val adminToken = config.adminReadToken ?: return@runCatching emptyList()
-    val response =
-      http.get("${config.apiUrl.trimEnd('/')}/admin/ui-builder/designs") {
-        header("X-Compose-Preview-Admin-Token", adminToken)
-      }
-    check(response.status.isSuccess()) { "UI Builder design listing failed (${response.status})" }
     val actor = UserDesignStore.authorOf(login)
-    Json.parseToJsonElement(response.bodyAsText())
-      .jsonObject["designs"]
-      ?.jsonArray
-      .orEmpty()
-      .map { it.jsonObject }
+    adminDesigns()
       .filter { it["catalogSystemId"]?.jsonPrimitive?.content == HaCardsSeed.CATALOG }
       .filter { it["unusableReason"].let { reason -> reason == null || reason is JsonNull } }
       .filter { design ->
         val owner = design["ownerActorId"]?.jsonPrimitive?.content.orEmpty()
         val collaborators = design["collaborators"]?.jsonPrimitive?.intOrNull ?: 0
         owner.equals(actor, ignoreCase = true) ||
+          // Shared with them as an editor, when UI Builder will say: it answers who edits a
+          // design only to its owner, so a design someone else owns is left out rather than
+          // failing the whole list.
           (collaborators > 0 &&
-            editors(design.getValue("designId").jsonPrimitive.content).getOrThrow().any {
+            editors(design.getValue("designId").jsonPrimitive.content).getOrNull().orEmpty().any {
               it.equals(actor, ignoreCase = true)
             })
       }
@@ -419,6 +412,35 @@ class UiBuilderClient(private val config: UiBuilderConfig, private val http: Htt
           createdAtEpochMs = design["createdAtEpochMillis"]?.jsonPrimitive?.longOrNull ?: 0,
         )
       }
+  }
+
+  /**
+   * [designId]'s owner as UI Builder's admin listing names it (`github:<login>`), or null without
+   * an admin read token or when the listing has no such design. Unlike [editors], which asks
+   * `getDesignAccess` and so is answered only for designs the operator owns, the listing names
+   * every design's owner.
+   */
+  suspend fun ownerOf(designId: String): Result<String?> = runCatching {
+    adminDesigns()
+      .firstOrNull { it["designId"]?.jsonPrimitive?.content == designId }
+      ?.get("ownerActorId")
+      ?.jsonPrimitive
+      ?.content
+  }
+
+  /** Every design in UI Builder's admin listing; none without [UiBuilderConfig.adminReadToken]. */
+  private suspend fun adminDesigns(): List<JsonObject> {
+    val adminToken = config.adminReadToken ?: return emptyList()
+    val response =
+      http.get("${config.apiUrl.trimEnd('/')}/admin/ui-builder/designs") {
+        header("X-Compose-Preview-Admin-Token", adminToken)
+      }
+    check(response.status.isSuccess()) { "UI Builder design listing failed (${response.status})" }
+    return Json.parseToJsonElement(response.bodyAsText())
+      .jsonObject["designs"]
+      ?.jsonArray
+      .orEmpty()
+      .map { it.jsonObject }
   }
 
   /**

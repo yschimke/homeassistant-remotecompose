@@ -285,6 +285,9 @@ class UserDesignsTest {
   private fun ApplicationTestBuilder.fixture(
     libraryDir: File = library(),
     adminReadToken: String? = null,
+    // As UI Builder does: `getDesignAccess` is answered only to a design's owner, so asked as the
+    // operator about a design a person owns, it refuses.
+    accessForOwnerOnly: Boolean = false,
   ): Fixture {
     externalServices {
       hosts("http://uib") {
@@ -334,6 +337,13 @@ class UserDesignsTest {
             }
             assertEquals("getDesignAccess", request["type"]!!.jsonPrimitive.content)
             val id = request["designId"]!!.jsonPrimitive.content
+            if (accessForOwnerOnly && accessOf(id)?.contains("\"operator\"") == false) {
+              return@post call.respondText(
+                """{"schemaVersion":1,"requestId":"r","response":{"type":"error",""" +
+                  """"error":{"code":"forbidden","message":"actor may not manage access"}}}""",
+                ContentType.Application.Json,
+              )
+            }
             val access =
               accessOf(id)
                 ?: return@post call.respondText(
@@ -1164,6 +1174,36 @@ class UserDesignsTest {
     )
     // And a design they made in UI Builder publishes like one the server made.
     assertEquals(HttpStatusCode.Created, f.publish("good").status)
+  }
+
+  @Test
+  fun aDesignTheyOwnPublishesWhenUiBuilderWontSayWhoEditsIt() = testApplication {
+    // ha.coo.ee: UI Builder answers who edits a design only to its owner, never to the operator,
+    // so the owner comes from its admin listing.
+    val f = fixture(adminReadToken = "admin-read", accessForOwnerOnly = true)
+    val published = f.publish("good")
+    assertEquals(HttpStatusCode.Created, published.status, published.bodyAsText())
+    // Someone else's is still refused, and says why.
+    val foreign = f.publish("mallorys")
+    assertEquals(HttpStatusCode.Forbidden, foreign.status)
+    assertTrue("own or edit" in foreign.bodyAsText())
+  }
+
+  @Test
+  fun theirDesignsAreListedWhenUiBuilderWontSayWhoEditsOthers() = testApplication {
+    val f = fixture(adminReadToken = "admin-read", accessForOwnerOnly = true)
+    val listed =
+      f.client.get("/api/my/studio") {
+        header(HttpHeaders.Authorization, "Bearer ${f.github.deviceToken("octocat")}")
+      }
+    assertEquals(HttpStatusCode.OK, listed.status, listed.bodyAsText())
+    // Their own are listed; mallory's that they edit can't be told apart from one they don't.
+    assertEquals(
+      listOf("garage-door-octocat", "good"),
+      json.decodeFromString(ListSerializer(MadeDesign.serializer()), listed.bodyAsText()).map {
+        it.designId
+      },
+    )
   }
 
   @Test
