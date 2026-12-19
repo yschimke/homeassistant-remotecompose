@@ -263,7 +263,8 @@ class TerrazzoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         running already. Without it the app's designs come from ha.coo.ee."""
         if design_server.can_install(self.hass):
             found = await design_server.async_find(self.hass, fresh=True)
-            self._use_addon = found is not None
+            # A stopped add-on is managed only once this flow starts it (install_addon).
+            self._use_addon = found is not None and found.get("state") == "started"
             if found is None or found.get("state") != "started":
                 return self.async_show_menu(step_id="designs", menu_options=["install_addon", "assistants"])
         return await self.async_step_assistants()

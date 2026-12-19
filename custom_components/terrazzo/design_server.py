@@ -138,14 +138,18 @@ async def async_ensure_updated(hass, wanted):
         return
     slug = info["slug"]
     try:
-        if not info.get("update_available"):
-            # The Supervisor reads the store every few hours; the integration may be newer than that.
+        if not info.get("update_available") or onboarding.older(info.get("version_latest"), wanted):
+            # The Supervisor reads the store every few hours; the integration may be newer than what
+            # it last read, even when it already offers some update.
             await _supervisor(hass, "POST", "/store/reload", timeout=INSTALL_TIMEOUT)
             info = await _supervisor(hass, "GET", f"/addons/{slug}/info")
-        if not info.get("update_available"):
+        if not info.get("update_available") or onboarding.older(info.get("version_latest"), wanted):
             raise SupervisorError(f"the add-on store doesn't offer version {wanted} yet")
         _LOGGER.info("Updating the Card Designs add-on from %s for Terrazzo %s", info.get("version"), wanted)
         await _supervisor(hass, "POST", f"/store/addons/{slug}/update", {"backup": True}, timeout=INSTALL_TIMEOUT)
+        info = await _supervisor(hass, "GET", f"/addons/{slug}/info")
+        if onboarding.older(info.get("version"), wanted):
+            raise SupervisorError(f"the add-on is still {info.get('version')} after updating")
     except (ClientError, TimeoutError, KeyError, ValueError) as failure:
         _LOGGER.warning("Couldn't update the Card Designs add-on: %s", failure)
         ir.async_create_issue(
