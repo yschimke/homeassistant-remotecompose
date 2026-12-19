@@ -58,6 +58,9 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           cache-read-only: 'true'
+          coo-maven-url: ${{ vars.COO_MAVEN_URL }}
+          coo-maven-user: ${{ vars.COO_MAVEN_USER }}
+          coo-maven-token: ${{ secrets.COO_MAVEN_TOKEN }}
       - name: Build existing renderers and run shared checks
         run: ./gradlew :app-ui:wasmJsBrowserDistribution :app-ui:wasmoApp :design-server:embedResources :design-server:installDist :ha-client:jvmTest :app-ui:jvmTest ktfmtCheck --stacktrace
       - uses: actions/setup-python@v7.1.0
