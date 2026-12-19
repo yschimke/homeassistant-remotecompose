@@ -19,6 +19,15 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # setup-gradle names its Gradle User Home cache entries with this prefix. Change the value to
+  # start every job here from an empty Gradle home once: entries under the old prefix are never
+  # restored again and age out. Gradle records a dependency file it could not find and does not
+  # look again for a fixed release version, so a saved home that recorded a file as missing keeps
+  # failing builds after the repository has the file. Reset 2026-12-19: homes saved while the
+  # maven.coo.ee cache served ktor 3.6.3's iOS `.module` without its `-metadata.jar`.
+  GRADLE_BUILD_ACTION_CACHE_KEY_PREFIX: reset-2026-12-19
+
 jobs:
   wear-emulator:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.wear-only }}
