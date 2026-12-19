@@ -77,6 +77,13 @@ that it strips before forwarding, naming it in `X-Ingress-Path` and the person i
 - `ingress.js` prefixes what scripts reach at run time: `fetch`, XHR, WebSockets, workers, URLs set
   on elements, forms, `history` and other navigations (through the Navigation API). It turns
   service workers off: one would register on Home Assistant's own origin.
+- The editor's Wasm (`uiBuilder.wasm`, 17 MB, and `skiko.wasm`) comes from `https://ui.coo.ee` at
+  the same `/ui-builder/v/<digest>/` address, which keeps each recent compose-preview-server
+  release's bundle (yschimke/preview-coo-ee, `ui-builder-bundles`). Home Assistant ingress streams
+  any response over 4 MB, and on some installs cuts that stream short, so the editor would never
+  start. If ui.coo.ee does not answer, `ingress.js` falls back to the add-on's own copy, and
+  `nginx.conf` adds `https://ui.coo.ee` to UI Builder's `connect-src` so the page may fetch it. The
+  browser then asks ui.coo.ee for those two files, without cookies or credentials.
 
 Who may in:
 
