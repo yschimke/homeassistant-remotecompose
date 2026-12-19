@@ -8,6 +8,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import ee.schimke.terrazzo.core.di.AppScope
 import ee.schimke.terrazzo.core.network.HttpEngineFactory
+import ee.schimke.terrazzo.core.network.LanConnectionPolicy
 import ee.schimke.terrazzo.core.session.HaReauthRequiredException
 import ee.schimke.terrazzo.core.session.isRefreshTokenRejected
 import io.ktor.client.HttpClient
@@ -15,6 +16,7 @@ import io.ktor.client.request.forms.submitForm
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.Parameters
 import io.ktor.http.isSuccess
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
@@ -76,11 +78,15 @@ class HaAuthService(context: Context, httpEngineFactory: HttpEngineFactory) {
   // constructed, and that can throw (a browser package reporting no signatures, an AppAuth bug some
   // devices and the compose-preview simulator hit). Constructed eagerly, that crashed the first
   // frame; now only a browser sign-in fails, as [BrowserSignInUnavailableException].
+  private val lanPolicy by lazy { LanConnectionPolicy(context) }
+
   private val appAuthLazy: Lazy<Result<AuthorizationService>> = lazy {
     runCatching {
       AuthorizationService(
         context,
-        AppAuthConfiguration.Builder().setConnectionBuilder(PlainHttpConnectionBuilder).build(),
+        AppAuthConfiguration.Builder()
+          .setConnectionBuilder(PolicyConnectionBuilder(lanPolicy))
+          .build(),
       )
     }
       .onFailure { Log.w(TAG, "AppAuth unavailable: browser sign-in is off", it) }
@@ -293,15 +299,22 @@ data class RefreshedTokens(
 )
 
 /**
- * AppAuth `ConnectionBuilder` that accepts both HTTPS and plain HTTP.
+ * AppAuth `ConnectionBuilder` that enforces [LanConnectionPolicy] before opening token-exchange
+ * connections.
  *
- * Production HA deployments almost always speak HTTPS (via reverse proxy or Nabu Casa), but the
- * integration Docker container talks plain HTTP on loopback. Without this, the token exchange step
- * throws `only https connections are permitted`.
+ * Production HA deployments almost always speak HTTPS (via reverse proxy or Nabu Casa), while
+ * local-LAN / integration Docker containers may speak plain HTTP. Delegating to
+ * [LanConnectionPolicy] ensures plain HTTP is only allowed on private LAN / loopback hosts on a
+ * trusted transport, never over public hosts or cellular.
  */
-private object PlainHttpConnectionBuilder : ConnectionBuilder {
+private class PolicyConnectionBuilder(private val policy: LanConnectionPolicy) : ConnectionBuilder {
   override fun openConnection(uri: Uri): HttpURLConnection {
-    val url = URL(uri.toString())
+    val raw = uri.toString()
+    val verdict = policy.check(raw)
+    if (verdict is LanConnectionPolicy.Verdict.Deny) {
+      throw IOException("Refusing OAuth token connection: ${verdict.reason}")
+    }
+    val url = URL(raw)
     val conn = url.openConnection() as HttpURLConnection
     conn.connectTimeout = 15_000
     conn.readTimeout = 10_000

@@ -31,6 +31,7 @@ from .design_route import (
     ingress_request,
     page_path,
     page_url,
+    requires_admin,
     upstream_headers,
 )
 
@@ -260,11 +261,17 @@ class TerrazzoDesignsView(HomeAssistantView):
         path = app_path(path)
         if path is None:
             return web.json_response({"message": "Not part of the design server's API."}, status=404)
+        user = request["hass_user"]
+        if requires_admin(path, request.method) and not getattr(user, "is_admin", False):
+            return web.json_response(
+                {"message": "Administrator access is required for this card design API."},
+                status=403,
+            )
         info = await async_find(self.hass)
         if info is None or not info.get("hostname"):
             return web.json_response({"message": "No card design add-on."}, status=404)
         headers = upstream_headers(
-            request.headers, _username(request["hass_user"]), request.host
+            request.headers, _username(user), request.host
         )
         body = await request.read() if request.body_exists else None
         try:

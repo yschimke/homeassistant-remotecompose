@@ -53,6 +53,22 @@ def app_path(path):
     return _under(path, APP_PATHS)
 
 
+# Endpoints that create/mutate designs, mint device tokens, or drive Card Studio require a Home
+# Assistant administrator (matching the add-on's `panel_admin: true`). Read-only library fetches
+# (`designs/v1/`) and card resolution (`POST api/cards/resolve`) stay available to signed-in users.
+ADMIN_PATHS = ("api/studio/", "api/my/")
+
+
+def requires_admin(path, method="GET"):
+    """True when forwarding [method] [path] (already normalised by app_path) needs an HA admin."""
+    if _under(path, ADMIN_PATHS) is not None:
+        return True
+    upper = (method or "GET").upper()
+    if path == "api/cards/resolve" and upper == "POST":
+        return False
+    return upper not in ("GET", "HEAD")
+
+
 def page_path(path):
     """[path] (a design server page, as its API names one: `/ui-builder/<id>`) when a one-time
     link may open it, else None."""

@@ -119,5 +119,18 @@ class IngressRequestTest(unittest.TestCase):
         self.assertIsNone(route.ingress_token({'ingress_entry': '/api/hassio_ingress/a%2Fb'}))
 
 
+class RequiresAdminTest(unittest.TestCase):
+    def test_admin_paths_and_mutations_require_admin(self):
+        self.assertTrue(route.requires_admin('api/my/device-token', 'POST'))
+        self.assertTrue(route.requires_admin('api/my/designs', 'GET'))
+        self.assertTrue(route.requires_admin('api/studio/draft', 'POST'))
+        self.assertTrue(route.requires_admin('designs/v1/index.json', 'DELETE'))
+
+    def test_library_reads_and_card_resolve_allow_signed_in_users(self):
+        self.assertFalse(route.requires_admin('designs/v1/index.json', 'GET'))
+        self.assertFalse(route.requires_admin('designs/v1/index.json', 'HEAD'))
+        self.assertFalse(route.requires_admin('api/cards/resolve', 'POST'))
+
+
 if __name__ == '__main__':
     unittest.main()
