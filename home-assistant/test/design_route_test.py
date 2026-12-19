@@ -48,6 +48,37 @@ class PagePathTest(unittest.TestCase):
             self.assertIsNone(route.page_path(path), path)
 
 
+class PageUrlTest(unittest.TestCase):
+    # What the Supervisor's `GET /addons/<slug>/info` answers for this add-on: config.yaml sets
+    # `ingress_entry: /designs` (the panel opens the design server's front page), so its
+    # `ingress_url` is the root, a slash, then that entry.
+    INFO = {
+        'ingress_entry': '/api/hassio_ingress/Tok_en-123',
+        'ingress_url': '/api/hassio_ingress/Tok_en-123//designs',
+    }
+
+    def test_a_page_opens_under_the_ingress_root_not_the_panels_entry_page(self):
+        self.assertEqual('/api/hassio_ingress/Tok_en-123',
+                         route.ingress_root(self.INFO))
+        self.assertEqual('/api/hassio_ingress/Tok_en-123/ui-builder/card-x',
+                         route.page_url(self.INFO, route.page_path('/ui-builder/card-x')))
+        self.assertEqual('/api/hassio_ingress/Tok_en-123/studio/abc',
+                         route.page_url(self.INFO, route.page_path('/studio/abc')))
+
+    def test_the_root_comes_from_ingress_url_when_ingress_entry_is_missing(self):
+        for url in ('/api/hassio_ingress/Tok_en-123//designs',
+                    '/api/hassio_ingress/Tok_en-123/',
+                    '/api/hassio_ingress/Tok_en-123'):
+            self.assertEqual('/api/hassio_ingress/Tok_en-123/my',
+                             route.page_url({'ingress_url': url}, 'my'), url)
+
+    def test_no_ingress_no_page(self):
+        for info in ({}, {'ingress_entry': None, 'ingress_url': None},
+                     {'ingress_url': 'https://evil.example/api/hassio_ingress/t/'},
+                     {'ingress_entry': '/api/hassio_ingress/'}):
+            self.assertIsNone(route.page_url(info, 'my'), info)
+
+
 class HeadersTest(unittest.TestCase):
     def test_the_apps_token_goes_on_and_identity_is_ours_to_set(self):
         sent = {'Authorization': 'Bearer t', 'Accept': 'application/json', 'Cookie': 'x=y',
