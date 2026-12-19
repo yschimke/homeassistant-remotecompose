@@ -80,7 +80,8 @@ API_PROMPT = "\n".join(
         '{"views": [{"title": "Home", "path": "home", "type": "sections", "sections": '
         '[{"type": "grid", "cards": [<cards>]}]}]}. A design card is '
         '{"type": "custom:remote-compose-card", "card": {"type": "tile", "entity": "<entity id>"}, '
-        '"design_id": "<from find_designs>"}, with optional bindings and actions (never entities).',
+        '"design_id": "<from find_designs>"}, with optional bindings and actions (never entities); '
+        "keep the card_style a design's config names.",
         "- Tool calls are limited per turn: call independent reads together, skip get_card_guide "
         "when these rules are enough, and submit_draft once you have what you need.",
         "- Use only entity ids from find_entities or home_overview. These tools see every entity "

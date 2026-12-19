@@ -331,5 +331,105 @@ class AddonDesignsTest(unittest.TestCase):
         self.assertIn('exact design', str(refused.exception))
 
 
+def keyed(card_type, theme, shape):
+    return {'designId': 'x', 'key': {'cardType': card_type, 'surface': 'mobile-app', 'theme': theme, 'shape': shape}}
+
+
+class PublishedStyleTest(unittest.TestCase):
+    """Every config a tool offers names the card style its design is published under, and is
+    offered only for a card a published key fits."""
+
+    BRAUN_ONLY = {'designs': [
+        {**keyed('tile', 'style:braun:light', 'domain=cover'), 'designId': 'user:door-shared', 'title': 'Shared door'},
+        {**keyed('tile', 'style:braun:dark', 'domain=cover'), 'designId': 'user:door-shared'},
+        {**keyed('tile', 'baked:Material3:light', 'domain=cover'), 'designId': 'user:both'},
+        {**keyed('tile', 'style:braun:light', 'domain=cover'), 'designId': 'user:both'},
+        # A Wear widget key says nothing about the phone card.
+        {**keyed('tile', 'baked:Material3:light', 'domain=light'), 'designId': 'user:door-shared',
+         'key': {'cardType': 'tile', 'surface': 'wear-widget', 'theme': 'baked:Material3:light', 'shape': 'domain=light'}},
+    ]}
+
+    def home(self):
+        home = FakeHome()
+        published = mcp.published_designs(json.dumps(self.BRAUN_ONLY))
+
+        async def lookup():
+            return published
+        home.published_designs = lookup
+        return home
+
+    def test_the_manifest_summary_keeps_each_phone_key_with_its_style(self):
+        published = mcp.published_designs(json.dumps(self.BRAUN_ONLY))
+        self.assertEqual(published['user:door-shared']['card_type'], 'tile')
+        self.assertEqual(published['user:door-shared']['title'], 'Shared door')
+        self.assertEqual(published['user:door-shared']['keys'],
+                         [{'card_type': 'tile', 'card_style': 'braun', 'shape': 'domain=cover'}])
+
+    def test_a_shared_design_looked_up_by_url_carries_its_style_and_prefers_classic(self):
+        home = self.home()
+        out = call(home, 'find_designs', {'query': 'https://ui.coo.ee/door-shared', 'entity_id': 'cover.garage_door'})['structuredContent']
+        self.assertEqual(out['designs'][0]['config']['card_style'], 'braun')
+        both = call(home, 'find_designs', {'query': 'user:both', 'entity_id': 'cover.garage_door'})['structuredContent']
+        self.assertNotIn('card_style', both['designs'][0]['config'])
+
+    def test_a_shared_design_published_for_another_card_offers_no_config(self):
+        out = call(self.home(), 'find_designs', {'query': 'user:door-shared', 'entity_id': 'light.kitchen'})['structuredContent']
+        design = out['designs'][0]
+        self.assertNotIn('config', design)
+        self.assertFalse(design['draws_for_this_card'])
+        self.assertIn("won't draw", out['next'])
+
+    def test_submit_draft_warns_of_a_card_no_published_key_fits(self):
+        home = self.home()
+
+        def draft(design_id, entity_id='cover.garage_door', **extra):
+            return {'views': [{'cards': [{'type': 'custom:remote-compose-card', 'design_id': design_id,
+                                          'card': {'type': 'tile', 'entity': entity_id}, **extra}]}]}
+        def warnings(config):
+            return call(home, 'submit_draft', {'session_id': 's1', 'config': config})['structuredContent'].get('warnings', [])
+        self.assertEqual(warnings(draft('user:door-shared', card_style='braun')), [])
+        # Without card_style it draws classic, where it isn't published.
+        missing = warnings(draft('user:door-shared'))
+        self.assertEqual(len(missing), 1)
+        self.assertIn('braun', missing[0])
+        self.assertIn('card_style', missing[0])
+        # Another kind of entity: no key fits.
+        self.assertIn('light.kitchen', warnings(draft('user:door-shared', 'light.kitchen', card_style='braun'))[0])
+        self.assertEqual(warnings(draft('user:both')), [])
+
+    def test_submit_draft_warns_of_an_own_design_published_in_another_style(self):
+        addon = FakeAddon()
+        addon.published = [{'entry': {'key': {**TILE_KEY, 'theme': 'style:braun:light', 'variant': 'mine-x'},
+                                      'designId': 'user:door-1'}, 'sourceDesignId': 'door-1'}]
+        home = AddonHome(addon)
+
+        async def published():
+            return {}
+        home.published_designs = published
+        config = {'views': [{'cards': [{'type': 'custom:remote-compose-card', 'design_id': 'user:door-1',
+                                        'card': {'type': 'tile', 'entity': 'cover.garage_door'}}]}]}
+        out = call(home, 'submit_draft', {'session_id': 's1', 'config': config})['structuredContent']
+        self.assertEqual(len(out['warnings']), 1)
+        self.assertIn('braun', out['warnings'][0])
+        self.assertIn('publish_design', out['warnings'][0])
+        config['views'][0]['cards'][0]['card_style'] = 'braun'
+        self.assertNotIn('warnings', call(home, 'submit_draft', {'session_id': 's1', 'config': config})['structuredContent'])
+
+    def test_a_pack_found_by_words_is_bound_only_to_an_entity_its_device_class_fits(self):
+        # The garage pack's key is device_class=garage: a gate cover found by words isn't bound.
+        home = FakeHome()
+        gate = call(home, 'find_designs', {'entity_id': 'cover.side_gate', 'query': 'wall console'})['structuredContent']
+        pack = next(d for d in gate['designs'] if d['design_id'] == 'pack:garage-door-controls-skeuomorphic')
+        self.assertNotIn('entity', pack['config']['card'])
+        garage = call(home, 'find_designs', {'entity_id': 'cover.garage_door', 'query': 'wall console'})['structuredContent']
+        pack = next(d for d in garage['designs'] if d['design_id'] == 'pack:garage-door-controls-skeuomorphic')
+        self.assertEqual(pack['config']['card']['entity'], 'cover.garage_door')
+        # Packs are published in every card style, classic among them: no card_style to name.
+        self.assertNotIn('card_style', pack['config'])
+
+    def test_the_card_guide_says_to_keep_card_style(self):
+        self.assertTrue(any('card_style' in rule for rule in mcp.CARD_GUIDE['remote_compose']))
+
+
 if __name__ == '__main__':
     unittest.main()

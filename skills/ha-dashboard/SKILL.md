@@ -114,6 +114,8 @@ session in the phone app or the panel.
   `your_designs`, each saying whether it is published. One that isn't draws only after
   `publish_design` (the design and the card's `entity_id`), which publishes it privately for
   them; then draft its config. Hosted ui.coo.ee designs the person publishes in Card Studio.
+- Keep the `card_style` a design's config names: a design is published per card style, and a card
+  that names none draws classic. A result with no config isn't published for that card.
 
 These rules match `CARD_GUIDE` in `custom_components/terrazzo/mcp.py`, which `get_card_guide`
 returns; change both together.

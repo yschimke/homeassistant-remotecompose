@@ -496,6 +496,9 @@ CARD_GUIDE = {
         "garage door, a wall thermostat) or for a design made for their device, call find_designs "
         "on its main entity first.",
         "Size a design card like the card it wraps; a device design reads best at 6 columns or full.",
+        "Keep a design config's card_style as find_designs or publish_design returns it: a design "
+        "is published per card style, and a card that names none draws classic. A design result "
+        "without a config isn't published for that card.",
     ],
     "designs": (
         "harc's card designs are published in the hosted Compose Preview catalog, an MCP server "
@@ -511,6 +514,8 @@ _SWITCH_SERVICES = {"turn_on": "turn_on", "turn_off": "turn_off", "toggle": "tog
 
 
 # The Home Assistant cards a design can wrap, and how many designs find_designs lists.
+# The card style a card draws in when its config names none (remote-compose-card.js).
+CLASSIC_STYLE = "classic"
 # The cards custom:remote-compose-card wraps (its setConfig refuses any other).
 DESIGN_CARD_TYPES = ("tile", "button", "entity", "gauge")
 DESIGN_LIMIT = 5
@@ -661,7 +666,16 @@ def find_designs(index, entity=None, device=None, limit=DESIGN_LIMIT, query=None
     out = []
     for d in ranked if limit is None else ranked[:limit]:
         card = {"type": d["cardType"]}
-        fits = entity_id is not None and d.get("domain") in (None, domain)
+        # The index names a design's domain and device: a word match for this entity's domain is
+        # bound to it only when the device class it was made for (a shape property the key
+        # carries, so `DesignKey.accepts` checks it) is the entity's too. Packs are published in
+        # every card style, classic among them, so their configs name no card_style.
+        made_class = (d.get("device") or {}).get("deviceClass")
+        fits = (
+            entity_id is not None
+            and d.get("domain") in (None, domain)
+            and (not made_class or made_class == facts.get("deviceClass"))
+        )
         if fits:
             card["entity"] = entity_id
         item = {
@@ -708,20 +722,49 @@ def ui_builder_design(text):
     return None if found in ("ui-builder", "api", "mcp") else found
 
 
+def _card_style(theme):
+    """A design key's card style (`DesignKey.cardStyle`, as `addon_designs.card_style`): a
+    `style:<id>:<mode>` theme names it, a legacy `baked:<palette>:<mode>:<id>` names it last, any
+    other baked theme is classic."""
+    parts = str(theme or "").split(":")
+    if len(parts) == 3 and parts[0] == "style":
+        return parts[1]
+    if len(parts) == 4 and parts[0] == "baked":
+        return parts[3]
+    return CLASSIC_STYLE
+
+
 def published_designs(manifest):
     """The design ids a library manifest ([manifest], its JSON bytes or text) serves, each with
-    its card type and title: the library's own and the designs people shared. A private design is
-    served only to its owner's signed-in app, so it is never here."""
+    its card type, title and phone-card `keys` (card type, card style, shape: what a card must
+    match to draw it, `DesignKey.accepts`): the library's own and the designs people shared. A
+    private design is served only to its owner's signed-in app, so it is never here."""
     body = json.loads(manifest)
     found = {}
+    seen = set()
     for entry in (body or {}).get("designs") or []:
         if not isinstance(entry, dict) or entry.get("revoked"):
             continue
         design_id = entry.get("designId")
-        if not isinstance(design_id, str) or design_id in found:
+        if not isinstance(design_id, str):
             continue
         key = entry.get("key") if isinstance(entry.get("key"), dict) else {}
-        found[design_id] = {"card_type": key.get("cardType"), "title": entry.get("title")}
+        design = found.setdefault(
+            design_id, {"card_type": None, "title": entry.get("title"), "keys": []}
+        )
+        design["title"] = design["title"] or entry.get("title")
+        if key.get("surface", "mobile-app") != "mobile-app":
+            continue
+        design["card_type"] = design["card_type"] or key.get("cardType")
+        published_key = {
+            "card_type": key.get("cardType"),
+            "card_style": _card_style(key.get("theme")),
+            "shape": key.get("shape") or "",
+        }
+        marker = (design_id, *published_key.values())
+        if marker not in seen:
+            seen.add(marker)
+            design["keys"].append(published_key)
     return found
 
 
@@ -841,6 +884,9 @@ async def _with_design_warnings(home, config, result):
     )
     can_publish = _can_publish(home, mine)
     warnings = design_warnings(design_ids, published, mine, can_publish)
+    for warning in card_fit_warnings(home, config, published, mine, can_publish):
+        if warning not in warnings:
+            warnings.append(warning)
     if not warnings:
         return result
     result = {**result, "warnings": warnings}
@@ -853,6 +899,69 @@ async def _with_design_warnings(home, config, result):
             "the draft needs no change. " + (result.get("next") or "")
         ).strip()
     return result
+
+
+def draft_design_cards(config):
+    """Every custom:remote-compose-card in a draft [config] that names a design_id, in order."""
+    found = []
+
+    def visit(node):
+        if isinstance(node, dict):
+            if node.get("type") == "custom:remote-compose-card" and isinstance(
+                node.get("design_id"), str
+            ):
+                found.append(node)
+            for value in node.values():
+                visit(value)
+        elif isinstance(node, list):
+            for value in node:
+                visit(value)
+
+    visit(config)
+    return found
+
+
+def card_fit_warnings(home, config, published, mine, can_publish):
+    """Why a draft card won't draw the design it names although that design is published: none
+    of its keys ([published]'s `keys`, or the person's own [mine]'s `published_keys`) fits the
+    card's type, entity and card style (`card_style:`, classic when left out). A design whose keys
+    aren't known here isn't checked."""
+    own = {d["design_id"]: d for d in mine or [] if d.get("published")}
+    warnings = []
+    for wrapper in draft_design_cards(config):
+        design_id = wrapper["design_id"]
+        keys = ((published or {}).get(design_id) or {}).get("keys") or (
+            own.get(design_id) or {}
+        ).get("published_keys")
+        card = wrapper.get("card") if isinstance(wrapper.get("card"), dict) else {}
+        card_type = card.get("type")
+        if not keys or not isinstance(card_type, str):
+            continue
+        entity_id = card.get("entity") if isinstance(card.get("entity"), str) else None
+        entity = home.state(entity_id) if entity_id else None
+        style = wrapper.get("card_style") if isinstance(wrapper.get("card_style"), str) else None
+        style = (style or "").strip() or CLASSIC_STYLE
+        if fitting_style(keys, card_type, entity, style) is not None:
+            continue
+        what = f"a {card_type} card" + (f" of {entity_id}" if entity_id else "")
+        other = fitting_style(keys, card_type, entity)
+        if other is not None:
+            warning = (
+                f"{design_id} is published for {what} only in the {other} card style, not "
+                f"{style}, so this card falls back to the plain Home Assistant card: set "
+                f'"card_style": "{other}" on it.'
+            )
+        else:
+            warning = (
+                f"{design_id} isn't published for {what}, so it falls back to the plain Home "
+                "Assistant card."
+            )
+        if design_id in own and can_publish:
+            warning += f" Or publish_design it for this card, with card_style {style}."
+        elif other is None:
+            warning += " Use a design find_designs offers a config for on this card."
+        warnings.append(warning)
+    return warnings
 
 
 # The shape properties (`DesignProperties`) a card's entity says, so a published key's can be
@@ -891,9 +1000,6 @@ def published_key_fits(key, card_type, entity):
     return True
 
 
-CLASSIC_STYLE = "classic"
-
-
 def _with_card_style(config, style):
     """[config] naming card style [style] (`card_style:`, which remote-compose-card and the app
     read, classic when it is left out) whenever it isn't classic: a design is published per theme,
@@ -903,19 +1009,52 @@ def _with_card_style(config, style):
     return config
 
 
-def _published_style(design, card_type, entity=None):
-    """The card style [design] is published in for a [card_type] card (of [entity], when given):
-    classic when it is published there, else the first other; None when it isn't published for
-    that card."""
+def fitting_style(keys, card_type, entity=None, style=None):
+    """The card style a [card_type] card (of [entity], when given; in [style], when given) draws a
+    design published under [keys] in: classic when a fitting key is classic, else the first
+    fitting one's; None when no key fits (`published_key_fits`), so the card would fall back."""
     styles = [
         key.get("card_style") or CLASSIC_STYLE
-        for key in design.get("published_keys") or []
+        for key in keys or []
         if key.get("card_type") == card_type
         and (entity is None or published_key_fits(key, card_type, entity))
+        and (style is None or (key.get("card_style") or CLASSIC_STYLE) == style)
     ]
     if not styles:
         return None
     return CLASSIC_STYLE if CLASSIC_STYLE in styles else styles[0]
+
+
+def _published_style(design, card_type, entity=None):
+    """The card style one of the person's designs is published in for a [card_type] card."""
+    return fitting_style(design.get("published_keys"), card_type, entity)
+
+
+def fitting_config(design_id, keys, card_types, entity):
+    """A ready config for design [design_id] published under [keys]: the first of [card_types]
+    a key fits for [entity] (when given), naming the card style it is published in when that
+    isn't classic. None when no key fits."""
+    for card_type in card_types:
+        if card_type not in DESIGN_CARD_TYPES:
+            continue
+        style = fitting_style(keys, card_type, entity)
+        if style is None:
+            continue
+        card = {"type": card_type}
+        if entity is not None:
+            card["entity"] = entity["entity_id"]
+        config = {"type": "custom:remote-compose-card", "card": card, "design_id": design_id}
+        return _with_card_style(config, style)
+    return None
+
+
+def _key_card_types(first, keys):
+    """[first], then every other card type [keys] are published for, once each."""
+    types = [first] if first else []
+    for key in keys or []:
+        if key.get("card_type") and key["card_type"] not in types:
+            types.append(key["card_type"])
+    return types
 
 
 def _own_card_type(design):
@@ -939,13 +1078,10 @@ def _fitting_card_type(design, entity):
     """The card type one of [design]'s published keys draws for [entity] (its own card type
     first), or None when none of them would."""
     keys = design.get("published_keys") or []
-    own = _own_card_type(design)
-    for card_type in [own] + [k.get("card_type") for k in keys if k.get("card_type") != own]:
-        if card_type in DESIGN_CARD_TYPES and any(
-            published_key_fits(key, card_type, entity) for key in keys
-        ):
-            return card_type
-    return None
+    config = fitting_config(
+        design["design_id"], keys, _key_card_types(_own_card_type(design), keys), entity
+    )
+    return config["card"]["type"] if config else None
 
 
 def your_designs(mine, entity, limit=None):
@@ -1043,10 +1179,30 @@ async def _ui_builder_result(home, query, design_id, entity):
         "published": True if entry else None,
         "config": {"type": "custom:remote-compose-card", "card": card, "design_id": full_id},
     }
-    if entry:
+    keys = (entry or {}).get("keys")
+    if entry and keys:
+        # Drawn only on a card one of its keys fits, in the style that key is published in.
+        config = fitting_config(full_id, keys, _key_card_types(entry.get("card_type"), keys), entity)
+        if config is None:
+            del item["config"]
+            item["draws_for_this_card"] = False
+            item["published_for"] = [
+                {"card_type": k.get("card_type"), "card_style": k.get("card_style")} for k in keys
+            ]
+        else:
+            item["config"] = config
+            if entity is not None:
+                item["draws_for_this_card"] = True
+    if entry and item.get("draws_for_this_card") is False:
+        next_step = (
+            f"{full_id} is published, but for another kind of card, so it won't draw on "
+            f"{entity['entity_id']} (published_for says what for). The person publishes it for "
+            "this card in Card Studio, or draft another design."
+        )
+    elif entry:
         next_step = (
             f"{full_id} is published: use its config as a card in the draft, with the entity it "
-            "should show."
+            "should show" + (", and keep its card_style." if "card_style" in item["config"] else ".")
         )
     else:
         next_step = (
