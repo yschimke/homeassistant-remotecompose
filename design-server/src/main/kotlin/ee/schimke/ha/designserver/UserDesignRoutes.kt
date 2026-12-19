@@ -597,6 +597,11 @@ private suspend fun publish(
  * edit it. The design server reads designs with UI Builder's operator token, which opens every
  * design, so this is what keeps one person's private design (their photos, say) out of another's
  * manifest.
+ *
+ * The owner comes from UI Builder's admin listing ([UiBuilderClient.ownerOf]), since UI Builder
+ * answers `getDesignAccess` ([UiBuilderClient.editors]) only to a design's owner: asked as the
+ * operator about a design a person made on ui.coo.ee, it refuses, and every such design failed
+ * here. Editors still come from `getDesignAccess`, for the designs it will answer for.
  */
 private suspend fun mayPublish(
   client: UiBuilderClient,
@@ -606,9 +611,12 @@ private suspend fun mayPublish(
 ): String? {
   if (store.madeFor(designId).equals(login, ignoreCase = true)) return null
   val actor = UserDesignStore.authorOf(login)
+  val owner = client.ownerOf(designId).getOrNull()
+  if (owner.equals(actor, ignoreCase = true)) return null
   val editors =
     client.editors(designId).getOrElse {
-      return "UI Builder couldn't say who edits that design, so it can't be published."
+      return if (owner != null) "Only a design you own or edit in UI Builder can be published."
+      else "UI Builder couldn't say who edits that design, so it can't be published."
     }
   if (editors.any { it.equals(actor, ignoreCase = true) }) return null
   return "Only a design you own or edit in UI Builder can be published."
