@@ -190,8 +190,18 @@ test('Edit sessions: agents draft, administrators apply', {timeout:180_000}, asy
     assert.deepEqual(await owner.ws({type:'lovelace/config', url_path:'edit-fixture'}), BASELINE);
 
     // An agent can start a session itself, and a person can discard it.
+    // The harness introduces itself once; the sessions it works on say which one it is.
+    const initialized = await api.post('/api/terrazzo/mcp', {
+      headers:{Authorization:`Bearer ${agentTokens.access_token}`, Accept:'application/json, text/event-stream'},
+      data:{jsonrpc:'2.0', id:1, method:'initialize',
+        params:{protocolVersion:'2025-06-18', capabilities:{}, clientInfo:{name:'test-harness', version:'1.2'}}},
+    });
+    assert.equal(initialized.status(), 200);
     const own = await mcp('start_edit_session', {url_path:'edit-fixture', request:'Tidy up'});
     assert.notEqual(own.isError, true, own.content?.[0]?.text);
+    const ownRead = await owner.ws({type:'terrazzo/edit/get', session_id:own.structuredContent.session_id});
+    assert.deepEqual(ownRead.session.agent.client,
+      {kind:'harness', name:'test-harness', version:'1.2', model:null}, 'a harness is named, its model unknown');
     const relayedInvalid = await agent.ws({type:'terrazzo/edit/submit', session_id:own.structuredContent.session_id,
       config:{views:[{cards:[{type:'tile', entity:'light.not_here'}]}]}});
     assert.ok(relayedInvalid.error, 'relayed drafts still validate entity permissions');

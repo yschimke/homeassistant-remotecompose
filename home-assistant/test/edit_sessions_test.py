@@ -288,6 +288,26 @@ TWO_SECTIONS = {'title': 'Home', 'views': [
     {'title': 'Garden', 'type': 'sections', 'sections': []}]}
 
 
+class AgentClientTest(unittest.TestCase):
+    def test_presence_keeps_which_agent_it_is(self):
+        sessions = es.EditSessions()
+        session = sessions.create('home', '', TWO_SECTIONS, 'person', 100)
+        harness = es.agent_client(es.HARNESS, name='claude-code', version='2.1')
+        sessions.agent_seen(session['id'], 'Reading', 'agent', 101, harness)
+        # A later call that doesn't say keeps it; the model stays unknown rather than guessed.
+        sessions.agent_seen(session['id'], 'Draft submitted', 'agent', 102)
+        self.assertEqual(session['agent']['client'],
+                         {'kind': 'harness', 'name': 'claude-code', 'version': '2.1', 'model': None})
+        self.assertEqual(es.summary(session)['agent']['client']['kind'], 'harness')
+        sessions.agent_seen(session['id'], 'Waiting', 'agent', 103,
+                            es.agent_client(es.HOME_ASSISTANT, name='OpenAI', model='gpt-4.1'))
+        self.assertEqual(session['agent']['client']['model'], 'gpt-4.1')
+
+    def test_a_client_is_tidied_not_trusted(self):
+        self.assertEqual(es.agent_client('robot', name='  ' + 'x' * 200, model=7),
+                         {'kind': 'harness', 'name': 'x' * es.MAX_CLIENT_TEXT, 'version': None, 'model': None})
+
+
 class OverviewTest(unittest.TestCase):
     def test_a_section_session_names_its_section_and_view_and_previews_it(self):
         sessions = es.EditSessions()
@@ -321,6 +341,26 @@ class OverviewTest(unittest.TestCase):
                          {'whole': True, 'view': 'Ground floor', 'sections': ['Lights'], 'changed': 1})
         self.assertEqual(overview['preview']['title'], 'Lights')
         self.assertEqual(len(overview['preview']['cards']), 3)
+
+    def test_stray_values_among_a_drafts_cards_stay_out_of_the_preview(self):
+        sessions = es.EditSessions()
+        fine = sessions.create('home', 'Tidy', TWO_SECTIONS, 'person', 100)
+        stray = sessions.create('home', 'Odd', TWO_SECTIONS, 'person', 100)
+        sections = json.loads(json.dumps(TWO_SECTIONS))
+        sections['views'][0]['sections'][0]['cards'] = [None, 'tile', {'type': 'tile', 'entity': 'sensor.rain'}]
+        sessions.submit(stray['id'], sections, 'Odd cards', exists, 'agent', 101)
+        masonry = sessions.create('home', '', {'views': [{'cards': []}]}, 'person', 100)
+        sessions.submit(masonry['id'], {'views': [{'cards': [None, 3, {'type': 'tile', 'entity': 'sensor.rain'}]}]},
+                        'Masonry', exists, 'agent', 101)
+        listed = [es.summary(s) | es.overview(s) for s in sessions.for_dashboard('home', 102)]
+        self.assertEqual(len(listed), 3, 'a malformed draft leaves the other sessions listed')
+        for entry in listed:
+            for card in (entry['preview'] or {}).get('cards', []):
+                self.assertIsInstance(card, dict)
+        by_id = {e['session_id']: e for e in listed}
+        self.assertEqual(by_id[stray['id']]['preview']['cards'], [{'type': 'tile', 'entity': 'sensor.rain'}])
+        self.assertEqual(by_id[masonry['id']]['preview']['cards'], [{'type': 'tile', 'entity': 'sensor.rain'}])
+        self.assertIsNone(by_id[fine['id']]['preview'])
 
     def test_a_masonry_draft_previews_the_view_it_changed(self):
         sessions = es.EditSessions()

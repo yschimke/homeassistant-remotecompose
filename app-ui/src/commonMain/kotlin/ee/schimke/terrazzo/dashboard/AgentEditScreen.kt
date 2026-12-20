@@ -510,6 +510,13 @@ private fun SessionRow(
           )
         }
         Text(
+          sessionAgent(session),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Text(
           sessionWhat(session, title),
           style = MaterialTheme.typography.bodyMedium,
           maxLines = 2,
@@ -637,6 +644,23 @@ internal fun sessionPlace(session: AgentEditSession): String? {
   if (changed == 0 || where.sections.isEmpty()) return "Whole dashboard"
   val more = (changed - where.sections.size).takeIf { it > 0 }?.let { " +$it more" }.orEmpty()
   return "Whole dashboard · changes ${where.sections.joinToString(", ")}$more$view"
+}
+
+/**
+ * Which agent works on a session, for the list: an outside harness over MCP or Home Assistant's own
+ * conversation agent, by name, and its model, or "unknown model" when it didn't say (a harness
+ * never does over MCP). "No agent yet" before one joined; "Agent" alone from an integration too old
+ * to record which.
+ */
+internal fun sessionAgent(session: AgentEditSession): String {
+  val agent = session.agent ?: return "No agent yet"
+  val client = agent.client ?: return "Agent · unknown model"
+  val model = client.model ?: "unknown model"
+  return when (client.kind) {
+    AgentEditSession.Client.HOME_ASSISTANT ->
+      "HA agent: ${client.name ?: "conversation agent"} · $model"
+    else -> "Harness: ${client.name ?: "MCP client"} · $model"
+  }
 }
 
 /**

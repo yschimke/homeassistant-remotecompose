@@ -436,6 +436,27 @@ def warm_conversation(session, now):
     return conversation_id if now - at < WARM_CONVERSATION_SECONDS else None
 
 
+HARNESS = "harness"
+HOME_ASSISTANT = "home_assistant"
+AGENT_KINDS = (HARNESS, HOME_ASSISTANT)
+MAX_CLIENT_TEXT = 80
+
+
+def agent_client(kind, name=None, version=None, model=None):
+    """Which agent works on a session, as the apps show it: [kind] is HARNESS for an outside agent
+    over MCP (Claude Code, Codex, …) or HOME_ASSISTANT for one of Home Assistant's conversation
+    agents; [name] and [version] as it introduced itself, [model] only when it is known (None
+    otherwise: the apps say "unknown model" rather than guess)."""
+    def short(value):
+        return value.strip()[:MAX_CLIENT_TEXT] if isinstance(value, str) and value.strip() else None
+    return {
+        "kind": kind if kind in AGENT_KINDS else HARNESS,
+        "name": short(name),
+        "version": short(version),
+        "model": short(model),
+    }
+
+
 def _text(value, what, required=False):
     if value is None and not required:
         return ""
@@ -605,8 +626,9 @@ class EditSessions:
         self._touch(session, now)
         return message
 
-    def agent_seen(self, session_id, status, user_id, now):
-        """The agent is active, and what it's doing in a few words; the person sees it live."""
+    def agent_seen(self, session_id, status, user_id, now, client=None):
+        """The agent is active, and what it's doing in a few words; the person sees it live.
+        [client] is which agent it is (`agent_client`), kept from earlier calls when not given."""
         session = self.get(session_id, now)
         previous = session.get("agent") or {}
         session["agent"] = {
@@ -615,6 +637,9 @@ class EditSessions:
             "status": _text(status, "The status")[:MAX_STATUS] if status is not None
             else previous.get("status", ""),
         }
+        client = agent_client(**client) if client else previous.get("client")
+        if client:
+            session["agent"]["client"] = client
         self._touch(session, now)
         return session
 
@@ -921,6 +946,12 @@ def _changed_view_cards(baseline, config):
     return None
 
 
+def _preview_cards(cards):
+    """Up to [MAX_PREVIEW_CARDS] of [cards] for the list's preview: objects only, since a draft
+    may hold anything there and one stray value must not stop the apps reading the whole list."""
+    return copy.deepcopy([c for c in cards if isinstance(c, dict)][:MAX_PREVIEW_CARDS])
+
+
 def overview(session):
     """What the apps' list of sessions shows of one, so sessions can be told apart without each
     one's configs: [where] it is about (its view and section by name, or the sections a
@@ -960,13 +991,13 @@ def overview(session):
             v, s, section = first
             cards = section.get("cards") if isinstance(section.get("cards"), list) else []
             preview = {"view": v, "section": s, "title": section_label(section, s),
-                       "cards": copy.deepcopy(cards[:MAX_PREVIEW_CARDS])}
+                       "cards": _preview_cards(cards)}
         elif scope.get("kind") != SECTION:
             masonry = _changed_view_cards(baseline, draft)
             if masonry is not None:
                 v, cards = masonry
                 preview = {"view": v, "section": None, "title": _view_label(views, v),
-                           "cards": copy.deepcopy(cards[:MAX_PREVIEW_CARDS])}
+                           "cards": _preview_cards(cards)}
                 where["view"] = _view_label(views, v)
     return {"where": where, "preview": preview, "closed": bool(session.get("closed"))}
 

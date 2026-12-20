@@ -856,11 +856,10 @@ class HaClient(
           }["sessions"]
             as? JsonArray)
           .orEmpty()
-          .map {
-            json.decodeFromJsonElement(
-              AgentEditSession.serializer(),
-              it,
-            )
+          // One session this client can't read leaves the rest listed.
+          .mapNotNull {
+            runCatching { json.decodeFromJsonElement(AgentEditSession.serializer(), it) }
+              .getOrNull()
           }
 
       override suspend fun get(sessionId: String) =

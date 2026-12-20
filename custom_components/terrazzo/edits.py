@@ -275,9 +275,9 @@ def agent_message(hass, user, session_id, text):
     return message
 
 
-def agent_seen(hass, user, session_id, status=None):
+def agent_seen(hass, user, session_id, status=None, client=None):
     edits, _ = _visible_session(hass, user, session_id)
-    session = edits.sessions.agent_seen(session_id, status, user.id, _now())
+    session = edits.sessions.agent_seen(session_id, status, user.id, _now(), client)
     edits.changed(session)
     return session
 

@@ -163,7 +163,27 @@ data class AgentEditSession(
   data class Activity(
     val status: String = "",
     @SerialName("seen_at") val seenAt: Double = 0.0,
+    /** Which agent it is; null from an older integration, or before it said. */
+    val client: Client? = null,
   )
+
+  /**
+   * Which agent works on the session: [kind] [HARNESS] for an outside agent over MCP (Claude Code,
+   * Codex, …) or [HOME_ASSISTANT] for one of Home Assistant's conversation agents; [name] and
+   * [version] as it introduced itself, [model] only when known.
+   */
+  @Serializable
+  data class Client(
+    val kind: String = HARNESS,
+    val name: String? = null,
+    val version: String? = null,
+    val model: String? = null,
+  ) {
+    companion object {
+      const val HARNESS = "harness"
+      const val HOME_ASSISTANT = "home_assistant"
+    }
+  }
 
   /** A design server ([server]) and the owner capability of a request on it. */
   @Serializable data class CloudLink(val server: String, val owner: String)

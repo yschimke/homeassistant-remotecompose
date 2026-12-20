@@ -223,6 +223,11 @@ class AgentEditScreenTest {
             where =
               AgentEditSession.Where(whole = false, view = "Home", sections = listOf("Security")),
             preview = AgentEditSession.Preview(0, 1, "Security", listOf(card)),
+            agent =
+              AgentEditSession.Activity(
+                "Draft submitted",
+                client = AgentEditSession.Client(AgentEditSession.Client.HARNESS, "claude-code"),
+              ),
           ),
           AgentEditSession(
             id = "whole",
@@ -237,6 +242,8 @@ class AgentEditScreenTest {
     onNodeWithText("Just this section · Home view").assertExists()
     onNodeWithText("Ready for you to review · 12 min ago").assertExists()
     onNodeWithContentDescription("Preview of Security").assertExists()
+    onNodeWithText("Harness: claude-code · unknown model").assertExists()
+    onNodeWithText("No agent yet").assertExists()
     // A session with no draft yet: what the person asked, and that it waits on the agent.
     onNodeWithText("Whole dashboard").assertExists()
     onNodeWithText("Make the cameras bigger").assertExists()
@@ -266,6 +273,33 @@ class AgentEditScreenTest {
       edits.calls.filter { it.startsWith("close:") },
     )
     waitUntil { onAllNodesWithText("Show finished (2)").fetchSemanticsNodes().isEmpty() }
+  }
+
+  @Test
+  fun theListSaysWhichAgentAndModel() {
+    fun with(client: AgentEditSession.Client?) =
+      AgentEditSession(id = "a", agent = AgentEditSession.Activity("Waiting", client = client))
+    assertEquals(
+      "HA agent: OpenAI · gpt-4.1",
+      sessionAgent(
+        with(
+          AgentEditSession.Client(
+            AgentEditSession.Client.HOME_ASSISTANT,
+            "OpenAI",
+            model = "gpt-4.1",
+          ),
+        ),
+      ),
+    )
+    assertEquals(
+      "HA agent: Ollama · unknown model",
+      sessionAgent(with(AgentEditSession.Client(AgentEditSession.Client.HOME_ASSISTANT, "Ollama"))),
+    )
+    assertEquals(
+      "Harness: MCP client · unknown model",
+      sessionAgent(with(AgentEditSession.Client())),
+    )
+    assertEquals("Agent · unknown model", sessionAgent(with(null)))
   }
 
   @Test

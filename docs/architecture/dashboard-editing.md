@@ -146,6 +146,14 @@ says where the session is, what it changes, how old it is and what it waits for:
 - **What**: the latest draft's `summary`, else the person's last note, else the request when it
   wasn't the app's standard opening.
 - **How old**: the newest draft, note, message or apply, else `created_at`.
+- **Which agent**: the session's `agent.client` (`edit_sessions.agent_client`), recorded with the
+  agent's presence: `kind` `harness` for an outside agent over MCP, named by the `clientInfo` it
+  sent with `initialize` (remembered per user and User-Agent, since requests are stateless; else
+  the User-Agent's first product), or `home_assistant` for a conversation agent: the dashboard
+  agent by its name and model (its integration's `chat_model` or `model`), another agent using the
+  **Terrazzo dashboards** API by its integration. MCP never says which model a harness runs, and an
+  agent on its integration's recommended settings stores none, so the row says "unknown model"
+  rather than guess: "Harness: claude-code · unknown model", "HA agent: OpenAI · gpt-4.1".
 - **State**: "Waiting for the agent" (no draft yet, or the person commented since the last one),
   "Ready for you to review", "Applied", "Discarded".
 - **Preview**: the list's `preview` carries the latest draft's changed section (or, for a view
