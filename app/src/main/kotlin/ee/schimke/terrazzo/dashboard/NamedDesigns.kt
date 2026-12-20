@@ -1,0 +1,127 @@
+package ee.schimke.terrazzo.dashboard
+
+import android.content.Context
+import android.util.Log
+import ee.schimke.ha.design.CardDesignOverride
+import ee.schimke.ha.model.CardConfig
+import ee.schimke.ha.model.REMOTE_COMPOSE_CARD_TYPE
+import ee.schimke.ha.model.remoteComposeDesignId
+import ee.schimke.ha.model.remoteComposeInnerCard
+import ee.schimke.terrazzo.core.prefs.PreferencesStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
+/**
+ * Designs a dashboard names itself: a Remote Compose card's `design_id:`
+ * (`custom:remote-compose-card`, as an agent's submitted dashboard writes it). The phone draws such
+ * a card from that design, as it draws one the person switched to on this device
+ * ([CardDesignOverride.designId], which still wins).
+ *
+ * A design only plays once the design sync keeps it, so a named design that isn't installed is
+ * installed as a skin ([Skins.install]): the sync's own refresh, with the person's design token, so
+ * a private `user:` design published to their design server account (`POST /api/my/designs`) is
+ * listed and fetched. Installed, it stays in [SkinStore], so every later start reads it from the
+ * cache before the first frame. One that can't be installed draws its card's built-in converter,
+ * and [misses] says why, for the card's debug label and the log.
+ */
+object NamedDesigns {
+  private const val TAG = "NamedDesigns"
+
+  /** The design [card] draws from: the person's own choice for it, else the one the card names. */
+  fun designId(card: CardConfig, override: CardDesignOverride?): String? =
+    override?.designId ?: remoteComposeDesignId(card)
+
+  /**
+   * The card a chosen design is matched for ([CardDesignTemplates.selectedDesignKeyFor]): a Remote
+   * Compose card's inner card, whose entity the design binds.
+   */
+  fun selectedCard(card: CardConfig): CardConfig = remoteComposeInnerCard(card) ?: card
+
+  /**
+   * Every design id [cards] name, Remote Compose cards inside stacks, grids and conditionals too.
+   */
+  fun namedIn(cards: List<CardConfig>): Set<String> = buildSet {
+    fun visit(element: JsonElement) {
+      when (element) {
+        is JsonObject -> {
+          val type = (element["type"] as? JsonPrimitive)?.contentOrNull
+          if (type == REMOTE_COMPOSE_CARD_TYPE)
+            remoteComposeDesignId(CardConfig(type, element))?.let(::add)
+          element.values.forEach(::visit)
+        }
+        is JsonArray -> element.forEach(::visit)
+        else -> Unit
+      }
+    }
+    cards.forEach { visit(it.raw) }
+  }
+
+  private val _misses = MutableStateFlow<Map<String, String>>(emptyMap())
+
+  /** Why each named design that couldn't be installed isn't drawn, by design id. */
+  val misses: StateFlow<Map<String, String>> = _misses.asStateFlow()
+
+  /** Attempts this process made, by design id and whether a design token was set then. */
+  private val attempted = mutableSetOf<Pair<String, Boolean>>()
+
+  /**
+   * Installs each of [named] that isn't [installed] yet, once per process for each sign-in state
+   * (so signing in to the design server tries again). Library designs come with every sync.
+   */
+  suspend fun installMissing(
+    context: Context,
+    prefs: PreferencesStore,
+    named: Set<String>,
+    installed: Set<String>,
+  ) {
+    val wanted = named.filterNot { Skins.isInstalled(it, installed) }
+    if (wanted.isEmpty()) return
+    val choice = CardDesignSync.choice(context, prefs).first()
+    val viaAddOn = choice.homeAssistant.isNotBlank()
+    val signedIn = choice.token.isNotBlank() || viaAddOn
+    for (id in wanted) {
+      val first = synchronized(attempted) { attempted.add(id to signedIn) }
+      if (!first) continue
+      val result =
+        if (!choice.enabled) null
+        else runCatching { Skins.install(context, choice, id) }.getOrDefault(Skins.Installed.Failed)
+      record(id, missReason(id, choice.enabled, signedIn, result, viaAddOn))
+    }
+  }
+
+  /** Why named design [id] isn't drawn after its install ended in [result], or null when it is. */
+  internal fun missReason(
+    id: String,
+    designsOn: Boolean,
+    signedIn: Boolean,
+    result: Skins.Installed?,
+    viaAddOn: Boolean = false,
+  ): String? =
+    when {
+      result == Skins.Installed.Yes -> null
+      !designsOn -> "$id isn't drawn: card designs are off (no design server in Settings)"
+      // The sync reads this Home Assistant's Card Designs add-on, not ha.coo.ee.
+      viaAddOn ->
+        "$id isn't in this Home Assistant's Card Designs add-on: a design published to a " +
+          "design server account draws when Settings uses that design server"
+      !signedIn ->
+        "$id isn't on the design server for anyone signed out: sign in to the card design " +
+          "server in Settings to draw a private design"
+      else ->
+        "$id isn't on the design server for this account (private to another account, not " +
+          "shared, or the server is unreachable)"
+    }
+
+  internal fun record(id: String, reason: String?) {
+    _misses.update { if (reason == null) it - id else it + (id to reason) }
+    if (reason == null) Log.i(TAG, "installed $id") else Log.w(TAG, reason)
+  }
+}

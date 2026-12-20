@@ -419,8 +419,8 @@ suspend fun warmCardTemplates(
             override?.cardStyle?.let(HaUberTheme::byId) ?: cardStyle,
             variant = override?.variant,
             recordUsage = false,
-            designId = override?.designId,
-            selectedCard = card,
+            designId = NamedDesigns.designId(card, override),
+            selectedCard = NamedDesigns.selectedCard(card),
           )
           ?.let { preloadForComposePlayer(it.bytes) }
       }
