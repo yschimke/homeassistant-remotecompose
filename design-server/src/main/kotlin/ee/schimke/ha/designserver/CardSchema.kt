@@ -5,6 +5,7 @@ import ee.schimke.ha.design.HaSharedValues
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.remoteComposeInnerCard
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
@@ -77,16 +78,21 @@ data class CardSchema(
     }
 
     /**
-     * The schema of [card] (a Lovelace card config) with [states] for its entities: the bindings
-     * the app would push for it. States are optional; without them the examples are placeholders.
+     * The schema of [lovelace] (a Lovelace card config) with [states] for its entities: the
+     * bindings the app would push for it. States are optional; without them the examples are
+     * placeholders. A Remote Compose card (`custom:remote-compose-card`) is the card it wraps, as
+     * every host keys, binds and draws its design: its schema is that card's.
      */
     fun fromCard(
-      card: JsonObject,
+      lovelace: JsonObject,
       states: Map<String, EntityState> = emptyMap(),
       library: DesignLibrary? = null,
     ): CardSchema {
-      val type = card["type"]?.jsonPrimitive?.contentOrNull ?: error("card has no type")
-      val config = CardConfig(type = type, raw = card)
+      val outerType = lovelace["type"]?.jsonPrimitive?.contentOrNull ?: error("card has no type")
+      val outer = CardConfig(type = outerType, raw = lovelace)
+      val config = remoteComposeInnerCard(outer) ?: outer
+      val type = config.type
+      val card = config.raw
       val values = CardDesignSlots.slotBindings(config, HaSnapshot(states = states))
       val bindings = buildList {
         values.strings.forEach { (k, v) ->

@@ -71,6 +71,27 @@ class RemoteComposeCardConverterTest {
   }
 
   @Test
+  fun aWrappedCoverTileBindsTheDoorAsSlotZero() {
+    // A garage design named on the wrapper reads the cover as `cover.s0`, as Card Studio seeds it.
+    val garage =
+      card(
+        """{"type":"$REMOTE_COMPOSE_CARD_TYPE","design_id":"user:garage-door",
+           "card":{"type":"tile","entity":"cover.garage_door","name":"Garage"}}""",
+      )
+    fun isOn(state: String): Boolean? {
+      val states =
+        HaSnapshot(states = mapOf("cover.garage_door" to EntityState("cover.garage_door", state)))
+      val design = CardDesignTemplates.designCard(garage, states)
+      val bindings =
+        CardDesignTemplates.playback(design, ByteArray(0)).bindings(states, SystemHaClock)
+      assertEquals("Garage", bindings.strings["cover.s0.name"])
+      return bindings.booleans["cover.s0.is_on"]
+    }
+    assertEquals(true, isOn("open"))
+    assertEquals(false, isOn("closed"))
+  }
+
+  @Test
   fun namesItsCardStyle() {
     assertEquals("braun", remoteComposeCardStyle(wrapper))
     assertNull(remoteComposeCardStyle(inner))

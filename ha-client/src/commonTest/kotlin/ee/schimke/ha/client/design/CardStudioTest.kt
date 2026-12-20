@@ -3,6 +3,7 @@ package ee.schimke.ha.client.design
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.REMOTE_COMPOSE_CARD_TYPE
 import kotlin.test.*
 import kotlinx.serialization.json.*
 
@@ -54,6 +55,68 @@ class CardStudioTest {
     for (private in listOf("private_id", "person.owner", "camera.test", "secret")) assertFalse(
       preview.toString().contains(private),
     )
+  }
+
+  @Test
+  fun aRemoteComposeCardPreviewsAsTheCardItWraps() {
+    // The Security dashboard's Garage tile: a design named on a Remote Compose card around a
+    // cover tile. Its design binds the cover as `cover.s0`, as every host draws it.
+    val card =
+      CardConfig(
+        REMOTE_COMPOSE_CARD_TYPE,
+        Json.parseToJsonElement(
+            """{"type":"$REMOTE_COMPOSE_CARD_TYPE","design_id":"user:garage-door-private",
+              "card_style":"braun","device_id":"private-device",
+              "card":{"type":"tile","entity":"cover.private_garage","name":"Garage"}}""",
+          )
+          .jsonObject,
+      )
+    val states =
+      HaSnapshot(
+        states =
+          mapOf(
+            "cover.private_garage" to
+              EntityState(
+                "cover.private_garage",
+                "closed",
+                buildJsonObject {
+                  put("friendly_name", "Garage door")
+                  put("device_class", "garage")
+                },
+              ),
+            "sun.sun" to EntityState("sun.sun", "above_horizon"),
+          ),
+      )
+    assertEquals("tile", studioCard(card).type)
+    val preview = cardPreviewData(card, states)
+    val previewCard = preview["card"]!!.jsonObject
+    assertEquals("tile", previewCard["type"]!!.jsonPrimitive.content)
+    assertEquals("cover.s0", previewCard["entity"]!!.jsonPrimitive.content)
+    assertEquals("Garage", previewCard["name"]!!.jsonPrimitive.content)
+    val cover = preview["states"]!!.jsonObject["cover.s0"]!!.jsonObject
+    assertEquals("closed", cover["state"]!!.jsonPrimitive.content)
+    assertEquals(setOf("cover.s0"), preview["states"]!!.jsonObject.keys)
+    for (private in
+      listOf("private_garage", "garage-door-private", "private-device", "braun")) assertFalse(
+      preview.toString().contains(private),
+      private,
+    )
+  }
+
+  @Test
+  fun aCardThatWrapsNothingPreviewsAsItself() {
+    val tile =
+      CardConfig(
+        "tile",
+        Json.parseToJsonElement("""{"type":"tile","entity":"cover.garage"}""").jsonObject,
+      )
+    assertSame(tile, studioCard(tile))
+    val empty =
+      CardConfig(
+        REMOTE_COMPOSE_CARD_TYPE,
+        Json.parseToJsonElement("""{"type":"$REMOTE_COMPOSE_CARD_TYPE"}""").jsonObject,
+      )
+    assertSame(empty, studioCard(empty))
   }
 
   @Test

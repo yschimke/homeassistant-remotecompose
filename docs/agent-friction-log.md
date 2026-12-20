@@ -5,6 +5,15 @@ Assistant's MCP Server with the Terrazzo tools, the hosted catalog, UI Builder).
 what got in the way, its cost, and where the fix lives. Mark an entry **Fixed** with the PR when
 it lands; leave it here so the log shows what was learned.
 
+## 2026-12-20 — Card Studio on the Security dashboard's Garage tile
+
+Task: design the garage door in Card Studio from the Security dashboard's Garage tile, a
+`custom:remote-compose-card` (`design_id: user:garage-door-yschimke-2`) around a cover tile.
+
+| # | Friction | Cost | Fix lives in | Status |
+|---|----------|------|--------------|--------|
+| 1 | **The seed had no variable for the cover.** `cardPreviewData` read slots from the wrapper, which has no `entity:`, and its `CARD_FIELDS` filter dropped the wrapped `card:`, so `POST /api/studio/seed` built a `custom:remote-compose-card` schema with only the 12 `HA:sun.sun.*` shared values. A draft reading `cover.s0.is_on` (the slot name every host pushes for the wrapped tile) failed the draft gate as an unknown binding. On web and desktop a design published from the studio for that tile was also never drawn: the card's `design_id:` won over the person's selection, and the selection was checked against the inner card's fingerprint, not the card's own. | The garage design couldn't bind the door; the person's studio design didn't show on web | `ha-client/.../CardStudioClient.kt` `studioCard`, `cardPreviewData`; `design-server/.../CardSchema.kt` `fromCard`; `app-ui/.../CardStudioScreen.kt`, `AuthenticatedCard.kt`, `TerrazzoMultiplatformApp.kt` | **Fixed** in `agent/studio-seed-wrapped-entity`: the studio seeds a Remote Compose card as the card it wraps (`tile`, `cover.s0.*`), the design server's schema unwraps one too, the studio lists designs by the wrapped card's type, and the shared app draws the person's selection for the card ahead of its `design_id:`, as Android does |
+
 ## 2026-12-19 — Garage design after 0.1.111
 
 Task: after updating the Terrazzo integration to 0.1.111, edit and publish the garage card design
