@@ -71,6 +71,11 @@ data class CardDesignChoice(
   /** The skins installed on this device ([SkinStore]), library skins aside. */
   val skins: Set<String> = emptySet(),
   /**
+   * Library designs dashboards name by `design_id:` ([NamedDesigns.libraryIds]): kept whole like a
+   * library skin a card was switched to, so the named one draws rather than the preferred author's.
+   */
+  val namedLibrary: Set<String> = emptySet(),
+  /**
    * The card styles installed on this device ([CardStyleStore]), the built-in ones aside: the sync
    * keeps their designs too, so switching to one draws at once, offline included.
    */
@@ -130,7 +135,7 @@ data class CardDesignChoice(
    * if it weren't, and nothing of that skin is downloaded.
    */
   val designIds: Set<String>
-    get() = skins + overrides.designIds.filter(Skins::isLibrary)
+    get() = skins + (overrides.designIds + namedLibrary).filter(Skins::isLibrary)
 
   /** The themes (`DesignKey.theme`) [cardStyle] draws in with this palette, light and dark. */
   fun themesOf(cardStyle: HaUberTheme): List<String> =
@@ -419,8 +424,8 @@ suspend fun warmCardTemplates(
             override?.cardStyle?.let(HaUberTheme::byId) ?: cardStyle,
             variant = override?.variant,
             recordUsage = false,
-            designId = override?.designId,
-            selectedCard = card,
+            designId = NamedDesigns.designId(card, override),
+            selectedCard = NamedDesigns.selectedCard(card),
           )
           ?.let { preloadForComposePlayer(it.bytes) }
       }

@@ -170,6 +170,10 @@ private class AppConnection(
  * @param offlineCache keeps the dashboard list, each dashboard and the last states between runs, so
  *   a start with Home Assistant unreachable draws the last good dashboard instead of a spinner. The
  *   desktop app passes a file-backed `OfflineCacheStorage`; null keeps nothing.
+ * @param designToken the person's device token for the card design server, when the host keeps one:
+ *   a dashboard card that names one of their private `user:` designs (`design_id:`) is fetched with
+ *   it ([loadUserDesign]). Null, or a blank token, draws such a card's fallback, and its notice
+ *   says to sign in.
  */
 @Composable
 fun TerrazzoMultiplatformApp(
@@ -196,6 +200,7 @@ fun TerrazzoMultiplatformApp(
   reportsWebOrigin: Boolean = false,
   desktopCommands: DesktopCommands? = null,
   offlineCache: OfflineCacheStore? = null,
+  designToken: (suspend () -> String)? = null,
 ) {
   val dark = hostTheme?.dark ?: isSystemInDarkTheme()
   // App-wide, so the chrome and every dashboard share one look. Chosen in Settings and kept across
@@ -301,6 +306,7 @@ fun TerrazzoMultiplatformApp(
               onOpenHostMenu = onOpenHostMenu,
               onNavigateDashboard = onNavigateDashboard,
               registerReturnHome = registerReturnHome,
+              designToken = designToken,
               signInRemembered = active.hosted && onSignOut != null,
               onSignOut = {
                 if (!signingOut) {
@@ -462,6 +468,7 @@ private fun DashboardShell(
   onOpenHostMenu: (() -> Unit)? = null,
   onNavigateDashboard: ((String?) -> Boolean)? = null,
   registerReturnHome: ((() -> Unit) -> Unit)?,
+  designToken: (suspend () -> String)? = null,
   signInRemembered: Boolean,
   onSignOut: () -> Unit,
   cardStyle: String,
@@ -905,6 +912,7 @@ private fun DashboardShell(
                       customizing,
                       dashboardRefreshGeneration,
                       privateDesignServer,
+                      designToken = designToken,
                       initialViewPath =
                         if (route.path == initialDashboardPath) initialViewPath else null,
                       onViewPathChanged =
@@ -1382,6 +1390,7 @@ private fun LiveDashboard(
   customizing: Boolean,
   refreshGeneration: Int,
   privateDesignServer: Boolean,
+  designToken: (suspend () -> String)? = null,
   initialViewPath: String? = null,
   onViewPathChanged: ((String) -> Unit)? = null,
   onViewShown: ((View) -> Unit)? = null,
@@ -1444,6 +1453,13 @@ private fun LiveDashboard(
           )
         else if (key.designId != null && privateDesignServer)
           loadSelectedDesign(key, connection.config.baseUrl, token = { connection.accessToken() })
+            // A `user:` design the home's add-on lacks may be on the person's design server
+            // account.
+            ?: if (isUserDesignId(key.designId)) loadUserDesign(key, designServer, designToken)
+            else null
+        // A design published privately to the person's design server account: the public
+        // resolve below can't see it, so ask with their token.
+        else if (isUserDesignId(key.designId)) loadUserDesign(key, designServer, designToken)
         else
           loadLibraryDesign(
             key,
@@ -1949,6 +1965,26 @@ internal fun NativeCard(
             enabled = !readOnly && entity.state in setOf("on", "off"),
           )
         }
+        // A tile's `cover-open-close` feature keeps its buttons when this card is a design's
+        // fallback: the person still has the door's controls.
+        val coverCommands = coverOpenCloseCommands(card, entity)
+        if (coverCommands.isNotEmpty() && onService != null)
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            coverCommands.forEach { command ->
+              OutlinedButton(
+                enabled = !readOnly && command.enabled,
+                onClick = {
+                  onService(
+                    "cover",
+                    command.service,
+                    buildJsonObject { put("entity_id", entity.entityId) },
+                  )
+                },
+              ) {
+                Text(command.label)
+              }
+            }
+          }
       } else {
         Text(
           if (entityId != null) "Entity not found"

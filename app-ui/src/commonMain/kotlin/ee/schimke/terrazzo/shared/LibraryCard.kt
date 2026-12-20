@@ -16,8 +16,10 @@ import ee.schimke.composeai.rcplayer.runtime.RcNamedValue
 import ee.schimke.composeai.rcplayer.runtime.RcPlayerEvent
 import ee.schimke.ha.client.design.DesignRepository
 import ee.schimke.ha.client.design.DesignServerConfig
+import ee.schimke.ha.client.design.RefreshResult
 import ee.schimke.ha.client.design.UsageSource
 import ee.schimke.ha.design.CardDesignSlots
+import ee.schimke.ha.design.DesignEntry
 import ee.schimke.ha.design.DesignKey
 import ee.schimke.ha.design.DesignQuery
 import ee.schimke.ha.design.DeviceInfo
@@ -45,6 +47,10 @@ import io.ktor.http.*
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
@@ -203,13 +209,15 @@ internal fun LibraryCard(
     onSource?.invoke(if (bytes != null) UsageSource.Remote else UsageSource.Converter)
   }
   val current = bytes
+  val missReasons by LibraryDesignMisses.reasons.collectAsState()
   Column {
     if (current == null) {
       Column {
         DashboardCardTheme(style, dark) { key(tick) { fallback() } }
         if (settled && showFallbackNotice)
           Text(
-            "Design unavailable · showing built-in card",
+            designId?.let { missReasons[it] }?.let { "Design unavailable · $it" }
+              ?: "Design unavailable · showing built-in card",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -586,6 +594,79 @@ internal suspend fun loadSelectedDesign(
   }
 }
 
+/** Whether [designId] names a design published to a person's design server account (`user:`). */
+internal fun isUserDesignId(designId: String?): Boolean =
+  designId?.startsWith(DesignEntry.userDesignId("")) == true
+
+/**
+ * A dashboard card's `user:` design, from the person's account on the card design [server] (`POST
+ * /api/my/designs`), fetched as the phone's skin install fetches it (`Skins.install`): the manifest
+ * with their design [token], which adds the designs they published privately, then the blob it
+ * names, checked against its hash. Only the design id and the card's [LibraryDesignKey.exact] key
+ * are matched, on the device: no card config or state is sent. Null, with the reason recorded in
+ * [LibraryDesignMisses], when the design can't be drawn: signed out, not shared with this account,
+ * no design for the card's shape, or the server unreachable.
+ */
+internal suspend fun loadUserDesign(
+  key: LibraryDesignKey,
+  server: String,
+  token: (suspend () -> String)?,
+  client: HttpClient? = null,
+): ByteArray? {
+  val id = key.designId ?: return null
+  val exact =
+    key.exact
+      ?: run {
+        LibraryDesignMisses.unavailable(id, "this card has no design shape for $id to draw")
+        return null
+      }
+  val bearer = token?.let { runCatching { it() }.getOrNull() }.orEmpty()
+  val http = client ?: HttpClient { followRedirects = false }
+  try {
+    val store = InMemoryDesignStore()
+    val repository =
+      DesignRepository(
+        DesignServerConfig(
+          baseUrl = cardDesignApiBase(server),
+          allowUnsigned = true,
+          choice = listOf(DesignQuery(designId = id)),
+          token = { bearer },
+        ),
+        store,
+        http,
+        clock = { Clock.System.now().toEpochMilliseconds() },
+      )
+    val refreshed = repository.refresh(force = true)
+    val listed = store.readManifest()?.manifest?.designs.orEmpty().any { it.designId == id }
+    val bytes = if (listed) repository.byDesign(id, exact, key.device) else null
+    userDesignMiss(id, signedIn = bearer.isNotBlank(), refreshed, listed, found = bytes != null)
+      ?.let { LibraryDesignMisses.unavailable(id, it) } ?: LibraryDesignMisses.available(id)
+    return bytes
+  } finally {
+    http.close()
+  }
+}
+
+/**
+ * Why `user:` design [id] can't be drawn, in words for the fallback's notice, or null when it was
+ * [found]. [listed] says whether the manifest the person's token fetched names it at all.
+ */
+internal fun userDesignMiss(
+  id: String,
+  signedIn: Boolean,
+  refreshed: RefreshResult,
+  listed: Boolean,
+  found: Boolean,
+): String? =
+  when {
+    found -> null
+    refreshed == RefreshResult.Failed || refreshed == RefreshResult.Rejected ->
+      "couldn't reach the card design server for $id"
+    !listed && !signedIn -> "$id is private: sign in to the card design server to draw it"
+    !listed -> "$id isn't published to or shared with this design server account"
+    else -> "$id has no design for this card's shape"
+  }
+
 internal fun exactLibraryDesign(response: JsonObject): Boolean =
   (response["exact"] as? JsonPrimitive)?.booleanOrNull == true
 
@@ -732,6 +813,28 @@ private suspend fun loadDesignByKey(
 internal object LibraryDesignMisses {
   private val mutex = Mutex()
   private val counts = linkedMapOf<String, Int>()
+  private val _reasons = MutableStateFlow<Map<String, String>>(emptyMap())
+
+  /**
+   * Why each chosen design (`design_id:`) that couldn't load drew the fallback instead, by design
+   * id: what the fallback's notice says, so a card never falls back silently.
+   */
+  val reasons: StateFlow<Map<String, String>> = _reasons.asStateFlow()
+
+  /** Records that [designId] can't be drawn, and [reason] why; logged once per reason. */
+  fun unavailable(designId: String, reason: String) {
+    var changed = false
+    _reasons.update {
+      changed = it[designId] != reason
+      it + (designId to reason)
+    }
+    if (changed) println("Terrazzo: design $designId unavailable · $reason")
+  }
+
+  /** [designId] loaded: it no longer has a reason to fall back. */
+  fun available(designId: String) {
+    _reasons.update { it - designId }
+  }
 
   /** Each miss, as [describe] words it, with how often it happened this session. */
   suspend fun snapshot(): Map<String, Int> = mutex.withLock { counts.toMap() }
