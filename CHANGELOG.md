@@ -1,5 +1,33 @@
 # Changelog
 
+## [1.0.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v0.1.111...v1.0.0) (2026-12-20)
+
+
+### Features
+
+* an agent applies a dashboard draft when the person asks, once they have seen it ([#1983](https://github.com/yschimke/homeassistant-remotecompose/issues/1983)) ([2434b15](https://github.com/yschimke/homeassistant-remotecompose/commit/2434b15f9e4636694f0c6f8a001af4bd8413583f))
+* guided setup for the Card Designs add-on and AI assistants ([#1968](https://github.com/yschimke/homeassistant-remotecompose/issues/1968)) ([bff9b7a](https://github.com/yschimke/homeassistant-remotecompose/commit/bff9b7a89fdd0890a7e34fa021aba5343aa2fc83))
+* keep the Card Designs add-on current and point setup at our MCP server ([#1977](https://github.com/yschimke/homeassistant-remotecompose/issues/1977)) ([18412d0](https://github.com/yschimke/homeassistant-remotecompose/commit/18412d022665b62f2208fc0c8d023569fb58ffe3))
+* tell agent sessions apart in the list, and end them from it ([#1984](https://github.com/yschimke/homeassistant-remotecompose/issues/1984)) ([e8b4f84](https://github.com/yschimke/homeassistant-remotecompose/commit/e8b4f84fe6fc85dcc51c81630228d3bb2423838f))
+
+
+### Bug Fixes
+
+* a failed Supervisor lookup leaves the add-on repair alone and retries ([#1979](https://github.com/yschimke/homeassistant-remotecompose/issues/1979)) ([490b2f3](https://github.com/yschimke/homeassistant-remotecompose/commit/490b2f3e8ad464d37d8391048f0b5e4f247fedbd))
+* draw a dashboard card's private user: design, and keep a fallback tile's cover buttons ([#1985](https://github.com/yschimke/homeassistant-remotecompose/issues/1985)) ([a209131](https://github.com/yschimke/homeassistant-remotecompose/commit/a20913134c6f4abe4b38489f72c4213c577ce2ab))
+* hand the owner a share link when their UI Builder design is private ([#1981](https://github.com/yschimke/homeassistant-remotecompose/issues/1981)) ([089aaf4](https://github.com/yschimke/homeassistant-remotecompose/commit/089aaf4cb21943ff91a93c3c7a3ffce81b126879))
+* harden OAuth CSRF, LAN token policy, admin API gate, and CI workflows ([#1966](https://github.com/yschimke/homeassistant-remotecompose/issues/1966)) ([0f2cdc8](https://github.com/yschimke/homeassistant-remotecompose/commit/0f2cdc86c583e4142fb7e8e8085c812069c285bb))
+* load the add-on editor's Wasm from ui.coo.ee, since ingress cuts it short ([#1972](https://github.com/yschimke/homeassistant-remotecompose/issues/1972)) ([724cf45](https://github.com/yschimke/homeassistant-remotecompose/commit/724cf4503ca9bf82b22593ab55e5277d462199ba))
+* publish a design its owner made on ui.coo.ee ([#1974](https://github.com/yschimke/homeassistant-remotecompose/issues/1974)) ([67346b4](https://github.com/yschimke/homeassistant-remotecompose/commit/67346b421150fe7ef95bd8ab66f78ccfb327d1b1))
+* read full multi-chunk response body in wall picture proxy ([#1976](https://github.com/yschimke/homeassistant-remotecompose/issues/1976)) ([f79f1e4](https://github.com/yschimke/homeassistant-remotecompose/commit/f79f1e42eddf0b9be5e4e48e634406bb81e22424))
+* send the Card Designs add-on's nginx errors to its log ([#1970](https://github.com/yschimke/homeassistant-remotecompose/issues/1970)) ([17be90c](https://github.com/yschimke/homeassistant-remotecompose/commit/17be90cf40f1e0e0784a849beffb8efabe70ea40))
+* send the token when fetching a design by key, and link UI Builder from the add-on ([#1969](https://github.com/yschimke/homeassistant-remotecompose/issues/1969)) ([a632a0a](https://github.com/yschimke/homeassistant-remotecompose/commit/a632a0aa55d891d69099a0370bd5fcdb0caed194))
+
+
+### Performance Improvements
+
+* refresh phone and Wear baseline profiles ([#1967](https://github.com/yschimke/homeassistant-remotecompose/issues/1967)) ([64a2cc5](https://github.com/yschimke/homeassistant-remotecompose/commit/64a2cc5e04e7b171e4599114a32f527002f8ca02))
+
 ## [0.1.111](https://github.com/yschimke/homeassistant-remotecompose/compare/v0.1.110...v0.1.111) (2026-12-19)
 
 
