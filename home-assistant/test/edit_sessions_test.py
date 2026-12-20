@@ -89,6 +89,28 @@ class EditSessionsTest(unittest.TestCase):
         with self.assertRaises(es.SessionError):
             self.sessions.check_undo(self.session['id'], BASELINE, 125)
 
+    def test_an_agent_applies_only_a_draft_its_person_was_shown(self):
+        sid = self.session['id']
+        draft = self.sessions.submit(sid, DRAFT, 'Soil', exists, 'agent', 110)
+        with self.assertRaises(es.NotSeen):
+            self.sessions.check_seen(sid, draft['id'], 'person', 111)
+        self.sessions.shown(sid, draft['id'], 'someone else', 112)
+        with self.assertRaises(es.NotSeen):
+            self.sessions.check_seen(sid, draft['id'], 'person', 113)
+        self.sessions.shown(sid, draft['id'], 'person', 114)
+        self.assertEqual(self.sessions.check_seen(sid, draft['id'], 'person', 115)['id'], draft['id'])
+        # Kept with the session, so a restart doesn't forget what the person saw.
+        restored = es.EditSessions(json.loads(json.dumps(self.sessions.to_data())))
+        self.assertEqual(restored.check_seen(sid, draft['id'], 'person', 116)['id'], draft['id'])
+        # Not what the person's app reads, and no draft a session doesn't have.
+        self.assertNotIn('seen', es.summary(self.sessions.get(sid, 117))['drafts'][0])
+        with self.assertRaises(es.SessionError):
+            self.sessions.shown(sid, 'nope', 'person', 118)
+        # A closed session applies nothing more, seen or not.
+        self.sessions.applied(sid, draft['id'], 'person', 119)
+        with self.assertRaises(es.Closed):
+            self.sessions.check_seen(sid, draft['id'], 'person', 120)
+
     def test_notes_and_discard(self):
         self.sessions.note(self.session['id'], '  Make the gauges bigger ', 'person', 110)
         self.assertEqual(self.sessions.get(self.session['id'], 110)['notes'][0]['text'], 'Make the gauges bigger')
@@ -182,6 +204,19 @@ class ConversationTest(unittest.TestCase):
         self.assertIn('send_message', es.draft_submitted_next(with_messages))
         # Terrazzo's own MCP server has every tool.
         self.assertIn('await_feedback', es.draft_submitted_next())
+        # apply_draft is named only to an agent that has it, and only on the person's word.
+        for hint in hints:
+            self.assertNotIn('apply_draft', hint)
+        with_apply = offered | {'apply_draft'}
+        draft_id = sessions.get(sid, 2)['drafts'][-1]['id']
+        unseen = es.next_step(sessions.get(sid, 2), with_apply, 'person')
+        self.assertIn('apply_draft only once they have seen it', unseen)
+        sessions.shown(sid, draft_id, 'person', 3)
+        seen = es.next_step(sessions.get(sid, 3), with_apply, 'person')
+        self.assertIn(f'The person has seen draft {draft_id}', seen)
+        self.assertIn('in their own words', seen)
+        self.assertIn('apply_draft', es.draft_submitted_next(with_apply))
+        self.assertIn('apply_draft', es.draft_submitted_next())
 
     def test_a_closed_session_refuses_drafts_and_says_where_it_was(self):
         sessions = es.EditSessions()

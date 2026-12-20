@@ -269,6 +269,18 @@ class HaClientAgentEditsTest {
   }
 
   @Test
+  fun aDraftShownToThePersonIsReportedSeen() {
+    val commands = mutableListOf<JsonObject>()
+    fakeHa(commands, { _, id -> listOf(result(id, """{"seen":true}""")) }) { client ->
+      client.agentEdits.seen("s1", "d1")
+      val command = commands.single()
+      assertEquals("terrazzo/edit/seen", command.type)
+      assertEquals("s1", command.getValue("session_id").jsonPrimitive.content)
+      assertEquals("d1", command.getValue("draft_id").jsonPrimitive.content)
+    }
+  }
+
+  @Test
   fun aConflictingApplyIsAConflict() {
     fakeHa(
       mutableListOf(),

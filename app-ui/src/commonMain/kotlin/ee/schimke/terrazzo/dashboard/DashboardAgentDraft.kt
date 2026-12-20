@@ -220,6 +220,7 @@ fun DashboardAgentDraft(
       onDetails = { onOpenSession(shown.id) },
     )
     if (showDraft && dashboard != null && draft != null && !shown.isApplied) {
+      if (shown.isOpen) ReportsDraftSeen(shown.id, draft.id) { edits.seen(shown.id, it) }
       DashboardContent(
         dashboard,
         "agent-draft-${shown.id}-${draft.id}",

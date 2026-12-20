@@ -380,6 +380,22 @@ class HassHome:
             "next": edits.edit_sessions.draft_submitted_next(self.offered_tools),
         }
 
+    async def apply_draft(self, session_id, draft_id):
+        """Applies [draft_id] for this user, as they asked their agent to (`edits.async_agent_apply`:
+        administrators only, a draft the app has shown them, the dashboard unchanged)."""
+        try:
+            session = await edits.async_agent_apply(self._hass, self._user, session_id, draft_id)
+        except edits.SessionError as failure:
+            raise mcp.ToolError(str(failure)) from failure
+        return {
+            "draft_id": draft_id,
+            "status": session["status"],
+            "next": (
+                "Applied: the dashboard uses this draft now. Tell the person; they can undo it "
+                "from the session in the Terrazzo app or panel."
+            ),
+        }
+
     async def draft_render(self, session_id):
         """The newest draft drawn: by the person's app when it has drawn that draft (their cards
         and states), else by the design server with made-up sample states, so an agent working

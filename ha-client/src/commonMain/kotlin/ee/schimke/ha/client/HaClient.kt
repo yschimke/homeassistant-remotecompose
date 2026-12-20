@@ -912,6 +912,13 @@ class HaClient(
         }
       }
 
+      override suspend fun seen(sessionId: String, draftId: String) {
+        edit("terrazzo/edit/seen") {
+          put("session_id", sessionId)
+          put("draft_id", draftId)
+        }
+      }
+
       override suspend fun linkCloud(sessionId: String, server: String, owner: String) {
         edit("terrazzo/edit/cloud") {
           put("session_id", sessionId)

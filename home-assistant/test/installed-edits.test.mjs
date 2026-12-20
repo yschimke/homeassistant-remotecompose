@@ -1,6 +1,7 @@
 // CI-only, after installed-mcp.test.mjs: dashboard edit sessions inside a real HA container. A
 // person starts a session over the WebSocket, an agent (the MCP server's non-admin user) drafts,
-// and only an administrator applies, while the dashboard still holds the session's starting config.
+// and only an administrator applies, while the dashboard still holds the session's starting config:
+// in the app, or by asking their agent to (apply_draft) once the app has shown them that draft.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
@@ -112,14 +113,15 @@ test('Edit sessions: agents draft, administrators apply', {timeout:180_000}, asy
         (event) => window.sessionUpdates.push(event.session), {type:'terrazzo/edit/subscribe', session_id:sessionId});
     }, sessionId);
 
-    const mcp = async (name, args = {}) => {
+    const mcpAs = (tokens) => async (name, args = {}) => {
       const response = await api.post('/api/terrazzo/mcp', {
-        headers:{Authorization:`Bearer ${agentTokens.access_token}`, Accept:'application/json, text/event-stream'},
+        headers:{Authorization:`Bearer ${tokens.access_token}`, Accept:'application/json, text/event-stream'},
         data:{jsonrpc:'2.0', id:1, method:'tools/call', params:{name, arguments:args}},
       });
       assert.equal(response.status(), 200, `${name} answers`);
       return (await response.json()).result;
     };
+    const mcp = mcpAs(agentTokens);
     // Discovery follows the same dashboard visibility rule as reading a session.
     const privateDashboard = await owner.ws({type:'lovelace/dashboards/create', url_path:'private-fixture',
       title:'Private fixture', mode:'storage', require_admin:true, show_in_sidebar:false});
@@ -147,6 +149,9 @@ test('Edit sessions: agents draft, administrators apply', {timeout:180_000}, asy
     // Only an administrator applies; the agent's own WebSocket can't.
     const agentApply = await agent.ws({type:'terrazzo/edit/apply', session_id:sessionId, draft_id:draftId});
     assert.equal(agentApply.error?.code, 'unauthorized');
+    const agentToolApply = await mcp('apply_draft', {session_id:sessionId, draft_id:draftId});
+    assert.equal(agentToolApply.isError, true, 'a non-admin agent cannot apply_draft');
+    assert.match(agentToolApply.content[0].text, /administrator/);
 
     // A dashboard changed since the session started is never overwritten.
     const elsewhere = structuredClone(BASELINE);
@@ -188,6 +193,26 @@ test('Edit sessions: agents draft, administrators apply', {timeout:180_000}, asy
     assert.ok(!undone.error, `undone: ${undone.error?.message}`);
     assert.equal(undone.session.status, 'open');
     assert.deepEqual(await owner.ws({type:'lovelace/config', url_path:'edit-fixture'}), BASELINE);
+
+    // An administrator's agent applies a draft for them, only once their app has shown it to them.
+    const me = await owner.ws({type:'auth/current_user'});
+    await setMcpUser(api, headers, me.id);
+    const ownerMcp = mcpAs(ownerTokens);
+    const unseen = await ownerMcp('apply_draft', {session_id:sessionId, draft_id:draftId});
+    assert.equal(unseen.isError, true, 'a draft the person was not shown is not applied');
+    assert.match(unseen.content[0].text, /shown/);
+    assert.deepEqual(await owner.ws({type:'lovelace/config', url_path:'edit-fixture'}), BASELINE);
+    assert.ok(!(await owner.ws({type:'terrazzo/edit/seen', session_id:sessionId, draft_id:draftId}))?.error);
+    const seenRead = (await ownerMcp('get_edit_session', {session_id:sessionId})).structuredContent;
+    assert.equal(seenRead.drafts.find((d) => d.id === draftId).seen, true);
+    const agentApplied = await ownerMcp('apply_draft', {session_id:sessionId, draft_id:draftId});
+    assert.notEqual(agentApplied.isError, true, agentApplied.content?.[0]?.text);
+    assert.equal(agentApplied.structuredContent.status, 'applied');
+    assert.deepEqual(await owner.ws({type:'lovelace/config', url_path:'edit-fixture'}), DRAFT);
+    const undoneAgain = await owner.ws({type:'terrazzo/edit/undo', session_id:sessionId});
+    assert.equal(undoneAgain.session.status, 'open', 'an agent-applied draft undoes like any other');
+    assert.deepEqual(await owner.ws({type:'lovelace/config', url_path:'edit-fixture'}), BASELINE);
+    await setMcpUser(api, headers, agentUser.user.id);
 
     // An agent can start a session itself, and a person can discard it.
     // The harness introduces itself once; the sessions it works on say which one it is.

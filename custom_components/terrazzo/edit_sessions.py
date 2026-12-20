@@ -1,9 +1,10 @@
 """Edit sessions: the handoff between a person and an agent changing one dashboard.
 
 A person (from the phone or the panel) or an agent (over MCP) opens a session on a dashboard with
-a request; it keeps the config the dashboard had then. The agent submits drafts; it never saves.
-A person previews a draft and an administrator applies it with their own session, only while the
-dashboard still holds the config the session started from (docs/architecture/dashboard-editing.md).
+a request; it keeps the config the dashboard had then. The agent submits drafts. A person previews
+a draft and an administrator applies it, with their own session or by asking their agent to once
+the app has shown them that draft (`check_seen`), only while the dashboard still holds the config
+the session started from (docs/architecture/dashboard-editing.md).
 
 Free of Home Assistant imports, like `mcp.py`: `edits.py` stores the sessions and reaches the
 dashboards; the tests drive this with plain data.
@@ -41,6 +42,10 @@ class SessionError(Exception):
 
 class Conflict(SessionError):
     """The dashboard changed since the session started (or since its draft was applied)."""
+
+
+class NotSeen(SessionError):
+    """An agent asked to apply a draft the person it acts for hasn't been shown in the app."""
 
 
 class Closed(SessionError):
@@ -815,6 +820,31 @@ class EditSessions:
             raise SessionError(f"Edit session {session['id']} has no draft {draft_id}")
         return found
 
+    def shown(self, session_id, draft_id, user_id, now):
+        """The app or panel drew [draft_id]'s preview for [user_id]: what lets their agent apply it
+        when they ask (`check_seen`). The newest time per person; kept with the draft."""
+        session = self.get(session_id, now)
+        draft = self.draft(session, draft_id)
+        draft["seen"] = {**(draft.get("seen") or {}), user_id: now}
+        return session
+
+    @staticmethod
+    def seen_by(draft, user_id):
+        return user_id in (draft.get("seen") or {})
+
+    def check_seen(self, session_id, draft_id, user_id, now):
+        """An agent may apply [draft_id] for [user_id] only once the app has shown it to them."""
+        session = self._open(session_id, now)
+        draft = self.draft(session, draft_id)
+        if not self.seen_by(draft, user_id):
+            raise NotSeen(
+                f"The person hasn't been shown draft {draft_id} yet, so it can't be applied for "
+                "them. Ask them to open the preview in the Terrazzo app or panel (the dashboard's "
+                "terrazzo_url from list_dashboards, or Ask your agent on that dashboard), look at "
+                "it, and tell you in their own words to apply it; then call apply_draft again."
+            )
+        return draft
+
     def check_apply(self, session_id, draft_id, current, now):
         """The config to save for [draft_id], if the dashboard still holds the session's baseline."""
         session = self._open(session_id, now)
@@ -1009,11 +1039,12 @@ def waiting_notes(session):
     return [n for n in session["notes"] if last_draft is None or n["at"] > last_draft]
 
 
-def next_step(session, offered=None):
+def next_step(session, offered=None, user_id=None):
     """What an agent reading [session] does now: act on notes that are waiting (a person can
     comment before any agent joins), else say hello and wait for them. [offered] is the tool names
     the agent has (None: every one Terrazzo's own MCP server has); the hint names only those, so an
-    agent on Home Assistant's LLM API, which has no long-polling await_feedback, isn't sent to it."""
+    agent on Home Assistant's LLM API, which has no long-polling await_feedback, isn't sent to it.
+    [user_id]: the person the agent acts for, told apply_draft once they have seen the draft."""
     if session["status"] != OPEN:
         return (
             f"This session was {session['status']}: it takes no more drafts. To change the "
@@ -1032,11 +1063,13 @@ def next_step(session, offered=None):
         )
     if session["drafts"]:
         if waits:
-            return f"await_feedback with since {seq} for what the person thinks of the draft."
-        return (
-            f"The person reviews your draft in the Terrazzo preview: {tell}, and call "
-            "get_edit_session again later for notes they leave there (notes)."
-        )
+            step = f"await_feedback with since {seq} for what the person thinks of the draft."
+        else:
+            step = (
+                f"The person reviews your draft in the Terrazzo preview: {tell}, and call "
+                "get_edit_session again later for notes they leave there (notes)."
+            )
+        return step + _apply_hint(session["drafts"][-1], offered, user_id)
     if waits:
         return (
             "Say hello with send_message, then await_feedback with since "
@@ -1049,17 +1082,38 @@ def next_step(session, offered=None):
     )
 
 
+def _apply_hint(draft, offered, user_id):
+    """How the agent applies [draft] for the person, when it has apply_draft: only on their own
+    word, after they have seen it."""
+    if offered is not None and "apply_draft" not in offered:
+        return ""
+    if user_id is not None and EditSessions.seen_by(draft, user_id):
+        return (
+            f" The person has seen draft {draft['id']}: apply it with apply_draft only if they "
+            "ask you to in their own words."
+        )
+    return (
+        " Apply it with apply_draft only once they have seen it in the preview and ask you to "
+        "in their own words."
+    )
+
+
 def draft_submitted_next(offered=None):
     """submit_draft's `next`, naming only the tools in [offered] (see [next_step])."""
+    apply = (
+        "" if offered is not None and "apply_draft" not in offered
+        else " Apply it with apply_draft only if they ask you to in their own words after "
+        "seeing it."
+    )
     if offered is None or "await_feedback" in offered:
         return (
             "The person sees this draft now, drawn with their own cards. Call await_feedback to "
-            "hear what they think."
+            f"hear what they think.{apply}"
         )
     messages = " with send_message" if "send_message" in offered else ""
     return (
         "The person sees this draft now, drawn with their own cards. Tell them what you changed"
-        f"{messages}; get_edit_session later returns the notes they leave on it (notes)."
+        f"{messages}; get_edit_session later returns the notes they leave on it (notes).{apply}"
     )
 
 

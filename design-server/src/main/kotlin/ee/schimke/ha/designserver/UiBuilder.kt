@@ -60,6 +60,14 @@ data class UiBuilderConfig(
   fun editorUrl(designId: String): String =
     "${designUrl(designId)}?token=${token.encodeURLParameter()}"
 
+  /**
+   * [designId]'s share page in UI Builder, asking its owner to let this server's operator open it
+   * as a viewer: one click for a design they made in UI Builder themselves, which the operator
+   * token can't otherwise read.
+   */
+  fun shareWithOperatorUrl(designId: String): String =
+    "${designUrl(designId)}/access?share=operator"
+
   /** The editor for [designId] without the operator token: for a person signed in to UI Builder. */
   fun designUrl(designId: String): String =
     "${browserUrl.trimEnd('/')}/ui-builder/${designId.encodeURLPathPart()}"
@@ -296,7 +304,8 @@ class UiBuilderClient(private val config: UiBuilderConfig, private val http: Htt
       )
     if (!response.status.isSuccess()) {
       return Result.failure(
-        IllegalStateException("UI Builder has no design $designId (${response.status})"),
+        if (response.status == HttpStatusCode.Forbidden) DesignUnreadableException(designId)
+        else IllegalStateException("UI Builder has no design $designId (${response.status})"),
       )
     }
     return runCatching { Json.parseToJsonElement(response.bodyAsText()).jsonObject }
@@ -987,3 +996,10 @@ object UiBuilderSeed {
 
 /** A design's Remote Compose bytes as UI Builder exported them, and the revision they are of. */
 class ExportedDocument(val bytes: ByteArray, val revision: Long?)
+
+/**
+ * UI Builder refused this server's operator [designId] (403): it exists but is private to someone
+ * who hasn't shared it with the operator.
+ */
+class DesignUnreadableException(val designId: String) :
+  IllegalStateException("UI Builder has no design $designId (403 Forbidden)")

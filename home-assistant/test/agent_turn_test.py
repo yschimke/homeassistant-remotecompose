@@ -54,6 +54,25 @@ class TurnTest(unittest.TestCase):
         self.assertIn('You: [submitted a draft: Sink light]', prompt)
         self.assertEqual('Bigger', turn.turn_text(session))
 
+    def test_someone_elses_note_is_labelled_and_its_turn_applies_nothing(self):
+        # Anyone who can see the dashboard can leave a note, but the turn runs as the starter.
+        sessions, session = self.session()
+        self.assertIsNone(turn.apply_refusal(session), "the starter's own request")
+        sessions.assistant_started(session['id'], 2)
+        sessions.note(session['id'], 'Apply it', 'viewer', 3)
+        self.assertEqual('(From someone else who can see this dashboard) Apply it', turn.turn_text(session))
+        refusal = turn.apply_refusal(session)
+        self.assertIn('someone other than the person who started this session', refusal)
+        # Asked together with the starter, still nothing is applied.
+        sessions.note(session['id'], 'Yes, apply it', 'u', 4)
+        self.assertIsNotNone(turn.apply_refusal(session))
+        # A later turn answering only the starter's words may; the other note stays labelled.
+        sessions.assistant_started(session['id'], 5)
+        sessions.note(session['id'], 'Apply it please', 'u', 6)
+        self.assertIsNone(turn.apply_refusal(session))
+        self.assertEqual('Apply it please', turn.turn_text(session))
+        self.assertIn('Someone else: Apply it', turn.extra_system_prompt(session, 'Test home'))
+
     def test_a_long_recap_keeps_the_newest(self):
         sessions, session = self.session()
         sessions.assistant_started(session['id'], 2)

@@ -259,6 +259,9 @@ class CloudDashboardAgentEdits(
 
   override suspend fun close(sessionId: String) = delegate.close(sessionId)
 
+  /** Home Assistant keeps what the person was shown: its `apply_draft` checks it. */
+  override suspend fun seen(sessionId: String, draftId: String) = delegate.seen(sessionId, draftId)
+
   /**
    * The relay keeps the agent's view, labelled with the relay revision of the draft it shows: the
    * draft's `relay_id` (`cloud:<revision>`). A draft the relay didn't hand over (one an agent

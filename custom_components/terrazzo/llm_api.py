@@ -133,18 +133,23 @@ class _DashboardTool(llm.Tool):
         if turn is not None and turn.user_id == user.id:
             arguments = turn.prepare(self.name, arguments)
             turn.calling(self.name, arguments)
-        # Which agent this is, for the sessions it touches: the dashboard agent in a turn, else
-        # whichever of Home Assistant's conversation agents has the API on (by its integration).
-        client = (
-            turn.client
-            if turn is not None and turn.user_id == user.id
-            else edit_sessions.agent_client(
-                edit_sessions.HOME_ASSISTANT, name=getattr(llm_context, "platform", None)
+        in_turn = turn is not None and turn.user_id == user.id
+        refused = llm_tools.turn_refusal(turn, self.name) if in_turn else None
+        if refused is not None:
+            result = {"error": refused}
+        else:
+            # Which agent this is, for the sessions it touches: the dashboard agent in a turn, else
+            # whichever of Home Assistant's conversation agents has the API on (by its integration).
+            client = (
+                turn.client
+                if in_turn
+                else edit_sessions.agent_client(
+                    edit_sessions.HOME_ASSISTANT, name=getattr(llm_context, "platform", None)
+                )
             )
-        )
-        result = await llm_tools.call(
-            DashboardHome(hass, user, base_url(hass), client), self.name, arguments
-        )
+            result = await llm_tools.call(
+                DashboardHome(hass, user, base_url(hass), client), self.name, arguments
+            )
         if turn is not None and turn.user_id == user.id:
             turn.called(self.name, arguments, result)
         return llm_tools.tool_result(result, _TOOL_RESULT)
