@@ -55,6 +55,11 @@ data class AgentEditSession(
   /** When the session was started, in Home Assistant's epoch seconds; 0 from an old integration. */
   @SerialName("created_at") val createdAt: Double = 0.0,
   /**
+   * When Home Assistant last changed the session, in its epoch seconds: an agent's status or tool
+   * call, a discard or close too; 0 from an old integration.
+   */
+  @SerialName("updated_at") val updatedAt: Double = 0.0,
+  /**
    * Where the session is about, named as a person names it: in the list only (`terrazzo/edit/list`,
    * edit capability 2), null otherwise.
    */
@@ -66,12 +71,14 @@ data class AgentEditSession(
   val preview: Preview? = null,
 ) {
   /**
-   * When anything last happened in the session, in Home Assistant's epoch seconds: its newest
-   * draft, note, message or step, else when it was started; 0 when unknown.
+   * When anything last happened in the session, in Home Assistant's epoch seconds: Home Assistant's
+   * own [updatedAt], else its newest draft, note, message or step, else when it was started; 0 when
+   * unknown.
    */
   val lastActivityAt: Double
     get() =
       maxOf(
+        updatedAt,
         createdAt,
         drafts.maxOfOrNull { it.at } ?: 0.0,
         notes.maxOfOrNull { it.at } ?: 0.0,

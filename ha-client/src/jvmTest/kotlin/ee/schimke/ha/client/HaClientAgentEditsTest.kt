@@ -1,5 +1,6 @@
 package ee.schimke.ha.client
 
+import ee.schimke.ha.client.dashboard.AgentEditSession
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardConflictException
 import ee.schimke.ha.client.dashboard.EditScope
@@ -64,6 +65,22 @@ class HaClientAgentEditsTest {
 
   private fun result(id: Int, body: String) =
     """{"id":$id,"type":"result","success":true,"result":$body}"""
+
+  @Test
+  fun aSessionsAgeFollowsHomeAssistantsLastChange() {
+    // An agent's status, a tool call or a discard moves only updated_at: the age follows it.
+    val discarded =
+      AgentEditSession(
+        id = "s1",
+        status = "discarded",
+        createdAt = 100.0,
+        updatedAt = 300.0,
+        drafts = listOf(AgentEditSession.Draft(id = "d1", at = 160.0)),
+      )
+    assertEquals(300.0, discarded.lastActivityAt)
+    // An older integration sends no updated_at: the newest draft still counts.
+    assertEquals(160.0, discarded.copy(updatedAt = 0.0).lastActivityAt)
+  }
 
   @Test
   fun theListSaysWhereEachSessionIsAndClosingOneSendsClose() {
