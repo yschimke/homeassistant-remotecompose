@@ -11,15 +11,23 @@ own user, plus `home_overview`. Only what fits a conversation turn: no
 switching (Assist does that, for exposed entities), and no long-polling (`await_feedback`,
 `await_request`): the person answers in the chat, not in a session's notes.
 """
+import secrets
+
 try:
-    from . import mcp
-except ImportError:  # Loaded on its own by the tests, beside mcp.py.
+    from . import chat_basic_ui, chat_ui, mcp
+except ImportError:  # Loaded on its own by the tests, beside mcp.py and chat_ui.py.
     import importlib.util
     from pathlib import Path
 
-    _spec = importlib.util.spec_from_file_location("terrazzo_mcp", Path(__file__).with_name("mcp.py"))
-    mcp = importlib.util.module_from_spec(_spec)
-    _spec.loader.exec_module(mcp)
+    def _load(name):
+        spec = importlib.util.spec_from_file_location(f"terrazzo_{name}", Path(__file__).with_name(f"{name}.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    mcp = _load("mcp")
+    chat_ui = _load("chat_ui")
+    chat_basic_ui = _load("chat_basic_ui")
 
 API_ID = "terrazzo_dashboards"
 API_NAME = "Terrazzo dashboards"
@@ -97,15 +105,23 @@ API_PROMPT = "\n".join(
 )
 
 
-def tool_specs():
+def tool_specs(with_controls=False, with_ui=False):
     """Each tool as `{name, description, inputSchema, annotations}`: the MCP server's, then
-    `home_overview`."""
+    `home_overview`, then the UI tools the client said it draws (`a2uiClientCapabilities`):
+    [with_controls], `show_controls` (Terrazzo's card catalog, `chat_ui.py`), and [with_ui],
+    `show_ui` (A2UI's basic catalog, `chat_basic_ui.py`). A client that declares neither (Home
+    Assistant's Assist dialog, its MCP Server) is offered neither, and the model only talks."""
     by_name = {tool["name"]: tool for tool in mcp.TOOLS}
     specs = [
         {k: by_name[name][k] for k in ("name", "description", "inputSchema", "annotations")}
         for name in MCP_TOOL_NAMES
     ]
-    return specs + [HOME_OVERVIEW]
+    return (
+        specs
+        + [HOME_OVERVIEW]
+        + ([chat_ui.SPEC] if with_controls else [])
+        + ([chat_basic_ui.SPEC] if with_ui else [])
+    )
 
 
 def annotations(spec):
@@ -131,6 +147,10 @@ async def call(home, name, arguments):
     try:
         if name == "home_overview":
             return home.overview()
+        if name == chat_ui.TOOL:
+            return show_controls(home, arguments)
+        if name == chat_basic_ui.TOOL:
+            return chat_basic_ui.show(arguments if isinstance(arguments, dict) else {})
         if name not in MCP_TOOL_NAMES:
             return {"error": f"Unknown tool {name}"}
         return text_only(
@@ -138,6 +158,17 @@ async def call(home, name, arguments):
         )
     except mcp.ToolError as failure:
         return {"error": str(failure)}
+
+
+def show_controls(home, arguments):
+    """`show_controls` for [home]: only entities the person may read, matched as find_entities
+    matches them."""
+    return chat_ui.show(
+        arguments if isinstance(arguments, dict) else {},
+        home.state,
+        lambda query: mcp.search(home.states(), query, limit=chat_ui.MAX_CARDS),
+        f"controls-{secrets.token_hex(4)}",
+    )
 
 
 def turn_refusal(turn, name):
@@ -190,12 +221,18 @@ def for_turn(name, arguments, session_id):
 def schema_fields(input_schema):
     """[input_schema]'s properties as `(name, python type, required, description)`, for the
     voluptuous schema an LLM API tool declares (`llm_api.py`): string, integer, number, boolean and
-    object properties, as the MCP tools use."""
+    object properties, as the MCP tools use, and arrays of those (`[str]`)."""
     types = {"string": str, "integer": int, "number": float, "boolean": bool, "object": dict}
     required = set(input_schema.get("required") or [])
     fields = []
     for name, prop in (input_schema.get("properties") or {}).items():
         kind = prop.get("type")
+        if kind == "array":
+            item = (prop.get("items") or {}).get("type")
+            if item not in types:
+                raise ValueError(f"{name}: an array of {item} has no LLM API type")
+            fields.append((name, [types[item]], name in required, prop.get("description")))
+            continue
         if kind not in types:
             raise ValueError(f"{name}: a {kind} property has no LLM API type")
         fields.append((name, types[kind], name in required, prop.get("description")))

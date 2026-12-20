@@ -31,6 +31,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import ee.schimke.ha.client.a2ui.A2uiSurface
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.design.cardFingerprint
 import ee.schimke.ha.model.CardConfig
@@ -794,8 +795,16 @@ private fun DashboardsRoot(
       entityIds,
       conversationId,
       sessionId ->
-      session.terrazzo?.dashboardChat(text, urlPath, view, entityIds, conversationId, sessionId)
-        ?: throw IllegalStateException("The dashboard chat needs the Terrazzo integration")
+      // The phone draws Terrazzo's cards (ChatCardHost) and A2UI's basic components (ChatSurface).
+      session.terrazzo?.dashboardChat(
+        text,
+        urlPath,
+        view,
+        entityIds,
+        conversationId,
+        sessionId,
+        listOf(A2uiSurface.HA_CATALOG_ID, A2uiSurface.BASIC_CATALOG_ID),
+      ) ?: throw IllegalStateException("The dashboard chat needs the Terrazzo integration")
     }
   var newDashboardOpen by remember { mutableStateOf(false) }
   // The dashboard's "Ask <agent>" button: while it is shown, it is the one way in to the agent.
@@ -1036,6 +1045,8 @@ private fun DashboardsRoot(
             },
           )
         }
+        // One set of prompts for every card in the chat: a newer tap's question replaces the last.
+        val chatPrompts = ee.schimke.terrazzo.dashboard.rememberChatCardPrompts(snackbars, readOnly)
         if (chatButtonShown)
           ee.schimke.terrazzo.shared.DashboardChat(
             dashboardAgent,
@@ -1045,6 +1056,19 @@ private fun DashboardsRoot(
             // session with the dashboard's own cards.
             onDraft = {},
             modifier = Modifier.align(Alignment.BottomEnd).padding(padding).padding(16.dp),
+            // The cards the agent shows, drawn as this dashboard draws them, live and working.
+            haCard = { card, slots, cardModifier ->
+              ee.schimke.terrazzo.dashboard.ChatCardHost(
+                session,
+                readOnly,
+                shown.snapshot,
+                card,
+                slots,
+                cardModifier,
+                prompts = chatPrompts,
+                onUnlock = { graph.sessionWriteMode.set(true) },
+              )
+            },
             drafts =
               phoneAgentEdits?.let { edits ->
                 remember(edits, session, openedValue, readOnly) {

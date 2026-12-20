@@ -36,7 +36,7 @@ what is on screen: each message sends the open view's title and the entities its
 app ──WS terrazzo/assist {text, url_path, view, entities[], conversation_id?, session_id?}──▶ Terrazzo
      Terrazzo ──conversation.async_converse(as the person, agent_id, extra_system_prompt)──▶ agent
         agent ──Assist tools──▶ devices          agent ──Terrazzo tools──▶ edit session draft
-app ◀── {speech, conversation_id, session_id, drafted, steps[]} ──
+app ◀── {speech, conversation_id, session_id, drafted, steps[], ui[]} ──
 ```
 
 - **As the person.** The turn runs with `Context(user_id=…)`, so Assist sees only the entities
@@ -60,6 +60,11 @@ app ◀── {speech, conversation_id, session_id, drafted, steps[]} ──
 - **Busy providers** are retried like session turns (`RETRY_DELAYS`), and never after a draft.
 - **Steps.** Each Terrazzo tool the agent calls comes back in `steps`, in words
   (`agent_turn.describe_step`). Assist's own tools are not listed; the reply says what changed.
+- **Cards with controls.** In this chat, and only here, the agent also has `show_controls`. It
+  answers an A2UI surface of the cards for the entities the person asked about, on this dashboard
+  or not, and the reply carries it in `ui`. The app draws those cards under the agent's words, as
+  the dashboard draws them, live and with working taps. See
+  [assist-rich-ui.md](assist-rich-ui.md#built).
 - **Timeout.** A turn can take a minute (several tool calls, plus retries), so the client waits up
   to 180 s for this one command (`ASSIST_TIMEOUT_MILLIS`). Other commands keep 30 s.
 

@@ -24,7 +24,7 @@ from homeassistant.helpers import intent
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from . import agent_memory, agent_turn, assist_chat, edit_sessions, edits, llm_api, llm_tools
+from . import agent_memory, agent_turn, assist_chat, chat_basic_ui, chat_ui, edit_sessions, edits, llm_api, llm_tools
 from .const import CONF_AGENT, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -251,10 +251,16 @@ class ChatTurn(Turn):
     session ([session_id], or the one the agent's `submit_draft` opens), and each dashboard tool is
     a step both in the chat's reply and, once there is a session, in that session."""
 
-    def __init__(self, hass, user, url_path, session_id=None):
+    def __init__(self, hass, user, url_path, session_id=None, catalogs=frozenset()):
         super().__init__(hass, user, session_id)
+        # The UI tools the agent is offered (llm_api.py): only those whose catalogs the app said it
+        # draws (`a2uiClientCapabilities`, chat_ui.catalogs_of). Saying nothing is text only.
+        self.shows_controls = chat_ui.CATALOG_ID in catalogs
+        self.shows_ui = chat_basic_ui.BASIC_CATALOG_ID in catalogs
         self.url_path = url_path
         self.steps = []
+        # The A2UI surfaces this turn's tools returned, in order: the reply's `ui`.
+        self.ui = []
 
     def prepare(self, tool, arguments):
         return assist_chat.for_chat(tool, arguments, self.url_path, self.session_id)
@@ -273,6 +279,10 @@ class ChatTurn(Turn):
         # a new one); a session merely opened is taken only while the chat has none.
         if opened and (tool == "submit_draft" or self.session_id is None):
             self.session_id = opened
+        surface = assist_chat.surface_of(tool, result)
+        if surface is not None:
+            self.ui.append(surface)
+            del self.ui[: -assist_chat.MAX_SURFACES]
         asked, output, ok = agent_turn.describe_step(tool, arguments, result)
         self.steps.append({"tool": tool, "input": asked, "output": output, "ok": ok})
         del self.steps[: -assist_chat.MAX_STEPS]
@@ -509,7 +519,17 @@ def _dashboard_title(hass, user, url_path):
     return title or ("Overview" if not url_path else url_path)
 
 
-async def async_chat(hass, user, text, url_path=None, view=None, entity_ids=(), conversation_id=None, session_id=None):
+async def async_chat(
+    hass,
+    user,
+    text,
+    url_path=None,
+    view=None,
+    entity_ids=(),
+    conversation_id=None,
+    session_id=None,
+    catalogs=frozenset(),
+):
     """One turn of the dashboard chat, as [user], from the dashboard [url_path] they have open:
     `assist_chat.reply`. The chosen agent answers with its own tools (Assist's, when it has them on)
     and Terrazzo's dashboard tools; a draft lands in [session_id], or in the session its
@@ -527,7 +547,7 @@ async def async_chat(hass, user, text, url_path=None, view=None, entity_ids=(), 
             session_id = None
         elif conversation_id is None:
             conversation_id = edit_sessions.warm_conversation(session, edits._now())
-    turn = ChatTurn(hass, user, url_path or None, session_id or None)
+    turn = ChatTurn(hass, user, url_path or None, session_id or None, catalogs)
     house_notes = await agent_memory.async_notes(hass, url_path or None)
     prompt = assist_chat.screen_prompt(
         hass.config.location_name,
@@ -558,7 +578,13 @@ async def async_chat(hass, user, text, url_path=None, view=None, entity_ids=(), 
                 continue
             _LOGGER.warning("Terrazzo's dashboard chat with %s couldn't answer: %s", chosen, failure)
             return assist_chat.reply(
-                f"Sorry, I couldn't answer: {failure}", "error", conversation_id, turn.session_id, turn.drafted, turn.steps
+                f"Sorry, I couldn't answer: {failure}",
+                "error",
+                conversation_id,
+                turn.session_id,
+                turn.drafted,
+                turn.steps,
+                turn.ui,
             )
         finally:
             llm_api.TURN.reset(token)
@@ -573,7 +599,7 @@ async def async_chat(hass, user, text, url_path=None, view=None, entity_ids=(), 
     if turn.session_id:
         _keep_on_session(hass, user, store, turn.session_id, text, speech, turn.drafted, conversation_id)
     return assist_chat.reply(
-        speech, "error" if failed else "answer", conversation_id, turn.session_id, turn.drafted, turn.steps
+        speech, "error" if failed else "answer", conversation_id, turn.session_id, turn.drafted, turn.steps, turn.ui
     )
 
 
@@ -608,6 +634,9 @@ def _keep_on_session(hass, user, store, session_id, text, speech, drafted, conve
         vol.Optional("conversation_id"): vol.Any(None, str),
         # The edit session open on this dashboard, whose draft the app draws in place.
         vol.Optional("session_id"): vol.Any(None, str),
+        # The A2UI catalogs the app draws, as A2UI declares them: `{"v0.9": {"supportedCatalogIds":
+        # [...]}}`. The agent is offered only the UI tools whose catalogs are named here.
+        vol.Optional("a2uiClientCapabilities"): dict,
     }
 )
 @websocket_api.async_response
@@ -623,6 +652,7 @@ async def ws_assist(hass, connection, msg):
             entity_ids=msg.get("entities") or (),
             conversation_id=msg.get("conversation_id"),
             session_id=msg.get("session_id"),
+            catalogs=chat_ui.catalogs_of(msg.get("a2uiClientCapabilities")),
         )
     except (edit_sessions.SessionError, ValueError) as failure:
         edits._send_failure(connection, msg, failure)

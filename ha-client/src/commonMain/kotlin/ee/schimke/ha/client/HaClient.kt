@@ -763,6 +763,7 @@ class HaClient(
     entityIds: List<String> = emptyList(),
     conversationId: String? = null,
     sessionId: String? = null,
+    a2uiCatalogs: List<String> = emptyList(),
   ): DashboardChatReply {
     val result =
       runCommand("terrazzo/assist", timeoutMillis = ASSIST_TIMEOUT_MILLIS) {
@@ -776,6 +777,19 @@ class HaClient(
           )
         conversationId?.let { put("conversation_id", it) }
         sessionId?.let { put("session_id", it) }
+        // What this host draws, as A2UI declares it; the agent is offered only those UI tools.
+        if (a2uiCatalogs.isNotEmpty())
+          put(
+            "a2uiClientCapabilities",
+            JsonObject(
+              mapOf(
+                "v0.9" to
+                  JsonObject(
+                    mapOf("supportedCatalogIds" to JsonArray(a2uiCatalogs.map(::JsonPrimitive))),
+                  ),
+              ),
+            ),
+          )
       }
     return json.decodeFromJsonElement(DashboardChatReply.serializer(), result)
   }

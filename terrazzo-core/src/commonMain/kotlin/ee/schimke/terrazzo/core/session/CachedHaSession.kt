@@ -243,8 +243,9 @@ class CachedHaSession(
     entityIds: List<String>,
     conversationId: String?,
     sessionId: String?,
+    a2uiCatalogs: List<String>,
   ) =
-    terrazzo?.dashboardChat(text, urlPath, view, entityIds, conversationId, sessionId)
+    terrazzo?.dashboardChat(text, urlPath, view, entityIds, conversationId, sessionId, a2uiCatalogs)
       ?: throw UnsupportedOperationException("The dashboard chat needs the Terrazzo integration")
 
   override suspend fun registerSilentPush(webhookId: String, fcmToken: String, relayUrl: String) =

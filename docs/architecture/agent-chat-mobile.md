@@ -139,20 +139,24 @@ reading for tool-call and reasoning-trace layouts).
 - **Agent-chosen UI never calls a service by itself.** An agent picks *which* entities a chat
   card shows (`show_controls`); Terrazzo writes the card config, so no agent authors a tap
   action or service call. Buttons in agent UI only send a message or act on a draft.
-- **Device controls in the chat are read-only until the person unlocks.** A card the agent chose
-  to show is drawn by the dashboard's `CardSlot`, and it follows the app's controls lock (see
+- **Cards in the chat may carry actions and service calls; the host checks each one before it
+  fires.** A card the agent chose to show is drawn by the dashboard's `CardSlot`, and every tap on
+  it goes through the host's gate (`rememberChatCardDispatcher`), never straight to Home Assistant.
+  The gate follows the app's controls lock (see
   [slider-controls.md](slider-controls.md#the-apps-controls-lock)), which is app-wide for the
   session: `sessionWriteMode` over Settings' "Start with controls unlocked", locked by default.
-  - **Locked (the default):** chat cards draw read-only, the lock badge shows, and a tap on a
-    control runs nothing. It gets the dashboard's reject cue and the "Controls are locked"
-    snackbar with **Unlock**.
-  - **Unlocked:** the same tap goes through the dashboard's dispatcher, exactly as on the
-    dashboard. Unlocking from the chat unlocks the whole app session, and relocking from the
-    top bar relocks the chat too. One flag, no separate chat lock.
-  - **High-risk actions** (`HighRiskActions`: a garage door, a lock, an alarm) still need their
-    own confirmation even while unlocked. Lock and `alarm_control_panel` cards stay read-only in
-    the chat whatever the lock says (`mcp.READ_ONLY_DOMAINS`).
-  - **Hosts without the lock** (web, desktop) draw chat cards read-only.
+  - **Locked (the default):** a tap on a control runs nothing. It gets the dashboard's reject cue
+    and the "Controls are locked" snackbar with **Unlock**, which unlocks the app session and runs
+    the tap.
+  - **Unlocked:** the tap runs through the dashboard's dispatcher, exactly as on the dashboard.
+    Relocking from the top bar relocks the chat too. One flag, no separate chat lock.
+  - **High-risk actions** (`HighRiskActions`: a garage door) ask for their own confirmation, naming
+    the device, even while unlocked; Unlock never replays one. Lock and `alarm_control_panel`
+    cards don't act from the chat whatever the lock says (`mcp.READ_ONLY_DOMAINS`).
+  - **Showing the lock is the host's choice, not always.** The phone badges a locked card that
+    has a control, and leaves one that only shows (a sensor, a camera) unbadged. A document may
+    also draw its own lock (`HaControlLockMode`), but doesn't have to: the gate holds either way.
+  - **Hosts without the gate** (web, desktop today) draw chat cards with no working controls.
   - An agent that wants to switch a device itself still goes through Assist's own tools and their
     exposure rules.
 
@@ -190,7 +194,10 @@ reading for tool-call and reasoning-trace layouts).
 5. **Who attaches it.** Home Assistant agents (OpenAI, Gemini, Ollama, …) won't emit A2UI.
    Proposal: Terrazzo attaches it from tool results (a `submit_draft` turn gets the draft's
    Remote Compose render), so no agent has to write A2UI; agents that do speak it may add their
-   own, under the trust rules in question 3.
+   own, under the trust rules in question 3. **Built:** the app declares the catalogs it draws
+   (`a2uiClientCapabilities` on `terrazzo/assist`), and a model is offered `show_ui` (A2UI's
+   basic catalog) only when that catalog is declared; it decides whether to use it, and its taps
+   come back as text ([assist-rich-ui.md](assist-rich-ui.md#built)).
 6. **Remote Compose inside A2UI.** If the main type is a Remote Compose document: who produces
    it (the agent through a Terrazzo tool, such as a draft render, rather than writing documents
    itself), how its named values bind to live data (same contract as cards), how a tap in the

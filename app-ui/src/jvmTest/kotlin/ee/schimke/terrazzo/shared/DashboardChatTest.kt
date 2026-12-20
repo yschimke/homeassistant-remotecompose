@@ -21,7 +21,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 @OptIn(ExperimentalTestApi::class)
 class DashboardChatTest {
@@ -118,6 +120,212 @@ class DashboardChatTest {
     waitUntil { state.lines.size == 2 }
     assertTrue(state.lines.last().error)
     onNodeWithText("Couldn't reach Home Assistant: offline").assertExists()
+  }
+
+  @Test
+  fun cardsTheAgentShowsAreDrawnUnderItsWordsAndAButtonAnswersIt() = runComposeUiTest {
+    // What `terrazzo/assist` answers after show_controls, plus a button of the agent's own.
+    val surface =
+      Json.parseToJsonElement(
+          """
+          {"surfaceId": "controls-1", "messages": [
+            {"createSurface": {"surfaceId": "controls-1"}},
+            {"updateComponents": {"surfaceId": "controls-1", "components": [
+              {"id": "root", "component": "Column", "children": ["title", "card0", "more"]},
+              {"id": "title", "component": "Text", "text": "Heating", "variant": "h5"},
+              {"id": "card0", "component": "HaCard",
+               "card": {"type": "thermostat", "entity": "climate.hall"}, "slots": ["climate.hall"]},
+              {"id": "more", "component": "Button", "label": "Warmer",
+               "action": {"event": {"name": "warmer", "context": {"by": 1}}}},
+              {"id": "stray", "component": "Unknown"}]}}]}
+          """,
+        )
+        .jsonObject
+    val asked = mutableListOf<String>()
+    val state = DashboardChatState { text, _, _, _, _ ->
+      asked += text
+      if (asked.size == 1) DashboardChatReply("It's heating.", ui = listOf(surface))
+      else DashboardChatReply("Up a degree.")
+    }
+    val drawn = mutableListOf<Pair<JsonObject, List<String>>>()
+    setContent {
+      DashboardChat(
+        DashboardAgent(enabled = true, name = "Ollama", chat = true, assist = true),
+        state,
+        screen = { ChatScreen() },
+        onDraft = {},
+        haCard = { card, slots, modifier ->
+          drawn += card to slots
+          PlainChatCard(card, slots, modifier)
+        },
+      )
+    }
+    onNodeWithText("Ask Ollama").performClick()
+    onNodeWithText("Message").performTextInput("Is the hall warm?")
+    onNodeWithContentDescription("Send").performClick()
+    waitUntil { onAllNodesWithText("Heating").fetchSemanticsNodes().isNotEmpty() }
+    onNodeWithText("It's heating.").assertExists()
+    onNodeWithContentDescription("thermostat card for climate.hall").assertExists()
+    val (card, slots) = drawn.last()
+    assertEquals("climate.hall", card["entity"]!!.jsonPrimitive.content)
+    assertEquals(listOf("climate.hall"), slots)
+    onNodeWithText("Warmer").performClick()
+    waitUntil { asked.size == 2 }
+    // A tap reaches the agent as the person's words: the button's label, with its context.
+    assertEquals("Warmer (by: 1)", asked[1])
+  }
+
+  @Test
+  fun aBasicCatalogFormAnswersWithWhatThePersonPicked() = runComposeUiTest {
+    // What show_ui answers (home-assistant/test/chat_basic_ui_test.py): a choice and a button.
+    val surface =
+      Json.parseToJsonElement(
+          """
+          {"surfaceId": "ui-1", "messages": [
+            {"createSurface": {"surfaceId": "ui-1",
+              "catalogId": "https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json"}},
+            {"updateComponents": {"surfaceId": "ui-1", "components": [
+              {"id": "root", "component": "Column", "children": ["q", "rooms", "guests", "go"]},
+              {"id": "q", "component": "Text", "text": "Which room?", "variant": "h5"},
+              {"id": "rooms", "component": "ChoicePicker", "value": {"path": "/room"},
+               "options": [{"label": "Kitchen", "value": "kitchen"}, {"label": "Hall", "value": "hall"}]},
+              {"id": "guests", "component": "TextField", "label": "Guests", "variant": "number",
+               "value": {"path": "/guests"}},
+              {"id": "go_label", "component": "Text", "text": "Show it"},
+              {"id": "go", "component": "Button", "child": "go_label",
+               "checks": [{"condition": {"call": "required", "args": {"value": {"path": "/room"}}},
+                           "message": "Pick a room"}],
+               "action": {"event": {"name": "pick",
+                 "context": {"room": {"path": "/room"}, "guests": {"path": "/guests"}}}}}]}},
+            {"updateDataModel": {"surfaceId": "ui-1", "path": "/", "value": {"room": [], "guests": ""}}}]}
+          """,
+        )
+        .jsonObject
+    val asked = mutableListOf<String>()
+    val state = DashboardChatState { text, _, _, _, _ ->
+      asked += text
+      if (asked.size == 1) DashboardChatReply("Pick one.", ui = listOf(surface))
+      else DashboardChatReply("Here's the hall.")
+    }
+    setContent {
+      DashboardChat(
+        DashboardAgent(enabled = true, name = "Ollama", chat = true, assist = true),
+        state,
+        screen = { ChatScreen() },
+        onDraft = {},
+      )
+    }
+    onNodeWithText("Ask Ollama").performClick()
+    onNodeWithText("Message").performTextInput("Show me a room")
+    onNodeWithContentDescription("Send").performClick()
+    waitUntil { onAllNodesWithText("Which room?").fetchSemanticsNodes().isNotEmpty() }
+    // Its check fails until a room is picked: the button can't send an empty answer.
+    onNodeWithText("Show it").assertIsNotEnabled()
+    onNodeWithText("Hall").performClick()
+    onNodeWithText("Guests").performTextInput("2")
+    onNodeWithText("Show it").assertIsEnabled().performClick()
+    waitUntil { asked.size == 2 }
+    // The form's values reach the agent in the person's message, not as a service call.
+    assertEquals("Show it (room: hall, guests: 2)", asked[1])
+  }
+
+  @Test
+  fun aFormKeepsWhatThePersonPickedWhenTheChatIsShownAgain() = runComposeUiTest {
+    // What show_ui answers (home-assistant/test/chat_basic_ui_test.py): a choice and a button.
+    val surface =
+      Json.parseToJsonElement(
+          """
+          {"surfaceId": "ui-1", "messages": [
+            {"createSurface": {"surfaceId": "ui-1",
+              "catalogId": "https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json"}},
+            {"updateComponents": {"surfaceId": "ui-1", "components": [
+              {"id": "root", "component": "Column", "children": ["q", "rooms", "guests", "go"]},
+              {"id": "q", "component": "Text", "text": "Which room?", "variant": "h5"},
+              {"id": "rooms", "component": "ChoicePicker", "value": {"path": "/room"},
+               "options": [{"label": "Kitchen", "value": "kitchen"}, {"label": "Hall", "value": "hall"}]},
+              {"id": "guests", "component": "TextField", "label": "Guests", "variant": "number",
+               "value": {"path": "/guests"}},
+              {"id": "go_label", "component": "Text", "text": "Show it"},
+              {"id": "go", "component": "Button", "child": "go_label",
+               "checks": [{"condition": {"call": "required", "args": {"value": {"path": "/room"}}},
+                           "message": "Pick a room"}],
+               "action": {"event": {"name": "pick",
+                 "context": {"room": {"path": "/room"}, "guests": {"path": "/guests"}}}}}]}},
+            {"updateDataModel": {"surfaceId": "ui-1", "path": "/", "value": {"room": [], "guests": ""}}}]}
+          """,
+        )
+        .jsonObject
+    val asked = mutableListOf<String>()
+    val state = DashboardChatState { text, _, _, _, _ ->
+      asked += text
+      if (asked.size == 1) DashboardChatReply("Pick one.", ui = listOf(surface))
+      else DashboardChatReply("Here's the hall.")
+    }
+    var shown by mutableStateOf(true)
+    setContent {
+      if (shown)
+        DashboardChat(
+          DashboardAgent(enabled = true, name = "Ollama", chat = true, assist = true),
+          state,
+          screen = { ChatScreen() },
+          onDraft = {},
+        )
+    }
+    onNodeWithText("Ask Ollama").performClick()
+    onNodeWithText("Message").performTextInput("Show me a room")
+    onNodeWithContentDescription("Send").performClick()
+    waitUntil { onAllNodesWithText("Which room?").fetchSemanticsNodes().isNotEmpty() }
+    onNodeWithText("Hall").performClick()
+    // The chat leaves the screen and comes back: the form still holds the room they picked.
+    shown = false
+    waitForIdle()
+    shown = true
+    waitForIdle()
+    if (onAllNodesWithText("Which room?").fetchSemanticsNodes().isEmpty())
+      onNodeWithText("Ask Ollama").performClick()
+    onNodeWithText("Show it").assertIsEnabled().performClick()
+    waitUntil { asked.size == 2 }
+    assertEquals("Show it (room: hall)", asked[1])
+  }
+
+  @Test
+  fun aModalsButtonTriggerOpensTheDialogAndSendsNothing() = runComposeUiTest {
+    val surface =
+      Json.parseToJsonElement(
+          """
+          {"surfaceId": "ui-2", "messages": [
+            {"createSurface": {"surfaceId": "ui-2",
+              "catalogId": "https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json"}},
+            {"updateComponents": {"surfaceId": "ui-2", "components": [
+              {"id": "root", "component": "Modal", "trigger": "more", "content": "details"},
+              {"id": "more_label", "component": "Text", "text": "More"},
+              {"id": "more", "component": "Button", "child": "more_label",
+               "action": {"event": {"name": "more"}}},
+              {"id": "details", "component": "Text", "text": "Filter due in May"}]}}]}
+          """,
+        )
+        .jsonObject
+    val asked = mutableListOf<String>()
+    val state = DashboardChatState { text, _, _, _, _ ->
+      asked += text
+      DashboardChatReply("Here.", ui = listOf(surface))
+    }
+    setContent {
+      DashboardChat(
+        DashboardAgent(enabled = true, name = "Ollama", chat = true, assist = true),
+        state,
+        screen = { ChatScreen() },
+        onDraft = {},
+      )
+    }
+    onNodeWithText("Ask Ollama").performClick()
+    onNodeWithText("Message").performTextInput("Tell me more")
+    onNodeWithContentDescription("Send").performClick()
+    waitUntil { onAllNodesWithText("More").fetchSemanticsNodes().isNotEmpty() }
+    onNodeWithText("More").performClick()
+    // The tap opens the dialog: the trigger's own event isn't sent as a message.
+    onNodeWithText("Filter due in May").assertExists()
+    assertEquals(listOf("Tell me more"), asked)
   }
 
   @Test

@@ -45,7 +45,9 @@ interface TerrazzoSession {
   /**
    * One turn of the dashboard chat (`terrazzo/assist`,
    * [ee.schimke.ha.client.HaClient.terrazzoAssist]): Home Assistant's conversation agent, asked
-   * from the dashboard [urlPath] the person has open. Throws where the session can't reach it.
+   * from the dashboard [urlPath] the person has open. [a2uiCatalogs] are the A2UI catalogs this
+   * host draws: the agent is offered only the UI tools for those. Throws where the session can't
+   * reach it.
    */
   suspend fun dashboardChat(
     text: String,
@@ -54,6 +56,7 @@ interface TerrazzoSession {
     entityIds: List<String>,
     conversationId: String?,
     sessionId: String?,
+    a2uiCatalogs: List<String> = emptyList(),
   ): DashboardChatReply =
     throw UnsupportedOperationException("The dashboard chat needs the Terrazzo integration")
 

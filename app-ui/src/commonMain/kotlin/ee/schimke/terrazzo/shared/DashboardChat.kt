@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import ee.schimke.ha.client.a2ui.A2uiEvent
 import ee.schimke.ha.client.dashboard.AgentEditSession
 import ee.schimke.ha.client.dashboard.AgentEdits
 import ee.schimke.ha.client.dashboard.DashboardAgent
@@ -62,6 +63,7 @@ import ee.schimke.terrazzo.dashboard.agentEditFailure
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * The entities [view]'s cards show, in screen order, that [snapshot] has: what the dashboard chat
@@ -126,6 +128,13 @@ class DashboardChatState(
 
   /** Each session a [draftCards] entry is in, as last read: what its card shows. */
   val sessions = mutableStateMapOf<String, AgentEditSession>()
+
+  /**
+   * What the person has put in each surface's inputs, by surface id, beside the surface the agent
+   * sent: kept here, not in the composition, so a form scrolled away or a chat closed and opened
+   * again still holds their choices when they send it.
+   */
+  val surfaceInputs = mutableStateMapOf<String, ChatSurfaceInput>()
 
   /** Why Home Assistant refused the last thing done with a draft card, by draft id. */
   val draftProblems = mutableStateMapOf<String, String>()
@@ -246,6 +255,7 @@ class DashboardChatState(
     // The new chat's thread starts empty: no draft cards, and no turn running.
     draftCards.clear()
     sessions.clear()
+    surfaceInputs.clear()
     draftProblems.clear()
     turnSince = null
   }
@@ -287,6 +297,7 @@ class DashboardChatState(
           fromPerson = false,
           text = reply.speech,
           error = reply.error,
+          ui = reply.surfaces,
           steps = reply.steps,
         )
       drafted?.let { sessionChanged(it) }
@@ -319,6 +330,35 @@ class DashboardChatState(
     }
   }
 }
+
+/**
+ * What the agent hears when the person taps a control it showed: an ordinary message
+ * (docs/architecture/agent-chat-mobile.md, question 4), the action's `message` when the agent gave
+ * one, else what the button said, else the action's name. Never an event for the agent to parse.
+ */
+internal fun eventMessage(event: A2uiEvent): String {
+  val said =
+    (event.context["message"] as? JsonPrimitive)
+      ?.takeIf { it.isString }
+      ?.content
+      ?.takeIf { it.isNotBlank() } ?: event.label?.takeIf { it.isNotBlank() } ?: event.name
+  // A form's values travel in the context: said in words after what the button says, so the
+  // agent reads them as the person's answer ("Book it (room: kitchen, guests: 2)").
+  val values =
+    event.context
+      .filterKeys { it != "message" }
+      .mapNotNull { (key, value) -> contextText(value)?.let { "$key: $it" } }
+  return if (values.isEmpty()) said else "$said (${values.joinToString()})"
+}
+
+private fun contextText(value: kotlinx.serialization.json.JsonElement): String? =
+  when (value) {
+    is kotlinx.serialization.json.JsonNull -> null
+    is JsonPrimitive -> value.content.takeIf { it.isNotBlank() }
+    is kotlinx.serialization.json.JsonArray ->
+      value.mapNotNull { contextText(it) }.joinToString(" and ").takeIf { it.isNotBlank() }
+    else -> value.toString().take(200)
+  }
 
 /**
  * What the dashboard chat's button picks back up instead of starting afresh: an open edit session
@@ -430,6 +470,13 @@ fun DashboardChat(
   /** The home's states, for the cards a draft card draws. */
   snapshot: HaSnapshot = HaSnapshot(),
   onContinueInClaude: ((prompt: String) -> Unit)? = null,
+  /**
+   * Draws the cards the agent shows (`show_controls`): the host's own card renderer, with live
+   * states and working taps. Without one, a card is named in words.
+   */
+  haCard: ChatCardRenderer = { card, slots, cardModifier ->
+    PlainChatCard(card, slots, cardModifier)
+  },
   onOpenSessions: (() -> Unit)? = null,
   resume: ChatResume? = null,
   onResume: (ChatResume) -> Unit = {},
@@ -529,13 +576,27 @@ fun DashboardChat(
         )
       else
         LazyColumn(
-          Modifier.heightIn(max = if (drafts != null) 420.dp else 280.dp),
+          // Cards need room: a chat holding some grows to show them. Weighted, not filling: it
+          // takes what is left after the message box, so a tall reply scrolls and the box and
+          // Send stay on screen on a small phone or over the keyboard.
+          Modifier.weight(1f, fill = false)
+            .heightIn(
+              max =
+                when {
+                  state.lines.any { it.ui.isNotEmpty() } -> 520.dp
+                  drafts != null -> 420.dp
+                  else -> 280.dp
+                },
+            ),
           state = listState,
           verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           items(thread.size, key = { thread[it].key }) { i ->
             when (val item = thread[i]) {
-              is ChatThreadItem.Line -> ChatLine(item.line)
+              is ChatThreadItem.Line ->
+                ChatLine(item.line, haCard, state.surfaceInputs) { event ->
+                  scope.launch { state.send(eventMessage(event), screen(), onDraft) }
+                }
               is ChatThreadItem.Draft ->
                 drafts?.let { host ->
                   ChatDraftCardView(
@@ -711,10 +772,25 @@ private fun ChatOverflowMenu(onContinueInClaude: () -> Unit) {
 }
 
 @Composable
-private fun ChatLine(line: DashboardChatLine) {
-  Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+private fun ChatLine(
+  line: DashboardChatLine,
+  haCard: ChatCardRenderer,
+  inputs: MutableMap<String, ChatSurfaceInput>,
+  onEvent: (A2uiEvent) -> Unit,
+) {
+  // One layout per lazy item: its children would otherwise be drawn over each other.
+  Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
     if (!line.fromPerson && line.steps.isNotEmpty()) StepChips(line.steps)
     ChatBubble(line)
+    line.ui.forEach { surface ->
+      val model = inputs[surface.surfaceId]?.takeIf { it.sent == surface }?.model ?: surface
+      ChatSurface(
+        surface = model,
+        haCard = haCard,
+        onEvent = onEvent,
+        onModelChange = { inputs[surface.surfaceId] = ChatSurfaceInput(surface, it) },
+      )
+    }
   }
 }
 
