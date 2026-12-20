@@ -232,6 +232,12 @@ agent's user, through `edits.async_agent_apply`, which keeps the review boundary
   `next` hints only to an agent that has it (`offered_tools`). It is marked destructive (it
   overwrites a dashboard, undoably) and not read-only, so Home Assistant's MCP Server set to read
   only leaves it out.
+- **Only the word of the person the agent acts for.** Anyone who can see a dashboard can leave
+  a note on its session, but the [dashboard agent](#dashboard-agent) runs every turn as the
+  session's starter. So each note carries its author into the turn (the starter's notes as the
+  person's, anyone else's as "someone else", `agent_turn._said`), and a turn answering any note
+  from someone else can't apply (`agent_turn.apply_refusal`, enforced by `llm_tools.turn_refusal`
+  in `llm_api.py`); the starter's own later note can.
 - **The same apply.** Administrators only (a non-admin's agent is refused with what to do
   instead), the same conflict check against the session's starting config, the session is
   `applied` by that user, and **Undo** in the app restores the dashboard as for any apply.
@@ -315,7 +321,9 @@ the one the person views drafts with can't apply for them.
      once seen, and undoes. `edits_agent_apply_test.py` runs `edits.async_agent_apply` against a
      fake dashboard: an unseen draft (or one seen only by someone else) is refused, a non-admin is
      refused, a seen draft is applied and undone, a changed dashboard is still a conflict, and
-     seeing one draft doesn't let another be applied. `edit_sessions_test.py` covers the seen
+     seeing one draft doesn't let another be applied. `agent_turn_test.py` and `llm_tools_test.py`
+     check that a dashboard agent turn answering a note from someone other than the session's
+     starter is labelled so and can't apply. `edit_sessions_test.py` covers the seen
      record (kept across a restart, not in what the app reads) and the `next` hints.
 3. **Ask an agent and draft preview** — done.
    - `HaClient.agentEdits` (`ha-client`, the `AgentEdits` interface) runs the session commands;

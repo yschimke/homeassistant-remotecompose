@@ -140,6 +140,14 @@ async def call(home, name, arguments):
         return {"error": str(failure)}
 
 
+def turn_refusal(turn, name):
+    """Why tool [name] may not run in [turn] (`dashboard_agent.Turn`), or None: apply_draft in a
+    turn answering a note from someone other than the person the turn runs as."""
+    if name != "apply_draft" or turn is None:
+        return None
+    return getattr(turn, "apply_refusal", None)
+
+
 def tool_result(result, result_type=None):
     """[result] as Home Assistant's `llm.ToolResult` ([result_type]), which a tool returns from
     2026.11; a plain JSON object there is deprecated (and stops working in 2027.11). A refusal

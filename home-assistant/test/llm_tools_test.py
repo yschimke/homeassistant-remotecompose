@@ -116,6 +116,16 @@ class LlmToolsTest(unittest.TestCase):
             self.assertEqual(llm_tools.for_turn('submit_draft', arguments, 's9'), arguments)
         self.assertEqual(llm_tools.for_turn('find_entities', {}, 's9'), {})
 
+    def test_a_turn_answering_someone_elses_note_cannot_apply(self):
+        class Turn:
+            apply_refusal = 'Not applied: someone else asked'
+
+        self.assertEqual(llm_tools.turn_refusal(Turn(), 'apply_draft'), 'Not applied: someone else asked')
+        self.assertIsNone(llm_tools.turn_refusal(Turn(), 'submit_draft'))
+        self.assertIsNone(llm_tools.turn_refusal(None, 'apply_draft'))
+        Turn.apply_refusal = None
+        self.assertIsNone(llm_tools.turn_refusal(Turn(), 'apply_draft'))
+
     def test_a_read_only_mcp_server_keeps_the_reading_tools(self):
         # Home Assistant's MCP Server, set to read only, serves only tools marked read only.
         read_only = {spec['name'] for spec in llm_tools.tool_specs() if llm_tools.annotations(spec)['read_only']}
