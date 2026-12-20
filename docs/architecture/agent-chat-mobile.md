@@ -152,12 +152,22 @@ reading for tool-call and reasoning-trace layouts).
 3. **Trust.** What may agent UI do? Proposal: it can only send a message back, or reference a
    draft by id. No actions that call services, no URLs opened without a tap and a visible host,
    no inputs that look like a password field.
-4. **Rendering.** Working assumption: A2UI is the envelope (surface, data model, actions back
-   to the agent) and the content is mostly **one custom component type that carries a Remote
-   Compose document**, drawn by the same player as the dashboard's cards on every host. That
-   needs no Compose A2UI renderer and keeps agent UI on the card component system and design
-   tokens. Are there cases (forms, choice lists) that a Remote Compose document can't express
-   well enough, so that A2UI's general catalog is worth a renderer?
+4. **Rendering.** Two shapes, not yet decided:
+   - **A2UI only for rich content.** Text turns stay as today (markdown speech, plus suggested
+     replies as a list); A2UI messages carry mostly one custom component holding a Remote
+     Compose document, drawn by the same player as the cards. No A2UI renderer needed.
+   - **Every agent turn is an A2UI message**, the plain back and forth too. Then the chat needs
+     a renderer, but only for a small basic set we own in `app-ui`: Text (markdown), Button
+     (action: send a message, or reference a draft), Choice, Row/Column, Card, plus the Remote
+     Compose component. That is a few composables on the component system, not a library, and
+     it works on every host. Gains: one message format for Home Assistant agents and outside
+     agents, suggested replies and choices are ordinary Buttons, and session history replays
+     exactly. Cost: the text path changes shape, and agents that don't speak A2UI need Terrazzo
+     to wrap their speech (question 5).
+
+   Leaning: the second, *if* the A2UI work already gives us the message model and actions,
+   because it removes the special cases (suggested replies, step chips, draft card placement)
+   from the chat. Either way the AndroidX renderer isn't needed.
 5. **Fallback.** Home Assistant agents (OpenAI, Gemini, Ollama, …) won't emit A2UI natively.
    Does Terrazzo generate the UI from tool results (e.g. suggested replies from a tool), or is
    A2UI only for agents that speak it?
