@@ -1545,6 +1545,20 @@ def picture_box(src_w, src_h, w, h, fit):
     return scaled_w, scaled_h, (left, top, left + crop_w, top + crop_h)
 
 
+async def read_bounded(stream, limit):
+    """Read an aiohttp-like stream until EOF, raising WallError(502) if it exceeds [limit] bytes.
+    `StreamReader.read(n)` returns after a single chunk, so a single call can truncate a multi-chunk
+    response; looping until EOF collects the full body while capping buffered bytes at limit + 1."""
+    buf = bytearray()
+    while True:
+        chunk = await stream.read(limit - len(buf) + 1)
+        if not chunk:
+            return bytes(buf)
+        buf.extend(chunk)
+        if len(buf) > limit:
+            raise WallError(502, "The picture is too large.")
+
+
 # ---------------------------------------------------------------------------------------------
 # Fonts: the faces designs name (`RemoteFontFamily.Named`), from the design server's manifest.
 # ---------------------------------------------------------------------------------------------
