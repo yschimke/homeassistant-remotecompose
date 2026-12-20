@@ -29,6 +29,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -38,6 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import ee.schimke.ha.client.dashboard.AgentEditSession
+import ee.schimke.ha.client.dashboard.AgentEdits
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardChatLine
 import ee.schimke.ha.client.dashboard.DashboardChatReply
@@ -45,6 +48,7 @@ import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.View
 import ee.schimke.ha.rc.cardEntityIds
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -128,6 +132,82 @@ class DashboardChatState(
 }
 
 /**
+ * What the dashboard chat's button picks back up instead of starting afresh: an open edit session
+ * on the dashboard that needs the person ([chatResumeFor]).
+ */
+sealed interface ChatResume {
+  val sessionId: String
+
+  /** The button's label. */
+  val label: String
+
+  /** A session the agent has joined or the person has talked in: "Resume". */
+  data class Resume(override val sessionId: String) : ChatResume {
+    override val label: String
+      get() = "Resume"
+  }
+
+  /** A session with a draft the agent submitted, waiting to be looked at: "Review draft". */
+  data class ReviewDraft(override val sessionId: String, val draftId: String) : ChatResume {
+    override val label: String
+      get() = "Review draft"
+  }
+}
+
+/**
+ * The session [open] (one dashboard's open sessions, newest first) that needs the person: the
+ * newest open one with a submitted draft or in use (an agent joined or listening, or anything said
+ * in it). A draft makes it [ChatResume.ReviewDraft], else [ChatResume.Resume]; null when none does,
+ * and the button asks afresh. Sessions building a new dashboard aren't this dashboard's.
+ */
+fun chatResumeFor(open: List<AgentEditSession>): ChatResume? {
+  val session =
+    open.firstOrNull { s ->
+      s.isOpen &&
+        s.scope?.isNewDashboard != true &&
+        (s.latestDraft != null ||
+          s.agentListening ||
+          s.agent != null ||
+          s.notes.isNotEmpty() ||
+          s.messages.isNotEmpty())
+    } ?: return null
+  return session.latestDraft?.let { ChatResume.ReviewDraft(session.id, it.id) }
+    ?: ChatResume.Resume(session.id)
+}
+
+/**
+ * [chatResumeFor] the open sessions on [urlPath], kept live: asked again every [pollMillis] while
+ * on screen, so the button follows a session opening, drafting or closing on any device. Null while
+ * [edits] is, and while Home Assistant can't be asked.
+ */
+@Composable
+fun rememberChatResume(
+  edits: AgentEdits?,
+  urlPath: String?,
+  pollMillis: Long = CHAT_RESUME_POLL_MILLIS,
+): ChatResume? {
+  val resume by
+    produceState<ChatResume?>(null, edits, urlPath) {
+      if (edits == null) return@produceState
+      while (true) {
+        value =
+          try {
+            chatResumeFor(edits.open(urlPath))
+          } catch (e: CancellationException) {
+            throw e
+          } catch (_: Exception) {
+            // No connection or an older integration: keep what was last known.
+            value
+          }
+        delay(pollMillis)
+      }
+    }
+  return resume
+}
+
+internal const val CHAT_RESUME_POLL_MILLIS = 10_000L
+
+/**
  * The dashboard chat over an open dashboard: a button that opens a small panel for talking to
  * [agent] about what is on screen. It switches devices with Assist's tools when the agent has them,
  * and changes the dashboard as a draft drawn in place ([onDraft] names its session).
@@ -135,6 +215,9 @@ class DashboardChatState(
  * The one way in to the agent from a dashboard: the overflow menu carries no chat entry while this
  * button is shown. [onOpenSessions], when non-null, adds "Earlier chats" to the panel: the
  * dashboard's open and recent edit sessions, to pick one back up.
+ *
+ * While [resume] names a session that needs the person ([rememberChatResume]), the button says so
+ * ("Resume", "Review draft") and [onResume] opens that session instead of a fresh chat.
  */
 @Composable
 fun DashboardChat(
@@ -145,13 +228,20 @@ fun DashboardChat(
   onDraft: (String) -> Unit,
   modifier: Modifier = Modifier,
   onOpenSessions: (() -> Unit)? = null,
+  resume: ChatResume? = null,
+  onResume: (ChatResume) -> Unit = {},
 ) {
   var open by rememberSaveable { mutableStateOf(false) }
   val scope = rememberCoroutineScope()
   if (!open) {
-    ExtendedFloatingActionButton(onClick = { open = true }, modifier = modifier) {
-      Text("Ask ${agent.displayName}")
-    }
+    if (resume != null)
+      ExtendedFloatingActionButton(onClick = { onResume(resume) }, modifier = modifier) {
+        Text(resume.label)
+      }
+    else
+      ExtendedFloatingActionButton(onClick = { open = true }, modifier = modifier) {
+        Text("Ask ${agent.displayName}")
+      }
     return
   }
   var text by rememberSaveable { mutableStateOf("") }

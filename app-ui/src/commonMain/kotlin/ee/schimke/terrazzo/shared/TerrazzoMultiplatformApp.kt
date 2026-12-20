@@ -943,6 +943,12 @@ private fun DashboardShell(
                         onOpenSessions =
                           if (editSessions) ({ stack.add(AgentEditDestination(route.path)) })
                           else null,
+                        resume =
+                          rememberChatResume(
+                            if (editSessions) connection.client.agentEdits else null,
+                            route.path,
+                          ),
+                        onResume = { stack.add(AgentEditDestination(route.path, it.sessionId)) },
                       )
                   }
                 }

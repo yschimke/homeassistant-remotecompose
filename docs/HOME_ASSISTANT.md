@@ -512,7 +512,8 @@ Terrazzo uses one of Home Assistant's own conversation agents to chat about and 
 the apps have no AI provider or key of their own. Any AI integration's agent works: any AI integration's agent (OpenAI, Google Gemini, Anthropic, Ollama,
 OpenRouter, …), with its own provider and key. While one is chosen, the Terrazzo apps and the panel
 chat with it from each dashboard's **Ask {agent}** button (with **Earlier chats** in that chat to
-pick a session back up), **Edit dashboard** in the dashboard's menu stays the editor, and **New
+pick a session back up; it reads **Resume** or **Review draft** while a session on that dashboard
+is in use or has a draft waiting), **Edit dashboard** in the dashboard's menu stays the editor, and **New
 dashboard** at the bottom of the dashboard switcher asks it to build one from your entities.
 
 - **Chat from the dashboard.** With an agent chosen, every dashboard has **Ask {agent}** in its

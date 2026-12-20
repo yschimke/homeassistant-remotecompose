@@ -55,6 +55,13 @@ button; only where no such button is shown (the agent has no chat, or the demo) 
 **Chat with your agent** instead. The editor is always **Edit dashboard**, and **New dashboard**
 lives with the dashboards, at the bottom of the title's dashboard switcher.
 
+The **Ask {agent}** button follows the dashboard's open sessions (`rememberChatResume`, which asks
+`terrazzo/edit/list` again every 10 seconds while the dashboard is on screen). It looks at the
+newest open session on this dashboard that needs the person. If that session has a submitted draft,
+the button reads **Review draft** and opens that draft. If an agent has joined it or is listening,
+or something has been said in it, the button reads **Resume** and opens it. Otherwise it reads
+**Ask {agent}** and starts a fresh chat.
+
 | | No dashboard agent | Dashboard agent chosen |
 | --- | --- | --- |
 | Phone | Light editor; **Ask your agent** (relay or MCP) | **Ask {agent}** button (its **Earlier chats** opens the sessions); **Edit dashboard** in the menu; **New dashboard** at the bottom of the dashboard switcher; a section heading's long press opens that section's chat |

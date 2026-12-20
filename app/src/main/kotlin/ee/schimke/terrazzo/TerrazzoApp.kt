@@ -1049,6 +1049,13 @@ private fun DashboardsRoot(
             onOpenSessions =
               if (phoneAgentEdits != null) ({ agentSessions = AgentSessionsTarget(null) })
               else null,
+            // A session on this dashboard that needs the person: the button picks it back up.
+            resume =
+              ee.schimke.terrazzo.shared.rememberChatResume(phoneAgentEdits?.edits, openedValue),
+            onResume = {
+              agentSessions =
+                AgentSessionsTarget(null, urlPath = openedValue, sessionId = it.sessionId)
+            },
           )
       }
     }
