@@ -1,6 +1,15 @@
 package ee.schimke.terrazzo.dashboard
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -11,16 +20,23 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.rc.HaActionDispatcher
+import ee.schimke.ha.rc.HighRiskActions
 import ee.schimke.ha.rc.LocalRelativeTimeTick
 import ee.schimke.ha.rc.cardEntityIds
 import ee.schimke.ha.rc.rememberRelativeTimeTick
 import ee.schimke.terrazzo.core.session.HaSession
 import ee.schimke.terrazzo.core.session.withLiveStates
 import ee.schimke.terrazzo.feedback.rememberInteractionFeedback
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -30,8 +46,11 @@ import kotlinx.serialization.json.JsonPrimitive
  * snapshot, which keeps the instance's metadata), with its taps run as the dashboard's are: a
  * switch switches, unless controls are [readOnly], and more-info opens the entity's sheet.
  *
- * A tap the controls lock drops says so in [unlockSnackbars] with Unlock ([onUnlock]), as on the
- * dashboard; a lock or alarm card offers no Unlock, as the chat never switches one.
+ * The card follows the app's controls lock ([readOnly]: the top bar's lock, over Settings' "Start
+ * with controls unlocked"), with no lock of its own. Locked, it shows a lock badge and a tap runs
+ * nothing: it gets the reject cue and, in [unlockSnackbars], "Controls are locked" with Unlock
+ * ([onUnlock], which unlocks the whole app session). A lock or alarm card stays read-only whatever
+ * the lock says, and offers no Unlock. See [rememberChatCardDispatcher].
  */
 @Composable
 internal fun ChatCardHost(
@@ -59,29 +78,30 @@ internal fun ChatCardHost(
   val cardEntities = remember(config) { cardEntityIds(config) }
   val chatReadOnly = chatSlotsReadOnly(slots + cardEntities)
   val locked = readOnly || chatReadOnly
-  val promptScope = rememberCoroutineScope()
-  val prompts =
-    remember(unlockSnackbars, promptScope) {
-      unlockSnackbars?.let { UnlockPrompts(it, promptScope) }
-    }
-  val unlock by rememberUpdatedState(onUnlock)
-  // Unlocked some other way (the top bar's lock): a prompt still showing would replay a stale tap.
-  LaunchedEffect(locked, prompts) { if (!locked) prompts?.cancel() }
   val dispatcher =
-    rememberDashboardActionDispatcher(
+    rememberChatCardDispatcher(
       session,
-      readOnly = locked,
-      feedback = rememberInteractionFeedback(),
-      stateOf = { id -> snapshot.states[id]?.state },
+      readOnly = readOnly,
+      chatReadOnly = chatReadOnly,
+      snapshot = snapshot,
+      snackbars = unlockSnackbars,
+      onUnlock = onUnlock,
       onMoreInfo = { moreInfo = it },
-      onLocked = { action, replay ->
-        if (!chatReadOnly) prompts?.offer(lockedAction(action, snapshot, replay)) { unlock() }
-      },
     )
   // Cards showing a relative time ("3 h ago") move on with this tick, as on the dashboard: the
   // chat sits beside the dashboard's screen, outside its providers.
   CompositionLocalProvider(LocalRelativeTimeTick provides rememberRelativeTimeTick()) {
-    ChatControlCard(session, config, snapshot, dispatcher, modifier)
+    Box(modifier) {
+      ChatControlCard(session, config, snapshot, dispatcher)
+      if (locked) {
+        Icon(
+          Icons.Filled.Lock,
+          contentDescription = CHAT_CARD_LOCKED,
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(16.dp),
+        )
+      }
+    }
   }
   moreInfo?.let { entityId ->
     EntityMoreInfoSheet(
@@ -94,6 +114,88 @@ internal fun ChatCardHost(
       onAction = dispatcher::dispatch,
       temperatureUnit = snapshot.temperatureUnit,
     )
+  }
+}
+
+/**
+ * The taps of a chat card. While controls are locked ([readOnly]) or the card is a lock or an alarm
+ * ([chatReadOnly]) every write is dropped with the reject cue; a locked one offers Unlock in
+ * [snackbars] (not a read-only card's, which Unlock would not let run). Unlocked, a tap runs as on
+ * the dashboard, except a high-risk one (`HighRiskActions`: a garage door), which waits for the
+ * person to confirm it in [snackbars] and, with no snackbar host to ask in, runs nothing.
+ */
+@Composable
+internal fun rememberChatCardDispatcher(
+  session: HaSession,
+  readOnly: Boolean,
+  chatReadOnly: Boolean,
+  snapshot: HaSnapshot,
+  snackbars: SnackbarHostState?,
+  onUnlock: () -> Unit = {},
+  onMoreInfo: (String) -> Unit = {},
+): HaActionDispatcher {
+  val locked = readOnly || chatReadOnly
+  val scope = rememberCoroutineScope()
+  val prompts = remember(snackbars, scope) { snackbars?.let { UnlockPrompts(it, scope) } }
+  val confirms = remember(snackbars, scope) { snackbars?.let { HighRiskConfirms(it, scope) } }
+  val unlock by rememberUpdatedState(onUnlock)
+  val current by rememberUpdatedState(snapshot)
+  val lockedNow by rememberUpdatedState(locked)
+  // Unlocked some other way (the top bar's lock): a prompt still showing would replay a stale tap.
+  // Locked again: a confirmation still showing would run a tap the lock now refuses.
+  LaunchedEffect(locked, prompts, confirms) {
+    if (locked) confirms?.cancel() else prompts?.cancel()
+  }
+  val dashboard =
+    rememberDashboardActionDispatcher(
+      session,
+      readOnly = locked,
+      feedback = rememberInteractionFeedback(),
+      stateOf = { id -> current.states[id]?.state },
+      onMoreInfo = onMoreInfo,
+      onLocked = { action, replay ->
+        if (!chatReadOnly) prompts?.offer(lockedAction(action, current, replay)) { unlock() }
+      },
+    )
+  return remember(dashboard, confirms) {
+    HaActionDispatcher { action ->
+      if (!lockedNow && HighRiskActions.isHighRisk(action, current)) {
+        confirms?.offer { if (!lockedNow) dashboard.dispatch(action) }
+      } else {
+        dashboard.dispatch(action)
+      }
+    }
+  }
+}
+
+internal const val CHAT_CARD_LOCKED = "Controls locked"
+internal const val HIGH_RISK_CONFIRM = "This opens or unlocks something. Run it?"
+internal const val HIGH_RISK_RUN = "Run"
+
+/** Asks before a high-risk chat tap runs; a newer tap's question replaces the one before. */
+private class HighRiskConfirms(
+  private val host: SnackbarHostState,
+  private val scope: CoroutineScope,
+) {
+  private var pending: Job? = null
+
+  fun offer(run: () -> Unit) {
+    cancel()
+    pending = scope.launch {
+      val result =
+        host.showSnackbar(
+          message = HIGH_RISK_CONFIRM,
+          actionLabel = HIGH_RISK_RUN,
+          withDismissAction = true,
+          duration = SnackbarDuration.Short,
+        )
+      if (result == SnackbarResult.ActionPerformed) run()
+    }
+  }
+
+  fun cancel() {
+    pending?.cancel()
+    pending = null
   }
 }
 
