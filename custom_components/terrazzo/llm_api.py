@@ -133,7 +133,12 @@ class _DashboardTool(llm.Tool):
         if turn is not None and turn.user_id == user.id:
             arguments = turn.prepare(self.name, arguments)
             turn.calling(self.name, arguments)
-        result = await llm_tools.call(DashboardHome(hass, user, base_url(hass)), self.name, arguments)
+        in_turn = turn is not None and turn.user_id == user.id
+        refused = llm_tools.turn_refusal(turn, self.name) if in_turn else None
+        if refused is not None:
+            result = {"error": refused}
+        else:
+            result = await llm_tools.call(DashboardHome(hass, user, base_url(hass)), self.name, arguments)
         if turn is not None and turn.user_id == user.id:
             turn.called(self.name, arguments, result)
         return llm_tools.tool_result(result, _TOOL_RESULT)

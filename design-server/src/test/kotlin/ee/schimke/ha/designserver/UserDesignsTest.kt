@@ -382,6 +382,11 @@ class UserDesignsTest {
           }
           // `wear`: a card design whose Small Wear widget exports and whose Large one doesn't.
           get("/api/ui-builder/v1/designs/{id}") {
+            // As UI Builder does: a design a person made themselves is private to them, so the
+            // operator's token is refused it.
+            if (accessForOwnerOnly && call.parameters["id"]!!.startsWith("garage-door-")) {
+              return@get call.respondText("forbidden", status = HttpStatusCode.Forbidden)
+            }
             if (
               call.parameters["id"] !in setOf("wear", "framed", "foreign", "dimmed", "wear-sun")
             ) {
@@ -1187,6 +1192,18 @@ class UserDesignsTest {
     val foreign = f.publish("mallorys")
     assertEquals(HttpStatusCode.Forbidden, foreign.status)
     assertTrue("own or edit" in foreign.bodyAsText())
+  }
+
+  @Test
+  fun aDesignPrivateToItsOwnerAnswersWithTheLinkToShareItWithThisServer() = testApplication {
+    // octocat made `garage-door-octocat` on UI Builder and hasn't shared it, so the operator can
+    // list it but not open it: publishing it says so and hands them the one-click share page.
+    val f = fixture(adminReadToken = "admin-read", accessForOwnerOnly = true)
+    val refused = f.publish("garage-door-octocat")
+    assertEquals(HttpStatusCode.Forbidden, refused.status)
+    val message = refused.bodyAsText()
+    assertTrue("/ui-builder/garage-door-octocat/access?share=operator" in message, message)
+    assertTrue("private to you" in message, message)
   }
 
   @Test

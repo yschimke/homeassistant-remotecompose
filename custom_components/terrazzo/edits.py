@@ -4,7 +4,8 @@ WebSocket commands the phone app and the panel use (docs/architecture/dashboard-
 Every command runs as the signed-in user of the connection it arrives on: anyone who can see a
 dashboard can start a session on it, read it and leave notes; only an administrator can apply or
 undo a draft, which is Home Assistant's own rule for saving a dashboard. The MCP server reaches
-the same sessions as its pinned user (`mcp_view.py`).
+the same sessions as its pinned user (`mcp_view.py`); its agent applies a draft only for an
+administrator the app or panel has shown that draft to (`terrazzo/edit/seen`, `async_agent_apply`).
 """
 import asyncio
 import base64
@@ -58,8 +59,13 @@ class Edits:
 
     @callback
     def changed(self, session):
-        self._store.async_delay_save(lambda: {"sessions": self.sessions.to_data()}, 1)
+        self.save()
         async_dispatcher_send(self.hass, SIGNAL_SESSION, session["id"])
+
+    @callback
+    def save(self):
+        """Save without telling the session's watchers: for what they don't show (a draft seen)."""
+        self._store.async_delay_save(lambda: {"sessions": self.sessions.to_data()}, 1)
 
 
 def edits_of(hass):
@@ -196,12 +202,15 @@ def _open_for(hass, user, now):
 
 async def async_session_for_agent(hass, user, session_id, offered=None):
     """What an agent reads: the session without its stored configs, the dashboard as it is now,
-    and the newest draft. [offered]: the tools the agent has, which its `next` hint names."""
+    and the newest draft, each draft saying whether [user] has seen it in the app (`seen`).
+    [offered]: the tools the agent has, which its `next` hint names."""
     _, session = _visible_session(hass, user, session_id)
     result = edit_sessions.summary(session)
+    for listed, draft in zip(result["drafts"], session["drafts"]):
+        listed["seen"] = edit_sessions.EditSessions.seen_by(draft, user.id)
     result["dashboard"] = await async_session_config(hass, user, session)
     result["latest_draft"] = session["drafts"][-1]["config"] if session["drafts"] else None
-    result["next"] = edit_sessions.next_step(session, offered)
+    result["next"] = edit_sessions.next_step(session, offered, user.id)
     return result
 
 
@@ -361,7 +370,29 @@ def ws_render(hass, connection, msg):
     for gone in [key for key in edits.renders if key not in live]:
         del edits.renders[gone]
     edits.renders[msg["session_id"]] = (msg["draft_id"], png)
+    # The app shares what it drew on screen: that person has seen this draft.
+    edits.sessions.shown(msg["session_id"], msg["draft_id"], connection.user.id, _now())
+    edits.save()
     connection.send_result(msg["id"], {"shared": True})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "terrazzo/edit/seen",
+        vol.Required("session_id"): str,
+        vol.Required("draft_id"): str,
+    }
+)
+@callback
+def ws_seen(hass, connection, msg):
+    """The app or panel is showing the person a draft's preview, so their agent may apply that
+    draft when they ask it to (apply_draft)."""
+    try:
+        mark_seen(hass, connection.user, msg["session_id"], msg["draft_id"])
+    except SessionError as failure:
+        _send_failure(connection, msg, failure)
+        return
+    connection.send_result(msg["id"], {"seen": True})
 
 
 async def async_notice_draft(hass, session_id, draft):
@@ -399,6 +430,27 @@ async def async_apply(hass, user, session_id, draft_id):
     await dashboard.async_save(copy.deepcopy(config))
     edits.changed(edits.sessions.applied(session_id, draft_id, user.id, _now()))
     return edits.sessions.get(session_id, _now())
+
+
+def mark_seen(hass, user, session_id, draft_id):
+    """[user]'s app or panel showed [draft_id]'s preview: their agent may now apply it when they
+    ask (`async_agent_apply`)."""
+    edits, _ = _visible_session(hass, user, session_id)
+    edits.sessions.shown(session_id, draft_id, user.id, _now())
+    edits.save()
+
+
+async def async_agent_apply(hass, user, session_id, draft_id):
+    """[async_apply] for an agent acting for [user] (apply_draft): the same administrator and
+    conflict checks, and only a draft [user] has been shown in the app or panel."""
+    if not user.is_admin:
+        raise SessionError(
+            "Only an administrator can apply a dashboard draft: the person applies it in the "
+            "Terrazzo app or panel with an administrator account"
+        )
+    edits, _ = _visible_session(hass, user, session_id)
+    edits.sessions.check_seen(session_id, draft_id, user.id, _now())
+    return await async_apply(hass, user, session_id, draft_id)
 
 
 async def async_undo(hass, user, session_id):
@@ -871,7 +923,7 @@ async def ws_undo(hass, connection, msg):
 
 COMMANDS = (
     ws_start, ws_list, ws_get, ws_subscribe, ws_note, ws_submit, ws_discard, ws_apply, ws_undo,
-    ws_render, ws_cloud,
+    ws_render, ws_cloud, ws_seen,
 )
 
 

@@ -310,6 +310,13 @@ interface AgentEdits {
   suspend fun shareRender(sessionId: String, draftId: String, png: ByteArray) {}
 
   /**
+   * This app has shown the person [draftId]'s preview, so their agent may apply that draft when
+   * they ask it to (`apply_draft` refuses one they were never shown). Best effort: an older
+   * integration answers `unknown_command`.
+   */
+  suspend fun seen(sessionId: String, draftId: String) {}
+
+  /**
    * Keep a cloud agent's design server request ([server], [owner]) with the session, so this
    * person's other clients can pick it up and Home Assistant relays its drafts with no app open. An
    * integration too old for it refuses with `unknown_command`.

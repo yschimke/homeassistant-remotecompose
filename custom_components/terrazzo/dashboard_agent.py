@@ -182,6 +182,8 @@ class Turn:
         self._user = user
         self.session_id = session_id
         self.drafted = False
+        # Why this turn may not apply a draft (`agent_turn.apply_refusal`), or None.
+        self.apply_refusal = None
 
     def prepare(self, tool, arguments):
         """[arguments] as the tool runs them in this turn (`llm_tools.for_turn`)."""
@@ -341,6 +343,8 @@ class DashboardAgent:
             self._post(user, session_id, reply)
             return
         turn = Turn(hass, user, session_id)
+        # A turn answering someone else's note must not apply as this session's starter.
+        turn.apply_refusal = agent_turn.apply_refusal(session)
         turn._status("Thinking")
         retries = iter(agent_turn.RETRY_DELAYS)
         # Carry on the last turn's conversation while Home Assistant keeps it (the provider can

@@ -49,6 +49,7 @@ STATUS = {
     "get_edit_session": "Reading the dashboard",
     "get_card_guide": "Reading the card guide",
     "submit_draft": "Drafting",
+    "apply_draft": "Applying the draft",
 }
 
 
@@ -74,15 +75,23 @@ def _scope(session):
     )
 
 
+# Who said what, as the agent reads it: the person whose turn it is (who started the session, and
+# whose permissions it runs with), anyone else who can see the dashboard, and the agent itself.
+PERSON = "Person"
+SOMEONE_ELSE = "Someone else"
+PEOPLE = (PERSON, SOMEONE_ELSE)
+
+
 def _said(session):
-    """The session's exchange in order: (seq, who, text) for the person's notes, the agent's
-    messages and its drafts."""
+    """The session's exchange in order: (seq, who, text) for the notes (the person's, or someone
+    else's who can see the dashboard), the agent's messages and its drafts."""
     said = []
     for note in session.get("notes", []):
         text = note["text"]
         if note.get("target"):
             text = f"(About the card {note['target']}) {text}"
-        said.append((note.get("at", 0), note.get("seq", 0), "Person", text))
+        who = PERSON if note.get("by") == session.get("created_by") else SOMEONE_ELSE
+        said.append((note.get("at", 0), note.get("seq", 0), who, text))
     for message in session.get("messages", []):
         said.append((message.get("at", 0), message.get("seq", 0), "You", message["text"]))
     for draft in session.get("drafts", []):
@@ -152,7 +161,7 @@ def extra_system_prompt(session, home_name, warm=False, house_notes=None):
     earlier = [
         f"{who}: {text}"
         for _, seq, who, text in _said(session)
-        if handled is not None and (who != "Person" or seq <= handled)
+        if handled is not None and (who not in PEOPLE or seq <= handled)
     ]
     recap = "\n".join(earlier)
     if len(recap) > MAX_RECAP_CHARS:
@@ -165,7 +174,8 @@ def extra_system_prompt(session, home_name, warm=False, house_notes=None):
         "Don't start another edit session.",
         f"The session's request: {session.get('request') or '(none)'}",
         _scope(session),
-        "The person sees each draft drawn live with their own cards and applies it themselves. "
+        "The person sees each draft drawn live with their own cards and applies it themselves, "
+        "or asks you to: call apply_draft only when they ask in their own words. "
         "Reply briefly in plain text (no Markdown headings or code blocks): say what you changed, "
         "or ask one short question when the request is unclear. Don't paste configs.",
     ]
@@ -182,16 +192,36 @@ def extra_system_prompt(session, home_name, warm=False, house_notes=None):
     return "\n\n".join(parts)
 
 
+def _labelled(who, text):
+    return text if who == PERSON else f"(From someone else who can see this dashboard) {text}"
+
+
+def apply_refusal(session):
+    """Why this turn on [session] may not apply a draft (apply_draft), or None. The turn runs as
+    the person who started the session, so only their own words may ask for it: a turn answering
+    any note from someone else (anyone who can see the dashboard can leave one) applies nothing."""
+    handled = _answered(session)
+    for _, seq, who, _ in _said(session):
+        if who == SOMEONE_ELSE and (handled is None or seq > handled):
+            return (
+                "Not applied: someone other than the person who started this session asked in "
+                "this turn. Only that person can ask you to apply a draft; they can also apply it "
+                "themselves with Use it."
+            )
+    return None
+
+
 def turn_text(session):
     """What the person said that the agent hasn't answered: the request on a first turn, then the
     notes since its last one."""
     handled = _answered(session)
     if handled is None:
         texts = [session.get("request") or ""]
-        texts += [text for _, _, who, text in _said(session) if who == "Person"]
+        texts += [_labelled(who, text) for _, _, who, text in _said(session) if who in PEOPLE]
     else:
         texts = [
-            text for _, seq, who, text in _said(session) if who == "Person" and seq > handled
+            _labelled(who, text) for _, seq, who, text in _said(session)
+            if who in PEOPLE and seq > handled
         ]
     text = "\n\n".join(t for t in texts if t)
     return text or "Carry on."
@@ -237,6 +267,8 @@ def describe_step(name, arguments, result):
         output = f"{len(views)} view{'' if len(views) == 1 else 's'}"
     elif name == "submit_draft":
         output = "Draft submitted"
+    elif name == "apply_draft":
+        output = "Draft applied"
     else:
         output = "Done"
     return _step_arguments(name, arguments), output, True
