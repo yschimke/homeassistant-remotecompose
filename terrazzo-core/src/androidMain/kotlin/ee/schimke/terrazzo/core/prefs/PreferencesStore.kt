@@ -532,6 +532,18 @@ class PreferencesStore(private val context: Context) {
     context.store.edit { it[USAGE_SHARING_KEY] = sharing.name }
   }
 
+  /**
+   * Whether card design diagnostics go to the app's analytics backend (`DesignDiagnostics`): what
+   * design server the app reads, and why a design a dashboard names isn't drawn. Null until the
+   * person chooses; the app then follows its build (on in debug builds, off in release).
+   */
+  val designDiagnostics: Flow<Boolean?>
+    get() = context.store.data.map { it[DESIGN_DIAGNOSTICS_KEY] }
+
+  suspend fun setDesignDiagnostics(enabled: Boolean) {
+    context.store.edit { it[DESIGN_DIAGNOSTICS_KEY] = enabled }
+  }
+
   companion object {
     private val Context.store by preferencesDataStore(name = "terrazzo_prefs")
 
@@ -545,6 +557,7 @@ class PreferencesStore(private val context: Context) {
     private val DEVELOPER_MODE_KEY = booleanPreferencesKey("developer_mode")
     private val CARD_STUDIO_ENTRY_KEY = booleanPreferencesKey("card_studio_entry")
     private val USAGE_SHARING_KEY = stringPreferencesKey("usage_sharing")
+    private val DESIGN_DIAGNOSTICS_KEY = booleanPreferencesKey("design_diagnostics")
     private val DEMO_KEY = booleanPreferencesKey("demo_mode")
     /** Legacy (read-only): the palette before [THEME_DESIGN_KEY]. */
     private val THEME_KEY = stringPreferencesKey("theme_style")

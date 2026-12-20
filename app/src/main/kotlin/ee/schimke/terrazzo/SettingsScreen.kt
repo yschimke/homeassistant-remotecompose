@@ -172,6 +172,8 @@ internal fun SettingsScreen(
     graph.preferencesStore.privateDesignServer.collectAsStateWithLifecycle(initialValue = "")
   val designPreviewChannel by
     graph.preferencesStore.designPreviewChannel.collectAsStateWithLifecycle(initialValue = "")
+  val designDiagnostics by
+    graph.preferencesStore.designDiagnostics.collectAsStateWithLifecycle(initialValue = null)
   val usageSharing by
     graph.preferencesStore.usageSharing.collectAsStateWithLifecycle(
       initialValue = UsageSharing.Default,
@@ -406,6 +408,11 @@ internal fun SettingsScreen(
         } else {
           PrivacyPolicyLink()
         }
+        DesignDiagnosticsSetting(
+          // Undecided follows the build: on in debug builds, off in release.
+          checked = designDiagnostics ?: BuildConfig.DEBUG,
+          onCheckedChange = { scope.launch { graph.preferencesStore.setDesignDiagnostics(it) } },
+        )
       }
 
       CollapsibleSettingsGroup(
@@ -585,6 +592,23 @@ internal fun UsageSharingSetting(checked: Boolean, onCheckedChange: (Boolean) ->
     )
     PrivacyPolicyLink()
   }
+}
+
+/**
+ * "Send card design diagnostics" (`DesignDiagnostics`): off in release builds until the person
+ * turns it on, on in debug builds until they turn it off. Says what is sent.
+ */
+@Composable
+internal fun DesignDiagnosticsSetting(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+  SettingSwitch(
+    title = "Send card design diagnostics",
+    summary =
+      "When a card design doesn't draw, send the app's analytics which design server it used " +
+        "and why the design was skipped (design ids and card types). Never entities, names, " +
+        "states, addresses or tokens.",
+    checked = checked,
+    onCheckedChange = onCheckedChange,
+  )
 }
 
 /** Opens the published privacy policy. */
