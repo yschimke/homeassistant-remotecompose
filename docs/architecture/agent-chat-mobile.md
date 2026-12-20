@@ -123,8 +123,7 @@ system. Pieces worth taking:
 | --- | --- | --- |
 | Markdown in replies | `com.mikepenz:multiplatform-markdown-renderer` (m3) | Compose Multiplatform; built on `org.jetbrains:markdown`, which `rc-components` already uses |
 | Streaming markdown (once replies stream) | [KMP Markdown](https://github.com/zly2006/Markdown), [llm-typewriter](https://klibs.io/project/NadeemIqbal/llm-typewriter) | Incremental rendering of a token flow; unvetted |
-| Agent-sent UI | [AndroidX A2UI Compose](https://developer.android.com/develop/ui/compose/agentic) | Official, but alpha, A2UI 0.9.1 (not 1.0), Android only, needs a very new compileSdk and Compose alpha |
-| Agent-sent UI, multiplatform | the A2UI model in `ha-client` plus our own renderer; community ports ([a2ui-kmp](https://github.com/BinaryTape/a2ui-kmp/wiki), `dev.mikepenz.a2cui:a2cui-compose`) | Our own renderer can map A2UI components onto the card component system |
+| Agent-sent UI | none needed yet | If A2UI here is mainly one component type that carries a Remote Compose document (see below), every host already renders it with the Remote Compose player it uses for cards. A Compose A2UI renderer ([AndroidX A2UI Compose](https://developer.android.com/develop/ui/compose/agentic): alpha, A2UI 0.9.1, Android only; or a multiplatform port) only earns its place if we adopt A2UI's general component catalog |
 
 Not adopted: Stream's AI components (Android only, tied to Stream's chat service), AG-UI clients
 such as `agui-compose` (a different protocol), and `compose-agent-render` (Koog-based; worth
@@ -153,12 +152,17 @@ reading for tool-call and reasoning-trace layouts).
 3. **Trust.** What may agent UI do? Proposal: it can only send a message back, or reference a
    draft by id. No actions that call services, no URLs opened without a tap and a visible host,
    no inputs that look like a password field.
-4. **Rendering.** Android (Compose), and the shared `app-ui` hosts (web, Wasm, desktop). Is the
-   A2UI component set mapped to our component system, or rendered generically? The AndroidX
-   renderer would cover Android only (see [Libraries](#libraries)); one multiplatform renderer
-   on the `ha-client` model would cover every host.
+4. **Rendering.** Working assumption: A2UI is the envelope (surface, data model, actions back
+   to the agent) and the content is mostly **one custom component type that carries a Remote
+   Compose document**, drawn by the same player as the dashboard's cards on every host. That
+   needs no Compose A2UI renderer and keeps agent UI on the card component system and design
+   tokens. Are there cases (forms, choice lists) that a Remote Compose document can't express
+   well enough, so that A2UI's general catalog is worth a renderer?
 5. **Fallback.** Home Assistant agents (OpenAI, Gemini, Ollama, …) won't emit A2UI natively.
    Does Terrazzo generate the UI from tool results (e.g. suggested replies from a tool), or is
    A2UI only for agents that speak it?
-6. **Relation to Remote Compose.** Cards are Remote Compose documents. Should agent UI in the
-   chat ever be a Remote Compose document instead, or is A2UI strictly for chat chrome?
+6. **Remote Compose inside A2UI.** If the main type is a Remote Compose document: who produces
+   it (the agent through a Terrazzo tool, such as a draft render, rather than writing documents
+   itself), how its named values bind to live data (same contract as cards), how a tap in the
+   document becomes an A2UI action back to the agent, and how big a document may be in a
+   message.
