@@ -123,6 +123,23 @@ How it works (`dashboard_agent.py`, `agent_turn.py`):
   preview's cards (picking one pins the message to it, as its Comment button does) and the home's
   entities (sent as `@Name (entity_id)`). These are kept apart from the rest of the app's screens:
   the agent session flows are expected to move into a shared Livery module.
+- **Drafts in the dashboard chat (`app-ui`, `ChatDraft.kt`).** The chat over an open dashboard
+  (`terrazzo/assist`, `DashboardChat.kt`) shows each draft submitted to the session it is attached
+  to as a card in the thread: the changed section drawn small with the home's live cards (the
+  sessions list's `DraftThumbnail`, fed by `draftPreview`, the client's twin of
+  `edit_sessions.overview`'s preview, for any draft of the session), the draft's one-line summary,
+  and **Apply**, **Ask for changes** (focuses the message box) and **Discard**. The drafted session
+  is read before the reply shows, so the card's first frame is current; it then follows
+  `terrazzo/edit/subscribe`. **Apply** reports `terrazzo/edit/seen` for the card's own draft, then
+  `terrazzo/edit/apply` for that same id (administrators only, conflict-checked, one undo), and
+  the card reads "Applied · Undo"; a newer draft turns it into "Replaced by a newer draft". While a
+  turn runs, the session's `steps` and `agent.status` show as chips; a reply's steps stay above it,
+  and its text renders basic Markdown (bold, lists, inline code, web links). After a draft the chat
+  suggests **Apply it** (the card's Apply), **Make it smaller** (said to the agent) and, once
+  applied, **Undo**. On Android its menu also has **Continue in Claude**: `claude://code/new?q=`
+  with a prompt naming the dashboard's url_path, the session id and the request, and the Terrazzo
+  tools to use (`get_edit_session`, `submit_draft`); no token goes in, `q` only prefills, and
+  `https://claude.ai/code/new` stands in when no app handles the link.
 - **What clients see.** `terrazzo/agent/info` (capability `agent` 2) returns `enabled`,
   `agent_id` and `name` (the agent's name as Home Assistant shows it);
   `HaClient.terrazzoDashboardAgent()` reads it (off for an older integration).

@@ -1052,10 +1052,9 @@ private fun DashboardsRoot(
             dashboardAgent,
             chat,
             screen = { shown.screen() },
-            // The phone shows a draft in its session, with the dashboard's own cards.
-            onDraft = { id ->
-              agentSessions = AgentSessionsTarget(null, urlPath = openedValue, sessionId = id)
-            },
+            // The draft shows in the thread as a card, to apply there; its picture opens the
+            // session with the dashboard's own cards.
+            onDraft = {},
             modifier = Modifier.align(Alignment.BottomEnd).padding(padding).padding(16.dp),
             // The cards the agent shows, drawn as this dashboard draws them, live and working.
             haCard = { card, slots, cardModifier ->
@@ -1070,6 +1069,34 @@ private fun DashboardsRoot(
                 onUnlock = { graph.sessionWriteMode.set(true) },
               )
             },
+            drafts =
+              phoneAgentEdits?.let { edits ->
+                remember(edits, session, openedValue, readOnly) {
+                  ee.schimke.terrazzo.shared.ChatDraftHost(
+                    edits.edits,
+                    renderCard = { _, card ->
+                      ee.schimke.terrazzo.dashboard.DashboardCardPreview(
+                        session,
+                        card,
+                        shown.snapshot ?: HaSnapshot(),
+                      )
+                    },
+                    writeBlockedReason = if (readOnly) "Turn on write mode to save." else null,
+                    // As the session screen's: a draft that creates a dashboard (or an undo
+                    // that deletes it) changes the switcher's list too.
+                    onApplied = {
+                      dashboardSaves++
+                      dashboardListRefresh++
+                    },
+                    onOpenSession = { id ->
+                      agentSessions =
+                        AgentSessionsTarget(null, urlPath = openedValue, sessionId = id)
+                    },
+                  )
+                }
+              },
+            snapshot = shown.snapshot ?: HaSnapshot(),
+            onContinueInClaude = { prompt -> openInClaude(context, prompt) },
             onOpenSessions =
               if (phoneAgentEdits != null) ({ agentSessions = AgentSessionsTarget(null) })
               else null,
@@ -1156,7 +1183,8 @@ private fun SessionConnectionStatus.toLogStatus():
 /** The dashboard on screen, as the dashboard chat names it; not state: read only when sending. */
 private class ShownDashboard {
   var dashboard: ee.schimke.ha.model.Dashboard? = null
-  var snapshot: HaSnapshot? = null
+  /** Read by the chat's draft cards as they draw: state, so they follow the home live. */
+  var snapshot: HaSnapshot? by mutableStateOf(null)
 
   fun screen(): ee.schimke.terrazzo.shared.ChatScreen {
     val dashboard = dashboard ?: return ee.schimke.terrazzo.shared.ChatScreen()

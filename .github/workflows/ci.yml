@@ -159,12 +159,25 @@ jobs:
       - uses: ./.github/actions/android-sdk
       - run: ./gradlew assembleDebug --stacktrace
 
-  test:
-    name: Unit tests
+  # `./gradlew test` in parallel shards: `:app`, `:previews` and `:wear` (~9 min together), then
+  # everything else. A shard's `tasks` run there and `-x` keeps them out of the `rest` shard, so
+  # every module is tested once. `:card-designs` is left out here: its library generation and
+  # parity checks run in their own workflow (card-designs.yml), so a slow or red run is named.
+  # Only `rest` renders previews (`:integration` reads them) and compiles the extra targets.
+  test-shard:
+    name: Unit tests (${{ matrix.shard }})
     # Release-please guard: see the ios job.
     if: ${{ inputs.wear-only != true && !(startsWith(github.head_ref || github.ref_name, 'release-please--') && (github.event.pull_request.user.login || github.actor) == 'github-actions[bot]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: app
+            tasks: ":app:test :previews:test :wear:test"
+          - shard: rest
+            tasks: "test -x :card-designs:test -x :card-designs:testAndroidHostTest -x :app:test -x :previews:test -x :wear:test"
     steps:
       # Maven Central answers runners with HTTP 429 under load; Google's mirror doesn't.
       - uses: yschimke/renovate-config/.github/actions/gradle-central-mirror@main # zizmor: ignore[unpinned-uses]
@@ -192,30 +205,31 @@ jobs:
       # render before `./gradlew test`. (The `compose-preview` workflow
       # still publishes baselines / PR comments separately; this step is
       # local to the test job and doesn't push anything.)
-      - uses: yschimke/compose-ai-tools/.github/actions/install@v2.110.1
+      - if: matrix.shard == 'rest'
+        uses: yschimke/compose-ai-tools/.github/actions/install@v2.110.1
         with:
           version: catalog
           catalog-key: compose-preview-plugin
       - name: Cache compose-ai Google Fonts
+        if: matrix.shard == 'rest'
         uses: actions/cache@v6.1.0
         with:
           path: ~/.cache/composeai/fonts
           key: composeai-fonts-v1
       - name: Render @Preview composables
+        if: matrix.shard == 'rest'
         # Only the `previews` module feeds `:integration:test`'s
         # pixel-diff suites (they read `previews/build/compose-previews/
         # renders/`). Render just that module — auto-detection across
         # every module otherwise trips on `demo-app`, which has no
         # `@Preview` tooling coord on its classpath and aborts the run.
         run: compose-preview show --module previews --json > /dev/null
-      # `test` fans out to every module: Android library / app modules get
-      # their `testDebugUnitTest`, JVM modules (`:integration`, KMP common)
-      # get plain `test`.
-      - run: ./gradlew test --stacktrace
+      - run: ./gradlew ${{ matrix.tasks }} --stacktrace
       # The cards and their converters are multiplatform. Neither `assembleDebug` nor `test`
       # compiles the wasmJs or iOS targets, so a JDK-only call in commonMain would otherwise land
       # unnoticed.
       - name: Compile the card stack for wasmJs and iOS
+        if: matrix.shard == 'rest'
         run: >-
           ./gradlew --stacktrace
           :rc-player-ui:compileKotlinWasmJs :rc-player-ui:compileKotlinIosSimulatorArm64
@@ -226,16 +240,33 @@ jobs:
       # targets share. The per-target compiles above don't build it, so an API one platform lacks
       # in common terms (RegexOption.DOT_MATCHES_ALL) passes them and fails the Maven publish.
       - name: Compile the published libraries' common metadata
+        if: matrix.shard == 'rest'
         run: ./gradlew --stacktrace checkHarcLibraryMetadata
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: test-reports
+          name: test-reports-${{ matrix.shard }}
           path: |
             **/build/reports/tests/**
             **/build/test-results/**
             **/build/compose-previews/renders/**
+
+  # The required check: green only when every shard is. Its name stays "Unit tests", so branch
+  # protection needs no change when the shards do.
+  test:
+    name: Unit tests
+    if: ${{ always() && inputs.wear-only != true && !(startsWith(github.head_ref || github.ref_name, 'release-please--') && (github.event.pull_request.user.login || github.actor) == 'github-actions[bot]') }}
+    needs: test-shard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every shard passed
+        env:
+          RESULT: ${{ needs.test-shard.result }}
+        run: |
+          echo "shards: $RESULT"
+          [ "$RESULT" = success ]
 
   # The Maven Central publish plan (`.github/scripts/maven-publish-plan.sh`) only runs inside a
   # release, and both its failure directions are quiet: too broad uploads unchanged libraries, too

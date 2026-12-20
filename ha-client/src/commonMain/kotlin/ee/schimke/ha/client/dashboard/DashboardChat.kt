@@ -50,10 +50,13 @@ data class DashboardChatStep(
 
 /**
  * One line of the dashboard chat, as the app shows it, with the cards the agent showed under it.
+ * [steps] are the dashboard tools the agent called on the way to this reply, shown as small chips
+ * above it.
  */
 data class DashboardChatLine(
   val fromPerson: Boolean,
   val text: String,
   val error: Boolean = false,
+  val steps: List<DashboardChatStep> = emptyList(),
   val ui: List<A2uiSurface> = emptyList(),
 )
