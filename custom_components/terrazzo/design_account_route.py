@@ -40,8 +40,17 @@ MAX_DESIGNS = 2000
 # A device token is `base64url(device|<login>|<expiry ms>).<signature>`; generous, but bounded.
 MAX_TOKEN_CHARS = 4096
 
-# How long the served manifest says it is good for, and how long the account's list is kept here.
-MANIFEST_TTL_SECONDS = 300
+# How long the served manifest says it is good for: a day, as the hosted design server's own
+# (DesignManifest.DEFAULT_TTL_SECONDS), so a client whose clock runs ahead of this Home Assistant's
+# still takes it. Each client refetches it anyway (`Cache-Control: no-store`), and a revocation
+# reaches it with the next list read here.
+MANIFEST_TTL_SECONDS = 24 * 60 * 60
+# The ETag changes every ETAG_WINDOW_SECONDS even while the designs don't, so revalidating a stored
+# manifest answers 304 only while that copy is still within its own expiry (fetched in the same
+# window, it expires at least MANIFEST_TTL_SECONDS - ETAG_WINDOW_SECONDS after the window ends),
+# and a fresh 200 with a renewed expiry after. Must not exceed MANIFEST_TTL_SECONDS.
+ETAG_WINDOW_SECONDS = 60 * 60
+# How long the account's list is kept here.
 LIST_FOR_SECONDS = 60
 
 # What a client shows when the link is missing or refused (LibraryCard.kt `userDesignMiss`).
@@ -142,10 +151,12 @@ def account_entries(listing):
 def manifest(entries, now_ms):
     """The manifest a client's `DesignRepository` reads: the account's designs alone (the public
     library comes from the design server itself), unsigned. Returns `(bytes, etag)`; the ETag
-    covers the designs, so an unchanged list revalidates with a 304."""
+    covers the designs and the ETAG_WINDOW_SECONDS window [now_ms] falls in, so an unchanged list
+    revalidates with a 304 only while the client's copy hasn't expired."""
     designs = sorted(entries, key=lambda entry: (entry.get("designId", ""), entry["sha256"]))
+    window = int(now_ms) // (ETAG_WINDOW_SECONDS * 1000)
     digest = hashlib.sha256(
-        json.dumps(designs, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        json.dumps([window, designs], sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
     body = {
         "schema": 1,

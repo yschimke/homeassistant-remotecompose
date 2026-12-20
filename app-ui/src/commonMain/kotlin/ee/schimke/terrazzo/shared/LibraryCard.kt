@@ -710,7 +710,8 @@ internal suspend fun loadUserDesign(
 /**
  * [loadUserDesign] through [home]: the linked account's manifest and blobs from
  * `/api/terrazzo/account-designs`, with the client's Home Assistant token. When the manifest can't
- * be read, the integration's `status` says why ([HomeAccountState]).
+ * be read, the integration's `status` says why ([HomeAccountState]); then it records that reason
+ * and throws [HomeAccountUnavailable].
  */
 internal suspend fun loadHomeAccountDesign(
   key: LibraryDesignKey,
@@ -741,14 +742,20 @@ internal suspend fun loadHomeAccountDesign(
       if (refreshed == RefreshResult.Failed || refreshed == RefreshResult.Rejected)
         homeAccountState(http, home)
       else HomeAccountState.Linked
-    homeAccountMiss(id, state, listed, found = bytes != null)?.let {
-      LibraryDesignMisses.unavailable(id, it)
-    } ?: LibraryDesignMisses.available(id)
+    val miss = homeAccountMiss(id, state, listed, found = bytes != null)
+    miss?.let { LibraryDesignMisses.unavailable(id, it) } ?: LibraryDesignMisses.available(id)
+    // Not linked yet, refused, an old integration or no answer: thrown rather than answered, so
+    // the dashboard's load cache doesn't keep the miss, and the card asks again when it next
+    // loads (once the phone has linked, say). A design the account doesn't have stays a null.
+    if (state != HomeAccountState.Linked) throw HomeAccountUnavailable(miss.orEmpty())
     return bytes
   } finally {
     http.close()
   }
 }
+
+/** [loadHomeAccountDesign] couldn't ask the linked account: [message] says why. */
+internal class HomeAccountUnavailable(message: String) : Exception(message)
 
 /** What the Home Assistant integration says about its linked design account. */
 internal enum class HomeAccountState {

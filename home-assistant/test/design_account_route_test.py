@@ -103,7 +103,30 @@ class ManifestTest(unittest.TestCase):
         self.assertNotIn('signature', manifest)
         self.assertTrue(etag.startswith('"') and etag.endswith('"'))
 
-    def test_the_etag_follows_the_designs_not_the_clock(self):
+    def test_a_304_is_only_answered_while_the_revalidated_copy_is_unexpired(self):
+        entries = route.account_entries([design()])
+        window = route.ETAG_WINDOW_SECONDS * 1000
+        self.assertLessEqual(route.ETAG_WINDOW_SECONDS, route.MANIFEST_TTL_SECONDS)
+        # Fetched anywhere in a window, revalidated anywhere later in it: same ETag (a 304), and
+        # the copy the client holds is still good then.
+        for fetched in (0, 1, window // 2, window - 1):
+            body, etag = route.manifest(entries, fetched)
+            expires = json.loads(body)['expiresAtEpochMs']
+            for later in range(fetched, window, max(1, window // 7)):
+                self.assertEqual(etag, route.manifest(entries, later)[1])
+                self.assertGreater(expires, later)
+            # The next window answers a fresh body, with a renewed expiry.
+            self.assertNotEqual(etag, route.manifest(entries, window)[1])
+        # Revalidating a copy at its own expiry never gets a 304 for it.
+        body, etag = route.manifest(entries, 0)
+        expires = json.loads(body)['expiresAtEpochMs']
+        self.assertNotEqual(etag, route.manifest(entries, expires)[1])
+
+    def test_the_expiry_tolerates_a_client_clock_ahead_of_home_assistants(self):
+        body, _ = route.manifest(route.account_entries([design()]), 0)
+        self.assertGreaterEqual(json.loads(body)['expiresAtEpochMs'], 12 * 60 * 60 * 1000)
+
+    def test_the_etag_follows_the_designs(self):
         entries = route.account_entries([design()])
         self.assertEqual(route.manifest(entries, 1)[1], route.manifest(entries, 2)[1])
         changed = route.account_entries([design(sha=OTHER)])

@@ -215,7 +215,12 @@ async def ws_unlink(hass, connection, msg):
 
 
 def _problem(status_code, code, message):
-    return web.json_response({"code": code, "message": message}, status=status_code)
+    # Never kept: a link made a moment later must be seen at once.
+    return web.json_response(
+        {"code": code, "message": message},
+        status=status_code,
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 class TerrazzoAccountDesignsView(HomeAssistantView):
@@ -257,7 +262,10 @@ class TerrazzoAccountDesignsView(HomeAssistantView):
             _LOGGER.warning("Couldn't list the linked card design account: %s", failure)
             return _problem(502, "unreachable", str(failure))
         body, etag = manifest(entries, time.time() * 1000)
-        headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
+        # Not kept by a browser: its revalidation would answer the stored body, whose expiry
+        # passes, and DesignRepository refuses an expired manifest. A client that stores manifests
+        # itself still revalidates by ETag, which renews with the window (design_account_route).
+        headers = {"ETag": etag, "Cache-Control": "no-store"}
         if etag in request.headers.get("If-None-Match", ""):
             return web.Response(status=304, headers=headers)
         return web.Response(body=body, content_type="application/json", headers=headers)

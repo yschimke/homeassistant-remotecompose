@@ -14,6 +14,7 @@ import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -219,7 +220,9 @@ class UserDesignLoadTest {
   @Test
   fun homeAssistantWithoutALinkSaysToSignInOnThePhone() = runTest {
     val requests = mutableListOf<String>()
-    assertNull(loadUserDesign(selected, "", null, home(requests, linked = false), home = ha))
+    assertFailsWith<HomeAccountUnavailable> {
+      loadUserDesign(selected, "", null, home(requests, linked = false), home = ha)
+    }
     assertEquals(
       listOf(
         "/api/terrazzo/account-designs/manifest.json Bearer ha-token",
@@ -233,13 +236,13 @@ class UserDesignLoadTest {
 
   @Test
   fun aRefusedLinkAndAnOldIntegrationSaySo() = runTest {
-    assertNull(
-      loadUserDesign(selected, "", null, home(mutableListOf(), rejected = true), home = ha),
-    )
+    assertFailsWith<HomeAccountUnavailable> {
+      loadUserDesign(selected, "", null, home(mutableListOf(), rejected = true), home = ha)
+    }
     assertTrue("refused" in LibraryDesignMisses.reasons.value[id].orEmpty())
-    assertNull(
-      loadUserDesign(selected, "", null, home(mutableListOf(), integration = false), home = ha),
-    )
+    assertFailsWith<HomeAccountUnavailable> {
+      loadUserDesign(selected, "", null, home(mutableListOf(), integration = false), home = ha)
+    }
     assertTrue("update the Terrazzo integration" in LibraryDesignMisses.reasons.value[id].orEmpty())
   }
 
@@ -254,5 +257,18 @@ class UserDesignLoadTest {
       "couldn't reach" in homeAccountMiss(id, HomeAccountState.Unreachable, false, false)!!,
     )
     assertTrue("card's shape" in homeAccountMiss(id, HomeAccountState.Linked, true, false)!!)
+  }
+
+  @Test
+  fun aMissBeforeLinkingIsNotKeptByTheDashboardsLoadCache() = runTest {
+    var linked = false
+    val cache =
+      DashboardLoadCache<LibraryDesignKey, ByteArray?>(this) { key ->
+        loadUserDesign(key, "", null, home(mutableListOf(), linked = linked), home = ha)
+      }
+    // Thrown, not answered, so the cache drops it: once the phone links, the next load asks again.
+    assertFailsWith<HomeAccountUnavailable> { cache.get(selected) }
+    linked = true
+    assertContentEquals(bytes, cache.get(selected))
   }
 }
