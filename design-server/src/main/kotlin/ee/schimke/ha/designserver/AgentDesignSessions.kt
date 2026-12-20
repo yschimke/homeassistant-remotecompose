@@ -28,11 +28,16 @@ class AgentDesignSessions(private val clock: () -> Long = System::currentTimeMil
     val cardType: String?,
     val key: DesignKey?,
     val assets: Map<String, ByteArray>,
+    /**
+     * Bytes this server holds under a digest's hex ([held]): what a binding the session hasn't
+     * attached is drawn from, as [submit] would attach it.
+     */
+    val held: (String) -> ByteArray? = { null },
   )
 
   data class Asset(val mediaType: String, val bytes: ByteArray) {
-    val sha256: String
-      get() = Sha256.hex(bytes)
+    /** Hashed once: the store never changes an asset's bytes in place. */
+    val sha256: String by lazy { Sha256.hex(bytes) }
   }
 
   private data class Entry(
@@ -176,7 +181,20 @@ class AgentDesignSessions(private val clock: () -> Long = System::currentTimeMil
       entry.cardType,
       entry.key,
       entry.assets.mapValues { (_, a) -> a.bytes.copyOf() },
+      held = { digest -> held(digest)?.bytes },
     )
+  }
+
+  /**
+   * A picture this server already holds whose bytes hash to [digestHex] (lowercase hex), from any
+   * live card session: content-addressed, so naming the digest is proof of knowing the picture.
+   * What lets a draft (or `put_card_asset` with only a `contentDigest`) reuse a picture without
+   * sending its bytes again.
+   */
+  @Synchronized
+  fun held(digestHex: String): Asset? {
+    expire()
+    return heldLocked(digestHex)?.let { Asset(it.mediaType, it.bytes.copyOf()) }
   }
 
   /**
@@ -242,13 +260,21 @@ class AgentDesignSessions(private val clock: () -> Long = System::currentTimeMil
      * one matches. The submission gate and `check_card_draft` both ask this, so a draft the check
      * passes is one submit accepts.
      */
-    fun bindingProblems(document: JsonObject, assets: Map<String, ByteArray>): List<String> =
+    fun bindingProblems(
+      document: JsonObject,
+      assets: Map<String, ByteArray>,
+      held: (String) -> ByteArray? = { null },
+    ): List<String> =
       (document["assets"] as? JsonObject).orEmpty().mapNotNull { (key, definition) ->
-        val bytes =
-          assets[key] ?: return@mapNotNull "asset `$key` isn't attached: call put_card_asset first"
         val binding = definition as? JsonObject
         val mediaType = (binding?.get("mediaType") as? JsonPrimitive)?.contentOrNull
         val digest = (binding?.get("contentDigest") as? JsonPrimitive)?.contentOrNull
+        val bytes =
+          assets[key]
+            ?: AgentAssetSources.digestHex(digest)?.let(held)
+            ?: return@mapNotNull "asset `$key` isn't attached and this server holds no picture " +
+              "with its contentDigest: call put_card_asset first (with imageBase64, or with its " +
+              "contentDigest and designId or url)"
         if (mediaType == imageType(bytes) && digest == "sha256:${Sha256.hex(bytes)}") null
         else
           "asset `$key` doesn't match its binding: use the mediaType and contentDigest " +
@@ -277,13 +303,42 @@ class AgentDesignSessions(private val clock: () -> Long = System::currentTimeMil
     val entry = entries.firstOrNull { it.agent == token } ?: return false
     require(revision == entry.revision) { "The design changed; read it again" }
     validateCardDraft(entry.original, document)
-    bindingProblems(document, entry.assets.mapValues { (_, a) -> a.bytes }).firstOrNull()?.let {
-      throw IllegalArgumentException(it)
+    val heldHere = { digest: String -> heldLocked(digest)?.bytes }
+    bindingProblems(document, entry.assets.mapValues { (_, a) -> a.bytes }, heldHere)
+      .firstOrNull()
+      ?.let { throw IllegalArgumentException(it) }
+    // Bindings the session hadn't attached but the server holds by digest: attach them now, under
+    // the same limits as put_card_asset, so the person's app fetches them like any other.
+    val adopted =
+      (document["assets"] as? JsonObject).orEmpty().mapNotNull { (key, definition) ->
+        if (key in entry.assets) return@mapNotNull null
+        val digest =
+          ((definition as? JsonObject)?.get("contentDigest") as? JsonPrimitive)?.contentOrNull
+        val bytes = AgentAssetSources.digestHex(digest)?.let(heldHere) ?: return@mapNotNull null
+        key to bytes
+      }
+    if (adopted.isNotEmpty()) {
+      adopted.forEach { (key, _) ->
+        require(Regex("[A-Za-z0-9_-]{1,80}").matches(key)) { "Invalid asset key `$key`" }
+      }
+      require(entry.assets.size + adopted.size <= MAX_ASSETS) { "Too many images" }
+      require(
+        entry.assets.values.sumOf { it.bytes.size } + adopted.sumOf { it.second.size } <=
+          MAX_ASSET_TOTAL_BYTES,
+      ) {
+        "Images are too large"
+      }
+      adopted.forEach { (key, bytes) -> entry.assets[key] = Asset(imageType(bytes)!!, bytes) }
     }
     entry.document = document
     entry.revision++
     onChange(entry.owner)
     return true
+  }
+
+  /** [held] for callers already holding the lock, without expiring entries mid-submit. */
+  private fun heldLocked(digestHex: String): Asset? = entries.firstNotNullOfOrNull { e ->
+    e.assets.values.firstOrNull { it.sha256 == digestHex }
   }
 
   @Synchronized

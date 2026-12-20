@@ -27,6 +27,8 @@ class CardSessionKind(
   val sessions: AgentDesignSessions,
   /** What the agent can learn and see beyond the request: [AgentGuide]. */
   private val guide: AgentGuide = AgentGuide(),
+  /** Where `put_card_asset` fetches a picture named by digest: [AgentAssetSources]. */
+  private val assets: AgentAssetSources = AgentAssetSources(),
 ) : SessionKind {
   override val id = ID
 
@@ -59,13 +61,39 @@ class CardSessionKind(
     listOf(
       object : SessionTool {
         override val name = "put_card_asset"
-        override val description =
-          "Card sessions: attach one PNG, JPEG or WebP image before submitting; put the returned " +
-            "binding under document.assets with the same key."
-        override val inputSchema = schema("key" to "string", "imageBase64" to "string")
+        override val description = "Card sessions: " + AgentDesignMcp.PUT_ASSET_DESCRIPTION
+        override val inputSchema = AgentDesignMcp.putAssetSchema(remote = true)
 
-        override suspend fun call(agent: String, arguments: JsonObject): SessionToolResult =
-          call(agent, "put_card_asset", arguments).tool()
+        override suspend fun call(agent: String, arguments: JsonObject): SessionToolResult {
+          val designId = (arguments["designId"] as? JsonPrimitive)?.contentOrNull
+          val url = (arguments["url"] as? JsonPrimitive)?.contentOrNull
+          if (designId == null && url == null || "imageBase64" in arguments)
+            return call(agent, "put_card_asset", arguments).tool()
+          if (designId != null && url != null)
+            return SessionToolResult.Failed("Pass designId or url, not both.")
+          if (!sessions.isAgent(agent)) return GONE
+          val key =
+            (arguments["key"] as? JsonPrimitive)?.contentOrNull
+              ?: return SessionToolResult.Failed("Missing asset key")
+          val digest =
+            AgentAssetSources.digestArgument(arguments)
+              ?: return SessionToolResult.Failed(
+                "Pass the picture's contentDigest (sha256:<64 hex>) with designId or url: the " +
+                  "fetched bytes are kept only when they hash to it.",
+              )
+          // Held already (by this session or another): no fetch.
+          val fetched =
+            sessions.held(digest)?.let { AgentAssetSources.Fetched.Bytes(it.bytes) }
+              ?: if (designId != null) {
+                val assetKey = (arguments["assetKey"] as? JsonPrimitive)?.contentOrNull ?: key
+                assets.fromDesign(designId, assetKey, digest)
+              } else assets.fromUrl(url!!, digest)
+          return when (fetched) {
+            is AgentAssetSources.Fetched.Refused -> SessionToolResult.Failed(fetched.reason)
+            is AgentAssetSources.Fetched.Bytes ->
+              AgentDesignMcp.attach(JsonPrimitive(0), agent, key, fetched.bytes, sessions).tool()
+          }
+        }
       },
       object : SessionTool {
         override val name = "get_card_guide"

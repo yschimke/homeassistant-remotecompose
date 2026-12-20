@@ -37,6 +37,10 @@ unsupported combinations link to available modes while preserving the other filt
   compose-ai-tools' `dwf-remote-compose` and served from `/designs/v1/blobs/` (`WatchFaces`).
   `WATCHFACE_SERVERS` (comma-separated, https only) lists the sites it may fetch from, by default
   `https://ui.coo.ee,https://preview.coo.ee`; `WATCHFACES=off` turns it off
+- Agent pictures: a card agent's `put_card_asset` may name a picture by digest and fetch it from an
+  `https://` URL on `AGENT_ASSET_HOSTS` (comma-separated exact host names, by default
+  `preview.coo.ee,ui.coo.ee,ha.coo.ee`; `off` fetches none), or copy it from a UI Builder design
+  through the configured UI Builder. Bytes are kept only when they hash to the digest
 - Design source: `/api/designs/<id>/source.uid`, a UI Builder document to fork a library design
   from. For a card type drawn from a checked-in design (`card-designs/ui-builder/designs/`), it is
   that design, exactly what the library draws. For the others, it is the card rebuilt from
