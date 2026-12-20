@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.2.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.1.0...v1.2.0) (2026-12-20)
+
+
+### Features
+
+* Android loads linked-account designs through Home Assistant ([#2010](https://github.com/yschimke/homeassistant-remotecompose/issues/2010)) ([95c2857](https://github.com/yschimke/homeassistant-remotecompose/commit/95c28570d0ce86e6f12b930c6e86ce617933f5c1))
+* carry card session pictures by digest ([#2006](https://github.com/yschimke/homeassistant-remotecompose/issues/2006)) ([9edd07c](https://github.com/yschimke/homeassistant-remotecompose/commit/9edd07ce6dd2f4f61ec6245602be67271d79b3e4))
+* Home Assistant fetches private card designs for every client ([#2009](https://github.com/yschimke/homeassistant-remotecompose/issues/2009)) ([7db2d50](https://github.com/yschimke/homeassistant-remotecompose/commit/7db2d50175a9259814aa36f15c1a4adf554d8845))
+* show card design failures in the logs view and on the card ([#2001](https://github.com/yschimke/homeassistant-remotecompose/issues/2001)) ([f8984de](https://github.com/yschimke/homeassistant-remotecompose/commit/f8984de0e0a845971d57d451edc4a94da36e499d))
+* working thermostat, humidifier and media controls on web and desktop ([#2002](https://github.com/yschimke/homeassistant-remotecompose/issues/2002)) ([043b574](https://github.com/yschimke/homeassistant-remotecompose/commit/043b5747d03225d4572f215fd54f7410b1078228))
+
+
+### Bug Fixes
+
+* make the Continue in Claude prompt stand on its own ([#2004](https://github.com/yschimke/homeassistant-remotecompose/issues/2004)) ([0a04fed](https://github.com/yschimke/homeassistant-remotecompose/commit/0a04fed44cf4d087180ada60659dafdf253ccdf7))
+* notice a removed Card Designs add-on in Card Studio ([#2007](https://github.com/yschimke/homeassistant-remotecompose/issues/2007)) ([518c4aa](https://github.com/yschimke/homeassistant-remotecompose/commit/518c4aa8fa1f34568f28ed7e02aab70e62274085))
+* seed Card Studio with a Remote Compose card's wrapped entity ([#2008](https://github.com/yschimke/homeassistant-remotecompose/issues/2008)) ([6a315a8](https://github.com/yschimke/homeassistant-remotecompose/commit/6a315a85c4edacd64790eec9ebb4eda9f6ca8972))
+
 ## [1.1.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.0.0...v1.1.0) (2026-12-20)
 
 
