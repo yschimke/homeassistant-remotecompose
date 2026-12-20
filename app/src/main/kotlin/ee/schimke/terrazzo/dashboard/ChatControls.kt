@@ -66,11 +66,18 @@ internal fun ChatCardHost(
   val type = (card["type"] as? JsonPrimitive)?.content ?: return
   val config = remember(card) { CardConfig(type, card) }
   val live by session.liveStates.collectAsStateWithLifecycle()
-  val snapshot =
+  val states =
     when (val now = live) {
       null -> loaded
       else -> loaded?.withLiveStates(now) ?: now
     } ?: return
+  // A camera's picture keeps its URL between frames: the dashboard moves it on a frame every few
+  // seconds, and the chat's card is outside the dashboard's list, so it asks for the same frames.
+  val cameras =
+    remember(config, slots) {
+      (slots + cardEntityIds(config)).filterTo(mutableSetOf()) { it.startsWith("camera.") }
+    }
+  val snapshot = rememberLiveCameraFrames(states, cameras)
   var moreInfo by rememberSaveable { mutableStateOf<String?>(null) }
   // A lock or an alarm panel is shown but never switched from a chat card, as Terrazzo's MCP
   // tools refuse them (`mcp.READ_ONLY_DOMAINS`): the agent chose the card, so the person opens
