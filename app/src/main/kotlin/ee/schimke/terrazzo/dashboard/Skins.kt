@@ -27,8 +27,10 @@ object Skins {
   enum class Installed {
     /** Its assets are on disk and the skin is installed. */
     Yes,
-    /** The server didn't answer, or answered without the skin's assets: nothing was installed. */
+    /** The server answered without the skin (or all of its assets): nothing was installed. */
     Failed,
+    /** The server didn't answer, or its manifest wasn't accepted: nothing was installed. */
+    Unreachable,
   }
 
   /**
@@ -36,24 +38,36 @@ object Skins {
    * ([SkinStore]). It runs the design sync's own refresh with the skin added, one refresh at a time
    * with the background sync, and installs the skin only once all of its assets are cached, so an
    * install that fails half way leaves the skin uninstalled. A library skin is installed already.
+   *
+   * [alone] fetches only the skin, none of the library: for a server that only supplies the designs
+   * another one lacks ([CardDesignChoice.account]).
    */
-  suspend fun install(context: Context, choice: CardDesignChoice, designId: String): Installed {
+  suspend fun install(
+    context: Context,
+    choice: CardDesignChoice,
+    designId: String,
+    alone: Boolean = false,
+  ): Installed {
     if (isLibrary(designId)) return Installed.Yes
     if (!choice.enabled) return Installed.Failed
     val withSkin = choice.copy(skins = choice.skins + designId)
-    val repository = CardDesignSync.networkRepository(context, withSkin)
-    val complete =
+    val queries = if (alone) withSkin.queriesFor(setOf(designId)) else withSkin.queries
+    val repository = CardDesignSync.networkRepository(context, withSkin, queries)
+    val outcome =
       withContext(Dispatchers.IO) {
         CardDesignSync.refreshLock.withLock {
           val result = repository.refresh()
-          // Every asset the skin needs, not just some: a refresh that fetched only part of it
-          // still reports success.
-          result != RefreshResult.Rejected &&
-            result != RefreshResult.Failed &&
-            repository.isComplete(designId)
+          when {
+            result == RefreshResult.Rejected || result == RefreshResult.Failed ->
+              Installed.Unreachable
+            // Every asset the skin needs, not just some: a refresh that fetched only part of it
+            // still reports success.
+            repository.isComplete(designId) -> Installed.Yes
+            else -> Installed.Failed
+          }
         }
       }
-    if (!complete) return Installed.Failed
+    if (outcome != Installed.Yes) return outcome
     context.terrazzoGraph().skinStore.add(designId)
     CardDesignSync.stored()
     return Installed.Yes

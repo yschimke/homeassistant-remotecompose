@@ -16,6 +16,7 @@ import ee.schimke.ha.client.design.DesignServerConfig
 import ee.schimke.ha.client.design.RefreshResult
 import ee.schimke.ha.client.design.cachedDesignRepository
 import ee.schimke.ha.client.design.createDesignRepository
+import ee.schimke.ha.design.DesignQuery
 import ee.schimke.ha.design.DesignTags
 import ee.schimke.ha.design.Sha256
 import ee.schimke.terrazzo.core.prefs.PreferencesStore
@@ -138,19 +139,41 @@ object CardDesignSync {
     )
 
   /** Repository that refreshes the designs [choice] keeps. Only the sync worker uses this. */
-  internal fun networkRepository(context: Context, choice: CardDesignChoice): DesignRepository =
+  internal fun networkRepository(
+    context: Context,
+    choice: CardDesignChoice,
+    queries: List<DesignQuery> = choice.queries,
+  ): DesignRepository =
     createDesignRepository(
       config =
         DesignServerConfig(
           baseUrl = choice.serverUrl,
           allowUnsigned = true,
-          choice = choice.queries,
+          choice = queries,
           token = tokenFor(context, choice),
           userAgent = CardUsage.userAgent,
         ),
       store = FileDesignStore(storeDir(context, choice.serverUrl)),
       clock = System::currentTimeMillis,
     )
+
+  /**
+   * Refreshes, in the person's own design server's cache ([CardDesignChoice.account]), the
+   * installed skins this Home Assistant's add-on doesn't have: those [NamedDesigns] installed from
+   * there, kept current (revocations included) as the add-on's sync keeps its own. Null when the
+   * add-on isn't the server, or it has every skin.
+   */
+  internal suspend fun refreshAccountDesigns(
+    context: Context,
+    choice: CardDesignChoice,
+  ): RefreshResult? {
+    val account = choice.account ?: return null
+    val skins = choice.skins.filterNot(Skins::isLibrary).toSet()
+    if (skins.isEmpty()) return null
+    val missing = skins - cachedRepository(context, choice.serverUrl).resolveByDesign(skins).ids
+    if (missing.isEmpty()) return null
+    return networkRepository(context, account, account.queriesFor(missing)).refresh()
+  }
 
   /**
    * The bearer for [choice]'s server: its Home Assistant's access token, minted as needed, for that
@@ -203,6 +226,10 @@ constructor(
     val result =
       CardDesignSync.refreshLock.withLock {
         val designs = CardDesignSync.networkRepository(applicationContext, choice).refresh()
+        val account = CardDesignSync.refreshAccountDesigns(applicationContext, choice)
+        if (account == RefreshResult.Updated || account == RefreshResult.Filled) {
+          CardDesignSync.stored()
+        }
         // The fonts the designs name, beside them and under the same lock, since they share a
         // store: only faces the cache lacks are fetched.
         CardFonts.refresh(applicationContext, choice)
