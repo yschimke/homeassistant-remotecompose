@@ -101,6 +101,31 @@ class DashboardChatState(
   var sessionId by mutableStateOf<String?>(null)
 
   /**
+   * Since [startNew], until the agent names a session: the session shown in place isn't this
+   * chat's.
+   */
+  private var fresh = false
+
+  /**
+   * The session drawn in place on the dashboard: drafts go to it, unless the person started a new
+   * chat ([startNew]) that hasn't a session of its own yet.
+   */
+  fun showSession(id: String?) {
+    if (!fresh) sessionId = id
+  }
+
+  /**
+   * "New chat": forget what was said, the conversation and the session, so the next send starts a
+   * new one.
+   */
+  fun startNew() {
+    lines.clear()
+    conversationId = null
+    sessionId = null
+    fresh = true
+  }
+
+  /**
    * Sends [text] about [screen]; the agent's reply joins [lines], and [onDraft] hears the session
    * its draft is in.
    */
@@ -115,6 +140,7 @@ class DashboardChatState(
       lines += DashboardChatLine(fromPerson = false, text = reply.speech, error = reply.error)
       reply.sessionId?.let {
         sessionId = it
+        fresh = false
         if (reply.drafted) onDraft(it)
       }
     } catch (e: CancellationException) {
@@ -246,7 +272,12 @@ fun DashboardChat(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        SmallFloatingActionButton(onClick = { open = true }) {
+        SmallFloatingActionButton(
+          onClick = {
+            state.startNew()
+            open = true
+          },
+        ) {
           Icon(Icons.Filled.Add, contentDescription = "New chat with ${agent.displayName}")
         }
         ExtendedFloatingActionButton(onClick = { onResume(resume) }) { Text(resume.label) }

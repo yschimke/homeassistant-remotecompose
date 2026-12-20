@@ -927,7 +927,7 @@ private fun DashboardShell(
                         onOpenSession = { id -> stack.add(AgentEditDestination(route.path, id)) },
                         onApplied = { dashboardRefreshGeneration++ },
                         focusSessionId = chatDraft,
-                        onSessionShown = { chat.sessionId = it },
+                        onSessionShown = { chat.showSession(it) },
                         // The chat names what is on screen: the draft's view while it is drawn.
                         onViewShown = { shownView = it },
                         current = showDashboard,

@@ -324,4 +324,39 @@ class DashboardChatTest {
       onAllNodesWithText("Ask Ollama").fetchSemanticsNodes().isNotEmpty()
     }
   }
+
+  @Test
+  fun aDraftAfterNewChatGoesToANewSession() = runComposeUiTest {
+    val asked = mutableListOf<List<Any?>>()
+    val drafts = mutableListOf<String>()
+    val state = DashboardChatState { text, _, _, conversationId, sessionId ->
+      asked += listOf(text, conversationId, sessionId)
+      DashboardChatReply("Drafted.", conversationId = "c2", sessionId = "s2", drafted = true)
+    }
+    // The old chat: its conversation, and the session drawn in place on the dashboard.
+    state.lines += ee.schimke.ha.client.dashboard.DashboardChatLine(fromPerson = true, text = "old")
+    state.showSession("s1")
+    setContent {
+      DashboardChat(
+        agent,
+        state,
+        screen = { ChatScreen() },
+        onDraft = { drafts += it },
+        resume = ChatResume.ReviewDraft("s1", "d1"),
+      )
+    }
+    onNodeWithContentDescription("New chat with Ollama").performClick()
+    onNodeWithText("old").assertDoesNotExist()
+    // The dashboard still shows s1 in place; that doesn't make it the new chat's.
+    state.showSession("s1")
+    onNodeWithText("Message").performTextInput("A garage view")
+    onNodeWithContentDescription("Send").performClick()
+    waitUntil { drafts.isNotEmpty() }
+    assertEquals(listOf<Any?>("A garage view", null, null), asked.single())
+    assertEquals(listOf("s2"), drafts)
+    assertEquals("s2", state.sessionId)
+    // Once the new chat has its session, the one shown in place is followed again.
+    state.showSession("s3")
+    assertEquals("s3", state.sessionId)
+  }
 }
