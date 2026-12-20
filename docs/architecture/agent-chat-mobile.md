@@ -139,12 +139,22 @@ reading for tool-call and reasoning-trace layouts).
 - **Agent-chosen UI never calls a service by itself.** An agent picks *which* entities a chat
   card shows (`show_controls`); Terrazzo writes the card config, so no agent authors a tap
   action or service call. Buttons in agent UI only send a message or act on a draft.
-- **Device controls in the chat are the dashboard's own.** A card the agent chose to show is
-  drawn by the dashboard's `CardSlot` and dispatcher, so a *person's* tap works exactly as it
-  would on the dashboard, under the same controls lock (slide to unlock). Lock and
-  `alarm_control_panel` cards are read-only in the chat (`mcp.READ_ONLY_DOMAINS`). An agent
-  that wants to switch a device itself still goes through Assist's own tools and their
-  exposure rules.
+- **Device controls in the chat are read-only until the person unlocks.** A card the agent chose
+  to show is drawn by the dashboard's `CardSlot`, and it follows the app's controls lock (see
+  [slider-controls.md](slider-controls.md#the-apps-controls-lock)), which is app-wide for the
+  session: `sessionWriteMode` over Settings' "Start with controls unlocked", locked by default.
+  - **Locked (the default):** chat cards draw read-only, the lock badge shows, and a tap on a
+    control runs nothing. It gets the dashboard's reject cue and the "Controls are locked"
+    snackbar with **Unlock**.
+  - **Unlocked:** the same tap goes through the dashboard's dispatcher, exactly as on the
+    dashboard. Unlocking from the chat unlocks the whole app session, and relocking from the
+    top bar relocks the chat too. One flag, no separate chat lock.
+  - **High-risk actions** (`HighRiskActions`: a garage door, a lock, an alarm) still need their
+    own confirmation even while unlocked. Lock and `alarm_control_panel` cards stay read-only in
+    the chat whatever the lock says (`mcp.READ_ONLY_DOMAINS`).
+  - **Hosts without the lock** (web, desktop) draw chat cards read-only.
+  - An agent that wants to switch a device itself still goes through Assist's own tools and their
+    exposure rules.
 
 ## Questions for the A2UI work
 
