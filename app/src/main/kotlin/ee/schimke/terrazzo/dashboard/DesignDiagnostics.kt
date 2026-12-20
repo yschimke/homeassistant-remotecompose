@@ -45,6 +45,9 @@ object DesignDiagnostics {
     choice: Flow<CardDesignChoice>,
     send: (String, Map<String, Any>) -> Unit,
   ) {
+    // The latest choice summary, so turning diagnostics on can send the state as it stands: the
+    // misses and the choice were seen while off, and a miss isn't retried until something changes.
+    var currentChoice: Map<String, Any>? = null
     scope.launch {
       enabled
         .map { it ?: debugBuild }
@@ -52,12 +55,19 @@ object DesignDiagnostics {
         .collect { on ->
           sink = if (on) send else null
           logcat { Log.i(TAG, "card design diagnostics ${if (on) "on" else "off"}") }
+          if (on) {
+            currentChoice?.let { log("design_choice", it) }
+            namedDesignChanges(emptyMap(), NamedDesigns.misses.value).forEach { (name, params) ->
+              log(name, params)
+            }
+          }
         }
     }
     scope.launch {
       choice.map(::choiceSummary).distinctUntilChanged().collect { summary ->
         server = summary.getValue("server") as String
         signedIn = summary["signed_in"] == 1L
+        currentChoice = summary
         log("design_choice", summary)
       }
     }

@@ -10,7 +10,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+// Robolectric because NamedDesigns.record writes to android.util.Log.
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class DesignDiagnosticsTest {
   private fun choice(serverUrl: String, token: String = "", homeAssistant: String = "") =
     CardDesignChoice(
@@ -103,6 +109,35 @@ class DesignDiagnosticsTest {
       enabled.value = true
       DesignDiagnostics.fallback("user:on", "tile")
       DesignDiagnostics.fallback("user:on", "tile")
-      assertEquals(listOf("design_fallback"), sent, "once per design, card type and server")
+      assertEquals(
+        listOf("design_choice", "design_fallback"),
+        sent,
+        "the choice as it stands on enable; a fallback once per design, card type and server",
+      )
+    }
+
+  @Test
+  fun turningOnSendsTheStateAsItStands() =
+    runTest(UnconfinedTestDispatcher()) {
+      val sent = mutableListOf<String>()
+      val enabled = MutableStateFlow<Boolean?>(false)
+      NamedDesigns.record(
+        "user:seen-while-off",
+        "x isn't in this Home Assistant's Card Designs add-on",
+      )
+      try {
+        DesignDiagnostics.install(
+          scope = backgroundScope,
+          enabled = enabled,
+          debugBuild = false,
+          choice = flowOf(choice("https://ha.coo.ee/designs/v1")),
+          send = { name, _ -> sent += name },
+        )
+        assertTrue(sent.isEmpty())
+        enabled.value = true
+        assertEquals(listOf("design_choice", "design_named_miss"), sent)
+      } finally {
+        NamedDesigns.record("user:seen-while-off", null)
+      }
     }
 }
