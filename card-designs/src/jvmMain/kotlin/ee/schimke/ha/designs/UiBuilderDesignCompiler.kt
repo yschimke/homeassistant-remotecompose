@@ -67,6 +67,7 @@ import ee.schimke.ha.rc.HaStateColor
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.HaType
 import ee.schimke.ha.rc.components.LocalGridCellWidthPx
+import ee.schimke.ha.rc.components.RemoteHaTheme
 import ee.schimke.ha.rc.components.RemoteHaToggleSwitch
 import ee.schimke.ha.rc.components.animateRemoteFloat
 import ee.schimke.ha.rc.components.currentRemoteHaTheme
@@ -731,22 +732,7 @@ class UiBuilderDesignCompiler(
       val obj = value as? JsonObject
       val name = (obj?.get("value") as? JsonPrimitive)?.contentOrNull ?: return null
       if (obj.string("type") != "colorToken") return hexColor(name)
-      val theme = currentRemoteHaTheme()
-      return when (name) {
-        NIGHT -> Color(if (dark) 0xFF000000.toInt() else 0x00000000).rc
-        ACCENT,
-        "placeholderAccent" -> theme.placeholderAccent
-        "cardBackground" -> theme.cardBackground
-        "dashboardBackground" -> theme.dashboardBackground
-        "sectionBackground" -> theme.sectionBackground
-        "primaryText" -> theme.primaryText
-        "secondaryText" -> theme.secondaryText
-        "linkText" -> theme.linkText
-        "divider" -> theme.divider
-        "placeholderBackground" -> theme.placeholderBackground
-        "unknownAccent" -> theme.unknownAccent
-        else -> null
-      }
+      return tokenColor(name, currentRemoteHaTheme(), dark)
     }
 
     private fun children(id: String): List<String> =
@@ -936,6 +922,29 @@ class UiBuilderDesignCompiler(
 
     /** The palette's hero colour (`placeholderAccent`). */
     const val ACCENT = "accent"
+
+    /**
+     * The colour [token] names in [theme]: a card theme role, [ACCENT] (`placeholderAccent`), or
+     * [NIGHT], black when [dark] and clear otherwise; null for a token not in [COLOR_TOKENS]. The
+     * Remote JSON export restates these as the catalog's `remoteJson.colors`
+     * (docs/REMOTE_JSON_RECIPES.md), which `UiBuilderDesignCompilerTest` holds to this.
+     */
+    internal fun tokenColor(token: String, theme: RemoteHaTheme, dark: Boolean): RemoteColor? =
+      when (token) {
+        NIGHT -> Color(if (dark) 0xFF000000.toInt() else 0x00000000).rc
+        ACCENT,
+        "placeholderAccent" -> theme.placeholderAccent
+        "cardBackground" -> theme.cardBackground
+        "dashboardBackground" -> theme.dashboardBackground
+        "sectionBackground" -> theme.sectionBackground
+        "primaryText" -> theme.primaryText
+        "secondaryText" -> theme.secondaryText
+        "linkText" -> theme.linkText
+        "divider" -> theme.divider
+        "placeholderBackground" -> theme.placeholderBackground
+        "unknownAccent" -> theme.unknownAccent
+        else -> null
+      }
 
     /** The colour tokens a design may name: the card theme's roles, [ACCENT] and [NIGHT]. */
     val COLOR_TOKENS =
