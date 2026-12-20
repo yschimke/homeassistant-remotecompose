@@ -63,6 +63,47 @@ The repaired ha-cards designs on ui.coo.ee place these too:
 | `ha-cards/thermometer` (`HaCardThermometer`, standard presentation) | `name`, `value`, `unit` (°C), `entityId` | A row of the 26 × 68 dp thermometer glyph, filled from the bulb by the reading's share of −10..40 °C (14..104 for a unit of exactly `°F`) in the comfort ramp's colour (blue below 10 °C, cyan to 18, green to 25, amber to 30, red above; the same stops in °F), and the value (24 sp, weight 600) over the name (13 sp). With `entityId` set they follow `<entityId>.numeric_state` and `<entityId>.state`. |
 | `ha-cards/remote-switch-button` | `checked` | remote-m3-catalog's recipe for `remote-m3/switch-button`, under this catalog's id (proven there). |
 
+### Theme colours
+
+A design's own colours, such as a `layout/box` background naming a `colorToken`, are lowered
+through the book's theme, `remoteJson.colors`: a token it does not declare is refused with its path
+(`the theme colour \`…\` is not one the catalog's Remote JSON theme declares`). It declares every
+token a design can name in this catalog, each as the named colour the app's player resolves and
+that colour's value in the catalog's default theme (Remote Material 3's default dark scheme, which
+`DefaultRemoteHaTheme` carries):
+
+- **The colour picker's theme roles** (UI Builder's `CANVAS_COLOR_TOKENS`, which it suggests for
+  every colour when a catalog lists none): each Remote Material 3 role as `WearM3.<role>`, the name
+  `RemoteMaterialTheme.colorScheme.<role>` writes, which the Remote Kotlin export reads and a Wear
+  widget host supplies. `background`, `surfaceContainerLow`, `surfaceContainer`,
+  `surfaceContainerHigh`, `primary`, `onPrimary`, `secondary`, `onSecondary`, `tertiary`,
+  `onTertiary`, `onSurface`, `onSurfaceVariant` and `outlineVariant` (and `outline`,
+  `primaryContainer`, `onPrimaryContainer` beside them); `transparent` is clear. `surface` and
+  `surfaceContainerHighest` have no Wear Material 3 role, so nothing on a device supplies them and
+  the Remote Kotlin export cannot write them either: they stay refused rather than drawn as a
+  colour of the book's own choosing.
+- **The card theme's roles** the app's design compiler draws (`UiBuilderDesignCompiler.COLOR_TOKENS`,
+  docs/architecture/app-card-studio.md): each as the `WearM3.<role>` `HaTheme.asNamedRemote` writes
+  it under, so a host that pushes those names re-themes both alike.
+
+| Token | Named colour | Default |
+| --- | --- | --- |
+| `accent`, `placeholderAccent` | `WearM3.primary` | `#FFE9DDFF` |
+| `cardBackground` | `WearM3.surfaceContainerHigh` | `#FF494453` |
+| `dashboardBackground` | `WearM3.background` | `#FF000000` |
+| `sectionBackground` | `WearM3.surfaceContainer` | `#FF332E3C` |
+| `primaryText` | `WearM3.onSurface` | `#FFF6EDFF` |
+| `secondaryText` | `WearM3.onSurfaceVariant` | `#FFCAC4D0` |
+| `linkText` | `WearM3.tertiary` | `#FFFFDCC2` |
+| `divider` | `WearM3.outlineVariant` | `#FF615D67` |
+| `placeholderBackground` | `WearM3.primaryContainer` | `#FF4D3D76` |
+| `unknownAccent` | `WearM3.secondary` | `#FFDEE0FF` |
+| `night` | `__rc_ha_night` (no host sets it) | `#FF000000` |
+
+`night` is no theme role: the app's compiler bakes it per published theme, black in a dark one and
+clear in a light one. The book declares the default (dark) theme's black under a name of its own,
+so a JSON export draws the night scrim in every theme.
+
 ## Evidence
 
 [`evidence/remote-json-recipes/`](evidence/remote-json-recipes/) holds the native documents and
@@ -96,8 +137,16 @@ them ([`renders/`](evidence/remote-json-recipes/renders/): native above, recipe 
 | Card surface; dashboard card holding a heading; a tile in a dashboard card and on a card surface; a button on a card surface; a card surface in a card surface; tile: plain, toggleable; gauge: plain, bound, no unit | 69 of 51,200 each, the card's corners |
 | Entity row: toggleable, on and off | 4 and 6 of 51,200, the switch track's anti-aliased edge one level off |
 | Thermometer: 21.5, 5 and 28 °C, bound by `entityId`; 45, 68 and 90 °F | 0 of 51,200 each |
+| Theme colours: a 64 × 48 dp `layout/box` filled with each card theme role (`accent`, `cardBackground`, … `unknownAccent`), against a box filled with the role as the components read it | 0 of 51,200 each, and the same named colour and default |
 
 The status chip's paddings and text style are also compared at density 2.
+
+The picker's Remote Material 3 roles are compared by name and default with
+[`native/theme-colors.rc`](evidence/remote-json-recipes/native/theme-colors.rc), Remote Material 3's
+default scheme captured under Robolectric with
+[`RemoteMaterialThemeCaptureTest.kt.txt`](evidence/remote-json-recipes/RemoteMaterialThemeCaptureTest.kt.txt).
+card-designs' `RemoteJsonThemeColoursTest` captures each of the compiler's tokens as it draws it
+with no theme provided and holds the book's name and value to it, `night` included.
 
 A real design (`sonos-era100-card.json`, the Sonos media card `eval-sonos-era100-opus55-v2`, in the
 test resources) is exported whole, compiled and played (`renders/sonos-era100-card.png`): its texts,
@@ -126,6 +175,12 @@ Each recipe lists its own gaps under `gaps`. In short:
 - **Theme roles.** The surface, border, track and ink are the named `WearM3.*` roles the components
   read, so a host that pushes them re-themes both alike; the unavailable look's derived colours
   (`onSurfaceVariant` at 30 %, `onSurface` at 50 %) are literals.
+- **A design's theme colours.** The builder writes a background's theme colour as the book's value,
+  a literal, where the app's compiler and the Remote Kotlin export write the named colour: the same
+  pixels in the default theme, but a host that pushes `WearM3.*` re-themes a recipe's own colours
+  and not those. A Wear widget carries link text as `WearM3.primary` and the unknown-state accent as
+  `WearM3.onSurfaceVariant` (`WearWidgetColors.asHaTheme`), where the catalog's components and this
+  book use `WearM3.tertiary` and `WearM3.secondary`.
 - **Not written:** the button's semantics (its role, the icon's content description), its control
   lock and launcher-widget numeric actions, and the bar meter's `attribute` (refused with its path).
 - **The status chip's accent** is a colour tween on `isOn` even for a literal, where the component

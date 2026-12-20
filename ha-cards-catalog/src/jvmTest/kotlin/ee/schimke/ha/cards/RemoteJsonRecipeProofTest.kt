@@ -14,24 +14,34 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import ee.schimke.composeai.rccreation.compose.capture.RemoteCreationDisplayInfo
 import ee.schimke.composeai.rccreation.compose.capture.captureCommonRemoteDocument
+import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
 import ee.schimke.composeai.rccreation.compose.layout.RemoteComposable
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
+import ee.schimke.composeai.rccreation.compose.modifier.background
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
 import ee.schimke.composeai.rccreation.compose.modifier.height
 import ee.schimke.composeai.rccreation.compose.modifier.size
+import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rcplayer.compose.RcComposePlayer
+import ee.schimke.composeai.rcplayer.protocol.RcBackgroundModifier
+import ee.schimke.composeai.rcplayer.protocol.RcColorConstant
 import ee.schimke.composeai.rcplayer.protocol.RcCoreText
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
+import ee.schimke.composeai.rcplayer.protocol.RcFloatWord
+import ee.schimke.composeai.rcplayer.protocol.RcNamedVariable
 import ee.schimke.composeai.rcplayer.protocol.RcWireLimits
 import ee.schimke.composeai.rcplayer.runtime.RcNamedValue
 import ee.schimke.composeai.remotecompose.json.RemoteComposeJson
+import ee.schimke.composeai.uibuilder.export.PropertyValueKinds
 import ee.schimke.composeai.uibuilder.export.RemoteDocumentJsonExporter
 import ee.schimke.composeai.uibuilder.export.RemoteJsonRecipeBook
 import ee.schimke.composeai.uibuilder.export.UiBuilderDocument
+import ee.schimke.ha.rc.components.currentRemoteHaTheme
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -40,9 +50,12 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Color
 import org.jetbrains.skia.EncodedImageFormat
@@ -1015,6 +1028,123 @@ class RemoteJsonRecipeProofTest {
         "presentation" to s("standard"),
       ),
     )
+  }
+
+  // ── Theme colours ─────────────────────────────────────────────────────────────────────────────
+
+  /** What `remoteJson.colors` declares [token] as: its named colour and `#AARRGGBB` value. */
+  private fun declaredColour(token: String): Pair<String, String>? =
+    recipes.colors[token]?.let { it.name to it.value }
+
+  /**
+   * Each background [document] draws, in order: the named colour it reads (domain dropped) and that
+   * colour's value, or null and the literal it writes.
+   */
+  private fun backgrounds(document: ByteArray): List<Pair<String?, String>> {
+    val operations = RcDocumentCodec.decode(document, RcWireLimits()).operations
+    val constants = operations.filterIsInstance<RcColorConstant>().associateBy { it.id }
+    val names =
+      operations
+        .filterIsInstance<RcNamedVariable>()
+        .filter { it.type == RcNamedVariable.COLOR_TYPE }
+        .associate { it.id to it.name.substringAfter(':') }
+    fun hex(argb: Int) = "#%08X".format(argb)
+    return operations.filterIsInstance<RcBackgroundModifier>().map { background ->
+      if (background.usesColorId)
+        names[background.colorId] to hex(constants.getValue(background.colorId).argb)
+      else {
+        fun channel(word: RcFloatWord) = (word.value * 255f).roundToInt()
+        null to
+          hex(
+            (channel(background.alpha) shl 24) or
+              (channel(background.red) shl 16) or
+              (channel(background.green) shl 8) or
+              channel(background.blue),
+          )
+      }
+    }
+  }
+
+  /**
+   * The colour picker's theme roles (`PropertyValueKinds.CANVAS_COLOR_TOKENS`, the list UI
+   * Builder's editor suggests for every colour) as Remote Material 3 writes them: the named
+   * `WearM3.<role>` colour of its default scheme, read from `native/theme-colors.rc`, captured by
+   * [`RemoteMaterialThemeCaptureTest.kt.txt`](docs/evidence/remote-json-recipes/). The Remote
+   * Kotlin export writes `RemoteMaterialTheme.colorScheme.<role>`, so a Wear host re-themes both
+   * alike.
+   */
+  @Test
+  fun `every theme role the colour picker offers is the named colour Remote Material 3 writes`() {
+    val native =
+      backgrounds(File(evidence, "native/theme-colors.rc").readBytes()).associate {
+        requireNotNull(it.first) to it.second
+      }
+    assertEquals(16, native.size, "the capture's roles: $native")
+    for (token in PropertyValueKinds.CANVAS_COLOR_TOKENS) {
+      val name = "WearM3.$token"
+      when {
+        token == "transparent" ->
+          assertEquals("#00000000", declaredColour(token)?.second, "transparent")
+        name in native -> assertEquals(name to native.getValue(name), declaredColour(token), token)
+        // Wear Material 3 has no such role (`surface`, `surfaceContainerHighest`), so no host
+        // supplies one: the Remote Kotlin export can't write it either, and the JSON export refuses
+        // it with its path rather than draw a colour of its own.
+        else -> assertEquals(null, declaredColour(token), "$token has no Remote Material 3 role")
+      }
+    }
+    // And every role declared under its Remote Material 3 name, picker or not, carries its default.
+    for ((token, colour) in recipes.colors) {
+      if (colour.name.startsWith("WearM3."))
+        assertEquals(native[colour.name], colour.value, "$token (${colour.name})")
+    }
+  }
+
+  /**
+   * The card theme's roles, which the app's design compiler draws a `colorToken` of the same name
+   * as (`accent` is `placeholderAccent`; `night`, which it bakes per theme, is proved there:
+   * card-designs' RemoteJsonThemeColoursTest): a box filled with each, as the catalog's components
+   * read it in its default theme, against the JSON export of a `layout/box` whose background names
+   * it.
+   */
+  @Test
+  fun `every card theme role a design names draws what the catalog's components draw`() {
+    val roles: Map<String, @Composable () -> RemoteColor> =
+      mapOf(
+        "accent" to { currentRemoteHaTheme().placeholderAccent },
+        "placeholderAccent" to { currentRemoteHaTheme().placeholderAccent },
+        "cardBackground" to { currentRemoteHaTheme().cardBackground },
+        "dashboardBackground" to { currentRemoteHaTheme().dashboardBackground },
+        "sectionBackground" to { currentRemoteHaTheme().sectionBackground },
+        "primaryText" to { currentRemoteHaTheme().primaryText },
+        "secondaryText" to { currentRemoteHaTheme().secondaryText },
+        "linkText" to { currentRemoteHaTheme().linkText },
+        "divider" to { currentRemoteHaTheme().divider },
+        "placeholderBackground" to { currentRemoteHaTheme().placeholderBackground },
+        "unknownAccent" to { currentRemoteHaTheme().unknownAccent },
+      )
+    for ((token, role) in roles) {
+      val native = capture { RemoteBox(RemoteModifier.size(64.rdp, 48.rdp).background(role())) }
+      val recipe =
+        compile(
+          componentFixture(
+            "layout/box",
+            modifiers =
+              listOf(
+                sized("size", "widthDp" to 64, "heightDp" to 48),
+                buildJsonObject {
+                  put("type", "background")
+                  putJsonObject("color") {
+                    put("type", "colorToken")
+                    put("value", token)
+                  }
+                },
+              ),
+          ),
+        )
+      val drawn = backgrounds(native).single()
+      assertEquals(drawn.first?.let { it to drawn.second }, declaredColour(token), token)
+      assertSamePixels("theme-$token", native, recipe)
+    }
   }
 
   @Test

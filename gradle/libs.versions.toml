@@ -91,8 +91,9 @@ compose-preview-daemon = "3.30.7"
 # directives (numbers, colours, entity-derived state names, host actions, slot-context switches,
 # seeded states, unwrapping) and the `draw/*` canvas lowering the ha-cards Remote JSON recipe proof
 # (ha-cards-catalog's jvmTest) exports with; it pins contracts 3.49.1, whose `statusSemantics`
-# carries `remoteJson`.
-compose-ui-builder = "3.173.0"
+# carries `remoteJson`. 3.181.0 (what preview.coo.ee runs) lowers a background's theme colour
+# through the book's `remoteJson.colors`, which the theme-colour proofs export with.
+compose-ui-builder = "3.181.0"
 tapmoc = "0.5.0"
 
 # Image loading (BitmapLoader / RemoteCompose named-bitmap resolution)

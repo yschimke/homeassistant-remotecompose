@@ -204,6 +204,18 @@ tasks.register<JavaExec>("checkCardDesignParity") {
 
 dependencies { robolectricSdk(libs.robolectric.sdk35) }
 
+// RemoteJsonThemeColoursTest reads the ha-cards catalog's policy from disk: declared, so a change
+// to it re-runs the test rather than reusing a cached result.
+tasks
+  .withType<Test>()
+  .matching { it.name == "jvmTest" }
+  .configureEach {
+    inputs
+      .file(rootProject.file("ha-cards-catalog/ui-builder.policy.json"))
+      .withPropertyName("haCardsPolicy")
+  }
+
 // CI runs `./gradlew test` across modules; a multiplatform module has no `test` of its own, so
-// without this the library's tests (and its generation) would silently stop running there.
-tasks.register("test") { dependsOn("testAndroidHostTest") }
+// without this the library's tests (and its generation) would silently stop running there: the
+// Android host tests and the JVM ones (UiBuilderDesignCompilerTest, RemoteJsonThemeColoursTest).
+tasks.register("test") { dependsOn("testAndroidHostTest", "jvmTest") }

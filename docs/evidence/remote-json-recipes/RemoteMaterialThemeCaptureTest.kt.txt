@@ -1,0 +1,71 @@
+// How native/theme-colors.rc was captured: run as a test in :card-designs' androidHostTest
+// (Robolectric, SDK 35, mdpi), which links Remote Material 3 through :ha-cards-catalog, on
+// remote-material3 1.0.0-alpha18 and the Compose BOM 2026.12.01's androidx.compose.remote. One box
+// per Remote Material 3 colour role the ha-cards Remote JSON theme declares, filled with
+// RemoteMaterialTheme's default scheme, as the Remote Kotlin export writes a theme role
+// (`RemoteMaterialTheme.colorScheme.<role>`). RemoteJsonRecipeProofTest reads each box's named
+// colour and default from it. Kept as text, not compiled, so the capture is the committed evidence
+// and not retaken on every build.
+@file:Suppress("RestrictedApi")
+
+package ee.schimke.ha.designs
+
+import androidx.compose.remote.creation.compose.capture.captureSingleRemoteDocument
+import androidx.compose.remote.creation.compose.capture.toRemoteProfile
+import androidx.compose.remote.creation.compose.layout.RemoteBox
+import androidx.compose.remote.creation.compose.modifier.RemoteModifier
+import androidx.compose.remote.creation.compose.modifier.background
+import androidx.compose.remote.creation.compose.modifier.size
+import androidx.compose.remote.creation.compose.state.rdp
+import androidx.compose.remote.creation.profile.RcPlatformProfiles
+import androidx.wear.compose.remote.material3.RemoteMaterialTheme
+import java.io.File
+import kotlin.test.Test
+import kotlinx.coroutines.runBlocking
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w320dp-h160dp-mdpi")
+class RemoteMaterialThemeCaptureTest {
+  @Test
+  fun capture() {
+    val bytes = runBlocking {
+      captureSingleRemoteDocument(
+          context = RuntimeEnvironment.getApplication(),
+          profile = RcPlatformProfiles.ANDROIDX.toRemoteProfile(),
+        ) {
+          RemoteMaterialTheme {
+            val scheme = RemoteMaterialTheme.colorScheme
+            RemoteBox {
+              listOf(
+                  scheme.background,
+                  scheme.surfaceContainerLow,
+                  scheme.surfaceContainer,
+                  scheme.surfaceContainerHigh,
+                  scheme.primary,
+                  scheme.onPrimary,
+                  scheme.primaryContainer,
+                  scheme.onPrimaryContainer,
+                  scheme.secondary,
+                  scheme.onSecondary,
+                  scheme.tertiary,
+                  scheme.onTertiary,
+                  scheme.onSurface,
+                  scheme.onSurfaceVariant,
+                  scheme.outline,
+                  scheme.outlineVariant,
+                )
+                .forEach { RemoteBox(RemoteModifier.size(4.rdp).background(it)) }
+            }
+          }
+        }
+        .bytes
+    }
+    val out = File("build/remote-material-theme-captures")
+    out.mkdirs()
+    File(out, "theme-colors.rc").writeBytes(bytes)
+  }
+}

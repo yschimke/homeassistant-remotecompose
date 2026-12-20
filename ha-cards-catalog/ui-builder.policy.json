@@ -3625,7 +3625,7 @@
     "label": "Home Assistant",
     "order": 0
   },
-  "$comment_remoteJson": "Remote JSON recipes: how the UI builder's JSON export lane (export.rc on the hosted server, which ha.coo.ee calls) writes this catalog's components, whose libraries it cannot run. compose-ai-tools (>= 2.112.0) publishes this block as ui-builder.json's statusSemantics.remoteJson. A component, property, slot or event without a recipe is refused with its path. Evidence, proof and known gaps: docs/REMOTE_JSON_RECIPES.md.",
+  "$comment_remoteJson": "Remote JSON recipes: how the UI builder's JSON export lane (export.rc on the hosted server, which ha.coo.ee calls) writes this catalog's components, whose libraries it cannot run. compose-ai-tools (>= 2.112.0) publishes this block as ui-builder.json's statusSemantics.remoteJson. A component, property, slot or event without a recipe is refused with its path. Evidence, proof and known gaps: docs/REMOTE_JSON_RECIPES.md. `colors` is the theme a design's own colours lower through: every token a design can name here (the builder's colour-picker roles that Remote Material 3 has, and the card theme's roles the app's design compiler draws, `accent` and `night` among them), each as the named colour the app's player resolves and its default in the catalog's default theme; `surface` and `surfaceContainerHighest` have no Wear Material 3 role and stay refused.",
   "remoteJson": {
     "schema": "compose-ui-builder-remote-json-recipes/v1",
     "library": "ha-cards-catalog: HaCardComponents.kt on rc-players' creation API; androidx.wear.compose.remote:remote-material3 1.0.0-alpha17 on androidx.compose.remote 1.0.0-alpha25",
@@ -3706,6 +3706,82 @@
       "transparent": {
         "name": "__rc_transparent",
         "value": "#00000000"
+      },
+      "background": {
+        "name": "WearM3.background",
+        "value": "#FF000000"
+      },
+      "surfaceContainerLow": {
+        "name": "WearM3.surfaceContainerLow",
+        "value": "#FF272430"
+      },
+      "onPrimary": {
+        "name": "WearM3.onPrimary",
+        "value": "#FF210F48"
+      },
+      "secondary": {
+        "name": "WearM3.secondary",
+        "value": "#FFDEE0FF"
+      },
+      "onSecondary": {
+        "name": "WearM3.onSecondary",
+        "value": "#FF0C1649"
+      },
+      "tertiary": {
+        "name": "WearM3.tertiary",
+        "value": "#FFFFDCC2"
+      },
+      "onTertiary": {
+        "name": "WearM3.onTertiary",
+        "value": "#FF2E1500"
+      },
+      "accent": {
+        "name": "WearM3.primary",
+        "value": "#FFE9DDFF"
+      },
+      "placeholderAccent": {
+        "name": "WearM3.primary",
+        "value": "#FFE9DDFF"
+      },
+      "cardBackground": {
+        "name": "WearM3.surfaceContainerHigh",
+        "value": "#FF494453"
+      },
+      "dashboardBackground": {
+        "name": "WearM3.background",
+        "value": "#FF000000"
+      },
+      "sectionBackground": {
+        "name": "WearM3.surfaceContainer",
+        "value": "#FF332E3C"
+      },
+      "primaryText": {
+        "name": "WearM3.onSurface",
+        "value": "#FFF6EDFF"
+      },
+      "secondaryText": {
+        "name": "WearM3.onSurfaceVariant",
+        "value": "#FFCAC4D0"
+      },
+      "linkText": {
+        "name": "WearM3.tertiary",
+        "value": "#FFFFDCC2"
+      },
+      "divider": {
+        "name": "WearM3.outlineVariant",
+        "value": "#FF615D67"
+      },
+      "placeholderBackground": {
+        "name": "WearM3.primaryContainer",
+        "value": "#FF4D3D76"
+      },
+      "unknownAccent": {
+        "name": "WearM3.secondary",
+        "value": "#FFDEE0FF"
+      },
+      "night": {
+        "name": "__rc_ha_night",
+        "value": "#FF000000"
       }
     },
     "recipes": {
