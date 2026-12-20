@@ -1,3 +1,4 @@
+<<< intentional gradle file corruption to trigger early build failure >>>
 pluginManagement {
   // Convention plugins (e.g. `harc.base-conventions`) live in this included
   // build. The shared ktfmt + dependency-hygiene setup that used to sit in a
