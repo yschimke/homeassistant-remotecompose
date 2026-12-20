@@ -130,9 +130,23 @@ internal fun EntityPictureCard(
         Text(name, style = MaterialTheme.typography.titleSmall)
       Box(Modifier.fillMaxWidth().aspectRatio(4f / 3f), contentAlignment = Alignment.Center) {
         val bitmap = image
-        if (bitmap != null)
+        if (bitmap != null) {
           Image(bitmap, name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-        else
+          // The newest frame didn't come: the one shown is older, and says so.
+          if (failed)
+            Surface(
+              Modifier.align(Alignment.BottomStart).padding(8.dp),
+              shape = MaterialTheme.shapes.small,
+              color = MaterialTheme.colorScheme.errorContainer,
+            ) {
+              Text(
+                "Couldn't refresh · showing an earlier picture",
+                Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+              )
+            }
+        } else
           Text(
             if (key == null || failed) "Preview unavailable" else "Loading preview…",
             style = MaterialTheme.typography.bodyMedium,

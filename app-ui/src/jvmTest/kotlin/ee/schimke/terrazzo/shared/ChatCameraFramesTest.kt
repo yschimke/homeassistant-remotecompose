@@ -79,5 +79,18 @@ class ChatCameraFramesTest {
       assertNotEquals(snapshot, shown)
       onNodeWithText("Loading preview…").assertDoesNotExist()
       onNodeWithText("yard", substring = true, ignoreCase = true).assertExists()
+      onNodeWithText("Couldn't refresh", substring = true).assertDoesNotExist()
+
+      // That frame fails: the earlier one stays, marked as earlier rather than passed off as new.
+      frame(entityPictureKey(shown.states["camera.yard"])!!.path)
+        .completeExceptionally(IllegalStateException("502"))
+      waitForIdle()
+      onNodeWithText("Couldn't refresh", substring = true).assertExists()
+
+      // The next one comes: the mark goes.
+      shown = withCameraFrame(snapshot, setOf("camera.yard"), 2)
+      frame(entityPictureKey(shown.states["camera.yard"])!!.path).complete(ImageBitmap(4, 3))
+      waitForIdle()
+      onNodeWithText("Couldn't refresh", substring = true).assertDoesNotExist()
     }
 }
