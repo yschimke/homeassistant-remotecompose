@@ -47,6 +47,14 @@
     <uses-permission android:name="android.permission.SCENE_UNDERSTANDING_COARSE" />
     <uses-permission android:name="android.permission.HEAD_TRACKING" />
 
+    <!-- The dashboard chat's "Continue in Claude" checks the Claude app handles its link. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="claude" />
+        </intent>
+    </queries>
+
     <application
         android:name=".TerrazzoApplication"
         android:appComponentFactory="dev.zacsweers.metrox.android.MetroAppComponentFactory"
