@@ -66,6 +66,43 @@ object NamedDesigns {
     cards.forEach { visit(it.raw) }
   }
 
+  private const val LIBRARY_PREFS = "terrazzo.namedDesigns"
+  private const val LIBRARY_KEY = "library"
+  private val _library = MutableStateFlow<Set<String>?>(null)
+
+  /**
+   * The library designs (`library:<type>`) dashboards have named on this device, which
+   * [CardDesignChoice.designIds] keeps whole for by-design resolution like a card switched to one.
+   * Kept across starts, so a later start's first read already has them; it only grows.
+   */
+  fun libraryIds(context: Context): StateFlow<Set<String>> {
+    if (_library.value == null) {
+      val stored =
+        context.applicationContext
+          .getSharedPreferences(LIBRARY_PREFS, Context.MODE_PRIVATE)
+          .getStringSet(LIBRARY_KEY, emptySet())
+          .orEmpty()
+      _library.compareAndSet(null, stored.toSet())
+    }
+    @Suppress("UNCHECKED_CAST")
+    return _library as StateFlow<Set<String>>
+  }
+
+  /** Adds the library designs among [named] to [libraryIds], writing only when it grows. */
+  internal fun keepLibrary(context: Context, named: Set<String>) {
+    val library = named.filter(Skins::isLibrary)
+    if (library.isEmpty()) return
+    val current = libraryIds(context).value
+    if (current.containsAll(library)) return
+    val next = current + library
+    _library.value = next
+    context.applicationContext
+      .getSharedPreferences(LIBRARY_PREFS, Context.MODE_PRIVATE)
+      .edit()
+      .putStringSet(LIBRARY_KEY, next)
+      .apply()
+  }
+
   private val _misses = MutableStateFlow<Map<String, String>>(emptyMap())
 
   /** Why each named design that couldn't be installed isn't drawn, by design id. */
@@ -90,6 +127,9 @@ object NamedDesigns {
     named: Set<String>,
     installed: () -> Set<String>,
   ) {
+    // A library design comes with every sync, so nothing installs, but the sync and the cache read
+    // only keep a library design whole when it is asked for by id: keep the ones dashboards name.
+    keepLibrary(context, named)
     if (named.none { !Skins.isInstalled(it, installed()) }) return
     val choice = CardDesignSync.choice(context, prefs).first()
     installMissing(

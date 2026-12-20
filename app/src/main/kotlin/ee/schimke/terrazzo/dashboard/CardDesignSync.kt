@@ -87,6 +87,9 @@ object CardDesignSync {
       .combine(context.terrazzoGraph().cardStyleStore.installed) { choice, styles ->
         choice.copy(cardStyles = styles)
       }
+      .combine(NamedDesigns.libraryIds(context)) { choice, library ->
+        choice.copy(namedLibrary = library)
+      }
 
   /** Serializes refreshes across worker instances (WorkManager runs workers in-process). */
   internal val refreshLock = Mutex()

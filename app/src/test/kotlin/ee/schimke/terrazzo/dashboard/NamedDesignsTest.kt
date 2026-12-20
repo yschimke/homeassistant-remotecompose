@@ -198,4 +198,40 @@ class NamedDesignsTest {
     assertEquals(3, tried.size)
     assertTrue("one" !in NamedDesigns.attemptScope(hosted))
   }
+
+  @Test
+  fun aNamedLibraryDesignIsKeptWholeWithoutInstalling() {
+    val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+    val tile =
+      CardConfig(
+        "custom:remote-compose-card",
+        Json.parseToJsonElement(
+            """
+            |{"type":"custom:remote-compose-card","design_id":"library:tile",
+            |"card":{"type":"tile","entity":"light.porch"}}
+            """
+              .trimMargin(),
+          )
+          .jsonObject,
+      )
+    val named = NamedDesigns.namedIn(listOf(tile, card))
+    NamedDesigns.keepLibrary(context, named)
+    // Only the library id: a `user:` id is installed as a skin, not kept here.
+    assertEquals(setOf("library:tile"), NamedDesigns.libraryIds(context).value)
+    assertEquals(
+      setOf("library:tile"),
+      context
+        .getSharedPreferences("terrazzo.namedDesigns", android.content.Context.MODE_PRIVATE)
+        .getStringSet("library", null),
+    )
+    val choice =
+      CardDesignChoice(
+        "https://ha.coo.ee/designs/v1",
+        ThemeStyle.Material3,
+        HaUberTheme.Classic,
+        namedLibrary = NamedDesigns.libraryIds(context).value,
+      )
+    assertEquals(setOf("library:tile"), choice.designIds)
+    assertTrue(choice.queries.any { it.designId == "library:tile" })
+  }
 }
