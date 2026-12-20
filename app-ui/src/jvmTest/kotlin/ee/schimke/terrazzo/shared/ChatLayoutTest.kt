@@ -3,9 +3,12 @@ package ee.schimke.terrazzo.shared
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
@@ -117,6 +120,40 @@ class ChatLayoutTest {
       assertEquals("The hall is on.", state.lines.last().text)
       onNodeWithText("Ask Ollama").performClick()
       onNodeWithText("The hall is on.").assertExists()
+    }
+
+  @Test
+  fun aTurnedPhoneKeepsTheChatOpenAndTheWordsTyped() =
+    @Suppress("DEPRECATION")
+    runDesktopComposeUiTest(width = 400, height = 800) {
+      // StateRestorationTester isn't on desktop: the activity's saved state, by hand.
+      var registry by mutableStateOf(SaveableStateRegistry(null) { true })
+      var alive by mutableStateOf(true)
+      lateinit var state: DashboardChatState
+      setContent {
+        CompositionLocalProvider(LocalSaveableStateRegistry provides registry) {
+          if (alive) {
+            state =
+              rememberDashboardChat("connection", "home") { _, _, _, _, _, _ ->
+                DashboardChatReply("ok")
+              }
+          }
+        }
+      }
+      state.open = true
+      state.typed = "Turn on the"
+      waitForIdle()
+      val before = state
+      // The activity is recreated: the state is new, its open flag and composer text restored.
+      val saved = registry.performSave()
+      alive = false
+      waitForIdle()
+      registry = SaveableStateRegistry(saved) { true }
+      alive = true
+      waitForIdle()
+      assertTrue(state !== before, "a fresh state after recreation")
+      assertTrue(state.open)
+      assertEquals("Turn on the", state.typed)
     }
 
   @Test

@@ -40,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -47,6 +48,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,6 +105,8 @@ data class ChatScreen(val viewTitle: String? = null, val entityIds: List<String>
  */
 @Stable
 class DashboardChatState(
+  openState: MutableState<Boolean> = mutableStateOf(false),
+  typedState: MutableState<String> = mutableStateOf(""),
   private val ask:
     suspend (
       text: String,
@@ -156,11 +160,14 @@ class DashboardChatState(
   /** Why Home Assistant refused the last thing done with a draft card, by draft id. */
   val draftProblems = mutableStateMapOf<String, String>()
 
-  /** Whether the chat is open, rather than its "Ask" button. */
-  var open by mutableStateOf(false)
+  /**
+   * Whether the chat is open, rather than its "Ask" button. [rememberDashboardChat] keeps it, and
+   * [typed], across an activity's recreation (a phone turned).
+   */
+  var open by openState
 
   /** What the person has typed and not sent: kept while the chat moves, docked or floating. */
-  var typed by mutableStateOf("")
+  var typed by typedState
 
   /** A draft card's Apply, Discard or Undo is under way. */
   var acting by mutableStateOf(false)
@@ -993,10 +1000,18 @@ fun rememberDashboardChat(
 ): DashboardChatState {
   // Outlives the panel, which leaves composition when the chat closes, docks or floats.
   val scope = rememberCoroutineScope()
+  // Saved, so a phone turned mid-sentence comes back with the chat open and the words kept.
+  val open = rememberSaveable(urlPath) { mutableStateOf(false) }
+  val typed = rememberSaveable(urlPath) { mutableStateOf("") }
   return remember(key, urlPath) {
-    DashboardChatState { text, view, entityIds, conversationId, sessionId ->
-      ask(text, urlPath, view, entityIds, conversationId, sessionId)
-    }
+    DashboardChatState(openState = open, typedState = typed) {
+        text,
+        view,
+        entityIds,
+        conversationId,
+        sessionId ->
+        ask(text, urlPath, view, entityIds, conversationId, sessionId)
+      }
       .also {
         it.urlPath = urlPath
         it.scope = scope
