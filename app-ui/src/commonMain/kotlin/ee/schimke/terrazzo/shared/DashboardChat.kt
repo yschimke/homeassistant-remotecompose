@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -20,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,7 +31,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -178,7 +179,7 @@ fun chatResumeFor(open: List<AgentEditSession>): ChatResume? {
 /**
  * [chatResumeFor] the open sessions on [urlPath], kept live: asked again every [pollMillis] while
  * on screen, so the button follows a session opening, drafting or closing on any device. Null while
- * [edits] is, and while Home Assistant can't be asked.
+ * [edits] is, before the first answer for this [urlPath], and while Home Assistant can't be asked.
  */
 @Composable
 fun rememberChatResume(
@@ -186,22 +187,24 @@ fun rememberChatResume(
   urlPath: String?,
   pollMillis: Long = CHAT_RESUME_POLL_MILLIS,
 ): ChatResume? {
-  val resume by
-    produceState<ChatResume?>(null, edits, urlPath) {
-      if (edits == null) return@produceState
-      while (true) {
-        value =
-          try {
-            chatResumeFor(edits.open(urlPath))
-          } catch (e: CancellationException) {
-            throw e
-          } catch (_: Exception) {
-            // No connection or an older integration: keep what was last known.
-            value
-          }
-        delay(pollMillis)
-      }
+  // Keyed by the dashboard, so a switch starts from "Ask" in the same frame rather than offering
+  // the last dashboard's session until the first answer.
+  var resume by remember(edits, urlPath) { mutableStateOf<ChatResume?>(null) }
+  LaunchedEffect(edits, urlPath) {
+    if (edits == null) return@LaunchedEffect
+    while (true) {
+      resume =
+        try {
+          chatResumeFor(edits.open(urlPath))
+        } catch (e: CancellationException) {
+          throw e
+        } catch (_: Exception) {
+          // No connection or an older integration: nothing known to pick back up, so "Ask".
+          null
+        }
+      delay(pollMillis)
     }
+  }
   return resume
 }
 
@@ -217,7 +220,8 @@ internal const val CHAT_RESUME_POLL_MILLIS = 10_000L
  * dashboard's open and recent edit sessions, to pick one back up.
  *
  * While [resume] names a session that needs the person ([rememberChatResume]), the button says so
- * ("Resume", "Review draft") and [onResume] opens that session instead of a fresh chat.
+ * ("Resume", "Review draft") and [onResume] opens that session; a small "New chat" button beside it
+ * still opens a fresh chat, with Earlier chats.
  */
 @Composable
 fun DashboardChat(
@@ -235,8 +239,17 @@ fun DashboardChat(
   val scope = rememberCoroutineScope()
   if (!open) {
     if (resume != null)
-      ExtendedFloatingActionButton(onClick = { onResume(resume) }, modifier = modifier) {
-        Text(resume.label)
+      // The session that needs the person leads; a fresh chat (and with it Earlier chats) stays
+      // one tap away beside it.
+      Row(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        SmallFloatingActionButton(onClick = { open = true }) {
+          Icon(Icons.Filled.Add, contentDescription = "New chat with ${agent.displayName}")
+        }
+        ExtendedFloatingActionButton(onClick = { onResume(resume) }) { Text(resume.label) }
       }
     else
       ExtendedFloatingActionButton(onClick = { open = true }, modifier = modifier) {

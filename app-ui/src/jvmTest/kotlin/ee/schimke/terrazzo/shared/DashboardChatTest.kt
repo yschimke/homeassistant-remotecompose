@@ -1,5 +1,8 @@
 package ee.schimke.terrazzo.shared
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
 import ee.schimke.ha.client.dashboard.AgentEditSession
 import ee.schimke.ha.client.dashboard.AgentEdits
@@ -202,11 +205,15 @@ class DashboardChatTest {
   /** The dashboard's open sessions, as Home Assistant holds them now. */
   private class Sessions : AgentEdits {
     var open = listOf<AgentEditSession>()
+    var failing = false
 
     override suspend fun start(urlPath: String?, request: String, scope: EditScope?) =
       error("unused")
 
-    override suspend fun open(urlPath: String?) = open.filter { it.urlPath == urlPath }
+    override suspend fun open(urlPath: String?): List<AgentEditSession> {
+      if (failing) error("offline")
+      return open.filter { it.urlPath == urlPath }
+    }
 
     override suspend fun get(sessionId: String) = open.first { it.id == sessionId }
 
@@ -256,6 +263,63 @@ class DashboardChatTest {
 
     // Applied or discarded elsewhere: back to asking afresh.
     edits.open = emptyList()
+    waitUntil(timeoutMillis = 5_000) {
+      onAllNodesWithText("Ask Ollama").fetchSemanticsNodes().isNotEmpty()
+    }
+  }
+
+  @Test
+  fun besideResumeANewChatAndEarlierChatsStayReachable() = runComposeUiTest {
+    var sessionsOpened = false
+    setContent {
+      DashboardChat(
+        agent,
+        DashboardChatState { _, _, _, _, _ -> error("unused") },
+        screen = { ChatScreen() },
+        onDraft = {},
+        onOpenSessions = { sessionsOpened = true },
+        resume = ChatResume.Resume("s1"),
+      )
+    }
+    onNodeWithText("Resume").assertExists()
+    onNodeWithContentDescription("New chat with Ollama").performClick()
+    onNodeWithText("Message").assertExists()
+    onNodeWithText("Earlier chats").performClick()
+    assertTrue(sessionsOpened)
+  }
+
+  @Test
+  fun switchingDashboardOrLosingHomeAssistantFallsBackToAsk() = runComposeUiTest {
+    val edits = Sessions()
+    edits.open = listOf(session("s1", agentListening = true))
+    var urlPath by mutableStateOf<String?>("security")
+    setContent {
+      DashboardChat(
+        agent,
+        DashboardChatState { _, _, _, _, _ -> error("unused") },
+        screen = { ChatScreen() },
+        onDraft = {},
+        resume = rememberChatResume(edits, urlPath, pollMillis = 50),
+      )
+    }
+    waitUntil(timeoutMillis = 5_000) {
+      onAllNodesWithText("Resume").fetchSemanticsNodes().isNotEmpty()
+    }
+    // Another dashboard, with no sessions: its button asks afresh at once.
+    edits.failing = true
+    urlPath = "garage"
+    waitForIdle()
+    onNodeWithText("Resume").assertDoesNotExist()
+    onNodeWithText("Ask Ollama").assertExists()
+    // Back on the first while Home Assistant can't be asked: nothing stale is offered.
+    urlPath = "security"
+    waitForIdle()
+    onNodeWithText("Ask Ollama").assertExists()
+    edits.failing = false
+    waitUntil(timeoutMillis = 5_000) {
+      onAllNodesWithText("Resume").fetchSemanticsNodes().isNotEmpty()
+    }
+    edits.failing = true
     waitUntil(timeoutMillis = 5_000) {
       onAllNodesWithText("Ask Ollama").fetchSemanticsNodes().isNotEmpty()
     }
