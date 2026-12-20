@@ -132,3 +132,38 @@ test('a signed-in user can select and clear a card design', async () => {
   assert.equal(clear.success, true);
   assert.equal(clear.result.cards[card], undefined);
 });
+
+test('the linked design account: HA-auth only, unlinked until an admin links a real token', async () => {
+  const tokens = await signIn('panel', 'fixture-only-password', 'Test panel user');
+  const auth = {Authorization: `Bearer ${tokens.access_token}`};
+  const account = `${base}/api/terrazzo/account-designs`;
+
+  for (const path of ['status', 'manifest.json', `blobs/${'a'.repeat(64)}.rc`]) {
+    assert.equal((await fetch(`${account}/${path}`)).status, 401, `${path} needs Home Assistant`);
+  }
+  const status = await command(tokens.access_token, {type: 'terrazzo/design_account'});
+  assert.equal(status.success, true);
+  assert.equal(status.result.linked, false);
+  assert.equal(status.result.server, 'https://ha.coo.ee');
+
+  const manifest = await fetch(`${account}/manifest.json`, {headers: auth});
+  assert.equal(manifest.status, 409);
+  assert.equal((await manifest.json()).code, 'not_linked');
+  // Only the protocol's own paths: nothing is forwarded as asked.
+  for (const path of ['api/my/designs', 'designs/v1/manifest.json', 'blobs/manifest.json',
+    `blobs/${'A'.repeat(64)}.rc`, 'https://example.com/']) {
+    assert.equal((await fetch(`${account}/${path}`, {headers: auth})).status, 404, path);
+  }
+
+  const malformed = await command(tokens.access_token,
+    {type: 'terrazzo/design_account/link', token: 'not a token'});
+  assert.equal(malformed.success, false);
+  assert.equal(malformed.error.code, 'invalid_format');
+  // Well-formed but unsigned: the design server refuses it (or can't be reached), so it isn't kept.
+  const forged = Buffer.from('device|someone|99999999999999').toString('base64url') + '.forged';
+  const refused = await command(tokens.access_token,
+    {type: 'terrazzo/design_account/link', token: forged});
+  assert.equal(refused.success, false);
+  assert.ok(['unauthorized', 'unavailable'].includes(refused.error.code), refused.error.code);
+  assert.equal((await command(tokens.access_token, {type: 'terrazzo/design_account'})).result.linked, false);
+});

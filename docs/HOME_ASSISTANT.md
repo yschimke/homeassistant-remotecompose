@@ -420,6 +420,30 @@ and the app then fetches the message from this integration with its own login. W
 integration the app gets notifications only while it is connected. See
 [notifications.md](architecture/notifications.md).
 
+## Private designs from ha.coo.ee on every device
+
+A design you publish from UI Builder to your ha.coo.ee account (`design_id: user:…` on a
+`custom:remote-compose-card`) is private to that account. You don't have to sign in on every
+device to see it. Once the Terrazzo app on your phone is signed in to card designs (Settings →
+Card designs), it gives its device token to this Home Assistant the next time it connects
+(`terrazzo/design_account/link`). This needs a Home Assistant administrator, and only happens for
+ha.coo.ee. After that, the web panel, the desktop app and other phones signed in to this Home Assistant
+load the account's private designs through `/api/terrazzo/account-designs`, using their own Home
+Assistant login.
+
+- Home Assistant checks the token with ha.coo.ee before it keeps it. It stores the token in
+  `.storage/terrazzo.design_account` and never gives it back to a client:
+  `terrazzo/design_account` reports only the account's login and a fingerprint of the token.
+- The proxy is read-only and goes only to ha.coo.ee. It serves a manifest that Home Assistant
+  builds from the account's own design list (`GET /api/my/designs`), and only the blobs that list
+  names. It checks each blob against its hash. It forwards no other path, and it caps the size of
+  every answer.
+- Every user signed in to this Home Assistant can draw the linked account's private designs,
+  just as they see the dashboards that name them. The phone never replaces another account's
+  working link. An administrator removes the link with `terrazzo/design_account/unlink`.
+- Until an account is linked, a card with a private design shows "Sign in to card designs in the
+  Terrazzo app on your phone to link this Home Assistant" and draws its built-in design.
+
 ## Your own card design server
 
 The **Terrazzo Card Designs** add-on runs the design server and UI Builder that ha.coo.ee runs, on

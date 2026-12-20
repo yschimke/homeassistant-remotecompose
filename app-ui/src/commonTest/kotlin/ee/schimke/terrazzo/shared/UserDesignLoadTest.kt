@@ -9,6 +9,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -117,5 +118,141 @@ class UserDesignLoadTest {
     assertTrue(isUserDesignId(id))
     assertFalse(isUserDesignId("library:tile"))
     assertFalse(isUserDesignId(null))
+  }
+
+  /**
+   * A fake Home Assistant with the Terrazzo integration: `/api/terrazzo/account-designs` answers
+   * the linked account's designs for its own token only; [linked] and [rejected] are its `status`.
+   */
+  private fun home(
+    requests: MutableList<String>,
+    linked: Boolean = true,
+    rejected: Boolean = false,
+    integration: Boolean = true,
+  ) =
+    HttpClient(
+      MockEngine { request ->
+        assertEquals("ha.example", request.url.host)
+        val auth = request.headers[HttpHeaders.Authorization]
+        val path = request.url.encodedPath
+        requests += "$path ${auth ?: "anonymous"}"
+        when {
+          !integration -> respond("404: Not Found", HttpStatusCode.NotFound)
+          auth != "Bearer ha-token" -> respond("", HttpStatusCode.Unauthorized)
+          path == "/api/terrazzo/account-designs/status" ->
+            respond(
+              """{"linked": $linked, "rejected": $rejected, "server": "https://ha.coo.ee"}""",
+              headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+          !linked || rejected -> respond("""{"code": "not_linked"}""", HttpStatusCode.Conflict)
+          path == "/api/terrazzo/account-designs/manifest.json" ->
+            respond(
+              Json.encodeToString(
+                DesignManifest.serializer(),
+                manifest(DesignEntry(key, sha, bytes.size, 1, designId = id)),
+              ),
+              headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+          path == "/api/terrazzo/account-designs/blobs/$sha.rc" -> respond(bytes)
+          else -> respond("", HttpStatusCode.NotFound)
+        }
+      },
+    )
+
+  private val ha = HomeAccountDesigns("https://ha.example/") { "ha-token" }
+
+  @Test
+  fun withoutADesignTokenTheLinkedAccountsDesignComesThroughHomeAssistant() = runTest {
+    val requests = mutableListOf<String>()
+    assertContentEquals(
+      bytes,
+      loadUserDesign(selected, "", null, home(requests), home = ha),
+    )
+    // Only Home Assistant is asked, with the client's Home Assistant token: no design sign-in.
+    assertEquals(
+      listOf(
+        "/api/terrazzo/account-designs/manifest.json Bearer ha-token",
+        "/api/terrazzo/account-designs/blobs/$sha.rc Bearer ha-token",
+      ),
+      requests,
+    )
+    assertNull(LibraryDesignMisses.reasons.value[id])
+    // The hosted server spelled out, or its API, is ha.coo.ee too.
+    assertContentEquals(
+      bytes,
+      loadUserDesign(
+        selected,
+        "https://ha.coo.ee/designs/v1",
+        null,
+        home(mutableListOf()),
+        home = ha,
+      ),
+    )
+  }
+
+  @Test
+  fun aClientsOwnDesignTokenStillGoesToItsDesignServer() = runTest {
+    val requests = mutableListOf<String>()
+    assertContentEquals(
+      bytes,
+      loadUserDesign(
+        selected,
+        "https://designs.example",
+        { "device-token" },
+        server(requests),
+        home = ha,
+      ),
+    )
+    assertTrue(requests.all { it.startsWith("/designs/v1/") }, requests.toString())
+  }
+
+  @Test
+  fun anotherDesignServerIsNeverStoodInForByHomeAssistant() = runTest {
+    // Home Assistant links ha.coo.ee only: for another server, signed out reads as signed out.
+    val requests = mutableListOf<String>()
+    assertNull(
+      loadUserDesign(selected, "https://designs.example", null, server(requests), home = ha),
+    )
+    assertEquals(listOf("/designs/v1/manifest.json anonymous"), requests)
+  }
+
+  @Test
+  fun homeAssistantWithoutALinkSaysToSignInOnThePhone() = runTest {
+    val requests = mutableListOf<String>()
+    assertNull(loadUserDesign(selected, "", null, home(requests, linked = false), home = ha))
+    assertEquals(
+      listOf(
+        "/api/terrazzo/account-designs/manifest.json Bearer ha-token",
+        "/api/terrazzo/account-designs/status Bearer ha-token",
+      ),
+      requests,
+    )
+    val reason = LibraryDesignMisses.reasons.value[id].orEmpty()
+    assertTrue("Terrazzo app on your phone to link this Home Assistant" in reason, reason)
+  }
+
+  @Test
+  fun aRefusedLinkAndAnOldIntegrationSaySo() = runTest {
+    assertNull(
+      loadUserDesign(selected, "", null, home(mutableListOf(), rejected = true), home = ha),
+    )
+    assertTrue("refused" in LibraryDesignMisses.reasons.value[id].orEmpty())
+    assertNull(
+      loadUserDesign(selected, "", null, home(mutableListOf(), integration = false), home = ha),
+    )
+    assertTrue("update the Terrazzo integration" in LibraryDesignMisses.reasons.value[id].orEmpty())
+  }
+
+  @Test
+  fun homeAccountMissReasons() {
+    assertNull(homeAccountMiss(id, HomeAccountState.Linked, listed = true, found = true))
+    assertTrue(
+      "isn't published to or shared" in
+        homeAccountMiss(id, HomeAccountState.Linked, listed = false, found = false)!!,
+    )
+    assertTrue(
+      "couldn't reach" in homeAccountMiss(id, HomeAccountState.Unreachable, false, false)!!,
+    )
+    assertTrue("card's shape" in homeAccountMiss(id, HomeAccountState.Linked, true, false)!!)
   }
 }

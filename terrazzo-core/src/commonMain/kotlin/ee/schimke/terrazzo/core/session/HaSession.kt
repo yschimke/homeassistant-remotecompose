@@ -10,7 +10,9 @@ import ee.schimke.ha.client.HaPushNotification
 import ee.schimke.ha.client.TerrazzoCapabilities
 import ee.schimke.ha.client.TerrazzoIntegration
 import ee.schimke.ha.client.detectTerrazzo
+import ee.schimke.ha.client.isDesignAccountServer
 import ee.schimke.ha.client.listRenderableDashboards
+import ee.schimke.ha.client.shouldLinkDesignAccount
 import ee.schimke.ha.client.stateSnapshots
 import ee.schimke.ha.model.Dashboard
 import ee.schimke.ha.model.HaNotification
@@ -658,6 +660,19 @@ class LiveHaSession(
         // No Terrazzo integration, or one from before the design add-on.
         false
       }
+
+  override suspend fun linkDesignAccount(token: String, serverUrl: String): Boolean {
+    if (token.isBlank() || !isDesignAccountServer(serverUrl)) return false
+    if (offers { it.designAccount } == false) return false
+    return try {
+      val status = client.terrazzoDesignAccount()
+      if (!shouldLinkDesignAccount(status, token, serverUrl)) false
+      else client.linkTerrazzoDesignAccount(token).linked
+    } catch (refused: HaCommandException) {
+      // An older integration, not an administrator, or the design server refused the token.
+      false
+    }
+  }
 
   override suspend fun sharedDesignSelections(): Map<String, String>? =
     if (offers { it.designSelections } == false) null

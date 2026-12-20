@@ -20,6 +20,7 @@ EDIT = 2  # terrazzo/edit/* (start, list, get, subscribe, note, submit, discard,
 PUSH = 1  # terrazzo/push/{register,take,watch}
 DESIGN_SELECTIONS = 1  # terrazzo/design_selections/{get,set}
 WEB_ORIGIN = 1  # terrazzo/web_origin
+DESIGN_ACCOUNT = 1  # terrazzo/design_account, /api/terrazzo/account-designs (link/unlink: an admin's)
 AGENT = 3  # terrazzo/agent/info (2: Home Assistant's conversation agent, with its name; 3: terrazzo/assist, the dashboard chat)
 WALL = "v1"  # the wall display API's path version (wall_api.API)
 # An administrator's, left out for everyone else.
@@ -45,6 +46,7 @@ def reply(version, *, user_id, is_admin, design_server, mcp_user):
             "version": design_server.get("version") if started else None,
         },
         "web_origin": WEB_ORIGIN,
+        "design_account": DESIGN_ACCOUNT,
         "agent": AGENT,
         "wall": WALL,
     }

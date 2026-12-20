@@ -39,6 +39,11 @@ data class TerrazzoCapabilities(
   @SerialName("design_server") val designServer: TerrazzoDesignServerCapability? = null,
   /** `terrazzo/web_origin`: asking HA to allow this page's origin (CORS). */
   @SerialName("web_origin") val webOrigin: Int? = null,
+  /**
+   * `terrazzo/design_account` and `/api/terrazzo/account-designs`: a linked card design account
+   * whose private designs Home Assistant fetches for its users ([DesignAccountStatus]).
+   */
+  @SerialName("design_account") val designAccount: Int? = null,
   /** `terrazzo/agent/info`: the dashboard agent (2: Home Assistant's own, with its name). */
   val agent: Int? = null,
   /** The MCP server: told only to administrators and the one user it serves. */
