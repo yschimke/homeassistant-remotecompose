@@ -122,6 +122,54 @@ async def async_install(hass):
     return info
 
 
+ISSUE_OUTDATED = "addon_outdated"
+
+
+async def async_ensure_updated(hass, wanted):
+    """Updates the Card Designs add-on, with a backup of it first, when it is older than [wanted],
+    the integration's version: what Z-Wave JS and Matter do for theirs. Newer releases still come
+    through the add-on's own update entity; this only stops the integration running ahead of it.
+    A failure becomes a repair issue, cleared by the next successful check."""
+    from homeassistant.helpers import issue_registry as ir
+
+    info = await async_find(hass, fresh=True)
+    if info is None or not onboarding.older(info.get("version"), wanted):
+        ir.async_delete_issue(hass, DOMAIN, ISSUE_OUTDATED)
+        return
+    slug = info["slug"]
+    try:
+        if not info.get("update_available") or onboarding.older(info.get("version_latest"), wanted):
+            # The Supervisor reads the store every few hours; the integration may be newer than what
+            # it last read, even when it already offers some update.
+            await _supervisor(hass, "POST", "/store/reload", timeout=INSTALL_TIMEOUT)
+            info = await _supervisor(hass, "GET", f"/addons/{slug}/info")
+        if not info.get("update_available") or onboarding.older(info.get("version_latest"), wanted):
+            raise SupervisorError(f"the add-on store doesn't offer version {wanted} yet")
+        _LOGGER.info("Updating the Card Designs add-on from %s for Terrazzo %s", info.get("version"), wanted)
+        await _supervisor(hass, "POST", f"/store/addons/{slug}/update", {"backup": True}, timeout=INSTALL_TIMEOUT)
+        info = await _supervisor(hass, "GET", f"/addons/{slug}/info")
+        if onboarding.older(info.get("version"), wanted):
+            raise SupervisorError(f"the add-on is still {info.get('version')} after updating")
+    except (ClientError, TimeoutError, KeyError, ValueError) as failure:
+        _LOGGER.warning("Couldn't update the Card Designs add-on: %s", failure)
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            ISSUE_OUTDATED,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_OUTDATED,
+            translation_placeholders={
+                "installed": str(info.get("version")),
+                "wanted": str(wanted),
+                "error": str(failure),
+            },
+        )
+        return
+    hass.data.get(DOMAIN, {}).pop("design_server", None)
+    ir.async_delete_issue(hass, DOMAIN, ISSUE_OUTDATED)
+
+
 def _has_supervisor():
     return bool(os.environ.get("SUPERVISOR") and os.environ.get("SUPERVISOR_TOKEN"))
 

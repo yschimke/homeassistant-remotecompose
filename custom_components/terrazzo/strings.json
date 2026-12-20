@@ -36,11 +36,13 @@
         "description": "Your AI assistants can build and edit dashboards with Terrazzo. {agents}\n\n{mcp}",
         "data": {
           "assistants": "Assistants that may edit dashboards",
-          "agent": "Assistant for the dashboard chat"
+          "agent": "Assistant for the dashboard chat",
+          "mcp_user": "User for AI apps outside Home Assistant"
         },
         "data_description": {
           "assistants": "Turns on the \"{api}\" AI tool in each one's own settings, keeping its other tools. Each assistant acts as the person talking to it, with their permissions, and a draft is only applied when someone applies it.",
-          "agent": "Answers the chat in the Terrazzo panel and apps. It gets the tools too. Leave empty for no chat."
+          "agent": "Answers the chat in the Terrazzo panel and apps. It gets the tools too. Leave empty for no chat.",
+          "mcp_user": "Off, or the one Home Assistant user an AI app may act as through Terrazzo's MCP server, with that user's permissions on this instance only. Choose a dedicated user to limit what it reaches. Locks and alarm panels stay read-only."
         }
       }
     },
@@ -106,6 +108,10 @@
     "agent_no_tools": {
       "title": "Turn on Terrazzo dashboards for {agent}",
       "description": "Terrazzo's dashboard chat uses {agent}, but that agent doesn't have **Terrazzo dashboards** turned on, so it can't read or draft dashboards and the chat can only say so.\n\nOpen {integration} (the link below), open the agent's settings (the cog beside it), tick **Terrazzo dashboards** under its AI tools, and submit. Or choose another agent in Terrazzo's settings.\n\nThis repair goes away the next time Terrazzo checks after the change: when the panel or an app opens, or the chat's next turn."
+    },
+    "addon_outdated": {
+      "title": "Update the Terrazzo Card Designs add-on",
+      "description": "Terrazzo {wanted} keeps the Card Designs add-on it set up at least as new as itself, but couldn't update it from {installed}: {error}.\n\nUpdate **Terrazzo Card Designs** under Settings → Add-ons. Terrazzo works meanwhile, with the older add-on's designs. This repair goes away the next time Home Assistant starts with the add-on up to date."
     }
   }
 }
