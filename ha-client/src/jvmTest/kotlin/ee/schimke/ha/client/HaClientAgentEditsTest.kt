@@ -165,6 +165,18 @@ class HaClientAgentEditsTest {
   }
 
   @Test
+  fun aListedSessionSaysWhetherAnAgentIsListening() {
+    val listed =
+      """{"sessions":[
+        {"session_id":"s1","url_path":"garden","status":"open","drafts":[],"agent_listening":true},
+        {"session_id":"s2","url_path":"garden","status":"open","drafts":[]}]}"""
+    fakeHa(mutableListOf(), { _, id -> listOf(result(id, listed)) }) { client ->
+      val open = client.agentEdits.open("garden")
+      assertEquals(listOf(true, false), open.map { it.agentListening })
+    }
+  }
+
+  @Test
   fun aNewDashboardIsStartedWithItsScopeAndListedWhileBeingBuilt() {
     val commands = mutableListOf<JsonObject>()
     val building =

@@ -664,6 +664,12 @@ def _summary_for(session, user, with_configs=False):
     return result
 
 
+def _list_summary(session, user, listening):
+    """A session as `terrazzo/edit/list` gives it: [_summary_for], with whether an agent listens
+    ([listening], read once per list), so an app can offer to resume a session one will pick up."""
+    return {**_summary_for(session, user), "agent_listening": listening}
+
+
 def _session_reply(hass, session, with_prompt=False, user=None):
     """The session with its configs; [with_prompt], also the prompt to hand an agent again."""
     reply = {
@@ -715,6 +721,7 @@ async def ws_start(hass, connection, msg):
 @callback
 def ws_list(hass, connection, msg):
     user = connection.user
+    listening = agent_listening(hass)
     try:
         edits = edits_of(hass)
         if msg.get("new_dashboards"):
@@ -722,7 +729,7 @@ def ws_list(hass, connection, msg):
                 s for s in edits.sessions.new_dashboards(user.id, _now(), user.is_admin)
                 if _not_created(hass, s)
             ]
-            connection.send_result(msg["id"], {"sessions": [_summary_for(s, user) for s in sessions]})
+            connection.send_result(msg["id"], {"sessions": [_list_summary(s, user, listening) for s in sessions]})
             return
         url_path = msg.get("url_path") or None
         if url_path not in _all_dashboard_paths(hass) and url_path is not None:
@@ -733,7 +740,7 @@ def ws_list(hass, connection, msg):
             ]
             if not sessions:
                 raise SessionError(f"No dashboard {url_path}")
-            connection.send_result(msg["id"], {"sessions": [_summary_for(s, user) for s in sessions]})
+            connection.send_result(msg["id"], {"sessions": [_list_summary(s, user, listening) for s in sessions]})
             return
         dashboard_for(hass, user, url_path)
     except SessionError as failure:
@@ -743,7 +750,7 @@ def ws_list(hass, connection, msg):
         msg.get("url_path") or None, _now(), msg.get("include_closed", False)
     )
     connection.send_result(
-        msg["id"], {"sessions": [_summary_for(s, connection.user) for s in sessions]}
+        msg["id"], {"sessions": [_list_summary(s, user, listening) for s in sessions]}
     )
 
 
