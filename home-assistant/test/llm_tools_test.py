@@ -53,13 +53,15 @@ class LlmToolsTest(unittest.TestCase):
             self.assertNotIn(name, names)
 
     def test_every_tool_schema_converts(self):
-        for spec in llm_tools.tool_specs():
+        for spec in llm_tools.tool_specs(with_controls=True, with_ui=True):
             fields = llm_tools.schema_fields(spec['inputSchema'])
             required = {name for name, _, req, _ in fields if req}
             self.assertEqual(required, set(spec['inputSchema'].get('required') or []), spec['name'])
             for name, kind, _, _ in fields:
-                # Only the draft's config is an object; a nested input schema here is a bug.
-                self.assertEqual(kind is dict, name == 'config', f"{spec['name']}.{name}")
+                # Only a draft's config and show_ui's data model are objects; a nested input schema
+                # here is a bug.
+                expected = name == 'config' or (spec['name'], name) == ('show_ui', 'data')
+                self.assertEqual(kind is dict, expected, f"{spec['name']}.{name}")
         submit = next(s for s in llm_tools.tool_specs() if s['name'] == 'submit_draft')
         self.assertIn(('config', dict), [(n, t) for n, t, _, _ in llm_tools.schema_fields(submit['inputSchema'])])
         with self.assertRaises(ValueError):
@@ -71,6 +73,16 @@ class LlmToolsTest(unittest.TestCase):
         fields = {n: t for n, t, _, _ in llm_tools.schema_fields(specs['show_controls']['inputSchema'])}
         self.assertEqual(fields['entity_ids'], [str])
         self.assertTrue(llm_tools.annotations(specs['show_controls'])['read_only'])
+
+    def test_show_ui_only_where_the_app_draws_the_basic_catalog(self):
+        self.assertNotIn('show_ui', [s['name'] for s in llm_tools.tool_specs(with_controls=True)])
+        specs = {s['name']: s for s in llm_tools.tool_specs(with_ui=True)}
+        self.assertNotIn('show_controls', specs)
+        fields = {n: t for n, t, _, _ in llm_tools.schema_fields(specs['show_ui']['inputSchema'])}
+        self.assertEqual(fields['components'], [dict])
+        self.assertTrue(llm_tools.annotations(specs['show_ui'])['read_only'])
+        result = run('show_ui', {'components': [{'id': 'root', 'component': 'Text', 'text': 'Hi'}]})
+        self.assertTrue(result['a2ui']['surfaceId'].startswith('ui-'))
 
     def test_show_controls_answers_a_surface_of_readable_entities(self):
         result = run('show_controls', {'entity_ids': ['cover.garage_door', 'light.nowhere']})

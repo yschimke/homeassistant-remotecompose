@@ -171,8 +171,62 @@ class DashboardChatTest {
     assertEquals(listOf("climate.hall"), slots)
     onNodeWithText("Warmer").performClick()
     waitUntil { asked.size == 2 }
-    // A tap reaches the agent as the person's words: the button's label.
-    assertEquals("Warmer", asked[1])
+    // A tap reaches the agent as the person's words: the button's label, with its context.
+    assertEquals("Warmer (by: 1)", asked[1])
+  }
+
+  @Test
+  fun aBasicCatalogFormAnswersWithWhatThePersonPicked() = runComposeUiTest {
+    // What show_ui answers (home-assistant/test/chat_basic_ui_test.py): a choice and a button.
+    val surface =
+      Json.parseToJsonElement(
+          """
+          {"surfaceId": "ui-1", "messages": [
+            {"createSurface": {"surfaceId": "ui-1",
+              "catalogId": "https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json"}},
+            {"updateComponents": {"surfaceId": "ui-1", "components": [
+              {"id": "root", "component": "Column", "children": ["q", "rooms", "guests", "go"]},
+              {"id": "q", "component": "Text", "text": "Which room?", "variant": "h5"},
+              {"id": "rooms", "component": "ChoicePicker", "value": {"path": "/room"},
+               "options": [{"label": "Kitchen", "value": "kitchen"}, {"label": "Hall", "value": "hall"}]},
+              {"id": "guests", "component": "TextField", "label": "Guests", "variant": "number",
+               "value": {"path": "/guests"}},
+              {"id": "go_label", "component": "Text", "text": "Show it"},
+              {"id": "go", "component": "Button", "child": "go_label",
+               "checks": [{"condition": {"call": "required", "args": {"value": {"path": "/room"}}},
+                           "message": "Pick a room"}],
+               "action": {"event": {"name": "pick",
+                 "context": {"room": {"path": "/room"}, "guests": {"path": "/guests"}}}}}]}},
+            {"updateDataModel": {"surfaceId": "ui-1", "path": "/", "value": {"room": [], "guests": ""}}}]}
+          """,
+        )
+        .jsonObject
+    val asked = mutableListOf<String>()
+    val state = DashboardChatState { text, _, _, _, _ ->
+      asked += text
+      if (asked.size == 1) DashboardChatReply("Pick one.", ui = listOf(surface))
+      else DashboardChatReply("Here's the hall.")
+    }
+    setContent {
+      DashboardChat(
+        DashboardAgent(enabled = true, name = "Ollama", chat = true, assist = true),
+        state,
+        screen = { ChatScreen() },
+        onDraft = {},
+      )
+    }
+    onNodeWithText("Ask Ollama").performClick()
+    onNodeWithText("Message").performTextInput("Show me a room")
+    onNodeWithContentDescription("Send").performClick()
+    waitUntil { onAllNodesWithText("Which room?").fetchSemanticsNodes().isNotEmpty() }
+    // Its check fails until a room is picked: the button can't send an empty answer.
+    onNodeWithText("Show it").assertIsNotEnabled()
+    onNodeWithText("Hall").performClick()
+    onNodeWithText("Guests").performTextInput("2")
+    onNodeWithText("Show it").assertIsEnabled().performClick()
+    waitUntil { asked.size == 2 }
+    // The form's values reach the agent in the person's message, not as a service call.
+    assertEquals("Show it (room: hall, guests: 2)", asked[1])
   }
 
   @Test

@@ -570,7 +570,8 @@ class LiveHaSession(
     entityIds: List<String>,
     conversationId: String?,
     sessionId: String?,
-  ) = client.terrazzoAssist(text, urlPath, view, entityIds, conversationId, sessionId)
+    a2uiCatalogs: List<String>,
+  ) = client.terrazzoAssist(text, urlPath, view, entityIds, conversationId, sessionId, a2uiCatalogs)
 
   override suspend fun createLongLivedToken(clientName: String, lifespanDays: Int): String =
     client.createLongLivedAccessToken(clientName, lifespanDays)

@@ -14,7 +14,7 @@ switching (Assist does that, for exposed entities), and no long-polling (`await_
 import secrets
 
 try:
-    from . import chat_ui, mcp
+    from . import chat_basic_ui, chat_ui, mcp
 except ImportError:  # Loaded on its own by the tests, beside mcp.py and chat_ui.py.
     import importlib.util
     from pathlib import Path
@@ -27,6 +27,7 @@ except ImportError:  # Loaded on its own by the tests, beside mcp.py and chat_ui
 
     mcp = _load("mcp")
     chat_ui = _load("chat_ui")
+    chat_basic_ui = _load("chat_basic_ui")
 
 API_ID = "terrazzo_dashboards"
 API_NAME = "Terrazzo dashboards"
@@ -104,17 +105,23 @@ API_PROMPT = "\n".join(
 )
 
 
-def tool_specs(with_controls=False):
+def tool_specs(with_controls=False, with_ui=False):
     """Each tool as `{name, description, inputSchema, annotations}`: the MCP server's, then
-    `home_overview`, then, [with_controls], `show_controls`: only in Terrazzo's own chat, whose app
-    draws the cards it returns (`chat_ui.py`). Elsewhere (Home Assistant's Assist dialog, its MCP
-    Server) nothing would draw them yet, so the model isn't offered it."""
+    `home_overview`, then the UI tools the client said it draws (`a2uiClientCapabilities`):
+    [with_controls], `show_controls` (Terrazzo's card catalog, `chat_ui.py`), and [with_ui],
+    `show_ui` (A2UI's basic catalog, `chat_basic_ui.py`). A client that declares neither (Home
+    Assistant's Assist dialog, its MCP Server) is offered neither, and the model only talks."""
     by_name = {tool["name"]: tool for tool in mcp.TOOLS}
     specs = [
         {k: by_name[name][k] for k in ("name", "description", "inputSchema", "annotations")}
         for name in MCP_TOOL_NAMES
     ]
-    return specs + [HOME_OVERVIEW] + ([chat_ui.SPEC] if with_controls else [])
+    return (
+        specs
+        + [HOME_OVERVIEW]
+        + ([chat_ui.SPEC] if with_controls else [])
+        + ([chat_basic_ui.SPEC] if with_ui else [])
+    )
 
 
 def annotations(spec):
@@ -142,6 +149,8 @@ async def call(home, name, arguments):
             return home.overview()
         if name == chat_ui.TOOL:
             return show_controls(home, arguments)
+        if name == chat_basic_ui.TOOL:
+            return chat_basic_ui.show(arguments if isinstance(arguments, dict) else {})
         if name not in MCP_TOOL_NAMES:
             return {"error": f"Unknown tool {name}"}
         return text_only(

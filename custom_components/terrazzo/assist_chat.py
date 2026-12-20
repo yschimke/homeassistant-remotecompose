@@ -148,8 +148,8 @@ def drafted_session(name, result, arguments=None):
 
 def surface_of(name, result):
     """The A2UI surface a dashboard tool's [result] carries for the app to draw (show_controls'
-    cards), else None."""
-    if name != "show_controls" or not isinstance(result, dict) or "error" in result:
+    cards, show_ui's basic components), else None."""
+    if name not in ("show_controls", "show_ui") or not isinstance(result, dict) or "error" in result:
         return None
     surface = result.get("a2ui")
     if not isinstance(surface, dict) or not isinstance(surface.get("messages"), list):

@@ -891,6 +891,7 @@ private fun DashboardShell(
                       entityIds,
                       conversationId,
                       sessionId ->
+                      // Web and desktop draw A2UI's basic components, but no working cards.
                       connection.client.terrazzoAssist(
                         text,
                         urlPath,
@@ -898,6 +899,7 @@ private fun DashboardShell(
                         entityIds,
                         conversationId,
                         sessionId,
+                        listOf(ee.schimke.ha.client.a2ui.A2uiSurface.BASIC_CATALOG_ID),
                       )
                     }
                   var chatDraft by remember(route.path) { mutableStateOf<String?>(null) }

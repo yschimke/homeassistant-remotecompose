@@ -194,7 +194,10 @@ reading for tool-call and reasoning-trace layouts).
 5. **Who attaches it.** Home Assistant agents (OpenAI, Gemini, Ollama, …) won't emit A2UI.
    Proposal: Terrazzo attaches it from tool results (a `submit_draft` turn gets the draft's
    Remote Compose render), so no agent has to write A2UI; agents that do speak it may add their
-   own, under the trust rules in question 3.
+   own, under the trust rules in question 3. **Built:** the app declares the catalogs it draws
+   (`a2uiClientCapabilities` on `terrazzo/assist`), and a model is offered `show_ui` (A2UI's
+   basic catalog) only when that catalog is declared; it decides whether to use it, and its taps
+   come back as text ([assist-rich-ui.md](assist-rich-ui.md#built)).
 6. **Remote Compose inside A2UI.** If the main type is a Remote Compose document: who produces
    it (the agent through a Terrazzo tool, such as a draft render, rather than writing documents
    itself), how its named values bind to live data (same contract as cards), how a tap in the

@@ -31,6 +31,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import ee.schimke.ha.client.a2ui.A2uiSurface
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.design.cardFingerprint
 import ee.schimke.ha.model.CardConfig
@@ -794,8 +795,16 @@ private fun DashboardsRoot(
       entityIds,
       conversationId,
       sessionId ->
-      session.terrazzo?.dashboardChat(text, urlPath, view, entityIds, conversationId, sessionId)
-        ?: throw IllegalStateException("The dashboard chat needs the Terrazzo integration")
+      // The phone draws Terrazzo's cards (ChatCardHost) and A2UI's basic components (ChatSurface).
+      session.terrazzo?.dashboardChat(
+        text,
+        urlPath,
+        view,
+        entityIds,
+        conversationId,
+        sessionId,
+        listOf(A2uiSurface.HA_CATALOG_ID, A2uiSurface.BASIC_CATALOG_ID),
+      ) ?: throw IllegalStateException("The dashboard chat needs the Terrazzo integration")
     }
   var newDashboardOpen by remember { mutableStateOf(false) }
   // The dashboard's "Ask <agent>" button: while it is shown, it is the one way in to the agent.

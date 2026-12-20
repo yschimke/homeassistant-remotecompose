@@ -229,6 +229,23 @@ class HaClientAgentEditsTest {
     assertEquals("c0", command.getValue("conversation_id").jsonPrimitive.content)
     assertEquals(60, command.getValue("entities").jsonArray.size)
     assertTrue("session_id" !in command)
+    // Said nothing about A2UI: the agent is offered no UI tool.
+    assertTrue("a2uiClientCapabilities" !in command)
+  }
+
+  @Test
+  fun theDashboardChatDeclaresTheA2uiCatalogsItDraws() {
+    val commands = mutableListOf<JsonObject>()
+    fakeHa(commands, { _, id -> listOf(result(id, """{"speech":"Hi","error":false}""")) }) { client
+      ->
+      client.terrazzoAssist("Hi", urlPath = null, a2uiCatalogs = listOf("ha", "basic"))
+    }
+    val declared =
+      commands.single().getValue("a2uiClientCapabilities").jsonObject.getValue("v0.9").jsonObject
+    assertEquals(
+      listOf("ha", "basic"),
+      declared.getValue("supportedCatalogIds").jsonArray.map { it.jsonPrimitive.content },
+    )
   }
 
   @Test

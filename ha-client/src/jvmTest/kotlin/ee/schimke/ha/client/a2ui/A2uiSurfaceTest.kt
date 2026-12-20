@@ -94,4 +94,54 @@ class A2uiSurfaceTest {
     assertEquals("old", surface.text(surface.root!!.properties["text"]))
     assertNull(surface.eventOf(surface.root!!))
   }
+
+  private fun surfaceOf(text: String): A2uiSurface =
+    A2uiSurface.of(listOf(json.parseToJsonElement(text).jsonObject)).single()
+
+  @Test
+  fun aTemplateDrawsEachItemInItsOwnScope() {
+    val surface =
+      surfaceOf(
+        """
+        {"messages": [
+          {"createSurface": {"surfaceId": "s"}},
+          {"updateComponents": {"surfaceId": "s", "components": [
+            {"id": "root", "component": "List", "children": {"componentId": "row", "path": "/rooms"}},
+            {"id": "row", "component": "Text", "text": {"path": "name"}}]}},
+          {"updateDataModel": {"surfaceId": "s", "path": "/rooms",
+            "value": [{"name": "Kitchen"}, {"name": "Hall"}]}}]}
+        """,
+      )
+    val items = surface.childItems(surface.root!!)
+    assertEquals(listOf("/rooms/0", "/rooms/1"), items.map { it.second })
+    assertEquals(
+      listOf("Kitchen", "Hall"),
+      items.map { (row, scope) -> surface.text(row.properties["text"], scope) },
+    )
+  }
+
+  @Test
+  fun inputsWriteTheirPathAndChecksAndFormatsReadIt() {
+    val surface =
+      surfaceOf(
+        """
+        {"messages": [
+          {"createSurface": {"surfaceId": "s"}},
+          {"updateComponents": {"surfaceId": "s", "components": [
+            {"id": "root", "component": "Text",
+             "text": {"call": "formatString", "args": {"value": "Hello, ${'$'}{/name}!"}}},
+            {"id": "go", "component": "Button", "child": "root",
+             "checks": [{"condition": {"call": "required", "args": {"value": {"path": "/name"}}},
+                         "message": "Say your name"}],
+             "action": {"event": {"name": "go", "context": {"who": {"path": "/name"}}}}}]}}]}
+        """,
+      )
+    val go = surface.components.getValue("go")
+    assertEquals("Say your name", surface.check(go))
+    val named = surface.withValue("/name", JsonPrimitive("Ada"))
+    assertNull(named.check(go))
+    assertEquals("Hello, Ada!", named.text(named.root!!.properties["text"]))
+    assertEquals(JsonPrimitive("Ada"), named.eventOf(go)!!.context["who"])
+    assertEquals("/name", named.pathOf(json.parseToJsonElement("""{"@path": "name"}"""), ""))
+  }
 }

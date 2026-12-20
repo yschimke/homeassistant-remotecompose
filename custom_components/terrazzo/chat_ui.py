@@ -15,6 +15,20 @@ Plain data, nothing from Home Assistant, so it is tested on its own
 A2UI_VERSION = "v0.9"
 CATALOG_ID = "https://ha.coo.ee/a2ui/catalog/ha-cards-v1"
 TOOL = "show_controls"
+
+
+def catalogs_of(capabilities):
+    """The A2UI catalog ids a client says it draws: `a2uiClientCapabilities` as A2UI sends it
+    (`{"v0.9": {"supportedCatalogIds": [...]}}`, or v1.0's `{"1.0": {...}}`), or the bare inner
+    object. A client that says nothing draws nothing, so its agent is offered no UI tool."""
+    if not isinstance(capabilities, dict):
+        return frozenset()
+    found = set()
+    for inner in [capabilities, *capabilities.values()]:
+        ids = inner.get("supportedCatalogIds") if isinstance(inner, dict) else None
+        if isinstance(ids, list):
+            found.update(i for i in ids if isinstance(i, str))
+    return frozenset(found)
 # Cards one reply shows: a room's worth, not a whole house.
 MAX_CARDS = 6
 # Entity ids one call may name; more are dropped before matching.

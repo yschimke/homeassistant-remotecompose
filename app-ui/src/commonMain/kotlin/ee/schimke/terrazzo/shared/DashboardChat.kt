@@ -181,11 +181,29 @@ class DashboardChatState(
  * (docs/architecture/agent-chat-mobile.md, question 4), the action's `message` when the agent gave
  * one, else what the button said, else the action's name. Never an event for the agent to parse.
  */
-internal fun eventMessage(event: A2uiEvent): String =
-  (event.context["message"] as? JsonPrimitive)
-    ?.takeIf { it.isString }
-    ?.content
-    ?.takeIf { it.isNotBlank() } ?: event.label?.takeIf { it.isNotBlank() } ?: event.name
+internal fun eventMessage(event: A2uiEvent): String {
+  val said =
+    (event.context["message"] as? JsonPrimitive)
+      ?.takeIf { it.isString }
+      ?.content
+      ?.takeIf { it.isNotBlank() } ?: event.label?.takeIf { it.isNotBlank() } ?: event.name
+  // A form's values travel in the context: said in words after what the button says, so the
+  // agent reads them as the person's answer ("Book it (room: kitchen, guests: 2)").
+  val values =
+    event.context
+      .filterKeys { it != "message" }
+      .mapNotNull { (key, value) -> contextText(value)?.let { "$key: $it" } }
+  return if (values.isEmpty()) said else "$said (${values.joinToString()})"
+}
+
+private fun contextText(value: kotlinx.serialization.json.JsonElement): String? =
+  when (value) {
+    is kotlinx.serialization.json.JsonNull -> null
+    is JsonPrimitive -> value.content.takeIf { it.isNotBlank() }
+    is kotlinx.serialization.json.JsonArray ->
+      value.mapNotNull { contextText(it) }.joinToString(" and ").takeIf { it.isNotBlank() }
+    else -> value.toString().take(200)
+  }
 
 /**
  * What the dashboard chat's button picks back up instead of starting afresh: an open edit session

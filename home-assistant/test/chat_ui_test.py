@@ -97,3 +97,17 @@ class ShowTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class CatalogsOfTest(unittest.TestCase):
+    def test_reads_what_a2ui_clients_declare(self):
+        self.assertEqual(
+            ui.catalogs_of({'v0.9': {'supportedCatalogIds': [ui.CATALOG_ID, 'basic', 3]}}),
+            {ui.CATALOG_ID, 'basic'})
+        self.assertEqual(ui.catalogs_of({'1.0': {'supportedCatalogIds': ['basic']}}), {'basic'})
+        self.assertEqual(ui.catalogs_of({'supportedCatalogIds': ['basic']}), {'basic'})
+
+    def test_a_client_that_says_nothing_draws_nothing(self):
+        for nothing in (None, {}, {'v0.9': {}}, 'x', {'v0.9': {'supportedCatalogIds': 'basic'}}):
+            self.assertEqual(ui.catalogs_of(nothing), frozenset(), nothing)
+
