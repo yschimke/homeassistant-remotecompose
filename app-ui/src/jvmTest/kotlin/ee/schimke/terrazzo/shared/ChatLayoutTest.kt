@@ -2,6 +2,7 @@ package ee.schimke.terrazzo.shared
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,6 +19,7 @@ import ee.schimke.ha.rc.components.HaAction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -26,8 +28,15 @@ import kotlinx.serialization.json.JsonPrimitive
 class ChatLayoutTest {
   private val agent = DashboardAgent(enabled = true, name = "Ollama", chat = true, assist = true)
 
-  private fun ComposeUiTest.showChat(state: DashboardChatState, startDocked: Boolean = true) {
+  private fun ComposeUiTest.showChat(state: DashboardChatState, startDocked: Boolean = true) =
+    showChat(startDocked) { state }
+
+  private fun ComposeUiTest.showChat(
+    startDocked: Boolean = true,
+    rememberState: @Composable () -> DashboardChatState,
+  ) {
     setContent {
+      val state = rememberState()
       var docked by remember { mutableStateOf(startDocked) }
       DashboardWithChat(
         state,
@@ -85,6 +94,29 @@ class ChatLayoutTest {
       onNodeWithText("Message").performTextInput("Turn on the")
       onNodeWithContentDescription("Float the chat").performClick()
       onNodeWithText("Turn on the").assertExists()
+    }
+
+  @Test
+  fun aReplyOnItsWayStillArrivesWhenTheChatMovesOrCloses() =
+    @Suppress("DEPRECATION")
+    runDesktopComposeUiTest(width = 1400, height = 900) {
+      val reply = CompletableDeferred<DashboardChatReply>()
+      lateinit var state: DashboardChatState
+      showChat {
+        rememberDashboardChat("connection", "home") { _, _, _, _, _, _ -> reply.await() }
+          .also { state = it }
+      }
+      onNodeWithText("Ask Ollama").performClick()
+      onNodeWithText("Message").performTextInput("Turn on the hall")
+      onNodeWithContentDescription("Send").performClick()
+      // The panel leaves composition twice while Home Assistant is still answering.
+      onNodeWithContentDescription("Float the chat").performClick()
+      onNodeWithContentDescription("Close the chat").performClick()
+      reply.complete(DashboardChatReply("The hall is on."))
+      waitForIdle()
+      assertEquals("The hall is on.", state.lines.last().text)
+      onNodeWithText("Ask Ollama").performClick()
+      onNodeWithText("The hall is on.").assertExists()
     }
 
   @Test

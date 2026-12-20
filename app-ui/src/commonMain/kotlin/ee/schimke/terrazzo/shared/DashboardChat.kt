@@ -69,6 +69,7 @@ import ee.schimke.ha.model.View
 import ee.schimke.ha.rc.cardEntityIds
 import ee.schimke.terrazzo.dashboard.agentEditFailure
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
@@ -112,6 +113,14 @@ class DashboardChatState(
     ) -> DashboardChatReply,
 ) {
   val lines = mutableStateListOf<DashboardChatLine>()
+
+  /**
+   * Where sends, applies and undos run: kept with this state, not with the panel, so closing the
+   * chat or moving it between docked and floating doesn't cancel a reply on its way. Null in a test
+   * that builds the state itself; the panel's own scope stands in.
+   */
+  var scope: CoroutineScope? = null
+
   var busy by mutableStateOf(false)
     private set
 
@@ -524,7 +533,6 @@ fun DashboardChat(
       delay(3_000)
     }
   }
-  val scope = rememberCoroutineScope()
   if (!state.open) {
     if (resume != null)
       // The session that needs the person leads; a fresh chat (and with it Earlier chats) stays
@@ -659,7 +667,8 @@ private fun ChatPanel(
   onDockedChange: ((Boolean) -> Unit)?,
   modifier: Modifier,
 ) {
-  val scope = rememberCoroutineScope()
+  val panelScope = rememberCoroutineScope()
+  val scope = state.scope ?: panelScope
   Surface(
     modifier = modifier,
     shape = if (placement == ChatPlacement.Floating) MaterialTheme.shapes.large else RectangleShape,
@@ -979,10 +988,16 @@ fun rememberDashboardChat(
       conversationId: String?,
       sessionId: String?,
     ) -> DashboardChatReply,
-): DashboardChatState =
-  remember(key, urlPath) {
+): DashboardChatState {
+  // Outlives the panel, which leaves composition when the chat closes, docks or floats.
+  val scope = rememberCoroutineScope()
+  return remember(key, urlPath) {
     DashboardChatState { text, view, entityIds, conversationId, sessionId ->
       ask(text, urlPath, view, entityIds, conversationId, sessionId)
     }
-      .also { it.urlPath = urlPath }
+      .also {
+        it.urlPath = urlPath
+        it.scope = scope
+      }
   }
+}
