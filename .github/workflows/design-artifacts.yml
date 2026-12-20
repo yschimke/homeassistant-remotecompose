@@ -72,6 +72,8 @@ on:
       # gained the operation — and that is precisely the change that has to be re-run to
       # find out whether the gate now passes without it.
       - 'rc-cmp-wasm-allowlist.json'
+      # The faces the CMP/Wasm lane renders named families with (`rc-fonts-dir` below).
+      - 'card-fonts/**'
       - '.github/workflows/design-artifacts.yml'
       - '.github/workflows/compose-preview.yml'
   workflow_dispatch:
@@ -105,7 +107,7 @@ jobs:
       # `refs/design-artifacts/source/homeassistant-remotecompose` here, which
       # has to stay in this repository (it points at a source commit).
       contents: write
-    uses: yschimke/compose-ai-tools/.github/workflows/design-artifacts-reusable.yml@716fca1ad2473f63953e92aaea287fed6c167125 # main
+    uses: yschimke/compose-ai-tools/.github/workflows/design-artifacts-reusable.yml@9454efe12c0ac2f16939af1a2e69016d0df43f2f # main
     with:
       system: homeassistant-remotecompose
       ui-builder-catalog-task: ':ui-builder-catalog:exportTypedCatalog'
@@ -163,6 +165,12 @@ jobs:
       # AlarmPanel and PictureEntity_AppMode cases, so the temporary allowlist is empty.
       rc-cmp-wasm-lane: true
       rc-cmp-wasm-allowlist: rc-cmp-wasm-allowlist.json
+      # The faces cards name with `RemoteFontFamily.Named(...)` that no device ships (digital7,
+      # gspot). The CMP/Wasm player only knows its vendored manifest, so without these the
+      # rugged-digital theme kit fails the gate with `custom font family digital7 … has no
+      # DataFont`. `card-fonts/fonts.json` is already in the players' manifest format; the
+      # reusable workflow merges it over the vendored one (compose-ai-tools#6934).
+      rc-fonts-dir: card-fonts
       # The player this catalog's documents are actually served through: `cmp-android` is what the
       # serve host hands back when a request names no `rcPlayer`, so without this column the
       # DEFAULT lane was the only one the parity wall could not see. A Google-Fonts regression rode
