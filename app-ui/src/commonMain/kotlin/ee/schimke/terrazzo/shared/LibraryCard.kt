@@ -657,12 +657,13 @@ internal class HomeAccountDesigns(val baseUrl: String, val token: suspend () -> 
  * A dashboard card's `user:` design, from the person's account on the card design [server], fetched
  * as the phone's skin install fetches it (`Skins.install`): the manifest with their design [token],
  * which adds the designs they published privately, then the blob it names, checked against its
- * hash. Without a design token of the client's own, and with ha.coo.ee as [server], it comes
- * through [home] instead: the Home Assistant the client is signed in to fetches the design account
- * linked to it ([loadHomeAccountDesign]). Only the design id and the card's
- * [LibraryDesignKey.exact] key are matched, on the device: no card config or state is sent. Null,
- * with the reason recorded in [LibraryDesignMisses], when the design can't be drawn: signed out,
- * not shared with this account, no design for the card's shape, or the server unreachable.
+ * hash. Without a design token of the client's own, and with ha.coo.ee as [server], a design the
+ * anonymous manifest doesn't list (shared ones are) comes through [home]: the Home Assistant the
+ * client is signed in to fetches the design account linked to it ([loadHomeAccountDesign]). Only
+ * the design id and the card's [LibraryDesignKey.exact] key are matched, on the device: no card
+ * config or state is sent. Null, with the reason recorded in [LibraryDesignMisses], when the design
+ * can't be drawn: signed out, not shared with this account, no design for the card's shape, or the
+ * server unreachable.
  */
 internal suspend fun loadUserDesign(
   key: LibraryDesignKey,
@@ -679,10 +680,10 @@ internal suspend fun loadUserDesign(
         return null
       }
   val bearer = token?.let { runCatching { it() }.getOrNull() }.orEmpty()
-  if (bearer.isBlank() && home != null && isDesignAccountServer(server))
-    return loadHomeAccountDesign(key, id, exact, home, client)
   val http = client ?: HttpClient { followRedirects = false }
   try {
+    // The design server first, as before: with the client's own token, or anonymously, which
+    // still draws every design its author shared.
     val store = InMemoryDesignStore()
     val repository =
       DesignRepository(
@@ -699,9 +700,18 @@ internal suspend fun loadUserDesign(
     val refreshed = repository.refresh(force = true)
     val listed = store.readManifest()?.manifest?.designs.orEmpty().any { it.designId == id }
     val bytes = if (listed) repository.byDesign(id, exact, key.device) else null
-    userDesignMiss(id, signedIn = bearer.isNotBlank(), refreshed, listed, found = bytes != null)
-      ?.let { LibraryDesignMisses.unavailable(id, it) } ?: LibraryDesignMisses.available(id)
-    return bytes
+    if (bytes != null) {
+      LibraryDesignMisses.available(id)
+      return bytes
+    }
+    // Signed out on ha.coo.ee: a private design may be the account's linked to this Home
+    // Assistant, which fetches it for the client.
+    if (bearer.isBlank() && home != null && isDesignAccountServer(server))
+      return loadHomeAccountDesign(key, id, exact, home, http)
+    userDesignMiss(id, signedIn = bearer.isNotBlank(), refreshed, listed, found = false)?.let {
+      LibraryDesignMisses.unavailable(id, it)
+    }
+    return null
   } finally {
     http.close()
   }
@@ -709,49 +719,44 @@ internal suspend fun loadUserDesign(
 
 /**
  * [loadUserDesign] through [home]: the linked account's manifest and blobs from
- * `/api/terrazzo/account-designs`, with the client's Home Assistant token. When the manifest can't
- * be read, the integration's `status` says why ([HomeAccountState]); then it records that reason
- * and throws [HomeAccountUnavailable].
+ * `/api/terrazzo/account-designs`, with the client's Home Assistant token, over [http] (which the
+ * caller closes). When the manifest can't be read, the integration's `status` says why
+ * ([HomeAccountState]); then it records that reason and throws [HomeAccountUnavailable].
  */
 internal suspend fun loadHomeAccountDesign(
   key: LibraryDesignKey,
   id: String,
   exact: DesignKey,
   home: HomeAccountDesigns,
-  client: HttpClient? = null,
+  http: HttpClient,
 ): ByteArray? {
-  val http = client ?: HttpClient { followRedirects = false }
-  try {
-    val store = InMemoryDesignStore()
-    val repository =
-      DesignRepository(
-        DesignServerConfig(
-          baseUrl = home.apiBase,
-          allowUnsigned = true,
-          choice = listOf(DesignQuery(designId = id)),
-          token = home.token,
-        ),
-        store,
-        http,
-        clock = { Clock.System.now().toEpochMilliseconds() },
-      )
-    val refreshed = repository.refresh(force = true)
-    val listed = store.readManifest()?.manifest?.designs.orEmpty().any { it.designId == id }
-    val bytes = if (listed) repository.byDesign(id, exact, key.device) else null
-    val state =
-      if (refreshed == RefreshResult.Failed || refreshed == RefreshResult.Rejected)
-        homeAccountState(http, home)
-      else HomeAccountState.Linked
-    val miss = homeAccountMiss(id, state, listed, found = bytes != null)
-    miss?.let { LibraryDesignMisses.unavailable(id, it) } ?: LibraryDesignMisses.available(id)
-    // Not linked yet, refused, an old integration or no answer: thrown rather than answered, so
-    // the dashboard's load cache doesn't keep the miss, and the card asks again when it next
-    // loads (once the phone has linked, say). A design the account doesn't have stays a null.
-    if (state != HomeAccountState.Linked) throw HomeAccountUnavailable(miss.orEmpty())
-    return bytes
-  } finally {
-    http.close()
-  }
+  val store = InMemoryDesignStore()
+  val repository =
+    DesignRepository(
+      DesignServerConfig(
+        baseUrl = home.apiBase,
+        allowUnsigned = true,
+        choice = listOf(DesignQuery(designId = id)),
+        token = home.token,
+      ),
+      store,
+      http,
+      clock = { Clock.System.now().toEpochMilliseconds() },
+    )
+  val refreshed = repository.refresh(force = true)
+  val listed = store.readManifest()?.manifest?.designs.orEmpty().any { it.designId == id }
+  val bytes = if (listed) repository.byDesign(id, exact, key.device) else null
+  val state =
+    if (refreshed == RefreshResult.Failed || refreshed == RefreshResult.Rejected)
+      homeAccountState(http, home)
+    else HomeAccountState.Linked
+  val miss = homeAccountMiss(id, state, listed, found = bytes != null)
+  miss?.let { LibraryDesignMisses.unavailable(id, it) } ?: LibraryDesignMisses.available(id)
+  // Not linked yet, refused, an old integration or no answer: thrown rather than answered, so
+  // the dashboard's load cache doesn't keep the miss, and the card asks again when it next
+  // loads (once the phone has linked, say). A design the account doesn't have stays a null.
+  if (state != HomeAccountState.Linked) throw HomeAccountUnavailable(miss.orEmpty())
+  return bytes
 }
 
 /** [loadHomeAccountDesign] couldn't ask the linked account: [message] says why. */

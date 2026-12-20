@@ -728,7 +728,9 @@ private fun DashboardsRoot(
         Triple(status, token, server)
       }
       .collectLatest { (status, token, server) ->
-        if (status != SessionConnectionStatus.Connected || token.isBlank()) return@collectLatest
+        // A blank server turns card designs off: nothing to link for.
+        if (status != SessionConnectionStatus.Connected || token.isBlank() || server.isBlank())
+          return@collectLatest
         try {
           session.terrazzo?.linkDesignAccount(token, server)
         } catch (e: CancellationException) {

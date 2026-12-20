@@ -121,9 +121,16 @@ class UserDesignLoadTest {
     assertFalse(isUserDesignId(null))
   }
 
+  private val sharedId = "user:shared-by-someone"
+  private val sharedBytes = byteArrayOf(7, 8, 9)
+  private val sharedSha = Sha256.hex(sharedBytes)
+  private val sharedCard = selected.copy(designId = sharedId)
+
   /**
-   * A fake Home Assistant with the Terrazzo integration: `/api/terrazzo/account-designs` answers
-   * the linked account's designs for its own token only; [linked] and [rejected] are its `status`.
+   * ha.coo.ee as anyone signed out sees it (its anonymous manifest lists the designs their authors
+   * shared: [sharedId]), and a fake Home Assistant with the Terrazzo integration, whose
+   * `/api/terrazzo/account-designs` answers the linked account's designs for its own token only;
+   * [linked] and [rejected] are its `status`.
    */
   private fun home(
     requests: MutableList<String>,
@@ -133,10 +140,25 @@ class UserDesignLoadTest {
   ) =
     HttpClient(
       MockEngine { request ->
-        assertEquals("ha.example", request.url.host)
         val auth = request.headers[HttpHeaders.Authorization]
         val path = request.url.encodedPath
         requests += "$path ${auth ?: "anonymous"}"
+        if (request.url.host == "ha.coo.ee") {
+          assertNull(auth, "nothing of the client's goes to the design server")
+          return@MockEngine when (path) {
+            "/designs/v1/manifest.json" ->
+              respond(
+                Json.encodeToString(
+                  DesignManifest.serializer(),
+                  manifest(DesignEntry(key, sharedSha, sharedBytes.size, 1, designId = sharedId)),
+                ),
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+              )
+            "/designs/v1/blobs/$sharedSha.rc" -> respond(sharedBytes)
+            else -> respond("", HttpStatusCode.NotFound)
+          }
+        }
+        assertEquals("ha.example", request.url.host)
         when {
           !integration -> respond("404: Not Found", HttpStatusCode.NotFound)
           auth != "Bearer ha-token" -> respond("", HttpStatusCode.Unauthorized)
@@ -169,9 +191,11 @@ class UserDesignLoadTest {
       bytes,
       loadUserDesign(selected, "", null, home(requests), home = ha),
     )
-    // Only Home Assistant is asked, with the client's Home Assistant token: no design sign-in.
+    // The design server anonymously first, then Home Assistant with the client's own Home
+    // Assistant token: no design sign-in.
     assertEquals(
       listOf(
+        "/designs/v1/manifest.json anonymous",
         "/api/terrazzo/account-designs/manifest.json Bearer ha-token",
         "/api/terrazzo/account-designs/blobs/$sha.rc Bearer ha-token",
       ),
@@ -225,6 +249,7 @@ class UserDesignLoadTest {
     }
     assertEquals(
       listOf(
+        "/designs/v1/manifest.json anonymous",
         "/api/terrazzo/account-designs/manifest.json Bearer ha-token",
         "/api/terrazzo/account-designs/status Bearer ha-token",
       ),
@@ -270,5 +295,28 @@ class UserDesignLoadTest {
     assertFailsWith<HomeAccountUnavailable> { cache.get(selected) }
     linked = true
     assertContentEquals(bytes, cache.get(selected))
+  }
+
+  @Test
+  fun aSharedDesignStillDrawsFromTheDesignServerWithoutHomeAssistant() = runTest {
+    // Shared by its author: the anonymous manifest lists it, linked or not, so the proxy is never
+    // asked, and a Home Assistant without a link doesn't stop it drawing.
+    for (linked in listOf(true, false)) {
+      val requests = mutableListOf<String>()
+      assertContentEquals(
+        sharedBytes,
+        loadUserDesign(sharedCard, "", null, home(requests, linked = linked), home = ha),
+      )
+      assertEquals(
+        listOf("/designs/v1/manifest.json anonymous", "/designs/v1/blobs/$sharedSha.rc anonymous"),
+        requests,
+      )
+      assertNull(LibraryDesignMisses.reasons.value[sharedId])
+    }
+    // With an older integration too.
+    assertContentEquals(
+      sharedBytes,
+      loadUserDesign(sharedCard, "", null, home(mutableListOf(), integration = false), home = ha),
+    )
   }
 }
