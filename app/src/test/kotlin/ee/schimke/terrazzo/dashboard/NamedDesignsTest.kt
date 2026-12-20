@@ -20,6 +20,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -128,5 +133,38 @@ class NamedDesignsTest {
       "add-on" in
         NamedDesigns.missReason(id, true, true, Skins.Installed.Failed, viaAddOn = true)!!,
     )
+  }
+
+  @Test
+  fun aCancelledInstallIsTriedAgainAndOneLandingDoesNotStopTheRest() = runTest {
+    NamedDesigns.resetAttempts()
+    val installed = mutableSetOf<String>()
+    val started = CompletableDeferred<Unit>()
+    // Leaving the dashboard mid-download cancels the install.
+    val first = launch {
+      NamedDesigns.installMissing(setOf("user:a"), { installed }, true, true, false) {
+        started.complete(Unit)
+        awaitCancellation()
+      }
+    }
+    started.await()
+    first.cancelAndJoin()
+    assertNull(NamedDesigns.misses.value["user:a"])
+    // The next visit tries it again, and goes on to the next design after one lands.
+    val tried = mutableListOf<String>()
+    NamedDesigns.installMissing(setOf("user:a", "user:b"), { installed }, true, true, false) {
+      tried += it
+      installed += it
+      Skins.Installed.Yes
+    }
+    assertEquals(listOf("user:a", "user:b"), tried)
+    // A real failure is an attempt: not retried in this process for the same sign-in state.
+    NamedDesigns.installMissing(setOf("user:c"), { installed }, true, true, false) {
+      Skins.Installed.Failed
+    }
+    NamedDesigns.installMissing(setOf("user:c"), { installed }, true, true, false) {
+      error("retried")
+    }
+    assertTrue("user:c" in NamedDesigns.misses.value)
   }
 }

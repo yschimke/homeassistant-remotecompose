@@ -675,17 +675,15 @@ private fun DashboardList(
     // A card that names its design (`design_id:`) draws from it once the sync keeps it: install
     // each one this device lacks, with the person's design token, so their private `user:`
     // designs come too. Installed, the next start reads it from the cache before the first frame.
-    val installedSkins by
-      LocalTerrazzoGraph.current.skinStore.installed.collectAsStateWithLifecycle()
+    // Keyed on the named set alone: one install landing (a new installed set) mustn't cancel the
+    // others mid-download. The installed set is read as each install starts.
+    val skinStore = LocalTerrazzoGraph.current.skinStore
     val namedDesigns = remember(layout) { NamedDesigns.namedIn(layout.cardsInOrder()) }
-    LaunchedEffect(namedDesigns, installedSkins) {
+    LaunchedEffect(namedDesigns) {
       if (inspecting || namedDesigns.isEmpty()) return@LaunchedEffect
-      NamedDesigns.installMissing(
-        context.applicationContext,
-        preferencesStore,
-        namedDesigns,
-        installedSkins,
-      )
+      NamedDesigns.installMissing(context.applicationContext, preferencesStore, namedDesigns) {
+        skinStore.installed.value
+      }
     }
     LaunchedEffect(layout, cardDesigns, cardDesignOverrides, style, dark, cardStyle) {
       if (inspecting) return@LaunchedEffect

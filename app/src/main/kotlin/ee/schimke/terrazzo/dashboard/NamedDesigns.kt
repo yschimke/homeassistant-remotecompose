@@ -8,6 +8,7 @@ import ee.schimke.ha.model.REMOTE_COMPOSE_CARD_TYPE
 import ee.schimke.ha.model.remoteComposeDesignId
 import ee.schimke.ha.model.remoteComposeInnerCard
 import ee.schimke.terrazzo.core.prefs.PreferencesStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -75,26 +76,65 @@ object NamedDesigns {
   /**
    * Installs each of [named] that isn't [installed] yet, once per process for each sign-in state
    * (so signing in to the design server tries again). Library designs come with every sync.
+   * [installed] is read before each install, so a caller keyed on [named] alone isn't restarted
+   * (and its other installs cancelled) when one install lands.
    */
   suspend fun installMissing(
     context: Context,
     prefs: PreferencesStore,
     named: Set<String>,
-    installed: Set<String>,
+    installed: () -> Set<String>,
   ) {
-    val wanted = named.filterNot { Skins.isInstalled(it, installed) }
-    if (wanted.isEmpty()) return
+    if (named.none { !Skins.isInstalled(it, installed()) }) return
     val choice = CardDesignSync.choice(context, prefs).first()
-    val viaAddOn = choice.homeAssistant.isNotBlank()
-    val signedIn = choice.token.isNotBlank() || viaAddOn
-    for (id in wanted) {
-      val first = synchronized(attempted) { attempted.add(id to signedIn) }
+    installMissing(
+      named,
+      installed,
+      designsOn = choice.enabled,
+      signedIn = choice.token.isNotBlank() || choice.homeAssistant.isNotBlank(),
+      viaAddOn = choice.homeAssistant.isNotBlank(),
+    ) {
+      Skins.install(context, choice, it)
+    }
+  }
+
+  /**
+   * [installMissing] with its [install] step given. An install that is cancelled (the dashboard
+   * left mid-download) isn't counted as an attempt, so the next visit tries again; any other
+   * failure is, and says why in [misses].
+   */
+  internal suspend fun installMissing(
+    named: Set<String>,
+    installed: () -> Set<String>,
+    designsOn: Boolean,
+    signedIn: Boolean,
+    viaAddOn: Boolean,
+    install: suspend (String) -> Skins.Installed,
+  ) {
+    for (id in named) {
+      if (Skins.isInstalled(id, installed())) continue
+      val attempt = id to signedIn
+      val first = synchronized(attempted) { attempted.add(attempt) }
       if (!first) continue
       val result =
-        if (!choice.enabled) null
-        else runCatching { Skins.install(context, choice, id) }.getOrDefault(Skins.Installed.Failed)
-      record(id, missReason(id, choice.enabled, signedIn, result, viaAddOn))
+        if (!designsOn) null
+        else
+          try {
+            install(id)
+          } catch (e: CancellationException) {
+            synchronized(attempted) { attempted.remove(attempt) }
+            throw e
+          } catch (e: Exception) {
+            Log.w(TAG, "installing $id failed", e)
+            Skins.Installed.Failed
+          }
+      record(id, missReason(id, designsOn, signedIn, result, viaAddOn))
     }
+  }
+
+  /** Forgets this process's attempts: for tests. */
+  internal fun resetAttempts() {
+    synchronized(attempted) { attempted.clear() }
   }
 
   /** Why named design [id] isn't drawn after its install ended in [result], or null when it is. */
