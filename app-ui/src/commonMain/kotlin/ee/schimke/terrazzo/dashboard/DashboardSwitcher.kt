@@ -5,10 +5,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,8 +34,12 @@ import ee.schimke.ha.client.DashboardSummary
  * favourite. Persona 1 (single dashboard) sees plain text, no chevron, no dropdown — chrome scales
  * with what's available.
  *
+ * [onNewDashboard], when non-null, ends the list with "New dashboard" (built with the dashboard
+ * agent), and keeps the chevron even with one dashboard: making a dashboard is about dashboards, so
+ * it sits with them rather than in the overflow menu.
+ *
  * Settings / widgets / sign-out live behind a separate overflow menu in the top-bar's actions slot
- * ([TopBarOverflowMenu]) so the dashboards dropdown stays focused on dashboard switching.
+ * ([TopBarOverflowMenu]) so the dashboards dropdown stays focused on dashboards.
  */
 @Composable
 fun DashboardSwitcher(
@@ -41,13 +47,14 @@ fun DashboardSwitcher(
   currentUrlPath: String?,
   onSwitch: (urlPath: String?) -> Unit,
   modifier: Modifier = Modifier,
+  onNewDashboard: (() -> Unit)? = null,
 ) {
   val current = dashboards.firstOrNull { it.urlPath == currentUrlPath }
   val title = current?.title ?: "Dashboard"
   // Keep an escape route when the current dashboard is missing and only one alternative remains.
   val canSwitch = dashboards.any { it.urlPath != currentUrlPath }
 
-  if (!canSwitch) {
+  if (!canSwitch && onNewDashboard == null) {
     Text(
       text = title,
       style = MaterialTheme.typography.titleLarge,
@@ -103,6 +110,17 @@ fun DashboardSwitcher(
           onClick = {
             expanded = false
             if (d.urlPath != currentUrlPath) onSwitch(d.urlPath)
+          },
+        )
+      }
+      if (onNewDashboard != null) {
+        if (dashboards.isNotEmpty()) HorizontalDivider()
+        DropdownMenuItem(
+          text = { Text("New dashboard") },
+          leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
+          onClick = {
+            expanded = false
+            onNewDashboard()
           },
         )
       }

@@ -201,5 +201,43 @@ class AgentApplyTest(unittest.TestCase):
             edits.async_session_for_agent(self.hass, ADMIN, self.session["id"], offered))["next"])
 
 
+class FakeConnection:
+    def __init__(self, user):
+        self.user = user
+        self.results = []
+
+    def send_result(self, msg_id, result):
+        self.results.append(result)
+
+    def send_error(self, msg_id, code, message):
+        raise AssertionError(f"{code}: {message}")
+
+
+class ListTest(unittest.TestCase):
+    """`terrazzo/edit/list` says whether an agent is listening, as get and start do: an app reads
+    it to offer Resume on a session one will pick up."""
+
+    def setUp(self):
+        self.hass = FakeHass(FakeDashboard(BASELINE))
+        self.edits = edits.Edits(self.hass, FakeStore(), es.EditSessions())
+        self.hass.data["terrazzo"]["edits"] = self.edits
+        self.session = self.edits.sessions.create("garden", "", BASELINE, "admin", edits._now())
+
+    def listed(self):
+        connection = FakeConnection(ADMIN)
+        with mock.patch.object(edits, "dashboard_for", return_value=None):
+            edits.ws_list(self.hass, connection, {"id": 1, "url_path": "garden"})
+        [result] = connection.results
+        return result
+
+    def test_each_listed_session_says_whether_an_agent_is_listening(self):
+        self.edits.listening_at = 0
+        sessions = self.listed()["sessions"]
+        self.assertEqual([s["session_id"] for s in sessions], [self.session["id"]])
+        self.assertIs(sessions[0]["agent_listening"], False)
+        self.edits.listening_at = edits._now()
+        self.assertIs(self.listed()["sessions"][0]["agent_listening"], True)
+
+
 if __name__ == "__main__":
     unittest.main()
