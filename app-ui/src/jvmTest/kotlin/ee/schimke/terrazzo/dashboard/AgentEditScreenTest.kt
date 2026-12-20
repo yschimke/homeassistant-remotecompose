@@ -45,6 +45,8 @@ class AgentEditScreenTest {
   ) : AgentEdits {
     val current = MutableStateFlow<AgentEditSession?>(null)
     val calls = mutableListOf<String>()
+    /** The drafts this screen told Home Assistant the person was shown. */
+    val seen = mutableListOf<String>()
     var applyFailure: Exception? = null
     var baseline: kotlinx.serialization.json.JsonObject? = null
 
@@ -111,6 +113,10 @@ class AgentEditScreenTest {
       return current.value!!.copy(status = AgentEditSession.OPEN, applied = null).also {
         current.value = it
       }
+    }
+
+    override suspend fun seen(sessionId: String, draftId: String) {
+      seen += "$sessionId:$draftId"
     }
   }
 
@@ -234,6 +240,24 @@ class AgentEditScreenTest {
     assertEquals("apply:d1", edits.calls.last())
     onNodeWithText("Undo").performClick()
     waitUntil { edits.calls.last() == "undo" }
+  }
+
+  @Test
+  fun aDraftOnScreenIsReportedSeenSoTheAgentMayApplyItWhenAsked() = runComposeUiTest {
+    val edits = FakeEdits().apply { baseline = draftConfig }
+    show(edits, mutableListOf())
+    onNodeWithText("New session").performClick()
+    waitUntil { edits.current.value != null }
+    // The dashboard as it is, with no draft yet, is nothing to apply.
+    mainClock.advanceTimeBy(DRAFT_SEEN_AFTER_MS * 2)
+    assertTrue(edits.seen.isEmpty(), edits.seen.toString())
+    edits.current.value =
+      edits.current.value!!.copy(
+        drafts = listOf(AgentEditSession.Draft("d1", "Pump tile", config = draftConfig)),
+      )
+    waitUntil { onAllNodesWithText("Pump tile").fetchSemanticsNodes().isNotEmpty() }
+    waitUntil { edits.seen.isNotEmpty() }
+    assertEquals(listOf("s1:d1"), edits.seen)
   }
 
   @Test

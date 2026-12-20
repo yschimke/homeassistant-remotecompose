@@ -16,7 +16,7 @@ PROTOCOL = 1
 MIN_CLIENT = 1
 
 # Capabilities every signed-in user has, each with its commands or API.
-EDIT = 1  # terrazzo/edit/* (start, list, get, subscribe, note, submit, discard, render, cloud)
+EDIT = 1  # terrazzo/edit/* (start, list, get, subscribe, note, submit, discard, render, cloud, seen)
 PUSH = 1  # terrazzo/push/{register,take,watch}
 DESIGN_SELECTIONS = 1  # terrazzo/design_selections/{get,set}
 WEB_ORIGIN = 1  # terrazzo/web_origin

@@ -477,11 +477,13 @@ never saves a dashboard and never controls a device. `submit_draft` points the a
 refused: you publish those yourself in Card Studio. How it reaches the add-on as you is in
 [Card Studio: agents publish too](architecture/app-card-studio.md#agents-publish-too).
 
-The assistant never saves a dashboard: it submits drafts to an edit session, and a
-person previews one and applies it with their own Home Assistant administrator account, only while
-the dashboard is still as it was when the session started. Home Assistant lets only
-administrators save dashboards anyway, so an MCP server user who isn't one can draft but not
-apply. Sessions are kept for a day after their last change. **Ask your agent** in the phone app
+The assistant submits drafts to an edit session, and a person previews one and applies it with
+their own Home Assistant administrator account, only while the dashboard is still as it was when
+the session started. Once the app or panel has shown you a draft, you can also tell your agent to
+apply it (`apply_draft`): it is refused for a draft your account wasn't shown, and Undo works as
+usual ([agent applies on request](architecture/dashboard-editing.md#agent-applies-on-request)).
+Home Assistant lets only administrators save dashboards anyway, so an MCP server user who isn't
+one can draft but not apply. Sessions are kept for a day after their last change. **Ask your agent** in the phone app
 (a dashboard's menu, or a section heading's long press) or in a dashboard's top bar in the panel
 lists its sessions, starts one for the dashboard or a section, copies a session's prompt for one
 or more agents, and previews each draft with the dashboard's own cards.
@@ -570,13 +572,14 @@ key: OpenAI, Google Gemini, Anthropic, Ollama or any other LLM integration.
   with it there, with each draft drawn beside the conversation.
 - **Its tools:** `list_dashboards`, `get_dashboard`, `find_entities`, `get_entity_state`,
   `home_overview`, `find_designs`, `publish_design`, `get_card_guide`, `list_edit_sessions`,
-  `start_edit_session`, `get_edit_session`, `submit_draft`, `get_draft_render` and
-  `send_message`. They are the MCP server's, without switching (Assist does that, for exposed
+  `start_edit_session`, `get_edit_session`, `submit_draft`, `apply_draft`, `get_draft_render`
+  and `send_message`. They are the MCP server's, without switching (Assist does that, for exposed
   entities) or waiting on notes. `publish_design` works for an administrator with the Card
-  Designs add-on, and Home Assistant's MCP Server set to read only leaves it out.
-- **It only drafts.** It works through edit sessions like any agent: each draft appears in the
-  Terrazzo panel and apps, drawn with your cards and live states, and an administrator applies it
-  there. The agent says where to look.
+  Designs add-on; Home Assistant's MCP Server set to read only leaves it and `apply_draft` out.
+- **It drafts; you decide.** It works through edit sessions like any agent: each draft appears in
+  the Terrazzo panel and apps, drawn with your cards and live states, and an administrator applies
+  it there, or, having seen it there, tells the agent to (`apply_draft`). The agent says where to
+  look.
 - **Whose view:** each tool runs as the conversation's user, with their permissions. It reads
   every entity that user may read, not only those exposed to Assist, so choose it for agents and
   people you trust with that. A conversation without a user (some voice satellites) is refused.
