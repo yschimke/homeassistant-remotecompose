@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import ee.schimke.ha.client.a2ui.A2uiEvent
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardChatLine
 import ee.schimke.ha.client.dashboard.DashboardChatReply
@@ -106,7 +107,13 @@ class DashboardChatState(
     try {
       val reply = ask(said, screen.viewTitle, screen.entityIds, conversationId, sessionId)
       conversationId = reply.conversationId ?: conversationId
-      lines += DashboardChatLine(fromPerson = false, text = reply.speech, error = reply.error)
+      lines +=
+        DashboardChatLine(
+          fromPerson = false,
+          text = reply.speech,
+          error = reply.error,
+          ui = reply.surfaces,
+        )
       reply.sessionId?.let {
         sessionId = it
         if (reply.drafted) onDraft(it)
@@ -127,6 +134,15 @@ class DashboardChatState(
 }
 
 /**
+ * What the agent hears when the person taps a control it showed with an event of its own (an A2UI
+ * `action`): the event's name, the component, and its context, as the next message.
+ */
+internal fun eventMessage(event: A2uiEvent): String {
+  val context = if (event.context.isEmpty()) "" else " ${event.context}"
+  return "[The person tapped ${event.name} on ${event.sourceComponentId} in ${event.surfaceId}$context]"
+}
+
+/**
  * The dashboard chat over an open dashboard: a button that opens a small panel for talking to
  * [agent] about what is on screen. It switches devices with Assist's tools when the agent has them,
  * and changes the dashboard as a draft drawn in place ([onDraft] names its session).
@@ -139,6 +155,13 @@ fun DashboardChat(
   screen: () -> ChatScreen,
   onDraft: (String) -> Unit,
   modifier: Modifier = Modifier,
+  /**
+   * Draws the cards the agent shows (`show_controls`): the host's own card renderer, with live
+   * states and working taps. Without one, a card is named in words.
+   */
+  haCard: ChatCardRenderer = { card, slots, cardModifier ->
+    PlainChatCard(card, slots, cardModifier)
+  },
 ) {
   var open by rememberSaveable { mutableStateOf(false) }
   val scope = rememberCoroutineScope()
@@ -178,11 +201,16 @@ fun DashboardChat(
         )
       else
         LazyColumn(
-          Modifier.heightIn(max = 280.dp),
+          // Cards need room: a chat holding some grows to show them.
+          Modifier.heightIn(max = if (state.lines.any { it.ui.isNotEmpty() }) 520.dp else 280.dp),
           state = listState,
           verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          itemsIndexed(state.lines) { _, line -> ChatLine(line) }
+          itemsIndexed(state.lines) { _, line ->
+            ChatLine(line, haCard) { event ->
+              scope.launch { state.send(eventMessage(event), screen(), onDraft) }
+            }
+          }
         }
       Row(verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(
@@ -220,7 +248,20 @@ internal fun chatHint(agent: DashboardAgent): String =
   else "Ask ${agent.displayName} to switch what you see here, or to change this dashboard."
 
 @Composable
-private fun ChatLine(line: DashboardChatLine) {
+private fun ChatLine(
+  line: DashboardChatLine,
+  haCard: ChatCardRenderer,
+  onEvent: (A2uiEvent) -> Unit,
+) {
+  // One layout per lazy item: its children would otherwise be drawn over each other.
+  Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    ChatBubble(line)
+    line.ui.forEach { surface -> ChatSurface(surface, haCard, onEvent) }
+  }
+}
+
+@Composable
+private fun ChatBubble(line: DashboardChatLine) {
   val colors = MaterialTheme.colorScheme
   Row(
     Modifier.fillMaxWidth(),

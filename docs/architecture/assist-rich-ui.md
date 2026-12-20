@@ -1,6 +1,7 @@
 # Rich UI in Home Assistant chat: Livery template cards over A2UI
 
-> Status: **proposal**. Nothing here is built. The Home Assistant transport facts come from core
+> Status: **first slice built** (see [Built](#built)): `show_controls`, the `ui` field on
+> `terrazzo/assist`, and the Android app's chat drawing it. The rest is a proposal. The Home Assistant transport facts come from core
 > `dev` (December 2026): `conversation/chat_log.py`, `assist_pipeline/default_pipeline.py`,
 > `agent_pipeline.py` and `helpers/intent.py`. The Livery parts are in
 > [yschimke/livery](https://github.com/yschimke/livery): `docs/A2UI.md` is built, and
@@ -142,6 +143,73 @@ for the cards a draft adds or changes:
 | Voice satellites | nothing to show | none | none |
 
 `ha.card` is therefore also the fallback for any client that can't play the template.
+
+## Built
+
+The first slice is the controls use, on Android, ahead of the Livery contracts:
+
+| Piece | Where | What it does |
+| --- | --- | --- |
+| `show_controls` | `custom_components/terrazzo/chat_ui.py`, through `llm_tools.py` | Takes `entity_ids` (or `query`) and an optional `title`. It answers `shown`, the lines the model reads, and `a2ui`, one v0.9 surface (`createSurface` on `ha-cards-v1`, then a `Column` of `HaCard`s). It shows only entities the person may read, at most 6 cards, with the card type a new dashboard card would get (`DashboardDraft.suggestedTypes`) |
+| Offered only where it draws | `llm_api.py` | The tool is in the API only while Terrazzo's own chat runs the turn (`ChatTurn.shows_controls`), so Home Assistant's Assist dialog and its MCP Server aren't offered a tool whose cards nothing draws |
+| `ui` | `assist_chat.reply`, `ChatTurn.called` | The reply carries each `show_controls` surface (at most 4), next to `speech`. A reply with cards and no words says "Here you go." |
+| The prompt | `assist_chat.screen_prompt` | Tells the agent to call `show_controls` when the person asks to see, check or adjust a device, here or anywhere in the home |
+| A2UI model | `ha-client` `a2ui/A2uiSurface.kt` | Applies v0.9 messages in order (`createSurface`, `updateComponents`, `updateDataModel`, `deleteSurface`, and v0.8 components too), resolves data-model bindings and builds `action` events. `DashboardChatReply.surfaces` |
+| Renderer | `app-ui` `ChatSurface.kt` | Draws `Column`, `List`, `Row`, `Card`, `Text`, `Button` and `Divider`, and hands each `HaCard` to the host's `ChatCardRenderer`. It skips components it doesn't know. A button's event is the next chat turn |
+| The phone's cards | `app` `ChatControls.kt`, `ChatControlCard` | The dashboard's own `CardSlot`: the person's card styles, the preloaded designs and live states, with taps through the dashboard's action dispatcher (locked controls refused alike), and more-info opening the entity sheet |
+
+**What isn't built yet:**
+- In this slice, `HaCard` is one component (`card`, `slots`), and the app picks the template as
+  a dashboard does. The per-contract components with an exact `template` sha256 come with the
+  contracts.
+- Desktop and the web draw `PlainChatCard`, which names the entities, until they pass their own
+  renderer.
+- Edit previews, design alternatives, and result cards from Assist's `data.success`.
+- A chat that doesn't need an open dashboard. Today the chat opens from any dashboard, but it
+  shows cards for any entity in the home.
+
+We use our own small renderer, not `androidx.a2ui` or its Compose Multiplatform port. Both are
+alpha, pull the Compose 1.13 alphas, and the port has no iOS. Our renderer runs in `app-ui`'s
+common code on every target. Its components map one for one onto A2UI's basic catalog, so it can
+be swapped for the library once the library is stable.
+
+## Other hosts: Home Assistant's apps, Claude, ChatGPT and Codex
+
+None of these lets a third party register an A2UI renderer or component catalog. The way in
+everywhere except Home Assistant's own apps is **MCP Apps**: a tool links a `ui://` HTML resource,
+and the host draws it in a sandboxed frame. A2UI documents
+[running its renderer inside an MCP App](https://a2ui.org/guides/a2ui-in-mcp-apps/). The page bundles
+A2UI's Lit renderer, and an A2UI `action` becomes a `tools/call` through the App bridge
+(`app.callServerTool`). For us, that page would bundle `@yschimke/livery-a2ui` (A2UI's Lit renderer
+plus Livery's web player) and the same `HaCard` surface `show_controls` builds. Researched December
+2026:
+
+| Host | Rich UI from a third party | Notes |
+| --- | --- | --- |
+| Home Assistant frontend | none | Since 2026.4 the Assist dialog shows tool calls and their results under "Show details", on the desktop web interface only. It has no extension point for content in a reply. The way in is the architecture discussion and the feature request below |
+| Home Assistant Android and iOS apps | none | Their recent Assist work is voice and wake words, and a redesigned iOS Assist screen. We found no card rendering. The feature request below applies |
+| Claude (web, desktop) | MCP Apps | A `ui://` resource (`text/html;profile=mcp-app`) linked from a tool's `_meta.ui.resourceUri`, drawn in a sandboxed frame, which can call the server's tools back. Extra origins are declared in `_meta.ui.csp`. The [docs](https://claude.com/docs/connectors/building/mcp-apps/getting-started.md) give no way to register a renderer |
+| Claude mobile | partly | Interactive connectors are listed for iOS and Android, but some views (side panel, full screen) aren't on mobile yet |
+| Claude Code | none | It calls the tool and shows its text result |
+| ChatGPT | MCP Apps | It supports the MCP Apps standard, with its Apps SDK (`window.openai`) as optional extras |
+| Codex app (desktop) | MCP Apps, reportedly | Release notes mention embedded MCP app panels. Forum reports say widgets fail there, so treat it as unreliable |
+| Codex CLI and IDE extension | none known | OpenAI asks tools to stay useful without their UI, for Codex |
+
+So for Claude, ChatGPT and the Codex app, Terrazzo's MCP server (`mcp_view.py`) would offer
+`show_controls` with a `ui://terrazzo/controls` resource, and keep its text result for hosts that
+draw nothing. Three things need care:
+
+- **Live state.** The frame can't hold a Home Assistant connection. It would refresh by calling a
+  read tool back (`get_entity_state`), and switch through `turn_on` and the other switching tools,
+  which already refuse locks and alarms. It would not get the app's live push.
+- **Origins.** Designs and the player come from `ha.coo.ee`, declared in the resource's CSP. The
+  person's Home Assistant is never contacted from the frame directly.
+- **Trust.** The frame shows only what the MCP server's pinned user may read, as the server's
+  other tools do.
+
+One correction to the A2UI facts above: a2ui.org now marks v1.0 as current. It renames
+`a2uiClientCapabilities` to `a2uiRendererCapabilities` and adds function calls. This slice speaks
+v0.9, which is what the AndroidX and port renderers implement.
 
 ## Does Home Assistant core need to change?
 

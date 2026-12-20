@@ -103,6 +103,16 @@ class ReplyTest(unittest.TestCase):
         self.assertEqual('c1', answer['conversation_id'])
         self.assertTrue(chat.reply('No', 'error', None, None, False, [])['error'])
 
+    def test_cards_shown_travel_in_ui(self):
+        surface = {'surfaceId': 'controls-1', 'messages': [{'createSurface': {}}]}
+        self.assertIs(surface, chat.surface_of('show_controls', {'a2ui': surface}))
+        self.assertIsNone(chat.surface_of('show_controls', {'error': 'no'}))
+        self.assertIsNone(chat.surface_of('find_entities', {'a2ui': surface}))
+        answer = chat.reply('', 'answer', None, None, False, [], [surface])
+        self.assertEqual([surface], answer['ui'])
+        self.assertEqual('Here you go.', answer['speech'])
+        self.assertEqual([], chat.reply('Hi', 'answer', None, None, False, [])['ui'])
+
 
 if __name__ == '__main__':
     unittest.main()

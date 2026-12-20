@@ -166,7 +166,11 @@ class TerrazzoDashboardsApi(llm.API):
             api=self,
             api_prompt=llm_tools.API_PROMPT,
             llm_context=llm_context,
-            tools=[_DashboardTool(spec) for spec in llm_tools.tool_specs()],
+            # Terrazzo's chat draws show_controls' cards; a turn anywhere else isn't offered it.
+            tools=[
+                _DashboardTool(spec)
+                for spec in llm_tools.tool_specs(with_controls=getattr(TURN.get(), "shows_controls", False))
+            ],
         )
 
 

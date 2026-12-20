@@ -257,6 +257,9 @@ def describe_step(name, arguments, result):
     elif name == "find_designs":
         designs = result.get("designs") or []
         output = ", ".join(d.get("title", "") for d in designs[:3]) or "Nothing made for it"
+    elif name == "show_controls":
+        shown = result.get("shown") or []
+        output = "Showed " + ", ".join(e.get("name", "") for e in shown[:5]) if shown else "Nothing shown"
     elif name == "publish_design":
         output = f"Published {result.get('design_id', '')}".strip()
     elif name == "list_dashboards":

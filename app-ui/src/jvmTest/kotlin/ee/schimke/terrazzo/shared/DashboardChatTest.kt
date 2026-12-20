@@ -12,7 +12,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 @OptIn(ExperimentalTestApi::class)
 class DashboardChatTest {
@@ -109,5 +111,57 @@ class DashboardChatTest {
     waitUntil { state.lines.size == 2 }
     assertTrue(state.lines.last().error)
     onNodeWithText("Couldn't reach Home Assistant: offline").assertExists()
+  }
+
+  @Test
+  fun cardsTheAgentShowsAreDrawnUnderItsWordsAndAButtonAnswersIt() = runComposeUiTest {
+    // What `terrazzo/assist` answers after show_controls, plus a button of the agent's own.
+    val surface =
+      Json.parseToJsonElement(
+          """
+          {"surfaceId": "controls-1", "messages": [
+            {"createSurface": {"surfaceId": "controls-1"}},
+            {"updateComponents": {"surfaceId": "controls-1", "components": [
+              {"id": "root", "component": "Column", "children": ["title", "card0", "more"]},
+              {"id": "title", "component": "Text", "text": "Heating", "variant": "h5"},
+              {"id": "card0", "component": "HaCard",
+               "card": {"type": "thermostat", "entity": "climate.hall"}, "slots": ["climate.hall"]},
+              {"id": "more", "component": "Button", "label": "Warmer",
+               "action": {"event": {"name": "warmer", "context": {"by": 1}}}},
+              {"id": "stray", "component": "Unknown"}]}}]}
+          """,
+        )
+        .jsonObject
+    val asked = mutableListOf<String>()
+    val state = DashboardChatState { text, _, _, _, _ ->
+      asked += text
+      if (asked.size == 1) DashboardChatReply("It's heating.", ui = listOf(surface))
+      else DashboardChatReply("Up a degree.")
+    }
+    val drawn = mutableListOf<Pair<JsonObject, List<String>>>()
+    setContent {
+      DashboardChat(
+        DashboardAgent(enabled = true, name = "Ollama", chat = true, assist = true),
+        state,
+        screen = { ChatScreen() },
+        onDraft = {},
+        haCard = { card, slots, modifier ->
+          drawn += card to slots
+          PlainChatCard(card, slots, modifier)
+        },
+      )
+    }
+    onNodeWithText("Ask Ollama").performClick()
+    onNodeWithText("Message").performTextInput("Is the hall warm?")
+    onNodeWithContentDescription("Send").performClick()
+    waitUntil { onAllNodesWithText("Heating").fetchSemanticsNodes().isNotEmpty() }
+    onNodeWithText("It's heating.").assertExists()
+    onNodeWithContentDescription("thermostat card for climate.hall").assertExists()
+    val (card, slots) = drawn.last()
+    assertEquals("climate.hall", card["entity"]!!.jsonPrimitive.content)
+    assertEquals(listOf("climate.hall"), slots)
+    onNodeWithText("Warmer").performClick()
+    waitUntil { asked.size == 2 }
+    assertEquals("[The person tapped warmer on more in controls-1 {\"by\":1}]", asked[1])
   }
 }

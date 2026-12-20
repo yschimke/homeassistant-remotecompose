@@ -24,6 +24,8 @@ MAX_ON_SCREEN = 60
 MAX_STATE_CHARS = 60
 # The dashboard tool steps a reply carries, newest kept.
 MAX_STEPS = 30
+# The A2UI surfaces a reply carries (show_controls' cards), newest kept.
+MAX_SURFACES = 4
 
 
 def clean_text(text):
@@ -82,6 +84,9 @@ def screen_prompt(home_name, dashboard_title, url_path, view_title=None, on_scre
         "devices with your Assist tools, as you always would. Change the dashboard with Terrazzo's "
         "dashboard tools; nothing is saved until the person applies the draft, which they see drawn "
         "in place on the dashboard they are looking at.",
+        "When they ask to see, check or adjust a device, here or anywhere in the home, also call "
+        "show_controls with its entities: the app shows their cards, live and with working "
+        "controls, under your reply. Keep your words short when it does.",
     ]
     if session_id:
         parts.append(
@@ -141,12 +146,26 @@ def drafted_session(name, result, arguments=None):
     return session_id if isinstance(session_id, str) and session_id else None
 
 
-def reply(speech, response_type, conversation_id, session_id, drafted, steps):
-    """What `terrazzo/assist` answers: the agent's words (a stand-in when it only drafted), whether
-    it failed, the conversation to carry on, and the edit session its draft is in."""
+def surface_of(name, result):
+    """The A2UI surface a dashboard tool's [result] carries for the app to draw (show_controls'
+    cards), else None."""
+    if name != "show_controls" or not isinstance(result, dict) or "error" in result:
+        return None
+    surface = result.get("a2ui")
+    if not isinstance(surface, dict) or not isinstance(surface.get("messages"), list):
+        return None
+    return surface
+
+
+def reply(speech, response_type, conversation_id, session_id, drafted, steps, ui=()):
+    """What `terrazzo/assist` answers: the agent's words (a stand-in when it only drafted or only
+    showed cards), whether it failed, the conversation to carry on, the edit session its draft is
+    in, and [ui], the A2UI surfaces the app draws under the words."""
     text = (speech or "").strip()
     if not text and drafted:
         text = "I've drafted that on the dashboard."
+    if not text and ui:
+        text = "Here you go."
     return {
         "speech": text,
         "error": response_type == "error",
@@ -154,4 +173,5 @@ def reply(speech, response_type, conversation_id, session_id, drafted, steps):
         "session_id": session_id,
         "drafted": bool(drafted),
         "steps": steps,
+        "ui": list(ui),
     }

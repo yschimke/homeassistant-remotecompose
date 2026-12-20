@@ -1699,6 +1699,37 @@ internal fun DashboardCardPreview(session: HaSession, card: CardConfig, snapshot
   }
 }
 
+/**
+ * A card the chat shows with working controls (`show_controls`,
+ * docs/architecture/assist-rich-ui.md): drawn as the dashboard draws it, with the person's per-card
+ * styles and the preloaded designs, and its taps run through [dispatcher], as the dashboard's own
+ * are (locked controls refused alike).
+ */
+@Composable
+internal fun ChatControlCard(
+  session: HaSession,
+  card: CardConfig,
+  snapshot: HaSnapshot,
+  dispatcher: ee.schimke.ha.rc.HaActionDispatcher,
+  modifier: Modifier = Modifier,
+) {
+  val context = androidx.compose.ui.platform.LocalContext.current
+  val registry = remember { defaultRegistry().withEnhancedShutter() }
+  val imageLoader =
+    LocalHaImageStack.current?.imageLoader
+      ?: remember(context) { SingletonImageLoader.get(context.applicationContext) }
+  val overrides by
+    LocalTerrazzoGraph.current.cardDesignOverrideStore.overrides.collectAsStateWithLifecycle()
+  val designs = rememberPreloadedCardDesigns() ?: CardDesigns()
+  CompositionLocalProvider(
+    LocalCardDesigns provides designs,
+    LocalCardDesignOverrides provides overrides,
+    LocalHaActionDispatcher provides dispatcher,
+  ) {
+    CardSlot(card, snapshot, registry, session.baseUrl, imageLoader, {}, modifier.fillMaxWidth())
+  }
+}
+
 @Composable
 private fun CardSlot(
   card: CardConfig,

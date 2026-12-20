@@ -65,6 +65,20 @@ class LlmToolsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             llm_tools.schema_fields({'properties': {'x': {'type': 'array'}}})
 
+    def test_show_controls_only_where_the_app_draws_it(self):
+        self.assertNotIn('show_controls', [s['name'] for s in llm_tools.tool_specs()])
+        specs = {s['name']: s for s in llm_tools.tool_specs(with_controls=True)}
+        fields = {n: t for n, t, _, _ in llm_tools.schema_fields(specs['show_controls']['inputSchema'])}
+        self.assertEqual(fields['entity_ids'], [str])
+        self.assertTrue(llm_tools.annotations(specs['show_controls'])['read_only'])
+
+    def test_show_controls_answers_a_surface_of_readable_entities(self):
+        result = run('show_controls', {'entity_ids': ['cover.garage_door', 'light.nowhere']})
+        self.assertEqual([s['entity_id'] for s in result['shown']], ['cover.garage_door'])
+        self.assertEqual(result['missing'], ['light.nowhere'])
+        self.assertTrue(result['a2ui']['surfaceId'].startswith('controls-'))
+        self.assertIn('error', run('show_controls', {}))
+
     def test_calls_run_the_mcp_tools_and_home_overview(self):
         self.assertEqual(run('home_overview')['areas'][0]['area'], 'Garage')
         designs = run('find_designs', {'entity_id': 'cover.garage_door'})['designs']

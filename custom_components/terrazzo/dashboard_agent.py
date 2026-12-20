@@ -251,10 +251,15 @@ class ChatTurn(Turn):
     session ([session_id], or the one the agent's `submit_draft` opens), and each dashboard tool is
     a step both in the chat's reply and, once there is a session, in that session."""
 
+    # The app draws show_controls' cards (chat_ui.py), so the agent is offered it (llm_api.py).
+    shows_controls = True
+
     def __init__(self, hass, user, url_path, session_id=None):
         super().__init__(hass, user, session_id)
         self.url_path = url_path
         self.steps = []
+        # The A2UI surfaces this turn's tools returned, in order: the reply's `ui`.
+        self.ui = []
 
     def prepare(self, tool, arguments):
         return assist_chat.for_chat(tool, arguments, self.url_path, self.session_id)
@@ -273,6 +278,10 @@ class ChatTurn(Turn):
         # a new one); a session merely opened is taken only while the chat has none.
         if opened and (tool == "submit_draft" or self.session_id is None):
             self.session_id = opened
+        surface = assist_chat.surface_of(tool, result)
+        if surface is not None:
+            self.ui.append(surface)
+            del self.ui[: -assist_chat.MAX_SURFACES]
         asked, output, ok = agent_turn.describe_step(tool, arguments, result)
         self.steps.append({"tool": tool, "input": asked, "output": output, "ok": ok})
         del self.steps[: -assist_chat.MAX_STEPS]
@@ -558,7 +567,13 @@ async def async_chat(hass, user, text, url_path=None, view=None, entity_ids=(), 
                 continue
             _LOGGER.warning("Terrazzo's dashboard chat with %s couldn't answer: %s", chosen, failure)
             return assist_chat.reply(
-                f"Sorry, I couldn't answer: {failure}", "error", conversation_id, turn.session_id, turn.drafted, turn.steps
+                f"Sorry, I couldn't answer: {failure}",
+                "error",
+                conversation_id,
+                turn.session_id,
+                turn.drafted,
+                turn.steps,
+                turn.ui,
             )
         finally:
             llm_api.TURN.reset(token)
@@ -573,7 +588,7 @@ async def async_chat(hass, user, text, url_path=None, view=None, entity_ids=(), 
     if turn.session_id:
         _keep_on_session(hass, user, store, turn.session_id, text, speech, turn.drafted, conversation_id)
     return assist_chat.reply(
-        speech, "error" if failed else "answer", conversation_id, turn.session_id, turn.drafted, turn.steps
+        speech, "error" if failed else "answer", conversation_id, turn.session_id, turn.drafted, turn.steps, turn.ui
     )
 
 
