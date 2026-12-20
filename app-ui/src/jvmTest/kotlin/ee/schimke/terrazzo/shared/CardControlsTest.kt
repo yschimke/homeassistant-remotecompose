@@ -211,6 +211,71 @@ class CardControlsTest {
   }
 
   @Test
+  fun designSteppersStayWithinTheEntitysLimits() {
+    val humidifierTap =
+      encodeHaAction(
+        HaAction.CallService(
+          "humidifier",
+          "set_humidity",
+          "humidifier.s0",
+          JsonObject(mapOf("humidity" to JsonPrimitive(55f))),
+        ),
+      )
+    val humidifierPlayback = CardDesignTemplates.playback(humidifier, ByteArray(0))
+    fun humidityAt(target: Int) =
+      humidifierSnapshot.with("humidifier.bedroom") { it + ("humidity" to JsonPrimitive(target)) }
+    // At max_humidity, + runs nothing; just below it, it stops at the limit.
+    assertEquals(
+      NO_CONTROL,
+      libraryControlTap(humidifier, humidifierPlayback, humidifierTap, humidityAt(80)),
+    )
+    assertEquals(
+      "humidifier.set_humidity humidifier.bedroom {\"humidity\":80}",
+      call(
+        cardActionPayload(
+          libraryControlTap(humidifier, humidifierPlayback, humidifierTap, humidityAt(78))!!,
+        ),
+      ),
+    )
+    // The thermostat design's + at max_temp runs nothing either.
+    val atMax = climateSnapshot.with("climate.hall") { it + ("temperature" to JsonPrimitive(30)) }
+    assertEquals(
+      NO_CONTROL,
+      libraryControlTap(
+        thermostat,
+        CardDesignTemplates.playback(thermostat, ByteArray(0)),
+        setTemperature("climate.s0", 20.5),
+        atMax,
+      ),
+    )
+  }
+
+  @Test
+  fun designTransportSkipsWhatThePlayerDoesNotSupport() {
+    // PAUSE and PLAY only: no previous or next track.
+    val noSkip =
+      mediaSnapshot.with("media_player.living") {
+        it + ("supported_features" to JsonPrimitive(1 or 16384))
+      }
+    val playback = CardDesignTemplates.playback(media, ByteArray(0))
+    fun tap(service: String) =
+      libraryControlTap(
+        media,
+        playback,
+        encodeHaAction(
+          HaAction.CallService("media_player", service, "media_player.s0", JsonObject(emptyMap())),
+        ),
+        noSkip,
+      )
+    assertEquals(NO_CONTROL, tap("media_next_track"))
+    assertEquals(NO_CONTROL, tap("media_previous_track"))
+    assertEquals(
+      "media_player.media_pause media_player.living {}",
+      call(cardActionPayload(tap("media_pause")!!)),
+    )
+  }
+
+  @Test
   fun otherCardsKeepTheirOwnTapHandling() {
     val tile = CardConfig("tile", buildJsonObject { put("entity", "climate.hall") })
     val playback = CardDesignTemplates.playback(tile, ByteArray(0))

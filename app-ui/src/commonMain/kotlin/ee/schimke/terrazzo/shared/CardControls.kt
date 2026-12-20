@@ -197,6 +197,53 @@ private fun mediaControls(entity: EntityState): CardControls? {
 }
 
 /**
+ * [action], a design tap's call as `CardTemplatePlayback.resolveTap` rebuilt it, held to what the
+ * live entity allows, as the built-in card's controls are ([cardControls]): a set point clamped to
+ * the entity's `min_temp`..`max_temp` or `min_humidity`..`max_humidity`, and a media transport call
+ * only when `supported_features` lists it. Null when nothing should run: the clamped value is the
+ * current one, or the player doesn't support the call. Any other action passes unchanged.
+ */
+internal fun guardControlCall(action: HaAction, snapshot: HaSnapshot): HaAction? {
+  if (action !is HaAction.CallService) return action
+  val entity = action.entityId?.let { snapshot.states[it] } ?: return action
+  fun clamped(key: String, current: String, min: Double, max: Double): HaAction? {
+    val value =
+      (action.serviceData[key] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull() ?: return null
+    val now = entity.number(current)
+    val next = value.coerceIn(min, maxOf(min, max))
+    if (next == now) return null
+    if (next == value) return action
+    val number = round(next * 100) / 100
+    val primitive =
+      if (number == round(number)) JsonPrimitive(number.toLong()) else JsonPrimitive(number)
+    return action.copy(serviceData = JsonObject(action.serviceData + (key to primitive)))
+  }
+  return when ("${action.domain}.${action.service}") {
+    "climate.set_temperature" ->
+      clamped(
+        "temperature",
+        "temperature",
+        entity.number("min_temp") ?: Double.NEGATIVE_INFINITY,
+        entity.number("max_temp") ?: Double.POSITIVE_INFINITY,
+      )
+    "humidifier.set_humidity" ->
+      clamped(
+        "humidity",
+        "humidity",
+        entity.number("min_humidity") ?: 0.0,
+        entity.number("max_humidity") ?: 100.0,
+      )
+    else ->
+      if (action.domain != "media_player") action
+      else {
+        val bit = MEDIA_SERVICE_FEATURES[action.service] ?: return action
+        val features = entity.number("supported_features")?.toLong()
+        action.takeIf { features == null || (features and bit) != 0L }
+      }
+  }
+}
+
+/**
  * [card]'s host controls, run through [onAction] (an [HaAction] payload, the host's own dispatch:
  * on the dashboard, `dispatchDashboardPayload`; in the chat, `ChatCards.tap` and its checks). Null
  * [onAction] (a preview, a read-only chat card) shows them disabled. [designed] is true under a
@@ -295,3 +342,13 @@ private const val MEDIA_VOLUME_SET = 4L
 private const val MEDIA_PREVIOUS = 16L
 private const val MEDIA_NEXT = 32L
 private const val MEDIA_PLAY = 16384L
+
+/** The `supported_features` bit each media transport call needs. */
+private val MEDIA_SERVICE_FEATURES =
+  mapOf(
+    "media_pause" to MEDIA_PAUSE,
+    "media_play" to MEDIA_PLAY,
+    "media_previous_track" to MEDIA_PREVIOUS,
+    "media_next_track" to MEDIA_NEXT,
+    "volume_set" to MEDIA_VOLUME_SET,
+  )

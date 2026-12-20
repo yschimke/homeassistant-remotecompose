@@ -243,6 +243,7 @@ internal fun LibraryCard(
               else null
             if (control != null) {
               when (control) {
+                HaAction.None -> Unit
                 is HaAction.MoreInfo -> onMoreInfo?.invoke(control.entityId)
                 else -> onAction?.invoke(cardActionPayload(control))
               }
@@ -338,8 +339,9 @@ internal fun LibraryCard(
  * The card-local action a design's `ha` tap [payload] runs on a [CONTROL_CARD_TYPES] card, as the
  * phone plays it (`CardTemplatePlayback.resolveTap`): a stepper or transport button the template
  * draws is matched against its own placeholder actions and rebuilt for the live entity, so a
- * template never picks the service data. Null for another card type, a payload that isn't an
- * action, or one that resolves to nothing.
+ * template never picks the service data, then held to the entity's limits and features
+ * ([guardControlCall]): [NO_CONTROL] when that refuses it. Null for another card type, a payload
+ * that isn't an action, or one that resolves to nothing.
  */
 internal fun libraryControlTap(
   card: CardConfig,
@@ -349,8 +351,14 @@ internal fun libraryControlTap(
 ): HaAction? {
   if (card.type !in CONTROL_CARD_TYPES) return null
   val tapped = decodeHaAction(payload) ?: return null
-  return playback.resolveTap(tapped, snapshot).takeUnless { it == HaAction.None }
+  val resolved = playback.resolveTap(tapped, snapshot).takeUnless { it == HaAction.None }
+  // The design's steppers and transport don't know the entity's limits or features: a tap past
+  // them, or on a call the player lacks, runs nothing, as the built-in card disables it.
+  return resolved?.let { guardControlCall(it, snapshot) } ?: resolved?.let { NO_CONTROL }
 }
+
+/** A design control tap that resolved and was refused: handled, so nothing else runs for it. */
+internal val NO_CONTROL: HaAction = HaAction.None
 
 /** Remote bytes may select a local entity slot, never an arbitrary service or entity. */
 internal fun demoToggleEntity(card: CardConfig, payload: String?): String? {
