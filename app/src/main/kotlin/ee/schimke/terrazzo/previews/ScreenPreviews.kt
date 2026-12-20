@@ -1237,6 +1237,17 @@ private val SAMPLE_ACTIONS =
     LogEntry.LocalAction(LOG_ANCHOR_MS - 4_000, "cover.open_cover", "cover.garage_door"),
   )
 
+private val SAMPLE_DESIGNS =
+  listOf(
+    LogEntry.Design(LOG_ANCHOR_MS - 1_000, "pack:thermostat-controls-round"),
+    LogEntry.Design(
+      LOG_ANCHOR_MS - 2_000,
+      "user:garage-door",
+      "user:garage-door isn't on the design server for anyone signed out: sign in to the card " +
+        "design server in Settings to draw a private design",
+    ),
+  )
+
 private val SAMPLE_DATA_UPDATES =
   listOf(
     LogEntry.DataUpdate(LOG_ANCHOR_MS, "sensor.living_room_temperature", "21.3", "21.4"),
@@ -1253,6 +1264,7 @@ private val SAMPLE_DATA_UPDATES =
 fun Screen_Logs() = PhoneHost {
   LogsContent(
     crashes = SAMPLE_CRASHES,
+    designs = SAMPLE_DESIGNS,
     connections = SAMPLE_CONNECTIONS,
     actions = SAMPLE_ACTIONS,
     dataUpdates = SAMPLE_DATA_UPDATES,

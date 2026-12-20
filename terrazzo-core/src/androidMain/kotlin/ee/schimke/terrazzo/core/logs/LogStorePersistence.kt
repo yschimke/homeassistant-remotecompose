@@ -47,6 +47,7 @@ internal const val KIND_CONNECTION: Int = 0
 internal const val KIND_LOCAL_ACTION: Int = 1
 internal const val KIND_DATA_UPDATE: Int = 2
 internal const val KIND_CRASH: Int = 3
+internal const val KIND_DESIGN: Int = 4
 
 internal fun LogEntry.toPersisted(): PersistedLogEntry =
   when (this) {
@@ -71,6 +72,13 @@ internal fun LogEntry.toPersisted(): PersistedLogEntry =
         entityId = entityId,
         fromState = fromState,
         toState = toState,
+      )
+    is LogEntry.Design ->
+      PersistedLogEntry(
+        timestamp = timestamp,
+        kind = KIND_DESIGN,
+        summary = designId,
+        message = reason.orEmpty(),
       )
     is LogEntry.Crash ->
       PersistedLogEntry(
@@ -113,6 +121,12 @@ internal fun PersistedLogEntry.toModel(): LogEntry? =
         summary = summary,
         stackTrace = stackTrace,
         fatal = fatal,
+      )
+    KIND_DESIGN ->
+      LogEntry.Design(
+        timestamp = timestamp,
+        designId = summary,
+        reason = message.takeIf { it.isNotEmpty() },
       )
     else -> null
   }

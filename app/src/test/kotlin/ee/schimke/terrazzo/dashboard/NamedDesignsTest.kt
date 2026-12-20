@@ -402,4 +402,20 @@ class NamedDesignsTest {
       ),
     )
   }
+
+  @Test
+  fun everyInstallOutcomeReachesTheLogsView() {
+    val logged = mutableListOf<Pair<String, String?>>()
+    NamedDesigns.logSink = { id, reason -> logged += id to reason }
+    try {
+      NamedDesigns.record("user:logged", "user:logged isn't shared")
+      NamedDesigns.record("user:logged", null)
+      assertEquals(
+        listOf("user:logged" to "user:logged isn't shared", "user:logged" to null),
+        logged,
+      )
+    } finally {
+      NamedDesigns.logSink = { _, _ -> }
+    }
+  }
 }

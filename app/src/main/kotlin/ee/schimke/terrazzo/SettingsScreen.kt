@@ -154,6 +154,8 @@ internal fun SettingsScreen(
     graph.preferencesStore.flashOnDataChange.collectAsStateWithLifecycle(initialValue = false)
   val dataGridOverlay by
     graph.preferencesStore.dataGridOverlay.collectAsStateWithLifecycle(initialValue = false)
+  val showDesignMisses by
+    graph.preferencesStore.showDesignMisses.collectAsStateWithLifecycle(initialValue = false)
   val hapticsEnabled by
     graph.preferencesStore.haptics.collectAsStateWithLifecycle(initialValue = true)
   val soundsEnabled by
@@ -463,6 +465,15 @@ internal fun SettingsScreen(
           if (logsViewEnabled && onOpenLogs != null) {
             OutlinedButton(onClick = onOpenLogs) { Text("Open logs") }
           }
+          SettingSwitch(
+            title = "Say why a card design isn't drawn",
+            summary =
+              "A card that names a card design the app couldn't install shows the reason on " +
+                "the card, instead of quietly drawing its plain look. The logs view lists every " +
+                "design's outcome.",
+            checked = showDesignMisses,
+            onCheckedChange = { scope.launch { graph.preferencesStore.setShowDesignMisses(it) } },
+          )
           SettingSwitch(
             title = "Flash cards on data change",
             summary =

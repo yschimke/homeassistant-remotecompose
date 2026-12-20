@@ -109,6 +109,14 @@ class LogStore(context: Context) {
   }
 
   /**
+   * A named card design's install outcome: [reason] is why it can't be drawn, or null once it's
+   * installed. Local only, so it's kept whatever the diagnostics consent says.
+   */
+  fun recordDesign(designId: String, reason: String?) {
+    addEntry(LogEntry.Design(timestamp = clock(), designId = designId, reason = reason))
+  }
+
+  /**
    * Forwards *non-fatal* crashes to an external backend (Crashlytics) when one is configured.
    * terrazzo-core carries no Firebase dependency, so the app installs the bridge here once its
    * reporter is up; until then it's a no-op and only the in-app buffer is written. Fatal crashes
@@ -321,6 +329,13 @@ sealed interface LogEntry {
     override val timestamp: Long,
     val summary: String,
     val entityId: String? = null,
+  ) : LogEntry
+
+  /** A named card design installed ([reason] null) or not drawn, and why. */
+  data class Design(
+    override val timestamp: Long,
+    val designId: String,
+    val reason: String? = null,
   ) : LogEntry
 
   /**

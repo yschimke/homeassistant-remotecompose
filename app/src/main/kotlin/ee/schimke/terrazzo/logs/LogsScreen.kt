@@ -71,9 +71,11 @@ fun LogsScreen(onBack: () -> Unit) {
   val connections =
     entries.filterIsInstance<LogEntry.Connection>().sortedByDescending { it.timestamp }
   val actions = entries.filterIsInstance<LogEntry.LocalAction>().sortedByDescending { it.timestamp }
+  val designs = entries.filterIsInstance<LogEntry.Design>().sortedByDescending { it.timestamp }
 
   LogsContent(
     crashes = crashes,
+    designs = designs,
     connections = connections,
     actions = actions,
     dataUpdates = dataUpdates,
@@ -91,6 +93,7 @@ internal fun LogsContent(
   dataUpdates: List<LogEntry.DataUpdate>,
   onClear: () -> Unit,
   onBack: () -> Unit,
+  designs: List<LogEntry.Design> = emptyList(),
 ) {
   Scaffold(
     topBar = {
@@ -114,6 +117,10 @@ internal fun LogsContent(
       section("Crashes (${crashes.size})") {
         if (crashes.isEmpty()) emptyHint("No crashes recorded. 🎉")
         else crashes.forEach { CrashRow(it) }
+      }
+      section("Card designs (${designs.size})") {
+        if (designs.isEmpty()) emptyHint("No card that names a design has been shown yet.")
+        else designs.forEach { DesignRow(it) }
       }
       section("Connection (${connections.size})") {
         if (connections.isEmpty()) emptyHint("No connection events yet.")
@@ -234,6 +241,16 @@ private fun ActionRow(entry: LogEntry.LocalAction) {
     leading = null,
     primary = entry.summary,
     secondary = entry.entityId,
+  )
+}
+
+@Composable
+private fun DesignRow(entry: LogEntry.Design) {
+  LogRow(
+    timestamp = entry.timestamp,
+    leading = null,
+    primary = entry.designId,
+    secondary = entry.reason?.let { "Not drawn: $it" } ?: "Installed",
   )
 }
 
