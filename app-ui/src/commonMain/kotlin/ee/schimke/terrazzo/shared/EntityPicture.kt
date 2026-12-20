@@ -14,12 +14,15 @@ import androidx.compose.ui.unit.dp
 import ee.schimke.ha.client.HaConfig
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
+import ee.schimke.ha.model.HaSnapshot
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.request.*
 import io.ktor.client.statement.bodyAsBytes
 import io.ktor.http.*
+import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.*
 import org.jetbrains.compose.resources.decodeToImageBitmap
 
@@ -101,10 +104,12 @@ internal fun EntityPictureCard(
       ?: id
       ?: "Image"
   val key = entityPictureKey(entity)
-  var image by remember(key) { mutableStateOf(key?.let { cache.peek(it) }) }
+  // The last frame stays up while the next loads (a camera's every few seconds): no blank between.
+  var image by remember(id) { mutableStateOf(key?.let { cache.peek(it) }) }
   var failed by remember(key) { mutableStateOf(false) }
   LaunchedEffect(key, cache) {
-    if (key != null)
+    if (key == null) image = null
+    else
       try {
         image = cache.get(key)
       } catch (e: CancellationException) {
@@ -125,9 +130,23 @@ internal fun EntityPictureCard(
         Text(name, style = MaterialTheme.typography.titleSmall)
       Box(Modifier.fillMaxWidth().aspectRatio(4f / 3f), contentAlignment = Alignment.Center) {
         val bitmap = image
-        if (bitmap != null)
+        if (bitmap != null) {
           Image(bitmap, name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-        else
+          // The newest frame didn't come: the one shown is older, and says so.
+          if (failed)
+            Surface(
+              Modifier.align(Alignment.BottomStart).padding(8.dp),
+              shape = MaterialTheme.shapes.small,
+              color = MaterialTheme.colorScheme.errorContainer,
+            ) {
+              Text(
+                "Couldn't refresh · showing an earlier picture",
+                Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+              )
+            }
+        } else
           Text(
             if (key == null || failed) "Preview unavailable" else "Loading preview…",
             style = MaterialTheme.typography.bodyMedium,
@@ -138,3 +157,51 @@ internal fun EntityPictureCard(
 }
 
 internal fun decodeEntityPicture(bytes: ByteArray): ImageBitmap = bytes.decodeToImageBitmap()
+
+/** How often a camera the chat shows gets a fresh frame. */
+internal const val CAMERA_FRAME_MS: Long = 5_000L
+
+/**
+ * [snapshot] with each of [cameras] on frame [tick]: a parameter on its picture's path, which Home
+ * Assistant ignores, so the picture is fetched afresh. Home Assistant changes a camera's
+ * `entity_picture` only when it rotates the token, every five minutes, so without it a camera would
+ * show one still that long. Tick 0 is the snapshot's own picture.
+ */
+internal fun withCameraFrame(snapshot: HaSnapshot, cameras: Set<String>, tick: Long): HaSnapshot {
+  if (tick == 0L || cameras.isEmpty()) return snapshot
+  var changed = false
+  val states =
+    snapshot.states.mapValues { (id, entity) ->
+      if (id !in cameras) return@mapValues entity
+      val picture =
+        (entity.attributes["entity_picture"] as? JsonPrimitive)?.contentOrNull
+          ?: return@mapValues entity
+      changed = true
+      val separator = if ('?' in picture) '&' else '?'
+      entity.copy(
+        attributes =
+          JsonObject(
+            entity.attributes +
+              ("entity_picture" to JsonPrimitive("$picture${separator}terrazzo_tick=$tick")),
+          ),
+      )
+    }
+  return if (changed) snapshot.copy(states = states) else snapshot
+}
+
+/** [snapshot] with [cameras] moved on a frame every [CAMERA_FRAME_MS] while shown. */
+@Composable
+internal fun rememberCameraFrames(snapshot: HaSnapshot, cameras: Set<String>): HaSnapshot {
+  // Each tick is the wall-clock time, 0 before the first: a frame never reuses one an earlier visit
+  // to this camera fetched, which the picture cache, outliving the card, would answer with that
+  // visit's picture.
+  var tick by remember { mutableLongStateOf(0L) }
+  LaunchedEffect(cameras.isNotEmpty()) {
+    if (cameras.isEmpty()) return@LaunchedEffect
+    while (true) {
+      delay(CAMERA_FRAME_MS)
+      tick = Clock.System.now().toEpochMilliseconds()
+    }
+  }
+  return remember(snapshot, cameras, tick) { withCameraFrame(snapshot, cameras, tick) }
+}
