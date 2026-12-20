@@ -41,6 +41,7 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import ee.schimke.ha.client.HaClient
+import ee.schimke.ha.client.HaCommandException
 import ee.schimke.ha.client.HaConfig
 import ee.schimke.ha.client.TerrazzoIntegration
 import ee.schimke.ha.client.UnsupportedDashboardException
@@ -1574,6 +1575,15 @@ private fun LiveDashboard(
                 throw e
               } catch (_: Exception) {
                 null
+              }
+            },
+            // Asked afresh: the add-on may have been removed since this connection found it.
+            stillAvailable = {
+              try {
+                (connection.client.terrazzoDesignServer()["available"] as? JsonPrimitive)
+                  ?.booleanOrNull == true
+              } catch (_: HaCommandException) {
+                false // No Terrazzo integration any more.
               }
             },
           )

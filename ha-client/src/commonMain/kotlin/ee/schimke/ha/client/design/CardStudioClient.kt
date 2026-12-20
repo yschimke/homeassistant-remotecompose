@@ -42,6 +42,8 @@ private constructor(
   engine: HttpClientEngine?,
   /** Sent as the bearer of every request that names none: the Home Assistant's own token. */
   homeAssistantToken: (suspend () -> String)?,
+  /** How errors name this server to the person: its host, and what it is when that's not plain. */
+  private val server: String = serverLabel(base),
 ) {
   constructor(
     serverUrl: String,
@@ -60,7 +62,10 @@ private constructor(
       haBaseUrl: String,
       accessToken: suspend () -> String,
       engine: HttpClientEngine? = null,
-    ): CardStudioClient = CardStudioClient(privateDesignServerUrl(haBaseUrl), engine, accessToken)
+    ): CardStudioClient =
+      privateDesignServerUrl(haBaseUrl).let { base ->
+        CardStudioClient(base, engine, accessToken, "${serverLabel(base)} (Card Designs add-on)")
+      }
   }
 
   suspend fun seed(card: CardConfig, snapshot: HaSnapshot): JsonObject =
@@ -69,7 +74,8 @@ private constructor(
   /** The private add-on's configured library upstream, validated before any data is sent. */
   suspend fun upstreamServer(): String {
     val response = http.get(base + "/api/studio/upstream")
-    if (!response.status.isSuccess()) throw CardStudioException(response.status.value)
+    if (!response.status.isSuccess())
+      throw CardStudioException(response.status.value, server = server)
     val json = Json.parseToJsonElement(response.bodyAsText()).jsonObject
     return studioServerUrl(json.getValue("url").jsonPrimitive.content)
   }
@@ -109,8 +115,9 @@ private constructor(
 
   suspend fun agentSessionDraft(ownerToken: String): Pair<JsonObject, Long> {
     val response = http.get(base + "/api/studio/agent-session") { bearer(ownerToken) }
-    if (response.status == HttpStatusCode.NotFound) throw CardStudioException(410)
-    if (!response.status.isSuccess()) throw CardStudioException(response.status.value)
+    if (response.status == HttpStatusCode.NotFound) throw CardStudioException(410, server = server)
+    if (!response.status.isSuccess())
+      throw CardStudioException(response.status.value, server = server)
     val result = Json.parseToJsonElement(response.bodyAsText()).jsonObject
     return result.getValue("document").jsonObject to result.getValue("revision").jsonPrimitive.long
   }
@@ -123,7 +130,8 @@ private constructor(
       http.get(base + "/api/studio/agent-asset?key=" + key.encodeURLParameter()) {
         bearer(ownerToken)
       }
-    if (!response.status.isSuccess()) throw CardStudioException(response.status.value)
+    if (!response.status.isSuccess())
+      throw CardStudioException(response.status.value, server = server)
     val bytes = response.bodyAsBytes()
     require(bytes.size <= 1024 * 1024 && Sha256.hex(bytes) == sha256) { "Invalid session image." }
     return bytes
@@ -147,16 +155,17 @@ private constructor(
             .toString(),
         )
       }
-    if (response.status == HttpStatusCode.NotFound) throw CardStudioException(410)
+    if (response.status == HttpStatusCode.NotFound) throw CardStudioException(410, server = server)
     if (!response.status.isSuccess())
-      throw CardStudioException(response.status.value, response.bodyAsText().take(600))
+      throw CardStudioException(response.status.value, response.bodyAsText().take(600), server)
     return response.bodyAsBytes()
   }
 
   suspend fun revokeAgentSession(ownerToken: String) {
     val response = http.delete(base + "/api/studio/agent-session") { bearer(ownerToken) }
     if (response.status == HttpStatusCode.NotFound) return // Already expired or revoked.
-    if (!response.status.isSuccess()) throw CardStudioException(response.status.value)
+    if (!response.status.isSuccess())
+      throw CardStudioException(response.status.value, server = server)
   }
 
   /** A short-lived capability link; permanent creation still requires browser sign-in. */
@@ -227,7 +236,7 @@ private constructor(
       // A 502 is the design server's own words for which step failed, never preview values.
       val reason =
         response.bodyAsText().take(300).takeIf { response.status == HttpStatusCode.BadGateway }
-      throw CardStudioException(response.status.value, reason)
+      throw CardStudioException(response.status.value, reason, server)
     }
     val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject
     val url = body["url"]?.jsonPrimitive?.contentOrNull ?: error("Missing editor link")
@@ -246,7 +255,8 @@ private constructor(
    */
   suspend fun studioDesigns(token: String, cardType: String? = null): List<StudioDesign> {
     val response = http.get(base + "/api/my/studio") { bearer(token) }
-    if (!response.status.isSuccess()) throw CardPublishException(response.status.value)
+    if (!response.status.isSuccess())
+      throw CardPublishException(response.status.value, server = server)
     return Json.parseToJsonElement(response.bodyAsText()).jsonArray.mapNotNull { element ->
       val item = element.jsonObject
       StudioDesign(
@@ -290,7 +300,7 @@ private constructor(
         response.bodyAsText().take(300).takeIf {
           response.status == HttpStatusCode.UnprocessableEntity
         }
-      throw CardPublishException(response.status.value, reason)
+      throw CardPublishException(response.status.value, reason, server)
     }
     val entry = Json.parseToJsonElement(response.bodyAsText()).jsonObject["entry"]?.jsonObject
     return entry?.get("designId")?.jsonPrimitive?.contentOrNull
@@ -307,7 +317,8 @@ private constructor(
         contentType(ContentType.Application.Json)
         setBody(body.toString())
       }
-    if (!response.status.isSuccess()) throw CardStudioException(response.status.value)
+    if (!response.status.isSuccess())
+      throw CardStudioException(response.status.value, server = server)
     return Json.parseToJsonElement(response.bodyAsText()).jsonObject
   }
 
@@ -347,21 +358,46 @@ fun handoffToken(url: String): String = url.substringAfterLast('/')
 fun privateVariant(designId: String): String =
   "mine-" + Sha256.hex(designId.encodeToByteArray()).take(12)
 
-/** Why a private publish failed, in words for the person; never echoes preview data. */
-class CardPublishException(val status: Int, reason: String? = null) :
+/**
+ * How an error names the design server at [base]: its host, with the port only when it isn't the
+ * scheme's own.
+ */
+fun serverLabel(base: String): String =
+  runCatching { Url(base) }
+    .getOrNull()
+    ?.takeIf { it.host.isNotBlank() }
+    ?.let { if (it.port == it.protocol.defaultPort) it.host else "${it.host}:${it.port}" } ?: base
+
+/** Whether [e] is a design server answering that it has no such route: 404, or not installed. */
+fun isServerNotFound(e: Throwable): Boolean =
+  (e is CardStudioException && e.status == 404) || (e is CardPublishException && e.status == 404)
+
+/**
+ * Why a private publish failed, in words for the person; never echoes preview data. [server] names
+ * the design server that answered ([serverLabel]).
+ */
+class CardPublishException(val status: Int, reason: String? = null, val server: String? = null) :
   IllegalStateException(
     when (status) {
       401 -> "The design server didn't accept this device's sign-in. Sign in again in Settings."
       403 -> "Only a design you made or edit in UI Builder can be published."
-      404 -> "This design server can't publish designs. Update it or choose another server."
+      404 ->
+        if (server != null)
+          "Publishing isn't available at $server. Update it or choose another design server."
+        else "This design server can't publish designs. Update it or choose another server."
       422 -> reason ?: "That design can't be used for this card."
       503 -> "UI Builder is not configured on this design server."
-      else -> "Publishing failed ($status). Check the design server and try again."
+      else ->
+        "Publishing failed ($status)${server?.let { " at $it" }.orEmpty()}. " +
+          "Check the design server and try again."
     },
   )
 
-/** Safe, actionable errors; server response bodies may contain private preview text. */
-class CardStudioException(val status: Int, reason: String? = null) :
+/**
+ * Safe, actionable errors; server response bodies may contain private preview text. [server] names
+ * the design server that answered ([serverLabel]).
+ */
+class CardStudioException(val status: Int, reason: String? = null, val server: String? = null) :
   IllegalStateException(
     when (status) {
       401 -> "The design server didn't accept this device's sign-in. Sign in again."
@@ -369,12 +405,17 @@ class CardStudioException(val status: Int, reason: String? = null) :
       502 -> reason ?: "UI Builder couldn't open this draft. Try again."
       422 -> reason ?: "This draft can't be used as it is."
       409 -> "Your agent sent a newer draft. Loading it…"
-      404 -> "This design server does not support Card Studio. Update it or choose another server."
+      404 ->
+        if (server != null)
+          "Card Studio isn't available at $server. Update it or choose another design server."
+        else "This design server does not support Card Studio. Update it or choose another server."
       410 -> "This preview expired. Refresh preview data and try again."
       429 -> "Too many pending previews. Wait a little and try again."
       503 -> "UI Builder is not configured on this design server."
       400 -> "The card draft was rejected. Reset the draft and try again."
-      else -> "Design server request failed ($status). Check server access and try again."
+      else ->
+        "Design server request failed ($status)${server?.let { " at $it" }.orEmpty()}. " +
+          "Check server access and try again."
     },
   )
 

@@ -42,6 +42,7 @@ import ee.schimke.terrazzo.auth.rememberDesignSignIn
 import ee.schimke.terrazzo.auth.rememberLoginController
 import ee.schimke.terrazzo.core.auth.HaAuthService
 import ee.schimke.terrazzo.core.network.LanConnectionPolicy
+import ee.schimke.terrazzo.core.prefs.PreferencesStore
 import ee.schimke.terrazzo.core.session.DemoHaSession
 import ee.schimke.terrazzo.core.session.HaSession
 import ee.schimke.terrazzo.core.session.ReconnectBackoff
@@ -564,6 +565,9 @@ private fun DashboardsRoot(
             haBaseUrl = home.baseUrl,
             accessToken = { WidgetActionRunner.accessToken(graph, home.baseUrl) },
             link = { path -> home.terrazzo?.privateDesignLink(path) },
+            // Card Studio asks again on opening and on a 404: the add-on may have been removed
+            // since this connect, and forgetting it here moves every design read off it too.
+            stillAvailable = { recheckPrivateDesignServer(home, graph.preferencesStore) ?: true },
           )
         }
     }
@@ -702,18 +706,7 @@ private fun DashboardsRoot(
     if (session is DemoHaSession) return@LaunchedEffect
     session.connectionStatus.collectLatest { status ->
       if (status != SessionConnectionStatus.Connected) return@collectLatest
-      val available =
-        try {
-          session.terrazzo?.privateDesignServer() == true
-        } catch (e: CancellationException) {
-          throw e
-        } catch (_: Exception) {
-          return@collectLatest
-        }
-      val found = if (available) session.baseUrl else ""
-      if (graph.preferencesStore.privateDesignServer.first() != found) {
-        graph.preferencesStore.setPrivateDesignServer(found)
-      }
+      recheckPrivateDesignServer(session, graph.preferencesStore)
     }
   }
   val sharedSelectionOwner = remember(session) { Any() }
@@ -886,7 +879,9 @@ private fun DashboardsRoot(
       // Downloads the published design and switches this card to it, as the card's skin picker
       // does, even once the studio has closed.
       onPublished = { designId ->
-        if (homeDesignServer == null) SkinInstallWorker.enqueue(context, card, designId)
+        // Read afresh: Card Studio may have found the add-on gone and published elsewhere.
+        val onHome = graph.preferencesStore.privateDesignServer.first() == session.baseUrl
+        if (homeDesignServer == null || !onHome) SkinInstallWorker.enqueue(context, card, designId)
         else {
           val choice = CardDesignSync.choice(context, graph.preferencesStore).first()
           if (Skins.install(context, choice, designId) != Skins.Installed.Yes)
@@ -1223,3 +1218,25 @@ private data class AgentSessionsTarget(
   /** A session to open at once, such as a new dashboard just started. */
   val sessionId: String? = null,
 )
+
+/**
+ * Asks [session]'s Home Assistant whether it runs its own design server (the Card Designs add-on)
+ * and records the answer as [PreferencesStore.privateDesignServer]: whether it does, or null when
+ * it couldn't be asked (the socket dropped), which leaves the preference as it is.
+ */
+internal suspend fun recheckPrivateDesignServer(
+  session: HaSession,
+  prefs: PreferencesStore,
+): Boolean? {
+  val available =
+    try {
+      session.terrazzo?.privateDesignServer() == true
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      return null
+    }
+  val found = if (available) session.baseUrl else ""
+  if (prefs.privateDesignServer.first() != found) prefs.setPrivateDesignServer(found)
+  return available
+}
