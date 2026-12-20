@@ -71,9 +71,25 @@ class HomeDesignServer(
   val accessToken: suspend () -> String,
   /** A one-time link that opens the add-on's page [path] signed in; null when this user can't. */
   val link: suspend (path: String) -> String?,
+  /**
+   * Asks this Home Assistant afresh whether it still runs the add-on (and lets the host forget it
+   * when not). The studio asks on opening and when the add-on's route answers 404, and uses the
+   * design server elsewhere ([CardStudioScreen]'s `initialServerUrl`) once it says no.
+   */
+  val stillAvailable: suspend () -> Boolean = { true },
 )
 
 class CardSelectionException(message: String) : Exception(message)
+
+/** [HomeDesignServer.stillAvailable], where a failure to ask is no answer: keep the add-on. */
+private suspend fun HomeDesignServer.recheck(): Boolean =
+  try {
+    stillAvailable()
+  } catch (e: CancellationException) {
+    throw e
+  } catch (_: Exception) {
+    true
+  }
 
 /**
  * Shared phone/desktop authoring surface, as a wizard: sign in, choose how to design, design, then
@@ -177,25 +193,38 @@ fun CardStudioScreen(
   val uriHandler = LocalUriHandler.current
   @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
   val latestSnapshot by rememberUpdatedState(snapshot)
+  // Set once the Home Assistant says its add-on is gone (uninstalled since the host last looked):
+  // the studio then uses the design server elsewhere, as it would with no add-on.
+  var homeGone by remember(homeServer) { mutableStateOf(false) }
+  /** The add-on in use: read when called, so a request retried after it went uses the other. */
+  fun home(): HomeDesignServer? = homeServer?.takeIf { !homeGone }
+  val home = home()
+  // Asked on opening: the host's answer is from its last connect, and the add-on can go since.
+  LaunchedEffect(homeServer) {
+    if (homeServer != null && !homeServer.recheck()) homeGone = true
+  }
   // A Home Assistant's own design server needs no sign-in of its own.
-  val signedIn = designToken.isNotBlank() || homeServer != null
+  fun isSignedIn() = designToken.isNotBlank() || home() != null
+  val signedIn = isSignedIn()
   // A host that can sign in asks for it first: everything after works without a web sign-in.
   val needsSignIn = onSignIn != null && !signedIn
 
-  LaunchedEffect(homeServer, server, mode) {
+  LaunchedEffect(home, server, mode) {
     if (mode != CardStudioMode.CloudAgent || cloudSession != null) return@LaunchedEffect
     cloudTarget = null
     cloudTargetProblem = null
-    val studio = homeServer?.let {
-      CardStudioClient.throughHomeAssistant(it.haBaseUrl, it.accessToken)
-    }
+    val studio = home?.let { CardStudioClient.throughHomeAssistant(it.haBaseUrl, it.accessToken) }
     try {
       cloudTarget = studio?.upstreamServer() ?: studioServerUrl(server)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      cloudTargetProblem =
-        "Couldn't find an HTTPS upstream design server. Check the design server configuration."
+      // The add-on's route is gone: this effect starts again with the server elsewhere.
+      if (home != null && isServerNotFound(e) && !home.recheck()) homeGone = true
+      else
+        cloudTargetProblem =
+          (e as? CardStudioException)?.message
+            ?: "Couldn't find an HTTPS upstream design server. Check the design server configuration."
     } finally {
       studio?.close()
     }
@@ -235,10 +264,22 @@ fun CardStudioScreen(
       message = null
       var studio: CardStudioClient? = null
       try {
+        val used = home()
         studio =
-          homeServer?.let { CardStudioClient.throughHomeAssistant(it.haBaseUrl, it.accessToken) }
+          used?.let { CardStudioClient.throughHomeAssistant(it.haBaseUrl, it.accessToken) }
             ?: CardStudioClient(server)
-        message = block(studio)
+        message =
+          try {
+            block(studio)
+          } catch (e: Exception) {
+            // The add-on was uninstalled since the host looked: nothing was made there, so ask the
+            // design server elsewhere instead.
+            if (used == null || !isServerNotFound(e) || used.recheck()) throw e
+            homeGone = true
+            studio.close()
+            studio = CardStudioClient(server)
+            block(studio)
+          }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -261,7 +302,7 @@ fun CardStudioScreen(
   }
 
   /** The bearer for the signed-in calls: the Home Assistant's own token, or the device token. */
-  suspend fun bearer(): String = homeServer?.accessToken?.invoke() ?: designToken
+  suspend fun bearer(): String = home()?.accessToken?.invoke() ?: designToken
 
   suspend fun currentSnapshot(fresh: Boolean): HaSnapshot =
     if (fresh && refreshSnapshot != null) refreshSnapshot() else latestSnapshot
@@ -271,12 +312,12 @@ fun CardStudioScreen(
       val now = currentSnapshot(fresh = true)
       val seed = draft ?: studio.seed(card, now)
       val url =
-        if (signedIn) {
+        if (isSignedIn()) {
           val opened = studio.openAsUser(bearer(), seed, card, now, assets = draftAssets)
           draft = opened.document
           openedHandoffs += opened.handoff
           // The add-on names its editor by path; a browser reaches it through Home Assistant.
-          homeServer?.let { it.link(opened.url) ?: throw CardStudioException(403) } ?: opened.url
+          home()?.let { it.link(opened.url) ?: throw CardStudioException(403) } ?: opened.url
         } else {
           require(draftAssets.isEmpty()) { "Sign in before opening a draft with images." }
           val handoff = studio.openDraft(seed, card, now)
@@ -611,7 +652,7 @@ fun CardStudioScreen(
         } else preview()
         if (mode == CardStudioMode.Builder) {
           BuilderSteps(
-            signInStep = onSignIn != null && homeServer == null,
+            signInStep = onSignIn != null && home == null,
             signedIn = signedIn,
             account = account,
             onSignIn = onSignIn,
@@ -757,7 +798,7 @@ fun CardStudioScreen(
             TextButton(onClick = { openInBuilder() }, enabled = !busy) {
               Text("Open the agent's draft in UI Builder")
             }
-          if (homeServer != null) {
+          if (home != null) {
             Text(
               "Designs are saved on this Home Assistant's own design server.",
               style = MaterialTheme.typography.bodyMedium,

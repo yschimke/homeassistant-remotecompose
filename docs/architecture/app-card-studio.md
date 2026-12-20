@@ -154,6 +154,16 @@ publish; the configured upstream receives the limited preview for the cloud sess
 draft is refreshed against the private server's own contract when opened there. The upstream and
 the private add-on must both run a version that supports the relevant routes and catalog.
 
+**A removed add-on.** The app records the add-on when it connects
+(`PreferencesStore.privateDesignServer`), so one uninstalled while the app stays connected is still
+recorded. Card Studio asks again (`HomeDesignServer.stillAvailable`, `terrazzo/design_server`) on
+opening and whenever the add-on's route answers 404. When Home Assistant says the add-on is gone,
+the app forgets it, which moves the design choice off it (`CardDesignChoice.withPrivateServer`).
+The studio then uses the design server elsewhere (`initialServerUrl`, ha.coo.ee by default) and
+retries the request that failed there. A Home Assistant that can't be asked keeps the add-on. A
+refusal names the server that answered (`CardStudioException.server`), as in "Card Studio isn't
+available at homeassistant.local:8123 (Card Designs add-on)".
+
 The add-on names its editor by a root-relative path (`/ui-builder/<id>`: `run.sh` leaves
 `UI_BUILDER_BROWSER_URL` empty). The app never opens that path itself: it asks the Terrazzo
 integration for a one-time link (`terrazzo/design_server/open`, `HaClient.terrazzoDesignLink`),

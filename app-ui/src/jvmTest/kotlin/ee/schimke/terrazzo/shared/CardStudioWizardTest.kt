@@ -15,6 +15,7 @@ import java.io.File
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.serialization.json.buildJsonObject
 
 @OptIn(ExperimentalTestApi::class)
@@ -129,6 +130,45 @@ class CardStudioWizardTest {
     studio(homeServer = HomeDesignServer("https://home.example", { "ha-token" }, { null }))
     onNodeWithText("Sign in with GitHub").assertDoesNotExist()
     sessionStarts()
+  }
+
+  @Test
+  fun aRemovedAddOnIsNoticedOnOpeningAndTheServerElsewhereIsUsed() = runComposeUiTest {
+    var asked = 0
+    studio(
+      homeServer =
+        HomeDesignServer(
+          "https://home.example",
+          { "ha-token" },
+          { null },
+          stillAvailable = {
+            asked++
+            false
+          },
+        ),
+    )
+    // Asked on opening, with no cache to clear: the add-on is gone, so the studio is as it is with
+    // none, signing in to the design server elsewhere.
+    waitUntil(timeoutMillis = 5_000) {
+      onAllNodesWithText("Sign in with GitHub").fetchSemanticsNodes().isNotEmpty()
+    }
+    assertTrue(asked >= 1)
+    sessionStarts()
+  }
+
+  @Test
+  fun anAddOnThatCantBeAskedAboutIsKept() = runComposeUiTest {
+    studio(
+      homeServer =
+        HomeDesignServer(
+          "https://home.example",
+          { "ha-token" },
+          { null },
+          stillAvailable = { error("socket dropped") },
+        ),
+    )
+    sessionStarts()
+    onNodeWithText("Sign in with GitHub").assertDoesNotExist()
   }
 
   @Test
