@@ -136,9 +136,15 @@ reading for tool-call and reasoning-trace layouts).
 - **Component system** ([card-component-system.md](card-component-system.md)) for the card's
   chrome and text.
 - **Apply stays admin-only, conflict-checked and undoable**, whichever surface triggers it.
-- **The chat never presses device controls on the agent's behalf** from a UI element: buttons
-  in agent UI act on drafts and messages, not on covers, locks, climate or alarms. Device
-  control stays with Assist's own tools and their exposure rules.
+- **Agent-chosen UI never calls a service by itself.** An agent picks *which* entities a chat
+  card shows (`show_controls`); Terrazzo writes the card config, so no agent authors a tap
+  action or service call. Buttons in agent UI only send a message or act on a draft.
+- **Device controls in the chat are the dashboard's own.** A card the agent chose to show is
+  drawn by the dashboard's `CardSlot` and dispatcher, so a *person's* tap works exactly as it
+  would on the dashboard, under the same controls lock (slide to unlock). Lock and
+  `alarm_control_panel` cards are read-only in the chat (`mcp.READ_ONLY_DOMAINS`). An agent
+  that wants to switch a device itself still goes through Assist's own tools and their
+  exposure rules.
 
 ## Questions for the A2UI work
 
