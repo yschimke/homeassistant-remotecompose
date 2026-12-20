@@ -34,6 +34,8 @@ class AgentRelay(
   val maxWaitMs: Long = SessionRelay.MAX_WAIT_MS,
   /** The kinds' own tools: guides, checks and sample renders ([AgentGuide]). */
   guide: AgentGuide = AgentGuide(),
+  /** Where card sessions' `put_card_asset` fetches pictures named by digest. */
+  assets: AgentAssetSources = AgentAssetSources(),
 ) {
   enum class Kind(val wire: String) {
     Card("card"),
@@ -89,7 +91,8 @@ class AgentRelay(
    */
   val server: SessionServer =
     SessionServer(
-      kinds = listOf(CardSessionKind(cards, guide), DashboardSessionKind(dashboards, guide)),
+      kinds =
+        listOf(CardSessionKind(cards, guide, assets), DashboardSessionKind(dashboards, guide)),
       text = TEXT,
       clock = clock,
       entropy = SecureEntropy(),

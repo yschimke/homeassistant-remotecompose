@@ -158,6 +158,11 @@ fun Application.designServer(
   version: String? = null,
   /** The Android apps that may open [PREVIEW_LINK_PATH] links ([previewLinkRoutes]). */
   appLinks: List<AppLinkTarget> = emptyList(),
+  /**
+   * Where agents' `put_card_asset` fetches pictures named by digest ([AgentAssetSources]); null
+   * reads only from [uiBuilder], fetching no URLs.
+   */
+  agentAssets: AgentAssetSources? = null,
 ) {
   install(DefaultHeaders)
   install(AutoHeadResponse)
@@ -208,7 +213,13 @@ fun Application.designServer(
     dashboardStudioRoutes(uiBuilder, github)
     demoSite(File(System.getenv("WASM_SITE_DIR") ?: "/app/wasm"))
     val guide = AgentGuide(holder, uiBuilder?.compiler ?: previewCompiler, generator)
-    val agentRelay = AgentRelay(AgentDesignSessions(), DashboardAgentSessions(), guide = guide)
+    val agentRelay =
+      AgentRelay(
+        AgentDesignSessions(),
+        DashboardAgentSessions(),
+        guide = guide,
+        assets = agentAssets ?: AgentAssetSources(uiBuilder?.client),
+      )
     agentSessionsDir()?.let { dir ->
       val saved = AgentSessionFile(File(dir, "sessions.json"), agentRelay)
       saved.load()

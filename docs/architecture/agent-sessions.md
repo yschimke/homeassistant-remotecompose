@@ -124,7 +124,7 @@ joining takes the `session` argument (a `Bearer` header works too). Browser orig
 | `set_status(session, status)` | What the person sees the agent doing |
 | `send_message(session, text)` | A message in the person's panel |
 | `submit_draft(session, revision, document \| dashboard, summary?)` | Validated by the per-kind gate (card contract, dashboard shape) |
-| `put_card_asset(session, key, imageBase64)` | Card images, as before |
+| `put_card_asset(session, key, contentDigest?, designId?, assetKey?, url?, imageBase64?)` | Card images: by digest (reused from a picture the server holds, copied from a UI Builder design, or fetched from an allowlisted https URL) or as base64; see [app-card-studio](app-card-studio.md#pictures) |
 | `get_card_guide(session)` | Card: what a draft may use (the compiler's components with what each draws, modifiers, value forms and where they're live, expressions with arity, clock values, `graphicsLayer`), each binding with its `current` and `sample` value, the shared values, and the rules |
 | `check_card_draft(session, document)` | Card: the contract gate and the compiler's problems, without submitting: `{ok, problems}` |
 | `render_card(session, data?, document?, dark?)` | Card: the draft (default the submitted one) compiled and drawn as a PNG, with the card's current values (`data: "current"`) or sample ones (`"sample"`) |

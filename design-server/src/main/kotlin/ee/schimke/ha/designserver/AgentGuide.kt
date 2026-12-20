@@ -90,7 +90,14 @@ class AgentGuide(
                 "with other values) before submit_draft.",
               "submit_draft with the revision you read; if the draft changed since, read it " +
                 "again.",
-              "Attach pictures with put_card_asset and name them under document.assets.",
+              "Pictures: name each under document.assets with the binding put_card_asset " +
+                "returns. Copying a UI Builder design? Keep its asset bindings as they are and " +
+                "call put_card_asset once per picture with its key, contentDigest and designId " +
+                "(assetKey defaults to key) or an https url on preview.coo.ee, ui.coo.ee or " +
+                "ha.coo.ee: this server fetches the bytes and keeps them only when they hash to " +
+                "contentDigest. A contentDigest this server already holds needs no fetch, and a " +
+                "submitted binding with one needs no put_card_asset. imageBase64 is the last " +
+                "resort. 1 MiB a picture, 2 MiB and 8 pictures a session; PNG, JPEG or WebP.",
             )
             .forEach { add(JsonPrimitive(it)) }
         },
@@ -266,14 +273,21 @@ class AgentGuide(
   ): Map<String, ByteArray> =
     (document["assets"] as? JsonObject)
       .orEmpty()
-      .keys
-      .mapNotNull { name -> session.assets[name]?.let { name to it } }
+      .entries
+      .mapNotNull { (name, binding) ->
+        (session.assets[name]
+            ?: AgentAssetSources.digestHex(
+                ((binding as? JsonObject)?.get("contentDigest") as? JsonPrimitive)?.contentOrNull,
+              )
+              ?.let(session.held))
+          ?.let { name to it }
+      }
       .toMap()
 
   private fun attachmentProblems(
     session: AgentDesignSessions.Context,
     document: JsonObject,
-  ): List<String> = AgentDesignSessions.bindingProblems(document, session.assets)
+  ): List<String> = AgentDesignSessions.bindingProblems(document, session.assets, session.held)
 
   /**
    * A key to draw a session's card with when the app hasn't previewed it: the library's live phone

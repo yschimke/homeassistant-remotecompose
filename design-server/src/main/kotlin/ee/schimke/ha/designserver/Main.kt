@@ -172,6 +172,12 @@ fun main(args: Array<String>) {
           (System.getenv("LIBRARY_UPSTREAM_POLL_SECONDS")?.toLongOrNull() ?: 3_600L) * 1_000,
         googleFonts = googleFonts,
         watchFaces = watchFaces,
+        agentAssets =
+          AgentAssetSources(
+            uiBuilder?.client,
+            AgentAssetSources.httpClient(),
+            AgentAssetSources.hostsFrom(System.getenv("AGENT_ASSET_HOSTS")),
+          ),
         version = System.getenv("DESIGN_SERVER_VERSION")?.takeIf { it.isNotBlank() },
         appLinks = AppLinkTarget.parse(System.getenv("ANDROID_APP_LINKS")),
       )
