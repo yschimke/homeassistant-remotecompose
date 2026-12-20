@@ -575,6 +575,21 @@ class HaClient(
   suspend fun terrazzoDesignServer(): JsonObject = runCommand("terrazzo/design_server")
 
   /**
+   * The Terrazzo integration's link to a card design server account (`terrazzo/design_account`):
+   * whether one is linked, which, and whether this user may link one. Never the token.
+   */
+  suspend fun terrazzoDesignAccount(): DesignAccountStatus =
+    DesignAccountStatus.of(runCommand("terrazzo/design_account"))
+
+  /**
+   * Links the design server account [token] is a device token of to this Home Assistant
+   * (`terrazzo/design_account/link`, an administrator's), so every client signed in to it draws
+   * that account's private designs. The integration checks the token with the design server first.
+   */
+  suspend fun linkTerrazzoDesignAccount(token: String): DesignAccountStatus =
+    DesignAccountStatus.of(runCommand("terrazzo/design_account/link") { put("token", token) })
+
+  /**
    * The Terrazzo integration's `terrazzo/info`: its protocol, version and what it offers this user.
    * Fails with [HaCommandException] (`unknown_command`) for an integration older than the command,
    * or none; [detectTerrazzo] tells those apart.

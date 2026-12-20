@@ -85,6 +85,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -708,6 +709,33 @@ private fun DashboardsRoot(
       if (status != SessionConnectionStatus.Connected) return@collectLatest
       recheckPrivateDesignServer(session, graph.preferencesStore)
     }
+  }
+  // Signed in to card designs here, hand the device token to this Home Assistant once (an
+  // administrator's, and only for ha.coo.ee), so its web panel, the desktop app and other phones
+  // draw this account's private `user:` designs through it without signing in themselves
+  // (custom_components/terrazzo/design_account.py). Asked on each connect and each sign-in; the
+  // integration says when it already holds this token, so nothing is sent again then.
+  LaunchedEffect(session) {
+    if (session is DemoHaSession) return@LaunchedEffect
+    combine(
+        session.connectionStatus,
+        graph.preferencesStore.designToken,
+        graph.preferencesStore.designServerUrl,
+      ) { status, token, server ->
+        Triple(status, token, server)
+      }
+      .collectLatest { (status, token, server) ->
+        // A blank server turns card designs off: nothing to link for.
+        if (status != SessionConnectionStatus.Connected || token.isBlank() || server.isBlank())
+          return@collectLatest
+        try {
+          session.terrazzo?.linkDesignAccount(token, server)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (_: Exception) {
+          // Asked again on the next connect.
+        }
+      }
   }
   val sharedSelectionOwner = remember(session) { Any() }
   LaunchedEffect(session) {

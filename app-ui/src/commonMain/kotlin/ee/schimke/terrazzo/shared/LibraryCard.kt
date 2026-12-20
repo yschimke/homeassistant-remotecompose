@@ -14,10 +14,12 @@ import androidx.compose.ui.unit.dp
 import ee.schimke.composeai.rcplayer.runtime.RcHostActionValue
 import ee.schimke.composeai.rcplayer.runtime.RcNamedValue
 import ee.schimke.composeai.rcplayer.runtime.RcPlayerEvent
+import ee.schimke.ha.client.DESIGN_ACCOUNT_PATH
 import ee.schimke.ha.client.design.DesignRepository
 import ee.schimke.ha.client.design.DesignServerConfig
 import ee.schimke.ha.client.design.RefreshResult
 import ee.schimke.ha.client.design.UsageSource
+import ee.schimke.ha.client.isDesignAccountServer
 import ee.schimke.ha.design.CardDesignSlots
 import ee.schimke.ha.design.DesignEntry
 import ee.schimke.ha.design.DesignKey
@@ -641,19 +643,34 @@ internal fun isUserDesignId(designId: String?): Boolean =
   designId?.startsWith(DesignEntry.userDesignId("")) == true
 
 /**
- * A dashboard card's `user:` design, from the person's account on the card design [server] (`POST
- * /api/my/designs`), fetched as the phone's skin install fetches it (`Skins.install`): the manifest
- * with their design [token], which adds the designs they published privately, then the blob it
- * names, checked against its hash. Only the design id and the card's [LibraryDesignKey.exact] key
- * are matched, on the device: no card config or state is sent. Null, with the reason recorded in
- * [LibraryDesignMisses], when the design can't be drawn: signed out, not shared with this account,
- * no design for the card's shape, or the server unreachable.
+ * The Home Assistant a client is signed in to, for the private designs of the card design account
+ * linked to it (`custom_components/terrazzo/design_account.py`): its [baseUrl] and its access
+ * [token]. The phone links its design sign-in there, so the web panel and the desktop app need
+ * none.
+ */
+internal class HomeAccountDesigns(val baseUrl: String, val token: suspend () -> String) {
+  val apiBase: String
+    get() = baseUrl.trimEnd('/') + DESIGN_ACCOUNT_PATH
+}
+
+/**
+ * A dashboard card's `user:` design, from the person's account on the card design [server], fetched
+ * as the phone's skin install fetches it (`Skins.install`): the manifest with their design [token],
+ * which adds the designs they published privately, then the blob it names, checked against its
+ * hash. Without a design token of the client's own, and with ha.coo.ee as [server], a design the
+ * anonymous manifest doesn't list (shared ones are) comes through [home]: the Home Assistant the
+ * client is signed in to fetches the design account linked to it ([loadHomeAccountDesign]). Only
+ * the design id and the card's [LibraryDesignKey.exact] key are matched, on the device: no card
+ * config or state is sent. Null, with the reason recorded in [LibraryDesignMisses], when the design
+ * can't be drawn: signed out, not shared with this account, no design for the card's shape, or the
+ * server unreachable.
  */
 internal suspend fun loadUserDesign(
   key: LibraryDesignKey,
   server: String,
   token: (suspend () -> String)?,
   client: HttpClient? = null,
+  home: HomeAccountDesigns? = null,
 ): ByteArray? {
   val id = key.designId ?: return null
   val exact =
@@ -665,6 +682,8 @@ internal suspend fun loadUserDesign(
   val bearer = token?.let { runCatching { it() }.getOrNull() }.orEmpty()
   val http = client ?: HttpClient { followRedirects = false }
   try {
+    // The design server first, as before: with the client's own token, or anonymously, which
+    // still draws every design its author shared.
     val store = InMemoryDesignStore()
     val repository =
       DesignRepository(
@@ -681,13 +700,139 @@ internal suspend fun loadUserDesign(
     val refreshed = repository.refresh(force = true)
     val listed = store.readManifest()?.manifest?.designs.orEmpty().any { it.designId == id }
     val bytes = if (listed) repository.byDesign(id, exact, key.device) else null
-    userDesignMiss(id, signedIn = bearer.isNotBlank(), refreshed, listed, found = bytes != null)
-      ?.let { LibraryDesignMisses.unavailable(id, it) } ?: LibraryDesignMisses.available(id)
-    return bytes
+    if (bytes != null) {
+      LibraryDesignMisses.available(id)
+      return bytes
+    }
+    // Signed out on ha.coo.ee: a private design may be the account's linked to this Home
+    // Assistant, which fetches it for the client.
+    if (bearer.isBlank() && home != null && isDesignAccountServer(server))
+      return loadHomeAccountDesign(key, id, exact, home, http)
+    userDesignMiss(id, signedIn = bearer.isNotBlank(), refreshed, listed, found = false)?.let {
+      LibraryDesignMisses.unavailable(id, it)
+    }
+    return null
   } finally {
     http.close()
   }
 }
+
+/**
+ * [loadUserDesign] through [home]: the linked account's manifest and blobs from
+ * `/api/terrazzo/account-designs`, with the client's Home Assistant token, over [http] (which the
+ * caller closes). When the manifest can't be read, the integration's `status` says why
+ * ([HomeAccountState]); then it records that reason and throws [HomeAccountUnavailable].
+ */
+internal suspend fun loadHomeAccountDesign(
+  key: LibraryDesignKey,
+  id: String,
+  exact: DesignKey,
+  home: HomeAccountDesigns,
+  http: HttpClient,
+): ByteArray? {
+  val store = InMemoryDesignStore()
+  val repository =
+    DesignRepository(
+      DesignServerConfig(
+        baseUrl = home.apiBase,
+        allowUnsigned = true,
+        choice = listOf(DesignQuery(designId = id)),
+        token = home.token,
+      ),
+      store,
+      http,
+      clock = { Clock.System.now().toEpochMilliseconds() },
+    )
+  val refreshed = repository.refresh(force = true)
+  val listed = store.readManifest()?.manifest?.designs.orEmpty().any { it.designId == id }
+  val bytes = if (listed) repository.byDesign(id, exact, key.device) else null
+  val state =
+    if (refreshed == RefreshResult.Failed || refreshed == RefreshResult.Rejected)
+      homeAccountState(http, home)
+    else HomeAccountState.Linked
+  val miss = homeAccountMiss(id, state, listed, found = bytes != null)
+  miss?.let { LibraryDesignMisses.unavailable(id, it) } ?: LibraryDesignMisses.available(id)
+  // Not linked yet, refused, an old integration or no answer: thrown rather than answered, so
+  // the dashboard's load cache doesn't keep the miss, and the card asks again when it next
+  // loads (once the phone has linked, say). A design the account doesn't have stays a null.
+  if (state != HomeAccountState.Linked) throw HomeAccountUnavailable(miss.orEmpty())
+  return bytes
+}
+
+/** [loadHomeAccountDesign] couldn't ask the linked account: [message] says why. */
+internal class HomeAccountUnavailable(message: String) : Exception(message)
+
+/** What the Home Assistant integration says about its linked design account. */
+internal enum class HomeAccountState {
+  /** Linked and working: a miss is the design's own. */
+  Linked,
+  /** No account linked yet. */
+  NotLinked,
+  /** Linked, but the design server refused the token. */
+  Rejected,
+  /** An integration older than the link (no such API). */
+  Unsupported,
+  /** Home Assistant or the design server couldn't be reached. */
+  Unreachable,
+}
+
+/** Asks `<home>/api/terrazzo/account-designs/status` why the manifest couldn't be read. */
+internal suspend fun homeAccountState(
+  http: HttpClient,
+  home: HomeAccountDesigns,
+): HomeAccountState =
+  try {
+    val bearer = runCatching { home.token() }.getOrNull().orEmpty()
+    val response =
+      http.get("${home.apiBase}/status") {
+        if (bearer.isNotBlank()) header(HttpHeaders.Authorization, "Bearer $bearer")
+      }
+    when {
+      response.status == HttpStatusCode.NotFound -> HomeAccountState.Unsupported
+      !response.status.isSuccess() -> HomeAccountState.Unreachable
+      else -> {
+        val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+        fun flag(name: String) = (body[name] as? JsonPrimitive)?.booleanOrNull == true
+        when {
+          !flag("linked") -> HomeAccountState.NotLinked
+          flag("rejected") -> HomeAccountState.Rejected
+          // Linked and accepted, yet the manifest failed: the design server didn't answer.
+          else -> HomeAccountState.Unreachable
+        }
+      }
+    }
+  } catch (e: CancellationException) {
+    throw e
+  } catch (_: Exception) {
+    HomeAccountState.Unreachable
+  }
+
+/**
+ * Why `user:` design [id] can't be drawn through Home Assistant, in words for the fallback's
+ * notice, or null when it was [found].
+ */
+internal fun homeAccountMiss(
+  id: String,
+  state: HomeAccountState,
+  listed: Boolean,
+  found: Boolean,
+): String? =
+  when {
+    found -> null
+    state == HomeAccountState.NotLinked ->
+      "$id is private: sign in to card designs in the Terrazzo app on your phone to link this " +
+        "Home Assistant"
+    state == HomeAccountState.Rejected ->
+      "$id is private: the design server refused this Home Assistant's link; sign in to card " +
+        "designs in the Terrazzo app on your phone again"
+    state == HomeAccountState.Unsupported ->
+      "$id is private: update the Terrazzo integration in Home Assistant so it can fetch " +
+        "private designs"
+    state == HomeAccountState.Unreachable -> "couldn't reach the card design server for $id"
+    !listed ->
+      "$id isn't published to or shared with the design account linked to this Home Assistant"
+    else -> "$id has no design for this card's shape"
+  }
 
 /**
  * Why `user:` design [id] can't be drawn, in words for the fallback's notice, or null when it was

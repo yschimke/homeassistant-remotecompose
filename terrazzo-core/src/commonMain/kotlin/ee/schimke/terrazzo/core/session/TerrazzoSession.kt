@@ -91,6 +91,14 @@ interface TerrazzoSession {
    */
   suspend fun privateDesignServer(): Boolean = false
 
+  /**
+   * Hands design server device token [token] (for [serverUrl], the app's design server setting) to
+   * this Home Assistant when it should hold it ([ee.schimke.ha.client.shouldLinkDesignAccount]), so
+   * the web panel, the desktop app and other phones draw the account's private `user:` designs
+   * through it. True when it was linked now; false when nothing was needed or possible.
+   */
+  suspend fun linkDesignAccount(token: String, serverUrl: String): Boolean = false
+
   /** The current user's shared card selections, or null when the integration is too old. */
   suspend fun sharedDesignSelections(): Map<String, String>? = null
 

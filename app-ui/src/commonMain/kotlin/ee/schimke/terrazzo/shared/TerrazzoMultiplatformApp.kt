@@ -1738,6 +1738,9 @@ internal fun dashboardDesignLoader(
   privateDesignServer: Boolean,
   designToken: (suspend () -> String)?,
 ): suspend (LibraryDesignKey) -> ByteArray? = { key ->
+  // Without a design sign-in of its own, a client reads the private designs of the account linked
+  // to this Home Assistant through it (design_account.py), with its Home Assistant session.
+  val home = HomeAccountDesigns(connection.config.baseUrl) { connection.accessToken() }
   if (key.templateUrl != null)
     loadLibraryDesign(
       key,
@@ -1748,10 +1751,12 @@ internal fun dashboardDesignLoader(
   else if (key.designId != null && privateDesignServer)
     loadSelectedDesign(key, connection.config.baseUrl, token = { connection.accessToken() })
       // A `user:` design the home's add-on lacks may be on the person's design server account.
-      ?: if (isUserDesignId(key.designId)) loadUserDesign(key, designServer, designToken) else null
+      ?: if (isUserDesignId(key.designId))
+        loadUserDesign(key, designServer, designToken, home = home)
+      else null
   // A design published privately to the person's design server account: the public resolve
   // below can't see it, so ask with their token.
-  else if (isUserDesignId(key.designId)) loadUserDesign(key, designServer, designToken)
+  else if (isUserDesignId(key.designId)) loadUserDesign(key, designServer, designToken, home = home)
   else
     loadLibraryDesign(
       key,

@@ -52,6 +52,7 @@ from .const import (
 )
 from . import (
     dashboard_agent,
+    design_account,
     design_selections,
     design_server,
     edits,
@@ -167,6 +168,10 @@ async def async_setup_entry(hass, entry):
     if "design_selections" not in state:
         state["design_selections"] = await design_selections.DesignSelections.async_load(hass)
         design_selections.async_register(hass)
+    # The linked card design account and the proxy for its private designs (design_account.py).
+    if "design_account" not in state:
+        state["design_account"] = await design_account.DesignAccount.async_load(hass)
+        design_account.async_register(hass)
     # Wall displays: dashboards as a grid, cards' `.rc` and values, and taps (wall.py).
     if not state.get("wall_views"):
         wall.async_register(hass)
