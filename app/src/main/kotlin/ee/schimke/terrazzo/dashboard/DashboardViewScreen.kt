@@ -1907,6 +1907,13 @@ private fun CardSlot(
       val live by LiveCameras.live.collectAsStateWithLifecycle()
       if (cameras.any { it in live }) LiveCameraDot(Modifier.align(Alignment.TopEnd))
     }
+    // A card that names a design but drew its plain look, to diagnostics (when they're on).
+    if (template == null) {
+      val namedId = NamedDesigns.designId(card, override)
+      if (namedId != null) {
+        LaunchedEffect(namedId, card.type) { DesignDiagnostics.fallback(namedId, card.type) }
+      }
+    }
     // Debug borders on: a card whose chosen design isn't drawn says why, rather than falling back
     // to its converter silently.
     if (debugBorders && template == null) {

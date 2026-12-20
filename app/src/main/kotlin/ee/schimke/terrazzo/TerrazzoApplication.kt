@@ -101,6 +101,19 @@ class TerrazzoApplication :
       )
     }
     CardMemory.install(this, release = { graph.haImageStack.clearMemoryCache() })
+    // Card design diagnostics to analytics, while the person has them on (on by default in debug
+    // builds): why a design a dashboard names isn't drawn.
+    ee.schimke.terrazzo.dashboard.DesignDiagnostics.install(
+      scope = ProcessLifecycleOwner.get().lifecycleScope + graph.logStore.coroutineExceptionHandler,
+      enabled = graph.preferencesStore.designDiagnostics,
+      debugBuild = BuildConfig.DEBUG,
+      choice =
+        ee.schimke.terrazzo.dashboard.CardDesignSync.choice(
+          applicationContext,
+          graph.preferencesStore,
+        ),
+      send = graph.crashReporter::logEvent,
+    )
     (ProcessLifecycleOwner.get().lifecycleScope + Dispatchers.IO).launch {
       ee.schimke.terrazzo.crash.ProcessExitDiagnostics.reportRecentMemoryExits(
         applicationContext,

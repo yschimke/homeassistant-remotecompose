@@ -208,6 +208,15 @@ constructor(
         CardFonts.refresh(applicationContext, choice)
         designs
       }
+    DesignDiagnostics.sync(
+      choice,
+      result,
+      FileDesignStore(CardDesignSync.storeDir(applicationContext, choice.serverUrl))
+        .readManifest()
+        ?.manifest
+        ?.designs
+        ?.size,
+    )
     if (result == RefreshResult.Updated) CardDesignGeneration.manifestStored()
     if (result == RefreshResult.Updated || result == RefreshResult.Filled) CardDesignSync.stored()
     // Yesterday's card usage goes up with the nightly refresh, only if the user shares it, and only
