@@ -3,6 +3,7 @@ package ee.schimke.terrazzo.dashboard
 import android.content.Context
 import android.util.Log
 import ee.schimke.ha.design.CardDesignOverride
+import ee.schimke.ha.design.Sha256
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.REMOTE_COMPOSE_CARD_TYPE
 import ee.schimke.ha.model.remoteComposeDesignId
@@ -70,14 +71,18 @@ object NamedDesigns {
   /** Why each named design that couldn't be installed isn't drawn, by design id. */
   val misses: StateFlow<Map<String, String>> = _misses.asStateFlow()
 
-  /** Attempts this process made, by design id and whether a design token was set then. */
-  private val attempted = mutableSetOf<Pair<String, Boolean>>()
+  /**
+   * Attempts this process made, by design id and the design configuration they were made under
+   * (designs on or off, server, account): changing any of them tries again.
+   */
+  private val attempted = mutableSetOf<Pair<String, String>>()
 
   /**
-   * Installs each of [named] that isn't [installed] yet, once per process for each sign-in state
-   * (so signing in to the design server tries again). Library designs come with every sync.
-   * [installed] is read before each install, so a caller keyed on [named] alone isn't restarted
-   * (and its other installs cancelled) when one install lands.
+   * Installs each of [named] that isn't [installed] yet, once per process for each design
+   * configuration (so signing in, switching account or design server, or turning designs on tries
+   * again). Library designs come with every sync. [installed] is read before each install, so a
+   * caller keyed on [named] alone isn't restarted (and its other installs cancelled) when one
+   * install lands.
    */
   suspend fun installMissing(
     context: Context,
@@ -93,6 +98,7 @@ object NamedDesigns {
       designsOn = choice.enabled,
       signedIn = choice.token.isNotBlank() || choice.homeAssistant.isNotBlank(),
       viaAddOn = choice.homeAssistant.isNotBlank(),
+      attemptScope = attemptScope(choice),
     ) {
       Skins.install(context, choice, it)
     }
@@ -109,11 +115,12 @@ object NamedDesigns {
     designsOn: Boolean,
     signedIn: Boolean,
     viaAddOn: Boolean,
+    attemptScope: String = "$designsOn|$signedIn|$viaAddOn",
     install: suspend (String) -> Skins.Installed,
   ) {
     for (id in named) {
       if (Skins.isInstalled(id, installed())) continue
-      val attempt = id to signedIn
+      val attempt = id to attemptScope
       val first = synchronized(attempted) { attempted.add(attempt) }
       if (!first) continue
       val result =
@@ -131,6 +138,20 @@ object NamedDesigns {
       record(id, missReason(id, designsOn, signedIn, result, viaAddOn))
     }
   }
+
+  /**
+   * The configuration an install attempt was made under: whether designs are on, the server, the
+   * Home Assistant whose add-on it is, and the account (a digest of the design token, never the
+   * token itself).
+   */
+  internal fun attemptScope(choice: CardDesignChoice): String =
+    listOf(
+        choice.enabled.toString(),
+        choice.serverUrl.trimEnd('/'),
+        choice.homeAssistant,
+        if (choice.token.isBlank()) "" else Sha256.hex(choice.token.encodeToByteArray()),
+      )
+      .joinToString("|")
 
   /** Forgets this process's attempts: for tests. */
   internal fun resetAttempts() {

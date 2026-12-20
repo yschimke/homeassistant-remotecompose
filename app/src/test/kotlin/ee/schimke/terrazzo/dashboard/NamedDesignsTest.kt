@@ -167,4 +167,35 @@ class NamedDesignsTest {
     }
     assertTrue("user:c" in NamedDesigns.misses.value)
   }
+
+  @Test
+  fun aFailedInstallIsTriedAgainUnderAnotherServerOrAccount() = runTest {
+    NamedDesigns.resetAttempts()
+    val tried = mutableListOf<String>()
+    suspend fun attempt(scope: String) =
+      NamedDesigns.installMissing(setOf("user:d"), { emptySet() }, true, true, false, scope) {
+        tried += scope
+        Skins.Installed.Failed
+      }
+    val addOn =
+      CardDesignChoice(
+        "https://ha.example/api/terrazzo/designs/designs/v1",
+        ThemeStyle.Material3,
+        HaUberTheme.Classic,
+        homeAssistant = "https://ha.example",
+      )
+    val hosted =
+      CardDesignChoice(
+        "https://ha.coo.ee/designs/v1",
+        ThemeStyle.Material3,
+        HaUberTheme.Classic,
+        token = "one",
+      )
+    attempt(NamedDesigns.attemptScope(addOn))
+    attempt(NamedDesigns.attemptScope(addOn))
+    attempt(NamedDesigns.attemptScope(hosted))
+    attempt(NamedDesigns.attemptScope(hosted.copy(token = "two")))
+    assertEquals(3, tried.size)
+    assertTrue("one" !in NamedDesigns.attemptScope(hosted))
+  }
 }
