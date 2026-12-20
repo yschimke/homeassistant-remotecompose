@@ -39,6 +39,7 @@ import ee.schimke.ha.rc.components.HA_ENTITY_ACTION_NAME
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.ThemeStyle
+import ee.schimke.ha.rc.decodeHaAction
 import ee.schimke.ha.rc.isRelativeTimeState
 import io.ktor.client.HttpClient
 import io.ktor.client.request.*
@@ -234,6 +235,20 @@ internal fun LibraryCard(
           event ->
           if (event is RcPlayerEvent.HostNamedAction && event.name == HA_ACTION_NAME) {
             val payload = (event.value as? RcHostActionValue.TextValue)?.value
+            // A thermostat's steppers, a humidifier's, a media player's transport: the template's
+            // tap only picks which of the card's own calls runs, rebuilt for the live entity.
+            val control =
+              if (onAction != null && playback != null)
+                libraryControlTap(card, playback, payload, snapshot)
+              else null
+            if (control != null) {
+              when (control) {
+                HaAction.None -> Unit
+                is HaAction.MoreInfo -> onMoreInfo?.invoke(control.entityId)
+                else -> onAction?.invoke(cardActionPayload(control))
+              }
+              return@RemoteComposeCard
+            }
             val toggle = demoToggleEntity(card, payload)
             if (toggle != null) onToggle?.invoke(toggle)
             else demoMoreInfoEntity(card, payload)?.let { onMoreInfo?.invoke(it) }
@@ -266,6 +281,8 @@ internal fun LibraryCard(
               }
           }
         }
+        // What the design has no part for: a thermostat's HVAC modes, a media player's volume.
+        CardHostControls(card, snapshot, onAction, designed = true)
         // Accessible host controls also work with generic templates without action regions.
         if (designId == null && templateUrl == null)
           CardDesignSlots.slotEntries(card)
@@ -317,6 +334,31 @@ internal fun LibraryCard(
     }
   }
 }
+
+/**
+ * The card-local action a design's `ha` tap [payload] runs on a [CONTROL_CARD_TYPES] card, as the
+ * phone plays it (`CardTemplatePlayback.resolveTap`): a stepper or transport button the template
+ * draws is matched against its own placeholder actions and rebuilt for the live entity, so a
+ * template never picks the service data, then held to the entity's limits and features
+ * ([guardControlCall]): [NO_CONTROL] when that refuses it. Null for another card type, a payload
+ * that isn't an action, or one that resolves to nothing.
+ */
+internal fun libraryControlTap(
+  card: CardConfig,
+  playback: CardTemplatePlayback,
+  payload: String?,
+  snapshot: HaSnapshot,
+): HaAction? {
+  if (card.type !in CONTROL_CARD_TYPES) return null
+  val tapped = decodeHaAction(payload) ?: return null
+  val resolved = playback.resolveTap(tapped, snapshot).takeUnless { it == HaAction.None }
+  // The design's steppers and transport don't know the entity's limits or features: a tap past
+  // them, or on a call the player lacks, runs nothing, as the built-in card disables it.
+  return resolved?.let { guardControlCall(it, snapshot) } ?: resolved?.let { NO_CONTROL }
+}
+
+/** A design control tap that resolved and was refused: handled, so nothing else runs for it. */
+internal val NO_CONTROL: HaAction = HaAction.None
 
 /** Remote bytes may select a local entity slot, never an arbitrary service or entity. */
 internal fun demoToggleEntity(card: CardConfig, payload: String?): String? {

@@ -82,8 +82,10 @@ internal fun AuthenticatedCard(
               NativeCard(
                 leaf,
                 leafSnapshot,
+                readOnly = readOnly,
                 onMoreInfo = onMoreInfo,
                 onService = onService,
+                onAction = if (readOnly) null else onAction,
                 toggle = onToggle,
               )
           }
@@ -181,4 +183,9 @@ private val DESIGNED_CARD_TYPES =
     CardTypes.MAP,
     CardTypes.WEATHER_FORECAST,
     CardTypes.LOGBOOK,
+    // Their designs' steppers and transport resolve to the card's own calls (LibraryCard), with
+    // what a design lacks (HVAC mode, volume) as host controls beneath (CardHostControls).
+    CardTypes.THERMOSTAT,
+    CardTypes.HUMIDIFIER,
+    CardTypes.MEDIA_CONTROL,
   )
