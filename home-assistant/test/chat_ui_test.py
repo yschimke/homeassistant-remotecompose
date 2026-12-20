@@ -31,6 +31,11 @@ class CardForTest(unittest.TestCase):
         self.assertEqual(ui.card_for('scene.movie'), {'type': 'button', 'entity': 'scene.movie'})
         self.assertEqual(ui.card_for('light.kitchen'), {'type': 'tile', 'entity': 'light.kitchen'})
 
+    def test_weather_shows_conditions_until_the_chat_fetches_forecasts(self):
+        self.assertEqual(
+            ui.card_for('weather.home'),
+            {'type': 'weather-forecast', 'entity': 'weather.home', 'show_forecast': False})
+
     def test_a_list_card_takes_entities(self):
         self.assertEqual(ui.card_for('calendar.home'), {'type': 'calendar', 'entities': ['calendar.home']})
 

@@ -81,6 +81,10 @@ def card_for(entity_id):
     card_type = _CARD_TYPES.get(domain_of(entity_id), "tile")
     if card_type in _LIST_CARDS:
         return {"type": card_type, "entities": [entity_id]}
+    if card_type == "weather-forecast":
+        # A dashboard fetches its weather cards' forecasts as it loads; a chat card has nobody to
+        # fetch them yet, so it shows the conditions now rather than an empty forecast strip.
+        return {"type": card_type, "entity": entity_id, "show_forecast": False}
     return {"type": card_type, "entity": entity_id}
 
 
