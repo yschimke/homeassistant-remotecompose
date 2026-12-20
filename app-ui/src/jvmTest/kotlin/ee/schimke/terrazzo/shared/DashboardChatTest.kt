@@ -1,8 +1,15 @@
 package ee.schimke.terrazzo.shared
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
+import ee.schimke.ha.client.dashboard.AgentEditSession
+import ee.schimke.ha.client.dashboard.AgentEdits
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardChatReply
+import ee.schimke.ha.client.dashboard.EditScope
+import ee.schimke.ha.client.dashboard.StartedAgentEdit
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
@@ -10,7 +17,9 @@ import ee.schimke.ha.model.Section
 import ee.schimke.ha.model.View
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
@@ -110,4 +119,276 @@ class DashboardChatTest {
     assertTrue(state.lines.last().error)
     onNodeWithText("Couldn't reach Home Assistant: offline").assertExists()
   }
+
+  @Test
+  fun earlierChatsAreOneTapFromTheChat() = runComposeUiTest {
+    var sessionsOpened = false
+    setContent {
+      DashboardChat(
+        DashboardAgent(enabled = true, name = "Ollama", chat = true, assist = true),
+        DashboardChatState { _, _, _, _, _ -> error("unused") },
+        screen = { ChatScreen() },
+        onDraft = {},
+        onOpenSessions = { sessionsOpened = true },
+      )
+    }
+    onNodeWithText("Earlier chats").assertDoesNotExist()
+    onNodeWithText("Ask Ollama").performClick()
+    onNodeWithText("Earlier chats").performClick()
+    assertTrue(sessionsOpened)
+  }
+
+  private val agent = DashboardAgent(enabled = true, name = "Ollama", chat = true, assist = true)
+
+  private fun session(
+    id: String,
+    drafts: List<AgentEditSession.Draft> = emptyList(),
+    agentListening: Boolean = false,
+    notes: List<AgentEditSession.Note> = emptyList(),
+    status: String = AgentEditSession.OPEN,
+    scope: EditScope? = null,
+  ) =
+    AgentEditSession(
+      id = id,
+      urlPath = "security",
+      status = status,
+      drafts = drafts,
+      agentListening = agentListening,
+      notes = notes,
+      scope = scope,
+    )
+
+  @Test
+  fun noSessionThatNeedsThePersonAsksAfresh() {
+    assertNull(chatResumeFor(emptyList()))
+    // Started but untouched, building another dashboard, or closed: nothing to pick back up.
+    assertNull(
+      chatResumeFor(
+        listOf(
+          session("idle"),
+          session("new", agentListening = true, scope = EditScope.newDashboard("Garage")),
+          session("gone", notes = listOf(AgentEditSession.Note("hi")), status = "discarded"),
+        ),
+      ),
+    )
+  }
+
+  @Test
+  fun aSessionInUseIsResumed() {
+    assertEquals(
+      ChatResume.Resume("s1"),
+      chatResumeFor(listOf(session("idle"), session("s1", agentListening = true))),
+    )
+    assertEquals(
+      ChatResume.Resume("s2"),
+      chatResumeFor(listOf(session("s2", notes = listOf(AgentEditSession.Note("bigger"))))),
+    )
+  }
+
+  @Test
+  fun aSubmittedDraftIsReviewedAndTheNewestSessionWins() {
+    val draft = AgentEditSession.Draft("d1", summary = "Cameras first")
+    // Newest first: the newest session that needs the person decides the button.
+    assertEquals(
+      ChatResume.ReviewDraft("s3", "d1"),
+      chatResumeFor(
+        listOf(session("s3", drafts = listOf(draft)), session("s1", agentListening = true)),
+      ),
+    )
+    assertEquals(
+      ChatResume.Resume("s1"),
+      chatResumeFor(
+        listOf(session("s1", agentListening = true), session("s3", drafts = listOf(draft))),
+      ),
+    )
+  }
+
+  /** The dashboard's open sessions, as Home Assistant holds them now. */
+  private class Sessions : AgentEdits {
+    var open = listOf<AgentEditSession>()
+    var failing = false
+
+    override suspend fun start(urlPath: String?, request: String, scope: EditScope?) =
+      error("unused")
+
+    override suspend fun open(urlPath: String?): List<AgentEditSession> {
+      if (failing) error("offline")
+      return open.filter { it.urlPath == urlPath }
+    }
+
+    override suspend fun get(sessionId: String) = open.first { it.id == sessionId }
+
+    override suspend fun resume(sessionId: String) = StartedAgentEdit(get(sessionId), "")
+
+    override fun watch(sessionId: String) = kotlinx.coroutines.flow.emptyFlow<AgentEditSession>()
+
+    override suspend fun note(sessionId: String, text: String, target: String?) = error("unused")
+
+    override suspend fun discard(sessionId: String) = error("unused")
+
+    override suspend fun apply(sessionId: String, draftId: String) = error("unused")
+
+    override suspend fun undo(sessionId: String) = error("unused")
+  }
+
+  @Test
+  fun theButtonFollowsTheDashboardsLiveSessions() = runComposeUiTest {
+    val edits = Sessions()
+    val resumed = mutableListOf<ChatResume>()
+    setContent {
+      DashboardChat(
+        agent,
+        DashboardChatState { _, _, _, _, _ -> error("unused") },
+        screen = { ChatScreen() },
+        onDraft = {},
+        resume = rememberChatResume(edits, "security", pollMillis = 50),
+        onResume = { resumed += it },
+      )
+    }
+    onNodeWithText("Ask Ollama").assertExists()
+
+    // An agent joins a session on this dashboard: the button picks it back up.
+    edits.open = listOf(session("s1", agentListening = true))
+    waitUntil(timeoutMillis = 5_000) {
+      onAllNodesWithText("Resume").fetchSemanticsNodes().isNotEmpty()
+    }
+    onNodeWithText("Ask Ollama").assertDoesNotExist()
+
+    // It submits a draft: the button opens it for review.
+    edits.open = listOf(session("s1", drafts = listOf(AgentEditSession.Draft("d1"))))
+    waitUntil(timeoutMillis = 5_000) {
+      onAllNodesWithText("Review draft").fetchSemanticsNodes().isNotEmpty()
+    }
+    onNodeWithText("Review draft").performClick()
+    assertEquals(listOf<ChatResume>(ChatResume.ReviewDraft("s1", "d1")), resumed)
+
+    // Applied or discarded elsewhere: back to asking afresh.
+    edits.open = emptyList()
+    waitUntil(timeoutMillis = 5_000) {
+      onAllNodesWithText("Ask Ollama").fetchSemanticsNodes().isNotEmpty()
+    }
+  }
+
+  @Test
+  fun besideResumeANewChatAndEarlierChatsStayReachable() = runComposeUiTest {
+    var sessionsOpened = false
+    setContent {
+      DashboardChat(
+        agent,
+        DashboardChatState { _, _, _, _, _ -> error("unused") },
+        screen = { ChatScreen() },
+        onDraft = {},
+        onOpenSessions = { sessionsOpened = true },
+        resume = ChatResume.Resume("s1"),
+      )
+    }
+    onNodeWithText("Resume").assertExists()
+    onNodeWithContentDescription("New chat with Ollama").performClick()
+    onNodeWithText("Message").assertExists()
+    onNodeWithText("Earlier chats").performClick()
+    assertTrue(sessionsOpened)
+  }
+
+  @Test
+  fun switchingDashboardOrLosingHomeAssistantFallsBackToAsk() = runComposeUiTest {
+    val edits = Sessions()
+    edits.open = listOf(session("s1", agentListening = true))
+    var urlPath by mutableStateOf<String?>("security")
+    setContent {
+      DashboardChat(
+        agent,
+        DashboardChatState { _, _, _, _, _ -> error("unused") },
+        screen = { ChatScreen() },
+        onDraft = {},
+        resume = rememberChatResume(edits, urlPath, pollMillis = 50),
+      )
+    }
+    waitUntil(timeoutMillis = 5_000) {
+      onAllNodesWithText("Resume").fetchSemanticsNodes().isNotEmpty()
+    }
+    // Another dashboard, with no sessions: its button asks afresh at once.
+    edits.failing = true
+    urlPath = "garage"
+    waitForIdle()
+    onNodeWithText("Resume").assertDoesNotExist()
+    onNodeWithText("Ask Ollama").assertExists()
+    // Back on the first while Home Assistant can't be asked: nothing stale is offered.
+    urlPath = "security"
+    waitForIdle()
+    onNodeWithText("Ask Ollama").assertExists()
+    edits.failing = false
+    waitUntil(timeoutMillis = 5_000) {
+      onAllNodesWithText("Resume").fetchSemanticsNodes().isNotEmpty()
+    }
+    edits.failing = true
+    waitUntil(timeoutMillis = 5_000) {
+      onAllNodesWithText("Ask Ollama").fetchSemanticsNodes().isNotEmpty()
+    }
+  }
+
+  @Test
+  fun aDraftAfterNewChatGoesToANewSession() = runComposeUiTest {
+    val asked = mutableListOf<List<Any?>>()
+    val drafts = mutableListOf<String>()
+    val state = DashboardChatState { text, _, _, conversationId, sessionId ->
+      asked += listOf(text, conversationId, sessionId)
+      DashboardChatReply("Drafted.", conversationId = "c2", sessionId = "s2", drafted = true)
+    }
+    // The old chat: its conversation, and the session drawn in place on the dashboard.
+    state.lines += ee.schimke.ha.client.dashboard.DashboardChatLine(fromPerson = true, text = "old")
+    state.showSession("s1")
+    setContent {
+      DashboardChat(
+        agent,
+        state,
+        screen = { ChatScreen() },
+        onDraft = { drafts += it },
+        resume = ChatResume.ReviewDraft("s1", "d1"),
+      )
+    }
+    onNodeWithContentDescription("New chat with Ollama").performClick()
+    onNodeWithText("old").assertDoesNotExist()
+    // The dashboard still shows s1 in place; that doesn't make it the new chat's.
+    state.showSession("s1")
+    onNodeWithText("Message").performTextInput("A garage view")
+    onNodeWithContentDescription("Send").performClick()
+    waitUntil { drafts.isNotEmpty() }
+    assertEquals(listOf<Any?>("A garage view", null, null), asked.single())
+    assertEquals(listOf("s2"), drafts)
+    assertEquals("s2", state.sessionId)
+    // Once the new chat has its session, the one shown in place is followed again.
+    state.showSession("s3")
+    assertEquals("s3", state.sessionId)
+  }
+
+  @Test
+  fun aReplyStillOnItsWayAfterNewChatIsDropped() =
+    kotlinx.coroutines.test.runTest {
+      val answer = kotlinx.coroutines.CompletableDeferred<DashboardChatReply>()
+      val asked = mutableListOf<List<Any?>>()
+      val drafts = mutableListOf<String>()
+      val state = DashboardChatState { text, _, _, conversationId, sessionId ->
+        asked += listOf(text, conversationId, sessionId)
+        if (asked.size == 1) answer.await()
+        else DashboardChatReply("New one.", conversationId = "c2", sessionId = "s2", drafted = true)
+      }
+      val old = launch { state.send("Old ask", ChatScreen(), onDraft = { drafts += it }) }
+      kotlinx.coroutines.yield()
+      assertTrue(state.busy)
+      state.startNew()
+      assertTrue(!state.busy, "the new chat can be used at once")
+      // The old session's reply lands after the new chat started: it changes nothing.
+      answer.complete(
+        DashboardChatReply("Old reply.", conversationId = "c1", sessionId = "s1", drafted = true),
+      )
+      old.join()
+      assertTrue(state.lines.isEmpty())
+      assertNull(state.conversationId)
+      assertNull(state.sessionId)
+      assertTrue(drafts.isEmpty())
+      state.send("New ask", ChatScreen(), onDraft = { drafts += it })
+      assertEquals(listOf<Any?>("New ask", null, null), asked[1])
+      assertEquals(listOf("s2"), drafts)
+      assertEquals("c2", state.conversationId)
+    }
 }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
@@ -24,9 +25,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -213,18 +216,57 @@ class DashboardChatState(
     }
 
   /**
+   * Since [startNew], until the agent names a session: the session shown in place isn't this
+   * chat's.
+   */
+  private var fresh = false
+
+  /** Which chat this is: [startNew] moves it on, so a send still in flight drops its reply. */
+  private var generation = 0
+
+  /**
+   * The session drawn in place on the dashboard: drafts go to it, unless the person started a new
+   * chat ([startNew]) that hasn't a session of its own yet.
+   */
+  fun showSession(id: String?) {
+    if (!fresh) sessionId = id
+  }
+
+  /**
+   * "New chat": forget what was said, the conversation and the session, so the next send starts a
+   * new one.
+   */
+  fun startNew() {
+    generation++
+    busy = false
+    lines.clear()
+    conversationId = null
+    sessionId = null
+    fresh = true
+    // The new chat's thread starts empty: no draft cards, and no turn running.
+    draftCards.clear()
+    sessions.clear()
+    draftProblems.clear()
+    turnSince = null
+  }
+
+  /**
    * Sends [text] about [screen]; the agent's reply joins [lines], and [onDraft] hears the session
    * its draft is in.
    */
   suspend fun send(text: String, screen: ChatScreen, onDraft: (String) -> Unit) {
     val said = text.trim()
     if (said.isEmpty() || busy) return
+    // A reply to a chat [startNew] has since replaced is dropped: it touches neither the new chat's
+    // lines nor its conversation and session.
+    val chat = generation
     lines += DashboardChatLine(fromPerson = true, text = said)
     val turnLines = lines.size
     busy = true
     turnSince = sessionId?.let { sessions[it] }?.latestSeq() ?: 0L
     try {
       val reply = ask(said, screen.viewTitle, screen.entityIds, conversationId, sessionId)
+      if (chat != generation) return
       conversationId = reply.conversationId ?: conversationId
       // The drafted session, read before the reply shows: its card arrives already current.
       val drafted =
@@ -239,6 +281,7 @@ class DashboardChatState(
               null
             }
           }
+      if (chat != generation) return
       lines +=
         DashboardChatLine(
           fromPerson = false,
@@ -249,11 +292,13 @@ class DashboardChatState(
       drafted?.let { sessionChanged(it) }
       reply.sessionId?.let {
         sessionId = it
+        fresh = false
         if (reply.drafted) onDraft(it)
       }
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
+      if (chat != generation) return
       lines +=
         DashboardChatLine(
           fromPerson = false,
@@ -261,17 +306,97 @@ class DashboardChatState(
           error = true,
         )
     } finally {
-      // A draft the watch brought while this turn ran belongs to it: it follows the turn's reply,
-      // not the person's message, so it still counts as the newest thing said.
-      draftCards.forEachIndexed { i, card ->
-        if (card.afterLine in turnLines until lines.size)
-          draftCards[i] = card.copy(afterLine = lines.size)
+      if (chat == generation) {
+        // A draft the watch brought while this turn ran belongs to it: it follows the turn's
+        // reply, not the person's message, so it still counts as the newest thing said.
+        draftCards.forEachIndexed { i, card ->
+          if (card.afterLine in turnLines until lines.size)
+            draftCards[i] = card.copy(afterLine = lines.size)
+        }
+        busy = false
+        turnSince = null
       }
-      busy = false
-      turnSince = null
     }
   }
 }
+
+/**
+ * What the dashboard chat's button picks back up instead of starting afresh: an open edit session
+ * on the dashboard that needs the person ([chatResumeFor]).
+ */
+sealed interface ChatResume {
+  val sessionId: String
+
+  /** The button's label. */
+  val label: String
+
+  /** A session the agent has joined or the person has talked in: "Resume". */
+  data class Resume(override val sessionId: String) : ChatResume {
+    override val label: String
+      get() = "Resume"
+  }
+
+  /** A session with a draft the agent submitted, waiting to be looked at: "Review draft". */
+  data class ReviewDraft(override val sessionId: String, val draftId: String) : ChatResume {
+    override val label: String
+      get() = "Review draft"
+  }
+}
+
+/**
+ * The session [open] (one dashboard's open sessions, newest first) that needs the person: the
+ * newest open one with a submitted draft or in use (an agent joined or listening, or anything said
+ * in it). A draft makes it [ChatResume.ReviewDraft], else [ChatResume.Resume]; null when none does,
+ * and the button asks afresh. Sessions building a new dashboard aren't this dashboard's.
+ */
+fun chatResumeFor(open: List<AgentEditSession>): ChatResume? {
+  val session =
+    open.firstOrNull { s ->
+      s.isOpen &&
+        s.scope?.isNewDashboard != true &&
+        (s.latestDraft != null ||
+          s.agentListening ||
+          s.agent != null ||
+          s.notes.isNotEmpty() ||
+          s.messages.isNotEmpty())
+    } ?: return null
+  return session.latestDraft?.let { ChatResume.ReviewDraft(session.id, it.id) }
+    ?: ChatResume.Resume(session.id)
+}
+
+/**
+ * [chatResumeFor] the open sessions on [urlPath], kept live: asked again every [pollMillis] while
+ * on screen, so the button follows a session opening, drafting or closing on any device. Null while
+ * [edits] is, before the first answer for this [urlPath], and while Home Assistant can't be asked.
+ */
+@Composable
+fun rememberChatResume(
+  edits: AgentEdits?,
+  urlPath: String?,
+  pollMillis: Long = CHAT_RESUME_POLL_MILLIS,
+): ChatResume? {
+  // Keyed by the dashboard, so a switch starts from "Ask" in the same frame rather than offering
+  // the last dashboard's session until the first answer.
+  var resume by remember(edits, urlPath) { mutableStateOf<ChatResume?>(null) }
+  LaunchedEffect(edits, urlPath) {
+    if (edits == null) return@LaunchedEffect
+    while (true) {
+      resume =
+        try {
+          chatResumeFor(edits.open(urlPath))
+        } catch (e: CancellationException) {
+          throw e
+        } catch (_: Exception) {
+          // No connection or an older integration: nothing known to pick back up, so "Ask".
+          null
+        }
+      delay(pollMillis)
+    }
+  }
+  return resume
+}
+
+internal const val CHAT_RESUME_POLL_MILLIS = 10_000L
 
 /**
  * The dashboard chat over an open dashboard: a button that opens a small panel for talking to
@@ -284,6 +409,14 @@ class DashboardChatState(
  * session moves on. While a turn runs, the session's steps and the agent's status show as chips.
  * [onContinueInClaude], where the host can open the Claude app, adds **Continue in Claude** to the
  * panel's menu, handed [continueInClaudePrompt].
+ *
+ * The one way in to the agent from a dashboard: the overflow menu carries no chat entry while this
+ * button is shown. [onOpenSessions], when non-null, adds "Earlier chats" to the panel: the
+ * dashboard's open and recent edit sessions, to pick one back up.
+ *
+ * While [resume] names a session that needs the person ([rememberChatResume]), the button says so
+ * ("Resume", "Review draft") and [onResume] opens that session; a small "New chat" button beside it
+ * still opens a fresh chat, with Earlier chats.
  */
 @Composable
 fun DashboardChat(
@@ -297,6 +430,9 @@ fun DashboardChat(
   /** The home's states, for the cards a draft card draws. */
   snapshot: HaSnapshot = HaSnapshot(),
   onContinueInClaude: ((prompt: String) -> Unit)? = null,
+  onOpenSessions: (() -> Unit)? = null,
+  resume: ChatResume? = null,
+  onResume: (ChatResume) -> Unit = {},
 ) {
   state.edits = drafts?.edits
   // The attached session, live: its drafts become cards, and its steps the turn's chips.
@@ -322,9 +458,28 @@ fun DashboardChat(
   var open by rememberSaveable { mutableStateOf(false) }
   val scope = rememberCoroutineScope()
   if (!open) {
-    ExtendedFloatingActionButton(onClick = { open = true }, modifier = modifier) {
-      Text("Ask ${agent.displayName}")
-    }
+    if (resume != null)
+      // The session that needs the person leads; a fresh chat (and with it Earlier chats) stays
+      // one tap away beside it.
+      Row(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        SmallFloatingActionButton(
+          onClick = {
+            state.startNew()
+            open = true
+          },
+        ) {
+          Icon(Icons.Filled.Add, contentDescription = "New chat with ${agent.displayName}")
+        }
+        ExtendedFloatingActionButton(onClick = { onResume(resume) }) { Text(resume.label) }
+      }
+    else
+      ExtendedFloatingActionButton(onClick = { open = true }, modifier = modifier) {
+        Text("Ask ${agent.displayName}")
+      }
     return
   }
   var text by rememberSaveable { mutableStateOf("") }
@@ -355,6 +510,7 @@ fun DashboardChat(
             },
           )
         }
+        onOpenSessions?.let { TextButton(onClick = it) { Text("Earlier chats") } }
         IconButton(onClick = { open = false }) {
           Icon(Icons.Filled.Close, contentDescription = "Close the chat")
         }

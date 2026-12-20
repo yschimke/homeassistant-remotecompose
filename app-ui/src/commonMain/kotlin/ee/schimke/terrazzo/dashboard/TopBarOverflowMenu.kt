@@ -20,11 +20,13 @@ import androidx.compose.runtime.setValue
  * the title-side dropdown so users don't have to scroll past other entries to reach the dashboards
  * they actually want to switch between.
  *
- * Kept short on purpose: managing which dashboards are listed and the debug logs live in Settings.
- * [onEditDashboard], when non-null, adds "Edit dashboard", which is also where the agent is asked:
- * editing by hand and by agent are one flow. [onInstallOnWatch], when non-null, adds "Install on
- * watch" for a connected watch without the watch app. [onOpenRoom], when non-null, leads with "This
- * room": controls for the room the user is in.
+ * Kept short on purpose, one entry per job: managing which dashboards are listed and the debug logs
+ * live in Settings, a new dashboard is made from the [DashboardSwitcher], and the dashboard agent
+ * is asked from the dashboard's own "Ask <agent>" button. [onEditDashboard], when non-null, adds
+ * "Edit dashboard": the editor. [onChatWithAgent], when non-null, adds [CHAT_WITH_AGENT] before it,
+ * only for a host that shows no "Ask <agent>" button. [onInstallOnWatch], when non-null, adds
+ * "Install on watch" for a connected watch without the watch app. [onOpenRoom], when non-null,
+ * leads with "This room": controls for the room the user is in.
  */
 @Composable
 fun TopBarOverflowMenu(
@@ -37,15 +39,11 @@ fun TopBarOverflowMenu(
   onInstallOnWatch: (() -> Unit)? = null,
   onEditDashboard: (() -> Unit)? = null,
   onOpenRoom: (() -> Unit)? = null,
-  /** What [onEditDashboard] is called: [CHAT_WITH_AGENT] while the dashboard agent edits. */
-  editDashboardLabel: String = "Edit dashboard",
-  /** "New dashboard", built with the integration's dashboard agent. */
-  onNewDashboard: (() -> Unit)? = null,
   /**
-   * "Edit by hand", after the chat, while [onEditDashboard] opens the dashboard agent: the editor
-   * stays one tap away.
+   * [CHAT_WITH_AGENT]: the dashboard agent's sessions, for when the dashboard shows no "Ask
+   * <agent>" button. Null while that button is shown, so the agent has one way in.
    */
-  onEditByHand: (() -> Unit)? = null,
+  onChatWithAgent: (() -> Unit)? = null,
   /**
    * An administrator's way to set the dashboard agent up, while it isn't
    * (`DashboardAgent.setupLabel`): opens Home Assistant's settings for it.
@@ -63,9 +61,8 @@ fun TopBarOverflowMenu(
       MenuEntry("This room", close, it)
       HorizontalDivider()
     }
-    onEditDashboard?.let { MenuEntry(editDashboardLabel, close, it) }
-    onEditByHand?.let { MenuEntry("Edit by hand", close, it) }
-    onNewDashboard?.let { MenuEntry("New dashboard", close, it) }
+    onChatWithAgent?.let { MenuEntry(CHAT_WITH_AGENT, close, it) }
+    onEditDashboard?.let { MenuEntry("Edit dashboard", close, it) }
     onSetUpAgent?.let { MenuEntry(setUpAgentLabel, close, it) }
     // One place for cards outside the app: the phone's home screen, the watch's widgets and the
     // cards the watch app shows.

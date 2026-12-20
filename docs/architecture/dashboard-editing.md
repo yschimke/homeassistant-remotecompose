@@ -49,12 +49,24 @@ Assistant is the editor in practice.
 With a conversation agent chosen in the integration's options (**Dashboard agent**: any of Home
 Assistant's, such as OpenAI, Gemini, Anthropic or Ollama, with **Terrazzo dashboards** on among its
 APIs), Home Assistant answers every edit session with it, and the apps lead with it: editing a
-dashboard opens a chat with that agent, and editing by hand is the alternative.
+dashboard is a chat with that agent, and editing by hand is the alternative.
+
+The dashboard's menus keep one entry per job. The agent's way in is the dashboard's **Ask {agent}**
+button; only where no such button is shown (the agent has no chat, or the demo) does the menu carry
+**Chat with your agent** instead. The editor is always **Edit dashboard**, and **New dashboard**
+lives with the dashboards, at the bottom of the title's dashboard switcher.
+
+The **Ask {agent}** button follows the dashboard's open sessions (`rememberChatResume`, which asks
+`terrazzo/edit/list` again every 10 seconds while the dashboard is on screen). It looks at the
+newest open session on this dashboard that needs the person. If that session has a submitted draft,
+the button reads **Review draft** and opens that draft. If an agent has joined it or is listening,
+or something has been said in it, the button reads **Resume** and opens it. Otherwise it reads
+**Ask {agent}** and starts a fresh chat.
 
 | | No dashboard agent | Dashboard agent chosen |
 | --- | --- | --- |
-| Phone | Light editor; **Ask your agent** (relay or MCP) | **Chat with your agent** first, **Edit by hand** beside it; **New dashboard**; a section heading's long press opens that section's chat |
-| Web panel, desktop | Full editor; **Ask your agent** | **Edit** opens the chat; **Chat with your agent** first in the menu, **Edit by hand** beside it; **New dashboard** in the menu and on the dashboard list |
+| Phone | Light editor; **Ask your agent** (relay or MCP) | **Ask {agent}** button (its **Earlier chats** opens the sessions); **Edit dashboard** in the menu; **New dashboard** at the bottom of the dashboard switcher; a section heading's long press opens that section's chat |
+| Web panel, desktop | Full editor; **Ask your agent** | **Edit** opens the sessions; **Ask {agent}** button (with **Earlier chats**); **Edit dashboard** in the menu; **New dashboard** in the dashboard switcher and on the dashboard list |
 | Sessions | Design server relay when an agent is linked | Home Assistant's own sessions only: no relay, no prompt to copy, no **Adjust** |
 
 How it works (`dashboard_agent.py`, `agent_turn.py`):

@@ -281,6 +281,16 @@ class ChatDraftTest {
   }
 
   @Test
+  fun aNewChatStartsWithoutTheLastChatsDraftCards() {
+    val state = DashboardChatState { _, _, _, _, _ -> DashboardChatReply("") }
+    state.sessionChanged(session("d1"))
+    assertEquals(1, state.draftCards.size)
+    state.startNew()
+    assertTrue(state.draftCards.isEmpty())
+    assertTrue(state.sessions.isEmpty())
+  }
+
+  @Test
   fun aNewerDraftReplacesTheCardAndDiscardEndsTheSession() = runComposeUiTest {
     val edits = Edits(session("d1"))
     val state = chat(edits, mutableListOf())

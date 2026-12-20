@@ -843,6 +843,8 @@ private fun DashboardShell(
                             if (onNavigateDashboard?.invoke(target) != true)
                               select(DashboardDestination(target))
                           },
+                          onNewDashboard =
+                            if (dashboardAgent.enabled) ({ newDashboard = true }) else null,
                         )
                       },
                       actions = {
@@ -852,19 +854,19 @@ private fun DashboardShell(
                         if (customizing)
                           TextButton(onClick = { customizing = false }) { Text("Done customizing") }
                         DashboardMoreMenu(
-                          // Editing by hand stays here beside the chat with the dashboard agent,
-                          // which Edit opens while one answers.
                           onEdit = { stack.add(DashboardEditDestination(route.path)) },
                           // Home Assistant's own conversation agent answers this; without one,
-                          // an administrator is pointed at setting it up instead.
+                          // an administrator is pointed at setting it up instead. While the
+                          // dashboard shows its "Ask <agent>" button, that is the one way in.
                           onAskAgent =
-                            if (editSessions && dashboardAgent.enabled)
+                            if (
+                              editSessions &&
+                                dashboardAgent.enabled &&
+                                !(dashboardAgent.chatAvailable && !customizing)
+                            )
                               ({ stack.add(AgentEditDestination(route.path)) })
                             else null,
                           askAgentLabel = CHAT_WITH_AGENT,
-                          onNewDashboard =
-                            if (dashboardAgent.enabled) ({ newDashboard = true }) else null,
-                          agentFirst = dashboardAgent.enabled,
                           onCustomize = if (customizing) null else ({ customizing = true }),
                           onSetUpAgent =
                             dashboardAgent.setupUrl(connection.config.baseUrl)?.let { url ->
@@ -933,7 +935,7 @@ private fun DashboardShell(
                         onOpenSession = { id -> stack.add(AgentEditDestination(route.path, id)) },
                         onApplied = { dashboardRefreshGeneration++ },
                         focusSessionId = chatDraft,
-                        onSessionShown = { chat.sessionId = it },
+                        onSessionShown = { chat.showSession(it) },
                         // The chat names what is on screen: the draft's view while it is drawn.
                         onViewShown = { shownView = it },
                         current = showDashboard,
@@ -961,6 +963,15 @@ private fun DashboardShell(
                             },
                           ),
                         snapshot = snapshot,
+                        onOpenSessions =
+                          if (editSessions) ({ stack.add(AgentEditDestination(route.path)) })
+                          else null,
+                        resume =
+                          rememberChatResume(
+                            if (editSessions) connection.client.agentEdits else null,
+                            route.path,
+                          ),
+                        onResume = { stack.add(AgentEditDestination(route.path, it.sessionId)) },
                       )
                   }
                 }
@@ -1246,9 +1257,9 @@ internal fun HeaderActions(
 }
 
 /**
- * A dashboard's less frequent actions, behind one "More options" button. With [agentFirst] (a
- * dashboard agent answers) the chat with it leads, and editing by hand is the alternative, "Edit by
- * hand".
+ * A dashboard's less frequent actions, behind one "More options" button: one entry per job. "Edit
+ * dashboard" is the editor; [onAskAgent] leads only while the dashboard shows no "Ask <agent>"
+ * button, and a new dashboard is made from the [DashboardSwitcher].
  */
 @Composable
 internal fun DashboardMoreMenu(
@@ -1256,8 +1267,6 @@ internal fun DashboardMoreMenu(
   onAskAgent: (() -> Unit)?,
   onCustomize: (() -> Unit)?,
   askAgentLabel: String = "Ask your agent",
-  onNewDashboard: (() -> Unit)? = null,
-  agentFirst: Boolean = false,
   /** An administrator's way to set the dashboard agent up, while it isn't. */
   onSetUpAgent: (() -> Unit)? = null,
   setUpAgentLabel: String = "Set up a chat agent",
@@ -1268,39 +1277,20 @@ internal fun DashboardMoreMenu(
       Icon(Icons.Filled.MoreVert, contentDescription = "More options")
     }
     DropdownMenu(expanded, { expanded = false }) {
-      val edit: @Composable () -> Unit = {
-        if (onEdit != null)
-          DropdownMenuItem(
-            text = { Text(if (agentFirst) "Edit by hand" else "Edit dashboard") },
-            onClick = {
-              expanded = false
-              onEdit()
-            },
-          )
-      }
-      val ask: @Composable () -> Unit = {
-        if (onAskAgent != null)
-          DropdownMenuItem(
-            text = { Text(askAgentLabel) },
-            onClick = {
-              expanded = false
-              onAskAgent()
-            },
-          )
-      }
-      if (agentFirst) {
-        ask()
-        edit()
-      } else {
-        edit()
-        ask()
-      }
-      if (onNewDashboard != null)
+      if (onAskAgent != null)
         DropdownMenuItem(
-          text = { Text("New dashboard") },
+          text = { Text(askAgentLabel) },
           onClick = {
             expanded = false
-            onNewDashboard()
+            onAskAgent()
+          },
+        )
+      if (onEdit != null)
+        DropdownMenuItem(
+          text = { Text("Edit dashboard") },
+          onClick = {
+            expanded = false
+            onEdit()
           },
         )
       if (onSetUpAgent != null)

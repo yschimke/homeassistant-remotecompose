@@ -768,8 +768,8 @@ private fun DashboardsRoot(
   val historyOverlay = historyTarget
   val studioOverlay = studioTarget
   val uriHandler = LocalUriHandler.current
-  // The conversation agent answering the integration's edit sessions: while one does, Edit opens a
-  // chat with it, and the editor stays as Edit by hand.
+  // The conversation agent answering the integration's edit sessions: while one does, the
+  // dashboard's "Ask <agent>" button chats with it, and Edit dashboard stays the editor.
   val dashboardAgent by
     produceState(DashboardAgent.Off, session, connectionStatus) {
       if (connectionStatus == ConnectionStatus.Connected)
@@ -798,6 +798,9 @@ private fun DashboardsRoot(
         ?: throw IllegalStateException("The dashboard chat needs the Terrazzo integration")
     }
   var newDashboardOpen by remember { mutableStateOf(false) }
+  // The dashboard's "Ask <agent>" button: while it is shown, it is the one way in to the agent.
+  val chatButtonShown =
+    dashboardAgent.chatAvailable && session.terrazzo != null && session !is DemoHaSession
   if (newDashboardOpen && phoneAgentEdits != null)
     // Also where a dashboard still being built is picked back up: the switcher lists only
     // dashboards Home Assistant has.
@@ -926,6 +929,10 @@ private fun DashboardsRoot(
                 openedView = null
                 scope.launch { graph.preferencesStore.setLastViewedDashboard(newPath) }
               },
+              // New dashboards sit with the dashboards, built with the agent.
+              onNewDashboard =
+                if (dashboardAgent.enabled && phoneAgentEdits != null) ({ newDashboardOpen = true })
+                else null,
             )
           },
           notifications = notifications,
@@ -947,20 +954,11 @@ private fun DashboardsRoot(
               onSignOut = onSignOut,
               signOutLabel = if (session is DemoHaSession) "Exit demo" else "Sign out",
               onInstallOnWatch = installOnWatch,
-              // With a dashboard agent answering, Edit opens a chat with it; the editor stays as
-              // Edit by hand.
-              onEditDashboard =
-                if (dashboardAgent.enabled && phoneAgentEdits != null)
+              onEditDashboard = { editorOpen = true },
+              // The agent's sessions, only while the dashboard shows no "Ask <agent>" button.
+              onChatWithAgent =
+                if (dashboardAgent.enabled && phoneAgentEdits != null && !chatButtonShown)
                   ({ agentSessions = AgentSessionsTarget(null) })
-                else ({ editorOpen = true }),
-              editDashboardLabel =
-                if (dashboardAgent.enabled) ee.schimke.terrazzo.dashboard.CHAT_WITH_AGENT
-                else "Edit dashboard",
-              onNewDashboard =
-                if (dashboardAgent.enabled && phoneAgentEdits != null) ({ newDashboardOpen = true })
-                else null,
-              onEditByHand =
-                if (dashboardAgent.enabled && phoneAgentEdits != null) ({ editorOpen = true })
                 else null,
               onOpenRoom = onOpenRoom,
               // An administrator's way to set the agent up while it isn't: Home Assistant's
@@ -1038,7 +1036,7 @@ private fun DashboardsRoot(
             },
           )
         }
-        if (dashboardAgent.chatAvailable && session.terrazzo != null && session !is DemoHaSession)
+        if (chatButtonShown)
           ee.schimke.terrazzo.shared.DashboardChat(
             dashboardAgent,
             chat,
@@ -1075,6 +1073,16 @@ private fun DashboardsRoot(
               },
             snapshot = shown.snapshot ?: HaSnapshot(),
             onContinueInClaude = { prompt -> openInClaude(context, prompt) },
+            onOpenSessions =
+              if (phoneAgentEdits != null) ({ agentSessions = AgentSessionsTarget(null) })
+              else null,
+            // A session on this dashboard that needs the person: the button picks it back up.
+            resume =
+              ee.schimke.terrazzo.shared.rememberChatResume(phoneAgentEdits?.edits, openedValue),
+            onResume = {
+              agentSessions =
+                AgentSessionsTarget(null, urlPath = openedValue, sessionId = it.sessionId)
+            },
           )
       }
     }
