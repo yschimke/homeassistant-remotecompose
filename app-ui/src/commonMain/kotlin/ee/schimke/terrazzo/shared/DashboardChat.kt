@@ -150,6 +150,18 @@ class DashboardChatState(
       draftCards += ChatDraftCard(session.id, latest.id, lines.size)
   }
 
+  /**
+   * [session] as the watch delivered it: [sessionChanged], and whether it moved into or out of
+   * applied from somewhere other than this chat (the agent's `apply_draft`, another device), so the
+   * host redraws the dashboard. A move this chat's own Apply or Undo made is already counted there:
+   * its answer lands first, or the watch's arrives while [acting], and isn't counted twice.
+   */
+  fun watchedSessionChanged(session: AgentEditSession): Boolean {
+    val before = sessions[session.id]
+    sessionChanged(session)
+    return !acting && before != null && before.isApplied != session.isApplied
+  }
+
   /** Apply [card]'s draft, the one on screen: seen, then applied ([applySeenDraft]). */
   suspend fun apply(card: ChatDraftCard): Boolean =
     act(card) { applySeenDraft(it, card.sessionId, card.draftId) }
@@ -287,7 +299,10 @@ fun DashboardChat(
     val id = watchedId ?: return@LaunchedEffect
     while (true) {
       try {
-        edits.watch(id).collect { state.sessionChanged(it) }
+        edits.watch(id).collect {
+          // Applied or undone elsewhere (the agent's apply_draft): the dashboard changed.
+          if (state.watchedSessionChanged(it)) drafts.onApplied()
+        }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -380,6 +395,8 @@ fun DashboardChat(
                 SuggestedReplies(
                   item.status,
                   enabled = !state.busy && !state.acting,
+                  // Apply it and Undo write to Home Assistant: not while writes are withheld.
+                  canWrite = drafts?.writeBlockedReason == null,
                   onApply = {
                     scope.launch { if (state.apply(item.card)) drafts?.onApplied?.invoke() }
                   },
@@ -480,12 +497,14 @@ internal fun chatThread(state: DashboardChatState, showSuggestions: Boolean): Li
 
 /**
  * Replies to suggest after a draft: **Apply it** and **Make it smaller** while it waits (Apply it
- * is the card's Apply; Make it smaller is said to the agent), **Undo** once applied.
+ * is the card's Apply; Make it smaller is said to the agent), **Undo** once applied. Apply it and
+ * Undo write to Home Assistant, so they are left out unless [canWrite].
  */
 @Composable
 private fun SuggestedReplies(
   status: ChatDraftStatus,
   enabled: Boolean,
+  canWrite: Boolean,
   onApply: () -> Unit,
   onSay: (String) -> Unit,
   onUndo: () -> Unit,
@@ -495,14 +514,15 @@ private fun SuggestedReplies(
     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
   ) {
     if (status == ChatDraftStatus.New) {
-      SuggestionChip(enabled = enabled, onClick = onApply, label = { Text("Apply it") })
+      if (canWrite)
+        SuggestionChip(enabled = enabled, onClick = onApply, label = { Text("Apply it") })
       SuggestionChip(
         enabled = enabled,
         onClick = { onSay("Make it smaller") },
         label = { Text("Make it smaller") },
       )
     }
-    if (status == ChatDraftStatus.Applied)
+    if (status == ChatDraftStatus.Applied && canWrite)
       SuggestionChip(enabled = enabled, onClick = onUndo, label = { Text("Undo") })
   }
 }

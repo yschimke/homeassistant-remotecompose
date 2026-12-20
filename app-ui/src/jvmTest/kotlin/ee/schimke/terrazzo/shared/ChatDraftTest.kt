@@ -141,7 +141,11 @@ class ChatDraftTest {
     assertEquals(listOf("apply:d1"), edits.calls)
   }
 
-  private fun ComposeUiTest.chat(edits: Edits, applied: MutableList<Unit>): DashboardChatState {
+  private fun ComposeUiTest.chat(
+    edits: Edits,
+    applied: MutableList<Unit>,
+    writeBlockedReason: String? = null,
+  ): DashboardChatState {
     val state = DashboardChatState { _, _, _, _, _ ->
       DashboardChatReply(
         "I made **the kitchen** bigger.",
@@ -161,6 +165,7 @@ class ChatDraftTest {
           ChatDraftHost(
             edits,
             renderCard = { _, card -> Text("card:${card.raw["entity"]}") },
+            writeBlockedReason = writeBlockedReason,
             onApplied = { applied += Unit },
           ),
       )
@@ -197,6 +202,43 @@ class ChatDraftTest {
     waitUntil { edits.calls.contains("undo:s1") }
     waitUntil { onAllNodesWithText("Apply").fetchSemanticsNodes().isNotEmpty() }
     assertEquals(1, state.draftCards.size)
+  }
+
+  @Test
+  fun whileWritesAreWithheldOnlyTheRepliesThatDontWriteAreSuggested() = runComposeUiTest {
+    val edits = Edits(session("d1"))
+    chat(edits, mutableListOf(), writeBlockedReason = "Controls are locked.")
+    onNodeWithText("Make it smaller").assertExists()
+    onNodeWithText("Apply it").assertDoesNotExist()
+    onNodeWithText("Apply").assertIsNotEnabled()
+    // Applied elsewhere: still no Undo to suggest.
+    edits.current.value =
+      session("d1")
+        .copy(status = AgentEditSession.APPLIED, applied = AgentEditSession.Applied("d1"))
+    waitUntil { onAllNodesWithText("Applied").fetchSemanticsNodes().isNotEmpty() }
+    onNodeWithText("Undo").assertIsNotEnabled()
+    assertEquals(1, onAllNodesWithText("Undo").fetchSemanticsNodes().size)
+    assertTrue(edits.calls.none { it.startsWith("apply") || it.startsWith("undo") })
+  }
+
+  @Test
+  fun anApplyByTheAgentRedrawsTheDashboardOnceAndAnOwnApplyOnce() = runComposeUiTest {
+    val edits = Edits(session("d1"))
+    val applied = mutableListOf<Unit>()
+    chat(edits, applied)
+    // The agent's apply_draft, seen through the watch.
+    edits.current.value =
+      session("d1")
+        .copy(status = AgentEditSession.APPLIED, applied = AgentEditSession.Applied("d1"))
+    waitUntil { applied.size == 1 }
+    // Undone on another device: the dashboard changes back.
+    edits.current.value = session("d1")
+    waitUntil { applied.size == 2 }
+    // This chat's own Apply: counted once, not again when the watch echoes it.
+    onNodeWithText("Apply").performClick()
+    waitUntil { onAllNodesWithText("Applied").fetchSemanticsNodes().isNotEmpty() }
+    waitForIdle()
+    assertEquals(3, applied.size)
   }
 
   @Test
