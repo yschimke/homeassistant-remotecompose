@@ -319,7 +319,16 @@ class ChatDraftTest {
     val q = url.substringAfter("?q=")
     assertFalse(q.any { it == ' ' || it == '&' || it == '"' || it == '\n' || it == '?' })
     assertEquals(prompt, java.net.URLDecoder.decode(q, "UTF-8"))
-    for (part in listOf("kitchen-dash", "s42", "get_edit_session", "submit_draft", "Add a fan")) {
+    for (part in
+      listOf(
+        "kitchen-dash",
+        "s42",
+        "get_edit_session",
+        "get_card_guide",
+        "submit_draft",
+        "Add a fan",
+        "don't run actions",
+      )) {
       assertTrue(part in prompt, part)
     }
     for (secret in listOf(owner, "SECRET", "token", "Bearer", "design.example")) {
@@ -330,6 +339,37 @@ class ChatDraftTest {
       "https://claude.ai/code/new?q=a%20b",
       ClaudeHandOff.url("a b", ClaudeHandOff.WEB_URL),
     )
+  }
+
+  @Test
+  fun aHandOffWithNothingAskedAsksFirstAndNeverControlsDevices() {
+    val prompt = continueInClaudePrompt("dashboard-security", sessionId = null, request = "  ")
+    for (part in
+      listOf(
+        "\"dashboard-security\"",
+        "get_dashboard",
+        "get_card_guide",
+        "submit_draft",
+        "tell me to connect Home Assistant",
+        "don't run actions or change any device's state",
+        "Ask me what to change before drafting.",
+      )) {
+      assertTrue(part in prompt, part)
+    }
+    assertFalse("get_edit_session" in prompt)
+    assertFalse("What I want" in prompt)
+    assertTrue("https://claude.ai/customize/connectors" in prompt)
+  }
+
+  @Test
+  fun theConnectorAddressIsAddedOnlyForAnInternetAddress() {
+    val prompt = continueInClaudePrompt(null, null, "Add a fan")
+    assertEquals(
+      "$prompt\n\nMy Home Assistant's Terrazzo MCP address: https://home.example/api/terrazzo/mcp",
+      withConnectorAddress(prompt, "https://home.example/"),
+    )
+    assertEquals(prompt, withConnectorAddress(prompt, "http://192.168.1.5:8123"))
+    assertEquals(prompt, withConnectorAddress(prompt, null))
   }
 
   @Test

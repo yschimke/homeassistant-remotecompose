@@ -503,6 +503,10 @@ private fun DashboardsRoot(
   var dashboardListRefresh by remember { mutableIntStateOf(0) }
   val dashboards by rememberSelectedDashboardListState(session, dashboardListRefresh)
   val context = LocalContext.current
+  // Home Assistant's internet address, for Continue in Claude's connector hint.
+  val externalUrl by
+    remember(session.baseUrl) { graph.remoteUrlStore.externalUrl(session.baseUrl) }
+      .collectAsStateWithLifecycle(initialValue = null)
   val readyDashboards = (dashboards as? DashboardListState.Ready)?.dashboards.orEmpty()
   var opened by rememberSaveable {
     mutableStateOf(preferredDashboardPath(readyDashboards, initialDashboard))
@@ -1103,7 +1107,12 @@ private fun DashboardsRoot(
                 }
               },
             snapshot = shown.snapshot ?: HaSnapshot(),
-            onContinueInClaude = { prompt -> openInClaude(context, prompt) },
+            onContinueInClaude = { prompt ->
+              openInClaude(
+                context,
+                ee.schimke.terrazzo.shared.withConnectorAddress(prompt, externalUrl),
+              )
+            },
             onOpenSessions =
               if (phoneAgentEdits != null) ({ agentSessions = AgentSessionsTarget(null) })
               else null,

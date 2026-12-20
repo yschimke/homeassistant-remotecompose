@@ -84,9 +84,17 @@ For work this chat can't do, an overflow action opens the Claude app with a prep
 claude://code/new?q=<prompt>&repo=yschimke/homeassistant-remotecompose&mode=plan
 ```
 
-- The prompt names the dashboard (`url_path`, view), the session id, the person's request and
-  the Terrazzo MCP tools to use. **No tokens or URLs with credentials**; the agent signs in to
-  Home Assistant its own way.
+- The prompt names the dashboard (`url_path`), the session id, the person's request and the
+  tools by name rather than by connector, which people name themselves. The new session knows
+  nothing else, so the prompt also says to stop if those tools are missing, to read
+  `get_card_guide` first, to edit only the dashboard (never run actions or change a device's
+  state) and, with no request, to ask before drafting. **No tokens or URLs with credentials**; the
+  agent signs in to Home Assistant its own way.
+- **Without the connector**, Claude is told to stop and say how to add it: a custom connector at
+  `https://claude.ai/customize/connectors` for Home Assistant's `/api/terrazzo/mcp`, signed in
+  as the person's Home Assistant user, then a new session (connectors are read when a session
+  starts). When the app knows Home Assistant's `https://` internet address, the prompt ends with
+  the full MCP address; a LAN address is left out, since a cloud session can't reach it.
 - Prefill only: the person still presses send in Claude.
 - Falls back to `https://claude.ai/code/new?...` when the app isn't installed (query support on
   the universal link is unverified; test before shipping).

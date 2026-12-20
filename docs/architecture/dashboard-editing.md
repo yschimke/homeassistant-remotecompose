@@ -137,9 +137,12 @@ How it works (`dashboard_agent.py`, `agent_turn.py`):
   and its text renders basic Markdown (bold, lists, inline code, web links). After a draft the chat
   suggests **Apply it** (the card's Apply), **Make it smaller** (said to the agent) and, once
   applied, **Undo**. On Android its menu also has **Continue in Claude**: `claude://code/new?q=`
-  with a prompt naming the dashboard's url_path, the session id and the request, and the Terrazzo
-  tools to use (`get_edit_session`, `submit_draft`); no token goes in, `q` only prefills, and
-  `https://claude.ai/code/new` stands in when no app handles the link.
+  with a prompt naming the dashboard's url_path, the session id and the request, and the tools by
+  name (`get_edit_session` or `get_dashboard`, `get_card_guide`, `submit_draft`), since each person
+  names their connector. It says to stop if those tools are missing, to edit only the dashboard
+  (never run actions or change a device's state) and, with no request, to ask before drafting. No
+  token goes in, `q` only prefills, and `https://claude.ai/code/new` stands in when no app handles
+  the link.
 - **What clients see.** `terrazzo/agent/info` (capability `agent` 2) returns `enabled`,
   `agent_id` and `name` (the agent's name as Home Assistant shows it);
   `HaClient.terrazzoDashboardAgent()` reads it (off for an older integration).
