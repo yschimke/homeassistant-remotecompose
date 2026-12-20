@@ -36,8 +36,11 @@ class CardForTest(unittest.TestCase):
             ui.card_for('weather.home'),
             {'type': 'weather-forecast', 'entity': 'weather.home', 'show_forecast': False})
 
-    def test_a_list_card_takes_entities(self):
-        self.assertEqual(ui.card_for('calendar.home'), {'type': 'calendar', 'entities': ['calendar.home']})
+    def test_lists_whose_contents_are_not_in_the_state_are_tiles(self):
+        # The chat doesn't fetch a to-do list's items or a calendar's events yet: a tile shows
+        # the state, not an empty list.
+        self.assertEqual(ui.card_for('todo.shopping'), {'type': 'tile', 'entity': 'todo.shopping'})
+        self.assertEqual(ui.card_for('calendar.home'), {'type': 'tile', 'entity': 'calendar.home'})
 
 
 class RequestedIdsTest(unittest.TestCase):

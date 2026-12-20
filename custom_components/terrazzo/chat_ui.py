@@ -65,8 +65,10 @@ _CARD_TYPES = {
     "alarm_control_panel": "alarm-panel",
     "camera": "picture-entity",
     "image": "picture-entity",
-    "todo": "todo-list",
-    "calendar": "calendar",
+    # A to-do list's items and a calendar's events aren't in their states: a dashboard fetches
+    # them as it loads, a chat card has nobody to yet. Until it does they are tiles, which show
+    # what the state says (items left; an event on now) rather than an empty list. Then:
+    # "todo": "todo-list", "calendar": "calendar" (which takes `entities`).
 }
 # Card types that take a list of entities rather than one.
 _LIST_CARDS = {"calendar"}
