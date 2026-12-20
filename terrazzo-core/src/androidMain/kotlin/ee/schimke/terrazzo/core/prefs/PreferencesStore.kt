@@ -331,6 +331,17 @@ class PreferencesStore(private val context: Context) {
   }
 
   /**
+   * Debug aid: a card that names a design the app couldn't install says why, on the card, instead
+   * of drawing its plain look silently. Off by default.
+   */
+  val showDesignMisses: Flow<Boolean>
+    get() = context.store.data.map { it[SHOW_DESIGN_MISSES_KEY] ?: false }
+
+  suspend fun setShowDesignMisses(enabled: Boolean) {
+    context.store.edit { it[SHOW_DESIGN_MISSES_KEY] = enabled }
+  }
+
+  /**
    * Debug aid: overlay a translucent grid of the live data the current dashboard's cards consume —
    * one row per referenced entity, showing the entity id (key), its current state (value), and how
    * long ago that value last changed. Off by default; the grid floats above the dashboard and
@@ -576,6 +587,7 @@ class PreferencesStore(private val context: Context) {
     private val ROOM_TRACKER_KEY = stringPreferencesKey("room_tracker")
     private val ROOM_PINS_KEY = stringPreferencesKey("room_pins")
     private val FLASH_ON_CHANGE_KEY = booleanPreferencesKey("flash_on_data_change")
+    private val SHOW_DESIGN_MISSES_KEY = booleanPreferencesKey("show_design_misses")
     private val DATA_GRID_OVERLAY_KEY = booleanPreferencesKey("data_grid_overlay")
     private val PERMANENT_WRITE_KEY = booleanPreferencesKey("permanent_write_mode")
     private val SELECTED_DASHBOARDS_KEY = stringPreferencesKey("selected_dashboards")

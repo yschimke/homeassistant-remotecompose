@@ -236,8 +236,15 @@ object NamedDesigns {
     }
   }
 
+  /**
+   * Where each install outcome goes besides logcat: the app's in-app logs view, set once at start
+   * (`TerrazzoApplication`).
+   */
+  @Volatile var logSink: (id: String, reason: String?) -> Unit = { _, _ -> }
+
   internal fun record(id: String, reason: String?) {
     _misses.update { if (reason == null) it - id else it + (id to reason) }
     if (reason == null) Log.i(TAG, "installed $id") else Log.w(TAG, reason)
+    logSink(id, reason)
   }
 }

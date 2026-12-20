@@ -101,6 +101,8 @@ class TerrazzoApplication :
       )
     }
     CardMemory.install(this, release = { graph.haImageStack.clearMemoryCache() })
+    // Each named design's install outcome to the in-app logs view (Settings → Developer).
+    ee.schimke.terrazzo.dashboard.NamedDesigns.logSink = graph.logStore::recordDesign
     // Card design diagnostics to analytics, while the person has them on (on by default in debug
     // builds): why a design a dashboard names isn't drawn.
     ee.schimke.terrazzo.dashboard.DesignDiagnostics.install(

@@ -575,6 +575,8 @@ private fun DashboardList(
     preferencesStore.flashOnDataChange.collectAsStateWithLifecycle(initialValue = false)
   val dataGridOverlay by
     preferencesStore.dataGridOverlay.collectAsStateWithLifecycle(initialValue = false)
+  val showDesignMisses by
+    preferencesStore.showDesignMisses.collectAsStateWithLifecycle(initialValue = false)
   // The card designs the user's settings choose from the design server (off when its URL is empty),
   // preloaded at app start so the first frame plays them; null only while that first read runs.
   val preloadedDesigns = rememberPreloadedCardDesigns()
@@ -791,6 +793,7 @@ private fun DashboardList(
     }
     CompositionLocalProvider(
       LocalFlashOnDataChange provides flashOnDataChange,
+      LocalShowDesignMisses provides showDesignMisses,
       LocalCardDesigns provides cardDesigns,
       LocalCardDesignOverrides provides cardDesignOverrides,
     ) {
@@ -1914,9 +1917,9 @@ private fun CardSlot(
         LaunchedEffect(namedId, card.type) { DesignDiagnostics.fallback(namedId, card.type) }
       }
     }
-    // Debug borders on: a card whose chosen design isn't drawn says why, rather than falling back
-    // to its converter silently.
-    if (debugBorders && template == null) {
+    // Settings → Developer → "Say why a card design isn't drawn" (or debug borders): a card whose
+    // chosen design isn't drawn says why, rather than falling back to its converter silently.
+    if ((LocalShowDesignMisses.current || debugBorders) && template == null) {
       val namedId = NamedDesigns.designId(card, override)
       val misses by NamedDesigns.misses.collectAsStateWithLifecycle()
       namedId

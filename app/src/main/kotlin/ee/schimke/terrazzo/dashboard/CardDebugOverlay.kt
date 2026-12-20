@@ -63,6 +63,12 @@ import kotlinx.coroutines.delay
  */
 val LocalFlashOnDataChange = staticCompositionLocalOf { false }
 
+/**
+ * When `true`, a card that names a design the app couldn't install says why on the card. Provided
+ * by [DashboardList] from [ee.schimke.terrazzo.core.prefs.PreferencesStore.showDesignMisses].
+ */
+val LocalShowDesignMisses = staticCompositionLocalOf { false }
+
 /** Amber so the flash reads as "data" rather than an error or success. */
 private val FLASH_COLOR = Color(0xFFFFC107)
 
