@@ -1892,6 +1892,12 @@ internal fun NativeCard(
   readOnly: Boolean = false,
   onMoreInfo: ((String) -> Unit)? = null,
   onService: ((String, String, JsonObject) -> Unit)? = null,
+  /**
+   * Runs an [ee.schimke.ha.rc.components.HaAction] payload through the host's dispatch: what a
+   * thermostat's, humidifier's or media player's controls send ([CardHostControls]). Null shows
+   * them disabled.
+   */
+  onAction: ((String) -> Unit)? = null,
   toggle: (String) -> Unit,
 ) {
   if (card.type == ee.schimke.ha.model.MESSAGE_CARD_TYPE) {
@@ -1901,7 +1907,7 @@ internal fun NativeCard(
   val children = childCards(card)
   if (children.isNotEmpty() && card.type in setOf("grid", "horizontal-stack", "vertical-stack")) {
     CardCluster(card, snapshot) { child ->
-      NativeCard(child, snapshot, readOnly, onMoreInfo, onService, toggle)
+      NativeCard(child, snapshot, readOnly, onMoreInfo, onService, onAction, toggle)
     }
     return
   }
@@ -2023,6 +2029,7 @@ internal fun NativeCard(
             enabled = !readOnly && entity.state in setOf("on", "off"),
           )
         }
+        CardHostControls(card, snapshot, if (readOnly) null else onAction, designed = false)
         // A tile's `cover-open-close` feature keeps its buttons when this card is a design's
         // fallback: the person still has the door's controls.
         val coverCommands = coverOpenCloseCommands(card, entity)
