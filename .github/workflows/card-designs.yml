@@ -1,0 +1,66 @@
+name: Card designs
+
+# `:card-designs`' tests, apart from CI's Unit tests so a slow or failing run is named for what it
+# is. Eleven tests in one Robolectric JVM, and they are the slowest in the repository:
+# `GenerateCardDesignLibrary` captures the whole card design library on Android (~8 min), and the
+# parity tests draw every design for every key and theme against the converters (~6 min). See
+# card-designs/build.gradle.kts for what each produces.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: card-designs-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # setup-gradle names its Gradle User Home cache entries with this prefix. Change the value to
+  # start every job here from an empty Gradle home once: entries under the old prefix are never
+  # restored again and age out. Gradle records a dependency file it could not find and does not
+  # look again for a fixed release version, so a saved home that recorded a file as missing keeps
+  # failing builds after the repository has the file. Reset 2026-12-19: homes saved while the
+  # maven.coo.ee cache served ktor 3.6.3's iOS `.module` without its `-metadata.jar`.
+  GRADLE_BUILD_ACTION_CACHE_KEY_PREFIX: reset-2026-12-19
+
+jobs:
+  test:
+    name: Card designs tests
+    # Release-please guard: see ci.yml's ios job.
+    if: ${{ !(startsWith(github.head_ref || github.ref_name, 'release-please--') && (github.event.pull_request.user.login || github.actor) == 'github-actions[bot]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      # Maven Central answers runners with HTTP 429 under load; Google's mirror doesn't.
+      - uses: yschimke/renovate-config/.github/actions/gradle-central-mirror@main # zizmor: ignore[unpinned-uses]
+        with:
+          coo-maven-url: ${{ vars.COO_MAVEN_URL }}
+          coo-maven-user: ${{ vars.COO_MAVEN_USER }}
+          coo-maven-token: ${{ secrets.COO_MAVEN_TOKEN }}
+      - uses: actions/checkout@v7.0.1
+      # Kotlin toolchain and Gradle daemon both run on JVM 21 (libs.versions.toml).
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21.0.13+100000002.0.LTS
+      - uses: gradle/actions/setup-gradle@v6.4.1
+      - uses: ./.github/actions/buildfetch-cache
+        with:
+          rw-token: ${{ github.event_name == 'push' && secrets.BUILDFETCH_GRADLE_REMOTE_CACHE_TOKEN || '' }}
+          ro-token: ${{ secrets.BUILDFETCH_GRADLE_REMOTE_CACHE_TOKEN_RO }}
+      - uses: ./.github/actions/android-sdk
+      - run: ./gradlew :card-designs:test --stacktrace
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: card-designs-test-reports
+          path: |
+            card-designs/build/reports/tests/**
+            card-designs/build/test-results/**
