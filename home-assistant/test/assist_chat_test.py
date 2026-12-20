@@ -32,6 +32,19 @@ class ScreenPromptTest(unittest.TestCase):
         self.assertNotIn('without a session_id', prompt)
         self.assertNotIn('cards on the person', prompt)
 
+    def test_names_only_the_ui_tools_the_app_draws(self):
+        # A client that declared no A2UI catalog isn't offered show_controls or show_ui: the
+        # prompt doesn't send the model looking for them.
+        plain = chat.screen_prompt('H', 'D', 'd')
+        self.assertNotIn('show_controls', plain)
+        self.assertNotIn('show_ui', plain)
+        cards = chat.screen_prompt('H', 'D', 'd', shows_controls=True)
+        self.assertIn('call show_controls', cards)
+        self.assertIn('After you switch something, show it', cards)
+        self.assertNotIn('show_ui', cards)
+        both = chat.screen_prompt('H', 'D', 'd', shows_controls=True, shows_ui=True)
+        self.assertIn('with show_ui', both)
+
     def test_long_states_are_clipped(self):
         prompt = chat.screen_prompt('H', 'D', 'd', on_screen=[('sensor.x', 'X', 'y' * 500)])
         self.assertNotIn('y' * 100, prompt)

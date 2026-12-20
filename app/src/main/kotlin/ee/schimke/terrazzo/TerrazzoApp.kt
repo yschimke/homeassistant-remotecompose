@@ -24,6 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
@@ -1055,7 +1056,13 @@ private fun DashboardsRoot(
             // The draft shows in the thread as a card, to apply there; its picture opens the
             // session with the dashboard's own cards.
             onDraft = {},
-            modifier = Modifier.align(Alignment.BottomEnd).padding(padding).padding(16.dp),
+            // An open chat on a phone is the whole screen, edge to edge; a tablet's floats.
+            modifier =
+              Modifier.align(Alignment.BottomEnd)
+                .padding(padding)
+                .padding(
+                  if (chat.open && LocalConfiguration.current.screenWidthDp < 600) 0.dp else 16.dp,
+                ),
             // The cards the agent shows, drawn as this dashboard draws them, live and working.
             haCard = { card, slots, cardModifier ->
               ee.schimke.terrazzo.dashboard.ChatCardHost(

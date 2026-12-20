@@ -98,10 +98,20 @@ claude://code/new?q=<prompt>&repo=yschimke/homeassistant-remotecompose&mode=plan
 Sources: [Claude deep links](https://support.claude.com/en/articles/14898120),
 [Codex commands](https://learn.chatgpt.com/codex/reference/commands).
 
-### 6. A proper mobile sheet
+### 6. Room for the chat
 
-The chat becomes a bottom sheet (peek / half / full) that respects IME insets, so the dashboard
-stays visible above it at half height and the draft can be previewed in place behind the sheet.
+**Built:** the chat is chat-forward, not a tiny window. Its thread takes all the height it's
+given, bubbles and cards grow to the width (`DashboardChat`, `ChatPlacement`):
+- **Phone** (under 600dp): an open chat is the whole screen, edge to edge.
+- **Wide** (900dp and up, desktop and the web): it opens **docked**, a pane beside the dashboard
+  (36% of the width, 380–560dp), which narrows to make room (`DashboardWithChat`). The header's
+  toggle **floats** it instead: a tall panel (460dp wide, up to 900dp high) over the full-width
+  dashboard, and back. The typed message survives the move; the dashboard keeps its state.
+- **Between**: floating only.
+
+Still to come: a phone bottom sheet with peek and half heights that respects IME insets, so the
+dashboard stays visible above it and a draft can be previewed behind it; Android docking on
+tablets and foldables.
 
 ### 7. Voice
 
@@ -156,7 +166,9 @@ reading for tool-call and reasoning-trace layouts).
   - **Showing the lock is the host's choice, not always.** The phone badges a locked card that
     has a control, and leaves one that only shows (a sensor, a camera) unbadged. A document may
     also draw its own lock (`HaControlLockMode`), but doesn't have to: the gate holds either way.
-  - **Hosts without the gate** (web, desktop today) draw chat cards with no working controls.
+  - **Web and desktop** have no controls lock, as their dashboards have none: a chat card's tap
+    runs as on the dashboard, but a high-risk one still asks first, and lock and alarm cards only
+    show (`app-ui` `ChatCards.kt`).
   - An agent that wants to switch a device itself still goes through Assist's own tools and their
     exposure rules.
 

@@ -556,6 +556,8 @@ async def async_chat(
         (view or "").strip()[:80] or None,
         _on_screen(hass, user, entity_ids),
         turn.session_id,
+        shows_controls=turn.shows_controls,
+        shows_ui=turn.shows_ui,
     )
     if house_notes:
         prompt += "\n\nThe household's standing notes for dashboard edits (their preferences):\n" + house_notes

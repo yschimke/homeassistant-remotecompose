@@ -2,13 +2,18 @@ package ee.schimke.terrazzo.shared
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -17,6 +22,8 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PictureInPicture
+import androidx.compose.material.icons.filled.ViewSidebar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -30,6 +37,7 @@ import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -39,12 +47,12 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -138,6 +146,12 @@ class DashboardChatState(
 
   /** Why Home Assistant refused the last thing done with a draft card, by draft id. */
   val draftProblems = mutableStateMapOf<String, String>()
+
+  /** Whether the chat is open, rather than its "Ask" button. */
+  var open by mutableStateOf(false)
+
+  /** What the person has typed and not sent: kept while the chat moves, docked or floating. */
+  var typed by mutableStateOf("")
 
   /** A draft card's Apply, Discard or Undo is under way. */
   var acting by mutableStateOf(false)
@@ -480,6 +494,14 @@ fun DashboardChat(
   onOpenSessions: (() -> Unit)? = null,
   resume: ChatResume? = null,
   onResume: (ChatResume) -> Unit = {},
+  /**
+   * The chat's place, open: [ChatPlacement.Docked] fills [modifier] beside the dashboard (the
+   * host's [DashboardWithChat] lays it out); otherwise it takes the room it is given, the whole of
+   * it on a phone ([ChatPlacement.Sheet]) or a tall panel over the dashboard on a wider screen.
+   */
+  docked: Boolean = false,
+  /** Moves the chat between docked and floating; null where it can't dock (a phone, no room). */
+  onDockedChange: ((Boolean) -> Unit)? = null,
 ) {
   state.edits = drafts?.edits
   // The attached session, live: its drafts become cards, and its steps the turn's chips.
@@ -502,9 +524,8 @@ fun DashboardChat(
       delay(3_000)
     }
   }
-  var open by rememberSaveable { mutableStateOf(false) }
   val scope = rememberCoroutineScope()
-  if (!open) {
+  if (!state.open) {
     if (resume != null)
       // The session that needs the person leads; a fresh chat (and with it Earlier chats) stays
       // one tap away beside it.
@@ -516,7 +537,7 @@ fun DashboardChat(
         SmallFloatingActionButton(
           onClick = {
             state.startNew()
-            open = true
+            state.open = true
           },
         ) {
           Icon(Icons.Filled.Add, contentDescription = "New chat with ${agent.displayName}")
@@ -524,17 +545,126 @@ fun DashboardChat(
         ExtendedFloatingActionButton(onClick = { onResume(resume) }) { Text(resume.label) }
       }
     else
-      ExtendedFloatingActionButton(onClick = { open = true }, modifier = modifier) {
+      ExtendedFloatingActionButton(onClick = { state.open = true }, modifier = modifier) {
         Text("Ask ${agent.displayName}")
       }
     return
   }
-  var text by rememberSaveable { mutableStateOf("") }
+  if (docked)
+    ChatPanel(
+      agent,
+      state,
+      screen,
+      onDraft,
+      drafts,
+      snapshot,
+      onContinueInClaude,
+      haCard,
+      onOpenSessions,
+      ChatPlacement.Docked,
+      onDockedChange,
+      modifier,
+    )
+  else
+    BoxWithConstraints(modifier) {
+      // A phone's chat is the screen; a wider one's is a tall panel, never a little window.
+      val placement = if (maxWidth < SHEET_BELOW) ChatPlacement.Sheet else ChatPlacement.Floating
+      ChatPanel(
+        agent,
+        state,
+        screen,
+        onDraft,
+        drafts,
+        snapshot,
+        onContinueInClaude,
+        haCard,
+        onOpenSessions,
+        placement,
+        onDockedChange,
+        when (placement) {
+          ChatPlacement.Sheet -> Modifier.fillMaxSize()
+          else ->
+            Modifier.width(FLOATING_WIDTH.coerceAtMost(maxWidth))
+              .fillMaxHeight()
+              .heightIn(max = FLOATING_MAX_HEIGHT)
+        },
+      )
+    }
+}
+
+/** Where the open chat sits. */
+enum class ChatPlacement {
+  /** All of a phone's screen. */
+  Sheet,
+  /** A tall panel over the dashboard, in its corner. */
+  Floating,
+  /** A full-height pane beside the dashboard, which makes room for it. */
+  Docked,
+}
+
+/** Narrower than this, the open chat is the whole screen. */
+internal val SHEET_BELOW = 600.dp
+
+/** The floating panel's width, and the most of its height it takes. */
+internal val FLOATING_WIDTH = 460.dp
+internal val FLOATING_MAX_HEIGHT = 900.dp
+
+/** Wide enough to dock the chat and still show the dashboard beside it. */
+internal val DOCK_FROM = 900.dp
+
+/**
+ * [content] (the dashboard) with the chat [chat] draws: docked beside it when the person chose that
+ * and there is room ([DOCK_FROM]), the dashboard narrowing to make room; otherwise over it. The
+ * dashboard keeps its place in the layout either way, so it keeps its scroll and state.
+ */
+@Composable
+fun DashboardWithChat(
+  state: DashboardChatState,
+  docked: Boolean,
+  modifier: Modifier = Modifier,
+  content: @Composable (Modifier) -> Unit,
+  chat: @Composable (modifier: Modifier, docked: Boolean, canDock: Boolean) -> Unit,
+) {
+  BoxWithConstraints(modifier) {
+    val canDock = maxWidth >= DOCK_FROM
+    val inPane = canDock && docked && state.open
+    val paneWidth = (maxWidth * 0.36f).coerceIn(380.dp, 560.dp)
+    // An open chat on a phone is the whole screen, edge to edge; elsewhere it keeps a margin.
+    val edge = if (state.open && maxWidth < SHEET_BELOW) 0.dp else 16.dp
+    Row(Modifier.fillMaxSize()) {
+      Box(Modifier.weight(1f).fillMaxHeight()) {
+        content(Modifier.fillMaxSize())
+        if (!inPane) chat(Modifier.align(Alignment.BottomEnd).padding(edge), false, canDock)
+      }
+      if (inPane) {
+        VerticalDivider()
+        chat(Modifier.width(paneWidth).fillMaxHeight(), true, canDock)
+      }
+    }
+  }
+}
+
+@Composable
+private fun ChatPanel(
+  agent: DashboardAgent,
+  state: DashboardChatState,
+  screen: () -> ChatScreen,
+  onDraft: (String) -> Unit,
+  drafts: ChatDraftHost?,
+  snapshot: HaSnapshot,
+  onContinueInClaude: ((prompt: String) -> Unit)?,
+  haCard: ChatCardRenderer,
+  onOpenSessions: (() -> Unit)?,
+  placement: ChatPlacement,
+  onDockedChange: ((Boolean) -> Unit)?,
+  modifier: Modifier,
+) {
+  val scope = rememberCoroutineScope()
   Surface(
-    modifier = modifier.widthIn(max = 420.dp).fillMaxWidth(),
-    shape = MaterialTheme.shapes.large,
-    tonalElevation = 3.dp,
-    shadowElevation = 6.dp,
+    modifier = modifier,
+    shape = if (placement == ChatPlacement.Floating) MaterialTheme.shapes.large else RectangleShape,
+    tonalElevation = if (placement == ChatPlacement.Docked) 1.dp else 3.dp,
+    shadowElevation = if (placement == ChatPlacement.Floating) 6.dp else 0.dp,
   ) {
     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
@@ -558,7 +688,16 @@ fun DashboardChat(
           )
         }
         onOpenSessions?.let { TextButton(onClick = it) { Text("Earlier chats") } }
-        IconButton(onClick = { open = false }) {
+        if (onDockedChange != null && placement != ChatPlacement.Sheet) {
+          val dock = placement == ChatPlacement.Floating
+          IconButton(onClick = { onDockedChange(dock) }) {
+            Icon(
+              if (dock) Icons.Filled.ViewSidebar else Icons.Filled.PictureInPicture,
+              contentDescription = if (dock) "Dock the chat" else "Float the chat",
+            )
+          }
+        }
+        IconButton(onClick = { state.open = false }) {
           Icon(Icons.Filled.Close, contentDescription = "Close the chat")
         }
       }
@@ -569,27 +708,20 @@ fun DashboardChat(
         if (thread.isNotEmpty()) listState.animateScrollToItem(thread.size - 1)
       }
       if (state.lines.isEmpty() && state.draftCards.isEmpty())
-        Text(
-          chatHint(agent),
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+          Text(
+            chatHint(agent),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
       else
         LazyColumn(
-          // Cards need room: a chat holding some grows to show them. Weighted, not filling: it
-          // takes what is left after the message box, so a tall reply scrolls and the box and
-          // Send stay on screen on a small phone or over the keyboard.
-          Modifier.weight(1f, fill = false)
-            .heightIn(
-              max =
-                when {
-                  state.lines.any { it.ui.isNotEmpty() } -> 520.dp
-                  drafts != null -> 420.dp
-                  else -> 280.dp
-                },
-            ),
+          // The thread takes all the room the message box leaves: a tall reply scrolls, and the
+          // box and Send stay on screen on a small phone or over the keyboard.
+          Modifier.weight(1f).fillMaxWidth(),
           state = listState,
-          verticalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           items(thread.size, key = { thread[it].key }) { i ->
             when (val item = thread[i]) {
@@ -634,8 +766,8 @@ fun DashboardChat(
         }
       Row(verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(
-          text,
-          { text = it },
+          state.typed,
+          { state.typed = it },
           label = { Text("Message") },
           modifier = Modifier.weight(1f).focusRequester(composer),
           enabled = !state.busy,
@@ -647,10 +779,10 @@ fun DashboardChat(
           )
         else
           IconButton(
-            enabled = text.isNotBlank(),
+            enabled = state.typed.isNotBlank(),
             onClick = {
-              val said = text
-              text = ""
+              val said = state.typed
+              state.typed = ""
               scope.launch { state.send(said, screen(), onDraft) }
             },
           ) {
@@ -801,6 +933,8 @@ private fun ChatBubble(line: DashboardChatLine) {
     Modifier.fillMaxWidth(),
     horizontalArrangement = if (line.fromPerson) Arrangement.End else Arrangement.Start,
   ) {
+    // A bubble takes the panel's width less a margin on the other side, up to a readable line.
+    if (line.fromPerson) Spacer(Modifier.width(48.dp))
     Surface(
       color =
         when {
@@ -809,7 +943,7 @@ private fun ChatBubble(line: DashboardChatLine) {
           else -> colors.surfaceContainerHighest
         },
       shape = MaterialTheme.shapes.medium,
-      modifier = Modifier.widthIn(max = 320.dp),
+      modifier = Modifier.weight(1f, fill = false).widthIn(max = 560.dp),
     ) {
       // The agent writes a little markdown: bold, lists, inline code and links.
       val link = colors.primary
@@ -824,6 +958,7 @@ private fun ChatBubble(line: DashboardChatLine) {
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
       )
     }
+    if (!line.fromPerson) Spacer(Modifier.width(48.dp))
   }
 }
 

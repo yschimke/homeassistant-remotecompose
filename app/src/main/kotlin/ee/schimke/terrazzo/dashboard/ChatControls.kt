@@ -30,11 +30,14 @@ import ee.schimke.ha.rc.HaActionDispatcher
 import ee.schimke.ha.rc.HighRiskActions
 import ee.schimke.ha.rc.LocalRelativeTimeTick
 import ee.schimke.ha.rc.cardEntityIds
-import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.rememberRelativeTimeTick
 import ee.schimke.terrazzo.core.session.HaSession
 import ee.schimke.terrazzo.core.session.withLiveStates
 import ee.schimke.terrazzo.feedback.rememberInteractionFeedback
+import ee.schimke.terrazzo.shared.HIGH_RISK_RUN
+import ee.schimke.terrazzo.shared.chatCardHasControls
+import ee.schimke.terrazzo.shared.chatSlotsReadOnly
+import ee.schimke.terrazzo.shared.highRiskConfirm
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -196,22 +199,6 @@ internal fun rememberChatCardPrompts(host: SnackbarHostState, readOnly: Boolean)
 internal class ChatCardPrompts(val unlock: UnlockPrompts, val confirm: HighRiskConfirms)
 
 internal const val CHAT_CARD_LOCKED = "Controls locked"
-internal const val HIGH_RISK_RUN = "Run"
-
-/** The question before a high-risk [action] runs, naming what it works on. */
-internal fun highRiskConfirm(action: HaAction, snapshot: HaSnapshot): String {
-  val entityId =
-    when (action) {
-      is HaAction.Toggle -> action.entityId
-      is HaAction.CallService -> action.entityId
-      is HaAction.SetValue -> action.entityId
-      else -> null
-    }
-  val name = entityId?.let { id ->
-    (snapshot.states[id]?.attributes?.get("friendly_name") as? JsonPrimitive)?.content ?: id
-  }
-  return if (name != null) "Run this on $name?" else "This opens or unlocks something. Run it?"
-}
 
 /** Asks before a high-risk chat tap runs; a newer tap's question replaces the one before. */
 internal class HighRiskConfirms(
@@ -238,36 +225,4 @@ internal class HighRiskConfirms(
     pending?.cancel()
     pending = null
   }
-}
-
-/**
- * Domains whose cards only show: nothing on them is switched, so a lock badge would say nothing.
- */
-internal val CHAT_DISPLAY_DOMAINS =
-  setOf(
-    "sensor",
-    "binary_sensor",
-    "weather",
-    "camera",
-    "image",
-    "calendar",
-    "todo",
-    "person",
-    "device_tracker",
-    "zone",
-    "sun",
-    "event",
-  )
-
-/** Whether a chat card for [entityIds] has a control the controls lock holds. */
-internal fun chatCardHasControls(entityIds: List<String>): Boolean = entityIds.any {
-  it.substringBefore('.') !in CHAT_DISPLAY_DOMAINS
-}
-
-/** Domains a chat card shows but never switches: Terrazzo's MCP tools refuse them too. */
-internal val CHAT_READ_ONLY_DOMAINS = setOf("lock", "alarm_control_panel")
-
-/** Whether a chat card showing [slots] is read-only whatever the controls lock says. */
-internal fun chatSlotsReadOnly(slots: List<String>): Boolean = slots.any {
-  it.substringBefore('.') in CHAT_READ_ONLY_DOMAINS
 }

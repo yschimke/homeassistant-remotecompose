@@ -68,11 +68,13 @@ def _clip(value):
     return value if len(value) <= MAX_STATE_CHARS else value[: MAX_STATE_CHARS - 1] + "…"
 
 
-def screen_prompt(home_name, dashboard_title, url_path, view_title=None, on_screen=(), session_id=None):
+def screen_prompt(home_name, dashboard_title, url_path, view_title=None, on_screen=(), session_id=None,
+                  shows_controls=False, shows_ui=False):
     """What the agent knows about this turn beyond its own instructions and its tools: the person is
     looking at a dashboard, which one and which view, and [on_screen], `(entity_id, name, state)` for
     the entities its cards show. [session_id] is the edit session open on it, if any: drafts go
-    there."""
+    there. [shows_controls] and [shows_ui] say which of the chat's UI tools the app draws (the
+    catalogs it declared): only those are named, as only those are offered."""
     where = f"the dashboard '{dashboard_title or 'Overview'}'"
     if view_title:
         where += f", on its '{view_title}' view"
@@ -84,10 +86,20 @@ def screen_prompt(home_name, dashboard_title, url_path, view_title=None, on_scre
         "devices with your Assist tools, as you always would. Change the dashboard with Terrazzo's "
         "dashboard tools; nothing is saved until the person applies the draft, which they see drawn "
         "in place on the dashboard they are looking at.",
-        "When they ask to see, check or adjust a device, here or anywhere in the home, also call "
-        "show_controls with its entities: the app shows their cards, live and with working "
-        "controls, under your reply. Keep your words short when it does.",
     ]
+    if shows_controls:
+        parts.append(
+            "The chat shows what you talk about, not only words. Whenever they ask about, check or "
+            "change a device, here or anywhere in the home, call show_controls with its entities: "
+            "the app shows their cards, live and with working controls, under your reply, so they "
+            "can see the result and fine-tune it themselves. After you switch something, show it. "
+            "Keep your words short when cards say it."
+        )
+    if shows_ui:
+        parts.append(
+            "When a choice, a short form or a comparison says it better than words, lay it out "
+            "with show_ui; its buttons answer you as the person's next message."
+        )
     if session_id:
         parts.append(
             f"An edit session is open on this dashboard: session_id {session_id}. Read it with "

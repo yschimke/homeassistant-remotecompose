@@ -97,7 +97,7 @@ private data class AgentEditDestination(val path: String?, val sessionId: String
 /** Editing [path]'s dashboard: cards, sections and views ([EditorScope.Full]). */
 private data class DashboardEditDestination(val path: String?) : NavKey
 
-private class AppConnection(
+internal class AppConnection(
   val config: HaConfig,
   private val accessTokenProvider: (suspend () -> String)? = null,
   val hostedAction: ((String) -> Boolean)? = null,
@@ -891,7 +891,8 @@ private fun DashboardShell(
                       entityIds,
                       conversationId,
                       sessionId ->
-                      // Web and desktop draw A2UI's basic components, but no working cards.
+                      // Web and desktop draw Terrazzo's cards (ChatCards, their taps checked) and
+                      // A2UI's basic components.
                       connection.client.terrazzoAssist(
                         text,
                         urlPath,
@@ -899,7 +900,45 @@ private fun DashboardShell(
                         entityIds,
                         conversationId,
                         sessionId,
-                        listOf(ee.schimke.ha.client.a2ui.A2uiSurface.BASIC_CATALOG_ID),
+                        listOf(
+                          ee.schimke.ha.client.a2ui.A2uiSurface.HA_CATALOG_ID,
+                          ee.schimke.ha.client.a2ui.A2uiSurface.BASIC_CATALOG_ID,
+                        ),
+                      )
+                    }
+                  // The agent's cards: drawn as the dashboard draws them, live.
+                  val chatCards = rememberChatCards(connection, snapshot)
+                  val chatScope = rememberCoroutineScope()
+                  val chatCardRenderer =
+                    remember(
+                      connection,
+                      chatCards,
+                      designServer,
+                      privateDesignServer,
+                      cardStyle,
+                      dark,
+                    ) {
+                      chatCardRenderer(
+                        chatCards,
+                        connection,
+                        snapshot = { chatCards.snapshotNow() },
+                        designCache =
+                          DashboardLoadCache(
+                            chatScope,
+                            load =
+                              dashboardDesignLoader(
+                                connection,
+                                designServer,
+                                privateDesignServer,
+                                designToken,
+                              ),
+                          ),
+                        pictureCache =
+                          DashboardLoadCache(chatScope, capacity = 12) { key: EntityPictureKey ->
+                            decodeEntityPicture(connection.pictures.load(key))
+                          },
+                        cardStyle = cardStyle,
+                        dark = dark,
                       )
                     }
                   var chatDraft by remember(route.path) { mutableStateOf<String?>(null) }
@@ -924,32 +963,49 @@ private fun DashboardShell(
                       onViewShown = { shownView = it },
                     )
                   }
-                  Box(dashboardModifier) {
-                    if (editSessions && !customizing)
-                      DashboardDraftEntry(
-                        connection,
-                        route.path,
-                        snapshot,
-                        designServer,
-                        cardStyle,
-                        dark,
-                        Modifier.fillMaxSize(),
-                        onOpenSession = { id -> stack.add(AgentEditDestination(route.path, id)) },
-                        onApplied = { dashboardRefreshGeneration++ },
-                        focusSessionId = chatDraft,
-                        onSessionShown = { chat.showSession(it) },
-                        // The chat names what is on screen: the draft's view while it is drawn.
-                        onViewShown = { shownView = it },
-                        current = showDashboard,
-                      )
-                    else showDashboard(Modifier.fillMaxSize())
+                  // Docked beside the dashboard where there is room, by default: the chat is a
+                  // place to work in, not a little window over it.
+                  var chatDocked by rememberSaveable { mutableStateOf(true) }
+                  DashboardWithChat(
+                    chat,
+                    chatDocked,
+                    dashboardModifier,
+                    content = { contentModifier ->
+                      Box(contentModifier) {
+                        if (editSessions && !customizing)
+                          DashboardDraftEntry(
+                            connection,
+                            route.path,
+                            snapshot,
+                            designServer,
+                            cardStyle,
+                            dark,
+                            Modifier.fillMaxSize(),
+                            onOpenSession = { id ->
+                              stack.add(AgentEditDestination(route.path, id))
+                            },
+                            onApplied = { dashboardRefreshGeneration++ },
+                            focusSessionId = chatDraft,
+                            onSessionShown = { chat.showSession(it) },
+                            // The chat names what is on screen: the draft's view while it is drawn.
+                            onViewShown = { shownView = it },
+                            current = showDashboard,
+                          )
+                        else showDashboard(Modifier.fillMaxSize())
+                      }
+                    },
+                  ) { chatModifier, docked, canDock ->
+                    chatCards.Prompts()
                     if (dashboardAgent.chatAvailable && !customizing)
                       DashboardChat(
                         dashboardAgent,
                         chat,
                         screen = { ChatScreen.of(shownView, snapshot) },
                         onDraft = { chatDraft = it },
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                        modifier = chatModifier,
+                        docked = docked,
+                        onDockedChange = if (canDock) ({ chatDocked = it }) else null,
+                        haCard = chatCardRenderer,
                         // Drafts in the thread too, to apply in the conversation. No Continue
                         // in Claude: the Claude app's link is the Android app's alone.
                         drafts =
@@ -1435,31 +1491,10 @@ private fun LiveDashboard(
   // Keyed on the configured server so changing the setting reloads designs from it.
   val designCache =
     remember(connection, path, designServer, designGeneration, privateDesignServer) {
-      DashboardLoadCache(scope) { key: LibraryDesignKey ->
-        if (key.templateUrl != null)
-          loadLibraryDesign(
-            key,
-            designServer,
-            AppCardUsage.userAgent?.header,
-            homeBaseUrl = connection.config.baseUrl,
-          )
-        else if (key.designId != null && privateDesignServer)
-          loadSelectedDesign(key, connection.config.baseUrl, token = { connection.accessToken() })
-            // A `user:` design the home's add-on lacks may be on the person's design server
-            // account.
-            ?: if (isUserDesignId(key.designId)) loadUserDesign(key, designServer, designToken)
-            else null
-        // A design published privately to the person's design server account: the public
-        // resolve below can't see it, so ask with their token.
-        else if (isUserDesignId(key.designId)) loadUserDesign(key, designServer, designToken)
-        else
-          loadLibraryDesign(
-            key,
-            designServer,
-            AppCardUsage.userAgent?.header,
-            homeBaseUrl = connection.config.baseUrl,
-          )
-      }
+      DashboardLoadCache(
+        scope,
+        load = dashboardDesignLoader(connection, designServer, privateDesignServer, designToken),
+      )
     }
   val pictureCache =
     remember(connection, path) {
@@ -1492,11 +1527,7 @@ private fun LiveDashboard(
   fun dispatch(payload: String) {
     scope.launch {
       try {
-        if (connection.hostedAction?.invoke(payload) != true) {
-          val navUri = standaloneNavigationUri(payload, connection.config.baseUrl)
-          if (navUri != null) uriHandler.openUri(navUri)
-          else dispatchCardAction(connection.client, payload)
-        }
+        dispatchDashboardPayload(connection, payload, uriHandler)
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -1680,6 +1711,40 @@ private fun LiveDashboard(
         }
       }
   }
+}
+
+/**
+ * Where a dashboard card's design comes from, by its key: a template's URL, the design the home
+ * selected for it (its add-on's design server), the person's own published design, or the public
+ * library.
+ */
+internal fun dashboardDesignLoader(
+  connection: AppConnection,
+  designServer: String,
+  privateDesignServer: Boolean,
+  designToken: (suspend () -> String)?,
+): suspend (LibraryDesignKey) -> ByteArray? = { key ->
+  if (key.templateUrl != null)
+    loadLibraryDesign(
+      key,
+      designServer,
+      AppCardUsage.userAgent?.header,
+      homeBaseUrl = connection.config.baseUrl,
+    )
+  else if (key.designId != null && privateDesignServer)
+    loadSelectedDesign(key, connection.config.baseUrl, token = { connection.accessToken() })
+      // A `user:` design the home's add-on lacks may be on the person's design server account.
+      ?: if (isUserDesignId(key.designId)) loadUserDesign(key, designServer, designToken) else null
+  // A design published privately to the person's design server account: the public resolve
+  // below can't see it, so ask with their token.
+  else if (isUserDesignId(key.designId)) loadUserDesign(key, designServer, designToken)
+  else
+    loadLibraryDesign(
+      key,
+      designServer,
+      AppCardUsage.userAgent?.header,
+      homeBaseUrl = connection.config.baseUrl,
+    )
 }
 
 /** Only open a one-time link on the Home Assistant that issued it. */
