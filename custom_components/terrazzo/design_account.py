@@ -25,11 +25,13 @@ from homeassistant.helpers.storage import Store
 from .const import DOMAIN
 from .design_account_route import (
     ACCOUNT_DESIGNS_URL,
-    LIST_FOR_SECONDS,
     MAX_BLOB_BYTES,
     MAX_LIST_BYTES,
     NOT_LINKED,
     REJECTED,
+    AccountCache,
+    Rejected,
+    Unreachable,
     UPSTREAM_BLOB,
     UPSTREAM_DESIGNS,
     BadToken,
@@ -49,14 +51,6 @@ STORAGE_KEY = f"{DOMAIN}.design_account"
 UPSTREAM_TIMEOUT = ClientTimeout(total=20)
 
 
-class Rejected(Exception):
-    """The design server refused the linked token (401/403)."""
-
-
-class Unreachable(Exception):
-    """The design server didn't answer usefully: the message says how."""
-
-
 class DesignAccount:
     """The linked token (`token`, `login`, `expires_at`, `linked_by`, `linked_at`), kept in
     `.storage`, and the account's design list, kept in memory for a minute."""
@@ -64,19 +58,26 @@ class DesignAccount:
     def __init__(self, hass, store, link):
         self.hass = hass
         self.store = store
-        self.link = link or None
-        self.rejected = False
-        self._listed = None  # (entries, monotonic time) for the current link
+        self.cache = AccountCache(link)
+
+    @property
+    def link(self):
+        return self.cache.link
+
+    @property
+    def rejected(self):
+        return self.cache.rejected
 
     @classmethod
     async def async_load(cls, hass):
         store = Store(hass, STORAGE_VERSION, STORAGE_KEY, private=True)
         return cls(hass, store, await store.async_load())
 
-    async def async_set(self, link):
-        self.link = link
-        self.rejected = False
-        self._listed = None
+    async def async_set(self, link, entries=None):
+        """Links [link] (None unlinks), with its design list when it was just fetched."""
+        self.cache.relink(link)
+        if entries is not None:
+            self.cache.keep(self.cache.generation, entries, time.monotonic())
         if link is None:
             await self.store.async_remove()
         else:
@@ -84,19 +85,7 @@ class DesignAccount:
 
     async def async_entries(self, fresh=False):
         """The account's manifest entries. Raises Rejected or Unreachable."""
-        if self.link is None:
-            raise Rejected(NOT_LINKED)
-        now = time.monotonic()
-        if not fresh and self._listed is not None and now - self._listed[1] < LIST_FOR_SECONDS:
-            return self._listed[0]
-        try:
-            entries = await self._fetch_entries(self.link["token"])
-        except Rejected:
-            self.rejected = True
-            raise
-        self.rejected = False
-        self._listed = (entries, now)
-        return entries
+        return await self.cache.entries(self._fetch_entries, time.monotonic(), fresh=fresh)
 
     async def _fetch_entries(self, token):
         try:
@@ -121,6 +110,7 @@ class DesignAccount:
     async def async_blob(self, sha):
         """Blob [sha] when the account's list names it, checked against its entry; None when it
         doesn't. Raises Rejected or Unreachable."""
+        generation = self.cache.generation
         entries = await self.async_entries()
         entry = blob_entry(entries, sha)
         if entry is None:
@@ -141,6 +131,9 @@ class DesignAccount:
             raise Unreachable(f"couldn't reach the design server: {failure}") from failure
         if not blob_ok(entry, data):
             raise Unreachable("the design server's blob didn't match its hash")
+        if generation != self.cache.generation:
+            # Re-linked meanwhile: only the new account's designs are served.
+            return None if blob_entry(await self.async_entries(), sha) is None else data
         return data
 
 
@@ -206,9 +199,9 @@ async def ws_link(hass, connection, msg):
             "expires_at": expiry,
             "linked_by": connection.user.id,
             "linked_at": int(time.time() * 1000),
-        }
+        },
+        entries,
     )
-    account._listed = (entries, time.monotonic())
     connection.send_result(msg["id"], status(account.link, False, True))
 
 

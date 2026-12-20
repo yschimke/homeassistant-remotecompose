@@ -168,3 +168,64 @@ def blob_entry(entries, sha):
 def blob_ok(entry, data):
     """Whether [data] is [entry]'s blob: its size and its hash."""
     return len(data) == entry["bytes"] and hashlib.sha256(data).hexdigest() == entry["sha256"]
+
+
+class Rejected(Exception):
+    """No link, or the design server refused the linked token (401/403)."""
+
+
+class Unreachable(Exception):
+    """The design server didn't answer usefully: the message says how."""
+
+
+class AccountCache:
+    """The link and the account's design list, kept for LIST_FOR_SECONDS. Each link has its own
+    generation: a fetch begun under one link never fills the list, or marks it refused, for the
+    next, so a re-link mid-fetch can't serve the previous account's designs."""
+
+    def __init__(self, link=None):
+        self.link = link or None
+        self.generation = 0
+        self.rejected = False
+        self._listed = None  # (entries, time, generation)
+
+    def relink(self, link):
+        self.link = link
+        self.generation += 1
+        self.rejected = False
+        self._listed = None
+
+    def keep(self, generation, entries, now):
+        """Holds [entries] fetched under link [generation], if that is still the link."""
+        if generation == self.generation:
+            self._listed = (entries, now, generation)
+
+    async def entries(self, fetch, now, fresh=False):
+        """The current link's entries: kept ones while fresh, else `await fetch(token)`. A
+        result for a link that changed meanwhile is dropped and the new link asked instead.
+        Raises Rejected or Unreachable."""
+        for _ in range(3):
+            if self.link is None:
+                raise Rejected(NOT_LINKED)
+            generation, token = self.generation, self.link["token"]
+            listed = self._listed
+            if (
+                not fresh
+                and listed is not None
+                and listed[2] == generation
+                and now - listed[1] < LIST_FOR_SECONDS
+            ):
+                return listed[0]
+            try:
+                entries = await fetch(token)
+            except Rejected:
+                if generation != self.generation:
+                    continue
+                self.rejected = True
+                raise
+            if generation != self.generation:
+                continue
+            self.rejected = False
+            self.keep(generation, entries, now)
+            return entries
+        raise Unreachable("the linked account changed while its designs were read")

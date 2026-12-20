@@ -1,5 +1,6 @@
 """The linked design account's rules, driven with plain data (design_account_route.py imports
 nothing from HA)."""
+import asyncio
 import base64
 import hashlib
 import importlib.util
@@ -126,6 +127,83 @@ class BlobTest(unittest.TestCase):
         self.assertTrue(route.blob_ok(entry, data))
         self.assertFalse(route.blob_ok(entry, data + b'!'))
         self.assertFalse(route.blob_ok(entry, b'x' * len(data)))
+
+
+class AccountCacheTest(unittest.TestCase):
+    def test_a_fetch_begun_under_the_old_link_never_serves_after_a_relink(self):
+        async def run():
+            cache = route.AccountCache({'token': 'old'})
+            release = asyncio.Event()
+            asked = []
+
+            async def fetch(token):
+                asked.append(token)
+                if token == 'old':
+                    await release.wait()
+                    return ['old designs']
+                return ['new designs']
+
+            pending = asyncio.ensure_future(cache.entries(fetch, now=0))
+            await asyncio.sleep(0)  # The old fetch is in flight.
+            cache.relink({'token': 'new'})
+            release.set()
+            # The in-flight request gets the new account's designs, asked with the new token.
+            self.assertEqual(['new designs'], await pending)
+            self.assertEqual(['old', 'new'], asked)
+            # And only the new account's are kept.
+            self.assertEqual(['new designs'], await cache.entries(fetch, now=1))
+            self.assertEqual(['old', 'new'], asked, 'served from the cache')
+
+        asyncio.run(run())
+
+    def test_a_refusal_of_the_old_token_doesnt_mark_the_new_link_refused(self):
+        async def run():
+            cache = route.AccountCache({'token': 'old'})
+            release = asyncio.Event()
+
+            async def fetch(token):
+                if token == 'old':
+                    await release.wait()
+                    raise route.Rejected('refused')
+                return ['new designs']
+
+            pending = asyncio.ensure_future(cache.entries(fetch, now=0))
+            await asyncio.sleep(0)
+            cache.relink({'token': 'new'})
+            release.set()
+            self.assertEqual(['new designs'], await pending)
+            self.assertFalse(cache.rejected)
+
+        asyncio.run(run())
+
+    def test_unlinked_refused_and_expired(self):
+        async def run():
+            cache = route.AccountCache(None)
+            with self.assertRaises(route.Rejected):
+                await cache.entries(None, now=0)
+            cache.relink({'token': 't'})
+            calls = []
+
+            async def refuse(token):
+                calls.append(token)
+                raise route.Rejected('refused')
+
+            with self.assertRaises(route.Rejected):
+                await cache.entries(refuse, now=0)
+            self.assertTrue(cache.rejected)
+
+            async def ok(token):
+                calls.append(token)
+                return ['designs']
+
+            self.assertEqual(['designs'], await cache.entries(ok, now=0))
+            self.assertFalse(cache.rejected)
+            await cache.entries(ok, now=route.LIST_FOR_SECONDS - 1)
+            self.assertEqual(2, len(calls), 'kept for a minute')
+            await cache.entries(ok, now=route.LIST_FOR_SECONDS + 1)
+            self.assertEqual(3, len(calls), 'then asked again')
+
+        asyncio.run(run())
 
 
 if __name__ == '__main__':
