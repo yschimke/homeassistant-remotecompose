@@ -970,6 +970,7 @@ private fun DashboardShell(
                     chat,
                     chatDocked,
                     dashboardModifier,
+                    shown = dashboardAgent.chatAvailable && !customizing,
                     content = { contentModifier ->
                       Box(contentModifier) {
                         if (editSessions && !customizing)

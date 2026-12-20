@@ -120,6 +120,32 @@ class ChatLayoutTest {
     }
 
   @Test
+  fun aHiddenChatHoldsNoPane() =
+    @Suppress("DEPRECATION")
+    runDesktopComposeUiTest(width = 1400, height = 900) {
+      val state = chat().apply { open = true }
+      var shown by mutableStateOf(true)
+      setContent {
+        DashboardWithChat(
+          state,
+          docked = true,
+          shown = shown,
+          content = { modifier -> Box(modifier.testTag("dashboard")) { Text("Lights") } },
+        ) { modifier, inPane, _ ->
+          if (shown)
+            DashboardChat(agent, state, { ChatScreen() }, {}, modifier = modifier, docked = inPane)
+        }
+      }
+      val docked = onNodeWithTag("dashboard").getBoundsInRoot()
+      // Customizing hides the chat: the dashboard takes the whole width, with no empty pane.
+      shown = false
+      waitForIdle()
+      val full = onNodeWithTag("dashboard").getBoundsInRoot()
+      assertTrue(full.right > docked.right, "the dashboard widens: $full vs $docked")
+      assertEquals(onRoot().getBoundsInRoot().right, full.right)
+    }
+
+  @Test
   fun onAPhoneTheChatIsTheScreenAndCannotDock() =
     @Suppress("DEPRECATION")
     runDesktopComposeUiTest(width = 400, height = 800) {

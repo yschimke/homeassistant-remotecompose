@@ -630,12 +630,14 @@ fun DashboardWithChat(
   state: DashboardChatState,
   docked: Boolean,
   modifier: Modifier = Modifier,
+  /** False while the host hides the chat (customizing): no pane is held for it then. */
+  shown: Boolean = true,
   content: @Composable (Modifier) -> Unit,
   chat: @Composable (modifier: Modifier, docked: Boolean, canDock: Boolean) -> Unit,
 ) {
   BoxWithConstraints(modifier) {
     val canDock = maxWidth >= DOCK_FROM
-    val inPane = canDock && docked && state.open
+    val inPane = canDock && docked && state.open && shown
     val paneWidth = (maxWidth * 0.36f).coerceIn(380.dp, 560.dp)
     // An open chat on a phone is the whole screen, edge to edge; elsewhere it keeps a margin.
     val edge = if (state.open && maxWidth < SHEET_BELOW) 0.dp else 16.dp
