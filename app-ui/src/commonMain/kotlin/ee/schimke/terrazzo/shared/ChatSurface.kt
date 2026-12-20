@@ -101,7 +101,11 @@ private fun Component(
           }
           ?: event?.name
           ?: return
-      Button(onClick = { event?.let(onEvent) }, enabled = event != null, modifier = modifier) {
+      Button(
+        onClick = { event?.let { onEvent(it.copy(label = label)) } },
+        enabled = event != null,
+        modifier = modifier,
+      ) {
         Text(label)
       }
     }

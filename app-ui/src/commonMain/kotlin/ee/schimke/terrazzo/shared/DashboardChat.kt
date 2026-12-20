@@ -46,6 +46,7 @@ import ee.schimke.ha.model.View
 import ee.schimke.ha.rc.cardEntityIds
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * The entities [view]'s cards show, in screen order, that [snapshot] has: what the dashboard chat
@@ -134,13 +135,15 @@ class DashboardChatState(
 }
 
 /**
- * What the agent hears when the person taps a control it showed with an event of its own (an A2UI
- * `action`): the event's name, the component, and its context, as the next message.
+ * What the agent hears when the person taps a control it showed: an ordinary message
+ * (docs/architecture/agent-chat-mobile.md, question 4), the action's `message` when the agent gave
+ * one, else what the button said, else the action's name. Never an event for the agent to parse.
  */
-internal fun eventMessage(event: A2uiEvent): String {
-  val context = if (event.context.isEmpty()) "" else " ${event.context}"
-  return "[The person tapped ${event.name} on ${event.sourceComponentId} in ${event.surfaceId}$context]"
-}
+internal fun eventMessage(event: A2uiEvent): String =
+  (event.context["message"] as? JsonPrimitive)
+    ?.takeIf { it.isString }
+    ?.content
+    ?.takeIf { it.isNotBlank() } ?: event.label?.takeIf { it.isNotBlank() } ?: event.name
 
 /**
  * The dashboard chat over an open dashboard: a button that opens a small panel for talking to

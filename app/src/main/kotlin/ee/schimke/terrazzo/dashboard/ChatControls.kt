@@ -27,6 +27,7 @@ internal fun ChatCardHost(
   readOnly: Boolean,
   loaded: HaSnapshot?,
   card: JsonObject,
+  slots: List<String>,
   modifier: Modifier = Modifier,
 ) {
   val type = (card["type"] as? JsonPrimitive)?.content ?: return
@@ -38,10 +39,16 @@ internal fun ChatCardHost(
       else -> loaded?.withLiveStates(now) ?: now
     } ?: return
   var moreInfo by rememberSaveable { mutableStateOf<String?>(null) }
+  // A lock or an alarm panel is shown but never switched from a chat card, as Terrazzo's MCP
+  // tools refuse them (`mcp.READ_ONLY_DOMAINS`): the agent chose the card, so the person opens
+  // the dashboard or the entity sheet to change one.
+  val locked =
+    readOnly ||
+      chatSlotsReadOnly(slots + remember(config) { ee.schimke.ha.rc.cardEntityIds(config) })
   val dispatcher =
     rememberDashboardActionDispatcher(
       session,
-      readOnly = readOnly,
+      readOnly = locked,
       stateOf = { id -> snapshot.states[id]?.state },
       onMoreInfo = { moreInfo = it },
     )
@@ -53,9 +60,17 @@ internal fun ChatCardHost(
       loadHistory = { hours -> session.fetchHistory(listOf(entityId), hours)[entityId].orEmpty() },
       onOpenHistory = null,
       onDismiss = { moreInfo = null },
-      readOnly = readOnly,
+      readOnly = locked,
       onAction = dispatcher::dispatch,
       temperatureUnit = snapshot.temperatureUnit,
     )
   }
+}
+
+/** Domains a chat card shows but never switches: Terrazzo's MCP tools refuse them too. */
+internal val CHAT_READ_ONLY_DOMAINS = setOf("lock", "alarm_control_panel")
+
+/** Whether a chat card showing [slots] is read-only whatever the controls lock says. */
+internal fun chatSlotsReadOnly(slots: List<String>): Boolean = slots.any {
+  it.substringBefore('.') in CHAT_READ_ONLY_DOMAINS
 }

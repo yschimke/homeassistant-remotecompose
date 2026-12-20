@@ -1049,12 +1049,13 @@ private fun DashboardsRoot(
             },
             modifier = Modifier.align(Alignment.BottomEnd).padding(padding).padding(16.dp),
             // The cards the agent shows, drawn as this dashboard draws them, live and working.
-            haCard = { card, _, cardModifier ->
+            haCard = { card, slots, cardModifier ->
               ee.schimke.terrazzo.dashboard.ChatCardHost(
                 session,
                 readOnly,
                 shown.snapshot,
                 card,
+                slots,
                 cardModifier,
               )
             },

@@ -162,6 +162,7 @@ class DashboardChatTest {
     assertEquals(listOf("climate.hall"), slots)
     onNodeWithText("Warmer").performClick()
     waitUntil { asked.size == 2 }
-    assertEquals("[The person tapped warmer on more in controls-1 {\"by\":1}]", asked[1])
+    // A tap reaches the agent as the person's words: the button's label.
+    assertEquals("Warmer", asked[1])
   }
 }

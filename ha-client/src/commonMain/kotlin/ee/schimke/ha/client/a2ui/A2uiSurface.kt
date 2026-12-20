@@ -30,12 +30,16 @@ data class A2uiComponent(val id: String, val type: String, val properties: JsonO
     }
 }
 
-/** What a component's action sends back: an A2UI `action` with the agent's [name] and [context]. */
+/**
+ * What a component's action sends back: an A2UI `action` with the agent's [name] and [context], and
+ * the [label] the person saw on it (a button's text), which the chat sends as their words.
+ */
 data class A2uiEvent(
   val surfaceId: String,
   val sourceComponentId: String,
   val name: String,
   val context: JsonObject = JsonObject(emptyMap()),
+  val label: String? = null,
 )
 
 /**
