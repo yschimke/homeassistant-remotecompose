@@ -267,6 +267,8 @@ class CachedHaSession(
   override suspend fun linkDesignAccount(token: String, serverUrl: String) =
     terrazzo?.linkDesignAccount(token, serverUrl) == true
 
+  override suspend fun designAccountLinked() = terrazzo?.designAccountLinked() == true
+
   override suspend fun setSharedDesignSelection(card: String, designId: String) {
     val live =
       terrazzo ?: throw UnsupportedOperationException("Shared card selections are unavailable")

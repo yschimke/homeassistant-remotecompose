@@ -403,6 +403,164 @@ class NamedDesignsTest {
     )
   }
 
+  private val signedOut = CardDesignChoice(hosted, ThemeStyle.Material3, HaUberTheme.Classic)
+
+  @Test
+  fun aSignedOutPhoneReadsTheAccountLinkedToHomeAssistantThroughIt() {
+    val linked = signedOut.copy(accountHome = "https://ha.example/")
+    val home = assertNotNull(linked.homeAccount)
+    assertEquals("https://ha.example/api/terrazzo/account-designs", home.serverUrl)
+    // Home Assistant's own token goes with it (CardDesignSync.tokenFor), never a design token,
+    // and it isn't taken for an add-on.
+    assertEquals("https://ha.example/", home.viaHome)
+    assertEquals("", home.token)
+    assertEquals("", home.homeAssistant)
+    assertNull(home.account)
+    assertEquals(listOf(home), linked.fallbacks)
+    // Only the named design is fetched from it.
+    assertTrue(
+      home.queriesFor(setOf("user:garage-door-test")).all {
+        it.designId == "user:garage-door-test"
+      },
+    )
+  }
+
+  @Test
+  fun theLinkedAccountIsOnlyAFallbackWhereItCanBeOne() {
+    // No link, a design token of the phone's own, designs off, another design server, a preview:
+    // nothing comes through Home Assistant.
+    assertNull(signedOut.homeAccount)
+    assertNull(
+      signedOut.copy(accountHome = "https://ha.example", token = "device-token").homeAccount,
+    )
+    assertNull(signedOut.copy(serverUrl = "", accountHome = "https://ha.example").homeAccount)
+    assertNull(
+      signedOut
+        .copy(serverUrl = "https://designs.example/designs/v1", accountHome = "https://ha.example")
+        .homeAccount,
+    )
+    assertNull(signedOut.copy(accountHome = "https://ha.example").withPreview("pr-1").homeAccount)
+    // Behind an add-on the person's account server is asked first, then Home Assistant's link.
+    val addOnSignedOut =
+      signedOut.copy(accountHome = "https://ha.example").withPrivateServer("https://ha.example")
+    val fallbacks = addOnSignedOut.fallbacks
+    assertEquals(2, fallbacks.size)
+    assertEquals(hosted, fallbacks[0].serverUrl)
+    assertEquals("https://ha.example/api/terrazzo/account-designs", fallbacks[1].serverUrl)
+    // Signed in behind an add-on, the account server alone, as before.
+    assertEquals(
+      listOf(hosted),
+      addOnChoice.copy(accountHome = "https://ha.example").fallbacks.map { it.serverUrl },
+    )
+  }
+
+  @Test
+  fun aSignedOutPhoneInstallsAPrivateDesignFromTheLinkedAccount() = runTest {
+    NamedDesigns.resetAttempts()
+    val installed = mutableSetOf<String>()
+    val asked = mutableListOf<String>()
+    val sources = listOf("account server", "home assistant")
+    NamedDesigns.installMissing(
+      setOf("user:c1"),
+      { installed },
+      designsOn = true,
+      signedIn = false,
+      fromAccount = { id ->
+        NamedDesigns.installFromFirst(sources, id) { source ->
+          asked += source
+          if (source == "home assistant") {
+            installed += id
+            Skins.Installed.Yes
+          } else Skins.Installed.Failed
+        }
+      },
+      viaAddOn = false,
+      viaHome = true,
+    ) {
+      Skins.Installed.Failed
+    }
+    assertEquals(sources, asked)
+    assertEquals(setOf("user:c1"), installed)
+    assertNull(NamedDesigns.misses.value["user:c1"])
+  }
+
+  @Test
+  fun aMissThroughTheLinkedAccountSaysSo() = runTest {
+    NamedDesigns.resetAttempts()
+    NamedDesigns.installMissing(
+      setOf("user:c2"),
+      { emptySet() },
+      designsOn = true,
+      signedIn = false,
+      fromAccount = { Skins.Installed.Failed },
+      viaAddOn = false,
+      viaHome = true,
+    ) {
+      Skins.Installed.Failed
+    }
+    val reason = assertNotNull(NamedDesigns.misses.value["user:c2"])
+    assertTrue("linked to this Home Assistant" in reason && "add-on" !in reason, reason)
+    // Any source that didn't answer says so, so the reason says it is tried again.
+    assertEquals(
+      Skins.Installed.Unreachable,
+      NamedDesigns.installFromFirst(
+        listOf(Skins.Installed.Unreachable, Skins.Installed.Failed),
+        "user:c3",
+      ) {
+        it
+      },
+    )
+  }
+
+  @Test
+  fun theDashboardDrawsADesignTheLinkedAccountSupplied() = runTest {
+    val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+    val bytes = RcDocumentCodec.encode(RcDocument(RcHeader(RcVersion(1, 0, 0)), emptyList()))
+    val sha = Sha256.hex(bytes)
+    val choice =
+      signedOut.copy(accountHome = "https://linked.example", skins = setOf("user:linked-test"))
+    val home = assertNotNull(choice.homeAccount)
+    val key =
+      assertNotNull(
+        CardDesignTemplates.selectedDesignKeyFor(
+          NamedDesigns.selectedCard(card),
+          snapshot,
+          ThemeStyle.Material3,
+          false,
+          defaultRegistry(),
+        ),
+      )
+    val store = FileDesignStore(CardDesignSync.storeDir(context, home.serverUrl))
+    store.writeBlob(sha, bytes)
+    store.writeManifest(
+      StoredManifest(
+        DesignManifest(
+          serial = 1,
+          generatedAtEpochMs = 0,
+          expiresAtEpochMs = Long.MAX_VALUE,
+          designs =
+            listOf(DesignEntry(key, sha, bytes.size, slots = 1, designId = "user:linked-test")),
+        ),
+        fetchedAtEpochMs = 0,
+      ),
+    )
+    assertEquals(
+      setOf("user:linked-test"),
+      withAccountDesigns(context, choice, ResolvedDesigns(emptyMap(), emptyMap())).byDesign.ids,
+    )
+    // Signed in, the phone's own server answers for it: the proxy's cache isn't read.
+    assertEquals(
+      emptySet(),
+      withAccountDesigns(
+          context,
+          choice.copy(token = "device-token"),
+          ResolvedDesigns(emptyMap(), emptyMap()),
+        )
+        .byDesign
+        .ids,
+    )
+  }
+
   @Test
   fun everyInstallOutcomeReachesTheLogsView() {
     val logged = mutableListOf<Pair<String, String?>>()

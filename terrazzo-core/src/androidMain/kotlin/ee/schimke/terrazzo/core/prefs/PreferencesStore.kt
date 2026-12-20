@@ -475,6 +475,18 @@ class PreferencesStore(private val context: Context) {
   }
 
   /**
+   * The Home Assistant (its base URL) whose Terrazzo integration held a linked card design account
+   * when the app last connected to it; blank for none. A phone signed out of card designs reads
+   * that account's private designs through it (`/api/terrazzo/account-designs`).
+   */
+  val accountDesignHome: Flow<String>
+    get() = context.store.data.map { it[ACCOUNT_DESIGN_HOME_KEY] ?: "" }
+
+  suspend fun setAccountDesignHome(haBaseUrl: String) {
+    context.store.edit { it[ACCOUNT_DESIGN_HOME_KEY] = haBaseUrl.trim() }
+  }
+
+  /**
    * A design library channel on ha.coo.ee to draw from in place of the usual design server, a pull
    * request's preview (`pr-123`) opened from a link the person agreed to; blank for none. While set
    * it wins over both [designServerUrl] and [privateDesignServer]; only the channel name is kept,
@@ -596,6 +608,7 @@ class PreferencesStore(private val context: Context) {
     private val DESIGN_AUTHOR_KEY = stringPreferencesKey("design_author")
     private val DESIGN_TOKEN_KEY = stringPreferencesKey("design_token")
     private val PRIVATE_DESIGN_SERVER_KEY = stringPreferencesKey("private_design_server")
+    private val ACCOUNT_DESIGN_HOME_KEY = stringPreferencesKey("account_design_home")
     private val DESIGN_PREVIEW_CHANNEL_KEY = stringPreferencesKey("design_preview_channel")
     private val CARD_STUDIO_DEFAULTS_KEY = stringPreferencesKey("card_studio_defaults")
     private val WEAR_PROMPTS_SHOWN_KEY = stringSetPreferencesKey("wear_prompts_shown")

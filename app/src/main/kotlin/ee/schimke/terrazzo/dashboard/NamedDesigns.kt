@@ -34,9 +34,13 @@ import kotlinx.serialization.json.contentOrNull
  * lacks (it mirrors ha.coo.ee's library, not the designs published to a person's account there) is
  * installed from the person's own design server instead ([CardDesignChoice.account]), with their
  * design token, into that server's cache, which the dashboard reads too ([withAccountDesigns]).
- * Installed, it stays in [SkinStore], so every later start reads it from the cache before the first
- * frame. One that can't be installed draws its card's built-in converter, and [misses] says why,
- * for the card's debug label and the log.
+ * Signed out of card designs on the phone, one the design server doesn't list for anyone signed out
+ * is installed from the design account linked to this Home Assistant
+ * ([CardDesignChoice.homeAccount]), through its `/api/terrazzo/account-designs` with Home
+ * Assistant's own token, into that proxy's cache, which the dashboard reads as well. Installed, it
+ * stays in [SkinStore], so every later start reads it from the cache before the first frame. One
+ * that can't be installed draws its card's built-in converter, and [misses] says why, for the
+ * card's debug label and the log.
  */
 object NamedDesigns {
   private const val TAG = "NamedDesigns"
@@ -136,17 +140,43 @@ object NamedDesigns {
     keepLibrary(context, named)
     if (named.none { !Skins.isInstalled(it, installed()) }) return
     val choice = CardDesignSync.choice(context, prefs).first()
-    val account = choice.account
+    val fallbacks = choice.fallbacks
     installMissing(
       named,
       installed,
       designsOn = choice.enabled,
       signedIn = choice.token.isNotBlank(),
       attemptScope = attemptScope(choice),
-      fromAccount = account?.let { { id -> Skins.install(context, it, id, alone = true) } },
+      fromAccount =
+        fallbacks
+          .takeIf { it.isNotEmpty() }
+          ?.let { sources ->
+            { id -> installFromFirst(sources, id) { Skins.install(context, it, id, alone = true) } }
+          },
+      viaAddOn = choice.account != null,
+      viaHome = choice.homeAccount != null,
     ) {
       Skins.install(context, choice, it)
     }
+  }
+
+  /**
+   * Installs [id] from the first of [sources] that has it, asking each in turn; the last answer
+   * when none does (an unreachable one wins over a plain miss, so the reason says to try again).
+   */
+  internal suspend fun <S> installFromFirst(
+    sources: List<S>,
+    id: String,
+    install: suspend (S) -> Skins.Installed,
+  ): Skins.Installed {
+    var result = Skins.Installed.Failed
+    for (source in sources) {
+      val answer = install(source)
+      if (answer == Skins.Installed.Yes) return answer
+      if (answer == Skins.Installed.Unreachable || result != Skins.Installed.Unreachable)
+        result = answer
+    }
+    return result
   }
 
   /**
@@ -154,8 +184,9 @@ object NamedDesigns {
    * left mid-download) isn't counted as an attempt, so the next visit tries again; any other
    * failure is, and says why in [misses].
    *
-   * [fromAccount], given while this Home Assistant's add-on is the server, installs from the
-   * person's own design server what [install] (the add-on) couldn't.
+   * [fromAccount] installs what [install] couldn't from the [CardDesignChoice.fallbacks]: the
+   * person's own design server while this Home Assistant's add-on is the server ([viaAddOn]), and
+   * the design account linked to Home Assistant for a phone signed out of card designs ([viaHome]).
    */
   internal suspend fun installMissing(
     named: Set<String>,
@@ -164,6 +195,8 @@ object NamedDesigns {
     signedIn: Boolean,
     attemptScope: String = "$designsOn|$signedIn",
     fromAccount: (suspend (String) -> Skins.Installed)? = null,
+    viaAddOn: Boolean = fromAccount != null,
+    viaHome: Boolean = false,
     install: suspend (String) -> Skins.Installed,
   ) {
     for (id in named) {
@@ -183,7 +216,10 @@ object NamedDesigns {
             Log.w(TAG, "installing $id failed", e)
             Skins.Installed.Failed
           }
-      record(id, missReason(id, designsOn, signedIn, result, viaAddOn = fromAccount != null))
+      record(
+        id,
+        missReason(id, designsOn, signedIn, result, viaAddOn = viaAddOn, viaHome = viaHome),
+      )
     }
   }
 
@@ -198,19 +234,22 @@ object NamedDesigns {
         choice.serverUrl.trimEnd('/'),
         choice.homeAssistant,
         choice.account?.serverUrl?.trimEnd('/').orEmpty(),
+        choice.homeAccount?.serverUrl?.trimEnd('/').orEmpty(),
         if (choice.token.isBlank()) "" else Sha256.hex(choice.token.encodeToByteArray()),
       )
       .joinToString("|")
 
-  /** Forgets this process's attempts: for tests. */
+  /** Forgets this process's attempts and the misses they recorded: for tests. */
   internal fun resetAttempts() {
     synchronized(attempted) { attempted.clear() }
+    _misses.value = emptyMap()
   }
 
   /**
    * Why named design [id] isn't drawn after its install ended in [result], or null when it is.
    * [viaAddOn]: this Home Assistant's add-on was asked first, then the person's own design server,
-   * whose answer [result] and [signedIn] are.
+   * whose answer [result] and [signedIn] are. [viaHome]: the design account linked to Home
+   * Assistant was asked too, for a phone signed out of card designs.
    */
   internal fun missReason(
     id: String,
@@ -218,6 +257,7 @@ object NamedDesigns {
     signedIn: Boolean,
     result: Skins.Installed?,
     viaAddOn: Boolean = false,
+    viaHome: Boolean = false,
   ): String? {
     if (result == Skins.Installed.Yes) return null
     if (!designsOn) return "$id isn't drawn: card designs are off (no design server in Settings)"
@@ -227,6 +267,9 @@ object NamedDesigns {
       result == Skins.Installed.Unreachable ->
         "$subject couldn't be fetched: the card design server didn't answer (tried again when " +
           "the app next starts)"
+      !signedIn && viaHome ->
+        "$subject isn't shared, nor on the design account linked to this Home Assistant: sign " +
+          "in to the card design server in Settings to draw a private design of your own"
       !signedIn ->
         "$subject isn't on the design server for anyone signed out: sign in to the card design " +
           "server in Settings to draw a private design"

@@ -73,6 +73,7 @@ object CardDesignSync {
         choice.copy(overrides = overrides)
       }
       .combine(prefs.designToken) { choice, token -> choice.copy(token = token) }
+      .combine(prefs.accountDesignHome) { choice, home -> choice.copy(accountHome = home) }
       .combine(prefs.privateDesignServer) { choice, ha -> choice.withPrivateServer(ha) }
       // A pull request's preview the person opened from a link wins over both servers.
       .combine(prefs.designPreviewChannel) { choice, channel -> choice.withPreview(channel) }
@@ -158,21 +159,28 @@ object CardDesignSync {
     )
 
   /**
-   * Refreshes, in the person's own design server's cache ([CardDesignChoice.account]), the
-   * installed skins this Home Assistant's add-on doesn't have: those [NamedDesigns] installed from
-   * there, kept current (revocations included) as the add-on's sync keeps its own. Null when the
-   * add-on isn't the server, or it has every skin.
+   * Refreshes, in each of [CardDesignChoice.fallbacks]' caches in turn (the person's own design
+   * server behind an add-on, then the account linked to Home Assistant), the installed skins the
+   * design server doesn't have: those [NamedDesigns] installed from there, kept current
+   * (revocations included) as the main sync keeps its own. Null when there is no fallback, or the
+   * server has every skin.
    */
   internal suspend fun refreshAccountDesigns(
     context: Context,
     choice: CardDesignChoice,
   ): RefreshResult? {
-    val account = choice.account ?: return null
     val skins = choice.skins.filterNot(Skins::isLibrary).toSet()
-    if (skins.isEmpty()) return null
-    val missing = skins - cachedRepository(context, choice.serverUrl).resolveByDesign(skins).ids
-    if (missing.isEmpty()) return null
-    return networkRepository(context, account, account.queriesFor(missing)).refresh()
+    if (skins.isEmpty() || choice.fallbacks.isEmpty()) return null
+    var missing = skins - cachedRepository(context, choice.serverUrl).resolveByDesign(skins).ids
+    var outcome: RefreshResult? = null
+    for (fallback in choice.fallbacks) {
+      if (missing.isEmpty()) break
+      val result = networkRepository(context, fallback, fallback.queriesFor(missing)).refresh()
+      if (outcome == null || result == RefreshResult.Updated || result == RefreshResult.Filled)
+        outcome = result
+      missing = missing - cachedRepository(context, fallback.serverUrl).resolveByDesign(missing).ids
+    }
+    return outcome
   }
 
   /**
@@ -180,7 +188,9 @@ object CardDesignSync {
    * Home Assistant's own design add-on; the device token for any other.
    */
   internal fun tokenFor(context: Context, choice: CardDesignChoice): suspend () -> String {
-    val ha = choice.homeAssistant
+    // The add-on, or the linked account's proxy (CardDesignChoice.homeAccount): Home Assistant's
+    // own token, never the design token.
+    val ha = choice.homeAssistant.ifBlank { choice.viaHome }
     if (ha.isBlank()) return { choice.token }
     val graph = context.terrazzoGraph()
     return { WidgetActionRunner.accessToken(graph, ha) }

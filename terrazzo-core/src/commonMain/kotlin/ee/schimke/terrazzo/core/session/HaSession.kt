@@ -674,6 +674,15 @@ class LiveHaSession(
     }
   }
 
+  override suspend fun designAccountLinked(): Boolean {
+    if (offers { it.designAccount } == false) return false
+    return try {
+      client.terrazzoDesignAccount().let { it.linked && !it.rejected }
+    } catch (refused: HaCommandException) {
+      false
+    }
+  }
+
   override suspend fun sharedDesignSelections(): Map<String, String>? =
     if (offers { it.designSelections } == false) null
     else

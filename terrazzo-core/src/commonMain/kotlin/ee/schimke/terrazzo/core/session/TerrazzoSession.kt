@@ -99,6 +99,13 @@ interface TerrazzoSession {
    */
   suspend fun linkDesignAccount(token: String, serverUrl: String): Boolean = false
 
+  /**
+   * Whether this Home Assistant's integration holds a linked card design account the design server
+   * still accepts (`terrazzo/design_account`), so its private designs can be read through
+   * `/api/terrazzo/account-designs` with this session's token. False without the integration.
+   */
+  suspend fun designAccountLinked(): Boolean = false
+
   /** The current user's shared card selections, or null when the integration is too old. */
   suspend fun sharedDesignSelections(): Map<String, String>? = null
 
