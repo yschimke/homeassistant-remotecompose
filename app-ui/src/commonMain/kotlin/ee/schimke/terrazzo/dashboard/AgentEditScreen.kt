@@ -1,5 +1,6 @@
 package ee.schimke.terrazzo.dashboard
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -10,17 +11,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -38,8 +46,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ee.schimke.ha.client.HaCommandException
@@ -63,6 +76,7 @@ import ee.schimke.terrazzo.shared.ChatMention
 import ee.schimke.terrazzo.shared.DashboardContent
 import ee.schimke.terrazzo.shared.drawable
 import ee.schimke.terrazzo.shared.encodePng
+import ee.schimke.terrazzo.shared.visibleDashboardCard
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -269,6 +283,9 @@ fun AgentEditScreen(
               urlPath = urlPath,
               title = title,
               busy = busy,
+              snapshot = snapshot,
+              run = { block -> run(block) },
+              renderCard = renderCard,
               onNew = { run { open(null) } },
               onOpen = { picked ->
                 session = picked
@@ -367,7 +384,12 @@ internal fun agentEditFailure(e: Exception): String =
     else -> e.message ?: "Home Assistant didn't answer."
   }
 
-/** A dashboard's sessions, open and recent, and the one way to start another. */
+/**
+ * A dashboard's sessions and the one way to start another. The open ones come first, each told
+ * apart by where it is, what it changes, how old it is and a small preview of its latest draft; the
+ * finished ones (applied or discarded) fold away below, with **Clear finished**. Each row's menu
+ * ends it: **Discard** an open session, **Remove from list** a finished one.
+ */
 @Composable
 private fun SessionList(
   compactBar: (@Composable () -> Unit)?,
@@ -375,13 +397,31 @@ private fun SessionList(
   urlPath: String?,
   title: String?,
   busy: Boolean,
+  snapshot: HaSnapshot,
   onNew: () -> Unit,
   onOpen: (AgentEditSession) -> Unit,
+  run: (suspend () -> Unit) -> Unit,
+  renderCard: @Composable (CardKey, CardConfig) -> Unit,
 ) {
   var sessions by remember(edits, urlPath) { mutableStateOf<List<AgentEditSession>?>(null) }
+  var showFinished by remember(edits, urlPath) { mutableStateOf(false) }
   LaunchedEffect(edits, urlPath) {
     sessions = runCatching { edits.recent(urlPath) }.getOrDefault(sessions.orEmpty())
   }
+  // Ages move on while the list is open.
+  var now by remember { mutableStateOf(nowMillis()) }
+  LaunchedEffect(Unit) {
+    while (true) {
+      delay(30_000)
+      now = nowMillis()
+    }
+  }
+
+  fun end(block: suspend () -> Unit) = run {
+    block()
+    sessions = edits.recent(urlPath)
+  }
+
   Column(
     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -389,6 +429,19 @@ private fun SessionList(
     compactBar?.invoke()
     Button(enabled = !busy, onClick = onNew) { Text("New session") }
     val listed = sessions
+    val (open, finished) = listed.orEmpty().partition { it.isOpen }
+    @Composable
+    fun row(s: AgentEditSession) =
+      SessionRow(
+        session = s,
+        title = title,
+        nowMillis = now,
+        busy = busy,
+        snapshot = snapshot,
+        onOpen = { onOpen(s) },
+        onEnd = { end { if (s.isOpen) edits.discard(s.id) else edits.close(s.id) } },
+        renderCard = renderCard,
+      )
     when {
       listed == null ->
         Text("Loading sessions…", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -397,29 +450,259 @@ private fun SessionList(
           "No sessions on ${title ?: "this dashboard"} yet.",
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-      else ->
-        listed.forEach { s ->
-          OutlinedButton(onClick = { onOpen(s) }, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth()) {
-              Text(s.scopeLabel(title), style = MaterialTheme.typography.titleSmall, maxLines = 1)
-              Text(sessionLine(s), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+      else -> {
+        if (open.isEmpty())
+          Text(
+            "Nothing waiting on ${title ?: "this dashboard"}.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        open.forEach { row(it) }
+        if (finished.isNotEmpty()) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { showFinished = !showFinished }) {
+              Text(
+                if (showFinished) "Hide finished (${finished.size})"
+                else "Show finished (${finished.size})",
+              )
+            }
+            Box(Modifier.weight(1f))
+            TextButton(
+              enabled = !busy,
+              onClick = { end { finished.forEach { edits.close(it.id) } } },
+            ) {
+              Text("Clear finished")
             }
           }
+          if (showFinished) finished.forEach { row(it) }
         }
+      }
     }
   }
 }
 
-/** A session's state in a few words, for the list. */
+/** One session in the list: where, what, how old and in what state, with its draft drawn small. */
+@Composable
+private fun SessionRow(
+  session: AgentEditSession,
+  title: String?,
+  nowMillis: Long,
+  busy: Boolean,
+  snapshot: HaSnapshot,
+  onOpen: () -> Unit,
+  onEnd: () -> Unit,
+  renderCard: @Composable (CardKey, CardConfig) -> Unit,
+) {
+  var menu by remember { mutableStateOf(false) }
+  val label = session.scopeLabel(title)
+  OutlinedCard(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
+    Row(
+      Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, bottom = 12.dp),
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+        sessionPlace(session)?.let {
+          Text(
+            it,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+        Text(
+          sessionAgent(session),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+          sessionWhat(session, title),
+          style = MaterialTheme.typography.bodyMedium,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+          listOfNotNull(sessionLine(session), sessionAge(session.lastActivityAt, nowMillis))
+            .joinToString(" · "),
+          style = MaterialTheme.typography.labelMedium,
+          color =
+            if (session.isOpen && session.drafts.isNotEmpty()) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+        )
+      }
+      session.preview
+        ?.takeIf { it.cards.isNotEmpty() }
+        ?.let { preview ->
+          DraftThumbnail(session, preview, snapshot, renderCard)
+        }
+      Box {
+        IconButton(enabled = !busy, onClick = { menu = true }) {
+          Icon(Icons.Filled.MoreVert, contentDescription = "Session options for $label")
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+          DropdownMenuItem(
+            text = { Text(if (session.isOpen) "Discard" else "Remove from list") },
+            onClick = {
+              menu = false
+              onEnd()
+            },
+          )
+        }
+      }
+    }
+  }
+}
+
+/**
+ * The latest draft's changed part, drawn with the home's own cards at a third of their size: a few
+ * cards of it (the list's preview carries at most eight; this draws [THUMBNAIL_CARDS]), only for
+ * rows that have a draft. Not read out card by card: it is one picture.
+ */
+@Composable
+private fun DraftThumbnail(
+  session: AgentEditSession,
+  preview: AgentEditSession.Preview,
+  snapshot: HaSnapshot,
+  renderCard: @Composable (CardKey, CardConfig) -> Unit,
+) {
+  val cards =
+    remember(preview) {
+      preview.cards.mapNotNull { raw ->
+        (raw["type"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.let {
+          CardConfig(it, raw)
+        }
+      }
+    }
+  val path = "agent-list-${session.id}-${session.latestDraft?.id}"
+  Box(
+    Modifier.size(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT)
+      .clip(MaterialTheme.shapes.small)
+      .background(MaterialTheme.colorScheme.surfaceContainer)
+      .clearAndSetSemantics { contentDescription = "Preview of ${preview.title ?: "the draft"}" },
+  ) {
+    Column(
+      Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
+        .requiredWidth(THUMBNAIL_WIDTH * THUMBNAIL_SCALE)
+        .graphicsLayer {
+          scaleX = 1 / THUMBNAIL_SCALE
+          scaleY = 1 / THUMBNAIL_SCALE
+          transformOrigin = TransformOrigin(0f, 0f)
+        }
+        .padding(8.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      cards.take(THUMBNAIL_CARDS).forEachIndexed { i, card ->
+        visibleDashboardCard(card, snapshot)?.let {
+          renderCard(CardKey(path, "view-${preview.view}", preview.section, i, it.type), it)
+        }
+      }
+    }
+  }
+}
+
+private val THUMBNAIL_WIDTH = 96.dp
+private val THUMBNAIL_HEIGHT = 112.dp
+private const val THUMBNAIL_SCALE = 3.5f
+private const val THUMBNAIL_CARDS = 4
+
+/**
+ * A session's state in plain words, for the lists: what it is waiting for while open, else how it
+ * ended.
+ */
 internal fun sessionLine(session: AgentEditSession): String {
   val drafts = session.drafts.size
-  val counted = if (drafts == 0) "no draft yet" else "$drafts draft${if (drafts == 1) "" else "s"}"
-  val status = session.agent?.status?.takeIf { it.isNotBlank() }
+  val latest = session.latestDraft
+  val commentedSince = latest != null && session.notes.any { it.at > latest.at }
   return when {
-    session.isApplied -> "In use · $counted"
-    !session.isOpen -> "Stopped · $counted"
-    status != null -> "Open · $status · $counted"
-    else -> "Open · $counted"
+    session.isApplied -> "Applied"
+    !session.isOpen -> "Discarded"
+    latest == null || commentedSince -> "Waiting for the agent"
+    drafts > 1 -> "Ready for you to review · $drafts drafts"
+    else -> "Ready for you to review"
+  }
+}
+
+/**
+ * Where a session is, under its title (which already names a section session's section): "Whole
+ * dashboard", or "Just this section" and its view; a whole-dashboard draft adds the sections it
+ * changed. An integration too old to say ([AgentEditSession.where] null) gets the scope alone.
+ */
+internal fun sessionPlace(session: AgentEditSession): String? {
+  val where = session.where
+  val scope = session.scope
+  if (scope?.isNewDashboard == true) return "New dashboard"
+  if (where == null) return if (scope?.isSection == true) "Just this section" else "Whole dashboard"
+  val view = where.view?.let { " · $it view" }.orEmpty()
+  if (!where.whole) {
+    val titled = scope?.label ?: "Section ${(scope?.section ?: 0) + 1}"
+    val name = where.sections.firstOrNull()?.takeIf { it != titled }
+    return (name?.let { "$it section" } ?: "Just this section") + view
+  }
+  val changed = where.changed ?: where.sections.size
+  if (changed == 0 || where.sections.isEmpty()) return "Whole dashboard"
+  val more = (changed - where.sections.size).takeIf { it > 0 }?.let { " +$it more" }.orEmpty()
+  return "Whole dashboard · changes ${where.sections.joinToString(", ")}$more$view"
+}
+
+/**
+ * Which agent works on a session, for the list: an outside harness over MCP or Home Assistant's own
+ * conversation agent, by name, and its model, or "unknown model" when it didn't say (a harness
+ * never does over MCP). "No agent yet" before one joined; "Agent" alone from an integration too old
+ * to record which.
+ */
+internal fun sessionAgent(session: AgentEditSession): String {
+  val agent = session.agent ?: return "No agent yet"
+  val client = agent.client ?: return "Agent · unknown model"
+  val model = client.model ?: "unknown model"
+  return when (client.kind) {
+    AgentEditSession.Client.HOME_ASSISTANT ->
+      "HA agent: ${client.name ?: "conversation agent"} · $model"
+    else -> "Harness: ${client.name ?: "MCP client"} · $model"
+  }
+}
+
+/**
+ * What a session is about, in a line: its latest draft's summary, else the person's last note, else
+ * what was asked when it started unless that was only the app's standard opening.
+ */
+internal fun sessionWhat(session: AgentEditSession, dashboardTitle: String?): String {
+  session.latestDraft
+    ?.summary
+    ?.takeIf { it.isNotBlank() }
+    ?.let {
+      return it
+    }
+  session.notes
+    .lastOrNull()
+    ?.text
+    ?.takeIf { it.isNotBlank() }
+    ?.let {
+      return it
+    }
+  val request = session.request.trim()
+  val standard = session.scope.openingRequest(dashboardTitle)
+  return if (request.isNotEmpty() && request != standard) request else "Nothing asked for yet"
+}
+
+/**
+ * How long ago [atSeconds] (Home Assistant's epoch seconds) was, from [nowMillis]: "Just now", "12
+ * min ago", "3 h ago", "Yesterday", "4 days ago"; null when unknown.
+ */
+internal fun sessionAge(atSeconds: Double, nowMillis: Long): String? {
+  if (atSeconds <= 0) return null
+  val seconds = (nowMillis / 1000.0 - atSeconds).coerceAtLeast(0.0).toLong()
+  val minutes = seconds / 60
+  val hours = minutes / 60
+  val days = hours / 24
+  return when {
+    minutes < 1 -> "Just now"
+    hours < 1 -> "$minutes min ago"
+    days < 1 -> "$hours h ago"
+    days < 2 -> "Yesterday"
+    else -> "$days days ago"
   }
 }
 

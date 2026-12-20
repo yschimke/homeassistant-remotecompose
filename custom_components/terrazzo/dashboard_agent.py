@@ -172,6 +172,28 @@ def async_moved(hass, provider):
     )
 
 
+def _agent_model(hass, chosen):
+    """The model [chosen] is set to, as its integration stores it (`chat_model`, or Ollama's
+    `model`), or None when it doesn't say: an agent on its integration's recommended settings
+    keeps no model of its own."""
+    found = _agent_entry(hass, chosen)
+    if found is None:
+        return None
+    _, options, _ = found
+    model = options.get("chat_model") or options.get("model")
+    return model if isinstance(model, str) else None
+
+
+def client(hass, chosen=None):
+    """The dashboard agent as `edit_sessions.agent_client` records it on a session it answers."""
+    chosen = chosen or agent_id(hass)
+    return edit_sessions.agent_client(
+        edit_sessions.HOME_ASSISTANT,
+        name=_agent_name(hass, chosen) if chosen else None,
+        model=_agent_model(hass, chosen) if chosen else None,
+    )
+
+
 class Turn:
     """One turn's link from the dashboard tools to its session (`llm_api.TURN`): the chat's status
     line before each call, and a step after it."""
@@ -182,6 +204,8 @@ class Turn:
         self._user = user
         self.session_id = session_id
         self.drafted = False
+        # Which agent this is, on the session's presence: the dashboard agent and its model.
+        self.client = client(hass)
         # Why this turn may not apply a draft (`agent_turn.apply_refusal`), or None.
         self.apply_refusal = None
 
@@ -191,7 +215,7 @@ class Turn:
 
     def _status(self, status):
         try:
-            edits.agent_seen(self.hass, self._user, self.session_id, status)
+            edits.agent_seen(self.hass, self._user, self.session_id, status, self.client)
         except edit_sessions.SessionError:
             pass
 
@@ -421,7 +445,7 @@ class DashboardAgent:
         try:
             if reply:
                 edits.agent_message(self.hass, user, session_id, reply)
-            edits.agent_seen(self.hass, user, session_id, "Waiting for you")
+            edits.agent_seen(self.hass, user, session_id, "Waiting for you", client(self.hass))
         except edit_sessions.SessionError:
             pass
 
@@ -567,7 +591,7 @@ def _keep_on_session(hass, user, store, session_id, text, speech, drafted, conve
         reply = agent_turn.reply_text(speech, drafted)
         if reply:
             edits.agent_message(hass, user, session_id, reply)
-        edits.agent_seen(hass, user, session_id, "Waiting for you")
+        edits.agent_seen(hass, user, session_id, "Waiting for you", client(hass))
     except edit_sessions.SessionError:
         pass
 

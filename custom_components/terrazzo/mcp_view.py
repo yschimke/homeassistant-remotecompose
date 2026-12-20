@@ -45,6 +45,30 @@ def _json(body, status=200, headers=None):
     return web.json_response(body, status=status, headers=headers)
 
 
+MAX_MCP_CLIENTS = 20
+
+
+def mcp_client(hass, user_id, user_agent, message):
+    """Which harness is on the other end, for the sessions it works on (`edit_sessions.agent_client`):
+    the `clientInfo` it sent with `initialize`, remembered for its later requests by its User-Agent
+    (requests are stateless here), else the User-Agent's first product. MCP doesn't say which model
+    a harness runs, so the model stays unknown."""
+    known = hass.data.setdefault(DOMAIN, {}).setdefault("mcp_clients", {})
+    key = (user_id, user_agent or "")
+    params = message.get("params") if isinstance(message, dict) else None
+    info = params.get("clientInfo") if isinstance(params, dict) else None
+    if isinstance(message, dict) and message.get("method") == "initialize" and isinstance(info, dict):
+        known.pop(key, None)
+        known[key] = {"name": info.get("title") or info.get("name"), "version": info.get("version")}
+        while len(known) > MAX_MCP_CLIENTS:
+            known.pop(next(iter(known)))
+    found = known.get(key)
+    if found is None and user_agent:
+        name, _, version = user_agent.split(" ", 1)[0].partition("/")
+        found = {"name": name, "version": version or None}
+    return edits.edit_sessions.agent_client(edits.edit_sessions.HARNESS, **(found or {}))
+
+
 class TerrazzoMcpView(HomeAssistantView):
     """MCP's Streamable HTTP transport, stateless: one JSON-RPC message per POST."""
 
@@ -91,7 +115,10 @@ class TerrazzoMcpView(HomeAssistantView):
                  "error": {"code": mcp.INVALID_REQUEST, "message": "Batches aren't supported"}},
                 status=400,
             )
-        response = await mcp.handle(message, HassHome(hass, user, _origin(request)), SERVER_VERSION)
+        client = mcp_client(hass, user.id, request.headers.get("User-Agent"), message)
+        response = await mcp.handle(
+            message, HassHome(hass, user, _origin(request), client), SERVER_VERSION
+        )
         if response is None:
             return web.Response(status=202)
         return _json(response)
@@ -155,10 +182,12 @@ class HassHome:
     # all of them (Terrazzo's own MCP server). See `edit_sessions.next_step`.
     offered_tools = None
 
-    def __init__(self, hass, user, base_url):
+    def __init__(self, hass, user, base_url, client=None):
         self._hass = hass
         self._user = user
         self._base_url = base_url
+        # Which agent this is (`edit_sessions.agent_client`), recorded on the sessions it touches.
+        self._client = client
         self.name = hass.config.location_name
 
     def _can(self, entity_id, policy):
@@ -311,6 +340,7 @@ class HassHome:
     async def start_edit_session(self, url_path, request):
         try:
             session = await edits.async_start(self._hass, self._user, url_path, request, answered=True)
+            edits.agent_seen(self._hass, self._user, session["id"], "Started the session", self._client)
         except edits.SessionError as failure:
             raise mcp.ToolError(str(failure)) from failure
         return _started(session)
@@ -321,13 +351,14 @@ class HassHome:
                 self._hass, self._user, None, request, {"kind": edits.edit_sessions.NEW_DASHBOARD, "title": title},
                 answered=True,
             )
+            edits.agent_seen(self._hass, self._user, session["id"], "Started the session", self._client)
         except edits.SessionError as failure:
             raise mcp.ToolError(str(failure)) from failure
         return _started(session)
 
     async def edit_session(self, session_id):
         try:
-            edits.agent_seen(self._hass, self._user, session_id, "Reading the request")
+            edits.agent_seen(self._hass, self._user, session_id, "Reading the request", self._client)
             return await edits.async_session_for_agent(
                 self._hass, self._user, session_id, self.offered_tools
             )
@@ -337,7 +368,7 @@ class HassHome:
     async def submit_draft(self, session_id, config, summary):
         try:
             draft = edits.submit(self._hass, self._user, session_id, config, summary)
-            edits.agent_seen(self._hass, self._user, session_id, "Draft submitted")
+            edits.agent_seen(self._hass, self._user, session_id, "Draft submitted", self._client)
             await edits.async_notice_draft(self._hass, session_id, draft)
         except edits.edit_sessions.Closed as failure:
             raise mcp.SessionClosed(str(failure), failure.url_path) from failure
@@ -425,7 +456,7 @@ class HassHome:
 
     def set_status(self, session_id, status):
         try:
-            edits.agent_seen(self._hass, self._user, session_id, status)
+            edits.agent_seen(self._hass, self._user, session_id, status, self._client)
         except edits.SessionError as failure:
             raise mcp.ToolError(str(failure)) from failure
         return {"status": "shown"}

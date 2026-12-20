@@ -284,9 +284,9 @@ def agent_message(hass, user, session_id, text):
     return message
 
 
-def agent_seen(hass, user, session_id, status=None):
+def agent_seen(hass, user, session_id, status=None, client=None):
     edits, _ = _visible_session(hass, user, session_id)
-    session = edits.sessions.agent_seen(session_id, status, user.id, _now())
+    session = edits.sessions.agent_seen(session_id, status, user.id, _now(), client)
     edits.changed(session)
     return session
 
@@ -664,10 +664,12 @@ def _summary_for(session, user, with_configs=False):
     return result
 
 
-def _list_summary(session, user, listening):
-    """A session as `terrazzo/edit/list` gives it: [_summary_for], with whether an agent listens
-    ([listening], read once per list), so an app can offer to resume a session one will pick up."""
-    return {**_summary_for(session, user), "agent_listening": listening}
+def _list_entry(session, user, listening):
+    """A session as the apps' list shows it: its summary, with where it is and a preview of its
+    latest draft (`edit_sessions.overview`), so sessions can be told apart without their configs,
+    and whether an agent listens ([listening], read once per list), so an app can offer to resume
+    a session one will pick up. Clients that don't know these fields ignore them."""
+    return _summary_for(session, user) | edit_sessions.overview(session) | {"agent_listening": listening}
 
 
 def _session_reply(hass, session, with_prompt=False, user=None):
@@ -729,7 +731,7 @@ def ws_list(hass, connection, msg):
                 s for s in edits.sessions.new_dashboards(user.id, _now(), user.is_admin)
                 if _not_created(hass, s)
             ]
-            connection.send_result(msg["id"], {"sessions": [_list_summary(s, user, listening) for s in sessions]})
+            connection.send_result(msg["id"], {"sessions": [_list_entry(s, user, listening) for s in sessions]})
             return
         url_path = msg.get("url_path") or None
         if url_path not in _all_dashboard_paths(hass) and url_path is not None:
@@ -740,7 +742,7 @@ def ws_list(hass, connection, msg):
             ]
             if not sessions:
                 raise SessionError(f"No dashboard {url_path}")
-            connection.send_result(msg["id"], {"sessions": [_list_summary(s, user, listening) for s in sessions]})
+            connection.send_result(msg["id"], {"sessions": [_list_entry(s, user, listening) for s in sessions]})
             return
         dashboard_for(hass, user, url_path)
     except SessionError as failure:
@@ -750,7 +752,7 @@ def ws_list(hass, connection, msg):
         msg.get("url_path") or None, _now(), msg.get("include_closed", False)
     )
     connection.send_result(
-        msg["id"], {"sessions": [_list_summary(s, user, listening) for s in sessions]}
+        msg["id"], {"sessions": [_list_entry(s, user, listening) for s in sessions]}
     )
 
 
@@ -896,6 +898,22 @@ def ws_discard(hass, connection, msg):
     connection.send_result(msg["id"], _session_reply(hass, session, user=connection.user))
 
 
+@websocket_api.websocket_command(
+    {vol.Required("type"): "terrazzo/edit/close", vol.Required("session_id"): str}
+)
+@callback
+def ws_close(hass, connection, msg):
+    """Take an applied or discarded session off the list: anyone who may discard it may."""
+    try:
+        edits, _ = _visible_session(hass, connection.user, msg["session_id"])
+        session = edits.sessions.close(msg["session_id"], connection.user.id, _now())
+    except SessionError as failure:
+        _send_failure(connection, msg, failure)
+        return
+    edits.changed(session)
+    connection.send_result(msg["id"], _session_reply(hass, session, user=connection.user))
+
+
 @websocket_api.require_admin
 @websocket_api.websocket_command(
     {
@@ -929,8 +947,8 @@ async def ws_undo(hass, connection, msg):
 
 
 COMMANDS = (
-    ws_start, ws_list, ws_get, ws_subscribe, ws_note, ws_submit, ws_discard, ws_apply, ws_undo,
-    ws_render, ws_cloud, ws_seen,
+    ws_start, ws_list, ws_get, ws_subscribe, ws_note, ws_submit, ws_discard, ws_close, ws_apply,
+    ws_undo, ws_render, ws_cloud, ws_seen,
 )
 
 

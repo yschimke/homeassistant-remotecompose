@@ -257,6 +257,8 @@ class CloudDashboardAgentEdits(
 
   override suspend fun undo(sessionId: String) = delegate.undo(sessionId)
 
+  override suspend fun close(sessionId: String) = delegate.close(sessionId)
+
   /** Home Assistant keeps what the person was shown: its `apply_draft` checks it. */
   override suspend fun seen(sessionId: String, draftId: String) = delegate.seen(sessionId, draftId)
 
