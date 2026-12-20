@@ -58,7 +58,7 @@ jobs:
     concurrency:
       group: design-artifacts-${{ github.ref }}-ha-cards
       cancel-in-progress: false
-    uses: yschimke/compose-ai-tools/.github/workflows/design-artifacts-reusable.yml@8f5c801144a7f482b44afb8e9f3e34a4871b9d7e
+    uses: yschimke/compose-ai-tools/.github/workflows/design-artifacts-reusable.yml@2452b40fead766df335c3df3889154f223323982 # v2.115.1
     with:
       system: ha-cards
       artifact-repository: yschimke/homeassistant-remotecompose-out
