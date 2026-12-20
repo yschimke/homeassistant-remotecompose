@@ -1036,6 +1036,8 @@ private fun DashboardsRoot(
             },
           )
         }
+        // One set of prompts for every card in the chat: a newer tap's question replaces the last.
+        val chatPrompts = ee.schimke.terrazzo.dashboard.rememberChatCardPrompts(snackbars, readOnly)
         if (chatButtonShown)
           ee.schimke.terrazzo.shared.DashboardChat(
             dashboardAgent,
@@ -1055,7 +1057,7 @@ private fun DashboardsRoot(
                 card,
                 slots,
                 cardModifier,
-                unlockSnackbars = snackbars,
+                prompts = chatPrompts,
                 onUnlock = { graph.sessionWriteMode.set(true) },
               )
             },

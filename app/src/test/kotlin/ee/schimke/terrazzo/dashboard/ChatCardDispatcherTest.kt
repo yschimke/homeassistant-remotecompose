@@ -60,7 +60,25 @@ class ChatCardDispatcherTest {
             EntityState(
               "cover.garage",
               "closed",
-              attributes = JsonObject(mapOf("device_class" to JsonPrimitive("garage"))),
+              attributes =
+                JsonObject(
+                  mapOf(
+                    "device_class" to JsonPrimitive("garage"),
+                    "friendly_name" to JsonPrimitive("Garage door"),
+                  ),
+                ),
+            ),
+          "cover.side_gate" to
+            EntityState(
+              "cover.side_gate",
+              "closed",
+              attributes =
+                JsonObject(
+                  mapOf(
+                    "device_class" to JsonPrimitive("gate"),
+                    "friendly_name" to JsonPrimitive("Side gate"),
+                  ),
+                ),
             ),
         ),
     )
@@ -69,6 +87,7 @@ class ChatCardDispatcherTest {
   private var readOnly by mutableStateOf(true)
   private var unlocks = 0
   private lateinit var dispatcher: HaActionDispatcher
+  private lateinit var second: HaActionDispatcher
 
   private fun show(chatReadOnly: Boolean = false) {
     compose.setContent {
@@ -76,17 +95,29 @@ class ChatCardDispatcherTest {
       val graph =
         remember(context) { createGraphFactory<PreviewAppGraph.Factory>().create(context) }
       CompositionLocalProvider(LocalTerrazzoGraph provides graph) {
+        val prompts = rememberChatCardPrompts(snackbars, readOnly)
+        val onUnlock = {
+          unlocks++
+          readOnly = false
+        }
         dispatcher =
           rememberChatCardDispatcher(
             session,
             readOnly = readOnly,
             chatReadOnly = chatReadOnly,
             snapshot = snapshot,
-            snackbars = snackbars,
-            onUnlock = {
-              unlocks++
-              readOnly = false
-            },
+            prompts = prompts,
+            onUnlock = onUnlock,
+          )
+        // Another card in the same chat.
+        second =
+          rememberChatCardDispatcher(
+            session,
+            readOnly = readOnly,
+            chatReadOnly = false,
+            snapshot = snapshot,
+            prompts = prompts,
+            onUnlock = onUnlock,
           )
       }
     }
@@ -141,7 +172,7 @@ class ChatCardDispatcherTest {
     show()
     tap(HaAction.Toggle("cover.garage"))
     assertEquals(emptyList(), calls, "a high-risk tap never runs without its confirmation")
-    assertEquals(HIGH_RISK_CONFIRM, snackbars.currentSnackbarData?.visuals?.message)
+    assertEquals("Run this on Garage door?", snackbars.currentSnackbarData?.visuals?.message)
     compose.runOnIdle { snackbars.currentSnackbarData!!.performAction() }
     compose.waitForIdle()
     assertEquals(listOf("homeassistant.toggle cover.garage"), calls)
@@ -156,5 +187,23 @@ class ChatCardDispatcherTest {
     compose.waitForIdle()
     assertNull(snackbars.currentSnackbarData)
     assertEquals(emptyList(), calls)
+  }
+
+  @Test
+  fun aNewerHighRiskTapOnAnotherCardReplacesTheQuestion() {
+    readOnly = false
+    show()
+    tap(HaAction.Toggle("cover.garage"))
+    compose.runOnIdle { second.dispatch(HaAction.Toggle("cover.side_gate")) }
+    compose.waitForIdle()
+    assertEquals("Run this on Side gate?", snackbars.currentSnackbarData?.visuals?.message)
+    compose.runOnIdle { snackbars.currentSnackbarData!!.performAction() }
+    compose.waitForIdle()
+    assertEquals(
+      listOf("homeassistant.toggle cover.side_gate"),
+      calls,
+      "Run acts on the latest tap",
+    )
+    assertNull(snackbars.currentSnackbarData, "the garage door's question isn't queued behind it")
   }
 }

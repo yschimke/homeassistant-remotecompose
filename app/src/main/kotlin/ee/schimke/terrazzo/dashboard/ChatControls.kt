@@ -30,6 +30,7 @@ import ee.schimke.ha.rc.HaActionDispatcher
 import ee.schimke.ha.rc.HighRiskActions
 import ee.schimke.ha.rc.LocalRelativeTimeTick
 import ee.schimke.ha.rc.cardEntityIds
+import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.rememberRelativeTimeTick
 import ee.schimke.terrazzo.core.session.HaSession
 import ee.schimke.terrazzo.core.session.withLiveStates
@@ -48,9 +49,9 @@ import kotlinx.serialization.json.JsonPrimitive
  *
  * The card follows the app's controls lock ([readOnly]: the top bar's lock, over Settings' "Start
  * with controls unlocked"), with no lock of its own. Locked, it shows a lock badge and a tap runs
- * nothing: it gets the reject cue and, in [unlockSnackbars], "Controls are locked" with Unlock
- * ([onUnlock], which unlocks the whole app session). A lock or alarm card stays read-only whatever
- * the lock says, and offers no Unlock. See [rememberChatCardDispatcher].
+ * nothing: it gets the reject cue and, in [prompts], "Controls are locked" with Unlock ([onUnlock],
+ * which unlocks the whole app session). A lock or alarm card stays read-only whatever the lock
+ * says, and offers no Unlock. See [rememberChatCardDispatcher].
  */
 @Composable
 internal fun ChatCardHost(
@@ -60,7 +61,7 @@ internal fun ChatCardHost(
   card: JsonObject,
   slots: List<String>,
   modifier: Modifier = Modifier,
-  unlockSnackbars: SnackbarHostState? = null,
+  prompts: ChatCardPrompts? = null,
   onUnlock: () -> Unit = {},
 ) {
   val type = (card["type"] as? JsonPrimitive)?.content ?: return
@@ -91,7 +92,7 @@ internal fun ChatCardHost(
       readOnly = readOnly,
       chatReadOnly = chatReadOnly,
       snapshot = snapshot,
-      snackbars = unlockSnackbars,
+      prompts = prompts,
       onUnlock = onUnlock,
       onMoreInfo = { moreInfo = it },
     )
@@ -127,9 +128,10 @@ internal fun ChatCardHost(
 /**
  * The taps of a chat card. While controls are locked ([readOnly]) or the card is a lock or an alarm
  * ([chatReadOnly]) every write is dropped with the reject cue; a locked one offers Unlock in
- * [snackbars] (not a read-only card's, which Unlock would not let run). Unlocked, a tap runs as on
+ * [prompts] (not a read-only card's, which Unlock would not let run). Unlocked, a tap runs as on
  * the dashboard, except a high-risk one (`HighRiskActions`: a garage door), which waits for the
- * person to confirm it in [snackbars] and, with no snackbar host to ask in, runs nothing.
+ * person to confirm it in [prompts], naming the entity, and with no prompts to ask in runs nothing.
+ * [prompts] is shared by every card in the chat, so a newer tap's question replaces the last.
  */
 @Composable
 internal fun rememberChatCardDispatcher(
@@ -137,22 +139,14 @@ internal fun rememberChatCardDispatcher(
   readOnly: Boolean,
   chatReadOnly: Boolean,
   snapshot: HaSnapshot,
-  snackbars: SnackbarHostState?,
+  prompts: ChatCardPrompts?,
   onUnlock: () -> Unit = {},
   onMoreInfo: (String) -> Unit = {},
 ): HaActionDispatcher {
   val locked = readOnly || chatReadOnly
-  val scope = rememberCoroutineScope()
-  val prompts = remember(snackbars, scope) { snackbars?.let { UnlockPrompts(it, scope) } }
-  val confirms = remember(snackbars, scope) { snackbars?.let { HighRiskConfirms(it, scope) } }
   val unlock by rememberUpdatedState(onUnlock)
   val current by rememberUpdatedState(snapshot)
   val lockedNow by rememberUpdatedState(locked)
-  // Unlocked some other way (the top bar's lock): a prompt still showing would replay a stale tap.
-  // Locked again: a confirmation still showing would run a tap the lock now refuses.
-  LaunchedEffect(locked, prompts, confirms) {
-    if (locked) confirms?.cancel() else prompts?.cancel()
-  }
   val dashboard =
     rememberDashboardActionDispatcher(
       session,
@@ -161,13 +155,16 @@ internal fun rememberChatCardDispatcher(
       stateOf = { id -> current.states[id]?.state },
       onMoreInfo = onMoreInfo,
       onLocked = { action, replay ->
-        if (!chatReadOnly) prompts?.offer(lockedAction(action, current, replay)) { unlock() }
+        if (!chatReadOnly)
+          prompts?.unlock?.offer(lockedAction(action, current, replay)) { unlock() }
       },
     )
-  return remember(dashboard, confirms) {
+  return remember(dashboard, prompts) {
     HaActionDispatcher { action ->
       if (!lockedNow && HighRiskActions.isHighRisk(action, current)) {
-        confirms?.offer { if (!lockedNow) dashboard.dispatch(action) }
+        prompts?.confirm?.offer(highRiskConfirm(action, current)) {
+          if (!lockedNow) dashboard.dispatch(action)
+        }
       } else {
         dashboard.dispatch(action)
       }
@@ -175,23 +172,58 @@ internal fun rememberChatCardDispatcher(
   }
 }
 
+/**
+ * The chat's prompts in [host], one set for every card it shows: "Controls are locked" with Unlock,
+ * and a high-risk tap's confirmation. Each replaces the one before, whichever card asked, so Unlock
+ * or Run only ever acts on the latest tap. Unlocking some other way (the top bar's lock) drops an
+ * Unlock still showing; locking again drops a confirmation, which would run a tap the lock refuses.
+ */
+@Composable
+internal fun rememberChatCardPrompts(host: SnackbarHostState, readOnly: Boolean): ChatCardPrompts {
+  val scope = rememberCoroutineScope()
+  val prompts =
+    remember(host, scope) {
+      ChatCardPrompts(UnlockPrompts(host, scope), HighRiskConfirms(host, scope))
+    }
+  LaunchedEffect(readOnly, prompts) {
+    if (readOnly) prompts.confirm.cancel() else prompts.unlock.cancel()
+  }
+  return prompts
+}
+
+internal class ChatCardPrompts(val unlock: UnlockPrompts, val confirm: HighRiskConfirms)
+
 internal const val CHAT_CARD_LOCKED = "Controls locked"
-internal const val HIGH_RISK_CONFIRM = "This opens or unlocks something. Run it?"
 internal const val HIGH_RISK_RUN = "Run"
 
+/** The question before a high-risk [action] runs, naming what it works on. */
+internal fun highRiskConfirm(action: HaAction, snapshot: HaSnapshot): String {
+  val entityId =
+    when (action) {
+      is HaAction.Toggle -> action.entityId
+      is HaAction.CallService -> action.entityId
+      is HaAction.SetValue -> action.entityId
+      else -> null
+    }
+  val name = entityId?.let { id ->
+    (snapshot.states[id]?.attributes?.get("friendly_name") as? JsonPrimitive)?.content ?: id
+  }
+  return if (name != null) "Run this on $name?" else "This opens or unlocks something. Run it?"
+}
+
 /** Asks before a high-risk chat tap runs; a newer tap's question replaces the one before. */
-private class HighRiskConfirms(
+internal class HighRiskConfirms(
   private val host: SnackbarHostState,
   private val scope: CoroutineScope,
 ) {
   private var pending: Job? = null
 
-  fun offer(run: () -> Unit) {
+  fun offer(message: String, run: () -> Unit) {
     cancel()
     pending = scope.launch {
       val result =
         host.showSnackbar(
-          message = HIGH_RISK_CONFIRM,
+          message = message,
           actionLabel = HIGH_RISK_RUN,
           withDismissAction = true,
           duration = SnackbarDuration.Short,
