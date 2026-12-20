@@ -222,10 +222,20 @@ internal fun chatCardRenderer(
   val type = (card["type"] as? JsonPrimitive)?.content
   if (type != null) {
     val config = remember(card) { CardConfig(type, card) }
+    // A camera moves on a frame every few seconds, as the phone's chat cameras do.
+    val cameras =
+      remember(card, slots) {
+        (slots + listOfNotNull((card["entity"] as? JsonPrimitive)?.content)).filterTo(
+          mutableSetOf(),
+        ) {
+          it.startsWith("camera.")
+        }
+      }
+    val framed = rememberCameraFrames(snapshot(), cameras)
     Box(modifier) {
       AuthenticatedCard(
         config,
-        snapshot(),
+        framed,
         connection.client,
         designCache,
         pictureCache,
