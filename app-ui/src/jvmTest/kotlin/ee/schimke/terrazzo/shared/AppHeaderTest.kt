@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.*
 import ee.schimke.ha.client.DashboardSummary
 import ee.schimke.terrazzo.dashboard.DashboardSwitcher
+import ee.schimke.terrazzo.dashboard.TopBarOverflowMenu
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -93,24 +94,98 @@ class AppHeaderTest {
   }
 
   @Test
-  fun withADashboardAgentTheChatLeadsAndEditingByHandStays() = runComposeUiTest {
+  fun editingIsOneEntryAndTheChatLeadsOnlyWithoutTheAskButton() = runComposeUiTest {
     var opened by mutableStateOf("")
+    var askButtonShown by mutableStateOf(true)
     setContent {
       Row {
         DashboardMoreMenu(
           onEdit = { opened = "edit" },
-          onAskAgent = { opened = "chat" },
+          onAskAgent = if (askButtonShown) null else ({ opened = "chat" }),
           onCustomize = null,
           askAgentLabel = "Chat with your agent",
-          agentFirst = true,
         )
       }
     }
     onNodeWithContentDescription("More options").performClick()
+    // The dashboard's "Ask <agent>" button is the one way in to the agent.
+    onNodeWithText("Chat with your agent").assertDoesNotExist()
+    onNodeWithText("Edit by hand").assertDoesNotExist()
+    onNodeWithText("New dashboard").assertDoesNotExist()
+    onNodeWithText("Edit dashboard").performClick()
+    assertEquals("edit", opened)
+
+    askButtonShown = false
+    onNodeWithContentDescription("More options").performClick()
     val chat = onNodeWithText("Chat with your agent").fetchSemanticsNode().boundsInRoot.top
-    val byHand = onNodeWithText("Edit by hand").fetchSemanticsNode().boundsInRoot.top
-    assertTrue(chat < byHand, "the chat with the agent comes first")
-    onNodeWithText("Edit by hand").performClick()
+    val edit = onNodeWithText("Edit dashboard").fetchSemanticsNode().boundsInRoot.top
+    assertTrue(chat < edit, "without the Ask button, the chat with the agent comes first")
+    onNodeWithText("Chat with your agent").performClick()
+    assertEquals("chat", opened)
+  }
+
+  @Test
+  fun newDashboardEndsTheDashboardSwitcher() = runComposeUiTest {
+    var made = false
+    var switched: String? = null
+    setContent {
+      DashboardSwitcher(
+        listOf(
+          DashboardSummary(urlPath = "home", title = "Home"),
+          DashboardSummary(urlPath = "security", title = "Security"),
+        ),
+        currentUrlPath = "home",
+        onSwitch = { switched = it },
+        onNewDashboard = { made = true },
+      )
+    }
+    onNodeWithContentDescription("Switch dashboard", useUnmergedTree = true).performClick()
+    val last = onNodeWithText("Security").fetchSemanticsNode().boundsInRoot.top
+    val new = onNodeWithText("New dashboard").fetchSemanticsNode().boundsInRoot.top
+    assertTrue(last < new, "New dashboard comes after the dashboards")
+    onNodeWithText("New dashboard").performClick()
+    assertTrue(made)
+    assertEquals(null, switched)
+  }
+
+  @Test
+  fun aSingleDashboardStillOffersNewDashboard() = runComposeUiTest {
+    var made = false
+    setContent {
+      DashboardSwitcher(
+        listOf(DashboardSummary(urlPath = "home", title = "Home")),
+        currentUrlPath = "home",
+        onSwitch = {},
+        onNewDashboard = { made = true },
+      )
+    }
+    onNodeWithContentDescription("Switch dashboard", useUnmergedTree = true).performClick()
+    onNodeWithText("New dashboard").performClick()
+    assertTrue(made)
+  }
+
+  @Test
+  fun theOverflowMenuHasOneEntryPerJob() = runComposeUiTest {
+    var opened by mutableStateOf("")
+    setContent {
+      Row {
+        TopBarOverflowMenu(
+          onOpenSettings = { opened = "settings" },
+          onOpenWidgets = { opened = "widgets" },
+          onSignOut = { opened = "signout" },
+          onEditDashboard = { opened = "edit" },
+          onOpenRoom = { opened = "room" },
+        )
+      }
+    }
+    onNodeWithContentDescription("More options").performClick()
+    val labels = listOf("This room", "Edit dashboard", "Manage widgets", "Settings", "Sign out")
+    val tops = labels.map { onNodeWithText(it).fetchSemanticsNode().boundsInRoot.top }
+    assertEquals(tops.sorted(), tops, "in the order $labels")
+    listOf("Chat with your agent", "Edit by hand", "New dashboard").forEach {
+      onNodeWithText(it).assertDoesNotExist()
+    }
+    onNodeWithText("Edit dashboard").performClick()
     assertEquals("edit", opened)
   }
 

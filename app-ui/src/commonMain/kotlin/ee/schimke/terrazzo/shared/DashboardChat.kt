@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -130,6 +131,10 @@ class DashboardChatState(
  * The dashboard chat over an open dashboard: a button that opens a small panel for talking to
  * [agent] about what is on screen. It switches devices with Assist's tools when the agent has them,
  * and changes the dashboard as a draft drawn in place ([onDraft] names its session).
+ *
+ * The one way in to the agent from a dashboard: the overflow menu carries no chat entry while this
+ * button is shown. [onOpenSessions], when non-null, adds "Earlier chats" to the panel: the
+ * dashboard's open and recent edit sessions, to pick one back up.
  */
 @Composable
 fun DashboardChat(
@@ -139,6 +144,7 @@ fun DashboardChat(
   screen: () -> ChatScreen,
   onDraft: (String) -> Unit,
   modifier: Modifier = Modifier,
+  onOpenSessions: (() -> Unit)? = null,
 ) {
   var open by rememberSaveable { mutableStateOf(false) }
   val scope = rememberCoroutineScope()
@@ -162,6 +168,7 @@ fun DashboardChat(
           style = MaterialTheme.typography.titleMedium,
           modifier = Modifier.weight(1f),
         )
+        onOpenSessions?.let { TextButton(onClick = it) { Text("Earlier chats") } }
         IconButton(onClick = { open = false }) {
           Icon(Icons.Filled.Close, contentDescription = "Close the chat")
         }

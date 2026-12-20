@@ -511,8 +511,9 @@ covers it and `home-assistant/test/installed-mcp.test.mjs` runs it inside a real
 Terrazzo uses one of Home Assistant's own conversation agents to chat about and edit dashboards;
 the apps have no AI provider or key of their own. Any AI integration's agent works: any AI integration's agent (OpenAI, Google Gemini, Anthropic, Ollama,
 OpenRouter, …), with its own provider and key. While one is chosen, the Terrazzo apps and the panel
-open a chat with it when you edit a dashboard: **Chat with your agent** leads the dashboard's menu,
-**Edit by hand** stays beside it, and **New dashboard** asks it to build one from your entities.
+chat with it from each dashboard's **Ask {agent}** button (with **Earlier chats** in that chat to
+pick a session back up), **Edit dashboard** in the dashboard's menu stays the editor, and **New
+dashboard** at the bottom of the dashboard switcher asks it to build one from your entities.
 
 - **Chat from the dashboard.** With an agent chosen, every dashboard has **Ask {agent}** in its
   corner. Its chat knows which dashboard and view you are looking at and what their cards show.

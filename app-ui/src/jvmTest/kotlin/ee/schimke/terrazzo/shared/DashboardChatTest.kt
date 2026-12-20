@@ -110,4 +110,22 @@ class DashboardChatTest {
     assertTrue(state.lines.last().error)
     onNodeWithText("Couldn't reach Home Assistant: offline").assertExists()
   }
+
+  @Test
+  fun earlierChatsAreOneTapFromTheChat() = runComposeUiTest {
+    var sessionsOpened = false
+    setContent {
+      DashboardChat(
+        DashboardAgent(enabled = true, name = "Ollama", chat = true, assist = true),
+        DashboardChatState { _, _, _, _, _ -> error("unused") },
+        screen = { ChatScreen() },
+        onDraft = {},
+        onOpenSessions = { sessionsOpened = true },
+      )
+    }
+    onNodeWithText("Earlier chats").assertDoesNotExist()
+    onNodeWithText("Ask Ollama").performClick()
+    onNodeWithText("Earlier chats").performClick()
+    assertTrue(sessionsOpened)
+  }
 }
