@@ -7,7 +7,12 @@ import ee.schimke.composeai.rcplayer.protocol.RcHeader
 import ee.schimke.composeai.rcplayer.protocol.RcVersion
 import ee.schimke.ha.client.design.DesignedBlob
 import ee.schimke.ha.client.design.DesignsById
+import ee.schimke.ha.client.design.ResolvedDesigns
 import ee.schimke.ha.design.CardDesignOverride
+import ee.schimke.ha.design.DesignEntry
+import ee.schimke.ha.design.DesignManifest
+import ee.schimke.ha.design.Sha256
+import ee.schimke.ha.design.StoredManifest
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
@@ -142,7 +147,7 @@ class NamedDesignsTest {
     val started = CompletableDeferred<Unit>()
     // Leaving the dashboard mid-download cancels the install.
     val first = launch {
-      NamedDesigns.installMissing(setOf("user:a"), { installed }, true, true, false) {
+      NamedDesigns.installMissing(setOf("user:a"), { installed }, true, true) {
         started.complete(Unit)
         awaitCancellation()
       }
@@ -152,19 +157,17 @@ class NamedDesignsTest {
     assertNull(NamedDesigns.misses.value["user:a"])
     // The next visit tries it again, and goes on to the next design after one lands.
     val tried = mutableListOf<String>()
-    NamedDesigns.installMissing(setOf("user:a", "user:b"), { installed }, true, true, false) {
+    NamedDesigns.installMissing(setOf("user:a", "user:b"), { installed }, true, true) {
       tried += it
       installed += it
       Skins.Installed.Yes
     }
     assertEquals(listOf("user:a", "user:b"), tried)
     // A real failure is an attempt: not retried in this process for the same sign-in state.
-    NamedDesigns.installMissing(setOf("user:c"), { installed }, true, true, false) {
+    NamedDesigns.installMissing(setOf("user:c"), { installed }, true, true) {
       Skins.Installed.Failed
     }
-    NamedDesigns.installMissing(setOf("user:c"), { installed }, true, true, false) {
-      error("retried")
-    }
+    NamedDesigns.installMissing(setOf("user:c"), { installed }, true, true) { error("retried") }
     assertTrue("user:c" in NamedDesigns.misses.value)
   }
 
@@ -173,7 +176,7 @@ class NamedDesignsTest {
     NamedDesigns.resetAttempts()
     val tried = mutableListOf<String>()
     suspend fun attempt(scope: String) =
-      NamedDesigns.installMissing(setOf("user:d"), { emptySet() }, true, true, false, scope) {
+      NamedDesigns.installMissing(setOf("user:d"), { emptySet() }, true, true, scope) {
         tried += scope
         Skins.Installed.Failed
       }
@@ -233,5 +236,170 @@ class NamedDesignsTest {
       )
     assertEquals(setOf("library:tile"), choice.designIds)
     assertTrue(choice.queries.any { it.designId == "library:tile" })
+  }
+
+  private val hosted = "https://ha.coo.ee/designs/v1"
+  private val addOnChoice =
+    CardDesignChoice(hosted, ThemeStyle.Material3, HaUberTheme.Classic, token = "device-token")
+      .withPrivateServer("https://ha.example")
+
+  @Test
+  fun theAddOnStandsInForTheAccountServerWithThePersonsToken() {
+    val account = assertNotNull(addOnChoice.account)
+    assertEquals(hosted, account.serverUrl)
+    assertEquals("device-token", account.token)
+    // Not Home Assistant's add-on, so CardDesignSync.tokenFor sends the design token.
+    assertEquals("", account.homeAssistant)
+    assertEquals("https://ha.example", addOnChoice.homeAssistant)
+    // A blank account server (only reachable by hand) is the hosted library.
+    assertEquals(hosted, addOnChoice.copy(accountServerUrl = "").account?.serverUrl)
+    // With no add-on there is nothing to fall back to, and a preview has no account either.
+    assertNull(CardDesignChoice(hosted, ThemeStyle.Material3, HaUberTheme.Classic).account)
+    assertNull(addOnChoice.withPreview("pr-1").account)
+    // The account install fetches the design alone, none of the library.
+    val only = account.queriesFor(setOf("user:garage-door-test"))
+    assertTrue(only.isNotEmpty())
+    assertTrue(only.all { it.designId == "user:garage-door-test" && it.author == null })
+  }
+
+  @Test
+  fun aDesignTheAddOnLacksIsInstalledFromTheAccountServer() = runTest {
+    NamedDesigns.resetAttempts()
+    val installed = mutableSetOf<String>()
+    val fromAccount = mutableListOf<String>()
+    NamedDesigns.installMissing(
+      setOf("user:garage-door-test", "pack:thermostat-controls-round"),
+      { installed },
+      designsOn = true,
+      signedIn = true,
+      fromAccount = {
+        fromAccount += it
+        installed += it
+        Skins.Installed.Yes
+      },
+    ) {
+      // The add-on has the device pack (it mirrors the library) but not the person's design.
+      if (it.startsWith("pack:")) {
+        installed += it
+        Skins.Installed.Yes
+      } else Skins.Installed.Failed
+    }
+    assertEquals(listOf("user:garage-door-test"), fromAccount)
+    assertEquals(setOf("user:garage-door-test", "pack:thermostat-controls-round"), installed)
+    assertNull(NamedDesigns.misses.value["user:garage-door-test"])
+  }
+
+  @Test
+  fun aMissThroughTheAddOnSaysWhyTheAccountServerDidNotHaveIt() = runTest {
+    NamedDesigns.resetAttempts()
+    suspend fun miss(id: String, signedIn: Boolean, account: Skins.Installed): String {
+      NamedDesigns.installMissing(
+        setOf(id),
+        { emptySet() },
+        designsOn = true,
+        signedIn = signedIn,
+        fromAccount = { account },
+      ) {
+        Skins.Installed.Failed
+      }
+      return assertNotNull(NamedDesigns.misses.value[id])
+    }
+    val signedOut = miss("user:a1", signedIn = false, Skins.Installed.Failed)
+    assertTrue("add-on" in signedOut && "sign in" in signedOut, signedOut)
+    val notShared = miss("user:a2", signedIn = true, Skins.Installed.Failed)
+    assertTrue("add-on" in notShared && "this account" in notShared, notShared)
+    val unreachable = miss("user:a3", signedIn = true, Skins.Installed.Unreachable)
+    assertTrue("didn't answer" in unreachable, unreachable)
+  }
+
+  @Test
+  fun withNoAddOnNothingFallsBack() = runTest {
+    NamedDesigns.resetAttempts()
+    NamedDesigns.installMissing(setOf("user:b1"), { emptySet() }, true, signedIn = true) {
+      Skins.Installed.Failed
+    }
+    val reason = assertNotNull(NamedDesigns.misses.value["user:b1"])
+    assertTrue("this account" in reason && "add-on" !in reason, reason)
+    assertTrue(
+      "didn't answer" in
+        NamedDesigns.missReason("user:b1", true, true, Skins.Installed.Unreachable)!!,
+    )
+    val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+    val plain =
+      CardDesignChoice(
+        hosted,
+        ThemeStyle.Material3,
+        HaUberTheme.Classic,
+        skins = setOf("user:b1"),
+      )
+    val resolved = ResolvedDesigns(emptyMap(), emptyMap())
+    // No add-on: the dashboard reads only its own server's cache.
+    assertEquals(resolved, withAccountDesigns(context, plain, resolved))
+  }
+
+  @Test
+  fun theDashboardDrawsADesignTheAccountServerSupplied() = runTest {
+    val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+    val style = ThemeStyle.Material3
+    val registry = defaultRegistry()
+    val inner = NamedDesigns.selectedCard(card)
+    val key =
+      assertNotNull(
+        CardDesignTemplates.selectedDesignKeyFor(inner, snapshot, style, false, registry),
+      )
+    val bytes = RcDocumentCodec.encode(RcDocument(RcHeader(RcVersion(1, 0, 0)), emptyList()))
+    val sha = Sha256.hex(bytes)
+    // What Skins.install left in the account server's own cache.
+    val choice = addOnChoice.copy(skins = setOf("user:garage-door-test"))
+    val account = assertNotNull(choice.account)
+    val store = FileDesignStore(CardDesignSync.storeDir(context, account.serverUrl))
+    store.writeBlob(sha, bytes)
+    store.writeManifest(
+      StoredManifest(
+        DesignManifest(
+          serial = 1,
+          generatedAtEpochMs = 0,
+          expiresAtEpochMs = Long.MAX_VALUE,
+          designs =
+            listOf(
+              DesignEntry(
+                key,
+                sha,
+                bytes.size,
+                slots = 1,
+                author = "github:someone",
+                designId = "user:garage-door-test",
+              ),
+            ),
+        ),
+        fetchedAtEpochMs = 0,
+      ),
+    )
+    // The add-on's cache has no entry for it.
+    val designs =
+      withAccountDesigns(context, choice, ResolvedDesigns(emptyMap(), emptyMap())).let {
+        CardDesigns(byDesign = it.byDesign, loadedFor = choice)
+      }
+    assertEquals(setOf("user:garage-door-test"), designs.byDesign.ids)
+    // Read again, from the snapshot this time.
+    assertEquals(
+      setOf("user:garage-door-test"),
+      withAccountDesigns(context, choice, ResolvedDesigns(emptyMap(), emptyMap())).byDesign.ids,
+    )
+    assertNotNull(
+      cardTemplateFor(
+        context,
+        CardDesignTemplates.designCard(card, snapshot, registry),
+        snapshot,
+        designs,
+        style,
+        false,
+        registry,
+        HaUberTheme.Classic,
+        recordUsage = false,
+        designId = NamedDesigns.designId(card, null),
+        selectedCard = inner,
+      ),
+    )
   }
 }

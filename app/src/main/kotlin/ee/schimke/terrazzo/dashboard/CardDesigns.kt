@@ -12,6 +12,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ee.schimke.ha.client.design.DesignsById
+import ee.schimke.ha.client.design.ResolvedDesigns
 import ee.schimke.ha.client.design.UsageSource
 import ee.schimke.ha.client.design.privateDesignServerUrl
 import ee.schimke.ha.design.CardDesignOverride
@@ -85,6 +86,12 @@ data class CardDesignChoice(
    * its access token in place of [token]; blank for a design server elsewhere.
    */
   val homeAssistant: String = "",
+  /**
+   * With [homeAssistant]'s add-on as [serverUrl], the design server Settings names, which the
+   * add-on stands in for: where a named design the add-on lacks comes from ([account]). Blank
+   * otherwise.
+   */
+  val accountServerUrl: String = "",
 ) {
   val enabled: Boolean
     get() = serverUrl.isNotBlank()
@@ -97,7 +104,28 @@ data class CardDesignChoice(
   fun withPrivateServer(haBaseUrl: String): CardDesignChoice =
     if (haBaseUrl.isBlank() || !enabled) this
     else
-      copy(serverUrl = privateDesignServerUrl(haBaseUrl) + "/designs/v1", homeAssistant = haBaseUrl)
+      copy(
+        serverUrl = privateDesignServerUrl(haBaseUrl) + "/designs/v1",
+        homeAssistant = haBaseUrl,
+        accountServerUrl = serverUrl,
+      )
+
+  /**
+   * The person's own design server while this Home Assistant's add-on stands in for it, else null.
+   * The add-on mirrors ha.coo.ee's library but not the designs published to a person's account
+   * there, so a design a dashboard names (`user:…`) that the add-on lacks is installed from here
+   * ([NamedDesigns]) and read from this server's own cache ([loadCardDesigns]). It carries the
+   * person's design token ([token]), never Home Assistant's ([CardDesignSync.tokenFor]).
+   */
+  val account: CardDesignChoice?
+    get() =
+      if (homeAssistant.isBlank()) null
+      else
+        copy(
+          serverUrl = accountServerUrl.ifBlank { PreferencesStore.DEFAULT_DESIGN_SERVER_URL },
+          homeAssistant = "",
+          accountServerUrl = "",
+        )
 
   /**
    * This choice drawn from design library [channel] on ha.coo.ee ([DesignPreviewLinks]) when one is
@@ -108,17 +136,22 @@ data class CardDesignChoice(
    */
   fun withPreview(channel: String): CardDesignChoice =
     DesignPreviewLinks.serverUrl(channel)?.let {
-      copy(serverUrl = it, homeAssistant = "", token = "")
+      copy(serverUrl = it, homeAssistant = "", token = "", accountServerUrl = "")
     } ?: this
 
   private val authors: List<String>
     get() = listOf(author.trim(), DesignEntry.BUILTIN_AUTHOR).filter { it.isNotEmpty() }.distinct()
 
+  /** Every theme (`DesignKey.theme`) the dashboard draws in: its card styles', light and dark. */
+  private val themes: List<String>
+    get() {
+      val styles = listOf(cardStyle) + (overrides.cardStyles + cardStyles).map(HaUberTheme::byId)
+      return styles.flatMap(::themesOf).distinct()
+    }
+
   /** The designs to download: every theme this palette and style draw in, by variant and author. */
   val queries: List<DesignQuery>
     get() {
-      val styles = listOf(cardStyle) + (overrides.cardStyles + cardStyles).map(HaUberTheme::byId)
-      val themes = styles.flatMap(::themesOf).distinct()
       val variants = (listOf(variant) + overrides.variants + DesignKey.DEFAULT_VARIANT).distinct()
       // An installed skin comes whole for these themes: any variant or author.
       val whole = designIds.sorted()
@@ -128,6 +161,11 @@ data class CardDesignChoice(
         } + whole.map { DesignQuery(designId = it, theme = theme) }
       }
     }
+
+  /** Only [designIds], whole, in every theme the dashboard draws in: nothing of the library. */
+  fun queriesFor(designIds: Set<String>): List<DesignQuery> = themes.flatMap { theme ->
+    designIds.sorted().map { DesignQuery(designId = it, theme = theme) }
+  }
 
   /**
    * The skins kept whole beside [prefer]'s collapsed resolution: every installed skin, and the
@@ -186,13 +224,15 @@ suspend fun loadCardDesigns(context: Context, choice: CardDesignChoice): CardDes
     withContext(Dispatchers.IO) {
       val dir = CardDesignSync.storeDir(context, choice.serverUrl)
       BuiltInCardDesigns.seed(context, dir)
-      CardDesignSnapshot.read(dir, choice.prefer, choice.designIds)
-        ?: run {
-          val stamp = CardDesignSnapshot.manifestStamp(dir)
-          CardDesignSync.cachedRepository(context, choice.serverUrl)
-            .resolveAllWithDevices(prefer = choice.prefer, designIds = choice.designIds)
-            .also { CardDesignSnapshot.write(dir, choice.prefer, choice.designIds, stamp, it) }
-        }
+      val own =
+        CardDesignSnapshot.read(dir, choice.prefer, choice.designIds)
+          ?: run {
+            val stamp = CardDesignSnapshot.manifestStamp(dir)
+            CardDesignSync.cachedRepository(context, choice.serverUrl)
+              .resolveAllWithDevices(prefer = choice.prefer, designIds = choice.designIds)
+              .also { CardDesignSnapshot.write(dir, choice.prefer, choice.designIds, stamp, it) }
+          }
+      withAccountDesigns(context, choice, own)
     }
   return CardDesigns(
     resolved.byKey,
@@ -201,6 +241,41 @@ suspend fun loadCardDesigns(context: Context, choice: CardDesignChoice): CardDes
     resolved.deviceByKey,
     resolved.byDesign,
   )
+}
+
+/**
+ * [resolved] with the designs it lacks that [choice] keeps whole read from the person's own design
+ * server's cache ([CardDesignChoice.account]), while this Home Assistant's add-on is the server:
+ * where [NamedDesigns] installs a named design the add-on doesn't have. The add-on's own entry for
+ * a design wins. Snapshotted as the main read is, since that cache's manifest is as large.
+ */
+internal suspend fun withAccountDesigns(
+  context: Context,
+  choice: CardDesignChoice,
+  resolved: ResolvedDesigns,
+): ResolvedDesigns {
+  val account = choice.account ?: return resolved
+  val missing = choice.designIds.filterNot(Skins::isLibrary).toSet() - resolved.byDesign.ids
+  if (missing.isEmpty()) return resolved
+  val dir = CardDesignSync.storeDir(context, account.serverUrl)
+  if (!File(dir, "manifest.json").isFile) return resolved
+  val fromAccount =
+    CardDesignSnapshot.read(dir, emptyList(), missing)?.byDesign
+      ?: run {
+        val stamp = CardDesignSnapshot.manifestStamp(dir)
+        val byDesign =
+          CardDesignSync.cachedRepository(context, account.serverUrl).resolveByDesign(missing)
+        CardDesignSnapshot.write(
+          dir,
+          emptyList(),
+          missing,
+          stamp,
+          ResolvedDesigns(emptyMap(), emptyMap(), byDesign),
+        )
+        byDesign
+      }
+  if (fromAccount.ids.isEmpty()) return resolved
+  return resolved.copy(byDesign = DesignsById(fromAccount.entries + resolved.byDesign.entries))
 }
 
 /**
