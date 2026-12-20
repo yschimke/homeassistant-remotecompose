@@ -49,6 +49,7 @@ import ee.schimke.ha.client.cache.OfflineCacheStore
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardEditSession
 import ee.schimke.ha.client.dashboard.toCardConfig
+import ee.schimke.ha.client.design.studioCard
 import ee.schimke.ha.client.detectTerrazzo
 import ee.schimke.ha.client.listRenderableDashboards
 import ee.schimke.ha.client.stateSnapshots
@@ -1605,14 +1606,16 @@ private fun LiveDashboard(
           { id ->
             val fingerprint = cardFingerprint(editing)
             val exact = checkNotNull(selectedDesignKey(editing, shown, cardStyle, dark))
+            // Loaded as the dashboard draws it: a Remote Compose card as the card it wraps.
+            val drawn = studioCard(editing)
             val entity =
-              ee.schimke.ha.design.CardDesignSlots.slotEntries(editing)
+              ee.schimke.ha.design.CardDesignSlots.slotEntries(drawn)
                 .orEmpty()
                 .firstOrNull()
                 ?.entityId
             val candidate =
               LibraryDesignKey(
-                anonymousTemplateCard(editing),
+                anonymousTemplateCard(drawn),
                 cardStyle,
                 dark,
                 exact = exact,

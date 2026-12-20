@@ -50,6 +50,14 @@ entity-picture URLs, unrelated entities, and their attributes are never inputs t
 client. Card display text and entity values remain personal data: the UI explains which
 provider receives them before sending a request.
 
+A Remote Compose card (`custom:remote-compose-card`) is seeded as the card it wraps
+(`studioCard`), because that is what every host keys, binds and draws its design as
+(`RemoteComposeCardConverter.designDelegate`): a wrapped cover tile seeds `cover.s0.is_on`,
+`cover.s0.state` and the rest of its slot, beside the shared `HA:` values, and the design's card
+type is `tile`. The design server's card schema unwraps it the same way, for a request that sends
+the wrapper itself. The wrapper's own fields (`design_id`, `card_style`, `device_id`) never leave
+the device.
+
 The design server adds three routes:
 
 - `POST /api/studio/seed`: build a bound `ha-cards` document using the card schema and

@@ -131,7 +131,13 @@ internal fun AuthenticatedCard(
               // same dispatch as the card's other writes; a preview runs none.
               onAction = if (readOnly) null else onAction,
               designCache = designCache,
-              designId = explicitDesignId ?: designSelections[cardFingerprint(leaf)],
+              // The person's own choice for the card (Card Studio publishes it under the card's
+              // fingerprint, a Remote Compose card's own) wins over the `design_id:` it names, as
+              // on the phone (NamedDesigns.designId).
+              designId =
+                designSelections[cardFingerprint(outer)]
+                  ?: explicitDesignId
+                  ?: designSelections[cardFingerprint(leaf)],
               templateUrl = explicitTemplateUrl,
               semanticBindings = explicitBindings,
               semanticActions = explicitActions,

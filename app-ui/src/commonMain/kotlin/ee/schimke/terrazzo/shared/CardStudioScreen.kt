@@ -535,7 +535,7 @@ fun CardStudioScreen(
         studio.openAsUser(bearer(), candidate, card, currentSnapshot(fresh = true), draftAssets)
       openedHandoffs += opened.handoff
       val design =
-        designForCard(studio.studioDesigns(bearer(), card.type), listOf(opened.handoff))
+        designForCard(studio.studioDesigns(bearer(), studioCard(card).type), listOf(opened.handoff))
           ?: return@launch "The design server couldn't find the draft it just saved. Try again."
       val skin = studio.publishPrivately(bearer(), design.designId, key)
       onPublished?.invoke(skin)
@@ -565,7 +565,7 @@ fun CardStudioScreen(
     val key = designKey ?: return
     launch(4) { studio ->
       // The library anchor can be a tile even when the design was opened for a custom card.
-      val designs = studio.studioDesigns(bearer(), card.type)
+      val designs = studio.studioDesigns(bearer(), studioCard(card).type)
       val design = designForCard(designs, openedHandoffs)
       if (design == null) {
         requestFailed = true

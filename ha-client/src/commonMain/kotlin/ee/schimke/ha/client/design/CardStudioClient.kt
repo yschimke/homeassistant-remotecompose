@@ -10,6 +10,7 @@ import ee.schimke.ha.design.DesignKey
 import ee.schimke.ha.design.Sha256
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.remoteComposeInnerCard
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.api.createClientPlugin
@@ -504,11 +505,20 @@ fun studioServerUrl(value: String): String {
 }
 
 /**
- * Preview only the selected card. Entity ids become positional slots, and attributes are explicitly
- * limited to presentation values. Entity-picture URLs, signed image attributes and unrelated
- * entities stay local.
+ * The card a studio design is made for: a Remote Compose card's (`custom:remote-compose-card`)
+ * inner card, which is what every host keys, binds and draws its design as
+ * (`RemoteComposeCardConverter.designDelegate`), else [card] itself. Its entity is the design's
+ * `<domain>.s0` slot, and its type the studio design's card type.
  */
-fun cardPreviewData(card: CardConfig, snapshot: HaSnapshot): JsonObject {
+fun studioCard(card: CardConfig): CardConfig = remoteComposeInnerCard(card) ?: card
+
+/**
+ * Preview only the selected card ([studioCard]: a Remote Compose card previews as the card it
+ * wraps). Entity ids become positional slots, and attributes are explicitly limited to presentation
+ * values. Entity-picture URLs, signed image attributes and unrelated entities stay local.
+ */
+fun cardPreviewData(selected: CardConfig, snapshot: HaSnapshot): JsonObject {
+  val card = studioCard(selected)
   val slots = CardDesignSlots.slotMap(card)
   fun clean(value: JsonElement): JsonElement =
     when (value) {
