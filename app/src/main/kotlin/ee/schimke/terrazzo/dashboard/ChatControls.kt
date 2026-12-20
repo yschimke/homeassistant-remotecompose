@@ -101,7 +101,9 @@ internal fun ChatCardHost(
   CompositionLocalProvider(LocalRelativeTimeTick provides rememberRelativeTimeTick()) {
     Box(modifier) {
       ChatControlCard(session, config, snapshot, dispatcher)
-      if (locked) {
+      // The badge marks controls that won't fire: a card that only shows (a sensor, a camera) has
+      // none, so it shows no lock.
+      if (locked && chatCardHasControls(slots + cardEntities)) {
         Icon(
           Icons.Filled.Lock,
           contentDescription = CHAT_CARD_LOCKED,
@@ -236,6 +238,30 @@ internal class HighRiskConfirms(
     pending?.cancel()
     pending = null
   }
+}
+
+/**
+ * Domains whose cards only show: nothing on them is switched, so a lock badge would say nothing.
+ */
+internal val CHAT_DISPLAY_DOMAINS =
+  setOf(
+    "sensor",
+    "binary_sensor",
+    "weather",
+    "camera",
+    "image",
+    "calendar",
+    "todo",
+    "person",
+    "device_tracker",
+    "zone",
+    "sun",
+    "event",
+  )
+
+/** Whether a chat card for [entityIds] has a control the controls lock holds. */
+internal fun chatCardHasControls(entityIds: List<String>): Boolean = entityIds.any {
+  it.substringBefore('.') !in CHAT_DISPLAY_DOMAINS
 }
 
 /** Domains a chat card shows but never switches: Terrazzo's MCP tools refuse them too. */
