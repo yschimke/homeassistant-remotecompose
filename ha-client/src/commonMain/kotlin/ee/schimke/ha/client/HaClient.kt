@@ -856,11 +856,10 @@ class HaClient(
           }["sessions"]
             as? JsonArray)
           .orEmpty()
-          .map {
-            json.decodeFromJsonElement(
-              AgentEditSession.serializer(),
-              it,
-            )
+          // One session this client can't read leaves the rest listed.
+          .mapNotNull {
+            runCatching { json.decodeFromJsonElement(AgentEditSession.serializer(), it) }
+              .getOrNull()
           }
 
       override suspend fun get(sessionId: String) =
@@ -889,6 +888,9 @@ class HaClient(
 
       override suspend fun discard(sessionId: String) =
         sessionOf(edit("terrazzo/edit/discard") { put("session_id", sessionId) })
+
+      override suspend fun close(sessionId: String) =
+        sessionOf(edit("terrazzo/edit/close") { put("session_id", sessionId) })
 
       override suspend fun apply(sessionId: String, draftId: String) =
         sessionOf(

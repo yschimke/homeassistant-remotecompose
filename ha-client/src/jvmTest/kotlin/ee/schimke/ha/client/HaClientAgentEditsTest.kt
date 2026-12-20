@@ -1,5 +1,6 @@
 package ee.schimke.ha.client
 
+import ee.schimke.ha.client.dashboard.AgentEditSession
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardConflictException
 import ee.schimke.ha.client.dashboard.EditScope
@@ -64,6 +65,79 @@ class HaClientAgentEditsTest {
 
   private fun result(id: Int, body: String) =
     """{"id":$id,"type":"result","success":true,"result":$body}"""
+
+  @Test
+  fun aSessionsAgeFollowsHomeAssistantsLastChange() {
+    // An agent's status, a tool call or a discard moves only updated_at: the age follows it.
+    val discarded =
+      AgentEditSession(
+        id = "s1",
+        status = "discarded",
+        createdAt = 100.0,
+        updatedAt = 300.0,
+        drafts = listOf(AgentEditSession.Draft(id = "d1", at = 160.0)),
+      )
+    assertEquals(300.0, discarded.lastActivityAt)
+    // An older integration sends no updated_at: the newest draft still counts.
+    assertEquals(160.0, discarded.copy(updatedAt = 0.0).lastActivityAt)
+  }
+
+  @Test
+  fun theListSaysWhereEachSessionIsAndClosingOneSendsClose() {
+    val commands = mutableListOf<JsonObject>()
+    fakeHa(
+      commands,
+      { command, id ->
+        when (command.type) {
+          "terrazzo/edit/list" ->
+            listOf(
+              result(
+                id,
+                """{"sessions":[{"session_id":"s1","status":"applied","created_at":100,
+                  "drafts":[{"id":"d1","summary":"Soil","at":160}],
+                  "agent":{"status":"Waiting","seen_at":150,"client":{"kind":"home_assistant",
+                    "name":"OpenAI","version":null,"model":"gpt-4.1"}},
+                  "where":{"whole":false,"view":"Home","sections":["Lights"],"changed":null},
+                  "preview":{"view":0,"section":1,"title":"Lights",
+                    "cards":[{"type":"tile","entity":"light.kitchen"}]},"closed":false}]}""",
+              ),
+            )
+          else -> listOf(result(id, session(status = "applied")))
+        }
+      },
+    ) { client ->
+      val listed = client.agentEdits.recent("garden").single()
+      assertEquals(listOf("Lights"), listed.where?.sections)
+      assertEquals("Home", listed.where?.view)
+      assertEquals("tile", listed.preview?.cards?.single()?.get("type")?.jsonPrimitive?.content)
+      assertEquals(160.0, listed.lastActivityAt)
+      assertEquals("gpt-4.1", listed.agent?.client?.model)
+      assertEquals("home_assistant", listed.agent?.client?.kind)
+      client.agentEdits.close("s1")
+      val close = commands.last()
+      assertEquals("terrazzo/edit/close", close.type)
+      assertEquals("s1", close.getValue("session_id").jsonPrimitive.content)
+    }
+  }
+
+  @Test
+  fun aSessionTheListCannotReadLeavesTheOthersListed() {
+    fakeHa(
+      mutableListOf(),
+      { _, id ->
+        listOf(
+          result(
+            id,
+            """{"sessions":[
+              {"session_id":"odd","status":"open","preview":{"view":0,"cards":[null]}},
+              {"session_id":"fine","status":"open"}]}""",
+          ),
+        )
+      },
+    ) { client ->
+      assertEquals(listOf("fine"), client.agentEdits.recent("garden").map { it.id })
+    }
+  }
 
   @Test
   fun startingASessionReturnsItAndThePrompt() {

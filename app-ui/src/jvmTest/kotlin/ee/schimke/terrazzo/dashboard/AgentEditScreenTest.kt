@@ -15,6 +15,7 @@ import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardConflictException
 import ee.schimke.ha.client.dashboard.EditScope
 import ee.schimke.ha.client.dashboard.StartedAgentEdit
+import ee.schimke.ha.client.dashboard.openingRequest
 import ee.schimke.ha.model.CardKey
 import ee.schimke.ha.model.HaSnapshot
 import kotlin.test.Test
@@ -72,7 +73,15 @@ class AgentEditScreenTest {
     override suspend fun open(urlPath: String?) =
       if (openHidesUnrelayed) emptyList() else listed.filter { it.isOpen }
 
-    override suspend fun recent(urlPath: String?) = listed
+    override suspend fun recent(urlPath: String?) = listed.filter { it.id !in closed }
+
+    val closed = mutableSetOf<String>()
+
+    override suspend fun close(sessionId: String): AgentEditSession {
+      calls += "close:$sessionId"
+      closed += sessionId
+      return listed.first { it.id == sessionId }
+    }
 
     override suspend fun prompt(sessionId: String) =
       "Connect to /api/terrazzo/mcp, session $sessionId"
@@ -194,12 +203,151 @@ class AgentEditScreenTest {
       )
     show(edits, mutableListOf())
     waitUntil { onAllNodesWithText("Garage").fetchSemanticsNodes().isNotEmpty() }
-    onNodeWithText("Open · 1 draft").assertExists()
-    onNodeWithText("In use · no draft yet").assertExists()
+    onNodeWithText("Ready for you to review").assertExists()
+    // Finished sessions fold away until asked for.
+    onNodeWithText("Applied").assertDoesNotExist()
+    onNodeWithText("Show finished (1)").performClick()
+    onNodeWithText("Applied").assertExists()
     onNodeWithText("Garage").performClick()
     waitUntil {
       onAllNodesWithText("Tell the agent what to change").fetchSemanticsNodes().isNotEmpty()
     }
+  }
+
+  @Test
+  fun eachRowSaysWhereWhatHowOldAndShowsTheDraft() = runComposeUiTest {
+    val now = kotlin.time.Clock.System.now().toEpochMilliseconds() / 1000.0
+    val card = Json.parseToJsonElement("""{"type":"tile","entity":"switch.pump"}""").jsonObject
+    val edits =
+      FakeEdits(
+        listOf(
+          AgentEditSession(
+            id = "lights",
+            scope = EditScope.section(0, 1, "Security"),
+            createdAt = now - 3_600,
+            drafts = listOf(AgentEditSession.Draft("d1", "Door sensors as tiles", at = now - 720)),
+            where =
+              AgentEditSession.Where(whole = false, view = "Home", sections = listOf("Security")),
+            preview = AgentEditSession.Preview(0, 1, "Security", listOf(card)),
+            agent =
+              AgentEditSession.Activity(
+                "Draft submitted",
+                client = AgentEditSession.Client(AgentEditSession.Client.HARNESS, "claude-code"),
+              ),
+          ),
+          AgentEditSession(
+            id = "whole",
+            createdAt = now - 30 * 3_600,
+            notes = listOf(AgentEditSession.Note("Make the cameras bigger", at = now - 30 * 3_600)),
+            where = AgentEditSession.Where(whole = true, sections = emptyList(), changed = 0),
+          ),
+        ),
+      )
+    show(edits, mutableListOf())
+    waitUntil { onAllNodesWithText("Door sensors as tiles").fetchSemanticsNodes().isNotEmpty() }
+    onNodeWithText("Just this section · Home view").assertExists()
+    onNodeWithText("Ready for you to review · 12 min ago").assertExists()
+    onNodeWithContentDescription("Preview of Security").assertExists()
+    onNodeWithText("Harness: claude-code · unknown model").assertExists()
+    onNodeWithText("No agent yet").assertExists()
+    // A session with no draft yet: what the person asked, and that it waits on the agent.
+    onNodeWithText("Whole dashboard").assertExists()
+    onNodeWithText("Make the cameras bigger").assertExists()
+    onNodeWithText("Waiting for the agent · Yesterday").assertExists()
+  }
+
+  @Test
+  fun rowsEndOpenSessionsAndClearFinishedOnes() = runComposeUiTest {
+    val edits =
+      FakeEdits(
+        listOf(
+          AgentEditSession(id = "open", scope = EditScope.section(0, 0, "Garage")),
+          AgentEditSession(id = "applied", status = AgentEditSession.APPLIED),
+          AgentEditSession(id = "gone", status = AgentEditSession.DISCARDED),
+        ),
+      )
+    edits.current.value = edits.listed.first()
+    show(edits, mutableListOf())
+    waitUntil { onAllNodesWithText("Garage").fetchSemanticsNodes().isNotEmpty() }
+    onNodeWithContentDescription("Session options for Garage").performClick()
+    onNodeWithText("Discard").performClick()
+    waitUntil { edits.calls.contains("discard") }
+    onNodeWithText("Clear finished").performClick()
+    waitUntil { edits.calls.count { it.startsWith("close:") } == 2 }
+    assertEquals(
+      listOf("close:applied", "close:gone"),
+      edits.calls.filter { it.startsWith("close:") },
+    )
+    waitUntil { onAllNodesWithText("Show finished (2)").fetchSemanticsNodes().isEmpty() }
+  }
+
+  @Test
+  fun theListSaysWhichAgentAndModel() {
+    fun with(client: AgentEditSession.Client?) =
+      AgentEditSession(id = "a", agent = AgentEditSession.Activity("Waiting", client = client))
+    assertEquals(
+      "HA agent: OpenAI · gpt-4.1",
+      sessionAgent(
+        with(
+          AgentEditSession.Client(
+            AgentEditSession.Client.HOME_ASSISTANT,
+            "OpenAI",
+            model = "gpt-4.1",
+          ),
+        ),
+      ),
+    )
+    assertEquals(
+      "HA agent: Ollama · unknown model",
+      sessionAgent(with(AgentEditSession.Client(AgentEditSession.Client.HOME_ASSISTANT, "Ollama"))),
+    )
+    assertEquals(
+      "Harness: MCP client · unknown model",
+      sessionAgent(with(AgentEditSession.Client())),
+    )
+    assertEquals("Agent · unknown model", sessionAgent(with(null)))
+  }
+
+  @Test
+  fun theListSaysPlainlyWhereAndWhat() {
+    val whole =
+      AgentEditSession(
+        id = "w",
+        where = AgentEditSession.Where(true, "Home", listOf("Lights", "Climate"), changed = 5),
+      )
+    assertEquals(
+      "Whole dashboard · changes Lights, Climate +3 more · Home view",
+      sessionPlace(whole),
+    )
+    assertEquals(
+      "Just this section",
+      sessionPlace(AgentEditSession(id = "s", scope = EditScope.section(0, 2, null))),
+    )
+    // A section session without a label is titled by position: the place names its heading.
+    assertEquals(
+      "Lights section",
+      sessionPlace(
+        AgentEditSession(
+          id = "h",
+          scope = EditScope.section(0, 2, null),
+          where = AgentEditSession.Where(false, null, listOf("Lights")),
+        ),
+      ),
+    )
+    val standard = EditScope.section(0, 0, "Garage").openingRequest("Home")
+    assertEquals(
+      "Nothing asked for yet",
+      sessionWhat(
+        AgentEditSession(id = "o", request = standard, scope = EditScope.section(0, 0, "Garage")),
+        "Home",
+      ),
+    )
+    assertEquals(
+      "Discarded",
+      sessionLine(AgentEditSession(id = "d", status = AgentEditSession.DISCARDED)),
+    )
+    assertEquals(null, sessionAge(0.0, 1_000))
+    assertEquals("3 h ago", sessionAge(1_000.0, (1_000 + 3 * 3_600 + 5) * 1000L))
   }
 
   @Test

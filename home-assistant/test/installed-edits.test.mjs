@@ -215,8 +215,18 @@ test('Edit sessions: agents draft, administrators apply', {timeout:180_000}, asy
     await setMcpUser(api, headers, agentUser.user.id);
 
     // An agent can start a session itself, and a person can discard it.
+    // The harness introduces itself once; the sessions it works on say which one it is.
+    const initialized = await api.post('/api/terrazzo/mcp', {
+      headers:{Authorization:`Bearer ${agentTokens.access_token}`, Accept:'application/json, text/event-stream'},
+      data:{jsonrpc:'2.0', id:1, method:'initialize',
+        params:{protocolVersion:'2025-06-18', capabilities:{}, clientInfo:{name:'test-harness', version:'1.2'}}},
+    });
+    assert.equal(initialized.status(), 200);
     const own = await mcp('start_edit_session', {url_path:'edit-fixture', request:'Tidy up'});
     assert.notEqual(own.isError, true, own.content?.[0]?.text);
+    const ownRead = await owner.ws({type:'terrazzo/edit/get', session_id:own.structuredContent.session_id});
+    assert.deepEqual(ownRead.session.agent.client,
+      {kind:'harness', name:'test-harness', version:'1.2', model:null}, 'a harness is named, its model unknown');
     const relayedInvalid = await agent.ws({type:'terrazzo/edit/submit', session_id:own.structuredContent.session_id,
       config:{views:[{cards:[{type:'tile', entity:'light.not_here'}]}]}});
     assert.ok(relayedInvalid.error, 'relayed drafts still validate entity permissions');
@@ -230,6 +240,15 @@ test('Edit sessions: agents draft, administrators apply', {timeout:180_000}, asy
       'relaying a draft does not apply it');
     const discarded = await owner.ws({type:'terrazzo/edit/discard', session_id:own.structuredContent.session_id});
     assert.equal(discarded.session.status, 'discarded');
+    // The list tells sessions apart without their configs, and a finished one can be closed off it.
+    const recent = await owner.ws({type:'terrazzo/edit/list', url_path:'edit-fixture', include_closed:true});
+    const listedDiscarded = recent.sessions.find(s => s.session_id === own.structuredContent.session_id);
+    assert.equal(listedDiscarded.where.whole, true);
+    assert.ok(listedDiscarded.preview, 'the latest draft is previewed');
+    await owner.ws({type:'terrazzo/edit/close', session_id:own.structuredContent.session_id});
+    const afterClose = await owner.ws({type:'terrazzo/edit/list', url_path:'edit-fixture', include_closed:true});
+    assert.ok(!afterClose.sessions.some(s => s.session_id === own.structuredContent.session_id),
+      'a closed session leaves the recent list');
 
     await setMcpUser(api, headers, 'off');
   } finally { await browser.close(); await api.dispose(); }

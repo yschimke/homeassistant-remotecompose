@@ -16,7 +16,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import llm
 
-from . import llm_tools
+from . import edit_sessions, llm_tools
 from .mcp_view import HassHome
 
 # What home_overview lists: enough to plan a dashboard, bounded for a large home.
@@ -138,7 +138,18 @@ class _DashboardTool(llm.Tool):
         if refused is not None:
             result = {"error": refused}
         else:
-            result = await llm_tools.call(DashboardHome(hass, user, base_url(hass)), self.name, arguments)
+            # Which agent this is, for the sessions it touches: the dashboard agent in a turn, else
+            # whichever of Home Assistant's conversation agents has the API on (by its integration).
+            client = (
+                turn.client
+                if in_turn
+                else edit_sessions.agent_client(
+                    edit_sessions.HOME_ASSISTANT, name=getattr(llm_context, "platform", None)
+                )
+            )
+            result = await llm_tools.call(
+                DashboardHome(hass, user, base_url(hass), client), self.name, arguments
+            )
         if turn is not None and turn.user_id == user.id:
             turn.called(self.name, arguments, result)
         return llm_tools.tool_result(result, _TOOL_RESULT)
