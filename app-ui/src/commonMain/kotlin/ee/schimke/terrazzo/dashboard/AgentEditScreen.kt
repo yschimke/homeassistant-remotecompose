@@ -536,7 +536,12 @@ private fun SessionRow(
       session.preview
         ?.takeIf { it.cards.isNotEmpty() }
         ?.let { preview ->
-          DraftThumbnail(session, preview, snapshot, renderCard)
+          DraftThumbnail(
+            "agent-list-${session.id}-${session.latestDraft?.id}",
+            preview,
+            snapshot,
+            renderCard,
+          )
         }
       Box {
         IconButton(enabled = !busy, onClick = { menu = true }) {
@@ -562,11 +567,14 @@ private fun SessionRow(
  * rows that have a draft. Not read out card by card: it is one picture.
  */
 @Composable
-private fun DraftThumbnail(
-  session: AgentEditSession,
+internal fun DraftThumbnail(
+  /** The cards' dashboard path in their [CardKey]s: one per draft, so each keeps its own. */
+  path: String,
   preview: AgentEditSession.Preview,
   snapshot: HaSnapshot,
   renderCard: @Composable (CardKey, CardConfig) -> Unit,
+  width: androidx.compose.ui.unit.Dp = THUMBNAIL_WIDTH,
+  height: androidx.compose.ui.unit.Dp = THUMBNAIL_HEIGHT,
 ) {
   val cards =
     remember(preview) {
@@ -576,16 +584,15 @@ private fun DraftThumbnail(
         }
       }
     }
-  val path = "agent-list-${session.id}-${session.latestDraft?.id}"
   Box(
-    Modifier.size(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT)
+    Modifier.size(width, height)
       .clip(MaterialTheme.shapes.small)
       .background(MaterialTheme.colorScheme.surfaceContainer)
       .clearAndSetSemantics { contentDescription = "Preview of ${preview.title ?: "the draft"}" },
   ) {
     Column(
       Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
-        .requiredWidth(THUMBNAIL_WIDTH * THUMBNAIL_SCALE)
+        .requiredWidth(width * THUMBNAIL_SCALE)
         .graphicsLayer {
           scaleX = 1 / THUMBNAIL_SCALE
           scaleY = 1 / THUMBNAIL_SCALE

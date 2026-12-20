@@ -36,5 +36,13 @@ data class DashboardChatStep(
   val ok: Boolean = true,
 )
 
-/** One line of the dashboard chat, as the app shows it. */
-data class DashboardChatLine(val fromPerson: Boolean, val text: String, val error: Boolean = false)
+/**
+ * One line of the dashboard chat, as the app shows it. [steps] are the dashboard tools the agent
+ * called on the way to this reply, shown as small chips above it.
+ */
+data class DashboardChatLine(
+  val fromPerson: Boolean,
+  val text: String,
+  val error: Boolean = false,
+  val steps: List<DashboardChatStep> = emptyList(),
+)

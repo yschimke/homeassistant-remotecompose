@@ -948,6 +948,21 @@ private fun DashboardShell(
                         screen = { ChatScreen.of(shownView, snapshot) },
                         onDraft = { chatDraft = it },
                         modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                        // Drafts in the thread too, to apply in the conversation. No Continue
+                        // in Claude: the Claude app's link is the Android app's alone.
+                        drafts =
+                          rememberChatDraftHost(
+                            connection,
+                            designServer,
+                            cardStyle,
+                            dark,
+                            snapshot,
+                            onApplied = { dashboardRefreshGeneration++ },
+                            onOpenSession = { id ->
+                              stack.add(AgentEditDestination(route.path, id))
+                            },
+                          ),
+                        snapshot = snapshot,
                         onOpenSessions =
                           if (editSessions) ({ stack.add(AgentEditDestination(route.path)) })
                           else null,
@@ -1091,6 +1106,33 @@ private fun DashboardDraftEntry(
     onViewShown = onViewShown,
     current = current,
   )
+}
+
+/**
+ * The dashboard chat's draft cards on this connection, drawn as [DashboardDraftEntry] draws drafts.
+ */
+@Composable
+private fun rememberChatDraftHost(
+  connection: AppConnection,
+  designServer: String,
+  cardStyle: String,
+  dark: Boolean,
+  snapshot: HaSnapshot,
+  onApplied: () -> Unit,
+  onOpenSession: (String) -> Unit,
+): ChatDraftHost {
+  val preview = rememberDraftPreview(connection, designServer, cardStyle, dark)
+  val latestSnapshot by rememberUpdatedState(snapshot)
+  val latestApplied by rememberUpdatedState(onApplied)
+  val latestOpen by rememberUpdatedState(onOpenSession)
+  return remember(connection, preview) {
+    ChatDraftHost(
+      connection.client.agentEdits,
+      renderCard = { _, card -> preview(card, latestSnapshot) },
+      onApplied = { latestApplied() },
+      onOpenSession = { latestOpen(it) },
+    )
+  }
 }
 
 /**

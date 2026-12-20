@@ -1,7 +1,9 @@
 package ee.schimke.terrazzo.shared
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -9,19 +11,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,17 +43,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import ee.schimke.ha.client.dashboard.AgentEditSession
 import ee.schimke.ha.client.dashboard.AgentEdits
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardChatLine
 import ee.schimke.ha.client.dashboard.DashboardChatReply
+import ee.schimke.ha.client.dashboard.DashboardChatStep
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.View
 import ee.schimke.ha.rc.cardEntityIds
+import ee.schimke.terrazzo.dashboard.agentEditFailure
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -100,6 +111,110 @@ class DashboardChatState(
   /** The edit session drafts go to: the one shown in place, or the one the agent opened. */
   var sessionId by mutableStateOf<String?>(null)
 
+  /** The dashboard this chat is about, as Home Assistant names it: for Continue in Claude. */
+  var urlPath: String? = null
+    internal set
+
+  /**
+   * Where the chat reads its sessions, when the host shows drafts in the thread: the session a
+   * reply drafted into is read before the reply shows, so its card is current from its first frame.
+   */
+  var edits: AgentEdits? = null
+
+  /** The drafts shown in the thread, in the order they came. */
+  val draftCards = mutableStateListOf<ChatDraftCard>()
+
+  /** Each session a [draftCards] entry is in, as last read: what its card shows. */
+  val sessions = mutableStateMapOf<String, AgentEditSession>()
+
+  /** Why Home Assistant refused the last thing done with a draft card, by draft id. */
+  val draftProblems = mutableStateMapOf<String, String>()
+
+  /** A draft card's Apply, Discard or Undo is under way. */
+  var acting by mutableStateOf(false)
+    private set
+
+  /**
+   * The newest sequence number in the attached session when the running turn was sent: the steps
+   * after it are this turn's. Null while no turn runs.
+   */
+  var turnSince by mutableStateOf<Long?>(null)
+    private set
+
+  /**
+   * The session changed (read, watched, or answered after an action): its card follows, and a new
+   * draft in an open session gets a card of its own after the lines said so far.
+   */
+  fun sessionChanged(session: AgentEditSession) {
+    sessions[session.id] = session
+    val latest = session.latestDraft ?: return
+    if (!session.isOpen) return
+    if (draftCards.none { it.sessionId == session.id && it.draftId == latest.id })
+      draftCards += ChatDraftCard(session.id, latest.id, lines.size)
+  }
+
+  /**
+   * [session] as the watch delivered it: [sessionChanged], and whether it moved into or out of
+   * applied from somewhere other than this chat (the agent's `apply_draft`, another device), so the
+   * host redraws the dashboard. A move this chat's own Apply or Undo made is already counted there:
+   * its answer lands first, or the watch's arrives while [acting], and isn't counted twice.
+   */
+  fun watchedSessionChanged(session: AgentEditSession): Boolean {
+    val before = sessions[session.id]
+    sessionChanged(session)
+    return !acting && before != null && before.isApplied != session.isApplied
+  }
+
+  /** Apply [card]'s draft, the one on screen: seen, then applied ([applySeenDraft]). */
+  suspend fun apply(card: ChatDraftCard): Boolean =
+    act(card) { applySeenDraft(it, card.sessionId, card.draftId) }
+
+  /** Undo [card]'s session's apply: back to the dashboard it started from, the session open. */
+  suspend fun undo(card: ChatDraftCard): Boolean = act(card) { it.undo(card.sessionId) }
+
+  /** Discard [card]'s session: the next message starts another. */
+  suspend fun discard(card: ChatDraftCard): Boolean {
+    val done = act(card) { it.discard(card.sessionId) }
+    if (done && sessionId == card.sessionId) sessionId = null
+    return done
+  }
+
+  private suspend fun act(
+    card: ChatDraftCard,
+    block: suspend (AgentEdits) -> AgentEditSession,
+  ): Boolean {
+    val edits = edits ?: return false
+    if (acting) return false
+    acting = true
+    try {
+      sessionChanged(block(edits))
+      draftProblems.remove(card.draftId)
+      return true
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      draftProblems[card.draftId] = agentEditFailure(e)
+      return false
+    } finally {
+      acting = false
+    }
+  }
+
+  /** The newest sequence number [session] holds: notes, messages and steps share one. */
+  private fun AgentEditSession.latestSeq(): Long =
+    maxOf(
+      notes.maxOfOrNull { it.seq } ?: 0,
+      messages.maxOfOrNull { it.seq } ?: 0,
+      steps.maxOfOrNull { it.seq } ?: 0,
+    )
+
+  /** The attached session's steps in the running turn, and its agent's status, for the chips. */
+  val turnSteps: List<AgentEditSession.Step>
+    get() {
+      val since = turnSince ?: return emptyList()
+      return sessionId?.let { sessions[it] }?.steps.orEmpty().filter { it.seq > since }
+    }
+
   /**
    * Since [startNew], until the agent names a session: the session shown in place isn't this
    * chat's.
@@ -128,6 +243,11 @@ class DashboardChatState(
     conversationId = null
     sessionId = null
     fresh = true
+    // The new chat's thread starts empty: no draft cards, and no turn running.
+    draftCards.clear()
+    sessions.clear()
+    draftProblems.clear()
+    turnSince = null
   }
 
   /**
@@ -141,12 +261,35 @@ class DashboardChatState(
     // lines nor its conversation and session.
     val chat = generation
     lines += DashboardChatLine(fromPerson = true, text = said)
+    val turnLines = lines.size
     busy = true
+    turnSince = sessionId?.let { sessions[it] }?.latestSeq() ?: 0L
     try {
       val reply = ask(said, screen.viewTitle, screen.entityIds, conversationId, sessionId)
       if (chat != generation) return
       conversationId = reply.conversationId ?: conversationId
-      lines += DashboardChatLine(fromPerson = false, text = reply.speech, error = reply.error)
+      // The drafted session, read before the reply shows: its card arrives already current.
+      val drafted =
+        reply.sessionId
+          ?.takeIf { reply.drafted }
+          ?.let { id ->
+            try {
+              edits?.get(id)
+            } catch (e: CancellationException) {
+              throw e
+            } catch (_: Exception) {
+              null
+            }
+          }
+      if (chat != generation) return
+      lines +=
+        DashboardChatLine(
+          fromPerson = false,
+          text = reply.speech,
+          error = reply.error,
+          steps = reply.steps,
+        )
+      drafted?.let { sessionChanged(it) }
       reply.sessionId?.let {
         sessionId = it
         fresh = false
@@ -163,7 +306,16 @@ class DashboardChatState(
           error = true,
         )
     } finally {
-      if (chat == generation) busy = false
+      if (chat == generation) {
+        // A draft the watch brought while this turn ran belongs to it: it follows the turn's
+        // reply, not the person's message, so it still counts as the newest thing said.
+        draftCards.forEachIndexed { i, card ->
+          if (card.afterLine in turnLines until lines.size)
+            draftCards[i] = card.copy(afterLine = lines.size)
+        }
+        busy = false
+        turnSince = null
+      }
     }
   }
 }
@@ -251,6 +403,13 @@ internal const val CHAT_RESUME_POLL_MILLIS = 10_000L
  * [agent] about what is on screen. It switches devices with Assist's tools when the agent has them,
  * and changes the dashboard as a draft drawn in place ([onDraft] names its session).
  *
+ * With [drafts], each draft the agent submits to the chat's session shows in the thread as a card
+ * ([ChatDraftCardView]): a small render of what changed, a one-line summary, and **Apply**, **Ask
+ * for changes** and **Discard**, then "Applied · Undo" or "Replaced by a newer draft" as the
+ * session moves on. While a turn runs, the session's steps and the agent's status show as chips.
+ * [onContinueInClaude], where the host can open the Claude app, adds **Continue in Claude** to the
+ * panel's menu, handed [continueInClaudePrompt].
+ *
  * The one way in to the agent from a dashboard: the overflow menu carries no chat entry while this
  * button is shown. [onOpenSessions], when non-null, adds "Earlier chats" to the panel: the
  * dashboard's open and recent edit sessions, to pick one back up.
@@ -267,10 +426,35 @@ fun DashboardChat(
   screen: () -> ChatScreen,
   onDraft: (String) -> Unit,
   modifier: Modifier = Modifier,
+  drafts: ChatDraftHost? = null,
+  /** The home's states, for the cards a draft card draws. */
+  snapshot: HaSnapshot = HaSnapshot(),
+  onContinueInClaude: ((prompt: String) -> Unit)? = null,
   onOpenSessions: (() -> Unit)? = null,
   resume: ChatResume? = null,
   onResume: (ChatResume) -> Unit = {},
 ) {
+  state.edits = drafts?.edits
+  // The attached session, live: its drafts become cards, and its steps the turn's chips.
+  val watchedId = state.sessionId.takeIf { drafts != null }
+  LaunchedEffect(drafts?.edits, watchedId) {
+    val edits = drafts?.edits ?: return@LaunchedEffect
+    val id = watchedId ?: return@LaunchedEffect
+    while (true) {
+      try {
+        edits.watch(id).collect {
+          // Applied or undone elsewhere (the agent's apply_draft): the dashboard changed.
+          if (state.watchedSessionChanged(it)) drafts.onApplied()
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        // Ended on another device, or the connection dropped: try again in a moment.
+        if (e is ee.schimke.ha.client.agent.AgentSessionEndedException) return@LaunchedEffect
+      }
+      delay(3_000)
+    }
+  }
   var open by rememberSaveable { mutableStateOf(false) }
   val scope = rememberCoroutineScope()
   if (!open) {
@@ -312,16 +496,32 @@ fun DashboardChat(
           style = MaterialTheme.typography.titleMedium,
           modifier = Modifier.weight(1f),
         )
+        onContinueInClaude?.let { handOff ->
+          ChatOverflowMenu(
+            onContinueInClaude = {
+              val session = state.sessionId?.let { state.sessions[it] }
+              handOff(
+                continueInClaudePrompt(
+                  state.urlPath ?: session?.urlPath,
+                  state.sessionId,
+                  state.lines.lastOrNull { it.fromPerson }?.text ?: session?.request,
+                ),
+              )
+            },
+          )
+        }
         onOpenSessions?.let { TextButton(onClick = it) { Text("Earlier chats") } }
         IconButton(onClick = { open = false }) {
           Icon(Icons.Filled.Close, contentDescription = "Close the chat")
         }
       }
       val listState = rememberLazyListState()
-      LaunchedEffect(state.lines.size) {
-        if (state.lines.isNotEmpty()) listState.animateScrollToItem(state.lines.size - 1)
+      val composer = remember { FocusRequester() }
+      val thread = chatThread(state, showSuggestions = drafts != null)
+      LaunchedEffect(thread.size) {
+        if (thread.isNotEmpty()) listState.animateScrollToItem(thread.size - 1)
       }
-      if (state.lines.isEmpty())
+      if (state.lines.isEmpty() && state.draftCards.isEmpty())
         Text(
           chatHint(agent),
           style = MaterialTheme.typography.bodyMedium,
@@ -329,18 +529,54 @@ fun DashboardChat(
         )
       else
         LazyColumn(
-          Modifier.heightIn(max = 280.dp),
+          Modifier.heightIn(max = if (drafts != null) 420.dp else 280.dp),
           state = listState,
           verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          itemsIndexed(state.lines) { _, line -> ChatLine(line) }
+          items(thread.size, key = { thread[it].key }) { i ->
+            when (val item = thread[i]) {
+              is ChatThreadItem.Line -> ChatLine(item.line)
+              is ChatThreadItem.Draft ->
+                drafts?.let { host ->
+                  ChatDraftCardView(
+                    item.card,
+                    state.sessions[item.card.sessionId],
+                    snapshot,
+                    host,
+                    busy = state.acting || state.busy,
+                    problem = state.draftProblems[item.card.draftId],
+                    onApply = {
+                      scope.launch { if (state.apply(item.card)) host.onApplied() }
+                    },
+                    onAskForChanges = { composer.requestFocus() },
+                    onDiscard = { scope.launch { state.discard(item.card) } },
+                    onUndo = { scope.launch { if (state.undo(item.card)) host.onApplied() } },
+                  )
+                }
+              is ChatThreadItem.Progress -> StepChips(item.steps, item.status)
+              is ChatThreadItem.Suggestions ->
+                SuggestedReplies(
+                  item.status,
+                  enabled = !state.busy && !state.acting,
+                  // Apply it and Undo write to Home Assistant: not while writes are withheld.
+                  canWrite = drafts?.writeBlockedReason == null,
+                  onApply = {
+                    scope.launch { if (state.apply(item.card)) drafts?.onApplied?.invoke() }
+                  },
+                  onSay = { said -> scope.launch { state.send(said, screen(), onDraft) } },
+                  onUndo = {
+                    scope.launch { if (state.undo(item.card)) drafts?.onApplied?.invoke() }
+                  },
+                )
+            }
+          }
         }
       Row(verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(
           text,
           { text = it },
           label = { Text("Message") },
-          modifier = Modifier.weight(1f),
+          modifier = Modifier.weight(1f).focusRequester(composer),
           enabled = !state.busy,
           maxLines = 4,
         )
@@ -370,8 +606,120 @@ internal fun chatHint(agent: DashboardAgent): String =
       "on Assist for it in Home Assistant."
   else "Ask ${agent.displayName} to switch what you see here, or to change this dashboard."
 
+/** One entry of the chat's thread, in the order the panel lists them. */
+internal sealed interface ChatThreadItem {
+  val key: String
+
+  data class Line(val index: Int, val line: DashboardChatLine) : ChatThreadItem {
+    override val key = "line-$index"
+  }
+
+  data class Draft(val card: ChatDraftCard) : ChatThreadItem {
+    override val key = "draft-${card.sessionId}-${card.draftId}"
+  }
+
+  /** The running turn: its steps so far and the agent's status. */
+  data class Progress(val steps: List<DashboardChatStep>, val status: String?) : ChatThreadItem {
+    override val key = "progress"
+  }
+
+  /** Quick replies to the newest draft, while nothing has been said since it came. */
+  data class Suggestions(val card: ChatDraftCard, val status: ChatDraftStatus) : ChatThreadItem {
+    override val key = "suggestions-${card.draftId}-$status"
+  }
+}
+
+/**
+ * [state]'s lines with its draft cards among them (each after the lines said before it came), then,
+ * while a turn runs, its progress, else replies to suggest for the newest draft.
+ */
+internal fun chatThread(state: DashboardChatState, showSuggestions: Boolean): List<ChatThreadItem> =
+  buildList {
+    val cards = state.draftCards.groupBy { it.afterLine }
+    cards[0]?.forEach { add(ChatThreadItem.Draft(it)) }
+    state.lines.forEachIndexed { i, line ->
+      add(ChatThreadItem.Line(i, line))
+      cards[i + 1]?.forEach { add(ChatThreadItem.Draft(it)) }
+    }
+    // Cards found while a reply was still on its way follow the last line.
+    state.draftCards
+      .filter { it.afterLine > state.lines.size }
+      .forEach { add(ChatThreadItem.Draft(it)) }
+    if (state.busy) {
+      val session = state.sessionId?.let { state.sessions[it] }
+      val status = session?.agent?.status?.takeIf { it.isNotBlank() } ?: "Thinking…"
+      add(ChatThreadItem.Progress(state.turnSteps.map { it.asChatStep() }, status))
+      return@buildList
+    }
+    val newest = state.draftCards.lastOrNull() ?: return@buildList
+    if (!showSuggestions || newest.afterLine < state.lines.size) return@buildList
+    val status = chatDraftStatus(newest, state.sessions[newest.sessionId])
+    if (status == ChatDraftStatus.New || status == ChatDraftStatus.Applied)
+      add(ChatThreadItem.Suggestions(newest, status))
+  }
+
+/**
+ * Replies to suggest after a draft: **Apply it** and **Make it smaller** while it waits (Apply it
+ * is the card's Apply; Make it smaller is said to the agent), **Undo** once applied. Apply it and
+ * Undo write to Home Assistant, so they are left out unless [canWrite].
+ */
+@Composable
+private fun SuggestedReplies(
+  status: ChatDraftStatus,
+  enabled: Boolean,
+  canWrite: Boolean,
+  onApply: () -> Unit,
+  onSay: (String) -> Unit,
+  onUndo: () -> Unit,
+) {
+  FlowRow(
+    Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+  ) {
+    if (status == ChatDraftStatus.New) {
+      if (canWrite)
+        SuggestionChip(enabled = enabled, onClick = onApply, label = { Text("Apply it") })
+      SuggestionChip(
+        enabled = enabled,
+        onClick = { onSay("Make it smaller") },
+        label = { Text("Make it smaller") },
+      )
+    }
+    if (status == ChatDraftStatus.Applied && canWrite)
+      SuggestionChip(enabled = enabled, onClick = onUndo, label = { Text("Undo") })
+  }
+}
+
+/** The panel's ⋮ menu: Continue in Claude. */
+@Composable
+private fun ChatOverflowMenu(onContinueInClaude: () -> Unit) {
+  var menu by remember { mutableStateOf(false) }
+  Box {
+    IconButton(onClick = { menu = true }) {
+      Icon(Icons.Filled.MoreVert, contentDescription = "More chat options")
+    }
+    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+      DropdownMenuItem(
+        text = { Text("Continue in Claude") },
+        onClick = {
+          menu = false
+          onContinueInClaude()
+        },
+      )
+    }
+  }
+}
+
 @Composable
 private fun ChatLine(line: DashboardChatLine) {
+  Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    if (!line.fromPerson && line.steps.isNotEmpty()) StepChips(line.steps)
+    ChatBubble(line)
+  }
+}
+
+@Composable
+private fun ChatBubble(line: DashboardChatLine) {
   val colors = MaterialTheme.colorScheme
   Row(
     Modifier.fillMaxWidth(),
@@ -387,8 +735,15 @@ private fun ChatLine(line: DashboardChatLine) {
       shape = MaterialTheme.shapes.medium,
       modifier = Modifier.widthIn(max = 320.dp),
     ) {
+      // The agent writes a little markdown: bold, lists, inline code and links.
+      val link = colors.primary
+      val code = colors.surfaceContainerHigh
+      val text =
+        remember(line.text, line.fromPerson, link, code) {
+          if (line.fromPerson) AnnotatedString(line.text) else chatMarkdown(line.text, link, code)
+        }
       Text(
-        line.text,
+        text,
         style = MaterialTheme.typography.bodyMedium,
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
       )
@@ -418,4 +773,5 @@ fun rememberDashboardChat(
     DashboardChatState { text, view, entityIds, conversationId, sessionId ->
       ask(text, urlPath, view, entityIds, conversationId, sessionId)
     }
+      .also { it.urlPath = urlPath }
   }
