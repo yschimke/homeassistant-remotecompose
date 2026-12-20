@@ -374,7 +374,10 @@ fun DashboardChat(
       else
         LazyColumn(
           // Cards need room: a chat holding some grows to show them.
-          Modifier.heightIn(max = if (state.lines.any { it.ui.isNotEmpty() }) 520.dp else 280.dp),
+          // Weighted, not filling: it takes what is left after the message box, so a tall reply
+          // scrolls and the box and Send stay on screen on a small phone or over the keyboard.
+          Modifier.weight(1f, fill = false)
+            .heightIn(max = if (state.lines.any { it.ui.isNotEmpty() }) 520.dp else 280.dp),
           state = listState,
           verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
