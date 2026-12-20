@@ -541,6 +541,22 @@ private suspend fun publish(
       }
   val templates =
     templates(integration, request.designId, request.revision, bases.map { it.key }).getOrElse {
+      // A design they made in UI Builder themselves is private to them: the operator this server
+      // reads with can list it but not open it until they share it, which is one click for them.
+      if (
+        it is DesignUnreadableException &&
+          client
+            .ownerOf(request.designId)
+            .getOrNull()
+            .equals(UserDesignStore.authorOf(login), ignoreCase = true)
+      ) {
+        return Published.Refused(
+          HttpStatusCode.Forbidden,
+          "This server can't open ${request.designId} yet: it's private to you in UI Builder. " +
+            "Share it with this server once, as a viewer, then publish again: " +
+            integration.config.shareWithOperatorUrl(request.designId),
+        )
+      }
       return Published.Refused(HttpStatusCode.UnprocessableEntity, it.message ?: "Export failed.")
     }
   userTemplateProblem(
