@@ -366,9 +366,12 @@ private fun SurfaceScope.Modal(p: JsonObject, scope: String, depth: Int, modifie
   val trigger = childOf(p["trigger"]) ?: return
   val content = childOf(p["content"]) ?: return
   var open by rememberSaveable { mutableStateOf(false) }
-  Box(modifier.clickable(role = Role.Button) { open = true }) {
-    Component(trigger, scope, depth + 1)
-  }
+  // A Button trigger opens the dialog itself: its own action would otherwise take the tap.
+  if (trigger.type == "Button") ChatButton(trigger, scope, depth + 1, modifier) { open = true }
+  else
+    Box(modifier.clickable(role = Role.Button) { open = true }) {
+      Component(trigger, scope, depth + 1)
+    }
   if (open)
     AlertDialog(
       onDismissRequest = { open = false },
@@ -383,6 +386,7 @@ private fun SurfaceScope.ChatButton(
   scope: String,
   depth: Int,
   modifier: Modifier,
+  onOpen: (() -> Unit)? = null,
 ) {
   val p = component.properties
   val uriHandler = LocalUriHandler.current
@@ -397,11 +401,14 @@ private fun SurfaceScope.ChatButton(
   val onClick: () -> Unit = {
     val event = surface.eventOf(component, scope)
     when {
+      onOpen != null -> onOpen()
       event != null -> onEvent(event.copy(label = label))
       openUrl != null -> runCatching { uriHandler.openUri(openUrl) }
     }
   }
-  val enabled = problem == null && (surface.eventOf(component, scope) != null || openUrl != null)
+  val enabled =
+    onOpen != null ||
+      problem == null && (surface.eventOf(component, scope) != null || openUrl != null)
   val content: @Composable RowScope.() -> Unit = {
     if (child != null) Component(child, scope, depth + 1) else Text(label.orEmpty())
   }

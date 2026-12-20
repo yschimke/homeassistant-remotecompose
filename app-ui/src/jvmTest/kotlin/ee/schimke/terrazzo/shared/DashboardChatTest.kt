@@ -289,6 +289,46 @@ class DashboardChatTest {
   }
 
   @Test
+  fun aModalsButtonTriggerOpensTheDialogAndSendsNothing() = runComposeUiTest {
+    val surface =
+      Json.parseToJsonElement(
+          """
+          {"surfaceId": "ui-2", "messages": [
+            {"createSurface": {"surfaceId": "ui-2",
+              "catalogId": "https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json"}},
+            {"updateComponents": {"surfaceId": "ui-2", "components": [
+              {"id": "root", "component": "Modal", "trigger": "more", "content": "details"},
+              {"id": "more_label", "component": "Text", "text": "More"},
+              {"id": "more", "component": "Button", "child": "more_label",
+               "action": {"event": {"name": "more"}}},
+              {"id": "details", "component": "Text", "text": "Filter due in May"}]}}]}
+          """,
+        )
+        .jsonObject
+    val asked = mutableListOf<String>()
+    val state = DashboardChatState { text, _, _, _, _ ->
+      asked += text
+      DashboardChatReply("Here.", ui = listOf(surface))
+    }
+    setContent {
+      DashboardChat(
+        DashboardAgent(enabled = true, name = "Ollama", chat = true, assist = true),
+        state,
+        screen = { ChatScreen() },
+        onDraft = {},
+      )
+    }
+    onNodeWithText("Ask Ollama").performClick()
+    onNodeWithText("Message").performTextInput("Tell me more")
+    onNodeWithContentDescription("Send").performClick()
+    waitUntil { onAllNodesWithText("More").fetchSemanticsNodes().isNotEmpty() }
+    onNodeWithText("More").performClick()
+    // The tap opens the dialog: the trigger's own event isn't sent as a message.
+    onNodeWithText("Filter due in May").assertExists()
+    assertEquals(listOf("Tell me more"), asked)
+  }
+
+  @Test
   fun earlierChatsAreOneTapFromTheChat() = runComposeUiTest {
     var sessionsOpened = false
     setContent {
