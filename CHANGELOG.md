@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.1.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.0.0...v1.1.0) (2026-12-20)
+
+
+### Features
+
+* a roomier, chat-forward agent chat, docked or floating, with working cards on web and desktop ([#2000](https://github.com/yschimke/homeassistant-remotecompose/issues/2000)) ([878ea39](https://github.com/yschimke/homeassistant-remotecompose/commit/878ea39b0b0bdaf3c4fb50f421f175340784fc8a))
+* apply an agent's draft from the dashboard chat ([#1988](https://github.com/yschimke/homeassistant-remotecompose/issues/1988)) ([d0ebea3](https://github.com/yschimke/homeassistant-remotecompose/commit/d0ebea3f0bde92b0d9544566176f24b69b0b5865))
+* one menu entry per job on the dashboard ([#1982](https://github.com/yschimke/homeassistant-remotecompose/issues/1982)) ([465fc0e](https://github.com/yschimke/homeassistant-remotecompose/commit/465fc0e2f85f523776220b150594a7ebc66e8b39))
+* opt-in card design diagnostics to analytics ([#1998](https://github.com/yschimke/homeassistant-remotecompose/issues/1998)) ([36abd65](https://github.com/yschimke/homeassistant-remotecompose/commit/36abd6569a5153848dda79718e5d49028342d335))
+* the chat shows cards with working controls and A2UI's basic catalog ([#1990](https://github.com/yschimke/homeassistant-remotecompose/issues/1990)) ([011fb15](https://github.com/yschimke/homeassistant-remotecompose/commit/011fb15fc511d17ce0d8a6ffcfa9989d6bcb934c))
+
+
+### Bug Fixes
+
+* embed bitmaps a card draws in JVM card design captures ([#1997](https://github.com/yschimke/homeassistant-remotecompose/issues/1997)) ([d6eb726](https://github.com/yschimke/homeassistant-remotecompose/commit/d6eb726a08e09e7ea1bcb527fdd0fde0b993ce45))
+* install named designs the HA add-on lacks from the account design server ([#1999](https://github.com/yschimke/homeassistant-remotecompose/issues/1999)) ([e8717d6](https://github.com/yschimke/homeassistant-remotecompose/commit/e8717d65e6dd821fe4df769070622eb8eb9dfa7b))
+
 ## [1.0.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v0.1.111...v1.0.0) (2026-12-20)
 
 
