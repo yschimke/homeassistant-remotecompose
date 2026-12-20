@@ -165,12 +165,16 @@ reading for tool-call and reasoning-trace layouts).
      exactly. Cost: the text path changes shape, and agents that don't speak A2UI need Terrazzo
      to wrap their speech (question 5).
 
-   Leaning: the second, *if* the A2UI work already gives us the message model and actions,
-   because it removes the special cases (suggested replies, step chips, draft card placement)
-   from the chat. Either way the AndroidX renderer isn't needed.
-5. **Fallback.** Home Assistant agents (OpenAI, Gemini, Ollama, …) won't emit A2UI natively.
-   Does Terrazzo generate the UI from tool results (e.g. suggested replies from a tool), or is
-   A2UI only for agents that speak it?
+   **Decision: the first.** Agents think and answer in text, and want the person's answers as
+   text too, so the back and forth stays text both ways: markdown speech out, plain messages in.
+   A2UI is an attachment an agent adds when a picture says more (a draft, a card, a choice drawn
+   as cards), mostly one Remote Compose document. A tap on it comes back to the agent as an
+   ordinary text message ("Apply the draft", "Use the second layout"), not as an A2UI event the
+   agent has to parse. Suggested replies stay a plain list of strings on the turn.
+5. **Who attaches it.** Home Assistant agents (OpenAI, Gemini, Ollama, …) won't emit A2UI.
+   Proposal: Terrazzo attaches it from tool results (a `submit_draft` turn gets the draft's
+   Remote Compose render), so no agent has to write A2UI; agents that do speak it may add their
+   own, under the trust rules in question 3.
 6. **Remote Compose inside A2UI.** If the main type is a Remote Compose document: who produces
    it (the agent through a Terrazzo tool, such as a draft render, rather than writing documents
    itself), how its named values bind to live data (same contract as cards), how a tap in the
