@@ -98,6 +98,12 @@ class FakeHome:
         return {'cursor': 3, 'feedback': [{'seq': 3, 'text': 'Bigger', 'target': 'Camera'}],
                 'status': 'open', 'applied': None}
 
+    async def apply_draft(self, session_id, draft_id):
+        self.applied = (session_id, draft_id)
+        if draft_id != 'd1':
+            raise mcp.ToolError(f"The person hasn't been shown draft {draft_id} yet")
+        return {'draft_id': draft_id, 'status': 'applied'}
+
     def send_message(self, session_id, text):
         self.sent = (session_id, text)
         return {'status': 'sent'}
@@ -421,11 +427,27 @@ class McpProtocolTest(unittest.TestCase):
         # An untitled design is its own device, in the default style.
         self.assertEqual(mcp.design_group({'designId': 'user:Wall'}), ('user:wall', None))
 
-    def test_edit_tools_never_claim_to_save(self):
-        # An agent submits drafts; only a person applies them.
+    def test_the_only_saving_tool_applies_a_draft_the_person_asked_for(self):
+        # An agent submits drafts; it saves one only when the person asks, after seeing it.
         names = {tool['name'] for tool in mcp.TOOLS}
-        self.assertFalse({'save_dashboard', 'apply_draft'} & names)
-        self.assertIn('submit_draft', names)
+        self.assertNotIn('save_dashboard', names)
+        apply = next(tool for tool in mcp.TOOLS if tool['name'] == 'apply_draft')
+        self.assertIn('in their own words', apply['description'])
+        self.assertIn('Never on your own initiative', apply['description'])
+        self.assertIn('shown them this exact draft', apply['description'])
+        self.assertEqual(apply['inputSchema']['required'], ['session_id', 'draft_id'])
+        self.assertTrue(apply['annotations']['destructiveHint'])
+
+    def test_apply_draft_passes_through_and_checks_its_arguments(self):
+        home = FakeHome()
+        applied = call(home, 'apply_draft', {'session_id': 's1', 'draft_id': 'd1'})
+        self.assertEqual(applied['structuredContent']['status'], 'applied')
+        self.assertEqual(home.applied, ('s1', 'd1'))
+        refused = call(home, 'apply_draft', {'session_id': 's1', 'draft_id': 'd2'})
+        self.assertTrue(refused['isError'])
+        self.assertIn("hasn't been shown", refused['content'][0]['text'])
+        self.assertTrue(call(home, 'apply_draft', {'session_id': 's1'})['isError'])
+        self.assertTrue(call(home, 'apply_draft', {'draft_id': 'd1'})['isError'])
 
 
 

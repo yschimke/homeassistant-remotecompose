@@ -56,6 +56,12 @@ class DashboardAgentDraftTest {
     }
 
     override suspend fun undo(sessionId: String) = error("unused")
+
+    val seen = mutableListOf<String>()
+
+    override suspend fun seen(sessionId: String, draftId: String) {
+      seen += "$sessionId:$draftId"
+    }
   }
 
   private fun ComposeUiTest.show(edits: OpenSession, opened: MutableList<String>) = setContent {
@@ -95,6 +101,9 @@ class DashboardAgentDraftTest {
     onNodeWithText("Agent draft: Garage tile").assertExists()
     onNodeWithText("draft:\"cover.garage\"").assertExists()
     onNodeWithText("the dashboard as it is").assertDoesNotExist()
+    // Drawn in place, the person has seen it: their agent may apply it when they ask.
+    waitUntil { edits.seen.isNotEmpty() }
+    assertEquals(listOf("s1:d1"), edits.seen)
 
     onNodeWithText("Show current").performClick()
     onNodeWithText("the dashboard as it is").assertExists()

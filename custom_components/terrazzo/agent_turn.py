@@ -49,6 +49,7 @@ STATUS = {
     "get_edit_session": "Reading the dashboard",
     "get_card_guide": "Reading the card guide",
     "submit_draft": "Drafting",
+    "apply_draft": "Applying the draft",
 }
 
 
@@ -165,7 +166,8 @@ def extra_system_prompt(session, home_name, warm=False, house_notes=None):
         "Don't start another edit session.",
         f"The session's request: {session.get('request') or '(none)'}",
         _scope(session),
-        "The person sees each draft drawn live with their own cards and applies it themselves. "
+        "The person sees each draft drawn live with their own cards and applies it themselves, "
+        "or asks you to: call apply_draft only when they ask in their own words. "
         "Reply briefly in plain text (no Markdown headings or code blocks): say what you changed, "
         "or ask one short question when the request is unclear. Don't paste configs.",
     ]
@@ -237,6 +239,8 @@ def describe_step(name, arguments, result):
         output = f"{len(views)} view{'' if len(views) == 1 else 's'}"
     elif name == "submit_draft":
         output = "Draft submitted"
+    elif name == "apply_draft":
+        output = "Draft applied"
     else:
         output = "Done"
     return _step_arguments(name, arguments), output, True

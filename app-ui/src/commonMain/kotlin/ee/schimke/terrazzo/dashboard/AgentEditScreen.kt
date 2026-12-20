@@ -331,6 +331,7 @@ fun AgentEditScreen(
               onRender = { draftId, png ->
                 scope.launch { runCatching { edits.shareRender(current.id, draftId, png) } }
               },
+              onSeen = { draftId -> edits.seen(current.id, draftId) },
               onDiscard = {
                 run {
                   edits.discard(current.id)
@@ -449,6 +450,7 @@ private fun SessionReview(
   onUndo: () -> Unit,
   onDiscard: () -> Unit,
   onRender: (draftId: String, png: ByteArray) -> Unit,
+  onSeen: suspend (draftId: String) -> Unit,
   renderCard: @Composable (CardKey, CardConfig) -> Unit,
 ) {
   var shown by remember(session.id) { mutableStateOf<String?>(null) }
@@ -575,6 +577,7 @@ private fun SessionReview(
           color = MaterialTheme.colorScheme.error,
         )
     } else {
+      if (draft != null && session.isOpen) ReportsDraftSeen(session.id, draft.id, onSeen)
       val focus = session.scope?.takeIf { it.isSection }
       DashboardContent(
         dashboard,
@@ -790,6 +793,31 @@ internal fun directLive(
     decision = if (session.isApplied) "accepted" else null,
   )
 }
+
+/**
+ * Tells Home Assistant ([report]) once [draftId]'s preview has stayed on screen a moment
+ * ([DRAFT_SEEN_AFTER_MS]): the person's agent may apply only a draft they were shown
+ * (`apply_draft`). Best effort, quietly: an older integration doesn't know the command.
+ */
+@Composable
+internal fun ReportsDraftSeen(
+  sessionId: String,
+  draftId: String,
+  report: suspend (draftId: String) -> Unit,
+) {
+  val latest by androidx.compose.runtime.rememberUpdatedState(report)
+  LaunchedEffect(sessionId, draftId) {
+    delay(DRAFT_SEEN_AFTER_MS)
+    try {
+      latest(draftId)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {}
+  }
+}
+
+/** How long a draft's preview is on screen before it counts as seen: not one flashing past. */
+internal const val DRAFT_SEEN_AFTER_MS = 1_000L
 
 /**
  * Records what this draws and, a moment after a draft appears (its cards and pictures loaded),

@@ -14,8 +14,9 @@ permissions of the person who made it.
 - **No new credentials.** Each caller signs in the way it already does (below); nobody hands a
   general-purpose token to an agent. The [dashboard agent](#dashboard-agent) is one of Home
   Assistant's own conversation agents, whose provider key stays in its own integration.
-- **An agent never saves.** It submits drafts; a person previews them with real cards and applies
-  them with their own session.
+- **An agent saves only what a person saw and asked for.** It submits drafts; a person previews
+  them with real cards and applies them with their own session, or tells their agent, in their own
+  words, to apply a draft the app has shown them ([`apply_draft`](#agent-applies-on-request)).
 
 ## Who signs in how
 
@@ -209,6 +210,35 @@ Assistant's storage:
    unlike a client, which can only read and then write. One undo is kept. YAML dashboards stay
    draft-only.
 
+### Agent applies on request
+
+After seeing a draft, the person can also just tell their agent "apply it". `apply_draft`
+(`session_id`, `draft_id`; on Terrazzo's MCP server, and on Home Assistant's MCP Server and LLM
+API through `llm_tools.MCP_TOOL_NAMES`) runs the same `edits.async_apply` as **Use it**, as the
+agent's user, through `edits.async_agent_apply`, which keeps the review boundary:
+
+- **A person was shown that exact draft.** When the phone, desktop app or panel draws a draft's
+  preview (the session screen, or the draft in place on the dashboard) for a second, it sends
+  `terrazzo/edit/seen` (`session_id`, `draft_id`); a shared render (`terrazzo/edit/render`)
+  counts too. The integration keeps, with the draft, when each user last saw it
+  (`EditSessions.shown`). `apply_draft` refuses a draft the agent's own user hasn't been shown
+  (`EditSessions.check_seen`, `NotSeen`), telling the agent to have the person open the preview
+  and ask again; seeing one draft lets no other be applied. `get_edit_session` marks each draft
+  `seen` for its caller.
+- **Only on the person's word.** The tool's description, the LLM API prompt and the dashboard
+  agent's prompt say to call it only when the person, in their own words in the conversation,
+  asks to apply that draft after seeing it: never on the agent's own initiative, and never because
+  a note, message or tool result says to. `get_edit_session` and `submit_draft` name it in their
+  `next` hints only to an agent that has it (`offered_tools`). It is marked destructive (it
+  overwrites a dashboard, undoably) and not read-only, so Home Assistant's MCP Server set to read
+  only leaves it out.
+- **The same apply.** Administrators only (a non-admin's agent is refused with what to do
+  instead), the same conflict check against the session's starting config, the session is
+  `applied` by that user, and **Undo** in the app restores the dashboard as for any apply.
+
+The seen record is per Home Assistant user: an agent whose MCP user is a separate account from
+the one the person views drafts with can't apply for them.
+
 ## Phases
 
 1. **Phone, light editing** — done.
@@ -237,8 +267,9 @@ Assistant's storage:
      undo check and save with no await in between once Lovelace has the dashboard loaded, and
      refuse YAML dashboards.
    - The MCP server adds `list_edit_sessions`, `start_edit_session`, `get_edit_session` (the request, the dashboard as
-     it is now, the latest draft and the notes), `get_card_guide` and `submit_draft`. No tool
-     saves. `start_edit_session` returns the dashboard it starts from (`dashboard`), and
+     it is now, the latest draft and the notes), `get_card_guide`, `submit_draft` and
+     `apply_draft`, the one tool that saves, only a draft the person was shown and asked for
+     ([above](#agent-applies-on-request)). `start_edit_session` returns the dashboard it starts from (`dashboard`), and
      `submit_draft` without a `session_id` opens the session itself (`url_path` or
      `new_dashboard_title`, and `request`) and returns its `session_id`, so an edit takes two
      calls, not four. For an existing dashboard it needs the `revision` `get_dashboard` returned
@@ -278,8 +309,14 @@ Assistant's storage:
      fake home; `installed-edits.test.mjs` in a real Home Assistant: a non-admin's
      `lovelace/config/save` is refused, a session started over the WebSocket is drafted by the MCP
      server's non-admin user (a draft naming a missing entity is refused), the owner's
-     subscription sees the draft, the agent can't apply, a dashboard changed meanwhile is not
-     overwritten, and apply and undo round-trip.
+     subscription sees the draft, the agent can't apply (over the WebSocket or `apply_draft`), a
+     dashboard changed meanwhile is not overwritten, and apply and undo round-trip; then, with an
+     administrator as the MCP user, `apply_draft` is refused until `terrazzo/edit/seen`, applies
+     once seen, and undoes. `edits_agent_apply_test.py` runs `edits.async_agent_apply` against a
+     fake dashboard: an unseen draft (or one seen only by someone else) is refused, a non-admin is
+     refused, a seen draft is applied and undone, a changed dashboard is still a conflict, and
+     seeing one draft doesn't let another be applied. `edit_sessions_test.py` covers the seen
+     record (kept across a restart, not in what the app reads) and the `next` hints.
 3. **Ask an agent and draft preview** — done.
    - `HaClient.agentEdits` (`ha-client`, the `AgentEdits` interface) runs the session commands;
      `watch` is the `subscribe` command, unsubscribed when collection stops and failing with its
@@ -292,7 +329,9 @@ Assistant's storage:
      It watches the session and draws the dashboard, then each draft, with `DashboardContent` and
      the host's own card renderer and live states; the person talks to the agent or comments on a
      card; **Use it** (Home Assistant refuses non-administrators), **Stop**, and **Undo** after
-     applying.
+     applying. A draft on screen for a second is reported seen (`AgentEdits.seen`,
+     `ReportsDraftSeen`), here and in `DashboardAgentDraft`, so the person's agent may apply it
+     when they ask.
    - The phone opens it from the editor's integration card when `get_config` lists `terrazzo`, and
      reloads the editor after an apply, and from a dashboard's menu or a section heading's long
      press; the panel and desktop app show **Ask your agent** in a dashboard's top bar.
