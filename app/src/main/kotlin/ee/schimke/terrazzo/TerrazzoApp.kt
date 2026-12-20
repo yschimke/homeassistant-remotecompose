@@ -1060,7 +1060,12 @@ private fun DashboardsRoot(
                       )
                     },
                     writeBlockedReason = if (readOnly) "Turn on write mode to save." else null,
-                    onApplied = { dashboardSaves++ },
+                    // As the session screen's: a draft that creates a dashboard (or an undo
+                    // that deletes it) changes the switcher's list too.
+                    onApplied = {
+                      dashboardSaves++
+                      dashboardListRefresh++
+                    },
                     onOpenSession = { id ->
                       agentSessions =
                         AgentSessionsTarget(null, urlPath = openedValue, sessionId = id)
