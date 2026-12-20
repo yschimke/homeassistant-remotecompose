@@ -230,6 +230,65 @@ class DashboardChatTest {
   }
 
   @Test
+  fun aFormKeepsWhatThePersonPickedWhenTheChatIsShownAgain() = runComposeUiTest {
+    // What show_ui answers (home-assistant/test/chat_basic_ui_test.py): a choice and a button.
+    val surface =
+      Json.parseToJsonElement(
+          """
+          {"surfaceId": "ui-1", "messages": [
+            {"createSurface": {"surfaceId": "ui-1",
+              "catalogId": "https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json"}},
+            {"updateComponents": {"surfaceId": "ui-1", "components": [
+              {"id": "root", "component": "Column", "children": ["q", "rooms", "guests", "go"]},
+              {"id": "q", "component": "Text", "text": "Which room?", "variant": "h5"},
+              {"id": "rooms", "component": "ChoicePicker", "value": {"path": "/room"},
+               "options": [{"label": "Kitchen", "value": "kitchen"}, {"label": "Hall", "value": "hall"}]},
+              {"id": "guests", "component": "TextField", "label": "Guests", "variant": "number",
+               "value": {"path": "/guests"}},
+              {"id": "go_label", "component": "Text", "text": "Show it"},
+              {"id": "go", "component": "Button", "child": "go_label",
+               "checks": [{"condition": {"call": "required", "args": {"value": {"path": "/room"}}},
+                           "message": "Pick a room"}],
+               "action": {"event": {"name": "pick",
+                 "context": {"room": {"path": "/room"}, "guests": {"path": "/guests"}}}}}]}},
+            {"updateDataModel": {"surfaceId": "ui-1", "path": "/", "value": {"room": [], "guests": ""}}}]}
+          """,
+        )
+        .jsonObject
+    val asked = mutableListOf<String>()
+    val state = DashboardChatState { text, _, _, _, _ ->
+      asked += text
+      if (asked.size == 1) DashboardChatReply("Pick one.", ui = listOf(surface))
+      else DashboardChatReply("Here's the hall.")
+    }
+    var shown by mutableStateOf(true)
+    setContent {
+      if (shown)
+        DashboardChat(
+          DashboardAgent(enabled = true, name = "Ollama", chat = true, assist = true),
+          state,
+          screen = { ChatScreen() },
+          onDraft = {},
+        )
+    }
+    onNodeWithText("Ask Ollama").performClick()
+    onNodeWithText("Message").performTextInput("Show me a room")
+    onNodeWithContentDescription("Send").performClick()
+    waitUntil { onAllNodesWithText("Which room?").fetchSemanticsNodes().isNotEmpty() }
+    onNodeWithText("Hall").performClick()
+    // The chat leaves the screen and comes back: the form still holds the room they picked.
+    shown = false
+    waitForIdle()
+    shown = true
+    waitForIdle()
+    if (onAllNodesWithText("Which room?").fetchSemanticsNodes().isEmpty())
+      onNodeWithText("Ask Ollama").performClick()
+    onNodeWithText("Show it").assertIsEnabled().performClick()
+    waitUntil { asked.size == 2 }
+    assertEquals("Show it (room: hall)", asked[1])
+  }
+
+  @Test
   fun earlierChatsAreOneTapFromTheChat() = runComposeUiTest {
     var sessionsOpened = false
     setContent {

@@ -129,6 +129,13 @@ class DashboardChatState(
   /** Each session a [draftCards] entry is in, as last read: what its card shows. */
   val sessions = mutableStateMapOf<String, AgentEditSession>()
 
+  /**
+   * What the person has put in each surface's inputs, by surface id, beside the surface the agent
+   * sent: kept here, not in the composition, so a form scrolled away or a chat closed and opened
+   * again still holds their choices when they send it.
+   */
+  val surfaceInputs = mutableStateMapOf<String, ChatSurfaceInput>()
+
   /** Why Home Assistant refused the last thing done with a draft card, by draft id. */
   val draftProblems = mutableStateMapOf<String, String>()
 
@@ -248,6 +255,7 @@ class DashboardChatState(
     // The new chat's thread starts empty: no draft cards, and no turn running.
     draftCards.clear()
     sessions.clear()
+    surfaceInputs.clear()
     draftProblems.clear()
     turnSince = null
   }
@@ -586,7 +594,7 @@ fun DashboardChat(
           items(thread.size, key = { thread[it].key }) { i ->
             when (val item = thread[i]) {
               is ChatThreadItem.Line ->
-                ChatLine(item.line, haCard) { event ->
+                ChatLine(item.line, haCard, state.surfaceInputs) { event ->
                   scope.launch { state.send(eventMessage(event), screen(), onDraft) }
                 }
               is ChatThreadItem.Draft ->
@@ -767,13 +775,22 @@ private fun ChatOverflowMenu(onContinueInClaude: () -> Unit) {
 private fun ChatLine(
   line: DashboardChatLine,
   haCard: ChatCardRenderer,
+  inputs: MutableMap<String, ChatSurfaceInput>,
   onEvent: (A2uiEvent) -> Unit,
 ) {
   // One layout per lazy item: its children would otherwise be drawn over each other.
   Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
     if (!line.fromPerson && line.steps.isNotEmpty()) StepChips(line.steps)
     ChatBubble(line)
-    line.ui.forEach { surface -> ChatSurface(surface, haCard, onEvent) }
+    line.ui.forEach { surface ->
+      val model = inputs[surface.surfaceId]?.takeIf { it.sent == surface }?.model ?: surface
+      ChatSurface(
+        surface = model,
+        haCard = haCard,
+        onEvent = onEvent,
+        onModelChange = { inputs[surface.surfaceId] = ChatSurfaceInput(surface, it) },
+      )
+    }
   }
 }
 

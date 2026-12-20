@@ -124,11 +124,13 @@ import ee.schimke.ha.client.a2ui.A2uiComponent
 import ee.schimke.ha.client.a2ui.A2uiEvent
 import ee.schimke.ha.client.a2ui.A2uiSurface
 import io.ktor.client.HttpClient
-import io.ktor.client.request.get
-import io.ktor.client.statement.bodyAsBytes
+import io.ktor.client.request.prepareGet
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.Url
 import io.ktor.http.isSuccess
+import io.ktor.utils.io.readRemaining
 import kotlinx.coroutines.CancellationException
+import kotlinx.io.readByteArray
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -165,15 +167,29 @@ fun ChatSurface(
   haCard: ChatCardRenderer,
   onEvent: (A2uiEvent) -> Unit,
   modifier: Modifier = Modifier,
+  onModelChange: ((A2uiSurface) -> Unit)? = null,
 ) {
-  // The data model the inputs write, kept with the surface: the agent's next message for it (a
-  // new surface) starts over.
-  var model by remember(surface) { mutableStateOf(surface) }
+  // With no [onModelChange] the data model the inputs write is kept here, with the surface: the
+  // agent's next message for it (a new surface) starts over. With one, the caller keeps it and
+  // passes it back as [surface].
+  var local by remember(surface) { mutableStateOf(surface) }
+  val model = if (onModelChange == null) local else surface
   val root = model.root ?: return
   val scope =
-    SurfaceScope(model, { path, value -> model = model.withValue(path, value) }, haCard, onEvent)
+    SurfaceScope(
+      model,
+      { path, value ->
+        val next = model.withValue(path, value)
+        if (onModelChange == null) local = next else onModelChange(next)
+      },
+      haCard,
+      onEvent,
+    )
   Column(modifier.fillMaxWidth()) { scope.Component(root, "", 0) }
 }
+
+/** A surface the agent [sent], and its [model] as the person has filled it in since. */
+data class ChatSurfaceInput(val sent: A2uiSurface, val model: A2uiSurface)
 
 private class SurfaceScope(
   val surface: A2uiSurface,
@@ -576,10 +592,16 @@ private suspend fun loadImage(url: String): ImageBitmap? =
     require(Url(url).let { it.user == null && it.password == null })
     val http = HttpClient { followRedirects = false }
     try {
-      val response = http.get(url)
-      val length = response.headers["Content-Length"]?.toLongOrNull()
-      if (!response.status.isSuccess() || (length != null && length > MAX_IMAGE_BYTES)) null
-      else response.bodyAsBytes().takeIf { it.size <= MAX_IMAGE_BYTES }?.decodeToImageBitmap()
+      http.prepareGet(url).execute { response ->
+        val length = response.headers["Content-Length"]?.toLongOrNull()
+        if (!response.status.isSuccess() || (length != null && length > MAX_IMAGE_BYTES)) null
+        else {
+          // Read at most one byte past the limit as it arrives, so a body with no length (chunked)
+          // is dropped once it is too big, not held whole first.
+          val bytes = response.bodyAsChannel().readRemaining(MAX_IMAGE_BYTES + 1L).readByteArray()
+          bytes.takeIf { it.size <= MAX_IMAGE_BYTES }?.decodeToImageBitmap()
+        }
+      }
     } finally {
       http.close()
     }
