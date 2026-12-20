@@ -16,32 +16,79 @@ import org.robolectric.annotation.GraphicsMode
  * A card type migrates to a UI Builder card design only once its design draws what its converter
  * draws (server-owned-card-designs.md, "Migrating a card type"): for every library key of the type,
  * the design captured through the same harness gives the same bytes as the converter's template.
+ *
+ * There are some 17,000 keys, two captures each, so the check is split into [KeyParityShards]
+ * classes that Gradle runs in parallel test JVMs (`maxParallelForks`,
+ * card-designs/build.gradle.kts).
  */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "xhdpi")
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-class CardDesignDocumentParityTest {
+abstract class CardDesignKeyParityShard(private val shard: Int) {
 
   private val context = RuntimeEnvironment.getApplication()
 
   @Test
   fun everyDesignDrawsEveryKeyOfItsTypeAsTheConverterDoes() {
-    val differing =
-      designedTypes().flatMap { cardType ->
-        val design = designOf(cardType)
+    val keys =
+      CheckedInCardDesigns.cardTypes.flatMap { cardType ->
         val keys = libraryKeys(cardType)
         assertTrue(keys.isNotEmpty(), "the library has $cardType keys")
-        println("$cardType.uid: ${keys.size} library keys")
-        keys
-          .filterNot { key ->
-            val converter = CardDesignTemplates.capture(context, key)
-            val fromDesign = CheckedInCardDesigns.captureDesign(context, key, design)
-            converter.bytes.contentEquals(fromDesign.bytes)
-          }
-          .map { "$cardType ${it.shape} ${it.theme}" }
+        keys.map { cardType to it }
       }
+    val mine = keys.filterIndexed { i, _ -> i % KeyParityShards == shard }
+    println("shard $shard of $KeyParityShards: ${mine.size} of ${keys.size} library keys")
+    val differing =
+      mine
+        .filterNot { (cardType, key) ->
+          val design =
+            requireNotNull(CheckedInCardDesigns.designFor(cardType)) { "no $cardType.uid" }
+          val converter = CardDesignTemplates.capture(context, key)
+          val fromDesign = CheckedInCardDesigns.captureDesign(context, key, design)
+          converter.bytes.contentEquals(fromDesign.bytes)
+        }
+        .map { (cardType, key) -> "$cardType ${key.shape} ${key.theme}" }
     assertEquals(emptyList(), differing)
   }
+
+  private fun libraryKeys(cardType: String): List<DesignKey> = libraryKeys.filter {
+    it.cardType == cardType
+  }
+
+  private companion object {
+    val libraryKeys: List<DesignKey> by lazy {
+      CardDesignLibrary.librarySources()
+        .flatMap { CardDesignLibrary.keysOf(it.card, it.snapshot) }
+        .distinct()
+    }
+  }
+}
+
+/** How many [CardDesignKeyParityShard] classes there are. */
+internal const val KeyParityShards = 4
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class CardDesignKeyParityShard0Test : CardDesignKeyParityShard(0)
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class CardDesignKeyParityShard1Test : CardDesignKeyParityShard(1)
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class CardDesignKeyParityShard2Test : CardDesignKeyParityShard(2)
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class CardDesignKeyParityShard3Test : CardDesignKeyParityShard(3)
+
+/** Every checked-in design parses and validates. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class CardDesignDocumentParityTest {
 
   @Test
   fun everyCheckedInDesignCanBeDrawnHere() {
@@ -52,16 +99,4 @@ class CardDesignDocumentParityTest {
         }
     assertEquals(emptyList(), problems)
   }
-
-  /** The card types with a checked-in design. */
-  private fun designedTypes(): List<String> = CheckedInCardDesigns.cardTypes
-
-  private fun designOf(cardType: String) =
-    requireNotNull(CheckedInCardDesigns.designFor(cardType)) { "no $cardType.uid" }
-
-  private fun libraryKeys(cardType: String): List<DesignKey> =
-    CardDesignLibrary.librarySources()
-      .flatMap { CardDesignLibrary.keysOf(it.card, it.snapshot) }
-      .distinct()
-      .filter { it.cardType == cardType }
 }

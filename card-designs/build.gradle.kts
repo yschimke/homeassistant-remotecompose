@@ -99,6 +99,14 @@ val cardDesignsAndroidOut: File =
   providers.gradleProperty("cardDesignsAndroidOut").orNull?.let { file(it) }
     ?: layout.buildDirectory.dir("card-designs-android").get().asFile
 
+// GenerateCardDesignLibrary is a test only so it can capture on Robolectric: it takes eight minutes
+// and asserts nothing, and only checkCardDesignParity reads what it writes. So testAndroidHostTest
+// runs it only when a build asks for the Android library, and `test` stays the checks.
+val androidLibraryRequested: Boolean =
+  gradle.startParameter.taskNames.any { name ->
+    name.substringAfterLast(':') in setOf("generateCardDesignsAndroid", "checkCardDesignParity")
+  }
+
 tasks
   .withType<Test>()
   .matching { it.name == "testAndroidHostTest" }
@@ -120,6 +128,15 @@ tasks
     inputs.files(fileTree(cardDesignsOut) { include("manifest.json") }).optional()
     mustRunAfter("generateCardDesigns")
     maxHeapSize = "2g"
+    if (androidLibraryRequested) {
+      // The generator swaps its whole output directory in, so nothing runs beside it.
+      filter.includeTestsMatching("*.GenerateCardDesignLibrary")
+    } else {
+      filter.excludeTestsMatching("*.GenerateCardDesignLibrary")
+      // The parity checks are split into shard classes (CardDesignKeyParityShard) to run side by
+      // side, a JVM and a 2g heap each.
+      maxParallelForks = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+    }
   }
 
 tasks.register("generateCardDesignsAndroid") {

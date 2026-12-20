@@ -737,7 +737,9 @@ per request — but adds what a static host can't: verification, a template brow
     (the CI build and the Docker image), and the same capture `DesignGenerator` runs for a key the
     library lacks, so a key's bytes are the same whichever way the server came by them;
   - `:card-designs:generateCardDesignsAndroid`, a Robolectric test: captured with AndroidX, as the
-    app does, into `card-designs/build/card-designs-android/`, to check the JVM's against.
+    app does, into `card-designs/build/card-designs-android/`, to check the JVM's against. It runs
+    only when a build names this task or `checkCardDesignParity`: `:card-designs:test` leaves the
+    eight-minute capture out, since it asserts nothing by itself.
 
   The two libraries' bytes differ (the two creation libraries number and order a document's parts
   differently). `:card-designs:checkCardDesignParity` draws every key's template from both with the
