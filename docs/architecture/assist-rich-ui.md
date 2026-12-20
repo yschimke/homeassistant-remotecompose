@@ -1,0 +1,196 @@
+# Rich UI in Home Assistant chat: Livery template cards over A2UI
+
+> Status: **proposal**. Nothing here is built. The Home Assistant transport facts come from core
+> `dev` (December 2026): `conversation/chat_log.py`, `assist_pipeline/default_pipeline.py`,
+> `agent_pipeline.py` and `helpers/intent.py`. The Livery parts are in
+> [yschimke/livery](https://github.com/yschimke/livery): `docs/A2UI.md` is built, and
+> `docs/REFERENCE_LISTS.md` is a proposal. The card contracts are this repo's
+> [livery-migration.md](livery-migration.md).
+
+## Goal
+
+One kind of chat card for two jobs:
+
+1. **Controlling the home.** Ask "is the heating on?" or "turn the kitchen down a bit", and the
+   reply shows the right card for that thing, with working controls. That includes things on no
+   dashboard. A thermostat with a brand design shows that design.
+2. **Editing with Terrazzo.** Ask "add a card for the hall thermostat" or "try a bolder design",
+   and the reply shows the draft's cards exactly as the dashboard will draw them. Design
+   alternatives appear side by side, a tap picks one, and **Apply** and **Discard** sit underneath.
+
+Both use Livery's A2UI model, in which an agent sends no layout bytes. A component is
+**one template card**: the cacheable URL of its Remote Compose document, plus its data bindings.
+A reply holds one card, or a few.
+
+## The component: a Livery card, by contract
+
+Each card type is already a Livery contract in the migration plan, `ha-card/<type>@1`. Livery's
+A2UI projection (`LiveryA2ui.component`) makes one A2UI component of each, so `ha-card/thermostat@1`
+becomes `HaCardThermostat`, and `ha-card/tile@1` becomes `HaCardTile`. The client advertises A2UI's
+basic catalog plus the `ha-card/*` components it has templates for, as catalog
+`https://ha.coo.ee/a2ui/catalog/ha-cards-v1`.
+
+```json
+{ "id": "hall", "component": "HaCardThermostat",
+  "template": { "sha256": "61dbfb57…ade4" },
+  "slots": ["climate.hall"],
+  "card.name": "Hall",
+  "ha": { "card": { "type": "thermostat", "entity": "climate.hall" } } }
+```
+
+| Part | What it is | Who decides |
+| --- | --- | --- |
+| `template` | `{sha256, url?}`: one exact document, content addressed, at `blobs/<sha>.rc` | Terrazzo, server side (below) |
+| `slots` | the card's entities, as **references** (`ha/entity@1` ids) | Terrazzo, from the request |
+| card inputs (`card.name`, `card.min`, …) | the card-scoped values, as literals or A2UI data-model paths | Terrazzo, or the agent |
+| `actions` | per contract action (`s0.tap`, `s0.hold`, …): wired to an A2UI event, or left out | the agent, per use (below) |
+| `ha.card` | the Lovelace card config the slots and inputs came from | Terrazzo. It is an extension property, see [Asks of Livery](#asks-of-livery) |
+
+### The document: cacheable and trusted
+
+- **Chosen on the server.** Terrazzo makes the same choice the dashboards make: per-person
+  `design_selections` over device tags (model, then brand, then integration, then generic,
+  `resolveFirst`) over the card style. It runs the same server-side selection as
+  `POST /api/cards/resolve` (`SlotPlanner` over a server-side `TemplateRepository`). The client
+  sends its chat width class in the turn, so the server picks the template for that size. This is
+  how a branded thermostat arrives as its brand design.
+- **Cacheable for good.** A sha256 names immutable bytes, so a template played once, or installed
+  with the library (`install = Always`), plays from disk at once the next time. The second
+  thermostat reply costs no network at all.
+- **Trusted the Livery way.** The hash must be listed in a manifest the app trusts: the library's
+  signed manifest, or the person's own catalog of UI Builder designs, signed by the add-on's key and
+  limited to the `ha-card/` prefix. A URL or a hash is not trust in itself.
+- **Where it is fetched from.** Usually `url` is left out, and the client fetches from its
+  catalogs' `blobBase`, which on a home install is the Home Assistant proxy
+  (`/api/terrazzo/designs/livery/v1/…`). Livery requires an HTTPS `url`, so naming one only works
+  for the public library on `ha.coo.ee`, and a local Home Assistant on plain HTTP still works.
+- **Never waits.** An exact hash that isn't on the device yet draws the app's fallback for the
+  contract at once, held at the card's height. The document plays when it arrives (Livery §5.3).
+  The client prefetches as soon as the tool result streams in, before the model has finished its
+  sentence.
+
+### The bindings: entities by reference, values from the client
+
+- `slots` holds entity ids, not values. The client's Home Assistant store (one per server, fed by
+  `state_changed`) fills `slots.0.*` and keeps the card live. The agent never streams state, and
+  the first frame shows current data.
+- A published template can't name a real entity. Only the host decides what a slot points at, so a
+  card in a chat can read only the entities the reply named, as the person who is signed in.
+- Card inputs can be literals, or A2UI data-model paths when the agent wants to change them in place
+  (an edit preview's name, below). Livery pushes those as named values into the playing document,
+  so a change animates and never reloads.
+- Until Livery has reference lists (protocol level 9), the Home Assistant adapter fills
+  `slots.N.*` itself through today's `slotBindings`. The A2UI message keeps the same shape either
+  way.
+
+### The actions: devices by default, the agent when it asks
+
+Livery's rule decides each tap:
+
+| `actions.<name>` | Result | Used by |
+| --- | --- | --- |
+| left out | The app's `ActionRouter` gets kind `app:ha-action`. The Home Assistant handler resolves the card's own Lovelace action from `ha.card` (toggle, more-info, a setpoint) and runs it as the signed-in person, under the usual rules (locks and alarms as on dashboards) | **Controlling the home** |
+| `{"event": {"name", "context"}}` | an A2UI event to the agent, with the action's declared arguments | **Editing**: a tap selects a card or a design and switches nothing |
+
+## Use 1: controlling the home
+
+A deterministic tool in the "Terrazzo dashboards" LLM API builds the cards, because small local
+models (Ollama) can't be relied on to write A2UI:
+
+```
+show_controls(entity_ids? | area? | query?)
+  → { "shown": [{"entity_id": "climate.hall", "name": "Hall", "state": "heat, 20.5°"}],
+      "a2ui": {"version": "v0.9", "messages": [createSurface, updateComponents([HaCardThermostat …])]} }
+```
+
+- The model reads `shown` and answers in words. `a2ui` is small, because it holds references.
+- The tool builds the card config the way room cards are built (`RoomContent.entityCard`), then the
+  contract, slots, inputs and template as above. No action is wired, so a tap controls the device.
+- **Result cards** need no tool at all. When an Assist tool acts (`HassTurnOff`,
+  `HassClimateSetTemperature`), its result lists the changed entities in `data.success`, and the
+  client shows their cards the same way. That also works with the default, non-AI agent, through
+  `intent-end`.
+
+## Use 2: editing with Terrazzo
+
+The edit tools (`submit_draft`, a new `preview_cards`, `publish_design`) return the same component
+for the cards a draft adds or changes:
+
+- **Exactly as the dashboard will draw it.** It is the same `template` sha256 the dashboard would
+  pick for that card, with its slots bound to the real entities, so the preview is live.
+- **Alternatives** are several components with the same slots and different `template`s, for
+  example "your current design / the brand's / a bold one", from `find_designs`. Each design's
+  `s0.tap` is wired to the event `choose_design {design}`, so a tap picks one and switches nothing.
+- **Small tweaks don't need a new document.** "Call it Hallway" binds `card.name` to
+  `/draft/hall/name`, and the agent answers with `updateDataModel`, so the same document redraws.
+  A new design is a new sha256.
+- **A design the person just made**: `publish_design` adds it to their personal catalog and returns
+  its sha256, so the chat shows it at once.
+- **Apply and Discard** are basic-catalog `Button`s whose events go to Terrazzo's edit session. The
+  rule is unchanged: only the person, from their own signed-in client, applies a draft (an
+  administrator, as now). The agent never does.
+- A dashboard's in-place draft bar and the chat show the same documents, so the two can't
+  disagree.
+
+## Delivery, per client
+
+| Client | Gets the UI from | Draws it with | Work |
+| --- | --- | --- | --- |
+| Terrazzo apps (Android, web, desktop) | the `terrazzo/assist` reply's new `ui` field, collected by `ChatTurn.called` (capability `agent` 4) | `livery-a2ui-compose` (`androidx.a2ui` on Android, the CMP port on desktop and Wasm), and `HaCard*` over `LiveryTemplate` with the Home Assistant value source and action handler | ours |
+| Home Assistant frontend | `intent-progress` → `chat_log_delta` (`role: tool_result`), which core already streams | Lovelace's `hui-card` from `ha.card`, without Remote Compose. Livery's web A2UI (`@yschimke/livery-a2ui`, Lit) could later play the exact template | upstream |
+| Official Android app | the same pipeline events | it has no Remote Compose player, so the cheapest first step is native entity controls from `ha.card` or `slots` | upstream |
+| Voice satellites | nothing to show | none | none |
+
+`ha.card` is therefore also the fallback for any client that can't play the template.
+
+## Does Home Assistant core need to change?
+
+**Not for a working version.** Core already streams every tool result to Assist clients
+(`ChatLog` sends each entry to the run's `delta_listener`, and both pipelines forward it as
+`chat_log_delta`), and `IntentResponse` already carries `data.success` targets. What it lacks is a
+documented, typed place for UI in a reply. The legacy `IntentResponse.card` holds only a title and
+some text, and nothing renders it. There's also no way to tell a tool what the client can draw.
+
+What to ask for, once Terrazzo's own chat shows it working, with screenshots:
+
+1. **An architecture discussion** (`home-assistant/architecture`): rich content in conversation
+   replies, as a typed part next to speech. That could be `AssistantContent.attachments`, mirroring
+   `UserContent.attachments`, or a list of Lovelace card configs. It would be streamed, kept in
+   the chat log and returned in `intent-end`. Lovelace card configs are the minimum, because the
+   frontend renders them today. A2UI is the envelope for anything bigger.
+2. **Client capabilities** on `assist_pipeline/run` and `conversation/process` (for example
+   `{"ui": ["lovelace-card", "a2ui/v0.9"]}`), passed through `ConversationInput` to `LLMContext`.
+   Until then the tool always includes `a2ui`, which is cheap, and Terrazzo's own command says so
+   in its prompt.
+3. **A frontend feature request**: show cards for a reply's `success` targets in the Assist dialog.
+   It needs no protocol change.
+4. **An Android app feature request**: the same in its Assist screen.
+
+## Asks of Livery
+
+| Ask | Why | Status there |
+| --- | --- | --- |
+| Reference lists and host vocabularies (level 9) in the A2UI projection: `slots` as an array of ids whose fields the host fills | Entity references are the binding | proposal (`REFERENCE_LISTS.md`), already motivated by this repo |
+| App extension properties on a generated component (`ha`), declared by the app, kept by `LiveryA2uiMessages.validate`, ignored by other hosts | `ha.card` holds the Lovelace actions, and is the fallback for clients without a player. The validator refuses unknown properties today | new |
+| A chat width class in the A2UI query, or `template` plus `design` together, so a server-chosen hash can be re-chosen at another size | A card dragged to a wider pane | open question |
+| Public `surfaceId`, `componentId` and surface theme on Compose's `A2uiComponentScope` | event ids and brand colour on Compose | noted in `A2UI.md` (upstream A2UI) |
+
+## Order of work
+
+1. Step 0 to 3 of [livery-migration.md](livery-migration.md#order): the `ha-card/<type>@1` contracts
+   and a signed catalog. Both uses need the contracts.
+2. `show_controls` and the `ui` field on `terrazzo/assist`, with tests next to
+   `assist_chat_test.py`. The app's `DashboardChat` draws `HaCard*`, with the interim slot adapter.
+3. Edit previews: `preview_cards`, `submit_draft`'s cards, design alternatives, and Apply and
+   Discard.
+4. A chat that isn't tied to a dashboard, from the app's home screen.
+5. A frontend prototype from `chat_log_delta` with `hui-card`, then the discussion and requests.
+
+## Open questions
+
+- **Context size.** Tool results go back to the model. Keep `a2ui` to references, or have the
+  client fetch the surface by id and leave just `shown` in the tool result.
+- **Persistence.** Should cards still be live when an old chat is reopened? The chat log keeps tool
+  results only while a conversation is warm, so Terrazzo would keep surfaces itself (on the edit
+  session, for edits).
+- **Shared screens.** A wall's chat shows cards as the wall's user, the same rule as `wall.py`.
