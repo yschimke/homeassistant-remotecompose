@@ -1,10 +1,10 @@
 name: Card designs
 
 # `:card-designs`' tests, apart from CI's Unit tests so a slow or failing run is named for what it
-# is. Eleven tests in one Robolectric JVM, and they are the slowest in the repository:
-# `GenerateCardDesignLibrary` captures the whole card design library on Android (~8 min), and the
-# parity tests draw every design for every key and theme against the converters (~6 min). See
-# card-designs/build.gradle.kts for what each produces.
+# is. The slowest are the parity checks, which capture every design for every key and theme beside
+# its converter; they are split into shard classes that run in parallel test JVMs
+# (card-designs/build.gradle.kts). The Android library generator (`generateCardDesignsAndroid`)
+# is not part of `test`.
 
 on:
   push:
