@@ -113,6 +113,23 @@ as planned in [dashboard-chat.md](dashboard-chat.md#why-not-home-assistants-own-
 A push notification when a session gets a draft the person hasn't seen, opening straight to the
 draft card. Useful when an outside agent is working while the phone is in a pocket.
 
+## Libraries
+
+No single library gives a rich chat across all four hosts (Android, web, Wasm, desktop), so the
+chat chrome (thread, composer, sheet, draft card) stays ours, in `app-ui`, on the component
+system. Pieces worth taking:
+
+| Need | Candidate | Notes |
+| --- | --- | --- |
+| Markdown in replies | `com.mikepenz:multiplatform-markdown-renderer` (m3) | Compose Multiplatform; built on `org.jetbrains:markdown`, which `rc-components` already uses |
+| Streaming markdown (once replies stream) | [KMP Markdown](https://github.com/zly2006/Markdown), [llm-typewriter](https://klibs.io/project/NadeemIqbal/llm-typewriter) | Incremental rendering of a token flow; unvetted |
+| Agent-sent UI | [AndroidX A2UI Compose](https://developer.android.com/develop/ui/compose/agentic) | Official, but alpha, A2UI 0.9.1 (not 1.0), Android only, needs a very new compileSdk and Compose alpha |
+| Agent-sent UI, multiplatform | the A2UI model in `ha-client` plus our own renderer; community ports ([a2ui-kmp](https://github.com/BinaryTape/a2ui-kmp/wiki), `dev.mikepenz.a2cui:a2cui-compose`) | Our own renderer can map A2UI components onto the card component system |
+
+Not adopted: Stream's AI components (Android only, tied to Stream's chat service), AG-UI clients
+such as `agui-compose` (a different protocol), and `compose-agent-render` (Koog-based; worth
+reading for tool-call and reasoning-trace layouts).
+
 ## Constraints that hold throughout
 
 - **First frame shows current data** ([live-card-updates.md](live-card-updates.md)): the draft
@@ -137,7 +154,9 @@ draft card. Useful when an outside agent is working while the phone is in a pock
    draft by id. No actions that call services, no URLs opened without a tap and a visible host,
    no inputs that look like a password field.
 4. **Rendering.** Android (Compose), and the shared `app-ui` hosts (web, Wasm, desktop). Is the
-   A2UI component set mapped to our component system, or rendered generically?
+   A2UI component set mapped to our component system, or rendered generically? The AndroidX
+   renderer would cover Android only (see [Libraries](#libraries)); one multiplatform renderer
+   on the `ha-client` model would cover every host.
 5. **Fallback.** Home Assistant agents (OpenAI, Gemini, Ollama, …) won't emit A2UI natively.
    Does Terrazzo generate the UI from tool results (e.g. suggested replies from a tool), or is
    A2UI only for agents that speak it?
