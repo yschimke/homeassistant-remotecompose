@@ -132,6 +132,36 @@ while it still holds the applied draft.
 
 ## Edit sessions
 
+### The sessions list
+
+The apps' **Agent sessions** list (`AgentEditScreen`'s `SessionList`) shows the open sessions
+first and folds the finished ones (applied or discarded) away behind **Show finished**. Each row
+says where the session is, what it changes, how old it is and what it waits for:
+
+- **Where**: `terrazzo/edit/list` adds `where` to each session (edit capability 2,
+  `edit_sessions.overview`): `whole`, the `view`'s title when the dashboard has more than one,
+  and `sections`, the section's name (its scope label, else its heading card, else its title, else
+  "Section N"), or for a whole-dashboard session the sections its latest draft changed (`changed`
+  of them in all).
+- **What**: the latest draft's `summary`, else the person's last note, else the request when it
+  wasn't the app's standard opening.
+- **How old**: the newest draft, note, message or apply, else `created_at`.
+- **State**: "Waiting for the agent" (no draft yet, or the person commented since the last one),
+  "Ready for you to review", "Applied", "Discarded".
+- **Preview**: the list's `preview` carries the latest draft's changed section (or, for a view
+  without sections, the view's cards) with up to eight of its cards; the row draws four of them at
+  a third of their size with the home's own cards. Only the changed part travels, so the list
+  still leaves out every config.
+
+Each row's menu ends the session: **Discard** an open one (`terrazzo/edit/discard`), **Remove from
+list** a finished one (`terrazzo/edit/close`); **Clear finished** closes every finished one.
+Closing only marks it `closed` and drops it from `include_closed` lists: an applied draft stays
+applied and can still be undone, which reopens the session and lists it again. An open session
+can't be closed: it is discarded, so an agent waiting on it hears it ended. Anyone who can see the
+session may close it, as with discard. Older apps ignore the new fields; an older integration
+answers `terrazzo/edit/close` with `unknown_command`, which the app shows as "Update the Terrazzo
+integration".
+
 ### Cloud agent from the Wasm host
 
 > **Removed from the apps.** Dashboards are edited only with Home Assistant's own agent now; the

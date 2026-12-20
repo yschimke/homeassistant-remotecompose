@@ -52,7 +52,58 @@ data class AgentEditSession(
    * of reach), until its next turn; null when it answered or isn't on.
    */
   @SerialName("assistant_error") val assistantError: String? = null,
+  /** When the session was started, in Home Assistant's epoch seconds; 0 from an old integration. */
+  @SerialName("created_at") val createdAt: Double = 0.0,
+  /**
+   * Where the session is about, named as a person names it: in the list only (`terrazzo/edit/list`,
+   * edit capability 2), null otherwise.
+   */
+  val where: Where? = null,
+  /**
+   * The latest draft's changed section (or view) as cards, to draw small in the list: in the list
+   * only, null before there's a draft or from an older integration.
+   */
+  val preview: Preview? = null,
 ) {
+  /**
+   * When anything last happened in the session, in Home Assistant's epoch seconds: its newest
+   * draft, note, message or step, else when it was started; 0 when unknown.
+   */
+  val lastActivityAt: Double
+    get() =
+      maxOf(
+        createdAt,
+        drafts.maxOfOrNull { it.at } ?: 0.0,
+        notes.maxOfOrNull { it.at } ?: 0.0,
+        messages.maxOfOrNull { it.at } ?: 0.0,
+        applied?.at ?: 0.0,
+      )
+
+  /**
+   * Where in the dashboard a session is: [whole] for a whole-dashboard session, else one section.
+   * [sections] names the section (a section session) or those a whole-dashboard draft changed
+   * ([changed] of them in all), by heading; [view] names their view when the dashboard has several.
+   */
+  @Serializable
+  data class Where(
+    val whole: Boolean = true,
+    val view: String? = null,
+    val sections: List<String> = emptyList(),
+    val changed: Int? = null,
+  )
+
+  /**
+   * Part of the latest draft: section [section] of view [view] (or the view's own cards, when
+   * [section] is null), with up to eight of its [cards].
+   */
+  @Serializable
+  data class Preview(
+    val view: Int = 0,
+    val section: Int? = null,
+    val title: String? = null,
+    val cards: List<JsonObject> = emptyList(),
+  )
+
   /** Seconds since the agent was last active, by Home Assistant's clock; null before it joined. */
   val agentIdleSeconds: Double?
     get() = agent?.let { if (serverTime > 0) (serverTime - it.seenAt).coerceAtLeast(0.0) else null }
@@ -302,6 +353,18 @@ interface AgentEdits {
   suspend fun apply(sessionId: String, draftId: String): AgentEditSession
 
   suspend fun undo(sessionId: String): AgentEditSession
+
+  /**
+   * Take a finished (applied or discarded) session off [recent]'s list. An applied draft stays
+   * applied and can still be undone; an open session is ended with [discard] instead. An
+   * integration older than edit capability 2 refuses with `unknown_command`.
+   */
+  suspend fun close(sessionId: String): AgentEditSession =
+    throw ee.schimke.ha.client.HaCommandException(
+      "terrazzo/edit/close",
+      "unknown_command",
+      "This Home Assistant can't close sessions.",
+    )
 
   /**
    * Share [draftId] as this app drew it ([png]), so the agent sees exactly what the person sees.

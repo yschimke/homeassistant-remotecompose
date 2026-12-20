@@ -502,11 +502,13 @@ class EditSessions:
 
     def for_dashboard(self, url_path, now, include_closed=False):
         """The open sessions on [url_path], newest first; with [include_closed] also the applied and
-        discarded ones still kept (a day after their last change): the recent ones."""
+        discarded ones still kept (a day after their last change) that nobody has closed: the
+        recent ones."""
         self.prune(now)
         return sorted(
             (s for s in self._sessions.values()
-             if s["url_path"] == url_path and (include_closed or s["status"] == OPEN)),
+             if s["url_path"] == url_path
+             and (s["status"] == OPEN or (include_closed and not s.get("closed")))),
             key=lambda s: s["updated_at"],
             reverse=True,
         )
@@ -627,6 +629,16 @@ class EditSessions:
         session["status"] = DISCARDED
         session["discarded"] = {"by": user_id, "at": now}
         self._touch(session, now)
+        return session
+
+    def close(self, session_id, user_id, now):
+        """Take a finished (applied or discarded) session off the list of recent ones. Its status
+        stays as it is, so an applied draft can still be undone; undoing reopens it, and so lists
+        it again. An open session is ended with [discard] instead."""
+        session = self.get(session_id, now)
+        if session["status"] == OPEN:
+            raise SessionError(f"Edit session {session_id} is still open; discard it to end it")
+        session["closed"] = {"by": user_id, "at": now}
         return session
 
     def link_cloud(self, session_id, server, owner, user_id, now):
@@ -810,6 +822,7 @@ class EditSessions:
         session = self.get(session_id, now)
         session["status"] = OPEN
         session["applied"] = None
+        session.pop("closed", None)
         self._touch(session, now)
         return session
 
@@ -843,6 +856,119 @@ def summary(session, with_configs=False):
     if with_configs:
         result["baseline"] = session["baseline"]
     return result
+
+
+MAX_PREVIEW_CARDS = 8
+MAX_WHERE_SECTIONS = 3
+
+
+def _views(config):
+    views = config.get("views") if isinstance(config, dict) else None
+    return [v if isinstance(v, dict) else {} for v in views] if isinstance(views, list) else []
+
+
+def _sections(view):
+    sections = view.get("sections")
+    return [s if isinstance(s, dict) else {} for s in sections] if isinstance(sections, list) else []
+
+
+def section_label(section, index):
+    """How a person names a section: its heading card's text, else its title, else its position."""
+    cards = section.get("cards") if isinstance(section, dict) else None
+    for card in cards if isinstance(cards, list) else []:
+        if isinstance(card, dict) and card.get("type") == "heading":
+            heading = card.get("heading")
+            if isinstance(heading, str) and heading.strip():
+                return heading.strip()[:MAX_SCOPE_LABEL]
+    title = section.get("title") if isinstance(section, dict) else None
+    if isinstance(title, str) and title.strip():
+        return title.strip()[:MAX_SCOPE_LABEL]
+    return f"Section {index + 1}"
+
+
+def _view_label(views, index):
+    """A view's name, for a dashboard with more than one view only: with one, it says nothing."""
+    if len(views) < 2 or not 0 <= index < len(views):
+        return None
+    title = views[index].get("title")
+    return title.strip()[:MAX_SCOPE_LABEL] if isinstance(title, str) and title.strip() else f"View {index + 1}"
+
+
+def changed_sections(baseline, config):
+    """The (view, section) positions whose config differs between [baseline] and [config], in
+    order: what a whole-dashboard draft changed. A section added counts; one removed doesn't, as
+    there's nothing left of it to show."""
+    before = _views(baseline)
+    changed = []
+    for v, view in enumerate(_views(config)):
+        old = _sections(before[v]) if v < len(before) else []
+        for s, section in enumerate(_sections(view)):
+            if s >= len(old) or old[s] != section:
+                changed.append((v, s))
+    return changed
+
+
+def _changed_view_cards(baseline, config):
+    """For views without sections (masonry): the first view whose cards changed, and its cards."""
+    before = _views(baseline)
+    for v, view in enumerate(_views(config)):
+        cards = view.get("cards")
+        if not isinstance(cards, list) or not cards:
+            continue
+        old = before[v].get("cards") if v < len(before) else None
+        if old != cards:
+            return v, cards
+    return None
+
+
+def overview(session):
+    """What the apps' list of sessions shows of one, so sessions can be told apart without each
+    one's configs: [where] it is about (its view and section by name, or the sections a
+    whole-dashboard draft changed) and a [preview] of the latest draft's changed part (up to
+    [MAX_PREVIEW_CARDS] of its cards), or None before there is a draft."""
+    scope = session.get("scope") or {}
+    baseline = session.get("baseline")
+    draft = session["drafts"][-1]["config"] if session.get("drafts") else None
+    shown = draft if draft is not None else baseline
+    views = _views(shown)
+    if scope.get("kind") == SECTION:
+        places = [(scope["view"], scope["section"])]
+    elif draft is not None:
+        places = changed_sections(baseline, draft)
+    else:
+        places = []
+
+    def section_at(v, s):
+        sections = _sections(views[v]) if 0 <= v < len(views) else []
+        return sections[s] if 0 <= s < len(sections) else None
+
+    named = [(v, s, section_at(v, s)) for v, s in places]
+    where = {
+        "whole": scope.get("kind") != SECTION,
+        "view": _view_label(views, places[0][0]) if places else None,
+        "sections": [
+            (scope.get("label") if scope.get("kind") == SECTION and scope.get("label") else None)
+            or section_label(section or {}, s)
+            for v, s, section in named[:MAX_WHERE_SECTIONS]
+        ],
+        "changed": len(places) if scope.get("kind") != SECTION else None,
+    }
+    preview = None
+    if draft is not None:
+        first = next(((v, s, section) for v, s, section in named if section), None)
+        if first is not None:
+            v, s, section = first
+            cards = section.get("cards") if isinstance(section.get("cards"), list) else []
+            preview = {"view": v, "section": s, "title": section_label(section, s),
+                       "cards": copy.deepcopy(cards[:MAX_PREVIEW_CARDS])}
+        elif scope.get("kind") != SECTION:
+            masonry = _changed_view_cards(baseline, draft)
+            if masonry is not None:
+                v, cards = masonry
+                preview = {"view": v, "section": None, "title": _view_label(views, v),
+                           "cards": copy.deepcopy(cards[:MAX_PREVIEW_CARDS])}
+                where["view"] = _view_label(views, v)
+    return {"where": where, "preview": preview, "closed": bool(session.get("closed"))}
 
 
 def waiting_notes(session):

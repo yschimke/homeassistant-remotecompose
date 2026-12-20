@@ -205,6 +205,15 @@ test('Edit sessions: agents draft, administrators apply', {timeout:180_000}, asy
       'relaying a draft does not apply it');
     const discarded = await owner.ws({type:'terrazzo/edit/discard', session_id:own.structuredContent.session_id});
     assert.equal(discarded.session.status, 'discarded');
+    // The list tells sessions apart without their configs, and a finished one can be closed off it.
+    const recent = await owner.ws({type:'terrazzo/edit/list', url_path:'edit-fixture', include_closed:true});
+    const listedDiscarded = recent.sessions.find(s => s.session_id === own.structuredContent.session_id);
+    assert.equal(listedDiscarded.where.whole, true);
+    assert.ok(listedDiscarded.preview, 'the latest draft is previewed');
+    await owner.ws({type:'terrazzo/edit/close', session_id:own.structuredContent.session_id});
+    const afterClose = await owner.ws({type:'terrazzo/edit/list', url_path:'edit-fixture', include_closed:true});
+    assert.ok(!afterClose.sessions.some(s => s.session_id === own.structuredContent.session_id),
+      'a closed session leaves the recent list');
 
     await setMcpUser(api, headers, 'off');
   } finally { await browser.close(); await api.dispose(); }

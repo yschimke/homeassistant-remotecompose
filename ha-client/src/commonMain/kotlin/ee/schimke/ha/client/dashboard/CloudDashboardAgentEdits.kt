@@ -257,6 +257,8 @@ class CloudDashboardAgentEdits(
 
   override suspend fun undo(sessionId: String) = delegate.undo(sessionId)
 
+  override suspend fun close(sessionId: String) = delegate.close(sessionId)
+
   /**
    * The relay keeps the agent's view, labelled with the relay revision of the draft it shows: the
    * draft's `relay_id` (`cloud:<revision>`). A draft the relay didn't hand over (one an agent

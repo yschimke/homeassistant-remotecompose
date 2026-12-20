@@ -261,6 +261,77 @@ class ConversationTest(unittest.TestCase):
         self.assertEqual([s['id'] for s in sessions.for_dashboard('garden', 106, include_closed=True)],
                          [session['id']])
 
+    def test_closing_a_finished_session_takes_it_off_the_recent_list(self):
+        sessions = es.EditSessions()
+        applied = sessions.create('garden', 'Soil', BASELINE, 'person', 100)
+        sessions.submit(applied['id'], DRAFT, 'Soil section', exists, 'agent', 101)
+        sessions.applied(applied['id'], applied['drafts'][-1]['id'], 'admin', 102)
+        still_open = sessions.create('garden', 'Rain', BASELINE, 'person', 103)
+        with self.assertRaisesRegex(es.SessionError, 'discard it'):
+            sessions.close(still_open['id'], 'person', 104)
+        sessions.close(applied['id'], 'person', 105)
+        self.assertEqual([s['id'] for s in sessions.for_dashboard('garden', 106, include_closed=True)],
+                         [still_open['id']])
+        # Closing hides it only: the applied draft can still be undone, which lists it again.
+        self.assertEqual(sessions.check_undo(applied['id'], DRAFT, 107), BASELINE)
+        sessions.undone(applied['id'], 108)
+        self.assertNotIn('closed', applied)
+        self.assertEqual({s['id'] for s in sessions.for_dashboard('garden', 109, include_closed=True)},
+                         {applied['id'], still_open['id']})
+
+
+TWO_SECTIONS = {'title': 'Home', 'views': [
+    {'title': 'Ground floor', 'type': 'sections', 'sections': [
+        {'type': 'grid', 'cards': [{'type': 'heading', 'heading': 'Lights'},
+                                   {'type': 'tile', 'entity': 'light.kitchen'}]},
+        {'type': 'grid', 'cards': [{'type': 'tile', 'entity': 'sensor.rain'}]}]},
+    {'title': 'Garden', 'type': 'sections', 'sections': []}]}
+
+
+class OverviewTest(unittest.TestCase):
+    def test_a_section_session_names_its_section_and_view_and_previews_it(self):
+        sessions = es.EditSessions()
+        session = sessions.create('home', 'Rain', TWO_SECTIONS, 'person', 100,
+                                  {'kind': 'section', 'view': 0, 'section': 1})
+        self.assertEqual(es.overview(session), {
+            'where': {'whole': False, 'view': 'Ground floor', 'sections': ['Section 2'], 'changed': None},
+            'preview': None, 'closed': False})
+        draft = json.loads(json.dumps(TWO_SECTIONS))
+        draft['views'][0]['sections'][1]['cards'].append({'type': 'gauge', 'entity': 'sensor.soil'})
+        sessions.submit(session['id'], draft, 'Soil gauge', exists, 'agent', 101)
+        preview = es.overview(session)['preview']
+        self.assertEqual((preview['view'], preview['section'], preview['title']), (0, 1, 'Section 2'))
+        self.assertEqual([c['type'] for c in preview['cards']], ['tile', 'gauge'])
+
+    def test_a_scope_label_names_the_section_when_it_has_one(self):
+        session = es.EditSessions().create('home', '', TWO_SECTIONS, 'person', 100,
+                                           {'kind': 'section', 'view': 0, 'section': 0, 'label': 'Kitchen'})
+        self.assertEqual(es.overview(session)['where']['sections'], ['Kitchen'])
+
+    def test_a_whole_dashboard_draft_names_the_sections_it_changed_by_heading(self):
+        sessions = es.EditSessions()
+        session = sessions.create('home', 'Tidy', TWO_SECTIONS, 'person', 100)
+        self.assertEqual(es.overview(session)['where'],
+                         {'whole': True, 'view': None, 'sections': [], 'changed': 0})
+        draft = json.loads(json.dumps(TWO_SECTIONS))
+        draft['views'][0]['sections'][0]['cards'].append({'type': 'tile', 'entity': 'sensor.soil'})
+        sessions.submit(session['id'], draft, 'Soil tile', exists, 'agent', 101)
+        overview = es.overview(session)
+        self.assertEqual(overview['where'],
+                         {'whole': True, 'view': 'Ground floor', 'sections': ['Lights'], 'changed': 1})
+        self.assertEqual(overview['preview']['title'], 'Lights')
+        self.assertEqual(len(overview['preview']['cards']), 3)
+
+    def test_a_masonry_draft_previews_the_view_it_changed(self):
+        sessions = es.EditSessions()
+        baseline = {'views': [{'cards': [{'type': 'tile', 'entity': 'light.kitchen'}]}]}
+        session = sessions.create('home', '', baseline, 'person', 100)
+        draft = {'views': [{'cards': [{'type': 'tile', 'entity': 'sensor.rain'}] * 12}]}
+        sessions.submit(session['id'], draft, 'Rain', exists, 'agent', 101)
+        preview = es.overview(session)['preview']
+        self.assertIsNone(preview['section'])
+        self.assertEqual(len(preview['cards']), es.MAX_PREVIEW_CARDS)
+
 
 class CloudLinkTest(unittest.TestCase):
     def setUp(self):

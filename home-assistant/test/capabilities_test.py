@@ -25,7 +25,7 @@ class ReplyTest(unittest.TestCase):
         self.assertEqual(answer['min_client'], 1)
         self.assertEqual(answer['version'], '0.1.98')
         self.assertEqual(answer['capabilities'], {
-            'edit': 1, 'push': 1, 'design_selections': 1,
+            'edit': 2, 'push': 1, 'design_selections': 1,
             'design_server': {'available': False, 'version': None},
             'web_origin': 1, 'agent': 3, 'wall': 'v1',
         })

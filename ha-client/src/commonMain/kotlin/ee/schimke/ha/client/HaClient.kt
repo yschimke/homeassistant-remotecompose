@@ -890,6 +890,9 @@ class HaClient(
       override suspend fun discard(sessionId: String) =
         sessionOf(edit("terrazzo/edit/discard") { put("session_id", sessionId) })
 
+      override suspend fun close(sessionId: String) =
+        sessionOf(edit("terrazzo/edit/close") { put("session_id", sessionId) })
+
       override suspend fun apply(sessionId: String, draftId: String) =
         sessionOf(
           edit("terrazzo/edit/apply") {
