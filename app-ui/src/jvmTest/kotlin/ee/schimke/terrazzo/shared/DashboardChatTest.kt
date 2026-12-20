@@ -19,6 +19,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
@@ -359,4 +360,35 @@ class DashboardChatTest {
     state.showSession("s3")
     assertEquals("s3", state.sessionId)
   }
+
+  @Test
+  fun aReplyStillOnItsWayAfterNewChatIsDropped() =
+    kotlinx.coroutines.test.runTest {
+      val answer = kotlinx.coroutines.CompletableDeferred<DashboardChatReply>()
+      val asked = mutableListOf<List<Any?>>()
+      val drafts = mutableListOf<String>()
+      val state = DashboardChatState { text, _, _, conversationId, sessionId ->
+        asked += listOf(text, conversationId, sessionId)
+        if (asked.size == 1) answer.await()
+        else DashboardChatReply("New one.", conversationId = "c2", sessionId = "s2", drafted = true)
+      }
+      val old = launch { state.send("Old ask", ChatScreen(), onDraft = { drafts += it }) }
+      kotlinx.coroutines.yield()
+      assertTrue(state.busy)
+      state.startNew()
+      assertTrue(!state.busy, "the new chat can be used at once")
+      // The old session's reply lands after the new chat started: it changes nothing.
+      answer.complete(
+        DashboardChatReply("Old reply.", conversationId = "c1", sessionId = "s1", drafted = true),
+      )
+      old.join()
+      assertTrue(state.lines.isEmpty())
+      assertNull(state.conversationId)
+      assertNull(state.sessionId)
+      assertTrue(drafts.isEmpty())
+      state.send("New ask", ChatScreen(), onDraft = { drafts += it })
+      assertEquals(listOf<Any?>("New ask", null, null), asked[1])
+      assertEquals(listOf("s2"), drafts)
+      assertEquals("c2", state.conversationId)
+    }
 }

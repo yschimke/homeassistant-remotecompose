@@ -106,6 +106,9 @@ class DashboardChatState(
    */
   private var fresh = false
 
+  /** Which chat this is: [startNew] moves it on, so a send still in flight drops its reply. */
+  private var generation = 0
+
   /**
    * The session drawn in place on the dashboard: drafts go to it, unless the person started a new
    * chat ([startNew]) that hasn't a session of its own yet.
@@ -119,6 +122,8 @@ class DashboardChatState(
    * new one.
    */
   fun startNew() {
+    generation++
+    busy = false
     lines.clear()
     conversationId = null
     sessionId = null
@@ -132,10 +137,14 @@ class DashboardChatState(
   suspend fun send(text: String, screen: ChatScreen, onDraft: (String) -> Unit) {
     val said = text.trim()
     if (said.isEmpty() || busy) return
+    // A reply to a chat [startNew] has since replaced is dropped: it touches neither the new chat's
+    // lines nor its conversation and session.
+    val chat = generation
     lines += DashboardChatLine(fromPerson = true, text = said)
     busy = true
     try {
       val reply = ask(said, screen.viewTitle, screen.entityIds, conversationId, sessionId)
+      if (chat != generation) return
       conversationId = reply.conversationId ?: conversationId
       lines += DashboardChatLine(fromPerson = false, text = reply.speech, error = reply.error)
       reply.sessionId?.let {
@@ -146,6 +155,7 @@ class DashboardChatState(
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
+      if (chat != generation) return
       lines +=
         DashboardChatLine(
           fromPerson = false,
@@ -153,7 +163,7 @@ class DashboardChatState(
           error = true,
         )
     } finally {
-      busy = false
+      if (chat == generation) busy = false
     }
   }
 }
