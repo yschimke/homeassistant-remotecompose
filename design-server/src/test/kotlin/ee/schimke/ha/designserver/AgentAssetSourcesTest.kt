@@ -81,6 +81,19 @@ class AgentAssetSourcesTest {
   }
 
   @Test
+  fun anEncodedPathIsKeptAsGiven() {
+    val sources = AgentAssetSources()
+    assertEquals(
+      "https://preview.coo.ee/pictures/front%20door.png?v=1",
+      sources.allowedUri("https://preview.coo.ee/pictures/front%20door.png?v=1#top").toString(),
+    )
+    assertEquals(
+      "https://ui.coo.ee/a%2Fb.png",
+      sources.allowedUri("https://ui.coo.ee:443/a%2Fb.png").toString(),
+    )
+  }
+
+  @Test
   fun urlsAreFetchedOnlyFromTheAllowlistAndKeptOnlyWhenTheirDigestMatches(): Unit = runBlocking {
     val seen = mutableListOf<String>()
     val sources = AgentAssetSources(http = fetcher(seen))
@@ -227,6 +240,55 @@ class AgentAssetSourcesTest {
     assertTrue(sessions.revoke(first.owner))
     assertTrue(sessions.revoke(second.owner))
     assertNull(sessions.held(digest))
+  }
+
+  private fun withPictures(pictures: Map<String, String>) =
+    JsonObject(
+      original +
+        ("assets" to
+          buildJsonObject {
+            pictures.forEach { (key, digestHex) ->
+              putJsonObject(key) {
+                put("mediaType", "image/png")
+                put("contentDigest", "sha256:$digestHex")
+                putJsonObject("source") {
+                  put("type", "uploaded")
+                  put("storageKey", "sha256:$digestHex")
+                }
+              }
+            }
+          }),
+    )
+
+  @Test
+  fun theCheckReportsHeldPicturesThatWouldBreakTheSessionsLimits() {
+    val sessions = AgentDesignSessions()
+    fun picture(fill: Int) =
+      byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a) +
+        ByteArray(900 * 1024) { fill.toByte() }
+    // Three large pictures, each held by its own session.
+    val large =
+      (1..3).map { n ->
+        val bytes = picture(n)
+        assertTrue(sessions.putAsset(sessions.create("Holder $n", original).agent, "p", bytes))
+        Sha256.hex(bytes)
+      }
+    val draft = sessions.create("Draft", original)
+    fun problems(document: JsonObject): List<String> {
+      val context = assertNotNull(sessions.context(draft.agent))
+      return AgentDesignSessions.bindingProblems(document, context.assets, context.held)
+    }
+    val tooLarge = withPictures(large.withIndex().associate { (i, d) -> "big$i" to d })
+    assertTrue(problems(tooLarge).any { "too large" in it }, problems(tooLarge).toString())
+    assertFailsWith<IllegalArgumentException> { sessions.submit(draft.agent, 0, tooLarge) }
+    val tooMany = withPictures((0..8).associate { "small$it" to digest })
+    assertTrue(sessions.putAsset(sessions.create("Small", original).agent, "p", png))
+    assertTrue(problems(tooMany).any { "too many" in it }, problems(tooMany).toString())
+    assertFailsWith<IllegalArgumentException> { sessions.submit(draft.agent, 0, tooMany) }
+    // Within the limits, the check and the submit agree.
+    val fits = withPictures(mapOf("big" to large[0], "small" to digest))
+    assertEquals(emptyList(), problems(fits))
+    assertTrue(sessions.submit(draft.agent, 0, fits))
   }
 
   // ---- The relay's put_card_asset ----

@@ -5,6 +5,7 @@ import ee.schimke.ha.design.DesignKey
 import ee.schimke.ha.design.Sha256
 import java.util.Base64
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -264,22 +265,52 @@ class AgentDesignSessions(private val clock: () -> Long = System::currentTimeMil
       document: JsonObject,
       assets: Map<String, ByteArray>,
       held: (String) -> ByteArray? = { null },
-    ): List<String> =
-      (document["assets"] as? JsonObject).orEmpty().mapNotNull { (key, definition) ->
-        val binding = definition as? JsonObject
-        val mediaType = (binding?.get("mediaType") as? JsonPrimitive)?.contentOrNull
-        val digest = (binding?.get("contentDigest") as? JsonPrimitive)?.contentOrNull
-        val bytes =
-          assets[key]
-            ?: AgentAssetSources.digestHex(digest)?.let(held)
-            ?: return@mapNotNull "asset `$key` isn't attached and this server holds no picture " +
-              "with its contentDigest: call put_card_asset first (with imageBase64, or with its " +
-              "contentDigest and designId or url)"
-        if (mediaType == imageType(bytes) && digest == "sha256:${Sha256.hex(bytes)}") null
-        else
-          "asset `$key` doesn't match its binding: use the mediaType and contentDigest " +
-            "put_card_asset returned for it"
+    ): List<String> {
+      val bindings = (document["assets"] as? JsonObject).orEmpty()
+      val problems = matchProblems(bindings, assets, held)
+      if (problems.isNotEmpty()) return problems
+      // The pictures submit would adopt by digest must fit the session's limits with the ones
+      // already attached, as put_card_asset's do.
+      val adopted = bindings.mapNotNull { (key, definition) ->
+        if (key in assets) return@mapNotNull null
+        val digest =
+          ((definition as? JsonObject)?.get("contentDigest") as? JsonPrimitive)?.contentOrNull
+        AgentAssetSources.digestHex(digest)?.let(held)?.let { key to it }
       }
+      return buildList {
+        adopted
+          .filterNot { (key, _) -> ASSET_KEY.matches(key) }
+          .forEach { (key, _) -> add("asset `$key` isn't a valid key: letters, digits, _ and -") }
+        if (assets.size + adopted.size > MAX_ASSETS)
+          add("too many pictures: a session holds at most $MAX_ASSETS")
+        if (
+          assets.values.sumOf { it.size } + adopted.sumOf { it.second.size } > MAX_ASSET_TOTAL_BYTES
+        )
+          add("the pictures are too large together: a session holds at most 2 MiB")
+      }
+    }
+
+    private val ASSET_KEY = Regex("[A-Za-z0-9_-]{1,80}")
+
+    private fun matchProblems(
+      bindings: Map<String, JsonElement>,
+      assets: Map<String, ByteArray>,
+      held: (String) -> ByteArray?,
+    ): List<String> = bindings.mapNotNull { (key, definition) ->
+      val binding = definition as? JsonObject
+      val mediaType = (binding?.get("mediaType") as? JsonPrimitive)?.contentOrNull
+      val digest = (binding?.get("contentDigest") as? JsonPrimitive)?.contentOrNull
+      val bytes =
+        assets[key]
+          ?: AgentAssetSources.digestHex(digest)?.let(held)
+          ?: return@mapNotNull "asset `$key` isn't attached and this server holds no picture " +
+            "with its contentDigest: call put_card_asset first (with imageBase64, or with its " +
+            "contentDigest and designId or url)"
+      if (mediaType == imageType(bytes) && digest == "sha256:${Sha256.hex(bytes)}") null
+      else
+        "asset `$key` doesn't match its binding: use the mediaType and contentDigest " +
+          "put_card_asset returned for it"
+    }
 
     internal fun imageType(bytes: ByteArray): String? {
       fun prefix(vararg expected: Int) =
@@ -317,19 +348,8 @@ class AgentDesignSessions(private val clock: () -> Long = System::currentTimeMil
         val bytes = AgentAssetSources.digestHex(digest)?.let(heldHere) ?: return@mapNotNull null
         key to bytes
       }
-    if (adopted.isNotEmpty()) {
-      adopted.forEach { (key, _) ->
-        require(Regex("[A-Za-z0-9_-]{1,80}").matches(key)) { "Invalid asset key `$key`" }
-      }
-      require(entry.assets.size + adopted.size <= MAX_ASSETS) { "Too many images" }
-      require(
-        entry.assets.values.sumOf { it.bytes.size } + adopted.sumOf { it.second.size } <=
-          MAX_ASSET_TOTAL_BYTES,
-      ) {
-        "Images are too large"
-      }
-      adopted.forEach { (key, bytes) -> entry.assets[key] = Asset(imageType(bytes)!!, bytes) }
-    }
+    // bindingProblems has already checked their keys and the session's limits.
+    adopted.forEach { (key, bytes) -> entry.assets[key] = Asset(imageType(bytes)!!, bytes) }
     entry.document = document
     entry.revision++
     onChange(entry.owner)

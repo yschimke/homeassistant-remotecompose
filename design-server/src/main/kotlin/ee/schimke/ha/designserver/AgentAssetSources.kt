@@ -120,10 +120,13 @@ class AgentAssetSources(
     if (uri.port != -1 && uri.port != 443) return null
     val host = uri.host?.lowercase() ?: return null
     if (host !in hosts) return null
-    return URI("https", null, host, -1, uri.rawPath?.ifEmpty { "/" } ?: "/", null, null).let {
-      // Keep the query as given (UI Builder links carry none, but a share link may).
-      if (uri.rawQuery == null) it else URI(it.toString() + "?" + uri.rawQuery)
+    // Rebuilt from the raw (still percent-encoded) parts, so `%20` stays `%20`; the fragment and
+    // any user info or port are dropped.
+    val path = uri.rawPath?.ifEmpty { "/" } ?: "/"
+    return runCatching {
+      URI("https://$host$path" + (uri.rawQuery?.let { "?$it" } ?: ""))
     }
+      .getOrNull()
   }
 
   companion object {
