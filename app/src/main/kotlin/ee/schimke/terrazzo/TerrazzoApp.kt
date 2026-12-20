@@ -726,14 +726,21 @@ private fun DashboardsRoot(
       }
       .collectLatest { (status, token, server) ->
         // A blank server turns card designs off: nothing to link for.
-        if (status != SessionConnectionStatus.Connected || token.isBlank() || server.isBlank())
-          return@collectLatest
+        if (status != SessionConnectionStatus.Connected || server.isBlank()) return@collectLatest
+        val terrazzo = session.terrazzo ?: return@collectLatest
         try {
-          session.terrazzo?.linkDesignAccount(token, server)
+          if (token.isNotBlank()) terrazzo.linkDesignAccount(token, server)
+          // Whether this Home Assistant now holds a working link: a phone signed out of card
+          // designs then reads that account's private designs through it (CardDesignChoice.
+          // homeAccount). The design choice follows the preference, and a change syncs.
+          val found = if (terrazzo.designAccountLinked()) session.baseUrl else ""
+          if (graph.preferencesStore.accountDesignHome.first() != found) {
+            graph.preferencesStore.setAccountDesignHome(found)
+          }
         } catch (e: CancellationException) {
           throw e
         } catch (_: Exception) {
-          // Asked again on the next connect.
+          // Asked again on the next connect; the preference stays as it was.
         }
       }
   }

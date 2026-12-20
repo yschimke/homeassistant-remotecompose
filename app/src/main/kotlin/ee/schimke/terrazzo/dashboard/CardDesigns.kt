@@ -11,10 +11,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ee.schimke.ha.client.DESIGN_ACCOUNT_PATH
 import ee.schimke.ha.client.design.DesignsById
 import ee.schimke.ha.client.design.ResolvedDesigns
 import ee.schimke.ha.client.design.UsageSource
 import ee.schimke.ha.client.design.privateDesignServerUrl
+import ee.schimke.ha.client.isDesignAccountServer
 import ee.schimke.ha.design.CardDesignOverride
 import ee.schimke.ha.design.CardDesignOverrides
 import ee.schimke.ha.design.DesignEntry
@@ -92,6 +94,18 @@ data class CardDesignChoice(
    * otherwise.
    */
   val accountServerUrl: String = "",
+  /**
+   * The Home Assistant (base URL) this phone is connected to, when its Terrazzo integration holds a
+   * linked card design account (`custom_components/terrazzo/design_account.py`); blank otherwise.
+   * Signed out of card designs here, the account's private designs come through it ([homeAccount]).
+   */
+  val accountHome: String = "",
+  /**
+   * The Home Assistant whose access token goes with [serverUrl] when that is its account designs
+   * proxy ([homeAccount]); blank otherwise. Unlike [homeAssistant], it says nothing about an
+   * add-on.
+   */
+  val viaHome: String = "",
 ) {
   val enabled: Boolean
     get() = serverUrl.isNotBlank()
@@ -128,6 +142,37 @@ data class CardDesignChoice(
         )
 
   /**
+   * The design account linked to [accountHome], read through that Home Assistant with its access
+   * token, while this phone has no design token of its own and its design server (the account
+   * server behind an add-on, else [serverUrl]) is ha.coo.ee, the only server Home Assistant links:
+   * where a named private design comes from when the design server doesn't list it for a signed-out
+   * phone ([NamedDesigns], [withAccountDesigns]). Null otherwise.
+   */
+  val homeAccount: CardDesignChoice?
+    get() {
+      if (accountHome.isBlank()) return null
+      val personal = account ?: takeIf { homeAssistant.isBlank() } ?: return null
+      if (!personal.enabled || personal.token.isNotBlank()) return null
+      if (!isDesignAccountServer(personal.serverUrl)) return null
+      return personal.copy(
+        serverUrl = accountHome.trimEnd('/') + DESIGN_ACCOUNT_PATH,
+        token = "",
+        homeAssistant = "",
+        accountServerUrl = "",
+        accountHome = "",
+        viaHome = accountHome,
+      )
+    }
+
+  /**
+   * Where a named design the design server doesn't have is looked for, in order: the person's own
+   * design server behind an add-on ([account]), then the account linked to Home Assistant
+   * ([homeAccount]).
+   */
+  val fallbacks: List<CardDesignChoice>
+    get() = listOfNotNull(account, homeAccount)
+
+  /**
    * This choice drawn from design library [channel] on ha.coo.ee ([DesignPreviewLinks]) when one is
    * set, in place of any other server, the Home Assistant add-on's included: a preview is a choice
    * the person made for now. Designs are on while it lasts, even if the server field is blank. No
@@ -136,7 +181,14 @@ data class CardDesignChoice(
    */
   fun withPreview(channel: String): CardDesignChoice =
     DesignPreviewLinks.serverUrl(channel)?.let {
-      copy(serverUrl = it, homeAssistant = "", token = "", accountServerUrl = "")
+      copy(
+        serverUrl = it,
+        homeAssistant = "",
+        token = "",
+        accountServerUrl = "",
+        accountHome = "",
+        viaHome = "",
+      )
     } ?: this
 
   private val authors: List<String>
@@ -244,38 +296,42 @@ suspend fun loadCardDesigns(context: Context, choice: CardDesignChoice): CardDes
 }
 
 /**
- * [resolved] with the designs it lacks that [choice] keeps whole read from the person's own design
- * server's cache ([CardDesignChoice.account]), while this Home Assistant's add-on is the server:
- * where [NamedDesigns] installs a named design the add-on doesn't have. The add-on's own entry for
- * a design wins. Snapshotted as the main read is, since that cache's manifest is as large.
+ * [resolved] with the designs it lacks that [choice] keeps whole read from the caches of its
+ * [CardDesignChoice.fallbacks]: the person's own design server while this Home Assistant's add-on
+ * is the server, then the design account linked to Home Assistant for a signed-out phone, where
+ * [NamedDesigns] installs a named design the server doesn't have. An earlier source's entry for a
+ * design wins. Snapshotted as the main read is, since that cache's manifest can be as large.
  */
 internal suspend fun withAccountDesigns(
   context: Context,
   choice: CardDesignChoice,
   resolved: ResolvedDesigns,
 ): ResolvedDesigns {
-  val account = choice.account ?: return resolved
-  val missing = choice.designIds.filterNot(Skins::isLibrary).toSet() - resolved.byDesign.ids
-  if (missing.isEmpty()) return resolved
-  val dir = CardDesignSync.storeDir(context, account.serverUrl)
-  if (!File(dir, "manifest.json").isFile) return resolved
-  val fromAccount =
-    CardDesignSnapshot.read(dir, emptyList(), missing)?.byDesign
-      ?: run {
-        val stamp = CardDesignSnapshot.manifestStamp(dir)
-        val byDesign =
-          CardDesignSync.cachedRepository(context, account.serverUrl).resolveByDesign(missing)
-        CardDesignSnapshot.write(
-          dir,
-          emptyList(),
-          missing,
-          stamp,
-          ResolvedDesigns(emptyMap(), emptyMap(), byDesign),
-        )
-        byDesign
-      }
-  if (fromAccount.ids.isEmpty()) return resolved
-  return resolved.copy(byDesign = DesignsById(fromAccount.entries + resolved.byDesign.entries))
+  var merged = resolved
+  for (fallback in choice.fallbacks) {
+    val missing = choice.designIds.filterNot(Skins::isLibrary).toSet() - merged.byDesign.ids
+    if (missing.isEmpty()) break
+    val dir = CardDesignSync.storeDir(context, fallback.serverUrl)
+    if (!File(dir, "manifest.json").isFile) continue
+    val found =
+      CardDesignSnapshot.read(dir, emptyList(), missing)?.byDesign
+        ?: run {
+          val stamp = CardDesignSnapshot.manifestStamp(dir)
+          val byDesign =
+            CardDesignSync.cachedRepository(context, fallback.serverUrl).resolveByDesign(missing)
+          CardDesignSnapshot.write(
+            dir,
+            emptyList(),
+            missing,
+            stamp,
+            ResolvedDesigns(emptyMap(), emptyMap(), byDesign),
+          )
+          byDesign
+        }
+    if (found.ids.isEmpty()) continue
+    merged = merged.copy(byDesign = DesignsById(found.entries + merged.byDesign.entries))
+  }
+  return merged
 }
 
 /**
