@@ -132,7 +132,16 @@ async def async_ensure_updated(hass, wanted):
     A failure becomes a repair issue, cleared by the next successful check."""
     from homeassistant.helpers import issue_registry as ir
 
-    info = await async_find(hass, fresh=True)
+    # Asked directly, not through async_find, which answers None when the Supervisor fails: that
+    # must not read as "no add-on" and clear a repair.
+    try:
+        addon = find_addon((await _supervisor(hass, "GET", "/addons"))["addons"])
+        info = await _supervisor(hass, "GET", f"/addons/{addon['slug']}/info") if addon else None
+    except (ClientError, TimeoutError, KeyError, ValueError) as failure:
+        _LOGGER.warning("Couldn't ask the Supervisor about the Card Designs add-on: %s", failure)
+        # Leave any repair as it is, and let the next reload of the entry check again.
+        hass.data.get(DOMAIN, {}).pop("addon_checked", None)
+        return
     if info is None or not onboarding.older(info.get("version"), wanted):
         ir.async_delete_issue(hass, DOMAIN, ISSUE_OUTDATED)
         return
