@@ -136,9 +136,25 @@ reading for tool-call and reasoning-trace layouts).
 - **Component system** ([card-component-system.md](card-component-system.md)) for the card's
   chrome and text.
 - **Apply stays admin-only, conflict-checked and undoable**, whichever surface triggers it.
-- **The chat never presses device controls on the agent's behalf** from a UI element: buttons
-  in agent UI act on drafts and messages, not on covers, locks, climate or alarms. Device
-  control stays with Assist's own tools and their exposure rules.
+- **Agent-chosen UI never calls a service by itself.** An agent picks *which* entities a chat
+  card shows (`show_controls`); Terrazzo writes the card config, so no agent authors a tap
+  action or service call. Buttons in agent UI only send a message or act on a draft.
+- **Device controls in the chat are read-only until the person unlocks.** A card the agent chose
+  to show is drawn by the dashboard's `CardSlot`, and it follows the app's controls lock (see
+  [slider-controls.md](slider-controls.md#the-apps-controls-lock)), which is app-wide for the
+  session: `sessionWriteMode` over Settings' "Start with controls unlocked", locked by default.
+  - **Locked (the default):** chat cards draw read-only, the lock badge shows, and a tap on a
+    control runs nothing. It gets the dashboard's reject cue and the "Controls are locked"
+    snackbar with **Unlock**.
+  - **Unlocked:** the same tap goes through the dashboard's dispatcher, exactly as on the
+    dashboard. Unlocking from the chat unlocks the whole app session, and relocking from the
+    top bar relocks the chat too. One flag, no separate chat lock.
+  - **High-risk actions** (`HighRiskActions`: a garage door, a lock, an alarm) still need their
+    own confirmation even while unlocked. Lock and `alarm_control_panel` cards stay read-only in
+    the chat whatever the lock says (`mcp.READ_ONLY_DOMAINS`).
+  - **Hosts without the lock** (web, desktop) draw chat cards read-only.
+  - An agent that wants to switch a device itself still goes through Assist's own tools and their
+    exposure rules.
 
 ## Questions for the A2UI work
 
