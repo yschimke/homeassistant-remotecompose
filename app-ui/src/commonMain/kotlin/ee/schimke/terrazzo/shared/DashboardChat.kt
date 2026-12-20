@@ -220,6 +220,7 @@ class DashboardChatState(
     val said = text.trim()
     if (said.isEmpty() || busy) return
     lines += DashboardChatLine(fromPerson = true, text = said)
+    val turnLines = lines.size
     busy = true
     turnSince = sessionId?.let { sessions[it] }?.latestSeq() ?: 0L
     try {
@@ -260,6 +261,12 @@ class DashboardChatState(
           error = true,
         )
     } finally {
+      // A draft the watch brought while this turn ran belongs to it: it follows the turn's reply,
+      // not the person's message, so it still counts as the newest thing said.
+      draftCards.forEachIndexed { i, card ->
+        if (card.afterLine in turnLines until lines.size)
+          draftCards[i] = card.copy(afterLine = lines.size)
+      }
       busy = false
       turnSince = null
     }

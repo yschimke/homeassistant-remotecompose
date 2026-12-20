@@ -242,6 +242,45 @@ class ChatDraftTest {
   }
 
   @Test
+  fun aDraftTheWatchBringsMidTurnFollowsThatTurnsReplyAndKeepsItsSuggestions() = runComposeUiTest {
+    val edits = Edits(session("d1"))
+    val reply = kotlinx.coroutines.CompletableDeferred<DashboardChatReply>()
+    var turns = 0
+    val state = DashboardChatState { _, _, _, _, _ ->
+      if (++turns == 1) DashboardChatReply("First.", sessionId = "s1", drafted = true)
+      else reply.await()
+    }
+    setContent {
+      DashboardChat(
+        DashboardAgent(enabled = true, name = "Ollama", chat = true),
+        state,
+        screen = { ChatScreen() },
+        onDraft = {},
+        drafts = ChatDraftHost(edits, renderCard = { _, _ -> }),
+      )
+    }
+    onNodeWithText("Ask Ollama").performClick()
+    onNodeWithText("Message").performTextInput("Make it bigger")
+    onNodeWithContentDescription("Send").performClick()
+    waitUntil { state.draftCards.size == 1 && !state.busy }
+    // Ask for changes: the new draft arrives through the watch before the agent's reply does.
+    onNodeWithText("Message").performTextInput("Now blue")
+    onNodeWithContentDescription("Send").performClick()
+    waitUntil { state.busy }
+    edits.current.value = session("d1", "d2")
+    waitUntil { state.draftCards.size == 2 }
+    reply.complete(DashboardChatReply("Made it blue.", sessionId = "s1", drafted = true))
+    waitUntil { !state.busy }
+    assertEquals(state.lines.size, state.draftCards.last().afterLine)
+    val thread = chatThread(state, showSuggestions = true)
+    assertTrue(thread.last() is ChatThreadItem.Suggestions)
+    assertTrue(
+      thread[thread.size - 3].let { it is ChatThreadItem.Line && it.line.text == "Made it blue." },
+    )
+    waitUntil { onAllNodesWithText("Make it smaller").fetchSemanticsNodes().isNotEmpty() }
+  }
+
+  @Test
   fun aNewerDraftReplacesTheCardAndDiscardEndsTheSession() = runComposeUiTest {
     val edits = Edits(session("d1"))
     val state = chat(edits, mutableListOf())
