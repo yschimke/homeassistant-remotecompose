@@ -4,6 +4,8 @@ package ee.schimke.ha.rc
 
 import androidx.collection.MutableIntSet
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asSkiaBitmap
 import ee.schimke.composeai.rccreation.common.CoreDocument
 import ee.schimke.composeai.rccreation.common.Profile
 import ee.schimke.composeai.rccreation.common.RcProfiles
@@ -12,6 +14,8 @@ import ee.schimke.composeai.rccreation.compose.capture.RemoteCreationDisplayInfo
 import ee.schimke.composeai.rccreation.compose.capture.RemoteDensity
 import ee.schimke.composeai.rccreation.compose.capture.captureCommonRemoteDocument
 import ee.schimke.composeai.rccreation.compose.layout.RemoteComposable
+import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.Image
 
 actual abstract class CaptureHost {
   /** The Remote Compose opcodes a captured document may use: what its player supports. */
@@ -46,8 +50,19 @@ internal actual suspend fun captureTemplateDocument(
     creationDisplayInfo = display,
     remoteDensity = RemoteDensity.Host,
     profile = host.profile(),
+    encodePng = ::encodePng,
     content = content,
   )
+
+/**
+ * A bitmap the card draws (the Rugged clock's G-SPOT wordmark), as PNG bytes for the document, as
+ * the Android capture compresses it. Without an encoder the creation API drops the bitmap and its
+ * draw, so the JVM library lost what the app's own capture keeps (`checkCardDesignParity`).
+ */
+private fun encodePng(bitmap: ImageBitmap): ByteArray? = runCatching {
+  Image.makeFromBitmap(bitmap.asSkiaBitmap()).encodeToData(EncodedImageFormat.PNG)?.bytes
+}
+  .getOrNull()
 
 internal actual fun logWarning(tag: String, message: String, error: Throwable) {
   println("W/$tag: $message\n${error.stackTraceToString()}")
