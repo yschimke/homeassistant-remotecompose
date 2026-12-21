@@ -10,11 +10,10 @@ things to it:
   The person turns it on in the agent's own options, next to **Assist**.
 - **The screen**: which dashboard and view are open, and what the cards on them show.
 
-The apps no longer offer any other way in. The bring-your-own-key designer (`AgentCardDesigner`)
-is gone. Dashboard edits no longer use the design server relay or its **Connect an agent** /
-**Copy prompt** flow, and the apps don't offer **Ask your agent** for a dashboard unless Home
-Assistant's agent is set up. An administrator sees **Set up a chat agent** instead. Card Studio
-still uses the relay for now (see [Card Studio, next](#card-studio-next)).
+The in-app dashboard chat uses the selected conversation agent. External clients can join
+dashboard sessions through Terrazzo MCP independently. **Copy request for an MCP agent** gives
+them the session ID. The editor's **Improve card order** trial works locally with a numbered
+list and needs no integration. Card Studio still uses the design server relay for now.
 
 ## With a dashboard open
 

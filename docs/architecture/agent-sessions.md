@@ -1,8 +1,9 @@
 # Live agent sessions
 
-> **Dashboards no longer use this relay.** The apps edit dashboards only with Home Assistant's own
-> conversation agent ([dashboard-chat.md](dashboard-chat.md), [dashboard-editing.md](dashboard-editing.md)).
-> They no longer offer **Connect an agent** or **Copy prompt** for a dashboard. What follows still
+> **Dashboard sessions live in Home Assistant.** Its conversation agent and external clients
+> using Terrazzo MCP can both work on them ([setup](../HOME_ASSISTANT.md#dashboard-editing-setup)).
+> The editor also offers a local card-order trial without a server session.
+> What follows still
 > describes Card Studio's card sessions, which move to Home Assistant next
 > ([dashboard-chat.md](dashboard-chat.md#card-studio-next)), and the design server's relay, which
 > stays until then.

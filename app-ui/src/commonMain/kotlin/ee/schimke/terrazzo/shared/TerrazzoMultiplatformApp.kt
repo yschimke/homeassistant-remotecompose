@@ -857,18 +857,13 @@ private fun DashboardShell(
                           TextButton(onClick = { customizing = false }) { Text("Done customizing") }
                         DashboardMoreMenu(
                           onEdit = { stack.add(DashboardEditDestination(route.path)) },
-                          // Home Assistant's own conversation agent answers this; without one,
-                          // an administrator is pointed at setting it up instead. While the
-                          // dashboard shows its "Ask <agent>" button, that is the one way in.
+                          // An external MCP agent can submit drafts even without HA chat.
                           onAskAgent =
-                            if (
-                              editSessions &&
-                                dashboardAgent.enabled &&
-                                !(dashboardAgent.chatAvailable && !customizing)
-                            )
+                            if (editSessions && !(dashboardAgent.chatAvailable && !customizing))
                               ({ stack.add(AgentEditDestination(route.path)) })
                             else null,
-                          askAgentLabel = CHAT_WITH_AGENT,
+                          askAgentLabel =
+                            if (dashboardAgent.enabled) CHAT_WITH_AGENT else "Agent sessions",
                           onCustomize = if (customizing) null else ({ customizing = true }),
                           onSetUpAgent =
                             dashboardAgent.setupUrl(connection.config.baseUrl)?.let { url ->

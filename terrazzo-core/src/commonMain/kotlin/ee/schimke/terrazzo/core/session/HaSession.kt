@@ -549,7 +549,16 @@ class LiveHaSession(
       ?: runCatching { client.fetchAreas() }.getOrNull()?.also { areaCache = it }
       ?: emptyMap()
 
-  override suspend fun fetchInstanceConfig(): HaInstanceConfig = client.fetchConfig()
+  override suspend fun fetchInstanceConfig(): HaInstanceConfig {
+    val config = client.fetchConfig()
+    // Marketplace installs can finish without a socket reconnect.
+    integrationLock.withLock {
+      if (integration == TerrazzoIntegration.Absent && "terrazzo" in config.components) {
+        integration = null
+      }
+    }
+    return config
+  }
 
   override val agentEdits: ee.schimke.ha.client.dashboard.AgentEdits
     get() = client.agentEdits

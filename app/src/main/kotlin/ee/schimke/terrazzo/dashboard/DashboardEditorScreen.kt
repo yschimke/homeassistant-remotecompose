@@ -41,7 +41,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import ee.schimke.ha.client.HaInstanceConfig
 import ee.schimke.ha.client.dashboard.CardAddress
+import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardEditSession
 import ee.schimke.ha.client.dashboard.toCardConfig
 import ee.schimke.ha.model.Dashboard
@@ -49,6 +54,7 @@ import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.SectionCardGrid
 import ee.schimke.terrazzo.core.session.HaSession
 import ee.schimke.terrazzo.core.session.liveDashboardSnapshots
+import ee.schimke.terrazzo.core.session.terrazzo
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -56,6 +62,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
 private const val TAG = "DashboardEditor"
+private const val SETUP_GUIDE =
+  "https://github.com/yschimke/homeassistant-remotecompose/blob/main/docs/HOME_ASSISTANT.md#dashboard-editing-setup"
 
 /**
  * The phone's light dashboard editor (docs/architecture/dashboard-editing.md; the editor itself is
@@ -90,7 +98,8 @@ fun DashboardEditorScreen(
   onBack: () -> Unit,
   onSaved: () -> Unit,
   /** Whether Home Assistant's conversation agent answers edit sessions: Ask your agent needs it. */
-  dashboardAgent: Boolean = false,
+  dashboardAgent: DashboardAgent = DashboardAgent.Off,
+  onAgentChecked: (DashboardAgent) -> Unit = {},
 ) {
   val scope = rememberCoroutineScope()
   val snackbars = remember { SnackbarHostState() }
@@ -100,14 +109,23 @@ fun DashboardEditorScreen(
   var askingAgent by rememberSaveable(session, urlPath) { mutableStateOf(false) }
   // Bumped when an agent's draft is applied, so the editor reloads what Home Assistant now holds.
   var reloads by remember(session, urlPath) { mutableIntStateOf(0) }
-  LaunchedEffect(session) {
-    val config = runCatching { session.fetchInstanceConfig() }.getOrNull()
-    integration =
-      when {
-        config == null -> IntegrationStatus.Unknown
-        INTEGRATION_DOMAIN in config.components -> IntegrationStatus.Installed
-        else -> IntegrationStatus.Missing
+  val owner = LocalLifecycleOwner.current
+  var check by remember { mutableIntStateOf(0) }
+  LaunchedEffect(session, owner, check) {
+    owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+      try {
+        integration = integrationStatus(session.fetchInstanceConfig())
+        if (integration == IntegrationStatus.Installed) {
+          session.terrazzo?.dashboardAgent()?.let(onAgentChecked)
+        } else if (integration != IntegrationStatus.Unknown) {
+          onAgentChecked(DashboardAgent.Off)
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.w(TAG, "Could not check dashboard setup", e)
       }
+    }
   }
 
   LaunchedEffect(session, urlPath, reloads) {
@@ -147,7 +165,8 @@ fun DashboardEditorScreen(
     session.liveDashboardSnapshots(loaded).collect { snapshot = it }
   }
 
-  val agentEdits = rememberPhoneAgentEdits(session)?.takeIf { dashboardAgent }
+  val agentEdits =
+    rememberPhoneAgentEdits(session)?.takeIf { integration == IntegrationStatus.Installed }
   if (askingAgent && agentEdits != null) {
     AgentSessionsScreen(
       session = session,
@@ -156,6 +175,7 @@ fun DashboardEditorScreen(
       title = title,
       saveBlockedReason = saveBlockedReason,
       startScope = null,
+      dashboardAgent = dashboardAgent,
       onBack = { askingAgent = false },
       onApplied = {
         reloads++
@@ -204,6 +224,8 @@ fun DashboardEditorScreen(
         launch = { block -> scope.launch { block() } },
         integration = integration,
         urlPath = urlPath,
+        agent = dashboardAgent,
+        onCheck = { check++ },
         onAskAgent = agentEdits?.let { { askingAgent = true } },
       )
   }
@@ -253,6 +275,8 @@ internal fun DashboardEditor(
   launch: (suspend () -> Unit) -> Unit,
   initialSelection: CardAddress? = null,
   integration: IntegrationStatus = IntegrationStatus.Unknown,
+  agent: DashboardAgent = DashboardAgent.Off,
+  onCheck: (() -> Unit)? = null,
   urlPath: String? = null,
   onAskAgent: (() -> Unit)? = null,
 ) {
@@ -278,7 +302,7 @@ internal fun DashboardEditor(
         }
       }
   DashboardDraftEditor(
-    onAskAgent = askAgent,
+    onAskAgent = askAgent.takeIf { agent.enabled },
     edits = edits,
     title = title,
     snackbars = snackbars,
@@ -291,7 +315,14 @@ internal fun DashboardEditor(
     containerColor = dashboardBackground(),
     footer = { dirty, discardEdits ->
       val ask = askAgent?.let { ask -> { ask(dirty, discardEdits) } }
-      IntegrationCard(integration, editInHomeAssistant, onAskAgent = ask) {
+      IntegrationCard(
+        integration,
+        editInHomeAssistant,
+        onAskAgent = ask,
+        agent = agent,
+        onSetup = agent.setupUrl(session.baseUrl)?.let { url -> { openUrl(context, url) } },
+        onCheck = onCheck,
+      ) {
         openUrl(context, MARKETPLACE_INSTALL_URL)
       }
     },
@@ -353,8 +384,20 @@ private fun EditorFrame(
 enum class IntegrationStatus {
   Installed,
   Missing,
+  Unsupported,
   /** No instance config to ask (demo mode, offline). */
   Unknown,
+}
+
+internal fun integrationStatus(config: HaInstanceConfig?): IntegrationStatus {
+  if (config == null) return IntegrationStatus.Unknown
+  if (INTEGRATION_DOMAIN in config.components) return IntegrationStatus.Installed
+  val parts = config.version?.split('.')
+  val year = parts?.getOrNull(0)?.toIntOrNull()
+  val month = parts?.getOrNull(1)?.toIntOrNull()
+  return if (year != null && month != null && (year < 2026 || year == 2026 && month < 11))
+    IntegrationStatus.Unsupported
+  else IntegrationStatus.Missing
 }
 
 /**
@@ -367,6 +410,9 @@ internal fun IntegrationCard(
   status: IntegrationStatus,
   onOpenHomeAssistant: (() -> Unit)?,
   onAskAgent: (() -> Unit)? = null,
+  agent: DashboardAgent = DashboardAgent.Off,
+  onSetup: (() -> Unit)? = null,
+  onCheck: (() -> Unit)? = null,
   onInstall: () -> Unit,
 ) {
   Surface(
@@ -385,26 +431,58 @@ internal fun IntegrationCard(
       onOpenHomeAssistant?.let { open ->
         OutlinedButton(onClick = open) { Text("Open in Home Assistant") }
       }
-      onAskAgent?.let { ask ->
-        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+      if (status == IntegrationStatus.Unknown) return@Column
+      HorizontalDivider(Modifier.padding(vertical = 4.dp))
+      if (status == IntegrationStatus.Unsupported) {
         Text(
-          "Or describe the change and let your AI assistant draft it. You preview each draft " +
-            "here before it reaches Home Assistant.",
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          "Dashboard agents require Home Assistant 2026.11 or newer. You can still try Improve card order.",
         )
-        FilledTonalButton(onClick = ask) { Text("Ask your agent") }
+        return@Column
       }
-      if (status != IntegrationStatus.Installed) {
-        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+      Text("Edit with an assistant", style = MaterialTheme.typography.titleSmall)
+      if (status == IntegrationStatus.Missing) {
         Text(
-          "The Terrazzo integration, from the Marketplace, shows your dashboards in Home " +
-            "Assistant as harc draws them, and lets AI assistants read your home.",
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          "An administrator can install Terrazzo Remote Compose to preview agent drafts on your phone and computer. GitHub sign-in may be required. Card Designs is optional.",
         )
         FilledTonalButton(onClick = onInstall) { Text("Install from the Marketplace") }
+      } else {
+        if (agent.enabled) {
+          Text(
+            "Chat with ${agent.displayName} to draft changes. Your provider receives dashboard and entity context.",
+          )
+          if (agent.assist == true) Text("Assist can also control exposed devices immediately.")
+        }
+        if (onSetup != null) {
+          Text(
+            "Choose a conversation agent with tool calling. Enable Terrazzo dashboards for editing. Assist adds device control.",
+          )
+          OutlinedButton(onClick = onSetup) { Text(agent.setupLabel ?: "Set up chat") }
+        }
+        onAskAgent?.let { ask ->
+          FilledTonalButton(onClick = ask) {
+            Text(if (!agent.enabled) "Review agent sessions" else "Ask your agent")
+          }
+        }
       }
+      Text(
+        "Prefer Claude Code or Codex? Connect it through Terrazzo’s MCP server. It can also control devices permitted by the selected user.",
+      )
+      val context = LocalContext.current
+      OutlinedButton(onClick = { openUrl(context, SETUP_GUIDE) }) { Text("Open setup guide") }
+      TextButton(
+        onClick = {
+          val share =
+            Intent(Intent.ACTION_SEND)
+              .setType("text/plain")
+              .putExtra(Intent.EXTRA_TEXT, SETUP_GUIDE)
+          context.startActivity(
+            Intent.createChooser(share, "Send setup guide").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+          )
+        },
+      ) {
+        Text("Send setup guide to another device")
+      }
+      if (onCheck != null) TextButton(onClick = onCheck) { Text("Check setup again") }
     }
   }
 }

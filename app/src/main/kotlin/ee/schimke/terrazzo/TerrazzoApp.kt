@@ -17,7 +17,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -804,18 +803,18 @@ private fun DashboardsRoot(
   val uriHandler = LocalUriHandler.current
   // The conversation agent answering the integration's edit sessions: while one does, the
   // dashboard's "Ask <agent>" button chats with it, and Edit dashboard stays the editor.
-  val dashboardAgent by
-    produceState(DashboardAgent.Off, session, connectionStatus) {
-      if (connectionStatus == ConnectionStatus.Connected)
-        value =
-          try {
-            session.terrazzo?.dashboardAgent() ?: DashboardAgent.Off
-          } catch (e: CancellationException) {
-            throw e
-          } catch (_: Exception) {
-            value
-          }
-    }
+  var dashboardAgent by remember(session) { mutableStateOf(DashboardAgent.Off) }
+  LaunchedEffect(session, connectionStatus) {
+    if (connectionStatus == ConnectionStatus.Connected)
+      dashboardAgent =
+        try {
+          session.terrazzo?.dashboardAgent() ?: DashboardAgent.Off
+        } catch (e: CancellationException) {
+          throw e
+        } catch (_: Exception) {
+          dashboardAgent
+        }
+  }
   val phoneAgentEdits = ee.schimke.terrazzo.dashboard.rememberPhoneAgentEdits(session)
   // The dashboard chat: Home Assistant's agent, told what this dashboard shows. Kept above the
   // session screen a draft opens, so coming back carries the same conversation and session on.
@@ -891,7 +890,8 @@ private fun DashboardsRoot(
         },
       onBack = { editorOpen = false },
       onSaved = { dashboardSaves++ },
-      dashboardAgent = dashboardAgent.enabled,
+      dashboardAgent = dashboardAgent,
+      onAgentChecked = { dashboardAgent = it },
     )
   } else if (studioOverlay != null && studioDefaults != null) {
     val (card, snapshot) = studioOverlay

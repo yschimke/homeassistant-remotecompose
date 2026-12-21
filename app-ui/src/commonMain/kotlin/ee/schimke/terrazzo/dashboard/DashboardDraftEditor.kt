@@ -387,6 +387,12 @@ fun DashboardDraftEditor(
             edits.edit(next)
           },
           onResizeStart = { history += draft },
+          onImprove = { section, order ->
+            attempt {
+              apply(DashboardDraft.reorderCards(draft, viewIndex, section, order))
+              selected = null
+            }
+          },
           footer = {
             footer(dirty) {
               edits.edit(saved)
@@ -604,6 +610,7 @@ private fun EditorCanvas(
   onResize: (CardAddress, Int, Int?) -> Unit,
   onResizeStart: () -> Unit,
   onMoveSection: (section: Int, by: Int) -> Unit,
+  onImprove: (Int?, List<Int>) -> Unit,
   footer: @Composable () -> Unit,
   renderCard: @Composable (JsonObject) -> Unit,
   // Full scope only: adding cards and sections, removing sections.
@@ -633,6 +640,16 @@ private fun EditorCanvas(
           )
         }
         val cards = DashboardDraft.cards(draft, view, section)
+        val selectedIndex = selected?.takeIf { it.view == view && it.section == section }?.card
+        // Keep a leading heading in place. Never move controls across a heading.
+        val offset = if (cards.firstOrNull()?.stringOf("type") == "heading") 1 else 0
+        if (
+          cards.size - offset >= 2 && cards.drop(offset).none { it.stringOf("type") == "heading" }
+        ) {
+          ImproveOrder(cards.drop(offset), selectedIndex?.minus(offset)) { order ->
+            onImprove(section, (1..offset).toList() + order.map { it + offset })
+          }
+        }
         if (cards.isEmpty()) {
           Text(
             "No cards yet.",
@@ -642,7 +659,7 @@ private fun EditorCanvas(
         }
         EditableCardGrid(
           cards = cards,
-          selectedIndex = selected?.takeIf { it.view == view && it.section == section }?.card,
+          selectedIndex = selectedIndex,
           onSelect = { card -> onSelect(CardAddress(view, section, card)) },
           onResizeStart = onResizeStart,
           onResize = { card, columns, rows ->
