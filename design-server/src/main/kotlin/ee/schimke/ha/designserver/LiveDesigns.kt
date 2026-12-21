@@ -116,7 +116,8 @@ class LiveDesigns(
         try {
           publish(holder.current(), store, uiBuilder, login, request, pin = false) {
             // Still following this design once exported: not pinned or republished meanwhile.
-            it.follows(login, source.key, source.device, id)
+            // By a stored design's own key: [Source.key] is already in its card style.
+            it.follows(login, request.key, source.device, id)
           }
         } catch (e: CancellationException) {
           throw e

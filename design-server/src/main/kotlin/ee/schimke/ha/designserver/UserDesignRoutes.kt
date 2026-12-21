@@ -730,7 +730,7 @@ object MyPage {
         listOfNotNull(it.integration, it.manufacturer, it.model).joinToString(" ")
       }
     append(
-      "<p>${esc(key.cardType)}, variant ${esc(key.variant)}, ${esc(key.cardStyle)} style" +
+      "<p>${esc(key.cardType)}, variant ${esc(key.variant)}, ${esc(key.theme)} style" +
         (device?.let { ", for ${esc(it)}" } ?: "") +
         ".</p>",
     )

@@ -345,9 +345,10 @@ class UserDesignStore(
   }
 
   /**
-   * Whether [login]'s publication of [key] for [device] follows UI Builder design [designId]'s
-   * latest revision: not pinned, and serving that design (or nothing). What a live publish checks
-   * before it stores.
+   * Whether [login]'s publication of [key] (a design's own key, in one of its themes: not
+   * [slotKey]'s, which another [slotKey] would read as Classic) for [device] follows UI Builder
+   * design [designId]'s latest revision: not pinned, and serving that design (or nothing). What a
+   * live publish checks before it stores.
    */
   @Synchronized
   fun follows(login: String, key: DesignKey, device: DeviceMatch?, designId: String): Boolean {
@@ -578,7 +579,9 @@ class UserDesignStore(
     fun authorOf(login: String): String = "github:$login"
 
     /** [key] in its card style rather than one theme: every theme's copy is one publication. */
-    fun slotKey(key: DesignKey): DesignKey = key.copy(theme = key.cardStyle)
+    fun slotKey(key: DesignKey): DesignKey =
+      // Already one (its theme a bare style name, which [DesignKey.cardStyle] reads as Classic).
+      if (':' !in key.theme) key else key.copy(theme = key.cardStyle)
 
     /** [Publication.id]: a short hash of its author, key in its card style and device match. */
     fun publicationId(author: String, key: DesignKey, device: DeviceMatch?): String =

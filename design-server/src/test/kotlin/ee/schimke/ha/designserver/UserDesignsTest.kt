@@ -553,6 +553,23 @@ class UserDesignsTest {
   }
 
   @Test
+  fun aStyledPublicationFollowsItsEditsNextToAPinnedClassicOne() = testApplication {
+    val braun = "style:braun:light"
+    val f = fixture(library(themes = listOf(braun)), liveDesigns = true, liveDesignsCheckMs = 0)
+    // The same design and variant in two card styles: Classic pinned at 1, Braun following.
+    assertEquals(HttpStatusCode.Created, f.publish("live", revision = 1).status)
+    val styled = f.publish("live", key = key.copy(theme = braun))
+    assertEquals(HttpStatusCode.Created, styled.status, styled.bodyAsText())
+    // A publication's key is in its card style: its theme is the style's name.
+    val styles = f.publications().associate { it.key.theme to it.pinned }
+    assertEquals(mapOf("classic" to true, "braun" to false), styles)
+    liveRevision = 2
+    val now =
+      f.myDesigns().filter { it.wearOf == null }.associate { it.entry.key.cardStyle to it.revision }
+    assertEquals(mapOf("classic" to 1L, "braun" to 2L), now)
+  }
+
+  @Test
   fun onlyTheOwnerSeesOrRestoresAPublicationsHistory() = testApplication {
     val f = fixture(liveDesigns = true, liveDesignsCheckMs = 0)
     assertEquals(HttpStatusCode.Created, f.publish("live").status)
