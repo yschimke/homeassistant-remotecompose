@@ -80,8 +80,6 @@ import ee.schimke.terrazzo.shared.ScreenProtectedException
 import ee.schimke.terrazzo.shared.drawable
 import ee.schimke.terrazzo.shared.encodePng
 import ee.schimke.terrazzo.shared.hiddenInScreenshots
-import ee.schimke.terrazzo.shared.isPrivateInScreenshots
-import ee.schimke.terrazzo.shared.privateInScreenshots
 import ee.schimke.terrazzo.shared.visibleDashboardCard
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
@@ -192,12 +190,6 @@ private fun AgentEditScreenContent(
   renderCard: @Composable (CardKey, CardConfig) -> Unit,
 ) {
   val capturer = LocalScreenCapturer.current
-  // Alarm panels and locks are blanked in a shared screen: their keypads and codes are a PIN UI.
-  val privateRenderCard: @Composable (CardKey, CardConfig) -> Unit = { key, card ->
-    if (card.isPrivateInScreenshots())
-      Box(Modifier.privateInScreenshots()) { renderCard(key, card) }
-    else renderCard(key, card)
-  }
   val scope = rememberCoroutineScope()
   val snackbars = remember { SnackbarHostState() }
   // Sessions through the design server's relay: presence and the conversation, live.
@@ -401,7 +393,7 @@ private fun AgentEditScreenContent(
                 busy = busy,
                 snapshot = snapshot,
                 run = { block -> run(block) },
-                renderCard = privateRenderCard,
+                renderCard = renderCard,
                 onNew = { run { open(null) } },
                 onOpen = { picked ->
                   session = picked
@@ -477,7 +469,7 @@ private fun AgentEditScreenContent(
                     session = null
                   }
                 },
-                renderCard = privateRenderCard,
+                renderCard = renderCard,
               )
           }
         }

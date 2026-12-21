@@ -516,8 +516,8 @@ or more agents, and previews each draft with the dashboard's own cards.
 screen in the app has **Show the agent**: one tap sends the app's screen to it. The agent can also
 ask with `request_screenshot`; the app shows its reason with **Share screen** and **Don't share**,
 and nothing is captured without that tap. `get_screenshot` returns a shared screen as an image.
-The image is downscaled to 1800 px, alarm panels, locks and password fields are blanked, and Home
-Assistant keeps it in memory only. Home Assistant's own conversation agent can't see images, so it
+The image is downscaled to 1800 px, password fields stay obscured, and Home Assistant keeps it
+in memory only. Home Assistant's own conversation agent can't see images, so it
 isn't offered ([screen-share.md](architecture/screen-share.md)).
 
 **Connecting a client.** A cloud assistant connects from its provider's servers, so Home

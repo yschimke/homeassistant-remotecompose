@@ -13,16 +13,13 @@ import ee.schimke.ha.client.dashboard.AgentEditSession
 import ee.schimke.ha.client.dashboard.AgentEdits
 import ee.schimke.ha.client.dashboard.EditScope
 import ee.schimke.ha.client.dashboard.StartedAgentEdit
-import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
-import ee.schimke.terrazzo.shared.isPrivateInScreenshots
 import ee.schimke.terrazzo.shared.screenshotSize
 import java.io.ByteArrayInputStream
 import java.io.File
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,8 +29,8 @@ import kotlinx.serialization.json.jsonObject
 
 /**
  * Showing the agent the screen (docs/architecture/screen-share.md): nothing is captured without the
- * person's tap, Don't share sends nothing, the image is at most 1800px on its long side, and an
- * alarm panel's keypad is blanked in it.
+ * person's tap, Don't share sends nothing, the image is at most 1800px on its long side, and the
+ * dashboard's cards, an alarm panel included, are in it.
  */
 @OptIn(ExperimentalTestApi::class)
 class ScreenShareTest {
@@ -150,7 +147,7 @@ class ScreenShareTest {
     assertEquals("r1", requestId)
     val image = ImageIO.read(ByteArrayInputStream(png))
     assertTrue(maxOf(image.width, image.height) <= 1800, "${image.width}x${image.height}")
-    // The tile is in the picture; the alarm panel's red, its keypad, is not.
+    // Both cards are in the picture: an alarm panel's keypad never shows its code.
     var blue = 0
     var red = 0
     for (x in 0 until image.width) for (y in 0 until image.height) {
@@ -160,7 +157,7 @@ class ScreenShareTest {
       if (r > 200 && g < 40 && b < 40) red++
     }
     assertTrue(blue > 0, "the shared screen shows the dashboard's cards")
-    assertEquals(0, red, "an alarm panel is blanked in a shared screen")
+    assertTrue(red > 0, "an alarm panel is shared like any other card")
     // What the agent would have seen, for a look by eye.
     File("build/screen-share-example.png").writeBytes(png)
     waitForIdle()
@@ -225,23 +222,5 @@ class ScreenShareTest {
     assertEquals(810 to 1800, screenshotSize(1080, 2400).let { it.width to it.height })
     assertEquals(1800 to 1125, screenshotSize(2560, 1600).let { it.width to it.height })
     assertEquals(1080 to 1800, screenshotSize(1080, 1800).let { it.width to it.height })
-  }
-
-  @Test
-  fun alarm_panels_and_locks_are_private() {
-    fun card(json: String) =
-      Json.parseToJsonElement(json).jsonObject.let {
-        CardConfig(it["type"].toString().trim('"'), it)
-      }
-    assertTrue(
-      card("""{"type":"alarm-panel","entity":"alarm_control_panel.home"}""")
-        .isPrivateInScreenshots(),
-    )
-    assertTrue(card("""{"type":"tile","entity":"lock.front_door"}""").isPrivateInScreenshots())
-    assertTrue(
-      card("""{"type":"vertical-stack","cards":[{"type":"entities","entities":["lock.back"]}]}""")
-        .isPrivateInScreenshots(),
-    )
-    assertFalse(card("""{"type":"tile","entity":"cover.garage_door"}""").isPrivateInScreenshots())
   }
 }

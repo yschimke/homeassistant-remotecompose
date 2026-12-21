@@ -64,7 +64,7 @@ class ScreenShareRobolectricTest {
     Column {
       Text("Garage")
       Column(Modifier.fillMaxWidth().height(300.dp).background(Color.Blue)) {}
-      // A stand-in for an alarm panel's keypad.
+      // A stand-in for a secret shown in the clear.
       Column(Modifier.fillMaxWidth().height(300.dp).privateInScreenshots().background(Color.Red)) {}
       TextButton(
         onClick = {
