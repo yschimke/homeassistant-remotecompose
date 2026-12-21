@@ -62,13 +62,15 @@ private val WRAPPER_CARD_TYPES = setOf(CardTypes.CONDITIONAL, REMOTE_COMPOSE_CAR
 /**
  * [content] for a top-level [card], inside the unavailable frame of the one entity it is about: the
  * frame [RenderChild] gives every card type, for a card drawn by something other than its converter
- * (a card design authored in UI Builder). [content] gets the modifier to draw with.
+ * (a card design authored in UI Builder). [content] gets the modifier to draw with. [fade] false
+ * labels an unavailable entity without fading [content]: see [RemoteHaUnavailableFrame].
  */
 @Composable
 fun FramedCard(
   card: CardConfig,
   snapshot: HaSnapshot,
   modifier: RemoteModifier = RemoteModifier,
+  fade: Boolean = true,
   content: @Composable (RemoteModifier) -> Unit,
 ) {
   val entityId = if (LocalInsideCard.current) null else unavailableFrameEntity(card)
@@ -84,7 +86,7 @@ fun FramedCard(
   val isAvailable =
     if (LocalEntityAvailability.current) LiveValues.isAvailable(entityId, initiallyAvailable)
     else null
-  RemoteHaUnavailableFrame(isAvailable, initiallyAvailable, modifier) { contentModifier ->
+  RemoteHaUnavailableFrame(isAvailable, initiallyAvailable, modifier, fade) { contentModifier ->
     CompositionLocalProvider(LocalInsideCard provides true) { content(contentModifier) }
   }
 }

@@ -48,6 +48,10 @@ data class HaUnavailableStyle(
  *   [initiallyAvailable]; an available entity's content is drawn untouched, and an unavailable
  *   one's is faded and labelled.
  *
+ * [fade] false labels an unavailable entity without fading the content: for content that draws
+ * graphics layers of its own (a UI Builder design's door tilting open), since the AndroidX and
+ * platform players draw one layer at a time and the fade is one round all of it.
+ *
  * [content] receives the modifier to give its root.
  */
 @Composable
@@ -56,6 +60,7 @@ fun RemoteHaUnavailableFrame(
   isAvailable: RemoteBoolean?,
   initiallyAvailable: Boolean,
   modifier: RemoteModifier = RemoteModifier,
+  fade: Boolean = true,
   content: @Composable @RemoteComposable (RemoteModifier) -> Unit,
 ) {
   if (isAvailable == null && initiallyAvailable) {
@@ -64,11 +69,13 @@ fun RemoteHaUnavailableFrame(
   }
   val style = currentHaUberTheme().theme.unavailable
   RemoteBox(modifier = modifier, contentAlignment = RemoteAlignment.Center) {
-    val fade =
-      RemoteModifier.alpha(
-        isAvailable?.select(1f.rf, style.contentAlpha.rf) ?: style.contentAlpha.rf,
-      )
-    RemoteBox(modifier = fade.fillMaxWidth()) { content(RemoteModifier.fillMaxWidth()) }
+    val faded =
+      if (!fade) RemoteModifier
+      else
+        RemoteModifier.alpha(
+          isAvailable?.select(1f.rf, style.contentAlpha.rf) ?: style.contentAlpha.rf,
+        )
+    RemoteBox(modifier = faded.fillMaxWidth()) { content(RemoteModifier.fillMaxWidth()) }
     val shown =
       if (isAvailable == null) RemoteModifier
       else RemoteModifier.visibility(isAvailable.select(Gone, Visible))

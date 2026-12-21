@@ -452,6 +452,15 @@ object CardDesignTemplates {
   }
 
   /** Registry used when the caller doesn't pass its own; designs only need the built-in cards. */
+  /**
+   * The recipe [key]'s template carries ([CardConverter.designRecipe]): the values beyond the slot
+   * bindings its hosts push, such as a cover's `current_position`. Null when it carries none.
+   */
+  fun recipeFor(key: DesignKey): CardBindingRecipe? =
+    defaultTemplateRegistry
+      .converterFor(key.cardType)
+      ?.designRecipe(DesignProperties.parse(key.shape))
+
   internal val defaultTemplateRegistry: CardRegistry by lazy {
     ee.schimke.ha.rc.cards.defaultRegistry()
   }

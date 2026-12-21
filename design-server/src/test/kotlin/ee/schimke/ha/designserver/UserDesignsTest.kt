@@ -792,6 +792,7 @@ class UserDesignsTest {
       "dimmed",
       "wear-sun",
       "handmade",
+      "exported-handmade",
       "fitted-garage",
       "sunlit",
       "peeking",
@@ -890,6 +891,10 @@ class UserDesignsTest {
           for ((id, document) in
             listOf(
               "handmade" to handmade,
+              // UI Builder exports it too (as pixels): the phone's copy is compiled here all the
+              // same.
+              "exported-handmade" to
+                JsonObject(handmade + ("id" to JsonPrimitive("exported-handmade"))),
               "fitted-garage" to fittedGarage,
               "sunlit" to sunlit,
               "peeking" to peeking,
@@ -993,6 +998,7 @@ class UserDesignsTest {
               "framed",
               "foreign",
               "dimmed",
+              "exported-handmade",
               "wear-sun" -> {
                 call.response.headers.append("X-UI-Builder-Revision", "3")
                 call.respondBytes(template, ContentType.Application.OctetStream)
@@ -1841,6 +1847,24 @@ class UserDesignsTest {
         assertTrue("USER:wear.container.horizontal_padding" in names)
       }
     }
+
+  @Test
+  fun aPhoneCardIsCompiledHereEvenWhenUiBuilderExportsIt() = testApplication {
+    val f = compilingFixture()
+    val published = f.publish("exported-handmade")
+    assertEquals(HttpStatusCode.Created, published.status, published.bodyAsText())
+    val design = json.decodeFromString(UserDesign.serializer(), published.bodyAsText())
+    val bytes = assertNotNull(UserDesignStore(f.storeDir).blob(design.entry.sha256))
+    // Not UI Builder's export (drawn at its pixel size, every picture full size), but the design
+    // compiled in dp.
+    assertTrue(!bytes.contentEquals(ThemeRoleColours.forTheme(template, key)), "the export")
+    val names =
+      RcDocumentCodec.decode(bytes, RcWireLimits())
+        .operations
+        .filterIsInstance<RcNamedVariable>()
+        .map { it.name }
+    assertTrue("USER:light.s0.is_on" in names, "named: $names")
+  }
 
   /** The library as this server captures it on the JVM, which a compiled design is held to. */
   private fun ApplicationTestBuilder.compilingFixture() =

@@ -925,6 +925,54 @@ Assistant's account-designs proxy (`design_account_route.py`) reads only the des
 blobs, so restoring reaches it with its next list read; it proxies none of these routes. The app
 has no screen listing a person's published designs yet, so restoring happens on `/my`.
 
+### Photo with controls
+
+A UI Builder design that is a **photo with controls** is compiled here for the phone, even when UI
+Builder exports it (`templates()` in `UserDesignRoutes.kt`). UI Builder's export is drawn at the
+pixel size it was designed at, with every picture at full size: a garage photo with two buttons
+came out at 912×600 px and about 1 MB, which `WidgetNamedDesigns` refuses (a pixel design, and over
+the launcher's 512 KB). Whenever `UiBuilderDesignCompiler` compiles a phone design it serves that
+instead, in dp, its pictures within `MOBILE_APP_IMAGE_BUDGET` (256 KB, so the launcher copy fits).
+A design it can't compile is served as UI Builder exports it, as before; other surfaces are
+unchanged.
+
+The shape it recognises (`Overlay` in the compiler): a stage (a box of literal size) holding a
+scene of pictures and boxes, and `ha-cards/button`s (alone, or a column or row of them) beside it.
+Each button names its slot and an action its domain takes (`cover.s0`, `open_cover`), which the
+compiler draws as `HaEntityAction` and the host resolves to the card's real entity; a high-risk one
+is confirmed as any other (`HighRiskActions`).
+
+**Responsive, in the document.** All the layout lives in the compiled document, worked out by the
+player from two named values (`HaCellSize`): `__cell.width_dp` and `__cell.height_dp`. On a
+dashboard they default to the card's width and the height the scene's proportions give it, so the
+card looks as designed; on a launcher widget `LauncherCardDesigns` writes the cell's size in, and
+the document lays itself out for it with no breakpoint, scale or re-encode.
+
+- **The photo always fills the cell**, cropped and never stretched: the stage is scaled as one unit
+  to cover the cell and centred, so a door stays on its doorway at every size. A player lays a
+  child out no bigger than its parent, so the scene isn't a box larger than the cell: the compiler
+  places every part on the stage itself (`layOut`) and draws it on a cell-sized canvas where the
+  covering scale puts it.
+- **Effects stay live.** A part with a graphics layer (the door tilting open, its tint, its shade,
+  the night scrim) is drawn in a cell-sized box with that layer, its pivot moved to the same point
+  of the photo. A part cropped by the cell is drawn shrunk about its pivot and enlarged back by its
+  layer (which scales before it turns), so what turns into view is drawn. Layers are never nested:
+  the AndroidX and launcher players draw one at a time, so such a design's card isn't faded when
+  its entity is unavailable, only labelled (`FramedCard`'s `fade`).
+- **Buttons lie over the photo** with no panel (`RemoteHaOverlayButton`: a white glyph with a dark
+  halo, its label below when there is room): along the right edge of a wide cell (one over the
+  other where each gets 48 dp, else side by side), along the bottom of a square or tall one, at
+  least 48 dp where the cell allows and always inside it (`buttonPlaces`).
+
+**A cover's position.** A number a design picks by a cover's `is_on`
+(`select(cover.s0.is_on, 86, 0)`, a door's angle; `select(…, 0.4, 0)`, its shade) follows the
+cover's `current_position` instead, from the closed number at 0 to the open one at 100, when the
+card's template carries the cover recipe that pushes it (a tile for a cover does). It is eased by
+the card style's motion (`spatialSlow`) from one reported position to the next, holds the last one
+while the cover is `opening` or `closing`, and only a cover that reports no position
+(`HaLiveBindings.ABSENT`) falls back to open or closed. The host seeds it before the first frame, so
+a door half open on load is drawn half open, not swept there.
+
 ## Client
 
 ### `DesignRepository` (common interface, platform storage)

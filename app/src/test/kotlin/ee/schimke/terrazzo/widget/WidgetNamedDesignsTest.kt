@@ -223,6 +223,54 @@ class WidgetNamedDesignsTest {
     )
   }
 
+  /**
+   * The design server's compile of a UI Builder photo with Open / Close buttons (card-designs'
+   * `garage-photo-controls.json`, with placeholder pictures; PhotoWithControlsTest keeps this copy
+   * current): built in dp, so the widget draws it rather than falling back, and it fills each cell
+   * at its own scale.
+   */
+  private val compiled: ByteArray by lazy {
+    requireNotNull(javaClass.getResource("/designs/garage-photo-controls.rc")).readBytes()
+  }
+
+  @Test
+  fun aCompiledPhotoWithControlsDrawsAtEveryCellUnscaled() {
+    val installed =
+      CardDesigns(
+        byDesign = DesignsById(mapOf(designId to listOf(DesignedBlob(key, null, compiled)))),
+      )
+    val dir = File("build/widget-named-designs").also { it.mkdirs() }
+    for ((name, cells) in
+      listOf(
+        "1x1" to (1 to 1),
+        "2x1" to (2 to 1),
+        "2x2" to (2 to 2),
+        "4x1" to (4 to 1),
+        "4x2" to (4 to 2),
+        "4x3" to (4 to 3),
+      )) {
+      val (w, h) = cells.first * LAUNCHER_CELL_WIDTH_DP to cells.second * LAUNCHER_CELL_HEIGHT_DP
+      val result = render(w, h, installed)
+      val drawn =
+        assertIs<WidgetNamedDesigns.Result.Drawn>(
+          result,
+          "$name: ${(result as? WidgetNamedDesigns.Result.Fallback)?.reason}",
+        )
+      // Laid out for the cell, not shrunk from the dashboard's width.
+      assertEquals(1f, drawn.baked.scale, name)
+      val calls = drawn.baked.actions.values.filterIsInstance<HaAction.CallService>()
+      assertEquals(setOf("open_cover", "close_cover"), calls.map { it.service }.toSet(), name)
+      assertTrue(calls.all { it.entityId == entityId && WidgetConfirmActivity.confirms(it) }, name)
+      val bytes = platformWidgetDocument(drawn.baked.bytes, android16Wire = true)
+      play(bytes, w, h)
+        .compress(
+          Bitmap.CompressFormat.PNG,
+          100,
+          File(dir, "garage-compiled-$name.png").outputStream(),
+        )
+    }
+  }
+
   @Test
   fun aDesignThatIsNotInstalledFallsBackAndSaysWhy() {
     val fallback =

@@ -9,16 +9,20 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 import ee.schimke.composeai.rccreation.compose.layout.RemoteAlignment
 import ee.schimke.composeai.rccreation.compose.layout.RemoteArrangement
 import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
+import ee.schimke.composeai.rccreation.compose.layout.RemoteCanvas
 import ee.schimke.composeai.rccreation.compose.layout.RemoteCollapsibleColumn
 import ee.schimke.composeai.rccreation.compose.layout.RemoteCollapsibleRow
 import ee.schimke.composeai.rccreation.compose.layout.RemoteColumn
 import ee.schimke.composeai.rccreation.compose.layout.RemoteContentScale
 import ee.schimke.composeai.rccreation.compose.layout.RemoteImage
+import ee.schimke.composeai.rccreation.compose.layout.RemoteOffset
 import ee.schimke.composeai.rccreation.compose.layout.RemoteRow
+import ee.schimke.composeai.rccreation.compose.layout.RemoteSize
 import ee.schimke.composeai.rccreation.compose.layout.RemoteText
 import ee.schimke.composeai.rccreation.compose.layout.remoteComponent
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.modifier.background
+import ee.schimke.composeai.rccreation.compose.modifier.clip
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxHeight
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxSize
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
@@ -28,10 +32,14 @@ import ee.schimke.composeai.rccreation.compose.modifier.offset
 import ee.schimke.composeai.rccreation.compose.modifier.padding
 import ee.schimke.composeai.rccreation.compose.modifier.size
 import ee.schimke.composeai.rccreation.compose.modifier.width
+import ee.schimke.composeai.rccreation.compose.shapes.RemoteRoundedCornerShape
 import ee.schimke.composeai.rccreation.compose.state.RemoteBoolean
 import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteDp
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
+import ee.schimke.composeai.rccreation.compose.state.RemoteImageBitmap
+import ee.schimke.composeai.rccreation.compose.state.RemotePaint
+import ee.schimke.composeai.rccreation.compose.state.RemotePaintingStyle
 import ee.schimke.composeai.rccreation.compose.state.RemoteString
 import ee.schimke.composeai.rccreation.compose.state.RemoteTimeVariables
 import ee.schimke.composeai.rccreation.compose.state.RemoteValue
@@ -56,23 +64,32 @@ import ee.schimke.composeai.rccreation.compose.state.tan as rTan
 import ee.schimke.composeai.rccreation.compose.state.toDeg
 import ee.schimke.composeai.rccreation.compose.state.toRad
 import ee.schimke.composeai.rccreation.compose.state.toRemoteDp
+import ee.schimke.ha.cards.HaCardButton
+import ee.schimke.ha.cards.HaCardIcons
+import ee.schimke.ha.design.CardEntityActions
 import ee.schimke.ha.design.DesignKey
 import ee.schimke.ha.design.DesignSurface
 import ee.schimke.ha.design.HaSharedValues
 import ee.schimke.ha.model.EntityState
+import ee.schimke.ha.model.HaLiveBindings
 import ee.schimke.ha.rc.CardDesignTemplates
 import ee.schimke.ha.rc.CommonCaptureHost
 import ee.schimke.ha.rc.FramedCard
 import ee.schimke.ha.rc.HaStateColor
 import ee.schimke.ha.rc.components.HaAction
+import ee.schimke.ha.rc.components.HaCellSize
+import ee.schimke.ha.rc.components.HaEntityAction
 import ee.schimke.ha.rc.components.HaType
 import ee.schimke.ha.rc.components.LocalGridCellWidthPx
+import ee.schimke.ha.rc.components.RemoteHaOverlayButton
 import ee.schimke.ha.rc.components.RemoteHaTheme
 import ee.schimke.ha.rc.components.RemoteHaToggleSwitch
 import ee.schimke.ha.rc.components.animateRemoteFloat
 import ee.schimke.ha.rc.components.currentRemoteHaTheme
 import ee.schimke.ha.rc.components.haClickable
+import ee.schimke.ha.rc.components.haMotion
 import ee.schimke.ha.rc.components.haNeutralAccent
+import ee.schimke.ha.rc.components.overlayGlyphFor
 import ee.schimke.ha.rc.components.rememberExpressionName
 import ee.schimke.ha.rc.components.rememberLocalNamedRemoteBitmap
 import ee.schimke.ha.rc.components.toRemoteAction
@@ -134,7 +151,17 @@ class UiBuilderDesignCompiler(
     imageBudgetBytes: Int = imageBudget(key.surface),
     wearFrame: Boolean = false,
   ): ByteArray {
-    val design = Design(document, fitPictures(assets, imageBudgetBytes), dark = isDark(key))
+    // The covers whose position the key's hosts push (its recipe's `$i.current_position`).
+    val positions =
+      CardDesignTemplates.recipeFor(key)
+        ?.floats
+        ?.keys
+        .orEmpty()
+        .mapNotNull { Regex("""^\$(\d+)\.current_position$""").find(it)?.groupValues?.get(1) }
+        .map { "cover.s$it" }
+        .toSet()
+    val design =
+      Design(document, fitPictures(assets, imageBudgetBytes), dark = isDark(key), positions)
     val problems = design.problems(assets.keys)
     require(problems.isEmpty()) { problems.joinToString("; ") }
     return CardDesignTemplates.captureWith(host, key) { card, snapshot, modifier ->
@@ -154,7 +181,8 @@ class UiBuilderDesignCompiler(
           RemoteBox(modifier.fillMaxSize().padding(horizontal, vertical)) {
             design.Render(RemoteModifier.fillMaxSize())
           }
-        } else FramedCard(card, snapshot, modifier) { design.Render(it) }
+        } else
+          FramedCard(card, snapshot, modifier, fade = !design.drawsLayers) { design.Render(it) }
       }
       .bytes
   }
@@ -164,6 +192,8 @@ class UiBuilderDesignCompiler(
     private val images: Map<String, ImageBitmap>,
     /** Whether the theme it is captured for is dark: what [NIGHT] resolves by. */
     private val dark: Boolean = false,
+    /** The cover slots (`cover.s0`) whose `current_position` the host pushes. */
+    private val positions: Set<String> = emptySet(),
   ) {
     private val nodes: Map<String, JsonObject> =
       document["nodes"]?.jsonObject.orEmpty().mapValues { it.value.jsonObject }
@@ -178,6 +208,25 @@ class UiBuilderDesignCompiler(
     // ratio when the card is played at a different width; ordinary adaptive cards keep their own
     // layout behavior. Restrict this to image/box scenes so text and controls are not shrunk.
     private data class Scene(val root: String, val width: Float, val height: Float)
+
+    /**
+     * Whether a part draws a graphics layer of its own (a transform or alpha, or one reading
+     * state): its card isn't faded round it when its entity is unavailable, only labelled, since
+     * the AndroidX and platform players draw one layer at a time ([FramedCard]'s `fade`).
+     */
+    val drawsLayers: Boolean =
+      nodes.values.any { node ->
+        modifiersOf(node).any { m ->
+          when (m.string("type")) {
+            "scale",
+            "rotate",
+            "alpha",
+            "remoteCall" -> true
+            "offset" -> m["xDp"] is JsonObject || m["yDp"] is JsonObject
+            else -> false
+          }
+        }
+      }
 
     private val sceneSize: Scene? = run {
       var rootId = roots.singleOrNull() ?: return@run null
@@ -202,6 +251,215 @@ class UiBuilderDesignCompiler(
       val width = (size["widthDp"] as? JsonPrimitive)?.floatOrNull ?: return@run null
       val height = (size["heightDp"] as? JsonPrimitive)?.floatOrNull ?: return@run null
       if (width <= 0f || height <= 0f) null else Scene(rootId, width, height)
+    }
+
+    /**
+     * A **photo with controls**: a stage (a sized box) holding a scene of pictures and boxes, and
+     * buttons (a column or row of `ha-cards/button`s, or a button on its own) beside it. Drawn by
+     * [PhotoWithControls], which keeps the scene whole in its own proportions and lays the buttons
+     * over it for the cell it is given, rather than scaling the stage.
+     */
+    private data class Overlay(
+      val scene: List<String>,
+      val buttons: List<String>,
+      val width: Float,
+      val height: Float,
+      /** The scene as it is drawn: its parts laid out on the stage, by layer ([layOut]). */
+      val groups: List<SceneGroup>,
+    )
+
+    /** A scene part where the stage has it, in the stage's dp. */
+    private class Part(val id: String, val x: Float, val y: Float, val w: Float, val h: Float)
+
+    /**
+     * Scene parts drawn together: in one graphics layer, [layer]'s own (a door tilting open), or,
+     * with no [layer], in none.
+     */
+    private class SceneGroup(val layer: Part?, val parts: List<Part>)
+
+    /**
+     * [scene] laid out on a [width] × [height] stage aligned by [align] (a box's
+     * `contentAlignment`), each part where Compose would put it, in drawing order and grouped by
+     * the graphics layer each is drawn in. Null when a part's place isn't fixed (a size from state
+     * or from its content, padding) or a layer is drawn within another, which the AndroidX and
+     * platform players can't: [PhotoWithControls] then isn't used.
+     */
+    private fun layOut(
+      scene: List<String>,
+      width: Float,
+      height: Float,
+      align: String?,
+    ): List<SceneGroup>? {
+      val groups = mutableListOf<SceneGroup>()
+      var plain = mutableListOf<Part>()
+      fun place(
+        id: String,
+        px: Float,
+        py: Float,
+        pw: Float,
+        ph: Float,
+        parentAlign: String?,
+        into: MutableList<Part>?,
+      ): Boolean {
+        val node = nodes[id] ?: return false
+        var w: Float? = null
+        var h: Float? = null
+        var dx = 0f
+        var dy = 0f
+        var layered = false
+        for (m in modifiersOf(node)) {
+          when (m.string("type")) {
+            "size" -> {
+              w = (m["widthDp"] as? JsonPrimitive)?.floatOrNull ?: return false
+              h = (m["heightDp"] as? JsonPrimitive)?.floatOrNull ?: return false
+            }
+            "width" -> w = (m["widthDp"] as? JsonPrimitive)?.floatOrNull ?: return false
+            "height" -> h = (m["heightDp"] as? JsonPrimitive)?.floatOrNull ?: return false
+            "fillMaxSize" -> {
+              w = pw
+              h = ph
+            }
+            "fillMaxWidth" -> w = pw
+            "fillMaxHeight" -> h = ph
+            "offset" -> {
+              val x = m["xDp"]
+              val y = m["yDp"]
+              if (x is JsonPrimitive && y is JsonPrimitive) {
+                dx += x.floatOrNull ?: 0f
+                dy += y.floatOrNull ?: 0f
+              } else layered = true
+            }
+            "scale",
+            "rotate",
+            "alpha",
+            "remoteCall" -> layered = true
+            "background" -> Unit
+            else -> return false
+          }
+        }
+        // As the player measures it: no bigger than its parent.
+        val cw = minOf(w ?: return false, pw)
+        val ch = minOf(h ?: return false, ph)
+        val (ax, ay) = alignmentFractions(parentAlign)
+        val part = Part(id, px + (pw - cw) * ax + dx, py + (ph - ch) * ay + dy, cw, ch)
+        val inner = literal(node.properties()["contentAlignment"])?.contentOrNull
+        if (layered) {
+          // A layer within a layer: the AndroidX player draws one at a time.
+          if (into != null) return false
+          val own = mutableListOf(part)
+          if (!children(id).all { place(it, part.x, part.y, cw, ch, inner, own) }) return false
+          if (plain.isNotEmpty()) groups += SceneGroup(null, plain)
+          plain = mutableListOf()
+          groups += SceneGroup(part, own)
+          return true
+        }
+        (into ?: plain) += part
+        return children(id).all { place(it, part.x, part.y, cw, ch, inner, into) }
+      }
+      if (!scene.all { place(it, 0f, 0f, width, height, align, null) }) return null
+      if (plain.isNotEmpty()) groups += SceneGroup(null, plain)
+      return groups
+    }
+
+    /**
+     * Where a box's `contentAlignment` puts a child in the room left: 0 start … 1 end, each way.
+     */
+    private fun alignmentFractions(name: String?): Pair<Float, Float> =
+      when (name) {
+        "topCenter" -> 0.5f to 0f
+        "topEnd" -> 1f to 0f
+        "centerStart" -> 0f to 0.5f
+        "center" -> 0.5f to 0.5f
+        "centerEnd" -> 1f to 0.5f
+        "bottomStart" -> 0f to 1f
+        "bottomCenter" -> 0.5f to 1f
+        "bottomEnd" -> 1f to 1f
+        else -> 0f to 0f
+      }
+
+    private val overlay: Overlay? = run {
+      var rootId = roots.singleOrNull() ?: return@run null
+      val wrappers = setOf("ha-cards/dashboard-card", "ha-cards/remote-card")
+      val seen = mutableSetOf<String>()
+      while (seen.add(rootId)) {
+        val node = nodes[rootId] ?: return@run null
+        if (node.string("componentId") !in wrappers) break
+        if (
+          modifiersOf(node).any {
+            it.string("type") !in setOf("fillMaxSize", "fillMaxWidth", "fillMaxHeight")
+          }
+        ) {
+          return@run null
+        }
+        rootId = children(rootId).singleOrNull() ?: return@run null
+      }
+      val root = nodes[rootId] ?: return@run null
+      if (root.string("componentId") != BOX) return@run null
+      if (modifiersOf(root).any { it.string("type") != "size" }) return@run null
+      val (stageWidth, stageHeight) = literalSize(root) ?: return@run null
+      val buttons = mutableListOf<String>()
+      val scene = mutableListOf<String>()
+      for (child in children(rootId)) {
+        val node = nodes[child] ?: return@run null
+        val component = node.string("componentId")
+        val inner = children(child)
+        when {
+          component == BUTTON -> buttons += child
+          component in setOf(COLUMN, ROW) &&
+            inner.isNotEmpty() &&
+            inner.all { nodes[it]?.string("componentId") == BUTTON } -> buttons += inner
+          else -> scene += child
+        }
+      }
+      if (buttons.isEmpty() || scene.isEmpty()) return@run null
+      // The scene is pictures and boxes only, at least one picture: the illustrated kind.
+      val sceneNodes = scene.flatMap(::subtree)
+      if (sceneNodes.any { nodes[it]?.string("componentId") !in setOf(BOX, IMAGE) }) {
+        return@run null
+      }
+      if (sceneNodes.none { nodes[it]?.string("componentId") == IMAGE }) return@run null
+      // What the scene covers of the stage: its parts' far edges (a part that fills, the stage).
+      var width = 0f
+      var height = 0f
+      for (part in scene) {
+        val node = nodes.getValue(part)
+        val (x, y) = literalOffset(node)
+        val (w, h) = literalSize(node) ?: (stageWidth to stageHeight)
+        width = max(width, x + w)
+        height = max(height, y + h)
+      }
+      width = minOf(width, stageWidth)
+      height = minOf(height, stageHeight)
+      if (width <= 0f || height <= 0f) return@run null
+      val align = literal(root.properties()["contentAlignment"])?.contentOrNull
+      val groups = layOut(scene, stageWidth, stageHeight, align) ?: return@run null
+      Overlay(scene, buttons, width, height, groups)
+    }
+
+    private fun subtree(id: String): List<String> = listOf(id) + children(id).flatMap(::subtree)
+
+    private fun modifiersOf(node: JsonObject): List<JsonObject> =
+      (node["modifiers"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+
+    /** A node's `size` in dp when it is a literal one. */
+    private fun literalSize(node: JsonObject): Pair<Float, Float>? {
+      val size = modifiersOf(node).lastOrNull { it.string("type") == "size" } ?: return null
+      val w = (size["widthDp"] as? JsonPrimitive)?.floatOrNull ?: return null
+      val h = (size["heightDp"] as? JsonPrimitive)?.floatOrNull ?: return null
+      return w to h
+    }
+
+    /** A node's literal `offset`s, added; a state-driven one counts as none. */
+    private fun literalOffset(node: JsonObject): Pair<Float, Float> {
+      var x = 0f
+      var y = 0f
+      modifiersOf(node)
+        .filter { it.string("type") == "offset" }
+        .forEach {
+          x += (it["xDp"] as? JsonPrimitive)?.floatOrNull ?: 0f
+          y += (it["yDp"] as? JsonPrimitive)?.floatOrNull ?: 0f
+        }
+      return x to y
     }
 
     fun problems(assets: Set<String>): List<String> = buildList {
@@ -249,6 +507,7 @@ class UiBuilderDesignCompiler(
             else -> valueProblem(value)?.let { add("$id.$name: $it") }
           }
         }
+        if (component == BUTTON) buttonProblem(node.properties())?.let { add("$id: $it") }
         if (component == IMAGE) {
           val key = literal(node.properties()["assetKey"])?.contentOrNull
           if (key == null || key !in assets) add("$id: no picture for asset `$key`")
@@ -277,6 +536,26 @@ class UiBuilderDesignCompiler(
         slotEntity(variable) == null -> "`$variable` isn't a slot's `is_on`"
         else -> null
       }
+    }
+
+    /**
+     * Why a button can't be drawn: its entity, when it names one, must be a slot (`cover.s0`), so
+     * the host runs its tap on the card's own entity; its action, when it names one, must be one
+     * that slot's domain lists ([CardEntityActions]), so no design names a service.
+     */
+    private fun buttonProblem(properties: Map<String, JsonElement>): String? {
+      val entity = literal(properties["entityId"])?.contentOrNull?.trim().orEmpty()
+      val action = literal(properties["action"])?.contentOrNull?.trim().orEmpty()
+      if (entity.isNotEmpty() && !SLOT_ENTITY.matches(entity)) {
+        return "a button's entityId names a slot (`cover.s0`), not `$entity`"
+      }
+      if (action.isEmpty()) return null
+      if (entity.isEmpty()) return "a button's action `$action` needs its slot's entityId"
+      val domain = entity.substringBefore('.')
+      return if (action in CardEntityActions.actionsFor(domain)) null
+      else
+        "`$action` isn't an action a `$domain` slot takes " +
+          "(${CardEntityActions.actionsFor(domain).joinToString().ifEmpty { "none" }})"
     }
 
     private fun valueProblem(value: JsonElement): String? {
@@ -310,6 +589,13 @@ class UiBuilderDesignCompiler(
 
     @Composable
     fun Render(modifier: RemoteModifier) {
+      coverSlots.forEach { slot ->
+        openFractions[slot] = animateRemoteFloat(openFraction(slot), haMotion().spatialSlow)
+      }
+      overlay?.let {
+        PhotoWithControls(it, modifier)
+        return
+      }
       val scene = sceneSize
       if (scene == null) {
         Node(roots.single(), modifier, null)
@@ -334,6 +620,343 @@ class UiBuilderDesignCompiler(
           Node(scene.root, RemoteModifier, scale)
         }
       }
+    }
+
+    /**
+     * [overlay] for the cell it is given. Its size is [HaCellSize]'s named values: on a dashboard
+     * their defaults, the card's width and the height the scene's proportions give it (the card
+     * looks as it was designed); on a launcher widget the cell's own, which the host writes in.
+     *
+     * - **The photo always fills the cell**, cropped and never stretched: the scene is laid out
+     *   whole at the scale that fits it ([fit]), then enlarged about its middle to the scale that
+     *   covers the cell, and the cell clips it. Its parts (a door over a doorway) keep their places
+     *   on the photo at every size.
+     * - **The buttons lie over the photo**, with no panel behind them ([RemoteHaOverlayButton]): in
+     *   a wide cell along its right edge, one over the other where each gets [MIN_TARGET_DP] of
+     *   height, else side by side; in a square or tall cell along its bottom, side by side. Each is
+     *   at least [MIN_TARGET_DP] each way where the cell has room, and inside the cell always.
+     *
+     * Everything here is worked out in the document from the two sizes, so the player lays it out
+     * again when they change, with no breakpoint and no re-encode.
+     */
+    @Composable
+    private fun PhotoWithControls(overlay: Overlay, modifier: RemoteModifier) {
+      val gridCellWidthPx = LocalGridCellWidthPx.current
+      RemoteBox(modifier = modifier.fillMaxWidth()) {
+        val pxPerDp = 1f.rdp.toPx()
+        val measured = (gridCellWidthPx ?: remoteComponent().width) / pxPerDp
+        val w =
+          RemoteFloat.createNamedRemoteFloat(
+            HaCellSize.WIDTH_DP,
+            measured,
+            RemoteValue.Domain.User,
+          )
+        val h =
+          RemoteFloat.createNamedRemoteFloat(
+            HaCellSize.HEIGHT_DP,
+            w * (overlay.height / overlay.width),
+            RemoteValue.Domain.User,
+          )
+        RemoteBox(
+          modifier =
+            RemoteModifier.size(RemoteDp(w), RemoteDp(h)).clip(RemoteRoundedCornerShape(0.rdp)),
+        ) {
+          Scene(overlay, w, h)
+          val places = buttonPlaces(w, h, overlay.buttons.size)
+          overlay.buttons.forEachIndexed { index, id ->
+            val place = places[index]
+            OverlayButton(
+              id,
+              place.width,
+              place.height,
+              RemoteModifier.padding(start = RemoteDp(place.x), top = RemoteDp(place.y)),
+            )
+          }
+        }
+      }
+    }
+
+    /**
+     * [overlay]'s scene drawn over the whole [w] × [h] cell at the scale that covers it, centred:
+     * the cell crops what overflows. A player lays a child out no bigger than its parent, so the
+     * scene isn't a box larger than the cell; each part is drawn instead, on a canvas the size of
+     * the cell, where the covering scale puts it ([layOut] places it on the stage). A part with a
+     * graphics layer (a door tilting open, a scrim fading at night) is drawn in a cell-sized box
+     * with that layer, its pivot moved to where the part is in the cell, so it turns about the same
+     * line of the photo at every size. Layers are never nested: the AndroidX player draws one at a
+     * time.
+     */
+    @Composable
+    private fun Scene(overlay: Overlay, w: RemoteFloat, h: RemoteFloat) {
+      val cover = rMax(w / overlay.width, h / overlay.height)
+      // The stage's top left in the cell, in dp.
+      val left = (w - cover * overlay.width) / 2f
+      val top = (h - cover * overlay.height) / 2f
+      overlay.groups.forEach { group ->
+        val draws = group.parts.flatMap { partDraws(it) }
+        val layer = group.layer
+        // A layered part turns about its pivot, in the cell's dp; a plain group has none.
+        val origin = layer?.let { layerOrigin(it.id) }
+        val pivotX = layer?.let {
+          val ox = origin!!.first
+          val local =
+            ox.constantValueOrNull?.let { c -> (c * it.w + it.x).rf } ?: (ox * it.w + it.x)
+          left + cover * local
+        }
+        val pivotY = layer?.let {
+          val oy = origin!!.second
+          val local =
+            oy.constantValueOrNull?.let { c -> (c * it.h + it.y).rf } ?: (oy * it.h + it.y)
+          top + cover * local
+        }
+        // A canvas draws only within the cell, but a part cropped by it (a door reaching below
+        // the cell) may turn into view: drawn [shrink] times its size about its pivot, so the
+        // whole of it is on the canvas, and enlarged back by its layer, which scales before it
+        // turns. 1 when it fits.
+        val shrink =
+          if (layer == null) null
+          else {
+            val l = left + cover * layer.x
+            val t = top + cover * layer.y
+            val r = l + cover * layer.w
+            val b = t + cover * layer.h
+            rMin(
+              rMin(towards(pivotX!!, l, 0f.rf), towards(pivotX, r, w)),
+              rMin(towards(pivotY!!, t, 0f.rf), towards(pivotY, b, h)),
+            )
+          }
+        val canvas: @Composable () -> Unit = {
+          RemoteCanvas(RemoteModifier.fillMaxSize()) {
+            // The canvas is the cell: its pixels per dp are its width over the cell's.
+            val px = width / w
+            fun x(dp: Float): RemoteFloat {
+              val at = left + cover * dp
+              return (if (shrink == null) at else pivotX!! + (at - pivotX) * shrink) * px
+            }
+            fun y(dp: Float): RemoteFloat {
+              val at = top + cover * dp
+              return (if (shrink == null) at else pivotY!! + (at - pivotY) * shrink) * px
+            }
+            fun size(dp: Float): RemoteFloat =
+              (if (shrink == null) cover * dp else cover * dp * shrink) * px
+            draws.forEach { draw ->
+              when (draw) {
+                is SceneDraw.Fill ->
+                  drawRect(
+                    scenePaint(draw.color),
+                    RemoteOffset(x(draw.x), y(draw.y)),
+                    RemoteSize(size(draw.w), size(draw.h)),
+                  )
+                is SceneDraw.Picture -> {
+                  // The player draws a bitmap with the paint the last draw left: an opaque,
+                  // empty rect resets it so the picture draws solid.
+                  drawRect(
+                    scenePaint(Color.White.rc),
+                    RemoteOffset(0f.rf, 0f.rf),
+                    RemoteSize(0f.rf, 0f.rf),
+                  )
+                  drawScaledBitmap(
+                    image = draw.bitmap,
+                    srcOffset = RemoteOffset(draw.srcX.rf, draw.srcY.rf),
+                    srcSize = RemoteSize(draw.srcW.rf, draw.srcH.rf),
+                    dstOffset = RemoteOffset(x(draw.x), y(draw.y)),
+                    dstSize = RemoteSize(size(draw.w), size(draw.h)),
+                  )
+                }
+              }
+            }
+          }
+        }
+        if (layer == null) {
+          canvas()
+        } else {
+          val modifiers = nodes.getValue(layer.id)["modifiers"] as? JsonArray
+          RemoteBox(
+            applyModifiers(
+              RemoteModifier.fillMaxSize(),
+              modifiers,
+              cover,
+              pivot = (pivotX!! / w) to (pivotY!! / h),
+              enlarge = 1f.rf / shrink!!,
+            ),
+          ) {
+            canvas()
+          }
+        }
+      }
+    }
+
+    /**
+     * How far a part's edge at [edge] may be drawn from [pivot] towards it and stay inside [bound]
+     * (the cell's edge on that side), as a fraction of the way: 1 when it is inside already, or
+     * when the pivot itself is beyond the bound (what lies between stays out of view as the part
+     * turns). Never below [MIN_SHRINK].
+     */
+    private fun towards(pivot: RemoteFloat, edge: RemoteFloat, bound: RemoteFloat): RemoteFloat {
+      val room = rAbs(bound - pivot)
+      val reach = rAbs(edge - pivot)
+      val outward = (edge - pivot) * (bound - pivot)
+      val fits = reach.isLessThanOrEqualTo(room).or(outward.isLessThanOrEqualTo(0f.rf))
+      return fits.select(1f.rf, rMax(room / rMax(reach, 0.001f.rf), MIN_SHRINK.rf))
+    }
+
+    /** A layered part's transform origin, fractions of it: the design's, else its middle. */
+    private fun layerOrigin(id: String): Pair<RemoteFloat, RemoteFloat> {
+      var x = 0.5f.rf
+      var y = 0.5f.rf
+      modifiersOf(nodes.getValue(id))
+        .filter { it.string("type") == "remoteCall" }
+        .forEach { call ->
+          val args = call["args"]?.jsonObject.orEmpty()
+          number(args["transformOriginX"])?.let { x = it }
+          number(args["transformOriginY"])?.let { y = it }
+        }
+      return x to y
+    }
+
+    /** What a scene part draws: its background, then its picture. */
+    @Composable
+    private fun partDraws(part: Part): List<SceneDraw> {
+      val node = nodes.getValue(part.id)
+      val fills =
+        modifiersOf(node)
+          .filter { it.string("type") == "background" }
+          .mapNotNull { color(it["color"]) }
+          .map { SceneDraw.Fill(it, part.x, part.y, part.w, part.h) }
+      if (node.string("componentId") != IMAGE) return fills
+      val properties = node.properties()
+      val key = literal(properties["assetKey"])!!.content
+      val image = images.getValue(key)
+      val bitmap = rememberLocalNamedRemoteBitmap(assetName(key)) { image }
+      return fills + picture(bitmap, image.width, image.height, part, properties)
+    }
+
+    /**
+     * [bitmap] ([iw] × [ih] pixels) in [part] as its `contentScale` puts it: stretched to fill
+     * (`fillBounds`), cropped to fill (`crop`), or whole and centred (`fit`, and `inside` when it
+     * is larger than the part).
+     */
+    private fun picture(
+      bitmap: RemoteImageBitmap,
+      iw: Int,
+      ih: Int,
+      part: Part,
+      properties: Map<String, JsonElement>,
+    ): SceneDraw.Picture {
+      val scale = literal(properties["contentScale"])?.contentOrNull
+      val imageAspect = iw.toFloat() / ih
+      val partAspect = part.w / part.h
+      fun whole(): SceneDraw.Picture {
+        val fit =
+          minOf(part.w / iw, part.h / ih).let { if (scale == "inside") minOf(it, 1f) else it }
+        val dw = iw * fit
+        val dh = ih * fit
+        return SceneDraw.Picture(
+          bitmap,
+          0f,
+          0f,
+          iw.toFloat(),
+          ih.toFloat(),
+          part.x + (part.w - dw) / 2f,
+          part.y + (part.h - dh) / 2f,
+          dw,
+          dh,
+        )
+      }
+      return when (scale) {
+        "fillBounds" ->
+          SceneDraw.Picture(
+            bitmap,
+            0f,
+            0f,
+            iw.toFloat(),
+            ih.toFloat(),
+            part.x,
+            part.y,
+            part.w,
+            part.h,
+          )
+        "crop" ->
+          if (imageAspect > partAspect) {
+            val sw = ih * partAspect
+            SceneDraw.Picture(
+              bitmap,
+              (iw - sw) / 2f,
+              0f,
+              sw,
+              ih.toFloat(),
+              part.x,
+              part.y,
+              part.w,
+              part.h,
+            )
+          } else {
+            val sh = iw / partAspect
+            SceneDraw.Picture(
+              bitmap,
+              0f,
+              (ih - sh) / 2f,
+              iw.toFloat(),
+              sh,
+              part.x,
+              part.y,
+              part.w,
+              part.h,
+            )
+          }
+        else -> whole()
+      }
+    }
+
+    /** One thing a scene canvas draws, in the stage's dp ([Scene] maps it into the cell). */
+    private sealed interface SceneDraw {
+      class Fill(val color: RemoteColor, val x: Float, val y: Float, val w: Float, val h: Float) :
+        SceneDraw
+
+      class Picture(
+        val bitmap: RemoteImageBitmap,
+        val srcX: Float,
+        val srcY: Float,
+        val srcW: Float,
+        val srcH: Float,
+        val x: Float,
+        val y: Float,
+        val w: Float,
+        val h: Float,
+      ) : SceneDraw
+    }
+
+    /** A button over the photo: its tap the design's (an entity action, else its slot's tap). */
+    @Composable
+    private fun OverlayButton(
+      id: String,
+      width: RemoteFloat,
+      height: RemoteFloat,
+      modifier: RemoteModifier,
+    ) {
+      val properties = nodes.getValue(id).properties()
+      val entity = literal(properties["entityId"])?.contentOrNull?.trim().orEmpty()
+      val named = literal(properties["action"])?.contentOrNull?.trim().orEmpty()
+      val toggleable = literal(properties["toggleable"])?.booleanOrNull ?: false
+      val action =
+        when {
+          entity.isEmpty() -> null
+          named.isNotEmpty() -> HaEntityAction(entity, named).toRemoteAction()
+          toggleable -> HaAction.Toggle(entity).toRemoteAction()
+          else -> HaAction.MoreInfo(entity).toRemoteAction()
+        }
+      RemoteHaOverlayButton(
+        label = literal(properties["name"])?.contentOrNull.orEmpty(),
+        icon =
+          overlayGlyphFor(
+            named.ifEmpty { null },
+            HaCardIcons.vector(literal(properties["icon"])?.contentOrNull ?: "light"),
+          ),
+        action = action,
+        widthDp = width,
+        heightDp = height,
+        modifier = modifier,
+      )
     }
 
     @Composable
@@ -383,6 +1006,19 @@ class UiBuilderDesignCompiler(
             children(id).forEach { Node(it, RemoteModifier, sceneScale) { m, w -> m.weight(w.rf) } }
           }
         SWITCH -> Switch(id, properties, modifier, sceneScale)
+        BUTTON -> {
+          val entity = literal(properties["entityId"])?.contentOrNull.orEmpty()
+          HaCardButton(
+            name = literal(properties["name"])?.contentOrNull.orEmpty(),
+            modifier = modifier,
+            entityId = entity,
+            icon = literal(properties["icon"])?.contentOrNull ?: "light",
+            showName = literal(properties["showName"])?.booleanOrNull ?: true,
+            toggleable = literal(properties["toggleable"])?.booleanOrNull ?: false,
+            isOn = literal(properties["isOn"])?.booleanOrNull ?: false,
+            action = literal(properties["action"])?.contentOrNull.orEmpty(),
+          )
+        }
         ROW ->
           RemoteRow(
             modifier = modifier,
@@ -472,6 +1108,12 @@ class UiBuilderDesignCompiler(
       start: RemoteModifier,
       modifiers: JsonArray?,
       sceneScale: RemoteFloat?,
+      /**
+       * Given, only the layer is applied, turning about this point (fractions of what it is applied
+       * to) rather than the design's transform origin, and scaled by [enlarge] more.
+       */
+      pivot: Pair<RemoteFloat, RemoteFloat>? = null,
+      enlarge: RemoteFloat? = null,
     ): RemoteModifier {
       val all = modifiers.orEmpty().map { it.jsonObject }
       var translationX: RemoteFloat? = null
@@ -536,19 +1178,29 @@ class UiBuilderDesignCompiler(
             applied = applied.graphicsLayer {
               translationX?.let { this.translationX = it }
               translationY?.let { this.translationY = it }
-              scaleX?.let { this.scaleX = it }
-              scaleY?.let { this.scaleY = it }
+              (enlarge?.let { e -> scaleX?.let { it * e } ?: e } ?: scaleX)?.let {
+                this.scaleX = it
+              }
+              (enlarge?.let { e -> scaleY?.let { it * e } ?: e } ?: scaleY)?.let {
+                this.scaleY = it
+              }
               rotation?.let { rotationZ = it }
               rotationXAxis?.let { rotationX = it }
               rotationYAxis?.let { rotationY = it }
-              originX?.let { transformOriginX = it }
-              originY?.let { transformOriginY = it }
+              if (pivot != null) {
+                transformOriginX = pivot.first
+                transformOriginY = pivot.second
+              } else {
+                originX?.let { transformOriginX = it }
+                originY?.let { transformOriginY = it }
+              }
               cameraDistance?.let { this.cameraDistance = it }
               alpha?.let { this.alpha = it }
             }
           }
           return@forEach
         }
+        if (pivot != null) return@forEach
         applied =
           when (m.string("type")) {
             "fillMaxWidth" -> applied.fillMaxWidth()
@@ -586,7 +1238,69 @@ class UiBuilderDesignCompiler(
     /** [number], tweened when it changes; a constant as it is. */
     @Composable
     private fun animated(number: RemoteFloat): RemoteFloat =
-      if (number.constantValueOrNull != null) number else animateRemoteFloat(number)
+      if (number.constantValueOrNull != null || number in eased) number
+      else animateRemoteFloat(number)
+
+    /**
+     * The covers whose `is_on` the design picks numbers by (`cover.s0`): each such pick follows the
+     * cover's position instead ([openFraction]).
+     */
+    private val coverSlots: List<String> =
+      variables.keys
+        .mapNotNull { COVER_IS_ON.find(it)?.groupValues?.get(1) }
+        .filter { it in positions }
+        .distinct()
+
+    /** Each of [coverSlots]' [openFraction], eased by the card style's motion: set by [Render]. */
+    private val openFractions = HashMap<String, RemoteFloat>()
+
+    /** Numbers already eased ([openFractions] picks), which [animated] doesn't tween again. */
+    private val eased: MutableSet<RemoteFloat> =
+      java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
+
+    /**
+     * How far open [slot] (a cover) is, 0 closed to 1 open: its `current_position` over 100 while
+     * it reports one, held there while it is `opening` or `closing` until it reports the next, and
+     * only when it reports none its `is_on` (1 open, 0 closed). The host pushes the position as
+     * `<slot>.current_position` (the tile's cover recipe, [HaLiveBindings.ABSENT] without one), so
+     * a door drawn half up stays half up rather than snapping to the end of its travel.
+     */
+    private fun openFraction(slot: String): RemoteFloat {
+      val position =
+        RemoteFloat.createNamedRemoteFloat(
+          "$slot.${HaLiveBindings.CURRENT_POSITION}",
+          HaLiveBindings.ABSENT,
+          RemoteValue.Domain.User,
+        )
+      val name = "$slot.is_on"
+      val initial = variables[name]?.get("initialValue")?.jsonPrimitive?.booleanOrNull ?: false
+      val isOn = RemoteBoolean.createNamedRemoteBoolean(name, initial, RemoteValue.Domain.User)
+      return position
+        .isGreaterThan(POSITION_PRESENT_ABOVE.rf)
+        .select(rMin(rMax(position / 100f, 0f.rf), 1f.rf), isOn.select(1f.rf, 0f.rf))
+    }
+
+    /**
+     * A pick between two numbers by a cover's `is_on` (`select(cover.s0.is_on, 86, 0)`, a door's
+     * tilt): the closed number moving to the open one as the cover opens ([openFraction]), or null
+     * when [condition] isn't a cover's `is_on`.
+     */
+    private fun coverPick(
+      condition: JsonElement,
+      open: RemoteFloat,
+      closed: RemoteFloat,
+    ): RemoteFloat? {
+      val variable =
+        (condition as? JsonObject)?.takeIf { it.string("type") == "state" }?.string("variable")
+      val slot =
+        variable?.let { COVER_IS_ON.find(it)?.groupValues?.get(1) }?.takeIf { it in positions }
+          ?: return null
+      val eased = openFractions[slot]
+      val fraction = eased ?: openFraction(slot)
+      val picked = closed + (open - closed) * fraction
+      if (eased != null && picked.constantValueOrNull == null) this.eased += picked
+      return picked
+    }
 
     private fun number(value: JsonElement?): RemoteFloat? {
       if (value == null || value is kotlinx.serialization.json.JsonNull) return null
@@ -607,7 +1321,7 @@ class UiBuilderDesignCompiler(
     private fun expression(op: String?, args: JsonArray): RemoteFloat? {
       fun at(i: Int): RemoteFloat = number(args.getOrNull(i)) ?: 0f.rf
       return when (op) {
-        "select" -> boolean(args[0])?.select(at(1), at(2))
+        "select" -> coverPick(args[0], at(1), at(2)) ?: boolean(args[0])?.select(at(1), at(2))
         "add" -> at(0) + at(1)
         "mul" -> at(0) * at(1)
         "sub" -> at(0) - at(1)
@@ -798,6 +1512,89 @@ class UiBuilderDesignCompiler(
     private const val COLLAPSIBLE_COLUMN = "layout/collapsible-column"
 
     /**
+     * `ha-cards/button`: a Home Assistant button. Its `entityId` names a slot (`cover.s0`) and its
+     * `action` one of that domain's entity actions (`open_cover`); its tap sends that action, which
+     * the host runs on the card's own entity. Over a photo it is drawn as [RemoteHaOverlayButton].
+     */
+    const val BUTTON = "ha-cards/button"
+
+    /** A slot entity: `<domain>.s<N>`. */
+    private val SLOT_ENTITY = Regex("^[a-z_]+\\.s\\d+$")
+
+    /** The smallest a button over a photo is made each way, where its cell has room: 48 dp. */
+    const val MIN_TARGET_DP = 48f
+
+    /** Where one button over a photo goes, and its size, all in dp. */
+    internal class Place(
+      val x: RemoteFloat,
+      val y: RemoteFloat,
+      val width: RemoteFloat,
+      val height: RemoteFloat,
+    )
+
+    /**
+     * Where [count] buttons go over a [w] × [h] dp photo (see [Design.PhotoWithControls]): along
+     * the right edge of a wide one, the bottom of a square or tall one, worked out in the
+     * document's own operations so the player redoes it when the size changes.
+     */
+    internal fun buttonPlaces(w: RemoteFloat, h: RemoteFloat, count: Int): List<Place> {
+      val n = count.toFloat()
+      val pad = rMin(6f.rf, rMin(w, h) * 0.05f)
+      val gap = pad
+      val wide = w.isGreaterThan(h * WIDE_RATIO)
+      // Wide, one over the other.
+      val stackedH = (h - pad * 2f - gap * (n - 1f)) / n
+      val stacks = stackedH.isGreaterThanOrEqualTo(MIN_TARGET_DP.rf)
+      val stackH = rMin(stackedH, MAX_BUTTON_DP.rf)
+      val stackW = rMin(rMax(w * 0.2f, 56f.rf), rMin(MAX_BUTTON_DP.rf, w * 0.45f))
+      // Wide and short, side by side at the right.
+      val sideH = rMin(h - pad * 2f, MAX_BUTTON_DP.rf)
+      // Each gets the target's width where the whole cell has room for it, even past its half.
+      val acrossAll = (w - pad * 2f - gap * (n - 1f)) / n
+      val sideRoom = rMax((w * 0.5f - gap * (n - 1f)) / n, rMin(MIN_TARGET_DP.rf, acrossAll))
+      val sideW = rMin(rMax(sideH, MIN_TARGET_DP.rf), rMin(MAX_BUTTON_DP.rf, sideRoom))
+      // Square or tall, side by side along the bottom: into the edge padding before under 48 dp.
+      val rowW =
+        rMin(
+          rMax(acrossAll, rMin(MIN_TARGET_DP.rf, (w - gap * (n - 1f)) / n)),
+          (MAX_BUTTON_DP + 24f).rf,
+        )
+      val rowH = rMin(rMax(h * 0.3f, MIN_TARGET_DP.rf), rMin(h - pad * 2f, MAX_BUTTON_DP.rf))
+      return (0 until count).map { i ->
+        val k = i.toFloat()
+        val stack =
+          Place(
+            x = w - pad - stackW,
+            y = (h - (stackH * n + gap * (n - 1f))) / 2f + (stackH + gap) * k,
+            width = stackW,
+            height = stackH,
+          )
+        val side =
+          Place(
+            x = w - pad - sideW * (n - k) - gap * (n - 1f - k),
+            y = (h - sideH) / 2f,
+            width = sideW,
+            height = sideH,
+          )
+        val row =
+          Place(
+            x = (w - (rowW * n + gap * (n - 1f))) / 2f + (rowW + gap) * k,
+            y = h - pad - rowH,
+            width = rowW,
+            height = rowH,
+          )
+        fun pick(f: (Place) -> RemoteFloat) = wide.select(stacks.select(f(stack), f(side)), f(row))
+        Place(pick { it.x }, pick { it.y }, pick { it.width }, pick { it.height })
+      }
+    }
+
+    /** A cell this much wider than tall is wide: its buttons go along its right edge. */
+    private const val WIDE_RATIO = 1.15f
+
+    /** The largest a button over a photo grows, each way. */
+    private const val MAX_BUTTON_DP = 96f
+
+    /**
      * `ha-cards/remote-switch-button`, as the design server seeds a toggleable slot: `checked`
      * reads the slot's `is_on`, and its `label` slot holds the state text.
      */
@@ -807,6 +1604,15 @@ class UiBuilderDesignCompiler(
      * The slot entity (`light.s0`) a slot binding (`light.s0.is_on`) is of; null if it isn't one.
      */
     private val SLOT_IS_ON = Regex("^([a-z_]+\\.s\\d+)\\.is_on$")
+
+    /** The least a cropped layered part is drawn shrunk by ([Scene]): past it, it is cropped. */
+    private const val MIN_SHRINK = 0.05f
+
+    /** A cover slot's `is_on` (`cover.s0.is_on`): what [coverPick] reads the position for. */
+    private val COVER_IS_ON = Regex("^(cover\\.s\\d+)\\.is_on$")
+
+    /** Below this a pushed position is [HaLiveBindings.ABSENT]: the cover reports none. */
+    private const val POSITION_PRESENT_ABOVE = -1000f
 
     private fun slotEntity(variable: String): String? =
       SLOT_IS_ON.find(variable)?.groupValues?.get(1)
@@ -824,6 +1630,10 @@ class UiBuilderDesignCompiler(
           "A row whose children that don't fit drop out as the card narrows, never overflowing.",
         COLLAPSIBLE_COLUMN to
           "A column whose children that don't fit drop out as the card gets shorter.",
+        BUTTON to
+          "A Home Assistant button (name, icon, entityId a slot, action one of its entity " +
+            "actions). Beside a photo in a stage, the buttons lie over the photo and follow the " +
+            "cell's size.",
         SWITCH to
           "An on/off switch: checked reads a slot's is_on (light.s0.is_on); a tap toggles that " +
             "slot's entity.",
@@ -963,15 +1773,21 @@ class UiBuilderDesignCompiler(
         "unknownAccent",
       )
 
+    /** A phone card's pictures, together: 256 KB, see [imageBudget]. */
+    const val MOBILE_APP_IMAGE_BUDGET = 256 * 1024
+
     /**
      * The bytes a template's pictures may take on [surface], all of them together, as PNG: what its
-     * host can hold. A phone card stays well inside a widget's Binder transaction; a launcher or
-     * Wear widget, which the phone hands over in a transaction or a Bluetooth message with
-     * everything else it shows, gets about 50 KB.
+     * host can hold. A phone card's copy is also what its launcher widget draws (the app bakes the
+     * dashboard's design into the widget, `LauncherCardDesigns`), whose whole document must cross
+     * Binder in a widget update under 512 KB: its pictures get half that,
+     * [MOBILE_APP_IMAGE_BUDGET], so the widget is well inside it. A launcher or Wear widget design,
+     * which the phone hands over in a transaction or a Bluetooth message with everything else it
+     * shows, gets about 50 KB.
      */
     fun imageBudget(surface: DesignSurface): Int =
       when (surface) {
-        DesignSurface.MobileApp -> 512 * 1024
+        DesignSurface.MobileApp -> MOBILE_APP_IMAGE_BUDGET
         DesignSurface.WearApp -> 128 * 1024
         DesignSurface.Launcher,
         DesignSurface.WearWidget -> 50 * 1024
@@ -1031,6 +1847,13 @@ class UiBuilderDesignCompiler(
 
     /** Whether [key]'s theme is a dark one: `baked:<palette>:dark` or `style:<id>:dark`. */
     fun isDark(key: DesignKey): Boolean = key.theme.split(':').getOrNull(2) == "dark"
+
+    /** A solid fill of [color], for a scene's canvas. */
+    private fun scenePaint(color: RemoteColor) = RemotePaint {
+      isAntiAlias = true
+      style = RemotePaintingStyle.Fill
+    }
+      .apply { this.color = color }
 
     /** The named bitmap an asset is baked in as: `asset_<key>`, dots and dashes as underscores. */
     fun assetName(key: String): String = "asset_" + key.replace(Regex("[^A-Za-z0-9_]"), "_")
