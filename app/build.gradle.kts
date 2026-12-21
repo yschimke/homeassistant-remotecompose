@@ -371,6 +371,8 @@ dependencies {
     implementation(libs.firebase.messaging)
   }
 
+  // Plays widget documents in widget pipeline tests (WidgetNamedDesignsTest).
+  testImplementation(libs.remote.player.view)
   testImplementation(libs.kotlin.test.junit)
   testImplementation(libs.compose.ui.test.junit4)
   debugImplementation(libs.compose.ui.test.manifest)

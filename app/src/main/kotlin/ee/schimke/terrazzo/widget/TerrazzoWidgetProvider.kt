@@ -328,6 +328,41 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
       }
     }
 
+    // A card that names a design draws it, as its dashboard does; one that can't (not installed,
+    // or not drawable by the launcher) says why in the log and draws as below.
+    val named =
+      WidgetNamedDesigns.render(
+        context = context,
+        card = card,
+        styleCard = styleCard,
+        snapshot = snapshot,
+        widthDp = targetSizeDp.widthDp,
+        heightDp = targetSizeDp.heightDp,
+        dark = dark,
+        cardStyle = look.cardStyle,
+        captureProfile = captureProfile,
+        systemTheme = captureProfile === systemThemedWidgetsProfile,
+        registry = registry,
+        fetchImage = fetchImage,
+      )
+    if (named is WidgetNamedDesigns.Result.Drawn) {
+      val views =
+        designViews(
+          context,
+          widgetId,
+          named.baked.bytes,
+          named.baked.actions,
+          snapshot,
+          android16Wire(captureProfile),
+        )
+      onRendered?.invoke(
+        UsageSource.Remote,
+        look.cardStyle.id,
+        CardDesignTemplates.designCard(card, snapshot, registry).type,
+      )
+      return views
+    }
+
     // Design first: the card's launcher template with its values baked in. Cards with no design,
     // or one that can't be baked, capture directly.
     val baked = runCatching {
@@ -350,30 +385,14 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
       .getOrNull()
     val remoteViews =
       if (baked != null) {
-        RemoteViews(
-            RemoteViews.DrawInstructions.Builder(
-                listOf(platformWidgetDocument(baked.bytes, android16Wire(captureProfile))),
-              )
-              .build(),
-          )
-          .also { views ->
-            baked.actions
-              .filterKeys { widgetId != AppWidgetManager.INVALID_APPWIDGET_ID }
-              .forEach { (actionId, action) ->
-                val payload = encodeHaAction(action)
-                views.setOnClickPendingIntent(
-                  actionId,
-                  appPendingIntent(context, widgetId, actionId, action, snapshot)
-                    ?: widgetActionPendingIntent(
-                      context,
-                      widgetId,
-                      actionId,
-                      payload,
-                      resolved = true,
-                    ),
-                )
-              }
-          }
+        designViews(
+          context,
+          widgetId,
+          baked.bytes,
+          baked.actions,
+          snapshot,
+          android16Wire(captureProfile),
+        )
       } else {
         captureDirect(
           context,
@@ -403,6 +422,42 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
     )
     return remoteViews
   }
+
+  /**
+   * A baked design's `RemoteViews`: each numeric action runs the card-local action resolved for it
+   * (the document's own payload names design slots, never real entities). A high-risk one (a lock,
+   * a garage door) opens [WidgetConfirmActivity], which runs it while the app's controls are
+   * unlocked and asks while they are locked; the rest go to [WidgetActionReceiver].
+   */
+  private fun designViews(
+    context: Context,
+    widgetId: Int,
+    bytes: ByteArray,
+    actions: Map<Int, HaAction>,
+    snapshot: HaSnapshot,
+    android16Wire: Boolean,
+  ): RemoteViews =
+    RemoteViews(
+        RemoteViews.DrawInstructions.Builder(listOf(platformWidgetDocument(bytes, android16Wire)))
+          .build(),
+      )
+      .also { views ->
+        actions
+          .filterKeys { widgetId != AppWidgetManager.INVALID_APPWIDGET_ID }
+          .forEach { (actionId, action) ->
+            views.setOnClickPendingIntent(
+              actionId,
+              appPendingIntent(context, widgetId, actionId, action, snapshot)
+                ?: widgetActionPendingIntent(
+                  context,
+                  widgetId,
+                  actionId,
+                  encodeHaAction(action),
+                  resolved = true,
+                ),
+            )
+          }
+      }
 
   @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
   private fun captureDirect(

@@ -1,0 +1,362 @@
+@file:Suppress("RestrictedApi")
+
+package ee.schimke.ha.rc
+
+import android.content.Context
+import ee.schimke.composeai.rccreation.compose.capture.RemoteCreationDisplayInfo
+import ee.schimke.composeai.rcplayer.edit.RcApproximation
+import ee.schimke.composeai.rcplayer.edit.RcDisplay
+import ee.schimke.composeai.rcplayer.edit.RcProfileViolation
+import ee.schimke.composeai.rcplayer.edit.RcTargetProfile
+import ee.schimke.composeai.rcplayer.edit.RcTargetProfiles
+import ee.schimke.composeai.rcplayer.edit.adaptTo
+import ee.schimke.composeai.rcplayer.edit.hardcodeDensity
+import ee.schimke.composeai.rcplayer.edit.optimize
+import ee.schimke.composeai.rcplayer.protocol.RcDocument
+import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
+import ee.schimke.composeai.rcplayer.protocol.RcFloatWord
+import ee.schimke.composeai.rcplayer.protocol.RcHeader
+import ee.schimke.composeai.rcplayer.protocol.RcHeightModifier
+import ee.schimke.composeai.rcplayer.protocol.RcHostMetadataAction
+import ee.schimke.composeai.rcplayer.protocol.RcHostNamedAction
+import ee.schimke.composeai.rcplayer.protocol.RcHostNamedActionValue
+import ee.schimke.composeai.rcplayer.protocol.RcNoArg
+import ee.schimke.composeai.rcplayer.protocol.RcOpcodes
+import ee.schimke.composeai.rcplayer.protocol.RcOperation
+import ee.schimke.composeai.rcplayer.protocol.RcPaddingModifier
+import ee.schimke.composeai.rcplayer.protocol.RcRootLayout
+import ee.schimke.composeai.rcplayer.protocol.RcTextData
+import ee.schimke.composeai.rcplayer.protocol.RcTouchExpression
+import ee.schimke.composeai.rcplayer.protocol.RcWidthModifier
+import ee.schimke.composeai.rcplayer.protocol.RcWireLimits
+import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.rc.components.HA_ACTION_NAME
+import ee.schimke.ha.rc.components.HA_ENTITY_ACTION_NAME
+import ee.schimke.ha.rc.components.HaAction
+import kotlin.math.min
+import kotlinx.coroutines.runBlocking
+
+/**
+ * A launcher widget drawn from a card's **named design** (`design_id:`, or a design the card was
+ * switched to on the phone): the same design bytes the dashboard plays, made into a document the
+ * launcher's platform player can draw. The dashboard pushes the design's named values to its
+ * player; a launcher can't receive them, so the widget is baked, as every launcher design is
+ * ([LauncherDesigns]): its values written in from the snapshot, so the first frame shows current
+ * data and each update is a fresh bake.
+ *
+ * What [render] does to the design, in order:
+ * 1. **Values**: [LauncherDesigns.bakeValues] — the card's bindings, its slot pictures fetched and
+ *    embedded, constant state layouts collapsed.
+ * 2. **Controls**: a design with a drag control (a touch expression) is refused. A launcher widget
+ *    with a slider starts locked behind "Slide to unlock" (slider-controls.md), which a launcher
+ *    document must be captured with; a design made for the dashboard has no lock to start in, so
+ *    its card draws its built-in widget instead, which locks. A design of taps alone plays unlocked
+ *    (`HaControlLockMode.Off`), as a launcher widget of taps does.
+ * 3. **Taps**: each `ha` and `ha.entity_action` host action becomes a numeric host action carrying
+ *    its payload as metadata, the only kind the platform bridges to a `PendingIntent`. Its action
+ *    is resolved here from the card's own config ([CardTemplatePlayback.resolveTap],
+ *    [CardTemplatePlayback.resolveEntityAction]), never taken from the design, and handed back in
+ *    [Baked.actions] for the host's `resolved_action` `PendingIntent`. A tap whose action resolves
+ *    to nothing is dropped; one whose payload isn't a constant can't be resolved here, and the
+ *    design is refused.
+ * 4. **Size**: the design is laid out at [render]'s `layoutWidthDp` (the width the dashboard draws
+ *    the card at), or the design's own width or the cell's when either is wider, measured, and
+ *    scaled to fit the cell whole — a 456 dp design in a two-cell widget is drawn small rather than
+ *    cropped or reflowed into a width it wasn't drawn for. The scale is folded into the display
+ *    density, which every dp and sp of a host-density design reads.
+ * 5. **Profile**: the widget's header (canvas, density, wire version), and the document adapted to
+ *    the launcher's operations ([adaptTo]); a design that can't be made playable there is refused.
+ *
+ * A refusal says why ([Outcome.Refused]); the host logs it and draws the card's built-in widget.
+ */
+object LauncherCardDesigns {
+
+  /** What [render] made: the widget's document, or why it couldn't. */
+  sealed interface Outcome {
+    /** The launcher document and each numeric action id's card-local action. */
+    class Baked(val bytes: ByteArray, val actions: Map<Int, HaAction>, val scale: Float) : Outcome
+
+    class Refused(val reason: String) : Outcome
+  }
+
+  /** The launcher profile a capture profile is played by. */
+  fun targetFor(systemTheme: Boolean): RcTargetProfile =
+    if (systemTheme) RcTargetProfiles.WIDGETS_V7 else RcTargetProfiles.WIDGETS_V6
+
+  /**
+   * [template] (a host-density dashboard design) as a launcher widget [widthDp] × [heightDp] on
+   * this display ([densityDpi], [fontScale]). [playback] binds it for the card
+   * ([CardDesignTemplates. playback] over [template]); [measureHeightPx] measures a folded
+   * document's height at a width in pixels, or null when it can't (the design is then scaled by
+   * width alone).
+   */
+  fun render(
+    context: Context,
+    template: ByteArray,
+    playback: CardTemplatePlayback,
+    snapshot: HaSnapshot,
+    widthDp: Int,
+    heightDp: Int,
+    densityDpi: Int,
+    fontScale: Float,
+    layoutWidthDp: Int,
+    captureProfile: CaptureProfile,
+    target: RcTargetProfile,
+    fetchImage: (url: String) -> ByteArray? = { null },
+    measureHeightPx: (bytes: ByteArray, widthPx: Int) -> Int? = { bytes, widthPx ->
+      measureDocumentHeightPx(context, bytes, widthPx)
+    },
+    measureWidthPx: (bytes: ByteArray) -> Int? = { bytes ->
+      measureDocumentWidthPx(context, bytes)
+    },
+  ): Outcome {
+    val baked =
+      LauncherDesigns.bakeValues(template, playback, snapshot, fetchImage)
+        ?: return Outcome.Refused("its values or pictures couldn't be written in")
+    val document =
+      runCatching { RcDocumentCodec.decode(baked, RcWireLimits()) }.getOrNull()
+        ?: return Outcome.Refused("it isn't a document this app can read")
+    if (document.operations.any { it is RcTouchExpression }) {
+      return Outcome.Refused(
+        "it has a drag control, and a launcher widget with one starts locked, which a dashboard " +
+          "design can't",
+      )
+    }
+    val (tapped, actions) =
+      when (val taps = launcherTaps(document, playback, snapshot)) {
+        is Taps.Rewritten -> taps.document to taps.actions
+        is Taps.Refused -> return Outcome.Refused(taps.reason)
+      }
+
+    // Lay the design out where the dashboard would, then scale it into the cell, whole.
+    // A design drawn at a fixed width wider than the dashboard's card (a 456 dp card on a 387 dp
+    // phone) is laid out at its own width, so nothing on its far side is squeezed or cut off.
+    val density = densityDpi / 160f
+    val atOne = runCatching {
+      RcDocumentCodec.encode(
+        tapped.hardcodeDensity(density, fontScale).dpSizesAsPixels(density).optimize(),
+      )
+    }
+      .getOrNull()
+    val designWidth =
+      atOne
+        ?.let { runCatching { measureWidthPx(it) }.getOrNull() }
+        ?.takeIf { it > 0 }
+        ?.let { it / density }
+    val layoutWidth = maxOf(widthDp.toFloat(), layoutWidthDp.toFloat(), designWidth ?: 0f)
+    val naturalHeight =
+      atOne
+        ?.let { runCatching { measureHeightPx(it, (layoutWidth * density).toInt()) }.getOrNull() }
+        ?.takeIf { it > 0 }
+        ?.let { it / density }
+    val scale = fitScale(widthDp, heightDp, layoutWidth, naturalHeight)
+
+    val header =
+      runCatching { widgetHeader(context, widthDp, heightDp, densityDpi, captureProfile) }
+        .getOrNull() ?: return Outcome.Refused("the widget's header couldn't be made")
+    val display = RcDisplay(density * scale, fontScale)
+    val adapted = runCatching {
+      tapped
+        .hardcodeDensity(display.density, display.fontScale)
+        .dpSizesAsPixels(display.density)
+        .withoutIdentityDrawContent()
+        .centredVertically(
+          naturalHeight?.let { (heightDp - it * scale) / 2f * density } ?: 0f,
+        )
+        .optimize()
+        .copy(header = header)
+        .adaptTo(target, setOf(RcApproximation.TEXT, RcApproximation.THEME_COLORS), display)
+    }
+      .getOrElse {
+        return Outcome.Refused("it couldn't be adapted to the launcher's player: ${it.message}")
+      }
+    val blocking = adapted.violations.filter { it.kind !in TOLERATED }
+    if (blocking.isNotEmpty()) {
+      return Outcome.Refused(
+        "the launcher's player can't draw it: " +
+          blocking.take(3).joinToString("; ") { it.message },
+      )
+    }
+    val bytes = runCatching {
+      RcDocumentCodec.encode(adapted.document.copy(header = header))
+    }
+      .getOrElse {
+        return Outcome.Refused("it couldn't be written for the launcher: ${it.message}")
+      }
+    return Outcome.Baked(bytes, actions, scale)
+  }
+
+  /**
+   * The scale that fits a design laid out [layoutWidthDp] wide (and [naturalHeightDp] tall, when
+   * measured) into a [widthDp] × [heightDp] cell, whole: never larger than it was drawn.
+   */
+  internal fun fitScale(
+    widthDp: Int,
+    heightDp: Int,
+    layoutWidthDp: Float,
+    naturalHeightDp: Float?,
+  ): Float {
+    val byWidth = widthDp / layoutWidthDp
+    val byHeight = naturalHeightDp?.let { heightDp / it } ?: byWidth
+    return min(1f, min(byWidth, byHeight)).coerceAtLeast(MIN_SCALE)
+  }
+
+  /** Below this a design is unreadable; it is drawn at this and clipped rather than vanish. */
+  private const val MIN_SCALE = 0.2f
+
+  /** The header a launcher capture writes for this cell: its canvas, density and wire version. */
+  private fun widgetHeader(
+    context: Context,
+    widthDp: Int,
+    heightDp: Int,
+    densityDpi: Int,
+    profile: CaptureProfile,
+  ): RcHeader {
+    val bytes = runBlocking {
+      captureSingleRemoteDocument(
+          context = context,
+          creationDisplayInfo =
+            RemoteCreationDisplayInfo(
+              (widthDp * densityDpi / 160f).toInt(),
+              (heightDp * densityDpi / 160f).toInt(),
+              densityDpi,
+            ),
+          profile = profile,
+        ) {}
+        .bytes
+    }
+    return RcDocumentCodec.decode(bytes, RcWireLimits()).header
+  }
+
+  /**
+   * This document with each width and height given in dp (`EXACT_DP`, which the player multiplies
+   * by its own density) given in pixels at [density] instead, so a design's fixed sizes scale with
+   * the rest of it ([hardcodeDensity] folds the sizes written as expressions over the density).
+   */
+  internal fun RcDocument.dpSizesAsPixels(density: Float): RcDocument =
+    copy(
+      operations =
+        operations.map { op ->
+          when {
+            op is RcWidthModifier && op.type == EXACT_DP && !op.value.isNaNEncoded ->
+              RcWidthModifier(EXACT, RcFloatWord.literal(op.value.value * density))
+            op is RcHeightModifier && op.type == EXACT_DP && !op.value.isNaNEncoded ->
+              RcHeightModifier(EXACT, RcFloatWord.literal(op.value.value * density))
+            else -> op
+          }
+        },
+    )
+
+  /**
+   * This document with its card moved [topPx] down, so a card scaled by width sits in the middle of
+   * a taller cell rather than against its top edge (adaptive-card-layouts.md, "No dead space"): a
+   * top padding ahead of the card's own modifiers, which is outside its size and background.
+   */
+  internal fun RcDocument.centredVertically(topPx: Float): RcDocument {
+    if (topPx < 1f) return this
+    val root = operations.indexOfFirst { it is RcRootLayout }
+    if (root < 0) return this
+    val card =
+      (root + 1 until operations.size).firstOrNull { i ->
+        val name = operations[i].javaClass.simpleName
+        name.startsWith("Rc") && name.endsWith("Layout") && operations[i] !is RcRootLayout
+      } ?: return this
+    val zero = RcFloatWord.literal(0f)
+    val padding = RcPaddingModifier(zero, RcFloatWord.literal(topPx), zero, zero)
+    return copy(
+      operations = operations.take(card + 1) + padding + operations.drop(card + 1),
+    )
+  }
+
+  /**
+   * What [adaptTo] reports that a launcher widget plays anyway, as the app's own launcher captures
+   * do: the header's API level (`platformWidgetDocument` writes Android 16's wire version), and a
+   * colour or border width read from an id rather than written as a literal.
+   */
+  private val TOLERATED =
+    setOf(
+      RcProfileViolation.Kind.HEADER_API_LEVEL,
+      RcProfileViolation.Kind.DYNAMIC_VALUE,
+      RcProfileViolation.Kind.DENSITY_SCALED,
+    )
+
+  /**
+   * This document without `drawWithContent { drawContent() }` modifiers that draw nothing of their
+   * own: a design declares its binding recipe that way (`CardDesignTemplates.declaringRecipe`), and
+   * on Android 16's launcher a draw-content inside canvas operations repaints its component
+   * forever.
+   */
+  internal fun RcDocument.withoutIdentityDrawContent(): RcDocument {
+    val ops = operations
+    val kept = ArrayList<RcOperation>(ops.size)
+    var i = 0
+    while (i < ops.size) {
+      if (
+        i + 2 < ops.size &&
+          ops[i].isNoArg(RcOpcodes.CANVAS_OPERATIONS) &&
+          ops[i + 1].isNoArg(RcOpcodes.DRAW_CONTENT) &&
+          ops[i + 2].isNoArg(RcOpcodes.CONTAINER_END)
+      ) {
+        i += 3
+        continue
+      }
+      kept += ops[i++]
+    }
+    return if (kept.size == ops.size) this else copy(operations = kept)
+  }
+
+  private fun RcOperation.isNoArg(opcode: Int): Boolean = this is RcNoArg && this.opcode == opcode
+
+  /** `DimensionModifierOperation.Type`: a size in pixels, and one in dp. */
+  private const val EXACT = 0
+  private const val EXACT_DP = 6
+
+  internal sealed interface Taps {
+    class Rewritten(val document: RcDocument, val actions: Map<Int, HaAction>) : Taps
+
+    class Refused(val reason: String) : Taps
+  }
+
+  /** [document]'s card taps as numeric host actions: see [LauncherCardDesigns], step 3. */
+  internal fun launcherTaps(
+    document: RcDocument,
+    playback: CardTemplatePlayback,
+    snapshot: HaSnapshot,
+  ): Taps {
+    val texts = document.operations.filterIsInstance<RcTextData>().associateBy { it.id }
+    val names =
+      texts.values
+        .filter { it.text == HA_ACTION_NAME || it.text == HA_ENTITY_ACTION_NAME }
+        .associate { it.id to it.text }
+    val actions = linkedMapOf<Int, HaAction>()
+    val byAction = HashMap<HaAction, Int>()
+    val rewritten = ArrayList<RcOperation>(document.operations.size)
+    for (op in document.operations) {
+      val name = (op as? RcHostNamedAction)?.let { names[it.nameTextId] }
+      if (op !is RcHostNamedAction || name == null) {
+        rewritten += op
+        continue
+      }
+      val payloadId = (op.value as? RcHostNamedActionValue.TextValue)?.valueId
+      val payload =
+        payloadId?.let { texts[it]?.text }
+          ?: return Taps.Refused("a tap's action changes as it plays, so it can't be checked here")
+      val action =
+        if (name == HA_ACTION_NAME) playback.resolveTap(decodeHaAction(payload), snapshot)
+        else playback.resolveEntityAction(payload, snapshot)
+      // A tap the card has no action for does nothing, as on the dashboard.
+      if (action == HaAction.None) continue
+      val id =
+        byAction.getOrPut(action) {
+          var candidate =
+            (encodeHaAction(action).hashCode() and Int.MAX_VALUE).takeIf { it != 0 } ?: 1
+          while (candidate in actions) candidate =
+            if (candidate == Int.MAX_VALUE) 1 else candidate + 1
+          actions[candidate] = action
+          candidate
+        }
+      rewritten += RcHostMetadataAction(id, payloadId)
+    }
+    return Taps.Rewritten(document.copy(operations = rewritten), actions)
+  }
+}
