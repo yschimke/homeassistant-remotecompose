@@ -263,17 +263,18 @@ private val VARIANT = Regex("[a-z0-9][a-z0-9-]{0,39}")
  *   private variant of a library design; `POST /api/my/designs/<sha>/share` shares or unshares one
  *   (`{"shared": true}`). Only a design they own or edit in UI Builder, or one this server made for
  *   them, publishes; it publishes for its card in each theme of its card style.
- * - `GET /api/my/designs/<sha>/history` lists the revisions kept for the publication `<sha>` (any
- *   theme's copy, or a Wear widget's) belongs to ([PublicationHistory]), and whether it is pinned;
- *   `POST /api/my/designs/<sha>/restore` (`{"id": "<kept revision>"}`) serves a kept revision again
- *   and pins it there; `POST /api/my/designs/<sha>/follow` unpins it, so it follows UI Builder's
- *   latest revision again ([LiveDesigns]).
+ * - `GET /api/my/publications` lists their publications by stable id ([Publication.id]), each with
+ *   its kept revisions and whether it is pinned ([PublicationHistory]); `GET
+ *   /api/my/publications/<id>` is one; `POST /api/my/publications/<id>/restore` (`{"to": "<kept
+ *   revision>"}`) serves a kept revision again and pins it there; `POST
+ *   /api/my/publications/<id>/follow` unpins it, so it follows UI Builder's latest revision again
+ *   ([LiveDesigns]).
  * - `GET /api/my/studio` lists the UI Builder designs this server made for them and the ones they
  *   own or edit in UI Builder: what the app's card studio publishes.
  * - `POST /api/my/device-token` mints the token the app sends as `Authorization: Bearer`.
  * - `/my` is the same for a browser: the designs, share buttons and a device token to copy, and
- *   `/my/designs/<sha>/history` each publication's kept revisions to restore. The app signs itself
- *   in instead ([AppSignIn]).
+ *   `/my/publications/<id>` each publication's kept revisions to restore. The app signs itself in
+ *   instead ([AppSignIn]).
  *
  * Shared designs join everyone's manifest; private ones only their author's.
  */
@@ -381,7 +382,7 @@ fun Route.userDesignRoutes(
             store.designs(login),
             token = null,
             problem = result.message,
-            pinned = store.pinnedFor(login),
+            publicationOf = store::publicationOf,
           ),
           ContentType.Text.Html,
           result.status,
@@ -403,25 +404,39 @@ fun Route.userDesignRoutes(
     call.respondJson(apiJson.encodeToString(UserDesign.serializer(), design))
   }
 
-  get("/api/my/designs/{sha}/history") {
+  // A person's publications ([Publication]), by their stable id: kept revisions, pin and restore.
+  get("/api/my/publications") {
     val login = call.requireUser() ?: return@get
-    val history =
-      historyOf(store, login, call.parameters["sha"].orEmpty()) ?: return@get call.notFound()
-    call.respondJson(apiJson.encodeToString(PublicationHistory.serializer(), history))
+    live?.refresh(login)
+    call.respondJson(
+      apiJson.encodeToString(
+        ListSerializer(PublicationHistory.serializer()),
+        store.publications(login).map { historyOf(store, it) },
+      ),
+    )
   }
 
-  post("/api/my/designs/{sha}/restore") {
+  get("/api/my/publications/{id}") {
+    val login = call.requireUser() ?: return@get
+    val publication =
+      store.publicationById(login, call.parameters["id"].orEmpty()) ?: return@get call.notFound()
+    call.respondJson(
+      apiJson.encodeToString(PublicationHistory.serializer(), historyOf(store, publication)),
+    )
+  }
+
+  post("/api/my/publications/{id}/restore") {
     if (call.refusedCrossOrigin()) return@post
     val login = call.requireUser() ?: return@post
-    val id = runCatching {
-      apiJson.decodeFromString(RestoreRequest.serializer(), call.receiveText()).id
+    val to = runCatching {
+      apiJson.decodeFromString(RestoreRequest.serializer(), call.receiveText()).to
     }
       .getOrElse {
         return@post call.respondText("bad request", status = HttpStatusCode.BadRequest)
       }
     when (
       val result =
-        restore(store, uiBuilder, login, call.parameters["sha"].orEmpty(), id)
+        restore(store, uiBuilder, login, call.parameters["id"].orEmpty(), to)
           ?: return@post call.notFound()
     ) {
       is Published.Done ->
@@ -430,18 +445,15 @@ fun Route.userDesignRoutes(
     }
   }
 
-  post("/api/my/designs/{sha}/follow") {
+  post("/api/my/publications/{id}/follow") {
     if (call.refusedCrossOrigin()) return@post
     val login = call.requireUser() ?: return@post
-    val sha = call.parameters["sha"].orEmpty()
-    val theme = store.designs(login).firstOrNull { it.entry.sha256 == sha }?.entry?.key?.theme
-    val publication = store.follow(login, sha) ?: return@post call.notFound()
+    val id = call.parameters["id"].orEmpty()
+    store.follow(login, id) ?: return@post call.notFound()
     // Brought to the latest now, in the answer when the export is quick.
     live?.refresh(login, force = true)
-    val now = store.publication(login, publication.key, publication.device)
-    call.respondJson(
-      apiJson.encodeToString(PublicationHistory.serializer(), historyOf(store, now, theme)),
-    )
+    val now = store.publicationById(login, id) ?: return@post call.notFound()
+    call.respondJson(apiJson.encodeToString(PublicationHistory.serializer(), historyOf(store, now)))
   }
 
   post("/api/my/device-token") {
@@ -460,7 +472,7 @@ fun Route.userDesignRoutes(
     val login = github.login(call) ?: return@get call.respondRedirect(github.signInPath("/my"))
     call.response.header(HttpHeaders.CacheControl, "no-store")
     call.respondText(
-      MyPage.html(login, store.designs(login), token = null, pinned = store.pinnedFor(login)),
+      MyPage.html(login, store.designs(login), token = null, publicationOf = store::publicationOf),
       ContentType.Text.Html,
     )
   }
@@ -474,48 +486,41 @@ fun Route.userDesignRoutes(
         login,
         store.designs(login),
         token = github.deviceToken(login),
-        pinned = store.pinnedFor(login),
+        publicationOf = store::publicationOf,
       ),
       ContentType.Text.Html,
     )
   }
 
-  get("/my/designs/{sha}/history") {
+  get("/my/publications/{id}") {
     val login = github.login(call) ?: return@get call.respondRedirect(github.signInPath("/my"))
-    val sha = call.parameters["sha"].orEmpty()
-    val history = historyOf(store, login, sha) ?: return@get call.notFound()
+    val publication =
+      store.publicationById(login, call.parameters["id"].orEmpty()) ?: return@get call.notFound()
     call.response.header(HttpHeaders.CacheControl, "no-store")
-    call.respondText(MyPage.history(login, sha, history), ContentType.Text.Html)
+    call.respondText(
+      MyPage.history(login, publication.id, historyOf(store, publication)),
+      ContentType.Text.Html,
+    )
   }
 
-  post("/my/designs/{sha}/restore") {
+  post("/my/publications/{id}/restore") {
     if (call.refusedCrossOrigin()) return@post
     val login = github.login(call) ?: return@post call.respondRedirect(github.signInPath("/my"))
-    val id = call.receiveParameters()["id"].orEmpty()
-    when (
-      val result =
-        restore(store, uiBuilder, login, call.parameters["sha"].orEmpty(), id)
-          ?: return@post call.notFound()
-    ) {
-      is Published.Done -> call.respondRedirect("/my/designs/${result.design.entry.sha256}/history")
+    val id = call.parameters["id"].orEmpty()
+    val to = call.receiveParameters()["to"].orEmpty()
+    when (val result = restore(store, uiBuilder, login, id, to) ?: return@post call.notFound()) {
+      is Published.Done -> call.respondRedirect("/my/publications/$id")
       is Published.Refused -> call.respondText(result.message, status = result.status)
     }
   }
 
-  post("/my/designs/{sha}/follow") {
+  post("/my/publications/{id}/follow") {
     if (call.refusedCrossOrigin()) return@post
     val login = github.login(call) ?: return@post call.respondRedirect(github.signInPath("/my"))
-    val sha = call.parameters["sha"].orEmpty()
-    val theme = store.designs(login).firstOrNull { it.entry.sha256 == sha }?.entry?.key?.theme
-    val publication = store.follow(login, sha) ?: return@post call.notFound()
+    val id = call.parameters["id"].orEmpty()
+    store.follow(login, id) ?: return@post call.notFound()
     live?.refresh(login, force = true)
-    val now = store.publication(login, publication.key, publication.device)
-    val current = historyOf(store, now, theme).revisions.firstOrNull { it.current }?.sha256
-    val design =
-      current
-        ?: store.current(now).firstOrNull { it.wearOf == null }?.entry?.sha256
-        ?: return@post call.respondRedirect("/my")
-    call.respondRedirect("/my/designs/$design/history")
+    call.respondRedirect("/my/publications/$id")
   }
 
   post("/my/designs/{sha}/share") {
@@ -529,21 +534,21 @@ fun Route.userDesignRoutes(
 
 @Serializable private data class ShareRequest(val shared: Boolean)
 
-@Serializable private data class RestoreRequest(val id: String)
+@Serializable private data class RestoreRequest(val to: String)
 
 /**
- * Restore kept revision [id] of the publication [login]'s design [sha] belongs to
- * ([UserDesignStore.restore]), checked as a publish is: only while they may still publish its UI
- * Builder design ([mayPublish]). Null when they have no such design or kept revision.
+ * Restore kept revision [to] of [login]'s publication [id] ([UserDesignStore.restore]), checked as
+ * a publish is: only while they may still publish its UI Builder design ([mayPublish]). Null when
+ * they have no such publication or kept revision.
  */
 private suspend fun restore(
   store: UserDesignStore,
   uiBuilder: UiBuilderIntegration?,
   login: String,
-  sha: String,
   id: String,
+  to: String,
 ): Published? {
-  val kept = store.publication(login, sha)?.history?.firstOrNull { it.id == id } ?: return null
+  val kept = store.publicationById(login, id)?.history?.firstOrNull { it.id == to } ?: return null
   kept.sourceDesignId?.let { designId ->
     val client =
       uiBuilder?.client
@@ -555,20 +560,17 @@ private suspend fun restore(
       return Published.Refused(HttpStatusCode.Forbidden, it)
     }
   }
-  return store.restore(login, sha, id)?.let(Published::Done)
-}
-
-/** Whether each of [login]'s designs belongs to a pinned publication, for [MyPage]. */
-private fun UserDesignStore.pinnedFor(login: String): (UserDesign) -> Boolean = {
-  publication(login, it.entry.sha256)?.pinned == true
+  return store.restore(login, id, to)?.let(Published::Done)
 }
 
 /**
- * What `GET /api/my/designs/<sha>/history` answers: one publication ([Publication]), keyed in its
- * card style, whether it is [pinned], and the revisions it keeps, newest first.
+ * What `GET /api/my/publications/<id>` answers (and `GET /api/my/publications`, one each): one
+ * publication ([Publication]) by its stable [id], keyed in its card style, whether it is [pinned],
+ * and the revisions it keeps, newest first.
  */
 @Serializable
 data class PublicationHistory(
+  val id: String,
   val key: DesignKey,
   val device: DeviceMatch? = null,
   val pinned: Boolean = false,
@@ -576,8 +578,8 @@ data class PublicationHistory(
 )
 
 /**
- * One kept revision of a publication: [id] is what `restore` takes; [sha256] its card design in the
- * theme asked about (or its first), and [current] whether the publication serves it now.
+ * One kept revision of a publication: [id] is what `restore` takes (`{"to": id}`); [sha256] its
+ * first card design, and [current] whether the publication serves it now.
  */
 @Serializable
 data class KeptRevision(
@@ -589,35 +591,21 @@ data class KeptRevision(
   val current: Boolean = false,
 )
 
-/** The history of the publication [login]'s design [sha256] belongs to, or null for none. */
-private fun historyOf(store: UserDesignStore, login: String, sha256: String): PublicationHistory? {
-  val publication = store.publication(login, sha256) ?: return null
-  val theme = store.designs(login).firstOrNull { it.entry.sha256 == sha256 }?.entry?.key?.theme
-  return historyOf(store, publication, theme)
-}
-
-private fun historyOf(
-  store: UserDesignStore,
-  publication: Publication,
-  theme: String?,
-): PublicationHistory {
+private fun historyOf(store: UserDesignStore, publication: Publication): PublicationHistory {
   val current = store.currentRevisionId(publication)
   return PublicationHistory(
+    id = publication.id,
     key = publication.key,
     device = publication.device,
     pinned = publication.pinned,
     revisions =
       publication.history.reversed().map { kept ->
-        val cards = kept.designs.filter { it.wearOf == null }
         KeptRevision(
           id = kept.id,
           sourceDesignId = kept.sourceDesignId,
           revision = kept.revision,
           publishedAtEpochMs = kept.publishedAtEpochMs,
-          sha256 =
-            (cards.firstOrNull { it.entry.key.theme == theme } ?: cards.firstOrNull())
-              ?.entry
-              ?.sha256,
+          sha256 = kept.designs.firstOrNull { it.wearOf == null }?.entry?.sha256,
           current = kept.id == current,
         )
       },
@@ -639,8 +627,8 @@ object MyPage {
     designs: List<UserDesign>,
     token: String?,
     problem: String? = null,
-    /** Whether a design's publication is pinned ([UserDesignStore.pinned]). */
-    pinned: (UserDesign) -> Boolean = { false },
+    /** The publication a design belongs to ([UserDesignStore.publicationOf]). */
+    publicationOf: (UserDesign) -> Publication? = { null },
   ): String = buildString {
     val esc = Pages::esc
     append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">")
@@ -702,14 +690,18 @@ object MyPage {
         append("<td>${esc(device)}</td>")
         append("<td>${esc(key.theme)}</td>")
         val revision = design.revision?.let { "r$it" } ?: "–"
+        val publication = publicationOf(design)
         val follows =
           when {
             design.sourceDesignId == null -> ""
-            pinned(design) -> " · pinned"
+            publication?.pinned == true -> " · pinned"
             else -> " · follows UI Builder"
           }
-        append("<td>${esc(revision + follows)}<br>")
-        append("<a href=\"/my/designs/${design.entry.sha256}/history\">Previous versions</a></td>")
+        append("<td>${esc(revision + follows)}")
+        publication?.let {
+          append("<br><a href=\"/my/publications/${esc(it.id)}\">Previous versions</a>")
+        }
+        append("</td>")
         append("<td>${if (design.shared) "yes" else "no"}</td><td>")
         append("<form method=\"post\" action=\"/my/designs/${design.entry.sha256}/share\">")
         append("<input type=\"hidden\" name=\"shared\" value=\"$next\">")
@@ -721,11 +713,11 @@ object MyPage {
   }
 
   /**
-   * `/my/designs/<sha>/history`: the revisions kept for the publication [sha] belongs to, newest
-   * first, each with a button to restore it (which pins it), and one to follow UI Builder's latest
-   * revision again while pinned.
+   * `/my/publications/<id>`: the revisions publication [id] keeps, newest first, each with a button
+   * to restore it (which pins it), and one to follow UI Builder's latest revision again while
+   * pinned.
    */
-  fun history(login: String, sha: String, history: PublicationHistory): String = buildString {
+  fun history(login: String, id: String, history: PublicationHistory): String = buildString {
     val esc = Pages::esc
     val key = history.key
     append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">")
@@ -747,7 +739,7 @@ object MyPage {
         "<p id=\"pinned\">Pinned: it stays at this revision when the design changes in UI " +
           "Builder.</p>",
       )
-      append("<form method=\"post\" action=\"/my/designs/${esc(sha)}/follow\">")
+      append("<form method=\"post\" action=\"/my/publications/${esc(id)}/follow\">")
       append("<button>Follow the latest UI Builder revision</button></form>")
     } else {
       append("<p id=\"following\">Follows the latest UI Builder revision.</p>")
@@ -768,8 +760,8 @@ object MyPage {
         if (kept.current) {
           append("Current")
         } else {
-          append("<form method=\"post\" action=\"/my/designs/${esc(sha)}/restore\">")
-          append("<input type=\"hidden\" name=\"id\" value=\"${esc(kept.id)}\">")
+          append("<form method=\"post\" action=\"/my/publications/${esc(id)}/restore\">")
+          append("<input type=\"hidden\" name=\"to\" value=\"${esc(kept.id)}\">")
           append("<button>Restore</button></form>")
         }
         append("</td></tr>")

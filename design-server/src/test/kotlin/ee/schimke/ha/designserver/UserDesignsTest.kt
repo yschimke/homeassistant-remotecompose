@@ -296,24 +296,37 @@ class UserDesignsTest {
     assertEquals(f.client.manifest().ttlSeconds, f.client.manifest(f.deviceToken()).ttlSeconds)
   }
 
+  /** The id of the publication octocat's design [sha] belongs to, as `/my` links it. */
+  private fun Fixture.idOf(sha: String): String =
+    store.publicationOf(store.designs("octocat").first { it.entry.sha256 == sha })!!.id
+
   private suspend fun Fixture.history(sha: String, cookie: String = this.cookie) =
-    client.get("/api/my/designs/$sha/history") { header(HttpHeaders.Cookie, cookie) }
+    client.get("/api/my/publications/${idOf(sha)}") { header(HttpHeaders.Cookie, cookie) }
 
   private suspend fun Fixture.historyOf(sha: String): PublicationHistory =
     json.decodeFromString(PublicationHistory.serializer(), history(sha).bodyAsText())
 
-  private suspend fun Fixture.restore(sha: String, id: String, cookie: String = this.cookie) =
-    client.post("/api/my/designs/$sha/restore") {
+  private suspend fun Fixture.publications(): List<PublicationHistory> =
+    json.decodeFromString(
+      ListSerializer(PublicationHistory.serializer()),
+      client.get("/api/my/publications") { header(HttpHeaders.Cookie, cookie) }.bodyAsText(),
+    )
+
+  private suspend fun Fixture.restore(sha: String, to: String, cookie: String = this.cookie) =
+    restoreById(idOf(sha), to, cookie)
+
+  private suspend fun Fixture.restoreById(id: String, to: String, cookie: String = this.cookie) =
+    client.post("/api/my/publications/$id/restore") {
       header(HttpHeaders.Cookie, cookie)
       contentType(ContentType.Application.Json)
-      setBody("""{"id":"$id"}""")
+      setBody("""{"to":"$to"}""")
     }
 
   private suspend fun Fixture.follow(sha: String): PublicationHistory =
     json.decodeFromString(
       PublicationHistory.serializer(),
       client
-        .post("/api/my/designs/$sha/follow") { header(HttpHeaders.Cookie, cookie) }
+        .post("/api/my/publications/${idOf(sha)}/follow") { header(HttpHeaders.Cookie, cookie) }
         .bodyAsText(),
     )
 
@@ -415,7 +428,7 @@ class UserDesignsTest {
 
     // The browser page lists the versions, with the way back to the latest.
     val page =
-      f.client.get("/my/designs/${design.entry.sha256}/history") {
+      f.client.get("/my/publications/${f.idOf(design.entry.sha256)}") {
         header(HttpHeaders.Cookie, f.cookie)
       }
     assertEquals(HttpStatusCode.OK, page.status)
@@ -426,12 +439,12 @@ class UserDesignsTest {
 
     // Following the latest again publishes revision 3 over it.
     val back =
-      f.client.post("/my/designs/${design.entry.sha256}/follow") {
+      f.client.post("/my/publications/${f.idOf(design.entry.sha256)}/follow") {
         header(HttpHeaders.Cookie, f.cookie)
       }
     assertEquals(HttpStatusCode.Found, back.status)
     assertEquals(setOf(3L), f.myDesigns().filter { it.wearOf == null }.map { it.revision }.toSet())
-    assertFalse(f.historyOf(f.myDesigns().first().entry.sha256).pinned)
+    assertFalse(f.historyOf(f.myDesigns().first { it.wearOf == null }.entry.sha256).pinned)
   }
 
   @Test
@@ -478,7 +491,8 @@ class UserDesignsTest {
     val next = store.publish("octocat", garage, byteArrayOf(9, 9), 1, "live", 2)
     store.publishWear("octocat", next, emptyMap())
     store.record("octocat", next, pinned = false)
-    assertNotNull(store.restore("octocat", next.entry.sha256, kept.id))
+    val id = store.publication("octocat", garage, null).id
+    assertNotNull(store.restore("octocat", id, kept.id))
     assertEquals(
       listOf("garage", "garage", "porch", "porch"),
       store.designs("octocat").map { it.entry.key.variant }.sorted(),
@@ -486,6 +500,55 @@ class UserDesignsTest {
     assertEquals(
       kept.designs.map { it.entry }.toSet(),
       store.designs("octocat").filter { it.entry.key.variant == "garage" }.map { it.entry }.toSet(),
+    )
+  }
+
+  @Test
+  fun twoPublicationsOfTheSameBytesKeepTheirOwnHistoryPinAndRestore() = testApplication {
+    val f = fixture(liveDesigns = true, liveDesignsCheckMs = 0)
+    // The same UI Builder design under two variants: the very same blobs.
+    for (variant in listOf("porch", "garage")) {
+      assertEquals(HttpStatusCode.Created, f.publish("live", variant = variant).status)
+    }
+    liveRevision = 2
+    val designs = f.myDesigns().filter { it.wearOf == null }
+    assertEquals(setOf(2L), designs.map { it.revision }.toSet())
+    assertEquals(1, designs.map { it.entry.sha256 }.distinct().size)
+    val publications = f.publications().associateBy { it.key.variant }
+    assertEquals(setOf("porch", "garage"), publications.keys)
+    val garage = publications.getValue("garage")
+    val porch = publications.getValue("porch")
+    assertTrue(garage.id != porch.id)
+    // /my links each to its own history.
+    val mine = f.client.get("/my") { header(HttpHeaders.Cookie, f.cookie) }.bodyAsText()
+    assertTrue("/my/publications/${garage.id}" in mine && "/my/publications/${porch.id}" in mine)
+
+    // Restoring garage's revision 1 changes garage alone.
+    val restored = f.restoreById(garage.id, garage.revisions.last().id)
+    assertEquals(HttpStatusCode.OK, restored.status, restored.bodyAsText())
+    val now =
+      f.store.designs("octocat").filter { it.wearOf == null }.associateBy { it.entry.key.variant }
+    assertEquals(1L, now.getValue("garage").revision)
+    assertEquals(2L, now.getValue("porch").revision)
+    val after = f.publications().associateBy { it.key.variant }
+    assertTrue(after.getValue("garage").pinned)
+    assertFalse(after.getValue("porch").pinned)
+    // Porch still follows UI Builder; garage stays pinned.
+    liveRevision = 3
+    val later = f.myDesigns().filter { it.wearOf == null }.associateBy { it.entry.key.variant }
+    assertEquals(3L, later.getValue("porch").revision)
+    assertEquals(1L, later.getValue("garage").revision)
+    // Following garage again moves garage, by its own id.
+    val followed =
+      f.client.post("/my/publications/${garage.id}/follow") { header(HttpHeaders.Cookie, f.cookie) }
+    assertEquals("/my/publications/${garage.id}", followed.headers[HttpHeaders.Location])
+    assertFalse(f.publications().single { it.id == garage.id }.pinned)
+    assertEquals(
+      3L,
+      f.store
+        .designs("octocat")
+        .single { it.wearOf == null && it.entry.key.variant == "garage" }
+        .revision,
     )
   }
 
@@ -504,7 +567,7 @@ class UserDesignsTest {
     )
     assertEquals(
       HttpStatusCode.Unauthorized,
-      f.client.get("/api/my/designs/${design.entry.sha256}/history").status,
+      f.client.get("/api/my/publications/${f.idOf(design.entry.sha256)}").status,
     )
     // An id no kept revision has.
     assertEquals(HttpStatusCode.NotFound, f.restore(design.entry.sha256, "nope").status)
@@ -521,17 +584,17 @@ class UserDesignsTest {
     // Published as the store did before it kept history: no record of the publication.
     store.publish("octocat", key.copy(variant = "garage"), template, 1, "live", 1)
     val handle = store.designs("octocat").single()
-    assertEquals(emptyList(), store.publication("octocat", handle.entry.sha256)!!.history)
+    assertEquals(emptyList(), store.publicationOf(handle)!!.history)
     assertFalse(store.pinned("octocat", handle.entry.key, null))
 
     val reopened = UserDesignStore(dir, clock = { 43 })
     val next = reopened.publish("octocat", key.copy(variant = "garage"), wearSmall, 1, "live", 2)
     reopened.record("octocat", next, pinned = false)
-    val publication = reopened.publication("octocat", next.entry.sha256)!!
+    val publication = reopened.publicationOf(next)!!
     assertEquals(listOf(1L, 2L), publication.history.map { it.revision })
     // Restorable after a restart, from the index on disk.
     val restored =
-      UserDesignStore(dir).restore("octocat", next.entry.sha256, publication.history.first().id)
+      UserDesignStore(dir).restore("octocat", publication.id, publication.history.first().id)
     assertEquals(handle.entry, restored?.entry)
     assertTrue(UserDesignStore(dir).pinned("octocat", next.entry.key, null))
   }

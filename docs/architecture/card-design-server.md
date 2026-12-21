@@ -898,26 +898,29 @@ manifest or design list is read. Two things keep an edit from being a one-way do
   still follows the design it exported, so a restore or pinned publish made while that export
   ran is never overwritten by it.
 
-The routes are checked as publishing is: a signed-in person reaches only their own designs (any
-other hash is a 404), and restores only while they still own or edit the UI Builder design, or
-this server made it for them (a 403 otherwise). `<sha>` is any of the publication's current designs (any theme's card, or a
-Wear widget's), as `share` takes:
+A publication is addressed by its **id** (`Publication.id`): a short hash of its author, its key
+in its card style and its device match. It stays the same across revisions, and it is never
+shared by two publications, even when another variant or device match serves the very same blobs.
+(A blob hash can't name one for that reason.) The routes are checked as publishing is: a signed-in
+person reaches only their own publications (any other id is a 404), and can restore only while
+they still own or edit the UI Builder design, or this server made it for them (a 403 otherwise):
 
 ```
-GET  /api/my/designs/<sha>/history  → { key, device, pinned,
-                                        revisions: [ { id, sourceDesignId, revision,
-                                                       publishedAtEpochMs, sha256, current } … ] }
-                                      (newest first; sha256 is the card in <sha>'s theme)
-POST /api/my/designs/<sha>/restore  { "id": "<revisions[].id>" } → the restored UserDesign
-                                      (served again in every theme, each key shared as it is
-                                      now, and pinned)
-POST /api/my/designs/<sha>/follow   → the history, after LiveDesigns published the latest
+GET  /api/my/publications            → [ publication … ] (after the live check, newest first)
+GET  /api/my/publications/<id>       → { id, key, device, pinned,
+                                         revisions: [ { id, sourceDesignId, revision,
+                                                        publishedAtEpochMs, sha256, current } … ] }
+                                       (newest first; sha256 is its first card design)
+POST /api/my/publications/<id>/restore  { "to": "<revisions[].id>" } → the restored UserDesign
+                                       (served again in every theme, each key shared as it is
+                                       now, and pinned)
+POST /api/my/publications/<id>/follow   → the publication, after LiveDesigns published the latest
 ```
 
 Restoring pins, so the next live check doesn't publish the bad edit straight back; "Follow the
 latest UI Builder revision" (`follow`) unpins and checks UI Builder at once. In a browser, `/my`
-shows each design's revision, whether it is pinned, and a "Previous versions" link to
-`/my/designs/<sha>/history`, which lists the kept revisions with Restore buttons. Home
+shows each design's revision, whether it is pinned, and a "Previous versions" link to its
+publication's `/my/publications/<id>`, which lists the kept revisions with Restore buttons. Home
 Assistant's account-designs proxy (`design_account_route.py`) reads only the design list and
 blobs, so restoring reaches it with its next list read; it proxies none of these routes. The app
 has no screen listing a person's published designs yet, so restoring happens on `/my`.

@@ -65,6 +65,9 @@ data class MadeDesign(
  * [pinned] when it stays where it is: published at an explicit UI Builder revision, or restored to
  * an earlier one. [LiveDesigns] brings only an unpinned publication up to UI Builder's latest
  * revision; publishing without a revision, or [UserDesignStore.follow], unpins it again.
+ *
+ * [id] names it in the routes: derived from its author, key and device, so it is stable across
+ * revisions and two publications of the very same bytes (another variant or device) never share it.
  */
 @Serializable
 data class Publication(
@@ -73,7 +76,10 @@ data class Publication(
   val device: DeviceMatch? = null,
   val pinned: Boolean = false,
   val history: List<PublishedRevision> = emptyList(),
-)
+) {
+  val id: String
+    get() = UserDesignStore.publicationId(author, key, device)
+}
 
 /**
  * One revision a [Publication] served: every copy it published (each theme's card design and the
@@ -278,12 +284,33 @@ class UserDesignStore(
   }
 
   /**
-   * The publication [login]'s design [sha256] (any theme's card design or a Wear widget design made
-   * from one) belongs to, or null when they have none by that hash. One published before history
-   * was kept has no record yet: it follows the latest and has no earlier revisions.
+   * [login]'s publications, one for each card key, variant and device match they serve, newest
+   * first. One published before history was kept has no record yet: it follows the latest and has
+   * no earlier revisions.
    */
-  fun publication(login: String, sha256: String): Publication? {
-    val slot = slotOf(login, sha256) ?: return null
+  fun publications(login: String): List<Publication> =
+    designs(login)
+      .filter { it.wearOf == null }
+      .mapNotNull { slotOf(it) }
+      .distinct()
+      .map { slot ->
+        index.publications.firstOrNull { slot.matches(it) }
+          ?: Publication(slot.author, slot.key, slot.device)
+      }
+
+  /** [login]'s publication [id] ([Publication.id]), or null when they serve none by that id. */
+  fun publicationById(login: String, id: String): Publication? =
+    publications(login).firstOrNull { it.id == id }
+
+  /**
+   * The publication [design] (one of its card designs, or a Wear widget design made from one)
+   * belongs to, or null when it is no longer stored.
+   */
+  fun publicationOf(design: UserDesign): Publication? {
+    val card =
+      if (design.wearOf == null) design
+      else index.designs.firstOrNull { cardOf(design, it) } ?: return null
+    val slot = slotOf(card) ?: return null
     return index.publications.firstOrNull { slot.matches(it) }
       ?: Publication(slot.author, slot.key, slot.device)
   }
@@ -330,22 +357,20 @@ class UserDesignStore(
   }
 
   /**
-   * Serve kept revision [revisionId] of the publication [login]'s design [sha256] belongs to again,
-   * in place of what it serves now (every theme's copy and their Wear widgets), keeping its
-   * sharing, and pin it there so [LiveDesigns] doesn't publish the latest over it. Returns the
-   * restored copy in [sha256]'s theme (or its first), or null when there is no such design or kept
-   * revision.
+   * Serve kept revision [revisionId] of [login]'s publication [publicationId] again, in place of
+   * what it serves now (every theme's copy and their Wear widgets), each key shared as it is now,
+   * and pin it there so [LiveDesigns] doesn't publish the latest over it. Returns its first card
+   * design, or null when there is no such publication or kept revision.
    */
   @Synchronized
-  fun restore(login: String, sha256: String, revisionId: String): UserDesign? {
-    val slot = slotOf(login, sha256) ?: return null
-    val publication = index.publications.firstOrNull { slot.matches(it) } ?: return null
+  fun restore(login: String, publicationId: String, revisionId: String): UserDesign? {
+    val publication = publicationById(login, publicationId) ?: return null
+    val slot = Slot(publication.author, publication.key, publication.device)
     val target = publication.history.firstOrNull { it.id == revisionId } ?: return null
     val replaced = current(slot)
     // Each key keeps the sharing it has now (one theme shared, another not); a key it doesn't serve
     // now stays private, and a Wear widget design is shared as its card is.
     val sharedByKey = replaced.associate { it.entry.key to it.shared }
-    val handle = replaced.firstOrNull { it.entry.sha256 == sha256 }
     val now = clock()
     val cards =
       target.designs
@@ -368,21 +393,18 @@ class UserDesignStore(
       publications =
         index.publications.map { if (slot.matches(it)) it.copy(pinned = true) else it },
     )
-    return restored.firstOrNull { it.entry.key == handle?.entry?.key && it.wearOf == null }
-      ?: restored.firstOrNull { it.wearOf == null }
+    return restored.firstOrNull { it.wearOf == null }
   }
 
   /**
-   * Unpin the publication [login]'s design [sha256] belongs to, so [LiveDesigns] brings it to UI
-   * Builder's latest revision again. Returns it, or null when they have no design by that hash.
+   * Unpin [login]'s publication [publicationId], so [LiveDesigns] brings it to UI Builder's latest
+   * revision again. Returns it, or null when they serve none by that id.
    */
   @Synchronized
-  fun follow(login: String, sha256: String): Publication? {
-    val slot = slotOf(login, sha256) ?: return null
-    val earlier = index.publications.firstOrNull { slot.matches(it) }
-    if (earlier == null || !earlier.pinned) {
-      return earlier ?: Publication(slot.author, slot.key, slot.device)
-    }
+  fun follow(login: String, publicationId: String): Publication? {
+    val found = publicationById(login, publicationId) ?: return null
+    val earlier = index.publications.firstOrNull { it == found }
+    if (earlier == null || !earlier.pinned) return found
     val followed = earlier.copy(pinned = false)
     write(
       index.copy(publications = index.publications.map { if (it === earlier) followed else it }),
@@ -405,16 +427,6 @@ class UserDesignStore(
   private fun slotOf(card: UserDesign): Slot? =
     if (card.wearOf != null) null
     else Slot(card.entry.author, slotKey(card.entry.key), card.entry.device)
-
-  /** The publication of [login]'s design [sha256]: its own, or its card's for a Wear widget's. */
-  private fun slotOf(login: String, sha256: String): Slot? {
-    val author = authorOf(login)
-    val mine = index.designs.filter { it.entry.author == author && it.entry.sha256 == sha256 }
-    // A card design ahead of a Wear widget design that happens to have the same bytes.
-    val design = mine.firstOrNull { it.wearOf == null } ?: mine.firstOrNull() ?: return null
-    if (design.wearOf == null) return slotOf(design)
-    return index.designs.firstOrNull { cardOf(design, it) }?.let(::slotOf)
-  }
 
   /**
    * What [slot] serves now: its card designs, and the Wear widget designs made from them. A Wear
@@ -567,5 +579,18 @@ class UserDesignStore(
 
     /** [key] in its card style rather than one theme: every theme's copy is one publication. */
     fun slotKey(key: DesignKey): DesignKey = key.copy(theme = key.cardStyle)
+
+    /** [Publication.id]: a short hash of its author, key in its card style and device match. */
+    fun publicationId(author: String, key: DesignKey, device: DeviceMatch?): String =
+      Sha256.hex(
+          listOf(
+              author,
+              Json.encodeToString(DesignKey.serializer(), key),
+              device?.let { Json.encodeToString(DeviceMatch.serializer(), it) }.orEmpty(),
+            )
+            .joinToString("\n")
+            .encodeToByteArray(),
+        )
+        .take(16)
   }
 }
