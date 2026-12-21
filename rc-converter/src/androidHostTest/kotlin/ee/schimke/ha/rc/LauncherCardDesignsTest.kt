@@ -455,6 +455,51 @@ class LauncherCardDesignsTest {
     }
   }
 
+  private fun designOf(content: @androidx.compose.runtime.Composable (RemoteModifier) -> Unit) =
+    CardDesignTemplates.captureWith(
+        context,
+        CardDesignTemplates.selectedDesignKeyFor(
+          remoteComposeInnerCard(card)!!,
+          snapshot("closed"),
+          ThemeStyle.entries.first(),
+          false,
+        )!!,
+      ) { _, _, modifier ->
+        content(modifier)
+      }
+      .bytes
+
+  @Test
+  fun aCentredOrEndAlignedGroupCountsWhole() {
+    // Columns of 316 dp and 140 dp centred (or pushed to the end) in a full-width row: every edge
+    // moves with the width, but together they still need 456 dp.
+    for (arrangement in listOf(RemoteArrangement.Center, RemoteArrangement.End)) {
+      val design = designOf { modifier ->
+        RemoteRow(
+          modifier.fillMaxWidth().height(300.rdp).background(Color(0xFF263238).rc),
+          horizontalArrangement = arrangement,
+        ) {
+          RemoteBox(RemoteModifier.width(316.rdp).fillMaxHeight().background(Color.White.rc)) {}
+          RemoteBox(RemoteModifier.width(140.rdp).fillMaxHeight().background(Color.Gray.rc)) {}
+        }
+      }
+      assertEquals(144f / 456f, baked(render(design, 144, 168)).scale, 2e-3f, "$arrangement")
+    }
+  }
+
+  @Test
+  fun aDesignWiderThanTheSmallerProbeIsStillMeasured() {
+    // 700 dp of fixed columns is 2,100 px at this density: well past a phone's card, and past
+    // where an earlier probe saturated.
+    val design = designOf { modifier ->
+      RemoteRow(modifier.height(300.rdp).background(Color(0xFF263238).rc)) {
+        RemoteBox(RemoteModifier.width(560.rdp).fillMaxHeight().background(Color.White.rc)) {}
+        RemoteBox(RemoteModifier.width(140.rdp).fillMaxHeight().background(Color.Gray.rc)) {}
+      }
+    }
+    assertEquals(288f / 700f, baked(render(design, 288, 252)).scale, 2e-3f)
+  }
+
   @Test
   fun aDesignDrawnAtFixedPixelSizesIsRefused() {
     // The UI Builder's export: every size in pixels at the builder's density 2.
