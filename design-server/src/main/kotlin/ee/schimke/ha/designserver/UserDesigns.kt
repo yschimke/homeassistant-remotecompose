@@ -30,6 +30,7 @@ data class UserDesign(
   val wearOf: String? = null,
   val readsAmbient: Boolean? = null,
   val compilerVersion: Int = 0,
+  val refusal: LiveDesignRefusal? = null,
 ) {
   /**
    * [entry] as the manifest serves it: with its design id, which an entry published before ids

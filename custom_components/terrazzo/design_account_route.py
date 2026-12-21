@@ -153,15 +153,44 @@ def account_entries(listing):
     return entries
 
 
-def manifest(entries, now_ms):
+def account_refusals(listing):
+    """Active live-publish refusals from `GET /api/my/designs`, keyed by `user:<designId>` to
+    `r<revision>: <message>`."""
+    if not isinstance(listing, list) or len(listing) > MAX_DESIGNS:
+        return {}
+    refusals = {}
+    for design in listing:
+        if not isinstance(design, dict) or not isinstance(design.get("entry"), dict):
+            continue
+        refusal = design.get("refusal")
+        if not isinstance(refusal, dict):
+            continue
+        revision = refusal.get("revision")
+        message = refusal.get("message")
+        if not isinstance(revision, int) or isinstance(revision, bool):
+            continue
+        if not isinstance(message, str) or not message:
+            continue
+        entry = design["entry"]
+        design_id = entry.get("designId")
+        if not design_id and isinstance(design.get("sourceDesignId"), str):
+            design_id = "user:" + design["sourceDesignId"]
+        if isinstance(design_id, str) and design_id.startswith("user:"):
+            refusals[design_id] = f"r{revision}: {message}"
+    return refusals
+
+
+def manifest(entries, now_ms, refusals=None):
     """The manifest a client's `DesignRepository` reads: the account's designs alone (the public
     library comes from the design server itself), unsigned. Returns `(bytes, etag)`; the ETag
-    covers the designs and the ETAG_WINDOW_SECONDS window [now_ms] falls in, so an unchanged list
-    revalidates with a 304 only while the client's copy hasn't expired."""
+    covers the designs, any active refusals, and the ETAG_WINDOW_SECONDS window [now_ms] falls in,
+    so an unchanged list revalidates with a 304 only while the client's copy hasn't expired."""
     designs = sorted(entries, key=lambda entry: (entry.get("designId", ""), entry["sha256"]))
+    clean_refusals = dict(sorted(refusals.items())) if refusals else {}
     window = int(now_ms) // (ETAG_WINDOW_SECONDS * 1000)
+    digest_input = [window, designs, clean_refusals] if clean_refusals else [window, designs]
     digest = hashlib.sha256(
-        json.dumps([window, designs], sort_keys=True, separators=(",", ":")).encode("utf-8")
+        json.dumps(digest_input, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
     body = {
         "schema": 1,
@@ -172,6 +201,8 @@ def manifest(entries, now_ms):
         "ttlSeconds": MANIFEST_REFRESH_SECONDS,
         "designs": designs,
     }
+    if clean_refusals:
+        body["refusals"] = clean_refusals
     return json.dumps(body, separators=(",", ":")).encode("utf-8"), f'"{digest}"'
 
 
@@ -203,7 +234,14 @@ class AccountCache:
         self.link = link or None
         self.generation = 0
         self.rejected = False
-        self._listed = None  # (entries, time, generation)
+        self._listed = None  # (entries, refusals, time, generation)
+
+    @property
+    def refusals(self):
+        listed = self._listed
+        if listed is None or listed[3] != self.generation:
+            return {}
+        return listed[1]
 
     def relink(self, link):
         self.link = link
@@ -211,10 +249,10 @@ class AccountCache:
         self.rejected = False
         self._listed = None
 
-    def keep(self, generation, entries, now):
+    def keep(self, generation, entries, now, refusals=None):
         """Holds [entries] fetched under link [generation], if that is still the link."""
         if generation == self.generation:
-            self._listed = (entries, now, generation)
+            self._listed = (entries, dict(refusals) if refusals else {}, now, generation)
 
     async def entries(self, fetch, now, fresh=False):
         """The current link's entries: kept ones while fresh, else `await fetch(token)`. A
@@ -228,12 +266,12 @@ class AccountCache:
             if (
                 not fresh
                 and listed is not None
-                and listed[2] == generation
-                and now - listed[1] < LIST_FOR_SECONDS
+                and listed[3] == generation
+                and now - listed[2] < LIST_FOR_SECONDS
             ):
                 return listed[0]
             try:
-                entries = await fetch(token)
+                fetched = await fetch(token)
             except Rejected:
                 if generation != self.generation:
                     continue
@@ -241,7 +279,11 @@ class AccountCache:
                 raise
             if generation != self.generation:
                 continue
+            if isinstance(fetched, tuple) and len(fetched) == 2:
+                entries, refusals = fetched
+            else:
+                entries, refusals = fetched, {}
             self.rejected = False
-            self.keep(generation, entries, now)
+            self.keep(generation, entries, now, refusals=refusals)
             return entries
         raise Unreachable("the linked account changed while its designs were read")

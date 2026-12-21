@@ -319,8 +319,13 @@ fun Route.userDesignRoutes(
     val login = call.requireUser() ?: return@get
     // What Home Assistant's account-designs proxy reads: at UI Builder's latest revision too.
     live?.refresh(login)
+    val designs =
+      store.designs(login).map { design ->
+        val refusal = live?.refusalFor(login, design.entry.key, design.entry.device)
+        if (refusal != null) design.copy(refusal = refusal) else design
+      }
     call.respondJson(
-      apiJson.encodeToString(ListSerializer(UserDesign.serializer()), store.designs(login)),
+      apiJson.encodeToString(ListSerializer(UserDesign.serializer()), designs),
     )
   }
 

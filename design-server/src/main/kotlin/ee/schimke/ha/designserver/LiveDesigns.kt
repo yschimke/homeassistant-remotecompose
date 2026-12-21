@@ -212,7 +212,14 @@ class LiveDesigns(
             if (refused.size >= MAX_REFUSED) refused.clear()
             refused[refusal] = info
           }
-          activeRefusals[slot] = ActiveRefusal(id, info)
+          // A publication restored or pinned while this export ran answers Conflict; don't
+          // reinstate a refusal on a publication that no longer follows this source.
+          if (
+            result.status != io.ktor.http.HttpStatusCode.Conflict &&
+              store.follows(login, request.key, source.device, id)
+          ) {
+            activeRefusals[slot] = ActiveRefusal(id, info)
+          }
           System.err.println("live design $id@$revision for $login refused: ${result.message}")
         }
       }

@@ -36,6 +36,7 @@ from .design_account_route import (
     UPSTREAM_DESIGNS,
     BadToken,
     account_entries,
+    account_refusals,
     blob_entry,
     blob_ok,
     blob_sha,
@@ -77,7 +78,11 @@ class DesignAccount:
         """Links [link] (None unlinks), with its design list when it was just fetched."""
         self.cache.relink(link)
         if entries is not None:
-            self.cache.keep(self.cache.generation, entries, time.monotonic())
+            if isinstance(entries, tuple) and len(entries) == 2:
+                entry_list, refusals = entries
+            else:
+                entry_list, refusals = entries, {}
+            self.cache.keep(self.cache.generation, entry_list, time.monotonic(), refusals=refusals)
         if link is None:
             await self.store.async_remove()
         else:
@@ -103,7 +108,8 @@ class DesignAccount:
         except (ClientError, TimeoutError) as failure:
             raise Unreachable(f"couldn't reach the design server: {failure}") from failure
         try:
-            return account_entries(json.loads(body))
+            listing = json.loads(body)
+            return account_entries(listing), account_refusals(listing)
         except ValueError as failure:
             raise Unreachable("the design server's design list wasn't one") from failure
 
@@ -261,7 +267,7 @@ class TerrazzoAccountDesignsView(HomeAssistantView):
         except Unreachable as failure:
             _LOGGER.warning("Couldn't list the linked card design account: %s", failure)
             return _problem(502, "unreachable", str(failure))
-        body, etag = manifest(entries, time.time() * 1000)
+        body, etag = manifest(entries, time.time() * 1000, refusals=account.cache.refusals)
         # Not kept by a browser: its revalidation would answer the stored body, whose expiry
         # passes, and DesignRepository refuses an expired manifest. A client that stores manifests
         # itself still revalidates by ETag, which renews with the window (design_account_route).
