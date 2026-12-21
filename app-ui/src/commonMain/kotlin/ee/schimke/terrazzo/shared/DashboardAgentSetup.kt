@@ -86,7 +86,7 @@ internal fun DashboardAgentSetup(
               Text(if (agent.setup == "tools") "Enable dashboard tools" else "Manage providers")
             }
             Text(
-              "2. In Terrazzo, choose Reconfigure → AI assistants. Select the chat agent to enable Terrazzo dashboards wherever that agent runs. For editing only, use a separate agent without Assist.",
+              "2. In Terrazzo, choose Reconfigure, then AI assistants. Select the chat agent to enable Terrazzo dashboards wherever that agent runs. For editing only, give a separate agent just Terrazzo dashboards. Assist adds immediate device control.",
             )
             OutlinedButton(onClick = onConfigure) { Text("Configure Terrazzo") }
           } else if (!agent.enabled)
