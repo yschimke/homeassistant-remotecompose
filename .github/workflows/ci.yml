@@ -170,7 +170,7 @@ jobs:
             fi
             if [ -z "$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" -- . \
               ':!docs/**' ':!*.md' ':!custom_components/**' ':!embed/**' ':!ios/**' \
-              ':!deploy/**' ':!lovelace-catalog/**' ':!card-designs/**' ':!design-server/**' \
+              ':!deploy/**' ':!lovelace-catalog/**' ':!design-server/**' \
               ':!addon-server/**' ':!integration/**' ':!ui-builder-catalog*/**' \
               ':!adaptive-uid-pilot/**')" ]; then
               android=false
@@ -257,7 +257,7 @@ jobs:
             tasks: ":wear:test :previews:test"
           - shard: core
             gate: gradle
-            tasks: "test -x :card-designs:test -x :card-designs:testAndroidHostTest -x :app:test -x :previews:test -x :wear:test -x :integration:test"
+            tasks: "test :ha-client:jvmTest :app-ui:jvmTest :rc-player-ui:jvmTest -x :card-designs:test -x :card-designs:testAndroidHostTest -x :app:test -x :previews:test -x :wear:test -x :integration:test"
           - shard: integration
             gate: integration
             tasks: ":integration:test"
