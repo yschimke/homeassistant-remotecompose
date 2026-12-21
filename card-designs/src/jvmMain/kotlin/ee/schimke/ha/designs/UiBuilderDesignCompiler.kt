@@ -657,11 +657,29 @@ class UiBuilderDesignCompiler(
             w * (overlay.height / overlay.width),
             RemoteValue.Domain.User,
           )
+        val primarySlot =
+          overlay.buttons
+            .mapNotNull { id ->
+              literal(nodes.getValue(id).properties()["entityId"])
+                ?.contentOrNull
+                ?.trim()
+                ?.takeIf(SLOT_ENTITY::matches)
+            }
+            .distinct()
+            .singleOrNull() ?: variables.keys.mapNotNull(::slotEntity).distinct().singleOrNull()
+        val tapPhoto = primarySlot?.let { HaAction.MoreInfo(it).toRemoteAction() }
         RemoteBox(
           modifier =
             RemoteModifier.size(RemoteDp(w), RemoteDp(h)).clip(RemoteRoundedCornerShape(0.rdp)),
         ) {
-          Scene(overlay, w, h)
+          RemoteBox(
+            modifier =
+              RemoteModifier.fillMaxSize().let {
+                if (tapPhoto != null) it.haClickable(tapPhoto) else it
+              },
+          ) {
+            Scene(overlay, w, h)
+          }
           val places = buttonPlaces(w, h, overlay.buttons.size)
           overlay.buttons.forEachIndexed { index, id ->
             val place = places[index]

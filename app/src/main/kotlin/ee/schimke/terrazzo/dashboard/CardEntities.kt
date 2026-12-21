@@ -1,6 +1,7 @@
 package ee.schimke.terrazzo.dashboard
 
 import ee.schimke.ha.model.CardConfig
+import ee.schimke.ha.model.remoteComposeInnerCard
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -14,6 +15,7 @@ import kotlinx.serialization.json.jsonPrimitive
  * - `entity: sensor.x` (tile, button, gauge, single-entity cards)
  * - `entities: [sensor.a, light.b]` (entities / glance / history-graph, bare-string form)
  * - `entities: [{ entity: sensor.a }, …]` (object form with per-row overrides)
+ * - `custom:remote-compose-card` wrapping any of the above in `card:`
  *
  * Order is preserved and duplicates are removed so a card that names the same entity twice (e.g.
  * once at top level, once in a row) charts it once. Cards with no recognisable entity reference
@@ -21,9 +23,10 @@ import kotlinx.serialization.json.jsonPrimitive
  * than an empty chart.
  */
 fun CardConfig.historyEntityIds(): List<String> {
+  val target = remoteComposeInnerCard(this) ?: this
   val ids = LinkedHashSet<String>()
-  raw["entity"]?.jsonPrimitive?.contentOrNull?.let { if (it.isEntityId()) ids += it }
-  (raw["entities"] as? JsonArray)?.forEach { entry ->
+  target.raw["entity"]?.jsonPrimitive?.contentOrNull?.let { if (it.isEntityId()) ids += it }
+  (target.raw["entities"] as? JsonArray)?.forEach { entry ->
     when (entry) {
       is JsonPrimitive -> entry.contentOrNull?.let { if (it.isEntityId()) ids += it }
       is JsonObject ->
@@ -37,13 +40,14 @@ fun CardConfig.historyEntityIds(): List<String> {
 /**
  * A human-readable title for the card, reusing the same key precedence the pin/section code uses
  * (`title` → `heading` → `name`), then a markdown card's first heading, before falling back to the
- * entity id, a container's cards' names, or the raw card type.
+ * wrapped card's title, the entity id, a container's cards' names, or the raw card type.
  */
 fun CardConfig.historyTitle(): String =
   raw["title"]?.jsonPrimitive?.contentOrNull
     ?: raw["heading"]?.jsonPrimitive?.contentOrNull
     ?: raw["name"]?.jsonPrimitive?.contentOrNull
     ?: markdownHeading()
+    ?: remoteComposeInnerCard(this)?.historyTitle()
     ?: historyEntityIds().firstOrNull()
     ?: childrenTitle()
     ?: type
