@@ -60,6 +60,11 @@ kotlin {
       it.dependencies { implementation(libs.agent.render) }
     }
     androidMain.dependencies { implementation(libs.play.app.update) }
+    wasmJsMain.dependencies {
+      // The generated Wasm module imports this directly. Match the version used by
+      // kotlinx-datetime without relying on its transitive npm metadata.
+      implementation(npm("@js-joda/core", "3.2.0"))
+    }
     jvmMain.dependencies {
       implementation(libs.desktop.keyring)
       implementation(libs.kotlinx.serialization.json)
