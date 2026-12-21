@@ -80,7 +80,7 @@ class LiveDesigns(
   )
 
   /** Why each [Refusal] was refused. */
-  private val refused = ConcurrentHashMap<Refusal, String>()
+  private val refused = ConcurrentHashMap<Refusal, LiveDesignRefusal>()
 
   /** Latest refusal per publication, cleared when a newer publish or restore succeeds. */
   private val activeRefusals = ConcurrentHashMap<PublicationSlot, ActiveRefusal>()
@@ -90,7 +90,7 @@ class LiveDesigns(
 
   /** The latest live-publish refusal for [login]'s publication ([key] in any theme), or null. */
   fun refusalFor(login: String, key: DesignKey, device: DeviceMatch?): LiveDesignRefusal? =
-    activeRefusals[PublicationSlot(login.lowercase(), key.copy(theme = key.cardStyle), device)]
+    activeRefusals[PublicationSlot(login.lowercase(), UserDesignStore.slotKey(key), device)]
       ?.refusal
 
   /** Every active live-publish refusal for [login], keyed by `user:<designId>` for the manifest. */
@@ -108,7 +108,7 @@ class LiveDesigns(
   /** Clear any remembered live-publish refusal after a manual publish or restore succeeds. */
   fun clearRefusal(login: String, key: DesignKey, device: DeviceMatch?) {
     activeRefusals.remove(
-      PublicationSlot(login.lowercase(), key.copy(theme = key.cardStyle), device),
+      PublicationSlot(login.lowercase(), UserDesignStore.slotKey(key), device),
     )
   }
 
@@ -147,7 +147,7 @@ class LiveDesigns(
         .groupBy {
           Source(
             it.sourceDesignId!!,
-            it.entry.key.copy(theme = it.entry.key.cardStyle),
+            UserDesignStore.slotKey(it.entry.key),
             it.entry.device,
           )
         }
@@ -172,7 +172,11 @@ class LiveDesigns(
         continue
       }
       val refusal = Refusal(login.lowercase(), source, revision, compilerVersion)
-      if (refused.containsKey(refusal)) continue
+      refused[refusal]?.let { cached ->
+        // Rehydrate visibility when a publication resumes following latest without a new edit.
+        activeRefusals[slot] = ActiveRefusal(id, cached)
+        continue
+      }
       val request =
         PublishRequest(
           designId = id,
@@ -201,14 +205,14 @@ class LiveDesigns(
           println("live design $id published at revision $revision for $login")
         }
         is Published.Refused -> {
+          val info = LiveDesignRefusal(revision, result.message, clock())
           // A design that can't publish waits for its next edit. Anything else (UI Builder down,
           // an export or ownership lookup that failed) is tried again at the next check.
           if (result.final) {
             if (refused.size >= MAX_REFUSED) refused.clear()
-            refused[refusal] = result.message
+            refused[refusal] = info
           }
-          activeRefusals[slot] =
-            ActiveRefusal(id, LiveDesignRefusal(revision, result.message, clock()))
+          activeRefusals[slot] = ActiveRefusal(id, info)
           System.err.println("live design $id@$revision for $login refused: ${result.message}")
         }
       }

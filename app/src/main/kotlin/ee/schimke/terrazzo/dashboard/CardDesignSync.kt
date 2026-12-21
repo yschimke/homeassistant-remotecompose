@@ -237,7 +237,14 @@ object CardDesignSync {
         designs to account
       }
     val manifest = FileDesignStore(storeDir(appContext, choice.serverUrl)).readManifest()?.manifest
-    val nextRefusals = manifest?.refusals.orEmpty()
+    val nextRefusals = buildMap {
+      for (fallback in choice.fallbacks) {
+        val fallbackManifest =
+          FileDesignStore(storeDir(appContext, fallback.serverUrl)).readManifest()?.manifest
+        putAll(fallbackManifest?.refusals.orEmpty())
+      }
+      putAll(manifest?.refusals.orEmpty())
+    }
     val previousRefusals = _refusals.value
     _refusals.value = nextRefusals
     for ((designId, reason) in nextRefusals) {

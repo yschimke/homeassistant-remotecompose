@@ -340,11 +340,38 @@ class UserDesignsTest {
 
     assertEquals(exported, exports)
     assertEquals(published.entry, f.store.designs("octocat").single().entry)
+    // Restoring r1 clears the refusal while pinned; following latest again rehydrates it without
+    // re-exporting r2.
+    val r1Id = pub.revisions.single().id
+    assertEquals(HttpStatusCode.OK, f.restore(published.entry.sha256, r1Id).status)
+    assertNull(f.publications().single().refusal)
+    assertTrue(f.client.manifest(token).refusals.isEmpty())
+    val followed = f.follow(published.entry.sha256)
+    assertEquals(2L, followed.refusal?.revision)
+    assertTrue(f.client.manifest(token).refusals["user:live-broken"].orEmpty().startsWith("r2: "))
+    assertEquals(exported, exports)
+
     // A new revision is tried, publishes, and clears the refusal everywhere.
     liveRevision = 3
     assertEquals(3L, f.myDesigns().single().revision)
     assertTrue(f.client.manifest(token).refusals.isEmpty())
     assertNull(f.publications().single().refusal)
+  }
+
+  @Test
+  fun aStyledPublicationsRefusalIsVisibleInPublicationsApi() = testApplication {
+    val braun = "baked:Material3:light:style=braun"
+    val f = fixture(library(themes = listOf(braun)), liveDesigns = true, liveDesignsCheckMs = 0)
+    assertEquals(
+      HttpStatusCode.Created,
+      f.publish("live-broken", key = key.copy(theme = braun)).status,
+    )
+    liveRevision = 2
+    f.myDesigns()
+    val pub = f.publications().single()
+    assertEquals("style=braun", pub.key.theme)
+    assertEquals(2L, pub.refusal?.revision)
+    assertTrue(pub.refusal?.message.orEmpty().isNotBlank())
   }
 
   @Test
