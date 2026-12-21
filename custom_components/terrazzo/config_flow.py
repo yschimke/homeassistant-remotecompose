@@ -28,6 +28,7 @@ from .const import (
     CONF_AGENT,
     CONF_DASHBOARD,
     CONF_DEFAULT_DASHBOARD,
+    CONF_MCP_ACCESS,
     CONF_MCP_USER,
     CONF_SIDEBAR_DASHBOARDS,
     CONF_TITLE,
@@ -36,12 +37,15 @@ from .const import (
     DEFAULT_DASHBOARD_NONE,
     DEFAULT_TITLE,
     DOMAIN,
+    MCP_DRAFTS,
+    MCP_FULL,
     MCP_OFF,
     MCP_URL,
     TOP_LEVEL_HIDDEN,
     TOP_LEVEL_OFF,
     TOP_LEVEL_SELECTED,
     clean_options,
+    mcp_access,
 )
 
 
@@ -101,6 +105,25 @@ def _top_level_mode_options():
     ]
 
 
+def _mcp_fields(fields, options, users):
+    current = options.get(CONF_MCP_USER) or MCP_OFF
+    if current not in {option["value"] for option in users}:
+        current = MCP_OFF  # The chosen user was deleted or deactivated.
+    fields[vol.Required(CONF_MCP_USER, default=current)] = SelectSelector(
+        SelectSelectorConfig(options=users, mode=SelectSelectorMode.DROPDOWN)
+    )
+    access = mcp_access(options) if current != MCP_OFF else MCP_DRAFTS
+    fields[vol.Optional(CONF_MCP_ACCESS, default=access)] = SelectSelector(
+        SelectSelectorConfig(
+            options=[
+                SelectOptionDict(value=MCP_DRAFTS, label="Dashboard drafts only"),
+                SelectOptionDict(value=MCP_FULL, label="Dashboard editing and device control"),
+            ],
+            mode=SelectSelectorMode.DROPDOWN,
+        )
+    )
+
+
 def _schema(hass, options, mcp_users=None):
     """Title, optional first dashboard, and top-level sidebar dashboard promotion settings. The
     options form adds the MCP server's user ([mcp_users]) and conversation agent."""
@@ -146,12 +169,7 @@ def _schema(hass, options, mcp_users=None):
         ),
     }
     if mcp_users is not None:
-        current = options.get(CONF_MCP_USER) or MCP_OFF
-        if current not in {option["value"] for option in mcp_users}:
-            current = MCP_OFF  # The chosen user was deleted or deactivated.
-        fields[vol.Required(CONF_MCP_USER, default=current)] = SelectSelector(
-            SelectSelectorConfig(options=mcp_users, mode=SelectSelectorMode.DROPDOWN)
-        )
+        _mcp_fields(fields, options, mcp_users)
         agent = options.get(CONF_AGENT) or ""
         # The conversation agent that answers edit sessions: any of Home Assistant's, with the
         # "Terrazzo dashboards" API on in its own options (dashboard_agent.py). Empty for none.
@@ -219,10 +237,8 @@ def _mcp_hint(hass):
     url = f"{base}{MCP_URL}"
     return (
         f"AI apps outside Home Assistant (Claude, ChatGPT, Claude Code, …) connect to **{url}** "
-        "as the user chosen below, with that user's permissions. Claude and ChatGPT take it as a "
-        "custom connector and sign in to Home Assistant; for Claude Code: "
-        f"`claude mcp add --transport http terrazzo {url} --header \"Authorization: Bearer "
-        "<that user's long-lived token>\"`."
+        "using the selected user's Home Assistant sign-in. Start with a dedicated non-admin "
+        "user and dashboard drafts only. Reconnect the app after changing permissions."
     )
 
 
@@ -317,6 +333,7 @@ class TerrazzoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     _set_tools(self.hass, agent, on)
             self._options[CONF_AGENT] = edit_agent
             self._options[CONF_MCP_USER] = user_input.get(CONF_MCP_USER) or MCP_OFF
+            self._options[CONF_MCP_ACCESS] = user_input.get(CONF_MCP_ACCESS, MCP_DRAFTS)
             return self._finish()
 
         fields = {}
@@ -336,13 +353,7 @@ class TerrazzoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         fields[vol.Optional(CONF_AGENT, description={"suggested_value": current} if current else None)] = (
             ConversationAgentSelector()
         )
-        mcp_users = await _mcp_user_options(self.hass)
-        mcp_user = self._options.get(CONF_MCP_USER) or MCP_OFF
-        if mcp_user not in {option["value"] for option in mcp_users}:
-            mcp_user = MCP_OFF  # The chosen user was deleted or deactivated.
-        fields[vol.Required(CONF_MCP_USER, default=mcp_user)] = SelectSelector(
-            SelectSelectorConfig(options=mcp_users, mode=SelectSelectorMode.DROPDOWN)
-        )
+        _mcp_fields(fields, self._options, await _mcp_user_options(self.hass))
         return self.async_show_form(
             step_id="assistants",
             data_schema=vol.Schema(fields),

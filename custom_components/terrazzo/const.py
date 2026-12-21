@@ -28,6 +28,9 @@ DEFAULT_DASHBOARD_NONE = "none"
 CONF_MCP_USER = "mcp_user"
 # The options form's choice for "no user", since a selector can't offer an empty value.
 MCP_OFF = "off"
+CONF_MCP_ACCESS = "mcp_access"
+MCP_DRAFTS = "drafts"
+MCP_FULL = "full"
 # Option: the Home Assistant conversation agent (an entity id, `conversation.…`) that answers edit
 # sessions (dashboard_agent.py); empty while none does. It reaches the dashboards through the
 # "Terrazzo dashboards" LLM API (llm_api.py), which its own options must turn on.
@@ -57,6 +60,13 @@ def _clean_dashboard_list(values):
     return seen
 
 
+def mcp_access(options):
+    """Only pre-profile entries with MCP already enabled inherit the original full tool set."""
+    if not options.get(CONF_MCP_USER) or options[CONF_MCP_USER] == MCP_OFF:
+        return MCP_DRAFTS
+    return MCP_FULL if options.get(CONF_MCP_ACCESS, MCP_FULL) == MCP_FULL else MCP_DRAFTS
+
+
 def clean_options(values):
     """The entry's options from a form or YAML: a title, a dashboard that may be empty, top-level
     sidebar dashboard promotion settings, the MCP server's user (empty for off; YAML never sets it,
@@ -75,5 +85,9 @@ def clean_options(values):
         CONF_SIDEBAR_DASHBOARDS: _clean_dashboard_list(values.get(CONF_SIDEBAR_DASHBOARDS)),
         CONF_DEFAULT_DASHBOARD: default_dashboard,
         CONF_MCP_USER: "" if mcp_user == MCP_OFF else mcp_user,
+        CONF_MCP_ACCESS: (
+            MCP_FULL if mcp_user and mcp_user != MCP_OFF and values.get(CONF_MCP_ACCESS) == MCP_FULL
+            else MCP_DRAFTS
+        ),
         CONF_AGENT: (values.get(CONF_AGENT) or "").strip(),
     }

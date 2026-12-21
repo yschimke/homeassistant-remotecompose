@@ -37,12 +37,14 @@
         "data": {
           "assistants": "Assistants that may edit dashboards",
           "agent": "Assistant for the dashboard chat",
-          "mcp_user": "User for AI apps outside Home Assistant"
+          "mcp_user": "User for AI apps outside Home Assistant",
+          "mcp_access": "External assistant permissions"
         },
         "data_description": {
           "assistants": "Turns on the \"{api}\" AI tool in each one's own settings, keeping its other tools. Each assistant acts as the person talking to it, with their permissions, and a draft is only applied when someone applies it.",
           "agent": "Answers the chat in the Terrazzo panel and apps. It gets the tools too. Leave empty for no chat.",
-          "mcp_user": "Off, or the one Home Assistant user an AI app may act as through Terrazzo's MCP server, with that user's permissions on this instance only. Choose a dedicated user to limit what it reaches. Locks and alarm panels stay read-only."
+          "mcp_user": "Off, or the one Home Assistant user an AI app may act as through Terrazzo's MCP server, with that user's permissions on this instance only. Choose a dedicated user to limit what it reaches. Locks and alarm panels stay read-only.",
+          "mcp_access": "Drafts only lets the app read permitted entities and dashboards and submit drafts for review. Full editing also allows immediate device control, publishing designs and applying reviewed drafts within the user's permissions. This limits only Terrazzo’s MCP endpoint. A Home Assistant token may grant wider access."
         }
       }
     },
@@ -66,6 +68,7 @@
           "sidebar_dashboards": "Selected sidebar dashboards",
           "default_dashboard": "Default Home Assistant dashboard",
           "mcp_user": "MCP server user",
+          "mcp_access": "External assistant permissions",
           "agent": "Dashboard agent"
         },
         "data_description": {
@@ -75,6 +78,7 @@
           "sidebar_dashboards": "Used when Top-level sidebar dashboards is set to \"Selected dashboards\".",
           "default_dashboard": "Optionally make one of the promoted Terrazzo dashboards Home Assistant's system default panel.",
           "mcp_user": "Off, or the one Home Assistant user an AI assistant may act as through /api/terrazzo/mcp, with that user's permissions on this instance only. Only that user's access tokens are accepted. Locks and alarm panels stay read-only.",
+          "mcp_access": "Drafts only lets the app read permitted entities and dashboards and submit drafts for review. Full editing also allows immediate device control, publishing designs and applying reviewed drafts within the user's permissions. This limits only Terrazzo’s MCP endpoint. A Home Assistant token may grant wider access.",
           "agent": "Empty, or the Home Assistant conversation agent that edits dashboards from the Terrazzo panel and apps: one of an AI integration's agents (OpenAI, Google Gemini, Anthropic, Ollama, OpenRouter, …) with \"Terrazzo dashboards\" turned on among the APIs it may control, in that agent's own options. The apps then open a chat with it to edit a dashboard: it drafts changes as the person chatting, with their permissions, and they apply them."
         }
       }
