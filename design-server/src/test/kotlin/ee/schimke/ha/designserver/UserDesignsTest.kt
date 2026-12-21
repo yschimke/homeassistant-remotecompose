@@ -315,12 +315,158 @@ class UserDesignsTest {
     val exported = exports
     // Revision 2 is remembered as refused: later checks don't export it again.
     f.myDesigns()
-    f.client.manifest(f.deviceToken())
+    val token = f.deviceToken()
+    val refusedManifest = f.client.manifest(token)
+    val refusalNote = refusedManifest.refusals["user:live-broken"]
+    assertNotNull(
+      refusalNote,
+      "signed-in manifest should surface refusal: ${refusedManifest.refusals}",
+    )
+    assertTrue(refusalNote.startsWith("r2: "), refusalNote)
+    // Anonymous manifests never leak private live-design refusals.
+    assertTrue(f.client.manifest().refusals.isEmpty())
+    val pub = f.publications().single()
+    assertEquals(2L, pub.refusal?.revision)
+    assertTrue(pub.refusal?.message.orEmpty().isNotBlank())
+    val myHtml = f.client.get("/my") { header(HttpHeaders.Cookie, f.cookie) }.bodyAsText()
+    assertTrue(myHtml.contains("class=\"live-refusal\""), myHtml)
+    assertTrue(myHtml.contains("r2 couldn't publish:"), myHtml)
+    val historyHtml =
+      f.client
+        .get("/my/publications/${pub.id}") { header(HttpHeaders.Cookie, f.cookie) }
+        .bodyAsText()
+    assertTrue(historyHtml.contains("id=\"live-refusal\""), historyHtml)
+    assertTrue(historyHtml.contains("Latest edit (r2) couldn't publish:"), historyHtml)
+
     assertEquals(exported, exports)
     assertEquals(published.entry, f.store.designs("octocat").single().entry)
-    // A new revision is tried, and publishes.
+    // Restoring r1 clears the refusal while pinned; following latest again rehydrates it without
+    // re-exporting r2.
+    val r1Id = pub.revisions.single().id
+    assertEquals(HttpStatusCode.OK, f.restore(published.entry.sha256, r1Id).status)
+    assertNull(f.publications().single().refusal)
+    assertTrue(f.client.manifest(token).refusals.isEmpty())
+    val followed = f.follow(published.entry.sha256)
+    assertEquals(2L, followed.refusal?.revision)
+    assertTrue(f.client.manifest(token).refusals["user:live-broken"].orEmpty().startsWith("r2: "))
+    assertEquals(exported, exports)
+
+    // A new revision is tried, publishes, and clears the refusal everywhere.
     liveRevision = 3
     assertEquals(3L, f.myDesigns().single().revision)
+    assertTrue(f.client.manifest(token).refusals.isEmpty())
+    assertNull(f.publications().single().refusal)
+  }
+
+  @Test
+  fun aStyledPublicationsRefusalIsVisibleInPublicationsApi() = testApplication {
+    val braun = "baked:Material3:light:style=braun"
+    val f = fixture(library(themes = listOf(braun)), liveDesigns = true, liveDesignsCheckMs = 0)
+    assertEquals(
+      HttpStatusCode.Created,
+      f.publish("live-broken", key = key.copy(theme = braun)).status,
+    )
+    liveRevision = 2
+    f.myDesigns()
+    val pub = f.publications().single()
+    assertEquals("style=braun", pub.key.theme)
+    assertEquals(2L, pub.refusal?.revision)
+    assertTrue(pub.refusal?.message.orEmpty().isNotBlank())
+  }
+
+  @Test
+  fun aCompiledPhotoWithControlsDesignPassesUserTemplateValidation() {
+    val coverKey =
+      DesignKey(
+        cardType = "tile",
+        surface = DesignSurface.MobileApp,
+        rcApiLevel = 8,
+        shape = "domain=cover",
+        theme = "baked:Material3:light",
+      )
+    val base =
+      DecodedTemplate(
+        listOf(
+          Binding("cover.s0.state", "text"),
+          Binding("cover.s0.current_position", "float"),
+        ),
+        0,
+        emptyMap(),
+        emptyList(),
+        null,
+      )
+    val doc =
+      json
+        .parseToJsonElement(
+          """
+          {
+            "schema": "compose-preview/ui-builder-document/v1",
+            "id": "garage-e2e",
+            "title": "Garage",
+            "revision": 1,
+            "catalogPin": {"systemId": "ha-cards"},
+            "roots": ["stage"],
+            "stateVariables": {
+              "cover.s0.is_on": {"type": "value", "valueType": "bool", "nullable": false, "initialValue": false},
+              "cover.s0.current_position": {"type": "value", "valueType": "float", "nullable": false, "initialValue": 0.0},
+              "HA:sun.sun.elevation": {"type": "value", "valueType": "float", "nullable": false, "initialValue": 45.0}
+            },
+            "assets": {"photo": {"mimeType": "image/png"}},
+            "nodes": {
+              "stage": {
+                "id": "stage",
+                "componentId": "layout/box",
+                "properties": {},
+                "modifiers": [{"type": "size", "widthDp": 400, "heightDp": 240}],
+                "slots": {"children": ["bg", "controls"]}
+              },
+              "bg": {
+                "id": "bg",
+                "componentId": "asset/image",
+                "properties": {"assetKey": {"type": "string", "value": "photo"}},
+                "modifiers": [{"type": "size", "widthDp": 400, "heightDp": 240}],
+                "slots": {}
+              },
+              "controls": {
+                "id": "controls",
+                "componentId": "layout/column",
+                "properties": {},
+                "modifiers": [{"type": "offset", "xDp": 320, "yDp": 0}, {"type": "size", "widthDp": 80, "heightDp": 240}],
+                "slots": {"children": ["open"]}
+              },
+              "open": {
+                "id": "open",
+                "componentId": "ha-cards/button",
+                "properties": {
+                  "name": {"type": "string", "value": "Open"},
+                  "entityId": {"type": "string", "value": "cover.s0"},
+                  "icon": {"type": "string", "value": "door"},
+                  "action": {"type": "string", "value": "open_cover"}
+                },
+                "modifiers": [{"type": "size", "widthDp": 80, "heightDp": 120}],
+                "slots": {}
+              }
+            }
+          }
+          """
+            .trimIndent(),
+        )
+        .let { it as kotlinx.serialization.json.JsonObject }
+    val png =
+      java.io.ByteArrayOutputStream().use { out ->
+        val img = java.awt.image.BufferedImage(4, 4, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        javax.imageio.ImageIO.write(img, "png", out)
+        out.toByteArray()
+      }
+    val compiled = UiBuilderDesignCompiler().compile(doc, mapOf("photo" to png), coverKey)
+    val problem =
+      userTemplateProblem(
+        compiled,
+        base,
+        likeBase = true,
+        theme = CardDesignTemplates.paletteOf(coverKey),
+      )
+    assertNull(problem, "Compiled PhotoWithControls design must pass userTemplateProblem: $problem")
   }
 
   @Test

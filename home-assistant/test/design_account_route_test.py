@@ -135,6 +135,21 @@ class ManifestTest(unittest.TestCase):
         changed = route.account_entries([design(sha=OTHER)])
         self.assertNotEqual(route.manifest(entries, 1)[1], route.manifest(changed, 1)[1])
 
+    def test_refusals_are_forwarded_and_affect_etag(self):
+        item = design()
+        item['refusal'] = {'revision': 4, 'message': 'bad binding', 'atEpochMs': 123}
+        entries = route.account_entries([item])
+        refusals = route.account_refusals([item])
+        self.assertEqual({'user:garage-door-yschimke-2': 'r4: bad binding'}, refusals)
+        plain_body, plain_etag = route.manifest(entries, 1)
+        ref_body, ref_etag = route.manifest(entries, 1, refusals=refusals)
+        self.assertNotIn('refusals', json.loads(plain_body))
+        self.assertEqual(
+            {'user:garage-door-yschimke-2': 'r4: bad binding'},
+            json.loads(ref_body)['refusals'],
+        )
+        self.assertNotEqual(plain_etag, ref_etag)
+
 
 class BlobTest(unittest.TestCase):
     def test_only_a_sha_named_blob_passes(self):

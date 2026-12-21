@@ -1,5 +1,6 @@
 package ee.schimke.ha.designserver
 
+import ee.schimke.ha.design.DesignEntry
 import ee.schimke.ha.design.DesignKey
 import ee.schimke.ha.design.DesignSurface
 import ee.schimke.ha.design.DeviceMatch
@@ -12,6 +13,19 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.Serializable
+
+/**
+ * Why a live UI Builder revision couldn't be published for a publication, exposed to its owner in
+ * `/my`, `/api/my/publications`, and the signed-in manifest so failures aren't hidden in server
+ * logs.
+ */
+@Serializable
+data class LiveDesignRefusal(
+  val revision: Long,
+  val message: String,
+  val atEpochMs: Long = 0,
+)
 
 /**
  * A person's published UI Builder designs, kept at UI Builder's latest revision with no publish
@@ -53,11 +67,50 @@ class LiveDesigns(
     val compilerVersion: Int,
   )
 
+  /** One publication's latest refusal key (one per owner + card style key + device). */
+  private data class PublicationSlot(
+    val login: String,
+    val key: DesignKey,
+    val device: DeviceMatch?,
+  )
+
+  private data class ActiveRefusal(
+    val sourceDesignId: String,
+    val refusal: LiveDesignRefusal,
+  )
+
   /** Why each [Refusal] was refused. */
-  private val refused = ConcurrentHashMap<Refusal, String>()
+  private val refused = ConcurrentHashMap<Refusal, LiveDesignRefusal>()
+
+  /** Latest refusal per publication, cleared when a newer publish or restore succeeds. */
+  private val activeRefusals = ConcurrentHashMap<PublicationSlot, ActiveRefusal>()
 
   /** One update at a time: each may export and compile, and compiles run one at a time anyway. */
   private val updates = Mutex()
+
+  /** The latest live-publish refusal for [login]'s publication ([key] in any theme), or null. */
+  fun refusalFor(login: String, key: DesignKey, device: DeviceMatch?): LiveDesignRefusal? =
+    activeRefusals[PublicationSlot(login.lowercase(), UserDesignStore.slotKey(key), device)]
+      ?.refusal
+
+  /** Every active live-publish refusal for [login], keyed by `user:<designId>` for the manifest. */
+  fun refusalsFor(login: String): Map<String, String> {
+    val lower = login.lowercase()
+    return activeRefusals.entries
+      .asSequence()
+      .filter { it.key.login == lower }
+      .associate { (_, active) ->
+        DesignEntry.userDesignId(active.sourceDesignId) to
+          "r${active.refusal.revision}: ${active.refusal.message}"
+      }
+  }
+
+  /** Clear any remembered live-publish refusal after a manual publish or restore succeeds. */
+  fun clearRefusal(login: String, key: DesignKey, device: DeviceMatch?) {
+    activeRefusals.remove(
+      PublicationSlot(login.lowercase(), UserDesignStore.slotKey(key), device),
+    )
+  }
 
   /**
    * Brings [login]'s published UI Builder designs up to date, at most once a [checkEveryMs] unless
@@ -94,7 +147,7 @@ class LiveDesigns(
         .groupBy {
           Source(
             it.sourceDesignId!!,
-            it.entry.key.copy(theme = it.entry.key.cardStyle),
+            UserDesignStore.slotKey(it.entry.key),
             it.entry.device,
           )
         }
@@ -104,6 +157,7 @@ class LiveDesigns(
     val latest = mutableMapOf<String, Long?>()
     for ((source, designs) in groups) {
       val id = source.designId
+      val slot = PublicationSlot(login.lowercase(), source.key, source.device)
       val revision =
         latest.getOrPut(id) {
           if (listed != null) listed[id] else client.revisionOf(id).getOrNull()
@@ -113,9 +167,16 @@ class LiveDesigns(
       // validation is left untouched by `publish()`, so taking the min would loop forever.
       val storedCompiler =
         designs.filter { it.revision == stored }.maxOfOrNull { it.compilerVersion } ?: 0
-      if (stored != null && stored >= revision && storedCompiler >= compilerVersion) continue
+      if (stored != null && stored >= revision && storedCompiler >= compilerVersion) {
+        activeRefusals.remove(slot)
+        continue
+      }
       val refusal = Refusal(login.lowercase(), source, revision, compilerVersion)
-      if (refused.containsKey(refusal)) continue
+      refused[refusal]?.let { cached ->
+        // Rehydrate visibility when a publication resumes following latest without a new edit.
+        activeRefusals[slot] = ActiveRefusal(id, cached)
+        continue
+      }
       val request =
         PublishRequest(
           designId = id,
@@ -139,13 +200,25 @@ class LiveDesigns(
           continue
         }
       when (result) {
-        is Published.Done -> println("live design $id published at revision $revision for $login")
+        is Published.Done -> {
+          activeRefusals.remove(slot)
+          println("live design $id published at revision $revision for $login")
+        }
         is Published.Refused -> {
+          val info = LiveDesignRefusal(revision, result.message, clock())
           // A design that can't publish waits for its next edit. Anything else (UI Builder down,
           // an export or ownership lookup that failed) is tried again at the next check.
           if (result.final) {
             if (refused.size >= MAX_REFUSED) refused.clear()
-            refused[refusal] = result.message
+            refused[refusal] = info
+          }
+          // A publication restored or pinned while this export ran answers Conflict; don't
+          // reinstate a refusal on a publication that no longer follows this source.
+          if (
+            result.status != io.ktor.http.HttpStatusCode.Conflict &&
+              store.follows(login, request.key, source.device, id)
+          ) {
+            activeRefusals[slot] = ActiveRefusal(id, info)
           }
           System.err.println("live design $id@$revision for $login refused: ${result.message}")
         }

@@ -67,6 +67,7 @@ internal fun Route.libraryProtocolRoutes(
           userDesigns,
           login,
           ttlSeconds = live?.let { LiveDesigns.MANIFEST_TTL_SECONDS },
+          refusals = login?.let { live?.refusalsFor(it) }.orEmpty(),
         )
     usage?.manifestFetched(call.request.header(HttpHeaders.UserAgent))
     call.response.header(HttpHeaders.ETag, served.etag)

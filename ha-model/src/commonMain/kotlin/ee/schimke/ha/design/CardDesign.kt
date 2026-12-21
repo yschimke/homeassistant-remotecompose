@@ -201,6 +201,12 @@ data class DesignManifest(
   val minClient: Int = 0,
   val designs: List<DesignEntry>,
   val signature: String? = null,
+  /**
+   * Signed-in owner's live UI Builder designs whose latest revision could not be published, keyed
+   * by `designId` (`user:<id>`) to the server's reason. Empty for anonymous manifests and when
+   * every live design published cleanly.
+   */
+  val refusals: Map<String, String> = emptyMap(),
 ) {
   companion object {
     const val DEFAULT_TTL_SECONDS: Long = 24 * 60 * 60

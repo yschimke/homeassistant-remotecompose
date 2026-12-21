@@ -70,9 +70,16 @@ fun DesignLibrary.manifestFor(
    * than the library's own TTL ([LiveDesigns]): those designs follow UI Builder's edits.
    */
   ttlSeconds: Long? = null,
+  /**
+   * Active live-publish refusals for [login] (`user:<designId>` -> reason), so clients can surface
+   * why an edit in UI Builder didn't land without digging into server logs.
+   */
+  refusals: Map<String, String> = emptyMap(),
 ): ServedManifest {
   val offset = store?.let { if (login == null) it.sharedRevision else it.revision } ?: 0L
-  if (store == null || offset == 0L) return ServedManifest(manifestBytes, manifestEtag)
+  if (store == null || (offset == 0L && refusals.isEmpty())) {
+    return ServedManifest(manifestBytes, manifestEtag)
+  }
   val own = login?.let(store::designs).orEmpty()
   val extra = (store.shared() + own).distinctBy { d -> d.entry }
   val live = ttlSeconds != null && own.any { it.sourceDesignId != null }
@@ -83,6 +90,7 @@ fun DesignLibrary.manifestFor(
       designs = manifest.designs + extra.map { it.served },
       // The library's signature covers the library alone.
       signature = null,
+      refusals = refusals,
     )
   val bytes = manifestJson.encodeToString(DesignManifest.serializer(), merged).encodeToByteArray()
   return ServedManifest(bytes, "\"${Sha256.hex(bytes)}\"")
@@ -311,8 +319,13 @@ fun Route.userDesignRoutes(
     val login = call.requireUser() ?: return@get
     // What Home Assistant's account-designs proxy reads: at UI Builder's latest revision too.
     live?.refresh(login)
+    val designs =
+      store.designs(login).map { design ->
+        val refusal = live?.refusalFor(login, design.entry.key, design.entry.device)
+        if (refusal != null) design.copy(refusal = refusal) else design
+      }
     call.respondJson(
-      apiJson.encodeToString(ListSerializer(UserDesign.serializer()), store.designs(login)),
+      apiJson.encodeToString(ListSerializer(UserDesign.serializer()), designs),
     )
   }
 
@@ -349,11 +362,13 @@ fun Route.userDesignRoutes(
         )
       }
     when (val result = publish(holder.current(), store, uiBuilder, login, request)) {
-      is Published.Done ->
+      is Published.Done -> {
+        live?.clearRefusal(login, result.design.entry.key, result.design.entry.device)
         call.respondJson(
           apiJson.encodeToString(UserDesign.serializer(), result.design),
           HttpStatusCode.Created,
         )
+      }
       is Published.Refused -> call.respondText(result.message, status = result.status)
     }
   }
@@ -383,7 +398,10 @@ fun Route.userDesignRoutes(
       }
     call.response.header(HttpHeaders.CacheControl, "no-store")
     when (result) {
-      is Published.Done -> call.respondRedirect("/my")
+      is Published.Done -> {
+        live?.clearRefusal(login, result.design.entry.key, result.design.entry.device)
+        call.respondRedirect("/my")
+      }
       is Published.Refused ->
         call.respondText(
           MyPage.html(
@@ -392,6 +410,7 @@ fun Route.userDesignRoutes(
             token = null,
             problem = result.message,
             publicationOf = store::publicationOf,
+            refusalOf = { live?.refusalFor(login, it.entry.key, it.entry.device) },
           ),
           ContentType.Text.Html,
           result.status,
@@ -420,7 +439,9 @@ fun Route.userDesignRoutes(
     call.respondJson(
       apiJson.encodeToString(
         ListSerializer(PublicationHistory.serializer()),
-        store.publications(login).map { historyOf(store, it) },
+        store.publications(login).map {
+          historyOf(store, it, live?.refusalFor(login, it.key, it.device))
+        },
       ),
     )
   }
@@ -430,7 +451,10 @@ fun Route.userDesignRoutes(
     val publication =
       store.publicationById(login, call.parameters["id"].orEmpty()) ?: return@get call.notFound()
     call.respondJson(
-      apiJson.encodeToString(PublicationHistory.serializer(), historyOf(store, publication)),
+      apiJson.encodeToString(
+        PublicationHistory.serializer(),
+        historyOf(store, publication, live?.refusalFor(login, publication.key, publication.device)),
+      ),
     )
   }
 
@@ -448,8 +472,10 @@ fun Route.userDesignRoutes(
         restore(store, uiBuilder, login, call.parameters["id"].orEmpty(), to)
           ?: return@post call.notFound()
     ) {
-      is Published.Done ->
+      is Published.Done -> {
+        live?.clearRefusal(login, result.design.entry.key, result.design.entry.device)
         call.respondJson(apiJson.encodeToString(UserDesign.serializer(), result.design))
+      }
       is Published.Refused -> call.respondText(result.message, status = result.status)
     }
   }
@@ -462,7 +488,12 @@ fun Route.userDesignRoutes(
     // Brought to the latest now, in the answer when the export is quick.
     live?.refresh(login, force = true)
     val now = store.publicationById(login, id) ?: return@post call.notFound()
-    call.respondJson(apiJson.encodeToString(PublicationHistory.serializer(), historyOf(store, now)))
+    call.respondJson(
+      apiJson.encodeToString(
+        PublicationHistory.serializer(),
+        historyOf(store, now, live?.refusalFor(login, now.key, now.device)),
+      ),
+    )
   }
 
   post("/api/my/device-token") {
@@ -481,7 +512,13 @@ fun Route.userDesignRoutes(
     val login = github.login(call) ?: return@get call.respondRedirect(github.signInPath("/my"))
     call.response.header(HttpHeaders.CacheControl, "no-store")
     call.respondText(
-      MyPage.html(login, store.designs(login), token = null, publicationOf = store::publicationOf),
+      MyPage.html(
+        login,
+        store.designs(login),
+        token = null,
+        publicationOf = store::publicationOf,
+        refusalOf = { live?.refusalFor(login, it.entry.key, it.entry.device) },
+      ),
       ContentType.Text.Html,
     )
   }
@@ -496,6 +533,7 @@ fun Route.userDesignRoutes(
         store.designs(login),
         token = github.deviceToken(login),
         publicationOf = store::publicationOf,
+        refusalOf = { live?.refusalFor(login, it.entry.key, it.entry.device) },
       ),
       ContentType.Text.Html,
     )
@@ -507,7 +545,11 @@ fun Route.userDesignRoutes(
       store.publicationById(login, call.parameters["id"].orEmpty()) ?: return@get call.notFound()
     call.response.header(HttpHeaders.CacheControl, "no-store")
     call.respondText(
-      MyPage.history(login, publication.id, historyOf(store, publication)),
+      MyPage.history(
+        login,
+        publication.id,
+        historyOf(store, publication, live?.refusalFor(login, publication.key, publication.device)),
+      ),
       ContentType.Text.Html,
     )
   }
@@ -518,7 +560,10 @@ fun Route.userDesignRoutes(
     val id = call.parameters["id"].orEmpty()
     val to = call.receiveParameters()["to"].orEmpty()
     when (val result = restore(store, uiBuilder, login, id, to) ?: return@post call.notFound()) {
-      is Published.Done -> call.respondRedirect("/my/publications/$id")
+      is Published.Done -> {
+        live?.clearRefusal(login, result.design.entry.key, result.design.entry.device)
+        call.respondRedirect("/my/publications/$id")
+      }
       is Published.Refused -> call.respondText(result.message, status = result.status)
     }
   }
@@ -584,6 +629,7 @@ data class PublicationHistory(
   val device: DeviceMatch? = null,
   val pinned: Boolean = false,
   val revisions: List<KeptRevision> = emptyList(),
+  val refusal: LiveDesignRefusal? = null,
 )
 
 /**
@@ -600,7 +646,11 @@ data class KeptRevision(
   val current: Boolean = false,
 )
 
-private fun historyOf(store: UserDesignStore, publication: Publication): PublicationHistory {
+private fun historyOf(
+  store: UserDesignStore,
+  publication: Publication,
+  refusal: LiveDesignRefusal? = null,
+): PublicationHistory {
   val current = store.currentRevisionId(publication)
   return PublicationHistory(
     id = publication.id,
@@ -618,6 +668,7 @@ private fun historyOf(store: UserDesignStore, publication: Publication): Publica
           current = kept.id == current,
         )
       },
+    refusal = refusal,
   )
 }
 
@@ -638,6 +689,8 @@ object MyPage {
     problem: String? = null,
     /** The publication a design belongs to ([UserDesignStore.publicationOf]). */
     publicationOf: (UserDesign) -> Publication? = { null },
+    /** The latest live-publish refusal for a design's publication, or null. */
+    refusalOf: (UserDesign) -> LiveDesignRefusal? = { null },
   ): String = buildString {
     val esc = Pages::esc
     append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">")
@@ -707,6 +760,12 @@ object MyPage {
             else -> " · follows UI Builder"
           }
         append("<td>${esc(revision + follows)}")
+        refusalOf(design)?.let { refusal ->
+          append(
+            "<br><small class=\"live-refusal\" role=\"alert\">" +
+              "r${refusal.revision} couldn't publish: ${esc(refusal.message)}</small>",
+          )
+        }
         publication?.let {
           append("<br><a href=\"/my/publications/${esc(it.id)}\">Previous versions</a>")
         }
@@ -752,6 +811,12 @@ object MyPage {
       append("<button>Follow the latest UI Builder revision</button></form>")
     } else {
       append("<p id=\"following\">Follows the latest UI Builder revision.</p>")
+    }
+    history.refusal?.let { refusal ->
+      append(
+        "<p id=\"live-refusal\" role=\"alert\">Latest edit (r${refusal.revision}) couldn't " +
+          "publish: ${esc(refusal.message)}</p>",
+      )
     }
     if (history.revisions.isEmpty()) {
       append("<p>No earlier versions kept yet. The next publish keeps this one.</p>")

@@ -1295,6 +1295,7 @@ private fun DesignServerSetting(
   var refreshing by remember { mutableStateOf(false) }
   var refreshStatus by remember { mutableStateOf<String?>(null) }
   val revision by CardDesignSync.revision.collectAsStateWithLifecycle()
+  val refusals by CardDesignSync.refusals.collectAsStateWithLifecycle()
   val home = homeAssistant.takeIf { it.isNotBlank() && url.isNotBlank() }
   // What the dashboard draws from: this Home Assistant's own server when it has one.
   val served = home?.let { "${privateDesignServerUrl(it)}/designs/v1" } ?: url
@@ -1376,6 +1377,24 @@ private fun DesignServerSetting(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
+        }
+      }
+      if (refusals.isNotEmpty()) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text(
+            "Latest UI Builder edits that couldn't publish:",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.error,
+          )
+          refusals.entries
+            .sortedBy { it.key }
+            .forEach { (designId, reason) ->
+              Text(
+                "· $designId — $reason",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+              )
+            }
         }
       }
       DesignSourcesSummary()
