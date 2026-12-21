@@ -534,6 +534,170 @@ class LauncherCardDesignsTest {
     assertEquals(0.5f, LauncherCardDesigns.fitScale(200, 50, 400f, null))
   }
 
+  @Test
+  fun flattenGraphicsLayersBakesClosedOpenHalfOpenAndNightLayers() {
+    fun docWithLayer(
+      rotationX: Float = 0f,
+      alpha: Float = 1f,
+      childHeightType: Int = 1, // FILL
+    ): ee.schimke.composeai.rcplayer.protocol.RcDocument {
+      val base = RcDocumentCodec.decode(garageDesign(), RcWireLimits())
+      val boxOp = ee.schimke.composeai.rcplayer.protocol.RcBoxLayout(0, 0, 0, 0)
+      val contentOp = ee.schimke.composeai.rcplayer.protocol.RcLayoutContent(-1)
+      val endOp =
+        ee.schimke.composeai.rcplayer.protocol.RcNoArg(
+          ee.schimke.composeai.rcplayer.protocol.RcOpcodes.CONTAINER_END,
+        )
+      val layer =
+        ee.schimke.composeai.rcplayer.protocol.RcGraphicsLayerModifier(
+          listOf(
+            ee.schimke.composeai.rcplayer.protocol.RcGraphicsLayerAttribute.FloatValue(
+              ee.schimke.composeai.rcplayer.protocol.RcGraphicsLayerModifier.ROTATION_X,
+              ee.schimke.composeai.rcplayer.protocol.RcFloatWord.literal(rotationX),
+            ),
+            ee.schimke.composeai.rcplayer.protocol.RcGraphicsLayerAttribute.FloatValue(
+              ee.schimke.composeai.rcplayer.protocol.RcGraphicsLayerModifier.ALPHA,
+              ee.schimke.composeai.rcplayer.protocol.RcFloatWord.literal(alpha),
+            ),
+            ee.schimke.composeai.rcplayer.protocol.RcGraphicsLayerAttribute.FloatValue(
+              ee.schimke.composeai.rcplayer.protocol.RcGraphicsLayerModifier.TRANSFORM_ORIGIN_Y,
+              ee.schimke.composeai.rcplayer.protocol.RcFloatWord.literal(0f),
+            ),
+          ),
+        )
+      val bg =
+        ee.schimke.composeai.rcplayer.protocol.RcBackgroundModifier(
+          flags = 0,
+          colorId = 0,
+          reserved1 = 0,
+          reserved2 = 0,
+          red = ee.schimke.composeai.rcplayer.protocol.RcFloatWord.literal(0f),
+          green = ee.schimke.composeai.rcplayer.protocol.RcFloatWord.literal(0f),
+          blue = ee.schimke.composeai.rcplayer.protocol.RcFloatWord.literal(0f),
+          alpha = ee.schimke.composeai.rcplayer.protocol.RcFloatWord.literal(1f),
+          shapeType = 0,
+        )
+      val parentHeight =
+        ee.schimke.composeai.rcplayer.protocol.RcHeightModifier(
+          0,
+          ee.schimke.composeai.rcplayer.protocol.RcFloatWord.literal(200f),
+        )
+      val childHeight =
+        ee.schimke.composeai.rcplayer.protocol.RcHeightModifier(
+          childHeightType,
+          ee.schimke.composeai.rcplayer.protocol.RcFloatWord.literal(200f),
+        )
+      return base.copy(
+        operations =
+          listOf(
+            boxOp,
+            parentHeight,
+            contentOp,
+            boxOp,
+            childHeight,
+            layer,
+            bg,
+            contentOp,
+            endOp,
+            endOp,
+            endOp,
+            endOp,
+          ),
+      )
+    }
+
+    with(LauncherCardDesigns) {
+      // Closed (0°): layer stripped, child kept intact.
+      val closed = docWithLayer(rotationX = 0f, alpha = 1f).flattenGraphicsLayers()
+      assertTrue(
+        closed.operations.none {
+          it is ee.schimke.composeai.rcplayer.protocol.RcGraphicsLayerModifier
+        },
+      )
+      assertEquals(
+        1,
+        closed.operations.count {
+          it is ee.schimke.composeai.rcplayer.protocol.RcBackgroundModifier
+        },
+      )
+
+      // Open (86°): child subtree dropped completely.
+      val open = docWithLayer(rotationX = 86f, alpha = 1f).flattenGraphicsLayers()
+      assertTrue(
+        open.operations.none {
+          it is ee.schimke.composeai.rcplayer.protocol.RcGraphicsLayerModifier
+        },
+      )
+      assertEquals(
+        0,
+        open.operations.count { it is ee.schimke.composeai.rcplayer.protocol.RcBackgroundModifier },
+      )
+
+      // Half-open (60°): layer stripped, FILL height replaced by parentHeight * cos(60°) = 100px.
+      val half = docWithLayer(rotationX = 60f, alpha = 1f).flattenGraphicsLayers()
+      assertTrue(
+        half.operations.none {
+          it is ee.schimke.composeai.rcplayer.protocol.RcGraphicsLayerModifier
+        },
+      )
+      val heights =
+        half.operations.filterIsInstance<ee.schimke.composeai.rcplayer.protocol.RcHeightModifier>()
+      assertEquals(2, heights.size)
+      assertEquals(100f, heights[1].value.value, 0.5f)
+
+      // Translucent night overlay (alpha = 0.5): layer stripped, background alpha scaled to 0.5.
+      val night = docWithLayer(rotationX = 0f, alpha = 0.5f).flattenGraphicsLayers()
+      assertTrue(
+        night.operations.none {
+          it is ee.schimke.composeai.rcplayer.protocol.RcGraphicsLayerModifier
+        },
+      )
+      val nightBg =
+        night.operations
+          .filterIsInstance<ee.schimke.composeai.rcplayer.protocol.RcBackgroundModifier>()
+          .single()
+      assertEquals(0.5f, nightBg.alpha.value, 1e-3f)
+
+      // Translucent layer wrapping text (e.g. unavailable card): retained so text stays faded.
+      val nightWithTextOps =
+        docWithLayer(rotationX = 0f, alpha = 0.5f).operations.toMutableList().apply {
+          val insertAt =
+            indexOfLast { it is ee.schimke.composeai.rcplayer.protocol.RcLayoutContent } + 1
+          add(
+            insertAt,
+            ee.schimke.composeai.rcplayer.protocol.RcTextLayout(
+              componentId = 4,
+              animationId = 0,
+              textId = 1,
+              color = 0xFFFFFFFF.toInt(),
+              fontSize = ee.schimke.composeai.rcplayer.protocol.RcFloatWord.literal(14f),
+              fontStyle = 0,
+              fontWeight = ee.schimke.composeai.rcplayer.protocol.RcFloatWord.literal(400f),
+              fontFamilyId = -1,
+              textAlignAndFlags = 0,
+              overflow = 0,
+              maxLines = 1,
+            ),
+          )
+          add(
+            insertAt + 1,
+            ee.schimke.composeai.rcplayer.protocol.RcNoArg(
+              ee.schimke.composeai.rcplayer.protocol.RcOpcodes.CONTAINER_END,
+            ),
+          )
+        }
+      val retained =
+        docWithLayer(rotationX = 0f, alpha = 0.5f)
+          .copy(operations = nightWithTextOps)
+          .flattenGraphicsLayers()
+      assertTrue(
+        retained.operations.any {
+          it is ee.schimke.composeai.rcplayer.protocol.RcGraphicsLayerModifier
+        },
+      )
+    }
+  }
+
   private fun baked(outcome: LauncherCardDesigns.Outcome): LauncherCardDesigns.Outcome.Baked =
     when (outcome) {
       is LauncherCardDesigns.Outcome.Baked -> outcome

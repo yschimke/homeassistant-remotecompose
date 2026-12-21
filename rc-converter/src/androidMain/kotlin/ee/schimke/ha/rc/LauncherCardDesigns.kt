@@ -12,6 +12,13 @@ import ee.schimke.composeai.rcplayer.edit.RcTargetProfiles
 import ee.schimke.composeai.rcplayer.edit.adaptTo
 import ee.schimke.composeai.rcplayer.edit.hardcodeDensity
 import ee.schimke.composeai.rcplayer.edit.optimize
+import ee.schimke.composeai.rcplayer.protocol.RcBackgroundModifier
+import ee.schimke.composeai.rcplayer.protocol.RcBorderModifier
+import ee.schimke.composeai.rcplayer.protocol.RcCanvasContent
+import ee.schimke.composeai.rcplayer.protocol.RcCanvasLayout
+import ee.schimke.composeai.rcplayer.protocol.RcColorConstant
+import ee.schimke.composeai.rcplayer.protocol.RcCoreText
+import ee.schimke.composeai.rcplayer.protocol.RcDocLayout
 import ee.schimke.composeai.rcplayer.protocol.RcDocument
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
 import ee.schimke.composeai.rcplayer.protocol.RcFloatWord
@@ -22,6 +29,7 @@ import ee.schimke.composeai.rcplayer.protocol.RcHeightModifier
 import ee.schimke.composeai.rcplayer.protocol.RcHostMetadataAction
 import ee.schimke.composeai.rcplayer.protocol.RcHostNamedAction
 import ee.schimke.composeai.rcplayer.protocol.RcHostNamedActionValue
+import ee.schimke.composeai.rcplayer.protocol.RcImageLayout
 import ee.schimke.composeai.rcplayer.protocol.RcNamedVariable
 import ee.schimke.composeai.rcplayer.protocol.RcNoArg
 import ee.schimke.composeai.rcplayer.protocol.RcOpcodes
@@ -29,6 +37,7 @@ import ee.schimke.composeai.rcplayer.protocol.RcOperation
 import ee.schimke.composeai.rcplayer.protocol.RcPaddingModifier
 import ee.schimke.composeai.rcplayer.protocol.RcRootLayout
 import ee.schimke.composeai.rcplayer.protocol.RcTextData
+import ee.schimke.composeai.rcplayer.protocol.RcTextLayout
 import ee.schimke.composeai.rcplayer.protocol.RcTouchExpression
 import ee.schimke.composeai.rcplayer.protocol.RcWidthModifier
 import ee.schimke.composeai.rcplayer.protocol.RcWireLimits
@@ -37,6 +46,8 @@ import ee.schimke.ha.rc.components.HA_ACTION_NAME
 import ee.schimke.ha.rc.components.HA_ENTITY_ACTION_NAME
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.HaCellSize
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.min
 import kotlinx.coroutines.runBlocking
 
@@ -128,7 +139,11 @@ object LauncherCardDesigns {
       LauncherDesigns.bakeValues(template, playback, snapshot, fetchImage, floats = cell)
         ?: return Outcome.Refused("its values or pictures couldn't be written in")
     val document =
-      runCatching { RcDocumentCodec.decode(baked, RcWireLimits()).withoutIdentityGraphicsLayers() }
+      runCatching {
+        RcDocumentCodec.decode(baked, RcWireLimits())
+          .withoutIdentityGraphicsLayers()
+          .flattenGraphicsLayers()
+      }
         .getOrNull() ?: return Outcome.Refused("it isn't a document this app can read")
     if (document.nestsGraphicsLayers()) {
       return Outcome.Refused(
@@ -195,6 +210,7 @@ object LauncherCardDesigns {
           naturalHeight?.let { (heightDp - it * scale) / 2f * density } ?: 0f,
         )
         .optimize()
+        .flattenGraphicsLayers()
         .copy(header = header)
         .adaptTo(target, setOf(RcApproximation.TEXT, RcApproximation.THEME_COLORS), display)
     }
@@ -392,6 +408,308 @@ object LauncherCardDesigns {
     return if (kept.size == operations.size) this else copy(operations = kept)
   }
 
+  /**
+   * Flattens static [RcGraphicsLayerModifier]s into plain layout/background operations so Android
+   * 16 launcher `RemoteViews` (which drop components carrying `RenderNode`-backed graphics layers)
+   * still draw closed, half-open, and night-tinted designs:
+   * - Invisible layers (`alpha <= 0.005`, `|rotationX| >= 80°`, or zero scale) drop their whole
+   *   component subtree.
+   * - Identity layers strip the modifier so the component draws directly.
+   * - Translucent layers (`0 < alpha < 1`) fold their alpha into descendant
+   *   [RcBackgroundModifier]s.
+   * - Tilted layers (`0 < |rotationX| < 80°`) approximate the top-hinged perspective swing by
+   *   scaling the component's height by `cos(rotationX)`.
+   *
+   * Layers with still-dynamic (NaN-encoded) attributes are left untouched.
+   */
+  fun RcDocument.flattenGraphicsLayers(): RcDocument {
+    if (operations.none { it is RcGraphicsLayerModifier }) return this
+    val colors = operations.filterIsInstance<RcColorConstant>().associateBy { it.id }
+    val out = ArrayList<RcOperation>(operations.size)
+    flattenRange(operations, 0, operations.size, parentHeight = null, alphaScale = 1f, colors, out)
+    return copy(operations = out)
+  }
+
+  private fun flattenRange(
+    ops: List<RcOperation>,
+    from: Int,
+    to: Int,
+    parentHeight: RcHeightModifier?,
+    alphaScale: Float,
+    colors: Map<Int, RcColorConstant>,
+    out: MutableList<RcOperation>,
+  ) {
+    var i = from
+    while (i < to) {
+      val op = ops[i]
+      if (op.opcode in RcOpcodes.CONTAINER_STARTS) {
+        val end = findContainerEnd(ops, i, to)
+        if (end < 0) {
+          out += op
+          i++
+          continue
+        }
+        val directLayer = findDirectGraphicsLayer(ops, i + 1, end)
+        val parsed = directLayer?.let(::parseStaticLayer)
+        if (parsed != null) {
+          val effectiveAlpha = alphaScale * parsed.alpha
+          if (
+            effectiveAlpha <= 0.005f ||
+              abs(parsed.rotationX) >= 80f ||
+              parsed.scaleX == 0f ||
+              parsed.scaleY == 0f
+          ) {
+            // Component is invisible in this baked state: omit its entire subtree.
+            i = end + 1
+            continue
+          }
+          val canFlatten =
+            parsed.scaleX == 1f &&
+              parsed.scaleY == 1f &&
+              (effectiveAlpha >= 0.999f ||
+                canFlattenTranslucentSubtree(ops, i, end, directLayer, colors))
+          if (canFlatten) {
+            val heightFactor =
+              if (abs(parsed.rotationX) > 0.5f) {
+                cos(Math.toRadians(parsed.rotationX.toDouble())).toFloat().coerceIn(0f, 1f)
+              } else 1f
+            val ownHeight =
+              findDirectLiteralHeight(ops, i + 1, end)?.let { scaleHeight(it, heightFactor) }
+                ?: parentHeight
+                  ?.takeIf { heightFactor < 0.999f }
+                  ?.let { scaleHeight(it, heightFactor) }
+                ?: parentHeight
+            out += op.withScaledImageAlpha(effectiveAlpha)
+            flattenContainerBody(
+              ops = ops,
+              from = i + 1,
+              to = end,
+              dropLayer = directLayer,
+              heightFactor = heightFactor,
+              parentHeight = parentHeight,
+              childParentHeight = ownHeight,
+              alphaScale = effectiveAlpha,
+              colors = colors,
+              out = out,
+            )
+            out += ops[end]
+            i = end + 1
+            continue
+          }
+        }
+        val nextParentHeight = findDirectLiteralHeight(ops, i + 1, end) ?: parentHeight
+        out += op.withScaledImageAlpha(alphaScale)
+        flattenRange(ops, i + 1, end, nextParentHeight, alphaScale, colors, out)
+        out += ops[end]
+        i = end + 1
+      } else {
+        out +=
+          if (alphaScale < 0.999f && op is RcBackgroundModifier) {
+            op.withScaledAlpha(alphaScale, colors)
+          } else op
+        i++
+      }
+    }
+  }
+
+  private fun flattenContainerBody(
+    ops: List<RcOperation>,
+    from: Int,
+    to: Int,
+    dropLayer: RcGraphicsLayerModifier,
+    heightFactor: Float,
+    parentHeight: RcHeightModifier?,
+    childParentHeight: RcHeightModifier?,
+    alphaScale: Float,
+    colors: Map<Int, RcColorConstant>,
+    out: MutableList<RcOperation>,
+  ) {
+    var i = from
+    while (i < to) {
+      val op = ops[i]
+      if (op === dropLayer) {
+        i++
+        continue
+      }
+      if (op.opcode in RcOpcodes.CONTAINER_STARTS) {
+        val end = findContainerEnd(ops, i, to)
+        if (end >= 0) {
+          flattenRange(ops, i, end + 1, childParentHeight, alphaScale, colors, out)
+          i = end + 1
+          continue
+        }
+      }
+      val rewritten =
+        when {
+          heightFactor < 0.999f && op is RcHeightModifier && isLiteralHeight(op) ->
+            scaleHeight(op, heightFactor)
+          heightFactor < 0.999f &&
+            op is RcHeightModifier &&
+            op.type == FILL &&
+            parentHeight != null -> scaleHeight(parentHeight, heightFactor)
+          alphaScale < 0.999f && op is RcBackgroundModifier ->
+            op.withScaledAlpha(alphaScale, colors)
+          else -> op
+        }
+      out += rewritten
+      i++
+    }
+  }
+
+  private data class StaticLayer(
+    val alpha: Float,
+    val rotationX: Float,
+    val scaleX: Float,
+    val scaleY: Float,
+  )
+
+  private fun parseStaticLayer(modifier: RcGraphicsLayerModifier): StaticLayer? {
+    var alpha = 1f
+    var rotationX = 0f
+    var scaleX = 1f
+    var scaleY = 1f
+    for (attribute in modifier.attributes) {
+      when (attribute) {
+        is RcGraphicsLayerAttribute.FloatValue -> {
+          val word = attribute.value
+          if (word.isNaNEncoded) return null
+          when (attribute.index) {
+            RcGraphicsLayerModifier.ALPHA -> alpha = word.value
+            RcGraphicsLayerModifier.ROTATION_X -> rotationX = word.value
+            RcGraphicsLayerModifier.SCALE_X -> scaleX = word.value
+            RcGraphicsLayerModifier.SCALE_Y -> scaleY = word.value
+            in LAYER_IRRELEVANT -> Unit
+            else -> if (word.value != 0f) return null
+          }
+        }
+        is RcGraphicsLayerAttribute.IntValue -> {
+          if (
+            attribute.index != RcGraphicsLayerModifier.COMPOSITING_STRATEGY ||
+              attribute.value != RcGraphicsLayerModifier.COMPOSITING_STRATEGY_AUTO
+          ) {
+            return null
+          }
+        }
+      }
+    }
+    return StaticLayer(alpha = alpha, rotationX = rotationX, scaleX = scaleX, scaleY = scaleY)
+  }
+
+  private fun findContainerEnd(ops: List<RcOperation>, start: Int, limit: Int): Int {
+    var depth = 0
+    for (i in start until limit) {
+      val op = ops[i]
+      if (op.opcode in RcOpcodes.CONTAINER_STARTS) depth++
+      else if (op.isNoArg(RcOpcodes.CONTAINER_END)) {
+        depth--
+        if (depth == 0) return i
+      }
+    }
+    return -1
+  }
+
+  private fun findDirectGraphicsLayer(
+    ops: List<RcOperation>,
+    from: Int,
+    to: Int,
+  ): RcGraphicsLayerModifier? {
+    var depth = 0
+    for (i in from until to) {
+      val op = ops[i]
+      if (depth == 0 && op is RcGraphicsLayerModifier) return op
+      if (op.opcode in RcOpcodes.CONTAINER_STARTS) depth++
+      else if (op.isNoArg(RcOpcodes.CONTAINER_END)) depth--
+    }
+    return null
+  }
+
+  private fun findDirectLiteralHeight(
+    ops: List<RcOperation>,
+    from: Int,
+    to: Int,
+  ): RcHeightModifier? {
+    var depth = 0
+    var found: RcHeightModifier? = null
+    for (i in from until to) {
+      val op = ops[i]
+      if (depth == 0 && op is RcHeightModifier && isLiteralHeight(op)) found = op
+      if (op.opcode in RcOpcodes.CONTAINER_STARTS) depth++
+      else if (op.isNoArg(RcOpcodes.CONTAINER_END)) depth--
+    }
+    return found
+  }
+
+  private fun isLiteralHeight(op: RcHeightModifier): Boolean =
+    (op.type == EXACT || op.type == EXACT_DP) && !op.value.isNaNEncoded
+
+  private fun scaleHeight(op: RcHeightModifier, factor: Float): RcHeightModifier =
+    RcHeightModifier(op.type, RcFloatWord.literal(op.value.value * factor))
+
+  private fun canFlattenTranslucentSubtree(
+    ops: List<RcOperation>,
+    start: Int,
+    end: Int,
+    directLayer: RcGraphicsLayerModifier,
+    colors: Map<Int, RcColorConstant>,
+  ): Boolean {
+    var alphaAbsorbingDraws = 0
+    for (idx in start..end) {
+      val candidate = ops[idx]
+      if (candidate === directLayer) continue
+      when (candidate) {
+        is RcGraphicsLayerModifier -> return false
+        is RcBackgroundModifier -> {
+          val canAbsorb =
+            if (!candidate.usesColorId) !candidate.alpha.isNaNEncoded
+            else candidate.colorId in colors
+          if (!canAbsorb) return false
+          alphaAbsorbingDraws++
+        }
+        is RcImageLayout -> {
+          if (candidate.alpha.isNaNEncoded) return false
+          alphaAbsorbingDraws++
+        }
+        is RcBorderModifier,
+        is RcTextLayout,
+        is RcCoreText,
+        is RcCanvasLayout,
+        is RcCanvasContent,
+        is RcDocLayout -> return false
+        else -> if (candidate.opcode == RcOpcodes.CANVAS_OPERATIONS) return false
+      }
+      if (alphaAbsorbingDraws > 1) return false
+    }
+    return true
+  }
+
+  private fun RcOperation.withScaledImageAlpha(scale: Float): RcOperation =
+    if (scale < 0.999f && this is RcImageLayout && !alpha.isNaNEncoded) {
+      copy(alpha = RcFloatWord.literal((alpha.value * scale).coerceIn(0f, 1f)))
+    } else this
+
+  private fun RcBackgroundModifier.withScaledAlpha(
+    scale: Float,
+    colors: Map<Int, RcColorConstant>,
+  ): RcBackgroundModifier {
+    if (!usesColorId) {
+      if (alpha.isNaNEncoded) return this
+      return copy(alpha = RcFloatWord.literal((alpha.value * scale).coerceIn(0f, 1f)))
+    }
+    val argb = colors[colorId]?.argb ?: return this
+    val a = (((argb ushr 24) and 0xFF) / 255f * scale).coerceIn(0f, 1f)
+    val r = ((argb ushr 16) and 0xFF) / 255f
+    val g = ((argb ushr 8) and 0xFF) / 255f
+    val b = (argb and 0xFF) / 255f
+    return copy(
+      flags = flags and RcBackgroundModifier.COLOR_REFERENCE_FLAG.inv(),
+      colorId = 0,
+      red = RcFloatWord.literal(r),
+      green = RcFloatWord.literal(g),
+      blue = RcFloatWord.literal(b),
+      alpha = RcFloatWord.literal(a),
+    )
+  }
+
   private fun RcGraphicsLayerModifier.isIdentity(): Boolean = attributes.all { attribute ->
     when (attribute) {
       is RcGraphicsLayerAttribute.FloatValue -> {
@@ -445,8 +763,9 @@ object LauncherCardDesigns {
 
   private fun RcOperation.isNoArg(opcode: Int): Boolean = this is RcNoArg && this.opcode == opcode
 
-  /** `DimensionModifierOperation.Type`: a size in pixels, and one in dp. */
+  /** `DimensionModifierOperation.Type`: pixels, fill-parent, and dp. */
   private const val EXACT = 0
+  private const val FILL = 1
   private const val EXACT_DP = 6
 
   internal sealed interface Taps {
