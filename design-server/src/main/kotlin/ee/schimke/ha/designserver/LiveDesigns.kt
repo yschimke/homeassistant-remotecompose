@@ -39,14 +39,14 @@ class LiveDesigns(
   private val checkedAt = ConcurrentHashMap<String, Long>()
   private val running = ConcurrentHashMap<String, Deferred<Unit>>()
 
-  /** Why a UI Builder revision couldn't publish, by design id and revision. */
-  private val refused = ConcurrentHashMap<Pair<String, Long>, String>()
+  /** A revision of one person's publication that was refused for the design itself. */
+  private data class Refusal(val login: String, val source: Source, val revision: Long)
+
+  /** Why each [Refusal] was refused. */
+  private val refused = ConcurrentHashMap<Refusal, String>()
 
   /** One update at a time: each may export and compile, and compiles run one at a time anyway. */
   private val updates = Mutex()
-
-  /** Why [designId] at [revision] wasn't published live, or null when it was or wasn't tried. */
-  fun refusal(designId: String, revision: Long): String? = refused[designId to revision]
 
   /** Brings [login]'s published UI Builder designs up to date, at most once a [checkEveryMs]. */
   suspend fun refresh(login: String) {
@@ -94,7 +94,8 @@ class LiveDesigns(
         } ?: continue
       val stored = designs.mapNotNull { it.revision }.maxOrNull()
       if (stored != null && stored >= revision) continue
-      if (refused.containsKey(id to revision)) continue
+      val refusal = Refusal(login.lowercase(), source, revision)
+      if (refused.containsKey(refusal)) continue
       val request =
         PublishRequest(
           designId = id,
@@ -116,10 +117,11 @@ class LiveDesigns(
       when (result) {
         is Published.Done -> println("live design $id published at revision $revision for $login")
         is Published.Refused -> {
-          // UI Builder down or busy is tried again; a design that can't publish waits for an edit.
-          if (result.status.value < 500) {
+          // A design that can't publish waits for its next edit. Anything else (UI Builder down,
+          // an export or ownership lookup that failed) is tried again at the next check.
+          if (result.final) {
             if (refused.size >= MAX_REFUSED) refused.clear()
-            refused[id to revision] = result.message
+            refused[refusal] = result.message
           }
           System.err.println("live design $id@$revision for $login refused: ${result.message}")
         }

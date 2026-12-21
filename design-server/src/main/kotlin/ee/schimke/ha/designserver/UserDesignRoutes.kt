@@ -514,7 +514,13 @@ object MyPage {
 internal sealed interface Published {
   class Done(val design: UserDesign) : Published
 
-  class Refused(val status: HttpStatusCode, val message: String) : Published
+  /**
+   * Not published, with why. [final] when the design itself is the reason (it plays or binds what
+   * the card can't) and the same revision would be refused again; otherwise (UI Builder down, busy,
+   * or unable to say who edits it) the same request may publish later.
+   */
+  class Refused(val status: HttpStatusCode, val message: String, val final: Boolean = false) :
+    Published
 }
 
 /**
@@ -600,6 +606,7 @@ internal suspend fun publish(
       return Published.Refused(
         HttpStatusCode.UnprocessableEntity,
         "That design can't be published: $it",
+        final = true,
       )
     }
   // Stored canonical, so a republish that only changes case replaces its earlier design.

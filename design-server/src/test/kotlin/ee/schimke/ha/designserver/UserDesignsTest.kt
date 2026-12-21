@@ -190,6 +190,7 @@ class UserDesignsTest {
   /** How often the fake UI Builder exported a `live` design, and read one's document. */
   @Volatile private var exports = 0
   @Volatile private var designReads = 0
+  @Volatile private var flakyLeft = 1
 
   private suspend fun Fixture.myDesigns(): List<UserDesign> =
     json.decodeFromString(
@@ -263,6 +264,17 @@ class UserDesignsTest {
     // A new revision is tried, and publishes.
     liveRevision = 3
     assertEquals(3L, f.myDesigns().single().revision)
+  }
+
+  @Test
+  fun anExportUiBuilderFailedToServeIsTriedAgainAtTheNextCheck() = testApplication {
+    val f = fixture(liveDesigns = true, liveDesignsCheckMs = 0)
+    assertEquals(HttpStatusCode.Created, f.publish("live-flaky").status)
+    liveRevision = 2
+    // UI Builder failed the export: not the design's fault, so it isn't remembered as refused.
+    assertEquals(1L, f.myDesigns().single().revision)
+    assertEquals(0, flakyLeft)
+    assertEquals(2L, f.myDesigns().single().revision)
   }
 
   @Test
@@ -456,6 +468,7 @@ class UserDesignsTest {
       "themed",
       "live",
       "live-broken",
+      "live-flaky",
       "picker-role" -> """{"ownerActorId":"github:octocat","actorGrants":[]}"""
       else -> null
     }
@@ -665,8 +678,14 @@ class UserDesignsTest {
               // Edited in UI Builder: revision 1 the template, revision 2 a themed export, and
               // `live-broken` junk at revision 2.
               "live",
-              "live-broken" -> {
+              "live-broken",
+              "live-flaky" -> {
                 exports++
+                // `live-flaky`: UI Builder fails its first export of revision 2.
+                if (call.parameters["id"] == "live-flaky" && liveRevision == 2L && flakyLeft > 0) {
+                  flakyLeft--
+                  return@get call.respondText("busy", status = HttpStatusCode.ServiceUnavailable)
+                }
                 call.response.headers.append("X-UI-Builder-Revision", "$liveRevision")
                 val bytes =
                   when {
@@ -1596,4 +1615,4 @@ private val EXPORTED_ROLE_COLOURS =
   )
 
 /** The fake UI Builder's designs that change revision under a test (`liveRevision`). */
-private val LIVE_IDS = setOf("live", "live-broken")
+private val LIVE_IDS = setOf("live", "live-broken", "live-flaky")
