@@ -55,6 +55,41 @@ data class MadeDesign(
   val handoff: String? = null,
 )
 
+/**
+ * One publication: [author]'s designs for one card [key] in every theme of its card style (the key
+ * with its theme set to its card style, [DesignKey.cardStyle]), under one variant, for one [device]
+ * match: what a publish replaces as a whole. It keeps the last [UserDesignStore.MAX_HISTORY]
+ * revisions published to it ([history], oldest first), so a bad one can be undone
+ * ([UserDesignStore.restore]).
+ *
+ * [pinned] when it stays where it is: published at an explicit UI Builder revision, or restored to
+ * an earlier one. [LiveDesigns] brings only an unpinned publication up to UI Builder's latest
+ * revision; publishing without a revision, or [UserDesignStore.follow], unpins it again.
+ */
+@Serializable
+data class Publication(
+  val author: String,
+  val key: DesignKey,
+  val device: DeviceMatch? = null,
+  val pinned: Boolean = false,
+  val history: List<PublishedRevision> = emptyList(),
+)
+
+/**
+ * One revision a [Publication] served: every copy it published (each theme's card design and the
+ * Wear widget designs made from them), whose blobs stay in the store, so restoring it re-exports
+ * nothing. [id] is derived from the UI Builder design, its revision and the copies' hashes, so the
+ * same revision published twice is one entry.
+ */
+@Serializable
+data class PublishedRevision(
+  val id: String,
+  val sourceDesignId: String? = null,
+  val revision: Long? = null,
+  val publishedAtEpochMs: Long = 0,
+  val designs: List<UserDesign> = emptyList(),
+)
+
 @Serializable
 private data class UserDesignIndex(
   /** Bumped on every change, so a manifest that folds these in can raise its serial. */
@@ -68,6 +103,12 @@ private data class UserDesignIndex(
   val sharedRevision: Long? = null,
   /** The UI Builder designs this server made for people, newest last. */
   val made: List<MadeDesign> = emptyList(),
+  /**
+   * Each publication's kept revisions and whether it is pinned. A publication published before
+   * these were recorded has none: it follows UI Builder's latest revision, and its current copy
+   * becomes its first kept revision when it is next published.
+   */
+  val publications: List<Publication> = emptyList(),
 )
 
 /**
@@ -171,6 +212,14 @@ class UserDesignStore(
       index.designs.firstOrNull {
         it.entry.author == author && it.entry.key == key && it.entry.device == device
       }
+    // Replacing a publication published before history was kept: what it served is its first kept
+    // revision. (A publish adding a theme's copy to one recorded below replaces nothing.)
+    val slot = Slot(author, slotKey(key), device)
+    val publications =
+      if (replaced == null || index.publications.any { slot.matches(it) }) index.publications
+      else
+        index.publications +
+          Publication(author, slot.key, device, history = listOf(snapshot(current(slot))))
     val design =
       UserDesign(
         entry =
@@ -190,8 +239,185 @@ class UserDesignStore(
         revision = revision,
         publishedAtEpochMs = clock(),
       )
-    save(index.designs.filterNot { it === replaced } + design, sharedChanged = design.shared)
+    save(
+      index.designs.filterNot { it === replaced } + design,
+      sharedChanged = design.shared,
+      publications = publications,
+    )
     return design
+  }
+
+  /**
+   * Record what the publication of [card] (the copy a publish just stored, every theme and Wear
+   * widget of it stored too) serves now as its newest kept revision, pinned or following UI
+   * Builder's latest as [pinned] says. At most [MAX_HISTORY] are kept, the oldest dropped first;
+   * the same revision published again moves to the end rather than being kept twice.
+   */
+  @Synchronized
+  fun record(login: String, card: UserDesign, pinned: Boolean) {
+    val slot = slotOf(card) ?: return
+    val designs = current(slot)
+    if (designs.isEmpty()) return
+    val entry = snapshot(designs)
+    val earlier = index.publications.firstOrNull { slot.matches(it) }
+    val publication =
+      Publication(
+        author = slot.author,
+        key = slot.key,
+        device = slot.device,
+        pinned = pinned,
+        history =
+          (earlier?.history.orEmpty().filterNot { it.id == entry.id } + entry).takeLast(
+            MAX_HISTORY,
+          ),
+      )
+    // Changes no manifest: the designs it records were saved as they were published.
+    write(
+      index.copy(publications = index.publications.filterNot { slot.matches(it) } + publication),
+    )
+  }
+
+  /**
+   * The publication [login]'s design [sha256] (any theme's card design or a Wear widget design made
+   * from one) belongs to, or null when they have none by that hash. One published before history
+   * was kept has no record yet: it follows the latest and has no earlier revisions.
+   */
+  fun publication(login: String, sha256: String): Publication? {
+    val slot = slotOf(login, sha256) ?: return null
+    return index.publications.firstOrNull { slot.matches(it) }
+      ?: Publication(slot.author, slot.key, slot.device)
+  }
+
+  /** [login]'s publication of [key] (any theme of its card style) for [device], as it is now. */
+  fun publication(login: String, key: DesignKey, device: DeviceMatch?): Publication {
+    val slot = Slot(authorOf(login), slotKey(key), device)
+    return index.publications.firstOrNull { slot.matches(it) }
+      ?: Publication(slot.author, slot.key, slot.device)
+  }
+
+  /**
+   * What [publication] serves now: its card designs, and the Wear widget designs made from them.
+   */
+  fun current(publication: Publication): List<UserDesign> =
+    current(Slot(publication.author, publication.key, publication.device))
+
+  /** The id of the kept revision [publication] serves now, or null when none of them is. */
+  fun currentRevisionId(publication: Publication): String? {
+    val designs = current(Slot(publication.author, publication.key, publication.device))
+    if (designs.isEmpty()) return null
+    return snapshot(designs).id.takeIf { id -> publication.history.any { it.id == id } }
+  }
+
+  /**
+   * Whether [login]'s publication of [key] (in any theme of its card style) for [device] is pinned,
+   * so [LiveDesigns] leaves it at its revision.
+   */
+  fun pinned(login: String, key: DesignKey, device: DeviceMatch?): Boolean {
+    val slot = Slot(authorOf(login), slotKey(key), device)
+    return index.publications.firstOrNull { slot.matches(it) }?.pinned == true
+  }
+
+  /**
+   * Serve kept revision [revisionId] of the publication [login]'s design [sha256] belongs to again,
+   * in place of what it serves now (every theme's copy and their Wear widgets), keeping its
+   * sharing, and pin it there so [LiveDesigns] doesn't publish the latest over it. Returns the
+   * restored copy in [sha256]'s theme (or its first), or null when there is no such design or kept
+   * revision.
+   */
+  @Synchronized
+  fun restore(login: String, sha256: String, revisionId: String): UserDesign? {
+    val slot = slotOf(login, sha256) ?: return null
+    val publication = index.publications.firstOrNull { slot.matches(it) } ?: return null
+    val target = publication.history.firstOrNull { it.id == revisionId } ?: return null
+    val replaced = current(slot)
+    val shared = replaced.any { it.shared }
+    val handle = replaced.firstOrNull { it.entry.sha256 == sha256 }
+    val now = clock()
+    val restored = target.designs.map { it.copy(shared = shared, publishedAtEpochMs = now) }
+    save(
+      index.designs.filterNot { it in replaced } + restored,
+      sharedChanged = shared,
+      publications =
+        index.publications.map { if (slot.matches(it)) it.copy(pinned = true) else it },
+    )
+    return restored.firstOrNull { it.entry.key == handle?.entry?.key && it.wearOf == null }
+      ?: restored.firstOrNull { it.wearOf == null }
+  }
+
+  /**
+   * Unpin the publication [login]'s design [sha256] belongs to, so [LiveDesigns] brings it to UI
+   * Builder's latest revision again. Returns it, or null when they have no design by that hash.
+   */
+  @Synchronized
+  fun follow(login: String, sha256: String): Publication? {
+    val slot = slotOf(login, sha256) ?: return null
+    val earlier = index.publications.firstOrNull { slot.matches(it) }
+    if (earlier == null || !earlier.pinned) {
+      return earlier ?: Publication(slot.author, slot.key, slot.device)
+    }
+    val followed = earlier.copy(pinned = false)
+    write(
+      index.copy(publications = index.publications.map { if (it === earlier) followed else it }),
+    )
+    return followed
+  }
+
+  /** One publication's identity: its author, its key in its card style, and its device match. */
+  private data class Slot(val author: String, val key: DesignKey, val device: DeviceMatch?) {
+    fun matches(publication: Publication) =
+      publication.author == author && publication.key == key && publication.device == device
+
+    fun holds(design: UserDesign) =
+      design.wearOf == null &&
+        design.entry.author == author &&
+        slotKey(design.entry.key) == key &&
+        design.entry.device == device
+  }
+
+  private fun slotOf(card: UserDesign): Slot? =
+    if (card.wearOf != null) null
+    else Slot(card.entry.author, slotKey(card.entry.key), card.entry.device)
+
+  /** The publication of [login]'s design [sha256]: its own, or its card's for a Wear widget's. */
+  private fun slotOf(login: String, sha256: String): Slot? {
+    val author = authorOf(login)
+    val design =
+      index.designs.firstOrNull { it.entry.author == author && it.entry.sha256 == sha256 }
+        ?: return null
+    val card =
+      design.wearOf?.let { card ->
+        index.designs.firstOrNull { it.entry.author == author && it.entry.sha256 == card }
+      } ?: design
+    return slotOf(card)
+  }
+
+  /** What [slot] serves now: its card designs, and the Wear widget designs made from them. */
+  private fun current(slot: Slot): List<UserDesign> {
+    val cards = index.designs.filter { slot.holds(it) }
+    val shas = cards.map { it.entry.sha256 }.toSet()
+    return cards +
+      index.designs.filter {
+        it.entry.author == slot.author && it.wearOf != null && it.wearOf in shas
+      }
+  }
+
+  private fun snapshot(designs: List<UserDesign>): PublishedRevision {
+    val card = designs.firstOrNull { it.wearOf == null } ?: designs.first()
+    val id =
+      Sha256.hex(
+          (listOf(card.sourceDesignId.orEmpty(), card.revision?.toString().orEmpty()) +
+              designs.map { it.entry.sha256 }.sorted())
+            .joinToString("|")
+            .encodeToByteArray(),
+        )
+        .take(16)
+    return PublishedRevision(
+      id = id,
+      sourceDesignId = card.sourceDesignId,
+      revision = card.revision,
+      publishedAtEpochMs = designs.maxOf { it.publishedAtEpochMs },
+      designs = designs,
+    )
   }
 
   /**
@@ -249,12 +475,17 @@ class UserDesignStore(
     return target.copy(shared = shared)
   }
 
-  private fun save(designs: List<UserDesign>, sharedChanged: Boolean) {
+  private fun save(
+    designs: List<UserDesign>,
+    sharedChanged: Boolean,
+    publications: List<Publication> = index.publications,
+  ) {
     write(
       index.copy(
         revision = index.revision + 1,
         designs = designs,
         sharedRevision = sharedRevision + if (sharedChanged) 1 else 0,
+        publications = publications,
       ),
     )
   }
@@ -287,6 +518,15 @@ class UserDesignStore(
     private val SHA = Regex("[0-9a-f]{64}")
     private const val MAX_MADE = 200
 
+    /**
+     * How many revisions each publication keeps ([Publication.history]): enough to step back over a
+     * run of bad edits, few enough that a person's index stays small. Their blobs are kept too.
+     */
+    const val MAX_HISTORY = 10
+
     fun authorOf(login: String): String = "github:$login"
+
+    /** [key] in its card style rather than one theme: every theme's copy is one publication. */
+    fun slotKey(key: DesignKey): DesignKey = key.copy(theme = key.cardStyle)
   }
 }

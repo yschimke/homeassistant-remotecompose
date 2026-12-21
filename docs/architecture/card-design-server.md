@@ -876,6 +876,49 @@ How it works on the server (`LibraryChannels`):
   repository's `LIBRARY_PUBLISH_TOKEN` secret; a fork's pull request has none and publishes
   nothing). `GET /api/library/channels` and the channels' libraries are public, like `main`.
 
+### A person's published designs: history, pins and restore
+
+A design a person publishes from UI Builder (`POST /api/my/designs`, `UserDesignRoutes.kt`) is a
+**publication**: their designs for one card key in every theme of its card style, under one
+variant, for one device match (`Publication` in `UserDesigns.kt`). A publish replaces the whole
+publication, and `LiveDesigns` publishes UI Builder's latest revision over it when the person's
+manifest or design list is read. Two things keep an edit from being a one-way door:
+
+- **History.** Each publication keeps its last `UserDesignStore.MAX_HISTORY` (10) published
+  revisions in the store's `index.json`, oldest dropped first: for each, the UI Builder design and
+  revision, when it was published, and every copy it served (each theme's card design and the Wear
+  widget designs made from them, by blob hash). Blobs are content-addressed and never deleted, so
+  restoring re-exports and re-validates nothing. The same revision published again is one entry,
+  moved to the newest. A publication from before history was kept gains its current copy as its
+  first entry when it is next published.
+- **Pins.** A publication either follows UI Builder's latest revision or is **pinned**.
+  `PublishRequest.revision` set pins it at that revision; publishing without one (what the app's
+  card studio, the `/my` form and `publish_design` do) follows the latest. `LiveDesigns` skips a
+  pinned publication.
+
+The routes are checked as publishing is: a signed-in person reaches only their own designs (any
+other hash is a 404), and restores only while they still own or edit the UI Builder design, or
+this server made it for them (a 403 otherwise). `<sha>` is any of the publication's current designs (any theme's card, or a
+Wear widget's), as `share` takes:
+
+```
+GET  /api/my/designs/<sha>/history  → { key, device, pinned,
+                                        revisions: [ { id, sourceDesignId, revision,
+                                                       publishedAtEpochMs, sha256, current } … ] }
+                                      (newest first; sha256 is the card in <sha>'s theme)
+POST /api/my/designs/<sha>/restore  { "id": "<revisions[].id>" } → the restored UserDesign
+                                      (served again in every theme, sharing kept, and pinned)
+POST /api/my/designs/<sha>/follow   → the history, after LiveDesigns published the latest
+```
+
+Restoring pins, so the next live check doesn't publish the bad edit straight back; "Follow the
+latest UI Builder revision" (`follow`) unpins and checks UI Builder at once. In a browser, `/my`
+shows each design's revision, whether it is pinned, and a "Previous versions" link to
+`/my/designs/<sha>/history`, which lists the kept revisions with Restore buttons. Home
+Assistant's account-designs proxy (`design_account_route.py`) reads only the design list and
+blobs, so restoring reaches it with its next list read; it proxies none of these routes. The app
+has no screen listing a person's published designs yet, so restoring happens on `/my`.
+
 ## Client
 
 ### `DesignRepository` (common interface, platform storage)

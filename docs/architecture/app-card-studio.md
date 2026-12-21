@@ -246,7 +246,10 @@ use it** (Android) puts it on the card, for that person alone:
    as the dashboard draws it (keyed as the skin picker keys it). The server publishes it for that card in **each theme of its
    card style** (light and dark; Classic in every app palette), under one design id
    (`user:<UI Builder id>`), so the card keeps it when the dashboard changes mode or
-   palette. Picking another card style needs another publish. Republishing replaces it.
+   palette. Picking another card style needs another publish. Republishing replaces it,
+   and the server keeps the replaced revision to restore
+   ([card-design-server.md](card-design-server.md#a-persons-published-designs-history-pins-and-restore)).
+   The studio publishes without a revision, so the design follows its UI Builder edits.
 4. The app hands that id to `SkinInstallWorker`, which downloads the private
    manifest's assets with the device token and switches this card to the skin, as
    the card's style sheet does. It finishes even if the studio closes.
