@@ -1487,7 +1487,7 @@ class UiBuilderDesignCompiler(
      * without waiting for a new revision (e.g. a newly supported component or layout fix). Stored
      * publications written before this version existed default to `0`.
      */
-    const val COMPILER_VERSION: Int = 1
+    const val COMPILER_VERSION: Int = 2
 
     /** What a draft may use: see [Capabilities]. */
     fun capabilities(): Capabilities =
