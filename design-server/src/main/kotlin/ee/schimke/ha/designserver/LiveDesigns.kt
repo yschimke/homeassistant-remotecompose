@@ -3,6 +3,7 @@ package ee.schimke.ha.designserver
 import ee.schimke.ha.design.DesignKey
 import ee.schimke.ha.design.DesignSurface
 import ee.schimke.ha.design.DeviceMatch
+import ee.schimke.ha.designs.UiBuilderDesignCompiler
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -17,10 +18,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  * step: edit a design on ui.coo.ee and the phone draws the edit.
  *
  * When a signed-in person's manifest or design list is read ([refresh]), each design they published
- * from UI Builder whose published copy is older than UI Builder's latest revision is exported and
- * published again, exactly as `POST /api/my/designs` would ([publish]): the same check that they
- * own or edit it, the same templates for each theme of its card style, the same validation, under
- * the same key, variant and device. The store is the cache, by revision: an unchanged design costs
+ * from UI Builder whose published copy is older than UI Builder's latest revision — or was built
+ * with an older [UiBuilderDesignCompiler.COMPILER_VERSION] — is exported and published again,
+ * exactly as `POST /api/my/designs` would ([publish]): the same check that they own or edit it, the
+ * same templates for each theme of its card style, the same validation, under the same key, variant
+ * and device. The store is the cache, by revision and compiler version: an unchanged design costs
  * one revision lookup a [checkEveryMs], and a revision that can't publish is remembered and not
  * retried until the design changes again.
  *
@@ -38,12 +40,18 @@ class LiveDesigns(
   private val clock: () -> Long = System::currentTimeMillis,
   private val checkEveryMs: Long = CHECK_EVERY_MS,
   private val waitMs: Long = WAIT_MS,
+  private val compilerVersion: Int = UiBuilderDesignCompiler.COMPILER_VERSION,
 ) {
   private val checkedAt = ConcurrentHashMap<String, Long>()
   private val running = ConcurrentHashMap<String, Deferred<Unit>>()
 
   /** A revision of one person's publication that was refused for the design itself. */
-  private data class Refusal(val login: String, val source: Source, val revision: Long)
+  private data class Refusal(
+    val login: String,
+    val source: Source,
+    val revision: Long,
+    val compilerVersion: Int,
+  )
 
   /** Why each [Refusal] was refused. */
   private val refused = ConcurrentHashMap<Refusal, String>()
@@ -101,8 +109,9 @@ class LiveDesigns(
           if (listed != null) listed[id] else client.revisionOf(id).getOrNull()
         } ?: continue
       val stored = designs.mapNotNull { it.revision }.maxOrNull()
-      if (stored != null && stored >= revision) continue
-      val refusal = Refusal(login.lowercase(), source, revision)
+      val storedCompiler = designs.minOfOrNull { it.compilerVersion } ?: 0
+      if (stored != null && stored >= revision && storedCompiler >= compilerVersion) continue
+      val refusal = Refusal(login.lowercase(), source, revision, compilerVersion)
       if (refused.containsKey(refusal)) continue
       val request =
         PublishRequest(

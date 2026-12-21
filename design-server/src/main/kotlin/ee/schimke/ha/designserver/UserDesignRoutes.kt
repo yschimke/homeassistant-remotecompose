@@ -931,6 +931,7 @@ internal suspend fun publish(
           revision = templates.revision,
           device = device,
           title = title,
+          compilerVersion = UiBuilderDesignCompiler.COMPILER_VERSION,
         )
       }
       val design = published.first()
