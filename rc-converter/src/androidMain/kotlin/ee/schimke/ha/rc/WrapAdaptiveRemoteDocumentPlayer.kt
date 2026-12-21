@@ -14,7 +14,7 @@ import androidx.compose.remote.core.CoreDocument
 import androidx.compose.remote.core.RemoteComposeBuffer
 import androidx.compose.remote.core.operations.layout.Component
 import androidx.compose.remote.core.operations.layout.LayoutComponent
-import androidx.compose.remote.core.operations.layout.managers.RowLayout
+import androidx.compose.remote.core.operations.layout.modifiers.OffsetModifierOperation
 import androidx.compose.remote.player.core.RemoteDocument
 import androidx.compose.remote.player.core.platform.BitmapLoader
 import androidx.compose.remote.player.view.RemoteComposePlayer
@@ -29,6 +29,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import ee.schimke.ha.rc.components.enableRemoteImageUrls
 import ee.schimke.terrazzo.shared.RcErrorBoundary
 import java.io.ByteArrayInputStream
+import kotlin.math.abs
 import kotlin.math.min
 
 /**
@@ -303,41 +304,66 @@ fun measureDocumentHeightPx(
   .getOrNull()
 
 /**
- * The narrowest [bytes] can be laid out without squeezing a part drawn at a fixed width, in pixels
- * (laid out at [widthPx] to read its tree). A part with a fixed width counts at that width; a row
- * adds up its children and the gaps between them, any other container takes its widest child, and
- * padding adds to both. Text counts for nothing (it wraps), as does anything that fills. So a
- * design drawn with 316 dp and 140 dp columns needs 456 dp, and a padded full-width card with an
- * end-aligned icon needs only its padding and icon. Null when it can't be measured.
+ * The narrowest [bytes] can be laid out without squeezing a part drawn at a fixed width, in pixels.
+ * It is laid out at two very different widths and compared: every part with a fixed width needs at
+ * least that width, and a fixed part whose right edge stays put between the two needs the room up
+ * to that edge (columns side by side, the gaps between them, a padding or an offset ahead of it).
+ * What fills, wraps (text) or is aligned to the end moves or stretches with the width and needs
+ * nothing. Null when it can't be measured.
  */
-fun measureDocumentMinWidthPx(
+fun measureDocumentMinWidthPx(context: android.content.Context, bytes: ByteArray): Int? =
+  runCatching {
+    val narrow = fixedParts(context, bytes, MAX_WARMUP_DIMENSION_PX / 2)
+    val wide = fixedParts(context, bytes, MAX_WARMUP_DIMENSION_PX - 1)
+    if (narrow == null || wide == null || narrow.size != wide.size) return@runCatching null
+    narrow
+      .zip(wide)
+      .mapNotNull { (a, b) ->
+        when {
+          !a.fixed -> null
+          abs(a.right - b.right) < 0.5f -> maxOf(a.width, a.right)
+          else -> a.width
+        }
+      }
+      .maxOrNull()
+      ?.toInt()
+      ?.takeIf { it in 1 until MAX_WARMUP_DIMENSION_PX / 2 }
+  }
+  .getOrNull()
+
+private class LaidOutPart(val fixed: Boolean, val width: Float, val right: Float)
+
+/** Every component of [bytes] laid out at most [widthPx] wide, depth first, where it lands. */
+private fun fixedParts(
   context: android.content.Context,
   bytes: ByteArray,
   widthPx: Int,
-): Int? = runCatching {
+): List<LaidOutPart>? {
   val view =
     RemoteComposePlayer(context).apply {
       installHaFonts()
       setDocument(RemoteDocument(decode(bytes)))
     }
   primeAndMeasure(view, widthPx, Constraints.Infinity)
-  val root = view.document.document.rootLayoutComponent ?: return@runCatching null
-  fun minWidth(component: Component): Float {
-    val children = component.mList.filterIsInstance<Component>()
-    if (component !is LayoutComponent) return children.maxOfOrNull(::minWidth) ?: 0f
-    val width = component.widthModifier
-    if (width != null && width.isExact) return width.value
-    val widths = children.map(::minWidth)
-    val content =
-      if (component is RowLayout) {
-        // A row's fixed gaps (spacedBy) sit between its children and need room as well.
-        val gap = component.spacedByValue.takeIf { it.isFinite() && it > 0f } ?: 0f
-        widths.sum() + gap * (widths.size - 1).coerceAtLeast(0)
-      } else {
-        widths.maxOrNull() ?: 0f
-      }
-    return content + component.paddingLeft + component.paddingRight
+  view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+  val root = view.document.document.rootLayoutComponent ?: return null
+  val parts = mutableListOf<LaidOutPart>()
+  fun visit(component: Component, left: Float) {
+    // Where it is drawn within its parent: where it was laid out (translateX), moved by any offset
+    // it carries, which the player applies as it paints; its children move with it.
+    val offset =
+      (component as? LayoutComponent)
+        ?.componentModifiers
+        ?.modifiersList
+        ?.filterIsInstance<OffsetModifierOperation>()
+        ?.sumOf { it.x.toDouble() }
+        ?.toFloat()
+        ?.takeIf { it.isFinite() } ?: 0f
+    val x = left + component.translateX + offset
+    val fixed = (component as? LayoutComponent)?.widthModifier?.isExact == true
+    parts += LaidOutPart(fixed, component.width, x + component.width)
+    component.mList.forEach { if (it is Component) visit(it, x) }
   }
-  minWidth(root).toInt().takeIf { it in 1 until MAX_WARMUP_DIMENSION_PX }
+  visit(root, 0f)
+  return parts
 }
-  .getOrNull()

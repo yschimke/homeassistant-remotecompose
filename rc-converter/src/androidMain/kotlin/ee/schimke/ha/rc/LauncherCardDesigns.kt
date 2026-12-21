@@ -107,8 +107,8 @@ object LauncherCardDesigns {
     measureHeightPx: (bytes: ByteArray, widthPx: Int) -> Int? = { bytes, widthPx ->
       measureDocumentHeightPx(context, bytes, widthPx)
     },
-    measureMinWidthPx: (bytes: ByteArray, widthPx: Int) -> Int? = { bytes, widthPx ->
-      measureDocumentMinWidthPx(context, bytes, widthPx)
+    measureMinWidthPx: (bytes: ByteArray) -> Int? = { bytes ->
+      measureDocumentMinWidthPx(context, bytes)
     },
   ): Outcome {
     val baked =
@@ -149,9 +149,7 @@ object LauncherCardDesigns {
     val dashboardWidth = maxOf(widthDp, layoutWidthDp).toFloat()
     val minWidth =
       atOne
-        ?.let {
-          runCatching { measureMinWidthPx(it, (dashboardWidth * density).toInt()) }.getOrNull()
-        }
+        ?.let { runCatching { measureMinWidthPx(it) }.getOrNull() }
         ?.takeIf { it > 0 }
         ?.let { it / density }
     val layoutWidth = maxOf(dashboardWidth, minWidth ?: 0f)

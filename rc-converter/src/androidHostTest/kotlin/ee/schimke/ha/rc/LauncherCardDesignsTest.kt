@@ -21,6 +21,7 @@ import ee.schimke.composeai.rccreation.compose.modifier.background
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxHeight
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
 import ee.schimke.composeai.rccreation.compose.modifier.height
+import ee.schimke.composeai.rccreation.compose.modifier.offset
 import ee.schimke.composeai.rccreation.compose.modifier.padding
 import ee.schimke.composeai.rccreation.compose.modifier.width
 import ee.schimke.composeai.rccreation.compose.state.rc
@@ -351,6 +352,107 @@ class LauncherCardDesignsTest {
         .bytes
     val baked = baked(render(spaced, 144, 168))
     assertEquals(144f / 412f, baked.scale, 2e-3f)
+  }
+
+  /**
+   * The person's published garage design, as the design server compiles it: a 456 × 300 dp stage
+   * holding a 360 dp picture, and the Open / Close column placed beside it by an offset (360 dp
+   * right, 96 dp wide), not by a row.
+   */
+  private fun offsetGarageDesign(stageFills: Boolean): ByteArray {
+    val key =
+      CardDesignTemplates.selectedDesignKeyFor(
+        remoteComposeInnerCard(card)!!,
+        snapshot("closed"),
+        ThemeStyle.entries.first(),
+        false,
+      )!!
+    return CardDesignTemplates.captureWith(context, key) { _, _, modifier ->
+        RemoteBox(modifier.fillMaxWidth()) {
+          // The stage either says it is 456 dp wide or fills the card and is only as wide as the
+          // offset column reaches.
+          val stage =
+            if (stageFills) RemoteModifier.fillMaxWidth() else RemoteModifier.width(456.rdp)
+          RemoteBox(stage.height(300.rdp)) {
+            RemoteBox(
+              RemoteModifier.width(360.rdp).height(300.rdp).background(Color(0xFF8D4B3A).rc),
+            ) {}
+            RemoteColumn(
+              RemoteModifier.offset(360.rdp, 0.rdp)
+                .width(96.rdp)
+                .height(300.rdp)
+                .background(Color(0xFF3B3346).rc)
+                .padding(8.rdp),
+              verticalArrangement = RemoteArrangement.SpaceEvenly,
+            ) {
+              for ((label, action) in listOf("Open" to "open_cover", "Close" to "close_cover")) {
+                RemoteHaButton(
+                  HaButtonData(
+                    entityId = "cover.s0",
+                    name = label,
+                    icon = Icons.Filled.KeyboardArrowUp,
+                    accent = HaToggleAccent(Color(0xFFFFA000).rc, Color(0xFF9E9E9E).rc),
+                    entityAction = action,
+                  ),
+                  RemoteModifier.width(80.rdp).height(120.rdp),
+                )
+              }
+            }
+          }
+        }
+      }
+      .bytes
+  }
+
+  @Test
+  fun anOffsetColumnCountsTowardsItsWidth() {
+    val dir = File("build/launcher-card-designs").also { it.mkdirs() }
+    for (stageFills in listOf(false, true)) {
+      val template = offsetGarageDesign(stageFills)
+      for ((cells, rows) in listOf(2 to 1, 2 to 2, 4 to 2, 4 to 3)) {
+        val w = cells * 72
+        val h = rows * 84
+        val baked = baked(render(template, w, h))
+        assertEquals(
+          minOf(w / 456f, h / 300f, 1f),
+          baked.scale,
+          2e-3f,
+          "${cells}x$rows (stage fills: $stageFills): scale",
+        )
+        val bitmap = play(baked.bytes, w, h)
+        bitmap.compress(
+          Bitmap.CompressFormat.PNG,
+          100,
+          File(dir, "garage-offset${if (stageFills) "-fill" else ""}-${cells}x$rows.png")
+            .outputStream(),
+        )
+        // Both buttons are drawn whole: their right edge (the column's 8 dp padding inside 456 dp)
+        // is inside the cell, and a line just inside their left edge, clear of icon and label,
+        // crosses two separate runs of their light surface.
+        val px = DENSITY_DPI / 160f * baked.scale
+        assertTrue(
+          (448 * px).toInt() <= bitmap.width,
+          "${cells}x$rows: buttons end at ${448 * px} beyond ${bitmap.width}",
+        )
+        val x = ((368 + 6) * px).toInt()
+        var runs = 0
+        var inRun = false
+        // Only over the card, centred in the cell: the cell's own background around it is light
+        // too.
+        val top = ((bitmap.height - 300 * px) / 2).toInt().coerceAtLeast(0) + 2
+        val bottom = ((bitmap.height + 300 * px) / 2).toInt().coerceAtMost(bitmap.height) - 2
+        for (y in top until bottom) {
+          val c = bitmap.getPixel(x, y)
+          val light =
+            android.graphics.Color.red(c) > 200 &&
+              android.graphics.Color.green(c) > 200 &&
+              android.graphics.Color.blue(c) > 200
+          if (light && !inRun) runs++
+          inRun = light
+        }
+        assertEquals(2, runs, "${cells}x$rows: the Open and Close buttons at x=$x")
+      }
+    }
   }
 
   @Test
