@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.4.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.3.0...v1.4.0) (2026-12-21)
+
+
+### Features
+
+* **app:** add Refresh designs now button in Settings ([#2031](https://github.com/yschimke/homeassistant-remotecompose/issues/2031)) ([3aa9e0f](https://github.com/yschimke/homeassistant-remotecompose/commit/3aa9e0f0b2a984fd3db27ec80714bd3abc68cc40))
+* default new Terrazzo MCP connections to dashboard drafts ([#2032](https://github.com/yschimke/homeassistant-remotecompose/issues/2032)) ([7cc1c89](https://github.com/yschimke/homeassistant-remotecompose/commit/7cc1c890b1dccbadc6ff90337188420753ebfa7a))
+* guide desktop agent setup and suggest frequently used controls on Android ([#2033](https://github.com/yschimke/homeassistant-remotecompose/issues/2033)) ([c658020](https://github.com/yschimke/homeassistant-remotecompose/commit/c658020ef234b2504d640c7dd6fd1e726dc69a53))
+* try dashboard improvements locally and connect external agents ([#2028](https://github.com/yschimke/homeassistant-remotecompose/issues/2028)) ([df3d6a7](https://github.com/yschimke/homeassistant-remotecompose/commit/df3d6a7a63f2d59e3fbd8a8b607a7f2382e5135e))
+
+
+### Bug Fixes
+
+* **design-server:** allow HaCellSize bindings in user templates ([#2034](https://github.com/yschimke/homeassistant-remotecompose/issues/2034)) ([09ec71f](https://github.com/yschimke/homeassistant-remotecompose/commit/09ec71f02c29b063c41e1f4338b4e892ccab882e))
+* **design-server:** ignore untouched theme copies in compiler version check ([#2030](https://github.com/yschimke/homeassistant-remotecompose/issues/2030)) ([2ff44cf](https://github.com/yschimke/homeassistant-remotecompose/commit/2ff44cf6b0a1427886bc37eba033a072334bb55c))
+* **design-server:** recompile unpinned UI Builder designs on compiler upgrade ([#2029](https://github.com/yschimke/homeassistant-remotecompose/issues/2029)) ([1b78dd1](https://github.com/yschimke/homeassistant-remotecompose/commit/1b78dd1d84f272ece8a3a947c7d76eab21b31d8e))
+* keep history and more-info accessible on full-image cards ([#2024](https://github.com/yschimke/homeassistant-remotecompose/issues/2024)) ([82f98c4](https://github.com/yschimke/homeassistant-remotecompose/commit/82f98c4dd0c713a1f991ed33365dbd2e7501adee))
+
 ## [1.3.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.2.0...v1.3.0) (2026-12-21)
 
 
