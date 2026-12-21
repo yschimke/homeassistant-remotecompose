@@ -168,6 +168,20 @@ class ScreenShareTest {
   }
 
   @Test
+  fun a_request_that_expired_while_shown_captures_nothing() = runComposeUiTest {
+    // Expires a moment after it was read, and no update says so.
+    val edits =
+      Edits(session(request = request.copy(expiresAt = 1_000.5)).copy(serverTime = 1_000.0))
+    show(edits)
+    onNodeWithText("Share screen").assertIsDisplayed()
+    Thread.sleep(1_000)
+    onNodeWithText("Share screen").performClick()
+    waitForIdle()
+    onNodeWithText("That request has expired. Ask the agent to ask again.").assertIsDisplayed()
+    assertTrue(edits.shared.isEmpty(), "nothing is captured for an expired request")
+  }
+
+  @Test
   fun dont_share_sends_nothing() = runComposeUiTest {
     val edits = Edits(session(request = request))
     show(edits)
@@ -198,8 +212,12 @@ class ScreenShareTest {
   @Test
   fun an_expired_request_is_not_shown() {
     val expired = session(request = request.copy(expiresAt = 100.0)).copy(serverTime = 200.0)
-    assertEquals(null, expired.pendingScreenRequest)
-    assertEquals("r1", session(request = request).copy(serverTime = 50.0).pendingScreenRequest?.id)
+    assertEquals(null, expired.pendingScreenRequest())
+    val fresh = session(request = request.copy(expiresAt = 100.0)).copy(serverTime = 50.0)
+    assertEquals("r1", fresh.pendingScreenRequest()?.id)
+    // No update comes when it expires: the time since the reply ages it.
+    assertEquals("r1", fresh.pendingScreenRequest(elapsedSeconds = 49.0)?.id)
+    assertEquals(null, fresh.pendingScreenRequest(elapsedSeconds = 50.0))
   }
 
   @Test

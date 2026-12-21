@@ -485,6 +485,8 @@ class EditSessions:
 
     def __init__(self, data=None):
         self._sessions = {session["id"]: session for session in (data or [])}
+        # Told the ids of sessions pruned away, so what is kept beside them (images) goes too.
+        self.on_forget = None
         for session in self._sessions.values():
             # A turn that was running when Home Assistant stopped isn't running any more.
             session["active_turn"] = None
@@ -494,12 +496,16 @@ class EditSessions:
 
     def prune(self, now):
         """Forget expired sessions, then the oldest beyond [MAX_SESSIONS]."""
-        for session_id in [s["id"] for s in self._sessions.values() if s["expires_at"] <= now]:
+        gone = [s["id"] for s in self._sessions.values() if s["expires_at"] <= now]
+        for session_id in gone:
             del self._sessions[session_id]
         if len(self._sessions) > MAX_SESSIONS:
             oldest = sorted(self._sessions.values(), key=lambda s: s["updated_at"])
             for session in oldest[: len(self._sessions) - MAX_SESSIONS]:
                 del self._sessions[session["id"]]
+                gone.append(session["id"])
+        if gone and self.on_forget is not None:
+            self.on_forget(gone)
 
     def create(self, url_path, request, baseline, user_id, now, scope=None):
         scope = validate_scope(scope, baseline)

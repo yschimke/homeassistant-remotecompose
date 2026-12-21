@@ -78,14 +78,15 @@ data class AgentEditSession(
 ) {
   /**
    * The agent's request to see the screen that waits for the person's tap, if any: still pending
-   * and not past its expiry by Home Assistant's clock ([serverTime], when known).
+   * and not past its expiry by Home Assistant's clock. That clock is [serverTime] when this was
+   * read, plus [elapsedSeconds] since: a session nobody changes sends no update when its request
+   * expires, so the caller ages it by its own clock.
    */
-  val pendingScreenRequest: ScreenShare?
-    get() = screenShares.lastOrNull {
-      it.requested &&
-        it.status == ScreenShare.PENDING &&
-        (serverTime <= 0 || it.expiresAt <= 0 || serverTime < it.expiresAt)
-    }
+  fun pendingScreenRequest(elapsedSeconds: Double = 0.0): ScreenShare? = screenShares.lastOrNull {
+    it.requested &&
+      it.status == ScreenShare.PENDING &&
+      (serverTime <= 0 || it.expiresAt <= 0 || serverTime + elapsedSeconds < it.expiresAt)
+  }
 
   /**
    * An agent asking to see the screen ([requested]) with its [reason], or a screen the person

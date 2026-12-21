@@ -53,6 +53,13 @@ class Edits:
         # Screens the person shared with the agent, per session: {share id: PNG bytes}, the
         # newest [SCREENSHOTS_KEPT]. In memory only (docs/architecture/screen-share.md).
         self.screenshots = {}
+        sessions.on_forget = self.forget
+
+    def forget(self, session_ids):
+        """Drop what is kept in memory beside sessions that are gone: their images and renders."""
+        for session_id in session_ids:
+            self.screenshots.pop(session_id, None)
+            self.renders.pop(session_id, None)
 
     @classmethod
     async def async_load(cls, hass):
@@ -384,6 +391,8 @@ def ws_render(hass, connection, msg):
 MAX_SCREENSHOT_BYTES = 1_500_000
 MAX_SCREENSHOT_SIDE = 1800
 SCREENSHOTS_KEPT = 3
+# At most this many images in memory for the whole home: about 15 MB at the largest.
+SCREENSHOTS_KEPT_IN_ALL = 10
 
 
 def png_size(png):
@@ -451,12 +460,20 @@ def share_screenshot(hass, user, session_id, png, request_id=None):
     edits, _ = _visible_session(hass, user, session_id)
     share = edits.sessions.share_screen(session_id, user.id, _now(), request_id)
     live = {s["id"] for s in edits.sessions.to_data()}
-    for gone in [key for key in edits.screenshots if key not in live]:
-        del edits.screenshots[gone]
+    edits.forget([key for key in edits.screenshots if key not in live])
     kept = edits.screenshots.setdefault(session_id, {})
     kept[share["id"]] = png
     while len(kept) > SCREENSHOTS_KEPT:
         kept.pop(next(iter(kept)))
+    # And across the home: the oldest session's images go first (dicts keep insertion order, and a
+    # session shared from again moves to the end).
+    edits.screenshots[session_id] = edits.screenshots.pop(session_id)
+    while sum(len(images) for images in edits.screenshots.values()) > SCREENSHOTS_KEPT_IN_ALL:
+        oldest = next(iter(edits.screenshots))
+        images = edits.screenshots[oldest]
+        images.pop(next(iter(images)))
+        if not images:
+            del edits.screenshots[oldest]
     session = edits.sessions.get(session_id, _now())
     edits.changed(session)
     return share, session

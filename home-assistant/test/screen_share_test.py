@@ -160,6 +160,41 @@ class EditsScreenshotTest(unittest.TestCase):
         self.assertEqual((share["status"], image), (es.SHARED, None))
 
 
+class ScreenMemoryTest(unittest.TestCase):
+    """Images are bounded by the sessions they belong to and in all, not by the next upload."""
+
+    def setUp(self):
+        self.hass = harness.FakeHass(harness.FakeDashboard(harness.BASELINE))
+        self.edits = edits.Edits(self.hass, harness.FakeStore(), es.EditSessions())
+        self.hass.data["terrazzo"]["edits"] = self.edits
+        patcher = mock.patch.object(edits, "dashboard_for", return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def share(self, session_id, n=0):
+        return edits.share_screenshot(self.hass, harness.ADMIN, session_id, png(5 + n, 5))[0]["id"]
+
+    def test_a_pruned_sessions_images_go_with_it(self):
+        session = self.edits.sessions.create("garden", "", harness.BASELINE, "admin", edits._now())
+        self.share(session["id"])
+        self.edits.renders[session["id"]] = ("d1", png())
+        # A day later the session expires; any read prunes it, with no upload needed.
+        self.edits.sessions.prune(session["expires_at"] + 1)
+        self.assertEqual(self.edits.screenshots, {})
+        self.assertEqual(self.edits.renders, {})
+
+    def test_at_most_ten_images_are_kept_across_the_home(self):
+        ids = [self.edits.sessions.create("garden", "", harness.BASELINE, "admin", edits._now())["id"]
+               for _ in range(6)]
+        for n, session_id in enumerate(ids):
+            for i in range(edits.SCREENSHOTS_KEPT):
+                self.share(session_id, n * 10 + i)
+        kept = sum(len(images) for images in self.edits.screenshots.values())
+        self.assertEqual(kept, edits.SCREENSHOTS_KEPT_IN_ALL)
+        self.assertEqual(len(self.edits.screenshots[ids[-1]]), edits.SCREENSHOTS_KEPT, "the newest session keeps its own")
+        self.assertNotIn(ids[0], self.edits.screenshots, "the oldest session's images went first")
+
+
 class ScreenHome(mcp_test.FakeHome):
     def __init__(self, share, image=None):
         super().__init__()

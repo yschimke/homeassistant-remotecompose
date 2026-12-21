@@ -40,8 +40,8 @@ agent ──MCP /api/terrazzo/mcp──▶ Home Assistant (terrazzo) ◀──We
 
 - **Integration** (`custom_components/terrazzo`): a session keeps its `screen_shares` (who asked,
   why, when, and pending, shared, declined or expired) with the session as usual. The image bytes
-  are kept **in memory only**, like a shared draft render: at most three per session, gone on a
-  restart and when the session expires. WebSocket commands: `terrazzo/edit/screenshot` (the image,
+  are kept **in memory only**, like a shared draft render: at most three per session and ten in all,
+  gone on a restart and when the session expires or is pruned. WebSocket commands: `terrazzo/edit/screenshot` (the image,
   and the request it answers if any) and `terrazzo/edit/screenshot_decline`. Capability
   `screen_share: 1` in `terrazzo/info`.
 - **MCP tools** on Terrazzo's own MCP server (`/api/terrazzo/mcp`), not on Home Assistant's LLM

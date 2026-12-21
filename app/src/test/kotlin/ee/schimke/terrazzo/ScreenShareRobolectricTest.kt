@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.graphics.BitmapFactory
 import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -58,7 +58,7 @@ class ScreenShareRobolectricTest {
 
   @Composable
   private fun Screen() {
-    activity = LocalContext.current as? Activity
+    activity = LocalActivity.current
     val capturer = LocalScreenCapturer.current!!
     val scope = rememberCoroutineScope()
     Column {

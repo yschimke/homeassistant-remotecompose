@@ -297,6 +297,12 @@ private fun AgentEditScreenContent(
   // Only from the person's tap: Share screen on the agent's request, or Show the agent unasked.
   fun shareScreen(sessionId: String, requestId: String?) {
     val capture = capturer ?: return
+    // Asked again at the tap, by the clock now: nothing is captured for a request that expired.
+    val elapsed = (nowMillis() - receivedAt).coerceAtLeast(0) / 1000.0
+    if (requestId != null && current?.pendingScreenRequest(elapsed)?.id != requestId) {
+      tell("That request has expired. Ask the agent to ask again.")
+      return
+    }
     run {
       val png =
         try {
@@ -370,7 +376,9 @@ private fun AgentEditScreenContent(
       snackbarHost = { SnackbarHost(snackbars) },
     ) { padding ->
       Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-        val request = current?.takeIf { it.isOpen }?.pendingScreenRequest
+        // Aged by the screen's clock too ([sinceReply], ticking every 10 s): it goes when it
+        // expires.
+        val request = current?.takeIf { it.isOpen }?.pendingScreenRequest(sinceReply)
         if (request != null && capturer != null)
           ScreenRequestPrompt(
             agentName = current.screenAgentName(),
