@@ -467,6 +467,54 @@ EDIT_TOOLS += [
         "annotations": {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False},
     },
 ]
+EDIT_TOOLS += [
+    {
+        "name": "request_screenshot",
+        "title": "Ask to see the person's screen",
+        "description": (
+            "Asks the person to share their Terrazzo app's screen with you, to see what their app "
+            "draws (a card that falls back or clips, a design, a layout). Their app shows the "
+            "request with your reason and Share screen / Don't share: nothing is captured unless "
+            "they tap Share screen. Waits up to 25 s, then returns the screen as an image, "
+            "declined, or pending with a screenshot_id to wait on with get_screenshot. Ask only "
+            "when you need to see it, one request at a time, and say why in reason."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "session_id": _SESSION_ID,
+                "reason": {
+                    "type": "string",
+                    "description": "Shown to the person: why you want to see the screen, in a few "
+                    "words (e.g. Check how the garage card draws).",
+                },
+            },
+            "required": ["session_id", "reason"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "get_screenshot",
+        "title": "Get a screen the person shared",
+        "description": (
+            "Returns a screen the person shared as an image: one you asked for (request_screenshot's "
+            "screenshot_id; waits up to 25 s while they haven't answered), or one they shared "
+            "unasked with Show the agent (a note's screenshot_id in await_feedback or "
+            "get_edit_session). Pending, declined or expired otherwise."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "session_id": _SESSION_ID,
+                "screenshot_id": {"type": "string", "description": "The screenshot's id."},
+            },
+            "required": ["session_id", "screenshot_id"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True, "openWorldHint": False},
+    },
+]
 TOOLS += EDIT_TOOLS
 
 # What an agent reads before drafting (get_card_guide). skills/ha-dashboard/SKILL.md says the same
@@ -1770,6 +1818,28 @@ def draft_render_result(render):
     return result
 
 
+def screenshot_result(share, png):
+    """`request_screenshot` and `get_screenshot`'s answer for [share] and its [png], if kept."""
+    result = {"screenshot_id": share["id"], "status": share["status"]}
+    if share["status"] == "shared" and png:
+        result["note"] = (
+            "The person's Terrazzo app as it was on screen when they shared it, downscaled. Alarm "
+            "panels, locks and password fields are blanked out."
+        )
+        result[IMAGE] = png
+        return result
+    result["next"] = {
+        "pending": "The person hasn't answered yet: call get_screenshot with this screenshot_id "
+        "to keep waiting, and carry on with other work meanwhile.",
+        "declined": "The person chose not to share their screen. Don't ask again for the same "
+        "thing; ask them in send_message what they see instead.",
+        "expired": "Nobody answered within ten minutes. Ask again only if you still need it.",
+        "shared": "The image is no longer kept (Home Assistant restarted, or newer screens "
+        "replaced it): ask again with request_screenshot if you still need it.",
+    }.get(share["status"], "")
+    return result
+
+
 async def _start(home, arguments):
     """Opens the edit session [arguments] ask for: a new dashboard (new_dashboard_title) or one."""
     title = _optional_text(arguments, "new_dashboard_title").strip()
@@ -1894,6 +1964,16 @@ async def call_tool(home, name, arguments):
         if not isinstance(since, int) or isinstance(since, bool) or since < 0:
             raise ToolError("since must be the cursor from the last call, or 0")
         return await home.await_feedback(_session_id(arguments), since)
+    if name == "request_screenshot":
+        reason = _optional_text(arguments, "reason").strip()
+        if not reason:
+            raise ToolError("reason must say why you want to see the person's screen")
+        return screenshot_result(*await home.request_screenshot(_session_id(arguments), reason))
+    if name == "get_screenshot":
+        screenshot_id = arguments.get("screenshot_id")
+        if not isinstance(screenshot_id, str) or not screenshot_id:
+            raise ToolError("screenshot_id must be the id request_screenshot or a note gave")
+        return screenshot_result(*await home.await_screenshot(_session_id(arguments), screenshot_id))
     if name == "get_draft_render":
         return draft_render_result(await home.draft_render(_session_id(arguments)))
     if name == "apply_draft":

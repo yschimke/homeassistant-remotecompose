@@ -941,6 +941,24 @@ class HaClient(
         }
       }
 
+      @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+      override suspend fun shareScreen(sessionId: String, png: ByteArray, requestId: String?) =
+        edit("terrazzo/edit/screenshot") {
+            put("session_id", sessionId)
+            put("png", kotlin.io.encoding.Base64.encode(png))
+            if (requestId != null) put("request_id", requestId)
+          }["screenshot_id"]
+          ?.jsonPrimitive
+          ?.contentOrNull
+          .orEmpty()
+
+      override suspend fun declineScreen(sessionId: String, requestId: String) {
+        edit("terrazzo/edit/screenshot_decline") {
+          put("session_id", sessionId)
+          put("request_id", requestId)
+        }
+      }
+
       override suspend fun seen(sessionId: String, draftId: String) {
         edit("terrazzo/edit/seen") {
           put("session_id", sessionId)

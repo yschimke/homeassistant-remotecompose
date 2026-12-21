@@ -227,6 +227,52 @@ test('Edit sessions: agents draft, administrators apply', {timeout:180_000}, asy
     const ownRead = await owner.ws({type:'terrazzo/edit/get', session_id:own.structuredContent.session_id});
     assert.deepEqual(ownRead.session.agent.client,
       {kind:'harness', name:'test-harness', version:'1.2', model:null}, 'a harness is named, its model unknown');
+    // Show the agent (docs/architecture/screen-share.md): the agent asks, nothing is shared until
+    // the person's tap, and then it gets the screen as MCP image content; Don't share declines.
+    const ownId = own.structuredContent.session_id;
+    const screen = (await import('node:fs')).readFileSync(`${root}home-assistant/test/wall-test.png`);
+    const asking = mcp('request_screenshot', {session_id:ownId, reason:'Check the garage card'});
+    let pending;
+    for (let i = 0; !pending; i++) {
+      assert.ok(i < 40, 'the request reaches the person\'s app');
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      pending = (await owner.ws({type:'terrazzo/edit/get', session_id:ownId})).session.screen_shares
+        .find((s) => s.status === 'pending');
+    }
+    assert.equal(pending.reason, 'Check the garage card');
+    assert.equal(pending.requested, true);
+    const notPng = await owner.ws({type:'terrazzo/edit/screenshot', session_id:ownId,
+      png:Buffer.from('not a png').toString('base64'), request_id:pending.id});
+    assert.ok(notPng.error, 'only a small PNG is taken');
+    const shared = await owner.ws({type:'terrazzo/edit/screenshot', session_id:ownId,
+      png:screen.toString('base64'), request_id:pending.id});
+    assert.equal(shared.screenshot_id, pending.id, shared.error?.message);
+    const answered = await asking;
+    assert.notEqual(answered.isError, true, answered.content?.[0]?.text);
+    assert.equal(answered.content[0].type, 'image');
+    assert.equal(answered.content[0].mimeType, 'image/png');
+    assert.ok(Buffer.from(answered.content[0].data, 'base64').equals(screen), 'the agent sees the shared screen');
+    assert.equal(answered.structuredContent.status, 'shared');
+    const refetched = await mcp('get_screenshot', {session_id:ownId, screenshot_id:pending.id});
+    assert.equal(refetched.content[0].type, 'image', 'a shared screen can be fetched again');
+    const declining = mcp('request_screenshot', {session_id:ownId, reason:'Once more'});
+    let second;
+    for (let i = 0; !second; i++) {
+      assert.ok(i < 40);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      second = (await owner.ws({type:'terrazzo/edit/get', session_id:ownId})).session.screen_shares
+        .find((s) => s.status === 'pending');
+    }
+    assert.ok(!(await owner.ws({type:'terrazzo/edit/screenshot_decline', session_id:ownId, request_id:second.id}))?.error);
+    const declined = await declining;
+    assert.equal(declined.structuredContent.status, 'declined');
+    assert.ok(!declined.content.some((c) => c.type === 'image'), 'nothing is captured when declined');
+    // Show the agent, unasked: a note an agent waiting in await_feedback hears of.
+    const unasked = await owner.ws({type:'terrazzo/edit/screenshot', session_id:ownId, png:screen.toString('base64')});
+    const heard = (await mcp('await_feedback', {session_id:ownId, since:0})).structuredContent;
+    assert.equal(heard.feedback.at(-1).screenshot_id, unasked.screenshot_id);
+    assert.equal((await mcp('get_screenshot', {session_id:ownId, screenshot_id:unasked.screenshot_id})).content[0].type, 'image');
+
     const relayedInvalid = await agent.ws({type:'terrazzo/edit/submit', session_id:own.structuredContent.session_id,
       config:{views:[{cards:[{type:'tile', entity:'light.not_here'}]}]}});
     assert.ok(relayedInvalid.error, 'relayed drafts still validate entity permissions');

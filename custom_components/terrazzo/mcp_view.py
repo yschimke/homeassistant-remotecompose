@@ -420,6 +420,22 @@ class HassHome:
                 cache.pop(next(iter(cache)))
         return {"draft_id": draft_id, **cache[key]}
 
+    async def request_screenshot(self, session_id, reason):
+        """Asks the person to share their screen and waits a little for their tap: (the share, its
+        PNG or None). See `mcp.screenshot_result`."""
+        try:
+            request = edits.request_screenshot(self._hass, self._user, session_id, reason)
+            edits.agent_seen(self._hass, self._user, session_id, "Asking to see your screen", self._client)
+            return await edits.async_await_screenshot(self._hass, self._user, session_id, request["id"])
+        except edits.SessionError as failure:
+            raise mcp.ToolError(str(failure)) from failure
+
+    async def await_screenshot(self, session_id, screenshot_id):
+        try:
+            return await edits.async_await_screenshot(self._hass, self._user, session_id, screenshot_id)
+        except edits.SessionError as failure:
+            raise mcp.ToolError(str(failure)) from failure
+
     async def _sample_render(self, config):
         """[config] drawn by the design server with sample states. Only the config is sent; the
         states are invented there. Unreachable or undrawable: no pictures, and why."""

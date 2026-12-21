@@ -74,8 +74,14 @@ import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.terrazzo.shared.AgentLivePanel
 import ee.schimke.terrazzo.shared.ChatMention
 import ee.schimke.terrazzo.shared.DashboardContent
+import ee.schimke.terrazzo.shared.LocalScreenCapturer
+import ee.schimke.terrazzo.shared.ScreenCaptureRoot
+import ee.schimke.terrazzo.shared.ScreenProtectedException
 import ee.schimke.terrazzo.shared.drawable
 import ee.schimke.terrazzo.shared.encodePng
+import ee.schimke.terrazzo.shared.hiddenInScreenshots
+import ee.schimke.terrazzo.shared.isPrivateInScreenshots
+import ee.schimke.terrazzo.shared.privateInScreenshots
 import ee.schimke.terrazzo.shared.visibleDashboardCard
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
@@ -131,6 +137,67 @@ fun AgentEditScreen(
   dashboardAgent: DashboardAgent = DashboardAgent.Off,
   renderCard: @Composable (CardKey, CardConfig) -> Unit,
 ) {
+  // The screen the person can show their agent: the app's own capture root, or this screen's.
+  if (LocalScreenCapturer.current == null)
+    ScreenCaptureRoot(Modifier.fillMaxSize()) {
+      AgentEditScreen(
+        edits,
+        urlPath,
+        title,
+        snapshot,
+        onBack,
+        onApplied,
+        writeBlockedReason,
+        startScope,
+        initialSessionId,
+        onDashboard,
+        onEditDraft,
+        dashboardAgent,
+        renderCard,
+      )
+    }
+  else
+    AgentEditScreenContent(
+      edits,
+      urlPath,
+      title,
+      snapshot,
+      onBack,
+      onApplied,
+      writeBlockedReason,
+      startScope,
+      initialSessionId,
+      onDashboard,
+      onEditDraft,
+      dashboardAgent,
+      renderCard,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AgentEditScreenContent(
+  edits: AgentEdits,
+  urlPath: String?,
+  title: String?,
+  snapshot: HaSnapshot,
+  onBack: () -> Unit,
+  onApplied: () -> Unit,
+  writeBlockedReason: String?,
+  startScope: EditScope?,
+  initialSessionId: String?,
+  onDashboard: (() -> Unit)?,
+  onEditDraft: ((draft: JsonObject, baseline: JsonObject?) -> Unit)?,
+  dashboardAgent: DashboardAgent,
+  renderCard: @Composable (CardKey, CardConfig) -> Unit,
+) {
+  val capturer = LocalScreenCapturer.current
+  // Alarm panels and locks are blanked in a shared screen: their keypads and codes are a PIN UI.
+  val privateRenderCard: @Composable (CardKey, CardConfig) -> Unit = { key, card ->
+    if (card.isPrivateInScreenshots())
+      Box(Modifier.privateInScreenshots()) { renderCard(key, card) }
+    else renderCard(key, card)
+  }
   val scope = rememberCoroutineScope()
   val snackbars = remember { SnackbarHostState() }
   // Sessions through the design server's relay: presence and the conversation, live.
@@ -226,6 +293,29 @@ fun AgentEditScreen(
   }
 
   val current = session?.takeIf { it.id == id }
+
+  // Only from the person's tap: Share screen on the agent's request, or Show the agent unasked.
+  fun shareScreen(sessionId: String, requestId: String?) {
+    val capture = capturer ?: return
+    // Asked again at the tap, by the clock now: nothing is captured for a request that expired.
+    val elapsed = (nowMillis() - receivedAt).coerceAtLeast(0) / 1000.0
+    if (requestId != null && current?.pendingScreenRequest(elapsed)?.id != requestId) {
+      tell("That request has expired. Ask the agent to ask again.")
+      return
+    }
+    run {
+      val png =
+        try {
+          capture.capture()
+        } catch (e: ScreenProtectedException) {
+          tell(e.message ?: "This screen can't be shared.")
+          return@run
+        } ?: throw IllegalStateException("The screen couldn't be captured.")
+      edits.shareScreen(sessionId, png, requestId)
+      tell("Shared your screen with the agent.")
+    }
+  }
+
   val barTitle = current?.scopeLabel(title) ?: "Agent sessions"
   val backButton: @Composable () -> Unit = {
     IconButton(
@@ -270,95 +360,126 @@ fun AgentEditScreen(
           TopAppBar(
             title = { Text(barTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = backButton,
+            actions = {
+              // Only an outside agent over MCP can see a screen: Home Assistant's own can't.
+              if (current != null && current.isOpen && current.agentSeesScreens && capturer != null)
+                TextButton(
+                  onClick = { shareScreen(current.id, null) },
+                  enabled = !busy,
+                  modifier = Modifier.hiddenInScreenshots(),
+                ) {
+                  Text(SHOW_THE_AGENT)
+                }
+            },
           )
       },
       snackbarHost = { SnackbarHost(snackbars) },
     ) { padding ->
-      Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-        when {
-          id == null && startScope == null ->
-            SessionList(
-              compactBar = compactBar,
-              edits = edits,
-              urlPath = urlPath,
-              title = title,
-              busy = busy,
-              snapshot = snapshot,
-              run = { block -> run(block) },
-              renderCard = renderCard,
-              onNew = { run { open(null) } },
-              onOpen = { picked ->
-                session = picked
-                sessionId = picked.id
-                // The list leaves out the configurations: the whole session, for its preview.
-                run { edits.get(picked.id).let { if (sessionId == it.id) session = it } }
-              },
-            )
-          current == null ->
-            Column {
-              compactBar?.invoke()
-              Text(problem ?: "Opening the session…", Modifier.padding(24.dp))
-            }
-          else ->
-            SessionReview(
-              compactBar = compactBar,
-              session = current,
-              // A session not relayed by this device (an agent signed in to Home Assistant, or
-              // another device) carries its presence and messages itself.
-              live =
-                shownLive(
-                  relayed = live?.live(current.id)?.collectAsState()?.value,
-                  direct =
-                    directLive(
-                      current,
-                      sinceReply,
-                      dashboardAgent.shortName.takeIf { dashboardAgent.enabled } ?: "Agent",
-                    ),
-                ) ?: pendingLive(current, current.agentListening && sinceReply < LISTENING_SECONDS),
-              liveBusy = busy,
-              onComment = { text, target ->
-                run {
-                  if (live != null) edits.note(current.id, text, target)
-                  else session = edits.note(current.id, text, target)
-                }
-              },
-              problem = problem,
-              snapshot = snapshot,
-              busy = busy,
-              writeBlockedReason = writeBlockedReason,
-              onApply = { draft ->
-                run {
-                  session = edits.apply(current.id, draft.id)
-                  onApplied()
-                  tell(
-                    if (current.scope?.isNewDashboard == true) "Done: the dashboard is created."
-                    else "Done: your dashboard uses it.",
+      Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+        // Aged by the screen's clock too ([sinceReply], ticking every 10 s): it goes when it
+        // expires.
+        val request = current?.takeIf { it.isOpen }?.pendingScreenRequest(sinceReply)
+        if (request != null && capturer != null)
+          ScreenRequestPrompt(
+            agentName = current.screenAgentName(),
+            request = request,
+            busy = busy,
+            onShare = { shareScreen(current.id, request.id) },
+            onDecline = {
+              // The session's subscription brings the answered request back.
+              run { edits.declineScreen(current.id, request.id) }
+            },
+          )
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+          when {
+            id == null && startScope == null ->
+              SessionList(
+                compactBar = compactBar,
+                edits = edits,
+                urlPath = urlPath,
+                title = title,
+                busy = busy,
+                snapshot = snapshot,
+                run = { block -> run(block) },
+                renderCard = privateRenderCard,
+                onNew = { run { open(null) } },
+                onOpen = { picked ->
+                  session = picked
+                  sessionId = picked.id
+                  // The list leaves out the configurations: the whole session, for its preview.
+                  run { edits.get(picked.id).let { if (sessionId == it.id) session = it } }
+                },
+              )
+            current == null ->
+              Column {
+                compactBar?.invoke()
+                Text(problem ?: "Opening the session…", Modifier.padding(24.dp))
+              }
+            else ->
+              SessionReview(
+                compactBar = compactBar,
+                session = current,
+                // A session not relayed by this device (an agent signed in to Home Assistant, or
+                // another device) carries its presence and messages itself.
+                live =
+                  shownLive(
+                    relayed = live?.live(current.id)?.collectAsState()?.value,
+                    direct =
+                      directLive(
+                        current,
+                        sinceReply,
+                        dashboardAgent.shortName.takeIf { dashboardAgent.enabled } ?: "Agent",
+                      ),
                   )
-                }
-              },
-              onEditDraft = onEditDraft.takeUnless { dashboardAgent.enabled },
-              dashboardAgent = dashboardAgent,
-              onUndo = {
-                run {
-                  session = edits.undo(current.id)
-                  onApplied()
-                }
-              },
-              // Best effort, quietly: the agent sees the draft as drawn here when it asks.
-              onRender = { draftId, png ->
-                scope.launch { runCatching { edits.shareRender(current.id, draftId, png) } }
-              },
-              onSeen = { draftId -> edits.seen(current.id, draftId) },
-              onDiscard = {
-                run {
-                  edits.discard(current.id)
-                  if (startScope != null) onBack()
-                  sessionId = null
-                  session = null
-                }
-              },
-              renderCard = renderCard,
-            )
+                    ?: pendingLive(
+                      current,
+                      current.agentListening && sinceReply < LISTENING_SECONDS,
+                    ),
+                liveBusy = busy,
+                onComment = { text, target ->
+                  run {
+                    if (live != null) edits.note(current.id, text, target)
+                    else session = edits.note(current.id, text, target)
+                  }
+                },
+                problem = problem,
+                snapshot = snapshot,
+                busy = busy,
+                writeBlockedReason = writeBlockedReason,
+                onApply = { draft ->
+                  run {
+                    session = edits.apply(current.id, draft.id)
+                    onApplied()
+                    tell(
+                      if (current.scope?.isNewDashboard == true) "Done: the dashboard is created."
+                      else "Done: your dashboard uses it.",
+                    )
+                  }
+                },
+                onEditDraft = onEditDraft.takeUnless { dashboardAgent.enabled },
+                dashboardAgent = dashboardAgent,
+                onUndo = {
+                  run {
+                    session = edits.undo(current.id)
+                    onApplied()
+                  }
+                },
+                // Best effort, quietly: the agent sees the draft as drawn here when it asks.
+                onRender = { draftId, png ->
+                  scope.launch { runCatching { edits.shareRender(current.id, draftId, png) } }
+                },
+                onSeen = { draftId -> edits.seen(current.id, draftId) },
+                onDiscard = {
+                  run {
+                    edits.discard(current.id)
+                    if (startScope != null) onBack()
+                    sessionId = null
+                    session = null
+                  }
+                },
+                renderCard = privateRenderCard,
+              )
+          }
         }
       }
     }
