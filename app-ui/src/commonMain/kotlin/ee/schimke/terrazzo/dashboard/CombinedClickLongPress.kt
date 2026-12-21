@@ -9,6 +9,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DelegatingNode
 import androidx.compose.ui.node.ModifierNodeElement
@@ -84,6 +85,7 @@ private class LongPressBeforeChildNode(var onLongPress: () -> Unit) :
       SuspendingPointerInputModifierNode {
         awaitEachGesture {
           val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+          if (currentEvent.buttons.isSecondaryPressed) return@awaitEachGesture
           val downId = down.id
           val downPosition: Offset = down.windowPosition()
           var firedLongPress = false

@@ -391,6 +391,61 @@ export class RemoteComposeCard extends HaCardElement {
       this.setStatus('error', `Action failed: ${error.message}`);
     }
   }
+  connectedCallback() {
+    super.connectedCallback?.();
+    if (this._longPressCleanup) return;
+    let timer = null;
+    let startX = 0;
+    let startY = 0;
+    let suppressNextClick = false;
+    const cancel = () => {
+      if (timer != null) { clearTimeout(timer); timer = null; }
+    };
+    const onDown = (event) => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      const entityId = this.config?.card?.entity;
+      if (!entityId) return;
+      startX = event.clientX;
+      startY = event.clientY;
+      suppressNextClick = false;
+      cancel();
+      timer = setTimeout(() => {
+        timer = null;
+        suppressNextClick = true;
+        this.dispatchEvent(new CustomEvent('hass-more-info', {
+          detail: { entityId }, bubbles: true, composed: true,
+        }));
+      }, 500);
+    };
+    const onMove = (event) => {
+      if (timer == null) return;
+      if (Math.hypot(event.clientX - startX, event.clientY - startY) > 10) cancel();
+    };
+    const onClick = (event) => {
+      if (!suppressNextClick) return;
+      suppressNextClick = false;
+      event.stopPropagation();
+      event.preventDefault();
+    };
+    this.addEventListener('pointerdown', onDown, true);
+    this.addEventListener('pointermove', onMove, true);
+    this.addEventListener('pointerup', cancel, true);
+    this.addEventListener('pointercancel', cancel, true);
+    this.addEventListener('click', onClick, true);
+    this._longPressCleanup = () => {
+      cancel();
+      this.removeEventListener('pointerdown', onDown, true);
+      this.removeEventListener('pointermove', onMove, true);
+      this.removeEventListener('pointerup', cancel, true);
+      this.removeEventListener('pointercancel', cancel, true);
+      this.removeEventListener('click', onClick, true);
+    };
+  }
+  disconnectedCallback() {
+    this._longPressCleanup?.();
+    this._longPressCleanup = null;
+    super.disconnectedCallback?.();
+  }
 }
 // Terrazzo adds this module as a Lovelace resource; a resource the user added with another URL
 // (a cache-busting query, an absolute URL) loads a second copy that must not redefine it.

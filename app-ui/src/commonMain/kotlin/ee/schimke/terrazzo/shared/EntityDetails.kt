@@ -13,15 +13,18 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.dp
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.formatState
+import ee.schimke.terrazzo.dashboard.longPressBeforeChild
 import kotlinx.serialization.json.*
 
-/** Observe secondary presses before RC children consume their pointer events. */
+/** Observe secondary presses and touch long-presses before RC children consume pointer events. */
 internal fun Modifier.entityDetails(
   entityId: String?,
   onMoreInfo: ((String) -> Unit)?,
 ): Modifier =
   if (entityId == null || onMoreInfo == null) this
-  else this then EntityDetailsElement(entityId, onMoreInfo)
+  else
+    this.longPressBeforeChild { onMoreInfo(entityId) } then
+      EntityDetailsElement(entityId, onMoreInfo)
 
 private class EntityDetailsElement(val entityId: String, val onMoreInfo: (String) -> Unit) :
   ModifierNodeElement<EntityDetailsNode>() {

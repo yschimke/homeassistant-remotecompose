@@ -137,4 +137,22 @@ class CardEntitiesTest {
     )
     assertEquals("grid", card { put("type", "grid") }.historyTitle())
   }
+
+  @Test
+  fun unwrapsRemoteComposeCardForHistoryAndTitle() {
+    val wrapped = card {
+      put("type", "custom:remote-compose-card")
+      put("design_id", "user:garage-door-yschimke-2")
+      put(
+        "card",
+        buildJsonObject {
+          put("type", "tile")
+          put("entity", "cover.garage_door_garage_door_2")
+          put("name", "Garage Door")
+        },
+      )
+    }
+    assertEquals(listOf("cover.garage_door_garage_door_2"), wrapped.historyEntityIds())
+    assertEquals("Garage Door", wrapped.historyTitle())
+  }
 }
