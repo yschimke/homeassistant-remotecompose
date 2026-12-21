@@ -26,6 +26,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * A read waits up to [waitMs] for the export, so the edit is usually in the very answer that found
  * it; a slower one finishes in the background and the next read serves it.
+ *
+ * A pinned publication ([Publication.pinned]: published at an explicit revision, or restored to an
+ * earlier one) is left where it is until its owner follows the latest again.
  */
 class LiveDesigns(
   private val holder: LibraryHolder,
@@ -48,15 +51,18 @@ class LiveDesigns(
   /** One update at a time: each may export and compile, and compiles run one at a time anyway. */
   private val updates = Mutex()
 
-  /** Brings [login]'s published UI Builder designs up to date, at most once a [checkEveryMs]. */
-  suspend fun refresh(login: String) {
+  /**
+   * Brings [login]'s published UI Builder designs up to date, at most once a [checkEveryMs] unless
+   * [force] (a publication that just went back to following the latest).
+   */
+  suspend fun refresh(login: String, force: Boolean = false) {
     val key = login.lowercase()
     val now = clock()
     val job =
       running.compute(key) { _, current ->
         when {
           current != null && current.isActive -> current
-          now - (checkedAt[key] ?: Long.MIN_VALUE / 2) < checkEveryMs -> null
+          !force && now - (checkedAt[key] ?: Long.MIN_VALUE / 2) < checkEveryMs -> null
           else -> {
             checkedAt[key] = now
             scope.async { updates.withLock { update(login) } }
@@ -75,6 +81,8 @@ class LiveDesigns(
         .designs(login)
         .filter { it.sourceDesignId != null && it.wearOf == null }
         .filter { it.entry.key.surface != DesignSurface.WearWidget }
+        // Pinned to its revision, or restored to an earlier one: not the latest's to replace.
+        .filterNot { store.pinned(login, it.entry.key, it.entry.device) }
         .groupBy {
           Source(
             it.sourceDesignId!!,
@@ -106,7 +114,11 @@ class LiveDesigns(
         )
       val result =
         try {
-          publish(holder.current(), store, uiBuilder, login, request)
+          publish(holder.current(), store, uiBuilder, login, request, pin = false) {
+            // Still following this design once exported: not pinned or republished meanwhile.
+            // By a stored design's own key: [Source.key] is already in its card style.
+            it.follows(login, request.key, source.device, id)
+          }
         } catch (e: CancellationException) {
           throw e
         } catch (e: Exception) {
