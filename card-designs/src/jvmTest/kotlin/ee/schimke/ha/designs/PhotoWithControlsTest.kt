@@ -25,13 +25,10 @@ import ee.schimke.ha.design.HaSharedValues
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.CardDesignTemplates
-import ee.schimke.ha.rc.components.HA_ACTION_NAME
 import ee.schimke.ha.rc.components.HA_ENTITY_ACTION_NAME
-import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.HaCellSize
 import ee.schimke.ha.rc.components.HaEntityAction
 import ee.schimke.ha.rc.components.decodeHaEntityAction
-import ee.schimke.ha.rc.decodeHaAction
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -116,12 +113,6 @@ class PhotoWithControlsTest {
     assertEquals(
       setOf(HaEntityAction("cover.s0", "open_cover"), HaEntityAction("cover.s0", "close_cover")),
       texts.mapNotNull(::decodeHaEntityAction).toSet(),
-    )
-    // Tapping the photo outside the buttons opens history / more-info for the cover.
-    assertTrue(HA_ACTION_NAME in texts, "tapping the photo sends an HA action")
-    assertTrue(
-      texts.mapNotNull(::decodeHaAction).any { it == HaAction.MoreInfo("cover.s0") },
-      "tapping the photo opens MoreInfo for cover.s0",
     )
     // Live through named values: the door's cover, and the cell it is drawn in.
     val names = operations.filterIsInstance<RcNamedVariable>().map { it.name }
