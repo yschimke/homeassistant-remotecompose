@@ -13,7 +13,12 @@ import ee.schimke.composeai.rcplayer.edit.adaptTo
 import ee.schimke.composeai.rcplayer.edit.hardcodeDensity
 import ee.schimke.composeai.rcplayer.edit.optimize
 import ee.schimke.composeai.rcplayer.protocol.RcBackgroundModifier
+import ee.schimke.composeai.rcplayer.protocol.RcBorderModifier
+import ee.schimke.composeai.rcplayer.protocol.RcCanvasContent
+import ee.schimke.composeai.rcplayer.protocol.RcCanvasLayout
 import ee.schimke.composeai.rcplayer.protocol.RcColorConstant
+import ee.schimke.composeai.rcplayer.protocol.RcCoreText
+import ee.schimke.composeai.rcplayer.protocol.RcDocLayout
 import ee.schimke.composeai.rcplayer.protocol.RcDocument
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
 import ee.schimke.composeai.rcplayer.protocol.RcFloatWord
@@ -24,6 +29,7 @@ import ee.schimke.composeai.rcplayer.protocol.RcHeightModifier
 import ee.schimke.composeai.rcplayer.protocol.RcHostMetadataAction
 import ee.schimke.composeai.rcplayer.protocol.RcHostNamedAction
 import ee.schimke.composeai.rcplayer.protocol.RcHostNamedActionValue
+import ee.schimke.composeai.rcplayer.protocol.RcImageLayout
 import ee.schimke.composeai.rcplayer.protocol.RcNamedVariable
 import ee.schimke.composeai.rcplayer.protocol.RcNoArg
 import ee.schimke.composeai.rcplayer.protocol.RcOpcodes
@@ -31,6 +37,7 @@ import ee.schimke.composeai.rcplayer.protocol.RcOperation
 import ee.schimke.composeai.rcplayer.protocol.RcPaddingModifier
 import ee.schimke.composeai.rcplayer.protocol.RcRootLayout
 import ee.schimke.composeai.rcplayer.protocol.RcTextData
+import ee.schimke.composeai.rcplayer.protocol.RcTextLayout
 import ee.schimke.composeai.rcplayer.protocol.RcTouchExpression
 import ee.schimke.composeai.rcplayer.protocol.RcWidthModifier
 import ee.schimke.composeai.rcplayer.protocol.RcWireLimits
@@ -456,7 +463,12 @@ object LauncherCardDesigns {
             i = end + 1
             continue
           }
-          if (parsed.scaleX == 1f && parsed.scaleY == 1f) {
+          val canFlatten =
+            parsed.scaleX == 1f &&
+              parsed.scaleY == 1f &&
+              (effectiveAlpha >= 0.999f ||
+                canFlattenTranslucentSubtree(ops, i, end, directLayer, colors))
+          if (canFlatten) {
             val heightFactor =
               if (abs(parsed.rotationX) > 0.5f) {
                 cos(Math.toRadians(parsed.rotationX.toDouble())).toFloat().coerceIn(0f, 1f)
@@ -467,7 +479,7 @@ object LauncherCardDesigns {
                   ?.takeIf { heightFactor < 0.999f }
                   ?.let { scaleHeight(it, heightFactor) }
                 ?: parentHeight
-            out += op
+            out += op.withScaledImageAlpha(effectiveAlpha)
             flattenContainerBody(
               ops = ops,
               from = i + 1,
@@ -486,7 +498,7 @@ object LauncherCardDesigns {
           }
         }
         val nextParentHeight = findDirectLiteralHeight(ops, i + 1, end) ?: parentHeight
-        out += op
+        out += op.withScaledImageAlpha(alphaScale)
         flattenRange(ops, i + 1, end, nextParentHeight, alphaScale, colors, out)
         out += ops[end]
         i = end + 1
@@ -632,6 +644,48 @@ object LauncherCardDesigns {
 
   private fun scaleHeight(op: RcHeightModifier, factor: Float): RcHeightModifier =
     RcHeightModifier(op.type, RcFloatWord.literal(op.value.value * factor))
+
+  private fun canFlattenTranslucentSubtree(
+    ops: List<RcOperation>,
+    start: Int,
+    end: Int,
+    directLayer: RcGraphicsLayerModifier,
+    colors: Map<Int, RcColorConstant>,
+  ): Boolean {
+    var alphaAbsorbingDraws = 0
+    for (idx in start..end) {
+      val candidate = ops[idx]
+      if (candidate === directLayer) continue
+      when (candidate) {
+        is RcGraphicsLayerModifier -> return false
+        is RcBackgroundModifier -> {
+          val canAbsorb =
+            if (!candidate.usesColorId) !candidate.alpha.isNaNEncoded
+            else candidate.colorId in colors
+          if (!canAbsorb) return false
+          alphaAbsorbingDraws++
+        }
+        is RcImageLayout -> {
+          if (candidate.alpha.isNaNEncoded) return false
+          alphaAbsorbingDraws++
+        }
+        is RcBorderModifier,
+        is RcTextLayout,
+        is RcCoreText,
+        is RcCanvasLayout,
+        is RcCanvasContent,
+        is RcDocLayout -> return false
+        else -> if (candidate.opcode == RcOpcodes.CANVAS_OPERATIONS) return false
+      }
+      if (alphaAbsorbingDraws > 1) return false
+    }
+    return true
+  }
+
+  private fun RcOperation.withScaledImageAlpha(scale: Float): RcOperation =
+    if (scale < 0.999f && this is RcImageLayout && !alpha.isNaNEncoded) {
+      copy(alpha = RcFloatWord.literal((alpha.value * scale).coerceIn(0f, 1f)))
+    } else this
 
   private fun RcBackgroundModifier.withScaledAlpha(
     scale: Float,

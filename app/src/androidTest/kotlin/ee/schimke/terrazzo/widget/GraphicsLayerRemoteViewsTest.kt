@@ -38,7 +38,7 @@ class GraphicsLayerRemoteViewsTest {
   @Test
   @SdkSuppress(minSdkVersion = 36)
   fun flattenedClosedDoorLayerRendersInRemoteViews() {
-    val rcDoc = RemoteComposeWriter.obtain(100, 100, RcPlatformProfiles.ANDROIDX)
+    val rcDoc = RemoteComposeWriter.obtain(100, 100, RcPlatformProfiles.WIDGETS_V6)
     rcDoc.root {
       rcDoc.box(
         RecordingModifier().background(Color.GREEN).fillMaxSize(),

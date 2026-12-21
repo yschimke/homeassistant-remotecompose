@@ -657,6 +657,44 @@ class LauncherCardDesignsTest {
           .filterIsInstance<ee.schimke.composeai.rcplayer.protocol.RcBackgroundModifier>()
           .single()
       assertEquals(0.5f, nightBg.alpha.value, 1e-3f)
+
+      // Translucent layer wrapping text (e.g. unavailable card): retained so text stays faded.
+      val nightWithTextOps =
+        docWithLayer(rotationX = 0f, alpha = 0.5f).operations.toMutableList().apply {
+          val insertAt =
+            indexOfLast { it is ee.schimke.composeai.rcplayer.protocol.RcLayoutContent } + 1
+          add(
+            insertAt,
+            ee.schimke.composeai.rcplayer.protocol.RcTextLayout(
+              componentId = 4,
+              animationId = 0,
+              textId = 1,
+              color = 0xFFFFFFFF.toInt(),
+              fontSize = ee.schimke.composeai.rcplayer.protocol.RcFloatWord.literal(14f),
+              fontStyle = 0,
+              fontWeight = ee.schimke.composeai.rcplayer.protocol.RcFloatWord.literal(400f),
+              fontFamilyId = -1,
+              textAlignAndFlags = 0,
+              overflow = 0,
+              maxLines = 1,
+            ),
+          )
+          add(
+            insertAt + 1,
+            ee.schimke.composeai.rcplayer.protocol.RcNoArg(
+              ee.schimke.composeai.rcplayer.protocol.RcOpcodes.CONTAINER_END,
+            ),
+          )
+        }
+      val retained =
+        docWithLayer(rotationX = 0f, alpha = 0.5f)
+          .copy(operations = nightWithTextOps)
+          .flattenGraphicsLayers()
+      assertTrue(
+        retained.operations.any {
+          it is ee.schimke.composeai.rcplayer.protocol.RcGraphicsLayerModifier
+        },
+      )
     }
   }
 
