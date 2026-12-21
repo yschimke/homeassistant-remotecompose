@@ -29,6 +29,7 @@ data class UserDesign(
   val publishedAtEpochMs: Long = 0,
   val wearOf: String? = null,
   val readsAmbient: Boolean? = null,
+  val compilerVersion: Int = 0,
 ) {
   /**
    * [entry] as the manifest serves it: with its design id, which an entry published before ids
@@ -210,6 +211,7 @@ class UserDesignStore(
     revision: Long?,
     device: DeviceMatch? = null,
     title: String? = null,
+    compilerVersion: Int = 0,
   ): UserDesign {
     val sha = Sha256.hex(bytes)
     writeAtomically(File(dir, "blobs/$sha.rc"), bytes)
@@ -244,6 +246,7 @@ class UserDesignStore(
         sourceDesignId = sourceDesignId,
         revision = revision,
         publishedAtEpochMs = clock(),
+        compilerVersion = compilerVersion,
       )
     save(
       index.designs.filterNot { it === replaced } + design,

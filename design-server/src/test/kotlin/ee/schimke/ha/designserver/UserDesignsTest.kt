@@ -14,6 +14,7 @@ import ee.schimke.ha.design.BuiltDesign
 import ee.schimke.ha.design.DesignKey
 import ee.schimke.ha.design.DesignManifest
 import ee.schimke.ha.design.DesignSurface
+import ee.schimke.ha.designs.UiBuilderDesignCompiler
 import ee.schimke.ha.rc.CardDesignTemplates
 import ee.schimke.ha.rc.components.namedRoleColors
 import ee.schimke.rc.m3.RcAmbientValue
@@ -294,6 +295,55 @@ class UserDesignsTest {
     liveRevision = 2
     assertEquals(1L, f.myDesigns().single().revision)
     assertEquals(f.client.manifest().ttlSeconds, f.client.manifest(f.deviceToken()).ttlSeconds)
+  }
+
+  @Test
+  fun anOlderCompilerVersionRepublishesAtTheSameRevisionOnce() = testApplication {
+    val f = fixture(liveDesigns = true, liveDesignsCheckMs = 0)
+    // Stored at UI Builder's current revision (1), but by an older compiler (0).
+    f.store.publish(
+      "octocat",
+      key.copy(variant = "garage"),
+      template,
+      1,
+      "live",
+      1,
+      compilerVersion = 0,
+    )
+    assertEquals(0, exports)
+
+    // Same revision, newer compiler: LiveDesigns republishes once and stamps the current version.
+    assertEquals(1L, f.myDesigns().single().revision)
+    assertEquals(
+      UiBuilderDesignCompiler.COMPILER_VERSION,
+      f.store.designs("octocat").single().compilerVersion,
+    )
+    assertEquals(1, exports)
+
+    // Subsequent refreshes at the same revision and compiler version do not re-export.
+    f.myDesigns()
+    f.client.manifest(f.deviceToken())
+    assertEquals(1, exports)
+  }
+
+  @Test
+  fun aPinnedDesignWithAnOlderCompilerVersionIsLeftAlone() = testApplication {
+    val f = fixture(liveDesigns = true, liveDesignsCheckMs = 0)
+    val stored =
+      f.store.publish(
+        "octocat",
+        key.copy(variant = "garage"),
+        template,
+        1,
+        "live",
+        1,
+        compilerVersion = 0,
+      )
+    f.store.record("octocat", stored, pinned = true)
+
+    assertEquals(1L, f.myDesigns().single().revision)
+    assertEquals(0, f.store.designs("octocat").single().compilerVersion)
+    assertEquals(0, exports)
   }
 
   /** The id of the publication octocat's design [sha] belongs to, as `/my` links it. */
