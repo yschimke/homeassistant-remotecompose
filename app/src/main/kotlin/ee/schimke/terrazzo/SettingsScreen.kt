@@ -72,6 +72,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import ee.schimke.ha.client.TerrazzoIntegration
+import ee.schimke.ha.client.design.RefreshResult
 import ee.schimke.ha.client.design.UsageSharing
 import ee.schimke.ha.client.design.privateDesignServerUrl
 import ee.schimke.ha.design.DesignEntry
@@ -106,8 +107,10 @@ import ee.schimke.terrazzo.ui.toThemeStyle
 import ee.schimke.terrazzo.ui.toUberTheme
 import ee.schimke.terrazzo.widget.WidgetRefreshScheduler
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The app's settings, in groups: the connection, the theme (one design list), how the dashboard
@@ -1288,7 +1291,11 @@ private fun DesignServerSetting(
   onAuthorChange: (String) -> Unit,
 ) {
   val context = LocalContext.current
+  val prefs = LocalTerrazzoGraph.current.preferencesStore
+  val scope = rememberCoroutineScope()
   var draft by remember(url) { mutableStateOf(url) }
+  var refreshing by remember { mutableStateOf(false) }
+  var refreshStatus by remember { mutableStateOf<String?>(null) }
   val revision by CardDesignSync.revision.collectAsStateWithLifecycle()
   val home = homeAssistant.takeIf { it.isNotBlank() && url.isNotBlank() }
   // What the dashboard draws from: this Home Assistant's own server when it has one.
@@ -1330,7 +1337,55 @@ private fun DesignServerSetting(
         style = MaterialTheme.typography.bodySmall,
       )
     }
-    if (url.isNotBlank()) DesignSourcesSummary()
+    if (url.isNotBlank()) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        OutlinedButton(
+          enabled = !refreshing,
+          onClick = {
+            refreshing = true
+            refreshStatus = null
+            scope.launch {
+              try {
+                val result =
+                  withContext(Dispatchers.IO) {
+                    CardDesignSync.refreshNow(context, prefs, force = true)
+                  }
+                WidgetRefreshScheduler(context.applicationContext).refreshAllNow()
+                refreshStatus = designRefreshStatusMessage(result)
+              } catch (e: CancellationException) {
+                throw e
+              } catch (_: Exception) {
+                refreshStatus = "Couldn't reach design server"
+              } finally {
+                refreshing = false
+              }
+            }
+          },
+        ) {
+          if (refreshing) {
+            CircularProgressIndicator(
+              modifier = Modifier.size(16.dp),
+              strokeWidth = 2.dp,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text("Refreshing…")
+          } else {
+            Text("Refresh designs now")
+          }
+        }
+        refreshStatus?.let { status ->
+          Text(
+            status,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+      DesignSourcesSummary()
+    }
     tags?.let { tags ->
       DesignTagPicker(
         title = "Variant",
@@ -1353,6 +1408,17 @@ private fun DesignServerSetting(
     }
   }
 }
+
+internal fun designRefreshStatusMessage(result: RefreshResult): String =
+  when (result) {
+    RefreshResult.Updated,
+    RefreshResult.Filled -> "Designs updated"
+    RefreshResult.NotModified,
+    RefreshResult.NotDue -> "Designs are up to date"
+    RefreshResult.Rejected -> "Design server rejected the manifest"
+    RefreshResult.Failed -> "Couldn't reach design server"
+    RefreshResult.Disabled -> "Card design server is off"
+  }
 
 /**
  * Designers: signing in to the card design server ([DesignTokenField]) and connecting an AI agent
