@@ -25,6 +25,7 @@ import ee.schimke.composeai.rccreation.compose.modifier.width
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
+import ee.schimke.composeai.rccreation.compose.state.rs
 import ee.schimke.composeai.rccreation.compose.state.rsp
 import ee.schimke.composeai.rcplayer.edit.RcProfileViolation
 import ee.schimke.composeai.rcplayer.edit.validateFor
@@ -288,6 +289,64 @@ class LauncherCardDesignsTest {
     val refused =
       assertIs<LauncherCardDesigns.Outcome.Refused>(render(garageDesign(slider = true), 144, 168))
     assertTrue("drag control" in refused.reason, refused.reason)
+  }
+
+  @Test
+  fun aDesignThatFillsKeepsTheDashboardWidth() {
+    // A padded full-width card with a long label and an end-aligned icon: nothing in it is drawn
+    // to a fixed width wider than the dashboard's card, so it is laid out 387 dp wide as there.
+    val key =
+      CardDesignTemplates.selectedDesignKeyFor(
+        remoteComposeInnerCard(card)!!,
+        snapshot("closed"),
+        ThemeStyle.entries.first(),
+        false,
+      )!!
+    val fluid =
+      CardDesignTemplates.captureWith(context, key) { _, _, modifier ->
+          RemoteColumn(modifier.fillMaxWidth().padding(16.rdp)) {
+            RemoteRow(RemoteModifier.fillMaxWidth()) {
+              RemoteBox(RemoteModifier.weight(1f.rf)) {
+                RemoteText(
+                  LiveValues.named("cover.s0", "name", "Garage"),
+                  color = Color.White.rc,
+                  fontSize = 28.rsp,
+                )
+              }
+              RemoteBox(RemoteModifier.width(24.rdp).height(24.rdp).background(Color.White.rc)) {}
+            }
+            RemoteText(
+              "The door to the garage at the side of the house, by the bins".rs,
+              color = Color.White.rc,
+              fontSize = 16.rsp,
+            )
+          }
+        }
+        .bytes
+    val baked = baked(render(fluid, 144, 168))
+    assertEquals(144f / 387f, baked.scale, 2e-3f)
+  }
+
+  @Test
+  fun aDesignDrawnAtFixedPixelSizesIsRefused() {
+    // The UI Builder's export: every size in pixels at the builder's density 2.
+    val pixels =
+      with(LauncherCardDesigns) {
+        RcDocumentCodec.decode(garageDesign(), RcWireLimits()).dpSizesAsPixels(2f)
+      }
+    val refused =
+      assertIs<LauncherCardDesigns.Outcome.Refused>(
+        render(RcDocumentCodec.encode(pixels), 144, 168),
+      )
+    assertTrue("fixed pixel sizes" in refused.reason, refused.reason)
+  }
+
+  @Test
+  fun aDocumentTooLargeForAWidgetUpdateIsNotSent() {
+    // The garage design's published export embeds a full-size photo: about 1 MB, which a widget
+    // update (RemoteViews across Binder) can't carry.
+    assertTrue(LauncherCardDesigns.fitsAWidgetUpdate(baked(render(garageDesign(), 144, 168)).bytes))
+    assertTrue(!LauncherCardDesigns.fitsAWidgetUpdate(ByteArray(1_017_227)))
   }
 
   @Test

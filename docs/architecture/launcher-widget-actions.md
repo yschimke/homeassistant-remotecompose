@@ -63,8 +63,10 @@ mobile-app document for a user design, so the phone adapts the copy the dashboar
 
 - **Values**: the design's named slots are baked from the widget's current snapshot, so the first
   frame shows current data; each widget update re-bakes it.
-- **Size**: the design is laid out at the dashboard's card width and scaled to fit the cell, never
-  cropped (a 456×300 dp design at 2×2 draws at about 0.37×), centred vertically.
+- **Size**: the design is laid out at the dashboard's card width, widened to what its fixed-width
+  parts need side by side (316 dp and 140 dp columns need 456 dp; what fills, wraps or is
+  end-aligned needs nothing more), and scaled to fit the cell, never cropped or squeezed (a
+  456×300 dp design at 2×2 draws at 144/456), centred vertically.
 - **Taps**: the design's `ha` and `ha.entity_action` host actions are resolved against the card's
   own entities (the design's slot ids such as `cover.s0` become the real entity) and become
   numeric widget actions. Each runs like the built-in tile's own tap: `trustedWidgetAction` checks
@@ -75,8 +77,11 @@ mobile-app document for a user design, so the phone adapts the copy the dashboar
   with a drag control (a slider) is not drawn: the widget falls back to the built-in card, which
   locks itself (`cardHasDragControls`).
 - **Fallback**: when the design can't be drawn — no design server, the design not installed on the
-  phone yet (open the card's dashboard once to install it), a drag control, or an operation the
-  launcher player can't read — the widget draws the built-in card and logs why
+  phone yet (open the card's dashboard once to install it), a drag control, an operation the
+  launcher player can't read, a design exported at fixed pixel sizes (the UI Builder's export at
+  its own density, which folding a scale into the display density can't move), or a launcher
+  document over 512 KB (a widget update crosses Binder; an embedded full-size photo is about
+  1 MB) — the widget draws the built-in card and logs why
   (`launcher widget draws its built-in card: <design> <reason>`).
 
 ### Watch cards

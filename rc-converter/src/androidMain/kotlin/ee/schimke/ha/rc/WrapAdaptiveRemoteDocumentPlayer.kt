@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.remote.core.CoreDocument
 import androidx.compose.remote.core.RemoteComposeBuffer
 import androidx.compose.remote.core.operations.layout.Component
+import androidx.compose.remote.core.operations.layout.LayoutComponent
+import androidx.compose.remote.core.operations.layout.managers.RowLayout
 import androidx.compose.remote.player.core.RemoteDocument
 import androidx.compose.remote.player.core.platform.BitmapLoader
 import androidx.compose.remote.player.view.RemoteComposePlayer
@@ -301,28 +303,34 @@ fun measureDocumentHeightPx(
   .getOrNull()
 
 /**
- * The width [bytes]'s content draws at when it may be as wide as it likes, in pixels: the furthest
- * right edge of anything in it that doesn't just fill the width it's given (a design drawn 456 dp
- * wide reports 456 dp), or null when everything fills (or it can't be measured).
+ * The narrowest [bytes] can be laid out without squeezing a part drawn at a fixed width, in pixels
+ * (laid out at [widthPx] to read its tree). A part with a fixed width counts at that width; a row
+ * adds up its children, any other container takes its widest child, and padding adds to both. Text
+ * counts for nothing (it wraps), as does anything that fills. So a design drawn with 316 dp and 140
+ * dp columns needs 456 dp, and a padded full-width card with an end-aligned icon needs only its
+ * padding and icon. Null when it can't be measured.
  */
-fun measureDocumentWidthPx(context: android.content.Context, bytes: ByteArray): Int? = runCatching {
-  val probe = MAX_WARMUP_DIMENSION_PX - 1
+fun measureDocumentMinWidthPx(
+  context: android.content.Context,
+  bytes: ByteArray,
+  widthPx: Int,
+): Int? = runCatching {
   val view =
     RemoteComposePlayer(context).apply {
       installHaFonts()
       setDocument(RemoteDocument(decode(bytes)))
     }
-  primeAndMeasure(view, probe, Constraints.Infinity)
-  view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+  primeAndMeasure(view, widthPx, Constraints.Infinity)
   val root = view.document.document.rootLayoutComponent ?: return@runCatching null
-  var right = 0f
-  fun visit(component: Component, left: Float) {
-    val x = left + component.x
-    // A component as wide as the probe fills its width; its children still say what is fixed.
-    if (component.width < probe - 1) right = maxOf(right, x + component.width)
-    component.mList.forEach { if (it is Component) visit(it, x) }
+  fun minWidth(component: Component): Float {
+    val children = component.mList.filterIsInstance<Component>()
+    if (component !is LayoutComponent) return children.maxOfOrNull(::minWidth) ?: 0f
+    val width = component.widthModifier
+    if (width != null && width.isExact) return width.value
+    val widths = children.map(::minWidth)
+    val content = if (component is RowLayout) widths.sum() else widths.maxOrNull() ?: 0f
+    return content + component.paddingLeft + component.paddingRight
   }
-  visit(root, 0f)
-  right.toInt().takeIf { it in 1 until probe }
+  minWidth(root).toInt().takeIf { it in 1 until MAX_WARMUP_DIMENSION_PX }
 }
   .getOrNull()
