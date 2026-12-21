@@ -2,6 +2,7 @@ package ee.schimke.terrazzo.dashboard
 
 import android.content.Context
 import android.util.Log
+import androidx.lifecycle.lifecycleScope
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -26,6 +27,7 @@ import ee.schimke.terrazzo.ui.toUberTheme
 import ee.schimke.terrazzo.widget.WidgetActionRunner
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -187,8 +189,11 @@ object CardDesignSync {
 
   /**
    * Refreshes the configured design server, fallback account designs, and card fonts under
-   * [refreshLock], notifying [CardDesignGeneration] and [revision] when new designs arrive. With
-   * [force], bypasses the manifest TTL and backoff so edits or server upgrades are fetched at once.
+   * [refreshLock], notifying [CardDesignGeneration] and [revision] when new designs arrive, then
+   * redraws all launcher widgets. Runs in [androidx.lifecycle.ProcessLifecycleOwner]'s scope so
+   * leaving Settings while a refresh is in flight cannot cancel completion before [stored] and
+   * widget updates run. With [force], bypasses the manifest TTL and backoff so edits or server
+   * upgrades are fetched at once.
    */
   suspend fun refreshNow(
     context: Context,
@@ -196,9 +201,17 @@ object CardDesignSync {
     force: Boolean = true,
   ): RefreshResult {
     val appContext = context.applicationContext
-    val choice = choice(appContext, preferencesStore).first()
-    if (!choice.enabled) return RefreshResult.Disabled
-    return refresh(appContext, choice, force = force)
+    val job =
+      androidx.lifecycle.ProcessLifecycleOwner.get().lifecycleScope.async(
+        kotlinx.coroutines.Dispatchers.IO,
+      ) {
+        val choice = choice(appContext, preferencesStore).first()
+        if (!choice.enabled) return@async RefreshResult.Disabled
+        val result = refresh(appContext, choice, force = force)
+        ee.schimke.terrazzo.widget.WidgetRefreshScheduler(appContext).refreshAllNow()
+        result
+      }
+    return job.await()
   }
 
   internal suspend fun refresh(

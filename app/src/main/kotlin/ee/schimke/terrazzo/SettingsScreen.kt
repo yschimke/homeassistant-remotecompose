@@ -107,10 +107,8 @@ import ee.schimke.terrazzo.ui.toThemeStyle
 import ee.schimke.terrazzo.ui.toUberTheme
 import ee.schimke.terrazzo.widget.WidgetRefreshScheduler
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * The app's settings, in groups: the connection, the theme (one design list), how the dashboard
@@ -1349,11 +1347,7 @@ private fun DesignServerSetting(
             refreshStatus = null
             scope.launch {
               try {
-                val result =
-                  withContext(Dispatchers.IO) {
-                    CardDesignSync.refreshNow(context, prefs, force = true)
-                  }
-                WidgetRefreshScheduler(context.applicationContext).refreshAllNow()
+                val result = CardDesignSync.refreshNow(context, prefs, force = true)
                 refreshStatus = designRefreshStatusMessage(result)
               } catch (e: CancellationException) {
                 throw e
