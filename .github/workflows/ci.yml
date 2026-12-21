@@ -131,10 +131,80 @@ jobs:
           CODE_SIGNING_ALLOWED=NO
           build
 
+  # Decide which heavy CI lanes a pull request can affect. Uses negative pathspecs (fail-safe:
+  # any new module or build file runs everything). Pushes to main, manual dispatches, unreadable
+  # bases and empty diffs always run everything.
+  changes:
+    name: CI changes
+    runs-on: ubuntu-latest
+    outputs:
+      gradle: ${{ steps.filter.outputs.gradle }}
+      android: ${{ steps.filter.outputs.android }}
+      integration: ${{ steps.filter.outputs.integration }}
+      kmp: ${{ steps.filter.outputs.kmp }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify changed paths
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          gradle=true
+          android=true
+          integration=true
+          kmp=true
+          if [ "$EVENT_NAME" = pull_request ] && \
+            git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null && \
+            [ -n "$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")" ]
+          then
+            if [ -z "$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" -- . \
+              ':!docs/**' ':!*.md' ':!custom_components/**' ':!embed/**' ':!ios/**' \
+              ':!deploy/**' ':!lovelace-catalog/**')" ]; then
+              gradle=false
+            fi
+            if [ -z "$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" -- . \
+              ':!docs/**' ':!*.md' ':!custom_components/**' ':!embed/**' ':!ios/**' \
+              ':!deploy/**' ':!lovelace-catalog/**' ':!design-server/**' \
+              ':!addon-server/**' ':!integration/**' ':!ui-builder-catalog*/**' \
+              ':!adaptive-uid-pilot/**')" ]; then
+              android=false
+            fi
+            if [ -z "$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" -- . \
+              ':!docs/**' ':!*.md' ':!custom_components/**' ':!embed/**' ':!ios/**' \
+              ':!deploy/**' ':!lovelace-catalog/**' ':!card-designs/**' ':!design-server/**' \
+              ':!addon-server/**' ':!wear/**' ':!wear-sync-proto/**' ':!wear-benchmark/**' \
+              ':!tv/**' ':!quest/**' ':!glasses/**' ':!app-ui/**' \
+              ':!ui-builder-catalog*/**' ':!adaptive-uid-pilot/**')" ]; then
+              integration=false
+            fi
+            if [ -z "$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" -- . \
+              ':!docs/**' ':!*.md' ':!custom_components/**' ':!embed/**' ':!ios/**' \
+              ':!deploy/**' ':!lovelace-catalog/**' ':!card-designs/**' ':!design-server/**' \
+              ':!addon-server/**' ':!app/**' ':!app-benchmark/**' ':!app-container-tests/**' \
+              ':!wear/**' ':!wear-sync-proto/**' ':!wear-benchmark/**' ':!tv/**' \
+              ':!quest/**' ':!glasses/**' ':!demo-app/**' ':!previews/**' \
+              ':!integration/**' ':!ui-builder-catalog*/**' ':!adaptive-uid-pilot/**')" ]; then
+              kmp=false
+            fi
+          fi
+          {
+            echo "gradle=$gradle"
+            echo "android=$android"
+            echo "integration=$integration"
+            echo "kmp=$kmp"
+          } | tee -a "$GITHUB_OUTPUT"
+
   build:
     name: Assemble (debug)
-    # Release-please guard: see the ios job.
-    if: ${{ inputs.wear-only != true && !(startsWith(github.head_ref || github.ref_name, 'release-please--') && (github.event.pull_request.user.login || github.actor) == 'github-actions[bot]') }}
+    needs: changes
+    # Release-please guard: see the ios job. Also skip when `changes` says no Android code changed.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.android != 'false') && inputs.wear-only != true && !(startsWith(github.head_ref || github.ref_name, 'release-please--') && (github.event.pull_request.user.login || github.actor) == 'github-actions[bot]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -159,15 +229,20 @@ jobs:
       - uses: ./.github/actions/android-sdk
       - run: ./gradlew assembleDebug --stacktrace
 
-  # `./gradlew test` in parallel shards: `:app`, `:previews` and `:wear` (~9 min together), then
-  # everything else. A shard's `tasks` run there and `-x` keeps them out of the `rest` shard, so
-  # every module is tested once. `:card-designs` is left out here: its library generation and
-  # parity checks run in their own workflow (card-designs.yml), so a slow or red run is named.
-  # Only `rest` renders previews (`:integration` reads them) and compiles the extra targets.
+  # `./gradlew test` and multiplatform compile checks split into balanced parallel shards (~5-8 min
+  # each instead of a single ~20 min `rest` shard). Every shard feeds the `Unit tests` aggregator
+  # job so branch protection stays unchanged.
   test-shard:
     name: Unit tests (${{ matrix.shard }})
-    # Release-please guard: see the ios job.
-    if: ${{ inputs.wear-only != true && !(startsWith(github.head_ref || github.ref_name, 'release-please--') && (github.event.pull_request.user.login || github.actor) == 'github-actions[bot]') }}
+    needs: changes
+    # Release-please guard: see the ios job. Per-shard path gating runs only the shards affected.
+    if: >-
+      ${{
+        !cancelled() &&
+        inputs.wear-only != true &&
+        !(startsWith(github.head_ref || github.ref_name, 'release-please--') && (github.event.pull_request.user.login || github.actor) == 'github-actions[bot]') &&
+        (needs.changes.result != 'success' || needs.changes.outputs.gradle != 'false')
+      }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -175,75 +250,71 @@ jobs:
       matrix:
         include:
           - shard: app
-            tasks: ":app:test :previews:test :wear:test"
-          - shard: rest
-            tasks: "test -x :card-designs:test -x :card-designs:testAndroidHostTest -x :app:test -x :previews:test -x :wear:test"
+            gate: android
+            tasks: ":app:test"
+          - shard: wear-previews
+            gate: android
+            tasks: ":wear:test :previews:test"
+          - shard: core
+            gate: gradle
+            tasks: "test :ha-client:jvmTest :app-ui:jvmTest :rc-player-ui:jvmTest -x :card-designs:test -x :card-designs:testAndroidHostTest -x :app:test -x :previews:test -x :wear:test -x :integration:test"
+          - shard: integration
+            gate: integration
+            tasks: ":integration:test"
+          - shard: kmp-compile
+            gate: kmp
+            tasks: ":rc-player-ui:compileKotlinWasmJs :rc-player-ui:compileKotlinIosSimulatorArm64 :rc-components:compileKotlinWasmJs :rc-components:compileKotlinIosSimulatorArm64 :rc-converter:compileKotlinWasmJs :rc-converter:compileKotlinIosSimulatorArm64 :ha-cards-catalog:compileKotlinWasmJs :ha-cards-catalog:compileKotlinIosSimulatorArm64 checkHarcLibraryMetadata"
+    env:
+      RUN_SHARD: ${{ needs.changes.result != 'success' || needs.changes.outputs[matrix.gate] != 'false' }}
     steps:
       # Maven Central answers runners with HTTP 429 under load; Google's mirror doesn't.
-      - uses: yschimke/renovate-config/.github/actions/gradle-central-mirror@main # zizmor: ignore[unpinned-uses]
+      - if: env.RUN_SHARD == 'true'
+        uses: yschimke/renovate-config/.github/actions/gradle-central-mirror@main # zizmor: ignore[unpinned-uses]
         with:
           coo-maven-url: ${{ vars.COO_MAVEN_URL }}
           coo-maven-user: ${{ vars.COO_MAVEN_USER }}
           coo-maven-token: ${{ secrets.COO_MAVEN_TOKEN }}
-      - uses: actions/checkout@v7.0.1
+      - if: env.RUN_SHARD == 'true'
+        uses: actions/checkout@v7.0.1
       # Kotlin toolchain and Gradle daemon both run on JVM 21 (libs.versions.toml).
-      - uses: actions/setup-java@v6.3.0
+      - if: env.RUN_SHARD == 'true'
+        uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
           java-version: 21.0.13+100000002.0.LTS
-      - uses: gradle/actions/setup-gradle@v6.4.1
-      - uses: ./.github/actions/buildfetch-cache
+      - if: env.RUN_SHARD == 'true'
+        uses: gradle/actions/setup-gradle@v6.4.1
+      - if: env.RUN_SHARD == 'true'
+        uses: ./.github/actions/buildfetch-cache
         with:
           rw-token: ${{ github.event_name == 'push' && secrets.BUILDFETCH_GRADLE_REMOTE_CACHE_TOKEN || '' }}
           ro-token: ${{ secrets.BUILDFETCH_GRADLE_REMOTE_CACHE_TOKEN_RO }}
-      - uses: ./.github/actions/android-sdk
+      - if: env.RUN_SHARD == 'true'
+        uses: ./.github/actions/android-sdk
       # `:integration:test`'s pixel-diff suites require rendered PNGs
       # under `previews/build/compose-previews/renders/`. The
       # compose-preview Gradle plugin isn't applied to any module — its
       # `composePreviewRender` task is materialised by the CLI's
       # auto-inject init script on demand — so we install the CLI and
-      # render before `./gradlew test`. (The `compose-preview` workflow
-      # still publishes baselines / PR comments separately; this step is
-      # local to the test job and doesn't push anything.)
-      - if: matrix.shard == 'rest'
+      # render before `./gradlew :integration:test`.
+      - if: env.RUN_SHARD == 'true' && matrix.shard == 'integration'
         uses: yschimke/compose-ai-tools/.github/actions/install@v2.110.1
         with:
           version: catalog
           catalog-key: compose-preview-plugin
       - name: Cache compose-ai Google Fonts
-        if: matrix.shard == 'rest'
+        if: env.RUN_SHARD == 'true' && matrix.shard == 'integration'
         uses: actions/cache@v6.1.0
         with:
           path: ~/.cache/composeai/fonts
           key: composeai-fonts-v1
       - name: Render @Preview composables
-        if: matrix.shard == 'rest'
-        # Only the `previews` module feeds `:integration:test`'s
-        # pixel-diff suites (they read `previews/build/compose-previews/
-        # renders/`). Render just that module — auto-detection across
-        # every module otherwise trips on `demo-app`, which has no
-        # `@Preview` tooling coord on its classpath and aborts the run.
+        if: env.RUN_SHARD == 'true' && matrix.shard == 'integration'
         run: compose-preview show --module previews --json > /dev/null
-      - run: ./gradlew ${{ matrix.tasks }} --stacktrace
-      # The cards and their converters are multiplatform. Neither `assembleDebug` nor `test`
-      # compiles the wasmJs or iOS targets, so a JDK-only call in commonMain would otherwise land
-      # unnoticed.
-      - name: Compile the card stack for wasmJs and iOS
-        if: matrix.shard == 'rest'
-        run: >-
-          ./gradlew --stacktrace
-          :rc-player-ui:compileKotlinWasmJs :rc-player-ui:compileKotlinIosSimulatorArm64
-          :rc-components:compileKotlinWasmJs :rc-components:compileKotlinIosSimulatorArm64
-          :rc-converter:compileKotlinWasmJs :rc-converter:compileKotlinIosSimulatorArm64
-          :ha-cards-catalog:compileKotlinWasmJs :ha-cards-catalog:compileKotlinIosSimulatorArm64
-      # The published libraries also ship common metadata, compiled against only the APIs all
-      # targets share. The per-target compiles above don't build it, so an API one platform lacks
-      # in common terms (RegexOption.DOT_MATCHES_ALL) passes them and fails the Maven publish.
-      - name: Compile the published libraries' common metadata
-        if: matrix.shard == 'rest'
-        run: ./gradlew --stacktrace checkHarcLibraryMetadata
+      - if: env.RUN_SHARD == 'true'
+        run: ./gradlew ${{ matrix.tasks }} --stacktrace
       - name: Upload test reports
-        if: always()
+        if: always() && env.RUN_SHARD == 'true' && matrix.shard != 'kmp-compile'
         uses: actions/upload-artifact@v7.0.2
         with:
           name: test-reports-${{ matrix.shard }}
@@ -252,21 +323,25 @@ jobs:
             **/build/test-results/**
             **/build/compose-previews/renders/**
 
-  # The required check: green only when every shard is. Its name stays "Unit tests", so branch
-  # protection needs no change when the shards do.
+  # The required check: green only when every shard is (or when `changes` skipped all Gradle shards).
+  # Its name stays "Unit tests", so branch protection needs no change when the shards do.
   test:
     name: Unit tests
     if: ${{ always() && inputs.wear-only != true && !(startsWith(github.head_ref || github.ref_name, 'release-please--') && (github.event.pull_request.user.login || github.actor) == 'github-actions[bot]') }}
-    needs: test-shard
+    needs: [changes, test-shard]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Every shard passed
         env:
           RESULT: ${{ needs.test-shard.result }}
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          GRADLE: ${{ needs.changes.outputs.gradle }}
         run: |
-          echo "shards: $RESULT"
-          [ "$RESULT" = success ]
+          echo "shards: $RESULT (changes=$CHANGES_RESULT, gradle=$GRADLE)"
+          if [ "$RESULT" = success ]; then exit 0; fi
+          if [ "$RESULT" = skipped ] && [ "$CHANGES_RESULT" = success ] && [ "$GRADLE" = false ]; then exit 0; fi
+          exit 1
 
   # The Maven Central publish plan (`.github/scripts/maven-publish-plan.sh`) only runs inside a
   # release, and both its failure directions are quiet: too broad uploads unchanged libraries, too
@@ -284,8 +359,9 @@ jobs:
 
   lint:
     name: Android lint
-    # Release-please guard: see the ios job.
-    if: ${{ inputs.wear-only != true && !(startsWith(github.head_ref || github.ref_name, 'release-please--') && (github.event.pull_request.user.login || github.actor) == 'github-actions[bot]') }}
+    needs: changes
+    # Release-please guard: see the ios job. Also skip when `changes` says no Android code changed.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.android != 'false') && inputs.wear-only != true && !(startsWith(github.head_ref || github.ref_name, 'release-please--') && (github.event.pull_request.user.login || github.actor) == 'github-actions[bot]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -322,16 +398,17 @@ jobs:
 
   android-test:
     name: Instrumented tests (API 36)
+    needs: changes
     # Only a focused manual Wear dispatch skips this job. PR matrix checks
-    # still expand, including the release-please no-op checks below.
-    if: ${{ inputs.wear-only != true }}
+    # still expand, including the release-please and non-Android no-op checks below.
+    if: ${{ !cancelled() && inputs.wear-only != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    # Release-please guard (see the ios job), applied per step instead of at
+    # Release-please and android-changes guards, applied per step instead of at
     # job level: a matrix job skipped by a job-level `if:` is never expanded,
     # so the required "(36, default, x86_64)" check would never report.
     env:
-      RUN_HEAVY: ${{ !(startsWith(github.head_ref || github.ref_name, 'release-please--') && (github.event.pull_request.user.login || github.actor) == 'github-actions[bot]') }}
+      RUN_HEAVY: ${{ (needs.changes.result != 'success' || needs.changes.outputs.android != 'false') && !(startsWith(github.head_ref || github.ref_name, 'release-please--') && (github.event.pull_request.user.login || github.actor) == 'github-actions[bot]') }}
     strategy:
       fail-fast: false
       matrix:
