@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.3.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.2.0...v1.3.0) (2026-12-21)
+
+
+### Features
+
+* compile photo-with-controls UI Builder designs for the phone, responsive and live ([#2022](https://github.com/yschimke/homeassistant-remotecompose/issues/2022)) ([7dbe3b5](https://github.com/yschimke/homeassistant-remotecompose/commit/7dbe3b5ba204da1ca2332f993576153ce2f1fdc1))
+* keep published design history, honour pins and let people revert ([#2020](https://github.com/yschimke/homeassistant-remotecompose/issues/2020)) ([eed114c](https://github.com/yschimke/homeassistant-remotecompose/commit/eed114cdfd7b9aaa5d113a1ad938bf9fff61d1aa))
+* published UI Builder designs follow their edits, with no publish step ([#2016](https://github.com/yschimke/homeassistant-remotecompose/issues/2016)) ([81cb81f](https://github.com/yschimke/homeassistant-remotecompose/commit/81cb81fbfe146462c8cd7005d965ac7b1d6eacff))
+* show the agent the app's screen, on a tap ([#2017](https://github.com/yschimke/homeassistant-remotecompose/issues/2017)) ([46b7b20](https://github.com/yschimke/homeassistant-remotecompose/commit/46b7b207f81b6914c3436ee8f57f0cbaf8d57339))
+
+
+### Bug Fixes
+
+* declare the ha-cards theme colours for Remote JSON export ([#2011](https://github.com/yschimke/homeassistant-remotecompose/issues/2011)) ([2c8893c](https://github.com/yschimke/homeassistant-remotecompose/commit/2c8893cf387df3342459ea55c7eb6160d9950ad6))
+* draw a card's named design on its launcher widget ([#2018](https://github.com/yschimke/homeassistant-remotecompose/issues/2018)) ([5b31e1f](https://github.com/yschimke/homeassistant-remotecompose/commit/5b31e1fb9600c1838f4f6e8a5c2a5d4dd664339d))
+* keep a named design's fixed columns whole on a widget and fall back from pixel exports ([#2019](https://github.com/yschimke/homeassistant-remotecompose/issues/2019)) ([aa75f39](https://github.com/yschimke/homeassistant-remotecompose/commit/aa75f39f801e966ab35fa5d40d3e7da4e7ae4e4d))
+* preserve control effects and aligned scene bounds in overlay compiler ([#2023](https://github.com/yschimke/homeassistant-remotecompose/issues/2023)) ([c867c39](https://github.com/yschimke/homeassistant-remotecompose/commit/c867c39a4a4b69ae998833019a1a091ea8188ebd))
+* publish UI Builder exports that read card theme colours, in each theme's own ([#2015](https://github.com/yschimke/homeassistant-remotecompose/issues/2015)) ([0ed0966](https://github.com/yschimke/homeassistant-remotecompose/commit/0ed096616d5dfad0df9e765c381e17d0c73163d6))
+* share alarm panels and locks in a screen shown to the agent ([#2021](https://github.com/yschimke/homeassistant-remotecompose/issues/2021)) ([829884d](https://github.com/yschimke/homeassistant-remotecompose/commit/829884d4fb8f8046aa1e0c59ce8683a4532b65a7))
+
 ## [1.2.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.1.0...v1.2.0) (2026-12-20)
 
 
