@@ -109,7 +109,10 @@ class LiveDesigns(
           if (listed != null) listed[id] else client.revisionOf(id).getOrNull()
         } ?: continue
       val stored = designs.mapNotNull { it.revision }.maxOrNull()
-      val storedCompiler = designs.minOfOrNull { it.compilerVersion } ?: 0
+      // Match `stored`'s max semantics: a theme removed from the library or failing per-theme
+      // validation is left untouched by `publish()`, so taking the min would loop forever.
+      val storedCompiler =
+        designs.filter { it.revision == stored }.maxOfOrNull { it.compilerVersion } ?: 0
       if (stored != null && stored >= revision && storedCompiler >= compilerVersion) continue
       val refusal = Refusal(login.lowercase(), source, revision, compilerVersion)
       if (refused.containsKey(refusal)) continue

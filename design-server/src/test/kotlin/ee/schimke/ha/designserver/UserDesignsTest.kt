@@ -346,6 +346,54 @@ class UserDesignsTest {
     assertEquals(0, exports)
   }
 
+  @Test
+  fun anUntouchedThemeCopyDoesNotCauseRepeatedCompilerUpgradeRepublishes() = testApplication {
+    val f = fixture(liveDesigns = true, liveDesignsCheckMs = 0)
+    // Active theme copy and a stale theme copy that is no longer in the library, both at v0.
+    f.store.publish(
+      "octocat",
+      key.copy(variant = "garage"),
+      template,
+      1,
+      "live",
+      1,
+      compilerVersion = 0,
+    )
+    f.store.publish(
+      "octocat",
+      key.copy(variant = "garage", theme = "baked:Material3:removed"),
+      template,
+      1,
+      "live",
+      1,
+      compilerVersion = 0,
+    )
+    assertEquals(0, exports)
+
+    // First refresh upgrades the active theme copy to the current compiler version.
+    f.myDesigns()
+    assertEquals(1, exports)
+    assertEquals(
+      UiBuilderDesignCompiler.COMPILER_VERSION,
+      f.store
+        .designs("octocat")
+        .first { it.entry.key == key.copy(variant = "garage") }
+        .compilerVersion,
+    )
+    assertEquals(
+      0,
+      f.store
+        .designs("octocat")
+        .first { it.entry.key.theme == "baked:Material3:removed" }
+        .compilerVersion,
+    )
+
+    // Subsequent refreshes must not loop because of the untouched stale theme copy.
+    f.myDesigns()
+    f.client.manifest(f.deviceToken())
+    assertEquals(1, exports)
+  }
+
   /** The id of the publication octocat's design [sha] belongs to, as `/my` links it. */
   private fun Fixture.idOf(sha: String): String =
     store.publicationOf(store.designs("octocat").first { it.entry.sha256 == sha })!!.id
