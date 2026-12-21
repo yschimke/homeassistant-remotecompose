@@ -104,6 +104,17 @@ that colour's value in the catalog's default theme (Remote Material 3's default 
 clear in a light one. The book declares the default (dark) theme's black under a name of its own,
 so a JSON export draws the night scrim in every theme.
 
+**Who sets these names on a device.** Only a Wear widget host pushes `WearM3.*` colours (the
+watch's scheme, `wear/.../CardWidget.kt`). The phone's players, the launcher widget and the shared
+`app-ui` hosts push text, numbers and flags, never colours, so on a phone a named colour draws at
+the value the document carries. UI Builder exports a design once, in the default (dark) theme, so
+`ha.coo.ee` sets the card theme's roles per theme when it publishes: each theme's copy of the
+design gets that theme's value for each of the ten `WearM3.<role>` names in the table above
+(`ThemeRoleColours.forTheme`, design-server), as the library bakes each theme. The publish check
+lets a phone card read those names only at its theme's value. A picker role with no HA role
+(`onPrimary`, `onSecondary`, `onTertiary`, `outline`, `onPrimaryContainer`, `surfaceContainerLow`)
+has no per-theme value, so a phone card naming one is still refused; a Wear widget may.
+
 ## Evidence
 
 [`evidence/remote-json-recipes/`](evidence/remote-json-recipes/) holds the native documents and
