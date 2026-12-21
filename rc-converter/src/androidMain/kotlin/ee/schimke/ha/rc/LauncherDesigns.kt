@@ -15,8 +15,10 @@ import ee.schimke.composeai.rcplayer.edit.embedBitmapUrls
 import ee.schimke.composeai.rcplayer.edit.hardcodeNamedValues
 import ee.schimke.composeai.rcplayer.edit.optimize
 import ee.schimke.composeai.rcplayer.protocol.RcBitmapFontData
+import ee.schimke.composeai.rcplayer.protocol.RcDocument
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
 import ee.schimke.composeai.rcplayer.protocol.RcDrawBitmapFontTextRun
+import ee.schimke.composeai.rcplayer.protocol.RcFloatExpression
 import ee.schimke.composeai.rcplayer.protocol.RcOpcodes
 import ee.schimke.composeai.rcplayer.protocol.RcTextData
 import ee.schimke.composeai.rcplayer.protocol.RcWireLimits
@@ -415,11 +417,29 @@ object LauncherDesigns {
         }
       val embedded = if (images.isEmpty()) document else document.embedBitmapUrls(images)
       RcDocumentCodec.encode(
-        embedded.hardcodeNamedValues(values).collapseConstantStateLayouts().optimize(),
+        embedded
+          .hardcodeNamedValues(values)
+          .withoutExpressionAnimations()
+          .collapseConstantStateLayouts()
+          .optimize(),
       )
     }
       .getOrNull()
   }
+
+  /**
+   * Drops value-change animations from float expressions: a baked widget is a single static frame,
+   * and an animation spec stops [optimize] from folding a now-constant expression (such as a baked
+   * door angle or night alpha) into a literal float.
+   */
+  internal fun RcDocument.withoutExpressionAnimations(): RcDocument =
+    copy(
+      operations =
+        operations.map { op ->
+          if (op is RcFloatExpression && !op.animation.isNullOrEmpty()) op.copy(animation = null)
+          else op
+        },
+    )
 
   private val library = ConcurrentHashMap<Triple<DesignKey, Int, Boolean>, Template>()
 
