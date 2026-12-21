@@ -26,6 +26,7 @@ import ee.schimke.ha.design.HaSharedValues
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.components.HaAction
+import ee.schimke.ha.rc.components.HaTheme
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.LocalTemplateBindings
 import ee.schimke.ha.rc.components.ProvideCardStyle
@@ -453,6 +454,15 @@ object CardDesignTemplates {
   /** Registry used when the caller doesn't pass its own; designs only need the built-in cards. */
   internal val defaultTemplateRegistry: CardRegistry by lazy {
     ee.schimke.ha.rc.cards.defaultRegistry()
+  }
+
+  /**
+   * The card palette [key]'s theme draws in: its app palette and mode under its card style, as
+   * [captureWith] provides it.
+   */
+  fun paletteOf(key: DesignKey): HaTheme {
+    val (style, dark, cardStyle) = parseBakedTheme(key.theme)
+    return cardStyle.cardPalette(style, dark)
   }
 
   private fun parseBakedTheme(theme: String): Triple<ThemeStyle, Boolean, HaUberTheme> {

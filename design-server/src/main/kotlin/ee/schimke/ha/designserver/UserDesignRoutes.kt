@@ -18,6 +18,9 @@ import ee.schimke.ha.design.DeviceMatch
 import ee.schimke.ha.design.HaSharedValues
 import ee.schimke.ha.design.Sha256
 import ee.schimke.ha.designs.UiBuilderDesignCompiler
+import ee.schimke.ha.rc.CardDesignTemplates
+import ee.schimke.ha.rc.components.HaNamedRoleColors
+import ee.schimke.ha.rc.components.HaTheme
 import ee.schimke.rc.m3.RcAmbientValue
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -98,7 +101,9 @@ data class PublishRequest(
  * (the app's Remote Compose profile, or a Wear widget's), and bind only values the card provides
  * (what [base] binds, or a value every home shares: [HaSharedValues]). Named values without a dot
  * are the design's own state, which a card never pushes, so they are allowed; so are the colours a
- * Wear widget host supplies (`WearM3.*`) when [profile] is the Wear widgets'.
+ * Wear widget host supplies (`WearM3.*`) when [profile] is the Wear widgets'. On a phone no host
+ * sets a colour, so a card theme role (`WearM3.<role>` of an HA role) is allowed only when it holds
+ * [theme]'s value, as [ThemeRoleColours.forTheme] writes it: the copy published for that theme.
  *
  * With [likeBase], ops outside [profile] that [base] uses too are allowed: for a template this
  * server captured as it captures the library, which the app already plays with them.
@@ -108,6 +113,7 @@ fun userTemplateProblem(
   base: DecodedTemplate,
   profile: RcTargetProfile = RcTargetProfiles.ANDROIDX_EXPERIMENTAL,
   likeBase: Boolean = false,
+  theme: HaTheme? = null,
 ): String? {
   val document = runCatching {
     RcDocumentCodec.decode(bytes, RcWireLimits())
@@ -154,9 +160,14 @@ fun userTemplateProblem(
     ?.let {
       return "it reads ${it.name.removePrefix(DesignLibrary.USER_PREFIX)} as the wrong type"
     }
+  val themed =
+    theme
+      ?.let { HaNamedRoleColors - ThemeRoleColours.unthemedRoleColours(document, it).toSet() }
+      .orEmpty()
   val unknown =
     read
       .filter { '.' in it && it !in provided && it !in standard }
+      .filterNot { it in themed }
       .filterNot { HaSharedValues.valueOf(it) != null }
       .filterNot {
         profile == RcTargetProfiles.WEAR_WIDGETS &&
@@ -175,6 +186,12 @@ fun userTemplateProblem(
   }
   return null
 }
+
+/** The card palette [key]'s theme draws in, or null for a theme the templates don't name. */
+private fun paletteOf(key: DesignKey): HaTheme? = runCatching {
+  CardDesignTemplates.paletteOf(key)
+}
+  .getOrNull()
 
 private val SLOT_BINDING = Regex("^([a-z_]+\\.s[0-9]+)\\.")
 private val SLOT_VALUE_TYPES =
@@ -563,6 +580,7 @@ private suspend fun publish(
       templates.bytes.getValue(baseKey),
       library.decode(base),
       likeBase = templates.compiled,
+      theme = paletteOf(baseKey),
     )
     ?.let {
       return Published.Refused(
@@ -579,7 +597,12 @@ private suspend fun publish(
     // Another theme's base binds what the requested one does; one that doesn't is left out.
     if (
       theme !== base &&
-        userTemplateProblem(bytes, library.decode(theme), likeBase = templates.compiled) != null
+        userTemplateProblem(
+          bytes,
+          library.decode(theme),
+          likeBase = templates.compiled,
+          theme = paletteOf(theme.key),
+        ) != null
     ) {
       return@mapNotNull null
     }
@@ -669,8 +692,13 @@ private suspend fun templates(
     // The document, for its title (what the app's design picker shows) and the Wear widgets. Best
     // effort: without it the design publishes untitled.
     val source = client.design(designId, document.revision).getOrNull()
+    // One export for every theme: each theme's copy gets its own card theme colours.
     return Result.success(
-      Templates(keys.associateWith { document.bytes }, document.revision, source),
+      Templates(
+        keys.associateWith { ThemeRoleColours.forTheme(document.bytes, it) },
+        document.revision,
+        source,
+      ),
     )
   }
   val source =
