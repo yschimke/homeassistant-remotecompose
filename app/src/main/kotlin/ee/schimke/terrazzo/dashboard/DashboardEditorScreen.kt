@@ -99,6 +99,7 @@ fun DashboardEditorScreen(
   onSaved: () -> Unit,
   /** Whether Home Assistant's conversation agent answers edit sessions: Ask your agent needs it. */
   dashboardAgent: DashboardAgent = DashboardAgent.Off,
+  recentControls: List<String> = emptyList(),
   onAgentChecked: (DashboardAgent) -> Unit = {},
 ) {
   val scope = rememberCoroutineScope()
@@ -215,6 +216,7 @@ fun DashboardEditorScreen(
     is EditorLoad.Ready ->
       DashboardEditor(
         session = session,
+        recentControls = recentControls,
         edits = l.edits,
         title = title,
         snapshot = snapshot,
@@ -273,6 +275,7 @@ internal fun DashboardEditor(
   onBack: () -> Unit,
   onSaved: () -> Unit,
   launch: (suspend () -> Unit) -> Unit,
+  recentControls: List<String> = emptyList(),
   initialSelection: CardAddress? = null,
   integration: IntegrationStatus = IntegrationStatus.Unknown,
   agent: DashboardAgent = DashboardAgent.Off,
@@ -302,6 +305,7 @@ internal fun DashboardEditor(
         }
       }
   DashboardDraftEditor(
+    recentControls = recentControls,
     onAskAgent = askAgent.takeIf { agent.enabled },
     edits = edits,
     title = title,
@@ -465,7 +469,7 @@ internal fun IntegrationCard(
         }
       }
       Text(
-        "Prefer Claude Code or Codex? Connect it through Terrazzo’s MCP server. It can also control devices permitted by the selected user.",
+        "On a computer, open Terrazzo → More options → Set up dashboard editing. Choose HA chat or connect Claude Code or Codex. New MCP connections default to dashboard drafts only.",
       )
       val context = LocalContext.current
       OutlinedButton(onClick = { openUrl(context, SETUP_GUIDE) }) { Text("Open setup guide") }

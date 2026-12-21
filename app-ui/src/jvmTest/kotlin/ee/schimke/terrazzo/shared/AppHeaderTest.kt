@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.*
 import ee.schimke.ha.client.DashboardSummary
+import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.terrazzo.dashboard.DashboardSwitcher
 import ee.schimke.terrazzo.dashboard.TopBarOverflowMenu
 import java.nio.file.Files
@@ -16,6 +17,44 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class AppHeaderTest {
+  @Test
+  fun setupChecksBothPathsWithoutAssumingAClientSignedIn() = runComposeUiTest {
+    var enabled by mutableStateOf(false)
+    var admin by mutableStateOf(true)
+    var copied = ""
+    var started = false
+    setContent {
+      DashboardAgentSetup(
+        agent = DashboardAgent.Off,
+        mcpEnabled = enabled,
+        admin = admin,
+        endpoint = "https://ha.local/api/terrazzo/mcp",
+        onConfigure = {},
+        onProvider = {},
+        onCopy = { copied = it },
+        onCheck = { enabled = true },
+        checking = false,
+        failed = false,
+        onStart = { started = true },
+        onDismiss = {},
+      )
+    }
+    onNodeWithText("Manage providers").assertExists()
+    onNodeWithText("External app").performClick()
+    onNodeWithText("MCP server off").assertExists()
+    onNodeWithText("Open sessions").assertDoesNotExist()
+    onNodeWithText("Check setup again").performClick()
+    onNodeWithText("MCP server enabled").assertExists()
+    onNodeWithText("Copy MCP address").performClick()
+    assertEquals("https://ha.local/api/terrazzo/mcp", copied)
+    onNodeWithText("Open sessions").performClick()
+    assertTrue(started)
+    admin = false
+    onNodeWithText("Configure Terrazzo").assertDoesNotExist()
+    onNodeWithText("HA chat").performClick()
+    onNodeWithText("Manage providers").assertDoesNotExist()
+  }
+
   @Test
   fun headerCarriesSettingsAndFullScreen() = runComposeUiTest {
     var settings by mutableStateOf(false)

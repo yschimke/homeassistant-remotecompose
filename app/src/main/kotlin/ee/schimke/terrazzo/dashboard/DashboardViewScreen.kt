@@ -205,6 +205,7 @@ fun DashboardViewScreen(
   canPlanCards: Boolean = false,
   unlockSnackbars: SnackbarHostState? = null,
   onUnlock: () -> Unit = {},
+  onControl: (String) -> Unit = {},
   /** The dashboard and its states each time they change: what the dashboard chat names. */
   onShown: ((Dashboard, HaSnapshot) -> Unit)? = null,
 ) {
@@ -389,6 +390,7 @@ fun DashboardViewScreen(
       stateOf = { id ->
         (latestState.value as? DashboardState.Ready)?.snapshot?.states?.get(id)?.state
       },
+      onControl = onControl,
       onNavigate = navigate,
       onMoreInfo = { moreInfoEntity = it },
       onLocked = { action, replay ->

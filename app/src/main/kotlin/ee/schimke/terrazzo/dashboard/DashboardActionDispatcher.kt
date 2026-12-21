@@ -61,6 +61,7 @@ fun rememberDashboardActionDispatcher(
   stateOf: (String) -> String? = { null },
   onNavigate: (String) -> Unit = {},
   onMoreInfo: (String) -> Unit = {},
+  onControl: (String) -> Unit = {},
   onLocked: (action: HaAction, replay: () -> Unit) -> Unit = { _, _ -> },
 ): HaActionDispatcher {
   val context = LocalContext.current
@@ -73,6 +74,7 @@ fun rememberDashboardActionDispatcher(
   val stateOfState = rememberUpdatedState(stateOf)
   val onNavigateState = rememberUpdatedState(onNavigate)
   val onMoreInfoState = rememberUpdatedState(onMoreInfo)
+  val control = rememberUpdatedState(onControl)
   val onLockedState = rememberUpdatedState(onLocked)
   return remember(session, context, cache, scope, logStore, feedback) {
     val core =
@@ -86,6 +88,7 @@ fun rememberDashboardActionDispatcher(
         onFailure = { feedback?.play(FeedbackCue.Reject) },
         onNavigate = { onNavigateState.value(it) },
         onMoreInfo = { onMoreInfoState.value(it) },
+        onControl = { control.value(it) },
         onLocked = { action, replay -> onLockedState.value(action, replay) },
       )
     // The keypad coordinator buffers per-key host actions and
@@ -117,6 +120,7 @@ private class DashboardActionDispatcher(
   private val onFailure: () -> Unit = {},
   private val onNavigate: (String) -> Unit = {},
   private val onMoreInfo: (String) -> Unit = {},
+  private val onControl: (String) -> Unit,
   private val onLocked: (HaAction, () -> Unit) -> Unit = { _, _ -> },
 ) : HaActionDispatcher {
   override fun dispatch(action: HaAction) {
@@ -166,6 +170,14 @@ private class DashboardActionDispatcher(
     }
 
   private fun perform(action: HaAction) {
+    val target =
+      when (action) {
+        is HaAction.Toggle -> action.entityId
+        is HaAction.CallService -> action.entityId
+        is HaAction.SetValue -> action.entityId
+        else -> null
+      }
+    if (target != null && !target.startsWith("alarm_control_panel.")) onControl(target)
     when (action) {
       is HaAction.Toggle -> handleToggle(action.entityId)
       is HaAction.CallService -> handleCallService(action)
