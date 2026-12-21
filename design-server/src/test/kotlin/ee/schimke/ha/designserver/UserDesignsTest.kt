@@ -49,6 +49,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -191,6 +194,10 @@ class UserDesignsTest {
   @Volatile private var exports = 0
   @Volatile private var designReads = 0
   @Volatile private var flakyLeft = 1
+
+  /** While set, the fake UI Builder holds a `live` export until it completes. */
+  @Volatile private var exportGate: CompletableDeferred<Unit>? = null
+  private val exportStarted = CompletableDeferred<Unit>()
 
   /** Who owns the `live` design in UI Builder. */
   @Volatile private var liveOwner = "octocat"
@@ -390,7 +397,11 @@ class UserDesignsTest {
     assertEquals(earlier.sha256, design.entry.sha256)
     val now = f.store.designs("octocat").filter { it.wearOf == null }
     assertEquals(first.map { it.entry }.toSet(), now.map { it.entry }.toSet())
-    assertTrue(now.all { it.shared })
+    // Only the theme that was shared is shared again: the dark copy stays private.
+    assertEquals(
+      mapOf(key.theme to true, dark to false),
+      now.associate { it.entry.key.theme to it.shared },
+    )
     val served = f.client.manifest().designs.filter { it.designId == "user:live" }.map { it.sha256 }
     assertTrue(served.containsAll(first.map { it.entry.sha256 }), "$served")
     assertTrue(edited.none { it.entry.sha256 in served }, "$served")
@@ -421,6 +432,61 @@ class UserDesignsTest {
     assertEquals(HttpStatusCode.Found, back.status)
     assertEquals(setOf(3L), f.myDesigns().filter { it.wearOf == null }.map { it.revision }.toSet())
     assertFalse(f.historyOf(f.myDesigns().first().entry.sha256).pinned)
+  }
+
+  @Test
+  fun aRestoreWhileALiveExportRunsIsntOverwrittenByIt() = testApplication {
+    val f = fixture(liveDesigns = true, liveDesignsCheckMs = 0)
+    assertEquals(HttpStatusCode.Created, f.publish("live").status)
+    liveRevision = 2
+    val edited = f.myDesigns().single()
+    assertEquals(2L, edited.revision)
+    val earlier = f.historyOf(edited.entry.sha256).revisions.last()
+    // Revision 3 is being exported when the person restores revision 1.
+    liveRevision = 3
+    val gate = CompletableDeferred<Unit>().also { exportGate = it }
+    coroutineScope {
+      val read = async { f.myDesigns() }
+      exportStarted.await()
+      assertEquals(HttpStatusCode.OK, f.restore(edited.entry.sha256, earlier.id).status)
+      gate.complete(Unit)
+      read.await()
+    }
+    exportGate = null
+    val now = f.store.designs("octocat").single()
+    assertEquals(1L, now.revision)
+    assertTrue(f.historyOf(now.entry.sha256).pinned)
+  }
+
+  @Test
+  fun aPublicationsWearWidgetsAreItsOwnWhenAnotherPublishesTheSameBytes() {
+    val store = UserDesignStore(Files.createTempDirectory("user-designs").toFile(), clock = { 42 })
+    val container = DesignKey.WEAR_CONTAINERS.first()
+    // The same card and Wear widget bytes under two variants.
+    for (variant in listOf("porch", "garage")) {
+      val card = store.publish("octocat", key.copy(variant = variant), template, 1, "live", 1)
+      store.publishWear("octocat", card, mapOf(container to wearSmall))
+      store.record("octocat", card, pinned = false)
+    }
+    val garage = key.copy(variant = "garage")
+    val kept = store.publication("octocat", garage, null).history.single()
+    assertEquals(
+      setOf(garage, garage.forWearWidget(container)),
+      kept.designs.map { it.entry.key }.toSet(),
+    )
+    // Garage moves on, without a Wear widget, then goes back: porch's designs are untouched.
+    val next = store.publish("octocat", garage, byteArrayOf(9, 9), 1, "live", 2)
+    store.publishWear("octocat", next, emptyMap())
+    store.record("octocat", next, pinned = false)
+    assertNotNull(store.restore("octocat", next.entry.sha256, kept.id))
+    assertEquals(
+      listOf("garage", "garage", "porch", "porch"),
+      store.designs("octocat").map { it.entry.key.variant }.sorted(),
+    )
+    assertEquals(
+      kept.designs.map { it.entry }.toSet(),
+      store.designs("octocat").filter { it.entry.key.variant == "garage" }.map { it.entry }.toSet(),
+    )
   }
 
   @Test
@@ -866,6 +932,10 @@ class UserDesignsTest {
               "live-broken",
               "live-flaky" -> {
                 exports++
+                exportGate?.let {
+                  exportStarted.complete(Unit)
+                  it.await()
+                }
                 // At the revision asked for, as UI Builder exports a pinned one; else the latest.
                 val revision = call.request.queryParameters["revision"]?.toLong() ?: liveRevision
                 // `live-flaky`: UI Builder fails its first export of revision 2.

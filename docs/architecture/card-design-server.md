@@ -894,7 +894,9 @@ manifest or design list is read. Two things keep an edit from being a one-way do
 - **Pins.** A publication either follows UI Builder's latest revision or is **pinned**.
   `PublishRequest.revision` set pins it at that revision; publishing without one (what the app's
   card studio, the `/my` form and `publish_design` do) follows the latest. `LiveDesigns` skips a
-  pinned publication.
+  pinned publication. A live publish stores only if, with the store locked, the publication
+  still follows the design it exported, so a restore or pinned publish made while that export
+  ran is never overwritten by it.
 
 The routes are checked as publishing is: a signed-in person reaches only their own designs (any
 other hash is a 404), and restores only while they still own or edit the UI Builder design, or
@@ -907,7 +909,8 @@ GET  /api/my/designs/<sha>/history  → { key, device, pinned,
                                                        publishedAtEpochMs, sha256, current } … ] }
                                       (newest first; sha256 is the card in <sha>'s theme)
 POST /api/my/designs/<sha>/restore  { "id": "<revisions[].id>" } → the restored UserDesign
-                                      (served again in every theme, sharing kept, and pinned)
+                                      (served again in every theme, each key shared as it is
+                                      now, and pinned)
 POST /api/my/designs/<sha>/follow   → the history, after LiveDesigns published the latest
 ```
 

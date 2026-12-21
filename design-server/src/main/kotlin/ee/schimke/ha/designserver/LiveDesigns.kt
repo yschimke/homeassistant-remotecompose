@@ -114,7 +114,10 @@ class LiveDesigns(
         )
       val result =
         try {
-          publish(holder.current(), store, uiBuilder, login, request, pin = false)
+          publish(holder.current(), store, uiBuilder, login, request, pin = false) {
+            // Still following this design once exported: not pinned or republished meanwhile.
+            it.follows(login, source.key, source.device, id)
+          }
         } catch (e: CancellationException) {
           throw e
         } catch (e: Exception) {

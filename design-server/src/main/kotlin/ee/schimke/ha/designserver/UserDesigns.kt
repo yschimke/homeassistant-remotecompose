@@ -318,6 +318,18 @@ class UserDesignStore(
   }
 
   /**
+   * Whether [login]'s publication of [key] for [device] follows UI Builder design [designId]'s
+   * latest revision: not pinned, and serving that design (or nothing). What a live publish checks
+   * before it stores.
+   */
+  @Synchronized
+  fun follows(login: String, key: DesignKey, device: DeviceMatch?, designId: String): Boolean {
+    val slot = Slot(authorOf(login), slotKey(key), device)
+    if (index.publications.firstOrNull { slot.matches(it) }?.pinned == true) return false
+    return current(slot).all { it.sourceDesignId == designId }
+  }
+
+  /**
    * Serve kept revision [revisionId] of the publication [login]'s design [sha256] belongs to again,
    * in place of what it serves now (every theme's copy and their Wear widgets), keeping its
    * sharing, and pin it there so [LiveDesigns] doesn't publish the latest over it. Returns the
@@ -330,13 +342,29 @@ class UserDesignStore(
     val publication = index.publications.firstOrNull { slot.matches(it) } ?: return null
     val target = publication.history.firstOrNull { it.id == revisionId } ?: return null
     val replaced = current(slot)
-    val shared = replaced.any { it.shared }
+    // Each key keeps the sharing it has now (one theme shared, another not); a key it doesn't serve
+    // now stays private, and a Wear widget design is shared as its card is.
+    val sharedByKey = replaced.associate { it.entry.key to it.shared }
     val handle = replaced.firstOrNull { it.entry.sha256 == sha256 }
     val now = clock()
-    val restored = target.designs.map { it.copy(shared = shared, publishedAtEpochMs = now) }
+    val cards =
+      target.designs
+        .filter { it.wearOf == null }
+        .map { it.copy(shared = sharedByKey[it.entry.key] ?: false, publishedAtEpochMs = now) }
+    val wear =
+      target.designs
+        .filter { it.wearOf != null }
+        .map { design ->
+          val card = cards.firstOrNull { cardOf(design, it) }
+          design.copy(
+            shared = sharedByKey[design.entry.key] ?: card?.shared ?: false,
+            publishedAtEpochMs = now,
+          )
+        }
+    val restored = cards + wear
     save(
       index.designs.filterNot { it in replaced } + restored,
-      sharedChanged = shared,
+      sharedChanged = (replaced + restored).any { it.shared },
       publications =
         index.publications.map { if (slot.matches(it)) it.copy(pinned = true) else it },
     )
@@ -381,24 +409,35 @@ class UserDesignStore(
   /** The publication of [login]'s design [sha256]: its own, or its card's for a Wear widget's. */
   private fun slotOf(login: String, sha256: String): Slot? {
     val author = authorOf(login)
-    val design =
-      index.designs.firstOrNull { it.entry.author == author && it.entry.sha256 == sha256 }
-        ?: return null
-    val card =
-      design.wearOf?.let { card ->
-        index.designs.firstOrNull { it.entry.author == author && it.entry.sha256 == card }
-      } ?: design
-    return slotOf(card)
+    val mine = index.designs.filter { it.entry.author == author && it.entry.sha256 == sha256 }
+    // A card design ahead of a Wear widget design that happens to have the same bytes.
+    val design = mine.firstOrNull { it.wearOf == null } ?: mine.firstOrNull() ?: return null
+    if (design.wearOf == null) return slotOf(design)
+    return index.designs.firstOrNull { cardOf(design, it) }?.let(::slotOf)
   }
 
-  /** What [slot] serves now: its card designs, and the Wear widget designs made from them. */
+  /**
+   * What [slot] serves now: its card designs, and the Wear widget designs made from them. A Wear
+   * widget design is matched by its card's key and device as well as its hash, since another
+   * variant or device match can publish the very same bytes.
+   */
   private fun current(slot: Slot): List<UserDesign> {
     val cards = index.designs.filter { slot.holds(it) }
-    val shas = cards.map { it.entry.sha256 }.toSet()
     return cards +
-      index.designs.filter {
-        it.entry.author == slot.author && it.wearOf != null && it.wearOf in shas
+      index.designs.filter { wear ->
+        wear.entry.author == slot.author && cards.any { cardOf(wear, it) }
       }
+  }
+
+  /** Whether Wear widget design [wear] was made from card design [card]: hash, key and device. */
+  private fun cardOf(wear: UserDesign, card: UserDesign): Boolean {
+    val container = wear.entry.key.container ?: return false
+    return wear.wearOf != null &&
+      card.wearOf == null &&
+      wear.wearOf == card.entry.sha256 &&
+      card.entry.author == wear.entry.author &&
+      card.entry.device == wear.entry.device &&
+      card.entry.key.forWearWidget(container) == wear.entry.key
   }
 
   private fun snapshot(designs: List<UserDesign>): PublishedRevision {

@@ -810,6 +810,12 @@ internal suspend fun publish(
    * one. [LiveDesigns] publishes the latest revision without pinning it.
    */
   pin: Boolean = request.revision != null,
+  /**
+   * Checked with the store locked, just before it changes: when false nothing is stored. A live
+   * publish passes [UserDesignStore.follows], so a restore or pinned publish made while it exported
+   * isn't overwritten.
+   */
+  onlyIf: ((UserDesignStore) -> Boolean)? = null,
 ): Published {
   val integration =
     uiBuilder
@@ -887,7 +893,8 @@ internal suspend fun publish(
   val device = request.device?.normalized()
   val title =
     templates.source?.get("title")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-  val published = bases.mapNotNull { theme ->
+  // Each theme's copy that can stand in for its base: the requested one first, which passed above.
+  val copies = bases.mapNotNull { theme ->
     val bytes = templates.bytes[theme.key] ?: return@mapNotNull null
     // Another theme's base binds what the requested one does; one that doesn't is left out.
     if (
@@ -901,28 +908,44 @@ internal suspend fun publish(
     ) {
       return@mapNotNull null
     }
-    store.publish(
-      login = login,
-      key = theme.key.copy(variant = request.variant),
-      bytes = bytes,
-      slots = theme.entry.slots,
-      sourceDesignId = request.designId,
-      revision = templates.revision,
-      device = device,
-      title = title,
-    )
+    theme to bytes
   }
-  val design = published.first()
   // Its Wear widgets, from the same UI Builder revision. Best effort: a card that can't be a Wear
-  // widget still publishes, and the watch draws the card's own design instead.
+  // widget still publishes, and the watch draws the card's own design instead. Exported before
+  // anything is stored, so the store changes all at once below.
   val wear =
-    if (design.entry.key.surface != DesignSurface.MobileApp) emptyMap()
+    if (baseKey.surface != DesignSurface.MobileApp) emptyMap()
     else
       templates.source
         ?.let { wearWidgets(integration, request.designId, it, baseKey, library.decode(base)) }
         .orEmpty()
-  store.publishWear(login, design, wear)
-  store.record(login, design, pinned = pin)
+  // One change to the store, so nothing else (a restore, a pinned publish) lands in between: a
+  // live publish checks under the same lock that the publication still follows this design.
+  val design =
+    synchronized(store) {
+      if (onlyIf != null && !onlyIf(store)) {
+        return Published.Refused(
+          HttpStatusCode.Conflict,
+          "That publication changed while ${request.designId} was exported.",
+        )
+      }
+      val published = copies.map { (theme, bytes) ->
+        store.publish(
+          login = login,
+          key = theme.key.copy(variant = request.variant),
+          bytes = bytes,
+          slots = theme.entry.slots,
+          sourceDesignId = request.designId,
+          revision = templates.revision,
+          device = device,
+          title = title,
+        )
+      }
+      val design = published.first()
+      store.publishWear(login, design, wear)
+      store.record(login, design, pinned = pin)
+      design
+    }
   return Published.Done(design)
 }
 
