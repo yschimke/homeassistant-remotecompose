@@ -2,6 +2,7 @@ package ee.schimke.terrazzo.dashboard
 
 import android.content.Context
 import android.util.Log
+import androidx.lifecycle.lifecycleScope
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -26,6 +27,7 @@ import ee.schimke.terrazzo.ui.toUberTheme
 import ee.schimke.terrazzo.widget.WidgetActionRunner
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -168,6 +170,7 @@ object CardDesignSync {
   internal suspend fun refreshAccountDesigns(
     context: Context,
     choice: CardDesignChoice,
+    force: Boolean = false,
   ): RefreshResult? {
     val skins = choice.skins.filterNot(Skins::isLibrary).toSet()
     if (skins.isEmpty() || choice.fallbacks.isEmpty()) return null
@@ -175,13 +178,85 @@ object CardDesignSync {
     var outcome: RefreshResult? = null
     for (fallback in choice.fallbacks) {
       if (missing.isEmpty()) break
-      val result = networkRepository(context, fallback, fallback.queriesFor(missing)).refresh()
+      val result =
+        networkRepository(context, fallback, fallback.queriesFor(missing)).refresh(force = force)
       if (outcome == null || result == RefreshResult.Updated || result == RefreshResult.Filled)
         outcome = result
       missing = missing - cachedRepository(context, fallback.serverUrl).resolveByDesign(missing).ids
     }
     return outcome
   }
+
+  /**
+   * Refreshes the configured design server, fallback account designs, and card fonts under
+   * [refreshLock], notifying [CardDesignGeneration] and [revision] when new designs arrive, then
+   * redraws all launcher widgets. Runs in [androidx.lifecycle.ProcessLifecycleOwner]'s scope so
+   * leaving Settings while a refresh is in flight cannot cancel completion before [stored] and
+   * widget updates run. With [force], bypasses the manifest TTL and backoff so edits or server
+   * upgrades are fetched at once.
+   */
+  suspend fun refreshNow(
+    context: Context,
+    preferencesStore: PreferencesStore,
+    force: Boolean = true,
+  ): RefreshResult {
+    val appContext = context.applicationContext
+    val job =
+      androidx.lifecycle.ProcessLifecycleOwner.get().lifecycleScope.async(
+        kotlinx.coroutines.Dispatchers.IO,
+      ) {
+        val choice = choice(appContext, preferencesStore).first()
+        if (!choice.enabled) return@async RefreshResult.Disabled
+        val result = refresh(appContext, choice, force = force)
+        ee.schimke.terrazzo.widget.WidgetRefreshScheduler(appContext).refreshAllNow()
+        result
+      }
+    return job.await()
+  }
+
+  internal suspend fun refresh(
+    appContext: Context,
+    choice: CardDesignChoice,
+    force: Boolean,
+  ): RefreshResult {
+    val (designs, account) =
+      refreshLock.withLock {
+        val designs = networkRepository(appContext, choice).refresh(force = force)
+        val account = refreshAccountDesigns(appContext, choice, force = force)
+        // The fonts the designs name, beside them and under the same lock, since they share a
+        // store: only faces the cache lacks are fetched.
+        CardFonts.refresh(appContext, choice)
+        designs to account
+      }
+    DesignDiagnostics.sync(
+      choice,
+      designs,
+      FileDesignStore(storeDir(appContext, choice.serverUrl))
+        .readManifest()
+        ?.manifest
+        ?.designs
+        ?.size,
+    )
+    if (designs == RefreshResult.Updated) CardDesignGeneration.manifestStored()
+    val combined = combineRefreshResults(designs, account)
+    if (combined == RefreshResult.Updated || combined == RefreshResult.Filled) {
+      stored()
+    }
+    return combined
+  }
+
+  internal fun combineRefreshResults(
+    designs: RefreshResult,
+    account: RefreshResult?,
+  ): RefreshResult =
+    when {
+      designs == RefreshResult.Updated || account == RefreshResult.Updated -> RefreshResult.Updated
+      designs == RefreshResult.Filled || account == RefreshResult.Filled -> RefreshResult.Filled
+      designs == RefreshResult.Failed || account == RefreshResult.Failed -> RefreshResult.Failed
+      designs == RefreshResult.Rejected || account == RefreshResult.Rejected ->
+        RefreshResult.Rejected
+      else -> designs
+    }
 
   /**
    * The bearer for [choice]'s server: its Home Assistant's access token, minted as needed, for that
@@ -233,29 +308,7 @@ constructor(
     // the next scheduled one.
     // The nightly and the on-change job can be due at the same moment; one refresh at a time per
     // process keeps them from writing the same cache files concurrently.
-    val result =
-      CardDesignSync.refreshLock.withLock {
-        val designs = CardDesignSync.networkRepository(applicationContext, choice).refresh()
-        val account = CardDesignSync.refreshAccountDesigns(applicationContext, choice)
-        if (account == RefreshResult.Updated || account == RefreshResult.Filled) {
-          CardDesignSync.stored()
-        }
-        // The fonts the designs name, beside them and under the same lock, since they share a
-        // store: only faces the cache lacks are fetched.
-        CardFonts.refresh(applicationContext, choice)
-        designs
-      }
-    DesignDiagnostics.sync(
-      choice,
-      result,
-      FileDesignStore(CardDesignSync.storeDir(applicationContext, choice.serverUrl))
-        .readManifest()
-        ?.manifest
-        ?.designs
-        ?.size,
-    )
-    if (result == RefreshResult.Updated) CardDesignGeneration.manifestStored()
-    if (result == RefreshResult.Updated || result == RefreshResult.Filled) CardDesignSync.stored()
+    val result = CardDesignSync.refresh(applicationContext, choice, force = false)
     // Yesterday's card usage goes up with the nightly refresh, only if the user shares it, and only
     // to the public library's server: a Home Assistant's own design add-on doesn't count usage.
     val sent =
