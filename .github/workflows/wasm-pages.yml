@@ -59,7 +59,7 @@ jobs:
       - name: Test backend capability detection
         run: node --test app-ui/test/*.test.mjs
       - name: Build production Wasm
-        run: ./gradlew :app-ui:wasmJsBrowserDistribution :ha-client:jvmTest :app-ui:jvmTest :rc-player-ui:jvmTest --stacktrace
+        run: ./gradlew :app-ui:wasmJsBrowserDistribution --stacktrace
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.15.3'

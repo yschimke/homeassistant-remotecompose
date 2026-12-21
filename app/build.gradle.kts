@@ -144,7 +144,10 @@ android {
   // which also skips the baseline profile plugin's `benchmark*` and
   // `nonMinified*` variants.
   playConfigs { register("experimental") { enabled.set(false) } }
-  testOptions { unitTests.isIncludeAndroidResources = true }
+  testOptions {
+    unitTests.isIncludeAndroidResources = true
+    unitTests.all { it.maxParallelForks = 2 }
+  }
   buildFeatures {
     compose = true
     buildConfig = true

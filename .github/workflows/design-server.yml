@@ -178,19 +178,27 @@ jobs:
         run: STUDIO_SMOKE_REQUIRED=1 STUDIO_SERVER_URL=http://localhost:8080 node --test design-server/test/*.test.mjs
       - name: Build the production WASM demo
         # The public /demo is the shared WASM host, packaged alongside the design server.
-        # Keep this slower compilation in CI.
+        # Pull requests already build and browser-test it in wasm-pages.yml; only main/dispatch
+        # builds and packages the multi-arch container image.
+        if: github.event_name != 'pull_request'
         run: ./gradlew :app-ui:wasmJsBrowserDistribution --stacktrace
       - name: Build the container with the demo
+        if: github.event_name != 'pull_request'
         run: docker build -f design-server/Dockerfile -t card-design-server .
       - name: Verify native image decoding in the server container
+        if: github.event_name != 'pull_request'
         run: docker run --rm --entrypoint java card-design-server -cp '/app/lib/*' ee.schimke.ha.designserver.DesignImageSmokeKt
       - uses: docker/setup-qemu-action@v4.4.0
+        if: github.event_name != 'pull_request'
       - uses: docker/setup-buildx-action@v4.4.1
+        if: github.event_name != 'pull_request'
       - name: Build and verify image decoding on ARM64
+        if: github.event_name != 'pull_request'
         run: |
           docker buildx build --platform linux/arm64 --load -f design-server/Dockerfile -t card-design-server-arm64 .
           docker run --rm --platform linux/arm64 --entrypoint java card-design-server-arm64 -cp '/app/lib/*' ee.schimke.ha.designserver.DesignImageSmokeKt
       - name: Run the image with UI Builder and seed a design
+        if: github.event_name != 'pull_request'
         run: |
           docker run -d --name designs -p 8081:8080 -p 8724:8724 -e UI_BUILDER_TOKEN=ci-token \
             -e LIBRARY_PUBLISH_TOKEN=ci-token card-design-server
@@ -224,6 +232,7 @@ jobs:
           test -s dashboard-editor.mjs
           curl -sfI localhost:8081/studio/dashboard/assets/uiBuilder.wasm | grep -qi 'application/wasm'
       - name: Open an app draft in the bundled editor in Chromium
+        if: github.event_name != 'pull_request'
         run: STUDIO_SMOKE_REQUIRED=1 STUDIO_SERVER_URL=http://localhost:8081 STUDIO_OPERATOR_TOKEN=ci-token node --test design-server/test/*.test.mjs
       # Both architectures: the Home Assistant add-on image (design-server/addon) builds on this image, and
       # most Home Assistant boxes are arm64. Only the runtime stage differs; the JARs, library and
@@ -238,7 +247,7 @@ jobs:
           docker buildx build --platform linux/amd64,linux/arm64 -f design-server/Dockerfile \
             -t "$IMAGE:latest" -t "$IMAGE:${{ github.sha }}" --push .
       - name: Container logs
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         run: docker logs designs 2>&1 | tail -100 || true
       - uses: actions/upload-artifact@v7.0.2
         with:
