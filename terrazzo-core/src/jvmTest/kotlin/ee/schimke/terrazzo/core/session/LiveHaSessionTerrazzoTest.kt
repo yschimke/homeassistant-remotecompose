@@ -73,6 +73,32 @@ class LiveHaSessionTerrazzoTest {
   }
 
   @Test
+  fun marketplaceInstallIsDetectedOnTheSameConnection() = testApplication {
+    val sent = CopyOnWriteArrayList<String>()
+    fakeHa(sent) { type, id ->
+      when (type) {
+        "manifest/get" ->
+          """{"id":$id,"type":"result","success":false,"error":{"code":"not_found","message":"No."}}"""
+        "get_config" -> ok(id, """{"components":["terrazzo"]}""")
+        "terrazzo/info" ->
+          if ("get_config" in sent)
+            ok(id, """{"protocol":1,"min_client":1,"version":"0.1.99","capabilities":{"edit":1}}""")
+          else unknown(id)
+        else -> unknown(id)
+      }
+    }
+    val session = session()
+    try {
+      session.connect()
+      assertEquals(TerrazzoIntegration.Absent, session.terrazzoIntegration())
+      session.fetchInstanceConfig()
+      assertIs<TerrazzoIntegration.Installed>(session.terrazzoIntegration())
+    } finally {
+      session.close()
+    }
+  }
+
+  @Test
   fun capabilitiesLeftOutAreAnsweredWithoutAskingAndInfoIsAskedOnce() = testApplication {
     val sent = CopyOnWriteArrayList<String>()
     fakeHa(sent) { type, id ->

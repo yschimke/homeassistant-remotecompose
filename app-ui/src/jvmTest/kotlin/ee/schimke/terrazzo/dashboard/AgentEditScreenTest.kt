@@ -169,8 +169,8 @@ class AgentEditScreenTest {
     onNodeWithText("Send").performClick()
     waitUntil { edits.calls.any { it.startsWith("note:") } }
     assertEquals("note:Bigger@switch.pump (view 1, section 1, card 1)", edits.calls.last())
-    // Home Assistant's agent answers: there is no prompt to hand another one.
-    onNodeWithText("Copy prompt").assertDoesNotExist()
+    onNodeWithText("Copy request for an MCP agent").performClick()
+    onNodeWithText("Copied for your connected agent").assertExists()
   }
 
   @Test
@@ -634,7 +634,7 @@ class AgentEditScreenTest {
     // The agent is named in its status and its messages.
     onNodeWithText("Ollama · Waiting for you").assertExists()
     assertTrue(onAllNodesWithText("Ollama").fetchSemanticsNodes().isNotEmpty())
-    // Nothing to hand another agent.
-    onNodeWithText("Copy prompt").assertDoesNotExist()
+    // An external client can join a conversation already answered by HA.
+    onNodeWithText("Copy request for an MCP agent").assertExists()
   }
 }

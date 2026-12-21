@@ -16,8 +16,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import ee.schimke.ha.client.HaInstanceConfig
 import ee.schimke.ha.client.dashboard.CardAddress
+import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardDraft
 import ee.schimke.ha.client.dashboard.DashboardEditSession
 import ee.schimke.terrazzo.core.session.DemoHaSession
@@ -86,6 +89,7 @@ class DashboardEditorTest {
               onSaved = {},
               launch = { block -> scope.launch { block() } },
               integration = IntegrationStatus.Installed,
+              agent = DashboardAgent(enabled = onAskAgent != null),
               onAskAgent = onAskAgent,
             )
           }
@@ -93,6 +97,40 @@ class DashboardEditorTest {
       }
     }
     return edits to writes
+  }
+
+  @Test
+  fun setupDistinguishesUnavailableUnsupportedMissingAndInstalled() {
+    assertEquals(IntegrationStatus.Unknown, integrationStatus(null))
+    assertEquals(
+      IntegrationStatus.Unsupported,
+      integrationStatus(HaInstanceConfig(version = "2026.9.1")),
+    )
+    assertEquals(
+      IntegrationStatus.Missing,
+      integrationStatus(HaInstanceConfig(version = "2026.11.0")),
+    )
+    assertEquals(
+      IntegrationStatus.Installed,
+      integrationStatus(HaInstanceConfig(components = setOf("terrazzo"))),
+    )
+  }
+
+  @Test
+  fun externalOrderIsAnUndoableLocalDraft() {
+    val (edits, writes) = setUp()
+    compose.onNodeWithText("Improve card order").performClick()
+    compose.onNodeWithText("New order, e.g. 2, 1").performScrollTo().performTextInput("2,1")
+    compose.onNodeWithText("Preview order").performScrollTo().performClick()
+    compose.waitForIdle()
+    assertEquals(
+      DashboardDraft.card(original, second),
+      DashboardDraft.card(edits.draft, CardAddress(0, 0, 0)),
+    )
+    compose.onNodeWithContentDescription("Undo edit").performClick()
+    compose.waitForIdle()
+    assertEquals(original, edits.draft)
+    assertTrue(writes.isEmpty())
   }
 
   @Test
@@ -170,6 +208,7 @@ class DashboardEditorTest {
         IntegrationCard(
           status,
           onOpenHomeAssistant = {},
+          agent = DashboardAgent(enabled = true),
           onAskAgent = ask.takeIf { status == IntegrationStatus.Installed },
         ) {}
       }

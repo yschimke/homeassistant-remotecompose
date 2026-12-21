@@ -418,6 +418,13 @@ object DashboardDraft {
     return config.with("views", JsonArray(all.mapIndexed { i, v -> if (i == view) edit(v) else v }))
   }
 
+  /** A one-based permutation of the original cards. Never import agent-supplied configuration. */
+  fun reorderCards(config: JsonObject, view: Int, section: Int?, order: List<Int>): JsonObject =
+    updateCards(config, view, section) { cards ->
+      require(order.sorted() == (1..cards.size).toList()) { "Use every card number once." }
+      order.map { cards[it - 1] }
+    }
+
   private fun updateCards(
     config: JsonObject,
     view: Int,

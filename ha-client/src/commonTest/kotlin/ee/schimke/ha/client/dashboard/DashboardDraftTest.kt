@@ -23,6 +23,41 @@ class DashboardDraftTest {
   private fun entityOf(card: JsonObject?) = card?.get("entity")?.jsonPrimitive?.content
 
   @Test
+  fun reorderOnlyPermutesExistingCards() {
+    val order = listOf(1, 3, 2)
+    val moved = DashboardDraft.reorderCards(config, 0, 0, order)
+    assertEquals(
+      DashboardDraft.cards(config, 0, 0).reversed().first(),
+      DashboardDraft.cards(moved, 0, 0)[1],
+    )
+    assertEquals(config, DashboardDraft.reorderCards(moved, 0, 0, order))
+    assertFailsWith<IllegalArgumentException> {
+      DashboardDraft.reorderCards(config, 0, 0, listOf(1, 2, 2))
+    }
+  }
+
+  @Test
+  fun orderPromptOnlyExportsKnownCategoriesAndAcceptsAPermutation() {
+    val cards =
+      listOf("sensor.door", "light.private", "sensor.inside", "private.secret").map {
+        buildJsonObject {
+          put("entity", it)
+          put("name", "Private")
+          put("url", "secret")
+        }
+      }
+    val order = CardOrder(cards)
+    assertFalse(order.prompt.contains("private", ignoreCase = true))
+    assertFalse(order.prompt.contains("secret"))
+    assertEquals(listOf(1, 3, 2, 4), order.grouped)
+    assertEquals(listOf(2, 1, 3, 4), order.controlsFirst)
+    assertEquals(order.grouped, order.parse("1, 3, 2, 4\n"))
+    for (bad in listOf("", "1,1,3,4", "1,2,3", "1,2,3,5", "0,1,2,3", "1,2,3,4,5", "{}")) {
+      assertNull(order.parse(bad))
+    }
+  }
+
+  @Test
   fun newDashboardIsOneSectionsViewWithOneSection() {
     val created = DashboardDraft.newDashboard("Garden")
     assertEquals("Garden", created["title"]!!.jsonPrimitive.content)

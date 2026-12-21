@@ -51,8 +51,10 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ee.schimke.ha.client.HaCommandException
@@ -130,7 +132,7 @@ fun AgentEditScreen(
   onEditDraft: ((draft: JsonObject, baseline: JsonObject?) -> Unit)? = null,
   /**
    * The Terrazzo integration's own agent, when it answers every session ([DashboardAgent.enabled]):
-   * there is no prompt to hand over, and the screen is a chat with it.
+   * a connected external client can also join with the session ID.
    */
   dashboardAgent: DashboardAgent = DashboardAgent.Off,
   renderCard: @Composable (CardKey, CardConfig) -> Unit,
@@ -940,6 +942,22 @@ private fun SessionReview(
         )
       }
       if (session.isOpen) {
+        @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
+        var copied by remember(session.id) { mutableStateOf(false) }
+        TextButton(
+          onClick = {
+            clipboard.setText(
+              AnnotatedString(
+                "Use my connected Terrazzo MCP tools. Read get_edit_session with session_id ${session.id} " +
+                  "and get_card_guide. Follow my notes, or ask what to change. Submit a dashboard draft " +
+                  "with submit_draft for me to review. Do not apply it or operate devices.",
+              ),
+            )
+            copied = true
+          },
+        ) {
+          Text(if (copied) "Copied for your connected agent" else "Copy request for an MCP agent")
+        }
         AgentLivePanel(
           state = live,
           busy = liveBusy,

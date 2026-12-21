@@ -6,6 +6,55 @@ backend or separate renderer service is needed. It registers an authenticated
 sidebar panel at **`https://YOUR-HA/terrazzo`** and serves both renderers locally.
 Use that URL as the start page in a wall-panel browser. Normal HA login runs first.
 
+## Dashboard editing setup
+
+**Try it before installing.** On Android, open **Edit dashboard** in the demo home or on your
+own dashboard. Choose **Improve card order** above a group of two or more cards. A single
+heading at the start stays in place. Groups with internal headings are skipped.
+
+- Try a local suggestion when one would change the order. You can also type a new order yourself.
+- Or choose **Copy request** and paste it into your favourite assistant. The request lists
+  numbers and broad categories. It omits entity IDs, names, states and credentials. Review the
+  list before sharing it. If several cards have the same category, add a preference like
+  “Put card 3 first.” Paste just the comma-separated numbers back into Terrazzo.
+- Choose **Preview order**. **Undo edit** restores your previous draft. **Save** writes the
+  dashboard if you have permission and controls are unlocked. Demo edits stay in the editor.
+
+**For full dashboard drafts**, follow the [Marketplace steps](#install-and-update-from-the-marketplace)
+on your phone or computer as an administrator. Confirm you're signed into the same home as the
+phone. Leave sidebar defaults alone and skip Card Designs for now if you only need editing.
+Choose either or both options in **AI assistants**. You can return here via **Reconfigure**.
+
+### Chat in Terrazzo
+
+1. Pick an existing **conversation agent** for dashboard chat. Choosing it enables **Terrazzo
+   dashboards** and keeps its other tools. This affects other places you use that agent, too.
+2. If none is listed, finish setup and open **Settings → Devices & services → Add integration**.
+   Add a provider such as Anthropic (Claude) or Ollama. Cloud providers may require separate API
+   billing. Create a conversation agent with a tool-capable model, then return to Terrazzo →
+   **Reconfigure**. An AI task entity alone won't answer chat. Your default voice pipeline can stay as it is.
+3. For a dedicated designer, give a separate conversation agent only **Terrazzo dashboards**.
+   Enable **Assist** as well only if you want it to operate exposed devices immediately.
+   [Check what your model receives](#dashboard-agent) before starting.
+
+### Work in Claude Code, Codex or another MCP client
+
+1. You can leave dashboard chat empty. Set **User for AI apps outside Home Assistant** to a
+   dedicated non-admin user with access to the dashboard. This user can draft but cannot save.
+   The connector also offers device actions with that user's permissions.
+2. [Connect your client](#mcp-server-for-ai-assistants) to this home's Terrazzo MCP endpoint.
+   A local client can use the LAN. A cloud connector needs an externally reachable HTTPS address.
+   Sign in as the selected user. Ask the client to list dashboards to check access.
+3. On Android, return to **Edit dashboard** and choose **Check setup again** if needed.
+   Open **Review agent sessions** or **Ask your agent**. On the web, open **Agent sessions** in
+   the dashboard menu or **Earlier chats** in chat. Start or open a session, choose **Copy request
+   for an MCP agent**, and paste into the connected client with your instructions. If HA chat
+   is enabled, it can also answer session comments. Give the external client its instructions directly.
+
+**First edit to try** — “Group the lights in this view into a compact section. Leave the other
+cards alone.” Review the draft in Terrazzo before applying it as an administrator. Use **Undo**
+to revert it. Save any manual edits you want to keep before opening a server session.
+
 ## Install and update from the Marketplace
 
 Terrazzo installs from Home Assistant's **Marketplace** (Settings → Marketplace),
@@ -507,10 +556,7 @@ the session started. Once the app or panel has shown you a draft, you can also t
 apply it (`apply_draft`): it is refused for a draft your account wasn't shown, and Undo works as
 usual ([agent applies on request](architecture/dashboard-editing.md#agent-applies-on-request)).
 Home Assistant lets only administrators save dashboards anyway, so an MCP server user who isn't
-one can draft but not apply. Sessions are kept for a day after their last change. **Ask your agent** in the phone app
-(a dashboard's menu, or a section heading's long press) or in a dashboard's top bar in the panel
-lists its sessions, starts one for the dashboard or a section, copies a session's prompt for one
-or more agents, and previews each draft with the dashboard's own cards.
+one can draft but not apply. Sessions are kept for a day after their last change. See [dashboard editing setup](#dashboard-editing-setup) to open a session and hand it to a connected client.
 
 **Showing the agent your screen.** While an outside agent works on an edit session, the session
 screen in the app has **Show the agent**: one tap sends the app's screen to it. The agent can also
