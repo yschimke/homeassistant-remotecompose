@@ -50,6 +50,9 @@ class Edits:
         self.renders = {}
         # The running cloud relays, per session (cloud_relay.py).
         self.relays = {}
+        # Screens the person shared with the agent, per session: {share id: PNG bytes}, the
+        # newest [SCREENSHOTS_KEPT]. In memory only (docs/architecture/screen-share.md).
+        self.screenshots = {}
 
     @classmethod
     async def async_load(cls, hass):
@@ -374,6 +377,142 @@ def ws_render(hass, connection, msg):
     edits.sessions.shown(msg["session_id"], msg["draft_id"], connection.user.id, _now())
     edits.save()
     connection.send_result(msg["id"], {"shared": True})
+
+
+# --- Screens shared with the agent (docs/architecture/screen-share.md) ----------------------
+
+MAX_SCREENSHOT_BYTES = 1_500_000
+MAX_SCREENSHOT_SIDE = 1800
+SCREENSHOTS_KEPT = 3
+
+
+def png_size(png):
+    """A PNG's (width, height) from its header, or None when [png] isn't one."""
+    if len(png) < 24 or not png.startswith(b"\x89PNG\r\n\x1a\n") or png[12:16] != b"IHDR":
+        return None
+    return int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")
+
+
+def check_screenshot(png):
+    """Refuses anything but a PNG of at most [MAX_SCREENSHOT_BYTES], no side over 1800 px."""
+    size = png_size(png) if 0 < len(png) <= MAX_SCREENSHOT_BYTES else None
+    if size is None or not all(0 < side <= MAX_SCREENSHOT_SIDE for side in size):
+        raise SessionError(
+            f"A screenshot is a PNG of at most {MAX_SCREENSHOT_BYTES // 1000} KB and "
+            f"{MAX_SCREENSHOT_SIDE} px on its long side"
+        )
+
+
+def request_screenshot(hass, user, session_id, reason):
+    """An agent asks to see the person's screen; the app shows them a prompt."""
+    edits, _ = _visible_session(hass, user, session_id)
+    request = edits.sessions.request_screen(session_id, reason, user.id, _now())
+    edits.changed(edits.sessions.get(session_id, _now()))
+    return request
+
+
+def screenshot(hass, user, session_id, share_id):
+    """[share_id] as the agent reads it: (the share, its PNG or None)."""
+    edits, _ = _visible_session(hass, user, session_id)
+    share = edits.sessions.screen_share(session_id, share_id, _now())
+    return share, edits.screenshots.get(session_id, {}).get(share_id)
+
+
+async def async_await_screenshot(hass, user, session_id, share_id, timeout=FEEDBACK_WAIT_SECONDS):
+    """[share_id] once the person answered it, waiting up to [timeout] seconds while it's pending:
+    (the share, its PNG or None)."""
+    woke = asyncio.Event()
+
+    @callback
+    def changed(changed_id):
+        if changed_id == session_id:
+            woke.set()
+
+    unsubscribe = async_dispatcher_connect(hass, SIGNAL_SESSION, changed)
+    try:
+        deadline = time.monotonic() + max(0, min(timeout, FEEDBACK_WAIT_SECONDS))
+        while True:
+            share, png = screenshot(hass, user, session_id, share_id)
+            left = deadline - time.monotonic()
+            if share["status"] != edit_sessions.PENDING or left <= 0:
+                return share, png
+            woke.clear()
+            try:
+                await asyncio.wait_for(woke.wait(), left)
+            except asyncio.TimeoutError:
+                pass
+    finally:
+        unsubscribe()
+
+
+def share_screenshot(hass, user, session_id, png, request_id=None):
+    """The person's app shares its screen, answering [request_id] or unasked."""
+    check_screenshot(png)
+    edits, _ = _visible_session(hass, user, session_id)
+    share = edits.sessions.share_screen(session_id, user.id, _now(), request_id)
+    live = {s["id"] for s in edits.sessions.to_data()}
+    for gone in [key for key in edits.screenshots if key not in live]:
+        del edits.screenshots[gone]
+    kept = edits.screenshots.setdefault(session_id, {})
+    kept[share["id"]] = png
+    while len(kept) > SCREENSHOTS_KEPT:
+        kept.pop(next(iter(kept)))
+    session = edits.sessions.get(session_id, _now())
+    edits.changed(session)
+    return share, session
+
+
+def decline_screenshot(hass, user, session_id, request_id):
+    edits, _ = _visible_session(hass, user, session_id)
+    share = edits.sessions.decline_screen(session_id, request_id, user.id, _now())
+    session = edits.sessions.get(session_id, _now())
+    edits.changed(session)
+    return share, session
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "terrazzo/edit/screenshot",
+        vol.Required("session_id"): str,
+        vol.Required("png"): str,
+        vol.Optional("request_id"): vol.Any(None, str),
+    }
+)
+@callback
+def ws_screenshot(hass, connection, msg):
+    """The person tapped Share screen (or Show the agent): their app's screen, for the agent."""
+    try:
+        try:
+            png = base64.b64decode(msg["png"], validate=True)
+        except (binascii.Error, ValueError) as failure:
+            raise SessionError("Invalid PNG") from failure
+        share, session = share_screenshot(
+            hass, connection.user, msg["session_id"], png, msg.get("request_id")
+        )
+    except SessionError as failure:
+        _send_failure(connection, msg, failure)
+        return
+    connection.send_result(
+        msg["id"], {"screenshot_id": share["id"]} | _session_reply(hass, session, user=connection.user)
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "terrazzo/edit/screenshot_decline",
+        vol.Required("session_id"): str,
+        vol.Required("request_id"): str,
+    }
+)
+@callback
+def ws_screenshot_decline(hass, connection, msg):
+    """The person tapped Don't share: nothing is captured, and the agent hears "declined"."""
+    try:
+        _, session = decline_screenshot(hass, connection.user, msg["session_id"], msg["request_id"])
+    except SessionError as failure:
+        _send_failure(connection, msg, failure)
+        return
+    connection.send_result(msg["id"], _session_reply(hass, session, user=connection.user))
 
 
 @websocket_api.websocket_command(
@@ -948,7 +1087,7 @@ async def ws_undo(hass, connection, msg):
 
 COMMANDS = (
     ws_start, ws_list, ws_get, ws_subscribe, ws_note, ws_submit, ws_discard, ws_close, ws_apply,
-    ws_undo, ws_render, ws_cloud, ws_seen,
+    ws_undo, ws_render, ws_cloud, ws_seen, ws_screenshot, ws_screenshot_decline,
 )
 
 

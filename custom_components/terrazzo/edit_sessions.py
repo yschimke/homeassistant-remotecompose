@@ -34,6 +34,16 @@ MAX_DRAFT_BYTES = 512 * 1024
 MAX_CLOUD_TOKEN = 512
 MAX_CLOUD_SERVER = 200
 _UNKNOWN_SHOWN = 10
+# Screens shared with the agent (docs/architecture/screen-share.md): the requests and shares kept
+# per session, and how long an agent's request waits for the person's tap.
+MAX_SCREEN_SHARES = 10
+SCREEN_REQUEST_TTL_SECONDS = 10 * 60
+MAX_SCREEN_REASON = 300
+PENDING = "pending"
+SHARED = "shared"
+DECLINED = "declined"
+EXPIRED = "expired"
+SCREEN_SHARED_NOTE = "Shared the app's screen with the agent."
 
 
 class SessionError(Exception):
@@ -724,7 +734,8 @@ class EditSessions:
         if session["status"] != OPEN:
             return False
         handled = (session.get("assistant") or {}).get("handled")
-        newest = max((n.get("seq", 0) for n in session["notes"]), default=0)
+        # A shared screen is for an outside agent: Home Assistant's own can't see images.
+        newest = max((n.get("seq", 0) for n in session["notes"] if not n.get("screenshot_id")), default=0)
         if handled is None:
             # Not answered before: a fresh session (or one an outside agent hasn't touched).
             return newest > 0 or not (session.get("messages") or session["drafts"])
@@ -828,6 +839,77 @@ class EditSessions:
         draft["seen"] = {**(draft.get("seen") or {}), user_id: now}
         return session
 
+    # --- Screens shared with the agent ---------------------------------------------------------
+
+    @staticmethod
+    def _expire_screen_requests(session, now):
+        for share in session.get("screen_shares") or []:
+            if share["status"] == PENDING and share["at"] + SCREEN_REQUEST_TTL_SECONDS <= now:
+                share["status"] = EXPIRED
+                share["answered_at"] = now
+
+    def screen_share(self, session_id, share_id, now):
+        """The request or share [share_id] of [session_id], expired first if nobody answered."""
+        session = self.get(session_id, now)
+        self._expire_screen_requests(session, now)
+        found = next((s for s in session.get("screen_shares") or [] if s["id"] == share_id), None)
+        if found is None:
+            raise SessionError(f"Edit session {session_id} has no screenshot {share_id}")
+        return found
+
+    def request_screen(self, session_id, reason, user_id, now):
+        """An agent asks to see the person's screen: a pending request the app shows as a prompt.
+        One at a time per session: asking again while one waits returns that one."""
+        session = self._open(session_id, now)
+        self._expire_screen_requests(session, now)
+        shares = session.setdefault("screen_shares", [])
+        waiting = next((s for s in shares if s["status"] == PENDING), None)
+        if waiting is not None:
+            return waiting
+        request = {
+            "id": secrets.token_urlsafe(6),
+            "requested_by": user_id,
+            "reason": _text(reason, "The reason")[:MAX_SCREEN_REASON],
+            "at": now,
+            "status": PENDING,
+        }
+        session["screen_shares"] = (shares + [request])[-MAX_SCREEN_SHARES:]
+        self._touch(session, now)
+        return request
+
+    def share_screen(self, session_id, user_id, now, request_id=None):
+        """The person shared their screen: answering [request_id], or unasked (Show the agent),
+        which is also a note so an agent waiting in await_feedback hears of it at once."""
+        session = self._open(session_id, now)
+        self._expire_screen_requests(session, now)
+        shares = session.setdefault("screen_shares", [])
+        if request_id is not None:
+            share = next((s for s in shares if s["id"] == request_id), None)
+            if share is None:
+                raise SessionError(f"Edit session {session_id} has no screenshot request {request_id}")
+            if share["status"] != PENDING:
+                raise SessionError(f"That screenshot request is {share['status']}")
+        else:
+            share = {"id": secrets.token_urlsafe(6), "requested_by": None, "reason": "", "at": now}
+            session["screen_shares"] = (shares + [share])[-MAX_SCREEN_SHARES:]
+            note = {
+                "text": SCREEN_SHARED_NOTE, "by": user_id, "at": now,
+                "screenshot_id": share["id"], "seq": self._next_seq(session),
+            }
+            session["notes"] = (session["notes"] + [note])[-MAX_NOTES:]
+        share.update(status=SHARED, answered_at=now, answered_by=user_id)
+        self._touch(session, now)
+        return share
+
+    def decline_screen(self, session_id, request_id, user_id, now):
+        """The person said no to [request_id]: nothing is captured."""
+        share = self.screen_share(session_id, request_id, now)
+        if share["status"] != PENDING:
+            raise SessionError(f"That screenshot request is {share['status']}")
+        share.update(status=DECLINED, answered_at=now, answered_by=user_id)
+        self._touch(self.get(session_id, now), now)
+        return share
+
     @staticmethod
     def seen_by(draft, user_id):
         return user_id in (draft.get("seen") or {})
@@ -901,6 +983,13 @@ def summary(session, with_configs=False):
         "scope": session.get("scope"),
         "assistant_error": (session.get("assistant") or {}).get("error"),
         "active_turn": copy.deepcopy(session.get("active_turn")),
+        # Requests to see the person's screen and what they shared (never the images).
+        "screen_shares": [
+            {key: share[key] for key in ("id", "reason", "at", "status") if key in share}
+            | {"requested": share.get("requested_by") is not None}
+            | ({"expires_at": share["at"] + SCREEN_REQUEST_TTL_SECONDS} if share.get("status") == PENDING else {})
+            for share in session.get("screen_shares") or []
+        ],
         "drafts": [
             {key: draft[key] for key in ("id", "summary", "by", "at")}
             | ({"relay_id": draft["relay_id"]} if draft.get("relay_id") else {})
@@ -1055,6 +1144,14 @@ def next_step(session, offered=None, user_id=None):
     waits = offered is None or "await_feedback" in offered
     messages = offered is None or "send_message" in offered
     tell = "tell the person what you changed" + (" with send_message" if messages else "")
+    shared = [n for n in waiting_notes(session) if n.get("screenshot_id")]
+    if shared and (offered is None or "get_screenshot" in offered):
+        # Checked before the general case below: a shared screen is a note too.
+        return (
+            f"The person shared their screen (screenshot_id {shared[-1]['screenshot_id']}): look "
+            "at it with get_screenshot, act on what it shows and any other notes, then "
+            + (f"await_feedback with since {seq}." if waits else f"{tell}.")
+        )
     if waiting_notes(session):
         then = f"await_feedback with since {seq}" if waits else tell
         return (

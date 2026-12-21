@@ -259,6 +259,13 @@ class CloudDashboardAgentEdits(
 
   override suspend fun close(sessionId: String) = delegate.close(sessionId)
 
+  /** A shared screen goes to Home Assistant only, never the relay: its agent fetches it there. */
+  override suspend fun shareScreen(sessionId: String, png: ByteArray, requestId: String?) =
+    delegate.shareScreen(sessionId, png, requestId)
+
+  override suspend fun declineScreen(sessionId: String, requestId: String) =
+    delegate.declineScreen(sessionId, requestId)
+
   /** Home Assistant keeps what the person was shown: its `apply_draft` checks it. */
   override suspend fun seen(sessionId: String, draftId: String) = delegate.seen(sessionId, draftId)
 

@@ -69,7 +69,53 @@ data class AgentEditSession(
    * only, null before there's a draft or from an older integration.
    */
   val preview: Preview? = null,
+  /**
+   * The agent's requests to see the person's screen and the screens they shared
+   * (docs/architecture/screen-share.md), oldest first; never the images. Empty from an integration
+   * without `screen_share`.
+   */
+  @SerialName("screen_shares") val screenShares: List<ScreenShare> = emptyList(),
 ) {
+  /**
+   * The agent's request to see the screen that waits for the person's tap, if any: still pending
+   * and not past its expiry by Home Assistant's clock ([serverTime], when known).
+   */
+  val pendingScreenRequest: ScreenShare?
+    get() = screenShares.lastOrNull {
+      it.requested &&
+        it.status == ScreenShare.PENDING &&
+        (serverTime <= 0 || it.expiresAt <= 0 || serverTime < it.expiresAt)
+    }
+
+  /**
+   * An agent asking to see the screen ([requested]) with its [reason], or a screen the person
+   * shared unasked; [status] is [PENDING] until the person answers, then [SHARED] or [DECLINED], or
+   * [EXPIRED] when nobody did.
+   */
+  @Serializable
+  data class ScreenShare(
+    val id: String,
+    val reason: String = "",
+    val at: Double = 0.0,
+    val status: String = PENDING,
+    val requested: Boolean = false,
+    @SerialName("expires_at") val expiresAt: Double = 0.0,
+  ) {
+    companion object {
+      const val PENDING = "pending"
+      const val SHARED = "shared"
+      const val DECLINED = "declined"
+      const val EXPIRED = "expired"
+    }
+  }
+
+  /**
+   * Whether an outside agent (a harness over MCP) works on the session: the one kind of agent that
+   * can see a shared screen. Home Assistant's own agents read tool results as text only.
+   */
+  val agentSeesScreens: Boolean
+    get() = agent?.client?.kind == Client.HARNESS
+
   /**
    * When anything last happened in the session, in Home Assistant's epoch seconds: Home Assistant's
    * own [updatedAt], else its newest draft, note, message or step, else when it was started; 0 when
@@ -398,6 +444,22 @@ interface AgentEdits {
    * Best effort: an older integration or server just doesn't keep it.
    */
   suspend fun shareRender(sessionId: String, draftId: String, png: ByteArray) {}
+
+  /**
+   * The person shares the app's screen ([png], at most 1800px on its long side) with the agent:
+   * answering the agent's request [requestId], or unasked (Show the agent) when null. Returns the
+   * screenshot's id. Only ever called from the person's tap (docs/architecture/screen-share.md). An
+   * integration without `screen_share` refuses with `unknown_command`.
+   */
+  suspend fun shareScreen(sessionId: String, png: ByteArray, requestId: String? = null): String =
+    throw ee.schimke.ha.client.HaCommandException(
+      "terrazzo/edit/screenshot",
+      "unknown_command",
+      "This Home Assistant can't share screens yet: update the Terrazzo integration.",
+    )
+
+  /** The person said no to the agent's request [requestId] to see the screen. */
+  suspend fun declineScreen(sessionId: String, requestId: String) {}
 
   /**
    * This app has shown the person [draftId]'s preview, so their agent may apply that draft when
