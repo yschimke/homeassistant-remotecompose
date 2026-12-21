@@ -25,6 +25,7 @@ import ee.schimke.ha.design.DesignSurface
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.components.HaAction
+import ee.schimke.ha.rc.components.HaCellSize
 import ee.schimke.ha.rc.components.HaControlLockMode
 import ee.schimke.ha.rc.components.HaTheme
 import ee.schimke.ha.rc.components.HaUberTheme
@@ -384,7 +385,8 @@ object LauncherDesigns {
    * and embedded, its now-constant state layouts collapsed and the document optimised; null when it
    * can't be (a picture that can't be resolved or fetched, a binding the document can't hold as a
    * constant). For any host that can't receive bindings: launcher widgets, Wear widgets. A
-   * time-derived binding is read from [clock].
+   * time-derived binding is read from [clock]. [floats] are written in too: a host's own values,
+   * such as the cell a design that fills it is drawn in ([HaCellSize]).
    */
   fun bakeValues(
     templateBytes: ByteArray,
@@ -392,9 +394,11 @@ object LauncherDesigns {
     snapshot: HaSnapshot,
     fetchImage: (url: String) -> ByteArray? = { null },
     clock: HaClock = SystemHaClock,
+    floats: Map<String, Float> = emptyMap(),
   ): ByteArray? {
     val bindings = playback.bindings(snapshot, clock)
     val values = buildMap {
+      for ((name, v) in floats) put(name, RcHardcodedValue.FloatValue(v))
       for ((name, v) in bindings.strings) put(name, RcHardcodedValue.Text(v))
       for ((name, v) in bindings.booleans) put(name, RcHardcodedValue.BooleanValue(v))
       for ((name, v) in bindings.ints) put(name, RcHardcodedValue.Integer(v))

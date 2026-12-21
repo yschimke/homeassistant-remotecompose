@@ -213,6 +213,15 @@ tasks
     inputs
       .file(rootProject.file("ha-cards-catalog/ui-builder.policy.json"))
       .withPropertyName("haCardsPolicy")
+    // PhotoWithControlsTest compares the app's widget fixture with a fresh compile;
+    // `-PupdateFixtures=true` rewrites it instead.
+    inputs
+      .file(rootProject.file("app/src/test/resources/designs/garage-photo-controls.rc"))
+      .withPropertyName("appWidgetFixture")
+    systemProperty(
+      "updateFixtures",
+      providers.gradleProperty("updateFixtures").getOrElse("false"),
+    )
   }
 
 // CI runs `./gradlew test` across modules; a multiplatform module has no `test` of its own, so

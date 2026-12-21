@@ -187,7 +187,10 @@ under a newer snapshot must never draw the stale bake, frame by frame.
   it is baked even while the sensor is unavailable, and on the design path the template's `tile`
   binding recipe rests a non-numeric slot at 0; a cover tile's default line, HA's `state` ·
   `current_position` ("Open · 70 %"), is computed in-document from `<id>.state` and the
-  `<id>.current_position` float, which a card design gets from the `cover` binding recipe),
+  `<id>.current_position` float, which a card design gets from the `cover` binding recipe; a
+  UI Builder design compiled for a cover tile that picks a number by `cover.s0.is_on`, such as a
+  door's angle, follows that float instead, eased between reported positions, see
+  [card-design-server.md](card-design-server.md#photo-with-controls)),
   area, entities,
   button (its `show_state` line is `<id>.state`), picture-entity (its `entity_picture` URL loads in place:
   the in-app capture bakes a placeholder per entity (`StablePictures`), the

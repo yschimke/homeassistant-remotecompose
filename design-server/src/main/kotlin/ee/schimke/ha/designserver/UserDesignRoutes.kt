@@ -986,10 +986,14 @@ private class Templates(
 )
 
 /**
- * [designId] as templates for [keys] (one card in each of its themes): UI Builder's own Remote
- * Compose export when it serves one (the same bytes for every key), otherwise compiled here
- * ([UiBuilderDesignCompiler]) from the design and its pictures, once per key so each theme's
- * colours are its own. A failure says why, from UI Builder and from the compiler.
+ * [designId] as templates for [keys] (one card in each of its themes). For the phone, compiled here
+ * ([UiBuilderDesignCompiler]) whenever it compiles: in dp, laid out for any width or launcher cell,
+ * its pictures within the phone's budget and its buttons the card's own entity actions. UI
+ * Builder's export is drawn at the pixel size it was designed at, with every picture at full size
+ * (a garage photo's design exported at a megabyte), which a launcher widget refuses. Otherwise, and
+ * for every other surface, UI Builder's own Remote Compose export when it serves one (the same
+ * bytes for every key), else compiled here, once per key so each theme's colours are its own. A
+ * failure says why, from UI Builder and from the compiler.
  */
 private suspend fun templates(
   integration: UiBuilderIntegration,
@@ -999,6 +1003,14 @@ private suspend fun templates(
 ): Result<Templates> {
   val client = integration.client
   val exported = client.exportRc(designId, revision)
+  if (keys.isNotEmpty() && keys.all { it.surface == DesignSurface.MobileApp }) {
+    // The revision the export is of, so both are the same design.
+    compiled(integration, designId, exported.getOrNull()?.revision ?: revision, keys)
+      .getOrNull()
+      ?.let {
+        return Result.success(it)
+      }
+  }
   exported.getOrNull()?.let { document ->
     // The document, for its title (what the app's design picker shows) and the Wear widgets. Best
     // effort: without it the design publishes untitled.
@@ -1012,6 +1024,22 @@ private suspend fun templates(
       ),
     )
   }
+  return compiled(integration, designId, revision, keys, exported.exceptionOrNull())
+}
+
+/**
+ * [designId] at [revision] compiled here for [keys] ([UiBuilderDesignCompiler]), or why it can't
+ * be: what UI Builder's export failed with ([exportFailure]), when it did, and the compiler's
+ * problems.
+ */
+private suspend fun compiled(
+  integration: UiBuilderIntegration,
+  designId: String,
+  revision: Long?,
+  keys: List<DesignKey>,
+  exportFailure: Throwable? = null,
+): Result<Templates> {
+  val client = integration.client
   val source =
     client.design(designId, revision).getOrElse {
       return Result.failure(it)
@@ -1027,7 +1055,7 @@ private suspend fun templates(
   if (problems.isNotEmpty()) {
     return Result.failure(
       IllegalStateException(
-        "UI Builder couldn't export it (${exported.exceptionOrNull()?.message}), and it can't be " +
+        "UI Builder couldn't export it (${exportFailure?.message}), and it can't be " +
           "built here: ${problems.joinToString("; ")}",
       ),
     )

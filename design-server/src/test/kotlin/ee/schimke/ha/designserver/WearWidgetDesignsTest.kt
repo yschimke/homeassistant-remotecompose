@@ -125,7 +125,8 @@ class WearWidgetDesignsTest {
     val baselineDocument = RcDocumentCodec.decode(baseline.bytes, RcWireLimits())
     val base =
       DecodedTemplate(
-        listOf(Binding("cover.s0.state", "text")),
+        // As the tile's cover template binds them: its state, and its position (its recipe).
+        listOf(Binding("cover.s0.state", "text"), Binding("cover.s0.current_position", "float")),
         0,
         emptyMap(),
         baselineDocument.validateFor(RcTargetProfiles.ANDROIDX_EXPERIMENTAL).map { it.message },
@@ -146,7 +147,11 @@ class WearWidgetDesignsTest {
         userTemplateProblem(
           bytes,
           DecodedTemplate(
-            listOf(Binding("cover.s0.state", "text")),
+            // As the tile's cover template binds them: its state, and its position (its recipe).
+            listOf(
+              Binding("cover.s0.state", "text"),
+              Binding("cover.s0.current_position", "float"),
+            ),
             0,
             emptyMap(),
             emptyList(),
