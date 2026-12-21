@@ -305,10 +305,10 @@ fun measureDocumentHeightPx(
 /**
  * The narrowest [bytes] can be laid out without squeezing a part drawn at a fixed width, in pixels
  * (laid out at [widthPx] to read its tree). A part with a fixed width counts at that width; a row
- * adds up its children, any other container takes its widest child, and padding adds to both. Text
- * counts for nothing (it wraps), as does anything that fills. So a design drawn with 316 dp and 140
- * dp columns needs 456 dp, and a padded full-width card with an end-aligned icon needs only its
- * padding and icon. Null when it can't be measured.
+ * adds up its children and the gaps between them, any other container takes its widest child, and
+ * padding adds to both. Text counts for nothing (it wraps), as does anything that fills. So a
+ * design drawn with 316 dp and 140 dp columns needs 456 dp, and a padded full-width card with an
+ * end-aligned icon needs only its padding and icon. Null when it can't be measured.
  */
 fun measureDocumentMinWidthPx(
   context: android.content.Context,
@@ -328,7 +328,14 @@ fun measureDocumentMinWidthPx(
     val width = component.widthModifier
     if (width != null && width.isExact) return width.value
     val widths = children.map(::minWidth)
-    val content = if (component is RowLayout) widths.sum() else widths.maxOrNull() ?: 0f
+    val content =
+      if (component is RowLayout) {
+        // A row's fixed gaps (spacedBy) sit between its children and need room as well.
+        val gap = component.spacedByValue.takeIf { it.isFinite() && it > 0f } ?: 0f
+        widths.sum() + gap * (widths.size - 1).coerceAtLeast(0)
+      } else {
+        widths.maxOrNull() ?: 0f
+      }
     return content + component.paddingLeft + component.paddingRight
   }
   minWidth(root).toInt().takeIf { it in 1 until MAX_WARMUP_DIMENSION_PX }

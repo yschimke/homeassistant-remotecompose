@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.remote.player.core.RemoteDocument
 import androidx.compose.remote.player.view.RemoteComposePlayer
 import androidx.compose.ui.graphics.Color
+import ee.schimke.composeai.rccreation.compose.layout.RemoteArrangement
 import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
 import ee.schimke.composeai.rccreation.compose.layout.RemoteColumn
 import ee.schimke.composeai.rccreation.compose.layout.RemoteRow
@@ -325,6 +326,31 @@ class LauncherCardDesignsTest {
         .bytes
     val baked = baked(render(fluid, 144, 168))
     assertEquals(144f / 387f, baked.scale, 2e-3f)
+  }
+
+  @Test
+  fun aRowsGapsCountTowardsItsWidth() {
+    // 200 dp and 180 dp columns 32 dp apart need 412 dp: wider than the dashboard's 387 dp card.
+    val key =
+      CardDesignTemplates.selectedDesignKeyFor(
+        remoteComposeInnerCard(card)!!,
+        snapshot("closed"),
+        ThemeStyle.entries.first(),
+        false,
+      )!!
+    val spaced =
+      CardDesignTemplates.captureWith(context, key) { _, _, modifier ->
+          RemoteRow(
+            modifier.height(300.rdp).background(Color(0xFF263238).rc),
+            horizontalArrangement = RemoteArrangement.spacedBy(32.rdp),
+          ) {
+            RemoteBox(RemoteModifier.width(200.rdp).fillMaxHeight().background(Color.White.rc)) {}
+            RemoteBox(RemoteModifier.width(180.rdp).fillMaxHeight().background(Color.White.rc)) {}
+          }
+        }
+        .bytes
+    val baked = baked(render(spaced, 144, 168))
+    assertEquals(144f / 412f, baked.scale, 2e-3f)
   }
 
   @Test
