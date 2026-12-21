@@ -189,6 +189,28 @@ private object WearM3Roles {
   const val UNKNOWN_ACCENT = "WearM3.secondary"
 }
 
+/**
+ * [this] palette by the named `WearM3.<role>` colour each HA role is carried in ([asNamedRemote]):
+ * the value a document's named role colour takes in this palette. The design server writes these
+ * into a design exported once for every theme, per theme, since a phone host sets none of them.
+ */
+fun HaTheme.namedRoleColors(): Map<String, Color> =
+  mapOf(
+    WearM3Roles.CARD_BACKGROUND to cardBackground,
+    WearM3Roles.DASHBOARD_BACKGROUND to dashboardBackground,
+    WearM3Roles.SECTION_BACKGROUND to sectionBackground,
+    WearM3Roles.PRIMARY_TEXT to primaryText,
+    WearM3Roles.SECONDARY_TEXT to secondaryText,
+    WearM3Roles.LINK_TEXT to linkText,
+    WearM3Roles.DIVIDER to divider,
+    WearM3Roles.PLACEHOLDER_ACCENT to placeholderAccent,
+    WearM3Roles.PLACEHOLDER_BACKGROUND to placeholderBackground,
+    WearM3Roles.UNKNOWN_ACCENT to unknownAccent,
+  )
+
+/** The named `WearM3.<role>` colours the HA roles are carried in: [namedRoleColors]'s keys. */
+val HaNamedRoleColors: Set<String> = HaTheme.Light.namedRoleColors().keys
+
 /** [this] palette as each role's named `WearM3.<role>` colour, with its value as the default. */
 fun HaTheme.asNamedRemote(): RemoteHaTheme =
   RemoteHaTheme(

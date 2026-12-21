@@ -1,5 +1,7 @@
 package ee.schimke.ha.designserver
 
+import androidx.compose.ui.graphics.toArgb
+import ee.schimke.composeai.rcplayer.protocol.RcColorConstant
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
 import ee.schimke.composeai.rcplayer.protocol.RcFloatConstant
 import ee.schimke.composeai.rcplayer.protocol.RcFloatWord
@@ -12,6 +14,8 @@ import ee.schimke.ha.design.BuiltDesign
 import ee.schimke.ha.design.DesignKey
 import ee.schimke.ha.design.DesignManifest
 import ee.schimke.ha.design.DesignSurface
+import ee.schimke.ha.rc.CardDesignTemplates
+import ee.schimke.ha.rc.components.namedRoleColors
 import ee.schimke.rc.m3.RcAmbientValue
 import io.ktor.client.HttpClient
 import io.ktor.client.request.forms.submitForm
@@ -89,6 +93,87 @@ class UserDesignsTest {
         operations = document.operations.take(at) + named + document.operations.drop(at),
       ),
     )
+  }
+
+  /** [template] with each of [colours] added as a named colour and its default. */
+  private fun templateNamingColours(colours: Map<String, Int>): ByteArray {
+    val document = RcDocumentCodec.decode(template, RcWireLimits())
+    val at = document.operations.indexOfFirst { it is RcLayoutContent } + 1
+    val named =
+      colours.entries.flatMapIndexed { i, (name, argb) ->
+        listOf(
+          RcNamedVariable(5_000 + i, RcNamedVariable.COLOR_TYPE, "USER:$name"),
+          RcColorConstant(5_000 + i, argb),
+        )
+      }
+    return RcDocumentCodec.encode(
+      document.copy(
+        operations = document.operations.take(at) + named + document.operations.drop(at),
+      ),
+    )
+  }
+
+  /** The default each of [names] takes in [bytes]. */
+  private fun namedColours(bytes: ByteArray, names: Collection<String>): Map<String, Int> {
+    val document = RcDocumentCodec.decode(bytes, RcWireLimits())
+    val constants =
+      document.operations.filterIsInstance<RcColorConstant>().associate { it.id to it.argb }
+    return names.associateWith { name ->
+      val variable =
+        document.operations.filterIsInstance<RcNamedVariable>().first {
+          it.name.removePrefix("USER:") == name
+        }
+      constants.getValue(variable.id)
+    }
+  }
+
+  @Test
+  fun aPhoneCardMayReadACardThemeRoleOnlyAtItsThemesValue() {
+    val base =
+      DecodedTemplate(listOf(Binding("light.s0.state", "text")), 0, emptyMap(), emptyList(), null)
+    val light = CardDesignTemplates.paletteOf(key)
+    val exported = templateNamingColours(EXPORTED_ROLE_COLOURS)
+    // As UI Builder exports it: the default (dark) theme's colours, which no phone host replaces.
+    val unthemed = userTemplateProblem(exported, base, theme = light).orEmpty()
+    assertTrue(unthemed.contains("WearM3.onSurface"), unthemed)
+    // Without a theme to hold them to, no card theme role passes either.
+    assertNotNull(userTemplateProblem(ThemeRoleColours.forTheme(exported, key), base))
+    // Set to the theme's own: what the server publishes for it.
+    assertNull(userTemplateProblem(ThemeRoleColours.forTheme(exported, key), base, theme = light))
+    // A picker role no HA role carries has no value per theme: still refused on a phone.
+    val picker = templateNamingColours(mapOf("WearM3.onPrimary" to 0xFF210F48.toInt()))
+    val problem =
+      userTemplateProblem(ThemeRoleColours.forTheme(picker, key), base, theme = light).orEmpty()
+    assertTrue(problem.contains("WearM3.onPrimary"), problem)
+  }
+
+  @Test
+  fun anExportReadingCardThemeRolesPublishesEachThemeInItsOwnColours() = testApplication {
+    val dark = "baked:Material3:dark"
+    val f = fixture(library(themes = listOf(dark)))
+    val published = f.publish("themed")
+    assertEquals(HttpStatusCode.Created, published.status, published.bodyAsText())
+    val designs = f.store.designs("octocat").filter { it.entry.key.surface == key.surface }
+    assertEquals(setOf(key.theme, dark), designs.map { it.entry.key.theme }.toSet())
+    for (design in designs) {
+      val palette = CardDesignTemplates.paletteOf(design.entry.key).namedRoleColors()
+      val bytes = assertNotNull(f.store.blob(design.entry.sha256))
+      assertEquals(
+        EXPORTED_ROLE_COLOURS.keys.associateWith { palette.getValue(it).toArgb() },
+        namedColours(bytes, EXPORTED_ROLE_COLOURS.keys),
+        design.entry.key.theme,
+      )
+    }
+    // The light and dark copies differ: each draws its own theme.
+    assertEquals(2, designs.map { it.entry.sha256 }.distinct().size)
+  }
+
+  @Test
+  fun anExportReadingAPickerRoleIsRefusedForAPhone() = testApplication {
+    val f = fixture()
+    val refused = f.publish("picker-role")
+    assertEquals(HttpStatusCode.UnprocessableEntity, refused.status)
+    assertTrue(refused.bodyAsText().contains("WearM3.onPrimary"))
   }
 
   @Test
@@ -277,7 +362,9 @@ class UserDesignsTest {
       "fitted-garage",
       "sunlit",
       "peeking",
-      "mistyped" -> """{"ownerActorId":"github:octocat","actorGrants":[]}"""
+      "mistyped",
+      "themed",
+      "picker-role" -> """{"ownerActorId":"github:octocat","actorGrants":[]}"""
       else -> null
     }
 
@@ -465,6 +552,21 @@ class UserDesignsTest {
                 call.response.headers.append("X-UI-Builder-Revision", "3")
                 call.respondBytes(template, ContentType.Application.OctetStream)
               }
+              // UI Builder's Remote JSON export of a design that names card theme roles: each
+              // the policy's `WearM3.<role>`, valued in the catalog's default (dark) theme.
+              "themed" -> {
+                call.response.headers.append("X-UI-Builder-Revision", "2")
+                call.respondBytes(
+                  templateNamingColours(EXPORTED_ROLE_COLOURS),
+                  ContentType.Application.OctetStream,
+                )
+              }
+              // A picker role with no HA role: only a watch sets it.
+              "picker-role" ->
+                call.respondBytes(
+                  templateNamingColours(mapOf("WearM3.onPrimary" to 0xFF210F48.toInt())),
+                  ContentType.Application.OctetStream,
+                )
               "bad" -> call.respondBytes(byteArrayOf(1, 2, 3), ContentType.Application.OctetStream)
               else -> call.respondText("no such design", status = HttpStatusCode.NotFound)
             }
@@ -1361,3 +1463,16 @@ class UserDesignsTest {
     )
   }
 }
+
+/**
+ * The card theme roles the garage design's revision 2 reads, as UI Builder's Remote JSON export
+ * writes them (`ha-cards-catalog/ui-builder.policy.json`'s `remoteJson.colors`): `cardBackground`,
+ * `primaryText`, `divider` and `accent`, valued in the catalog's default (dark) theme.
+ */
+private val EXPORTED_ROLE_COLOURS =
+  mapOf(
+    "WearM3.surfaceContainerHigh" to 0xFF494453.toInt(),
+    "WearM3.onSurface" to 0xFFF6EDFF.toInt(),
+    "WearM3.outlineVariant" to 0xFF615D67.toInt(),
+    "WearM3.primary" to 0xFFE9DDFF.toInt(),
+  )
