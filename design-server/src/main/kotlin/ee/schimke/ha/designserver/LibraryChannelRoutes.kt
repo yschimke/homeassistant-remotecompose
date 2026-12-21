@@ -50,13 +50,24 @@ internal fun Route.libraryProtocolRoutes(
   userDesigns: UserDesignStore?,
   github: GithubAuth?,
   usage: UsageStats?,
+  live: LiveDesigns? = null,
   holderOf: (ApplicationCall) -> LibraryHolder?,
 ) {
   get("$base/manifest.json") {
     // A device token adds its owner's private designs; everyone gets the shared ones.
     val login = github?.user(call)
     val holder = holderOf(call) ?: return@get call.notFound()
-    val served = holder.current().manifestFor(userDesigns, login)
+    // Their published UI Builder designs at UI Builder's latest revision, polled often enough to
+    // see an edit soon.
+    if (login != null) live?.refresh(login)
+    val served =
+      holder
+        .current()
+        .manifestFor(
+          userDesigns,
+          login,
+          ttlSeconds = live?.let { LiveDesigns.MANIFEST_TTL_SECONDS },
+        )
     usage?.manifestFetched(call.request.header(HttpHeaders.UserAgent))
     call.response.header(HttpHeaders.ETag, served.etag)
     call.allowAnyOrigin()

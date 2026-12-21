@@ -437,6 +437,28 @@ class UiBuilderClient(private val config: UiBuilderConfig, private val http: Htt
       ?.content
   }
 
+  /**
+   * Each design's latest revision by id, from UI Builder's admin listing: one request for every
+   * design. Null without [UiBuilderConfig.adminReadToken] (ask [revisionOf] one by one instead).
+   */
+  suspend fun listedRevisions(): Result<Map<String, Long>?> = runCatching {
+    if (config.adminReadToken == null) return@runCatching null
+    adminDesigns()
+      .mapNotNull { design ->
+        val id = design["designId"]?.jsonPrimitive?.content ?: return@mapNotNull null
+        val revision = design["revision"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
+        id to revision
+      }
+      .toMap()
+  }
+
+  /**
+   * [designId]'s latest revision, read from its document; null when UI Builder has no such design.
+   */
+  suspend fun revisionOf(designId: String): Result<Long?> = runCatching {
+    designOrNull(designId)?.get("revision")?.jsonPrimitive?.longOrNull
+  }
+
   /** Every design in UI Builder's admin listing; none without [UiBuilderConfig.adminReadToken]. */
   private suspend fun adminDesigns(): List<JsonObject> {
     val adminToken = config.adminReadToken ?: return emptyList()

@@ -45,6 +45,11 @@ MAX_TOKEN_CHARS = 4096
 # still takes it. Each client refetches it anyway (`Cache-Control: no-store`), and a revocation
 # reaches it with the next list read here.
 MANIFEST_TTL_SECONDS = 24 * 60 * 60
+# How often a client refreshes the manifest (its `ttlSeconds`), apart from how long it stays valid:
+# the account's designs follow their UI Builder edits on the design server (LiveDesigns), so a
+# client asks again after this, and gets a 304 when nothing changed. The design server's own
+# signed-in manifest says the same (LiveDesigns.MANIFEST_TTL_SECONDS).
+MANIFEST_REFRESH_SECONDS = 5 * 60
 # The ETag changes every ETAG_WINDOW_SECONDS even while the designs don't, so revalidating a stored
 # manifest answers 304 only while that copy is still within its own expiry (fetched in the same
 # window, it expires at least MANIFEST_TTL_SECONDS - ETAG_WINDOW_SECONDS after the window ends),
@@ -164,7 +169,7 @@ def manifest(entries, now_ms):
         "serial": int(now_ms),
         "generatedAtEpochMs": int(now_ms),
         "expiresAtEpochMs": int(now_ms) + MANIFEST_TTL_SECONDS * 1000,
-        "ttlSeconds": MANIFEST_TTL_SECONDS,
+        "ttlSeconds": MANIFEST_REFRESH_SECONDS,
         "designs": designs,
     }
     return json.dumps(body, separators=(",", ":")).encode("utf-8"), f'"{digest}"'

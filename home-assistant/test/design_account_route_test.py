@@ -100,6 +100,9 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(1_000, manifest['serial'])
         self.assertEqual(1_000 + route.MANIFEST_TTL_SECONDS * 1000, manifest['expiresAtEpochMs'])
         self.assertEqual(entries, manifest['designs'])
+        # Refreshed often, so a UI Builder edit reaches the client; valid for much longer.
+        self.assertEqual(route.MANIFEST_REFRESH_SECONDS, manifest['ttlSeconds'])
+        self.assertLess(route.MANIFEST_REFRESH_SECONDS, route.MANIFEST_TTL_SECONDS)
         self.assertNotIn('signature', manifest)
         self.assertTrue(etag.startswith('"') and etag.endswith('"'))
 
