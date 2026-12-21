@@ -175,7 +175,7 @@ EDIT_TOOLS = [
             "dashboard (new_dashboard_title) that applying its draft creates, and returns the "
             "dashboard's current config (dashboard) so you can draft straight away. Drafts you "
             "submit to it are previewed by a person; only they decide to apply one, in the app "
-            "or by asking you to (apply_draft) after seeing it. Skip this when the user gave you a session id, or when you already have "
+            "or by asking you to (apply_draft if available) after seeing it. Skip this when the user gave you a session id, or when you already have "
             "the config: submit_draft without a session_id opens the session itself."
         ),
         "inputSchema": {
@@ -316,7 +316,7 @@ EDIT_TOOLS = [
         "description": (
             "Submits the complete new dashboard config to an edit session, with a one-line summary "
             "of the change. A person previews it with live cards and applies it, or asks you to "
-            "(apply_draft); it isn't saved by this call. Every entity it names must exist in this home. A session whose scope is "
+            "(apply_draft if available); it isn't saved by this call. Every entity it names must exist in this home. A session whose scope is "
             "a section (get_edit_session's scope) takes changes to that section only. Without a "
             "session_id it first opens one, as start_edit_session would (url_path with the "
             "revision get_dashboard gave, or new_dashboard_title, and request), and returns its "
@@ -584,6 +584,13 @@ CARD_GUIDE = {
 }
 
 TOOL_NAMES = frozenset(tool["name"] for tool in TOOLS)
+# New tools require a deliberate decision before being available to draft-only clients.
+DRAFT_TOOLS = frozenset({
+    "find_entities", "get_entity_state", "list_dashboards", "get_dashboard",
+    "list_edit_sessions", "start_edit_session", "get_edit_session", "find_designs",
+    "get_card_guide", "submit_draft", "await_request", "await_feedback", "get_draft_render",
+    "send_message", "set_status", "request_screenshot", "get_screenshot",
+})
 _SWITCH_SERVICES = {"turn_on": "turn_on", "turn_off": "turn_off", "toggle": "toggle"}
 
 
@@ -1717,7 +1724,7 @@ def write_refusal(entity_id):
     return None
 
 
-def summary(entity, with_attributes=False):
+def summary(home, entity, with_attributes=False):
     attributes = entity.get("attributes") or {}
     unit = attributes.get("unit_of_measurement")
     result = {
@@ -1726,7 +1733,7 @@ def summary(entity, with_attributes=False):
         "domain": domain_of(entity["entity_id"]),
         "state": entity["state"],
         "unit": unit if isinstance(unit, str) and unit else None,
-        "can_switch": write_refusal(entity["entity_id"]) is None,
+        "can_switch": offers(home, "turn_on") and write_refusal(entity["entity_id"]) is None,
     }
     if with_attributes:
         result["attributes"] = attributes
@@ -1869,16 +1876,16 @@ async def call_tool(home, name, arguments):
     """Runs tool [name]; returns its structured result or raises ToolError."""
     if name == "find_entities":
         matches = search(home.states(), arguments.get("query"), arguments.get("domain"))
-        return {"entities": [summary(entity) for entity in matches]}
+        return {"entities": [summary(home, entity) for entity in matches]}
     if name == "get_entity_state":
-        return summary(_entity(home, arguments), with_attributes=True)
+        return summary(home, _entity(home, arguments), with_attributes=True)
     if name in _SWITCH_SERVICES:
         entity_id = _entity_id(arguments)
         if refusal := write_refusal(entity_id):
             raise ToolError(refusal)
         before = _entity(home, arguments)
         await home.switch(_SWITCH_SERVICES[name], entity_id)
-        return summary(before)
+        return summary(home, before)
     if name == "list_dashboards":
         return {"dashboards": home.dashboards()}
     if name == "list_edit_sessions":
@@ -2054,6 +2061,11 @@ async def handle(message, home, server_version):
         return _error(message_id, INVALID_PARAMS, "params must be an object")
 
     if method == "initialize":
+        scope = (
+            "Use find_entities to resolve names to entity ids before reading or switching. "
+            if offers(home, "turn_on")
+            else "Dashboard drafts only. You cannot operate devices, publish designs or apply drafts. "
+        )
         requested = params.get("protocolVersion")
         version = requested if requested in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0]
         return _result(
@@ -2063,9 +2075,9 @@ async def handle(message, home, server_version):
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": {"name": "terrazzo", "title": "Terrazzo", "version": server_version},
                 "instructions": (
-                    f"Controls one private Home Assistant instance, '{home.name}', as the user "
-                    "Terrazzo's MCP server is pinned to, with that user's permissions. Use "
-                    "find_entities to resolve names to entity ids before reading or switching. "
+                    f"Connected to one private Home Assistant instance, '{home.name}', as the user "
+                    "Terrazzo's MCP server is pinned to, with that user's permissions. "
+                    f"{scope}"
                     "To change a dashboard, listen with await_request (or find open requests with "
                     "list_edit_sessions), then work in an edit session (get_edit_session, get_card_guide, submit_draft, then "
                     "await_feedback in a loop): the person watches your drafts live and comments; "
@@ -2076,13 +2088,13 @@ async def handle(message, home, server_version):
     if method == "ping":
         return _result(message_id, {})
     if method == "tools/list":
-        return _result(message_id, {"tools": TOOLS})
+        return _result(message_id, {"tools": [t for t in TOOLS if offers(home, t["name"])]})
     if method == "tools/call":
         name = params.get("name")
         arguments = params.get("arguments") or {}
         if not isinstance(arguments, dict):
             return _error(message_id, INVALID_PARAMS, "arguments must be an object")
-        if not isinstance(name, str) or name not in TOOL_NAMES:
+        if not isinstance(name, str) or name not in TOOL_NAMES or not offers(home, name):
             return _error(message_id, INVALID_PARAMS, f"Unknown tool {name}")
         try:
             structured = await call_tool(home, name, arguments)

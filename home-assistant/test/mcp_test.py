@@ -130,6 +130,17 @@ def call(home, name, arguments=None):
 
 
 class McpProtocolTest(unittest.TestCase):
+    def test_draft_profile_filters_and_rejects_unavailable_tools(self):
+        home = FakeHome()
+        home.offered_tools = mcp.DRAFT_TOOLS
+        visible = {t['name'] for t in rpc(home, 'tools/list')['result']['tools']}
+        blocked = {'turn_on', 'turn_off', 'toggle', 'publish_design', 'apply_draft'}
+        self.assertEqual(visible, set(mcp.TOOL_NAMES) - blocked)
+        for name in blocked:
+            params = {'name': name, 'arguments': {'entity_id': 'light.kitchen'}}
+            self.assertEqual(rpc(home, 'tools/call', params)['error']['code'], mcp.INVALID_PARAMS)
+        self.assertEqual(home.calls, [])
+
     def test_initialize_negotiates_and_names_the_one_instance(self):
         home = FakeHome()
         result = rpc(home, 'initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}})['result']

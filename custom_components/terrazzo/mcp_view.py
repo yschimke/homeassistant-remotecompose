@@ -22,17 +22,20 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from . import addon_designs, design_server, edits, mcp
-from .const import CONF_MCP_USER, DOMAIN, MCP_METADATA_URL, MCP_URL, PANEL_URL_PATH
+from .const import CONF_MCP_USER, DOMAIN, MCP_FULL, MCP_METADATA_URL, MCP_URL, PANEL_URL_PATH, mcp_access
 
 SERVER_VERSION = json.loads((Path(__file__).parent / "manifest.json").read_text())["version"]
 
 
-def _pinned_user_id(hass):
-    """The user the MCP server serves, or None while it is off (or Terrazzo isn't loaded)."""
+def _mcp_options(hass):
     for entry in hass.config_entries.async_entries(DOMAIN):
         if entry.state is ConfigEntryState.LOADED:
-            return entry.options.get(CONF_MCP_USER) or None
-    return None
+            return entry.options
+    return {}
+
+
+def _pinned_user_id(hass):
+    return _mcp_options(hass).get(CONF_MCP_USER) or None
 
 
 def _origin(request):
@@ -116,9 +119,14 @@ class TerrazzoMcpView(HomeAssistantView):
                 status=400,
             )
         client = mcp_client(hass, user.id, request.headers.get("User-Agent"), message)
-        response = await mcp.handle(
-            message, HassHome(hass, user, _origin(request), client), SERVER_VERSION
-        )
+        # The user or profile can change while the request body is being read.
+        options = _mcp_options(hass)
+        if options.get(CONF_MCP_USER) != user.id:
+            return _json({"error": "MCP access changed"}, status=403)
+        home = HassHome(hass, user, _origin(request), client)
+        if mcp_access(options) != MCP_FULL:
+            home.offered_tools = mcp.DRAFT_TOOLS
+        response = await mcp.handle(message, home, SERVER_VERSION)
         if response is None:
             return web.Response(status=202)
         return _json(response)

@@ -41,7 +41,9 @@ Choose either or both options in **AI assistants**. You can return here via **Re
 
 1. You can leave dashboard chat empty. Set **User for AI apps outside Home Assistant** to a
    dedicated non-admin user with access to the dashboard. This user can draft but cannot save.
-   The connector also offers device actions with that user's permissions.
+   Leave **External assistant permissions** on **Dashboard drafts only**. For a new dashboard,
+   ask the connected client to start the session. A separate non-admin account cannot see a
+   new-dashboard session you started under your own account.
 2. [Connect your client](#mcp-server-for-ai-assistants) to this home's Terrazzo MCP endpoint.
    A local client can use the LAN. A cloud connector needs an externally reachable HTTPS address.
    Sign in as the selected user. Ask the client to list dashboards to check access.
@@ -516,6 +518,15 @@ lights, switches, scenes and scripts, and read your dashboards. It is **off** by
 
 - Open the integration, choose **Configure**, and set **MCP server user** to the person the
   assistant acts as. **Off** turns it off again at once; no restart is needed.
+- Keep **Dashboard drafts only** to read permitted entities and dashboards, work in edit
+  sessions and submit drafts. You review and apply changes in Terrazzo. Choose **Dashboard
+  editing and device control** only if you also want immediate device actions (`turn_on`,
+  `turn_off`, `toggle`), publishing designs (`publish_design`) and applying reviewed drafts
+  (`apply_draft`), subject to the user's permissions.
+- Existing enabled installations retain the full tool set on upgrade. Reconnect after changing
+  permissions to refresh the tool list. The server checks each call even with a cached list.
+  This setting limits only Terrazzo's MCP endpoint. A Home Assistant token may give the client
+  wider access through other APIs. The Home Assistant conversation agent has separate settings.
 - The endpoint is `https://YOUR-HA/api/terrazzo/mcp` (MCP's Streamable HTTP transport). It only
   ever acts on the Home Assistant serving it; there is no setting that points it anywhere else.
 - It accepts Home Assistant access tokens of that user and nobody else: a long-lived access token
@@ -528,7 +539,7 @@ lights, switches, scenes and scripts, and read your dashboards. It is **off** by
 - Browser pages from other origins are refused. Terrazzo stores nothing for it: no tokens, no
   conversations.
 
-Tools: `find_entities`, `get_entity_state`, `turn_on`, `turn_off`, `toggle`, `list_dashboards`
+The full tool set includes `find_entities`, `get_entity_state`, `turn_on`, `turn_off`, `toggle`, `list_dashboards`
 (with each dashboard's `/terrazzo` link) and `get_dashboard` (its Lovelace configuration).
 
 For editing a dashboard there are `list_edit_sessions`, `start_edit_session`, `get_edit_session`, `get_card_guide` and

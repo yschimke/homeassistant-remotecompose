@@ -128,6 +128,14 @@ def _lovelace_panel(url_path, title, icon="mdi:view-dashboard", show_in_sidebar=
 
 
 class PanelsTest(unittest.TestCase):
+    def test_mcp_access_defaults_and_upgrade(self):
+        pinned = {'mcp_user': 'person'}
+        self.assertEqual(const.mcp_access(pinned), 'full')  # Already enabled before upgrade.
+        self.assertEqual(const.mcp_access(const.clean_options(pinned)), 'drafts')
+        self.assertEqual(const.mcp_access({**pinned, 'mcp_access': 'unknown'}), 'drafts')
+        self.assertEqual(const.mcp_access(const.clean_options({**pinned, 'mcp_access': 'full'})), 'full')
+        self.assertEqual(const.clean_options({'mcp_user': 'off', 'mcp_access': 'full'})['mcp_access'], 'drafts')
+
     def test_clean_options_normalizes_top_level_fields(self):
         cleaned = const.clean_options(
             {
