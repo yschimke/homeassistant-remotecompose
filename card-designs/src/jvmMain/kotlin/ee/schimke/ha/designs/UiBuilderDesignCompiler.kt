@@ -209,24 +209,24 @@ class UiBuilderDesignCompiler(
     // layout behavior. Restrict this to image/box scenes so text and controls are not shrunk.
     private data class Scene(val root: String, val width: Float, val height: Float)
 
+    private fun hasLayerModifier(node: JsonObject): Boolean =
+      modifiersOf(node).any { m ->
+        when (m.string("type")) {
+          "scale",
+          "rotate",
+          "alpha",
+          "remoteCall" -> true
+          "offset" -> m["xDp"] is JsonObject || m["yDp"] is JsonObject
+          else -> false
+        }
+      }
+
     /**
      * Whether a part draws a graphics layer of its own (a transform or alpha, or one reading
      * state): its card isn't faded round it when its entity is unavailable, only labelled, since
      * the AndroidX and platform players draw one layer at a time ([FramedCard]'s `fade`).
      */
-    val drawsLayers: Boolean =
-      nodes.values.any { node ->
-        modifiersOf(node).any { m ->
-          when (m.string("type")) {
-            "scale",
-            "rotate",
-            "alpha",
-            "remoteCall" -> true
-            "offset" -> m["xDp"] is JsonObject || m["yDp"] is JsonObject
-            else -> false
-          }
-        }
-      }
+    val drawsLayers: Boolean = nodes.values.any(::hasLayerModifier)
 
     private val sceneSize: Scene? = run {
       var rootId = roots.singleOrNull() ?: return@run null
@@ -404,10 +404,18 @@ class UiBuilderDesignCompiler(
         val component = node.string("componentId")
         val inner = children(child)
         when {
-          component == BUTTON -> buttons += child
+          component == BUTTON -> {
+            if (hasLayerModifier(node)) return@run null
+            buttons += child
+          }
           component in setOf(COLUMN, ROW) &&
             inner.isNotEmpty() &&
-            inner.all { nodes[it]?.string("componentId") == BUTTON } -> buttons += inner
+            inner.all { nodes[it]?.string("componentId") == BUTTON } -> {
+            if (hasLayerModifier(node) || inner.any { hasLayerModifier(nodes.getValue(it)) }) {
+              return@run null
+            }
+            buttons += inner
+          }
           else -> scene += child
         }
       }
@@ -418,21 +426,26 @@ class UiBuilderDesignCompiler(
         return@run null
       }
       if (sceneNodes.none { nodes[it]?.string("componentId") == IMAGE }) return@run null
-      // What the scene covers of the stage: its parts' far edges (a part that fills, the stage).
-      var width = 0f
-      var height = 0f
-      for (part in scene) {
-        val node = nodes.getValue(part)
-        val (x, y) = literalOffset(node)
-        val (w, h) = literalSize(node) ?: (stageWidth to stageHeight)
-        width = max(width, x + w)
-        height = max(height, y + h)
-      }
-      width = minOf(width, stageWidth)
-      height = minOf(height, stageHeight)
-      if (width <= 0f || height <= 0f) return@run null
       val align = literal(root.properties()["contentAlignment"])?.contentOrNull
-      val groups = layOut(scene, stageWidth, stageHeight, align) ?: return@run null
+      val rawGroups = layOut(scene, stageWidth, stageHeight, align) ?: return@run null
+      val allParts = rawGroups.flatMap { it.parts }
+      if (allParts.isEmpty()) return@run null
+      // What the scene covers of the stage: derived from laid-out positions (including alignment)
+      // and normalized to (0, 0) so Scene() crops the scene itself with no blank margin.
+      val minX = allParts.minOf { it.x }.coerceIn(0f, stageWidth)
+      val minY = allParts.minOf { it.y }.coerceIn(0f, stageHeight)
+      val maxX = allParts.maxOf { it.x + it.w }.coerceIn(0f, stageWidth)
+      val maxY = allParts.maxOf { it.y + it.h }.coerceIn(0f, stageHeight)
+      val width = maxX - minX
+      val height = maxY - minY
+      if (width <= 0f || height <= 0f) return@run null
+      val groups =
+        if (minX == 0f && minY == 0f) rawGroups
+        else
+          rawGroups.map { group ->
+            fun shift(part: Part) = Part(part.id, part.x - minX, part.y - minY, part.w, part.h)
+            SceneGroup(group.layer?.let(::shift), group.parts.map(::shift))
+          }
       Overlay(scene, buttons, width, height, groups)
     }
 
@@ -447,19 +460,6 @@ class UiBuilderDesignCompiler(
       val w = (size["widthDp"] as? JsonPrimitive)?.floatOrNull ?: return null
       val h = (size["heightDp"] as? JsonPrimitive)?.floatOrNull ?: return null
       return w to h
-    }
-
-    /** A node's literal `offset`s, added; a state-driven one counts as none. */
-    private fun literalOffset(node: JsonObject): Pair<Float, Float> {
-      var x = 0f
-      var y = 0f
-      modifiersOf(node)
-        .filter { it.string("type") == "offset" }
-        .forEach {
-          x += (it["xDp"] as? JsonPrimitive)?.floatOrNull ?: 0f
-          y += (it["yDp"] as? JsonPrimitive)?.floatOrNull ?: 0f
-        }
-      return x to y
     }
 
     fun problems(assets: Set<String>): List<String> = buildList {

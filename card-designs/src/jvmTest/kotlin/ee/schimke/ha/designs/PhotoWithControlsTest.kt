@@ -501,6 +501,106 @@ class PhotoWithControlsTest {
   }
 
   @Test
+  fun controlsWithEffectsDeclineTheOverlayAndKeepThem() {
+    val stateVars = document.getValue("stateVariables").jsonObject
+    val nodes = document.getValue("nodes").jsonObject
+    fun withAlphaOn(nodeId: String, variable: String): JsonObject {
+      val target = nodes.getValue(nodeId).jsonObject
+      val mods = target.getValue("modifiers").jsonArray
+      return JsonObject(
+        document +
+          ("stateVariables" to
+            JsonObject(
+              stateVars +
+                (variable to
+                  buildJsonObject {
+                    put("type", "value")
+                    put("valueType", "float")
+                    put("initialValue", 1.0)
+                  }),
+            )) +
+          ("nodes" to
+            JsonObject(
+              nodes +
+                (nodeId to
+                  JsonObject(
+                    target +
+                      ("modifiers" to
+                        JsonArray(
+                          mods +
+                            buildJsonObject {
+                              put("type", "alpha")
+                              put(
+                                "alpha",
+                                buildJsonObject {
+                                  put("type", "state")
+                                  put("variable", variable)
+                                },
+                              )
+                            },
+                        )),
+                  )),
+            )),
+      )
+    }
+    for ((nodeId, variable) in
+      listOf("controls" to "controls.alpha", "open-button" to "button.alpha")) {
+      val doc = withAlphaOn(nodeId, variable)
+      assertEquals(emptyList(), compiler.problems(doc, assets.keys))
+      val names =
+        RcDocumentCodec.decode(compiler.compile(doc, assets, key), RcWireLimits())
+          .operations
+          .filterIsInstance<RcNamedVariable>()
+          .map { it.name }
+      assertTrue("USER:$variable" in names, "$nodeId alpha must stay live: $names")
+      assertTrue(
+        "USER:${HaCellSize.WIDTH_DP}" !in names,
+        "$nodeId with alpha should decline overlay: $names",
+      )
+    }
+  }
+
+  @Test
+  fun centeredStageAlignmentFillsTheCellWithoutABlankStrip() {
+    val nodes = document.getValue("nodes").jsonObject
+    val stage = nodes.getValue("stage").jsonObject
+    val centered =
+      JsonObject(
+        document +
+          ("nodes" to
+            JsonObject(
+              nodes +
+                ("stage" to
+                  JsonObject(
+                    stage +
+                      ("properties" to
+                        buildJsonObject {
+                          put(
+                            "contentAlignment",
+                            buildJsonObject {
+                              put("type", "string")
+                              put("value", "center")
+                            },
+                          )
+                        }),
+                  )),
+            )),
+      )
+    assertEquals(emptyList(), compiler.problems(centered, assets.keys))
+    val bytes = compiler.compile(centered, assets, key)
+    val pixels = play(bytes, 360, 300, cell = true)
+    for ((x, y) in
+      listOf(
+        1 to 1,
+        pixels.width - 2 to 1,
+        1 to pixels.height - 2,
+        pixels.width - 2 to pixels.height - 2,
+      )) {
+      assertTrue(!pixels.isBackground(x, y), "centered stage left blank pixel at $x,$y")
+    }
+  }
+
+  @Test
   fun theAppsFixtureIsThisCompile() {
     val bytes = compiler.compile(document, assets, key)
     val fixture = File("../app/src/test/resources/designs/garage-photo-controls.rc")
