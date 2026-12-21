@@ -17,13 +17,8 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.unit.IntSize
-import ee.schimke.ha.model.CardConfig
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Captures what the app draws, to share with an agent when the person taps Share screen or Show the
@@ -114,7 +109,9 @@ fun ScreenCaptureRoot(
 
 /**
  * Content that is never shared with an agent: drawn as a plain block while a screen is captured.
- * Use it for every PIN, code or secret the app shows (alarm panels, locks, password fields).
+ * Use it for a secret the app shows in the clear (a revealed token or code). Ordinary cards, alarm
+ * panels and locks included, are shared: a keypad never shows the code it is given, and the agent
+ * can already read the entity's state.
  */
 @Composable
 fun Modifier.privateInScreenshots(private: Boolean = true): Modifier {
@@ -186,30 +183,3 @@ private fun ImageBitmap.scaledWithin(maxWidth: Int, maxHeight: Int): ImageBitmap
     )
   return target
 }
-
-/** Domains whose cards show a PIN or code UI: never shared with an agent. */
-private val PRIVATE_DOMAINS = setOf("alarm_control_panel", "lock")
-private val PRIVATE_CARD_TYPES = setOf("alarm-panel")
-
-/**
- * Whether [this] card (or a card inside it) is an alarm panel or a lock, whose keypad and code are
- * blanked in a shared screen.
- */
-fun CardConfig.isPrivateInScreenshots(): Boolean =
-  type in PRIVATE_CARD_TYPES || raw.mentionsPrivateEntity()
-
-private fun JsonElement.mentionsPrivateEntity(): Boolean =
-  when (this) {
-    is JsonObject ->
-      (this["type"] as? JsonPrimitive)?.content in PRIVATE_CARD_TYPES ||
-        entries.any { (key, value) ->
-          ((key == "entity" || key == "entity_id") &&
-            (value as? JsonPrimitive).isPrivateEntity()) || value.mentionsPrivateEntity()
-        }
-    is JsonArray -> any { it.mentionsPrivateEntity() }
-    // An entities card's rows may be bare entity ids.
-    is JsonPrimitive -> isPrivateEntity()
-  }
-
-private fun JsonPrimitive?.isPrivateEntity(): Boolean =
-  this != null && isString && '.' in content && content.substringBefore('.') in PRIVATE_DOMAINS

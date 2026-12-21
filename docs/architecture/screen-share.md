@@ -71,12 +71,13 @@ agent ──MCP /api/terrazzo/mcp──▶ Home Assistant (terrazzo) ◀──We
   the status bar, notifications, the keyboard, other apps or system dialogs. The app's own pop-up
   windows (dialogs, menus, sheets) are separate windows and aren't in it either. The prompt and the
   button hide themselves for the capture frame.
-- **Blanked content.** While capturing, anything marked private draws as a plain block:
-  - alarm panels and locks (cards for `alarm_control_panel` or `lock` entities and `alarm-panel`
-    cards), whose keypads and codes are a PIN UI;
-  - password and other obscured text fields.
-  Code marks these with `Modifier.privateInScreenshots()` (`app-ui`, `ScreenShare.kt`); new PIN or
-  secret UI must use it.
+- **Blanked content.** While capturing, anything marked with `Modifier.privateInScreenshots()`
+  (`app-ui`, `ScreenShare.kt`) draws as a plain block. Use it for a secret shown in the clear, such
+  as a revealed token or code. Password fields need nothing more: they draw obscured.
+  Cards are shared as drawn, alarm panels and locks included. Their keypads never show the code
+  typed, the capture happens at the tap rather than while typing, and an agent in the session can
+  already read the entity's state over MCP. Blanking them hid the Security dashboard, the screen
+  an agent most needs to see, and protected nothing.
 - **Secure windows.** On Android, a window with `FLAG_SECURE` isn't captured at all: the app says
   "This screen is protected and can't be shared" and sends nothing.
 - **Size.** Downscaled so the long side is at most 1800 px (this repository's image limit), and
@@ -103,7 +104,7 @@ the session screen can share it.
   `request_screenshot` waits, the person's WebSocket share answers it, and the MCP result carries
   the same PNG as image content; Don't share and Show the agent too.
 - `app-ui` `ScreenShareTest` (desktop): the prompt, Share screen, Don't share, Show the agent only
-  for an outside agent, the size limit, and an alarm panel blanked in the captured image.
+  for an outside agent, the size limit, and an alarm panel shown in the captured image.
 - `app` `ScreenShareRobolectricTest`: the Android capture (downscaled, private content blanked,
   the button left out) and a `FLAG_SECURE` window refused.
 
