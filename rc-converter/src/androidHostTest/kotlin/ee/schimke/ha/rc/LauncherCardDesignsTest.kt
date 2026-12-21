@@ -121,7 +121,9 @@ class LauncherCardDesignsTest {
       )!!
     return CardDesignTemplates.captureWith(context, key) { _, _, modifier ->
         RemoteRow(modifier.width(456.rdp).height(300.rdp).background(Color(0xFF263238).rc)) {
-          RemoteBox(RemoteModifier.weight(1f.rf).fillMaxHeight().padding(24.rdp)) {
+          // Fixed columns, as a person's design is drawn: nothing gives way when the card is
+          // narrower than 456 dp, so a layout at the dashboard's width would cut off the buttons.
+          RemoteBox(RemoteModifier.width(316.rdp).fillMaxHeight().padding(24.rdp)) {
             RemoteColumn {
               RemoteText(
                 LiveValues.named("cover.s0", "name", "Garage"),
@@ -213,8 +215,9 @@ class LauncherCardDesignsTest {
       val texts = document.operations.filterIsInstance<RcTextData>().map { it.text }
       // The first frame is the live state, baked in: no template placeholder.
       assertTrue("Open" in texts, "${cells}x$rows: state text, got $texts")
-      // The design fits the cell whole: never wider than the cell.
-      assertTrue(baked.scale <= w / 387f + 1e-3f, "${cells}x$rows: scale ${baked.scale}")
+      // The design fits the cell whole, at its own 456 dp width (wider than the 387 dp the
+      // dashboard lays a card out at) and its 300 dp height.
+      assertEquals(minOf(w / 456f, h / 300f, 1f), baked.scale, 2e-3f, "${cells}x$rows: scale")
       // Nothing Android 16's launcher can't play: its operations, and no forever-repainting
       // draw-content (what the app's own launcher captures also carry is tolerated).
       assertEquals(
@@ -233,6 +236,20 @@ class LauncherCardDesignsTest {
         "${cells}x$rows: launcher operations",
       )
       val bitmap = play(baked.bytes, w, h)
+      // The right-hand column's buttons are drawn: a column of pixels just inside the design's
+      // right edge crosses them.
+      val px = DENSITY_DPI / 160f * baked.scale
+      val x = ((456 - 24) * px).toInt()
+      assertTrue(x < bitmap.width, "${cells}x$rows: design right edge $x beyond ${bitmap.width}")
+      assertTrue(
+        (0 until bitmap.height).any { y ->
+          val c = bitmap.getPixel(x, y)
+          android.graphics.Color.red(c) > 200 &&
+            android.graphics.Color.green(c) > 200 &&
+            android.graphics.Color.blue(c) > 200
+        },
+        "${cells}x$rows: the Open/Close buttons are drawn at x=$x",
+      )
       bitmap.compress(
         Bitmap.CompressFormat.PNG,
         100,
@@ -275,7 +292,7 @@ class LauncherCardDesignsTest {
 
   @Test
   fun aWideDesignScalesToFitRatherThanCrop() {
-    // A 456 × 300 dp design laid out 387 dp wide (a phone's dashboard card), in a 144 × 168 cell.
+    // A 456 × 300 dp design (wider than a phone's 387 dp dashboard card), in a 144 × 168 cell.
     assertEquals(144f / 456f, LauncherCardDesigns.fitScale(144, 168, 456f, 300f), 1e-4f)
     // Height-bound: a 4×1 cell.
     assertEquals(84f / 300f, LauncherCardDesigns.fitScale(288, 84, 456f, 300f), 1e-4f)

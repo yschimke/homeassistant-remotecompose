@@ -60,10 +60,10 @@ import kotlinx.coroutines.runBlocking
  *    to nothing is dropped; one whose payload isn't a constant can't be resolved here, and the
  *    design is refused.
  * 4. **Size**: the design is laid out at [render]'s `layoutWidthDp` (the width the dashboard draws
- *    the card at, or the cell's own when that is wider), measured, and scaled to fit the cell whole
- *    — a 456 dp design in a two-cell widget is drawn small rather than cropped or reflowed into a
- *    width it wasn't drawn for. The scale is folded into the display density, which every dp and sp
- *    of a host-density design reads.
+ *    the card at), or the design's own width or the cell's when either is wider, measured, and
+ *    scaled to fit the cell whole — a 456 dp design in a two-cell widget is drawn small rather than
+ *    cropped or reflowed into a width it wasn't drawn for. The scale is folded into the display
+ *    density, which every dp and sp of a host-density design reads.
  * 5. **Profile**: the widget's header (canvas, density, wire version), and the document adapted to
  *    the launcher's operations ([adaptTo]); a design that can't be made playable there is refused.
  *
@@ -106,6 +106,9 @@ object LauncherCardDesigns {
     measureHeightPx: (bytes: ByteArray, widthPx: Int) -> Int? = { bytes, widthPx ->
       measureDocumentHeightPx(context, bytes, widthPx)
     },
+    measureWidthPx: (bytes: ByteArray) -> Int? = { bytes ->
+      measureDocumentWidthPx(context, bytes)
+    },
   ): Outcome {
     val baked =
       LauncherDesigns.bakeValues(template, playback, snapshot, fetchImage)
@@ -126,18 +129,26 @@ object LauncherCardDesigns {
       }
 
     // Lay the design out where the dashboard would, then scale it into the cell, whole.
+    // A design drawn at a fixed width wider than the dashboard's card (a 456 dp card on a 387 dp
+    // phone) is laid out at its own width, so nothing on its far side is squeezed or cut off.
     val density = densityDpi / 160f
-    val layoutWidth = maxOf(widthDp, layoutWidthDp).toFloat()
-    val naturalHeight = runCatching {
-      val atOne =
-        RcDocumentCodec.encode(
-          tapped.hardcodeDensity(density, fontScale).dpSizesAsPixels(density).optimize(),
-        )
-      measureHeightPx(atOne, (layoutWidth * density).toInt())
+    val atOne = runCatching {
+      RcDocumentCodec.encode(
+        tapped.hardcodeDensity(density, fontScale).dpSizesAsPixels(density).optimize(),
+      )
     }
       .getOrNull()
-      ?.takeIf { it > 0 }
-      ?.let { it / density }
+    val designWidth =
+      atOne
+        ?.let { runCatching { measureWidthPx(it) }.getOrNull() }
+        ?.takeIf { it > 0 }
+        ?.let { it / density }
+    val layoutWidth = maxOf(widthDp.toFloat(), layoutWidthDp.toFloat(), designWidth ?: 0f)
+    val naturalHeight =
+      atOne
+        ?.let { runCatching { measureHeightPx(it, (layoutWidth * density).toInt()) }.getOrNull() }
+        ?.takeIf { it > 0 }
+        ?.let { it / density }
     val scale = fitScale(widthDp, heightDp, layoutWidth, naturalHeight)
 
     val header =

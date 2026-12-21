@@ -124,7 +124,7 @@ class WidgetNamedDesignsTest {
   private val design: ByteArray by lazy {
     CardDesignTemplates.captureWith(context, key) { _, _, modifier ->
         RemoteRow(modifier.width(456.rdp).height(300.rdp).background(Color(0xFF263238).rc)) {
-          RemoteBox(RemoteModifier.weight(1f.rf).fillMaxHeight().padding(24.rdp)) {
+          RemoteBox(RemoteModifier.width(316.rdp).fillMaxHeight().padding(24.rdp)) {
             RemoteColumn {
               RemoteText(
                 LiveValues.named("cover.s0", "name", "Garage"),

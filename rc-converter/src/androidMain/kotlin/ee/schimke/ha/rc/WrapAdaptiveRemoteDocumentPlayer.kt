@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.remote.core.CoreDocument
 import androidx.compose.remote.core.RemoteComposeBuffer
+import androidx.compose.remote.core.operations.layout.Component
 import androidx.compose.remote.player.core.RemoteDocument
 import androidx.compose.remote.player.core.platform.BitmapLoader
 import androidx.compose.remote.player.view.RemoteComposePlayer
@@ -296,5 +297,32 @@ fun measureDocumentHeightPx(
     }
   primeAndMeasure(view, widthPx, Constraints.Infinity)
   view.measuredHeight.takeIf { it in 1 until MAX_WARMUP_DIMENSION_PX }
+}
+  .getOrNull()
+
+/**
+ * The width [bytes]'s content draws at when it may be as wide as it likes, in pixels: the furthest
+ * right edge of anything in it that doesn't just fill the width it's given (a design drawn 456 dp
+ * wide reports 456 dp), or null when everything fills (or it can't be measured).
+ */
+fun measureDocumentWidthPx(context: android.content.Context, bytes: ByteArray): Int? = runCatching {
+  val probe = MAX_WARMUP_DIMENSION_PX - 1
+  val view =
+    RemoteComposePlayer(context).apply {
+      installHaFonts()
+      setDocument(RemoteDocument(decode(bytes)))
+    }
+  primeAndMeasure(view, probe, Constraints.Infinity)
+  view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+  val root = view.document.document.rootLayoutComponent ?: return@runCatching null
+  var right = 0f
+  fun visit(component: Component, left: Float) {
+    val x = left + component.x
+    // A component as wide as the probe fills its width; its children still say what is fixed.
+    if (component.width < probe - 1) right = maxOf(right, x + component.width)
+    component.mList.forEach { if (it is Component) visit(it, x) }
+  }
+  visit(root, 0f)
+  right.toInt().takeIf { it in 1 until probe }
 }
   .getOrNull()
