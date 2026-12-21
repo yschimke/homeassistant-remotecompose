@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.remote.core.CoreDocument
 import androidx.compose.remote.core.RemoteComposeBuffer
 import androidx.compose.remote.core.operations.layout.Component
+import androidx.compose.remote.core.operations.layout.LayoutComponent
+import androidx.compose.remote.core.operations.layout.modifiers.OffsetModifierOperation
 import androidx.compose.remote.player.core.RemoteDocument
 import androidx.compose.remote.player.core.platform.BitmapLoader
 import androidx.compose.remote.player.view.RemoteComposePlayer
@@ -301,28 +303,100 @@ fun measureDocumentHeightPx(
   .getOrNull()
 
 /**
- * The width [bytes]'s content draws at when it may be as wide as it likes, in pixels: the furthest
- * right edge of anything in it that doesn't just fill the width it's given (a design drawn 456 dp
- * wide reports 456 dp), or null when everything fills (or it can't be measured).
+ * The narrowest [bytes] can be laid out without squeezing a part drawn at a fixed width, in pixels.
+ *
+ * It is laid out at two widths far wider than any card ([NARROW_PROBE_PX], [WIDE_PROBE_PX]) and
+ * compared. For every container, the parts inside it drawn at a fixed width form a group, from the
+ * leftmost one's left edge to the rightmost one's right edge, measured from the container's own
+ * left edge. Where that span is the same at both widths the group is rigid (columns side by side,
+ * the gaps between them, a part placed by an offset), however the container aligns it, and it needs
+ * that span; where the room before or after it is the same too (a padding, an offset), it needs
+ * that as well. Every fixed part needs at least its own width. What fills, wraps (text) or is
+ * pushed apart by a part that fills changes between the two widths and needs nothing. Null when it
+ * can't be measured.
  */
-fun measureDocumentWidthPx(context: android.content.Context, bytes: ByteArray): Int? = runCatching {
-  val probe = MAX_WARMUP_DIMENSION_PX - 1
+fun measureDocumentMinWidthPx(context: android.content.Context, bytes: ByteArray): Int? =
+  runCatching {
+    val narrow = laidOutParts(context, bytes, NARROW_PROBE_PX)
+    val wide = laidOutParts(context, bytes, WIDE_PROBE_PX)
+    if (narrow == null || wide == null || narrow.size != wide.size) return@runCatching null
+    minWidthOf(narrow, wide)?.toInt()?.takeIf { it in 1 until NARROW_PROBE_PX }
+  }
+  .getOrNull()
+
+/** Probe widths for [measureDocumentMinWidthPx]: far wider than a card is ever drawn. */
+private const val NARROW_PROBE_PX = 8192
+private const val WIDE_PROBE_PX = 12288
+
+/**
+ * One component as laid out: its left edge and width in document pixels, whether its width is
+ * fixed, and [end], the index after its last descendant (its subtree is `index until end`).
+ */
+internal class LaidOutPart(val fixed: Boolean, val left: Float, val width: Float, var end: Int) {
+  val right: Float
+    get() = left + width
+}
+
+/** [measureDocumentMinWidthPx] over the same tree laid out at two widths, depth first. */
+internal fun minWidthOf(narrow: List<LaidOutPart>, wide: List<LaidOutPart>): Float? {
+  fun same(a: Float, b: Float) = kotlin.math.abs(a - b) < 0.5f
+  var need = 0f
+  for (c in narrow.indices) {
+    val a = narrow[c]
+    val b = wide[c]
+    if (a.fixed) need = maxOf(need, a.width)
+    val group = (c + 1 until a.end).filter { narrow[it].fixed }
+    if (group.isEmpty()) continue
+    // The group's span, and the room before and after it, from this container's edges.
+    fun bounds(parts: List<LaidOutPart>, container: LaidOutPart): Triple<Float, Float, Float> {
+      val start = group.minOf { parts[it].left } - container.left
+      val stop = group.maxOf { parts[it].right } - container.left
+      return Triple(start, stop - start, container.width - stop)
+    }
+    val (beforeA, spanA, afterA) = bounds(narrow, a)
+    val (beforeB, spanB, afterB) = bounds(wide, b)
+    if (!same(spanA, spanB)) continue
+    var groupNeed = spanA
+    if (same(beforeA, beforeB)) groupNeed += beforeA
+    if (same(afterA, afterB)) groupNeed += afterA
+    need = maxOf(need, groupNeed)
+  }
+  return need.takeIf { it > 0f }
+}
+
+/** Every component of [bytes] laid out at most [widthPx] wide, depth first, where it lands. */
+private fun laidOutParts(
+  context: android.content.Context,
+  bytes: ByteArray,
+  widthPx: Int,
+): List<LaidOutPart>? {
   val view =
     RemoteComposePlayer(context).apply {
       installHaFonts()
       setDocument(RemoteDocument(decode(bytes)))
     }
-  primeAndMeasure(view, probe, Constraints.Infinity)
-  view.layout(0, 0, view.measuredWidth, view.measuredHeight)
-  val root = view.document.document.rootLayoutComponent ?: return@runCatching null
-  var right = 0f
-  fun visit(component: Component, left: Float) {
-    val x = left + component.x
-    // A component as wide as the probe fills its width; its children still say what is fixed.
-    if (component.width < probe - 1) right = maxOf(right, x + component.width)
-    component.mList.forEach { if (it is Component) visit(it, x) }
+  primeAndMeasure(view, widthPx, Constraints.Infinity)
+  view.layout(0, 0, minOf(view.measuredWidth, widthPx), view.measuredHeight)
+  val root = view.document.document.rootLayoutComponent ?: return null
+  val parts = mutableListOf<LaidOutPart>()
+  fun visit(component: Component, parentLeft: Float) {
+    // Where it is drawn: where it was laid out (translateX), moved by any offset it carries,
+    // which the player applies as it paints; its children move with it.
+    val offset =
+      (component as? LayoutComponent)
+        ?.componentModifiers
+        ?.modifiersList
+        ?.filterIsInstance<OffsetModifierOperation>()
+        ?.sumOf { it.x.toDouble() }
+        ?.toFloat()
+        ?.takeIf { it.isFinite() } ?: 0f
+    val left = parentLeft + component.translateX + offset
+    val fixed = (component as? LayoutComponent)?.widthModifier?.isExact == true
+    val part = LaidOutPart(fixed, left, component.width, end = 0)
+    parts += part
+    component.mList.forEach { if (it is Component) visit(it, left) }
+    part.end = parts.size
   }
   visit(root, 0f)
-  right.toInt().takeIf { it in 1 until probe }
+  return parts
 }
-  .getOrNull()

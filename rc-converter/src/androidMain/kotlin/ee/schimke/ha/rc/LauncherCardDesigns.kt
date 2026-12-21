@@ -60,10 +60,11 @@ import kotlinx.coroutines.runBlocking
  *    to nothing is dropped; one whose payload isn't a constant can't be resolved here, and the
  *    design is refused.
  * 4. **Size**: the design is laid out at [render]'s `layoutWidthDp` (the width the dashboard draws
- *    the card at), or the design's own width or the cell's when either is wider, measured, and
- *    scaled to fit the cell whole — a 456 dp design in a two-cell widget is drawn small rather than
- *    cropped or reflowed into a width it wasn't drawn for. The scale is folded into the display
- *    density, which every dp and sp of a host-density design reads.
+ *    the card at, or the cell's when that is wider), widened to what its fixed-width parts need
+ *    side by side, measured, and scaled to fit the cell whole — a 456 dp design in a two-cell
+ *    widget is drawn small rather than cropped or reflowed into a width it wasn't drawn for. The
+ *    scale is folded into the display density, which every dp and sp of a host-density design
+ *    reads.
  * 5. **Profile**: the widget's header (canvas, density, wire version), and the document adapted to
  *    the launcher's operations ([adaptTo]); a design that can't be made playable there is refused.
  *
@@ -106,8 +107,8 @@ object LauncherCardDesigns {
     measureHeightPx: (bytes: ByteArray, widthPx: Int) -> Int? = { bytes, widthPx ->
       measureDocumentHeightPx(context, bytes, widthPx)
     },
-    measureWidthPx: (bytes: ByteArray) -> Int? = { bytes ->
-      measureDocumentWidthPx(context, bytes)
+    measureMinWidthPx: (bytes: ByteArray) -> Int? = { bytes ->
+      measureDocumentMinWidthPx(context, bytes)
     },
   ): Outcome {
     val baked =
@@ -122,6 +123,12 @@ object LauncherCardDesigns {
           "design can't",
       )
     }
+    if (document.isPixelDesign()) {
+      return Outcome.Refused(
+        "it is drawn at fixed pixel sizes (an exported design), which a launcher widget can't scale " +
+          "into its cell yet",
+      )
+    }
     val (tapped, actions) =
       when (val taps = launcherTaps(document, playback, snapshot)) {
         is Taps.Rewritten -> taps.document to taps.actions
@@ -129,8 +136,9 @@ object LauncherCardDesigns {
       }
 
     // Lay the design out where the dashboard would, then scale it into the cell, whole.
-    // A design drawn at a fixed width wider than the dashboard's card (a 456 dp card on a 387 dp
-    // phone) is laid out at its own width, so nothing on its far side is squeezed or cut off.
+    // A design whose fixed-width parts need more than the dashboard's card (316 dp and 140 dp
+    // columns on a 387 dp phone) is laid out as wide as they need, so none is squeezed. What fills,
+    // wraps or is end-aligned needs nothing more and leaves the dashboard's width alone.
     val density = densityDpi / 160f
     val atOne = runCatching {
       RcDocumentCodec.encode(
@@ -138,12 +146,13 @@ object LauncherCardDesigns {
       )
     }
       .getOrNull()
-    val designWidth =
+    val dashboardWidth = maxOf(widthDp, layoutWidthDp).toFloat()
+    val minWidth =
       atOne
-        ?.let { runCatching { measureWidthPx(it) }.getOrNull() }
+        ?.let { runCatching { measureMinWidthPx(it) }.getOrNull() }
         ?.takeIf { it > 0 }
         ?.let { it / density }
-    val layoutWidth = maxOf(widthDp.toFloat(), layoutWidthDp.toFloat(), designWidth ?: 0f)
+    val layoutWidth = maxOf(dashboardWidth, minWidth ?: 0f)
     val naturalHeight =
       atOne
         ?.let { runCatching { measureHeightPx(it, (layoutWidth * density).toInt()) }.getOrNull() }
@@ -183,6 +192,12 @@ object LauncherCardDesigns {
       .getOrElse {
         return Outcome.Refused("it couldn't be written for the launcher: ${it.message}")
       }
+    if (!fitsAWidgetUpdate(bytes)) {
+      return Outcome.Refused(
+        "it is ${bytes.size / 1024} KB, more than the ${MAX_DOCUMENT_BYTES / 1024} KB a launcher " +
+          "widget's update can carry",
+      )
+    }
     return Outcome.Baked(bytes, actions, scale)
   }
 
@@ -203,6 +218,33 @@ object LauncherCardDesigns {
 
   /** Below this a design is unreadable; it is drawn at this and clipped rather than vanish. */
   private const val MIN_SCALE = 0.2f
+
+  /**
+   * The most a design's launcher document may weigh. `RemoteViews` cross Binder, whose transaction
+   * buffer is about 1 MB shared by everything in flight; the provider keeps a card's pictures under
+   * 512 KB for the same reason.
+   */
+  internal const val MAX_DOCUMENT_BYTES = 512 * 1024
+
+  /** Whether a launcher document of [bytes] is small enough to send in a widget update. */
+  internal fun fitsAWidgetUpdate(bytes: ByteArray): Boolean = bytes.size <= MAX_DOCUMENT_BYTES
+
+  /**
+   * Whether this design is drawn at fixed pixel sizes (an export at the builder's own density)
+   * rather than in dp the display scales: it sizes things in pixels and nothing in dp. Folding a
+   * scale into the density moves none of its sizes, offsets or drawings, so it would be drawn at
+   * the builder's size and cropped, its far side (a garage door's buttons) lost.
+   */
+  internal fun RcDocument.isPixelDesign(): Boolean {
+    val sizes = operations.mapNotNull {
+      when (it) {
+        is RcWidthModifier -> it.type
+        is RcHeightModifier -> it.type
+        else -> null
+      }
+    }
+    return EXACT in sizes && EXACT_DP !in sizes
+  }
 
   /** The header a launcher capture writes for this cell: its canvas, density and wire version. */
   private fun widgetHeader(

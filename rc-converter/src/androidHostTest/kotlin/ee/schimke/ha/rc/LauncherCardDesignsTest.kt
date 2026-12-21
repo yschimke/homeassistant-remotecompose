@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.remote.player.core.RemoteDocument
 import androidx.compose.remote.player.view.RemoteComposePlayer
 import androidx.compose.ui.graphics.Color
+import ee.schimke.composeai.rccreation.compose.layout.RemoteArrangement
 import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
 import ee.schimke.composeai.rccreation.compose.layout.RemoteColumn
 import ee.schimke.composeai.rccreation.compose.layout.RemoteRow
@@ -20,11 +21,13 @@ import ee.schimke.composeai.rccreation.compose.modifier.background
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxHeight
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
 import ee.schimke.composeai.rccreation.compose.modifier.height
+import ee.schimke.composeai.rccreation.compose.modifier.offset
 import ee.schimke.composeai.rccreation.compose.modifier.padding
 import ee.schimke.composeai.rccreation.compose.modifier.width
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
+import ee.schimke.composeai.rccreation.compose.state.rs
 import ee.schimke.composeai.rccreation.compose.state.rsp
 import ee.schimke.composeai.rcplayer.edit.RcProfileViolation
 import ee.schimke.composeai.rcplayer.edit.validateFor
@@ -288,6 +291,235 @@ class LauncherCardDesignsTest {
     val refused =
       assertIs<LauncherCardDesigns.Outcome.Refused>(render(garageDesign(slider = true), 144, 168))
     assertTrue("drag control" in refused.reason, refused.reason)
+  }
+
+  @Test
+  fun aDesignThatFillsKeepsTheDashboardWidth() {
+    // A padded full-width card with a long label and an end-aligned icon: nothing in it is drawn
+    // to a fixed width wider than the dashboard's card, so it is laid out 387 dp wide as there.
+    val key =
+      CardDesignTemplates.selectedDesignKeyFor(
+        remoteComposeInnerCard(card)!!,
+        snapshot("closed"),
+        ThemeStyle.entries.first(),
+        false,
+      )!!
+    val fluid =
+      CardDesignTemplates.captureWith(context, key) { _, _, modifier ->
+          RemoteColumn(modifier.fillMaxWidth().padding(16.rdp)) {
+            RemoteRow(RemoteModifier.fillMaxWidth()) {
+              RemoteBox(RemoteModifier.weight(1f.rf)) {
+                RemoteText(
+                  LiveValues.named("cover.s0", "name", "Garage"),
+                  color = Color.White.rc,
+                  fontSize = 28.rsp,
+                )
+              }
+              RemoteBox(RemoteModifier.width(24.rdp).height(24.rdp).background(Color.White.rc)) {}
+            }
+            RemoteText(
+              "The door to the garage at the side of the house, by the bins".rs,
+              color = Color.White.rc,
+              fontSize = 16.rsp,
+            )
+          }
+        }
+        .bytes
+    val baked = baked(render(fluid, 144, 168))
+    assertEquals(144f / 387f, baked.scale, 2e-3f)
+  }
+
+  @Test
+  fun aRowsGapsCountTowardsItsWidth() {
+    // 200 dp and 180 dp columns 32 dp apart need 412 dp: wider than the dashboard's 387 dp card.
+    val key =
+      CardDesignTemplates.selectedDesignKeyFor(
+        remoteComposeInnerCard(card)!!,
+        snapshot("closed"),
+        ThemeStyle.entries.first(),
+        false,
+      )!!
+    val spaced =
+      CardDesignTemplates.captureWith(context, key) { _, _, modifier ->
+          RemoteRow(
+            modifier.height(300.rdp).background(Color(0xFF263238).rc),
+            horizontalArrangement = RemoteArrangement.spacedBy(32.rdp),
+          ) {
+            RemoteBox(RemoteModifier.width(200.rdp).fillMaxHeight().background(Color.White.rc)) {}
+            RemoteBox(RemoteModifier.width(180.rdp).fillMaxHeight().background(Color.White.rc)) {}
+          }
+        }
+        .bytes
+    val baked = baked(render(spaced, 144, 168))
+    assertEquals(144f / 412f, baked.scale, 2e-3f)
+  }
+
+  /**
+   * The person's published garage design, as the design server compiles it: a 456 × 300 dp stage
+   * holding a 360 dp picture, and the Open / Close column placed beside it by an offset (360 dp
+   * right, 96 dp wide), not by a row.
+   */
+  private fun offsetGarageDesign(stageFills: Boolean): ByteArray {
+    val key =
+      CardDesignTemplates.selectedDesignKeyFor(
+        remoteComposeInnerCard(card)!!,
+        snapshot("closed"),
+        ThemeStyle.entries.first(),
+        false,
+      )!!
+    return CardDesignTemplates.captureWith(context, key) { _, _, modifier ->
+        RemoteBox(modifier.fillMaxWidth()) {
+          // The stage either says it is 456 dp wide or fills the card and is only as wide as the
+          // offset column reaches.
+          val stage =
+            if (stageFills) RemoteModifier.fillMaxWidth() else RemoteModifier.width(456.rdp)
+          RemoteBox(stage.height(300.rdp)) {
+            RemoteBox(
+              RemoteModifier.width(360.rdp).height(300.rdp).background(Color(0xFF8D4B3A).rc),
+            ) {}
+            RemoteColumn(
+              RemoteModifier.offset(360.rdp, 0.rdp)
+                .width(96.rdp)
+                .height(300.rdp)
+                .background(Color(0xFF3B3346).rc)
+                .padding(8.rdp),
+              verticalArrangement = RemoteArrangement.SpaceEvenly,
+            ) {
+              for ((label, action) in listOf("Open" to "open_cover", "Close" to "close_cover")) {
+                RemoteHaButton(
+                  HaButtonData(
+                    entityId = "cover.s0",
+                    name = label,
+                    icon = Icons.Filled.KeyboardArrowUp,
+                    accent = HaToggleAccent(Color(0xFFFFA000).rc, Color(0xFF9E9E9E).rc),
+                    entityAction = action,
+                  ),
+                  RemoteModifier.width(80.rdp).height(120.rdp),
+                )
+              }
+            }
+          }
+        }
+      }
+      .bytes
+  }
+
+  @Test
+  fun anOffsetColumnCountsTowardsItsWidth() {
+    val dir = File("build/launcher-card-designs").also { it.mkdirs() }
+    for (stageFills in listOf(false, true)) {
+      val template = offsetGarageDesign(stageFills)
+      for ((cells, rows) in listOf(2 to 1, 2 to 2, 4 to 2, 4 to 3)) {
+        val w = cells * 72
+        val h = rows * 84
+        val baked = baked(render(template, w, h))
+        assertEquals(
+          minOf(w / 456f, h / 300f, 1f),
+          baked.scale,
+          2e-3f,
+          "${cells}x$rows (stage fills: $stageFills): scale",
+        )
+        val bitmap = play(baked.bytes, w, h)
+        bitmap.compress(
+          Bitmap.CompressFormat.PNG,
+          100,
+          File(dir, "garage-offset${if (stageFills) "-fill" else ""}-${cells}x$rows.png")
+            .outputStream(),
+        )
+        // Both buttons are drawn whole: their right edge (the column's 8 dp padding inside 456 dp)
+        // is inside the cell, and a line just inside their left edge, clear of icon and label,
+        // crosses two separate runs of their light surface.
+        val px = DENSITY_DPI / 160f * baked.scale
+        assertTrue(
+          (448 * px).toInt() <= bitmap.width,
+          "${cells}x$rows: buttons end at ${448 * px} beyond ${bitmap.width}",
+        )
+        val x = ((368 + 6) * px).toInt()
+        var runs = 0
+        var inRun = false
+        // Only over the card, centred in the cell: the cell's own background around it is light
+        // too.
+        val top = ((bitmap.height - 300 * px) / 2).toInt().coerceAtLeast(0) + 2
+        val bottom = ((bitmap.height + 300 * px) / 2).toInt().coerceAtMost(bitmap.height) - 2
+        for (y in top until bottom) {
+          val c = bitmap.getPixel(x, y)
+          val light =
+            android.graphics.Color.red(c) > 200 &&
+              android.graphics.Color.green(c) > 200 &&
+              android.graphics.Color.blue(c) > 200
+          if (light && !inRun) runs++
+          inRun = light
+        }
+        assertEquals(2, runs, "${cells}x$rows: the Open and Close buttons at x=$x")
+      }
+    }
+  }
+
+  private fun designOf(content: @androidx.compose.runtime.Composable (RemoteModifier) -> Unit) =
+    CardDesignTemplates.captureWith(
+        context,
+        CardDesignTemplates.selectedDesignKeyFor(
+          remoteComposeInnerCard(card)!!,
+          snapshot("closed"),
+          ThemeStyle.entries.first(),
+          false,
+        )!!,
+      ) { _, _, modifier ->
+        content(modifier)
+      }
+      .bytes
+
+  @Test
+  fun aCentredOrEndAlignedGroupCountsWhole() {
+    // Columns of 316 dp and 140 dp centred (or pushed to the end) in a full-width row: every edge
+    // moves with the width, but together they still need 456 dp.
+    for (arrangement in listOf(RemoteArrangement.Center, RemoteArrangement.End)) {
+      val design = designOf { modifier ->
+        RemoteRow(
+          modifier.fillMaxWidth().height(300.rdp).background(Color(0xFF263238).rc),
+          horizontalArrangement = arrangement,
+        ) {
+          RemoteBox(RemoteModifier.width(316.rdp).fillMaxHeight().background(Color.White.rc)) {}
+          RemoteBox(RemoteModifier.width(140.rdp).fillMaxHeight().background(Color.Gray.rc)) {}
+        }
+      }
+      assertEquals(144f / 456f, baked(render(design, 144, 168)).scale, 2e-3f, "$arrangement")
+    }
+  }
+
+  @Test
+  fun aDesignWiderThanTheSmallerProbeIsStillMeasured() {
+    // 700 dp of fixed columns is 2,100 px at this density: well past a phone's card, and past
+    // where an earlier probe saturated.
+    val design = designOf { modifier ->
+      RemoteRow(modifier.height(300.rdp).background(Color(0xFF263238).rc)) {
+        RemoteBox(RemoteModifier.width(560.rdp).fillMaxHeight().background(Color.White.rc)) {}
+        RemoteBox(RemoteModifier.width(140.rdp).fillMaxHeight().background(Color.Gray.rc)) {}
+      }
+    }
+    assertEquals(288f / 700f, baked(render(design, 288, 252)).scale, 2e-3f)
+  }
+
+  @Test
+  fun aDesignDrawnAtFixedPixelSizesIsRefused() {
+    // The UI Builder's export: every size in pixels at the builder's density 2.
+    val pixels =
+      with(LauncherCardDesigns) {
+        RcDocumentCodec.decode(garageDesign(), RcWireLimits()).dpSizesAsPixels(2f)
+      }
+    val refused =
+      assertIs<LauncherCardDesigns.Outcome.Refused>(
+        render(RcDocumentCodec.encode(pixels), 144, 168),
+      )
+    assertTrue("fixed pixel sizes" in refused.reason, refused.reason)
+  }
+
+  @Test
+  fun aDocumentTooLargeForAWidgetUpdateIsNotSent() {
+    // The garage design's published export embeds a full-size photo: about 1 MB, which a widget
+    // update (RemoteViews across Binder) can't carry.
+    assertTrue(LauncherCardDesigns.fitsAWidgetUpdate(baked(render(garageDesign(), 144, 168)).bytes))
+    assertTrue(!LauncherCardDesigns.fitsAWidgetUpdate(ByteArray(1_017_227)))
   }
 
   @Test
