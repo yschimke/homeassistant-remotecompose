@@ -214,6 +214,14 @@ object CardDesignSync {
     return job.await()
   }
 
+  private val _refusals = MutableStateFlow<Map<String, String>>(emptyMap())
+
+  /**
+   * Active live-publish refusals reported by the design server in the signed-in manifest, keyed by
+   * `designId` (`user:<id>`) to the server's reason.
+   */
+  val refusals: StateFlow<Map<String, String>> = _refusals.asStateFlow()
+
   internal suspend fun refresh(
     appContext: Context,
     choice: CardDesignChoice,
@@ -228,15 +236,16 @@ object CardDesignSync {
         CardFonts.refresh(appContext, choice)
         designs to account
       }
-    DesignDiagnostics.sync(
-      choice,
-      designs,
-      FileDesignStore(storeDir(appContext, choice.serverUrl))
-        .readManifest()
-        ?.manifest
-        ?.designs
-        ?.size,
-    )
+    val manifest = FileDesignStore(storeDir(appContext, choice.serverUrl)).readManifest()?.manifest
+    val nextRefusals = manifest?.refusals.orEmpty()
+    val previousRefusals = _refusals.value
+    _refusals.value = nextRefusals
+    for ((designId, reason) in nextRefusals) {
+      if (previousRefusals[designId] != reason) {
+        NamedDesigns.logSink(designId, "live update refused ($reason)")
+      }
+    }
+    DesignDiagnostics.sync(choice, designs, manifest?.designs?.size)
     if (designs == RefreshResult.Updated) CardDesignGeneration.manifestStored()
     val combined = combineRefreshResults(designs, account)
     if (combined == RefreshResult.Updated || combined == RefreshResult.Filled) {
