@@ -384,10 +384,18 @@ class UiBuilderDesignCompiler(
       while (seen.add(rootId)) {
         val node = nodes[rootId] ?: return@run null
         if (node.string("componentId") !in wrappers) break
+        if (
+          modifiersOf(node).any {
+            it.string("type") !in setOf("fillMaxSize", "fillMaxWidth", "fillMaxHeight")
+          }
+        ) {
+          return@run null
+        }
         rootId = children(rootId).singleOrNull() ?: return@run null
       }
       val root = nodes[rootId] ?: return@run null
       if (root.string("componentId") != BOX) return@run null
+      if (modifiersOf(root).any { it.string("type") != "size" }) return@run null
       val (stageWidth, stageHeight) = literalSize(root) ?: return@run null
       val buttons = mutableListOf<String>()
       val scene = mutableListOf<String>()
@@ -689,8 +697,18 @@ class UiBuilderDesignCompiler(
         val layer = group.layer
         // A layered part turns about its pivot, in the cell's dp; a plain group has none.
         val origin = layer?.let { layerOrigin(it.id) }
-        val pivotX = layer?.let { left + cover * (origin!!.first * it.w + it.x) }
-        val pivotY = layer?.let { top + cover * (origin!!.second * it.h + it.y) }
+        val pivotX = layer?.let {
+          val ox = origin!!.first
+          val local =
+            ox.constantValueOrNull?.let { c -> (c * it.w + it.x).rf } ?: (ox * it.w + it.x)
+          left + cover * local
+        }
+        val pivotY = layer?.let {
+          val oy = origin!!.second
+          val local =
+            oy.constantValueOrNull?.let { c -> (c * it.h + it.y).rf } ?: (oy * it.h + it.y)
+          top + cover * local
+        }
         // A canvas draws only within the cell, but a part cropped by it (a door reaching below
         // the cell) may turn into view: drawn [shrink] times its size about its pivot, so the
         // whole of it is on the canvas, and enlarged back by its layer, which scales before it
@@ -783,15 +801,15 @@ class UiBuilderDesignCompiler(
     }
 
     /** A layered part's transform origin, fractions of it: the design's, else its middle. */
-    private fun layerOrigin(id: String): Pair<Float, Float> {
-      var x = 0.5f
-      var y = 0.5f
+    private fun layerOrigin(id: String): Pair<RemoteFloat, RemoteFloat> {
+      var x = 0.5f.rf
+      var y = 0.5f.rf
       modifiersOf(nodes.getValue(id))
         .filter { it.string("type") == "remoteCall" }
         .forEach { call ->
           val args = call["args"]?.jsonObject.orEmpty()
-          number(args["transformOriginX"])?.constantValueOrNull?.let { x = it }
-          number(args["transformOriginY"])?.constantValueOrNull?.let { y = it }
+          number(args["transformOriginX"])?.let { x = it }
+          number(args["transformOriginY"])?.let { y = it }
         }
       return x to y
     }

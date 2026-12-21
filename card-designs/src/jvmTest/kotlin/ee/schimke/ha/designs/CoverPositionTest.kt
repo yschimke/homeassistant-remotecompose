@@ -236,6 +236,37 @@ class CoverPositionTest {
     assertNear(at(86f), redPixels(play(byState, values(null, isOn = true))), "open")
   }
 
+  @Test
+  fun aKeyWhoseRecipeDoesNotPushPositionFallsBackToIsOn() {
+    val noPositionKey =
+      DesignKey(
+        cardType = "button",
+        surface = DesignSurface.MobileApp,
+        rcApiLevel = CardDesignTemplates.MOBILE_APP_API_LEVEL,
+        shape = "domain=cover",
+        theme = "baked:Material3:light",
+      )
+    val compiled =
+      compiler.compile(
+        door(
+          """{"type": "expr", "op": "select", "args": [
+               {"type": "state", "variable": "cover.s0.is_on"},
+               {"type": "float", "value": 86}, {"type": "float", "value": 0}]}""",
+        ),
+        assets,
+        noPositionKey,
+      )
+    val names =
+      RcDocumentCodec.decode(compiled, RcWireLimits())
+        .operations
+        .filterIsInstance<RcNamedVariable>()
+        .map { it.name }
+    assertTrue("USER:$POSITION" !in names, "should not declare position: $names")
+    assertTrue("USER:cover.s0.is_on" in names, "should bind is_on: $names")
+    assertNear(at(0f), redPixels(play(compiled, values(51f, isOn = false))), "closed")
+    assertNear(at(86f), redPixels(play(compiled, values(51f, isOn = true))), "open")
+  }
+
   private companion object {
     const val FRAME_NANOS = 16_000_000L
     const val POSITION = "cover.s0.${HaLiveBindings.CURRENT_POSITION}"

@@ -34,9 +34,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.jetbrains.skia.Bitmap
@@ -314,6 +316,188 @@ class PhotoWithControlsTest {
     for ((x, y) in listOf(20f to 6f, 120f to 120f)) {
       assertTrue(luma(night, x, y) < luma(day, x, y) - 30, "($x, $y) darker at night")
     }
+  }
+
+  @Test
+  fun aStageWithEffectsDeclinesTheOverlayAndKeepsThem() {
+    val stateVars = document.getValue("stateVariables").jsonObject
+    val nodes = document.getValue("nodes").jsonObject
+    val stage = nodes.getValue("stage").jsonObject
+    val stageMods = stage.getValue("modifiers").jsonArray
+
+    val withAlpha =
+      JsonObject(
+        document +
+          ("stateVariables" to
+            JsonObject(
+              stateVars +
+                ("stage.alpha" to
+                  buildJsonObject {
+                    put("type", "value")
+                    put("valueType", "float")
+                    put("initialValue", 1.0)
+                  }),
+            )) +
+          ("nodes" to
+            JsonObject(
+              nodes +
+                ("stage" to
+                  JsonObject(
+                    stage +
+                      ("modifiers" to
+                        JsonArray(
+                          stageMods +
+                            buildJsonObject {
+                              put("type", "alpha")
+                              put(
+                                "alpha",
+                                buildJsonObject {
+                                  put("type", "state")
+                                  put("variable", "stage.alpha")
+                                },
+                              )
+                            },
+                        )),
+                  )),
+            )),
+      )
+    assertEquals(emptyList(), compiler.problems(withAlpha, assets.keys))
+    val alphaNames =
+      RcDocumentCodec.decode(compiler.compile(withAlpha, assets, key), RcWireLimits())
+        .operations
+        .filterIsInstance<RcNamedVariable>()
+        .map { it.name }
+    assertTrue("USER:stage.alpha" in alphaNames, "stage alpha must stay live: $alphaNames")
+    assertTrue(
+      "USER:${HaCellSize.WIDTH_DP}" !in alphaNames,
+      "stage with alpha should decline overlay: $alphaNames",
+    )
+
+    val withBackground =
+      JsonObject(
+        document +
+          ("nodes" to
+            JsonObject(
+              nodes +
+                ("stage" to
+                  JsonObject(
+                    stage +
+                      ("modifiers" to
+                        JsonArray(
+                          stageMods +
+                            buildJsonObject {
+                              put("type", "background")
+                              put(
+                                "color",
+                                buildJsonObject {
+                                  put("type", "color")
+                                  put("value", "#FF112233")
+                                },
+                              )
+                            },
+                        )),
+                  )),
+            )),
+      )
+    assertEquals(emptyList(), compiler.problems(withBackground, assets.keys))
+    val bgNames =
+      RcDocumentCodec.decode(compiler.compile(withBackground, assets, key), RcWireLimits())
+        .operations
+        .filterIsInstance<RcNamedVariable>()
+        .map { it.name }
+    assertTrue(
+      "USER:${HaCellSize.WIDTH_DP}" !in bgNames,
+      "stage with background should decline overlay: $bgNames",
+    )
+  }
+
+  @Test
+  fun aStateDrivenTransformOriginStaysLiveInTheScene() {
+    val stateVars = document.getValue("stateVariables").jsonObject
+    val nodes = document.getValue("nodes").jsonObject
+    val door = nodes.getValue("door").jsonObject
+    val updatedMods =
+      JsonArray(
+        door.getValue("modifiers").jsonArray.map { mod ->
+          val obj = mod.jsonObject
+          if (obj["type"] == JsonPrimitive("remoteCall")) {
+            val args = obj.getValue("args").jsonObject
+            JsonObject(
+              obj +
+                ("args" to
+                  JsonObject(
+                    args +
+                      ("transformOriginY" to
+                        buildJsonObject {
+                          put("type", "state")
+                          put("variable", "door.origin_y")
+                        }),
+                  )),
+            )
+          } else mod
+        },
+      )
+    val doc =
+      JsonObject(
+        document +
+          ("stateVariables" to
+            JsonObject(
+              stateVars +
+                ("door.origin_y" to
+                  buildJsonObject {
+                    put("type", "value")
+                    put("valueType", "float")
+                    put("initialValue", 0.0)
+                  }),
+            )) +
+          ("nodes" to
+            JsonObject(nodes + ("door" to JsonObject(door + ("modifiers" to updatedMods))))),
+      )
+    assertEquals(emptyList(), compiler.problems(doc, assets.keys))
+    val bytes = compiler.compile(doc, assets, key)
+    val names =
+      RcDocumentCodec.decode(bytes, RcWireLimits())
+        .operations
+        .filterIsInstance<RcNamedVariable>()
+        .map { it.name }
+    assertTrue("USER:${HaCellSize.WIDTH_DP}" in names, "should still use overlay: $names")
+    assertTrue("USER:door.origin_y" in names, "dynamic transformOriginY must stay live: $names")
+    val topPivot =
+      play(
+        bytes,
+        350,
+        240,
+        cell = true,
+        extra =
+          mapOf(
+            "cover.s0.is_on" to RcNamedValue.Integer(1),
+            "cover.s0.current_position" to RcNamedValue.FloatValue(60f),
+            "door.origin_y" to RcNamedValue.FloatValue(0f),
+          ),
+      )
+    val bottomPivot =
+      play(
+        bytes,
+        350,
+        240,
+        cell = true,
+        extra =
+          mapOf(
+            "cover.s0.is_on" to RcNamedValue.Integer(1),
+            "cover.s0.current_position" to RcNamedValue.FloatValue(60f),
+            "door.origin_y" to RcNamedValue.FloatValue(1f),
+          ),
+      )
+    var differing = 0
+    for (y in 0 until topPivot.height) {
+      for (x in 0 until topPivot.width) {
+        if (topPivot.getColor(x, y) != bottomPivot.getColor(x, y)) differing++
+      }
+    }
+    assertTrue(
+      differing > 1000,
+      "changing transformOriginY should visibly move the tilted door: $differing",
+    )
   }
 
   @Test
