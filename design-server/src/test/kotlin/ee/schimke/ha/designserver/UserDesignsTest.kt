@@ -188,6 +188,52 @@ class UserDesignsTest {
     assertTrue(problem.orEmpty().contains("cover.s0.is_on as the wrong type"), problem)
   }
 
+  @Test
+  fun cellSizeBindingsAreAllowedAsFloatsAndRefusedWithWrongType() {
+    val base =
+      DecodedTemplate(listOf(Binding("light.s0.state", "text")), 0, emptyMap(), emptyList(), null)
+    fun templateNaming(name: String, type: Int = RcNamedVariable.FLOAT_TYPE): ByteArray {
+      val document = RcDocumentCodec.decode(template, RcWireLimits())
+      val at = document.operations.indexOfFirst { it is RcLayoutContent } + 1
+      val id = 4_000
+      val ops = buildList {
+        add(RcNamedVariable(id, type, "USER:$name"))
+        if (type == RcNamedVariable.FLOAT_TYPE) add(RcFloatConstant(id, RcFloatWord.literal(8f)))
+      }
+      return RcDocumentCodec.encode(
+        document.copy(
+          operations = document.operations.take(at) + ops + document.operations.drop(at),
+        ),
+      )
+    }
+    assertNull(
+      userTemplateProblem(
+        templateNaming(ee.schimke.ha.rc.components.HaCellSize.WIDTH_DP),
+        base,
+      ),
+    )
+    assertNull(
+      userTemplateProblem(
+        templateNaming(ee.schimke.ha.rc.components.HaCellSize.HEIGHT_DP),
+        base,
+      ),
+    )
+    val problem =
+      userTemplateProblem(
+        templateNaming(
+          ee.schimke.ha.rc.components.HaCellSize.WIDTH_DP,
+          RcNamedVariable.INT_TYPE,
+        ),
+        base,
+      )
+    assertTrue(
+      problem
+        .orEmpty()
+        .contains("${ee.schimke.ha.rc.components.HaCellSize.WIDTH_DP} as the wrong type"),
+      problem,
+    )
+  }
+
   /** The latest revision of the `live` designs in the fake UI Builder. */
   @Volatile private var liveRevision = 1L
 

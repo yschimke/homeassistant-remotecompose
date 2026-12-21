@@ -19,6 +19,7 @@ import ee.schimke.ha.design.HaSharedValues
 import ee.schimke.ha.design.Sha256
 import ee.schimke.ha.designs.UiBuilderDesignCompiler
 import ee.schimke.ha.rc.CardDesignTemplates
+import ee.schimke.ha.rc.components.HaCellSize
 import ee.schimke.ha.rc.components.HaNamedRoleColors
 import ee.schimke.ha.rc.components.HaTheme
 import ee.schimke.rc.m3.RcAmbientValue
@@ -168,7 +169,12 @@ fun userTemplateProblem(
     }
   document.namedVariables
     .firstOrNull { variable ->
-      val type = standard[variable.name.removePrefix(DesignLibrary.USER_PREFIX)]
+      val bare = variable.name.removePrefix(DesignLibrary.USER_PREFIX)
+      val type =
+        standard[bare]
+          ?: if (bare == HaCellSize.WIDTH_DP || bare == HaCellSize.HEIGHT_DP) {
+            RcNamedVariable.FLOAT_TYPE
+          } else null
       type != null && type != variable.type
     }
     ?.let {
@@ -190,6 +196,9 @@ fun userTemplateProblem(
       // The display's state, not the card's data: written by the host that knows it, the
       // document's own value otherwise (docs/architecture/ambient-mode.md).
       .filterNot { it == RcAmbientValue }
+      // The cell dimensions written by every host when present, falling back to the document's
+      // own default otherwise (PhotoWithControls responsive layout).
+      .filterNot { it == HaCellSize.WIDTH_DP || it == HaCellSize.HEIGHT_DP }
       // The binding recipe the document carries for its host to read (a cover's position, a
       // thermostat's temperatures), never a value pushed into it.
       .filterNot { it == CardBindingRecipe.BINDING }
