@@ -44,14 +44,13 @@ concurrency:
 jobs:
   package:
     name: Desktop / ${{ matrix.os }}
-    # Pull requests validate desktop packaging on Linux only so macOS/Windows runners stay free for
-    # releases and manual dispatches.
-    if: ${{ github.event_name != 'pull_request' || matrix.os == 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        # Intel Macs are not supported: macOS is Apple silicon (`macos-15`) only.
-        os: [ubuntu-latest, windows-2022, macos-15]
+        # Intel Macs are not supported: macOS is Apple silicon (`macos-15`) only. Pull requests
+        # validate desktop packaging on Linux only so macOS/Windows runners stay free for releases
+        # and manual dispatches.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-2022", "macos-15"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
