@@ -163,7 +163,18 @@ fun Application.designServer(
    * reads only from [uiBuilder], fetching no URLs.
    */
   agentAssets: AgentAssetSources? = null,
+  /**
+   * Keep each signed-in person's published UI Builder designs at UI Builder's latest revision as
+   * their manifest and design list are read ([LiveDesigns]). Needs UI Builder and the user store.
+   */
+  liveDesigns: Boolean = false,
+  /** How often one person's live designs are checked against UI Builder ([LiveDesigns]). */
+  liveDesignsCheckMs: Long = LiveDesigns.CHECK_EVERY_MS,
 ) {
+  val live =
+    if (liveDesigns && uiBuilder != null && userDesigns != null && github != null)
+      LiveDesigns(holder, userDesigns, uiBuilder, this, checkEveryMs = liveDesignsCheckMs)
+    else null
   install(DefaultHeaders)
   install(AutoHeadResponse)
   // Refuses a body over the cap before it is buffered: by its Content-Length up front, or while it
@@ -235,14 +246,14 @@ fun Application.designServer(
     dashboardRenderRoutes(guide)
     agentRelayRoutes(agentRelay)
     if (userDesigns != null && github != null) {
-      userDesignRoutes(holder, userDesigns, uiBuilder, github)
+      userDesignRoutes(holder, userDesigns, uiBuilder, github, live)
       AppSignIn(github).routes(this)
     }
     get("/healthz") { call.respondText("ok") }
 
     // The client protocol, for the library every app syncs and for each channel's
     // (LibraryChannels): a pull request's preview is the same protocol under its own base.
-    libraryProtocolRoutes(API_BASE, generators, userDesigns, github, usage) { channels.main }
+    libraryProtocolRoutes(API_BASE, generators, userDesigns, github, usage, live) { channels.main }
     libraryProtocolRoutes("$API_BASE/channels/{channel}", generators, null, null, null) { call ->
       call.parameters["channel"]?.takeIf { it != LibraryPaths.MAIN }?.let(channels::holder)
     }

@@ -184,6 +184,108 @@ class UserDesignsTest {
     assertTrue(problem.orEmpty().contains("cover.s0.is_on as the wrong type"), problem)
   }
 
+  /** The latest revision of the `live` designs in the fake UI Builder. */
+  @Volatile private var liveRevision = 1L
+
+  /** How often the fake UI Builder exported a `live` design, and read one's document. */
+  @Volatile private var exports = 0
+  @Volatile private var designReads = 0
+  @Volatile private var flakyLeft = 1
+
+  private suspend fun Fixture.myDesigns(): List<UserDesign> =
+    json.decodeFromString(
+      ListSerializer(UserDesign.serializer()),
+      client.get("/api/my/designs") { header(HttpHeaders.Cookie, cookie) }.bodyAsText(),
+    )
+
+  private suspend fun Fixture.deviceToken(): String =
+    json
+      .parseToJsonElement(
+        client.post("/api/my/device-token") { header(HttpHeaders.Cookie, cookie) }.bodyAsText(),
+      )
+      .jsonObject["token"]!!
+      .jsonPrimitive
+      .content
+
+  @Test
+  fun anEditInUiBuilderReachesThePhoneWithNoPublishStep() = testApplication {
+    val dark = "baked:Material3:dark"
+    val f = fixture(library(themes = listOf(dark)), liveDesigns = true)
+    assertEquals(HttpStatusCode.Created, f.publish("live").status)
+    val first = f.store.designs("octocat").filter { it.sourceDesignId == "live" }
+    assertEquals(setOf(1L), first.map { it.revision }.toSet())
+    val token = f.deviceToken()
+
+    // Edited in UI Builder: the phone's next manifest read has revision 2, for every theme, under
+    // the same key, variant and id, each theme in its own colours.
+    liveRevision = 2
+    val manifest = f.client.manifest(token)
+    val live = manifest.designs.filter { it.designId == "user:live" }
+    assertEquals(first.map { it.entry.key }.toSet(), live.map { it.key }.toSet())
+    val now = f.store.designs("octocat").filter { it.sourceDesignId == "live" }
+    assertEquals(setOf(2L), now.map { it.revision }.toSet())
+    assertEquals(now.map { it.entry }.toSet(), live.toSet())
+    for (entry in live) {
+      val palette = CardDesignTemplates.paletteOf(entry.key).namedRoleColors()
+      val bytes = f.client.get("$API_BASE/blobs/${entry.sha256}.rc").bodyAsBytes()
+      assertEquals(
+        palette.getValue("WearM3.onSurface").toArgb(),
+        namedColours(bytes, listOf("WearM3.onSurface")).getValue("WearM3.onSurface"),
+      )
+    }
+    // A signed-in manifest with live designs is polled often; anyone's keeps the library's TTL.
+    assertEquals(LiveDesigns.MANIFEST_TTL_SECONDS, manifest.ttlSeconds)
+    assertTrue(f.client.manifest().ttlSeconds > LiveDesigns.MANIFEST_TTL_SECONDS)
+
+    // Unchanged since: within a minute no lookup at all, and no export.
+    val (reads, exported) = designReads to exports
+    f.client.manifest(token)
+    f.myDesigns()
+    assertEquals(reads to exported, designReads to exports)
+  }
+
+  @Test
+  fun anEditThatCantPublishKeepsTheLastGoodRevisionAndIsntRetried() = testApplication {
+    // Checked on every read, so only the memory of the refusal keeps it from exporting again.
+    val f = fixture(liveDesigns = true, liveDesignsCheckMs = 0)
+    assertEquals(HttpStatusCode.Created, f.publish("live-broken").status)
+    val published = f.myDesigns().single()
+    assertEquals(1L, published.revision)
+
+    liveRevision = 2
+    // The list Home Assistant's account-designs proxy reads checks too.
+    assertEquals(published.entry, f.myDesigns().single().entry)
+    val exported = exports
+    // Revision 2 is remembered as refused: later checks don't export it again.
+    f.myDesigns()
+    f.client.manifest(f.deviceToken())
+    assertEquals(exported, exports)
+    assertEquals(published.entry, f.store.designs("octocat").single().entry)
+    // A new revision is tried, and publishes.
+    liveRevision = 3
+    assertEquals(3L, f.myDesigns().single().revision)
+  }
+
+  @Test
+  fun anExportUiBuilderFailedToServeIsTriedAgainAtTheNextCheck() = testApplication {
+    val f = fixture(liveDesigns = true, liveDesignsCheckMs = 0)
+    assertEquals(HttpStatusCode.Created, f.publish("live-flaky").status)
+    liveRevision = 2
+    // UI Builder failed the export: not the design's fault, so it isn't remembered as refused.
+    assertEquals(1L, f.myDesigns().single().revision)
+    assertEquals(0, flakyLeft)
+    assertEquals(2L, f.myDesigns().single().revision)
+  }
+
+  @Test
+  fun withoutLiveDesignsAPublishedDesignStaysAtItsRevision() = testApplication {
+    val f = fixture()
+    assertEquals(HttpStatusCode.Created, f.publish("live").status)
+    liveRevision = 2
+    assertEquals(1L, f.myDesigns().single().revision)
+    assertEquals(f.client.manifest().ttlSeconds, f.client.manifest(f.deviceToken()).ttlSeconds)
+  }
+
   /** The designs the card studio opened in UI Builder. */
   private val opened = mutableListOf<String>()
 
@@ -364,6 +466,9 @@ class UserDesignsTest {
       "peeking",
       "mistyped",
       "themed",
+      "live",
+      "live-broken",
+      "live-flaky",
       "picker-role" -> """{"ownerActorId":"github:octocat","actorGrants":[]}"""
       else -> null
     }
@@ -375,6 +480,8 @@ class UserDesignsTest {
     // As UI Builder does: `getDesignAccess` is answered only to a design's owner, so asked as the
     // operator about a design a person owns, it refuses.
     accessForOwnerOnly: Boolean = false,
+    liveDesigns: Boolean = false,
+    liveDesignsCheckMs: Long = LiveDesigns.CHECK_EVERY_MS,
   ): Fixture {
     externalServices {
       hosts("http://uib") {
@@ -469,6 +576,13 @@ class UserDesignsTest {
           }
           // `wear`: a card design whose Small Wear widget exports and whose Large one doesn't.
           get("/api/ui-builder/v1/designs/{id}") {
+            if (call.parameters["id"] in LIVE_IDS) {
+              designReads++
+              return@get call.respondText(
+                """{"id":"${call.parameters["id"]}","revision":$liveRevision,"title":"Live"}""",
+                ContentType.Application.Json,
+              )
+            }
             // As UI Builder does: a design a person made themselves is private to them, so the
             // operator's token is refused it.
             if (accessForOwnerOnly && call.parameters["id"]!!.startsWith("garage-door-")) {
@@ -561,6 +675,27 @@ class UserDesignsTest {
                   ContentType.Application.OctetStream,
                 )
               }
+              // Edited in UI Builder: revision 1 the template, revision 2 a themed export, and
+              // `live-broken` junk at revision 2.
+              "live",
+              "live-broken",
+              "live-flaky" -> {
+                exports++
+                // `live-flaky`: UI Builder fails its first export of revision 2.
+                if (call.parameters["id"] == "live-flaky" && liveRevision == 2L && flakyLeft > 0) {
+                  flakyLeft--
+                  return@get call.respondText("busy", status = HttpStatusCode.ServiceUnavailable)
+                }
+                call.response.headers.append("X-UI-Builder-Revision", "$liveRevision")
+                val bytes =
+                  when {
+                    liveRevision < 2 -> template
+                    call.parameters["id"] == "live-broken" && liveRevision == 2L ->
+                      byteArrayOf(1, 2, 3)
+                    else -> templateNamingColours(EXPORTED_ROLE_COLOURS)
+                  }
+                call.respondBytes(bytes, ContentType.Application.OctetStream)
+              }
               // A picker role with no HA role: only a watch sets it.
               "picker-role" ->
                 call.respondBytes(
@@ -598,6 +733,8 @@ class UserDesignsTest {
         UiBuilderIntegration(config, UiBuilderClient(config, http)),
         github,
         userDesigns = store,
+        liveDesigns = liveDesigns,
+        liveDesignsCheckMs = liveDesignsCheckMs,
       )
     }
     return Fixture(createClient { followRedirects = false }, github, storeDir, store)
@@ -1476,3 +1613,6 @@ private val EXPORTED_ROLE_COLOURS =
     "WearM3.outlineVariant" to 0xFF615D67.toInt(),
     "WearM3.primary" to 0xFFE9DDFF.toInt(),
   )
+
+/** The fake UI Builder's designs that change revision under a test (`liveRevision`). */
+private val LIVE_IDS = setOf("live", "live-broken", "live-flaky")

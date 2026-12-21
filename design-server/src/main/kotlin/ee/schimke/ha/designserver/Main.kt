@@ -180,6 +180,8 @@ fun main(args: Array<String>) {
           ),
         version = System.getenv("DESIGN_SERVER_VERSION")?.takeIf { it.isNotBlank() },
         appLinks = AppLinkTarget.parse(System.getenv("ANDROID_APP_LINKS")),
+        // Published UI Builder designs follow their edits (LiveDesigns); `LIVE_DESIGNS=false` off.
+        liveDesigns = System.getenv("LIVE_DESIGNS")?.toBooleanStrictOrNull() ?: true,
       )
     }
     .start(wait = true)

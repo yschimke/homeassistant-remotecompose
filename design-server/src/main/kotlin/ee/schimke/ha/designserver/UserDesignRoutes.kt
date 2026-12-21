@@ -61,13 +61,24 @@ class ServedManifest(val bytes: ByteArray, val etag: String)
  * for a rollback. Only while the store has never changed what the caller sees does the library's
  * manifest go out byte for byte, signature and all.
  */
-fun DesignLibrary.manifestFor(store: UserDesignStore?, login: String?): ServedManifest {
+fun DesignLibrary.manifestFor(
+  store: UserDesignStore?,
+  login: String?,
+  /**
+   * How often a signed-in caller with designs published from UI Builder should poll, when sooner
+   * than the library's own TTL ([LiveDesigns]): those designs follow UI Builder's edits.
+   */
+  ttlSeconds: Long? = null,
+): ServedManifest {
   val offset = store?.let { if (login == null) it.sharedRevision else it.revision } ?: 0L
   if (store == null || offset == 0L) return ServedManifest(manifestBytes, manifestEtag)
-  val extra = (store.shared() + login?.let(store::designs).orEmpty()).distinctBy { d -> d.entry }
+  val own = login?.let(store::designs).orEmpty()
+  val extra = (store.shared() + own).distinctBy { d -> d.entry }
+  val live = ttlSeconds != null && own.any { it.sourceDesignId != null }
   val merged: DesignManifest =
     manifest.copy(
       serial = manifest.serial + offset,
+      ttlSeconds = if (live) minOf(manifest.ttlSeconds, ttlSeconds!!) else manifest.ttlSeconds,
       designs = manifest.designs + extra.map { it.served },
       // The library's signature covers the library alone.
       signature = null,
@@ -262,6 +273,7 @@ fun Route.userDesignRoutes(
   store: UserDesignStore,
   uiBuilder: UiBuilderIntegration?,
   github: GithubAuth,
+  live: LiveDesigns? = null,
 ) {
   /** Answers 403 to a POST another host's page sent ([isCrossOrigin]); true when it did. */
   suspend fun ApplicationCall.refusedCrossOrigin(): Boolean =
@@ -278,6 +290,8 @@ fun Route.userDesignRoutes(
 
   get("/api/my/designs") {
     val login = call.requireUser() ?: return@get
+    // What Home Assistant's account-designs proxy reads: at UI Builder's latest revision too.
+    live?.refresh(login)
     call.respondJson(
       apiJson.encodeToString(ListSerializer(UserDesign.serializer()), store.designs(login)),
     )
@@ -497,10 +511,16 @@ object MyPage {
   }
 }
 
-private sealed interface Published {
+internal sealed interface Published {
   class Done(val design: UserDesign) : Published
 
-  class Refused(val status: HttpStatusCode, val message: String) : Published
+  /**
+   * Not published, with why. [final] when the design itself is the reason (it plays or binds what
+   * the card can't) and the same revision would be refused again; otherwise (UI Builder down, busy,
+   * or unable to say who edits it) the same request may publish later.
+   */
+  class Refused(val status: HttpStatusCode, val message: String, val final: Boolean = false) :
+    Published
 }
 
 /**
@@ -510,7 +530,7 @@ private sealed interface Published {
  * check each can stand in for its base ([userTemplateProblem]) and store them. One design id covers
  * them all, so a card switched to it keeps it when the dashboard changes mode or palette.
  */
-private suspend fun publish(
+internal suspend fun publish(
   library: DesignLibrary,
   store: UserDesignStore,
   uiBuilder: UiBuilderIntegration?,
@@ -586,6 +606,7 @@ private suspend fun publish(
       return Published.Refused(
         HttpStatusCode.UnprocessableEntity,
         "That design can't be published: $it",
+        final = true,
       )
     }
   // Stored canonical, so a republish that only changes case replaces its earlier design.

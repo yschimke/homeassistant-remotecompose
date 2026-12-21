@@ -185,15 +185,32 @@ class TerrazzoApplication :
     // sync
     // once whenever the design choice changes — on start too, which costs nothing while the cache
     // already holds every design the choice needs. Unique work, so re-applying is cheap.
+    var designServerUrl: String? = null
     (ProcessLifecycleOwner.get().lifecycleScope + graph.logStore.coroutineExceptionHandler).launch {
       CardDesignSync.choice(applicationContext, graph.preferencesStore)
         .distinctUntilChanged()
         .collect { choice ->
+          designServerUrl = choice.serverUrl
           // The fonts cards name, from the cache for this server, before the sync's refresh.
           CardFonts.load(applicationContext, choice.serverUrl)
           CardDesignSync.apply(applicationContext, choice.serverUrl, syncNow = true)
         }
     }
+    // And each time the app comes back to the foreground, so a design edited meanwhile (a UI
+    // Builder edit the design server publishes live, LiveDesigns) shows without a restart. Within
+    // the manifest's TTL (minutes for a signed-in account's designs) the refresh only fills in what
+    // the cache lacks; past it, an unchanged manifest is a 304.
+    ProcessLifecycleOwner.get()
+      .lifecycle
+      .addObserver(
+        object : androidx.lifecycle.DefaultLifecycleObserver {
+          override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {
+            designServerUrl
+              ?.takeIf { it.isNotBlank() }
+              ?.let { CardDesignSync.apply(applicationContext, it, syncNow = true) }
+          }
+        },
+      )
   }
 
   /**
