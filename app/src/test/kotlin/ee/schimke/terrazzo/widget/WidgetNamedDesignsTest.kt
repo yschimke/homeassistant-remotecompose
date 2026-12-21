@@ -1,0 +1,276 @@
+@file:Suppress("RestrictedApi")
+
+package ee.schimke.terrazzo.widget
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.remote.player.core.RemoteDocument
+import androidx.compose.remote.player.view.RemoteComposePlayer
+import androidx.compose.ui.graphics.Color
+import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
+import ee.schimke.composeai.rccreation.compose.layout.RemoteColumn
+import ee.schimke.composeai.rccreation.compose.layout.RemoteRow
+import ee.schimke.composeai.rccreation.compose.layout.RemoteText
+import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
+import ee.schimke.composeai.rccreation.compose.modifier.background
+import ee.schimke.composeai.rccreation.compose.modifier.fillMaxHeight
+import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
+import ee.schimke.composeai.rccreation.compose.modifier.height
+import ee.schimke.composeai.rccreation.compose.modifier.padding
+import ee.schimke.composeai.rccreation.compose.modifier.width
+import ee.schimke.composeai.rccreation.compose.state.rc
+import ee.schimke.composeai.rccreation.compose.state.rdp
+import ee.schimke.composeai.rccreation.compose.state.rf
+import ee.schimke.composeai.rccreation.compose.state.rsp
+import ee.schimke.ha.client.design.DesignedBlob
+import ee.schimke.ha.client.design.DesignsById
+import ee.schimke.ha.design.CardDesignOverride
+import ee.schimke.ha.model.CardConfig
+import ee.schimke.ha.model.EntityState
+import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.remoteComposeInnerCard
+import ee.schimke.ha.rc.CardDesignTemplates
+import ee.schimke.ha.rc.HighRiskActions
+import ee.schimke.ha.rc.cards.defaultRegistry
+import ee.schimke.ha.rc.components.HaAction
+import ee.schimke.ha.rc.components.HaButtonData
+import ee.schimke.ha.rc.components.HaToggleAccent
+import ee.schimke.ha.rc.components.HaUberTheme
+import ee.schimke.ha.rc.components.LiveValues
+import ee.schimke.ha.rc.components.RemoteHaButton
+import ee.schimke.ha.rc.components.ThemeStyle
+import ee.schimke.ha.rc.platformWidgetDocument
+import ee.schimke.ha.rc.widgetsProfile
+import ee.schimke.terrazzo.dashboard.CardDesigns
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * The widget pipeline draws a card's named design (`design_id:`) as its dashboard does
+ * ([WidgetNamedDesigns]), from the design cached on the phone, and falls back to the built-in
+ * widget, saying why, when it can't. Renders of the widget's document — the bytes
+ * `TerrazzoWidgetProvider` hands `RemoteViews`, played in the AndroidX View player — are saved to
+ * `build/widget-named-designs/`.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class WidgetNamedDesignsTest {
+  private val context = RuntimeEnvironment.getApplication()
+  private val registry = defaultRegistry()
+  private val entityId = "cover.garage_door_garage_door_2"
+  private val designId = "user:garage-door-yschimke-2"
+
+  /** The Security dashboard's garage card, as the person's phone has it. */
+  private val card =
+    CardConfig(
+      "custom:remote-compose-card",
+      Json.parseToJsonElement(
+          """{"type":"custom:remote-compose-card","design_id":"$designId",
+            |"card":{"type":"tile","entity":"$entityId","features":[{"type":"cover-open-close"}],
+            |"features_position":"inline","icon":"mdi:garage","name":"Garage Door",
+            |"tap_action":{"action":"more-info"}},"grid_options":{"columns":"full"}}"""
+            .trimMargin(),
+        )
+        .jsonObject,
+    )
+
+  private val snapshot =
+    HaSnapshot(
+      states =
+        mapOf(
+          entityId to
+            EntityState(
+              entityId,
+              "closed",
+              JsonObject(
+                mapOf(
+                  "friendly_name" to JsonPrimitive("Garage Door"),
+                  "device_class" to JsonPrimitive("garage"),
+                  "supported_features" to JsonPrimitive(3),
+                ),
+              ),
+            ),
+        ),
+    )
+
+  private val style = ThemeStyle.entries.first()
+  private val key =
+    CardDesignTemplates.selectedDesignKeyFor(
+      remoteComposeInnerCard(card)!!,
+      snapshot,
+      style,
+      false,
+    )!!
+
+  /** A 456 × 300 dp garage door design: its state, and Open / Close buttons in a right column. */
+  private val design: ByteArray by lazy {
+    CardDesignTemplates.captureWith(context, key) { _, _, modifier ->
+        RemoteRow(modifier.width(456.rdp).height(300.rdp).background(Color(0xFF263238).rc)) {
+          RemoteBox(RemoteModifier.weight(1f.rf).fillMaxHeight().padding(24.rdp)) {
+            RemoteColumn {
+              RemoteText(
+                LiveValues.named("cover.s0", "name", "Garage"),
+                color = Color.White.rc,
+                fontSize = 28.rsp,
+              )
+              RemoteText(
+                LiveValues.state("cover.s0", "Open"),
+                color = Color.White.rc,
+                fontSize = 40.rsp,
+              )
+            }
+          }
+          RemoteColumn(RemoteModifier.width(140.rdp).fillMaxHeight().padding(12.rdp)) {
+            for ((label, action, icon) in
+              listOf(
+                Triple("Open", "open_cover", Icons.Filled.KeyboardArrowUp),
+                Triple("Close", "close_cover", Icons.Filled.KeyboardArrowDown),
+              )) {
+              RemoteHaButton(
+                HaButtonData(
+                  entityId = "cover.s0",
+                  name = label,
+                  icon = icon,
+                  accent = HaToggleAccent(Color(0xFFFFA000).rc, Color(0xFF9E9E9E).rc),
+                  entityAction = action,
+                ),
+                RemoteModifier.fillMaxWidth().weight(1f.rf).padding(4.rdp),
+              )
+            }
+          }
+        }
+      }
+      .bytes
+  }
+
+  private fun installed() =
+    CardDesigns(
+      byDesign = DesignsById(mapOf(designId to listOf(DesignedBlob(key, null, design)))),
+    )
+
+  private fun render(
+    widthDp: Int,
+    heightDp: Int,
+    designs: CardDesigns? = installed(),
+    override: CardDesignOverride? = null,
+  ) =
+    WidgetNamedDesigns.render(
+      context = context,
+      card = card,
+      styleCard = card,
+      snapshot = snapshot,
+      widthDp = widthDp,
+      heightDp = heightDp,
+      dark = false,
+      cardStyle = HaUberTheme.Classic,
+      captureProfile = widgetsProfile,
+      systemTheme = false,
+      registry = registry,
+      fetchImage = { null },
+      designs = { designs },
+      override = override,
+    )
+
+  @Test
+  fun aNamedDesignDrawsAtEverySizeClass() {
+    val dir = File("build/widget-named-designs").also { it.mkdirs() }
+    // The install sheet's Small, Medium and Large, and a placed 4×3.
+    for ((name, cells) in
+      listOf(
+        "small-2x1" to (2 to 1),
+        "medium-2x2" to (2 to 2),
+        "large-4x2" to (4 to 2),
+        "placed-4x3" to (4 to 3),
+      )) {
+      val (w, h) = cells.first * LAUNCHER_CELL_WIDTH_DP to cells.second * LAUNCHER_CELL_HEIGHT_DP
+      val drawn = assertIs<WidgetNamedDesigns.Result.Drawn>(render(w, h), name)
+      assertEquals(designId, drawn.designId)
+      // What the provider hands RemoteViews for an Android 16 launcher.
+      val bytes = platformWidgetDocument(drawn.baked.bytes, android16Wire = true)
+      play(bytes, w, h)
+        .compress(Bitmap.CompressFormat.PNG, 100, File(dir, "garage-$name.png").outputStream())
+    }
+  }
+
+  @Test
+  fun itsControlsRunTheCardsOwnActionsAndAHighRiskOneAsks() {
+    val drawn = assertIs<WidgetNamedDesigns.Result.Drawn>(render(144, 168))
+    val calls = drawn.baked.actions.values.filterIsInstance<HaAction.CallService>()
+    assertEquals(setOf("open_cover", "close_cover"), calls.map { it.service }.toSet())
+    assertTrue(calls.all { it.entityId == entityId })
+    // A garage door's Open and Close are high-risk: the provider opens WidgetConfirmActivity for
+    // them (it runs them while the app's controls are unlocked and asks while they are locked).
+    assertTrue(
+      calls.all { WidgetConfirmActivity.confirms(it) && HighRiskActions.isHighRisk(it, snapshot) },
+    )
+  }
+
+  @Test
+  fun aDesignThatIsNotInstalledFallsBackAndSaysWhy() {
+    val fallback =
+      assertIs<WidgetNamedDesigns.Result.Fallback>(render(144, 168, designs = CardDesigns()))
+    assertTrue("isn't installed" in fallback.reason, fallback.reason)
+    val off = assertIs<WidgetNamedDesigns.Result.Fallback>(render(144, 168, designs = null))
+    assertTrue("no card design server" in off.reason, off.reason)
+  }
+
+  @Test
+  fun aCardWithoutADesignIsLeftToItsLauncherDesign() {
+    val plain = remoteComposeInnerCard(card)!!
+    val result =
+      WidgetNamedDesigns.render(
+        context = context,
+        card = plain,
+        styleCard = plain,
+        snapshot = snapshot,
+        widthDp = 144,
+        heightDp = 168,
+        dark = false,
+        cardStyle = HaUberTheme.Classic,
+        captureProfile = widgetsProfile,
+        systemTheme = false,
+        registry = registry,
+        fetchImage = { null },
+        designs = { installed() },
+        override = null,
+      )
+    assertEquals(WidgetNamedDesigns.Result.NotNamed, result)
+  }
+
+  private fun play(bytes: ByteArray, widthDp: Int, heightDp: Int): Bitmap {
+    val density = context.resources.displayMetrics.density
+    val w = (widthDp * density).toInt()
+    val h = (heightDp * density).toInt()
+    val player = RemoteComposePlayer(context)
+    player.setDocument(RemoteDocument(bytes))
+    val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    repeat(2) {
+      player.measure(
+        View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+        View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY),
+      )
+      player.layout(0, 0, w, h)
+      bitmap.eraseColor(0xFFDDE3EA.toInt())
+      player.draw(Canvas(bitmap))
+    }
+    return bitmap
+  }
+}

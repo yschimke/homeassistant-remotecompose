@@ -54,6 +54,31 @@ after capture, so the app's own payload is the same entity's `AlarmPin` with no 
 entity is held to it. Home Assistant checks the code; a wrong one fails the call, which is logged
 without the code.
 
+### Named designs on a launcher widget
+
+A card with a named design (`custom:remote-compose-card` with `design_id`, or a per-card design
+override) draws that design on its widget, in the sheet preview and on the home screen, as the
+dashboard does (`WidgetNamedDesigns`, `LauncherCardDesigns`). The server publishes only the
+mobile-app document for a user design, so the phone adapts the copy the dashboard installed:
+
+- **Values**: the design's named slots are baked from the widget's current snapshot, so the first
+  frame shows current data; each widget update re-bakes it.
+- **Size**: the design is laid out at the dashboard's card width and scaled to fit the cell, never
+  cropped (a 456×300 dp design at 2×2 draws at about 0.37×), centred vertically.
+- **Taps**: the design's `ha` and `ha.entity_action` host actions are resolved against the card's
+  own entities (the design's slot ids such as `cover.s0` become the real entity) and become
+  numeric widget actions. Each runs like the built-in tile's own tap: `trustedWidgetAction` checks
+  it is the app's own payload, and a high-risk one (a garage door's `open_cover` /
+  `close_cover`) goes through `WidgetConfirmActivity`, which asks while the phone's controls are
+  locked.
+- **Lock**: a design of taps alone plays with the lock `Off`, as any widget of taps does. A design
+  with a drag control (a slider) is not drawn: the widget falls back to the built-in card, which
+  locks itself (`cardHasDragControls`).
+- **Fallback**: when the design can't be drawn — no design server, the design not installed on the
+  phone yet (open the card's dashboard once to install it), a drag control, or an operation the
+  launcher player can't read — the widget draws the built-in card and logs why
+  (`launcher widget draws its built-in card: <design> <reason>`).
+
 ### Watch cards
 
 A card in the Wear app plays through `CachedCardPreview`, whose taps reach `WearTapDispatcher`

@@ -34,7 +34,7 @@ release where it rested is a tap, which no host runs.
 | Surface | Mode | Why |
 | --- | --- | --- |
 | Phone app dashboard | `Off` | The app has its own lock: the top bar's controls lock (below). |
-| Launcher widget | `Locked` for a card with a slider (`cardHasDragControls`), else `Off` | A slider makes the platform player claim every gesture that starts on the widget, so the card is unlocked on purpose with the same kind of gesture. A widget of taps alone keeps today's behaviour and leaves home-screen swipes to the launcher. |
+| Launcher widget | `Locked` for a card with a slider (`cardHasDragControls`), else `Off` | A slider makes the platform player claim every gesture that starts on the widget, so the card is unlocked on purpose with the same kind of gesture. A widget of taps alone keeps today's behaviour and leaves home-screen swipes to the launcher. A named design with a slider falls back to the built-in card, which locks ([launcher-widget-actions.md](launcher-widget-actions.md#named-designs-on-a-launcher-widget)). |
 | Wear app, card list | `Locked` for a card with a slider, else `Off` | Scrolling a watch list brushes the cards. A tile shows its compact form over the slider; the strip covers the slider while it is shown. |
 | Wear app, full-screen card | `Off` | Opened deliberately, to be used. |
 | Wear widget | `ReadOnly` | Every Wear widget tap opens the app on the card ([launcher-widget-actions.md](launcher-widget-actions.md#wear-widgets)). |

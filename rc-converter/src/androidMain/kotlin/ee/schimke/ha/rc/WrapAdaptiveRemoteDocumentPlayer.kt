@@ -277,3 +277,24 @@ private fun toMeasureSpec(maxPx: Int): Int =
   } else {
     View.MeasureSpec.makeMeasureSpec(maxPx, View.MeasureSpec.AT_MOST)
   }
+
+/**
+ * The height, in pixels, [bytes] lays out to at [widthPx] wide in the AndroidX View player: the
+ * same two-phase warm-up the wrap-content player measures with, off screen. Null when the document
+ * can't be played or measured (a View player that can't be made on this thread, say), so a caller
+ * can fall back to a size it knows.
+ */
+fun measureDocumentHeightPx(
+  context: android.content.Context,
+  bytes: ByteArray,
+  widthPx: Int,
+): Int? = runCatching {
+  val view =
+    RemoteComposePlayer(context).apply {
+      installHaFonts()
+      setDocument(RemoteDocument(decode(bytes)))
+    }
+  primeAndMeasure(view, widthPx, Constraints.Infinity)
+  view.measuredHeight.takeIf { it in 1 until MAX_WARMUP_DIMENSION_PX }
+}
+  .getOrNull()
