@@ -588,15 +588,25 @@ private fun DashboardShell(
   val uriHandler = LocalUriHandler.current
   var privateDesignServer by remember(connection) { mutableStateOf(false) }
   var dashboardRefreshGeneration by remember(connection) { mutableIntStateOf(0) }
-  LaunchedEffect(connection) {
+  var setupCheck by remember(connection) { mutableIntStateOf(0) }
+  var checking by remember(connection) { mutableStateOf(false) }
+  var checkFailed by remember(connection) { mutableStateOf(false) }
+  LaunchedEffect(connection, setupCheck) {
     connection.client.state.collectLatest { state ->
-      if (state != HaClient.ConnectionState.Ready) return@collectLatest
+      if (state != HaClient.ConnectionState.Ready) {
+        checking = false
+        checkFailed = true
+        return@collectLatest
+      }
+      checking = true
+      checkFailed = false
       val found =
         try {
           connection.client.detectTerrazzo()
         } catch (e: CancellationException) {
           throw e
         } catch (_: Exception) {
+          checkFailed = true
           // Not known this time: keep what the last connection found.
           integration
         }
@@ -611,8 +621,10 @@ private fun DashboardShell(
           } catch (e: CancellationException) {
             throw e
           } catch (_: Exception) {
+            checkFailed = true
             dashboardAgent
           }
+      checking = false
       privateDesignServer =
         offered?.designServer != false &&
           try {
@@ -816,6 +828,36 @@ private fun DashboardShell(
             entry<DashboardDestination> { route ->
               HiddenWhileLeaving {
                 var customizing by rememberSaveable(route.path) { mutableStateOf(false) }
+                var setupOpen by remember { mutableStateOf(false) }
+                if (setupOpen) {
+                  val capabilities =
+                    (integration as? TerrazzoIntegration.Installed)?.info?.capabilities
+                  val base = connection.config.baseUrl.trimEnd('/')
+                  @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
+                  DashboardAgentSetup(
+                    agent = dashboardAgent,
+                    mcpEnabled = capabilities?.mcp?.enabled,
+                    admin = capabilities?.editApply != null,
+                    endpoint = "$base/api/terrazzo/mcp",
+                    onConfigure = {
+                      uriHandler.openUri("$base/config/integrations/integration/terrazzo")
+                    },
+                    onProvider = {
+                      val settings =
+                        dashboardAgent.setupUrl(base)?.takeIf { dashboardAgent.setup == "tools" }
+                      uriHandler.openUri(settings ?: "$base/config/integrations")
+                    },
+                    onCopy = { clipboard.setText(AnnotatedString(it)) },
+                    onCheck = { setupCheck++ },
+                    checking = checking,
+                    failed = checkFailed,
+                    onStart = {
+                      setupOpen = false
+                      stack.add(AgentEditDestination(route.path))
+                    },
+                    onDismiss = { setupOpen = false },
+                  )
+                }
                 var newDashboard by remember { mutableStateOf(false) }
                 if (newDashboard)
                   NewDashboardChooser(
@@ -865,11 +907,8 @@ private fun DashboardShell(
                           askAgentLabel =
                             if (dashboardAgent.enabled) CHAT_WITH_AGENT else "Agent sessions",
                           onCustomize = if (customizing) null else ({ customizing = true }),
-                          onSetUpAgent =
-                            dashboardAgent.setupUrl(connection.config.baseUrl)?.let { url ->
-                              { uriHandler.openUri(url) }
-                            },
-                          setUpAgentLabel = dashboardAgent.setupLabel ?: "Set up a chat agent",
+                          onSetUpAgent = if (editSessions) ({ setupOpen = true }) else null,
+                          setUpAgentLabel = "Set up dashboard editing",
                         )
                         headerActions()
                       },

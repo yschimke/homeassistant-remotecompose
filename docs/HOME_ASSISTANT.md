@@ -12,6 +12,10 @@ Use that URL as the start page in a wall-panel browser. Normal HA login runs fir
 own dashboard. Choose **Improve card order** above a group of two or more cards. A single
 heading at the start stays in place. Groups with internal headings are skipped.
 
+- Android can suggest moving a frequently used control to the top. It looks at the last 32
+  control attempts on the open dashboard and suggests a card only after at least three uses
+  and a clear lead in its group. Switching dashboards clears this in-memory list. It stays on
+  your phone and is left out of copied requests. Tap **Improve card order** to preview.
 - Try a local suggestion when one would change the order. You can also type a new order yourself.
 - Or choose **Copy request** and paste it into your favourite assistant. The request lists
   numbers and broad categories. It omits entity IDs, names, states and credentials. Review the
@@ -24,6 +28,12 @@ heading at the start stays in place. Groups with internal headings are skipped.
 on your phone or computer as an administrator. Confirm you're signed into the same home as the
 phone. Leave sidebar defaults alone and skip Card Designs for now if you only need editing.
 Choose either or both options in **AI assistants**. You can return here via **Reconfigure**.
+
+**Continue on a computer.** Open a dashboard in the Terrazzo sidebar and choose **More options →
+Set up dashboard editing**. Switch between **HA chat** and **External app** to check each
+independently. Use **Configure Terrazzo** for integration settings. After saving, return to
+the dashboard and choose **Check setup again**. An enabled MCP server still needs a client
+to sign in. Use **Copy MCP address** and test with the client as described below.
 
 ### Chat in Terrazzo
 

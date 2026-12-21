@@ -16,15 +16,33 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import ee.schimke.ha.client.dashboard.CardOrder
+import ee.schimke.ha.client.dashboard.DashboardDraft
 import kotlinx.serialization.json.JsonObject
+
+/** Only suggest a clear favorite. Multiple cards for the same entity are ambiguous. */
+internal fun frequentCard(cards: List<JsonObject>, recentControls: List<String>): Int? {
+  if (recentControls.size < 3) return null
+  val counts = recentControls.groupingBy { it }.eachCount()
+  val scores = cards.map { counts[DashboardDraft.primaryEntity(it)] ?: 0 }
+  val best = scores.maxOrNull()?.takeIf { it >= 3 } ?: return null
+  return scores.indices.singleOrNull { scores[it] == best }?.takeIf { it > 0 }
+}
 
 @Composable
 internal fun ImproveOrder(
   cards: List<JsonObject>,
   selectedIndex: Int?,
+  recentControls: List<String>,
   preview: (List<Int>) -> Unit,
 ) {
   var open by remember(cards) { mutableStateOf(false) }
+  val favorite = remember(cards, recentControls) { frequentCard(cards, recentControls) }
+  if (favorite != null && !open) {
+    Text(
+      "You’ve used card ${favorite + 1} often on this phone. Move it up?",
+      style = MaterialTheme.typography.bodyMedium,
+    )
+  }
   OutlinedButton(onClick = { open = !open }) {
     Text(if (open) "Close card suggestions" else "Improve card order")
   }
@@ -44,7 +62,16 @@ internal fun ImproveOrder(
     Text(
       "Preview in your draft. Undo restores the previous order. Only Save changes Home Assistant.",
     )
-    if (selectedIndex != null && selectedIndex in 1 until cards.size) {
+    if (favorite != null) {
+      val number = favorite + 1
+      Text(
+        "Based on recent controls on this dashboard. This history stays in memory on this phone.",
+      )
+      TextButton(onClick = { show(listOf(number) + (plan.original - number)) }) {
+        Text("Move frequently used card $number to the top")
+      }
+    }
+    if (selectedIndex != favorite && selectedIndex != null && selectedIndex in 1 until cards.size) {
       val number = selectedIndex + 1
       TextButton(onClick = { show(listOf(number) + (plan.original - number)) }) {
         Text("Move selected card to the top")

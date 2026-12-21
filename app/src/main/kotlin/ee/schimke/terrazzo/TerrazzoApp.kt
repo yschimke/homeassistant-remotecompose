@@ -577,6 +577,8 @@ private fun DashboardsRoot(
     )
   val designSignIn = rememberDesignSignIn()
   val openedValue = opened
+  // Phone-only, in memory while this dashboard is open. No states, payloads or timestamps.
+  val recentControls = remember(session, openedValue) { ArrayDeque<String>() }
 
   var startupResolved by rememberSaveable { mutableStateOf(dashboards is DashboardListState.Ready) }
   LaunchedEffect(dashboards) {
@@ -879,6 +881,7 @@ private fun DashboardsRoot(
     )
   } else if (editorOpen) {
     DashboardEditorScreen(
+      recentControls = recentControls.toList(),
       session = session,
       urlPath = openedValue,
       title = readyDashboards.firstOrNull { it.urlPath == openedValue }?.title,
@@ -1035,6 +1038,10 @@ private fun DashboardsRoot(
       Box(Modifier.fillMaxSize()) {
         key(openedValue, dashboardSaves) {
           DashboardViewScreen(
+            onControl = { entity ->
+              if (recentControls.size >= 32) recentControls.removeFirst()
+              recentControls.addLast(entity)
+            },
             session = session,
             urlPath = openedValue,
             readOnly = readOnly,

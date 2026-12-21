@@ -136,6 +136,7 @@ fun DashboardDraftEditor(
   launch: (suspend () -> Unit) -> Unit,
   scope: EditorScope = EditorScope.Light,
   entities: Collection<EntityState> = emptyList(),
+  recentControls: List<String> = emptyList(),
   initialSelection: CardAddress? = null,
   backHandler: @Composable (onBack: () -> Unit) -> Unit = {},
   footer: @Composable (dirty: Boolean, discardEdits: () -> Unit) -> Unit = { _, _ -> },
@@ -376,6 +377,7 @@ fun DashboardDraftEditor(
         Text("This dashboard has no views.", Modifier.padding(24.dp))
       } else {
         EditorCanvas(
+          recentControls = recentControls,
           draft = draft,
           view = viewIndex,
           selected = selected,
@@ -603,6 +605,7 @@ private fun ViewTitleDialog(edit: ViewTitleEdit, onDismiss: () -> Unit, onSave: 
 /** One view of the draft: its sections (or a masonry view's cards), each an editable card grid. */
 @Composable
 private fun EditorCanvas(
+  recentControls: List<String>,
   draft: JsonObject,
   view: Int,
   selected: CardAddress?,
@@ -646,7 +649,7 @@ private fun EditorCanvas(
         if (
           cards.size - offset >= 2 && cards.drop(offset).none { it.stringOf("type") == "heading" }
         ) {
-          ImproveOrder(cards.drop(offset), selectedIndex?.minus(offset)) { order ->
+          ImproveOrder(cards.drop(offset), selectedIndex?.minus(offset), recentControls) { order ->
             onImprove(section, (1..offset).toList() + order.map { it + offset })
           }
         }

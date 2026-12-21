@@ -23,6 +23,30 @@ import kotlinx.serialization.json.jsonPrimitive
 
 @OptIn(ExperimentalTestApi::class)
 class DashboardDraftEditorTest {
+  @Test
+  fun frequentControlRequiresClearEvidenceAndPreviewsOnRequest() = runComposeUiTest {
+    val cards =
+      listOf("switch.a", "switch.b", "switch.c").map { id ->
+        buildJsonObject { put("entity", JsonPrimitive(id)) }
+      }
+    val recent = List(3) { "switch.b" }
+    assertEquals(null, frequentCard(cards, recent.take(2)))
+    assertEquals(null, frequentCard(cards, recent + List(3) { "switch.a" }))
+    assertEquals(null, frequentCard(cards + cards[1], recent))
+    assertEquals(null, frequentCard(cards, List(3) { "switch.a" }))
+    var preview = emptyList<Int>()
+    setContent {
+      androidx.compose.foundation.layout.Column {
+        ImproveOrder(cards, null, recent) { preview = it }
+      }
+    }
+    onNodeWithText("Move it up?", substring = true).assertExists()
+    onNodeWithText("Improve card order").performClick()
+    assertTrue(preview.isEmpty())
+    onNodeWithText("Move frequently used card 2 to the top").performClick()
+    assertEquals(listOf(2, 1, 3), preview)
+  }
+
   private val original =
     Json.parseToJsonElement(
         """{"title":"Garden","views":[{"title":"Home","path":"home","type":"sections",
