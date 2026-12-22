@@ -135,20 +135,42 @@ class AgentApplyTest(unittest.TestCase):
         self.draft = self.edits.sessions.submit(
             self.session["id"], DRAFT, "Kitchen light", lambda entity_id: True, "agent", edits._now())
 
-    def apply(self, user, draft_id=None):
-        return asyncio.run(edits.async_agent_apply(self.hass, user, self.session["id"], draft_id or self.draft["id"]))
+    def apply(self, user, draft_id=None, person_request=None):
+        return asyncio.run(edits.async_agent_apply(
+            self.hass, user, self.session["id"], draft_id or self.draft["id"], person_request))
 
     def test_a_draft_nobody_has_seen_is_refused_and_says_to_show_it_first(self):
         with self.assertRaises(es.NotSeen) as refused:
             self.apply(ADMIN)
         self.assertIn("preview", str(refused.exception))
         self.assertIn("own words", str(refused.exception))
+        self.assertIn("person_request", str(refused.exception))
         self.assertEqual(self.dashboard.saved, BASELINE)
         # Seen by someone else isn't seen by the person this agent acts for.
         edits.mark_seen(self.hass, OTHER_ADMIN, self.session["id"], self.draft["id"])
         with self.assertRaises(es.NotSeen):
             self.apply(ADMIN)
         self.assertEqual(self.dashboard.saved, BASELINE)
+
+    def test_a_draft_the_person_asked_for_is_applied_unseen_and_their_words_are_kept(self):
+        for nothing in ("", "   "):
+            with self.assertRaises(es.NotSeen):
+                self.apply(ADMIN, person_request=nothing)
+        session = self.apply(ADMIN, person_request=" Apply it, I'll look later ")
+        self.assertEqual(self.dashboard.saved, DRAFT)
+        self.assertEqual(es.summary(session)["applied"]["person_request"], "Apply it, I'll look later")
+        self.assertFalse(es.EditSessions.seen_by(self.draft, "admin"), "asking for it isn't seeing it")
+        asyncio.run(edits.async_undo(self.hass, ADMIN, self.session["id"]))
+        self.assertEqual(self.dashboard.saved, BASELINE)
+
+    def test_asking_lifts_only_the_preview_check(self):
+        with self.assertRaises(es.SessionError) as refused:
+            self.apply(MEMBER, person_request="Apply it")
+        self.assertIn("administrator", str(refused.exception))
+        self.dashboard.saved = {"title": "Changed elsewhere", "views": []}
+        with self.assertRaises(es.Conflict):
+            self.apply(ADMIN, person_request="Apply it")
+        self.assertEqual(self.dashboard.saved, {"title": "Changed elsewhere", "views": []})
 
     def test_only_an_administrator_can_have_their_agent_apply(self):
         edits.mark_seen(self.hass, MEMBER, self.session["id"], self.draft["id"])

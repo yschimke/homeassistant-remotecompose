@@ -1,7 +1,7 @@
 // CI-only, after installed-mcp.test.mjs: dashboard edit sessions inside a real HA container. A
 // person starts a session over the WebSocket, an agent (the MCP server's non-admin user) drafts,
 // and only an administrator applies, while the dashboard still holds the session's starting config:
-// in the app, or by asking their agent to (apply_draft) once the app has shown them that draft.
+// in the app, or by asking their agent to (apply_draft).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
@@ -194,13 +194,20 @@ test('Edit sessions: agents draft, administrators apply', {timeout:180_000}, asy
     assert.equal(undone.session.status, 'open');
     assert.deepEqual(await owner.ws({type:'lovelace/config', url_path:'edit-fixture'}), BASELINE);
 
-    // An administrator's agent applies a draft for them, only once their app has shown it to them.
+    // An administrator's agent applies a draft for them once their app has shown it to them, or
+    // before that with the words they asked in.
     const me = await owner.ws({type:'auth/current_user'});
     await setMcpUser(api, headers, me.id);
     const ownerMcp = mcpAs(ownerTokens);
     const unseen = await ownerMcp('apply_draft', {session_id:sessionId, draft_id:draftId});
     assert.equal(unseen.isError, true, 'a draft the person was not shown is not applied');
     assert.match(unseen.content[0].text, /shown/);
+    assert.deepEqual(await owner.ws({type:'lovelace/config', url_path:'edit-fixture'}), BASELINE);
+    const asked = await ownerMcp('apply_draft', {session_id:sessionId, draft_id:draftId, person_request:'Apply it'});
+    assert.notEqual(asked.isError, true, asked.content?.[0]?.text);
+    assert.deepEqual(await owner.ws({type:'lovelace/config', url_path:'edit-fixture'}), DRAFT);
+    const undoneUnseen = await owner.ws({type:'terrazzo/edit/undo', session_id:sessionId});
+    assert.equal(undoneUnseen.session.status, 'open');
     assert.deepEqual(await owner.ws({type:'lovelace/config', url_path:'edit-fixture'}), BASELINE);
     assert.ok(!(await owner.ws({type:'terrazzo/edit/seen', session_id:sessionId, draft_id:draftId}))?.error);
     const seenRead = (await ownerMcp('get_edit_session', {session_id:sessionId})).structuredContent;
