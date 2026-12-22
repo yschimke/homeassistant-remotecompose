@@ -199,7 +199,6 @@ test('panel passes only same-origin session capability, refreshes auth and clean
         auth: panel._hass.auth,
         panels: {
           'terrazzo-wall': panel._panel,
-          'terrazzo-second': { url_path: 'terrazzo-second', show_in_sidebar: true, config: { dashboard: 'second-panel', pinned_dashboard: true, terrazzo_managed: true } },
         },
       };
       history.replaceState(null, '', '/terrazzo-wall/kitchen?wall');
@@ -207,10 +206,6 @@ test('panel passes only same-origin session capability, refreshes auth and clean
       const initialView = panel.frame.terrazzoHost.getViewPath();
       panel.frame.terrazzoHost.setViewPath('living');
       const updatedUrl = location.pathname + location.search;
-      let locationChanged = 0;
-      window.addEventListener('location-changed', () => { locationChanged++; }, { once: true });
-      const navigated = panel.frame.terrazzoHost.openDashboard('second-panel');
-      const afterNav = location.pathname;
       return {
         isNarrow: panel.frame.terrazzoHost.isNarrow(),
         narrowEvents,
@@ -219,9 +214,6 @@ test('panel passes only same-origin session capability, refreshes auth and clean
         initialView,
         viewEvents,
         updatedUrl,
-        navigated,
-        locationChanged,
-        afterNav,
       };
     }), {
       isNarrow: true,
@@ -231,9 +223,6 @@ test('panel passes only same-origin session capability, refreshes auth and clean
       initialView: 'kitchen',
       viewEvents: ['kitchen'],
       updatedUrl: '/terrazzo-wall/living?wall',
-      navigated: true,
-      locationChanged: 1,
-      afterNav: '/terrazzo-second',
     });
     assert.equal(result.denied, true);
     assert.equal(result.reattached, result.path);

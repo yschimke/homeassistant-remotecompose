@@ -87,12 +87,12 @@ private fun App(panel: Boolean, signedInServer: String) {
       initialDashboardPinned = panelDashboardPinned(),
       initialViewPath = viewPath,
       initialDraft = linkedDraft,
+      startInDrafts = panelIsDrafts(),
       onViewPathChanged = { next ->
         viewPath = next
         panelSetViewPath(next)
       },
       onOpenHostMenu = if (narrow) ::panelToggleMenu else null,
-      onNavigateDashboard = { target -> panelOpenDashboard(target ?: "") },
       hostedAction = ::panelAction,
       registerReturnHome = ::panelReturnHome,
       hostTheme = hostTheme,
@@ -141,8 +141,8 @@ private external fun watchPanelViewPath(listener: (String) -> Unit)
 @JsFun("(viewPath) => window.frameElement.terrazzoHost.setViewPath?.(viewPath)")
 private external fun panelSetViewPath(viewPath: String)
 
-@JsFun("(dashboardPath) => !!window.frameElement.terrazzoHost.openDashboard?.(dashboardPath)")
-private external fun panelOpenDashboard(dashboardPath: String): Boolean
+@JsFun("() => !!window.frameElement.terrazzoHost.isDrafts?.()")
+private external fun panelIsDrafts(): Boolean
 
 // The panel fullscreens itself, hiding HA's sidebar too; elsewhere (or in an older panel) the page.
 @JsFun(

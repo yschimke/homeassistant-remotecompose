@@ -18,7 +18,6 @@ from homeassistant.helpers.selector import (
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
-    TextSelector,
 )
 
 from . import design_server, onboarding
@@ -27,23 +26,16 @@ from .llm_tools import API_ID, API_NAME
 from .const import (
     CONF_AGENT,
     CONF_DASHBOARD,
-    CONF_DEFAULT_DASHBOARD,
     CONF_MCP_ACCESS,
     CONF_MCP_USER,
-    CONF_SIDEBAR_DASHBOARDS,
-    CONF_TITLE,
-    CONF_TOP_LEVEL_DASHBOARDS,
     DATA_USE_ADDON,
-    DEFAULT_DASHBOARD_NONE,
     DEFAULT_TITLE,
     DOMAIN,
+    KEPT_OPTIONS,
     MCP_DRAFTS,
     MCP_FULL,
     MCP_OFF,
     MCP_URL,
-    TOP_LEVEL_HIDDEN,
-    TOP_LEVEL_OFF,
-    TOP_LEVEL_SELECTED,
     clean_options,
     mcp_access,
 )
@@ -57,24 +49,16 @@ def _lovelace_dashboards(hass):
     return dashboards or {}
 
 
-def _dashboard_options(hass, include_lovelace=False, annotate_hidden=False):
+def _dashboard_options(hass):
     """Lovelace dashboards by URL path. Lovelace's data shape differs across HA releases."""
     dashboards = _lovelace_dashboards(hass)
     options = []
-    seen = set()
     for url_path, dashboard in dashboards.items():
-        if not url_path:
-            continue
-        if url_path == "lovelace" and not include_lovelace:
+        if not url_path or url_path == "lovelace":
             continue  # The default Overview; the panel's picker offers it when it can draw it.
-        if url_path in seen:
-            continue
-        seen.add(url_path)
         config = getattr(dashboard, "config", None) or {}
         title = config.get("title") if isinstance(config, dict) else None
-        hidden = isinstance(config, dict) and config.get("show_in_sidebar") is False
-        base = f"{title} ({url_path})" if title else url_path
-        label = f"{base} — hidden in Lovelace" if annotate_hidden and hidden else base
+        label = f"{title} ({url_path})" if title else url_path
         options.append(SelectOptionDict(value=url_path, label=label))
     return sorted(options, key=lambda option: option["label"].casefold())
 
@@ -89,20 +73,6 @@ async def _mcp_user_options(hass):
         ),
         key=lambda option: option["label"].casefold(),
     )
-
-
-def _top_level_mode_options():
-    return [
-        SelectOptionDict(value=TOP_LEVEL_OFF, label="Off (single Terrazzo link)"),
-        SelectOptionDict(
-            value=TOP_LEVEL_HIDDEN,
-            label="Hidden Lovelace dashboards (show hidden dashboards in sidebar as Terrazzo)",
-        ),
-        SelectOptionDict(
-            value=TOP_LEVEL_SELECTED,
-            label="Selected dashboards (choose below)",
-        ),
-    ]
 
 
 def _mcp_fields(fields, options, users):
@@ -125,44 +95,15 @@ def _mcp_fields(fields, options, users):
 
 
 def _schema(hass, options, mcp_users=None):
-    """Title, optional first dashboard, and top-level sidebar dashboard promotion settings. The
-    options form adds the MCP server's user ([mcp_users]) and conversation agent."""
+    """The optional first dashboard of `/terrazzo`. The options form adds the MCP server's user
+    ([mcp_users]) and conversation agent."""
     dashboard = options.get(CONF_DASHBOARD) or ""
-    top_level_mode = options.get(CONF_TOP_LEVEL_DASHBOARDS) or TOP_LEVEL_OFF
-    sidebar_dashboards = list(options.get(CONF_SIDEBAR_DASHBOARDS) or [])
-    default_dashboard = options.get(CONF_DEFAULT_DASHBOARD) or DEFAULT_DASHBOARD_NONE
-    top_level_choices = _dashboard_options(hass, include_lovelace=True, annotate_hidden=True)
-    default_choices = [
-        SelectOptionDict(value=DEFAULT_DASHBOARD_NONE, label="Keep Home Assistant's default")
-    ] + top_level_choices
     fields = {
-        vol.Required(CONF_TITLE, default=options.get(CONF_TITLE) or DEFAULT_TITLE): TextSelector(),
         vol.Optional(
             CONF_DASHBOARD, description={"suggested_value": dashboard} if dashboard else None
         ): SelectSelector(
             SelectSelectorConfig(
                 options=_dashboard_options(hass),
-                custom_value=True,
-                mode=SelectSelectorMode.DROPDOWN,
-            )
-        ),
-        vol.Optional(CONF_TOP_LEVEL_DASHBOARDS, default=top_level_mode): SelectSelector(
-            SelectSelectorConfig(
-                options=_top_level_mode_options(),
-                mode=SelectSelectorMode.DROPDOWN,
-            )
-        ),
-        vol.Optional(CONF_SIDEBAR_DASHBOARDS, default=sidebar_dashboards): SelectSelector(
-            SelectSelectorConfig(
-                options=top_level_choices,
-                multiple=True,
-                custom_value=True,
-                mode=SelectSelectorMode.DROPDOWN,
-            )
-        ),
-        vol.Optional(CONF_DEFAULT_DASHBOARD, default=default_dashboard): SelectSelector(
-            SelectSelectorConfig(
-                options=default_choices,
                 custom_value=True,
                 mode=SelectSelectorMode.DROPDOWN,
             )
@@ -392,8 +333,8 @@ class TerrazzoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class TerrazzoOptionsFlow(config_entries.OptionsFlow):
-    """Change the sidebar title, the first dashboard, the MCP server's user and the conversation
-    agent that answers edit sessions; the panel reloads in place."""
+    """Change the first dashboard, the MCP server's user and the conversation agent that answers
+    edit sessions; the panel reloads in place."""
 
     def __init__(self, config_entry):
         # Not `self.config_entry`: newer HA sets that itself and warns when a flow assigns it.
@@ -401,7 +342,8 @@ class TerrazzoOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_init(self, user_input=None):
         if user_input is not None:
-            return self.async_create_entry(title="", data=clean_options(user_input))
+            kept = {key: self._entry.options[key] for key in KEPT_OPTIONS if key in self._entry.options}
+            return self.async_create_entry(title="", data=clean_options({**kept, **user_input}))
         return self.async_show_form(
             step_id="init",
             data_schema=_schema(self.hass, self._entry.options, await _mcp_user_options(self.hass)),

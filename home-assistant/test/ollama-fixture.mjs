@@ -95,6 +95,6 @@ export async function setDashboardAgent(call, agent) {
   const [entry] = await call('/api/config/config_entries/entry?domain=terrazzo');
   const form = await call('/api/config/config_entries/options/flow', {handler:entry.entry_id});
   const saved = await call(`/api/config/config_entries/options/flow/${form.flow_id}`,
-    {title:'Terrazzo', dashboard:'wall-panel', mcp_user:'off', ...(agent ? {agent} : {})});
+    {dashboard:'wall-panel', mcp_user:'off', ...(agent ? {agent} : {})});
   assert.equal(saved.type, 'create_entry', JSON.stringify(saved));
 }

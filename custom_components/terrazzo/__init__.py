@@ -16,6 +16,7 @@ user's own access token, and their taps run as that user.
 Clients learn which of these this Home Assistant has, for their user, from `terrazzo/info`
 (`info.py`).
 """
+from datetime import timedelta
 from pathlib import Path
 
 import voluptuous as vol
@@ -27,6 +28,8 @@ from homeassistant.core import callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.collection import ItemNotFound
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.loader import async_get_integration
 
 from .const import (
@@ -67,6 +70,11 @@ from . import (
     web_origins,
 )
 from .mcp_view import TerrazzoMcpMetadataView, TerrazzoMcpView
+
+# How soon the **Drafts** sidebar item goes once its last draft expires; any other change to a draft
+# is seen at once.
+DRAFTS_CHECK_INTERVAL = timedelta(minutes=10)
+ISSUE_SIDEBAR_COPIES = "sidebar_copies"
 
 CONFIG_SCHEMA = vol.Schema(
     {
@@ -229,6 +237,8 @@ async def async_setup_entry(hass, entry):
         hass,
         default_state=entry.data.get(DATA_DEFAULT_PANEL_STATE),
         on_default_state_changed=_save_default_state,
+        has_drafts=lambda: edits.has_open_drafts(hass),
+        on_copies_hidden=lambda dashboards: _async_say_copies_gone(hass, dashboards),
     )
     state["panel_manager"] = panel_manager
     await panel_manager.async_configure(options, version)
@@ -239,6 +249,14 @@ async def async_setup_entry(hass, entry):
     def _sync_panels(_event):
         hass.async_create_task(panel_manager.async_sync())
 
+    @callback
+    def _sync_drafts(_change):
+        # An agent's turn changes its session every moment; the sidebar item rarely.
+        if panel_manager.drafts_changed():
+            hass.async_create_task(panel_manager.async_sync())
+
+    entry.async_on_unload(async_dispatcher_connect(hass, edits.SIGNAL_SESSION, _sync_drafts))
+    entry.async_on_unload(async_track_time_interval(hass, _sync_drafts, DRAFTS_CHECK_INTERVAL))
     entry.async_on_unload(hass.bus.async_listen(EVENT_PANELS_UPDATED, _sync_panels))
     entry.async_on_unload(hass.bus.async_listen("lovelace_updated", _sync_panels))
     # Before the update listener: recording the resource in the entry must not reload it.
@@ -248,6 +266,25 @@ async def async_setup_entry(hass, entry):
     # The entry isn't marked loaded until this returns, so it is named.
     dashboard_agent.async_check(hass, entry)
     return True
+
+
+@callback
+def _async_say_copies_gone(hass, dashboards):
+    """Raises a repair while [dashboards], which only Terrazzo's retired sidebar copies showed, are
+    still hidden from the sidebar; clears it once none is."""
+    if not dashboards:
+        ir.async_delete_issue(hass, DOMAIN, ISSUE_SIDEBAR_COPIES)
+        return
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        ISSUE_SIDEBAR_COPIES,
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_SIDEBAR_COPIES,
+        translation_placeholders={"dashboards": ", ".join(dashboards)},
+        learn_more_url="/config/lovelace/dashboards",
+    )
 
 
 async def async_unload_entry(hass, entry):
@@ -263,7 +300,7 @@ async def async_unload_entry(hass, entry):
 async def async_remove_entry(hass, entry):
     """Delete the card resource if Terrazzo added it and it is still there, and the agent's setup
     repairs, which are about this entry."""
-    for issue in (dashboard_agent.ISSUE_MOVED, dashboard_agent.ISSUE_NO_TOOLS):
+    for issue in (dashboard_agent.ISSUE_MOVED, dashboard_agent.ISSUE_NO_TOOLS, ISSUE_SIDEBAR_COPIES):
         ir.async_delete_issue(hass, DOMAIN, issue)
     if (resource_id := entry.data.get(DATA_CARD_RESOURCE)) and (
         resources := await _async_storage_resources(hass)

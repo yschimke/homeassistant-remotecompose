@@ -3,20 +3,12 @@
     "step": {
       "user": {
         "title": "Terrazzo",
-        "description": "Adds a Terrazzo dashboard to the sidebar at /terrazzo. It draws your Lovelace dashboards and signs in as whoever opens it.",
+        "description": "Draws Remote Compose cards on your dashboards, and lets AI assistants draft changes to them. A **Drafts** item appears in the sidebar for administrators while a draft waits. A wall panel can open any dashboard full screen at /terrazzo; it signs in as whoever opens it.",
         "data": {
-          "title": "Sidebar title",
-          "dashboard": "Dashboard to open first",
-          "top_level_dashboards": "Top-level sidebar dashboards",
-          "sidebar_dashboards": "Selected sidebar dashboards",
-          "default_dashboard": "Default Home Assistant dashboard"
+          "dashboard": "Dashboard to open first at /terrazzo"
         },
         "data_description": {
-          "title": "The name of the /terrazzo panel in the sidebar.",
-          "dashboard": "Leave empty to start on the dashboard picker. Any dashboard can still be opened from the panel, or bookmarked as /terrazzo?dashboard= followed by its URL path.",
-          "top_level_dashboards": "Show Lovelace dashboards directly in the sidebar as Terrazzo panels (under /terrazzo-...) and hide the generic Terrazzo link. Choose \"Hidden Lovelace dashboards\" to automatically promote dashboards whose \"Show in sidebar\" toggle is off in Settings → Dashboards while keeping native Lovelace reachable for editing.",
-          "sidebar_dashboards": "Used when Top-level sidebar dashboards is set to \"Selected dashboards\".",
-          "default_dashboard": "Optionally make one of the promoted Terrazzo dashboards Home Assistant's system default panel."
+          "dashboard": "For wall panels and bookmarks. Leave empty to start on the dashboard picker. Any dashboard can be bookmarked as /terrazzo?dashboard= followed by its URL path."
         }
       },
       "designs": {
@@ -62,21 +54,13 @@
       "init": {
         "title": "Terrazzo",
         "data": {
-          "title": "Sidebar title",
-          "dashboard": "Dashboard to open first",
-          "top_level_dashboards": "Top-level sidebar dashboards",
-          "sidebar_dashboards": "Selected sidebar dashboards",
-          "default_dashboard": "Default Home Assistant dashboard",
+          "dashboard": "Dashboard to open first at /terrazzo",
           "mcp_user": "MCP server user",
           "mcp_access": "External assistant permissions",
           "agent": "Dashboard agent"
         },
         "data_description": {
-          "title": "The name of the /terrazzo panel in the sidebar.",
           "dashboard": "Leave empty to start on the dashboard picker.",
-          "top_level_dashboards": "Show Lovelace dashboards directly in the sidebar as Terrazzo panels (under /terrazzo-...) and hide the generic Terrazzo link. Choose \"Hidden Lovelace dashboards\" to automatically promote dashboards whose \"Show in sidebar\" toggle is off in Settings → Dashboards while keeping native Lovelace reachable for editing.",
-          "sidebar_dashboards": "Used when Top-level sidebar dashboards is set to \"Selected dashboards\".",
-          "default_dashboard": "Optionally make one of the promoted Terrazzo dashboards Home Assistant's system default panel.",
           "mcp_user": "Off, or the one Home Assistant user an AI assistant may act as through /api/terrazzo/mcp, with that user's permissions on this instance only. Only that user's access tokens are accepted. Locks and alarm panels stay read-only.",
           "mcp_access": "Drafts only lets the app read permitted entities and dashboards and submit drafts for review. Full editing also allows immediate device control, publishing designs and applying reviewed drafts within the user's permissions. This limits only Terrazzo’s MCP endpoint. A Home Assistant token may grant wider access.",
           "agent": "Empty, or the Home Assistant conversation agent that edits dashboards from the Terrazzo panel and apps: one of an AI integration's agents (OpenAI, Google Gemini, Anthropic, Ollama, OpenRouter, …) with \"Terrazzo dashboards\" turned on among the APIs it may control, in that agent's own options. The apps then open a chat with it to edit a dashboard: it drafts changes as the person chatting, with their permissions, and they apply them."
@@ -88,6 +72,10 @@
     "yaml_overrides_ui": {
       "title": "Terrazzo is configured in YAML",
       "description": "Terrazzo's `terrazzo:` block in configuration.yaml is applied again on every start, so it replaces changes made under Settings → Devices & services. Your settings are already in the integration: remove the `terrazzo:` block and restart to manage Terrazzo from the UI."
+    },
+    "sidebar_copies": {
+      "title": "Some dashboards left the sidebar",
+      "description": "Terrazzo no longer adds a second copy of your dashboards to the sidebar: Home Assistant's own dashboards now draw the same cards. These dashboards are hidden there, so only Terrazzo's copy showed them: {dashboards}.\n\nTo show one again, open Settings → Dashboards, choose the dashboard, and turn on **Show in sidebar**. Bookmarks to Terrazzo's copies still work. Ignore this repair to keep the dashboards hidden."
     },
     "web_origin": {
       "title": "Allow Terrazzo at {origin} to load images",

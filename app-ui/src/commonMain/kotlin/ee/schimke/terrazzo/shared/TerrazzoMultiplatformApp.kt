@@ -164,6 +164,8 @@ internal class AppConnection(
 /**
  * The shared dashboard application runs on Android, desktop and Wasm.
  *
+ * @param startInDrafts opens on every dashboard's waiting drafts instead of a dashboard: the page of
+ *   Home Assistant's **Drafts** sidebar item.
  * @param registerReturnHome hands the host a callback that goes back to the starting dashboard, its
  *   first view and the top of the page. The Home Assistant panel calls it on a wall panel left
  *   idle.
@@ -196,9 +198,9 @@ fun TerrazzoMultiplatformApp(
   initialDashboardPinned: Boolean = false,
   initialViewPath: String? = null,
   initialDraft: String? = null,
+  startInDrafts: Boolean = false,
   onViewPathChanged: ((String) -> Unit)? = null,
   onOpenHostMenu: (() -> Unit)? = null,
-  onNavigateDashboard: ((String?) -> Boolean)? = null,
   hostedAction: ((String) -> Boolean)? = null,
   registerReturnHome: ((() -> Unit) -> Unit)? = null,
   signInWithHomeAssistant: ((String) -> Unit)? = null,
@@ -317,9 +319,9 @@ fun TerrazzoMultiplatformApp(
               initialDashboardPinned = initialDashboardPinned,
               initialViewPath = initialViewPath,
               initialDraft = initialDraft,
+              startInDrafts = startInDrafts,
               onViewPathChanged = onViewPathChanged,
               onOpenHostMenu = onOpenHostMenu,
-              onNavigateDashboard = onNavigateDashboard,
               registerReturnHome = registerReturnHome,
               designToken = designToken,
               signInRemembered = active.hosted && onSignOut != null,
@@ -480,9 +482,9 @@ private fun DashboardShell(
   initialDashboardPinned: Boolean = false,
   initialViewPath: String? = null,
   initialDraft: String? = null,
+  startInDrafts: Boolean = false,
   onViewPathChanged: ((String) -> Unit)? = null,
   onOpenHostMenu: (() -> Unit)? = null,
-  onNavigateDashboard: ((String?) -> Boolean)? = null,
   registerReturnHome: ((() -> Unit) -> Unit)?,
   designToken: (suspend () -> String)? = null,
   signInRemembered: Boolean,
@@ -506,9 +508,12 @@ private fun DashboardShell(
   // Bumped to read the list again: a dashboard the dashboard agent built was just created.
   var dashboardListGeneration by remember(connection) { mutableIntStateOf(0) }
   var home by remember { mutableStateOf<NavKey>(DashboardDestination(initialDashboardPath)) }
-  // An agent's link to a draft opens on it, over the dashboard it goes back to.
+  // An agent's link to a draft opens on it, over the dashboard it goes back to. The host's drafts
+  // page is the inbox alone: its dashboards are Home Assistant's own.
   val stack = remember {
-    mutableStateListOf(home).apply { initialDraft?.let { add(DraftLinkDestination(it)) } }
+    mutableStateListOf(if (startInDrafts) DraftInboxDestination else home).apply {
+      initialDraft?.let { add(DraftLinkDestination(it)) }
+    }
   }
   var startupResolved by remember {
     mutableStateOf(initialDashboardPath != null || initialDashboardPinned)
@@ -783,10 +788,7 @@ private fun DashboardShell(
                   Box(Modifier.padding(padding).consumeWindowInsets(padding)) {
                     DashboardPickerScreen(
                       list,
-                      onDashboardPicked = { target ->
-                        if (onNavigateDashboard?.invoke(target) != true)
-                          stack.add(DashboardDestination(target))
-                      },
+                      onDashboardPicked = { target -> stack.add(DashboardDestination(target)) },
                       header =
                         if (dashboardAgent.enabled)
                           ({
@@ -911,10 +913,7 @@ private fun DashboardShell(
                         DashboardSwitcher(
                           (list as? DashboardListState.Ready)?.dashboards.orEmpty(),
                           route.path,
-                          onSwitch = { target ->
-                            if (onNavigateDashboard?.invoke(target) != true)
-                              select(DashboardDestination(target))
-                          },
+                          onSwitch = { target -> select(DashboardDestination(target)) },
                           onNewDashboard =
                             if (dashboardAgent.enabled) ({ newDashboard = true }) else null,
                         )
@@ -1118,14 +1117,21 @@ private fun DashboardShell(
             }
             entry<DraftInboxDestination> {
               val preview = rememberDraftPreview(connection, designs, cardStyle, dark)
+              val opened = stack.firstOrNull() == DraftInboxDestination
               if (draftInbox != null)
                 DraftInboxScreen(
                   draftInbox,
                   snapshot,
                   onOpen = { stack.add(AgentEditDestination(it.urlPath, it.id)) },
-                  onBack = { if (stack.size > 1) stack.removeLastOrNull() },
+                  onBack = if (opened) null else ({ stack.removeLastOrNull() }),
+                  onOpenHostMenu = onOpenHostMenu.takeIf { opened },
                 ) { _, card ->
                   preview(card, snapshot)
+                }
+              // Opened on, it is here before the connection that lists the drafts.
+              else
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                  CircularProgressIndicator()
                 }
             }
             entry<DraftLinkDestination> { route ->

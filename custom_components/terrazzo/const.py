@@ -3,6 +3,8 @@
 DOMAIN = "terrazzo"
 PANEL_URL_PATH = "terrazzo"
 PANEL_PREFIX = "terrazzo-"
+# The **Drafts** sidebar item, which opens the drafts inbox at `/terrazzo?drafts` (terrazzo-panel.js).
+DRAFTS_URL_PATH = "terrazzo-drafts"
 CONF_DASHBOARD = "dashboard"
 CONF_TITLE = "title"
 DEFAULT_TITLE = "Terrazzo"
@@ -10,18 +12,18 @@ STATIC_URL = "/terrazzo-static"
 CARD_URL = f"{STATIC_URL}/remote-compose-card.js"
 # Entry data: the Lovelace resource id Terrazzo added for the card, or None for the user's own.
 DATA_CARD_RESOURCE = "card_resource"
-# Entry data: persisted {managed, previous} default_panel ownership so restoration survives restarts.
+# Entry data: {managed, previous} of a default_panel an older Terrazzo set, until it is given back.
 DATA_DEFAULT_PANEL_STATE = "default_panel_state"
-# Option: promote Lovelace dashboards to top-level Terrazzo sidebar panels (`/terrazzo-<slug>`)
-# and hide the generic `/terrazzo` sidebar link while at least one dashboard is promoted.
+# Retired options, kept from an older entry or YAML: which Lovelace dashboards were in the sidebar a
+# second time as Terrazzo's. They only keep those `/terrazzo-<slug>` addresses working (panels.py).
 CONF_TOP_LEVEL_DASHBOARDS = "top_level_dashboards"
 TOP_LEVEL_OFF = "off"
 TOP_LEVEL_HIDDEN = "hidden"
 TOP_LEVEL_SELECTED = "selected"
 TOP_LEVEL_MODES = (TOP_LEVEL_OFF, TOP_LEVEL_HIDDEN, TOP_LEVEL_SELECTED)
-# Option: explicit list of Lovelace dashboard URL paths promoted when mode is TOP_LEVEL_SELECTED.
+# The Lovelace dashboard URL paths of TOP_LEVEL_SELECTED.
 CONF_SIDEBAR_DASHBOARDS = "sidebar_dashboards"
-# Option: optional promoted dashboard URL path to set as Home Assistant's system default panel.
+# The one of them that was Home Assistant's default dashboard.
 CONF_DEFAULT_DASHBOARD = "default_dashboard"
 DEFAULT_DASHBOARD_NONE = "none"
 # Option: the id of the one Home Assistant user the MCP server serves; empty while it is off.
@@ -47,6 +49,8 @@ MCP_METADATA_URL = f"/.well-known/oauth-protected-resource{MCP_URL}"
 
 
 AGENT_OPTIONS = (CONF_AGENT,)
+# What the options form doesn't show, so it keeps.
+KEPT_OPTIONS = (CONF_TITLE, CONF_TOP_LEVEL_DASHBOARDS, CONF_SIDEBAR_DASHBOARDS, CONF_DEFAULT_DASHBOARD)
 
 
 def _clean_dashboard_list(values):
@@ -68,8 +72,8 @@ def mcp_access(options):
 
 
 def clean_options(values):
-    """The entry's options from a form or YAML: a title, a dashboard that may be empty, top-level
-    sidebar dashboard promotion settings, the MCP server's user (empty for off; YAML never sets it,
+    """The entry's options from a form or YAML: a title, a dashboard that may be empty, the retired
+    sidebar copies' settings, the MCP server's user (empty for off; YAML never sets it,
     see `async_setup`) and the conversation agent that answers edit sessions (empty for none)."""
     mcp_user = (values.get(CONF_MCP_USER) or "").strip()
     top_level = (values.get(CONF_TOP_LEVEL_DASHBOARDS) or TOP_LEVEL_OFF).strip()

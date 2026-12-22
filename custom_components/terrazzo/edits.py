@@ -151,6 +151,18 @@ def _all_dashboard_paths(hass):
     return {None if path in (None, "lovelace") else path for path in (dashboards or {})}
 
 
+def has_open_drafts(hass):
+    """Whether any dashboard, or one still being built, has a draft open: what the drafts inbox
+    lists for an administrator."""
+    edits = hass.data.get(DOMAIN, {}).get("edits")
+    if edits is None:
+        return False
+    now = _now()
+    found = edits.sessions.for_dashboards(_all_dashboard_paths(hass), now)
+    found += edits.sessions.new_dashboards(None, now, is_admin=True)
+    return any(session["drafts"] for session in found)
+
+
 def _visible_session(hass, user, session_id):
     """A session, if [user] may see the dashboard it edits. A dashboard still being built is the
     business of whoever started it, and of administrators."""

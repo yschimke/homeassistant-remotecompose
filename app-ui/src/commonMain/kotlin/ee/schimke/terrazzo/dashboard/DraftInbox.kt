@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -184,7 +185,8 @@ fun DraftInboxButton(inbox: DraftInboxState?, onOpen: () -> Unit) {
 /**
  * Every draft waiting for the person, then those the agent is changing. A row says which dashboard
  * it is and what changed, with a small picture; tapping it opens its preview ([onOpen]), where it
- * is applied.
+ * is applied. As a page of its own it has no way back ([onBack] null), only the host's menu
+ * ([onOpenHostMenu]), where the host hides its sidebar behind one.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -192,7 +194,8 @@ fun DraftInboxScreen(
   inbox: DraftInboxState,
   snapshot: HaSnapshot,
   onOpen: (AgentEditSession) -> Unit,
-  onBack: () -> Unit,
+  onBack: (() -> Unit)?,
+  onOpenHostMenu: (() -> Unit)? = null,
   renderCard: @Composable (CardKey, CardConfig) -> Unit,
 ) {
   val scope = rememberCoroutineScope()
@@ -211,9 +214,14 @@ fun DraftInboxScreen(
       TopAppBar(
         title = { Text("Drafts") },
         navigationIcon = {
-          IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-          }
+          if (onBack != null)
+            IconButton(onClick = onBack) {
+              Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+          else if (onOpenHostMenu != null)
+            IconButton(onClick = onOpenHostMenu) {
+              Icon(Icons.Filled.Menu, contentDescription = "Open menu")
+            }
         },
       )
     },

@@ -51,7 +51,7 @@ async function setMcpUser(api, headers, userId) {
   const [entry] = await (await api.get('/api/config/config_entries/entry?domain=terrazzo', {headers})).json();
   const form = await (await api.post('/api/config/config_entries/options/flow', {headers, data:{handler:entry.entry_id}})).json();
   const saved = await api.post(`/api/config/config_entries/options/flow/${form.flow_id}`,
-    {headers, data:{title:'Terrazzo', dashboard:'wall-panel', mcp_user:userId, mcp_access:'full'}});
+    {headers, data:{dashboard:'wall-panel', mcp_user:userId, mcp_access:'full'}});
   assert.equal((await saved.json()).type, 'create_entry');
 }
 
