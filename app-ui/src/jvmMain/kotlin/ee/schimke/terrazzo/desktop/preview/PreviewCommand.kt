@@ -369,7 +369,12 @@ private fun drawView(
       out.resolve(file).writeBytes(png)
       pages += file
     }
-  val onFirstScreen = (first ?: all).placed.filterValues { it.y < options.height }.keys
+  // A card with nothing to show is placed too, at no size.
+  val onFirstScreen =
+    (first ?: all)
+      .placed
+      .filterValues { it.width > 0 && it.height > 0 && it.y < options.height }
+      .keys
   return ViewReport(
     title = view.title,
     path = view.viewPath,

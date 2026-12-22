@@ -121,6 +121,26 @@ class DashboardPreviewTest {
   }
 
   @Test
+  fun `a hidden card is not on the first screen`() {
+    val hidden =
+      """{"type": "conditional", "conditions": [{"entity": "light.hall", "state": "off"}],
+        "card": {"type": "tile", "entity": "light.hall"}}"""
+    val shown = """{"type": "tile", "entity": "light.hall"}"""
+    val options =
+      PreviewOptions(
+        dashboard =
+          file(
+            "hidden.json",
+            """{"type": "sections", "sections": [{"cards": [$hidden, $shown]}]}""",
+          ),
+        states = listOf(file("states.json", states)),
+      )
+    val cards = runBlocking { drawPreview(options, folder.resolve("hidden")) }.views.single().cards
+    assertEquals(listOf("hidden", "app"), cards.map { it.drawnBy })
+    assertEquals(listOf(false, true), cards.map { it.onFirstScreen })
+  }
+
+  @Test
   fun `draws a design given as a file`() {
     val tile = """{"type": "tile", "entity": "light.hall"}"""
     // Any document will do as a design: here, the one the app captures for another card.
