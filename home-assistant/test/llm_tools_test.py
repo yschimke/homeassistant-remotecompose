@@ -128,7 +128,7 @@ class LlmToolsTest(unittest.TestCase):
     def test_the_prompt_says_drafts_are_reviewed_not_saved(self):
         self.assertIn('submit_draft', llm_tools.API_PROMPT)
         self.assertIn('applies it themselves', llm_tools.API_PROMPT)
-        # apply_draft only on the person's own word, after they have seen the draft.
+        # apply_draft only on the person's own word, passed on when they haven't seen the draft.
         self.assertIn('apply_draft only when the person, in their own words', llm_tools.API_PROMPT)
         self.assertEqual(llm_tools.API_ID, 'terrazzo_dashboards')
 

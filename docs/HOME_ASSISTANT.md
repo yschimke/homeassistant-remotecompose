@@ -573,9 +573,9 @@ refused: you publish those yourself in Card Studio. How it reaches the add-on as
 
 The assistant submits drafts to an edit session, and a person previews one and applies it with
 their own Home Assistant administrator account, only while the dashboard is still as it was when
-the session started. Once the app or panel has shown you a draft, you can also tell your agent to
-apply it (`apply_draft`): it is refused for a draft your account wasn't shown, and Undo works as
-usual ([agent applies on request](architecture/dashboard-editing.md#agent-applies-on-request)).
+the session started. You can also tell your agent to apply a draft (`apply_draft`), whether or not
+you have looked at it: for one your account wasn't shown, the agent has to pass on what you said,
+which is kept with the session. Undo works as usual ([agent applies on request](architecture/dashboard-editing.md#agent-applies-on-request)).
 Home Assistant lets only administrators save dashboards anyway, so an MCP server user who isn't
 one can draft but not apply. Sessions are kept for a day after their last change.
 Every waiting draft is in the inbox in the app's top bar, and the assistant can give you a link that
@@ -682,7 +682,7 @@ key: OpenAI, Google Gemini, Anthropic, Ollama or any other LLM integration.
   Designs add-on; Home Assistant's MCP Server set to read only leaves it and `apply_draft` out.
 - **It drafts; you decide.** It works through edit sessions like any agent: each draft appears in
   the Terrazzo panel and apps, drawn with your cards and live states, and an administrator applies
-  it there, or, having seen it there, tells the agent to (`apply_draft`). The agent says where to
+  it there, or tells the agent to (`apply_draft`). The agent says where to
   look.
 - **Whose view:** each tool runs as the conversation's user, with their permissions. It reads
   every entity that user may read, not only those exposed to Assist, so choose it for agents and

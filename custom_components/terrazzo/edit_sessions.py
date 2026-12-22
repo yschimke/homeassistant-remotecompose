@@ -2,8 +2,8 @@
 
 A person (from the phone or the panel) or an agent (over MCP) opens a session on a dashboard with
 a request; it keeps the config the dashboard had then. The agent submits drafts. A person previews
-a draft and an administrator applies it, with their own session or by asking their agent to once
-the app has shown them that draft (`check_seen`), only while the dashboard still holds the config
+a draft and an administrator applies it, with their own session or by asking their agent to
+(`check_seen`), only while the dashboard still holds the config
 the session started from (docs/architecture/dashboard-editing.md).
 
 Free of Home Assistant imports, like `mcp.py`: `edits.py` stores the sessions and reaches the
@@ -56,7 +56,8 @@ class Conflict(SessionError):
 
 
 class NotSeen(SessionError):
-    """An agent asked to apply a draft the person it acts for hasn't been shown in the app."""
+    """An agent asked to apply a draft the person it acts for hasn't been shown in the app, without
+    saying that person asked for it."""
 
 
 class Closed(SessionError):
@@ -921,16 +922,20 @@ class EditSessions:
     def seen_by(draft, user_id):
         return user_id in (draft.get("seen") or {})
 
-    def check_seen(self, session_id, draft_id, user_id, now):
-        """An agent may apply [draft_id] for [user_id] only once the app has shown it to them."""
+    def check_seen(self, session_id, draft_id, user_id, now, person_request=None):
+        """An agent may apply [draft_id] for [user_id] once the app has shown it to them, or when it
+        passes [person_request]: that person's own words asking for it to be applied. Home Assistant
+        can't check those words, so they are kept with the session (`applied`)."""
+        person_request = _text(person_request, "person_request")
         session = self._open(session_id, now)
         draft = self.draft(session, draft_id)
-        if not self.seen_by(draft, user_id):
+        if not person_request and not self.seen_by(draft, user_id):
             raise NotSeen(
-                f"The person hasn't been shown draft {draft_id} yet, so it can't be applied for "
-                "them. Ask them to open the preview in the Terrazzo app or panel (the dashboard's "
-                "terrazzo_url from list_dashboards, or Ask your agent on that dashboard), look at "
-                "it, and tell you in their own words to apply it; then call apply_draft again."
+                f"The person hasn't been shown draft {draft_id} yet. If they have already told you, "
+                "in their own words in this conversation, to apply it, call apply_draft again with "
+                "those words as person_request. If they haven't, don't apply it: ask them to look at "
+                "the preview in the Terrazzo app or panel (the dashboard's terrazzo_url from "
+                "list_dashboards, or Ask your agent on that dashboard)."
             )
         return draft
 
@@ -945,10 +950,13 @@ class EditSessions:
             )
         return draft["config"]
 
-    def applied(self, session_id, draft_id, user_id, now):
+    def applied(self, session_id, draft_id, user_id, now, person_request=None):
+        """[person_request]: what the person said, when their agent applied it for them."""
         session = self.get(session_id, now)
         session["status"] = APPLIED
         session["applied"] = {"draft_id": draft_id, "by": user_id, "at": now}
+        if person_request := _text(person_request, "person_request"):
+            session["applied"]["person_request"] = person_request
         self._touch(session, now)
         return session
 
@@ -1140,7 +1148,7 @@ def next_step(session, offered=None, user_id=None):
     comment before any agent joins), else say hello and wait for them. [offered] is the tool names
     the agent has (None: every one Terrazzo's own MCP server has); the hint names only those, so an
     agent on Home Assistant's LLM API, which has no long-polling await_feedback, isn't sent to it.
-    [user_id]: the person the agent acts for, told apply_draft once they have seen the draft."""
+    [user_id]: the person the agent acts for, told whether they have seen the draft."""
     if session["status"] != OPEN:
         return (
             f"This session was {session['status']}: it takes no more drafts. To change the "
@@ -1188,7 +1196,7 @@ def next_step(session, offered=None, user_id=None):
 
 def _apply_hint(draft, offered, user_id):
     """How the agent applies [draft] for the person, when it has apply_draft: only on their own
-    word, after they have seen it."""
+    word, which it passes on when they haven't seen the draft."""
     if offered is not None and "apply_draft" not in offered:
         return ""
     if user_id is not None and EditSessions.seen_by(draft, user_id):
@@ -1197,8 +1205,8 @@ def _apply_hint(draft, offered, user_id):
             "ask you to in their own words."
         )
     return (
-        " Apply it with apply_draft only once they have seen it in the preview and ask you to "
-        "in their own words."
+        " Apply it with apply_draft only if they ask you to in their own words; they haven't seen "
+        "it in the preview yet, so pass those words as person_request."
     )
 
 
@@ -1217,17 +1225,18 @@ def draft_submitted_next(offered=None):
     """submit_draft's `next`, naming only the tools in [offered] (see [next_step])."""
     apply = (
         "" if offered is not None and "apply_draft" not in offered
-        else " Apply it with apply_draft only if they ask you to in their own words after "
-        "seeing it."
+        else " Apply it with apply_draft only if they ask you to in their own words."
     )
     if offered is None or "await_feedback" in offered:
         return (
-            "The person sees this draft now, drawn with their own cards. Call await_feedback to "
-            f"hear what they think.{apply}"
+            "The person sees this draft in the app now, drawn with their own cards; if you can draw "
+            "it, show them its picture in this conversation too and ask there. Call await_feedback "
+            f"to hear what they think.{apply}"
         )
     messages = " with send_message" if "send_message" in offered else ""
     return (
-        "The person sees this draft now, drawn with their own cards. Tell them what you changed"
+        "The person sees this draft in the app now, drawn with their own cards; if you can draw it, "
+        "show them its picture in this conversation too and ask there. Tell them what you changed"
         f"{messages}; get_edit_session later returns the notes they leave on it (notes).{apply}"
     )
 

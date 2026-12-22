@@ -53,7 +53,9 @@ When a turn drafts (`drafted: true`, a `session_id`), the reply carries a **draf
   **Discarded**, **Out of date** (the dashboard changed underneath; offers a redraft).
 
 Showing the card counts as *seen* only once its preview has actually drawn, so `apply_draft`
-from the agent ("yes, apply it") keeps meaning "the person looked at this".
+from the agent ("yes, apply it") knows the person looked at this; for a draft they haven't seen,
+the agent has to pass on their words
+([agent applies on request](dashboard-editing.md#agent-applies-on-request)).
 
 ### 2. Visible progress
 

@@ -406,11 +406,14 @@ class HassHome:
             ),
         }
 
-    async def apply_draft(self, session_id, draft_id):
+    async def apply_draft(self, session_id, draft_id, person_request=None):
         """Applies [draft_id] for this user, as they asked their agent to (`edits.async_agent_apply`:
-        administrators only, a draft the app has shown them, the dashboard unchanged)."""
+        administrators only, a draft the app has shown them or [person_request], their words asking
+        for it, the dashboard unchanged)."""
         try:
-            session = await edits.async_agent_apply(self._hass, self._user, session_id, draft_id)
+            session = await edits.async_agent_apply(
+                self._hass, self._user, session_id, draft_id, person_request
+            )
         except edits.SessionError as failure:
             raise mcp.ToolError(str(failure)) from failure
         return {

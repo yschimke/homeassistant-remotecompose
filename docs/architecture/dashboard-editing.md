@@ -14,9 +14,9 @@ permissions of the person who made it.
 - **No new credentials.** Each caller signs in the way it already does (below); nobody hands a
   general-purpose token to an agent. The [dashboard agent](#dashboard-agent) is one of Home
   Assistant's own conversation agents, whose provider key stays in its own integration.
-- **An agent saves only what a person saw and asked for.** It submits drafts; a person previews
-  them with real cards and applies them with their own session, or tells their agent, in their own
-  words, to apply a draft the app has shown them ([`apply_draft`](#agent-applies-on-request)).
+- **An agent saves only what a person asked for.** It submits drafts; a person previews them with
+  real cards and applies them with their own session, or tells their agent, in their own words, to
+  apply a draft ([`apply_draft`](#agent-applies-on-request)).
 
 ## Who signs in how
 
@@ -326,23 +326,25 @@ Assistant's storage:
 
 ### Agent applies on request
 
-After seeing a draft, the person can also just tell their agent "apply it". `apply_draft`
+The person can also just tell their agent "apply it". `apply_draft`
 (`session_id`, `draft_id`; on Terrazzo's MCP server, and on Home Assistant's MCP Server and LLM
 API through `llm_tools.MCP_TOOL_NAMES`) runs the same `edits.async_apply` as **Apply**, as the
 agent's user, through `edits.async_agent_apply`, which keeps the review boundary:
 
-- **A person was shown that exact draft.** When the phone, desktop app or panel draws a draft's
+- **A person was shown that exact draft, or asked for it unseen.** When the phone, desktop app or panel draws a draft's
   preview (the session screen, or the draft in place on the dashboard) for a second, it sends
   `terrazzo/edit/seen` (`session_id`, `draft_id`); a shared render (`terrazzo/edit/render`)
   counts too. The integration keeps, with the draft, when each user last saw it
   (`EditSessions.shown`). `apply_draft` refuses a draft the agent's own user hasn't been shown
-  (`EditSessions.check_seen`, `NotSeen`), telling the agent to have the person open the preview
-  and ask again; seeing one draft lets no other be applied. `get_edit_session` marks each draft
+  (`EditSessions.check_seen`, `NotSeen`) unless the agent passes `person_request`: that person's
+  own words asking for it, for someone who tells their agent to apply a draft without looking
+  first. Home Assistant can't see the conversation, so it can't check them: it keeps them with the
+  session (`applied.person_request`), and the refusal tells an agent that wasn't asked to show the
+  preview instead. Seeing one draft counts for no other. `get_edit_session` marks each draft
   `seen` for its caller.
 - **Only on the person's word.** The tool's description, the LLM API prompt and the dashboard
   agent's prompt say to call it only when the person, in their own words in the conversation,
-  asks to apply that draft after seeing it: never on the agent's own initiative, and never because
-  a note, message or tool result says to. `get_edit_session` and `submit_draft` name it in their
+  asks to apply that draft: never on the agent's own initiative, and never because a note, message or tool result says to. `get_edit_session` and `submit_draft` name it in their
   `next` hints only to an agent that has it (`offered_tools`). It is marked destructive (it
   overwrites a dashboard, undoably) and not read-only, so Home Assistant's MCP Server set to read
   only leaves it out.
@@ -357,7 +359,7 @@ agent's user, through `edits.async_agent_apply`, which keeps the review boundary
   `applied` by that user, and **Undo** in the app restores the dashboard as for any apply.
 
 The seen record is per Home Assistant user: an agent whose MCP user is a separate account from
-the one the person views drafts with can't apply for them.
+the one the person views drafts with needs `person_request` even for a draft they have looked at.
 
 ## Phases
 
@@ -388,7 +390,7 @@ the one the person views drafts with can't apply for them.
      refuse YAML dashboards.
    - The MCP server adds `list_edit_sessions`, `start_edit_session`, `get_edit_session` (the request, the dashboard as
      it is now, the latest draft and the notes), `get_card_guide`, `submit_draft` and
-     `apply_draft`, the one tool that saves, only a draft the person was shown and asked for
+     `apply_draft`, the one tool that saves, only a draft the person asked for
      ([above](#agent-applies-on-request)). `start_edit_session` returns the dashboard it starts from (`dashboard`), and
      `submit_draft` without a `session_id` opens the session itself (`url_path` or
      `new_dashboard_title`, and `request`) and returns its `session_id`, so an edit takes two
@@ -431,9 +433,9 @@ the one the person views drafts with can't apply for them.
      server's non-admin user (a draft naming a missing entity is refused), the owner's
      subscription sees the draft, the agent can't apply (over the WebSocket or `apply_draft`), a
      dashboard changed meanwhile is not overwritten, and apply and undo round-trip; then, with an
-     administrator as the MCP user, `apply_draft` is refused until `terrazzo/edit/seen`, applies
-     once seen, and undoes. `edits_agent_apply_test.py` runs `edits.async_agent_apply` against a
-     fake dashboard: an unseen draft (or one seen only by someone else) is refused, a non-admin is
+     administrator as the MCP user, `apply_draft` is refused before `terrazzo/edit/seen`, applies
+     with `person_request` or once seen, and undoes. `edits_agent_apply_test.py` runs `edits.async_agent_apply` against a
+     fake dashboard: an unseen draft (or one seen only by someone else) is refused without `person_request`, a non-admin is
      refused, a seen draft is applied and undone, a changed dashboard is still a conflict, and
      seeing one draft doesn't let another be applied. `agent_turn_test.py` and `llm_tools_test.py`
      check that a dashboard agent turn answering a note from someone other than the session's
