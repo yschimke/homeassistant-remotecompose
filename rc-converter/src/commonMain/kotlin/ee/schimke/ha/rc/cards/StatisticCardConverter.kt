@@ -201,7 +201,7 @@ private fun statisticOf(card: CardConfig, snapshot: HaSnapshot): Statistic {
   val counts = id != null && answer.counts(id)
   // `stat_type` is required in Home Assistant; without one a card shows what its statistic is for.
   val type = raw.string("stat_type") ?: if (counts) "change" else "mean"
-  val total = answer?.total?.let { statisticValues(listOf(it), type).single() }
+  val total = answer?.total?.valueOf(type)
   val number = total ?: aggregate(statisticValues(points, type).filterNotNull(), type)
   // The course is the meter's counts or the measurement's mean, whichever total the card names.
   val course = statisticValues(points, if (counts) "change" else "mean").filterNotNull()
@@ -220,6 +220,17 @@ private fun statisticOf(card: CardConfig, snapshot: HaSnapshot): Statistic {
         ?.let { HaStatisticTrend(it.map(Double::toFloat), bars = counts) },
   )
 }
+
+/** An aggregate's own [type] of value: there is no series here to measure it against. */
+private fun StatisticPoint.valueOf(type: String): Double? =
+  when (type) {
+    "min" -> min
+    "max" -> max
+    "state" -> state
+    "sum" -> sum
+    "change" -> change
+    else -> mean
+  }
 
 private fun aggregate(values: List<Double>, type: String): Double? =
   when (type) {

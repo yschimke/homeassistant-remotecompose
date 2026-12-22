@@ -246,6 +246,14 @@ class StatisticsChartTest {
     val total = StatisticPoint(start, change = 43.1)
     val answered = converter.designBindings(card, snapshot(card, points, units, total))
     assertEquals("43.1", answered.strings["sensor.s0.statistic"], "the recorder's own total")
+    val sum = card("""{"type":"statistic","entity":"sensor.grid","stat_type":"sum"}""")
+    assertEquals(
+      "812",
+      converter
+        .designBindings(sum, snapshot(sum, points, units, StatisticPoint(start, sum = 812.0)))
+        .strings["sensor.s0.statistic"],
+      "a total isn't measured from itself",
+    )
   }
 
   @Test
