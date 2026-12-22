@@ -243,6 +243,50 @@ class DashboardPreviewTest {
     assertContains(templates[2], "device_entities('0123456789abcdef0123456789abcdef')")
   }
 
+  /**
+   * As `get_preview_data` gives it: one file, its precision and history as Home Assistant has them.
+   */
+  @Test
+  fun `one file with everything draws the graph and the forecast`() {
+    val data =
+      """{"of": {"draft_id": "d1"}, "now": "2026-06-01T12:00:00+02:00", "temperature_unit": "°F",
+        "areas": {"hall": "Hall"},
+        "dashboard": {"views": [{"cards": [
+          {"type": "history-graph", "entities": ["sensor.hall"]},
+          {"type": "weather-forecast", "entity": "weather.home"}]}]},
+        "entities": [
+          {"entity_id": "sensor.hall", "state": "21.4567", "precision": 1, "area_id": "hall",
+           "attributes": {"unit_of_measurement": "°C"}, "last_updated": "2026-06-01T09:59:00+00:00"},
+          {"entity_id": "weather.home", "state": "sunny", "attributes": {"temperature": 20}}],
+        "history": {"sensor.hall": [["2026-06-01T08:00:00+00:00", "20"], ["2026-06-01T09:00:00+00:00", "21"]]},
+        "forecasts": {"weather.home": {"daily": [
+          {"datetime": "2026-06-01T10:00:00+00:00", "condition": "rainy", "temperature": 18, "templow": 9}]}}}"""
+    val linked = file("preview-data.json", data).path
+    val report = runBlocking {
+      drawPreview(parsePreviewOptions(listOf("--from", linked, "--out", folder.path)), folder)
+    }
+    assertEquals(emptyList(), report.views.single().cards.flatMap { it.notes })
+
+    val loaded = runBlocking {
+      loadPreview(parsePreviewOptions(listOf("--from", linked, "--out", folder.path)))
+    }
+    assertEquals(3, loaded.snapshot.history.getValue("sensor.hall").size)
+    assertEquals(1, loaded.snapshot.devices.getValue("sensor.hall").displayPrecision)
+    assertEquals("°F", loaded.snapshot.temperatureUnit)
+    assertEquals("Hall", loaded.snapshot.areas.getValue("hall").name)
+
+    // The tool's own answer when called inline, as a connector wraps it; and another draft on it.
+    val inline = file("inline.json", """{"result": {"next": "…", "data": $data}}""").path
+    val other = file("other.json", """{"type": "tile", "entity": "sensor.hall"}""").path
+    val edited = runBlocking {
+      loadPreview(
+        parsePreviewOptions(listOf("--from", inline, "--dashboard", other, "--out", folder.path)),
+      )
+    }
+    assertEquals(listOf("tile"), edited.paths.keys.map { it.type })
+    assertEquals("21.4567", edited.snapshot.states.getValue("sensor.hall").state)
+  }
+
   @Test
   fun `says what is wrong with the options`() {
     assertFailsWith<PreviewInputException> { parsePreviewOptions(listOf("--out", "x")) }

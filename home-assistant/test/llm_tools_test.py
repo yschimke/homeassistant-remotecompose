@@ -47,7 +47,7 @@ class LlmToolsTest(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
         self.assertTrue(set(names) - {'home_overview'} <= mcp.TOOL_NAMES)
         for name in ('start_edit_session', 'submit_draft', 'find_designs', 'get_card_guide', 'home_overview',
-                     'get_draft_render', 'send_message', 'publish_design', 'apply_draft'):
+                     'get_draft_render', 'get_preview_data', 'send_message', 'publish_design', 'apply_draft'):
             self.assertIn(name, names)
         for name in ('turn_on', 'turn_off', 'toggle', 'await_feedback', 'await_request'):
             self.assertNotIn(name, names)

@@ -8,6 +8,7 @@ import ee.schimke.ha.model.HistoryPoint
 import ee.schimke.ha.model.Locale
 import ee.schimke.ha.rc.FixedHaClock
 import ee.schimke.ha.rc.HaClock
+import ee.schimke.ha.room.HaArea
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.datetime.FixedOffsetTimeZone
@@ -108,6 +109,7 @@ internal fun parsePreviewStates(text: String): PreviewStates {
       "The states hold no entity: expected `entity_id` and `state` objects, as --states-template asks for.",
     )
   val now = (root as? JsonObject)?.text("now")
+  val areas = (root as? JsonObject)?.get("areas") as? JsonObject
   val devices = entities.mapNotNull { e -> e.text("entity_id")?.let { it to deviceInfo(e) } }
   return PreviewStates(
     HaSnapshot(
@@ -115,6 +117,13 @@ internal fun parsePreviewStates(text: String): PreviewStates {
       locale = Locale("en", "GB"),
       devices = devices.filter { it.second != DeviceInfo() }.toMap(),
       temperatureUnit = (root as? JsonObject)?.text("temperature_unit"),
+      areas =
+        areas
+          .orEmpty()
+          .mapNotNull { (id, name) ->
+            (name as? JsonPrimitive)?.contentOrNull?.let { id to HaArea(id, it) }
+          }
+          .toMap(),
     ),
     FixedHaClock(
       now?.let(::instantOrNull) ?: Clock.System.now(),
@@ -165,13 +174,15 @@ private fun deviceInfo(entity: JsonObject): DeviceInfo {
     manufacturer = device.getOrNull(2),
     model = device.getOrNull(3),
     areaId = entity.text("area_id"),
+    translationKey = entity.text("translation_key"),
     // The registry's precision isn't readable from a template; the rounded state shows it.
     // One no shorter than the state is either already at its precision or has none set, and then
     // only a long tail of digits tells them apart.
     displayPrecision =
-      entity.text("display")?.let { display ->
-        decimals(display)?.takeIf { display != entity.text("state") || it <= LONGEST_PRECISION }
-      },
+      entity.text("precision")?.toIntOrNull()
+        ?: entity.text("display")?.let { display ->
+          decimals(display)?.takeIf { display != entity.text("state") || it <= LONGEST_PRECISION }
+        },
   )
 }
 
@@ -182,10 +193,41 @@ internal fun List<PreviewStates>.merged(): PreviewStates {
     latest.snapshot.copy(
       states = fold(emptyMap()) { all, next -> all + next.snapshot.states },
       devices = fold(emptyMap()) { all, next -> all + next.snapshot.devices },
+      areas = fold(emptyMap()) { all, next -> all + next.snapshot.areas },
       temperatureUnit =
         latest.snapshot.temperatureUnit ?: firstNotNullOfOrNull { it.snapshot.temperatureUnit },
     ),
     latest.clock,
+  )
+}
+
+/** Everything a preview draws, from one file: the answer of the `get_preview_data` tool. */
+internal class PreviewBundle(
+  val dashboard: Dashboard,
+  val states: PreviewStates,
+  val history: Map<String, List<HistoryPoint>>,
+  val forecasts: Map<String, JsonObject>,
+)
+
+/** The file behind the tool's link, or the tool's own answer, which holds the same under `data`. */
+internal fun parsePreviewBundle(text: String): PreviewBundle {
+  val answer = unwrap(parse(text, "The preview data")) as? JsonObject
+  val data = answer?.get("data") as? JsonObject ?: answer
+  val dashboard =
+    data?.get("dashboard")
+      ?: throw PreviewInputException(
+        "The preview data holds no `dashboard`: save what get_preview_data's link gives, " +
+          "or its whole answer when called with inline true.",
+      )
+  val states = parsePreviewStates(data.toString())
+  return PreviewBundle(
+    parsePreviewDashboard(dashboard.toString()),
+    states,
+    data["history"]?.let { parsePreviewHistory(it.toString(), states.clock.zone()) }.orEmpty(),
+    (data["forecasts"] as? JsonObject)
+      .orEmpty()
+      .mapNotNull { (id, byType) -> (byType as? JsonObject)?.let { id to it } }
+      .toMap(),
   )
 }
 

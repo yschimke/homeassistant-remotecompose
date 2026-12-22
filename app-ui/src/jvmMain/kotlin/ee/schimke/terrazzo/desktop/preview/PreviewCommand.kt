@@ -26,6 +26,7 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import ee.schimke.composeai.rcplayer.runtime.RcPlayerEvent
 import ee.schimke.ha.model.CardConfig
+import ee.schimke.ha.model.Dashboard
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.withLiveHistoryTail
 import ee.schimke.ha.rc.HaClock
@@ -50,6 +51,10 @@ internal const val PREVIEW_COMMAND = "preview"
 private const val USAGE =
   """Draws a dashboard draft as the phone app does. No phone, no sign-in; it never contacts Home Assistant.
 
+  preview --from <file> --out <folder>
+      Draws the answer of Terrazzo's get_preview_data tool: the dashboard with the home's current
+      values, graphs and forecasts, all in one file. Its pictures are written as below.
+
   preview --dashboard <file> --states-template
       Prints the Home Assistant templates, one a line, that read every state the draft uses.
       Render each, and save its answer as it comes to a file for --states.
@@ -59,6 +64,8 @@ private const val USAGE =
       first section expanded) and <view>-1.png, <view>-2.png ... (every section expanded), with
       report.json saying what drew each card, where it landed and what it lacks.
 
+  --from       What get_preview_data's link gives, or its whole answer when called inline.
+               --dashboard draws another draft with the same values; --states and --history add to them.
   --dashboard  Dashboard config JSON: `views` at the top, or under `config`.
                One view or one card will do.
   --states     An answer to --states-template (give the option once for each), or a list of Home
@@ -82,7 +89,9 @@ private const val USAGE =
 
 /** [preview] options, read by [parsePreviewOptions]. */
 internal data class PreviewOptions(
-  val dashboard: File,
+  /** What `get_preview_data` gave; [dashboard], [states] and [history] go on top. */
+  val from: File? = null,
+  val dashboard: File? = null,
   val states: List<File> = emptyList(),
   val history: File? = null,
   val out: File? = null,
@@ -107,6 +116,7 @@ internal fun parsePreviewOptions(args: List<String>): PreviewOptions {
       "--dark",
       "--window",
       "--no-designs" -> flags += name
+      "--from",
       "--dashboard",
       "--states",
       "--batch",
@@ -149,7 +159,8 @@ internal fun parsePreviewOptions(args: List<String>): PreviewOptions {
   val defaults = PreviewLook()
   val options =
     PreviewOptions(
-      dashboard = file("--dashboard") ?: throw PreviewInputException("--dashboard is needed."),
+      from = file("--from"),
+      dashboard = file("--dashboard"),
       states = states,
       history = file("--history"),
       out = file("--out"),
@@ -169,6 +180,8 @@ internal fun parsePreviewOptions(args: List<String>): PreviewOptions {
           designs = designs,
         ),
     )
+  if (options.dashboard == null && options.from == null)
+    throw PreviewInputException("--from or --dashboard is needed.")
   if (options.out == null && !options.statesTemplate && !options.window)
     throw PreviewInputException("--out, --states-template or --window is needed.")
   return options
@@ -185,7 +198,7 @@ internal fun runDashboardPreview(args: List<String>): Nothing {
       val options = parsePreviewOptions(args)
       when {
         options.statesTemplate -> {
-          val refs = dashboardRefs(parsePreviewDashboard(options.dashboard.contents()))
+          val refs = dashboardRefs(options.readDashboard(options.readBundle()))
           statesTemplates(refs, options.batch).forEach(::println)
         }
         options.window -> openPreviewWindow(options)
@@ -208,6 +221,12 @@ private fun File.contents(): String {
   return readText()
 }
 
+private fun PreviewOptions.readBundle(): PreviewBundle? =
+  from?.contents()?.let(::parsePreviewBundle)
+
+private fun PreviewOptions.readDashboard(bundle: PreviewBundle?): Dashboard =
+  dashboard?.contents()?.let(::parsePreviewDashboard) ?: bundle!!.dashboard
+
 /** A draft read and captured: its views in order, each card ready to play. */
 internal class LoadedPreview(
   val views: List<IndexedValue<ViewLayout>>,
@@ -229,16 +248,19 @@ private val PreviewRegistry by lazy { defaultRegistry() }
 internal suspend fun loadPreview(options: PreviewOptions): LoadedPreview {
   // A capture may draw an ImageBitmap before any scene has set Compose's graphics up.
   @OptIn(InternalComposeUiApi::class) registerSkikoComposeImplementation()
-  val layout = buildDashboardLayout(parsePreviewDashboard(options.dashboard.contents()))
+  val bundle = options.readBundle()
+  val layout = buildDashboardLayout(options.readDashboard(bundle))
   val states =
-    options.states
-      .map { parsePreviewStates(it.contents()) }
+    (listOfNotNull(bundle?.states) + options.states.map { parsePreviewStates(it.contents()) })
       .ifEmpty { listOf(parsePreviewStates("""{"entities": []}""")) }
       .merged()
+  val history =
+    bundle?.history.orEmpty() +
+      options.history?.let { parsePreviewHistory(it.contents(), states.clock.zone()) }.orEmpty()
   val snapshot =
-    options.history
-      ?.let { parsePreviewHistory(it.contents(), states.clock.zone()) }
-      ?.let { states.snapshot.copy(history = it).withLiveHistoryTail() } ?: states.snapshot
+    states.snapshot
+      .copy(history = history, forecasts = bundle?.forecasts.orEmpty())
+      .withLiveHistoryTail()
   val views =
     layout.views.withIndex().filter { (index, view) ->
       options.view == null || options.view == "$index" || options.view == view.viewPath
@@ -308,8 +330,8 @@ internal data class CardReport(
 
 private val PreviewLimits =
   listOf(
-    "Pictures (cameras, covers, picture cards) are not loaded, and weather cards have no forecast.",
-    "A history graph plots the averages given with --history, not every recorded change.",
+    "Pictures (cameras, covers, picture cards) are not loaded.",
+    "A weather card has its forecast only with --from, and a graph plots the points it was given.",
     "A garage door's animated shutter is the phone's own; here the card is the app's plain one.",
     "The app's bars are not drawn, and wallpaper colours are not the phone's.",
   )
@@ -488,7 +510,9 @@ private const val SETTLED_NANOS = 2_000_000_000L
 /** The draft in a window, drawn again whenever one of its files changes. Returns when closed. */
 private fun openPreviewWindow(options: PreviewOptions) {
   val files =
-    listOfNotNull(options.dashboard, options.history) + options.states + options.look.designs.values
+    listOfNotNull(options.from, options.dashboard, options.history) +
+      options.states +
+      options.look.designs.values
   fun stamp() = files.map { it.lastModified() to it.length() }
   application(exitProcessOnExit = false) {
     val state = rememberWindowState(width = options.width.dp, height = options.height.dp)
@@ -509,7 +533,11 @@ private fun openPreviewWindow(options: PreviewOptions) {
         delay(500)
       }
     }
-    Window(::exitApplication, state, title = "Terrazzo preview: ${options.dashboard.name}") {
+    Window(
+      ::exitApplication,
+      state,
+      title = "Terrazzo preview: ${(options.dashboard ?: options.from)!!.name}",
+    ) {
       val current = loaded ?: return@Window
       val scene =
         remember(current) {

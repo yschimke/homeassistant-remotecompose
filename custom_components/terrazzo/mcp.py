@@ -432,12 +432,45 @@ EDIT_TOOLS += [
             "Shows your newest draft: exactly as the person's app draws it (their cards and live "
             "states) once they have opened it, and until then drawn by the design server with "
             "made-up sample states (drawn_by says which). Use it after submit_draft to check the "
-            "layout: sizes, clipping, empty cards."
+            "layout: sizes, clipping, empty cards. For a picture with the home's real values that "
+            "you can show in your chat, use get_preview_data."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {"session_id": _SESSION_ID},
             "required": ["session_id"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "get_preview_data",
+        "title": "Get a dashboard's current values, to draw it",
+        "description": (
+            "Everything needed to draw a dashboard with this home's real current values and show "
+            "the person the picture in your chat: the newest draft (session_id), or a dashboard as "
+            "it is saved (url_path), with its entities' states, its graphs' history and its "
+            "weather forecasts. Answers with a short-lived link to one file; "
+            "`Terrazzo preview --from` draws it as the phone app does. Only reads. Show the person "
+            "this picture before asking them to approve a draft."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "session_id": {"type": "string", "description": "Draw this edit session's newest draft"},
+                "url_path": {
+                    "type": "string",
+                    "description": "Without session_id: draw this dashboard; leave both out for Overview",
+                },
+                "entities": {
+                    "type": "string",
+                    "description": "More entity ids to read, separated by commas, for cards you haven't submitted yet",
+                },
+                "inline": {
+                    "type": "boolean",
+                    "description": "Return the data itself, graphs thinned, where the link can't be reached",
+                },
+            },
             "additionalProperties": False,
         },
         "annotations": {"readOnlyHint": True, "openWorldHint": False},
@@ -592,6 +625,7 @@ DRAFT_TOOLS = frozenset({
     "find_entities", "get_entity_state", "list_dashboards", "get_dashboard",
     "list_edit_sessions", "start_edit_session", "get_edit_session", "find_designs",
     "get_card_guide", "submit_draft", "await_request", "await_feedback", "get_draft_render",
+    "get_preview_data",
     "send_message", "set_status", "request_screenshot", "get_screenshot",
 })
 _SWITCH_SERVICES = {"turn_on": "turn_on", "turn_off": "turn_off", "toggle": "toggle"}
@@ -1986,6 +2020,15 @@ async def call_tool(home, name, arguments):
         return screenshot_result(*await home.await_screenshot(_session_id(arguments), screenshot_id))
     if name == "get_draft_render":
         return draft_render_result(await home.draft_render(_session_id(arguments)))
+    if name == "get_preview_data":
+        session_id = _optional_text(arguments, "session_id")
+        url_path = _optional_text(arguments, "url_path")
+        if session_id and url_path:
+            raise ToolError("Pass session_id or url_path, not both")
+        entities = _optional_text(arguments, "entities").replace(",", " ").split()
+        return await home.preview_data(
+            session_id or None, url_path or None, entities, arguments.get("inline") is True
+        )
     if name == "apply_draft":
         draft_id = arguments.get("draft_id")
         if not isinstance(draft_id, str) or not draft_id:

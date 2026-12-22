@@ -61,6 +61,7 @@ from . import (
     info,
     llm_api,
     panels,
+    preview_data,
     push,
     wall,
     web_origins,
@@ -179,6 +180,10 @@ async def async_setup_entry(hass, entry):
     if not state.get("wall_views"):
         wall.async_register(hass)
         state["wall_views"] = True
+    # A dashboard's current values by a short-lived link, for an agent to draw (preview_data.py).
+    if not state.get("preview_data"):
+        preview_data.async_register(hass)
+        state["preview_data"] = True
     # A Terrazzo page on another site asks for its origin to be allowed (web_origins.py).
     if not state.get("web_origins"):
         web_origins.async_register(hass)

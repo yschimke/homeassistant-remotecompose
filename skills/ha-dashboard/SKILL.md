@@ -84,6 +84,11 @@ session in the phone app or the panel.
    Use `set_status` while you work and `send_message` to ask them something;
    `get_draft_render` shows the draft exactly as their app draws it, or, before they open it,
    drawn with made-up sample states (`drawn_by` says which: check layout, not values).
+   To show them the draft in the chat you share, with their home's current values, call
+   `get_preview_data` with the `session_id` and draw its file with the desktop app's
+   `preview --from` ([guide](../../docs/dashboard-preview.md)); its `next` gives the commands. Do
+   this before asking whether they want the draft. Those pictures are their home's real data: only
+   that chat, never a repository.
    To see the person's actual screen (how their app draws the dashboard, a card that falls back
    or clips), `request_screenshot` with a short `reason`: their app asks them, and only their tap
    shares it. It returns the image, `declined`, or `pending` with a `screenshot_id` to wait on

@@ -302,7 +302,7 @@ private fun dataNotes(card: CardConfig, snapshot: HaSnapshot): List<String> = bu
     if (empty.isNotEmpty()) add("no history given for ${empty.joinToString()}")
   }
   if (card.type == CardTypes.WEATHER_FORECAST && ids.none { it in snapshot.forecasts })
-    add("drawn without its forecast: the preview takes none")
+    add("no forecast given for ${ids.joinToString()}")
 }
 
 /** The phone a capture is made for; its cards lay out again at the width they get. */

@@ -15,6 +15,29 @@ unpacked with `dpkg -x` where nothing can be installed. A run takes about five s
 
 ![The demo climate dashboard: the first screen as the phone opens it, then its first two full pages](images/dashboard-preview-demo.png)
 
+## A draft with the home's current values
+
+An agent connected to the home needs one tool call and one command:
+
+1. `get_preview_data` with the edit session's `session_id` (its newest draft) or a dashboard's
+   `url_path`. It answers with a link to one file: the config, its entities' states, a week at most
+   of history for its graphs, and its weather forecasts.
+2. `curl -fsS '<link>' -o preview-data.json`, then
+   `Terrazzo preview --from preview-data.json --out out`.
+
+It then shows the person the pictures in the chat they're already in. `--dashboard edited.json`
+beside `--from` draws a change that hasn't been submitted with the same values; `entities` in the
+tool call adds the ones only that change uses.
+
+The tool only reads, and only what the user the agent acts for may read. Access tokens and picture
+addresses are left out. The link opens without a sign-in, since the machine that draws has none, so
+its key is long and random, it gives one fixed copy of the data, and it stops working after ten
+minutes. An agent whose machine can't reach the home passes `inline: true` and saves the answer
+itself, with each graph line thinned to 48 points. The code is
+`custom_components/terrazzo/preview_rules.py` and `preview_data.py`.
+
+The rest of this page is for drawing without that tool: an older integration, or made-up states.
+
 ## Nothing is sent to the home
 
 The preview reads files. It has no address, token or connection for Home Assistant, so a tap can't
@@ -23,6 +46,7 @@ the design server; `--no-designs` turns that off too.
 
 ## Input
 
+- `--from FILE`: what `get_preview_data` gave, by link or inline. Nothing else is needed.
 - `--dashboard FILE`: a Lovelace config, one view, or one card.
 - `--states FILE`: today's states. Give it more than once to add up several files. It takes the
   answer of the template below, Home Assistant's `/api/states`, or `{"sensor.x": {"state": …}}`.
@@ -58,8 +82,8 @@ printed as `(not sent)`.
 ## What differs from the phone
 
 - Pictures aren't loaded: cameras, covers and picture badges show their placeholder.
-- A weather card has no forecast days.
-- `get_history` gives averages, so a graph is smoother than the app's.
+- Without `--from`, a weather card has no forecast days, and `get_history` gives averages, so a graph
+  is smoother than the app's.
 - A private `user:` design isn't fetched: the app's own card is drawn, at its own height, and the
   report says so. Give its compiled document with `--design user:<id>=design.rc` to draw it.
 - The app's bars and the section headings' pin buttons aren't drawn, and colours are the app's
