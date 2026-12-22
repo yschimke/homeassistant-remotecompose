@@ -494,6 +494,23 @@ class LiveFeedbackToolsTest(unittest.TestCase):
         self.assertEqual(none['status'], 'none')
         self.assertIn('submit_draft', none['next'])
 
+    def test_preview_data_is_for_a_draft_or_a_dashboard(self):
+        home = FakeHome()
+        asked = []
+
+        async def preview_data(*arguments):
+            asked.append(arguments)
+            return {'link': 'http://ha/x'}
+        home.preview_data = preview_data
+        call(home, 'get_preview_data', {'session_id': 's1', 'entities': 'light.a, light.b'})
+        call(home, 'get_preview_data', {'url_path': 'climate', 'inline': True})
+        call(home, 'get_preview_data')
+        self.assertEqual(asked, [('s1', None, ['light.a', 'light.b'], False), (None, 'climate', [], True),
+                                 (None, None, [], False)])
+        both = call(home, 'get_preview_data', {'session_id': 's1', 'url_path': 'climate'})
+        self.assertTrue(both['isError'])
+        self.assertEqual(home.calls, [])
+
     def test_a_draft_nobody_opened_is_drawn_with_sample_states(self):
         body = {
             'data': 'sample',

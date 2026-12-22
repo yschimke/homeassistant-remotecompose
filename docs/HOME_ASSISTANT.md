@@ -673,8 +673,9 @@ key: OpenAI, Google Gemini, Anthropic, Ollama or any other LLM integration.
   with it there, with each draft drawn beside the conversation.
 - **Its tools:** `list_dashboards`, `get_dashboard`, `find_entities`, `get_entity_state`,
   `home_overview`, `find_designs`, `publish_design`, `get_card_guide`, `list_edit_sessions`,
-  `start_edit_session`, `get_edit_session`, `submit_draft`, `apply_draft`, `get_draft_render`
-  and `send_message`. They are the MCP server's, without switching (Assist does that, for exposed
+  `start_edit_session`, `get_edit_session`, `submit_draft`, `apply_draft`, `get_draft_render`,
+  `get_preview_data` (what a dashboard shows now, for an agent to [draw in its
+  chat](dashboard-preview.md)) and `send_message`. They are the MCP server's, without switching (Assist does that, for exposed
   entities) or waiting on notes. `publish_design` works for an administrator with the Card
   Designs add-on; Home Assistant's MCP Server set to read only leaves it and `apply_draft` out.
 - **It drafts; you decide.** It works through edit sessions like any agent: each draft appears in

@@ -72,7 +72,7 @@ test('the dashboard tools are an LLM API a conversation agent or the MCP Server 
   const tools = (await rpc('tools/list', {})).tools;
   const names = tools.map((t) => t.name).sort();
   assert.deepEqual(names, ['apply_draft', 'find_designs', 'find_entities', 'get_card_guide', 'get_dashboard', 'get_draft_render',
-    'get_edit_session', 'get_entity_state', 'home_overview', 'list_dashboards', 'list_edit_sessions', 'publish_design',
+    'get_edit_session', 'get_entity_state', 'get_preview_data', 'home_overview', 'list_dashboards', 'list_edit_sessions', 'publish_design',
     'send_message', 'start_edit_session', 'submit_draft']);
   const designs = tools.find((t) => t.name === 'find_designs');
   assert.equal(designs.inputSchema.properties.entity_id.type, 'string', 'arguments are plain values');
@@ -97,12 +97,31 @@ test('the dashboard tools are an LLM API a conversation agent or the MCP Server 
   const session = await tool('start_edit_session', {new_dashboard_title:'LLM API test', request:'A switch'});
   assert.ok(session.session_id, JSON.stringify(session));
   const config = {views:[{type:'sections', sections:[{type:'grid', cards:[
-    {type:'heading', heading:'Switches'}, {type:'tile', entity:'input_boolean.wall_light'}]}]}]};
+    {type:'heading', heading:'Switches'}, {type:'tile', entity:'input_boolean.wall_light'},
+    {type:'history-graph', entities:['input_boolean.wall_light']}]}]}]};
   const draft = await tool('submit_draft', {session_id:session.session_id, config, summary:'One switch'});
   assert.ok(draft.draft_id, JSON.stringify(draft));
   // The draft's render crosses the MCP Server as JSON text: never image bytes, which it can't encode.
   const render = await tool('get_draft_render', {session_id:session.session_id});
   assert.ok(!('_png' in render), JSON.stringify(render).slice(0, 200));
+  // The draft with this home's own values: behind a link that needs no sign-in, or in the answer.
+  const linked = await tool('get_preview_data', {session_id:session.session_id});
+  assert.deepEqual(linked.of, {draft_id:draft.draft_id});
+  const opened = await fetch(linked.link.replace(/^https?:\/\/[^/]+/, base));
+  assert.equal(opened.status, 200, linked.link);
+  assert.equal(opened.headers.get('cache-control'), 'no-store');
+  const data = await opened.json();
+  assert.deepEqual(data.dashboard, config);
+  const light = data.entities.find((e) => e.entity_id === 'input_boolean.wall_light');
+  assert.ok(['on', 'off'].includes(light.state), JSON.stringify(light));
+  const [since, was] = data.history['input_boolean.wall_light'][0];
+  assert.ok(Date.parse(since) && ['on', 'off'].includes(was), JSON.stringify(data.history));
+  assert.equal((await fetch(`${base}/api/terrazzo/preview-data/guess`)).status, 404);
+  // A saved dashboard in the answer itself, with a picture's address withheld.
+  const saved = await tool('get_preview_data', {url_path:'wall-pictures', entities:'sensor.wall_picture', inline:true});
+  assert.ok(!saved.link && saved.data.dashboard.views, JSON.stringify(saved).slice(0, 200));
+  const picture = saved.data.entities.find((e) => e.entity_id === 'sensor.wall_picture');
+  assert.ok(picture.has_picture && !('entity_picture' in picture.attributes), JSON.stringify(picture));
   assert.ok((await tool('send_message', {session_id:session.session_id, text:'Drafted one switch.'})));
   const dashboards = (await tool('list_dashboards')).dashboards.map((d) => d.url_path);
   assert.ok(!dashboards.includes(session.url_path), 'not created until applied');

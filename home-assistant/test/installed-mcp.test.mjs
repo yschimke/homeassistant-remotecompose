@@ -109,7 +109,7 @@ test('MCP server serves only its pinned user, on this instance', {timeout:120_00
     await setMcpUser(api, headers, panelUser, 'full');
     const tools = (await rpc('tools/list')).tools.map((t) => t.name);
     assert.deepEqual(tools.sort(), ['apply_draft', 'await_feedback', 'await_request', 'find_designs', 'find_entities', 'get_card_guide', 'get_dashboard', 'get_draft_render', 'get_edit_session',
-      'get_entity_state', 'get_screenshot', 'list_dashboards', 'list_edit_sessions', 'publish_design', 'request_screenshot', 'send_message', 'set_status', 'start_edit_session', 'submit_draft', 'toggle', 'turn_off', 'turn_on']);
+      'get_entity_state', 'get_preview_data', 'get_screenshot', 'list_dashboards', 'list_edit_sessions', 'publish_design', 'request_screenshot', 'send_message', 'set_status', 'start_edit_session', 'submit_draft', 'toggle', 'turn_off', 'turn_on']);
 
     const found = (await tool('find_entities', {query:'wall light'})).entities.map((e) => e.entity_id);
     assert.ok(found.includes('light.wall_light') && found.includes('input_boolean.wall_light'), found.join());

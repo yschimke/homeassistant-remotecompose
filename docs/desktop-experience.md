@@ -17,3 +17,6 @@ The desktop window starts at 1200×850 with an 800×600 minimum.
 These commands and the sidebar are enabled only by the JVM host. Browser, panel and Android
 hosts keep their existing navigation. Native macOS menu/Dock behavior and Wayland need platform
 verification; Linux X11 screenshots and reproduction details accompany the PR.
+
+The app also draws a dashboard from files without opening a window: see
+[Dashboard previews](dashboard-preview.md).
