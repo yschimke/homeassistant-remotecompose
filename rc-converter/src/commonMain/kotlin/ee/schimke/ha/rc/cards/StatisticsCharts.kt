@@ -113,6 +113,12 @@ internal fun statisticValues(points: List<StatisticPoint?>, type: String): List<
 
 private fun List<Double?>.floats(): List<Float?> = map { it?.toFloat() }
 
+/** Where each bucket's segment of a stack ends, away from zero. */
+private fun HaStatisticsSeries.outerEnds(): List<Float?> =
+  low.orEmpty().zip(high.orEmpty()).mapIndexed { i, (from, to) ->
+    if ((values.getOrNull(i) ?: 0f) < 0f) from else to
+  }
+
 /** What [card] draws from [snapshot]. */
 internal fun statisticsChart(card: CardConfig, snapshot: HaSnapshot): HaStatisticsChartData {
   val raw = card.raw
@@ -162,14 +168,15 @@ internal fun statisticsChart(card: CardConfig, snapshot: HaSnapshot): HaStatisti
   val series =
     if (!stacked) plain
     else {
-      // Each unit stacks by itself. A stacked line is drawn along the top of its segment.
+      // Each unit stacks by itself. A stacked line runs along the end of its
+      // segment away from zero: the top, or the bottom of a negative one.
       val byAxis =
         units.indices.associateWith { a ->
           ArrayDeque(stackedSeries(plain.filter { it.axis == a }))
         }
       plain
         .map { byAxis.getValue(it.axis).removeFirst() }
-        .map { if (bars) it else it.copy(values = it.high.orEmpty(), low = null, high = null) }
+        .map { if (bars) it else it.copy(values = it.outerEnds(), low = null, high = null) }
     }
   val axes =
     units.indices.map { a ->

@@ -158,6 +158,36 @@ class StatisticsChartTest {
   }
 
   @Test
+  fun aStackedLineFollowsNegativeValuesDown() {
+    val card = graph("\"sensor.a\",\"sensor.b\"", ""","chart_type":"line-stack"""")
+    val data =
+      statisticsChart(
+        card,
+        snapshot(
+          card,
+          mapOf("sensor.a" to changes(-3.0, 1.0, null), "sensor.b" to changes(-2.0, 4.0, 1.0)),
+          mapOf("sensor.a" to "kWh", "sensor.b" to "kWh"),
+        ),
+      )
+    assertEquals(listOf(-3f, 1f, null), data.series[0].values)
+    assertEquals(listOf<Float?>(-5f, 5f, 1f), data.series[1].values)
+  }
+
+  @Test
+  fun aRowsOwnColourKeepsTheCardOffTheTemplate() {
+    fun properties(row: String) =
+      graph(row).let {
+        StatisticsGraphCardConverter()
+          .designProperties(
+            it,
+            snapshot(it, mapOf("sensor.out" to means(1.0, 2.0)), mapOf("sensor.out" to "°C")),
+          )
+      }
+    assertNotNull(properties("""{"entity":"sensor.out","name":"Garden"}"""))
+    assertNull(properties("""{"entity":"sensor.out","color":"red"}"""))
+  }
+
+  @Test
   fun configuredTypesNamesAndColoursAreFollowed() {
     val card =
       graph(

@@ -70,6 +70,9 @@ class StatisticsGraphCardConverter : DesignedCardConverter() {
     val ids = entityIds(card)
     if (ids.isEmpty() || ids.size != (card.raw["entities"] as? JsonArray)?.size) return null
     if (ids.distinct().size != ids.size) return null
+    // The template is drawn in the default colours.
+    if ((card.raw["entities"] as JsonArray).any { (it as? JsonObject)?.string("color") != null })
+      return null
     val data = statisticsChart(card, snapshot)
     if (data.series.size != ids.size) return null
     val types = configuredTypes(card)
