@@ -1,0 +1,257 @@
+@file:Suppress("RestrictedApi")
+
+package ee.schimke.terrazzo.widget
+
+import android.app.Application
+import android.app.PendingIntent
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.RemoteViews
+import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
+import ee.schimke.composeai.rcplayer.protocol.RcGraphicsLayerModifier
+import ee.schimke.composeai.rcplayer.protocol.RcWireLimits
+import ee.schimke.ha.client.design.DesignedBlob
+import ee.schimke.ha.client.design.DesignsById
+import ee.schimke.ha.model.CardConfig
+import ee.schimke.ha.model.EntityState
+import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.remoteComposeInnerCard
+import ee.schimke.ha.rc.CardDesignTemplates
+import ee.schimke.ha.rc.cards.defaultRegistry
+import ee.schimke.ha.rc.components.HaAction
+import ee.schimke.ha.rc.components.HaUberTheme
+import ee.schimke.ha.rc.components.ThemeStyle
+import ee.schimke.ha.rc.platformWidgetDocument
+import ee.schimke.ha.rc.widgetsProfile
+import ee.schimke.terrazzo.dashboard.CardDesigns
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * A person's garage door design (a photo, the door tilting over its doorway, Open and Close) on the
+ * launcher, played by Android 16's own `RemoteViews` player rather than the AndroidX one, which
+ * draws graphics layers the launcher's leaves out. The design was published once, while the door
+ * was closed, as Card Studio does. Renders are saved to `build/garage-door-launcher/`.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], application = Application::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class GarageDoorLauncherTest {
+  private val context = RuntimeEnvironment.getApplication()
+  private val entityId = "cover.garage_door_garage_door_2"
+  private val designId = "user:garage-door-yschimke-2"
+
+  private val card =
+    CardConfig(
+      "custom:remote-compose-card",
+      Json.parseToJsonElement(
+          """{"type":"custom:remote-compose-card","design_id":"$designId",
+            |"card":{"type":"tile","entity":"$entityId","features":[{"type":"cover-open-close"}],
+            |"features_position":"inline","icon":"mdi:garage","name":"Garage Door",
+            |"tap_action":{"action":"more-info"}},"grid_options":{"columns":"full"}}"""
+            .trimMargin(),
+        )
+        .jsonObject,
+    )
+
+  private fun doorAt(state: String, position: Int) =
+    HaSnapshot(
+      states =
+        mapOf(
+          entityId to
+            EntityState(
+              entityId,
+              state,
+              JsonObject(
+                mapOf(
+                  "friendly_name" to JsonPrimitive("Garage Door"),
+                  "device_class" to JsonPrimitive("garage"),
+                  "current_position" to JsonPrimitive(position),
+                  "supported_features" to JsonPrimitive(15),
+                ),
+              ),
+            ),
+        ),
+    )
+
+  private val designs by lazy {
+    val key =
+      CardDesignTemplates.selectedDesignKeyFor(
+        remoteComposeInnerCard(card)!!,
+        doorAt("closed", 0),
+        ThemeStyle.entries.first(),
+        false,
+      )!!
+    val compiled =
+      requireNotNull(javaClass.getResource("/designs/garage-photo-controls.rc")).readBytes()
+    CardDesigns(
+      byDesign = DesignsById(mapOf(designId to listOf(DesignedBlob(key, null, compiled)))),
+    )
+  }
+
+  private fun render(state: String, position: Int, widthDp: Int, heightDp: Int) =
+    WidgetNamedDesigns.render(
+      context = context,
+      card = card,
+      styleCard = card,
+      snapshot = doorAt(state, position),
+      widthDp = widthDp,
+      heightDp = heightDp,
+      dark = false,
+      cardStyle = HaUberTheme.Classic,
+      captureProfile = widgetsProfile,
+      systemTheme = false,
+      registry = defaultRegistry(),
+      fetchImage = { null },
+      designs = { designs },
+      override = null,
+    )
+
+  private fun drawn(state: String, position: Int, widthDp: Int, heightDp: Int) =
+    render(state, position, widthDp, heightDp).let {
+      assertIs<WidgetNamedDesigns.Result.Drawn>(
+        it,
+        "$state $position: ${(it as? WidgetNamedDesigns.Result.Fallback)?.reason}",
+      )
+    }
+
+  @Test
+  fun theDoorIsDrawnWhereItIsAtEveryPosition() {
+    val dir = File("build/garage-door-launcher").also { it.mkdirs() }
+    val doorPixels = STOPS.map { (state, position) ->
+      val drawn = drawn(state, position, WIDE_W, WIDE_H)
+      val bytes = platformWidgetDocument(drawn.baked.bytes, android16Wire = true)
+      assertEquals(
+        0,
+        RcDocumentCodec.decode(bytes, RcWireLimits()).operations.count {
+          it is RcGraphicsLayerModifier
+        },
+        "$state $position: the launcher leaves out a component with a graphics layer",
+      )
+      val bitmap = draw(launch(drawn), WIDE_W, WIDE_H)
+      File(dir, "$state-$position.png").outputStream().use {
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+      }
+      bitmap.countDoor()
+    }
+    // Closed covers the doorway; each stop on the way up shows less of the door.
+    assertTrue(doorPixels.first() > WIDE_W * WIDE_H, "closed door: $doorPixels")
+    assertEquals(doorPixels.sortedDescending(), doorPixels)
+    // 1 % is left out: too small a tilt to move an edge by a pixel.
+    val tilted = doorPixels.drop(1)
+    assertEquals(tilted.distinct(), tilted, "each position differs")
+  }
+
+  @Test
+  fun onlyTheButtonsTakeTapsWhereverTheDoorIs() {
+    for ((state, position) in listOf("closed" to 0, "opening" to 40, "open" to 100)) {
+      val wide = tapsOn(drawn(state, position, WIDE_W, WIDE_H), WIDE_W, WIDE_H)
+      // A wide cell's buttons are down its right edge, Open over Close.
+      assertEquals("open_cover", wide(WIDE_W - 30f, WIDE_H * 0.25f), state)
+      assertEquals("close_cover", wide(WIDE_W - 30f, WIDE_H * 0.75f), state)
+      for ((x, y) in listOf(20f to 20f, WIDE_W * 0.4f to WIDE_H * 0.5f, 20f to WIDE_H - 20f)) {
+        assertEquals(null, wide(x, y), "$state: a tap on the photo at $x,$y")
+      }
+      // A tall cell's are along its bottom, Open then Close.
+      val tall = tapsOn(drawn(state, position, TALL_W, WIDE_H), TALL_W, WIDE_H)
+      assertEquals("open_cover", tall(TALL_W * 0.25f, WIDE_H - 30f), state)
+      assertEquals("close_cover", tall(TALL_W * 0.75f, WIDE_H - 30f), state)
+      assertEquals(null, tall(TALL_W * 0.5f, 30f), "$state: a tap on the photo")
+    }
+  }
+
+  /** What a tap at a point (in dp) on [drawn] asks Home Assistant to do, or null for nothing. */
+  private fun tapsOn(
+    drawn: WidgetNamedDesigns.Result.Drawn,
+    widthDp: Int,
+    heightDp: Int,
+  ): (Float, Float) -> String? {
+    val view = launch(drawn)
+    draw(view, widthDp, heightDp)
+    return { x, y ->
+      shadowOf(context).clearBroadcastIntents()
+      view.tap(x * density, y * density)
+      shadowOf(context).broadcastIntents.lastOrNull()?.let {
+        (drawn.baked.actions[it.getIntExtra("id", -1)] as? HaAction.CallService)?.service
+      }
+    }
+  }
+
+  private val density
+    get() = context.resources.displayMetrics.density
+
+  /** The widget as a launcher shows it: each action id a broadcast that names it. */
+  private fun launch(drawn: WidgetNamedDesigns.Result.Drawn): View {
+    val bytes = platformWidgetDocument(drawn.baked.bytes, android16Wire = true)
+    val views = RemoteViews(RemoteViews.DrawInstructions.Builder(listOf(bytes)).build())
+    for (id in drawn.baked.actions.keys) {
+      val intent = Intent("tap.$id").setPackage(context.packageName).putExtra("id", id)
+      views.setOnClickPendingIntent(
+        id,
+        PendingIntent.getBroadcast(context, id, intent, PendingIntent.FLAG_MUTABLE),
+      )
+    }
+    return FrameLayout(context).also { it.addView(views.apply(context, it)) }
+  }
+
+  private fun draw(view: View, widthDp: Int, heightDp: Int): Bitmap {
+    val w = (widthDp * density).toInt()
+    val h = (heightDp * density).toInt()
+    val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    repeat(2) {
+      view.measure(
+        View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+        View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY),
+      )
+      view.layout(0, 0, w, h)
+      bitmap.eraseColor(0xFFDDE3EA.toInt())
+      view.draw(Canvas(bitmap))
+    }
+    return bitmap
+  }
+
+  private fun View.tap(x: Float, y: Float) {
+    val at = SystemClock.uptimeMillis()
+    for ((action, time) in
+      listOf(MotionEvent.ACTION_DOWN to at, MotionEvent.ACTION_UP to at + 50)) {
+      val event = MotionEvent.obtain(at, time, action, x, y, 0)
+      dispatchTouchEvent(event)
+      event.recycle()
+    }
+    shadowOf(Looper.getMainLooper()).idle()
+  }
+
+  /** Pixels of the placeholder door's blue, plain or shaded. */
+  private fun Bitmap.countDoor(): Int {
+    val pixels = IntArray(width * height)
+    getPixels(pixels, 0, width, 0, 0, width, height)
+    return pixels.count { (it and 0xff) > (it shr 8 and 0xff) + 12 && (it and 0xff) < 140 }
+  }
+
+  private companion object {
+    const val WIDE_W = 4 * LAUNCHER_CELL_WIDTH_DP
+    const val TALL_W = 2 * LAUNCHER_CELL_WIDTH_DP
+    const val WIDE_H = 2 * LAUNCHER_CELL_HEIGHT_DP
+    val STOPS =
+      listOf("closed" to 0, "opening" to 1, "opening" to 50, "closing" to 90, "open" to 100)
+  }
+}

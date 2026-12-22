@@ -73,7 +73,8 @@ It connects with a live uncached session (`HaSessionFactory.createLive`) and fol
 widget entity (`LiveWidgetUpdates.follow`), redrawing the widgets that read a changed entity and
 sending the watch its values:
 
-- at once for a visible edge (one redraw a second at most);
+- at once for a visible edge (one redraw a second at most), which includes each position a cover or
+  valve reports while it is `opening` or `closing`;
 - once a minute at most for a number or an attribute.
 
 If the socket drops mid-window — for example, driving off home Wi-Fi onto cellular while a garage

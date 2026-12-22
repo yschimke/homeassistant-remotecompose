@@ -967,11 +967,13 @@ the document lays itself out for it with no breakpoint, scale or re-encode.
 **A cover's position.** A number a design picks by a cover's `is_on`
 (`select(cover.s0.is_on, 86, 0)`, a door's angle; `select(…, 0.4, 0)`, its shade) follows the
 cover's `current_position` instead, from the closed number at 0 to the open one at 100, when the
-card's template carries the cover recipe that pushes it (a tile for a cover does). It is eased by
-the card style's motion (`spatialSlow`) from one reported position to the next, holds the last one
+card's template carries the cover recipe that pushes it (a tile for a cover does). It glides
+evenly to each reported position in 0.25 s (or snaps, where the card style does), so a moving door
+keeps up with the real one instead of restarting a slow ease at every report. It holds the last one
 while the cover is `opening` or `closing`, and only a cover that reports no position
 (`HaLiveBindings.ABSENT`) falls back to open or closed. The host seeds it before the first frame, so
-a door half open on load is drawn half open, not swept there.
+a door half open on load is drawn half open, not swept there. The position is also written over the
+photo's top left corner (`42%`), as reported and not eased; a cover that reports none has no number.
 
 ## Client
 

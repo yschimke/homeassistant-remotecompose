@@ -248,9 +248,16 @@ val robolectricSdk by configurations.creating {
   isCanBeConsumed = false
   isTransitive = false
 }
+// Android 16, whose RemoteViews play a widget's document as a launcher does
+// (GarageDoorLauncherTest).
+// A configuration of its own: two versions of one module in the same one resolve to the newer.
+val robolectricSdk36 by configurations.creating {
+  isCanBeConsumed = false
+  isTransitive = false
+}
 val prepareRobolectricSdk by
   tasks.registering(Sync::class) {
-    from(robolectricSdk)
+    from(robolectricSdk, robolectricSdk36)
     into(layout.buildDirectory.dir("robolectric-sdk"))
   }
 
@@ -261,7 +268,7 @@ tasks
   .withType<Test>()
   .matching { it.name.startsWith("test") && it.name.endsWith("UnitTest") }
   .configureEach {
-    inputs.files(robolectricSdk)
+    inputs.files(robolectricSdk, robolectricSdk36)
     dependsOn(prepareRobolectricSdk)
     systemProperty("robolectric.offline", "true")
     systemProperty(
@@ -385,6 +392,7 @@ dependencies {
   // RestoreKeyEscrowRoundTripTest's fake Credential Manager.
   testImplementation(libs.androidx.credentials)
   robolectricSdk(libs.robolectric.sdk35)
+  robolectricSdk36(libs.robolectric.sdk36)
   // Offline-first integration tests spin up real fake servers so the
   // round-trip through HaClient (WebSocket) and AddonClient (HTTP) is
   // exercised against an actual socket — not a Ktor MockEngine.
