@@ -138,6 +138,8 @@ class DashboardPreviewTest {
     val cards = runBlocking { drawPreview(options, folder.resolve("hidden")) }.views.single().cards
     assertEquals(listOf("hidden", "app"), cards.map { it.drawnBy })
     assertEquals(listOf(false, true), cards.map { it.onFirstScreen })
+    // The phone heads even an only section, so its first screen differs from the full page.
+    assertTrue(folder.resolve("hidden/view0-view-0-opened.png").isFile)
   }
 
   @Test
@@ -189,9 +191,10 @@ class DashboardPreviewTest {
     val first =
       """{"now": "2026-06-01T12:00:00+02:00", "entities": [{"entity_id": "light.a", "state": "on"}]}"""
     val second =
-      """{"now": "2026-06-01T12:00:09+02:00", "entities": [{"entity_id": "light.b", "state": "on"}]}"""
+      """{"now": "2026-06-01T12:00:09+02:00", "temperature_unit": "°F", "entities": [{"entity_id": "light.b", "state": "on"}]}"""
     val both = listOf(first, second).map(::parsePreviewStates).merged()
     assertEquals(setOf("light.a", "light.b"), both.snapshot.states.keys)
+    assertEquals("°F", both.snapshot.temperatureUnit)
     assertEquals(Instant.parse("2026-06-01T10:00:09Z"), both.clock.now())
   }
 

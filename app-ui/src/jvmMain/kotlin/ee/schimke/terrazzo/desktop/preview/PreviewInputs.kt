@@ -177,6 +177,8 @@ internal fun List<PreviewStates>.merged(): PreviewStates {
     latest.snapshot.copy(
       states = fold(emptyMap()) { all, next -> all + next.snapshot.states },
       devices = fold(emptyMap()) { all, next -> all + next.snapshot.devices },
+      temperatureUnit =
+        latest.snapshot.temperatureUnit ?: firstNotNullOfOrNull { it.snapshot.temperatureUnit },
     ),
     latest.clock,
   )
@@ -300,7 +302,16 @@ private fun statesTemplate(entities: List<String>, devices: List<String>): Strin
     // Fields with nothing in them are left out: an agent copies this answer to a file.
     "if d or c else none)] | rejectattr(1, 'in', [none, false]) | list)] %}" +
     "{% endif %}{% endfor %}" +
-    "{{ {'now': now().isoformat(timespec='seconds'), 'entities': ns.out} | to_json }}"
+    // Templates can't read the home's own unit, which a thermostat doesn't name. Home Assistant
+    // shows
+    // every temperature sensor in it, unless its owner chose another for that one.
+    "{% set t = states.sensor | selectattr('attributes.device_class', 'defined') | " +
+    "selectattr('attributes.device_class', 'eq', 'temperature') | " +
+    "map(attribute='attributes.unit_of_measurement', default='') | list %}" +
+    "{% set f = t.count('°F') %}{% set c = t.count('°C') %}" +
+    "{{ {'now': now().isoformat(timespec='seconds'), " +
+    "'temperature_unit': '°F' if f > c else '°C' if c else none, " +
+    "'entities': ns.out} | to_json }}"
 }
 
 /**

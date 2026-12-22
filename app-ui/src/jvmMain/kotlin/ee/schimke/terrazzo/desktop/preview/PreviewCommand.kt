@@ -356,7 +356,8 @@ private fun drawView(
   out
     .listFiles { file -> Regex(Regex.escape(name) + "-(opened|\\d+)\\.png").matches(file.name) }
     ?.forEach { it.delete() }
-  val opened = "$name-opened.png".takeIf { view.sections.size > 1 && stacks(view, options.width) }
+  val opened =
+    "$name-opened.png".takeIf { view.sections.isNotEmpty() && stacks(view, options.width) }
   val first = opened?.let { file ->
     drawPages(view, ShownSections.First, loaded, options, onlyFirst = true) { _, png ->
       out.resolve(file).writeBytes(png)

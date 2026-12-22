@@ -40,7 +40,7 @@ States are a home's real data. Keep the files out of repositories.
 
 | File | What it shows |
 |---|---|
-| `view0-<path>-opened.png` | The first screen as the phone opens it: only the first section expanded. Written when a view has more than one section |
+| `view0-<path>-opened.png` | The first screen as the phone opens it: only the first section expanded |
 | `view0-<path>-1.png`, `-2.png`, … | The whole view with every section expanded, a screen at a time |
 | `report.json` | For each card: what drew it, its place and size, whether it is on the first screen, and what it lacks |
 
