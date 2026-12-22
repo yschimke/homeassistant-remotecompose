@@ -1,5 +1,6 @@
 package ee.schimke.terrazzo.shared
 
+import ee.schimke.composeai.rcplayer.runtime.RcNamedValue
 import ee.schimke.ha.design.DesignSurface
 import ee.schimke.ha.designs.LibraryCaptureProfile
 import ee.schimke.ha.model.CardConfig
@@ -13,7 +14,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -101,5 +105,70 @@ class ExactDesignKeyTest {
         "${card.type}'s design binds every value it declares",
       )
     }
+  }
+
+  private val doorbell =
+    HaSnapshot(
+      mapOf(
+        "event.front_door" to
+          EntityState(
+            "event.front_door",
+            (Clock.System.now() - 41.minutes).toString(),
+            Json.parseToJsonElement(
+              """{"friendly_name":"Front door","device_class":"motion","event_type":"Person"}""",
+            ) as JsonObject,
+          ),
+      ),
+    )
+
+  private val doorbellTile =
+    card(
+      """{"type":"tile","entity":"event.front_door","icon":"mdi:cctv",
+        "state_content":["state","event_type"],"grid_options":{"columns":6},
+        "tap_action":{"action":"more-info"}}""",
+    )
+
+  @Test
+  fun aTileWithStateContentKeepsItsOwnIcon() {
+    val key = assertNotNull(exactDesignKey(doorbellTile, doorbell, "classic", dark = false))
+    val plain = card("""{"type":"tile","entity":"event.front_door","icon":"mdi:cctv"}""")
+    assertEquals(exactDesignKey(plain, doorbell, "classic", dark = false), key)
+    assertTrue("state_icon=cctv" in key.shape, key.shape)
+    for (value in listOf("front_door", "Front door", "Person", "event_type")) {
+      assertFalse(value in key.toString(), "the key must not carry \"$value\": $key")
+    }
+  }
+
+  @Test
+  fun aTilesStateContentIsPushedUnderTheStateItsDesignDraws() {
+    val label = stateContentBindings(doorbellTile, doorbell)
+    assertEquals(mapOf("event.s0.state" to RcNamedValue.Text("41 min ago · Person")), label)
+
+    val key = assertNotNull(exactDesignKey(doorbellTile, doorbell, "classic", dark = false))
+    val bytes = CardDesignTemplates.capture(host, key).bytes
+    val bindings = exactTemplateBindings(doorbellTile, doorbell, bytes)
+    assertTrue(label.keys.single() in bindings, "the design's own state line is replaced")
+    assertTrue(canBindWithCmp(bytes, bindings + label))
+  }
+
+  @Test
+  fun onlyATilesStateContentReplacesItsState() {
+    val plain = card("""{"type":"tile","entity":"event.front_door"}""")
+    assertEquals(emptyMap(), stateContentBindings(plain, doorbell))
+    val entity =
+      card("""{"type":"entity","entity":"event.front_door","state_content":"event_type"}""")
+    assertEquals(emptyMap(), stateContentBindings(entity, doorbell))
+  }
+
+  @Test
+  fun aTileWhoseConfigThisHostCannotPlayStillHasNoExactKey() {
+    // A cover's design writes its position after the state, so it can't take a composed line.
+    val cover =
+      card("""{"type":"tile","entity":"cover.garage","state_content":["state","last_changed"]}""")
+    val garage = HaSnapshot(mapOf(state("cover.garage", "open")))
+    assertNull(exactDesignKey(cover, garage, "classic", dark = false))
+    assertEquals(emptyMap(), stateContentBindings(cover, garage))
+    val vertical = card("""{"type":"tile","entity":"event.front_door","vertical":true}""")
+    assertNull(exactDesignKey(vertical, doorbell, "classic", dark = false))
   }
 }

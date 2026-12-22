@@ -209,7 +209,10 @@ under a newer snapshot must never draw the stale bake, frame by frame.
   humidifier / valve default secondary line such as "Heat · 22.8 °C", any other configured
   `state_content`, the `hvac_action` badge, or `features:` whose stepped `set_temperature` payloads,
   selected mode and sliders' resting values are baked ([slider-controls.md](slider-controls.md)); its
-  line goes under `<id>.state_label`, never `<id>.state`),
+  line goes under `<id>.state_label`, never `<id>.state`; the web and desktop card has no converter
+  to re-encode with, so there a tile's `state_content` is path 1: it plays the plain tile's design,
+  keyed with the tile's own icon, and pushes the composed line as `<slot>.state`; a cover's
+  configured `state_content` is not played there yet),
   sensor (its history sparkline; on the design path the samples are `SeriesDesign` slot bindings),
   alarm-panel (its button row is the configured ARM states while `disarmed` and DISARM in every
   other state, as in HA; the status variants still switch on `state_int`, and on the design path

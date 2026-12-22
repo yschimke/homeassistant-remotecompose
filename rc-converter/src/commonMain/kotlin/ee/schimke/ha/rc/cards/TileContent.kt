@@ -8,6 +8,7 @@ import ee.schimke.composeai.rccreation.compose.state.ri
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaLiveBindings
+import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.temperatureUnitFor
 import ee.schimke.ha.rc.HaStateColor
 import ee.schimke.ha.rc.components.HaAction
@@ -32,6 +33,17 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
+
+/**
+ * The secondary line a tile's `state_content` asks for, as [TileCardConverter] draws it, or null
+ * when [card] shows the plain state: for a host that plays the plain tile's design and pushes the
+ * line itself.
+ */
+fun tileStateContentText(card: CardConfig, snapshot: HaSnapshot): String? {
+  val entityId = (card.raw["entity"] as? JsonPrimitive)?.contentOrNull ?: return null
+  val content = TileContent.stateContent(card, entityId) ?: return null
+  return TileContent.secondaryText(content, snapshot.states[entityId], snapshot.temperatureUnit)
+}
 
 /**
  * What a `tile` card shows beyond its name and plain state, after Home Assistant's `hui-tile-card`:

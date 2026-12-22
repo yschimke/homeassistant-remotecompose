@@ -31,11 +31,13 @@ import ee.schimke.ha.design.InMemoryDesignStore
 import ee.schimke.ha.design.Sha256
 import ee.schimke.ha.design.cardDevice
 import ee.schimke.ha.model.CardConfig
+import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.CardDesignTemplates
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.CardTemplatePlayback
 import ee.schimke.ha.rc.SystemHaClock
+import ee.schimke.ha.rc.cards.tileStateContentText
 import ee.schimke.ha.rc.components.HA_ACTION_NAME
 import ee.schimke.ha.rc.components.HA_ENTITY_ACTION_NAME
 import ee.schimke.ha.rc.components.HaAction
@@ -131,6 +133,9 @@ internal fun LibraryCard(
   // carry, when they carry one (a device pack's thermostat: its unit, range and labels), else its
   // converter, plus any explicit or device-discovered semantic bindings.
   val usesPlaybackBindings = exact != null || templateUrl != null
+  // The library's own tile has one secondary line; a chosen design decides for itself what it
+  // shows.
+  val drawsLibraryDesign = designId == null && templateUrl == null
   fun bindings(template: ByteArray): Map<String, RcNamedValue> {
     val base =
       if (usesPlaybackBindings) exactTemplateBindings(card, snapshot, template)
@@ -145,7 +150,8 @@ internal fun LibraryCard(
         base,
         semanticActions,
       )
-    return if (extra.isEmpty()) base else base + extra
+    val label = if (drawsLibraryDesign) stateContentBindings(card, snapshot) else emptyMap()
+    return base + label + extra
   }
   var bytes by
     remember(card, designKey, cache) {
@@ -182,6 +188,7 @@ internal fun LibraryCard(
       semanticBindings,
       semanticActions,
       deviceId,
+      drawsLibraryDesign,
     ) {
       val base =
         if (usesPlaybackBindings && playback != null) playback.namedBindings(snapshot)
@@ -197,7 +204,8 @@ internal fun LibraryCard(
           base,
           semanticActions,
         )
-      if (extra.isEmpty()) base else base + extra
+      val label = if (drawsLibraryDesign) stateContentBindings(card, snapshot) else emptyMap()
+      base + label + extra
     }
   LaunchedEffect(designKey, cache) {
     try {
@@ -448,6 +456,10 @@ internal fun templateBindings(card: CardConfig, snapshot: HaSnapshot): Map<Strin
  * converter's generation properties for [snapshot], never values. Null when the card has no
  * template shape. [style] is the card style's id; a classic card draws in the first app palette, as
  * `/api/cards/resolve` assumes for a request without one.
+ *
+ * A tile whose only extra config is what this host plays itself ([HOST_PLAYED_TILE_KEYS]) is asked
+ * for as the plain tile: the phone's converter bakes those, but this host has no converter to fall
+ * back to, and the anonymous resolve would answer with a tile that has another glyph.
  */
 internal fun exactDesignKey(
   card: CardConfig,
@@ -455,15 +467,63 @@ internal fun exactDesignKey(
   style: String,
   dark: Boolean,
 ): DesignKey? = runCatching {
-  CardDesignTemplates.keyFor(
-    card,
-    snapshot,
-    ThemeStyle.entries.first(),
-    dark,
-    cardStyle = HaUberTheme.byId(style),
-  )
+  fun keyOf(card: CardConfig) =
+    CardDesignTemplates.keyFor(
+      card,
+      snapshot,
+      ThemeStyle.entries.first(),
+      dark,
+      cardStyle = HaUberTheme.byId(style),
+    )
+  keyOf(card) ?: plainTile(card)?.let(::keyOf)
 }
   .getOrNull()
+
+/**
+ * Tile config that changes no part of its design: this host runs the taps from the card's own
+ * config, and pushes the `state_content` line as the tile's state ([stateContentBindings]).
+ */
+private val HOST_PLAYED_TILE_KEYS =
+  setOf(
+    "state_content",
+    "tap_action",
+    "hold_action",
+    "double_tap_action",
+    "icon_tap_action",
+    "icon_hold_action",
+    "icon_double_tap_action",
+  )
+
+/**
+ * [card] without its [HOST_PLAYED_TILE_KEYS], or null when it isn't a tile that has any. A cover's
+ * design writes its position after the state itself, so a cover keeps its own `state_content`.
+ */
+private fun plainTile(card: CardConfig): CardConfig? {
+  if (card.type != CardTypes.TILE || card.raw.keys.none { it in HOST_PLAYED_TILE_KEYS }) return null
+  if ("state_content" in card.raw && !bindsStateContent(card)) return null
+  return card.copy(raw = JsonObject(card.raw.filterKeys { it !in HOST_PLAYED_TILE_KEYS }))
+}
+
+private fun bindsStateContent(card: CardConfig): Boolean =
+  card.type == CardTypes.TILE &&
+    "state_content" in card.raw &&
+    CardDesignSlots.slotEntries(card)?.singleOrNull()?.let {
+      CardDesignSlots.domainOf(it.entityId) != "cover"
+    } == true
+
+/**
+ * A tile's `state_content` line ("41 min ago · Person"), under the state its design draws, so it
+ * follows the entity and the clock with no new design. Empty for any other card.
+ */
+internal fun stateContentBindings(
+  card: CardConfig,
+  snapshot: HaSnapshot,
+): Map<String, RcNamedValue> {
+  if (!bindsStateContent(card)) return emptyMap()
+  val text = tileStateContentText(card, snapshot) ?: return emptyMap()
+  val slot = CardDesignSlots.slotMap(card).values.single()
+  return mapOf("$slot.state" to RcNamedValue.Text(text))
+}
 
 /** Key for a design explicitly chosen for this card, including single-entity custom cards. */
 internal fun selectedDesignKey(
