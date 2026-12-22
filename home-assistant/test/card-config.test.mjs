@@ -162,10 +162,9 @@ test('a thermostat card takes a thermostat design, and a whole domain\'s pack is
     { designId: 'pack:thermostat-controls-skeuomorphic', cardType: 'thermostat', domain: 'climate', title: 'Thermostat · Wall unit' },
   ] };
   assert.deepEqual(card.entitySuggestions(hass, 'climate.upstairs', index), []);
-  assert.throws(() => host().setConfig({ card: { type: 'history-graph', entities: ['sensor.t'] } }), /thermostat/);
   // Without a design it would fall back to the library's thermostat, which needs converter
-  // bindings this host doesn't push; and the visual editor never offers it.
-  assert.throws(() => host().setConfig({ card: { type: 'thermostat', entity: 'climate.upstairs' } }), /design_id/);
+  // bindings this host doesn't push: Home Assistant's own is drawn, and the editor never offers it.
+  assert.ok(!RemoteComposeCard.drawable({ card: { type: 'thermostat', entity: 'climate.upstairs' } }));
   assert.ok(!card.BOUND_CARD_TYPES.includes('thermostat'));
 });
 
@@ -371,4 +370,186 @@ test('bindings, actions, device_id, and hass.entities are validated and forwarde
   const form = RemoteComposeCard.getConfigForm();
   assert.throws(() => form.assertConfig({ card: { type: 'tile', entity: 'sensor.dw_state' }, bindings }), /YAML/);
   assert.throws(() => form.assertConfig({ card: { type: 'tile', entity: 'sensor.dw_state' }, actions }), /YAML/);
+});
+
+// Private designs (`user:`), read through Home Assistant, and Home Assistant's own card as the fallback.
+const SHA = (n) => String(n).repeat(64);
+const garageKey = (theme, more = {}) => ({
+  cardType: 'tile', surface: 'mobile-app', rcApiLevel: 8, variant: 'mine-1',
+  shape: 'device_class=garage;domain=cover;state_icon=garage', theme, ...more,
+});
+const garage = { type: 'tile', entity: 'cover.garage' };
+const garageHass = (state = 'closed') => ({
+  states: { 'cover.garage': { state, attributes: { device_class: 'garage' } }, 'cover.blind': { state, attributes: { device_class: 'blind' } } },
+  entities: {}, devices: {}, themes: {}, user: { id: 'u', is_admin: true },
+});
+
+test('a person\'s own design is taken in the card\'s style and mode, else in the default palette', () => {
+  const entries = [
+    { designId: 'user:door', sha256: SHA(1), key: garageKey('baked:TerrazzoKiosk:light') },
+    { designId: 'user:door', sha256: SHA(2), key: garageKey('baked:Material3:dark') },
+    { designId: 'user:door', sha256: SHA(3), key: garageKey('baked:Material3:light') },
+    { designId: 'user:other', sha256: SHA(4), key: garageKey('style:home-assistant:light') },
+    { designId: 'user:door', sha256: SHA(5), key: garageKey('baked:Material3:light', { surface: 'wear-widget', container: 'small' }) },
+  ];
+  const pick = (choice, of = garage, hass = garageHass(), list = entries) =>
+    card.ownDesignEntry(list, 'user:door', of, hass, choice)?.sha256;
+  const light = { cardStyle: 'home-assistant', dark: false };
+  assert.equal(pick(light), SHA(3));
+  assert.equal(pick({ ...light, dark: true }), SHA(2));
+  // It was published while the door was closed, and draws an open one too.
+  assert.equal(pick(light, garage, garageHass('open')), SHA(3));
+  const styled = { designId: 'user:door', sha256: SHA(6), key: garageKey('style:home-assistant:light') };
+  assert.equal(pick(light, garage, garageHass(), [...entries, styled]), SHA(6));
+  // Not a blind, not a light, and not a revoked design.
+  assert.equal(pick(light, { type: 'tile', entity: 'cover.blind' }), undefined);
+  assert.equal(pick(light, { type: 'tile', entity: 'light.kitchen' }), undefined);
+  assert.equal(pick(light, garage, garageHass(), entries.map((e) => ({ ...e, revoked: true }))), undefined);
+  // Any single-entity card without designs of its own is drawn by a tile's; a gauge has its own.
+  assert.equal(pick(light, { ...garage, type: 'custom:door-card' }), SHA(3));
+  assert.equal(pick(light, { ...garage, type: 'gauge' }), undefined);
+});
+
+/** A Home Assistant that serves [lists] (base path → designs) and every blob as [bytes]. */
+function homeServer(bytes, lists, { addon = false, user = 'u' } = {}) {
+  const asked = [];
+  return {
+    ...garageHass(), user: { id: user, is_admin: true }, asked,
+    callWS: async () => ({ available: addon }),
+    fetchWithAuth: async (path) => {
+      asked.push(path);
+      if (path.includes('/blobs/')) return { ok: true, arrayBuffer: async () => bytes };
+      const designs = lists[path.replace('manifest.json', '')];
+      return Array.isArray(designs) ? { ok: true, json: async () => ({ designs }) }
+        : { ok: false, status: 409, json: async () => ({ code: 'not_linked', message: designs }) };
+    },
+  };
+}
+
+test('a private design comes through Home Assistant with the person\'s session, checked against its hash', async () => {
+  const bytes = new TextEncoder().encode('a document').buffer;
+  const sha256 = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const listed = [{ designId: 'user:door', sha256, key: garageKey('baked:Material3:light') }];
+  const choice = { cardStyle: 'home-assistant', dark: false };
+  const account = '/api/terrazzo/account-designs/';
+  const addon = '/api/terrazzo/designs/designs/v1/';
+
+  const linked = homeServer(bytes, { [account]: listed }, { user: 'linked' });
+  assert.equal(await card.loadHomeDesign(linked, 'user:door', garage, choice), bytes);
+  assert.deepEqual(linked.asked, [`${account}manifest.json`, `${account}blobs/${sha256}.rc`]);
+  await card.loadHomeDesign(linked, 'user:door', garage, choice);
+  assert.equal(linked.asked.filter((path) => path.endsWith('manifest.json')).length, 1, 'one list for a page of cards');
+
+  // The add-on's designs come first, as in the app, and the account's are still asked for.
+  const both = homeServer(bytes, { [addon]: [], [account]: listed }, { addon: true, user: 'both' });
+  assert.equal(await card.loadHomeDesign(both, 'user:door', garage, choice), bytes);
+  assert.equal(both.asked[0], `${addon}manifest.json`);
+
+  const problems = [];
+  const unlinked = homeServer(bytes, { [account]: 'Sign in on your phone' }, { user: 'unlinked' });
+  assert.equal(await card.loadHomeDesign(unlinked, 'user:door', garage, choice, problems), null);
+  assert.deepEqual(problems, ['Sign in on your phone']);
+
+  const tampered = homeServer(new ArrayBuffer(4), { [account]: listed }, { user: 'tampered' });
+  assert.equal(await card.loadHomeDesign(tampered, 'user:door', garage, choice, problems), null);
+  assert.match(problems.at(-1), /do not match/);
+});
+
+/** A card element without a browser: its attributes, status and what would be in its shadow root. */
+function element(config, hass) {
+  const el = host();
+  el.generation = 0;
+  el.hasAttribute = (name) => el.attributes.has(name);
+  el.getAttribute = (name) => el.attributes.get(name) ?? null;
+  el.dataset = {};
+  el.statusLine = { textContent: '' };
+  el.canvas = { parentElement: { style: {} }, style: {} };
+  el.shadow = [];
+  Object.defineProperty(el, 'shadowRoot', { value: { insertBefore: (child) => el.shadow.push(child) } });
+  el.stop = () => { el.generation++; };
+  el.dispatchEvent = () => true;
+  el.setConfig(config);
+  if (hass) el.hass = hass;
+  return el;
+}
+
+/** Home Assistant's card helpers, recording each card made. */
+function cardHelpers(made) {
+  globalThis.window.loadCardHelpers = async () => ({
+    createCardElement: (config) => {
+      const own = {
+        config, listeners: {}, addEventListener: (type, run) => { own.listeners[type] = run; },
+        remove: () => { own.removed = true; }, getGridOptions: () => ({ columns: 6, rows: 1 }),
+      };
+      made.push(own);
+      return own;
+    },
+  });
+}
+
+test('a card no design can draw is Home Assistant\'s own, live, not an error', async () => {
+  const made = [];
+  cardHelpers(made);
+  const hass = garageHass();
+  const el = element({ card: { type: 'weather-forecast', entity: 'weather.home' } }, hass);
+  await el.start();
+  assert.deepEqual(made.map((own) => own.config), [{ type: 'weather-forecast', entity: 'weather.home' }]);
+  assert.deepEqual(el.shadow, made);
+  assert.equal(el.dataset.status, 'home-assistant');
+  assert.equal(el.statusLine.textContent, '', 'nothing was chosen, so there is nothing to explain');
+  assert.equal(made[0].hass, hass);
+  const next = garageHass('open');
+  el.hass = next;
+  assert.equal(made[0].hass, next);
+  assert.deepEqual(el.getGridOptions(), { columns: 6, rows: 1 });
+  // Its code arrived late: Home Assistant asks for the card to be made again.
+  made[0].listeners['ll-rebuild']({ stopPropagation() {} });
+  await new Promise((resolve) => setTimeout(resolve));
+  assert.ok(made[0].removed);
+  assert.equal(made.length, 2);
+});
+
+test('a chosen design that is missing leaves Home Assistant\'s card, and tells an administrator why', async () => {
+  const made = [];
+  cardHelpers(made);
+  const asked = [];
+  const answer = globalThis.fetch;
+  // The library doesn't have it, and draws the card with its own tile instead.
+  globalThis.fetch = async (url, init) => {
+    asked.push(JSON.parse(init.body).cardStyle);
+    return { ok: true, json: async () => ({ sha256: SHA(9), key: { variant: 'default' } }) };
+  };
+  try {
+    const config = { card: garage, design_id: 'user:door' };
+    const unlinked = (is_admin, user) => {
+      const hass = homeServer(null, { '/api/terrazzo/account-designs/': 'Sign in on your phone' }, { user });
+      hass.user.is_admin = is_admin;
+      return hass;
+    };
+    const el = element(config, unlinked(true, 'admin'));
+    await el.start();
+    await new Promise((resolve) => setTimeout(resolve));
+    assert.deepEqual(asked, ['home-assistant', 'classic'], 'published in the app\'s palettes alone, it is still drawn');
+    assert.deepEqual(made.map((own) => own.config), [garage]);
+    assert.equal(el.statusLine.textContent, 'Drawn by Home Assistant: Sign in on your phone');
+    const other = element(config, unlinked(false, 'someone'));
+    await other.start();
+    await new Promise((resolve) => setTimeout(resolve));
+    assert.equal(other.statusLine.textContent, '');
+    // Before Home Assistant has said who is asking, nothing is drawn and nothing fails.
+    const early = element(config);
+    await early.start();
+    assert.equal(made.length, 2);
+    assert.equal(early.awaitsHass, true);
+  } finally {
+    globalThis.fetch = answer;
+  }
+});
+
+test('a card that names no style matches Home Assistant\'s own cards', () => {
+  const el = host();
+  el.setConfig(config);
+  assert.equal(el.attributes.get('card-style'), 'home-assistant');
+  el.setConfig({ ...config, card_style: 'classic' });
+  assert.equal(el.attributes.get('card-style'), 'classic');
 });

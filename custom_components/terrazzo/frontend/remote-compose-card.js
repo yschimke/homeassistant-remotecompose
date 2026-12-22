@@ -1,4 +1,4 @@
-import { HaCardElement, serviceCallFor, hostValuesFromConfig, MESSAGE_CARD_TYPE, MESSAGE_SUBMIT, messageInputs, messageAction } from './ha-card.js?register=false';
+import { HaCardElement, serviceCallFor, hostValuesFromConfig, verifiedDesign, MESSAGE_CARD_TYPE, MESSAGE_SUBMIT, messageInputs, messageAction } from './ha-card.js?register=false';
 
 /** A published Wear OS watch face as a card (`face`, optional `server` and `size`). */
 export const WATCH_FACE_CARD_TYPE = 'watchface';
@@ -9,18 +9,14 @@ const DOCUMENTATION_URL =
   'https://github.com/yschimke/homeassistant-remotecompose/blob/main/docs/HOME_ASSISTANT.md#add-a-remote-compose-lovelace-card';
 /** The Home Assistant cards this card draws with live bindings, and the visual editor offers. */
 export const BOUND_CARD_TYPES = ['tile', 'button', 'entity', 'gauge'];
-/**
- * Cards drawn only with a design named for them (`design_id`, `design` or `template_url`), so YAML
- * only. A thermostat pack design (`pack:thermostat-…`) is bound through named slots; the library's
- * default thermostat needs converter bindings this host doesn't push, so it is never the fallback.
- */
-export const DESIGNED_CARD_TYPES = ['thermostat'];
 /** `HaUberTheme` ids, as the visual editor offers them. */
 const CARD_STYLES = [
-  ['classic', 'Classic'], ['home-assistant', 'Home Assistant'], ['expressive', 'Material 3 Expressive'],
+  ['home-assistant', 'Home Assistant'], ['classic', 'Classic'], ['expressive', 'Material 3 Expressive'],
   ['braun', 'Braun'], ['lcd', 'LCD'], ['ikea', 'IKEA Showroom'], ['trinitron', 'Trinitron'],
   ['nixie', 'Nixie'], ['console', 'Console'],
 ];
+/** The style of a card that names none: it sits among Home Assistant's own cards, so it matches them. */
+export const DEFAULT_CARD_STYLE = 'home-assistant';
 const MAX_SUGGESTIONS = 3;
 const DESIGN_ID = /^[^\u0000-\u001f]{1,256}$/;
 
@@ -229,17 +225,109 @@ function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+/**
+ * Where this Home Assistant serves a person's own designs (`user:`), which the public library can't
+ * show: its Card Designs add-on (`design_route.py`), then the design account its owner linked from
+ * the phone (`design_account_route.py`). Same order as the app (`dashboardDesignLoader`).
+ */
+const ADDON_DESIGNS = '/api/terrazzo/designs/designs/v1/';
+const ACCOUNT_DESIGNS = '/api/terrazzo/account-designs/';
+/** How long a page keeps one of those lists, so a view full of designed cards reads it once. */
+const HOME_LIST_MS = 60_000;
+
+/** A design key's shape, `domain=cover;device_class=garage`, as an object. */
+function shapeOf(shape) {
+  return Object.fromEntries((shape ?? '').split(';').filter((part) => part.includes('='))
+    .map((part) => [part.slice(0, part.indexOf('=')), part.slice(part.indexOf('=') + 1)]));
+}
+
+/**
+ * The entry of [designs] (a design manifest's) that draws [card] with the design [designId], or
+ * null. Only what the card is counts: its type, its entity's domain and class, and its device. The
+ * glyph of the entity's state doesn't, since a person's design draws every state
+ * (`DesignsById.find`). It is taken in the wanted style and mode when it has them, else in the
+ * default palette: a design someone chose is drawn in the styles it was published in.
+ */
+export function ownDesignEntry(designs, designId, card, hass, { cardStyle, dark }) {
+  const entity = hass?.states?.[card.entity];
+  const device = typeof card.entity === 'string' ? deviceInfo(hass, card.entity) : null;
+  const known = {
+    domain: typeof card.entity === 'string' ? card.entity.split('.')[0] : null,
+    device_class: entity?.attributes?.device_class ?? null,
+  };
+  const mode = dark ? 'dark' : 'light';
+  const themes = [`style:${cardStyle}:${mode}`, `style:${cardStyle}:${dark ? 'light' : 'dark'}`, `baked:Material3:${mode}`];
+  const themeRank = (theme = '') => {
+    const at = themes.indexOf(theme);
+    return at >= 0 ? at : theme.endsWith(`:${mode}`) ? themes.length : themes.length + 1;
+  };
+  const fits = (designs ?? []).filter((entry) => {
+    const key = entry?.key;
+    if (entry?.designId !== designId || entry.revoked || !key) return false;
+    if (key.surface !== 'mobile-app' || key.container != null) return false;
+    // A card type with no design of its own is drawn by a tile's (`selectedDesignKeyFor`).
+    if (key.cardType !== card.type && (key.cardType !== 'tile' || BOUND_CARD_TYPES.includes(card.type))) return false;
+    if (entry.device && !deviceMatches(entry.device, device)) return false;
+    const shape = shapeOf(key.shape);
+    return Object.keys(known).every((name) => shape[name] == null || shape[name] === '*' || shape[name] === known[name]);
+  });
+  const rank = (entry) => [
+    entry.key.cardType === card.type ? 0 : 1,
+    entry.device ? -deviceRank(entry.device) : 0,
+    themeRank(entry.key.theme),
+  ];
+  return fits.map((entry) => [rank(entry), entry])
+    .sort(([a], [b]) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2])[0]?.[1] ?? null;
+}
+
+const homeLists = new Map();
+
+/** The designs [base] lists, asked with the person's own Home Assistant session. */
+async function homeDesigns(hass, base) {
+  const key = `${hass.user?.id}\n${base}`;
+  const kept = homeLists.get(key);
+  if (kept && Date.now() - kept.at < HOME_LIST_MS) return kept.designs;
+  const designs = (async () => {
+    const response = await hass.fetchWithAuth(`${base}manifest.json`);
+    if (!response.ok) {
+      const problem = await response.json().catch(() => null);
+      throw new Error(problem?.message ?? `Home Assistant couldn't list your designs (${response.status})`);
+    }
+    return (await response.json()).designs ?? [];
+  })();
+  homeLists.set(key, { at: Date.now(), designs });
+  // A failure is forgotten: the next card, or the next start, asks again.
+  designs.catch(() => { if (homeLists.get(key)?.designs === designs) homeLists.delete(key); });
+  return designs;
+}
+
+/**
+ * The bytes of a person's own design [designId] for [card] through this Home Assistant, or null
+ * when none of its lists has it. [problems] collects why a list couldn't be read.
+ */
+export async function loadHomeDesign(hass, designId, card, choice, problems = []) {
+  const addon = await hass.callWS({ type: 'terrazzo/design_server' }).then((found) => !!found?.available, () => false);
+  for (const base of addon ? [ADDON_DESIGNS, ACCOUNT_DESIGNS] : [ACCOUNT_DESIGNS]) {
+    try {
+      const entry = ownDesignEntry(await homeDesigns(hass, base), designId, card, hass, choice);
+      if (!entry) continue;
+      const response = await hass.fetchWithAuth(`${base}blobs/${entry.sha256}.rc`);
+      if (!response.ok) throw new Error(`Home Assistant couldn't fetch the design (${response.status})`);
+      return await verifiedDesign(await response.arrayBuffer(), entry.sha256);
+    } catch (error) {
+      problems.push(error.message);
+    }
+  }
+  return null;
+}
+
 // Register a distinct tag: HA already owns <ha-card> for its card chrome.
 export class RemoteComposeCard extends HaCardElement {
   static get observedAttributes() { return HaCardElement.observedAttributes; }
   setConfig(config) {
     const watchFace = config.card?.type === WATCH_FACE_CARD_TYPE;
-    if (!config.card || !(watchFace || [...BOUND_CARD_TYPES, ...DESIGNED_CARD_TYPES, MESSAGE_CARD_TYPE].includes(config.card.type))) {
-      throw new Error('Remote Compose requires a tile, button, entity, gauge, thermostat or watchface card.');
-    }
-    if (DESIGNED_CARD_TYPES.includes(config.card.type)
-        && config.design_id == null && config.design == null && config.template_url == null) {
-      throw new Error(`A ${config.card.type} card needs a design_id, such as pack:thermostat-controls-round.`);
+    if (!isPlainObject(config.card) || typeof config.card.type !== 'string' || !config.card.type.trim()) {
+      throw new Error('Remote Compose needs `card`: the Home Assistant card it draws.');
     }
     if (watchFace) {
       // A published Wear OS face (design server WatchFaces): it ticks on the player's clock and
@@ -298,8 +386,12 @@ export class RemoteComposeCard extends HaCardElement {
     const previous = JSON.stringify(this.config?.card);
     if (previous !== JSON.stringify(config.card)) this.inputDrafts?.clear();
     this.config = structuredClone(config);
+    // The card itself changed: Home Assistant's own is made again if it is still needed.
+    if (previous !== JSON.stringify(config.card)) this.removeOwnCard?.();
     if (watchFace) this.removeAttribute('require-host-bindings');
     else this.setAttribute('require-host-bindings', '');
+    // A design someone chose is drawn or is said to be missing, never swapped for another.
+    this.setAttribute('require-design', '');
     // Set local mode before attributes can trigger an asynchronous start/OAuth.
     this.hostValues = hostValuesFromConfig(this._hass?.config);
     this.entityRegistry = isPlainObject(this._hass?.entities) ? this._hass.entities : null;
@@ -310,7 +402,7 @@ export class RemoteComposeCard extends HaCardElement {
       design: config.design,
       'design-id': config.design_id,
       'template-url': config.template_url,
-      'card-style': config.card_style ?? 'classic',
+      'card-style': config.card_style ?? DEFAULT_CARD_STYLE,
       'device-id': config.device_id,
       bindings: config.bindings != null ? JSON.stringify(config.bindings) : undefined,
       actions: config.actions != null ? JSON.stringify(config.actions) : undefined,
@@ -334,7 +426,87 @@ export class RemoteComposeCard extends HaCardElement {
     this.setStates(hass.states);
     if (!wasAuthenticated && this.player) this.configureInputPlayer(this.player, this.config.card);
     this.setAttribute('theme', hass.themes?.darkMode ? 'dark' : 'light');
-    if (accountChanged) this.start();
+    if (this.ownCard) this.ownCard.hass = hass;
+    if (accountChanged || this.awaitsHass) this.start();
+  }
+  /** Whether a Remote Compose design may draw [config]'s card; Home Assistant's own does otherwise. */
+  static drawable(config) {
+    // A thermostat only with a design (`pack:thermostat-…`): the library's own needs converter
+    // bindings this host doesn't push.
+    const type = config.card.type;
+    return [WATCH_FACE_CARD_TYPE, MESSAGE_CARD_TYPE, ...BOUND_CARD_TYPES].includes(type)
+      || config.design_id != null || config.design != null || config.template_url != null;
+  }
+  async start() {
+    this.awaitsHass = false;
+    if (!this.config || RemoteComposeCard.drawable(this.config)) return super.start();
+    this.stop();
+    await this.showOwnCard();
+  }
+  async hostDesign(card, choice) {
+    this.homeProblems = [];
+    if (!choice.designId?.startsWith('user:')) return null;
+    if (!this._hass) {
+      this.awaitsHass = true;
+      throw new Error('waiting for Home Assistant');
+    }
+    return loadHomeDesign(this._hass, choice.designId, card, choice, this.homeProblems);
+  }
+  async play(RC, bytes, card) {
+    await super.play(RC, bytes, card);
+    if (this.player) this.removeOwnCard();
+  }
+  /**
+   * No design draws the card, so Home Assistant's own does: the card is always there and always
+   * works. Only an administrator, who can do something about it, is told why a chosen design isn't.
+   */
+  designFailed(card, error) {
+    if (this.awaitsHass) return;
+    // These two are Remote Compose's own; Home Assistant has nothing to draw them with.
+    if ([WATCH_FACE_CARD_TYPE, MESSAGE_CARD_TYPE].includes(card.type)) return super.designFailed(card, error);
+    const chosen = this.config.design_id ?? this.config.design ?? this.config.template_url;
+    const reason = [...(this.homeProblems ?? []), error.message][0];
+    this.showOwnCard(chosen != null && this._hass?.user?.is_admin
+      ? `Drawn by Home Assistant: ${reason}` : '');
+  }
+  async showOwnCard(notice = '') {
+    const generation = this.generation;
+    if (!this.ownCard) {
+      let element;
+      try {
+        const helpers = await window.loadCardHelpers();
+        if (generation !== this.generation) return;
+        element = helpers.createCardElement(this.config.card);
+      } catch (error) {
+        if (generation === this.generation) this.setStatus('error', `ha-card: ${error.message}`);
+        return;
+      }
+      this.placeOwnCard(element);
+    }
+    this.setStatus('home-assistant', notice);
+    // Home Assistant asks for the size again, which is now its own card's.
+    this.dispatchEvent(new CustomEvent('card-updated', { bubbles: true, composed: true }));
+  }
+  placeOwnCard(element) {
+    this.removeOwnCard();
+    this.ownCard = element;
+    if (this._hass) element.hass = this._hass;
+    // A card whose code arrives later asks to be made again (Home Assistant's `ll-rebuild`).
+    element.addEventListener('ll-rebuild', (event) => {
+      event.stopPropagation();
+      if (this.ownCard !== element) return;
+      this.removeOwnCard();
+      this.showOwnCard(this.statusLine.textContent);
+    }, { once: true });
+    this.canvas.parentElement.style.display = 'none';
+    this.shadowRoot.insertBefore(element, this.statusLine);
+  }
+  removeOwnCard() {
+    if (!this.ownCard) return;
+    this.ownCard.remove();
+    this.ownCard = null;
+    this.canvas.parentElement.style.display = '';
+    this.fit();
   }
   configureInputPlayer(player, card) {
     if (card.type !== MESSAGE_CARD_TYPE) return super.configureInputPlayer(player, card);
@@ -358,7 +530,9 @@ export class RemoteComposeCard extends HaCardElement {
     return CONFIG_FORM;
   }
   getCardSize() { return Math.max(1, Math.ceil((this.offsetHeight || 120) / 50)); }
-  getGridOptions() { return { columns: 12, rows: 'auto' }; }
+  getGridOptions() {
+    return this.ownCard?.getGridOptions?.() ?? { columns: 12, rows: 'auto' };
+  }
   async tap(action) {
     if (this.hasAttribute('read-only') || !this._hass || !action || action.kind === 'None') return;
     const confirmation = this.config.card.tap_action?.confirmation;
@@ -404,7 +578,8 @@ export class RemoteComposeCard extends HaCardElement {
     const onDown = (event) => {
       if (event.button !== 0 || !event.isPrimary) return;
       const entityId = this.config?.card?.entity;
-      if (!entityId) return;
+      // Home Assistant's own card has its own hold action.
+      if (!entityId || this.ownCard) return;
       startX = event.clientX;
       startY = event.clientY;
       suppressNextClick = false;

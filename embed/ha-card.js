@@ -2121,6 +2121,14 @@ export async function fetchTemplateUrl(value, baseUrl, fetcher = fetch) {
   return response.arrayBuffer();
 }
 
+/** [bytes], once they are known to be the document [sha] names. */
+export async function verifiedDesign(bytes, sha) {
+  if (globalThis.crypto && crypto.subtle && (await sha256Hex(bytes)) !== sha) {
+    throw new Error('design bytes do not match their sha256');
+  }
+  return bytes;
+}
+
 /** The template's bytes: by sha256, or by design key looked up in the library's manifest. */
 async function fetchTemplate(library, design, designKey) {
   let sha = design;
@@ -2134,11 +2142,7 @@ async function fetchTemplate(library, design, designKey) {
   if (!sha || !SHA256.test(sha)) throw new Error('design must be a template sha256');
   const response = await fetch(new URL(`blobs/${sha}.rc`, library));
   if (!response.ok) throw new Error(`design ${sha.substring(0, 12)}… not found (${response.status})`);
-  const bytes = await response.arrayBuffer();
-  if (globalThis.crypto && crypto.subtle && (await sha256Hex(bytes)) !== sha) {
-    throw new Error('design bytes do not match their sha256');
-  }
-  return bytes;
+  return verifiedDesign(await response.arrayBuffer(), sha);
 }
 
 /**
@@ -2175,7 +2179,23 @@ async function askResolver(resolveUrl, card, cardStyle, dark, designId, fetchImp
   }
   const match = await response.json();
   if (!SHA256.test(match.sha256 ?? '')) throw new Error('the resolver returned no design');
-  return { sha256: match.sha256, exact: match.exact !== false };
+  const answer = { sha256: match.sha256, exact: match.exact !== false };
+  // Said only when it is so: the server drew another design than the one asked for.
+  if (designId && !servesDesign(designId, match.key?.variant)) answer.substituted = true;
+  return answer;
+}
+
+/**
+ * Whether a resolver's answer of key [variant] is the design [designId]. A library that lacks the
+ * chosen design answers with its own for the card, told apart by the variant it publishes under: a
+ * pack's `pack-<name>` (`DevicePackLibrary.variant`), a person's own `mine-<hash>`
+ * (`CardStudioClient`). True for an id or an answer that doesn't say.
+ */
+export function servesDesign(designId, variant) {
+  if (typeof variant !== 'string') return true;
+  if (designId.startsWith('pack:')) return variant === `pack-${designId.slice('pack:'.length)}`;
+  if (designId.startsWith('user:')) return variant.startsWith('mine-');
+  return true;
 }
 
 /**
@@ -2248,6 +2268,7 @@ const BaseElement = globalThis.HTMLElement ?? class {};
  * - `card-style`: with neither, the card style to draw in (an `HaUberTheme` id; default `classic`).
  * - `design-id`: with neither, the design the card was set to (`library:tile`, a device design's
  *   id), sent to the resolver by id; a library with no entry of it for the card picks as usual.
+ * - `require-design`: fail when the library lacks the `design-id`, rather than pick another.
  * - `library`: the design library (default: `/designs/v1/` on the host serving this script).
  * - `template-url`: a direct HTTP(S) RC template URL, relative to the embedding page if needed.
  *   Bypasses library lookup; cannot be combined with `design` or `design-key`.
@@ -2266,7 +2287,7 @@ const BaseElement = globalThis.HTMLElement ?? class {};
  */
 export class HaCardElement extends BaseElement {
   static get observedAttributes() {
-    return ['hass', 'card', 'design', 'design-key', 'design-id', 'template-url', 'card-style', 'library', 'theme', 'height', 'require-host-bindings', 'read-only', 'ambient', 'bindings', 'device-id', 'actions'];
+    return ['hass', 'card', 'design', 'design-key', 'design-id', 'template-url', 'card-style', 'library', 'theme', 'height', 'require-host-bindings', 'require-design', 'read-only', 'ambient', 'bindings', 'device-id', 'actions'];
   }
 
   constructor() {
@@ -2426,6 +2447,19 @@ export class HaCardElement extends BaseElement {
     }
   }
 
+  /**
+   * The chosen design's bytes from somewhere only this host can read (Home Assistant's own copy of
+   * a private design), asked before the library. Null here: a page has only the library.
+   */
+  async hostDesign(_card, _choice) {
+    return null;
+  }
+
+  /** [card] can't be drawn, because of [error]. A host with another way to draw it does so here. */
+  designFailed(_card, error) {
+    this.setStatus('error', `ha-card: ${error.message}`);
+  }
+
   async start() {
     this.stop();
     const generation = this.generation;
@@ -2457,23 +2491,38 @@ export class HaCardElement extends BaseElement {
         throw new Error('template-url cannot be combined with design or design-key');
       }
       if (templateUrl !== null && !templateUrl.trim()) throw new Error('template-url must not be empty');
+      let hosted = null;
       if (templateUrl === null && !design && !designKey) {
         // Neither given: the library's own server picks the design for this card.
         const theme = this.getAttribute('theme');
         const dark =
           theme === 'dark' ||
           (theme !== 'light' && !!globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches);
-        const resolved = await resolveDesign(new URL('/api/cards/resolve', library), card, {
+        const choice = {
           cardStyle: this.getAttribute('card-style') ?? 'classic',
           dark,
           designId: this.getAttribute('design-id'),
-        });
+        };
+        hosted = await this.hostDesign(card, choice);
         if (!current()) return;
-        design = resolved.sha256;
+        if (!hosted) {
+          const resolver = new URL('/api/cards/resolve', library);
+          let resolved = await resolveDesign(resolver, card, choice);
+          // A person's own design may be published in the app's palettes alone: still theirs.
+          if (resolved.substituted && choice.cardStyle !== 'classic') {
+            const classic = await resolveDesign(resolver, card, { ...choice, cardStyle: 'classic' });
+            if (!classic.substituted) resolved = classic;
+          }
+          if (!current()) return;
+          if (resolved.substituted && this.hasAttribute('require-design')) {
+            throw new Error(`the design library doesn't have ${choice.designId} for this card`);
+          }
+          design = resolved.sha256;
+        }
       }
       const [RC, bytes] = await Promise.all([
         loadPlayer(new URL('rc-player.js', import.meta.url).toString()),
-        templateUrl !== null
+        hosted ? hosted : templateUrl !== null
           ? fetchTemplateUrl(templateUrl, document.baseURI)
           : fetchTemplate(library, design, designKey ? JSON.parse(designKey) : null),
       ]);
@@ -2481,7 +2530,7 @@ export class HaCardElement extends BaseElement {
       await this.play(RC, bytes, card);
       if (!current()) return;
     } catch (e) {
-      if (current()) this.setStatus('error', `ha-card: ${e.message}`);
+      if (current()) this.designFailed(card, e);
       return;
     }
     if (this.localStates) return this.setStatus('live');

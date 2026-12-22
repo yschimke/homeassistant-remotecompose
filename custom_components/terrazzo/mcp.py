@@ -639,9 +639,12 @@ _SWITCH_SERVICES = {"turn_on": "turn_on", "turn_off": "turn_off", "toggle": "tog
 
 
 # The Home Assistant cards a design can wrap, and how many designs find_designs lists.
-# The card style a card draws in when its config names none (remote-compose-card.js).
+# The card style a design is published in when none is named. A web card that names none matches Home
+# Assistant's own cards, and still draws a chosen design published in classic alone
+# (remote-compose-card.js `ownDesignEntry`).
 CLASSIC_STYLE = "classic"
-# The cards custom:remote-compose-card wraps (its setConfig refuses any other). A thermostat draws
+# The cards custom:remote-compose-card wraps with a design (any other is drawn by
+# Home Assistant's own card). A thermostat draws
 # a thermostat design: a device pack's for every climate entity (`pack:thermostat-…`).
 DESIGN_CARD_TYPES = ("tile", "button", "entity", "gauge", "thermostat")
 # The cards publish_design publishes a person's own design for: the Card Designs add-on captures
