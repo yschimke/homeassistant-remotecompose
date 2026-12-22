@@ -82,11 +82,18 @@ internal fun shownCard(card: CardConfig, snapshot: HaSnapshot): CardConfig? =
  */
 fun cardVisibilitySignature(card: CardConfig, snapshot: HaSnapshot): String? {
   val flags = StringBuilder()
-  fun walk(c: CardConfig) {
+  // [card]'s own visibility is its host's to apply; every card inside it is checked as [shownCard]
+  // does, through conditionals too.
+  fun walk(c: CardConfig, inside: Boolean = true) {
+    if (inside && "visibility" in c.raw) {
+      val visible = cardVisible(c, snapshot)
+      flags.append(if (visible) 'v' else 'h')
+      if (!visible) return
+    }
     if (c.type == CardTypes.CONDITIONAL) {
       val met = conditionsMet(c, snapshot)
       flags.append(if (met) '1' else '0')
-      if (met) innerCard(c)?.let(::walk)
+      if (met) innerCard(c)?.let { walk(it) }
       return
     }
     remoteComposeInnerCard(c)?.let {
@@ -96,16 +103,10 @@ fun cardVisibilitySignature(card: CardConfig, snapshot: HaSnapshot): String? {
     (c.raw["cards"] as? JsonArray)?.forEach { el ->
       val obj = el as? JsonObject ?: return@forEach
       val type = (obj["type"] as? JsonPrimitive)?.content ?: return@forEach
-      val child = CardConfig(type = type, raw = obj)
-      if ("visibility" in obj) {
-        val visible = cardVisible(child, snapshot)
-        flags.append(if (visible) 'v' else 'h')
-        if (!visible) return@forEach
-      }
-      walk(child)
+      walk(CardConfig(type = type, raw = obj))
     }
   }
-  walk(card)
+  walk(card, inside = false)
   return flags.takeIf { it.isNotEmpty() }?.toString()
 }
 

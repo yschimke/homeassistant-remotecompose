@@ -78,6 +78,21 @@ class CardVisibilitySignatureTest {
   }
 
   @Test
+  fun visibilityInsideAConditionalCountsToo() {
+    val stack =
+      card(
+        """{"type":"vertical-stack","cards":[
+          {"type":"conditional","conditions":[{"entity":"light.hall","state":"off"}],
+           "card":{"type":"tile","entity":"binary_sensor.door",
+            "visibility":[{"condition":"state","entity":"binary_sensor.door","state":"on"}]}}]}""",
+      )
+    assertNotEquals(
+      cardVisibilitySignature(stack, snapshot(door = "off")),
+      cardVisibilitySignature(stack, snapshot(door = "on")),
+    )
+  }
+
+  @Test
   fun aCardWithoutConditionalsHasNone() {
     assertNull(
       cardVisibilitySignature(card("""{"type":"tile","entity":"light.hall"}"""), snapshot("off")),
