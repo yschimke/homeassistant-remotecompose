@@ -5,6 +5,7 @@ package ee.schimke.ha.rc.components
 import androidx.annotation.RestrictTo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import ee.schimke.composeai.rccreation.compose.action.RemoteAction
 import ee.schimke.composeai.rccreation.compose.action.combinedAction
@@ -36,25 +37,56 @@ import kotlinx.serialization.json.jsonObject
  *
  * The action name on the wire is always [HA_ACTION_NAME]; the payload is the discriminated-union
  * JSON of the sealed subtype.
+ *
+ * [Immutable] is needed as well as true. Without it a composable that takes an action asks at
+ * runtime whether the type is stable, and on Kotlin/Wasm that answer changes when this file's
+ * top-level functions are first called: a card composed before and recomposed after then reads the
+ * wrong remembered values and stops the page.
  */
+@Immutable
 @Serializable
 sealed interface HaAction {
+  /**
+   * What the dashboard wants the person asked before this runs (Lovelace's `confirmation:`), or
+   * null. Asking is the host's choice: nothing here holds an action back, so a host that doesn't
+   * look runs it at once. Terrazzo's own surfaces (phone, widgets, watch, web) ask.
+   */
+  val confirmation: ActionConfirmation?
+    get() = null
+
   @Serializable
   data class CallService(
     val domain: String,
     val service: String,
     val entityId: String? = null,
     val serviceData: JsonObject = JsonObject(emptyMap()),
+    override val confirmation: ActionConfirmation? = null,
   ) : HaAction
 
   /** Convenience: HA service `<domain>.toggle` on a single entity. */
-  @Serializable data class Toggle(val entityId: String) : HaAction
+  @Serializable
+  data class Toggle(
+    val entityId: String,
+    override val confirmation: ActionConfirmation? = null,
+  ) : HaAction
 
-  @Serializable data class MoreInfo(val entityId: String) : HaAction
+  @Serializable
+  data class MoreInfo(
+    val entityId: String,
+    override val confirmation: ActionConfirmation? = null,
+  ) : HaAction
 
-  @Serializable data class Navigate(val path: String) : HaAction
+  @Serializable
+  data class Navigate(
+    val path: String,
+    override val confirmation: ActionConfirmation? = null,
+  ) : HaAction
 
-  @Serializable data class Url(val url: String) : HaAction
+  @Serializable
+  data class Url(
+    val url: String,
+    override val confirmation: ActionConfirmation? = null,
+  ) : HaAction
 
   /**
    * One press on an alarm-panel keypad. Each digit / `backspace` / `clear` tap fires its own
@@ -138,6 +170,36 @@ sealed interface HaAction {
 
   @Serializable data object None : HaAction
 }
+
+/**
+ * A Lovelace action's `confirmation:`: ask [question] and run the action only on a yes. [text] is
+ * the dashboard's own wording, when it gives one.
+ */
+@Serializable
+data class ActionConfirmation(val text: String? = null) {
+  val question: String
+    get() = text ?: DEFAULT_QUESTION
+
+  companion object {
+    /** The web card's own wording for a confirmation without `text:`. */
+    const val DEFAULT_QUESTION: String = "Run this action?"
+  }
+}
+
+/** This action asking [confirmation] first; one that carries no confirmation is unchanged. */
+fun HaAction.withConfirmation(confirmation: ActionConfirmation?): HaAction =
+  when (this) {
+    is HaAction.CallService -> copy(confirmation = confirmation)
+    is HaAction.Toggle -> copy(confirmation = confirmation)
+    is HaAction.MoreInfo -> copy(confirmation = confirmation)
+    is HaAction.Navigate -> copy(confirmation = confirmation)
+    is HaAction.Url -> copy(confirmation = confirmation)
+    is HaAction.AlarmKey,
+    is HaAction.AlarmPin,
+    is HaAction.AlarmIntent,
+    is HaAction.SetValue,
+    HaAction.None -> this
+  }
 
 /**
  * [HaAction.CallService.serviceData] from its JSON text, e.g. `{"brightness_pct": 40}`. Throws

@@ -72,7 +72,12 @@ data class LauncherLook(
   internal fun Provide(dark: Boolean, content: @Composable () -> Unit) {
     when {
       appPalette != null ->
-        ProvideCardStyle(cardStyle, cardStyle.cardPalette(appPalette, dark), dark, content)
+        ProvideCardStyle(
+          cardStyle,
+          cardStyle.cardPalette(appPalette, dark),
+          dark,
+          content = content,
+        )
       cardStyle.id == HaUberTheme.Classic.id -> content()
       else -> ProvideHaUberStyle(cardStyle, dark, content)
     }

@@ -183,6 +183,18 @@ class TapTest(unittest.TestCase):
         self.assertEqual(('fan', 'turn_on', {'percentage': 50, 'entity_id': 'fan.ceiling'}),
                          wall.service_call(wall.resolve_tap(self.fan)))
 
+    def test_a_confirmation_is_this_users_question(self):
+        card = {'type': 'tile', 'entity': 'cover.garage', 'tap_action': {
+            'action': 'toggle', 'confirmation': {'text': 'Open it?', 'exemptions': [{'user': 'admin'}]}}}
+        action = wall.resolve_tap(card)
+        toggle = {'kind': 'Toggle', 'entity_id': 'cover.garage'}
+        self.assertEqual({**toggle, 'confirmation': {'text': 'Open it?'}}, wall.shown_action(action, 'guest'))
+        self.assertEqual(toggle, wall.shown_action(action, 'admin'))
+        card['tap_action']['confirmation'] = True
+        self.assertEqual({'text': 'Run this action?'}, wall.confirmation_for(wall.resolve_tap(card), 'admin'))
+        card['tap_action']['confirmation'] = False
+        self.assertEqual(toggle, wall.resolve_tap(card))
+
     def test_none_and_navigate_are_not_service_calls(self):
         card = {'type': 'tile', 'entity': 'light.a', 'tap_action': {'action': 'none'}}
         self.assertEqual({'kind': 'None'}, wall.resolve_tap(card))
@@ -453,6 +465,37 @@ class ConditionalTest(unittest.TestCase):
     def test_numeric_state_reads_a_number_or_an_entity(self):
         self.assertIsNotNone(self.shown(self.cond([{'condition': 'numeric_state', 'entity': 'sensor.oven', 'above': 100}])))
         self.assertIsNone(self.shown(self.cond([{'condition': 'numeric_state', 'entity': 'sensor.oven', 'below': 'input_number.limit'}])))
+
+    def test_visibility_hides_a_card_with_its_section_or_wrapper(self):
+        door = [{'condition': 'state', 'entity': 'binary_sensor.door', 'state': 'off'}]
+        tile = {'type': 'tile', 'entity': 'sensor.oven'}
+        self.assertIsNone(self.shown({**tile, 'visibility': door}))
+        self.assertEqual(self.shown({'type': 'vertical-stack', 'cards': [tile, {**tile, 'visibility': door}]}),
+                         {'type': 'vertical-stack', 'cards': [tile]})
+        # A shown child comes without its conditions, so the stack still has a design.
+        shut = {**self.STATES, 'binary_sensor.door': 'off'}
+        self.assertEqual(wall.shown_card({'type': 'grid', 'cards': [{**tile, 'visibility': door}]}, shut.get),
+                         {'type': 'grid', 'cards': [tile]})
+        wrapped = {'type': 'custom:remote-compose-card', 'card': tile, 'visibility': door}
+        config = {'views': [{'type': 'sections', 'sections': [
+            {'cards': [tile], 'visibility': door}, {'cards': [wrapped, tile]}]}]}
+        for cid in ('v0.s0.c0', 'v0.s1.c0'):
+            card = wall.find_card(config, cid)
+            self.assertIsNone(self.shown(card))
+            self.assertIn('binary_sensor.door', wall.watched_entities(card))
+            self.assertEqual(wall.shown_card(card, shut.get), tile)
+        self.assertEqual(self.shown(wall.find_card(config, 'v0.s1.c1')), tile)
+
+    def test_visibility_by_user_and_what_cannot_be_checked(self):
+        tile = {'type': 'tile', 'entity': 'sensor.oven'}
+        theirs = {**tile, 'visibility': [{'condition': 'user', 'users': ['someone']}]}
+        self.assertIsNone(wall.shown_card(theirs, self.STATES.get, 'me'))
+        self.assertIsNotNone(wall.shown_card(theirs, self.STATES.get, 'someone'))
+        # Unlike a conditional card's conditions, one that can't be checked hides nothing.
+        phone = {**tile, 'visibility': [{'condition': 'screen', 'media_query': '(max-width: 767px)'}]}
+        self.assertIsNotNone(self.shown(phone))
+        gone = {**tile, 'visibility': [{'condition': 'state', 'entity': 'light.gone', 'state_not': 'on'}]}
+        self.assertIsNotNone(self.shown(gone))
 
     def test_and_or_not(self):
         door = {'entity': 'binary_sensor.door', 'state': 'on'}

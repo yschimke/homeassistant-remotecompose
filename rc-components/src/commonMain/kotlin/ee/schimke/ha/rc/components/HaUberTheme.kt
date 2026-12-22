@@ -679,15 +679,27 @@ fun HaUberTheme.cardPalette(style: ThemeStyle, darkTheme: Boolean): HaTheme =
 /**
  * Provide [theme] for cards with [palette] (from [cardPalette], usually remembered by the caller):
  * the host-side entry point for rendering a dashboard card in the user's card style.
+ *
+ * With [hostColors] the palette and state colours are written as named colours, for a host to fill
+ * from the active Home Assistant theme ([LocalHostThemeColors]).
  */
 @Composable
 fun ProvideCardStyle(
   theme: HaUberTheme,
   palette: HaTheme,
   darkTheme: Boolean,
+  hostColors: Boolean = false,
   content: @Composable () -> Unit,
 ) {
-  ProvideHaUberTheme(theme.copy(light = palette, dark = palette), darkTheme, content)
+  ProvideHaUberTheme(theme.copy(light = palette, dark = palette), darkTheme) {
+    if (hostColors) {
+      CompositionLocalProvider(LocalHostThemeColors provides true) {
+        ProvideNamedHaTheme(palette, content)
+      }
+    } else {
+      content()
+    }
+  }
 }
 
 /**

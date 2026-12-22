@@ -97,6 +97,11 @@ class WidgetActionReceiver() : BroadcastReceiver() {
       Log.w(TAG, "Refusing a widget action the app didn't put on widget $widgetId")
       return
     }
+    // Its question needs an activity (WidgetConfirmActivity): never run one from here.
+    if (action.confirmation != null) {
+      Log.w(TAG, "Refusing an unasked action with a confirmation on widget $widgetId")
+      return
+    }
     // Paired here, in arrival order: the runs below may start in any order on their pool.
     val call = WidgetActionRunner.prepare(widgetId, action) ?: return
     val pending = goAsync()

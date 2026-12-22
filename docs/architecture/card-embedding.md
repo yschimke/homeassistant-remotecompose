@@ -114,6 +114,19 @@ A template that carries a **binding recipe** (`meta.binding_recipe`, see
 the recipe computes from the card config and states (a gauge's `card.min`, `card.range`, …), pushed
 on top of the slot bindings.
 
+**Theme colours.** A design of the `home-assistant` card style names the colours it takes from the
+theme, each with the style's own as its value, and a host fills them through
+`HaCardElement.setThemeColors(read)`, `read` answering a CSS variable with an ARGB int or null. The
+Home Assistant card does (`remote-compose-card.js`); a page without a theme doesn't, and nor do the
+phone, the launcher widget and the watch, which draw the values the design carries. The names:
+
+- `WearM3.<role>`: a card theme role (`HaTheme.namedRoleColors`), mapped to a variable by
+  `ROLE_VARIABLES`;
+- `<slot>.active_color` and `<slot>.inactive_color`: the entity's state colour, from the variables
+  Home Assistant's `state_color.ts` tries for the real entity (`stateColorVariables`), or the tile's
+  `color:`;
+- `HaTheme.<variable>`: that theme variable (a gauge's `error-color`, `ha-card-border-color`).
+
 `.state` reads the way Home Assistant's frontend shows it (`HaStateFormat.kt`): binary-sensor words
 by device class (`Open`, `Detected`), `Unknown` apart from `Unavailable`, the entity's
 `display_precision` / `suggested_display_precision` else a device-class default, currency

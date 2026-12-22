@@ -158,8 +158,8 @@ def _validate_remote_compose_cards(config):
                 if design_id is not None and (not isinstance(design_id, str) or not design_id.strip()):
                     raise SessionError("custom:remote-compose-card design_id must be a design id from find_designs")
                 if card["type"] in DESIGNED_CARD_TYPES and not given:
-                    # remote-compose-card.js refuses it: the library's default would need converter
-                    # bindings the browser doesn't push.
+                    # Without one remote-compose-card.js only draws Home Assistant's own card, so the
+                    # wrapper is a mistake: the library's default needs bindings a browser doesn't push.
                     raise SessionError(
                         f"custom:remote-compose-card draws a {card['type']} card only with a design_id "
                         "from find_designs"

@@ -2,8 +2,9 @@
 
 Terrazzo is a **custom integration**, installed into Home Assistant Core's config
 folder. It works with HA OS, Container and Core; no Supervisor add-on, public
-backend or separate renderer service is needed. It registers an authenticated
-sidebar panel at **`https://YOUR-HA/terrazzo`** and serves both renderers locally.
+backend or separate renderer service is needed. It draws Remote
+Compose cards on your own dashboards, and serves an authenticated page at
+**`https://YOUR-HA/terrazzo`** for wall panels, both from Home Assistant.
 Use that URL as the start page in a wall-panel browser. Normal HA login runs first.
 
 ## Dashboard editing setup
@@ -26,10 +27,10 @@ heading at the start stays in place. Groups with internal headings are skipped.
 
 **For full dashboard drafts**, follow the [Marketplace steps](#install-and-update-from-the-marketplace)
 on your phone or computer as an administrator. Confirm you're signed into the same home as the
-phone. Leave sidebar defaults alone and skip Card Designs for now if you only need editing.
+phone. Skip Card Designs for now if you only need editing.
 Choose either or both options in **AI assistants**. You can return here via **Reconfigure**.
 
-**Continue on a computer.** Open a dashboard in the Terrazzo sidebar and choose **More options →
+**Continue on a computer.** Open `https://YOUR-HA/terrazzo`, pick the dashboard and choose **More options →
 Set up dashboard editing**. Switch between **HA chat** and **External app** to check each
 independently. Use **Configure Terrazzo** for integration settings. After saving, return to
 the dashboard and choose **Check setup again**. An enabled MCP server still needs a client
@@ -141,11 +142,8 @@ published releases for normal installations.
 After a manual install and restart, add the integration (a Marketplace install opens this flow by itself):
 [start Terrazzo's setup in your Home Assistant](https://my.home-assistant.io/redirect/config_flow_start/?domain=terrazzo),
 or go to **Settings → Devices & services → Add integration** and search for
-**Terrazzo**. Setup asks for two things:
-
-- **Sidebar title**: the panel's name in the sidebar (default `Terrazzo`).
-- **Dashboard to open first**: a Lovelace dashboard from the list, or any
-  dashboard URL path typed in. Leave it empty to start on the dashboard picker.
+**Terrazzo**. Setup asks for the **Dashboard to open first** at `/terrazzo`: a Lovelace dashboard from the list, or any
+dashboard URL path typed in. Leave it empty to start on the dashboard picker.
 
 Setup then walks through two more steps:
 
@@ -171,7 +169,7 @@ configuration and live entities over HA's authenticated WebSocket API. Existing
 dashboard selection, card rendering and service dispatch are reused. Do not copy
 HA tokens into URLs or card configuration.
 
-To change either setting later, open the integration and choose **Configure**.
+To change these settings later, open the integration and choose **Configure**.
 The panel reloads straight away; no restart is needed. Terrazzo can be added
 once per Home Assistant instance.
 
@@ -183,7 +181,6 @@ that still works:
 ```yaml
 # configuration.yaml
 terrazzo:
-  title: Wall panel
   dashboard: wall-panel  # optional initial Lovelace dashboard; omit to show the picker
 ```
 
@@ -215,34 +212,24 @@ with normal Lovelace views works. Unsupported/unavailable bookmarked dashboards
 show an explanation; choose another through **Dashboards**. If none are supported,
 create a Lovelace dashboard with explicit views in HA first, then reconnect.
 
-## Top-level sidebar dashboards
+## In the sidebar
 
-If you want your Terrazzo dashboards directly in Home Assistant's sidebar without a separate
-**Terrazzo** link:
+Home Assistant's own dashboards are the only ones in its sidebar: they draw the same Remote Compose
+cards, through [the Lovelace card](#add-a-remote-compose-lovelace-card). Terrazzo adds one item,
+**Drafts**, which administrators see while a dashboard has a draft open. It opens the drafts inbox
+(`/terrazzo?drafts`).
 
-1. In **Settings → Dashboards**, turn off **Show in sidebar** (`show_in_sidebar: false`) on each
-   Lovelace dashboard you want Terrazzo to render. Its native Lovelace page stays hidden from the
-   sidebar, while remaining reachable from **Settings → Dashboards** for native editing.
-2. In **Settings → Devices & services → Terrazzo → Configure**, set **Top-level sidebar
-   dashboards** to **Hidden Lovelace dashboards** (or choose **Selected dashboards** and pick an
-   explicit list if you also keep unrelated hidden dashboards).
-3. Optionally choose a **Default Home Assistant dashboard** to make one of those promoted Terrazzo
-   panels Home Assistant's system default panel (pinned at the top of the sidebar).
+`/terrazzo` itself is not in the sidebar. It stays at its address for wall panels, bookmarks and
+links to a draft.
 
-Each promoted dashboard appears directly in the sidebar at `/terrazzo-<url_path>` with its
-Lovelace title, icon, and admin-only setting, and stays in sync as you rename, hide, show, or
-delete dashboards. While at least one top-level dashboard is active, the generic `/terrazzo` hub is
-hidden from the sidebar (direct URLs and `/terrazzo?wall` bookmarks keep working).
+Earlier versions could add a Terrazzo copy of each dashboard to the sidebar (**Top-level sidebar
+dashboards**). That setting is gone. If you used it:
 
-YAML equivalent:
-
-```yaml
-terrazzo:
-  top_level_dashboards: hidden  # off | hidden | selected
-  # sidebar_dashboards:         # used when top_level_dashboards: selected
-  #   - wall-panel
-  default_dashboard: wall-panel # optional; must be one of the promoted dashboards
-```
+- The copies' addresses (`/terrazzo-<url_path>`) still work, out of the sidebar.
+- A default dashboard set there goes back to the one Home Assistant had before.
+- A dashboard that Home Assistant hides, so only the copy showed it, has left the sidebar. A repair
+  names each one. Turn on **Show in sidebar** for it in **Settings → Dashboards**.
+- `top_level_dashboards`, `sidebar_dashboards` and `default_dashboard` in YAML are still accepted.
 
 ## Look and layout
 
@@ -347,7 +334,8 @@ card:
   name: Kitchen
   tap_action:
     action: toggle
-card_style: classic
+# Optional: home-assistant (the default, to match the cards around it) or another card style.
+card_style: home-assistant
 # Optional: a design chosen by id, in every card style and mode it has (what a suggestion sets).
 # design_id: library:tile
 # Optional: use your own design library and a fixed template hash.
@@ -355,8 +343,29 @@ card_style: classic
 # design: <64 lowercase hexadecimal characters>
 ```
 
-`design_id`, `design` and `template_url` exclude each other. A `design_id` the library can't draw
-the card with leaves the card to the design its config picks.
+`design_id`, `design` and `template_url` exclude each other. A private design
+(`user:…`, published to your own card design account or add-on) is loaded through your Home
+Assistant, with your session, as the phone app loads it. Link the account once from the phone
+([private designs](#private-designs-from-hacooee-on-every-device)).
+
+When no design can draw the card, Home Assistant's own card is shown in its place, with its own
+taps: a card type Remote Compose has no design for, a chosen design this home can't load, or a
+design server that doesn't answer. If you chose the design, administrators also see why it is
+missing, below the card.
+
+### Theme colours
+
+A card with `card_style: home-assistant`, or with none, takes the active Home Assistant
+theme's colours: card background and border, text, dividers, and state colours
+(`--state-light-active-color`, `--state-icon-color` and the rest), looked up as Home
+Assistant's own cards do, so a theme set on one view counts too. Changing the theme
+recolours the card in place. A variable the theme leaves unset, or sets to something that is
+no colour (a gradient), keeps the design's own colour. Only colours follow: corner radius,
+border width, shadows and fonts stay the style's.
+
+Every other `card_style` keeps its own palette, and so does a colour a design sets on purpose (a
+photo, a remote's keys). `library` has to serve designs made since this was added; an older one
+draws the default Home Assistant colours.
 
 The TS player and embed are packaged locally. The default design library is
 `https://ha.coo.ee/designs/v1/`; without `design`, its resolver receives the card
@@ -392,18 +401,42 @@ Live values and actions still come from `card` and HA, never from the URL server
 The standalone web embed accepts the same option as a `template-url` attribute
 on `<ha-card>`.
 
-The first version accepts `tile`, `button`, `entity` and `gauge` cards backed by
-live named bindings. A gauge's range, severity bands and range line come from the binding
+`tile`, `button`, `entity` and `gauge` cards are drawn from live named bindings; other cards need a
+`design_id`, or are drawn by Home Assistant. A gauge's range, severity bands and range line come from the binding
 recipe its template carries (`meta.binding_recipe`), computed here from the card's own `min`,
 `max`, `severity` and `unit`. Templates declaring data bindings that the host cannot populate,
-including a gauge template captured before recipes, are rejected with a visible error.
+including a gauge template captured before recipes, leave the card to Home Assistant.
 Snapshot-only designs (history, forecast, baked lists) are not supported by this custom card. It updates values, availability and theme
 from HA's `hass` property and refreshes relative timestamps on the embed's timer.
 Remote Compose chooses the appearance; the card's own Lovelace configuration
 chooses its action. Service calls use `hass.callService`, including full HA targets;
 confirmation, more-info, same-origin navigation and HTTP(S) URL actions are handled
-by the adapter. Unsupported actions resolve to no action. Only tap is supported
+by the adapter. An action's `confirmation:` is also asked in the Android app, on its launcher
+widgets, on the watch and on `/terrazzo`, which don't know the person's Home Assistant user and so
+ask everyone, `exemptions` or not. Other clients run the tap at once unless they ask for the
+question, as a wall display can (`"ask": true`). A widget doesn't ask
+before a tap that only opens the app or a page. Unsupported actions resolve to no action. Only tap is supported
 by the current RC templates; hold and double-tap are not implemented.
+
+### Cards and sections that hide
+
+On a normal dashboard Home Assistant applies `visibility:` itself. The Android app, `/terrazzo`, the
+watch and wall displays honour it too, on cards, on sections and on the cards of a stack or grid:
+
+- `state`, `numeric_state`, `user`, `screen`, and `and` / `or` / `not` of them. Any other condition
+  (`time`, say) can't be checked, and hides nothing.
+- `screen` is checked against the whole window's width, as Home Assistant checks it, not the room a
+  card gets. It understands the `min-width` and `max-width` ranges the dashboard editor writes.
+- For a Remote Compose card, set `visibility:` on the card itself, beside `design_id`. Terrazzo also
+  honours it on the wrapped `card:`, but Home Assistant's own dashboards don't look there.
+- A hidden card or section leaves no gap, and a section whose cards are all hidden loses its heading.
+- A card pinned to a launcher widget or the watch stays, whatever its own `visibility:` says; the
+  cards inside a pinned stack still come and go. `screen` hides nothing on either.
+- The watch's list of a dashboard's cards has no sections, so there only a section's `user`
+  conditions count.
+
+`visibility:` arranges a dashboard. It isn't access control: the dashboard's configuration still
+reaches every user who can open it.
 
 ### Watch faces
 

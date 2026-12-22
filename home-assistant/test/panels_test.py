@@ -1,4 +1,4 @@
-"""Top-level Terrazzo sidebar panels: promotion, live sync, hub hiding, and default_panel."""
+"""Terrazzo's pages in the frontend: Drafts, the page wall panels open, and retired copies."""
 
 import asyncio
 from dataclasses import dataclass
@@ -157,193 +157,125 @@ class PanelsTest(unittest.TestCase):
         self.assertEqual(selected[const.CONF_TOP_LEVEL_DASHBOARDS], const.TOP_LEVEL_HIDDEN)
         self.assertEqual(selected[const.CONF_DEFAULT_DASHBOARD], "kitchen")
 
-    def test_is_renderable_dashboard_matches_explicit_views_contract(self):
-        self.assertTrue(panels_mod.is_renderable_dashboard({"views": [{"title": "Home", "cards": []}]}))
-        self.assertTrue(panels_mod.is_renderable_dashboard({"views": []}))
-        self.assertFalse(panels_mod.is_renderable_dashboard({"strategy": {"type": "map"}}))
-        self.assertFalse(
-            panels_mod.is_renderable_dashboard({"views": [{"title": "Auto", "strategy": {"type": "areas"}}]})
-        )
-        self.assertFalse(panels_mod.is_renderable_dashboard(None))
-
-    def test_off_mode_keeps_terrazzo_hub_in_sidebar_and_promotes_nothing(self):
+    def test_no_dashboard_is_in_the_sidebar_twice_and_terrazzo_keeps_its_address(self):
         async def run():
             hass = FakeHass(
-                dashboards={
-                    "kitchen": FakeDashboard(
-                        {"title": "Kitchen", "show_in_sidebar": False},
-                        loaded={"views": [{"cards": []}]},
-                    )
-                },
-                panels={"kitchen": _lovelace_panel("kitchen", "Kitchen", show_in_sidebar=False)},
+                dashboards={"kitchen": FakeDashboard({"title": "Kitchen"})},
+                panels={"kitchen": _lovelace_panel("kitchen", "Kitchen")},
             )
             fe = FakeFrontend()
             manager = panels_mod.TerrazzoPanelManager(hass, fe)
-            await manager.async_configure(const.clean_options({}), "0.1.102")
+            await manager.async_configure(const.clean_options({const.CONF_DASHBOARD: "kitchen"}), "1.6.0")
             panels = hass.data[FakeFrontend.DATA_PANELS]
-            self.assertIn("terrazzo", panels)
-            self.assertTrue(panels["terrazzo"].show_in_sidebar)
-            self.assertNotIn("terrazzo-kitchen", panels)
+            self.assertEqual(sorted(panels), ["kitchen", "terrazzo", "terrazzo-drafts"])
+            self.assertEqual([p for p in panels if panels[p].show_in_sidebar], ["kitchen"])
+            # A wall panel's bookmark opens the dashboard as before, for whoever is signed in.
+            self.assertEqual(panels["terrazzo"].config["dashboard"], "kitchen")
+            self.assertFalse(panels["terrazzo"].require_admin)
+
+            # A sync with nothing new registers nothing, or EVENT_PANELS_UPDATED would loop.
+            before = len(fe.registrations)
+            await manager.async_sync()
+            self.assertEqual(len(fe.registrations), before)
+
+            await manager.async_unload()
+            self.assertEqual(sorted(panels), ["kitchen"])
 
         asyncio.run(run())
 
-    def test_hidden_mode_promotes_only_hidden_renderable_dashboards_and_hides_hub(self):
+    def test_drafts_is_in_the_sidebar_only_while_a_draft_is_open(self):
         async def run():
-            hass = FakeHass(
-                dashboards={
-                    "kitchen": FakeDashboard(
-                        {"title": "Kitchen", "icon": "mdi:silverware", "show_in_sidebar": False, "require_admin": True},
-                        loaded={"views": [{"title": "Main", "cards": []}]},
-                    ),
-                    "visible-home": FakeDashboard(
-                        {"title": "Visible Home", "show_in_sidebar": True},
-                        loaded={"views": [{"cards": []}]},
-                    ),
-                    "map": FakeDashboard(
-                        {"title": "Map", "show_in_sidebar": False},
-                        loaded={"strategy": {"type": "map"}},
-                    ),
-                    "broken": FakeDashboard(
-                        {"title": "Broken", "show_in_sidebar": False},
-                        error=RuntimeError("ConfigNotFound"),
-                    ),
-                },
-                panels={
-                    "kitchen": _lovelace_panel("kitchen", "Kitchen", "mdi:silverware", show_in_sidebar=False),
-                    "visible-home": _lovelace_panel("visible-home", "Visible Home", show_in_sidebar=True),
-                },
-            )
+            open_drafts = []
+            hass = FakeHass()
             fe = FakeFrontend()
-            manager = panels_mod.TerrazzoPanelManager(hass, fe)
-            await manager.async_configure(
-                const.clean_options({const.CONF_TOP_LEVEL_DASHBOARDS: const.TOP_LEVEL_HIDDEN}),
-                "0.1.102",
-            )
+            manager = panels_mod.TerrazzoPanelManager(hass, fe, has_drafts=lambda: bool(open_drafts))
+            await manager.async_configure(const.clean_options({}), "1.6.0")
             panels = hass.data[FakeFrontend.DATA_PANELS]
-            # Native Lovelace panels stay untouched.
-            self.assertEqual(panels["kitchen"].component_name, "lovelace")
-            self.assertFalse(panels["kitchen"].show_in_sidebar)
-            # Promoted top-level Terrazzo panel appears in sidebar with copied metadata.
-            promoted = panels["terrazzo-kitchen"]
-            self.assertEqual(promoted.component_name, "custom")
-            self.assertTrue(promoted.show_in_sidebar)
-            self.assertEqual(promoted.sidebar_title, "Kitchen")
-            self.assertEqual(promoted.sidebar_icon, "mdi:silverware")
-            self.assertTrue(promoted.require_admin)
-            self.assertEqual(promoted.config["dashboard"], "kitchen")
-            self.assertTrue(promoted.config["pinned_dashboard"])
-            self.assertTrue(promoted.config["terrazzo_managed"])
-            # Non-hidden, strategy, and unreadable dashboards are skipped.
-            self.assertNotIn("terrazzo-visible-home", panels)
-            self.assertNotIn("terrazzo-map", panels)
-            self.assertNotIn("terrazzo-broken", panels)
-            # Hub stays routable at /terrazzo but hidden from sidebar.
-            self.assertIn("terrazzo", panels)
-            self.assertFalse(panels["terrazzo"].show_in_sidebar)
+            self.assertFalse(panels["terrazzo-drafts"].show_in_sidebar)
+            self.assertFalse(manager.drafts_changed())
 
-            # Second sync with no changes must be a complete no-op (prevents EVENT_PANELS_UPDATED loops).
-            before_regs = len(fe.registrations)
-            before_rems = len(fe.removals)
+            open_drafts.append("a draft")
+            self.assertTrue(manager.drafts_changed())
+            before = len(fe.registrations)
             await manager.async_sync()
-            self.assertEqual(len(fe.registrations), before_regs)
-            self.assertEqual(len(fe.removals), before_rems)
+            drafts = panels["terrazzo-drafts"]
+            self.assertTrue(drafts.show_in_sidebar)
+            self.assertTrue(drafts.require_admin)  # Only an administrator can apply one.
+            self.assertEqual(drafts.sidebar_title, "Drafts")
+            self.assertTrue(drafts.config["drafts"])
+            # The page the inbox is open on isn't touched, or Home Assistant would reload it.
+            self.assertEqual([r[0] for r in fe.registrations[before:]], ["terrazzo-drafts"])
+            self.assertFalse(manager.drafts_changed())
 
-            # Live sync: renaming and re-showing in Lovelace updates/removes Terrazzo panel and restores hub.
-            hass.data["lovelace"].dashboards["kitchen"].config["title"] = "Chef Kitchen"
+            open_drafts.clear()
             await manager.async_sync()
-            self.assertEqual(panels["terrazzo-kitchen"].sidebar_title, "Chef Kitchen")
-
-            hass.data["lovelace"].dashboards["kitchen"].config["show_in_sidebar"] = True
-            await manager.async_sync()
-            self.assertNotIn("terrazzo-kitchen", panels)
-            self.assertTrue(panels["terrazzo"].show_in_sidebar)
+            self.assertFalse(panels["terrazzo-drafts"].show_in_sidebar)
 
         asyncio.run(run())
 
-    def test_selected_mode_and_panel_overrides_and_collision_protection(self):
+    def test_retired_sidebar_copies_keep_their_address_and_say_which_dashboards_left(self):
         async def run():
             foreign = FakePanel("custom", "Foreign", "mdi:star", "terrazzo-foreign", {"other": True}, False, True)
             hass = FakeHass(
                 dashboards={
-                    "wall-panel": FakeDashboard(
-                        {"title": "Wall", "show_in_sidebar": True},
-                        loaded={"views": [{"cards": []}]},
-                    ),
-                    "foreign": FakeDashboard(
-                        {"title": "Foreign", "show_in_sidebar": False},
-                        loaded={"views": [{"cards": []}]},
-                    ),
+                    "kitchen": FakeDashboard({"title": "Kitchen", "show_in_sidebar": False, "require_admin": True}),
+                    "living": FakeDashboard({"title": "Living"}),
+                    "foreign": FakeDashboard({"title": "Foreign"}),
                 },
                 panels={"terrazzo-foreign": foreign},
-                panels_config={"wall-panel": {"title": "Hallway Wall", "icon": "mdi:tablet"}},
+                panels_config={"living": {"show_in_sidebar": True}},
             )
             fe = FakeFrontend()
-            manager = panels_mod.TerrazzoPanelManager(hass, fe)
-            await manager.async_configure(
-                const.clean_options(
-                    {
-                        const.CONF_TOP_LEVEL_DASHBOARDS: const.TOP_LEVEL_SELECTED,
-                        const.CONF_SIDEBAR_DASHBOARDS: ["wall-panel", "foreign"],
-                    }
-                ),
-                "0.1.102",
-            )
+            said = []
+            manager = panels_mod.TerrazzoPanelManager(hass, fe, on_copies_hidden=said.append)
+            options = const.clean_options({const.CONF_TOP_LEVEL_DASHBOARDS: const.TOP_LEVEL_HIDDEN})
+            await manager.async_configure(options, "1.6.0")
             panels = hass.data[FakeFrontend.DATA_PANELS]
-            self.assertEqual(panels["terrazzo-wall-panel"].sidebar_title, "Hallway Wall")
-            self.assertEqual(panels["terrazzo-wall-panel"].sidebar_icon, "mdi:tablet")
-            # Non-Terrazzo panel with colliding url_path must never be overwritten.
+            copy = panels["terrazzo-kitchen"]
+            self.assertFalse(copy.show_in_sidebar)
+            self.assertTrue(copy.require_admin)
+            self.assertEqual(copy.config["dashboard"], "kitchen")
+            self.assertTrue(copy.config["pinned_dashboard"])
             self.assertIs(panels["terrazzo-foreign"], foreign)
+            self.assertEqual(said[-1], ["kitchen"])
 
-        asyncio.run(run())
+            # Shown again in Home Assistant's own settings: nothing is missing any more.
+            hass.data["lovelace"].dashboards["kitchen"].config["show_in_sidebar"] = True
+            await manager.async_sync()
+            self.assertEqual(said[-1], [])
 
-    def test_default_dashboard_sets_and_restores_system_default_panel(self):
-        async def run():
-            store = FakeSystemStore({"core": {"default_panel": "home"}})
-            fe = FakeFrontend(system_store=store)
-            hass = FakeHass(
-                dashboards={
-                    "kitchen": FakeDashboard(
-                        {"title": "Kitchen", "show_in_sidebar": False},
-                        loaded={"views": [{"cards": []}]},
-                    ),
-                },
-            )
-            persisted = {"state": None}
-            options = const.clean_options(
+            selected = const.clean_options(
                 {
-                    const.CONF_TOP_LEVEL_DASHBOARDS: const.TOP_LEVEL_HIDDEN,
-                    const.CONF_DEFAULT_DASHBOARD: "kitchen",
+                    const.CONF_TOP_LEVEL_DASHBOARDS: const.TOP_LEVEL_SELECTED,
+                    const.CONF_SIDEBAR_DASHBOARDS: ["living"],
                 }
             )
-            manager = panels_mod.TerrazzoPanelManager(
-                hass,
-                fe,
-                on_default_state_changed=lambda s: persisted.__setitem__("state", s),
-            )
-            await manager.async_configure(options, "0.1.102")
-            self.assertEqual(store.data["core"]["default_panel"], "terrazzo-kitchen")
-            self.assertEqual(
-                persisted["state"],
-                {"managed": "terrazzo-kitchen", "previous": "home"},
-            )
-
-            # Simulate an HA restart: fresh manager hydrated from persisted state restores "home".
-            restarted = panels_mod.TerrazzoPanelManager(
-                hass,
-                fe,
-                default_state=persisted["state"],
-                on_default_state_changed=lambda s: persisted.__setitem__("state", s),
-            )
-            await restarted.async_configure(options, "0.1.102")
-            self.assertEqual(store.data["core"]["default_panel"], "terrazzo-kitchen")
-
-            await restarted.async_unload()
-            self.assertNotIn("terrazzo-kitchen", hass.data[FakeFrontend.DATA_PANELS])
-            self.assertNotIn("terrazzo", hass.data[FakeFrontend.DATA_PANELS])
-            self.assertEqual(store.data["core"]["default_panel"], "home")
-            self.assertIsNone(persisted["state"])
+            await manager.async_configure(selected, "1.6.0")
+            self.assertIn("terrazzo-living", panels)
+            self.assertNotIn("terrazzo-kitchen", panels)
 
         asyncio.run(run())
+
+    def test_the_default_dashboard_a_copy_replaced_is_given_back(self):
+        async def run(core, state, expected):
+            hass = FakeHass()
+            store = FakeSystemStore({"core": core})
+            saved = []
+            manager = panels_mod.TerrazzoPanelManager(
+                hass, FakeFrontend(store), default_state=state, on_default_state_changed=saved.append
+            )
+            await manager.async_configure(const.clean_options({const.CONF_DEFAULT_DASHBOARD: "kitchen"}), "1.6.0")
+            self.assertEqual(store.data["core"], expected)
+            self.assertEqual(saved, [None] if state else [])
+            await manager.async_sync()
+            self.assertEqual(len(store.saves), 0 if core == expected else 1)
+
+        managed = {"managed": "terrazzo-kitchen", "previous": "living"}
+        asyncio.run(run({"default_panel": "terrazzo-kitchen", "x": 1}, managed, {"default_panel": "living", "x": 1}))
+        asyncio.run(run({"default_panel": "terrazzo-kitchen"}, {**managed, "previous": None}, {}))
+        # Changed since by the person: theirs stays.
+        asyncio.run(run({"default_panel": "garden"}, managed, {"default_panel": "garden"}))
+        asyncio.run(run({"default_panel": "garden"}, None, {"default_panel": "garden"}))
 
 
 if __name__ == "__main__":

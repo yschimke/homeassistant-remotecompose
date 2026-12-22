@@ -56,6 +56,7 @@ test('hosted WASM opens a supported dashboard directly, switches hidden dashboar
           'config/device_registry/list':[],
           'terrazzo/design_server':{available:false},
           get_config:{unit_system:{temperature:'°C',length:'km',mass:'kg',volume:'L'}},
+          'auth/current_user':{id:'person',name:'Person',is_admin:true},
         };
         // Without the Terrazzo integration: Core doesn't know terrazzo/info and has no manifest
         // for it, which is how the app tells "not installed" from "too old".

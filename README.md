@@ -8,10 +8,10 @@ pure Swift/UIKit player from `yschimke/rc-players`; shared Kotlin data/client la
 ## Home Assistant integration
 
 **Terrazzo Remote Compose** brings the same renderer into Home Assistant 2026.11 or newer. It adds
-a sidebar panel at `/terrazzo` that shows your Lovelace dashboards, suited to wall panels and
-tablets, behind Home Assistant's own sign-in. It also adds a **Remote Compose** card to the card
-picker, and an MCP server so AI assistants can read your home and propose dashboard edits for you
-to apply. It is a custom integration, not an app, so it works on Home Assistant OS, Container and
+a **Remote Compose** card to the card picker for your own dashboards, a page at `/terrazzo` that
+shows any of them full screen on wall panels and tablets, behind Home Assistant's own sign-in, and
+an MCP server so AI assistants can read your home and propose dashboard edits for you to apply. A
+**Drafts** item appears in the sidebar while one waits. It is a custom integration, not an app, so it works on Home Assistant OS, Container and
 Core. Setup, wall-panel options, updates and rollback are in
 [the integration guide](https://github.com/yschimke/homeassistant-remotecompose/blob/main/docs/HOME_ASSISTANT.md).
 

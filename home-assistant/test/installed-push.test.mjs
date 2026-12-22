@@ -139,7 +139,7 @@ test('a notification for a device with no websocket is held by the integration a
       const form = await (await fetch(`${base}/api/config/config_entries/options/flow`,
         {method: 'POST', headers: auth, body: JSON.stringify({handler: entry.entry_id})})).json();
       const saved = await (await fetch(`${base}/api/config/config_entries/options/flow/${form.flow_id}`,
-        {method: 'POST', headers: auth, body: JSON.stringify({title: 'Terrazzo', dashboard: 'wall-panel', mcp_user: userId})})).json();
+        {method: 'POST', headers: auth, body: JSON.stringify({dashboard: 'wall-panel', mcp_user: userId})})).json();
       assert.equal(saved.type, 'create_entry');
     };
     await setMcpUser(me.id);

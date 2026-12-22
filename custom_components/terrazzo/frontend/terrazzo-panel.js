@@ -33,21 +33,6 @@ export function viewPathFromRoute(route) {
   }
 }
 
-/** Find a promoted top-level Terrazzo sidebar panel matching `dashboardPath`, if one exists. */
-export function promotedPanelForDashboard(panels, dashboardPath, currentUrlPath = '') {
-  if (!panels || typeof panels !== 'object') return null;
-  const target = (dashboardPath || '').trim();
-  for (const panel of Object.values(panels)) {
-    const cfg = panel?.config;
-    if (!cfg?.terrazzo_managed || !cfg?.pinned_dashboard) continue;
-    if (panel.show_in_sidebar === false) continue;
-    if ((cfg.dashboard || '') !== target) continue;
-    if (!panel.url_path || panel.url_path === currentUrlPath) continue;
-    return panel.url_path;
-  }
-  return null;
-}
-
 /** Home Assistant's theme variables the dashboard draws its chrome in. */
 const THEME_VARIABLES = {
   primary: '--primary-color',
@@ -139,6 +124,8 @@ export class TerrazzoPanel extends HTMLElement {
         history.replaceState(null, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`);
         return /^[A-Za-z0-9_-]{1,64}$/.test(draft) ? draft : '';
       },
+      // The page opened from the **Drafts** sidebar item: the drafts inbox, not a dashboard.
+      isDrafts: () => new URLSearchParams(location.search).has('drafts'),
       isPinnedDashboard: () => {
         const query = new URLSearchParams(location.search);
         if (query.has('dashboard')) return false;
@@ -163,17 +150,6 @@ export class TerrazzoPanel extends HTMLElement {
         this._route = { ...(this._route || {}), prefix, path: nextSubPath };
         if (location.pathname === nextPathname) return;
         history.replaceState(null, '', `${nextPathname}${location.search}${location.hash}`);
-      },
-      openDashboard: (dashboardPath) => {
-        const target = promotedPanelForDashboard(
-          this._hass?.panels,
-          dashboardPath,
-          this._panel?.url_path || '',
-        );
-        if (!target) return false;
-        history.pushState(null, '', `/${target}`);
-        window.dispatchEvent(new CustomEvent('location-changed', { detail: { replace: false } }));
-        return true;
       },
       // The dashboard hands over how to go back to where it started, for `return_after`.
       setReturnHome: (returnHome) => { this.returnHome = returnHome; },
@@ -237,6 +213,14 @@ export class TerrazzoPanel extends HTMLElement {
   }
   set panel(panel) { this._panel = panel; }
   connectedCallback() {
+    // The **Drafts** item comes and goes with the drafts, and Home Assistant reloads the page of a
+    // panel that changes: applying the last draft would close it under the person. So the item only
+    // leads to the inbox, on the panel that stays.
+    if (this._panel?.config?.drafts) {
+      history.replaceState(null, '', '/terrazzo?drafts');
+      window.dispatchEvent(new CustomEvent('location-changed', { detail: { replace: true } }));
+      return;
+    }
     // The release in the URL keeps a browser from reusing an older release's cached renderer.
     const version = this._panel?.config?.version;
     if (!this.frame.getAttribute('src') || this.frame.getAttribute('src') === 'about:blank') this.frame.src = '/terrazzo-static/wasm/index.html?ha-panel' + (version ? `&v=${encodeURIComponent(version)}` : '');

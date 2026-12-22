@@ -479,9 +479,17 @@ class LiveHaSession(
     coroutineScope {
       // Read alongside the dashboard and states, never in front of them; bounded and best effort.
       val unit = async { temperatureUnit() }
+      val user = async { userId() }
       val dashboard = client.fetchDashboard(urlPath)
       val snapshot =
-        client.snapshot().copy(devices = devices(), areas = areas(), temperatureUnit = unit.await())
+        client
+          .snapshot()
+          .copy(
+            devices = devices(),
+            areas = areas(),
+            temperatureUnit = unit.await(),
+            userId = user.await(),
+          )
       dashboard to withDataCardData(dashboard, snapshot)
     }
 
@@ -521,7 +529,15 @@ class LiveHaSession(
 
   override suspend fun loadSnapshot(): HaSnapshot = coroutineScope {
     val unit = async { temperatureUnit() }
-    client.snapshot().copy(devices = devices(), areas = areas(), temperatureUnit = unit.await())
+    val user = async { userId() }
+    client
+      .snapshot()
+      .copy(
+        devices = devices(),
+        areas = areas(),
+        temperatureUnit = unit.await(),
+        userId = user.await(),
+      )
   }
 
   // The instance's unit system: asked once a session. An instance that doesn't answer (or refuses
@@ -536,6 +552,20 @@ class LiveHaSession(
     return client.fetchTemperatureUnit().also {
       temperatureUnitCache = it
       temperatureUnitAsked = true
+    }
+  }
+
+  // Who is signed in, for a dashboard's `user` conditions: one answer a session, asked once like
+  // the
+  // unit system. Without it those conditions can't be checked, and show their cards.
+  @Volatile private var userIdAsked = false
+  @Volatile private var userIdCache: String? = null
+
+  private suspend fun userId(): String? {
+    if (userIdAsked) return userIdCache
+    return client.fetchUserId().also {
+      userIdCache = it
+      userIdAsked = true
     }
   }
 

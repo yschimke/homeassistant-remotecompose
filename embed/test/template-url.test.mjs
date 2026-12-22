@@ -49,6 +49,7 @@ test('the host starts directly from a URL, supports relative library paths, relo
       generation: 0, localStates: {}, card: { type: 'tile', entity: 'light.kitchen' },
       getAttribute: (name) => attributes.get(name) ?? null,
       stop() { this.generation++; },
+      designFailed: HaCardElement.prototype.designFailed,
       setStatus(status, message) { this.status = status; this.message = message; },
       async play(_RC, buffer, card) { played.push({ buffer, card }); },
       async connectHass() { assert.fail('must use HA-supplied states'); },

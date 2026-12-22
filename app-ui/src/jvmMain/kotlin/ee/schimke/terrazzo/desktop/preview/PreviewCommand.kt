@@ -28,6 +28,7 @@ import ee.schimke.composeai.rcplayer.runtime.RcPlayerEvent
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.Dashboard
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.visibilityShows
 import ee.schimke.ha.model.withLiveHistoryTail
 import ee.schimke.ha.rc.HaClock
 import ee.schimke.ha.rc.cards.defaultRegistry
@@ -268,6 +269,7 @@ internal suspend fun loadPreview(options: PreviewOptions): LoadedPreview {
         history = history,
         cardStatistics = statistics.answers(dashboard, states.clock),
         forecasts = bundle?.forecasts.orEmpty(),
+        windowWidthDp = options.width.toFloat(),
       )
       .withLiveHistoryTail()
   val views =
@@ -296,7 +298,16 @@ internal suspend fun loadPreview(options: PreviewOptions): LoadedPreview {
     ordered.distinct().associateWith {
       preparePreviewCard(it, snapshot, states.clock, PreviewRegistry, options.look)
     }
-  return LoadedPreview(views, paths, cards, snapshot, states.clock)
+  // A hidden card is reported, drawing nothing; a section its `visibility:` hides takes no place.
+  val shown = views.map { (index, view) ->
+    IndexedValue(
+      index,
+      view.copy(
+        sections = view.sections.filter { visibilityShows(it.visibility, snapshot) },
+      ),
+    )
+  }
+  return LoadedPreview(shown, paths, cards, snapshot, states.clock)
 }
 
 /** What a preview drew, as `report.json` holds it. */

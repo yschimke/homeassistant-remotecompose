@@ -69,7 +69,14 @@ fun cardChrome(
       filled.then(communityFrame(LocalHaUberTheme.current.theme.visuals, border))
     else filled
   val borderDp = borderWidthDp ?: style.borderDp
-  return if (borderDp > 0) clipped.border(borderDp.rdp, border, shape) else clipped
+  if (borderDp <= 0) return clipped
+  // A Home Assistant theme can colour a card's edge apart from the dividers inside it.
+  val edge =
+    if (LocalHostThemeColors.current) {
+      val palette = LocalHaUberTheme.current.let { it.theme.palette(it.darkTheme) }
+      HaHostColors.variable("ha-card-border-color", palette.divider)
+    } else border
+  return clipped.border(borderDp.rdp, edge, shape)
 }
 
 /** The light falling across a painted-metal panel: highlight at the top, shade at the bottom. */

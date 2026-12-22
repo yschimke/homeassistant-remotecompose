@@ -144,19 +144,24 @@ def strip_wrapper_meta(card):
 def unwrap(card):
     """[card], or the card a Remote Compose card wraps, preserving wrapper metadata
     (`design_id`, `template_url`, `bindings`, `actions`, `device_id`, `card_style`, `library`,
-    `design`, `height`, and `grid_options`)."""
+    `design`, `height`, and `grid_options`). A wrapper's `visibility` is kept beside the card's
+    own ([PLACED_VISIBILITY])."""
     meta = {}
     grid_options = None
+    placed = []
     while isinstance(card, dict) and card.get("type") == WRAPPER_CARD and isinstance(card.get("card"), dict):
         for key in WRAPPER_META_KEYS:
             if key not in meta and card.get(key) is not None:
                 meta[key] = card[key]
         if grid_options is None and isinstance(card.get("grid_options"), dict):
             grid_options = card["grid_options"]
+        placed.extend(_visibilities(card))
         card = card["card"]
-    if not isinstance(card, dict) or (not meta and grid_options is None):
+    if not isinstance(card, dict) or (not meta and grid_options is None and not placed):
         return card
     merged = dict(card)
+    if placed:
+        merged[PLACED_VISIBILITY] = placed + merged.get(PLACED_VISIBILITY, [])
     if grid_options is not None and "grid_options" not in merged:
         merged["grid_options"] = grid_options
     for key, value in meta.items():
@@ -165,6 +170,27 @@ def unwrap(card):
 
 
 CONDITIONAL_CARD = "conditional"
+# The `visibility` lists of what a card stands in (its section, a Remote Compose wrapper), kept on
+# the card [find_card] gives and dropped from the one [shown_card] draws.
+PLACED_VISIBILITY = "_placed_visibility"
+
+
+def _visibilities(config):
+    """Every `visibility` list that decides whether [config] (a card or section) shows."""
+    out = list(config.get(PLACED_VISIBILITY) or [])
+    if config.get("visibility") is not None:
+        out.append(config["visibility"])
+    return out
+
+
+def visible(config, state_of, user_id=None):
+    """Whether [config]'s `visibility` shows it, as Home Assistant and the app decide: an entity
+    that isn't there reads `unavailable`, and a condition that can't be checked here (the screen's
+    size, a time) hides nothing."""
+    return all(
+        conditions_met(conditions, state_of, user_id, "unavailable") is not False
+        for conditions in _visibilities(config)
+    )
 _CONDITION_KEYS = {"condition", "entity", "entity_id", "state", "state_not", "above", "below"}
 
 
@@ -182,15 +208,34 @@ def _condition_entities(conditions):
             raw = condition.get(key)
             if isinstance(raw, str) and _finite(raw) is None and raw not in out:
                 out.append(raw)
+        # What a state is compared with may be another entity's (`state: input_select.mode`).
+        for key in ("state", "state_not"):
+            raw = condition.get(key)
+            for value in raw if isinstance(raw, list) else [raw]:
+                if _is_entity_id(value) and value not in out:
+                    out.append(value)
         for nested in _condition_entities(condition.get("conditions")):
             if nested not in out:
                 out.append(nested)
     return out
 
 
+def _is_entity_id(value):
+    return isinstance(value, str) and re.fullmatch(r"[a-z0-9_]+\.[a-z_][a-z0-9_]*", value) is not None
+
+
 def watched_entities(card):
-    """The entity ids whose change can change what [card] shows: [entity_ids], and for a
-    `conditional` its conditions' too, with its inner card's."""
+    """The entity ids whose change can change what [card] shows: [entity_ids], its `visibility`'s,
+    and for a `conditional` its conditions' too, with its inner card's."""
+    out = _drawn_entities(card)
+    for conditions in _visibilities(card) if isinstance(card, dict) else []:
+        for entity in _condition_entities(conditions):
+            if entity not in out:
+                out.append(entity)
+    return out
+
+
+def _drawn_entities(card):
     if isinstance(card, dict) and isinstance(card.get("cards"), list):
         out = []
         for child in card["cards"]:
@@ -207,23 +252,24 @@ def watched_entities(card):
     return out
 
 
-def conditions_met(conditions, state_of):
-    """A port of the app's `dashboardConditions`: True, False, or None when a condition needs
-    Home Assistant's own evaluator (never a reason to show the card). [state_of] maps an entity
-    id to its state string, or None when missing or unreadable."""
+def conditions_met(conditions, state_of, user_id=None, missing=None):
+    """A port of the app's `lovelaceConditions`: True, False, or None when a condition can't be
+    checked here. [state_of] maps an entity id to its state string, or None when missing or
+    unreadable; such an entity's state is [missing], or with None no condition on it holds.
+    `user` conditions are about [user_id]."""
     if not isinstance(conditions, list):
         return None
     results = []
     for condition in conditions:
         if not isinstance(condition, dict):
             return None
-        results.append(_condition_met(condition, state_of))
+        results.append(_condition_met(condition, state_of, user_id, missing))
     if False in results:
         return False
     return None if None in results else True
 
 
-def _condition_met(condition, state_of):
+def _condition_met(condition, state_of, user_id, missing):
     kind = _text(condition.get("condition"))
     if kind is None:
         kind = "numeric_state" if "above" in condition or "below" in condition else "state"
@@ -234,16 +280,21 @@ def _condition_met(condition, state_of):
         if not isinstance(children, list):
             return None
         if kind != "or":
-            result = conditions_met(children, state_of)
+            result = conditions_met(children, state_of, user_id, missing)
             return result if kind == "and" or result is None else not result
         results = []
         for child in children:
             if not isinstance(child, dict):
                 return None
-            results.append(_condition_met(child, state_of))
+            results.append(_condition_met(child, state_of, user_id, missing))
         if True in results:
             return True
         return None if None in results else False
+    if kind == "user":
+        users = condition.get("users")
+        if user_id is None or not isinstance(users, list) or set(condition) - {"condition", "users"}:
+            return None
+        return user_id in users
     if any(key not in _CONDITION_KEYS for key in condition):
         return None
     entity = _text(condition.get("entity")) or _text(condition.get("entity_id"))
@@ -251,15 +302,20 @@ def _condition_met(condition, state_of):
         return None
     state = state_of(entity)
     if state is None:
+        state = missing
+    if state is None:
         return False
+
+    def same(expected):
+        return state == str(expected) or (_is_entity_id(expected) and state == state_of(expected))
 
     def matches(expected):
         if isinstance(expected, list):
             if not all(isinstance(item, (str, int, float)) for item in expected):
                 return None
-            return any(state == str(item) for item in expected)
+            return any(same(item) for item in expected)
         if isinstance(expected, (str, int, float)) and not isinstance(expected, bool):
-            return state == str(expected)
+            return same(expected)
         return None
 
     if kind == "state":
@@ -311,28 +367,36 @@ def _finite(text):
     return number if number == number and number not in (float("inf"), float("-inf")) else None
 
 
-def shown_card(card, state_of):
+def shown_card(card, state_of, user_id=None):
     """The card a wall display draws for [card]: itself, or through `conditional` wrappers the
-    inner card whose conditions hold; None when they don't (the card is hidden). A grid or stack
+    inner card whose conditions hold; None when they don't, or its `visibility` hides it. A grid or stack
     shows its shown children, and is hidden with none. Raises WallError(422) for a condition only
     Home Assistant can evaluate; a child with one is left out."""
     while isinstance(card, dict) and card.get("type") == CONDITIONAL_CARD:
-        met = conditions_met(card.get("conditions"), state_of)
+        if not visible(card, state_of, user_id):
+            return None
+        met = conditions_met(card.get("conditions"), state_of, user_id)
         if met is None:
             raise WallError(422, "This conditional card uses a condition a wall display can't evaluate.")
         inner = card.get("card")
         if not met or not isinstance(inner, dict):
             return None
         card = unwrap(inner)
+    if isinstance(card, dict):
+        if not visible(card, state_of, user_id):
+            return None
+        if PLACED_VISIBILITY in card:
+            card = {key: value for key, value in card.items() if key != PLACED_VISIBILITY}
     if isinstance(card, dict) and isinstance(card.get("cards"), list):
         children = []
         for child in card["cards"]:
             try:
-                shown = shown_card(unwrap(child), state_of) if isinstance(child, dict) else None
+                shown = shown_card(unwrap(child), state_of, user_id) if isinstance(child, dict) else None
             except WallError:
                 shown = None
             if shown is not None:
-                children.append(shown)
+                # Already checked, and no design is made of a stack whose cards may hide.
+                children.append({key: value for key, value in shown.items() if key != "visibility"})
         if not children:
             return None
         if children != card["cards"]:
@@ -362,7 +426,12 @@ def find_card(config, cid):
         raise WallError(404, f"No card {cid}") from None
     if not isinstance(card, dict):
         raise WallError(404, f"No card {cid}")
-    return unwrap(card)
+    card = unwrap(card)
+    # The card hides with the section it is in.
+    placed = _visibilities(holder) if section_index is not None else []
+    if placed:
+        card = {**card, PLACED_VISIBILITY: placed + card.get(PLACED_VISIBILITY, [])}
+    return card
 
 
 def _views(config):
@@ -1130,8 +1199,50 @@ def decode_template_action(value):
     return {**action, "kind": action["type"][len(HA_ACTION_TYPE):]}
 
 
+def parse_confirmation(cfg):
+    """An action's `confirmation:` as `{"text"?, "exemptions"?}`, or None when it has none: what the
+    person is asked before it runs, and the users who aren't."""
+    confirmation = cfg.get("confirmation")
+    if confirmation is True:
+        return {}
+    if not isinstance(confirmation, dict):
+        return None
+    out = {}
+    if text := _text(confirmation.get("text")):
+        out["text"] = text
+    exemptions = confirmation.get("exemptions")
+    exempt = [e["user"] for e in exemptions if isinstance(e, dict) and _text(e.get("user"))] if isinstance(exemptions, list) else []
+    if exempt:
+        out["exemptions"] = exempt
+    return out
+
+
+def confirmation_for(action, user_id):
+    """The question [user_id] must answer before [action] runs, as `{"text"}`; None to run it."""
+    confirmation = action.get("confirmation")
+    if confirmation is None or user_id in confirmation.get("exemptions", ()):
+        return None
+    return {"text": confirmation.get("text") or "Run this action?"}
+
+
+def shown_action(action, user_id):
+    """[action] as a device gets it: its confirmation is this user's question, or left out."""
+    question = confirmation_for(action, user_id)
+    shown = {key: value for key, value in action.items() if key != "confirmation"}
+    return {**shown, "confirmation": question} if question else shown
+
+
 def parse_lovelace_action(cfg, default_entity):
-    """A Lovelace `tap_action`; None when there is none, NONE when it is `none` or broken."""
+    """A Lovelace `tap_action`; None when there is none, NONE when it is `none` or broken. One with
+    a `confirmation:` carries it."""
+    action = _parse_action(cfg, default_entity)
+    if action is None or action["kind"] == "None":
+        return action
+    confirmation = parse_confirmation(cfg)
+    return action if confirmation is None else {**action, "confirmation": confirmation}
+
+
+def _parse_action(cfg, default_entity):
     if not isinstance(cfg, dict):
         return None
     kind = cfg.get("action")

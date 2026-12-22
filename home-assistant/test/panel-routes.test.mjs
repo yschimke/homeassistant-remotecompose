@@ -1,11 +1,11 @@
-// Pure unit tests for terrazzo-panel.js route and promoted-panel helpers (no browser needed).
+// Pure unit tests for terrazzo-panel.js routes (no browser needed).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 globalThis.HTMLElement ??= class {};
 globalThis.customElements ??= { define() {}, get() {} };
 
-const { TerrazzoPanel, viewPathFromRoute, promotedPanelForDashboard, wallSettings } = await import(
+const { TerrazzoPanel, viewPathFromRoute, wallSettings } = await import(
   '../../custom_components/terrazzo/frontend/terrazzo-panel.js'
 );
 
@@ -17,36 +17,6 @@ test('viewPathFromRoute extracts the first decoded sub-view segment', () => {
   assert.equal(viewPathFromRoute({ path: '/kitchen/sub' }), 'kitchen');
   assert.equal(viewPathFromRoute({ path: '/living%20room/' }), 'living room');
   assert.equal(viewPathFromRoute({ path: '/0' }), '0');
-});
-
-test('promotedPanelForDashboard finds matching top-level Terrazzo sidebar panels only', () => {
-  const panels = {
-    terrazzo: {
-      url_path: 'terrazzo',
-      show_in_sidebar: false,
-      config: { dashboard: 'kitchen', terrazzo_managed: true },
-    },
-    'terrazzo-kitchen': {
-      url_path: 'terrazzo-kitchen',
-      show_in_sidebar: true,
-      config: { dashboard: 'kitchen', terrazzo_managed: true, pinned_dashboard: true },
-    },
-    'terrazzo-lovelace': {
-      url_path: 'terrazzo-lovelace',
-      show_in_sidebar: true,
-      config: { dashboard: '', terrazzo_managed: true, pinned_dashboard: true },
-    },
-    'other-panel': {
-      url_path: 'other-panel',
-      show_in_sidebar: true,
-      config: { dashboard: 'living' },
-    },
-  };
-  assert.equal(promotedPanelForDashboard(panels, 'kitchen', 'terrazzo'), 'terrazzo-kitchen');
-  assert.equal(promotedPanelForDashboard(panels, 'kitchen', 'terrazzo-kitchen'), null);
-  assert.equal(promotedPanelForDashboard(panels, '', 'terrazzo-kitchen'), 'terrazzo-lovelace');
-  assert.equal(promotedPanelForDashboard(panels, 'living', 'terrazzo'), null);
-  assert.equal(promotedPanelForDashboard(null, 'kitchen'), null);
 });
 
 test('wallSettings preserves existing query flag parsing', () => {
@@ -106,5 +76,34 @@ test('setViewPath synchronizes _route so navigating back to the initial view not
     else HTMLElement.prototype.attachShadow = origAttachShadow;
     globalThis.location = prevLocation;
     globalThis.history = prevHistory;
+  }
+});
+
+test('the Drafts item leads to the inbox on the panel that stays, and loads nothing itself', () => {
+  const previous = { location: globalThis.location, history: globalThis.history, window: globalThis.window, CustomEvent: globalThis.CustomEvent };
+  const attachShadow = HTMLElement.prototype.attachShadow;
+  const el = () => ({ addEventListener() {}, setAttribute() {}, getAttribute: () => '' });
+  HTMLElement.prototype.attachShadow = function () {
+    const frame = el();
+    this.shadowRoot = { querySelector: (sel) => (sel === 'iframe' ? frame : el()) };
+    return this.shadowRoot;
+  };
+  const told = [];
+  globalThis.location = { pathname: '/terrazzo-drafts', search: '', hash: '' };
+  globalThis.history = { replaceState(_s, _t, url) { const at = new URL(url, 'https://ha.test'); Object.assign(globalThis.location, { pathname: at.pathname, search: at.search }); } };
+  globalThis.window = { dispatchEvent: (event) => told.push([event.type, event.detail]) };
+  globalThis.CustomEvent = class { constructor(type, init) { this.type = type; this.detail = init.detail; } };
+  try {
+    const panel = new TerrazzoPanel();
+    panel.panel = { url_path: 'terrazzo-drafts', config: { drafts: true } };
+    assert.equal(panel.frame.terrazzoHost.isDrafts(), false);
+    panel.connectedCallback();
+    assert.equal(location.pathname + location.search, '/terrazzo?drafts');
+    assert.deepEqual(told, [['location-changed', { replace: true }]]);
+    assert.equal(panel.frame.src, undefined);
+    assert.equal(panel.frame.terrazzoHost.isDrafts(), true);
+  } finally {
+    HTMLElement.prototype.attachShadow = attachShadow;
+    Object.assign(globalThis, previous);
   }
 });

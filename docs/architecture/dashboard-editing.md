@@ -213,6 +213,11 @@ comment. The apps ask per dashboard (`terrazzo/edit/list`, and once with `new_da
 a minute and when a draft is left, so it needs no newer integration. New dashboards are listed
 whether or not Home Assistant's own agent is on.
 
+In Home Assistant's own web page the inbox is the **Drafts** item in the sidebar, which administrators
+see only while a session has a draft (`panels.py`, `edits.has_open_drafts`). It opens the inbox
+directly. The dashboards themselves are Home Assistant's own, so nothing else of Terrazzo's is in the
+sidebar; `/terrazzo` still answers for wall panels and bookmarks.
+
 ### Reviewing a draft
 
 A draft opens **full screen**: only the dashboard as it will look, live, with nothing around it. Its

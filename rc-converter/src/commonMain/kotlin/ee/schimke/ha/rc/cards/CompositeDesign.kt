@@ -5,6 +5,7 @@ import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.cardVisibilities
 import ee.schimke.ha.rc.CardDesignTemplates
 import ee.schimke.ha.rc.CardRegistry
 import ee.schimke.ha.rc.CardSnapshotBindings
@@ -57,6 +58,10 @@ internal object CompositeDesign {
   ): DesignProperties? {
     val children = children(card)
     if (children.isEmpty() || children.size != (card.raw["cards"] as? JsonArray)?.size) return null
+    // A design draws all its children: one that may hide leaves the container to its converter, as
+    // a
+    // conditional child does.
+    if (children.any { cardVisibilities(it).isNotEmpty() }) return null
     val shapes = children.map { child ->
       // Framed: an unavailable child's design carries its frame, as it would standing alone.
       registry.get(child.type)?.framedDesignProperties(child, snapshot) ?: return null

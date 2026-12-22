@@ -433,6 +433,7 @@ class HaClient(
   suspend fun snapshotWithDevices(): HaSnapshot = coroutineScope {
     // The unit system is read alongside the states, never in front of them.
     val unit = async { fetchTemperatureUnit() }
+    val user = async { fetchUserId() }
     val devices =
       try {
         fetchDevices()
@@ -441,7 +442,7 @@ class HaClient(
       } catch (e: Exception) {
         emptyMap()
       }
-    snapshot().copy(devices = devices, temperatureUnit = unit.await())
+    snapshot().copy(devices = devices, temperatureUnit = unit.await(), userId = user.await())
   }
 
   /**
@@ -455,6 +456,22 @@ class HaClient(
       withTimeoutOrNull(timeout) { fetchConfig().temperatureUnit }
     } catch (e: CancellationException) {
       // A timeout inside the command is not the caller's cancellation: only rethrow that.
+      currentCoroutineContext().ensureActive()
+      null
+    } catch (e: Exception) {
+      null
+    }
+
+  /**
+   * The signed-in user's id (`auth/current_user`), for a dashboard's `user` conditions; null under
+   * the same terms as [fetchTemperatureUnit].
+   */
+  suspend fun fetchUserId(timeout: Duration = CONFIG_TIMEOUT): String? =
+    try {
+      withTimeoutOrNull(timeout) {
+        (runCommand("auth/current_user")["id"] as? JsonPrimitive)?.contentOrNull
+      }
+    } catch (e: CancellationException) {
       currentCoroutineContext().ensureActive()
       null
     } catch (e: Exception) {

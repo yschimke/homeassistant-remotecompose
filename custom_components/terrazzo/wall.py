@@ -161,9 +161,9 @@ def _state_text(hass, user, entity):
 def _shown(hass, user, card):
     """The card a wall display draws for [card] now (through `conditional` wrappers). Raises
     WallError(404) while its conditions hide it."""
-    shown = wall_api.shown_card(card, lambda entity: _state_text(hass, user, entity))
+    shown = wall_api.shown_card(card, lambda entity: _state_text(hass, user, entity), user.id)
     if shown is None:
-        raise wall_api.WallError(404, "This conditional card is hidden by its conditions.")
+        raise wall_api.WallError(404, "This card is hidden by its conditions.")
     return shown
 
 
@@ -343,7 +343,9 @@ class Hub:
                     # A `conditional` is drawn as the card its conditions show; while they hide it
                     # the answer is `hidden`, and when they hold again the card comes whole.
                     card = wall_api.shown_card(
-                        self.cards[cid], lambda entity: _state_text(hass, self.user, entity)
+                        self.cards[cid],
+                        lambda entity: _state_text(hass, self.user, entity),
+                        self.user.id,
                     )
                     if card is None:
                         if self.store.hide(cid):
@@ -409,7 +411,9 @@ class Hub:
         card = self.cards[cid]
         result = True
         if wall_api.entity_ids(card):
-            shown = wall_api.shown_card(card, lambda entity: _state_text(hass, self.user, entity))
+            shown = wall_api.shown_card(
+                card, lambda entity: _state_text(hass, self.user, entity), self.user.id
+            )
             if shown is not None:
                 stack = {"type": "vertical-stack", "cards": [wall_api.panel_card(shown, self.look[3], self.look[4])]}
                 try:
@@ -558,7 +562,7 @@ class WallCardView(HomeAssistantView):
             "rc": wall_api.blob_url(sha),
             "exact": exact,
             "values": values,
-            "tap": wall_api.resolve_tap(card),
+            "tap": wall_api.shown_action(wall_api.resolve_tap(card), user.id),
         }
         return _json(payload)
 
@@ -686,7 +690,9 @@ class WallBlobView(HomeAssistantView):
 
 class WallActionView(HomeAssistantView):
     """`POST /actions/{url_path}/{card_id}` with `{"action": <the ha host action's string>}` (or
-    nothing, for the card itself): runs the card's own action as this user."""
+    nothing, for the card itself): runs the card's own action as this user. A device
+    that asks before a tap posts `"ask": true` first: an action with a `confirmation` for this user
+    then answers with the question instead of running."""
 
     url = wall_api.API + "/actions/{url_path}/{card_id}"
     name = "api:terrazzo:wall:action"
@@ -702,14 +708,21 @@ class WallActionView(HomeAssistantView):
         except wall_api.WallError as failure:
             return _error(failure)
         value = None
+        ask = False
         if request.body_exists:
             try:
                 body = await request.json()
             except ValueError:
                 return _json({"message": "Not JSON"}, status=400)
-            value = body.get("action") if isinstance(body, dict) else None
-        action = wall_api.resolve_tap(card, value)
-        call = wall_api.service_call(action)
+            if isinstance(body, dict):
+                value = body.get("action")
+                ask = body.get("ask") is True
+        resolved = wall_api.resolve_tap(card, value)
+        action = wall_api.shown_action(resolved, user.id)
+        call = wall_api.service_call(resolved)
+        if call is not None and ask and "confirmation" in action:
+            # The device puts the question, and posts the tap again without `ask` on a yes.
+            return _json({"ran": None, "action": action})
         if call is None:
             # More-info, navigate and url are the device's: it gets what the card's config says.
             return _json({"ran": None, "action": action})

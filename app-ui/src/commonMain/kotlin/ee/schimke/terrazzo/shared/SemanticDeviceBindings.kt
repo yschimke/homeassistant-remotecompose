@@ -9,6 +9,8 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.components.HaAction
+import ee.schimke.ha.rc.components.withConfirmation
+import ee.schimke.ha.rc.parseActionConfirmation
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -576,6 +578,7 @@ private fun parseConfiguredAction(
           service = resolvedSvc.substringAfter('.'),
           entityId = targetEntity,
           serviceData = data,
+          confirmation = parseActionConfirmation(obj),
         ),
       target = targetObj,
     )
@@ -612,5 +615,7 @@ private fun parseConfiguredAction(
         }
       }
     }
-  return resolved?.let(::ResolvedSemanticAction)
+  return resolved?.let {
+    ResolvedSemanticAction(it.withConfirmation(parseActionConfirmation(obj)))
+  }
 }

@@ -1,7 +1,7 @@
 // Picking a card's design through the design server's resolver. Run: node --test embed/test/*.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveDesign } from '../ha-card.js';
+import { resolveDesign, servesDesign } from '../ha-card.js';
 
 const SHA = 'a'.repeat(64);
 const card = { type: 'gauge', entity: 'sensor.temp', name: 'Temperature' };
@@ -72,4 +72,16 @@ test('a chosen design goes to the resolver by id, and is its own cache entry', a
   assert.equal(seen.length, 2);
   assert.deepEqual(JSON.parse(seen[0].init.body), { card: printer, cardStyle: 'classic', dark: false });
   assert.deepEqual(JSON.parse(seen[1].init.body), { card: printer, cardStyle: 'classic', dark: false, designId: 'user:printer' });
+});
+
+test('an answer that is not the chosen design says so', async () => {
+  const ask = (designId, variant) => resolveDesign('https://chosen.test/r', { ...card, name: `${designId} ${variant}` },
+    { designId }, fakeFetch(200, { sha256: SHA, key: { variant } }));
+  assert.equal((await ask('user:door', 'default')).substituted, true);
+  assert.equal((await ask('user:door', 'mine-7ac3e8ce1ed2')).substituted, undefined);
+  assert.equal((await ask('pack:garage', 'pack-other')).substituted, true);
+  assert.equal((await ask('pack:garage', 'pack-garage')).substituted, undefined);
+  // A server that doesn't name the variant, and the library's own designs, are taken at their word.
+  assert.ok(servesDesign('user:door', undefined));
+  assert.ok(servesDesign('library:tile', 'default'));
 });

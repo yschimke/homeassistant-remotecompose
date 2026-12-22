@@ -1,7 +1,10 @@
 package ee.schimke.ha.rc
 
 import ee.schimke.ha.model.CardConfig
+import ee.schimke.ha.rc.components.ActionConfirmation
 import ee.schimke.ha.rc.components.HaAction
+import ee.schimke.ha.rc.components.HaEntityAction
+import ee.schimke.ha.rc.components.encodeHaEntityAction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -44,6 +47,54 @@ class HaActionParserTest {
       put("entity", "sensor.explicit")
     }
     assertEquals(HaAction.MoreInfo("sensor.explicit"), parseHaAction(cfg, "sensor.default"))
+  }
+
+  @Test
+  fun aConfirmationRidesOnTheAction() {
+    fun tap(confirmation: kotlinx.serialization.json.JsonElement) = buildJsonObject {
+      put("action", "toggle")
+      put("confirmation", confirmation)
+    }
+    val asked = HaAction.Toggle("cover.garage", ActionConfirmation("Open it?"))
+    val parsed = parseHaAction(tap(buildJsonObject { put("text", "Open it?") }), "cover.garage")
+    assertEquals(asked, parsed)
+    // It survives the document: the host decodes the tap's payload.
+    assertEquals(asked, decodeHaAction(encodeHaAction(parsed)))
+
+    val plain = parseHaAction(tap(JsonPrimitive(true)), "cover.garage")
+    assertEquals("Run this action?", plain.confirmation?.question)
+    assertEquals(
+      HaAction.Toggle("cover.garage"),
+      parseHaAction(tap(JsonPrimitive(false)), "cover.garage"),
+    )
+  }
+
+  @Test
+  fun aDesignsOwnControlsAskTheCardsConfirmation() {
+    val card =
+      CardConfig(
+        "tile",
+        buildJsonObject {
+          put("type", "tile")
+          put("entity", "cover.garage")
+          putJsonObject("tap_action") {
+            put("action", "more-info")
+            put("confirmation", true)
+          }
+        },
+      )
+    val action =
+      CardDesignTemplates.playback(card, ByteArray(0))
+        .resolveEntityAction(encodeHaEntityAction(HaEntityAction("cover.s0", "open_cover")))
+    assertEquals(
+      HaAction.CallService(
+        "cover",
+        "open_cover",
+        "cover.garage",
+        confirmation = ActionConfirmation(),
+      ),
+      action,
+    )
   }
 
   @Test

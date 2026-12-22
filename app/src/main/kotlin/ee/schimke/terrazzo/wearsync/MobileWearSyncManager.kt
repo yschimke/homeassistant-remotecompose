@@ -15,8 +15,11 @@ import ee.schimke.ha.design.CardDesignOverrides
 import ee.schimke.ha.design.CardDesignSlots
 import ee.schimke.ha.design.HaSharedValues
 import ee.schimke.ha.model.CardConfig
+import ee.schimke.ha.model.Dashboard
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.cardVisibilities
+import ee.schimke.ha.model.visibilityExcludesUser
 import ee.schimke.ha.rc.cards.bambuEntityIds
 import ee.schimke.ha.rc.cards.defaultRegistry
 import ee.schimke.ha.rc.cards.resolveBambuDevices
@@ -850,8 +853,7 @@ internal constructor(
               handleFailure("loadDashboard ${summary.urlPath ?: "(default)"}", it)
             }
             .getOrNull() ?: continue
-        val cards =
-          dashboard.views.flatMap { it.cards + it.sections.flatMap { section -> section.cards } }
+        val cards = wearDashboardCards(dashboard, snapshot.userId)
         inputCards.value =
           inputCards.value +
             cards
@@ -1273,6 +1275,19 @@ internal fun wearPictureUrls(cards: List<CardConfig>, snapshot: HaSnapshot): Map
       url?.let { entityId to it }
     }
     .toMap()
+
+/**
+ * The cards of [dashboard] the watch gets: every view's, but those whose own or section's
+ * `visibility:` is for other users than [userId]. The watch checks a card's state conditions itself
+ * (they change after this is sent); a section's it can't, as it lists cards without their sections.
+ */
+internal fun wearDashboardCards(dashboard: Dashboard, userId: String?): List<CardConfig> =
+  dashboard.views.flatMap { view ->
+    val sections = view.sections.filterNot { visibilityExcludesUser(it.visibility, userId) }
+    (view.cards + sections.flatMap { it.cards }).filterNot { card ->
+      cardVisibilities(card).any { visibilityExcludesUser(it, userId) }
+    }
+  }
 
 /**
  * The entities [rawJson] cards read: every entity-id-shaped token in them (`light.kitchen`),

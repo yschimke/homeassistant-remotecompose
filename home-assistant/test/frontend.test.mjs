@@ -111,12 +111,33 @@ const frontend = `${root}custom_components/terrazzo/frontend/`;
     assert.equal(await page.evaluate(() => card.pushed.get('USER:light.s0.state')), 'Unavailable');
     assert.deepEqual(errors, []);
     assert.deepEqual(await page.evaluate(() => Object.keys(localStorage)), []);
+    await page.evaluate(() => {
+      window.loadCardHelpers = async () => ({
+        createCardElement: (config) => Object.assign(document.createElement('div'), {config}),
+      });
+      card.hass = {...hassFixture, user:{...hassFixture.user, is_admin:true}};
+    });
     await page.evaluate(({source, unsupportedSha}) => card.setConfig(source === 'library'
       ? {...card.config, design: unsupportedSha}
       : {...card.config, template_url: `/local/cards/${unsupportedSha}.rc`}), {source, unsupportedSha});
-    await page.waitForFunction(() => card.dataset.status === 'error');
+    // Home Assistant's own card stands in, and an administrator is told why.
+    await page.waitForFunction(() => card.dataset.status === 'home-assistant');
     assert.match(await page.locator('remote-compose-card .status').textContent(), /converter bindings unavailable/);
+    assert.deepEqual(await page.evaluate(() => card.ownCard.config), await page.evaluate(() => card.config.card));
     assert.equal(await page.evaluate(() => card.player), null, 'never show fixture values from an incompatible template');
+    // Its controls call Home Assistant themselves, so a read-only card takes no input at all.
+    const standsInInert = async (wanted) => {
+      await page.waitForFunction(() => card.dataset.status === 'home-assistant' && card.ownCard);
+      assert.equal(await page.evaluate(() => card.ownCard.inert), wanted);
+    };
+    await standsInInert(false);
+    await page.evaluate(() => card.setAttribute('read-only', ''));
+    assert.equal(await page.evaluate(() => card.ownCard?.inert ?? true), true);
+    await standsInInert(true);
+    await page.evaluate(() => { card.removeOwnCard(); return card.showOwnCard(); });
+    await standsInInert(true);
+    await page.evaluate(() => card.removeAttribute('read-only'));
+    await standsInInert(false);
     // HA can also lazy-load its chrome after the resource; do not claim its tag first.
     const early = await browser.newPage();
     await early.route('https://early.test/**', (route) => {
@@ -199,7 +220,6 @@ test('panel passes only same-origin session capability, refreshes auth and clean
         auth: panel._hass.auth,
         panels: {
           'terrazzo-wall': panel._panel,
-          'terrazzo-second': { url_path: 'terrazzo-second', show_in_sidebar: true, config: { dashboard: 'second-panel', pinned_dashboard: true, terrazzo_managed: true } },
         },
       };
       history.replaceState(null, '', '/terrazzo-wall/kitchen?wall');
@@ -207,10 +227,6 @@ test('panel passes only same-origin session capability, refreshes auth and clean
       const initialView = panel.frame.terrazzoHost.getViewPath();
       panel.frame.terrazzoHost.setViewPath('living');
       const updatedUrl = location.pathname + location.search;
-      let locationChanged = 0;
-      window.addEventListener('location-changed', () => { locationChanged++; }, { once: true });
-      const navigated = panel.frame.terrazzoHost.openDashboard('second-panel');
-      const afterNav = location.pathname;
       return {
         isNarrow: panel.frame.terrazzoHost.isNarrow(),
         narrowEvents,
@@ -219,9 +235,6 @@ test('panel passes only same-origin session capability, refreshes auth and clean
         initialView,
         viewEvents,
         updatedUrl,
-        navigated,
-        locationChanged,
-        afterNav,
       };
     }), {
       isNarrow: true,
@@ -231,9 +244,6 @@ test('panel passes only same-origin session capability, refreshes auth and clean
       initialView: 'kitchen',
       viewEvents: ['kitchen'],
       updatedUrl: '/terrazzo-wall/living?wall',
-      navigated: true,
-      locationChanged: 1,
-      afterNav: '/terrazzo-second',
     });
     assert.equal(result.denied, true);
     assert.equal(result.reattached, result.path);
@@ -309,8 +319,12 @@ test('HA custom card computes a gauge template\'s card-level bindings from its r
     });
     await page.waitForFunction(() => card.pushed.get('USER:sensor.s0.numeric_state') === 0);
     // Without the recipe the same template is rejected, never shown with the library's fixture values.
-    await page.evaluate(() => card.setConfig({ ...card.config, template_url: '/local/cards/no-recipe.rc' }));
-    await page.waitForFunction(() => card.dataset.status === 'error');
+    await page.evaluate(() => {
+      window.loadCardHelpers = async () => ({ createCardElement: () => document.createElement('div') });
+      card.hass = { ...card._hass, user: { ...card._hass.user, is_admin: true } };
+      card.setConfig({ ...card.config, template_url: '/local/cards/no-recipe.rc' });
+    });
+    await page.waitForFunction(() => card.dataset.status === 'home-assistant');
     assert.match(await page.locator('remote-compose-card .status').textContent(), /converter bindings unavailable/);
     assert.equal(await page.evaluate(() => card.player), null);
     assert.deepEqual(errors, []);

@@ -1295,6 +1295,104 @@ export function cardBindings(card, states, recipe, host = {}, options = null) {
   };
 }
 
+// ---------------------------------------------------------------------------------------------
+// Theme colours: the named colours a Home Assistant style design leaves for the active theme.
+// ---------------------------------------------------------------------------------------------
+
+/** What precedes a theme variable's name in a design (`HaHostColors.VARIABLE_PREFIX`). */
+const THEME_VARIABLE_PREFIX = 'HaTheme.';
+
+/**
+ * The theme variables each card role (`HaTheme.namedRoleColors`) is worth, first one set wins. The
+ * placeholder background has none: Home Assistant names no colour like it.
+ */
+const ROLE_VARIABLES = {
+  'WearM3.surfaceContainerHigh': ['--ha-card-background', '--card-background-color'],
+  'WearM3.background': ['--primary-background-color'],
+  'WearM3.surfaceContainer': ['--primary-background-color'],
+  'WearM3.onSurface': ['--primary-text-color'],
+  'WearM3.onSurfaceVariant': ['--secondary-text-color'],
+  'WearM3.tertiary': ['--primary-color'],
+  'WearM3.outlineVariant': ['--divider-color'],
+  'WearM3.primary': ['--primary-color'],
+  'WearM3.secondary': ['--secondary-text-color'],
+};
+
+/** Variables that stand in for another the theme leaves unset, as `<ha-card>` reads them. */
+const VARIABLE_FALLBACKS = { '--ha-card-border-color': ['--divider-color'] };
+
+/** `STATE_COLORED_DOMAIN` in Home Assistant's `state_color.ts`: any other has the icon colour. */
+const STATE_COLORED_DOMAINS = new Set([
+  'alarm_control_panel', 'alert', 'automation', 'binary_sensor', 'calendar', 'camera', 'climate',
+  'cover', 'device_tracker', 'fan', 'group', 'humidifier', 'input_boolean', 'lawn_mower', 'light',
+  'lock', 'media_player', 'person', 'plant', 'remote', 'schedule', 'script', 'siren', 'sun',
+  'switch', 'timer', 'update', 'vacuum', 'valve', 'water_heater', 'weather',
+]);
+
+/** The state a colour is asked for while the entity is in the other one. */
+const OTHER_STATE = {
+  lock: ['locked', 'unlocked'], person: ['home', 'not_home'], device_tracker: ['home', 'not_home'],
+  cover: ['open', 'closed'],
+};
+
+/**
+ * The theme variables that colour [entityId] (`stateColorProperties` in Home Assistant's
+ * `state_color.ts`), first one set wins: while it is on ([on]) or off. An entity in the other
+ * state is asked for by the usual state of that kind, so a switch's track has both its colours.
+ */
+export function stateColorVariables(entityId, entity, on) {
+  const domain = domainOf(entityId);
+  const deviceClass = entity?.attributes?.device_class;
+  if (domain === 'sensor' && deviceClass === 'battery') {
+    const level = Number(entity.state);
+    if (Number.isFinite(level) && String(entity.state).trim() !== '') {
+      return [`--state-sensor-battery-${level >= 70 ? 'high' : level > 20 ? 'medium' : 'low'}-color`];
+    }
+  }
+  if (!STATE_COLORED_DOMAINS.has(domain)) return [on ? '--state-icon-color' : '--state-inactive-color'];
+  const current = entity != null && isOn(entityId, entity.state) === on;
+  const state = current ? entity.state : (OTHER_STATE[domain] ?? ['on', 'off'])[on ? 0 : 1];
+  const key = String(state).toLowerCase().replace(/[^a-z0-9]+/g, '_');
+  // Home Assistant's "active" lock is the one to act on: unlocked.
+  const active = (domain === 'lock' ? !on : on) ? 'active' : 'inactive';
+  return [
+    ...(typeof deviceClass === 'string' && deviceClass ? [`--state-${domain}-${deviceClass}-${key}-color`] : []),
+    `--state-${domain}-${key}-color`,
+    `--state-${domain}-${active}-color`,
+    `--state-${active}-color`,
+  ];
+}
+
+/** The colour names Home Assistant's `color:` option takes that are theme variables. */
+const THEME_COLOR_NAMES = new Set([
+  'primary', 'accent', 'disabled', 'red', 'pink', 'purple', 'deep-purple', 'indigo', 'blue',
+  'light-blue', 'cyan', 'teal', 'green', 'light-green', 'lime', 'yellow', 'amber', 'orange',
+  'deep-orange', 'brown', 'light-grey', 'grey', 'dark-grey', 'blue-grey', 'black', 'white',
+]);
+
+/**
+ * The theme variables the design's colour [name] is worth for [card], first one set wins; none for
+ * a colour that is the design's own, or that the card's config sets itself (`color: "#ff0000"`).
+ */
+export function themeColorVariables(name, card, states) {
+  if (Object.hasOwn(ROLE_VARIABLES, name)) return ROLE_VARIABLES[name];
+  if (name.startsWith(THEME_VARIABLE_PREFIX)) {
+    const variable = `--${name.slice(THEME_VARIABLE_PREFIX.length)}`;
+    return [variable, ...(VARIABLE_FALLBACKS[variable] ?? [])];
+  }
+  const match = /^([a-z_]+\.s(\d+))\.(active|inactive)_color$/.exec(name);
+  if (!match) return [];
+  const entry = (slotEntries(card) ?? [])[Number(match[2])];
+  if (!entry || slotId(domainOf(entry.entityId), Number(match[2])) !== match[1]) return [];
+  const on = match[3] === 'active';
+  const configured = typeof card.color === 'string' ? card.color.trim().toLowerCase().replaceAll('_', '-') : '';
+  if (configured && !['state', 'default', 'none'].includes(configured)) {
+    if (!on) return ['--state-inactive-color'];
+    return THEME_COLOR_NAMES.has(configured) ? [`--${configured}-color`] : [];
+  }
+  return stateColorVariables(entry.entityId, states[entry.entityId] ?? null, on);
+}
+
 /**
  * The host's ambient flag (`RcAmbientValue`, docs/architecture/ambient-mode.md): `1` while the
  * display is in a low-power ambient state. The display's state, not the card's data.
@@ -1357,9 +1455,18 @@ export function decodeTemplateAction(value) {
   }
 }
 
-/** `parseHaAction`: a Lovelace `tap_action` object; `{ kind: 'None' }` when it is none or broken. */
+/**
+ * `parseHaAction`: a Lovelace `tap_action` object; `{ kind: 'None' }` when it is none or broken. One
+ * with a `confirmation:` carries it, `{ text?, exemptions? }`, for the host to ask.
+ */
 export function parseLovelaceAction(cfg, defaultEntityId) {
   if (!isObject(cfg)) return null;
+  const action = parseUnconfirmedAction(cfg, defaultEntityId);
+  if (action.kind === 'None' || !(cfg.confirmation === true || isObject(cfg.confirmation))) return action;
+  return { ...action, confirmation: isObject(cfg.confirmation) ? cfg.confirmation : {} };
+}
+
+function parseUnconfirmedAction(cfg, defaultEntityId) {
   const none = { kind: 'None' };
   switch (content(cfg.action)) {
     case 'toggle': {
@@ -2121,6 +2228,14 @@ export async function fetchTemplateUrl(value, baseUrl, fetcher = fetch) {
   return response.arrayBuffer();
 }
 
+/** [bytes], once they are known to be the document [sha] names. */
+export async function verifiedDesign(bytes, sha) {
+  if (globalThis.crypto && crypto.subtle && (await sha256Hex(bytes)) !== sha) {
+    throw new Error('design bytes do not match their sha256');
+  }
+  return bytes;
+}
+
 /** The template's bytes: by sha256, or by design key looked up in the library's manifest. */
 async function fetchTemplate(library, design, designKey) {
   let sha = design;
@@ -2134,11 +2249,7 @@ async function fetchTemplate(library, design, designKey) {
   if (!sha || !SHA256.test(sha)) throw new Error('design must be a template sha256');
   const response = await fetch(new URL(`blobs/${sha}.rc`, library));
   if (!response.ok) throw new Error(`design ${sha.substring(0, 12)}… not found (${response.status})`);
-  const bytes = await response.arrayBuffer();
-  if (globalThis.crypto && crypto.subtle && (await sha256Hex(bytes)) !== sha) {
-    throw new Error('design bytes do not match their sha256');
-  }
-  return bytes;
+  return verifiedDesign(await response.arrayBuffer(), sha);
 }
 
 /**
@@ -2175,7 +2286,23 @@ async function askResolver(resolveUrl, card, cardStyle, dark, designId, fetchImp
   }
   const match = await response.json();
   if (!SHA256.test(match.sha256 ?? '')) throw new Error('the resolver returned no design');
-  return { sha256: match.sha256, exact: match.exact !== false };
+  const answer = { sha256: match.sha256, exact: match.exact !== false };
+  // Said only when it is so: the server drew another design than the one asked for.
+  if (designId && !servesDesign(designId, match.key?.variant)) answer.substituted = true;
+  return answer;
+}
+
+/**
+ * Whether a resolver's answer of key [variant] is the design [designId]. A library that lacks the
+ * chosen design answers with its own for the card, told apart by the variant it publishes under: a
+ * pack's `pack-<name>` (`DevicePackLibrary.variant`), a person's own `mine-<hash>`
+ * (`CardStudioClient`). True for an id or an answer that doesn't say.
+ */
+export function servesDesign(designId, variant) {
+  if (typeof variant !== 'string') return true;
+  if (designId.startsWith('pack:')) return variant === `pack-${designId.slice('pack:'.length)}`;
+  if (designId.startsWith('user:')) return variant.startsWith('mine-');
+  return true;
 }
 
 /**
@@ -2219,6 +2346,29 @@ function templateRecipe(context) {
   }
 }
 
+/** Push the theme's colours into [element]'s design ([HaCardElement.setThemeColors]); whether any changed. */
+function pushThemeColors(element, context, card) {
+  if (!element.themeColor && !element.designColors?.size) return false;
+  let changed = false;
+  for (const [key, variable] of context.namedVariables ?? []) {
+    if (variable.type !== 2) continue;
+    const variables = themeColorVariables(key.replace(/^USER:/, ''), card, element.states);
+    let color = null;
+    for (const name of variables) {
+      color ??= element.themeColor?.(name) ?? null;
+    }
+    // Nothing to put back until a theme has replaced the design's own colour.
+    if (color === null && !element.designColors.has(key)) continue;
+    if (!element.designColors.has(key)) element.designColors.set(key, context.getColor(variable.id));
+    color ??= element.designColors.get(key);
+    if (element.pushed.get(key) === color) continue;
+    element.pushed.set(key, color);
+    context.setNamedColorOverride(key, color);
+    changed = true;
+  }
+  return changed;
+}
+
 /** Height of the laid-out card in canvas pixels, read from the root layout; 0 if unknown. */
 function contentHeight(player) {
   try {
@@ -2248,6 +2398,7 @@ const BaseElement = globalThis.HTMLElement ?? class {};
  * - `card-style`: with neither, the card style to draw in (an `HaUberTheme` id; default `classic`).
  * - `design-id`: with neither, the design the card was set to (`library:tile`, a device design's
  *   id), sent to the resolver by id; a library with no entry of it for the card picks as usual.
+ * - `require-design`: fail when the library lacks the `design-id`, rather than pick another.
  * - `library`: the design library (default: `/designs/v1/` on the host serving this script).
  * - `template-url`: a direct HTTP(S) RC template URL, relative to the embedding page if needed.
  *   Bypasses library lookup; cannot be combined with `design` or `design-key`.
@@ -2266,7 +2417,7 @@ const BaseElement = globalThis.HTMLElement ?? class {};
  */
 export class HaCardElement extends BaseElement {
   static get observedAttributes() {
-    return ['hass', 'card', 'design', 'design-key', 'design-id', 'template-url', 'card-style', 'library', 'theme', 'height', 'require-host-bindings', 'read-only', 'ambient', 'bindings', 'device-id', 'actions'];
+    return ['hass', 'card', 'design', 'design-key', 'design-id', 'template-url', 'card-style', 'library', 'theme', 'height', 'require-host-bindings', 'require-design', 'read-only', 'ambient', 'bindings', 'device-id', 'actions'];
   }
 
   constructor() {
@@ -2280,6 +2431,11 @@ export class HaCardElement extends BaseElement {
     this.localStates = null;
     this.localValues = null;
     this.entityRegistry = null;
+    // Reads a theme variable (`--primary-color`) as an ARGB int, null when it is no colour: set by
+    // a host whose theme the card follows ([setThemeColors]).
+    this.themeColor = null;
+    // The design's own colours, by name, for a theme that stops setting one.
+    this.designColors = new Map();
     // What a recipe's `host` expression reads (`hostValuesFromConfig`): Home Assistant's own unit.
     this.hostValues = {};
     const root = this.attachShadow({ mode: 'open' });
@@ -2337,6 +2493,16 @@ export class HaCardElement extends BaseElement {
   setEntityRegistry(entities) {
     this.entityRegistry = isObject(entities) ? entities : null;
     if (this.player) this.render();
+  }
+
+  /**
+   * Fill the colours the design leaves to the theme with [read]'s: a theme variable's name to an
+   * ARGB int, or null when the theme sets no such colour. Null [read] keeps the design's own. Call
+   * it again when the theme changes.
+   */
+  setThemeColors(read) {
+    this.themeColor = read;
+    this.render();
   }
 
   /** Render from these states instead of a Home Assistant: entity id → `{ state, attributes }`. */
@@ -2426,6 +2592,19 @@ export class HaCardElement extends BaseElement {
     }
   }
 
+  /**
+   * The chosen design's bytes from somewhere only this host can read (Home Assistant's own copy of
+   * a private design), asked before the library. Null here: a page has only the library.
+   */
+  async hostDesign(_card, _choice) {
+    return null;
+  }
+
+  /** [card] can't be drawn, because of [error]. A host with another way to draw it does so here. */
+  designFailed(_card, error) {
+    this.setStatus('error', `ha-card: ${error.message}`);
+  }
+
   async start() {
     this.stop();
     const generation = this.generation;
@@ -2457,23 +2636,38 @@ export class HaCardElement extends BaseElement {
         throw new Error('template-url cannot be combined with design or design-key');
       }
       if (templateUrl !== null && !templateUrl.trim()) throw new Error('template-url must not be empty');
+      let hosted = null;
       if (templateUrl === null && !design && !designKey) {
         // Neither given: the library's own server picks the design for this card.
         const theme = this.getAttribute('theme');
         const dark =
           theme === 'dark' ||
           (theme !== 'light' && !!globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches);
-        const resolved = await resolveDesign(new URL('/api/cards/resolve', library), card, {
+        const choice = {
           cardStyle: this.getAttribute('card-style') ?? 'classic',
           dark,
           designId: this.getAttribute('design-id'),
-        });
+        };
+        hosted = await this.hostDesign(card, choice);
         if (!current()) return;
-        design = resolved.sha256;
+        if (!hosted) {
+          const resolver = new URL('/api/cards/resolve', library);
+          let resolved = await resolveDesign(resolver, card, choice);
+          // A person's own design may be published in the app's palettes alone: still theirs.
+          if (resolved.substituted && choice.cardStyle !== 'classic') {
+            const classic = await resolveDesign(resolver, card, { ...choice, cardStyle: 'classic' });
+            if (!classic.substituted) resolved = classic;
+          }
+          if (!current()) return;
+          if (resolved.substituted && this.hasAttribute('require-design')) {
+            throw new Error(`the design library doesn't have ${choice.designId} for this card`);
+          }
+          design = resolved.sha256;
+        }
       }
       const [RC, bytes] = await Promise.all([
         loadPlayer(new URL('rc-player.js', import.meta.url).toString()),
-        templateUrl !== null
+        hosted ? hosted : templateUrl !== null
           ? fetchTemplateUrl(templateUrl, document.baseURI)
           : fetchTemplate(library, design, designKey ? JSON.parse(designKey) : null),
       ]);
@@ -2481,7 +2675,7 @@ export class HaCardElement extends BaseElement {
       await this.play(RC, bytes, card);
       if (!current()) return;
     } catch (e) {
-      if (current()) this.setStatus('error', `ha-card: ${e.message}`);
+      if (current()) this.designFailed(card, e);
       return;
     }
     if (this.localStates) return this.setStatus('live');
@@ -2512,6 +2706,7 @@ export class HaCardElement extends BaseElement {
     this.inputRuntime = RC;
     this.inputSignature = card.type === MESSAGE_CARD_TYPE ? JSON.stringify(messageInputs(card, this.states)) : null;
     this.pushed.clear();
+    this.designColors = new Map();
     const context = player.getRemoteContext();
     patchStringOverrides(context);
     this.recipe = templateRecipe(context);
@@ -2684,9 +2879,11 @@ export class HaCardElement extends BaseElement {
     if (ambient !== null && context.namedVariables?.has(`USER:${AMBIENT_BINDING}`)) {
       changed = push(AMBIENT_BINDING, ambient, (k, x) => context.setNamedFloatOverride(k, x)) || changed;
     }
-    if (!changed) return;
+    const recolored = pushThemeColors(this, context, card);
+    if (!changed && !recolored) return;
+    // A colour moves nothing: laying the card out again would replay its entrance.
     const doc = player.getDocument();
-    if (doc && doc.invalidateMeasure) doc.invalidateMeasure();
+    if (changed && doc && doc.invalidateMeasure) doc.invalidateMeasure();
     player.repaint();
     this.fit();
   }

@@ -63,6 +63,13 @@ class HaClientTemperatureUnitTest {
                   )
                 Config.Silent -> Unit
               }
+            "auth/current_user" ->
+              send(
+                Frame.Text(
+                  """{"id":$id,"type":"result","success":true,"result":""" +
+                    """{"id":"user-1","name":"Ada","is_admin":true}}""",
+                ),
+              )
             else ->
               send(
                 Frame.Text(
@@ -87,6 +94,12 @@ class HaClientTemperatureUnitTest {
     fakeHa(Config.Answered) { client ->
       assertEquals("°F", client.fetchTemperatureUnit())
       assertEquals("°F", client.snapshotWithDevices().temperatureUnit)
+    }
+
+  @Test
+  fun theSnapshotSaysWhoIsSignedIn() =
+    fakeHa(Config.Answered) { client ->
+      assertEquals("user-1", client.snapshotWithDevices().userId)
     }
 
   @Test

@@ -107,6 +107,8 @@ data class Section(
    */
   @SerialName("column_span") @JsonNames("columnSpan") val columnSpan: Int? = null,
   @SerialName("row_span") @JsonNames("rowSpan") val rowSpan: Int? = null,
+  /** The conditions the section shows under ([visibilityShows]); null always shows it. */
+  val visibility: JsonElement? = null,
 )
 
 /**

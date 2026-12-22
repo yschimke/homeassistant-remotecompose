@@ -127,6 +127,7 @@ import ee.schimke.terrazzo.core.session.LatestWins
 import ee.schimke.terrazzo.core.session.SessionConnectionStatus
 import ee.schimke.terrazzo.core.session.liveDashboardSnapshots
 import ee.schimke.terrazzo.feedback.rememberInteractionFeedback
+import ee.schimke.terrazzo.shared.inThisWindow
 import ee.schimke.terrazzo.ui.LayoutConfig
 import ee.schimke.terrazzo.ui.LocalCardStyle
 import ee.schimke.terrazzo.ui.LocalIsDarkTheme
@@ -445,7 +446,7 @@ fun DashboardViewScreen(
           placeholderSession = session,
           // The dashboard's cameras move on a frame every few seconds; live ones (from a card's
           // long-press sheet) every couple.
-          snapshot =
+          states =
             rememberLiveCameraFrames(
               s.snapshot,
               remember(s.dashboard) {
@@ -544,7 +545,7 @@ private sealed interface DashboardState {
 private fun DashboardList(
   dashboard: Dashboard,
   placeholderSession: HaSession,
-  snapshot: HaSnapshot,
+  states: HaSnapshot,
   baseUrl: String,
   dashboardUrlPath: String,
   onCardLongPress: (card: CardConfig, snapshot: HaSnapshot, section: List<CardConfig>) -> Unit,
@@ -564,10 +565,14 @@ private fun DashboardList(
   // frame the user pressed. [renderView] adds the cards of the section pressed in (none outside
   // one), so a widget can be made of the whole section rather than only the card.
   val onLongPress: (CardConfig, List<CardConfig>) -> Unit = { card, section ->
-    onCardLongPress(card, snapshot, section)
+    onCardLongPress(card, states, section)
   }
+  // What the cards draw from: the states, and this window's width for `screen` conditions.
+  val snapshot = states.inThisWindow()
   val registry = remember { defaultRegistry().withEnhancedShutter() }
-  val layout = remember(dashboard) { buildDashboardLayout(dashboard) }
+  val configured = remember(dashboard) { buildDashboardLayout(dashboard) }
+  // Equal until a card or section shows or hides, so what is keyed on it restarts only then.
+  val layout = remember(configured, snapshot) { configured.shown(snapshot) }
   val cfg = rememberLayoutConfig()
   val pinStore = LocalTerrazzoGraph.current.pinStore
   val pinScope = rememberCoroutineScope()
@@ -648,23 +653,22 @@ private fun DashboardList(
           contentPadding.calculateRightPadding(layoutDirection))
         .coerceAtLeast(0.dp)
 
-    // Per-view "which section is expanded right now". null = none open
-    // (user collapsed the open one). Seeded with index 0 for each view
-    // when collapsed mode kicks in, so first paint shows above-the-fold
-    // content. Re-seeded when [layout] swaps (a different dashboard
-    // loaded) so we don't carry stale indices across dashboards. Only
-    // consulted by views that render as one column — a view laid out
-    // side by side shows everything regardless.
+    // Per-view "which section is expanded right now", by [SectionLayout.index]. null = none open
+    // (user collapsed the open one). A view not in it, or whose open section is hidden now, opens
+    // its first shown section, so first paint shows above-the-fold content. Emptied when the
+    // dashboard changes so we don't carry stale indices across dashboards, but not when a card or
+    // section shows or hides, which mustn't fold what someone is reading. Only consulted by views
+    // that render as one column — a view laid out side by side shows everything regardless.
     val expandedSectionByView: SnapshotStateMap<Int, Int?> =
-      remember(layout, collapsedMode, singleTrackViews) {
-        mutableStateMapOf<Int, Int?>().apply {
-          if (collapsedMode) {
-            layout.views.forEachIndexed { i, view ->
-              if (view.sections.isNotEmpty() && singleTrackViews[i]) put(i, 0)
-            }
-          }
-        }
+      remember(configured, collapsedMode) { mutableStateMapOf() }
+    fun expandedSectionOf(viewIndex: Int): Int? {
+      val sections = layout.views[viewIndex].sections
+      if (viewIndex in expandedSectionByView) {
+        val opened = expandedSectionByView[viewIndex] ?: return null
+        if (sections.any { it.index == opened }) return opened
       }
+      return sections.firstOrNull()?.index
+    }
 
     // Hold the cards (briefly, see rememberPreloadedCardDesigns) rather than paint them through
     // their converters and swap to the server's designs a moment later.
@@ -692,7 +696,7 @@ private fun DashboardList(
     // Keyed on the named set alone: one install landing (a new installed set) mustn't cancel the
     // others mid-download. The installed set is read as each install starts.
     val skinStore = LocalTerrazzoGraph.current.skinStore
-    val namedDesigns = remember(layout) { NamedDesigns.namedIn(layout.cardsInOrder()) }
+    val namedDesigns = remember(configured) { NamedDesigns.namedIn(configured.cardsInOrder()) }
     LaunchedEffect(namedDesigns) {
       if (inspecting || namedDesigns.isEmpty()) return@LaunchedEffect
       NamedDesigns.installMissing(context.applicationContext, preferencesStore, namedDesigns) {
@@ -720,7 +724,7 @@ private fun DashboardList(
         listWidth = listWidth,
         gutter = cfg.horizontalGutter,
         collapsedMode = collapsedMode && singleTrackViews[viewIndex],
-        expandedSectionIndex = expandedSectionByView[viewIndex],
+        expandedSectionIndex = expandedSectionOf(viewIndex),
         snapshot = snapshot,
         registry = registry,
       )
@@ -743,10 +747,8 @@ private fun DashboardList(
       val target = pendingView ?: return@LaunchedEffect
       val viewIndex = dashboard.viewIndexOf(target.segment)
       if (viewIndex != null && viewIndex in layout.views.indices) {
-        if (
-          collapsedMode && singleTrackViews[viewIndex] && expandedSectionByView[viewIndex] == null
-        )
-          expandedSectionByView[viewIndex] = 0
+        if (collapsedMode && singleTrackViews[viewIndex] && expandedSectionOf(viewIndex) == null)
+          expandedSectionByView.remove(viewIndex)
         listState.animateScrollToItem(firstItemOf(viewIndex))
       }
       onViewShown()
@@ -765,9 +767,9 @@ private fun DashboardList(
           sectionIndex != null &&
             stacks &&
             collapsedMode &&
-            expandedSectionByView[viewIndex] != sectionIndex
+            expandedSectionOf(viewIndex) != view.sections[sectionIndex].index
         )
-          expandedSectionByView[viewIndex] = sectionIndex
+          expandedSectionByView[viewIndex] = view.sections[sectionIndex].index
         val orphanRows = packAndChunk(view.orphanCards, cfg.compactCardsPerRow, ::widthClassOf)
         val headerItems = if (view.header?.card != null) 1 else 0
         val inView =
@@ -843,10 +845,10 @@ private fun DashboardList(
             useGridLayout = useGridLayout,
             haTheme = haTheme,
             collapsedMode = collapsedMode && grid.singleTrack,
-            expandedSectionIndex = expandedSectionByView[viewIndex],
+            expandedSectionIndex = expandedSectionOf(viewIndex),
             onToggleSection = { sectionIndex ->
               expandedSectionByView[viewIndex] =
-                if (expandedSectionByView[viewIndex] == sectionIndex) null else sectionIndex
+                if (expandedSectionOf(viewIndex) == sectionIndex) null else sectionIndex
             },
             baseUrl = baseUrl,
             imageLoader = imageLoader,
@@ -941,11 +943,11 @@ private fun ViewLayout.stackedSections(
   val sectionsPadding = sectionsPadding(grid, gutter)
   val sectionWidth = minOf(listWidth - sectionsPadding * 2, grid.maxWidthDp.dp)
   val cardsWidth = (sectionWidth - SectionInset * 2).coerceAtLeast(0.dp)
-  return sections.mapIndexed { sectionIndex, section ->
+  return sections.map { section ->
     // In collapsed mode every section must remain reachable, even when authored without an
     // explicit title. Untitled sections get a fallback heading so users can re-expand them.
-    val expanded = !collapsedMode || expandedSectionIndex == sectionIndex
-    val headingModel = resolveSectionHeading(section, sectionIndex)
+    val expanded = !collapsedMode || expandedSectionIndex == section.index
+    val headingModel = resolveSectionHeading(section, section.index)
     val heading = headingModel.takeIf { collapsedMode || section.title != null }
     val cards =
       when {
@@ -1098,9 +1100,9 @@ private fun LazyListScope.renderView(
         registry = registry,
       )
     val pieceModifier = Modifier.padding(horizontal = sectionsPadding).widthIn(max = contentWidth)
-    view.sections.forEachIndexed { sectionIndex, section ->
-      val sectionKey = "$viewKey-s$sectionIndex"
-      val pieces = stacked[sectionIndex]
+    view.sections.forEachIndexed { position, section ->
+      val sectionKey = "$viewKey-s${section.index}"
+      val pieces = stacked[position]
       val heading = pieces.heading
       val lastPiece = pieces.itemCount - 1
       fun shape(piece: Int) =
@@ -1117,10 +1119,9 @@ private fun LazyListScope.renderView(
             PinnableSectionHeading(
               title = heading.title,
               collapsible = collapsedMode,
-              expanded = !collapsedMode || expandedSectionIndex == sectionIndex,
-              onClick = { onToggleSection(sectionIndex) },
+              expanded = !collapsedMode || expandedSectionIndex == section.index,
+              onClick = { onToggleSection(section.index) },
               pinContext = pinContext,
-              sectionIndex = sectionIndex,
               section = section,
             )
           }
@@ -1148,7 +1149,7 @@ private fun LazyListScope.renderView(
               registry = registry,
               baseUrl = baseUrl,
               imageLoader = imageLoader,
-              onLongPress = { card -> onLongPress(card, section.cards) },
+              onLongPress = { card -> onLongPress(card, section.authoredCards) },
             )
           }
         }
@@ -1175,16 +1176,15 @@ private fun LazyListScope.renderView(
         grid = grid,
         modifier = contentModifier,
       ) {
-        view.sections.forEachIndexed { sectionIndex, section ->
+        view.sections.forEach { section ->
           SectionColumn(
             section = section,
-            sectionIndex = sectionIndex,
             snapshot = snapshot,
             registry = registry,
             haTheme = haTheme,
             baseUrl = baseUrl,
             imageLoader = imageLoader,
-            onLongPress = { card -> onLongPress(card, section.cards) },
+            onLongPress = { card -> onLongPress(card, section.authoredCards) },
             pinContext = pinContext,
           )
         }
@@ -1350,19 +1350,18 @@ private data class SectionPinContext(
 private fun PinnableSectionHeading(
   title: String,
   pinContext: SectionPinContext,
-  sectionIndex: Int,
   section: SectionLayout,
   collapsible: Boolean = false,
   expanded: Boolean = true,
   onClick: () -> Unit = {},
 ) {
   val key =
-    remember(pinContext, sectionIndex) {
+    remember(pinContext, section.index) {
       PinStore.sectionKey(
         baseUrl = pinContext.baseUrl,
         dashboardUrlPath = pinContext.dashboardUrlPath,
         viewPath = pinContext.viewPath,
-        sectionIndex = sectionIndex,
+        sectionIndex = section.index,
       )
     }
   val isPinned by
@@ -1388,7 +1387,7 @@ private fun PinnableSectionHeading(
             text = { Text("Ask your agent") },
             onClick = {
               menu = false
-              askAgent(sectionIndex, title)
+              askAgent(section.index, title)
             },
           )
           if (planCard != null)
@@ -1412,9 +1411,9 @@ private fun PinnableSectionHeading(
                   baseUrl = pinContext.baseUrl,
                   dashboardUrlPath = pinContext.dashboardUrlPath,
                   viewPath = pinContext.viewPath,
-                  sectionIndex = sectionIndex,
+                  sectionIndex = section.index,
                   title = title,
-                  cards = section.cards.map { it.toPinnedData() },
+                  cards = section.authoredCards.map { it.toPinnedData() },
                 ),
               )
             }
@@ -1488,17 +1487,16 @@ private fun SectionGrid(
       gap(row = grid.rowGapDp.dp, column = grid.columnGapDp.dp)
     },
   ) {
-    sections.forEachIndexed { sectionIndex, section ->
-      val placement = grid.placements[sectionIndex]
+    sections.forEachIndexed { position, section ->
+      val placement = grid.placements[position]
       SectionColumn(
         section = section,
-        sectionIndex = sectionIndex,
         snapshot = snapshot,
         registry = registry,
         haTheme = haTheme,
         baseUrl = baseUrl,
         imageLoader = imageLoader,
-        onLongPress = { card -> onLongPress(card, section.cards) },
+        onLongPress = { card -> onLongPress(card, section.authoredCards) },
         pinContext = pinContext,
         modifier =
           Modifier.gridItem(rowSpan = placement.rowSpan, columnSpan = placement.columnSpan),
@@ -1510,7 +1508,6 @@ private fun SectionGrid(
 @Composable
 private fun SectionColumn(
   section: SectionLayout,
-  sectionIndex: Int,
   snapshot: HaSnapshot,
   registry: ee.schimke.ha.rc.CardRegistry,
   haTheme: HaTheme,
@@ -1525,7 +1522,6 @@ private fun SectionColumn(
       PinnableSectionHeading(
         title = it,
         pinContext = pinContext,
-        sectionIndex = sectionIndex,
         section = section,
       )
     }
@@ -1703,7 +1699,7 @@ internal fun DashboardPreview(
     DashboardList(
       dashboard = dashboard,
       placeholderSession = session,
-      snapshot = snapshot,
+      states = snapshot,
       baseUrl = session.baseUrl,
       dashboardUrlPath = "",
       onCardLongPress = { _, _, _ -> },

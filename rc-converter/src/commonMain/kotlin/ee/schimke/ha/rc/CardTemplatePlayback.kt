@@ -5,6 +5,7 @@ import ee.schimke.ha.design.CardEntityActions
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.decodeHaEntityAction
+import ee.schimke.ha.rc.components.withConfirmation
 
 /**
  * Plays a card design template in place of a local capture. [bytes] is a values-free document from
@@ -16,6 +17,9 @@ import ee.schimke.ha.rc.components.decodeHaEntityAction
  * on a slot's entity (`<domain>.s<N>`) runs [slotTapActions]`[N]` — one per row of a list card — —
  * unless the converter rebuilds a more specific one from the card's config ([slotAction]) — and any
  * other tap runs the card's [tapAction].
+ *
+ * A write the design's own controls make (a stepper, a garage door's Open) asks the `confirmation:`
+ * of the tap action it stands beside, so a design can't act without the question the card asks.
  */
 class CardTemplatePlayback(
   val bytes: ByteArray,
@@ -49,7 +53,7 @@ class CardTemplatePlayback(
     if (CardDesignSlots.slotId(CardDesignSlots.domainOf(real), slot) != action.entityId) {
       return HaAction.None
     }
-    return entityActionCall(real, action.action, snapshot)
+    return entityActionCall(real, action.action, snapshot).asking(slot)
   }
 
   /** The card-local action for a tap whose template-encoded action is [templateAction]. */
@@ -58,10 +62,16 @@ class CardTemplatePlayback(
     // A tap on no slot (a card-level control) may still pick one of the card's own actions.
     val slot =
       actionEntityId(templateAction)?.let(::slotIndexOf)
-        ?: return slotAction(snapshot, NO_SLOT, templateAction) ?: tapAction
+        ?: return slotAction(snapshot, NO_SLOT, templateAction)?.asking(NO_SLOT) ?: tapAction
     if (slot !in slotTapActions.indices) return tapAction
-    return slotAction(snapshot, slot, templateAction) ?: slotTapActions[slot]
+    return slotAction(snapshot, slot, templateAction)?.asking(slot) ?: slotTapActions[slot]
   }
+
+  /** This write with [slot]'s confirmation, else the card's, unless it has its own. */
+  private fun HaAction.asking(slot: Int): HaAction =
+    if (confirmation == null && (this is HaAction.Toggle || this is HaAction.CallService))
+      withConfirmation(slotTapActions.getOrNull(slot)?.confirmation ?: tapAction.confirmation)
+    else this
 
   companion object {
     /** The slot passed to [slotAction] for a tap that names no slot entity. */

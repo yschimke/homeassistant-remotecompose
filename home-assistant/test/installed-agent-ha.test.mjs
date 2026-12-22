@@ -178,7 +178,7 @@ async function setOptions(headers, agent) {
   assert.ok(form.data_schema.some((field) => field.name === 'agent'), JSON.stringify(form.data_schema));
   assert.ok(!form.data_schema.some((field) => field.name.startsWith('agent_')), 'no built-in agent fields');
   const saved = await call(`/api/config/config_entries/options/flow/${form.flow_id}`,
-    {title:'Terrazzo', dashboard:'wall-panel', mcp_user:'off', ...(agent ? {agent} : {})});
+    {dashboard:'wall-panel', mcp_user:'off', ...(agent ? {agent} : {})});
   assert.equal(saved.type, 'create_entry', JSON.stringify(saved));
 }
 

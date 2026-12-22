@@ -28,6 +28,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.wear.compose.material3.AlertDialog
+import androidx.wear.compose.material3.AlertDialogDefaults
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
@@ -44,6 +46,7 @@ import ee.schimke.ha.rc.StablePictures
 import ee.schimke.ha.rc.cards.cardVisibilitySignature
 import ee.schimke.ha.rc.cards.defaultRegistry
 import ee.schimke.ha.rc.cards.shutter.withEnhancedShutter
+import ee.schimke.ha.rc.components.ActionConfirmation
 import ee.schimke.ha.rc.components.CLASSIC_WEAR_SURFACE
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.HaControlLockMode
@@ -320,6 +323,9 @@ internal val LocalWearTapSender =
 /** A watch card's tap dispatcher and the line it shows under the card while one is in flight. */
 internal class WearCardTaps(val dispatcher: HaActionDispatcher, val enabled: () -> Boolean) {
   var status: String? by mutableStateOf(null)
+
+  /** The question a tap waits on, and what runs on a yes. */
+  var asked: Pair<ActionConfirmation, () -> Unit>? by mutableStateOf(null)
 }
 
 /**
@@ -327,6 +333,8 @@ internal class WearCardTaps(val dispatcher: HaActionDispatcher, val enabled: () 
  * sent (a key tap for a keypad key), a confirm when the phone ran it, a reject and the phone's
  * reason under the card when it didn't — the message card's error style. A more-info tap runs
  * [onMoreInfo], when there is one.
+ *
+ * A tap with a `confirmation:` asks it in a dialog over the watch's screen.
  *
  * Taps act on Home Assistant through the phone; the card says how one went.
  */
@@ -341,31 +349,58 @@ internal fun rememberWearCardTaps(
   val navigate = rememberUpdatedState(onNavigate)
   val view = LocalView.current
   val scope = rememberCoroutineScope()
-  return remember(rawJson, scope, view) {
-    lateinit var taps: WearCardTaps
-    val dispatcher =
-      WearTapDispatcher(
-        card = rawJson,
-        scope = scope,
-        enabled = { sender.value != null },
-        send = { card, action ->
-          (sender.value ?: error(WearTapDispatcher.TAPS_OFF)).invoke(card, action)
+  val cardTaps =
+    remember(rawJson, scope, view) {
+      lateinit var taps: WearCardTaps
+      val dispatcher =
+        WearTapDispatcher(
+          card = rawJson,
+          scope = scope,
+          enabled = { sender.value != null },
+          send = { card, action ->
+            (sender.value ?: error(WearTapDispatcher.TAPS_OFF)).invoke(card, action)
+          },
+          onOutcome = { _, outcome ->
+            view.performHapticFeedback(wearTapHaptic(outcome))
+            when (outcome) {
+              WearTapOutcome.Sent -> taps.status = "Sending…"
+              WearTapOutcome.Done -> taps.status = null
+              WearTapOutcome.Key,
+              WearTapOutcome.Failed -> Unit
+            }
+          },
+          onFailure = { taps.status = it },
+          onMoreInfo = { moreInfo.value?.invoke() },
+          onNavigate = { path -> navigate.value?.invoke(path) },
+          onConfirm = { confirmation, run -> taps.asked = confirmation to run },
+        )
+      WearCardTaps(dispatcher, enabled = { sender.value != null }).also { taps = it }
+    }
+  WearConfirmDialog(cardTaps)
+  return cardTaps
+}
+
+/** Asks the question a tap of [taps] waits on, while one does. */
+@Composable
+private fun WearConfirmDialog(taps: WearCardTaps) {
+  val asked = taps.asked
+  // The words stay while the dialog animates away.
+  var question by remember(taps) { mutableStateOf("") }
+  asked?.let { question = it.first.question }
+  AlertDialog(
+    visible = asked != null,
+    onDismissRequest = { taps.asked = null },
+    title = { Text(question) },
+    confirmButton = {
+      AlertDialogDefaults.ConfirmButton(
+        onClick = {
+          taps.asked = null
+          asked?.second?.invoke()
         },
-        onOutcome = { _, outcome ->
-          view.performHapticFeedback(wearTapHaptic(outcome))
-          when (outcome) {
-            WearTapOutcome.Sent -> taps.status = "Sending…"
-            WearTapOutcome.Done -> taps.status = null
-            WearTapOutcome.Key,
-            WearTapOutcome.Failed -> Unit
-          }
-        },
-        onFailure = { taps.status = it },
-        onMoreInfo = { moreInfo.value?.invoke() },
-        onNavigate = { path -> navigate.value?.invoke(path) },
       )
-    WearCardTaps(dispatcher, enabled = { sender.value != null }).also { taps = it }
-  }
+    },
+    dismissButton = { AlertDialogDefaults.DismissButton(onClick = { taps.asked = null }) },
+  )
 }
 
 /** The haptic for a tap's [outcome]. */

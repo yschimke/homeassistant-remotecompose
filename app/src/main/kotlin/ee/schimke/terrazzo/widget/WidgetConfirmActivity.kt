@@ -34,7 +34,8 @@ import kotlinx.serialization.json.contentOrNull
  * A launcher widget's high-risk tap ([HighRiskActions]: a lock, a garage door): it opens this
  * activity rather than the background receiver, so the phone's lock mode is read when the tap
  * lands. Unlocked (write mode on, as the dashboard's lock chip or Settings leave it), the call runs
- * at once and the activity closes without drawing; locked, it asks first.
+ * at once and the activity closes without drawing; locked, it asks first. A tap whose action has a
+ * `confirmation:` in the dashboard comes here too, and always asks it.
  *
  * Not exported, and reached only through the widget's immutable `PendingIntent`, whose extras the
  * launcher can't replace: the action is the one the app put on the widget, as [trustedWidgetAction]
@@ -63,7 +64,7 @@ class WidgetConfirmActivity(
     lifecycleScope.launch {
       val writeMode =
         sessionWriteMode.writeMode.value ?: preferencesStore.permanentWriteMode.first()
-      if (writeMode) {
+      if (writeMode && action.confirmation == null) {
         run(applicationContext, widgetId, action, confirmed = false)
         finish()
         return@launch
@@ -85,7 +86,10 @@ class WidgetConfirmActivity(
           AlertDialog(
             onDismissRequest = ::finish,
             title = { Text(prompt) },
-            text = { Text("Controls are locked. Unlock them in the app to skip this step.") },
+            text =
+              if (writeMode) null
+              else if (action.confirmation != null) ({ Text("Controls are locked.") })
+              else ({ Text("Controls are locked. Unlock them in the app to skip this step.") }),
             confirmButton = {
               TextButton(
                 onClick = {
@@ -133,8 +137,11 @@ class WidgetConfirmActivity(
   }
 }
 
-/** The question asked before [action] runs: `Unlock Front door?`. */
+/** The question asked before [action] runs: its own `confirmation:`, else `Unlock Front door?`. */
 internal fun widgetConfirmPrompt(action: HaAction, snapshot: HaSnapshot?): String {
+  action.confirmation?.text?.let {
+    return it
+  }
   val entityId = actionEntityId(action)
   val name =
     entityId?.let {

@@ -120,14 +120,15 @@ class CachedHaSession(
 
   /**
    * Keeps the stored snapshot's per-instance facts where this live read came back without them: the
-   * device registry and unit system are read best effort, and a transient failure there must not
-   * overwrite good cached values, which later offline starts would then draw without.
+   * device registry, unit system and user are read best effort, and a transient failure there must
+   * not overwrite good cached values, which later offline starts would then draw without.
    */
   private fun HaSnapshot.keeping(stored: HaSnapshot?): HaSnapshot {
     if (stored == null) return this
     return copy(
       devices = devices.ifEmpty { stored.devices },
       temperatureUnit = temperatureUnit ?: stored.temperatureUnit,
+      userId = userId ?: stored.userId,
     )
   }
 

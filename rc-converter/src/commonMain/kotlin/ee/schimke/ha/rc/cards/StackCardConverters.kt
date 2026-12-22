@@ -86,20 +86,16 @@ class VerticalStackCardConverter : DesignedCardConverter() {
     val all = childCards(card)
     // A Wear slot is a fixed, short canvas whose height is only known at playback, and it can't
     // grow: a child cut off at its bottom edge left a sliver that still took taps. There the stack
-    // shows the first child, or the first two once both fit. Hidden conditionals take no place, and
+    // shows the first child, or the first two once both fit. Hidden children take no place, and
     // each child keeps its authored index for its card-level template bindings (as the grid does).
-    // Everywhere else the stack draws every child as before.
+    // Everywhere else the stack draws every child that shows.
     val wearSlot =
       LocalCardSizeMode.current == CardSizeMode.Fixed &&
         LocalFixedCanvasAxis.current == BreakpointAxis.Height &&
         LocalWidgetCaptureSizeDp.current == null
     val visible = all.mapIndexedNotNull { k, child -> shownCard(child, snapshot)?.let { k to it } }
-    if (!wearSlot || visible.isEmpty()) {
-      RemoteHaVerticalStack(modifier = modifier) { RenderChildren(all, snapshot) }
-      return
-    }
     val indices = visible.map { it.first }
-    if (visible.size == 1) {
+    if (!wearSlot || visible.size <= 1) {
       RemoteHaVerticalStack(modifier = modifier) { RenderChildren(all, snapshot, indices) }
       return
     }
@@ -186,7 +182,8 @@ class HorizontalStackCardConverter : DesignedCardConverter() {
     // HA splits a horizontal stack's width evenly; each child is captured for its own column. A
     // launcher widget keeps the children whose column is still a 48 dp target, rather than
     // squeezing every child into a sliver.
-    val all = childCards(card)
+    val all = childCards(card).withIndex().filter { shownCard(it.value, snapshot) != null }
+    if (all.isEmpty()) return
     val children =
       LocalWidgetCaptureSizeDp.current?.let { cell ->
         val fits =
@@ -200,8 +197,8 @@ class HorizontalStackCardConverter : DesignedCardConverter() {
         LocalInCardContainer provides true,
       ) {
         RemoteHaHorizontalStack(cellCount = children.size, modifier = modifier) { k ->
-          ProvideChildCardBindings(k) {
-            RenderChild(children[k], snapshot, RemoteModifier.fillMaxWidth())
+          ProvideChildCardBindings(children[k].index) {
+            RenderChild(children[k].value, snapshot, RemoteModifier.fillMaxWidth())
           }
         }
       }
@@ -468,13 +465,13 @@ internal fun gridSquare(card: CardConfig): Boolean =
 /**
  * Each child, as child k of this card for its card-level template bindings. A stack is not a grid
  * cell, so a stack nested in a square grid doesn't pass the square default on to its children.
- * [indices] picks which children draw (all by default); each keeps its authored index's bindings.
+ * [indices] picks which children draw; each keeps its authored index's bindings.
  */
 @Composable
 private fun RenderChildren(
   children: List<CardConfig>,
   snapshot: HaSnapshot,
-  indices: List<Int> = children.indices.toList(),
+  indices: List<Int>,
 ) {
   CompositionLocalProvider(
     LocalGridSquareCells provides false,

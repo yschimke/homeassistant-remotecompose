@@ -38,7 +38,7 @@ async function setMcpUser(api, headers, pick, access) {
   const choice = pick(options);
   assert.ok(choice, 'the user is offered');
   const saved = await api.post(`/api/config/config_entries/options/flow/${form.flow_id}`,
-    {headers, data:{title:'Terrazzo', dashboard:'wall-panel', mcp_user:choice.value, mcp_access:access}});
+    {headers, data:{dashboard:'wall-panel', mcp_user:choice.value, mcp_access:access}});
   assert.equal((await saved.json()).type, 'create_entry');
   return choice.value;
 }

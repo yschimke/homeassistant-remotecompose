@@ -247,6 +247,36 @@ class GridLayoutPlaybackTest {
     assertCellsFit(700, perRow = 3, yDp = 24f, "tiles at 700 dp")
   }
 
+  /** Hidden by its own `visibility:`: the office light is off. */
+  private val whileOfficeIsOn =
+    """"visibility":[{"condition":"state","entity":"light.office","state":"on"}]"""
+
+  @Test
+  fun aHiddenChildTakesNoColumnOfAHorizontalStack() {
+    val stack =
+      card(
+        """{"type":"horizontal-stack","cards":[
+          {"type":"tile","entity":"light.kitchen"},
+          {"type":"tile","entity":"switch.pump",$whileOfficeIsOn},
+          {"type":"tile","entity":"switch.fan"}]}""",
+      )
+    val (phone) = heightsAt("horizontal-hidden", stack, 360)
+    assertCellsFit(360, perRow = 2, yDp = phone / 2f, "two shown tiles")
+  }
+
+  @Test
+  fun aHiddenChildTakesNoRowOrGapOfAVerticalStack() {
+    fun picture(more: String = "") =
+      """{"type":"picture-entity","entity":"camera.chamber","aspect_ratio":"1:1"$more}"""
+    val stack =
+      card(
+        """{"type":"vertical-stack",
+          "cards":[${picture()},${picture(",$whileOfficeIsOn")},${picture()}]}""",
+      )
+    val (height) = heightsAt("vertical-hidden", stack, 300)
+    assertNear(300f * 2f + 8f, height, "two shown pictures")
+  }
+
   private val threeTiles =
     card(
       """{"type":"grid","columns":2,"cards":[

@@ -3,13 +3,16 @@ package ee.schimke.ha.rc
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.rc.cards.CompositeDesign
 import ee.schimke.ha.rc.cards.cardVisibilitySignature
+import ee.schimke.ha.rc.cards.shownCard
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 
 /**
@@ -51,6 +54,41 @@ class CardVisibilitySignatureTest {
     assertEquals(
       cardVisibilitySignature(grid, snapshot(door = "off", light = "off")),
       cardVisibilitySignature(grid, snapshot(door = "off", light = "on")),
+    )
+  }
+
+  @Test
+  fun aChildsVisibilityCountsToo() {
+    val stack =
+      card(
+        """{"type":"vertical-stack","cards":[
+          {"type":"tile","entity":"light.hall"},
+          {"type":"tile","entity":"binary_sensor.door",
+           "visibility":[{"condition":"state","entity":"binary_sensor.door","state":"on"}]}]}""",
+      )
+    assertNotEquals(
+      cardVisibilitySignature(stack, snapshot(door = "off")),
+      cardVisibilitySignature(stack, snapshot(door = "on")),
+    )
+    val child = card(stack.raw.getValue("cards").jsonArray[1].toString())
+    assertNull(shownCard(child, snapshot(door = "off")))
+    assertEquals(child, shownCard(child, snapshot(door = "on")))
+    // Its container has no design of its own, which would draw the hidden child too.
+    assertNull(CompositeDesign.properties(stack, snapshot(door = "off")))
+  }
+
+  @Test
+  fun visibilityInsideAConditionalCountsToo() {
+    val stack =
+      card(
+        """{"type":"vertical-stack","cards":[
+          {"type":"conditional","conditions":[{"entity":"light.hall","state":"off"}],
+           "card":{"type":"tile","entity":"binary_sensor.door",
+            "visibility":[{"condition":"state","entity":"binary_sensor.door","state":"on"}]}}]}""",
+      )
+    assertNotEquals(
+      cardVisibilitySignature(stack, snapshot(door = "off")),
+      cardVisibilitySignature(stack, snapshot(door = "on")),
     )
   }
 
