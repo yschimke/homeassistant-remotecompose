@@ -152,6 +152,32 @@ class HaClientStatisticsTest {
   }
 
   @Test
+  fun aFixedPeriodWithoutAStartTotalsEverything() {
+    val span = StatisticsSpan.Fixed(null, "2026-06-01")
+    val request = StatisticsRequest(listOf("sensor.solar"), span, total = true)
+    fetch(request) { assertEquals(4.25, it.getValue(request.key).total?.change) }
+    assertEquals(
+      buildJsonObject { put("end_time", "2026-06-01T00:00:00Z") },
+      asked("recorder/statistic_during_period")["fixed_period"],
+    )
+  }
+
+  @Test
+  fun aWeekStartsOnTheConfiguredDay() {
+    val span = StatisticsSpan.Calendar("week", firstWeekday = "sun")
+    val request = StatisticsRequest(listOf("sensor.solar"), span, total = true)
+    fetch(request) {
+      // The 3rd is a Wednesday.
+      assertEquals(
+        Instant.parse("2026-05-31T00:00:00Z"),
+        it.getValue(request.key).starts.first(),
+      )
+    }
+    val calendar = asked("recorder/statistic_during_period").getValue("calendar").jsonObject
+    assertEquals(JsonPrimitive("sun"), calendar["first_weekday"])
+  }
+
+  @Test
   fun aRefusedTotalStillLeavesThePoints() {
     val request =
       StatisticsRequest(listOf("sensor.solar"), StatisticsSpan.Calendar("month"), total = true)

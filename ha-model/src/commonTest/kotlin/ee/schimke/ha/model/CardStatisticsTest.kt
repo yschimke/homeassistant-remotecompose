@@ -69,6 +69,11 @@ class CardStatisticsTest {
     )
     // Weeks start on Monday, as Home Assistant's do.
     assertEquals("2026-06-15T00:00:00Z" to "$now", window("""{"calendar":{"period":"week"}}"""))
+    // Unless the card says otherwise.
+    assertEquals(
+      "2026-06-14T00:00:00Z" to "$now",
+      window("""{"calendar":{"period":"week","first_weekday":"sun"}}"""),
+    )
   }
 
   @Test
@@ -88,6 +93,7 @@ class CardStatisticsTest {
     fun label(period: String) = statistic(period).span.label()
     assertEquals("This month", label("""{"calendar":{"period":"month"}}"""))
     assertEquals("Yesterday", label("""{"calendar":{"period":"day","offset":-1}}"""))
+    assertEquals("All time", label("""{"fixed_period":{}}"""))
     assertEquals("Last 7 days", label("""{"rolling_window":{"duration":{"days":7}}}"""))
   }
 

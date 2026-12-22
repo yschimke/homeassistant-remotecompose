@@ -69,14 +69,25 @@ sealed interface StatisticsSpan {
 
   /**
    * A calendar `hour`, `day`, `week`, `month` or `year`, [offset] whole ones from the current one.
+   * A week starts on [firstWeekday] (`mon` to `sun`); null is Home Assistant's default, Monday.
    */
-  @Serializable data class Calendar(val unit: String, val offset: Int = 0) : StatisticsSpan
+  @Serializable
+  data class Calendar(val unit: String, val offset: Int = 0, val firstWeekday: String? = null) :
+    StatisticsSpan
 
   /** The [seconds] ending [offsetSeconds] from now (negative is earlier). */
   @Serializable data class Rolling(val seconds: Long, val offsetSeconds: Long = 0) : StatisticsSpan
 
-  /** From [start] to [end], as the config writes them: ISO dates or date-times. */
-  @Serializable data class Fixed(val start: String?, val end: String?) : StatisticsSpan
+  /**
+   * From [start] to [end], as the config writes them: ISO dates or date-times. Either can be
+   * missing: the total then covers everything recorded on that side.
+   */
+  @Serializable
+  data class Fixed(val start: String?, val end: String?) : StatisticsSpan {
+    fun startIn(zone: TimeZone): Instant? = start?.let { instantIn(it, zone) }
+
+    fun endIn(zone: TimeZone): Instant? = end?.let { instantIn(it, zone) }
+  }
 }
 
 /** One card's question to the recorder. */
@@ -99,7 +110,10 @@ data class StatisticsRequest(
       listOf(ids.joinToString(","), "$span", period?.id ?: "auto", "$bars", unit ?: "", "$total")
         .joinToString("|")
 
-  /** When the card's window starts and ends at [now], in the home's [zone]. */
+  /**
+   * When the card's window starts and ends at [now], in the home's [zone]. A fixed span without a
+   * start draws its last [DEFAULT_STATISTICS_DAYS] days.
+   */
   fun window(now: Instant, zone: TimeZone): ClosedRange<Instant> =
     when (span) {
       is StatisticsSpan.LastDays -> (now - span.days.days)..now
@@ -109,8 +123,8 @@ data class StatisticsRequest(
         (end - span.seconds.seconds)..end
       }
       is StatisticsSpan.Fixed -> {
-        val end = span.end?.let { instantIn(it, zone) } ?: now
-        val start = span.start?.let { instantIn(it, zone) } ?: (end - DEFAULT_STATISTICS_DAYS.days)
+        val end = span.endIn(zone) ?: now
+        val start = span.startIn(zone) ?: (end - DEFAULT_STATISTICS_DAYS.days)
         minOf(start, end)..end
       }
     }
@@ -211,7 +225,11 @@ private fun statisticSpan(raw: JsonObject): StatisticsSpan {
   val config = period as? JsonObject ?: return StatisticsSpan.Calendar("month")
   (config["calendar"] as? JsonObject)?.let { calendar ->
     val unit = calendar.text("period")?.takeIf { it in CALENDAR_UNITS } ?: "month"
-    return StatisticsSpan.Calendar(unit, (calendar["offset"] as? JsonPrimitive)?.intOrNull ?: 0)
+    return StatisticsSpan.Calendar(
+      unit,
+      offset = (calendar["offset"] as? JsonPrimitive)?.intOrNull ?: 0,
+      firstWeekday = calendar.text("first_weekday")?.takeIf { unit == "week" && it in WEEKDAYS },
+    )
   }
   (config["rolling_window"] as? JsonObject)?.let { window ->
     val seconds = window["duration"].durationSeconds()
@@ -225,6 +243,8 @@ private fun statisticSpan(raw: JsonObject): StatisticsSpan {
   }
   return StatisticsSpan.Calendar("month")
 }
+
+private val WEEKDAYS = listOf("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
 private val CALENDAR_UNITS = setOf("hour", "day", "week", "month", "year")
 
@@ -371,7 +391,11 @@ private fun calendarWindow(
   val today = local.date
   val (current, unit) =
     when (span.unit) {
-      "week" -> today.minus(today.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY) to DateTimeUnit.WEEK
+      "week" -> {
+        val first = WEEKDAYS.indexOf(span.firstWeekday).coerceAtLeast(0)
+        val since = (today.dayOfWeek.isoDayNumber - 1 - first).mod(7)
+        today.minus(since, DateTimeUnit.DAY) to DateTimeUnit.WEEK
+      }
       "month" -> LocalDate(today.year, today.month, 1) to DateTimeUnit.MONTH
       "year" -> LocalDate(today.year, 1, 1) to DateTimeUnit.YEAR
       else -> today to DateTimeUnit.DAY
@@ -460,7 +484,8 @@ fun StatisticsSpan.label(): String =
       when {
         from != null && to != null -> "$from – $to"
         from != null -> "Since $from"
-        else -> "Until ${to ?: "now"}"
+        to != null -> "Until $to"
+        else -> "All time"
       }
     }
   }

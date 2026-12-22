@@ -1117,9 +1117,19 @@ class HaClient(
                   buildJsonObject {
                     put("period", span.unit)
                     put("offset", span.offset)
+                    span.firstWeekday?.let { put("first_weekday", it) }
                   },
                 )
-              else ->
+              is StatisticsSpan.Fixed ->
+                put(
+                  "fixed_period",
+                  buildJsonObject {
+                    span.startIn(zone)?.let { put("start_time", it.toString()) }
+                    span.endIn(zone)?.let { put("end_time", it.toString()) }
+                  },
+                )
+              is StatisticsSpan.LastDays,
+              is StatisticsSpan.Rolling ->
                 put(
                   "fixed_period",
                   buildJsonObject {
