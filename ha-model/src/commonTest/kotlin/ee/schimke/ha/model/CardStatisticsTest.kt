@@ -146,6 +146,27 @@ class CardStatisticsTest {
   }
 
   @Test
+  fun hourlyReadingsAddUpToTheirOwnDays() {
+    val request = graph(""""days_to_show":2,"period":"day"""")
+    val answer =
+      cardStatistics(
+        request,
+        request.window(now, utc),
+        mapOf(
+          "sensor.a" to
+            listOf("14T18", "15T00", "15T18", "16T11", "16T23", "17T01").mapIndexed { i, at ->
+              StatisticPoint(Instant.parse("2026-06-$at:00:00Z"), change = (1 shl i).toDouble())
+            },
+        ),
+        zone = utc,
+      )
+    assertEquals(
+      listOf(6.0, 24.0, 32.0),
+      answer.buckets.getValue("sensor.a").map { it?.change },
+    )
+  }
+
+  @Test
   fun aLongWindowIsMergedIntoFewerBuckets() {
     val request = graph(""""days_to_show":30,"period":"hour"""")
     val window = request.window(now, utc)

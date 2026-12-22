@@ -306,7 +306,7 @@ fun cardStatistics(
         for (point in recorded[id].orEmpty()) {
           // A host may hand over more than it was asked for, such as a saved history file.
           if (point.start >= window.endInclusive) continue
-          val i = starts.bucketOf(point.start, period)
+          val i = starts.indexOfLast { it <= point.start }
           if (i < 0) continue
           (grouped[i] ?: mutableListOf<StatisticPoint>().also { grouped[i] = it }) += point
         }
@@ -327,12 +327,6 @@ private fun StatisticsPeriod.steps(): List<Int> =
     StatisticsPeriod.Week -> listOf(1, 2, 4, 13, 26)
     StatisticsPeriod.Month -> listOf(1, 3, 6)
   }
-
-/** The bucket [at] falls in, or -1. Days and longer allow for a home in another zone than ours. */
-private fun List<Instant>.bucketOf(at: Instant, period: StatisticsPeriod): Int {
-  val slack = if (period >= StatisticsPeriod.Day) 12.hours else Duration.ZERO
-  return indexOfLast { it <= at + slack }
-}
 
 private fun List<StatisticPoint>.merged(): StatisticPoint {
   if (size == 1) return first()
