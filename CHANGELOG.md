@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.5.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.4.0...v1.5.0) (2026-12-22)
+
+
+### Features
+
+* surface live UI Builder design publish refusals to users and agents ([#2035](https://github.com/yschimke/homeassistant-remotecompose/issues/2035)) ([7b376a6](https://github.com/yschimke/homeassistant-remotecompose/commit/7b376a660df431974cc90177eb99add7e38010ab))
+
+
+### Bug Fixes
+
+* declare the Wasm dashboard runtime dependency on js-joda directly ([#2037](https://github.com/yschimke/homeassistant-remotecompose/issues/2037)) ([49d870d](https://github.com/yschimke/homeassistant-remotecompose/commit/49d870d86ebedddc9e171e4824614b9ef0599cef))
+* **widget:** flatten static graphics layers for launcher widgets ([#2038](https://github.com/yschimke/homeassistant-remotecompose/issues/2038)) ([beb32c7](https://github.com/yschimke/homeassistant-remotecompose/commit/beb32c79a0e11b18415b424516ab1a46d9a796e4))
+
 ## [1.4.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.3.0...v1.4.0) (2026-12-21)
 
 
