@@ -10,12 +10,13 @@ import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.LocalWidgetCaptureSizeDp
 import ee.schimke.ha.rc.components.HISTORY_PLOT_HEIGHT_DP
 import ee.schimke.ha.rc.components.HaHistoryGraphData
+import ee.schimke.ha.rc.components.HaStatisticsChartData
 import ee.schimke.ha.rc.components.HaType
 import ee.schimke.ha.rc.components.RemoteHaHistoryGraph
 import ee.schimke.ha.rc.components.RemoteHaHistoryGraphIdentity
 import ee.schimke.ha.rc.components.RemoteHaMarkdown
 import ee.schimke.ha.rc.components.RemoteHaMarkdownIdentity
-import ee.schimke.ha.rc.components.RemoteHaStatisticsGraph
+import ee.schimke.ha.rc.components.RemoteHaStatisticsChart
 import ee.schimke.ha.rc.components.SPARKLINE_HEIGHT_DP
 import ee.schimke.ha.rc.design.CardDesignComponent
 import ee.schimke.ha.rc.design.LocalCardInput
@@ -121,28 +122,40 @@ object GraphDesignParts {
   @Composable
   fun StatisticsFull(modifier: RemoteModifier) {
     val (card, snapshot) = input("statistics-graph", "entity" to "sensor.energy")
-    val data = statistics.statisticsGraphData(card, snapshot)
-    // A narrow launcher cell gets the trend identity, as history-graph's design does.
     val cell = LocalWidgetCaptureSizeDp.current
-    if (cell != null && cell.widthDp < BULK_IDENTITY_THRESHOLD_DP) {
-      LauncherIdentity(
-        HaHistoryGraphData(title = data.title, rangeLabel = data.rangeLabel, rows = data.rows),
-        modifier,
-      )
+    if (cell == null) {
+      RemoteHaStatisticsChart(statistics.chart(card, snapshot), modifier)
       return
     }
-    // A stacked chart is one plot with a legend line per series under it.
-    val plot =
-      if (data.stacked)
-        launcherPlot(1, data.title != null, extraDp = data.rows.size * STACKED_LEGEND_LINE_DP)
-      else launcherPlot(data.rows.size, data.title != null)
-    if (plot == null) RemoteHaStatisticsGraph(data, modifier = modifier)
-    else
-      RemoteHaStatisticsGraph(
-        if (data.stacked) data else data.copy(rows = data.rows.take(plot.rows)),
-        modifier = modifier,
-        plotHeightDp = plot.heightDp,
-      )
+    // A narrow launcher cell gets the trend identity, as history-graph's design does; so does a
+    // one-row cell, which has no height for a scale and dates.
+    if (cell.widthDp < BULK_IDENTITY_THRESHOLD_DP || cell.heightDp < CHART_MIN_HEIGHT_DP) {
+      LauncherIdentity(statistics.trend(card, snapshot), modifier)
+      return
+    }
+    val (data, plotHeightDp) = fitChart(statistics.chart(card, snapshot), cell.heightDp)
+    RemoteHaStatisticsChart(data, modifier, plotHeightDp)
+  }
+
+  /**
+   * [data] with what fits a launcher cell [heightDp] tall, and its plots' height: the first plots,
+   * then the legend while the plots keep a readable height; what is left over makes them taller.
+   */
+  private fun fitChart(
+    data: HaStatisticsChartData,
+    heightDp: Int,
+  ): Pair<HaStatisticsChartData, Int> {
+    val title = if (data.title != null) TITLE_LINE_DP + GRAPH_GAP_DP else 0
+    val room = heightDp - GRAPH_PADDING_DP - title - RANGE_LINE_DP - TIME_LINE_DP
+    val plots =
+      (room / (MIN_CHART_PLOT_DP + GRAPH_GAP_DP)).coerceIn(1, data.axes.size.coerceAtLeast(1))
+    val shown =
+      data.copy(axes = data.axes.take(plots), series = data.series.filter { it.axis < plots })
+    val legend = shown.series.size * LEGEND_LINE_DP
+    val showLegend = shown.showLegend && room - legend >= plots * (MIN_CHART_PLOT_DP + GRAPH_GAP_DP)
+    val plotRoom = room - if (showLegend) legend else 0
+    val height = (plotRoom / plots - GRAPH_GAP_DP).coerceIn(SPARKLINE_HEIGHT_DP, MAX_PLOT_HEIGHT_DP)
+    return shown.copy(showLegend = showLegend) to height
   }
 
   /** `ha-cards/markdown-card-full`: the title over every block. */
@@ -185,20 +198,16 @@ object GraphDesignParts {
 
   /**
    * A launcher widget's share of its height for each of [rowCount] plots, after the card's padding,
-   * title ([hasTitle]), range line and [extraDp] more (a stacked chart's legend): as many rows as
-   * fit at the compact height, each then given an equal share of the rest, so a taller widget draws
-   * taller lines rather than more blank card (docs/architecture/adaptive-card-layouts.md, "Earn the
-   * canvas"). Null off a launcher capture.
+   * title ([hasTitle]) and range line: as many rows as fit at the compact height, each then given
+   * an equal share of the rest, so a taller widget draws taller lines rather than more blank card
+   * (docs/architecture/adaptive-card-layouts.md, "Earn the canvas"). Null off a launcher capture.
    */
   @Composable
-  private fun launcherPlot(rowCount: Int, hasTitle: Boolean, extraDp: Int = 0): LauncherPlot? {
+  private fun launcherPlot(rowCount: Int, hasTitle: Boolean): LauncherPlot? {
     val cell = LocalWidgetCaptureSizeDp.current ?: return null
     if (rowCount == 0) return null
     val chrome =
-      GRAPH_PADDING_DP +
-        RANGE_LINE_DP +
-        extraDp +
-        (if (hasTitle) TITLE_LINE_DP + GRAPH_GAP_DP else 0)
+      GRAPH_PADDING_DP + RANGE_LINE_DP + (if (hasTitle) TITLE_LINE_DP + GRAPH_GAP_DP else 0)
     val perRow = GRAPH_GAP_DP + ROW_LABEL_DP + GRAPH_GAP_DP
     val room = cell.heightDp - chrome
     val rows = (room / (perRow + SPARKLINE_HEIGHT_DP)).coerceIn(1, rowCount)
@@ -214,7 +223,13 @@ object GraphDesignParts {
   private const val RANGE_LINE_DP = 16
   private const val ROW_LABEL_DP = 18
   private const val GRAPH_GAP_DP = 6
-  private const val STACKED_LEGEND_LINE_DP = 22
+
+  // A statistics chart's own: its line of dates, a legend line, the least a plot with a scale is
+  // readable at, and the least cell all of it fits.
+  private const val TIME_LINE_DP = 20
+  private const val LEGEND_LINE_DP = 24
+  private const val MIN_CHART_PLOT_DP = 56
+  private const val CHART_MIN_HEIGHT_DP = 130
   private const val MAX_PLOT_HEIGHT_DP = 220
 
   /** From two launcher columns and two rows a markdown note shows whole. */

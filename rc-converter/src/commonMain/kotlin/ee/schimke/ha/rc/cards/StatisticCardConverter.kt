@@ -3,37 +3,44 @@
 package ee.schimke.ha.rc.cards
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.ha.design.CardDesignSlots
 import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
+import ee.schimke.ha.model.CardStatistics
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.StatisticInfo
+import ee.schimke.ha.model.StatisticPoint
+import ee.schimke.ha.model.StatisticsPeriod
+import ee.schimke.ha.model.label
+import ee.schimke.ha.model.statisticsFor
+import ee.schimke.ha.model.statisticsRequest
 import ee.schimke.ha.rc.CardSizeMode
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.HaStateColor
-import ee.schimke.ha.rc.cardDataSignature
-import ee.schimke.ha.rc.cardEntityIds
+import ee.schimke.ha.rc.components.CARD_BINDING_PREFIX
 import ee.schimke.ha.rc.components.HaStatisticCardData
+import ee.schimke.ha.rc.components.HaStatisticTrend
 import ee.schimke.ha.rc.components.HaTileData
 import ee.schimke.ha.rc.components.HaToggleAccent
 import ee.schimke.ha.rc.components.LiveValues
 import ee.schimke.ha.rc.components.RemoteHaIconChip
 import ee.schimke.ha.rc.components.RemoteHaStatisticCard
+import ee.schimke.ha.rc.components.statisticTrendBindings
 import ee.schimke.ha.rc.design.DesignedCardConverter
 import ee.schimke.ha.rc.icons.HaIconMap
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
+import kotlin.time.Instant
 
 /**
- * `statistic` card — single statistic value (mean / min / max / sum) for one entity. Reads
- * `HaSnapshot.statistics[entityId]` and aggregates the configured `stat_type` over the snapshot's
- * window. Falls back to the entity's current state when there's no statistic data — keeps the card
- * useful even before recorder backfill.
+ * `statistic` card — one statistic of one entity over the card's `period`: what a meter counted
+ * (`change`), or a measurement's mean, lowest or highest, with its course over the period beside
+ * it. The value is the recorder's own aggregate (`CardStatistics.total`), else one made of the
+ * points at hand, else the entity's current state, so the card is useful before the recorder has
+ * answered.
  *
  * In [CardSizeMode.Fixed] the converter runs the shared icon-+-state ladder
  * (adaptive-card-layouts.md §"Icon + state row/tile"): a narrow cell drops to the
@@ -45,50 +52,80 @@ import kotlinx.serialization.json.put
 class StatisticCardConverter : DesignedCardConverter() {
   override val cardType: String = CardTypes.STATISTIC
 
-  // Baked, non-bindable content (see CardConverter.dataSignature):
-  // re-encode when any referenced entity's snapshot data moves.
+  // Baked, non-bindable content (see CardConverter.dataSignature): the trend's length is the
+  // document's structure, so a new answer re-encodes it.
   override fun dataSignature(card: CardConfig, snapshot: HaSnapshot): String =
-    cardDataSignature(cardEntityIds(card), snapshot)
+    statisticsSignature(card, snapshot)
 
   override fun naturalHeightDp(card: CardConfig, snapshot: HaSnapshot): Int = 110
 
   /**
    * A statistic card renders from a card design: the aggregate is `<slot>.statistic`, the unit
-   * `<slot>.unit` and the period line `card.period`. Structure: the entity's [EntityDesign]
-   * properties (accent) and which of the unit and period lines exist.
+   * `<slot>.unit`, the period line `card.period` and the trend's points `card.trend<i>`. Structure:
+   * the entity's [EntityDesign] properties (accent), whether there is a unit, and the trend's kind
+   * and length.
    */
-  override fun designProperties(card: CardConfig, snapshot: HaSnapshot): DesignProperties? =
-    EntityDesign.single(card, snapshot, TEMPLATE_CONFIG_KEYS) {
-      enum(HAS_UNIT, if (unitOf(card, snapshot) != null) 1 else 0)
-      enum(HAS_PERIOD, if (periodLabel(card) != null) 1 else 0)
+  override fun designProperties(card: CardConfig, snapshot: HaSnapshot): DesignProperties? {
+    val statistic = statisticOf(card, snapshot)
+    return EntityDesign.single(card, snapshot, TEMPLATE_CONFIG_KEYS) {
+      enum(HAS_UNIT, if (statistic.unit != null) 1 else 0)
+      statistic.trend?.let {
+        enum(TREND, it.points.size)
+        if (it.bars) enum(METER, 1)
+      }
     }
+  }
 
   override fun designTemplate(properties: DesignProperties): DesignTemplateInput? {
-    val input =
-      EntityDesign.singleTemplate(cardType, properties) {
-        if (properties[HAS_PERIOD] == "1") put("period", "period")
-      } ?: return null
-    if (properties[HAS_UNIT] != "1") return input
-    val entity = input.snapshot.states.values.single()
-    val withUnit =
-      entity.copy(
-        attributes =
-          JsonObject(entity.attributes + ("unit_of_measurement" to JsonPrimitive("unit"))),
+    val input = EntityDesign.singleTemplate(cardType, properties) ?: return null
+    val id = input.snapshot.states.keys.single()
+    val points =
+      List(properties[TREND]?.toIntOrNull() ?: 0) { k ->
+        val v = k + 1.0
+        StatisticPoint(
+          Instant.fromEpochMilliseconds(k * 3_600_000L),
+          mean = v,
+          min = v,
+          max = v,
+          change = v,
+        )
+      }
+    val answer =
+      CardStatistics(
+        period = StatisticsPeriod.Hour,
+        starts = points.map { it.start },
+        buckets = mapOf(id to points),
+        info =
+          mapOf(
+            id to
+              StatisticInfo(
+                unit = if (properties[HAS_UNIT] == "1") "unit" else null,
+                counts = properties[METER] == "1",
+              ),
+          ),
       )
-    return input.copy(snapshot = HaSnapshot(states = mapOf(entity.entityId to withUnit)))
+    val request = statisticsRequest(input.card.raw) ?: return null
+    return input.copy(
+      snapshot = input.snapshot.copy(cardStatistics = mapOf(request.key to answer)),
+    )
   }
 
   override fun designBindings(card: CardConfig, snapshot: HaSnapshot): CardSnapshotBindings {
     val id =
-      card.raw["entity"]?.jsonPrimitive?.content
+      card.raw.string("entity")
         ?: return CardSnapshotBindings(emptyMap(), emptyMap(), emptyMap(), emptyMap())
     val slot = CardDesignSlots.slotId(CardDesignSlots.domainOf(id), 0)
+    val statistic = statisticOf(card, snapshot)
     val strings = buildMap {
-      put("$slot.statistic", valueLabel(card, snapshot))
-      unitOf(card, snapshot)?.let { put("$slot.unit", it) }
-      periodLabel(card)?.let { put("card.period", it) }
+      put("$slot.statistic", statistic.value)
+      statistic.unit?.let { put("$slot.unit", it) }
+      put("$CARD_BINDING_PREFIX.period", statistic.period)
     }
-    return CardSnapshotBindings(strings, emptyMap(), emptyMap(), emptyMap())
+    val floats =
+      statistic.trend?.let(::statisticTrendBindings).orEmpty().mapKeys {
+        "$CARD_BINDING_PREFIX.${it.key}"
+      }
+    return CardSnapshotBindings(strings, emptyMap(), emptyMap(), floats)
   }
 
   /**
@@ -104,20 +141,18 @@ class StatisticCardConverter : DesignedCardConverter() {
     compact: Boolean = false,
     tight: Boolean = false,
   ) {
-    val entityId = card.raw["entity"]?.jsonPrimitive?.content
-    val entity = entityId?.let { snapshot.states[it] }
-    val unit = unitOf(card, snapshot)
-    val period = periodLabel(card)
-
+    val entityId = card.raw.string("entity")
+    val statistic = statisticOf(card, snapshot)
     RemoteHaStatisticCard(
       HaStatisticCardData(
         entityId = entityId,
-        name = nameFor(card, snapshot),
+        name = statistic.name,
         // Its own binding: the aggregate isn't the entity's state.
-        valueLabel = LiveValues.named(entityId, "statistic", valueLabel(card, snapshot)),
-        unit = unit,
-        periodLabel = period,
-        accent = HaStateColor.activeFor(entity),
+        valueLabel = LiveValues.named(entityId, "statistic", statistic.value),
+        unit = statistic.unit,
+        periodLabel = statistic.period,
+        accent = statistic.color,
+        trend = statistic.trend,
       ),
       modifier = modifier,
       compact = compact,
@@ -131,75 +166,79 @@ class StatisticCardConverter : DesignedCardConverter() {
    */
   @Composable
   internal fun iconChipData(card: CardConfig, snapshot: HaSnapshot): HaTileData {
-    val entityId = card.raw["entity"]?.jsonPrimitive?.content
+    val entityId = card.raw.string("entity")
     val entity = entityId?.let { snapshot.states[it] }
-    val accent = HaStateColor.activeFor(entity).rc
+    val statistic = statisticOf(card, snapshot)
+    val accent = statistic.color.rc
     return HaTileData(
       entityId = entityId,
-      name = nameFor(card, snapshot),
+      name = statistic.name,
       // The aggregate's own binding, as in the full tier: it isn't the entity's state.
-      state = LiveValues.named(entityId, "statistic", valueLabel(card, snapshot)),
-      icon = HaIconMap.resolve(card.raw["icon"]?.jsonPrimitive?.content, entity),
+      state = LiveValues.named(entityId, "statistic", statistic.value),
+      icon = HaIconMap.resolve(card.raw.string("icon"), entity),
       accent = HaToggleAccent(activeAccent = accent, inactiveAccent = accent, toggleable = false),
     )
   }
-
-  private fun nameFor(card: CardConfig, snapshot: HaSnapshot): String {
-    val entityId = card.raw["entity"]?.jsonPrimitive?.content
-    val entity = entityId?.let { snapshot.states[it] }
-    return card.raw["name"]?.jsonPrimitive?.content
-      ?: entity?.attributes?.get("friendly_name")?.jsonPrimitive?.content
-      ?: entityId
-      ?: "Statistic"
-  }
-
-  /**
-   * Aggregate the configured `stat_type` over the snapshot window, falling back to the entity's
-   * current state.
-   */
-  private fun valueLabel(card: CardConfig, snapshot: HaSnapshot): String {
-    val entityId = card.raw["entity"]?.jsonPrimitive?.content
-    val entity = entityId?.let { snapshot.states[it] }
-    val statType = card.raw["stat_type"]?.jsonPrimitive?.content ?: "mean"
-    val statistics = entityId?.let { snapshot.statistics[it].orEmpty() } ?: emptyList()
-    val numericValue =
-      if (statistics.isNotEmpty()) {
-        val values = statistics.mapNotNull {
-          when (statType) {
-            "min" -> it.min
-            "max" -> it.max
-            "sum" -> it.sum
-            "state" -> it.state
-            else -> it.mean
-          }
-        }
-        when (statType) {
-          "min" -> values.minOrNull()
-          "max" -> values.maxOrNull()
-          "sum" -> values.sum().takeIf { values.isNotEmpty() }
-          else -> values.average().takeIf { values.isNotEmpty() }
-        }
-      } else null
-    return numericValue?.let { formatValue(it) }
-      ?: entity?.state?.takeUnless { it == "unknown" || it == "unavailable" }
-      ?: "—"
-  }
 }
 
-private fun formatValue(d: Double): String = decimalText(d, 2)
+/** What a `statistic` card says. */
+private class Statistic(
+  val name: String,
+  val value: String,
+  val unit: String?,
+  val period: String,
+  val color: Color,
+  val trend: HaStatisticTrend?,
+)
 
-private val TEMPLATE_CONFIG_KEYS = setOf("type", "entity", "name", "stat_type", "period")
+private fun statisticOf(card: CardConfig, snapshot: HaSnapshot): Statistic {
+  val raw = card.raw
+  val id = raw.string("entity")
+  val request = statisticsRequest(raw)
+  val answer = request?.let(snapshot::statisticsFor)
+  val entity = id?.let { snapshot.states[it] }
+  val points = id?.let { answer?.buckets?.get(it) }.orEmpty()
+  val counts = id != null && answer.counts(id)
+  // `stat_type` is required in Home Assistant; without one a card shows what its statistic is for.
+  val type = raw.string("stat_type") ?: if (counts) "change" else "mean"
+  val total = answer?.total?.let { statisticValues(listOf(it), type).single() }
+  val number = total ?: aggregate(statisticValues(points, type).filterNotNull(), type)
+  // The course is the meter's counts or the measurement's mean, whichever total the card names.
+  val course = statisticValues(points, if (counts) "change" else "mean").filterNotNull()
+  return Statistic(
+    name = raw.string("name") ?: id?.let { answer.nameOf(it, snapshot) } ?: "Statistic",
+    value =
+      number?.let { statisticNumber(it, id?.let(snapshot::precisionOf), course + it) }
+        ?: entity?.state?.takeUnless { it == "unknown" || it == "unavailable" }
+        ?: "—",
+    unit = raw.string("unit") ?: id?.let { answer.unitOf(it, snapshot) },
+    period = listOfNotNull(request?.span?.label(), TYPE_LABELS[type]).joinToString(" · "),
+    color = if (entity == null) EXTERNAL_STATISTIC_COLOR else HaStateColor.activeFor(entity),
+    trend =
+      course
+        .takeIf { it.size >= MIN_TREND_POINTS }
+        ?.let { HaStatisticTrend(it.map(Double::toFloat), bars = counts) },
+  )
+}
+
+private fun aggregate(values: List<Double>, type: String): Double? =
+  when (type) {
+    "min" -> values.minOrNull()
+    "max" -> values.maxOrNull()
+    "change" -> values.takeIf { it.isNotEmpty() }?.sum()
+    "sum",
+    "state" -> values.lastOrNull()
+    else -> values.takeIf { it.isNotEmpty() }?.average()
+  }
+
+/** What the value is; a meter's change needs no word, being simply how much. */
+private val TYPE_LABELS = mapOf("mean" to "average", "min" to "lowest", "max" to "highest")
+
+/** Fewer points than this say nothing about a course. */
+private const val MIN_TREND_POINTS = 3
+
+private val TEMPLATE_CONFIG_KEYS =
+  setOf("type", "entity", "name", "unit", "stat_type", "period", "energy_date_selection")
 private const val HAS_UNIT = "has_unit"
-private const val HAS_PERIOD = "has_period"
-
-private fun unitOf(card: CardConfig, snapshot: HaSnapshot): String? {
-  val entityId = card.raw["entity"]?.jsonPrimitive?.content ?: return null
-  return snapshot.states[entityId]?.attributes?.get("unit_of_measurement")?.jsonPrimitive?.content
-}
-
-private fun periodLabel(card: CardConfig): String? {
-  val statType = card.raw["stat_type"]?.jsonPrimitive?.content ?: "mean"
-  return card.raw["period"]?.jsonPrimitive?.content?.let { p ->
-    "${p.replaceFirstChar { it.uppercaseChar() }} • ${statType.replaceFirstChar { it.uppercaseChar() }}"
-  }
-}
+private const val TREND = "trend"
+private const val METER = "meter"

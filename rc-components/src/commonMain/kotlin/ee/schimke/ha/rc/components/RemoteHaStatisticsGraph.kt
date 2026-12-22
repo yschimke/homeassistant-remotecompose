@@ -3,27 +3,29 @@
 package ee.schimke.ha.rc.components
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
 import ee.schimke.composeai.rccreation.compose.layout.RemoteAlignment
 import ee.schimke.composeai.rccreation.compose.layout.RemoteArrangement
 import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
 import ee.schimke.composeai.rccreation.compose.layout.RemoteCanvas
 import ee.schimke.composeai.rccreation.compose.layout.RemoteColumn
 import ee.schimke.composeai.rccreation.compose.layout.RemoteComposable
+import ee.schimke.composeai.rccreation.compose.layout.RemoteDrawScope
 import ee.schimke.composeai.rccreation.compose.layout.RemoteOffset
 import ee.schimke.composeai.rccreation.compose.layout.RemoteRow
-import ee.schimke.composeai.rccreation.compose.layout.RemoteSize
 import ee.schimke.composeai.rccreation.compose.layout.RemoteText
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.modifier.background
 import ee.schimke.composeai.rccreation.compose.modifier.clip
+import ee.schimke.composeai.rccreation.compose.modifier.fillMaxSize
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
 import ee.schimke.composeai.rccreation.compose.modifier.height
 import ee.schimke.composeai.rccreation.compose.modifier.padding
+import ee.schimke.composeai.rccreation.compose.modifier.size
 import ee.schimke.composeai.rccreation.compose.shapes.RemoteRoundedCornerShape
+import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
-import ee.schimke.composeai.rccreation.compose.state.RemotePaint
-import ee.schimke.composeai.rccreation.compose.state.RemotePaintingStyle
+import ee.schimke.composeai.rccreation.compose.state.RemoteString
+import ee.schimke.composeai.rccreation.compose.state.min
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
@@ -32,33 +34,80 @@ import ee.schimke.composeai.rccreation.compose.text.RemoteFontWeight
 import ee.schimke.composeai.rccreation.compose.text.RemoteTextOverflow
 
 /**
- * `statistics-graph` card. Three visual modes:
- *
- * - line (default) — one sparkline per row, identical to history-graph.
- * - bar — one bar per bucket per row, drawn as filled rects.
- * - stacked bar (only when [HaStatisticsGraphData.stacked]) — a single combined canvas where each
- *   bucket is the sum of all rows, with each row contributing a coloured segment. Rows whose
- *   lengths differ are aligned to the longest series; missing samples count as zero.
- *
- * Stacking only makes sense for non-negative sums (e.g. power per room); negative values render
- * below the baseline at their own offset which matches HA's behaviour.
+ * The plain `statistics-graph` model ([HaStatisticsGraphData]: rows of points, no time or value
+ * axis) in the card's design: [RemoteHaStatisticsChart] on a scale made from the points.
  */
 @Composable
 @RemoteComposable
 fun RemoteHaStatisticsGraph(
   data: HaStatisticsGraphData,
   modifier: RemoteModifier = RemoteModifier,
-  plotHeightDp: Int = SPARKLINE_HEIGHT_DP,
 ) {
-  if (data.chartType != "bar") {
-    RemoteHaHistoryGraph(
-      HaHistoryGraphData(title = data.title, rangeLabel = data.rangeLabel, rows = data.rows),
-      modifier = modifier,
-      plotHeightDp = plotHeightDp,
-    )
-    return
-  }
+  val bars = data.chartType == "bar"
+  val stacked = bars && data.stacked
+  val buckets = data.rows.maxOfOrNull { it.points.size } ?: 0
+  val plain =
+    data.rows.map { row ->
+      HaStatisticsSeries(
+        name = row.name,
+        summary = row.summary.constantValueOrNull.orEmpty(),
+        color = row.accent,
+        values = List(buckets) { row.points.getOrNull(it) },
+      )
+    }
+  val series = if (stacked) stackedSeries(plain) else plain
+  val values = series.flatMap { it.values + it.low.orEmpty() + it.high.orEmpty() }.filterNotNull()
+  RemoteHaStatisticsChart(
+    HaStatisticsChartData(
+      title = data.title,
+      rangeLabel = data.rangeLabel,
+      series = series,
+      axes = listOf(statisticsAxis(values, fromZero = bars)),
+      bars = bars,
+      stacked = stacked,
+    ),
+    modifier,
+  )
+}
 
+/**
+ * HA `statistics-graph` card: every series of one unit on one plot, with a value scale, the dates
+ * it covers and a legend line per series saying what it came to.
+ *
+ * ```
+ *   ┌─────────────────────────────────────────────┐
+ *   │  Solar and grid                             │
+ *   │  Last 30 days · by day                      │
+ *   │  ─────────────────────────────────────  40  │
+ *   │  ───────────────▂─────────────▂▂──────  30  │
+ *   │  ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂█▂▂▂▂▂▂▂▂▂▂▂▂▂██▂▂▂▂▂▂  20  │
+ *   │  ██████████████████████████████████████ 10  │
+ *   │  ██████████████████████████████████████  0  │
+ *   │  22 Nov            7 Dec           22 Dec   │
+ *   │  ■ Grid                          856 kWh    │
+ *   │  ■ Solar                          51 kWh    │
+ *   └─────────────────────────────────────────────┘
+ * ```
+ *
+ * A measurement is its mean as a line, over a capsule from each bucket's lowest to highest value; a
+ * meter is what it counted in each bucket. A bucket nothing was recorded in is left out, never
+ * drawn as a value. Series in another unit get a plot of their own ([HaStatisticsChartData.axes])
+ * under the first, on the same dates.
+ *
+ * A single plain series is drawn by the card style's own chart ([chartRenderer]); several series, a
+ * range or a gap share the plain plot, in the style's colours.
+ *
+ * How many series, buckets and plots there are is structure; every value, label and scale is a
+ * `card.*` binding ([statisticsChartBindings]), so the next hour's statistics play in the same
+ * document.
+ */
+@Composable
+@RemoteComposable
+fun RemoteHaStatisticsChart(
+  data: HaStatisticsChartData,
+  modifier: RemoteModifier = RemoteModifier,
+  plotHeightDp: Int = statisticsPlotHeightDp(data.axes.size),
+) {
   val theme = haTheme()
   RemoteBox(
     modifier =
@@ -84,202 +133,314 @@ fun RemoteHaStatisticsGraph(
         color = theme.secondaryText,
         fontSize = HaType.Caption,
         style = haTextStyle(),
+        maxLines = 1,
+        overflow = RemoteTextOverflow.Ellipsis,
       )
-      if (data.rows.isEmpty()) {
-        if (haLayouts().notes == HaNoteStyle.Tape)
-          ConsoleTapeLabel("No entities".rs, compact = true)
-        else
-          RemoteText(
-            text = "No entities".rs,
-            color = theme.secondaryText,
-            fontSize = HaType.Body,
-            style = haTextStyle(),
-          )
-      } else if (data.stacked) {
-        StackedBars(data.rows, theme, plotHeightDp.coerceAtLeast(STACKED_BARS_HEIGHT_DP))
-        data.rows.forEach { row -> Legend(row, theme) }
-      } else {
-        data.rows.forEach { row -> BarRow(row, theme, plotHeightDp) }
+      if (data.series.isEmpty()) {
+        StatisticsNote("No entities")
+        return@RemoteColumn
+      }
+      val colors = seriesColors(data.series)
+      // One series is read as a headline over its plot; several need their colours explained.
+      val single = data.series.size == 1
+      if (single && data.showLegend) Legend(0, data.series[0], null)
+      if (data.hasValues) Plots(data, colors, plotHeightDp) else StatisticsNote("No statistics yet")
+      if (!single && data.showLegend) {
+        data.series.forEachIndexed { k, series -> Legend(k, series, colors[k]) }
+      }
+    }
+  }
+}
+
+/** Each plot's height: room for its scale, a little less when several units share the card. */
+fun statisticsPlotHeightDp(plots: Int): Int = if (plots > 1) 88 else 120
+
+/** Below this a plot labels every other grid line, so the labels don't touch. */
+private const val FULL_SCALE_MIN_HEIGHT_DP = 80
+
+/** Half a scale label's height: the outer grid lines sit this far in, level with their labels. */
+private const val SCALE_INSET_DP = 7
+
+/** What a style's own chart leaves above and below itself, taken off [SCALE_INSET_DP]. */
+private const val STYLED_INSET_DP = 6
+
+@Composable
+private fun StatisticsNote(text: String) {
+  if (haLayouts().notes == HaNoteStyle.Tape) ConsoleTapeLabel(text.rs, compact = true)
+  else
+    RemoteText(
+      text = text.rs,
+      color = haTheme().secondaryText,
+      fontSize = HaType.Body,
+      style = haTextStyle(),
+    )
+}
+
+/**
+ * Each series' colour as the card style prints it. A monochrome style has one ink, so there the
+ * series are told apart by its strength.
+ */
+@Composable
+private fun seriesColors(series: List<HaStatisticsSeries>): List<RemoteColor> {
+  val ink = currentHaUberTheme().ink ?: return series.map { it.color.rc }
+  return series.indices.map { k ->
+    ink.copy(alpha = 1f - 0.6f * k / (series.size - 1).coerceAtLeast(1)).rc
+  }
+}
+
+/** Every unit's plot over one time axis, with their scales in a column to the right. */
+@Composable
+private fun Plots(data: HaStatisticsChartData, colors: List<RemoteColor>, heightDp: Int) {
+  val theme = haTheme()
+  RemoteRow(modifier = RemoteModifier.fillMaxWidth()) {
+    RemoteColumn(
+      modifier = RemoteModifier.weight(1f.rf),
+      verticalArrangement = RemoteArrangement.spacedBy(6.rdp),
+    ) {
+      data.axes.indices.forEach { axis -> StatisticsPlot(data, axis, colors, heightDp) }
+      if (data.timeLabels.isNotEmpty()) {
+        RemoteRow(
+          modifier = RemoteModifier.fillMaxWidth(),
+          horizontalArrangement = RemoteArrangement.SpaceBetween,
+        ) {
+          data.timeLabels.forEachIndexed { i, label ->
+            ScaleLabel(cardText("time$i", label), theme)
+          }
+        }
+      }
+    }
+    RemoteColumn(
+      modifier = RemoteModifier.padding(start = 6.rdp),
+      verticalArrangement = RemoteArrangement.spacedBy(6.rdp),
+      horizontalAlignment = RemoteAlignment.End,
+    ) {
+      // Every line is labelled in a tall plot; the lowest, middle and highest in a short one.
+      val every = if (heightDp < FULL_SCALE_MIN_HEIGHT_DP) 2 else 1
+      data.axes.forEachIndexed { a, axis ->
+        RemoteColumn(
+          modifier = RemoteModifier.height(heightDp.rdp),
+          verticalArrangement = RemoteArrangement.SpaceBetween,
+          horizontalAlignment = RemoteAlignment.End,
+        ) {
+          for (i in STATISTICS_AXIS_STEPS downTo 0 step every) {
+            ScaleLabel(cardText("axis$a.l$i", axis.labels.getOrElse(i) { "" }), theme)
+          }
+        }
       }
     }
   }
 }
 
 @Composable
-private fun BarRow(row: HaHistoryGraphRow, theme: RemoteHaTheme, plotHeightDp: Int) {
+private fun ScaleLabel(text: RemoteString, theme: RemoteHaTheme) {
+  RemoteText(
+    text = text,
+    color = theme.secondaryText,
+    fontSize = HaType.Micro,
+    style = haTextStyle(),
+    maxLines = 1,
+  )
+}
+
+/** One series' values as the document reads them. */
+private class BoundSeries(
+  val color: RemoteColor,
+  val values: List<RemoteFloat?>,
+  val low: List<RemoteFloat?>?,
+  val high: List<RemoteFloat?>?,
+)
+
+/** One unit's plot: its grid and every series on [axisIndex]. */
+@Composable
+private fun StatisticsPlot(
+  data: HaStatisticsChartData,
+  axisIndex: Int,
+  colors: List<RemoteColor>,
+  heightDp: Int,
+) {
+  val grid = haTheme().divider
+  val axis = data.axes[axisIndex]
+  val min = cardFloat("axis$axisIndex.min", axis.min)
+  val span = cardFloat("axis$axisIndex.span", axis.span)
+  val drawn =
+    data.series
+      .withIndex()
+      .filter { it.value.axis == axisIndex }
+      .map { (k, series) ->
+        BoundSeries(
+          color = colors[k],
+          values = bound("s$k.v", series.values),
+          low = series.low?.let { bound("s$k.lo", it) },
+          high = series.high?.let { bound("s$k.hi", it) },
+        )
+      }
+  if (drawn.isEmpty()) return
+  val look = meterLook(drawn.first().color, grid)
+  val charts = chartRenderer()
+  val grammar = haGrammar()
+  val styled = data.drawnByStyle(axisIndex)
+  RemoteBox(modifier = RemoteModifier.fillMaxWidth().height(heightDp.rdp)) {
+    RemoteCanvas(modifier = RemoteModifier.fillMaxSize()) {
+      val area = PlotArea(this, min, span)
+      for (i in 0..STATISTICS_AXIS_STEPS) {
+        val y = area.top + area.height * (i / STATISTICS_AXIS_STEPS.toFloat()).rf
+        drawLine(
+          strokePaint(1f, grid, round = false),
+          RemoteOffset(0f.rf, y),
+          RemoteOffset(width, y),
+        )
+      }
+      if (!styled) {
+        when {
+          data.stacked -> drawn.forEach { stackSegments(area, it) }
+          data.bars -> groupedBars(area, drawn)
+          else -> {
+            drawn.forEach { ranges(area, it) }
+            drawn.forEach { trend(area, it) }
+          }
+        }
+      }
+    }
+    if (styled) {
+      RemoteBox(modifier = RemoteModifier.fillMaxWidth().padding(top = STYLED_INSET_DP.rdp)) {
+        RemoteCanvas(
+          modifier = RemoteModifier.fillMaxWidth().height((heightDp - 2 * STYLED_INSET_DP).rdp),
+        ) {
+          val values = drawn.single().values.filterNotNull()
+          with(charts) {
+            if (data.bars) bars(look, grammar, values, min, span)
+            else sparkline(look, grammar, values, min, span)
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun bound(field: String, values: List<Float?>): List<RemoteFloat?> =
+  values.mapIndexed { i, v ->
+    v?.let { cardFloat("$field$i", it) }
+  }
+
+/** A plot's geometry: values from [min] to min + [span] between its outer grid lines. */
+private class PlotArea(
+  scope: RemoteDrawScope,
+  private val min: RemoteFloat,
+  private val span: RemoteFloat,
+) {
+  private val width = scope.width
+  val top: RemoteFloat = SCALE_INSET_DP.rdp.toPx()
+  val height: RemoteFloat = scope.height - top * 2f.rf
+
+  fun y(value: RemoteFloat): RemoteFloat = top + height * (1f.rf - (value - min) / span)
+
+  fun slot(buckets: Int): RemoteFloat = width / buckets.coerceAtLeast(1).toFloat().rf
+
+  fun center(i: Int, buckets: Int): RemoteFloat = width * ((i + 0.5f) / buckets.coerceAtLeast(1)).rf
+}
+
+/** Each bucket's lowest to highest value, as a soft capsule behind its mean. */
+private fun RemoteDrawScope.ranges(area: PlotArea, series: BoundSeries) {
+  val low = series.low ?: return
+  val high = series.high ?: return
+  val slot = area.slot(low.size)
+  val w = min(slot * 0.7f.rf, 10.rdp.toPx())
+  val color = series.color.copy(alpha = RANGE_ALPHA.rf)
+  for (i in low.indices) {
+    val from = low[i] ?: continue
+    val to = high.getOrNull(i) ?: continue
+    val y = area.y(to)
+    // At least as tall as it is wide, so an unchanging hour is a dot and not nothing.
+    val h = remoteMax(area.y(from) - y, w)
+    fillRound(color, area.center(i, low.size) - w / 2f.rf, y, w, h, w / 2f.rf)
+  }
+}
+
+/** The values joined up, broken where a bucket has none; a value alone between gaps is a dot. */
+private fun RemoteDrawScope.trend(area: PlotArea, series: BoundSeries) {
+  val n = series.values.size
+  val stroke = 2.rdp.toPx()
+  val paint = strokePaint(1f, series.color).apply { strokeWidth = stroke }
+  for (i in 0 until n) {
+    val value = series.values[i] ?: continue
+    val at = RemoteOffset(area.center(i, n), area.y(value))
+    val next = series.values.getOrNull(i + 1)
+    if (next != null) {
+      drawLine(paint, at, RemoteOffset(area.center(i + 1, n), area.y(next)))
+    } else if (i == 0 || series.values[i - 1] == null) {
+      drawCircle(fillPaint(series.color), stroke, at)
+    }
+  }
+}
+
+/** A bucket's bars side by side, from zero up, or down for a value below it. */
+private fun RemoteDrawScope.groupedBars(area: PlotArea, series: List<BoundSeries>) {
+  val n = series.maxOf { it.values.size }
+  val slot = area.slot(n)
+  val bar = slot * BAR_SHARE.rf / series.size.toFloat().rf
+  val zero = area.y(0f.rf)
+  series.forEachIndexed { k, s ->
+    s.values.forEachIndexed { i, value ->
+      if (value != null) {
+        val x = area.center(i, n) + bar * (k - series.size / 2f).rf
+        val y = area.y(value)
+        val top = min(y, zero)
+        fillRect(s.color, x, top, bar * 0.92f.rf, remoteMax(y, zero) - top)
+      }
+    }
+  }
+}
+
+/** One series' segment of every stack. */
+private fun RemoteDrawScope.stackSegments(area: PlotArea, series: BoundSeries) {
+  val low = series.low ?: return
+  val high = series.high ?: return
+  val slot = area.slot(low.size)
+  val w = slot * BAR_SHARE.rf
+  for (i in low.indices) {
+    val from = low[i] ?: continue
+    val to = high.getOrNull(i) ?: continue
+    val y = area.y(to)
+    fillRect(series.color, area.center(i, low.size) - w / 2f.rf, y, w, area.y(from) - y)
+  }
+}
+
+private const val BAR_SHARE = 0.72f
+private const val RANGE_ALPHA = 0.22f
+
+/** A series' name and what it came to, after its colour when there are several ([swatch]). */
+@Composable
+private fun Legend(index: Int, series: HaStatisticsSeries, swatch: RemoteColor?) {
+  val theme = haTheme()
   RemoteRow(
     modifier = RemoteModifier.fillMaxWidth(),
     verticalAlignment = RemoteAlignment.CenterVertically,
-    horizontalArrangement = RemoteArrangement.SpaceBetween,
   ) {
+    if (swatch != null) {
+      RemoteBox(
+        modifier =
+          RemoteModifier.size(10.rdp).clip(RemoteRoundedCornerShape(3.rdp)).background(swatch),
+      ) {}
+    }
     RemoteText(
-      text = entityName(row.entityId, row.name),
+      text = cardText("s$index.name", series.name),
       color = theme.primaryText,
       fontSize = HaType.Label,
       fontWeight = RemoteFontWeight.Medium,
       style = haTextStyle(),
       maxLines = 1,
       overflow = RemoteTextOverflow.Ellipsis,
-      modifier = RemoteModifier.weight(1f.rf).padding(end = 8.rdp),
+      modifier =
+        RemoteModifier.weight(1f.rf)
+          .padding(start = (if (swatch != null) 8 else 0).rdp, end = 8.rdp),
     )
     RemoteText(
-      text = row.summary,
+      text = cardText("s$index.summary", series.summary),
       color = theme.secondaryText,
       fontSize = HaType.Caption,
       style = haTextStyle(),
       maxLines = 1,
     )
   }
-  if (row.points.isEmpty()) {
-    if (haLayouts().notes == HaNoteStyle.Tape) ConsoleTapeLabel("No samples".rs, compact = true)
-    else
-      RemoteText(
-        text = "No samples".rs,
-        color = theme.secondaryText,
-        fontSize = HaType.Caption,
-        style = haTextStyle(),
-      )
-  } else {
-    Bars(row.entityId, row.points, row.accent, theme, plotHeightDp)
-  }
-}
-
-@Composable
-private fun Legend(row: HaHistoryGraphRow, theme: RemoteHaTheme) {
-  RemoteRow(
-    modifier = RemoteModifier.fillMaxWidth(),
-    verticalAlignment = RemoteAlignment.CenterVertically,
-    horizontalArrangement = RemoteArrangement.SpaceBetween,
-  ) {
-    RemoteRow(
-      verticalAlignment = RemoteAlignment.CenterVertically,
-      modifier = RemoteModifier.weight(1f.rf).padding(end = 8.rdp),
-    ) {
-      RemoteBox(
-        modifier =
-          RemoteModifier.height(10.rdp)
-            .clip(RemoteRoundedCornerShape(2.rdp))
-            .background(row.accent.rc)
-            .padding(horizontal = 5.rdp),
-      ) {}
-      RemoteText(
-        text = entityName(row.entityId, row.name),
-        color = theme.primaryText,
-        fontSize = HaType.Caption,
-        style = haTextStyle(),
-        maxLines = 1,
-        overflow = RemoteTextOverflow.Ellipsis,
-        modifier = RemoteModifier.weight(1f.rf).padding(start = 6.rdp),
-      )
-    }
-    RemoteText(
-      text = row.summary,
-      color = theme.secondaryText,
-      fontSize = HaType.Caption,
-      style = haTextStyle(),
-      maxLines = 1,
-    )
-  }
-}
-
-@Composable
-private fun Bars(
-  entityId: String?,
-  points: List<Float>,
-  accent: Color,
-  theme: RemoteHaTheme,
-  heightDp: Int,
-) {
-  // One bar per bucket; the count is structure, every value and the axis are
-  // `<entityId>.bar.<i>` / `bar_base` / `bar_span` — constants in a live capture,
-  // bindings in a design template.
-  val range = barRange(points)
-  val base = entityFloat(entityId, "bar_base", range.min)
-  val span = entityFloat(entityId, "bar_span", range.span)
-  val values = points.mapIndexed { i, v -> entityFloat(entityId, "bar.$i", v) }
-  val look = meterLook(accent.rc, theme.divider)
-  val charts = chartRenderer()
-  val grammar = haGrammar()
-  RemoteCanvas(modifier = RemoteModifier.fillMaxWidth().height(heightDp.rdp)) {
-    with(charts) { bars(look, grammar, values, base, span) }
-  }
-}
-
-/** The stacked chart's least height: one canvas carries every row. */
-private const val STACKED_BARS_HEIGHT_DP = 64
-
-@Composable
-private fun StackedBars(rows: List<HaHistoryGraphRow>, theme: RemoteHaTheme, heightDp: Int) {
-  // A monochrome theme prints every row in its ink, told apart by strength.
-  val ink = currentHaUberTheme().ink
-  val rowColors = rows.mapIndexed { r, row ->
-    ink?.copy(alpha = 1f - 0.6f * r / rows.size.coerceAtLeast(1)) ?: row.accent
-  }
-  val n = rows.maxOf { it.points.size }
-  // Each segment is `<entityId>.stack.<i>` (its value clamped at zero) and the axis
-  // `card.stack_max`; a zero segment draws nothing, in-document.
-  val maxTotal = cardFloat("stack_max", stackMax(rows.map { it.points }))
-  val segments = rows.map { row ->
-    List(n) { i -> entityFloat(row.entityId, "stack.$i", stackValue(row.points, i)) }
-  }
-
-  RemoteCanvas(modifier = RemoteModifier.fillMaxWidth().height(heightDp.rdp)) {
-    val w = width
-    val h = height
-    val padX = 2f.rf
-    val padY = 3f.rf
-    val drawW = w - padX * 2f.rf
-    val drawH = h - padY * 2f.rf
-
-    val baseline = RemotePaint {
-      isAntiAlias = true
-      style = RemotePaintingStyle.Stroke
-      strokeWidth = 1f.rf
-    }
-      .apply { color = theme.divider }
-    drawLine(baseline, RemoteOffset(padX, padY + drawH), RemoteOffset(padX + drawW, padY + drawH))
-
-    val slot = drawW / n.toFloat().rf
-    val barWidth = slot * 0.75f.rf
-    val gap = (slot - barWidth) * 0.5f.rf
-
-    for (i in 0 until n) {
-      val x0 = padX + slot * i.toFloat().rf + gap
-      var cumulative: RemoteFloat = 0f.rf
-      rows.forEachIndexed { r, row ->
-        val v = segments[r][i]
-        val segTop = padY + drawH * (1f.rf - (cumulative + v) / maxTotal)
-        val segHeight = drawH * (v / maxTotal)
-        val fill = RemotePaint {
-          isAntiAlias = true
-          style = RemotePaintingStyle.Fill
-          color = rowColors[r].rc
-        }
-        drawRect(fill, RemoteOffset(x0, segTop), RemoteSize(barWidth, segHeight))
-        cumulative += v
-      }
-    }
-  }
-}
-
-/**
- * A bar row's axis: anchored at zero when every value is non-negative, otherwise at the lowest so
- * negative-only series still fill the canvas; the span above it (1 when flat).
- */
-fun barRange(points: List<Float>): SparklineRange {
-  if (points.isEmpty()) return SparklineRange(0f, 1f)
-  val minP = points.min()
-  val base = if (minP >= 0f) 0f else minP
-  return SparklineRange(base, (points.max() - base).takeIf { it > 0f } ?: 1f)
-}
-
-/** Bucket [i] of a stacked series: its value clamped at zero, 0 when the row has no such bucket. */
-fun stackValue(points: List<Float>, i: Int): Float = (points.getOrNull(i) ?: 0f).coerceAtLeast(0f)
-
-/** The tallest stack across [rows]' buckets (1 when every bucket is empty). */
-fun stackMax(rows: List<List<Float>>): Float {
-  val n = rows.maxOfOrNull { it.size } ?: 0
-  return (0 until n)
-    .maxOfOrNull { i -> rows.sumOf { stackValue(it, i).toDouble() }.toFloat() }
-    ?.takeIf { it > 0f } ?: 1f
 }

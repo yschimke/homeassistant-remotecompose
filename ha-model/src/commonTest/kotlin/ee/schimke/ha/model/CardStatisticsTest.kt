@@ -1,0 +1,177 @@
+package ee.schimke.ha.model
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+
+/** What a statistics card asks the recorder for, and how the answer is laid out for its chart. */
+class CardStatisticsTest {
+  private val now = Instant.parse("2026-06-17T10:30:00Z")
+  private val utc = TimeZone.UTC
+
+  private fun request(json: String) = statisticsRequest(Json.parseToJsonElement(json).jsonObject)
+
+  private fun statistic(period: String) =
+    assertNotNull(
+      request("""{"type":"statistic","entity":"sensor.e","stat_type":"change","period":$period}"""),
+    )
+
+  private fun window(period: String) =
+    statistic(period).window(now, utc).let { "${it.start}" to "${it.endInclusive}" }
+
+  @Test
+  fun aGraphAsksForItsDaysAndPeriod() {
+    val graph =
+      assertNotNull(
+        request(
+          """{"type":"statistics-graph","entities":["sensor.a",{"entity":"grid:use"},"sensor.a"],
+             "days_to_show":7,"period":"day","chart_type":"bar"}""",
+        ),
+      )
+    assertEquals(listOf("sensor.a", "grid:use"), graph.ids)
+    assertEquals(now - 7.days, graph.window(now, utc).start)
+    assertEquals(StatisticsPeriod.Day, graph.periodFor(graph.window(now, utc)))
+    assertTrue(graph.bars)
+  }
+
+  @Test
+  fun aGraphWithoutAPeriodPicksOneForItsLength() {
+    fun period(days: Int) =
+      assertNotNull(
+          request(
+            """{"type":"statistics-graph","entities":["sensor.a"],"days_to_show":$days}""",
+          ),
+        )
+        .let { it.periodFor(it.window(now, utc)) }
+    assertEquals(StatisticsPeriod.Hour, period(3))
+    assertEquals(StatisticsPeriod.Day, period(30))
+    assertEquals(StatisticsPeriod.Month, period(365))
+  }
+
+  @Test
+  fun aStatisticCoversItsCalendarPeriod() {
+    assertEquals(
+      "2026-06-01T00:00:00Z" to "$now",
+      window("""{"calendar":{"period":"month"}}"""),
+    )
+    assertEquals(
+      "2026-06-16T00:00:00Z" to "2026-06-17T00:00:00Z",
+      window("""{"calendar":{"period":"day","offset":-1}}"""),
+    )
+    // Weeks start on Monday, as Home Assistant's do.
+    assertEquals("2026-06-15T00:00:00Z" to "$now", window("""{"calendar":{"period":"week"}}"""))
+  }
+
+  @Test
+  fun aStatisticCoversARollingOrFixedPeriod() {
+    assertEquals(
+      "${now - 25.hours}" to "${now - 1.hours}",
+      window("""{"rolling_window":{"duration":{"hours":24},"offset":{"hours":-1}}}"""),
+    )
+    assertEquals(
+      "2026-01-01T00:00:00Z" to "2026-02-01T00:00:00Z",
+      window("""{"fixed_period":{"start":"2026-01-01","end":"2026-02-01"}}"""),
+    )
+  }
+
+  @Test
+  fun aPeriodIsSaidInWords() {
+    fun label(period: String) = statistic(period).span.label()
+    assertEquals("This month", label("""{"calendar":{"period":"month"}}"""))
+    assertEquals("Yesterday", label("""{"calendar":{"period":"day","offset":-1}}"""))
+    assertEquals("Last 7 days", label("""{"rolling_window":{"duration":{"days":7}}}"""))
+  }
+
+  @Test
+  fun twoCardsOfOneEntityHaveTheirOwnAnswers() {
+    assertNotEquals(
+      statistic("""{"calendar":{"period":"month"}}""").key,
+      statistic("""{"calendar":{"period":"year"}}""").key,
+    )
+    assertNull(request("""{"type":"tile","entity":"sensor.a"}"""))
+  }
+
+  private fun graph(json: String) =
+    assertNotNull(request("""{"type":"statistics-graph","entities":["sensor.a"],$json}"""))
+
+  @Test
+  fun aDayWithoutStatisticsStaysAGap() {
+    val request = graph(""""days_to_show":3,"period":"day"""")
+    val answer =
+      cardStatistics(
+        request,
+        request.window(now, utc),
+        mapOf(
+          "sensor.a" to
+            listOf(
+              StatisticPoint(Instant.parse("2026-06-14T00:00:00Z"), mean = 1.0),
+              StatisticPoint(Instant.parse("2026-06-17T00:00:00Z"), mean = 4.0),
+            ),
+        ),
+        zone = utc,
+      )
+    assertEquals(
+      listOf(1.0, null, null, 4.0),
+      answer.buckets.getValue("sensor.a").map { it?.mean },
+    )
+    assertEquals("14 Jun", answer.axisLabel(0))
+    assertEquals("Last 3 days · by day", statisticsRangeLabel(request, answer))
+  }
+
+  @Test
+  fun aLongWindowIsMergedIntoFewerBuckets() {
+    val request = graph(""""days_to_show":30,"period":"hour"""")
+    val window = request.window(now, utc)
+    val hourly =
+      (0 until 30 * 24).map {
+        StatisticPoint(
+          window.start + it.hours,
+          mean = 2.0,
+          min = 1.0,
+          max = it.toDouble(),
+          change = 1.0,
+        )
+      }
+    val answer = cardStatistics(request, window, mapOf("sensor.a" to hourly), zone = utc)
+    val buckets = answer.buckets.getValue("sensor.a").filterNotNull()
+    assertTrue(buckets.size <= MAX_STATISTICS_BUCKETS + 1, "${buckets.size} buckets")
+    assertEquals(720.0, buckets.sumOf { it.change!! }, "every hour is counted once")
+    assertEquals(719.0, buckets.maxOf { it.max!! })
+    assertEquals(2.0, buckets.first().mean)
+  }
+
+  @Test
+  fun aSnapshotAnswersFromPlainStatisticsWhenNoneWasLoadedForTheCard() {
+    val request = graph(""""period":"hour"""")
+    val point = StatisticPoint(now, mean = 3.0)
+    assertNull(HaSnapshot().statisticsFor(request))
+    assertEquals(
+      listOf<StatisticPoint?>(point),
+      HaSnapshot(statistics = mapOf("sensor.a" to listOf(point)))
+        .statisticsFor(request)
+        ?.buckets
+        ?.get("sensor.a"),
+    )
+  }
+
+  @Test
+  fun aNestedCardIsAskedForOnce() {
+    val card = """{"type":"statistic","entity":"sensor.a","period":{"calendar":{"period":"day"}}}"""
+    val dashboard = Json {
+      ignoreUnknownKeys = true
+    }
+      .decodeFromString<Dashboard>(
+        """{"views":[{"cards":[$card,{"type":"vertical-stack","cards":[$card]}]}]}""",
+      )
+    assertEquals(1, statisticsRequests(dashboard).size)
+  }
+}
