@@ -130,14 +130,14 @@ test('Dashboard chat: the person asks from the dashboard, sees the draft in plac
     assert.match(system, /- light\.wall_light \(/);
     assert.ok(ollama.chats[0].tools.some((t) => t.function.name.endsWith('submit_draft')));
 
-    // Its draft is drawn in place, with the dashboard's own cards; Use it applies it.
+    // Its draft is drawn in place, with the dashboard's own cards; Apply saves it.
     await panel.getByText('Agent draft: Switch beside the light', {exact:true}).waitFor({timeout:30_000});
-    await panel.getByText('Use it', {exact:true}).waitFor();
+    await panel.getByText('Apply', {exact:true}).waitFor();
     await page.screenshot({path:`${evidence}/agent-live-2-draft.png`});
     const {sessions} = await ws({type:'terrazzo/edit/list', url_path:'live-fixture'});
     const session = sessions.find((s) => s.status === 'open');
     assert.ok(session, 'the chat opened an edit session on this dashboard');
-    await panel.getByText('Use it', {exact:true}).click({force:true});
+    await panel.getByText('Apply', {exact:true}).click({force:true});
     for (let i = 0; ; i++) {
       const saved = await ws({type:'lovelace/config', url_path:'live-fixture'});
       if (JSON.stringify(saved) === JSON.stringify(DRAFT)) break;
