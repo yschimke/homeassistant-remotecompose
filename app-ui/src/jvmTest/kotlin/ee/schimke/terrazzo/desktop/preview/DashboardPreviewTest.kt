@@ -294,4 +294,23 @@ class DashboardPreviewTest {
     assertFailsWith<PreviewInputException> { options("--width", "wide") }
     assertFailsWith<PreviewInputException> { runBlocking { loadPreview(options("--view", "9")) } }
   }
+
+  @Test
+  fun aStatisticsCardGetsItsOwnWindowOfTheStatisticsGiven() {
+    val card =
+      """{"type": "statistic", "entity": "grid:use", "period": {"calendar": {"period": "month"}}}"""
+    val dashboard = parsePreviewDashboard(card)
+    val clock = parsePreviewStates(states).clock
+    val statistics =
+      parsePreviewStatistics(
+        """{"period": "day", "statistics": {"grid:use": {"unit": "kWh",
+          "csv": "start,change\n2026-05-31T00:00:00+02:00,9\n2026-06-01T00:00:00+02:00,2.5\n"}}}""",
+        clock.zone(),
+      )
+    val answer = statistics.answers(dashboard, clock).values.single()
+    assertEquals(listOf(2.5), answer.buckets.getValue("grid:use").mapNotNull { it?.change })
+    assertEquals("kWh", answer.info.getValue("grid:use").unit)
+    assertTrue(answer.info.getValue("grid:use").counts)
+    assertEquals(emptyMap(), PreviewStatistics().answers(dashboard, clock))
+  }
 }

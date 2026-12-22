@@ -1663,9 +1663,10 @@ private fun LiveDashboard(
       error = "Could not open Home Assistant entity details."
     }
   }
-  // History graphs and weather cards draw from history and forecasts: the dashboard waits for the
-  // first answer, so each arrives with its data rather than an empty state that fills in.
-  val data = rememberDashboardData(connection.client, dashboard)
+  // History graphs, statistics and weather cards draw from the recorder and forecasts. The
+  // dashboard
+  // waits for the first answer, so each arrives with its data rather than an empty state.
+  val data = rememberDashboardData(connection.client, dashboard) { snapshot.states }
   val shown = remember(snapshot, data) { withDashboardData(snapshot, data) }
   val editing = designCard
   if (editing != null) {

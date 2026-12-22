@@ -992,4 +992,58 @@ object Fixtures {
         ),
     )
   }
+
+  /** Thirty made-up days of two energy meters and a thermometer, one day of the grid's missing. */
+  val meterStatistics: HaSnapshot = run {
+    val baseTime = Instant.parse("2026-05-01T00:00:00Z")
+    fun sensor(id: String, name: String, state: String, unit: String, deviceClass: String) =
+      EntityState(
+        entityId = id,
+        state = state,
+        attributes =
+          JsonObject(
+            mapOf(
+              "friendly_name" to JsonPrimitive(name),
+              "unit_of_measurement" to JsonPrimitive(unit),
+              "device_class" to JsonPrimitive(deviceClass),
+            ),
+          ),
+      )
+    fun days(point: (Int, kotlin.time.Instant) -> ee.schimke.ha.model.StatisticPoint?) =
+      (0 until 30).mapNotNull { day ->
+        point(day, baseTime.plus(kotlin.time.Duration.parse("${day}d")))
+      }
+    fun wave(day: Int, length: Double) = kotlin.math.sin(day / length)
+    HaSnapshot(
+      states =
+        listOf(
+            sensor("sensor.grid_energy", "Grid energy", "8.2", "kWh", "energy"),
+            sensor("sensor.solar_energy", "Solar energy", "5.1", "kWh", "energy"),
+            sensor("sensor.outside", "Outside", "16.2", "°C", "temperature"),
+          )
+          .associateBy { it.entityId },
+      statistics =
+        mapOf(
+          "sensor.grid_energy" to
+            days { day, at ->
+              if (day == 17) null
+              else ee.schimke.ha.model.StatisticPoint(at, change = 9 + 3 * wave(day, 2.3) + day % 3)
+            },
+          "sensor.solar_energy" to
+            days { day, at ->
+              ee.schimke.ha.model.StatisticPoint(at, change = 7 + 4 * wave(day, 1.7) + day % 2)
+            },
+          "sensor.outside" to
+            days { day, at ->
+              val mean = 15 + 4 * wave(day, 4.0) + wave(day, 1.1)
+              ee.schimke.ha.model.StatisticPoint(
+                at,
+                mean = mean,
+                min = mean - 3 - wave(day, 0.9),
+                max = mean + 4 + 2 * wave(day, 1.4),
+              )
+            },
+        ),
+    )
+  }
 }

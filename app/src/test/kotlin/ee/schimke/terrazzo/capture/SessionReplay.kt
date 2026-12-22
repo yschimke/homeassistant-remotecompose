@@ -238,6 +238,7 @@ internal class SessionReplay(
         copy(
           history = data.history,
           statistics = data.statistics,
+          cardStatistics = data.cardStatistics,
           forecasts = data.forecasts,
           temperatureUnit = data.temperatureUnit,
         )

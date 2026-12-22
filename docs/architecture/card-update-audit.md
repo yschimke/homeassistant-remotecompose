@@ -50,8 +50,8 @@ Classes:
 | | days and their highs and lows | structure | `snapshot.forecasts`, not entity state. |
 | Sensor | value | bindable now | `HaReading`. |
 | | sparkline | structure (direct path) | a history series. The signature should cover history only; today it includes the state, so every tick re-encodes. |
-| History graph, statistics graph | series, buckets | structure | history and statistics are not entity state. |
-| Statistic | aggregate value | new binding | a recipe over `snapshot.statistics` and `stat_type`. |
+| History graph, statistics graph | series, buckets | structure | history and statistics are not entity state. A statistics graph re-encodes when its own answer (`snapshot.cardStatistics`) changes, every five minutes at most. |
+| Statistic | aggregate value, trend | structure | the answer to its own `period`, as above; the trend's length is shape. |
 | Thermostat | fraction and labels | bindable now | climate `current_temperature` / `target_temperature`. |
 | | accent, mode chip | new binding | a climate `hvac_action` / mode `state_int`. |
 | Humidifier | fraction and labels | new binding | `current_humidity` / `humidity` floats. |

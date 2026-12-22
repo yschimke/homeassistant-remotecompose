@@ -204,8 +204,9 @@ copy on disk.
 
 The card-history screen's recorder read is cached per entity set and
 window (`history/<sha1>.json`, the 20 most recent kept): offline it
-draws the last chart read. Statistics and forecasts are not fetched by
-any card yet, so there is nothing to cache.
+draws the last chart read. The statistics the `statistic` and
+`statistics-graph` cards draw are part of the dashboard's cached
+snapshot, as its history graphs' readings are.
 
 ## Wear widgets
 

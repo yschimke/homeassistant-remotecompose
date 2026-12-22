@@ -625,9 +625,9 @@ data class HaClockData(
 )
 
 /**
- * `statistics-graph` card model — mirrors history-graph, just with pre-aggregated values from HA's
- * `recorder.statistics_during_period`. [chartType] is "line" or "bar"; [stacked] only applies to
- * bar mode and stacks the entity contributions per bucket (HA's `stack: true`).
+ * The plain `statistics-graph` model, for a caller with rows of points rather than a recorder's
+ * answer ([HaStatisticsChartData]). [chartType] is "line" or "bar"; [stacked] only applies to bar
+ * mode and stacks the entity contributions per bucket (HA's `stack: true`).
  */
 data class HaStatisticsGraphData(
   val title: String?,
@@ -826,7 +826,12 @@ data class HaStatisticCardData(
   val unit: String?,
   val periodLabel: String?,
   val accent: Color,
+  /** How the value came about over the period, drawn beside it; null draws none. */
+  val trend: HaStatisticTrend? = null,
 )
+
+/** A statistic's course over its period: what a meter counted as [bars], else a line. */
+data class HaStatisticTrend(val points: List<Float>, val bars: Boolean)
 
 /**
  * `sensor` card model — entity name + big value + a small inline sparkline of the recent history.

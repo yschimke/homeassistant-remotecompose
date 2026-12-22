@@ -8,11 +8,18 @@ import ee.schimke.ha.client.dashboard.DashboardConflictException
 import ee.schimke.ha.client.dashboard.EditScope
 import ee.schimke.ha.client.dashboard.StartedAgentEdit
 import ee.schimke.ha.design.DeviceInfo
+import ee.schimke.ha.model.CardStatistics
 import ee.schimke.ha.model.Dashboard
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaNotification
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.HistoryPoint
+import ee.schimke.ha.model.StatisticInfo
+import ee.schimke.ha.model.StatisticPoint
+import ee.schimke.ha.model.StatisticsRequest
+import ee.schimke.ha.model.StatisticsSpan
+import ee.schimke.ha.model.cardStatistics
+import ee.schimke.ha.model.statisticsRequests
 import ee.schimke.ha.room.HaArea
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.websocket.WebSockets
@@ -25,6 +32,7 @@ import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import io.ktor.websocket.send
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -59,6 +67,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.datetime.TimeZone
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -1032,6 +1041,160 @@ class HaClient(
   }
 
   /**
+   * The recorder's answer to each of [requests] at [now], by [StatisticsRequest.key]: what a
+   * dashboard's `statistic` and `statistics-graph` cards draw ([statisticsRequests]). A request
+   * that fails is left out and never holds back the others. [states] name the unit each entity is
+   * shown in, which a graph's statistics are converted to where Home Assistant can. Days and months
+   * are those of [zone]: by default the home's own, as the recorder's are, wherever this device is.
+   */
+  suspend fun fetchCardStatistics(
+    requests: Collection<StatisticsRequest>,
+    states: Map<String, EntityState> = emptyMap(),
+    now: Instant = Clock.System.now(),
+    zone: TimeZone? = null,
+  ): Map<String, CardStatistics> {
+    if (requests.isEmpty()) return emptyMap()
+    val home =
+      zone
+        ?: attempt { fetchConfig().timeZone?.let { TimeZone.of(it) } }
+        ?: TimeZone.currentSystemDefault()
+    val metadata = attempt {
+      runCommandArray("recorder/get_statistics_metadata") {
+        put(
+          "statistic_ids",
+          buildJsonArray { requests.flatMap { it.ids }.distinct().forEach { add(it) } },
+        )
+      }
+    }
+      .orEmpty()
+      .mapNotNull { it as? JsonObject }
+      .associateBy { it["statistic_id"]?.nullableString().orEmpty() }
+    return buildMap {
+      for (request in requests) {
+        attempt { fetchStatistics(request, metadata, states, now, home) }
+          ?.let { put(request.key, it) }
+      }
+    }
+  }
+
+  private suspend fun fetchStatistics(
+    request: StatisticsRequest,
+    metadata: Map<String, JsonObject>,
+    states: Map<String, EntityState>,
+    now: Instant,
+    zone: TimeZone,
+  ): CardStatistics {
+    fun displayUnit(id: String): String? =
+      states[id]?.attributes?.get("unit_of_measurement")?.nullableString()
+        ?: metadata[id]?.get("statistics_unit_of_measurement")?.nullableString()
+    // One unit for the graph's convertible statistics, as Home Assistant's own card asks: the
+    // card's, else its first statistic's, so a Wh meter and a kWh one share a scale.
+    val unitId = request.ids.first()
+    val unitClass = metadata[unitId]?.get("unit_class")?.nullableString()
+    val unit = (request.unit ?: displayUnit(unitId)).takeIf { unitClass != null && !request.total }
+    val window = request.window(now, zone)
+    val recorded =
+      runCommand("recorder/statistics_during_period") {
+        put("start_time", window.start.toString())
+        put("end_time", window.endInclusive.toString())
+        put("statistic_ids", buildJsonArray { request.ids.forEach { add(it) } })
+        put("period", request.periodFor(window).id)
+        put("types", buildJsonArray { STATISTIC_TYPES.forEach { add(it) } })
+        if (unit != null) put("units", buildJsonObject { put(unitClass!!, unit) })
+      }
+    val total =
+      if (!request.total) null
+      else
+        attempt {
+          // Without it the card adds up the points it has.
+          runCommand("recorder/statistic_during_period") {
+            put("statistic_id", request.ids.single())
+            when (val span = request.span) {
+              // Home Assistant's own calendar decides where a day or month starts.
+              is StatisticsSpan.Calendar ->
+                put(
+                  "calendar",
+                  buildJsonObject {
+                    put("period", span.unit)
+                    put("offset", span.offset)
+                    span.firstWeekday?.let { put("first_weekday", it) }
+                  },
+                )
+              is StatisticsSpan.Fixed ->
+                put(
+                  "fixed_period",
+                  buildJsonObject {
+                    span.startIn(zone)?.let { put("start_time", it.toString()) }
+                    span.endIn(zone)?.let { put("end_time", it.toString()) }
+                  },
+                )
+              is StatisticsSpan.LastDays,
+              is StatisticsSpan.Rolling ->
+                put(
+                  "fixed_period",
+                  buildJsonObject {
+                    put("start_time", window.start.toString())
+                    put("end_time", window.endInclusive.toString())
+                  },
+                )
+            }
+          }
+        }
+    return cardStatistics(
+      request = request,
+      window = window,
+      recorded =
+        recorded.mapValues { (_, points) ->
+          (points as? JsonArray).orEmpty().mapNotNull { parseStatisticPoint(it) }
+        },
+      info =
+        request.ids.associateWith { id ->
+          val meta = metadata[id]
+          val converted = unit != null && meta?.get("unit_class")?.nullableString() == unitClass
+          StatisticInfo(
+            name = meta?.get("name")?.nullableString(),
+            unit = if (converted) unit else displayUnit(id),
+            counts = meta?.get("has_sum")?.jsonPrimitive?.booleanOrNull == true,
+          )
+        },
+      total = total?.let { statisticPoint(it, window.start) },
+      zone = zone,
+    )
+  }
+
+  /** One recorder statistic: `start` in epoch milliseconds and whichever values it has. */
+  private fun parseStatisticPoint(
+    element: kotlinx.serialization.json.JsonElement,
+  ): StatisticPoint? {
+    val obj = element as? JsonObject ?: return null
+    val start = obj["start"]?.jsonPrimitive?.doubleOrNull ?: return null
+    return statisticPoint(obj, Instant.fromEpochMilliseconds(start.toLong()))
+  }
+
+  private fun statisticPoint(obj: JsonObject, start: Instant): StatisticPoint {
+    fun value(key: String) = (obj[key] as? JsonPrimitive)?.doubleOrNull
+    return StatisticPoint(
+      start = start,
+      mean = value("mean"),
+      min = value("min"),
+      max = value("max"),
+      sum = value("sum"),
+      state = value("state"),
+      change = value("change"),
+    )
+  }
+
+  /** [block]'s result, or null when it fails; cancellation still cancels. */
+  private suspend fun <T> attempt(block: suspend () -> T): T? =
+    try {
+      block()
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      null
+    }
+
+  /**
    * The [type] forecast (`daily`, `hourly`, `twice_daily`) of each of [entityIds], from the
    * `weather.get_forecasts` service with `return_response`: keyed by entity id, each its `forecast`
    * list. An entity that doesn't offer [type] is left out.
@@ -1378,6 +1541,8 @@ data class HaInstanceConfig(
   val externalUrl: String? = null,
   /** `unit_system.temperature`: `°C` or `°F`, the unit climate temperatures are reported in. */
   val temperatureUnit: String? = null,
+  /** The home's time zone, as an IANA name. */
+  val timeZone: String? = null,
   /**
    * `components`: the integrations Home Assistant has loaded, such as `terrazzo` once the Terrazzo
    * integration is set up.
@@ -1392,6 +1557,7 @@ internal fun instanceConfigOf(result: JsonObject): HaInstanceConfig =
     locationName = result["location_name"]?.jsonPrimitive?.content,
     internalUrl = result["internal_url"]?.nullableString(),
     externalUrl = result["external_url"]?.nullableString(),
+    timeZone = result["time_zone"]?.nullableString(),
     temperatureUnit =
       ((result["unit_system"] as? JsonObject)?.get("temperature"))?.nullableString()?.takeIf {
         it.isNotBlank()
@@ -1402,6 +1568,9 @@ internal fun instanceConfigOf(result: JsonObject): HaInstanceConfig =
         ?.toSet()
         .orEmpty(),
   )
+
+/** Every value a recorder statistic can carry. */
+private val STATISTIC_TYPES = listOf("mean", "min", "max", "sum", "state", "change")
 
 private fun kotlinx.serialization.json.JsonElement.nullableString(): String? =
   when (this) {

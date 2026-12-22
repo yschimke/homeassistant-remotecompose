@@ -21,6 +21,11 @@ data class HaSnapshot(
   val statistics: Map<String, List<StatisticPoint>> = emptyMap(),
   val forecasts: Map<String, JsonObject> = emptyMap(),
   /**
+   * The recorder's answer to each statistics card's own question, by [StatisticsRequest.key]
+   * ([statisticsFor]).
+   */
+  val cardStatistics: Map<String, CardStatistics> = emptyMap(),
+  /**
    * The device behind each entity id, where Home Assistant's registries say: what device-specific
    * card designs match on. Empty when the registries weren't read.
    */
@@ -84,6 +89,8 @@ data class StatisticPoint(
   val max: Double? = null,
   val sum: Double? = null,
   val state: Double? = null,
+  /** How much a meter counted in this period. */
+  val change: Double? = null,
 )
 
 @Serializable

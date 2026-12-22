@@ -1123,14 +1123,14 @@ private fun clockCard() = card("""{"type":"clock","clock_size":"medium","time_fo
 
 // ——— statistics-graph ———
 
-@Preview(name = "statistics-graph (light)", showBackground = false, widthDp = 381, heightDp = 200)
+@Preview(name = "statistics-graph (light)", showBackground = false, widthDp = 381, heightDp = 244)
 @Composable
 fun StatisticsGraph_Light() =
   CardHost(HaTheme.Light) {
     RenderChild(statsGraphCard(), Fixtures.energyStatistics, RemoteModifier.fillMaxWidth())
   }
 
-@Preview(name = "statistics-graph (dark)", showBackground = false, widthDp = 381, heightDp = 200)
+@Preview(name = "statistics-graph (dark)", showBackground = false, widthDp = 381, heightDp = 244)
 @Composable
 fun StatisticsGraph_Dark() =
   CardHost(HaTheme.Dark) {
@@ -1139,8 +1139,35 @@ fun StatisticsGraph_Dark() =
 
 private fun statsGraphCard() =
   card(
-    """{"type":"statistics-graph","title":"Power","period":"hour","stat_types":["mean"],
-        "entities":["sensor.house_power","sensor.solar_power"]}""",
+    """{"type":"statistics-graph","title":"Power","period":"hour","days_to_show":1,
+        "stat_types":["mean"],"entities":["sensor.house_power","sensor.solar_power"]}""",
+  )
+
+@Preview(name = "statistics-graph bars (light)", widthDp = 381, heightDp = 244)
+@Composable
+fun StatisticsGraphBars_Light() =
+  CardHost(HaTheme.Light) {
+    RenderChild(energyBarsCard(), Fixtures.meterStatistics, RemoteModifier.fillMaxWidth())
+  }
+
+@Preview(name = "statistics-graph range (dark)", widthDp = 381, heightDp = 222)
+@Composable
+fun StatisticsGraphRange_Dark() =
+  CardHost(HaTheme.Dark) {
+    RenderChild(outsideCard(), Fixtures.meterStatistics, RemoteModifier.fillMaxWidth())
+  }
+
+private fun energyBarsCard() =
+  card(
+    """{"type":"statistics-graph","title":"Electricity","chart_type":"bar-stack","period":"day",
+        "entities":[{"entity":"sensor.grid_energy","name":"Grid"},
+        {"entity":"sensor.solar_energy","name":"Solar"}]}""",
+  )
+
+private fun outsideCard() =
+  card(
+    """{"type":"statistics-graph","title":"Outside","period":"day",
+        "entities":["sensor.outside"]}""",
   )
 
 // ——— alarm-panel ———
@@ -1351,6 +1378,19 @@ fun Statistic_Dark() =
 
 private fun statisticCardConfig() =
   card("""{"type":"statistic","entity":"sensor.house_power","stat_type":"mean","period":"day"}""")
+
+@Preview(name = "statistic meter (light)", widthDp = 381, heightDp = 106)
+@Composable
+fun StatisticMeter_Light() =
+  CardHost(HaTheme.Light) {
+    RenderChild(meterCardConfig(), Fixtures.meterStatistics, RemoteModifier.fillMaxWidth())
+  }
+
+private fun meterCardConfig() =
+  card(
+    """{"type":"statistic","entity":"sensor.solar_energy","name":"Solar","stat_type":"change",
+        "period":{"calendar":{"period":"month"}}}""",
+  )
 
 // ——— sensor ———
 

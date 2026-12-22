@@ -159,7 +159,25 @@ object CardSettings {
       "history-graph",
       "logbook" -> listOf(title, entities, hours)
       "statistics-graph" ->
-        listOf(title, entities, CardField.Number("days_to_show", "Days to show"))
+        listOf(
+          title,
+          entities,
+          CardField.Number("days_to_show", "Days to show"),
+          CardField.Choice(
+            "period",
+            "Period",
+            listOf(
+              "" to "Automatic",
+              "5minute" to "5 minutes",
+              "hour" to "Hour",
+              "day" to "Day",
+              "week" to "Week",
+              "month" to "Month",
+            ),
+          ),
+          CardField.Choice("chart_type", "Chart", listOf("" to "Line", "bar" to "Bar")),
+          CardField.Toggle("hide_legend", "Hide legend", default = false),
+        )
       "map" -> listOf(title, entities, hours, CardField.Number("default_zoom", "Zoom"))
       "calendar" ->
         listOf(
