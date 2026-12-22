@@ -65,6 +65,7 @@ def route_socket(socket):
         commands.append(message)
         results = {'lovelace/dashboards/list': [], 'get_states': [entity], 'lovelace/config': dashboard,
                    'terrazzo/design_server': {'available': False},
+                   'auth/current_user': {'id': 'fixture-user', 'name': 'Fixture'},
                    'get_config': {'unit_system': {'temperature': '°C', 'length': 'km', 'mass': 'kg', 'volume': 'L'}},
                    'subscribe_events': None, 'unsubscribe_events': None, 'call_service': {},
                    'config/entity_registry/list_for_display': {'entity_categories': {}, 'entities': [

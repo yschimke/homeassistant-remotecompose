@@ -100,6 +100,7 @@ def socket_route(socket):
         result = {'get_states': states, 'lovelace/dashboards/list': [{'url_path': 'mesh', 'title': 'Mesh network'}],
                   'lovelace/config': dashboard, 'subscribe_events': None, 'config/entity_registry/list_for_display': {'entities': []},
                   'config/device_registry/list': [], 'call_service': {}, 'terrazzo/design_server': {'available': False},
+                  'auth/current_user': {'id': 'fixture-user', 'name': 'Fixture'},
                   'get_config': {'unit_system': {'temperature': '°C', 'length': 'km', 'mass': 'kg', 'volume': 'L'}}}
         # A Home Assistant without the Terrazzo integration: Core doesn't know terrazzo/info, and
         # has no manifest for it, which is how the app tells "not installed" from "too old".
