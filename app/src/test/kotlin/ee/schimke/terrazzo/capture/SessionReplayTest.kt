@@ -224,6 +224,22 @@ class SessionReplayTest {
   }
 
   @Test
+  fun aCardsEntitiesAreAllItsConfigNames() {
+    val card =
+      CardConfig(
+        "picture-glance",
+        Json.parseToJsonElement(
+            """{"type":"picture-glance","camera_image":"camera.door","entities":["light.porch"],
+              "title":"{{ states('sensor.a') }} {{ states.sensor.b.state }}\nswitch.c example.org"}""",
+          )
+          .jsonObject,
+      )
+    val named = setOf("camera.door", "light.porch", "sensor.a", "sensor.b", "switch.c")
+    val home = HaSnapshot(states = (named + "light.other").associateWith { EntityState(it, "on") })
+    assertEquals(named, SessionCaptures.entities(card, home))
+  }
+
+  @Test
   fun aPictureIsTheOneItsAddressHadThen() {
     val url = "/api/camera_proxy/camera.door"
     val images =

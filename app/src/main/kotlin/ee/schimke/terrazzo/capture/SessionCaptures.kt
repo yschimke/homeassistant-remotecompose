@@ -181,11 +181,32 @@ object SessionCaptures {
   }
 
   /**
-   * The entities [card] draws: those its config names, and for a Bambu Lab card, which finds its
-   * printer by device, the printers' own.
+   * The entities [card] draws: those its config names in any field (a `camera_image:`, a markdown
+   * template), and for a Bambu Lab card, which finds its printer by device, the printers' own. A
+   * template that goes through a whole domain (`states.light`) names none.
    */
   fun entities(card: CardConfig, snapshot: HaSnapshot): Set<String> =
-    cardEntityIds(card) + bambuEntityIds(card, snapshot)
+    cardEntityIds(card) + named(card.raw, snapshot) + bambuEntityIds(card, snapshot)
+
+  private fun named(
+    element: kotlinx.serialization.json.JsonElement,
+    snapshot: HaSnapshot,
+  ): Set<String> =
+    when (element) {
+      is kotlinx.serialization.json.JsonObject ->
+        element.values.flatMapTo(LinkedHashSet()) { named(it, snapshot) }
+      is kotlinx.serialization.json.JsonArray ->
+        element.flatMapTo(LinkedHashSet()) { named(it, snapshot) }
+      is kotlinx.serialization.json.JsonPrimitive ->
+        if (!element.isString) emptySet()
+        else
+          ENTITY_ID.findAll(element.content)
+            .map { it.groupValues[1] }
+            .filterTo(LinkedHashSet()) { it in snapshot.states }
+    }
+
+  /** Looked for from every word, since `states.sensor.porch` has one in it. */
+  private val ENTITY_ID = Regex("""(?<![a-z0-9_])(?=([a-z][a-z0-9_]*\.[a-z0-9_]+))""")
 
   /** Whether where [card] is touched would give a code away. */
   fun touchesAreSecret(card: CardConfig): Boolean =
