@@ -9,6 +9,7 @@ import ee.schimke.ha.model.StatisticPoint
 import ee.schimke.ha.model.StatisticsPeriod
 import ee.schimke.ha.model.statisticsRequest
 import ee.schimke.ha.rc.components.statisticsAxis
+import ee.schimke.ha.rc.components.statisticsChartBindings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -265,6 +266,32 @@ class StatisticsChartTest {
     val converter = StatisticsGraphCardConverter()
     assertNotEquals(converter.dataSignature(card, before), converter.dataSignature(card, after))
     assertNull(converter.designProperties(card, before), "no entity to make a slot of")
+  }
+
+  /** A launcher widget with room for one plot still plays the values bound for the whole card. */
+  @Test
+  fun aCardTrimmedToItsFirstPlotKeepsItsSeriesNames() {
+    val card = graph("\"sensor.grid\",\"sensor.out\",\"sensor.solar\"")
+    val data =
+      statisticsChart(
+        card,
+        snapshot(
+          card,
+          mapOf(
+            "sensor.grid" to changes(4.0, 2.0),
+            "sensor.out" to means(1.0, 2.0),
+            "sensor.solar" to changes(3.0, 5.0),
+          ),
+          mapOf("sensor.grid" to "kWh", "sensor.out" to "°C", "sensor.solar" to "kWh"),
+        ),
+      )
+    val trimmed = data.copy(axes = data.axes.take(1))
+    val bound = statisticsChartBindings(data)
+    assertEquals(listOf(0, 2), trimmed.shown.map { it.index })
+    for ((k, series) in trimmed.shown) {
+      assertEquals(series.name, bound.strings["s$k.name"])
+      assertEquals(series.values[0], bound.floats["s$k.v0"])
+    }
   }
 
   /**

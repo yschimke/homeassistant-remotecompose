@@ -149,9 +149,8 @@ object GraphDesignParts {
     val room = heightDp - GRAPH_PADDING_DP - title - RANGE_LINE_DP - TIME_LINE_DP
     val plots =
       (room / (MIN_CHART_PLOT_DP + GRAPH_GAP_DP)).coerceIn(1, data.axes.size.coerceAtLeast(1))
-    val shown =
-      data.copy(axes = data.axes.take(plots), series = data.series.filter { it.axis < plots })
-    val legend = shown.series.size * LEGEND_LINE_DP
+    val shown = data.copy(axes = data.axes.take(plots))
+    val legend = shown.shown.size * LEGEND_LINE_DP
     val showLegend = shown.showLegend && room - legend >= plots * (MIN_CHART_PLOT_DP + GRAPH_GAP_DP)
     val plotRoom = room - if (showLegend) legend else 0
     val height = (plotRoom / plots - GRAPH_GAP_DP).coerceIn(SPARKLINE_HEIGHT_DP, MAX_PLOT_HEIGHT_DP)

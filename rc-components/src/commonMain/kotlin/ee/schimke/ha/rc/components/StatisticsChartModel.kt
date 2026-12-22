@@ -14,7 +14,10 @@ data class HaStatisticsChartData(
   val title: String?,
   val rangeLabel: String,
   val series: List<HaStatisticsSeries>,
-  /** One plot each, in order; a series names its own ([HaStatisticsSeries.axis]). */
+  /**
+   * One plot each, in order; a series names its own ([HaStatisticsSeries.axis]). A card without
+   * room for them all drops the last axes, and the series on those are not [shown].
+   */
   val axes: List<HaStatisticsAxis>,
   /** Bars from zero, rather than lines. */
   val bars: Boolean = false,
@@ -25,8 +28,15 @@ data class HaStatisticsChartData(
   /** Each series' name and what it came to (off for HA's `hide_legend`). */
   val showLegend: Boolean = true,
 ) {
+  /**
+   * The series with a plot, each with its index in [series]. Bindings are named by that index, so a
+   * card trimmed to its first plots still plays the values made for the whole one.
+   */
+  val shown: List<IndexedValue<HaStatisticsSeries>>
+    get() = series.withIndex().filter { it.value.axis in axes.indices }
+
   val hasValues: Boolean
-    get() = series.any { it.hasValues }
+    get() = shown.any { it.value.hasValues }
 
   /**
    * Whether the card style's own chart draws this axis: one plain series with a value in every

@@ -136,17 +136,18 @@ fun RemoteHaStatisticsChart(
         maxLines = 1,
         overflow = RemoteTextOverflow.Ellipsis,
       )
-      if (data.series.isEmpty()) {
+      val shown = data.shown
+      if (shown.isEmpty()) {
         StatisticsNote("No entities")
         return@RemoteColumn
       }
       val colors = seriesColors(data.series)
       // One series is read as a headline over its plot; several need their colours explained.
-      val single = data.series.size == 1
-      if (single && data.showLegend) Legend(0, data.series[0], null)
+      val single = shown.size == 1
+      if (single && data.showLegend) Legend(shown[0].index, shown[0].value, null)
       if (data.hasValues) Plots(data, colors, plotHeightDp) else StatisticsNote("No statistics yet")
       if (!single && data.showLegend) {
-        data.series.forEachIndexed { k, series -> Legend(k, series, colors[k]) }
+        shown.forEach { (k, series) -> Legend(k, series, colors[k]) }
       }
     }
   }
@@ -263,8 +264,7 @@ private fun StatisticsPlot(
   val min = cardFloat("axis$axisIndex.min", axis.min)
   val span = cardFloat("axis$axisIndex.span", axis.span)
   val drawn =
-    data.series
-      .withIndex()
+    data.shown
       .filter { it.value.axis == axisIndex }
       .map { (k, series) ->
         BoundSeries(
