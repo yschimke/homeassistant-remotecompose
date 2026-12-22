@@ -41,7 +41,7 @@ internal class WidgetCapture(
       snapshot = snapshot,
       document = platformWidgetDocument(bytes, android16Wire),
       source = source,
-      look = look,
+      look = look.copy(designStyle = installed?.loadedFor?.style?.name.orEmpty()),
       // A launcher document has its values baked in: a new state is a new document.
       bindings = false,
       designId = designId,

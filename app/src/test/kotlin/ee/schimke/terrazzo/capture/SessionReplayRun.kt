@@ -22,7 +22,7 @@ import org.robolectric.pluginapi.config.GlobalConfigProvider
  * Skipped in any other run.
  */
 @RunWith(SessionReplayRun.Runner::class)
-@Config(application = Application::class)
+@Config(application = Application::class, shadows = [ReplayClock::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SessionReplayRun {
   /**

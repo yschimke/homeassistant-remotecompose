@@ -84,6 +84,7 @@ import ee.schimke.terrazzo.core.capture.CaptureEvent
 import ee.schimke.terrazzo.core.capture.CaptureJson
 import ee.schimke.terrazzo.core.capture.CaptureSources
 import ee.schimke.terrazzo.core.capture.CaptureSurfaces
+import ee.schimke.terrazzo.dashboard.CardDesignChoice
 import ee.schimke.terrazzo.dashboard.CardDesigns
 import ee.schimke.terrazzo.dashboard.cardTemplateFor
 import ee.schimke.terrazzo.widget.TerrazzoWidgetProvider
@@ -454,6 +455,8 @@ internal class SessionReplay(
           cacheKey =
             listOf(
               play.key,
+              // As the app's own key: what a converter's document is drawn in.
+              look,
               signature,
               cardIconSignature(card, play.snapshot),
               cardVisibilitySignature(card, play.snapshot),
@@ -513,8 +516,8 @@ internal class SessionReplay(
     var snapshot = HaSnapshot()
     var shown: Result<WidgetView>? = null
 
-    fun rebuild() {
-      shown = runCatching { launch(card, snapshot, row) }
+    fun rebuild(t: Long) {
+      shown = runCatching { ReplayClock.at(clockAt(t)) { launch(card, snapshot, row) } }
     }
     fun drawUntil(t: Long) {
       while (frames.isNotEmpty() && frames.first() < t) {
@@ -548,7 +551,7 @@ internal class SessionReplay(
             stale = true
           }
         }
-        if (stale && t >= cards.first().t) rebuild()
+        if (stale && t >= cards.first().t) rebuild(t)
         for (touch in events.filterIsInstance<CaptureEvent.Touch>()) {
           if (touch.phase == CaptureEvent.Touch.DOWN) continue
           val now = shown?.getOrNull()?.let { tap(it, card, touch) }
@@ -616,7 +619,13 @@ internal class SessionReplay(
         systemTheme = widgetProfile === systemThemedWidgetsProfile,
         registry = registry,
         fetchImage = images::bytes,
-        designs = { designsOf(event) },
+        designs = {
+          designsOf(event).let { designs ->
+            val palette = ThemeStyle.entries.firstOrNull { it.name == look.designStyle }
+            if (palette == null) designs
+            else designs.copy(loadedFor = CardDesignChoice("", palette, cardStyle))
+          }
+        },
         override = CardDesignOverride(variant = variantOf(event), designId = event.designId),
       )
     if (named is WidgetNamedDesigns.Result.Drawn) return named.baked.bytes to named.baked.actions

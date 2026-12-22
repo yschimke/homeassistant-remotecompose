@@ -189,6 +189,8 @@ data class CardLook(
   val dark: Boolean = false,
   val style: String = "",
   val cardStyle: String = "",
+  /** The palette a widget's own design is looked up under; [style] is what it is drawn in. */
+  val designStyle: String = "",
 )
 
 /** One entry of a named design: the key and device it is for, and its document. */

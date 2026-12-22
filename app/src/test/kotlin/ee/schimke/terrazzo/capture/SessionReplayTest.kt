@@ -3,6 +3,7 @@
 package ee.schimke.terrazzo.capture
 
 import android.app.Application
+import android.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
 import ee.schimke.ha.client.design.DesignedBlob
 import ee.schimke.ha.client.design.DesignsById
@@ -12,6 +13,8 @@ import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.HistoryPoint
 import ee.schimke.ha.model.remoteComposeInnerCard
 import ee.schimke.ha.rc.CardDesignTemplates
+import ee.schimke.ha.rc.FixedHaClock
+import ee.schimke.ha.rc.SystemHaClock
 import ee.schimke.ha.rc.cards.defaultRegistry
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.HaUberTheme
@@ -26,6 +29,7 @@ import ee.schimke.terrazzo.core.capture.CaptureSources
 import ee.schimke.terrazzo.core.capture.CaptureSurfaces
 import ee.schimke.terrazzo.core.capture.CardLook
 import ee.schimke.terrazzo.core.capture.SessionRecorder
+import ee.schimke.terrazzo.dashboard.CardDesignChoice
 import ee.schimke.terrazzo.dashboard.CardDesigns
 import ee.schimke.terrazzo.widget.WidgetNamedDesigns
 import java.io.File
@@ -36,6 +40,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
+import kotlinx.datetime.TimeZone
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -52,7 +57,12 @@ import org.robolectric.annotation.GraphicsMode
  * and on the launcher, recorded here as the app records one. [SessionReplayRun] replays a real one.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], application = Application::class, qualifiers = "w411dp-h1200dp-xxhdpi")
+@Config(
+  sdk = [36],
+  application = Application::class,
+  qualifiers = "w411dp-h1200dp-xxhdpi",
+  shadows = [ReplayClock::class],
+)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SessionReplayTest {
   @get:Rule val compose = createComposeRule()
@@ -119,6 +129,65 @@ class SessionReplayTest {
     recorded.frames.zip(rebuilt.frames).forEach { (a, b) ->
       assertTrue(ReplayReport.changed(a.image!!, b.image!!) < 0.001, "${a.t}")
     }
+  }
+
+  @Test
+  fun aWidgetsDesignIsLookedUpUnderThePaletteItHadOnThePhone() {
+    val palette = ThemeStyle.entries.last()
+    val session = garageSession(palette = palette)
+    val (recorded, rebuilt) =
+      SessionReplay(context, compose, session).run(ReplayRow.entries, WIDGET)
+    recorded.frames.zip(rebuilt.frames).forEach { (a, b) ->
+      assertTrue(ReplayReport.changed(a.image!!, b.image!!) < 0.001, "${a.t}")
+    }
+  }
+
+  @Test
+  fun aWidgetIsBuiltAtTheSessionsTime() {
+    val then = Instant.parse("2026-01-02T23:30:00Z")
+    val recorded = FixedHaClock(then, TimeZone.of("Asia/Tokyo"))
+    ReplayClock.at(recorded) {
+      assertEquals(then, SystemHaClock.now())
+      assertEquals(TimeZone.of("Asia/Tokyo"), SystemHaClock.zone())
+    }
+    assertTrue(SystemHaClock.now() > then)
+  }
+
+  @Test
+  fun aCardFollowsTheThemeItsPhoneChangedTo() {
+    val dir = createTempDirectory("theme").toFile()
+    var now = 0L
+    val recorder = SessionRecorder(dir.resolve("work"), CaptureManifest(), nowMs = { now })
+    for (dark in listOf(false, true)) {
+      recorder.card(
+        slot = "tile",
+        surface = CaptureSurfaces.DASHBOARD,
+        card = remoteComposeInnerCard(card)!!,
+        entities = listOf(ENTITY),
+        snapshot = doorAt("closed", 0),
+        document = byteArrayOf(0),
+        source = CaptureSources.CONVERTER,
+        look =
+          CardLook(
+            widthDp = DASHBOARD_W,
+            densityDpi = context.resources.displayMetrics.densityDpi,
+            dark = dark,
+            cardStyle = "classic",
+          ),
+      )
+      now += 2_000
+    }
+    val session = CaptureArchive.read(recorder.finish(dir.resolve("theme.hacapture.zip")))
+    val frames =
+      SessionReplay(context, compose, session).run(listOf(ReplayRow.Rebuilt)).single().frames
+    // Beside the card is the backdrop, so look at the card itself.
+    fun middle(frame: SlotReplay.Frame) =
+      assertNotNull(frame.image, frame.problem).let {
+        Color.luminance(it.getPixel(it.width / 2, it.height - 30))
+      }
+    assertTrue(middle(frames.first()) > 0.5f, "light")
+    assertTrue(middle(frames.last()) < 0.2f, "dark")
+    dir.deleteRecursively()
   }
 
   @Test
@@ -267,8 +336,11 @@ class SessionReplayTest {
     )
 
   /** A second between positions; [dir]`/edited` is left as a directory to change. */
-  private fun garageSession(dir: File = createTempDirectory("session").toFile()): CaptureArchive {
-    val style = ThemeStyle.entries.first()
+  private fun garageSession(
+    dir: File = createTempDirectory("session").toFile(),
+    palette: ThemeStyle = ThemeStyle.entries.first(),
+  ): CaptureArchive {
+    val style = palette
     val key =
       CardDesignTemplates.selectedDesignKeyFor(
         remoteComposeInnerCard(card)!!,
@@ -278,7 +350,10 @@ class SessionReplayTest {
       )!!
     val design = javaClass.getResource("/designs/garage-photo-controls.rc")!!.readBytes()
     val designs =
-      CardDesigns(byDesign = DesignsById(mapOf(DESIGN to listOf(DesignedBlob(key, null, design)))))
+      CardDesigns(
+        byDesign = DesignsById(mapOf(DESIGN to listOf(DesignedBlob(key, null, design)))),
+        loadedFor = CardDesignChoice("", style, HaUberTheme.Classic),
+      )
     val metrics = context.resources.displayMetrics
     val onDashboard = CardDesignTemplates.forDisplay(design, metrics.density, 1f)
     var now = 0L
@@ -333,7 +408,8 @@ class SessionReplayTest {
         snapshot = home,
         document = platformWidgetDocument(widget.bytes, android16Wire = true),
         source = CaptureSources.DESIGN,
-        look = look.copy(widthDp = WIDGET_W, heightDp = WIDGET_H),
+        look =
+          look.copy(widthDp = WIDGET_W, heightDp = WIDGET_H, style = "", designStyle = style.name),
         bindings = false,
         designId = DESIGN,
         designs = SessionCaptures.designs(DESIGN, designs),
