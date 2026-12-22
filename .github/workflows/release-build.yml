@@ -426,6 +426,13 @@ jobs:
               || echo "::warning::$aab has no native debug symbols (is AGP's default NDK installed?)"
           done
 
+      # "What's new" comes from this version's CHANGELOG.md section. Best effort: without the
+      # files Play Publisher repeats the previous release's notes.
+      - name: Write Play release notes
+        if: env.HAS_PLAY_CREDENTIALS == 'true' && env.HAS_SIGNING_KEYSTORE == 'true'
+        continue-on-error: true
+        run: python3 scripts/play-release-notes.py "$TAG_NAME"
+
       - name: Publish to Play (internal track)
         id: play_publish
         if: env.PUBLISH_APP == 'true' && env.HAS_PLAY_CREDENTIALS == 'true' && env.HAS_SIGNING_KEYSTORE == 'true'
@@ -504,8 +511,8 @@ jobs:
               echo "- Phone publish enabled: ${PUBLISH_APP} (internal track)"
               echo "- Wear publish enabled: ${PUBLISH_WEAR} (wear:internal track)"
               echo "- Store listing publish enabled: ${PUBLISH_LISTING}"
-            echo "- Promote to closed testing (alpha) a day later: ${{ vars.PLAY_AUTO_CLOSED_TESTING != 'false' }}"
-            echo "- Then to production: ${{ vars.PLAY_AUTO_PRODUCTION == 'true' }}"
+              echo "- Promote to closed testing (alpha) a day later: ${{ vars.PLAY_AUTO_CLOSED_TESTING != 'false' }}"
+              echo "- Then to production: ${{ vars.PLAY_AUTO_PRODUCTION == 'true' }}"
             else
               echo "- Play publish step: skipped"
               echo "- Reason: release secrets were not fully configured"

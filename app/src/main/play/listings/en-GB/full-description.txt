@@ -20,10 +20,13 @@ This is a single-developer hobby project; you can read all the source
 code at https://github.com/yschimke/homeassistant-remotecompose.
 
 Notes:
-- The developer collects nothing. The app talks only to the Home
+- Your dashboards, entity states and sign-in tokens go only to the Home
   Assistant server you configure.
-- No analytics, no advertising, no crash-reporting SDKs.
-- Authentication tokens stay on your device.
+- To find and fix problems, the app sends crash reports and basic usage
+  and performance data to the developer through Google Firebase.
+- Card designs download from the developer's design server. Sharing
+  which designs you use is off unless you turn it on.
+- No advertising.
 
 Privacy policy: https://yschimke.github.io/homeassistant-remotecompose/privacy/
 Issues / feedback: https://github.com/yschimke/homeassistant-remotecompose/issues

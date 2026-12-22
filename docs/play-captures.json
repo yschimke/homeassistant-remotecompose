@@ -1,77 +1,77 @@
 {
   "captures": {
     "phone-screenshots/01-trinitron-meters.png": {
-      "capturedAt": "2026-10-27T21:15:59.875033+00:00",
-      "device": "sdk_gphone64_x86_64",
+      "capturedAt": "2026-12-22T16:58:32.657624+00:00",
+      "device": "Compose Preview Simulator",
       "dimensions": [
         1008,
         1792
       ],
       "package": "ee.schimke.harc",
       "scenario": "Running Solar Repeater view in built-in offline demo, using Trinitron card designs installed through Settings; sample gauge and instrument meters.",
-      "sdk": "35",
-      "sha256": "ef04389c8d7be5ebb3d9c4ca6459a4b0fd6d0c10b6fb3a0cf687425d4a872451",
+      "sdk": "37",
+      "sha256": "297a33aa8f8a3c259ddab72059c48a879a991e1af934f419f6db0d63f1a3bddb",
       "source": "adb-screencap",
-      "sourceRevision": "af2064ea22234d7eb75c13e02505f649a88df949"
+      "sourceRevision": "de43054eb0e4ae86ce00f6978d011b3990e4ac06"
     },
     "phone-screenshots/02-nixie-weather.png": {
-      "capturedAt": "2026-10-27T21:22:50.900451+00:00",
-      "device": "sdk_gphone64_x86_64",
+      "capturedAt": "2026-12-22T17:00:52.794473+00:00",
+      "device": "Compose Preview Simulator",
       "dimensions": [
         1008,
-        1792
+        1790
       ],
       "package": "ee.schimke.harc",
       "scenario": "Running Climate demo with Nixie glowing tube card designs installed through Settings; synthetic sample weather, actual phone app display.",
-      "sdk": "35",
-      "sha256": "32fe8057d7bf2019359c2c8a35a648b96bee31e0561ea02cd5010cef68d84030",
+      "sdk": "37",
+      "sha256": "184c45453297960ac1b4104587bf073103134bc20291abf3b8b9dd8a75cbe392",
       "source": "adb-screencap",
-      "sourceRevision": "af2064ea22234d7eb75c13e02505f649a88df949"
+      "sourceRevision": "de43054eb0e4ae86ce00f6978d011b3990e4ac06"
     },
     "phone-screenshots/03-choose-card-designs.png": {
-      "capturedAt": "2026-10-27T21:24:55.103548+00:00",
-      "device": "sdk_gphone64_x86_64",
+      "capturedAt": "2026-12-22T16:59:38.526893+00:00",
+      "device": "Compose Preview Simulator",
       "dimensions": [
         1008,
-        1792
+        1790
       ],
       "package": "ee.schimke.harc",
-      "scenario": "Running Settings installed card-design chooser with Classic, Home Assistant, Trinitron, LCD and Nixie; real in-app design selection UI on the disposable demo phone.",
-      "sdk": "35",
-      "sha256": "b194f8e66dc9eff3b8b0aeb632b40eac1028f63b5994d55862976e24c77b8d4d",
+      "scenario": "Running Settings card-design chooser: Classic, Home Assistant, Material 3 Expressive, Trinitron (installed and selected), LCD, Braun and Nixie; real in-app design selection UI in the offline demo.",
+      "sdk": "37",
+      "sha256": "7d9e1b91d28fb4bbf7e5e5dc23ee5381db1d0bf46f8539d9cfceb4d75f7f25a6",
       "source": "adb-screencap",
-      "sourceRevision": "af2064ea22234d7eb75c13e02505f649a88df949"
+      "sourceRevision": "de43054eb0e4ae86ce00f6978d011b3990e4ac06"
     },
     "seven-inch-screenshots/01-trinitron-instruments.png": {
-      "capturedAt": "2026-10-27T21:16:39.875780+00:00",
-      "device": "sdk_gphone64_x86_64",
+      "capturedAt": "2026-12-22T16:59:08.139051+00:00",
+      "device": "Compose Preview Simulator",
       "dimensions": [
-        1000,
-        1600
+        999,
+        1599
       ],
       "package": "ee.schimke.harc",
       "scenario": "Running offline Solar Repeater dashboard with installed Trinitron card designs; native seven-inch viewport, sample gauges and signal meters.",
-      "sdk": "35",
-      "sha256": "20238c917e81111fbef057914678202114a227d8b3c9897ef4347d0e4c036f97",
+      "sdk": "37",
+      "sha256": "f3d50b8cec52179e14a2c3960eecef80ec74bda337b0066678b5a374721af54c",
       "source": "adb-screencap",
-      "sourceRevision": "af2064ea22234d7eb75c13e02505f649a88df949"
+      "sourceRevision": "de43054eb0e4ae86ce00f6978d011b3990e4ac06"
     },
     "seven-inch-screenshots/02-classic-climate.png": {
-      "capturedAt": "2026-11-12T17:50:27.754419+00:00",
+      "capturedAt": "2026-12-22T17:03:28.094349+00:00",
       "device": "Compose Preview Simulator",
       "dimensions": [
-        1000,
-        1600
+        999,
+        1599
       ],
       "package": "ee.schimke.harc",
       "scenario": "Running Climate demo dashboard with Classic Material 3 card designs, outdoor weather, live camera views and indoor thermostats in native seven-inch tablet viewport.",
-      "sdk": "35",
-      "sha256": "af185cbab7866f289505427f10eebceee9f849dabdff0edff0db6ddd3019d554",
+      "sdk": "37",
+      "sha256": "b6bc14996b1d61b8f25599a6adc50c090240934178a98af18b793d34433a61f7",
       "source": "adb-screencap",
-      "sourceRevision": "bee07eeb997ffb45c3fcfaefccaac93bc4ba46b3"
+      "sourceRevision": "de43054eb0e4ae86ce00f6978d011b3990e4ac06"
     },
     "ten-inch-screenshots/01-classic-climate-landscape.png": {
-      "capturedAt": "2026-11-12T18:18:34.195426+00:00",
+      "capturedAt": "2026-12-22T17:03:03.806216+00:00",
       "device": "Compose Preview Simulator",
       "dimensions": [
         1792,
@@ -79,41 +79,41 @@
       ],
       "package": "ee.schimke.harc",
       "scenario": "Running Climate demo dashboard with Classic Material 3 light card designs, outdoor weather, live camera feeds and indoor thermostats in native ten-inch landscape layout.",
-      "sdk": "35",
-      "sha256": "f95ec0e11fe4e3fdf9d4dae1ab87d228d5b1894e508b8a0e7971dc4c61ec6068",
+      "sdk": "37",
+      "sha256": "b4e304c296d45d01264dd4052836326ac0c3211ac8a435fe6eccf6945d8e7e0d",
       "source": "adb-screencap",
-      "sourceRevision": "bee07eeb997ffb45c3fcfaefccaac93bc4ba46b3"
+      "sourceRevision": "de43054eb0e4ae86ce00f6978d011b3990e4ac06"
     },
-    "ten-inch-screenshots/02-nixie-instruments-landscape.png": {
-      "capturedAt": "2026-10-27T21:22:17.001453+00:00",
-      "device": "sdk_gphone64_x86_64",
+    "ten-inch-screenshots/02-trinitron-instruments-landscape.png": {
+      "capturedAt": "2026-12-22T17:01:58.875504+00:00",
+      "device": "Compose Preview Simulator",
       "dimensions": [
         1792,
         1120
       ],
       "package": "ee.schimke.harc",
-      "scenario": "Running Solar Repeater demo with Nixie glowing tube card designs installed through Settings; native ten-inch landscape layout, sample instruments.",
-      "sdk": "35",
-      "sha256": "5e73c48a73585fea878dd4364df3f3b8fb521b6c0984141a7566ac77c3a08651",
+      "scenario": "Running Solar Repeater demo with Trinitron card designs installed through Settings; native ten-inch landscape layout, sample instruments.",
+      "sdk": "37",
+      "sha256": "b4b9ff4e4c0e51a410ada9a3673867c759a46e82c9fef2bd7cdb1ce7af8e0361",
       "source": "adb-screencap",
-      "sourceRevision": "af2064ea22234d7eb75c13e02505f649a88df949"
+      "sourceRevision": "de43054eb0e4ae86ce00f6978d011b3990e4ac06"
     },
     "wear-screenshots/01-living-room.png": {
-      "capturedAt": "2026-11-12T17:30:07.326863+00:00",
+      "capturedAt": "2026-12-22T17:03:04.366700+00:00",
       "device": "Compose Preview Watch",
       "dimensions": [
         480,
         480
       ],
       "package": "ee.schimke.harc",
-      "scenario": "Running Wear pinned Living room section using the existing debug offline demo seed; no Home Assistant account or paired phone.",
-      "sdk": "36",
-      "sha256": "888666211117722fdf10e4083d24f6fedb718929916465a28cb9a2c507715640",
+      "scenario": "Running Wear pinned Living room section, expanded and scrolled to its light card, using the existing debug offline demo seed; no Home Assistant account or paired phone.",
+      "sdk": "37",
+      "sha256": "890a3984b9b952a352623e2c0f30c877a4f60c6ba14f9ab275054a86a8cd1ae1",
       "source": "adb-screencap",
-      "sourceRevision": "bee07eeb997ffb45c3fcfaefccaac93bc4ba46b3"
+      "sourceRevision": "de43054eb0e4ae86ce00f6978d011b3990e4ac06"
     },
     "wear-screenshots/02-pinned-cards.png": {
-      "capturedAt": "2026-11-12T17:30:00.330195+00:00",
+      "capturedAt": "2026-12-22T17:01:23.397489+00:00",
       "device": "Compose Preview Watch",
       "dimensions": [
         480,
@@ -121,10 +121,10 @@
       ],
       "package": "ee.schimke.harc",
       "scenario": "Running Wear pinned Home list at launch with Living room section and Home heading from the offline demo seed; no Home Assistant account.",
-      "sdk": "36",
-      "sha256": "06084477055fdf33d2d1934785797f2a8732bc0e3d3ca3f387d2e936c05e96a5",
+      "sdk": "37",
+      "sha256": "495fa8dc898aab638ac53df1b71a0377d4c4002bc2dc97746eeba030139f5cd7",
       "source": "adb-screencap",
-      "sourceRevision": "bee07eeb997ffb45c3fcfaefccaac93bc4ba46b3"
+      "sourceRevision": "de43054eb0e4ae86ce00f6978d011b3990e4ac06"
     }
   }
 }

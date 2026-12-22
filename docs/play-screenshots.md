@@ -10,6 +10,9 @@ are used. Icon and feature-graphic artwork are separate branding assets.
 
 Build the current app from the source revision being captured. Install it on a
 fresh disposable emulator with an explicit serial (never the developer's phone).
+[android-simulator](https://github.com/yschimke/android-simulator) with `--adb`
+works too, and needs no emulator image: it appears to adb as `emulator-5554`.
+Its `wm size` rounds through dp, so set the density first, then the size.
 Use a display at or below 1800 pixels in either direction **before** capturing:
 
 - Phone: `adb -s emulator-5580 shell wm size 1008x1792`, density 420.
@@ -62,15 +65,18 @@ Phone shows Trinitron needle gauges and instrument meters, Nixie weather cards,
 and the real installed-design chooser. The 7-inch tablet contrasts Trinitron
 instruments with the Classic Material 3 Climate dashboard (weather, live
 cameras, thermostats). The 10-inch tablet shows the Classic (light) Climate
-dashboard in the actual landscape layout. Wear shows the unclipped lists. All use the built-in
+dashboard and the Trinitron instruments in the actual landscape layout. Wear
+shows the pinned list and its expanded Living room section. All use the built-in
 offline demo data; no private Home Assistant account is involved.
 
 Enter the debug demo session with `--ez terrazzo.test.demo_mode true`, then
 relaunch normally so display changes preserve the last dashboard. Install
-Trinitron, LCD and Nixie through Settings → Card design → Browse all designs,
+Trinitron and Nixie through Settings → Card design → Browse all designs,
 waiting for each background download to complete before capturing. The normal
 widget navigation extra `--es ee.schimke.terrazzo.widget.OPEN_NAVIGATE
 /meshcore/repeater` opens the sample instrument view; `/climate` opens weather.
+Dashboard sections open as collapsible rows; the two Classic captures also pass
+`--ez terrazzo.test.expand_sections true` on a fresh start (`am start -S`).
 No screenshot-only screens or preview activities are used.
 
 Wear uses the existing debug-only `--ez terrazzo.test.seed_pins true` launch

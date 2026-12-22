@@ -18,10 +18,15 @@ dashboards, entity state, and authentication credentials are stored on
 your device and sent only to the Home Assistant URL you configure. None
 of that data is sent to us or to any third party.
 
-The developer runs one service the app talks to, the **card design
-server** (`https://ha.coo.ee/designs/v1` on Android, `https://ha.coo.ee`
-in the desktop and web app, unless you change or clear it in Settings).
-From it we keep only anonymous, aggregate counts:
+The Android phone and Wear OS apps also send the developer crash reports,
+and the phone app sends basic usage and performance data, through Google
+Firebase: see
+[Crash reports and app analytics](#crash-reports-and-app-analytics).
+
+The developer runs a **card design server**
+(`https://ha.coo.ee/designs/v1` on Android, `https://ha.coo.ee` in the
+desktop and web app, unless you change or clear it in Settings).
+From that server we keep only anonymous, aggregate counts:
 
 1. **Which designs are downloaded** (always, while a design server is
    set). When the app checks for or downloads card designs it sends a
@@ -41,9 +46,9 @@ From it we keep only anonymous, aggregate counts:
    rough count per design (1, 2–5, 6–20 or 21+ cards). On Android the
    setting covers the dashboard and the home-screen widgets; the desktop
    and web app each have their own setting, kept on that computer or in
-   that browser. The Wear OS and Android TV apps send nothing.
+   that browser. The Wear OS and Android TV apps send no card usage.
 
-What is **not** collected: your IP address (the design server doesn't
+What the design server does **not** collect: your IP address (it doesn't
 record it), any device or install identifier, your Home Assistant
 address, entity ids, names or states, dashboard contents, or anything
 you type. Counts are only ever looked at in aggregate, and a count with
@@ -59,6 +64,38 @@ design server address in Settings stops all contact with the design
 server (the app then uses only its own designs). In the desktop and web
 app an empty address falls back to `https://ha.coo.ee` for designs, but
 usage is never sent without an address set.
+
+## Crash reports and app analytics
+
+Release builds of the Android phone and Wear OS apps include Google
+Firebase. Google processes this data for the developer, who uses it only
+to find and fix problems and to see how the app performs. It is not used
+for advertising, and the app does not have permission to read the
+advertising ID.
+
+- **Crash reports (Firebase Crashlytics, phone and watch).** When the app
+  crashes it sends the error and stack trace, the app version, the device
+  model, the Android version and state such as free memory, with random
+  ids for the installation. An error message can contain text from the
+  moment of the crash, such as your Home Assistant server's host name.
+- **App analytics (Google Analytics for Firebase, phone only).** Google
+  Analytics records app opens, sessions and updates with a random id for
+  the installation, the device model, the Android version, the language
+  and an approximate location (such as country or city) worked out from
+  the network address. The app adds events about its own performance:
+  memory use, memory-related shutdowns, and how often each type of card
+  was redrawn and why. These events never carry entity ids, names or
+  states, your Home Assistant address or tokens.
+- **Card design diagnostics (phone only, off by default).** If you turn on
+  *Settings → Send card design diagnostics*, the app adds events saying
+  which card designs could not be drawn, and why.
+
+Google keeps crash reports for 90 days
+([Firebase privacy](https://firebase.google.com/support/privacy)), and
+analytics data for the period set in the developer's Google Analytics
+account. Crash reports and app analytics have no switch in the app;
+uninstalling it stops them. The desktop, web and iOS apps do not include
+Firebase.
 
 ## How Terrazzo communicates
 
@@ -96,14 +133,17 @@ usage is never sent without an address set.
   pictures are in it. The recording stays on the phone, out of backups,
   until you share it or that computer copies it. Nothing is sent to the
   developer.
-- **No third-party services.** The app does not contact analytics,
-  advertising, or crash-reporting providers.
+- **Google Firebase (Android phone and Wear OS).** Crash reports, app
+  analytics and the wake-up messages above, as described in
+  [Crash reports and app analytics](#crash-reports-and-app-analytics).
+- **No advertising.** The app contacts no advertising services.
 
 ## Permissions
 
 The app requests the Android permissions it needs for the features
-listed above (network, foreground service for live state, etc.). None
-of these permissions are used to send data to the developer.
+listed above (network, foreground service for live state, etc.). Of
+these, only network access is used to send the developer the data
+described on this page.
 
 ## Children
 
