@@ -166,7 +166,12 @@ private fun deviceInfo(entity: JsonObject): DeviceInfo {
     model = device.getOrNull(3),
     areaId = entity.text("area_id"),
     // The registry's precision isn't readable from a template; the rounded state shows it.
-    displayPrecision = entity.text("display")?.let(::decimals),
+    // One no shorter than the state is either already at its precision or has none set, and then
+    // only a long tail of digits tells them apart.
+    displayPrecision =
+      entity.text("display")?.let { display ->
+        decimals(display)?.takeIf { display != entity.text("state") || it <= LONGEST_PRECISION }
+      },
   )
 }
 
@@ -183,6 +188,9 @@ internal fun List<PreviewStates>.merged(): PreviewStates {
     latest.clock,
   )
 }
+
+/** More decimals than Home Assistant gives a unit by default. */
+private const val LONGEST_PRECISION = 3
 
 /** The decimals of a rounded number; null for a state that isn't one. */
 private fun decimals(display: String): Int? =
@@ -296,7 +304,7 @@ private fun statesTemplate(entities: List<String>, devices: List<String>): Strin
     "('state', s.state), ('attributes', dict(a.kept)), " +
     "('has_picture', 'entity_picture' in s.attributes), " +
     "('last_changed', s.last_changed.isoformat(timespec='seconds')), " +
-    "('display', shown if shown != s.state else none), ('area_id', area_id(e)), " +
+    "('display', shown if shown != s.state or 'unit_of_measurement' in s.attributes else none), ('area_id', area_id(e)), " +
     "('device', [d, config_entry_attr(c, 'domain') if c else none, " +
     "device_attr(d, 'manufacturer') if d else none, device_attr(d, 'model') if d else none] " +
     // Fields with nothing in them are left out: an agent copies this answer to a file.

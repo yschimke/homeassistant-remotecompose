@@ -178,6 +178,19 @@ class DashboardPreviewTest {
   }
 
   @Test
+  fun `a state already at its precision keeps it`() {
+    fun precision(state: String) =
+      parsePreviewStates("""[{"entity_id": "sensor.a", "state": "$state", "display": "$state"}]""")
+        .snapshot
+        .devices["sensor.a"]
+        ?.displayPrecision
+    assertEquals(2, precision("21.56"))
+    assertEquals(0, precision("21"))
+    // Never rounded: the sensor has no precision, so the app's own default applies.
+    assertEquals(null, precision("21.5612345"))
+  }
+
+  @Test
   fun `reads Home Assistant's own state lists`() {
     val list = parsePreviewStates("""[{"entity_id": "light.a", "state": "off"}]""")
     assertEquals(setOf("light.a"), list.snapshot.states.keys)
