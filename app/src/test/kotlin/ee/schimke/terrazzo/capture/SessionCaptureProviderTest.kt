@@ -12,6 +12,7 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.terrazzo.core.capture.CaptureArchive
 import ee.schimke.terrazzo.core.capture.CaptureEvent
+import ee.schimke.terrazzo.core.capture.CaptureManifest
 import ee.schimke.terrazzo.core.capture.CaptureSurfaces
 import java.io.FileNotFoundException
 import kotlin.io.path.createTempFile
@@ -20,9 +21,13 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -72,6 +77,25 @@ class SessionCaptureProviderTest {
     // The framework checks neither for call(), so it must do nothing.
     assertNull(provider.call("start", null, null))
     assertNull(SessionCaptures.active.value)
+  }
+
+  @Test
+  fun aCaptureStartedWhileTheLastIsSavedLeavesItAlone() {
+    val first = SessionCaptures.start(context)
+    var second: String? = null
+    // Hears the end as it happens, which is before the first is saved.
+    val watcher =
+      CoroutineScope(Dispatchers.Unconfined).launch {
+        SessionCaptures.active.collect {
+          if (it == null && second == null) second = SessionCaptures.start(context)
+        }
+      }
+    val saved = assertNotNull(SessionCaptures.stop(context))
+    watcher.cancel()
+    assertEquals(first, SessionCaptures.idOf(saved))
+    assertEquals(CaptureManifest.FORMAT, CaptureArchive.read(saved).manifest.format)
+    assertNotEquals(first, assertNotNull(second))
+    assertEquals(second, SessionCaptures.runningId)
   }
 
   @Test

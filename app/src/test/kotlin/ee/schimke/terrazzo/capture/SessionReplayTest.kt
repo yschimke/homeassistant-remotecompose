@@ -9,6 +9,7 @@ import ee.schimke.ha.client.design.DesignsById
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.HistoryPoint
 import ee.schimke.ha.model.remoteComposeInnerCard
 import ee.schimke.ha.rc.CardDesignTemplates
 import ee.schimke.ha.rc.cards.defaultRegistry
@@ -34,6 +35,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -117,6 +119,66 @@ class SessionReplayTest {
     recorded.frames.zip(rebuilt.frames).forEach { (a, b) ->
       assertTrue(ReplayReport.changed(a.image!!, b.image!!) < 0.001, "${a.t}")
     }
+  }
+
+  @Test
+  fun aGraphIsRebuiltWithItsHistory() {
+    val sensor = "sensor.porch"
+    val graph =
+      CardConfig(
+        "history-graph",
+        Json.parseToJsonElement("""{"type":"history-graph","entities":["$sensor"]}""").jsonObject,
+      )
+    val start = 1_800_000_000_000L
+    val history =
+      List(24) {
+        HistoryPoint(
+          Instant.fromEpochMilliseconds(start - (24 - it) * 3_600_000L),
+          "${10 + it % 7}",
+        )
+      }
+    val dir = createTempDirectory("graph").toFile()
+    val recorder = SessionRecorder(dir.resolve("work"), CaptureManifest(startedAtMs = start))
+    recorder.card(
+      slot = "graph",
+      surface = CaptureSurfaces.DASHBOARD,
+      card = graph,
+      entities = listOf(sensor),
+      snapshot =
+        HaSnapshot(
+          states = mapOf(sensor to EntityState(sensor, "12")),
+          history = mapOf(sensor to history),
+        ),
+      document = byteArrayOf(0),
+      source = CaptureSources.CONVERTER,
+      look =
+        CardLook(
+          widthDp = DASHBOARD_W,
+          densityDpi = context.resources.displayMetrics.densityDpi,
+          cardStyle = "classic",
+        ),
+      bindings = false,
+    )
+    val session = CaptureArchive.read(recorder.finish(dir.resolve("graph.hacapture.zip")))
+    // The same card in a second place, where nothing says what its history is.
+    val both =
+      CaptureArchive(
+        session.manifest,
+        session.events +
+          session.events.filterIsInstance<CaptureEvent.Card>().map { it.copy(slot = "without") },
+        session.events
+          .mapNotNull { (it as? CaptureEvent.Data)?.file ?: (it as? CaptureEvent.Card)?.document }
+          .associateWith(session::file),
+      )
+    val (drawn, empty) =
+      SessionReplay(context, compose, both).run(listOf(ReplayRow.Rebuilt)).map { replay ->
+        replay.frames.last().let { assertNotNull(it.image, it.problem) }
+      }
+    assertTrue(
+      drawn.height != empty.height || ReplayReport.changed(drawn, empty) > 0.001,
+      "the graph has no history",
+    )
+    dir.deleteRecursively()
   }
 
   @Test

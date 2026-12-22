@@ -222,6 +222,8 @@ def describe(e):
         if e.get("fallback"):
             what.append(f"instead of its design: {e['fallback']}")
         return f"{e['slot']} plays {', '.join(what)}"
+    if kind == "data":
+        return f"{e['slot']} draws the history, statistics and forecasts in {e['file']}"
     if kind == "shown":
         return f"{e['slot']} shows " + ", ".join(f"{k} = {v}" for k, v in e["states"].items())
     if kind == "touch":
@@ -455,7 +457,7 @@ def main():
     c.add_argument("--output", "-o")
 
     c = command("show", show, "capture")
-    c.add_argument("--type", help="only these, comma separated: state,card,shown,touch,action,call,result,image,note")
+    c.add_argument("--type", help="only these, comma separated: state,card,data,shown,touch,action,call,result,image,note")
     c.add_argument("--slot")
     command("timing", timing, "capture").add_argument("--entity")
 

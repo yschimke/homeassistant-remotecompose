@@ -41,6 +41,7 @@ name under `files/`. `t` is milliseconds from the start. `CaptureFormat.kt` desc
 | --- | --- |
 | `state` | An entity a recorded card uses changed. `via` is `socket` when Home Assistant pushed it, `screen` when it was first seen as a card drew it. `updatedAtMs` is Home Assistant's time for it. |
 | `card` | A dashboard card or launcher widget (`slot`) got a document to play: the document, the designs it came from, its config, size, density and theme, and a widget's action ids. |
+| `data` | What a card (`slot`) draws besides states: its entities' history, statistics and forecasts, and the temperature unit. |
 | `shown` | A card's composition got these states; its player draws them next frame. |
 | `touch` | A finger on a dashboard card, in dp from its top left. |
 | `action` | What a tap asked for, and whether it was `sent`, dropped as `locked`, `asked` about first, or only `shown`. |

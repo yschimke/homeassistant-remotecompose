@@ -66,6 +66,7 @@ class SessionRecorder(
 
   init {
     writeManifest(manifest)
+    writer.execute { events.writeText("") }
   }
 
   /**
@@ -154,6 +155,7 @@ class SessionRecorder(
     synchronized(lock) {
       watch(entities)
       onScreen(entities, snapshot)
+      data(slot, entities, snapshot)
       val event =
         CaptureEvent.Card(
           t = 0,
@@ -178,6 +180,7 @@ class SessionRecorder(
     synchronized(lock) {
       if (slot !in cards) return@synchronized
       onScreen(entities, snapshot)
+      data(slot, entities, snapshot)
       val now = entities.associateWith { snapshot.states[it] }
       val before = shown.put(slot, now)
       val changed = now.filter { (id, state) -> before == null || before[id] != state }
@@ -194,6 +197,32 @@ class SessionRecorder(
     val position = (clean["current_position"] as? JsonPrimitive)?.content
     return (clean["state"] as JsonPrimitive).content + position?.let { " $it%" }.orEmpty()
   }
+
+  /** Records what [slot]'s card draws besides its states, when that changed. */
+  private fun data(slot: String, entities: Collection<String>, snapshot: HaSnapshot) {
+    // A password helper's past is passwords.
+    val ids =
+      entities.filterTo(HashSet()) {
+        (snapshot.states[it]?.attributes?.get("mode") as? JsonPrimitive)?.content != "password"
+      }
+    val now =
+      HaSnapshot(
+        history = snapshot.history.filterKeys { it in ids },
+        statistics = snapshot.statistics.filterKeys { it in ids },
+        forecasts = snapshot.forecasts.filterKeys { it in ids },
+        temperatureUnit = snapshot.temperatureUnit,
+      )
+    if (now == (data.put(slot, now) ?: HaSnapshot())) return
+    val json = CaptureJson.encodeToJsonElement(HaSnapshot.serializer(), now) as JsonObject
+    // Each entity's by itself: an entity id is no field name, whatever word is in it.
+    val clean = json.mapValues { (_, value) ->
+      if (value is JsonObject) JsonObject(value.mapValues { redactor.json(it.value) }) else value
+    }
+    val file = file(JsonObject(clean).toString().encodeToByteArray(), "json")
+    record { CaptureEvent.Data(it, slot, file) }
+  }
+
+  private val data = HashMap<String, HaSnapshot>()
 
   /** States a surface shows that no push has reported: demo mode, or a widget's stored ones. */
   private fun onScreen(entities: Collection<String>, snapshot: HaSnapshot) {

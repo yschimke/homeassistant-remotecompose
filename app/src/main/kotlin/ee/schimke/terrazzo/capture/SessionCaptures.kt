@@ -55,6 +55,9 @@ object SessionCaptures {
   private val lock = Any()
   private var running: Running? = null
 
+  /** Captures that ended but are still being saved, from their working directories. */
+  private val saving = HashSet<String>()
+
   private val _active = MutableStateFlow<SessionRecorder?>(null)
 
   /** The running capture's recorder, or null. Surfaces report to it while it is there. */
@@ -81,9 +84,15 @@ object SessionCaptures {
       check(running == null) { "Capture ${running?.id} is already running; stop it first" }
       val app = context.applicationContext
       // What an earlier process was recording when it died has no end and can't be read.
-      directory(app).listFiles { file -> file.isDirectory }?.forEach { it.deleteRecursively() }
+      directory(app)
+        .listFiles { file -> file.isDirectory && file.name !in saving }
+        ?.forEach { it.deleteRecursively() }
       val now = System.currentTimeMillis()
-      val id = NAME.format(Instant.ofEpochMilli(now))
+      // Named by the second; the next free one, when the last capture began in this one.
+      val id =
+        generateSequence(Instant.ofEpochMilli(now)) { it.plusSeconds(1) }
+          .map(NAME::format)
+          .first { it !in saving && !directory(app).resolve(it + EXTENSION).exists() }
       val recorder =
         SessionRecorder(
           dir = directory(app).resolve(id),
@@ -124,12 +133,19 @@ object SessionCaptures {
       synchronized(lock) {
         val ended = running ?: return null
         running = null
+        saving += ended.id
         CaptureTap.active = null
+        // Before anyone hears it ended, and may start another with a notification of its own.
+        CaptureNotification.cancel(app)
         _active.value = null
         ended
       }
-    CaptureNotification.cancel(app)
-    val file = ended.recorder.finish(directory(app).resolve(ended.id + EXTENSION))
+    val file =
+      try {
+        ended.recorder.finish(directory(app).resolve(ended.id + EXTENSION))
+      } finally {
+        synchronized(lock) { saving -= ended.id }
+      }
     list(app).drop(KEEP).forEach { it.delete() }
     _saved.value = file
     Log.i(TAG, "Capture ${ended.id} saved: ${file.length()} bytes")

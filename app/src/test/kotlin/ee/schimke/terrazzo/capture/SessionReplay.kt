@@ -81,6 +81,7 @@ import ee.schimke.ha.rc.systemThemedWidgetsProfile
 import ee.schimke.ha.rc.widgetsProfile
 import ee.schimke.terrazzo.core.capture.CaptureArchive
 import ee.schimke.terrazzo.core.capture.CaptureEvent
+import ee.schimke.terrazzo.core.capture.CaptureJson
 import ee.schimke.terrazzo.core.capture.CaptureSources
 import ee.schimke.terrazzo.core.capture.CaptureSurfaces
 import ee.schimke.terrazzo.dashboard.CardDesigns
@@ -180,6 +181,7 @@ internal class SessionReplay(
     return capture.events.filter { event ->
       when (event) {
         is CaptureEvent.Card -> event.slot == slot
+        is CaptureEvent.Data -> event.slot == slot
         is CaptureEvent.State -> event.entity in entities
         is CaptureEvent.Touch -> event.slot == slot
         else -> false
@@ -204,6 +206,25 @@ internal class SessionReplay(
     // The first and last, and the rest spread evenly between.
     return List(MAX_FRAMES) { times[it * (times.size - 1) / (MAX_FRAMES - 1)] }.distinct()
   }
+
+  private fun HaSnapshot.with(event: CaptureEvent): HaSnapshot =
+    when (event) {
+      is CaptureEvent.State -> with(event)
+      is CaptureEvent.Data -> {
+        val data =
+          CaptureJson.decodeFromString(
+            HaSnapshot.serializer(),
+            capture.file(event.file).decodeToString(),
+          )
+        copy(
+          history = data.history,
+          statistics = data.statistics,
+          forecasts = data.forecasts,
+          temperatureUnit = data.temperatureUnit,
+        )
+      }
+      else -> this
+    }
 
   private fun HaSnapshot.with(event: CaptureEvent.State): HaSnapshot {
     val state = event.state
@@ -324,7 +345,7 @@ internal class SessionReplay(
     }
     // A card's state is recorded with its first document, so both are in place before it is drawn.
     val (before, after) = timeline.partition { it.t <= from && it !is CaptureEvent.Touch }
-    before.filterIsInstance<CaptureEvent.State>().forEach { snapshot = snapshot.with(it) }
+    before.forEach { snapshot = snapshot.with(it) }
     before.filterIsInstance<CaptureEvent.Card>().lastOrNull()?.let { card = it }
     show()
     rule.mainClock.advanceTimeBy(FRAME_MS * 3)
@@ -332,7 +353,8 @@ internal class SessionReplay(
       drawUntil(event.t)
       advanceTo(event.t)
       when (event) {
-        is CaptureEvent.State -> {
+        is CaptureEvent.State,
+        is CaptureEvent.Data -> {
           snapshot = snapshot.with(event)
           show()
         }
@@ -509,7 +531,7 @@ internal class SessionReplay(
         if (shown != null) drawUntil(t)
         var stale = false
         for (event in events) {
-          if (event is CaptureEvent.State) {
+          if (event is CaptureEvent.State || event is CaptureEvent.Data) {
             snapshot = snapshot.with(event)
             stale = stale || row == ReplayRow.Rebuilt
           }

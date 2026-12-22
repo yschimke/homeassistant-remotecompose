@@ -65,7 +65,9 @@ class CaptureRedactor(
       element.mapValues { (key, value) ->
         if (password && key in PASSWORD_VALUES) {
           // A document made with it holds it too.
-          (value as? JsonPrimitive)?.takeIf { it !is JsonNull }?.let { addSecret(it.content) }
+          (value as? JsonPrimitive)
+            ?.takeIf { it !is JsonNull && it.content !in NO_VALUE }
+            ?.let { addSecret(it.content) }
           JsonPrimitive(REDACTED)
         } else json(value, key)
       },
@@ -165,6 +167,8 @@ class CaptureRedactor(
       )
     private val SECRET_PARTS =
       listOf("token", "password", "passwd", "secret", "api_key", "apikey", "credential")
+    /** What Home Assistant says in place of any entity's value, so never a password. */
+    private val NO_VALUE = setOf("unknown", "unavailable")
     private val PASSWORD_VALUES = setOf("state", "value", "initial")
     private val SECRET_QUERY =
       Regex("""((?:token|authSig|access_token|sig|signature|key)=)([^&\s"'#)]+)""")

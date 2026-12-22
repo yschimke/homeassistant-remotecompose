@@ -68,6 +68,15 @@ sealed interface CaptureEvent {
     }
   }
 
+  /**
+   * What [slot]'s card draws besides states: its entities' history, statistics and forecasts, and
+   * the home's temperature unit. [file] is a `HaSnapshot` holding only those, and takes the place
+   * of the one before.
+   */
+  @Serializable
+  @SerialName("data")
+  data class Data(override val t: Long, val slot: String, val file: String) : CaptureEvent
+
   /** A dashboard was loaded; its config is in [file]. */
   @Serializable
   @SerialName("dashboard")

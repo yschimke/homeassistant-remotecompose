@@ -260,4 +260,15 @@ class SessionRecorderTest {
       )
     }
   }
+
+  @Test
+  fun aPasswordHelperThatIsUnavailableHidesNothingElse() {
+    val redactor = CaptureRedactor()
+    redactor.obj(
+      JsonObject(
+        mapOf("mode" to JsonPrimitive("password"), "state" to JsonPrimitive("unavailable")),
+      ),
+    )
+    assertEquals("unavailable", redactor.text("unavailable"))
+  }
 }
