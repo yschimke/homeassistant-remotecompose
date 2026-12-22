@@ -32,7 +32,13 @@ import ee.schimke.composeai.rcplayer.protocol.RcValueIntegerExpressionChangeActi
 import ee.schimke.composeai.rcplayer.protocol.RcWidthModifier
 import ee.schimke.composeai.rcplayer.runtime.RcFloatExpressionEvaluator
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * This document with each padding, exact size and graphics layer attribute that reads a value which
@@ -81,8 +87,9 @@ internal fun RcDocument.withConstantsWrittenIn(density: Float? = null): RcDocume
  * Only a layer over canvases that fill the [widthPx] × [heightPx] cell, as a design that lays
  * itself out for its cell draws them, and only one whose numbers are all literals
  * ([withConstantsWrittenIn]). Its scale, turn and move become canvas transforms about its pivot,
- * and its alpha the alpha of each paint. A tilt (`rotationX`, `rotationY`) foreshortens the drawing
- * without its perspective. Any other layer is left as it is.
+ * and its alpha the alpha of each paint. A tilt about a level axis (`rotationX` alone, a door's) is
+ * drawn in perspective, a strip at a time ([LiteralLayer.strips]); any other tilt is foreshortened
+ * without it. Any other layer is left as it is.
  */
 internal fun RcDocument.withLayersDrawnInCanvas(widthPx: Float, heightPx: Float): RcDocument {
   if (operations.none { it is RcGraphicsLayerModifier }) return this
@@ -141,10 +148,23 @@ private fun drawnInCanvas(
         if (it is RcPaintData) it.faded(layer.alpha, opaque) ?: return null else it
       }
     out += component.subList(i, body + 1)
-    out += RcNoArg(RcOpcodes.MATRIX_SAVE)
-    out += layer.transforms(widthPx, heightPx)
-    out += draws
-    out += RcNoArg(RcOpcodes.MATRIX_RESTORE)
+    val strips = layer.strips(widthPx, heightPx)
+    if (strips == null) {
+      out += RcNoArg(RcOpcodes.MATRIX_SAVE)
+      out += layer.transforms(widthPx, heightPx)
+      out += draws
+      out += RcNoArg(RcOpcodes.MATRIX_RESTORE)
+    } else {
+      // Values are worked out once, whatever the number of strips.
+      out += draws.filter { it.isValue() }
+      val drawing = draws.filterNot { it.isValue() }
+      strips.forEach { strip ->
+        out += RcNoArg(RcOpcodes.MATRIX_SAVE)
+        out += strip
+        out += drawing
+        out += RcNoArg(RcOpcodes.MATRIX_RESTORE)
+      }
+    }
     out += component.subList(bodyEnd, end + 1)
     i = end + 1
   }
@@ -155,6 +175,9 @@ private fun drawnInCanvas(
 private class LiteralLayer(
   val scaleX: Float,
   val scaleY: Float,
+  val rotationX: Float,
+  val rotationY: Float,
+  val cameraDistance: Float,
   val rotationZ: Float,
   val translationX: Float,
   val translationY: Float,
@@ -181,12 +204,78 @@ private class LiteralLayer(
     add(
       RcDraw4(
         RcOpcodes.MATRIX_SCALE,
-        RcFloatWord.literal(scaleX),
-        RcFloatWord.literal(scaleY),
+        RcFloatWord.literal(scaleX * foreshortened(rotationY)),
+        RcFloatWord.literal(scaleY * foreshortened(rotationX)),
         x,
         y,
       ),
     )
+  }
+
+  /**
+   * This layer's `rotationX` in perspective, as the clip and transform of each strip of the cell to
+   * draw the whole drawing through, or null when it has none, or another turn too. A tilt about a
+   * level axis keeps every row level and scales it by how near it comes, so a row of pixels is an
+   * exact scale, and a few together look it: a strip is as deep as its ends move by about a pixel.
+   * Strips meet on whole pixels, so none shows a seam.
+   */
+  fun strips(widthPx: Float, heightPx: Float): List<List<RcOperation>>? {
+    if (rotationX == 0f || rotationY != 0f || rotationZ != 0f) return null
+    if (cameraDistance <= 0f || scaleX <= 0f || scaleY <= 0f) return null
+    val camera = cameraDistance.toDouble() * CAMERA_PX
+    val angle = rotationX * PI / 180.0
+    val cosine = cos(angle)
+    // Its back, or edge on: nothing to draw.
+    if (cosine <= 0.0) return emptyList()
+    val sine = sin(angle)
+    val x = pivotX.toDouble() * widthPx
+    val y = pivotY.toDouble() * heightPx
+
+    // Rows are measured from the pivot. A positive tilt brings those below it nearer.
+    fun near(row: Double) = camera / (camera - row * sine)
+    fun shown(row: Double) = row * cosine * near(row)
+    fun rowShownAt(at: Double) = at * camera / (camera * cosine + at * sine)
+
+    val top = -y * scaleY
+    val bottom = (heightPx - y) * scaleY
+    if (max(top * sine, bottom * sine) >= camera * CLOSEST) return null
+    val origin = y + translationY
+    val first = floor(origin + shown(top)).toInt().coerceAtLeast(0)
+    val last = min(ceil(origin + shown(bottom)), ceil(heightPx.toDouble())).toInt()
+    if (last <= first) return emptyList()
+    val reach = max(x, widthPx - x) * scaleX
+    val spread = reach * abs(near(rowShownAt(last - origin)) - near(rowShownAt(first - origin)))
+    val count = ceil(spread).toInt().coerceIn(1, MAX_STRIPS).coerceAtMost(last - first)
+
+    return List(count) { i ->
+      val from = first + (last - first) * i / count
+      val to = first + (last - first) * (i + 1) / count
+      val drawnFrom = y + rowShownAt(from - origin) / scaleY
+      val drawnTo = y + rowShownAt(to - origin) / scaleY
+      val tall = (to - from) / (drawnTo - drawnFrom)
+      val wide = scaleX * near(rowShownAt((from + to) / 2.0 - origin))
+      listOf(
+        RcDraw4(
+          RcOpcodes.CLIP_RECT,
+          RcFloatWord.literal(0f),
+          RcFloatWord.literal(from.toFloat()),
+          RcFloatWord.literal(widthPx),
+          RcFloatWord.literal(to.toFloat()),
+        ),
+        RcTransform2(
+          RcOpcodes.MATRIX_TRANSLATE,
+          RcFloatWord.literal((x + translationX - x * wide).toFloat()),
+          RcFloatWord.literal((from - drawnFrom * tall).toFloat()),
+        ),
+        RcDraw4(
+          RcOpcodes.MATRIX_SCALE,
+          RcFloatWord.literal(wide.toFloat()),
+          RcFloatWord.literal(tall.toFloat()),
+          RcFloatWord.literal(0f),
+          RcFloatWord.literal(0f),
+        ),
+      )
+    }
   }
 }
 
@@ -206,14 +295,12 @@ private fun literalLayer(modifier: RcGraphicsLayerModifier): LiteralLayer? {
   }
   if (SHAPING.any { (values[it] ?: 0f) != 0f }) return null
   fun of(index: Int, default: Float) = values[index] ?: default
-  fun foreshortened(degrees: Float) = cos(degrees * PI / 180.0).toFloat().coerceAtLeast(0f)
   return LiteralLayer(
-    scaleX =
-      of(RcGraphicsLayerModifier.SCALE_X, 1f) *
-        foreshortened(of(RcGraphicsLayerModifier.ROTATION_Y, 0f)),
-    scaleY =
-      of(RcGraphicsLayerModifier.SCALE_Y, 1f) *
-        foreshortened(of(RcGraphicsLayerModifier.ROTATION_X, 0f)),
+    scaleX = of(RcGraphicsLayerModifier.SCALE_X, 1f),
+    scaleY = of(RcGraphicsLayerModifier.SCALE_Y, 1f),
+    rotationX = of(RcGraphicsLayerModifier.ROTATION_X, 0f),
+    rotationY = of(RcGraphicsLayerModifier.ROTATION_Y, 0f),
+    cameraDistance = of(RcGraphicsLayerModifier.CAMERA_DISTANCE, DEFAULT_CAMERA_DISTANCE),
     rotationZ = of(RcGraphicsLayerModifier.ROTATION_Z, 0f),
     translationX = of(RcGraphicsLayerModifier.TRANSLATION_X, 0f),
     translationY = of(RcGraphicsLayerModifier.TRANSLATION_Y, 0f),
@@ -222,6 +309,18 @@ private fun literalLayer(modifier: RcGraphicsLayerModifier): LiteralLayer? {
     alpha = of(RcGraphicsLayerModifier.ALPHA, 1f).coerceIn(0f, 1f),
   )
 }
+
+private fun foreshortened(degrees: Float) = cos(degrees * PI / 180.0).toFloat().coerceAtLeast(0f)
+
+/** A graphics layer's camera distance when it names none, and how many pixels one of it is. */
+private const val DEFAULT_CAMERA_DISTANCE = 8f
+private const val CAMERA_PX = 72f
+
+/** How near the camera, as a part of its distance, a tilt may come and still be drawn. */
+private const val CLOSEST = 0.9
+
+/** Each strip draws the whole drawing again: enough for a smooth edge, few enough to send. */
+private const val MAX_STRIPS = 64
 
 /** Layer attributes a canvas transform and a paint's alpha can't stand in for. */
 private val SHAPING =

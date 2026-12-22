@@ -31,6 +31,7 @@ import ee.schimke.ha.rc.platformWidgetDocument
 import ee.schimke.ha.rc.widgetsProfile
 import ee.schimke.terrazzo.dashboard.CardDesigns
 import java.io.File
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -153,12 +154,35 @@ class GarageDoorLauncherTest {
       }
       bitmap.countDoor()
     }
-    // Closed covers the doorway; each stop on the way up shows less of the door.
+    // Closed covers the doorway; each stop on the way up shows less of the door. (At 1 % its foot
+    // has only come a little nearer.)
     assertTrue(doorPixels.first() > WIDE_W * WIDE_H, "closed door: $doorPixels")
-    assertEquals(doorPixels.sortedDescending(), doorPixels)
-    // 1 % is left out: too small a tilt to move an edge by a pixel.
-    val tilted = doorPixels.drop(1)
-    assertEquals(tilted.distinct(), tilted, "each position differs")
+    for ((lower, higher) in doorPixels.drop(1).zipWithNext()) {
+      assertTrue(higher < lower, "each stop shows less of the door: $doorPixels")
+    }
+  }
+
+  @Test
+  fun aTiltedDoorIsDrawnInPerspective() {
+    fun leftEdges(state: String, position: Int): List<Int> {
+      val drawn = drawn(state, position, WIDE_W, WIDE_H)
+      assertTrue(drawn.baked.bytes.size < 128 * 1024, "$position: ${drawn.baked.bytes.size} bytes")
+      val bitmap = draw(launch(drawn), WIDE_W, WIDE_H)
+      return (0 until bitmap.height).mapNotNull { y ->
+        (0 until bitmap.width / 2).firstOrNull { x -> isDoor(bitmap.getPixel(x, y)) }
+      }
+    }
+    // Closed, it is square on. Tilted, its foot is nearer and wider, its side a straight slope with
+    // no strip out of line.
+    assertEquals(1, leftEdges("closed", 0).distinct().size)
+    for (position in listOf(50, 90)) {
+      val edges = leftEdges("opening", position)
+      assertTrue(edges.first() - edges.last() > 40, "$position: $edges")
+      edges.forEachIndexed { row, x ->
+        val straight = edges.first() + (edges.last() - edges.first()) * row / (edges.size - 1f)
+        assertTrue(abs(x - straight) <= 2f, "$position: row $row at $x, not $straight")
+      }
+    }
   }
 
   @Test
@@ -244,8 +268,11 @@ class GarageDoorLauncherTest {
   private fun Bitmap.countDoor(): Int {
     val pixels = IntArray(width * height)
     getPixels(pixels, 0, width, 0, 0, width, height)
-    return pixels.count { (it and 0xff) > (it shr 8 and 0xff) + 12 && (it and 0xff) < 140 }
+    return pixels.count(::isDoor)
   }
+
+  private fun isDoor(pixel: Int): Boolean =
+    (pixel and 0xff) > (pixel shr 8 and 0xff) + 12 && (pixel and 0xff) < 140
 
   private companion object {
     const val WIDE_W = 4 * LAUNCHER_CELL_WIDTH_DP

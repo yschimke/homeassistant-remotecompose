@@ -73,7 +73,8 @@ mobile-app document for a user design, so the phone adapts the copy the dashboar
 - **Layers**: the launcher's player leaves out a component with a graphics layer. In a design that
   lays itself out for its cell, each layer whose numbers are known once the values are baked is
   drawn by its canvases instead (`withLayersDrawnInCanvas`): scale, turn and move as canvas
-  transforms, alpha on each paint, and a tilt foreshortened without its perspective. Elsewhere a
+  transforms, alpha on each paint, and a door's tilt (`rotationX`) in
+  perspective, as up to 64 strips each at its own scale. Elsewhere a
   layer that changes nothing (a literal identity) is dropped, and a design that draws a layer inside
   another falls back.
 - **State**: a person's own design (`user:`) published while a door was closed also draws it opening
