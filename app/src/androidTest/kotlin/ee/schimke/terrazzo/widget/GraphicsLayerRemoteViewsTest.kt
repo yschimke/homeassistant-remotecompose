@@ -16,13 +16,13 @@ import androidx.compose.remote.creation.profile.RcPlatformProfiles
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
+import ee.schimke.composeai.rcplayer.edit.flattenGraphicsLayers
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
 import ee.schimke.composeai.rcplayer.protocol.RcFloatWord
 import ee.schimke.composeai.rcplayer.protocol.RcGraphicsLayerAttribute
 import ee.schimke.composeai.rcplayer.protocol.RcGraphicsLayerModifier
 import ee.schimke.composeai.rcplayer.protocol.RcLayoutContent
 import ee.schimke.composeai.rcplayer.protocol.RcWireLimits
-import ee.schimke.ha.rc.LauncherCardDesigns
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -79,7 +79,7 @@ class GraphicsLayerRemoteViewsTest {
         operations =
           parsed.operations.take(secondContent) + layer + parsed.operations.drop(secondContent),
       )
-    val flattened = with(LauncherCardDesigns) { withLayer.flattenGraphicsLayers() }
+    val flattened = withLayer.flattenGraphicsLayers()
     val bytes = RcDocumentCodec.encode(flattened)
 
     val context = ApplicationProvider.getApplicationContext<Context>()
