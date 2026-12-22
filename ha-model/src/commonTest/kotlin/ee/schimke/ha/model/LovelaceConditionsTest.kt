@@ -6,6 +6,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 
 /** `visibility:` and `conditions:` checked as Home Assistant checks them. */
 class LovelaceConditionsTest {
@@ -90,6 +91,24 @@ class LovelaceConditionsTest {
         snapshot,
       ),
     )
+  }
+
+  @Test
+  fun aWrappedCardKeepsItsVisibility() {
+    val hidden = """"visibility":[{"condition":"user","users":["someone"]}]"""
+    fun visible(outer: String, inner: String) =
+      cardVisible(
+        CardConfig(
+          REMOTE_COMPOSE_CARD_TYPE,
+          Json.parseToJsonElement(
+            """{"type":"$REMOTE_COMPOSE_CARD_TYPE"$outer,"card":{"type":"tile"$inner}}""",
+          ) as JsonObject,
+        ),
+        phone.copy(userId = "me"),
+      )
+    assertTrue(visible("", ""))
+    assertFalse(visible(",$hidden", ""))
+    assertFalse(visible("", ",$hidden"))
   }
 
   @Test

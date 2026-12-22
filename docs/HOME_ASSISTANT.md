@@ -427,6 +427,8 @@ watch and wall displays honour it too, on cards, on sections and on the cards of
   (`time`, say) can't be checked, and hides nothing.
 - `screen` is checked against the whole window's width, as Home Assistant checks it, not the room a
   card gets. It understands the `min-width` and `max-width` ranges the dashboard editor writes.
+- For a Remote Compose card, set `visibility:` on the card itself, beside `design_id`. Terrazzo also
+  honours it on the wrapped `card:`, but Home Assistant's own dashboards don't look there.
 - A hidden card or section leaves no gap, and a section whose cards are all hidden loses its heading.
 - A card pinned to a launcher widget or the watch stays, whatever its own `visibility:` says; the
   cards inside a pinned stack still come and go. `screen` hides nothing on either.

@@ -113,6 +113,7 @@ def socket_route(socket):
                       {'ei': item['entity_id'], 'di': 'printer-device', 'pl': 'bambu_lab'} for item in states
                   ]}, 'config/device_registry/list': [{'id': 'printer-device', 'manufacturer': 'Bambu Lab', 'model': 'P2S'}],
                   'call_service': {}, 'terrazzo/design_server': {'available': False},
+                  'auth/current_user': {'id': 'fixture-user', 'name': 'Fixture'},
                   'get_config': {'unit_system': {'temperature': '°C', 'length': 'km', 'mass': 'kg', 'volume': 'L'}}}
         # A Home Assistant without the Terrazzo integration: Core doesn't know terrazzo/info, and
         # has no manifest for it, which is how the app tells "not installed" from "too old".

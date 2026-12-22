@@ -12,7 +12,8 @@ import kotlinx.serialization.json.intOrNull
 /*
  * What a dashboard's data cards need beyond entity states, which a host loads into the snapshot it
  * draws: the recorder history its history graphs plot ([HaSnapshot.history]) and the forecasts its
- * weather cards show ([HaSnapshot.forecasts], each entity's forecast lists by type).
+ * weather cards show ([HaSnapshot.forecasts], each entity's forecast lists by type). Its statistics
+ * cards' long-term statistics are in `CardStatistics.kt`.
  */
 
 /** HA's history-graph default window. */
@@ -103,7 +104,7 @@ private fun historyHours(raw: JsonObject): Int =
     ?: DEFAULT_HISTORY_HOURS
 
 /** Every card config on the dashboard, nested ones (`cards:`, `card:`) included. */
-private fun Dashboard.forEachCardConfig(visit: (JsonObject) -> Unit) {
+internal fun Dashboard.forEachCardConfig(visit: (JsonObject) -> Unit) {
   fun walk(raw: JsonObject) {
     visit(raw)
     (raw["cards"] as? JsonArray)?.forEach { (it as? JsonObject)?.let(::walk) }

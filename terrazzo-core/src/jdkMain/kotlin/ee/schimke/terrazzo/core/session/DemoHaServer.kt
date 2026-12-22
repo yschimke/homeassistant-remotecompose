@@ -184,6 +184,8 @@ class DemoHaServer(
             "config/area_registry/list" -> areasJson()
             "get_config" -> configJson()
             "history/history_during_period" -> historyJson(command)
+            "recorder/get_statistics_metadata" -> statisticsMetadataJson(command)
+            "recorder/statistics_during_period" -> statisticsJson(command)
             "call_service" -> {
               callService(command)
               buildJsonObject { put("context", contextJson()) }
@@ -378,6 +380,70 @@ class DemoHaServer(
       }
     }
   }
+
+  /** What each asked-for demo sensor's statistics are: every one is a measurement. */
+  private fun statisticsMetadataJson(command: JsonObject): JsonArray {
+    val states = DemoData.snapshot(clock(), router).states
+    return buildJsonArray {
+      for (id in command.ids("statistic_ids")) {
+        val unit = states[id]?.attributes?.get("unit_of_measurement") ?: continue
+        add(
+          buildJsonObject {
+            put("statistic_id", id)
+            put("name", JsonNull)
+            put("source", "recorder")
+            put("has_sum", false)
+            put("unit_class", JsonNull)
+            put("statistics_unit_of_measurement", unit)
+          },
+        )
+      }
+    }
+  }
+
+  /** The demo history of each sensor, as the recorder's hourly, daily or longer statistics. */
+  private fun statisticsJson(command: JsonObject): JsonObject {
+    val start = Instant.parse(command.getValue("start_time").jsonPrimitive.content)
+    val end = command["end_time"]?.jsonPrimitive?.contentOrNull?.let(Instant::parse)
+    val nowMs = clock()
+    val hours = ((nowMs - start.toEpochMilliseconds()) / 3_600_000L).toInt().coerceAtLeast(1)
+    val bucketMs =
+      when (command["period"]?.jsonPrimitive?.contentOrNull) {
+        "5minute" -> 300_000L
+        "hour" -> 3_600_000L
+        "day" -> 86_400_000L
+        "week" -> 7 * 86_400_000L
+        else -> 30 * 86_400_000L
+      }
+    return buildJsonObject {
+      for ((id, points) in DemoData.history(command.ids("statistic_ids"), hours, nowMs)) {
+        val buckets =
+          points
+            .filter { it.ts >= start && (end == null || it.ts < end) }
+            .mapNotNull { p -> p.state.toDoubleOrNull()?.let { p.ts.toEpochMilliseconds() to it } }
+            .groupBy({ (ts, _) -> ts / bucketMs * bucketMs }, { (_, value) -> value })
+        put(
+          id,
+          buildJsonArray {
+            for ((at, values) in buckets.toSortedMap()) {
+              add(
+                buildJsonObject {
+                  put("start", at)
+                  put("end", at + bucketMs)
+                  put("mean", values.average())
+                  put("min", values.min())
+                  put("max", values.max())
+                },
+              )
+            }
+          },
+        )
+      }
+    }
+  }
+
+  private fun JsonObject.ids(key: String): List<String> =
+    this[key]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
 
   /** Toggles and covers, through [router], the same way a demo tap changes them. */
   private fun callService(command: JsonObject) {

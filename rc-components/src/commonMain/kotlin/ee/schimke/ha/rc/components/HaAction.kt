@@ -5,6 +5,7 @@ package ee.schimke.ha.rc.components
 import androidx.annotation.RestrictTo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import ee.schimke.composeai.rccreation.compose.action.RemoteAction
 import ee.schimke.composeai.rccreation.compose.action.combinedAction
@@ -36,7 +37,13 @@ import kotlinx.serialization.json.jsonObject
  *
  * The action name on the wire is always [HA_ACTION_NAME]; the payload is the discriminated-union
  * JSON of the sealed subtype.
+ *
+ * [Immutable] is needed as well as true. Without it a composable that takes an action asks at
+ * runtime whether the type is stable, and on Kotlin/Wasm that answer changes when this file's
+ * top-level functions are first called: a card composed before and recomposed after then reads the
+ * wrong remembered values and stops the page.
  */
+@Immutable
 @Serializable
 sealed interface HaAction {
   /**

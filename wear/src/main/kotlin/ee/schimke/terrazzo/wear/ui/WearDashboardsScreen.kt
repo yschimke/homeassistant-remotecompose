@@ -21,6 +21,7 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
 import ee.schimke.ha.model.CardConfig
+import ee.schimke.ha.model.cardVisibilities
 import ee.schimke.ha.model.cardVisible
 import ee.schimke.terrazzo.wearsync.proto.CardSummary
 import ee.schimke.terrazzo.wearsync.proto.DashboardData
@@ -148,7 +149,7 @@ private fun rememberShownCards(
     val conditional =
       dashboard.cards
         .mapNotNull { summary -> decodeWearCard(summary.rawJson)?.let { summary to it } }
-        .filter { (_, card) -> "visibility" in card.raw }
+        .filter { (_, card) -> cardVisibilities(card).isNotEmpty() }
         .toMap()
     derivedStateOf { shownWearCards(dashboard.cards, conditional, values::all) }
   }

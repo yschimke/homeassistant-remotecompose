@@ -43,9 +43,16 @@ fun lovelaceConditions(
 fun visibilityShows(visibility: JsonElement?, snapshot: HaSnapshot): Boolean =
   visibility == null || lovelaceConditions(visibility, snapshot, "unavailable") != false
 
-/** Whether [card]'s own `visibility:` shows it now ([visibilityShows]). */
+/**
+ * The `visibility:` lists that decide whether [card] shows: its own and, for a Remote Compose card,
+ * the wrapped card's, since a card given a design keeps its config.
+ */
+fun cardVisibilities(card: CardConfig): List<JsonElement> =
+  listOfNotNull(card.raw["visibility"], remoteComposeInnerCard(card)?.raw?.get("visibility"))
+
+/** Whether [card]'s own `visibility:` shows it now ([cardVisibilities], [visibilityShows]). */
 fun cardVisible(card: CardConfig, snapshot: HaSnapshot): Boolean =
-  visibilityShows(card.raw["visibility"], snapshot)
+  cardVisibilities(card).all { visibilityShows(it, snapshot) }
 
 private fun lovelaceCondition(
   condition: JsonObject,

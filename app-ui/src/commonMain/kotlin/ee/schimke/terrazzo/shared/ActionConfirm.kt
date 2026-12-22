@@ -46,8 +46,14 @@ internal class ConfirmedWrites(
   private var asked by mutableStateOf<Pair<ActionConfirmation, String>?>(null)
 
   fun action(payload: String) {
-    val own = chatCardAction(payload)?.confirmation ?: confirmation
-    if (own == null) onAction(payload) else asked = own to payload
+    val action = chatCardAction(payload)
+    val own = action?.confirmation
+    when {
+      own != null -> asked = own to payload
+      confirmation == null -> onAction(payload)
+      action != null -> ask(action)
+      else -> asked = confirmation to payload
+    }
   }
 
   fun toggle(entityId: String) {

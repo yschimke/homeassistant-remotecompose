@@ -23,6 +23,8 @@ import ee.schimke.ha.model.remoteComposeDesignId
 import ee.schimke.ha.model.remoteComposeDeviceId
 import ee.schimke.ha.model.remoteComposeInnerCard
 import ee.schimke.ha.model.remoteComposeTemplateUrl
+import ee.schimke.ha.model.statisticsFor
+import ee.schimke.ha.model.statisticsRequest
 import ee.schimke.ha.rc.CardRegistry
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.HaClock
@@ -300,6 +302,11 @@ private fun dataNotes(card: CardConfig, snapshot: HaSnapshot): List<String> = bu
   if (card.type == CardTypes.HISTORY_GRAPH) {
     val empty = ids.filter { snapshot.history[it].isNullOrEmpty() }
     if (empty.isNotEmpty()) add("no history given for ${empty.joinToString()}")
+  }
+  statisticsRequest(card.raw)?.let { request ->
+    val given = snapshot.statisticsFor(request)?.buckets.orEmpty()
+    val empty = request.ids.filter { id -> given[id].orEmpty().all { it == null } }
+    if (empty.isNotEmpty()) add("no statistics given for ${empty.joinToString()}")
   }
   if (card.type == CardTypes.WEATHER_FORECAST && ids.none { it in snapshot.forecasts })
     add("no forecast given for ${ids.joinToString()}")

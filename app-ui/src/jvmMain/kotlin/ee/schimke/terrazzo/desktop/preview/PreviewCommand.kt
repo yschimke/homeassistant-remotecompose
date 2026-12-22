@@ -73,7 +73,7 @@ private const val USAGE =
                Assistant state objects.
   --batch      Entities a template asks for (default 20): fewer if Home Assistant says an answer
                is too long.
-  --history    The answer of the get_history tool, for history graphs.
+  --history    The answer of the get_history tool, for history graphs and statistics cards.
   --view       One view only, by its number (from 0) or path.
   --width      Width in dp (default 412, a phone; 600 and 840 are the wider layouts).
   --height     Screen height in dp under the app's bars (default 755). A taller view is split into pages;
@@ -250,7 +250,8 @@ internal suspend fun loadPreview(options: PreviewOptions): LoadedPreview {
   // A capture may draw an ImageBitmap before any scene has set Compose's graphics up.
   @OptIn(InternalComposeUiApi::class) registerSkikoComposeImplementation()
   val bundle = options.readBundle()
-  val layout = buildDashboardLayout(options.readDashboard(bundle))
+  val dashboard = options.readDashboard(bundle)
+  val layout = buildDashboardLayout(dashboard)
   val states =
     (listOfNotNull(bundle?.states) + options.states.map { parsePreviewStates(it.contents()) })
       .ifEmpty { listOf(parsePreviewStates("""{"entities": []}""")) }
@@ -258,10 +259,15 @@ internal suspend fun loadPreview(options: PreviewOptions): LoadedPreview {
   val history =
     bundle?.history.orEmpty() +
       options.history?.let { parsePreviewHistory(it.contents(), states.clock.zone()) }.orEmpty()
+  val statistics =
+    (bundle?.statistics ?: PreviewStatistics()) +
+      (options.history?.let { parsePreviewStatistics(it.contents(), states.clock.zone()) }
+        ?: PreviewStatistics())
   val snapshot =
     states.snapshot
       .copy(
         history = history,
+        cardStatistics = statistics.answers(dashboard, states.clock),
         forecasts = bundle?.forecasts.orEmpty(),
         windowWidthDp = options.width.toFloat(),
       )

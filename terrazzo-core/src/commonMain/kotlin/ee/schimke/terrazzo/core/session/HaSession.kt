@@ -21,6 +21,7 @@ import ee.schimke.ha.model.HistoryPoint
 import ee.schimke.ha.model.forecastRequests
 import ee.schimke.ha.model.forecastsByEntity
 import ee.schimke.ha.model.historyWindows
+import ee.schimke.ha.model.statisticsRequests
 import ee.schimke.ha.room.HaArea
 import ee.schimke.terrazzo.core.capture.CaptureTap
 import ee.schimke.terrazzo.core.capture.tappedCall
@@ -493,14 +494,15 @@ class LiveHaSession(
     }
 
   /**
-   * [snapshot] with the history [dashboard]'s history graphs plot and the forecasts its weather
-   * cards show. Bounded and best effort: without them those cards draw their empty states, and the
-   * next load asks again.
+   * [snapshot] with the history [dashboard]'s history graphs plot, the long-term statistics its
+   * statistics cards draw and the forecasts its weather cards show. Bounded and best effort:
+   * without them those cards draw their empty states, and the next load asks again.
    */
   private suspend fun withDataCardData(dashboard: Dashboard, snapshot: HaSnapshot): HaSnapshot {
     val windows = historyWindows(dashboard)
     val forecasts = forecastRequests(dashboard)
-    if (windows.isEmpty() && forecasts.isEmpty()) return snapshot
+    val statistics = statisticsRequests(dashboard)
+    if (windows.isEmpty() && forecasts.isEmpty() && statistics.isEmpty()) return snapshot
     val loaded =
       withTimeoutOrNull(DATA_CARD_WAIT) {
         val now = Clock.System.now()
@@ -519,6 +521,7 @@ class LiveHaSession(
         snapshot.copy(
           history = snapshot.history + history,
           forecasts = snapshot.forecasts + forecastsByEntity(byType),
+          cardStatistics = client.fetchCardStatistics(statistics, snapshot.states, now),
         )
       }
     return loaded ?: snapshot

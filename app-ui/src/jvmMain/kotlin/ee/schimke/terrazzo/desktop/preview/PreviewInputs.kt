@@ -1,11 +1,16 @@
 package ee.schimke.terrazzo.desktop.preview
 
 import ee.schimke.ha.design.DeviceInfo
+import ee.schimke.ha.model.CardStatistics
 import ee.schimke.ha.model.Dashboard
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.HistoryPoint
 import ee.schimke.ha.model.Locale
+import ee.schimke.ha.model.StatisticInfo
+import ee.schimke.ha.model.StatisticPoint
+import ee.schimke.ha.model.cardStatistics
+import ee.schimke.ha.model.statisticsRequests
 import ee.schimke.ha.rc.FixedHaClock
 import ee.schimke.ha.rc.HaClock
 import ee.schimke.ha.room.HaArea
@@ -206,6 +211,7 @@ internal class PreviewBundle(
   val dashboard: Dashboard,
   val states: PreviewStates,
   val history: Map<String, List<HistoryPoint>>,
+  val statistics: PreviewStatistics,
   val forecasts: Map<String, JsonObject>,
 )
 
@@ -224,6 +230,8 @@ internal fun parsePreviewBundle(text: String): PreviewBundle {
     parsePreviewDashboard(dashboard.toString()),
     states,
     data["history"]?.let { parsePreviewHistory(it.toString(), states.clock.zone()) }.orEmpty(),
+    data["history"]?.let { parsePreviewStatistics(it.toString(), states.clock.zone()) }
+      ?: PreviewStatistics(),
     (data["forecasts"] as? JsonObject)
       .orEmpty()
       .mapNotNull { (id, byType) -> (byType as? JsonObject)?.let { id to it } }
@@ -272,6 +280,64 @@ private fun csvPoints(csv: String, zone: TimeZone): List<HistoryPoint> {
     val ts = row.getOrNull(start)?.let { historyInstant(it, zone) } ?: return@mapNotNull null
     row.getOrNull(column)?.takeIf { it.isNotBlank() }?.let { HistoryPoint(ts, it) }
   }
+}
+
+/**
+ * Long-term statistics as a preview was given them, before a card's own window is cut from them.
+ */
+internal class PreviewStatistics(
+  val points: Map<String, List<StatisticPoint>> = emptyMap(),
+  val info: Map<String, StatisticInfo> = emptyMap(),
+) {
+  operator fun plus(other: PreviewStatistics) =
+    PreviewStatistics(points + other.points, info + other.info)
+
+  /** What [dashboard]'s statistics cards draw of these at [clock]'s now. */
+  fun answers(dashboard: Dashboard, clock: HaClock): Map<String, CardStatistics> =
+    statisticsRequests(dashboard)
+      .filter { request -> request.ids.any { it in points } }
+      .associate { request ->
+        val window = request.window(clock.now(), clock.zone())
+        request.key to cardStatistics(request, window, points, info, zone = clock.zone())
+      }
+}
+
+/**
+ * The statistics in a `get_history` answer, every column of each one's CSV; none in any other form
+ * of history, whose readings are no recorder statistics.
+ */
+internal fun parsePreviewStatistics(text: String, zone: TimeZone): PreviewStatistics {
+  val statistics =
+    (unwrap(parse(text, "The history")) as? JsonObject)?.get("statistics") as? JsonObject
+      ?: return PreviewStatistics()
+  val points = mutableMapOf<String, List<StatisticPoint>>()
+  val info = mutableMapOf<String, StatisticInfo>()
+  for ((id, value) in statistics) {
+    val given = value as? JsonObject ?: continue
+    val rows = given.text("csv").orEmpty().lines().filter { it.isNotBlank() }.map { it.split(',') }
+    val header = rows.firstOrNull()?.map { it.trim() } ?: continue
+    points[id] =
+      rows.drop(1).mapNotNull { row ->
+        fun column(name: String) = header.indexOf(name).let(row::getOrNull)?.trim()
+        val start = column("start")?.let { historyInstant(it, zone) } ?: return@mapNotNull null
+        StatisticPoint(
+          start = start,
+          mean = column("mean")?.toDoubleOrNull(),
+          min = column("min")?.toDoubleOrNull(),
+          max = column("max")?.toDoubleOrNull(),
+          sum = column("sum")?.toDoubleOrNull(),
+          state = column("state")?.toDoubleOrNull(),
+          change = column("change")?.toDoubleOrNull(),
+        )
+      }
+    info[id] =
+      StatisticInfo(
+        name = given.text("name"),
+        unit = given.text("unit"),
+        counts = "mean" !in header && ("change" in header || "sum" in header),
+      )
+  }
+  return PreviewStatistics(points, info)
 }
 
 private fun historyInstant(text: String, zone: TimeZone): Instant? =
