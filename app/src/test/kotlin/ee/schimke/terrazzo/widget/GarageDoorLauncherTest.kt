@@ -7,12 +7,14 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.RemoteViews
+import ee.schimke.composeai.rcplayer.protocol.RcBitmapData
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
 import ee.schimke.composeai.rcplayer.protocol.RcGraphicsLayerModifier
 import ee.schimke.composeai.rcplayer.protocol.RcWireLimits
@@ -30,7 +32,10 @@ import ee.schimke.ha.rc.components.ThemeStyle
 import ee.schimke.ha.rc.platformWidgetDocument
 import ee.schimke.ha.rc.widgetsProfile
 import ee.schimke.terrazzo.dashboard.CardDesigns
+import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlin.math.abs
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -93,7 +98,13 @@ class GarageDoorLauncherTest {
         ),
     )
 
-  private val designs by lazy {
+  private val compiled by lazy {
+    requireNotNull(javaClass.getResource("/designs/garage-photo-controls.rc")).readBytes()
+  }
+
+  private val designs by lazy { designs(compiled) }
+
+  private fun designs(compiled: ByteArray): CardDesigns {
     val key =
       CardDesignTemplates.selectedDesignKeyFor(
         remoteComposeInnerCard(card)!!,
@@ -101,14 +112,18 @@ class GarageDoorLauncherTest {
         ThemeStyle.entries.first(),
         false,
       )!!
-    val compiled =
-      requireNotNull(javaClass.getResource("/designs/garage-photo-controls.rc")).readBytes()
-    CardDesigns(
+    return CardDesigns(
       byDesign = DesignsById(mapOf(designId to listOf(DesignedBlob(key, null, compiled)))),
     )
   }
 
-  private fun render(state: String, position: Int, widthDp: Int, heightDp: Int) =
+  private fun render(
+    state: String,
+    position: Int,
+    widthDp: Int,
+    heightDp: Int,
+    designs: CardDesigns = this.designs,
+  ) =
     WidgetNamedDesigns.render(
       context = context,
       card = card,
@@ -153,12 +168,79 @@ class GarageDoorLauncherTest {
       }
       bitmap.countDoor()
     }
-    // Closed covers the doorway; each stop on the way up shows less of the door.
+    // Closed covers the doorway; each stop on the way up shows less of the door. (At 1 % its foot
+    // has only come a little nearer.)
     assertTrue(doorPixels.first() > WIDE_W * WIDE_H, "closed door: $doorPixels")
-    assertEquals(doorPixels.sortedDescending(), doorPixels)
-    // 1 % is left out: too small a tilt to move an edge by a pixel.
-    val tilted = doorPixels.drop(1)
-    assertEquals(tilted.distinct(), tilted, "each position differs")
+    for ((lower, higher) in doorPixels.drop(1).zipWithNext()) {
+      assertTrue(higher < lower, "each stop shows less of the door: $doorPixels")
+    }
+  }
+
+  @Test
+  fun aTiltedDoorIsDrawnInPerspective() {
+    fun leftEdges(state: String, position: Int): List<Int> {
+      val drawn = drawn(state, position, WIDE_W, WIDE_H)
+      assertTrue(drawn.baked.bytes.size < 128 * 1024, "$position: ${drawn.baked.bytes.size} bytes")
+      val bitmap = draw(launch(drawn), WIDE_W, WIDE_H)
+      return (0 until bitmap.height).mapNotNull { y ->
+        (0 until bitmap.width / 2).firstOrNull { x -> isDoor(bitmap.getPixel(x, y)) }
+      }
+    }
+    // Closed, it is square on. Tilted, its foot is nearer and wider, its side a straight slope.
+    assertEquals(1, leftEdges("closed", 0).distinct().size)
+    for (position in listOf(50, 90)) {
+      val edges = leftEdges("opening", position)
+      assertTrue(edges.first() - edges.last() > 40, "$position: $edges")
+      edges.forEachIndexed { row, x ->
+        val straight = edges.first() + (edges.last() - edges.first()) * row / (edges.size - 1f)
+        assertTrue(abs(x - straight) <= 2f, "$position: row $row at $x, not $straight")
+      }
+    }
+  }
+
+  /** The placeholder pictures are flat colours; a person's photos are a few hundred kilobytes. */
+  @Test
+  fun aDesignWithRealPhotosFitsAWidgetUpdateAtEveryPosition() {
+    val document = RcDocumentCodec.decode(compiled, RcWireLimits())
+    val photos =
+      document.copy(
+        operations =
+          document.operations.map { if (it is RcBitmapData) it.copy(data = photo(it)) else it },
+      )
+    val bytes = RcDocumentCodec.encode(photos)
+    assertTrue(bytes.size in 100 * 1024..400 * 1024, "the design is ${bytes.size} bytes")
+    val designs = designs(bytes)
+    for ((state, position) in STOPS) {
+      val result = render(state, position, WIDE_W, WIDE_H, designs)
+      assertIs<WidgetNamedDesigns.Result.Drawn>(
+        result,
+        "$state $position: ${(result as? WidgetNamedDesigns.Result.Fallback)?.reason}",
+      )
+      assertTrue(
+        result.baked.bytes.size < bytes.size + 128 * 1024,
+        "$state $position: ${result.baked.bytes.size} bytes from ${bytes.size}",
+      )
+    }
+  }
+
+  /** A picture the size of [placeholder] with a photo's detail, so it compresses as one does. */
+  private fun photo(placeholder: RcBitmapData): ByteArray {
+    val random = Random(placeholder.imageId)
+    val pixels =
+      IntArray(placeholder.width * placeholder.height) {
+        fun grain() = random.nextInt(PHOTO_GRAIN)
+        Color.rgb(60 + grain(), 50 + grain(), 90 + grain())
+      }
+    val bitmap =
+      Bitmap.createBitmap(
+        pixels,
+        placeholder.width,
+        placeholder.height,
+        Bitmap.Config.ARGB_8888,
+      )
+    return ByteArrayOutputStream()
+      .also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+      .toByteArray()
   }
 
   @Test
@@ -244,11 +326,15 @@ class GarageDoorLauncherTest {
   private fun Bitmap.countDoor(): Int {
     val pixels = IntArray(width * height)
     getPixels(pixels, 0, width, 0, 0, width, height)
-    return pixels.count { (it and 0xff) > (it shr 8 and 0xff) + 12 && (it and 0xff) < 140 }
+    return pixels.count(::isDoor)
   }
+
+  private fun isDoor(pixel: Int): Boolean =
+    (pixel and 0xff) > (pixel shr 8 and 0xff) + 12 && (pixel and 0xff) < 140
 
   private companion object {
     const val WIDE_W = 4 * LAUNCHER_CELL_WIDTH_DP
+    const val PHOTO_GRAIN = 64
     const val TALL_W = 2 * LAUNCHER_CELL_WIDTH_DP
     const val WIDE_H = 2 * LAUNCHER_CELL_HEIGHT_DP
     val STOPS =

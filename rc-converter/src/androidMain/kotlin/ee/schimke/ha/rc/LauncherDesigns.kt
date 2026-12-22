@@ -358,8 +358,18 @@ object LauncherDesigns {
     // The filter saw the template's placeholders, not the card's values: a value with a character
     // its glyphs don't have (an accent the locale lacks, a curly apostrophe) bakes the plain
     // template, in the theme's own face, rather than a text with letters missing.
-    return filtered?.let(::bake)?.takeIf { coveredByItsBitmapFonts(it.bytes) }
-      ?: bake(template(cardFonts = false))
+    val baked =
+      filtered?.let(::bake)?.takeIf { coveredByItsBitmapFonts(it.bytes) }
+        ?: bake(template(cardFonts = false))
+        ?: return null
+    val playable =
+      LauncherCardDesigns.playableBy(
+        LauncherCardDesigns.targetFor(systemTheme),
+        baked.bytes,
+        densityDpi,
+        context.resources.configuration.fontScale,
+      )
+    return Baked(playable, baked.actions)
   }
 
   /**

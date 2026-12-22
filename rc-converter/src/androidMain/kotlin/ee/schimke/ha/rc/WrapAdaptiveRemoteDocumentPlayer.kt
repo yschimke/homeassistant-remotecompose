@@ -4,6 +4,8 @@ package ee.schimke.ha.rc
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Matrix
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.foundation.layout.Box
@@ -26,10 +28,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.viewinterop.AndroidView
+import ee.schimke.composeai.rcplayer.edit.RcComponentSize
+import ee.schimke.composeai.rcplayer.edit.RcLayerImage
+import ee.schimke.composeai.rcplayer.edit.RcLayerPicture
+import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
 import ee.schimke.ha.rc.components.enableRemoteImageUrls
 import ee.schimke.terrazzo.shared.RcErrorBoundary
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Wrap-content-friendly drop-in for [androidx.compose.remote.player.compose.RemoteDocumentPlayer].
@@ -301,6 +309,70 @@ fun measureDocumentHeightPx(
   view.measuredHeight.takeIf { it in 1 until MAX_WARMUP_DIMENSION_PX }
 }
   .getOrNull()
+
+/** [bytes] in the AndroidX View player, laid out and ready to draw at [widthPx] × [heightPx]. */
+private fun playedAt(
+  context: android.content.Context,
+  bytes: ByteArray,
+  widthPx: Int,
+  heightPx: Int,
+): RemoteComposePlayer {
+  val view =
+    RemoteComposePlayer(context).apply {
+      installHaFonts()
+      setDocument(RemoteDocument(decode(bytes)))
+    }
+  // The first frame lays out with sizes it is still measuring; the second reads them.
+  repeat(2) { primeFixed(view, widthPx, heightPx) }
+  return view
+}
+
+/** The size, in pixels, of each component of [bytes] played at [widthPx] × [heightPx]. */
+internal fun componentSizesPx(
+  context: android.content.Context,
+  bytes: ByteArray,
+  widthPx: Int,
+  heightPx: Int,
+): Map<Int, RcComponentSize> {
+  val sizes = HashMap<Int, RcComponentSize>()
+  fun visit(component: Component) {
+    sizes[component.componentId] = RcComponentSize(component.width, component.height)
+    component.mList.forEach { if (it is Component) visit(it) }
+  }
+  playedAt(context, bytes, widthPx, heightPx).document.document.rootLayoutComponent?.let(::visit)
+  return sizes
+}
+
+/**
+ * [picture] drawn by the AndroidX View player: a graphics layer as a still image. A canvas takes
+ * the layer's perspective, which no document operation can. A photo is sent as WebP, a fraction of
+ * its size as PNG; small drawings stay exact.
+ */
+internal fun layerImage(
+  context: android.content.Context,
+  picture: RcLayerPicture,
+): RcLayerImage {
+  val view =
+    playedAt(context, RcDocumentCodec.encode(picture.document), picture.width, picture.height)
+  val bitmap = Bitmap.createBitmap(picture.imageWidth, picture.imageHeight, Bitmap.Config.ARGB_8888)
+  val canvas = Canvas(bitmap)
+  canvas.saveLayerAlpha(null, (picture.alpha * 255).roundToInt())
+  canvas.concat(Matrix().apply { setValues(picture.matrix.toFloatArray()) })
+  view.draw(canvas)
+  canvas.restore()
+  val png = bitmap.compressed(Bitmap.CompressFormat.PNG, 100)
+  val data =
+    if (png.size <= SMALL_IMAGE_BYTES || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) png
+    else bitmap.compressed(Bitmap.CompressFormat.WEBP_LOSSY, PHOTO_QUALITY)
+  bitmap.recycle()
+  return RcLayerImage(data, picture.imageWidth, picture.imageHeight)
+}
+
+private fun Bitmap.compressed(format: Bitmap.CompressFormat, quality: Int): ByteArray =
+  ByteArrayOutputStream().also { compress(format, quality, it) }.toByteArray()
+
+private const val SMALL_IMAGE_BYTES = 16 * 1024
+private const val PHOTO_QUALITY = 90
 
 /**
  * The narrowest [bytes] can be laid out without squeezing a part drawn at a fixed width, in pixels.

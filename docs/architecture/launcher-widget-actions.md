@@ -70,12 +70,12 @@ mobile-app document for a user design, so the phone adapts the copy the dashboar
   for its cell (it reads `HaCellSize`'s `__cell.height_dp`, as a compiled photo with controls does,
   [card-design-server.md](card-design-server.md#photo-with-controls)) is instead given the cell's
   own size and drawn unscaled.
-- **Layers**: the launcher's player leaves out a component with a graphics layer. In a design that
-  lays itself out for its cell, each layer whose numbers are known once the values are baked is
-  drawn by its canvases instead (`withLayersDrawnInCanvas`): scale, turn and move as canvas
-  transforms, alpha on each paint, and a tilt foreshortened without its perspective. Elsewhere a
-  layer that changes nothing (a literal identity) is dropped, and a design that draws a layer inside
-  another falls back.
+- **Layers**: the launcher's player leaves out a component with a graphics layer, and has no
+  perspective transform. The design keeps the layer it should have, and `rc-player-edit`'s
+  `graphicsLayersAsImages` turns each into a still image as the widget is made: the AndroidX player
+  draws the layer's content off screen, through the layer's own perspective. The still doesn't
+  animate; each widget update makes a new one. A layer that can't be captured (it changes as it
+  plays, has a shadow or blur, or holds a button) makes the design fall back.
 - **State**: a person's own design (`user:`) published while a door was closed also draws it opening
   or open: only the glyph the state gives the card may differ (`DesignKey.acceptsInAnyState`).
   `GarageDoorLauncherTest` plays one in Android 16's own `RemoteViews` player at each position.
