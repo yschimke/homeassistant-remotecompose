@@ -4,84 +4,96 @@ import androidx.compose.runtime.Composable
 import ee.schimke.ha.design.CardDesignSlots
 import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
+import ee.schimke.ha.model.CardStatistics
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.StatisticInfo
 import ee.schimke.ha.model.StatisticPoint
+import ee.schimke.ha.model.StatisticsPeriod
+import ee.schimke.ha.model.statisticsFor
+import ee.schimke.ha.model.statisticsRequest
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
-import ee.schimke.ha.rc.HaStateColor
-import ee.schimke.ha.rc.cardDataSignature
-import ee.schimke.ha.rc.cardEntityIds
+import ee.schimke.ha.rc.components.CARD_BINDING_PREFIX
+import ee.schimke.ha.rc.components.HaHistoryGraphData
 import ee.schimke.ha.rc.components.HaHistoryGraphRow
-import ee.schimke.ha.rc.components.HaStatisticsGraphData
+import ee.schimke.ha.rc.components.HaStatisticsChartData
+import ee.schimke.ha.rc.components.HaStatisticsSeries
 import ee.schimke.ha.rc.components.LiveValues
-import ee.schimke.ha.rc.components.barRange
 import ee.schimke.ha.rc.components.placeholderTitle
-import ee.schimke.ha.rc.components.stackMax
-import ee.schimke.ha.rc.components.stackValue
+import ee.schimke.ha.rc.components.statisticsChartBindings
+import ee.schimke.ha.rc.components.statisticsPlotHeightDp
 import ee.schimke.ha.rc.design.DesignedCardConverter
+import kotlin.time.Instant
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
 /**
- * `statistics-graph` card — mirrors history-graph but reads pre-aggregated values from
- * `HaSnapshot.statistics`.
+ * `statistics-graph` card: what Home Assistant's recorder kept of each entity over `days_to_show`,
+ * as a chart with a value scale and dates ([statisticsChart]).
  *
- * Supports HA's `stat_types` fan-out: each declared stat (`mean`, `min`, `max`, `sum`, `state`)
- * becomes its own row per entity, picking the matching field on [StatisticPoint]. `chart_type: bar`
- * and the `stack: true` modifier are forwarded to the renderer; absent `stat_types` defaults to
- * `[mean]`.
+ * Reads its own answer in `HaSnapshot.cardStatistics`, which the host loads for
+ * [statisticsRequest], falling back to the per-entity `HaSnapshot.statistics`.
  */
 class StatisticsGraphCardConverter : DesignedCardConverter() {
   override val cardType: String = CardTypes.STATISTICS_GRAPH
 
-  // Baked, non-bindable content (see CardConverter.dataSignature):
-  // re-encode when any referenced entity's snapshot data moves.
+  // Baked, non-bindable content (see CardConverter.dataSignature): which buckets have values is
+  // the document's structure, so new statistics re-encode it.
   override fun dataSignature(card: CardConfig, snapshot: HaSnapshot): String =
-    cardDataSignature(cardEntityIds(card), snapshot)
+    statisticsSignature(card, snapshot)
 
   override fun naturalHeightDp(card: CardConfig, snapshot: HaSnapshot): Int {
-    val rows = (entityIds(card).size * statTypes(card).size).coerceAtLeast(1)
-    val title = if (card.raw["title"] != null) 24 else 0
-    return title + 16 + 52 * rows + 20
+    val data = statisticsChart(card, snapshot)
+    val title = if (data.title != null) 28 else 0
+    val legend = if (data.showLegend) 22 * data.series.size.coerceAtLeast(1) else 0
+    val plots = data.axes.size.coerceAtLeast(1)
+    return 20 + title + 16 + legend + plots * (statisticsPlotHeightDp(plots) + 6) + 20
   }
 
   /**
-   * A line-chart statistics graph with one statistic per entity renders from a card design, as a
-   * history graph does: per row, the entity's [EntityDesign] properties and whether it has a line;
-   * samples, ranges, summaries (`<slot>.summary`), names, the title and the period are bindings.
-   * Bar charts (one bar per bucket) and several statistics per entity keep the converter.
+   * The chart renders from a card design where its entities do ([EntityDesign]). Structure is what
+   * the plot is made of: the chart's kind, how many buckets there are, and for each entity which
+   * plot it is on, whether it is a meter, whether it has a range, and which buckets have values.
+   * The values, scales, dates, names and summaries are bindings.
+   *
+   * A statistic with no entity behind it, a row with its own colour, and several statistics of one
+   * entity beyond its mean and range keep the converter.
    */
   override fun designProperties(card: CardConfig, snapshot: HaSnapshot): DesignProperties? {
     if (!TEMPLATE_CONFIG_KEYS.containsAll(card.raw.keys)) return null
-    val chart = card.raw["chart_type"]?.jsonPrimitive?.content ?: "line"
-    if (chart != "line" && chart != "bar") return null
-    if (statTypes(card).size != 1) return null
     val ids = entityIds(card)
     if (ids.isEmpty() || ids.size != (card.raw["entities"] as? JsonArray)?.size) return null
-    val statType = statTypes(card).single()
+    if (ids.distinct().size != ids.size) return null
+    // The template is drawn in the default colours.
+    if ((card.raw["entities"] as JsonArray).any { (it as? JsonObject)?.string("color") != null })
+      return null
+    val data = statisticsChart(card, snapshot)
+    if (data.series.size != ids.size) return null
+    val types = configuredTypes(card)
     var ok = true
     val properties = DesignProperties.build {
-      enum(HAS_TITLE, if (card.raw["title"] != null) 1 else 0)
+      enum(HAS_TITLE, if (data.title != null) 1 else 0)
       enum(EntityDesign.COUNT, ids.size)
-      // A bar chart draws one bar per bucket, so each row's bucket count is structure.
-      if (chart == "bar") {
-        string(CHART, chart)
-        enum(STACKED, if (isStacked(card)) 1 else 0)
-      }
+      card.raw.string("chart_type")?.takeIf { it != "line" }?.let { string(CHART, it) }
+      if (data.stacked) enum(STACKED, 1)
+      if (!data.showLegend) enum(HIDE_LEGEND, 1)
+      if (types.isNotEmpty()) string(STAT_TYPES, types.joinToString("+"))
+      enum(TIMES, data.timeLabels.size)
       ids.forEachIndexed { i, id ->
         with(EntityDesign) { if (!entity("e$i.", id, null, snapshot)) ok = false }
-        val points = statisticPoints(snapshot, id, statType)
-        if (chart == "bar") enum("e$i.$BARS", points.size)
-        else enum("e$i.${SeriesDesign.HAS_DATA}", if (points.size >= 2) 1 else 0)
+        val series = data.series[i]
+        enum("e$i.$AXIS", series.axis)
+        if (isMeter(card, snapshot, id)) enum("e$i.$METER", 1)
+        if (series.low != null && !data.stacked) enum("e$i.$RANGE", 1)
+        // A value below zero keeps a lone series off the style's own bars.
+        if (data.bars && series.values.any { it != null && it < 0f }) enum("e$i.$SIGNED", 1)
+        string("e$i.$PRESENT", presence(series.values))
       }
     }
     return properties.takeIf { ok }
@@ -91,6 +103,7 @@ class StatisticsGraphCardConverter : DesignedCardConverter() {
     val count = properties[EntityDesign.COUNT]?.toIntOrNull() ?: return null
     val entities =
       (0 until count).map { i -> EntityDesign.templateEntity(properties, "e$i.", i) ?: return null }
+    val types = properties[STAT_TYPES]?.split('+').orEmpty()
     val card =
       CardConfig(
         type = cardType,
@@ -101,159 +114,168 @@ class StatisticsGraphCardConverter : DesignedCardConverter() {
             putJsonArray("entities") { entities.forEach { add(it.entityId) } }
             properties[CHART]?.let { put("chart_type", it) }
             if (properties[STACKED] == "1") put("stack", true)
+            if (properties[HIDE_LEGEND] == "1") put("hide_legend", true)
+            if (types.isNotEmpty()) putJsonArray("stat_types") { types.forEach { add(it) } }
           },
       )
-    val statistics =
-      entities.withIndex().associate { (i, e) ->
-        val count =
-          properties["e$i.$BARS"]?.toIntOrNull()
-            ?: if (properties["e$i.${SeriesDesign.HAS_DATA}"] == "1") 2 else 0
-        e.entityId to
-          List(count) { k ->
-            StatisticPoint(
-              kotlin.time.Instant.fromEpochMilliseconds(k * 3_600_000L),
-              mean = k + 1.0,
-            )
-          }
-      }
+    val present = List(count) { i -> parsePresence(properties["e$i.$PRESENT"].orEmpty()) }
+    val buckets = present.maxOf { it.size }
+    val answer =
+      CardStatistics(
+        period = StatisticsPeriod.Hour,
+        // No buckets, no dates; an empty graph of a known length still has them.
+        starts =
+          List(buckets.coerceAtLeast(properties[TIMES]?.toIntOrNull() ?: 0)) {
+            Instant.fromEpochMilliseconds(it * 3_600_000L)
+          },
+        buckets =
+          entities.withIndex().associate { (i, e) ->
+            // A lone `min` or `max` is a value of its own; only all three draw a range.
+            val range =
+              properties["e$i.$RANGE"] == "1" ||
+                types.any { it != "mean" } && !types.containsAll(listOf("mean", "min", "max"))
+            val signed = properties["e$i.$SIGNED"] == "1"
+            e.entityId to
+              present[i].mapIndexed { k, has ->
+                if (!has) null
+                else {
+                  val v = if (signed) -(k + 1.0) else k + 1.0
+                  placeholderPoint(k, v, range)
+                }
+              }
+          },
+        info =
+          entities.withIndex().associate { (i, e) ->
+            e.entityId to
+              StatisticInfo(
+                unit = "u${properties["e$i.$AXIS"]}",
+                counts = properties["e$i.$METER"] == "1",
+              )
+          },
+      )
+    val request = statisticsRequest(card.raw) ?: return null
     return DesignTemplateInput(
       card,
-      HaSnapshot(states = entities.associateBy { it.entityId }, statistics = statistics),
+      HaSnapshot(
+        states = entities.associateBy { it.entityId },
+        cardStatistics = mapOf(request.key to answer),
+      ),
     )
   }
 
   override fun designBindings(card: CardConfig, snapshot: HaSnapshot): CardSnapshotBindings {
+    val data = statisticsChart(card, snapshot)
+    val chart = statisticsChartBindings(data)
     val ids = entityIds(card)
-    val statType = statTypes(card).first()
+    val slots = ids.mapIndexed { i, id -> CardDesignSlots.slotId(CardDesignSlots.domainOf(id), i) }
+    // A narrow launcher widget draws a trend instead of the chart: its line, name and summary.
     val strings = buildMap {
-      put("card.range", periodLabel(card))
-      ids.forEachIndexed { i, id ->
-        val slot = CardDesignSlots.slotId(CardDesignSlots.domainOf(id), i)
-        put("$slot.summary", summariseStatistics(snapshot.statistics[id].orEmpty(), statType))
-        put(
-          "$slot.name",
-          snapshot.states[id]?.attributes?.get("friendly_name")?.jsonPrimitive?.content ?: id,
-        )
+      chart.strings.forEach { (name, value) -> put("$CARD_BINDING_PREFIX.$name", value) }
+      slots.zip(data.series).forEach { (slot, series) ->
+        put("$slot.name", series.name)
+        put("$slot.summary", series.headline)
       }
     }
-    val series = ids.map { statisticPoints(snapshot, it, statType) }
-    // The line samples, which a narrow launcher widget's trend identity draws whatever the chart
-    // type, and a bar chart's bars besides.
-    val lines = SeriesDesign.slotBindings(ids, snapshot) { statisticPoints(snapshot, it, statType) }
-    val floats =
-      if ((card.raw["chart_type"]?.jsonPrimitive?.content ?: "line") != "bar") {
-        lines
-      } else {
-        lines +
-          buildMap {
-            val stacked = isStacked(card)
-            if (stacked) put("card.stack_max", stackMax(series))
-            val buckets = series.maxOfOrNull { it.size } ?: 0
-            ids.forEachIndexed { i, id ->
-              val slot = CardDesignSlots.slotId(CardDesignSlots.domainOf(id), i)
-              val points = series[i]
-              if (stacked) {
-                repeat(buckets) { k -> put("$slot.stack.$k", stackValue(points, k)) }
-              } else {
-                val range = barRange(points)
-                put("$slot.bar_base", range.min)
-                put("$slot.bar_span", range.span)
-                points.forEachIndexed { k, v -> put("$slot.bar.$k", v) }
-              }
-            }
-          }
+    val floats = buildMap {
+      chart.floats.forEach { (name, value) -> put("$CARD_BINDING_PREFIX.$name", value) }
+      slots.zip(data.series).forEach { (slot, series) ->
+        putAll(SeriesDesign.bindings(slot, series.values.filterNotNull()))
       }
+    }
     return CardSnapshotBindings(strings, emptyMap(), emptyMap(), floats)
   }
 
-  /** What [card] shows: its title, period and a row per entity and statistic. */
+  /** What [card] shows. */
+  internal fun chart(card: CardConfig, snapshot: HaSnapshot): HaStatisticsChartData =
+    statisticsChart(card, snapshot)
+
+  /** [card]'s series as a history graph's rows, for the trend a narrow cell shows instead. */
   @Composable
-  internal fun statisticsGraphData(card: CardConfig, snapshot: HaSnapshot): HaStatisticsGraphData {
-    val title = card.raw["title"]?.jsonPrimitive?.content
+  internal fun trend(card: CardConfig, snapshot: HaSnapshot): HaHistoryGraphData {
+    val data = statisticsChart(card, snapshot)
     val ids = entityIds(card)
-    val stats = statTypes(card)
-    val chartType = card.raw["chart_type"]?.jsonPrimitive?.content ?: "line"
-    val stacked = isStacked(card)
-
-    val rows = ids.flatMap { id ->
-      val entity = snapshot.states[id]
-      val baseName = entity?.attributes?.get("friendly_name")?.jsonPrimitive?.content ?: id
-      val statistics = snapshot.statistics[id].orEmpty()
-      stats.map { statType ->
-        val numeric = statisticPoints(snapshot, id, statType)
-        val rowName = if (stats.size > 1) "$baseName · $statType" else baseName
-        HaHistoryGraphRow(
-          entityId = id,
-          name = rowName,
-          // Its own binding, not `<id>.state`: the summary describes the statistics.
-          summary = LiveValues.named(id, "summary", summariseStatistics(statistics, statType)),
-          accent = HaStateColor.activeFor(entity),
-          points = numeric,
-        )
-      }
-    }
-
-    return HaStatisticsGraphData(
-      title = title,
-      rangeLabel = periodLabel(card),
-      rows = rows,
-      chartType = chartType,
-      stacked = stacked,
+    return HaHistoryGraphData(
+      title = data.title,
+      rangeLabel = data.rangeLabel,
+      rows =
+        data.series.mapIndexed { i, series ->
+          // Several series of one entity don't line up with the entities; those have no bindings.
+          val id = ids.getOrNull(i)?.takeIf { ids.size == data.series.size }
+          HaHistoryGraphRow(
+            entityId = id,
+            name = series.name,
+            summary = LiveValues.named(id, "summary", series.headline),
+            accent = series.color,
+            points = series.values.filterNotNull(),
+          )
+        },
     )
   }
 }
 
-private fun selectStat(point: StatisticPoint, statType: String): Double? =
-  when (statType) {
-    "mean" -> point.mean
-    "min" -> point.min
-    "max" -> point.max
-    "sum" -> point.sum
-    "state" -> point.state
-    else -> point.mean
-  }
+/** The first figure of a series' summary, which a narrow cell has room for: "avg 8.3 °C". */
+private val HaStatisticsSeries.headline: String
+  get() = summary.substringBefore(" · ")
 
-private fun summariseStatistics(points: List<StatisticPoint>, statType: String): String {
-  if (points.isEmpty()) return "no data"
-  val numeric = points.mapNotNull { selectStat(it, statType) }
-  if (numeric.isEmpty()) return "${points.size} buckets"
-  val min = numeric.min()
-  val max = numeric.max()
-  val fmt: (Double) -> String = { d -> decimalText(d, 1) }
-  return "${fmt(min)} – ${fmt(max)} (${points.size})"
-}
+private fun isMeter(card: CardConfig, snapshot: HaSnapshot, id: String): Boolean =
+  statisticsRequest(card.raw)?.let(snapshot::statisticsFor).counts(id)
 
-private fun statTypes(card: CardConfig): List<String> {
-  val arr = card.raw["stat_types"]?.jsonArray
-  val parsed = arr?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
-  return parsed.ifEmpty { listOf("mean") }
-}
+private fun placeholderPoint(k: Int, v: Double, range: Boolean) =
+  StatisticPoint(
+    Instant.fromEpochMilliseconds(k * 3_600_000L),
+    mean = v,
+    min = if (range) v - 0.5 else null,
+    max = if (range) v + 0.5 else null,
+    sum = v,
+    state = v,
+    change = v,
+  )
 
-private fun entityIds(card: CardConfig): List<String> {
-  val arr: JsonArray = card.raw["entities"]?.jsonArray ?: return emptyList()
-  return arr.mapNotNull { el ->
-    when (el) {
-      is JsonPrimitive -> el.content
-      is JsonObject -> el["entity"]?.jsonPrimitive?.content
-      else -> null
+/** Which buckets have a value, as runs: "12", or "3.2.7" for 3 with, 2 without and 7 with. */
+private fun presence(values: List<Float?>): String {
+  val runs = mutableListOf<Int>()
+  var has = true
+  for (v in values) {
+    if (runs.isEmpty()) runs += 0
+    if ((v != null) != has) {
+      has = !has
+      runs += 0
     }
+    runs[runs.lastIndex]++
   }
+  return runs.joinToString(".")
 }
+
+private fun parsePresence(runs: String): List<Boolean> =
+  runs.split('.').mapNotNull { it.toIntOrNull() }.flatMapIndexed { i, n -> List(n) { i % 2 == 0 } }
+
+private fun entityIds(card: CardConfig): List<String> =
+  (card.raw["entities"] as? JsonArray).orEmpty().mapNotNull {
+    (it as? JsonPrimitive)?.content ?: (it as? JsonObject)?.string("entity")
+  }
 
 private val TEMPLATE_CONFIG_KEYS =
-  setOf("type", "title", "entities", "period", "stat_types", "chart_type", "days_to_show", "stack")
+  setOf(
+    "type",
+    "title",
+    "entities",
+    "period",
+    "stat_types",
+    "chart_type",
+    "days_to_show",
+    "stack",
+    "unit",
+    "hide_legend",
+    "energy_date_selection",
+  )
 private const val CHART = "chart"
 private const val STACKED = "stacked"
-private const val BARS = "bars"
-
-private fun isStacked(card: CardConfig): Boolean =
-  card.raw["stack"]?.jsonPrimitive?.booleanOrNull == true &&
-    (card.raw["chart_type"]?.jsonPrimitive?.content ?: "line") == "bar"
-
+private const val HIDE_LEGEND = "hide_legend"
+private const val STAT_TYPES = "stat_types"
+private const val TIMES = "times"
+private const val AXIS = "axis"
+private const val METER = "meter"
+private const val RANGE = "range"
+private const val SIGNED = "signed"
+private const val PRESENT = "present"
 private const val HAS_TITLE = "has_title"
-
-private fun periodLabel(card: CardConfig): String =
-  "Period: ${card.raw["period"]?.jsonPrimitive?.content ?: "hour"}"
-
-private fun statisticPoints(snapshot: HaSnapshot, entityId: String, statType: String): List<Float> =
-  snapshot.statistics[entityId].orEmpty().mapNotNull { selectStat(it, statType)?.toFloat() }

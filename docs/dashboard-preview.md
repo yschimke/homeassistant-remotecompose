@@ -50,8 +50,9 @@ the design server; `--no-designs` turns that off too.
 - `--dashboard FILE`: a Lovelace config, one view, or one card.
 - `--states FILE`: today's states. Give it more than once to add up several files. It takes the
   answer of the template below, Home Assistant's `/api/states`, or `{"sensor.x": {"state": …}}`.
-- `--history FILE`: for history graphs. The answer of Home Assistant's `get_history` tool, or
-  `{"sensor.x": [["2026-01-01T00:00:00Z", 21.5], …]}`.
+- `--history FILE`: for history graphs and statistics cards. The answer of Home Assistant's `get_history` tool, or
+  `{"sensor.x": [["2026-01-01T00:00:00Z", 21.5], …]}`. Statistics cards draw only the former: ask
+  it for the card's own `period` and window.
 
 `--states-template` prints the templates that read just what the dashboard needs, one a line. Pass
 each to Home Assistant's `render_template` tool, which only reads, and save the answers as they
@@ -84,6 +85,9 @@ printed as `(not sent)`.
 - Pictures aren't loaded: cameras, covers and picture badges show their placeholder.
 - Without `--from`, a weather card has no forecast days, and `get_history` gives averages, so a graph
   is smoother than the app's.
+- `get_preview_data` holds no long-term statistics yet, so a `statistic` or `statistics-graph` card
+  needs `--history` as well. The numbers stay in the unit given; the app converts a graph's
+  statistics to one unit.
 - A private `user:` design isn't fetched: the app's own card is drawn, at its own height, and the
   report says so. Give its compiled document with `--design user:<id>=design.rc` to draw it.
 - The app's bars and the section headings' pin buttons aren't drawn, and colours are the app's

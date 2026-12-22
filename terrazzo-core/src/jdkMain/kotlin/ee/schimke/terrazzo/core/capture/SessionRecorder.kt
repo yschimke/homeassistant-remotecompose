@@ -258,6 +258,12 @@ class SessionRecorder(
         history = snapshot.history.filterKeys { it in ids },
         statistics = snapshot.statistics.filterKeys { it in ids },
         forecasts = snapshot.forecasts.filterKeys { it in ids },
+        // A statistic without an entity (`opower:electricity`) is no state of this home's.
+        cardStatistics =
+          snapshot.cardStatistics.filterValues { answer ->
+            answer.buckets.keys.any { it in ids } &&
+              answer.buckets.keys.all { it in ids || ':' in it }
+          },
         temperatureUnit = snapshot.temperatureUnit,
       )
     if (now == (data.put(slot, now) ?: HaSnapshot())) return
