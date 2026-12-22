@@ -6,6 +6,10 @@ import ee.schimke.ha.model.SectionSpan
 import ee.schimke.ha.model.SectionsGrid
 import ee.schimke.ha.model.SectionsGridLayout
 import ee.schimke.ha.model.ViewHeader
+import ee.schimke.ha.rc.CardWidthClass
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Structured projection of a Lovelace [Dashboard] that preserves the pieces the renderer needs to
@@ -107,3 +111,70 @@ fun buildDashboardLayout(dashboard: Dashboard): DashboardLayout =
         )
       },
   )
+
+/**
+ * What heads a stacked section, and the cards left under it: its own title, else a first card that
+ * only names the section, else its number.
+ */
+data class SectionHeadingModel(val title: String, val visibleCards: List<CardConfig>)
+
+private val SECTION_HEADER_CARD_TYPES: Set<String> = setOf("heading", "button", "tile", "entity")
+
+fun resolveSectionHeading(section: SectionLayout, sectionIndex: Int): SectionHeadingModel {
+  section.title?.let {
+    return SectionHeadingModel(title = it, visibleCards = section.cards)
+  }
+  val firstCard = section.cards.firstOrNull()
+  if (firstCard != null && firstCard.canActAsSectionHeader()) {
+    return SectionHeadingModel(
+      title = firstCard.headingLikeTitle(),
+      visibleCards = section.cards.drop(1),
+    )
+  }
+  return SectionHeadingModel(title = "Section ${sectionIndex + 1}", visibleCards = section.cards)
+}
+
+private fun CardConfig.canActAsSectionHeader(): Boolean {
+  if (type !in SECTION_HEADER_CARD_TYPES) return false
+  val entity = raw["entity"]?.jsonPrimitive?.contentOrNull
+  val entities = raw["entities"]?.jsonArray?.isNotEmpty() == true
+  return entity.isNullOrBlank() && !entities && headingLikeTitle().isNotBlank()
+}
+
+private fun CardConfig.headingLikeTitle(): String =
+  raw["title"]?.jsonPrimitive?.contentOrNull
+    ?: raw["heading"]?.jsonPrimitive?.contentOrNull
+    ?: raw["name"]?.jsonPrimitive?.contentOrNull
+    ?: type
+
+/**
+ * One emitted dashboard row in the LazyColumn. Either a single full-width card or a cluster of
+ * compact cards sharing the row.
+ */
+data class DashboardRow(val cards: List<CardConfig>)
+
+/**
+ * Group consecutive cards by [CardWidthClass], then chunk Compact groups into rows of [perRow].
+ * Authored order is preserved — a Full card between two Compact runs splits them into two clusters.
+ */
+fun packAndChunk(
+  cards: List<CardConfig>,
+  perRow: Int,
+  widthClassOf: (CardConfig) -> CardWidthClass,
+): List<DashboardRow> = buildList {
+  val pending = mutableListOf<CardConfig>()
+  fun flushPending() {
+    if (pending.isEmpty()) return
+    pending.chunked(perRow).forEach { add(DashboardRow(it.toList())) }
+    pending.clear()
+  }
+  for (card in cards) {
+    if (widthClassOf(card) == CardWidthClass.Full) {
+      flushPending()
+      add(DashboardRow(listOf(card)))
+    } else {
+      pending += card
+    }
+  }
+  flushPending()
+}

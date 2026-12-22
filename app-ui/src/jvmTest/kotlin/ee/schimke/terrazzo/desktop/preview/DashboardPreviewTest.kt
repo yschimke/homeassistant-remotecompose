@@ -1,0 +1,205 @@
+package ee.schimke.terrazzo.desktop.preview
+
+import java.io.File
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertContains
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.time.Instant
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.jetbrains.skia.Image
+
+class DashboardPreviewTest {
+  private val folder = File.createTempFile("preview", "").apply { delete() }.apply { mkdirs() }
+
+  @AfterTest fun clean() = folder.deleteRecursively().let {}
+
+  private fun file(name: String, text: String) = folder.resolve(name).apply { writeText(text) }
+
+  private val draft =
+    """{"config": {"views": [{"title": "Home", "path": "home", "type": "sections", "sections": [
+      {"title": "Now", "cards": [
+        {"type": "tile", "entity": "sensor.hall_temperature", "grid_options": {"columns": 12}},
+        {"type": "tile", "entity": "light.hall"},
+        {"type": "custom:nothing-knows-this"}]},
+      {"cards": [
+        {"type": "heading", "heading": "Later"},
+        {"type": "history-graph", "entities": ["sensor.hall_temperature"]},
+        {"type": "tile", "entity": "sensor.gone"}]}]}]}}"""
+
+  /** As a connector's tool returns it: the template's JSON, as text, in `result`. */
+  private val states = buildJsonObject {
+    put(
+      "result",
+      """{"now": "2026-06-01T12:00:00+02:00", "entities": [
+          {"entity_id": "sensor.hall_temperature", "state": "21.4567", "display": "21.5",
+           "attributes": {"friendly_name": "Hall", "unit_of_measurement": "°C"},
+           "last_changed": "2026-06-01T09:00:00+00:00", "has_picture": false,
+           "device": ["d1", null, "Acme", null]},
+          {"entity_id": "light.hall", "state": "on", "attributes": {"friendly_name": "Hall light"}}]}""",
+    )
+  }
+    .toString()
+
+  private val history =
+    """{"result": {"period": "hour", "statistics": {"sensor.hall_temperature":
+      {"unit": "°C", "csv": "start,mean,min,max\n2026-06-01T09:00:00+02:00,20.5,20,21\n2026-06-01T10:00:00+02:00,21,20,22\n"}}}}"""
+
+  private fun options(vararg extra: String) =
+    parsePreviewOptions(
+      listOf(
+        "--dashboard",
+        file("draft.json", draft).path,
+        "--states",
+        file("states.json", states).path,
+        "--history",
+        file("history.json", history).path,
+        "--out",
+        folder.resolve("out").path,
+        *extra,
+      ),
+    )
+
+  @Test
+  fun `draws each view as the phone opens it and in full`() {
+    val report = runBlocking { drawPreview(options(), folder.resolve("out")) }
+    val view = report.views.single()
+    assertEquals("view0-home-opened.png", view.opened)
+    assertTrue(view.pages.isNotEmpty())
+    (view.pages + view.opened!!).forEach { name ->
+      val image = Image.makeFromEncoded(folder.resolve("out/$name").readBytes())
+      assertEquals(824 to 1510, image.width to image.height)
+    }
+    val cards = view.cards.associateBy { it.path }
+    assertEquals(6, cards.size)
+    // Two tiles share a row whatever columns the config asks for, as on the phone.
+    val first = cards.getValue("views[0].sections[0].cards[0]")
+    val second = cards.getValue("views[0].sections[0].cards[1]")
+    assertEquals(first.y, second.y)
+    assertTrue(second.x > first.x)
+    assertTrue(first.onFirstScreen)
+    // A heading card that names its section shows on the closed section too.
+    assertTrue(cards.getValue("views[0].sections[1].cards[0]").onFirstScreen)
+    // The second section starts closed.
+    assertFalse(cards.getValue("views[0].sections[1].cards[1]").onFirstScreen)
+    assertEquals("placeholder", cards.getValue("views[0].sections[0].cards[2]").drawnBy)
+    assertEquals(emptyList(), cards.getValue("views[0].sections[1].cards[1]").notes)
+    assertEquals(
+      listOf("no state for sensor.gone"),
+      cards.getValue("views[0].sections[1].cards[2]").notes,
+    )
+  }
+
+  @Test
+  fun `reads one view or one card as a dashboard`() {
+    val card = """{"type": "vertical-stack", "cards": []}"""
+    for (text in listOf(card, """{"cards": [$card]}""")) assertEquals(
+      "vertical-stack",
+      parsePreviewDashboard(text).views.single().cards.single().type,
+    )
+    val sections = """{"type": "sections", "sections": [{"cards": [$card]}]}"""
+    assertEquals(1, parsePreviewDashboard(sections).views.single().sections.size)
+    assertFailsWith<PreviewInputException> { parsePreviewDashboard("""{"hello": 1}""") }
+  }
+
+  @Test
+  fun `draws a design given as a file`() {
+    val tile = """{"type": "tile", "entity": "light.hall"}"""
+    // Any document will do as a design: here, the one the app captures for another card.
+    val document = runBlocking {
+      val card = file("card.json", """{"type": "heading", "heading": "Mine"}""")
+      loadPreview(PreviewOptions(dashboard = card)).cards.values.single().bytes
+    }
+    val design = folder.resolve("mine.rc").apply { writeBytes(document) }
+    file(
+      "draft.json",
+      """{"type": "custom:remote-compose-card", "design_id": "user:mine", "card": $tile}""",
+    )
+    val draft = folder.resolve("draft.json").path
+    fun drawn(vararg extra: String) = runBlocking {
+      loadPreview(parsePreviewOptions(listOf("--dashboard", draft, "--out", "o", *extra)))
+    }
+      .cards
+      .values
+      .single()
+      .drawnBy
+    assertEquals(DrawnBy.App, drawn())
+    assertEquals(DrawnBy.Design, drawn("--design", "user:mine=${design.path}"))
+    assertFailsWith<PreviewInputException> { drawn("--design", "user:mine=nowhere.rc") }
+  }
+
+  @Test
+  fun `reads states with the home's time and precision`() {
+    val read = parsePreviewStates(states)
+    assertEquals(Instant.parse("2026-06-01T10:00:00Z"), read.clock.now())
+    assertEquals("+02:00", read.clock.zone().toString())
+    assertEquals(1, read.snapshot.devices.getValue("sensor.hall_temperature").displayPrecision)
+    assertEquals("on", read.snapshot.states.getValue("light.hall").state)
+  }
+
+  @Test
+  fun `reads Home Assistant's own state lists`() {
+    val list = parsePreviewStates("""[{"entity_id": "light.a", "state": "off"}]""")
+    assertEquals(setOf("light.a"), list.snapshot.states.keys)
+    val map = parsePreviewStates("""{"light.a": {"state": "off"}}""")
+    assertEquals(setOf("light.a"), map.snapshot.states.keys)
+    assertFailsWith<PreviewInputException> { parsePreviewStates("""{"hello": 1}""") }
+  }
+
+  @Test
+  fun `several answers read as one`() {
+    val first =
+      """{"now": "2026-06-01T12:00:00+02:00", "entities": [{"entity_id": "light.a", "state": "on"}]}"""
+    val second =
+      """{"now": "2026-06-01T12:00:09+02:00", "entities": [{"entity_id": "light.b", "state": "on"}]}"""
+    val both = listOf(first, second).map(::parsePreviewStates).merged()
+    assertEquals(setOf("light.a", "light.b"), both.snapshot.states.keys)
+    assertEquals(Instant.parse("2026-06-01T10:00:09Z"), both.clock.now())
+  }
+
+  @Test
+  fun `a withheld picture still counts as one`() {
+    val read =
+      parsePreviewStates("""[{"entity_id": "camera.a", "state": "idle", "has_picture": true}]""")
+    assertEquals(
+      JsonPrimitive("/withheld"),
+      read.snapshot.states.getValue("camera.a").attributes["entity_picture"],
+    )
+  }
+
+  @Test
+  fun `the states template names what the cards read and no service`() {
+    val refs =
+      dashboardRefs(
+        parsePreviewDashboard(
+          """{"views": [{"cards": [
+            {"type": "markdown", "content": "{{ states.sensor.a.state }} {{ states('sensor.b') }}"},
+            {"type": "conditional", "conditions": [{"entity": "binary_sensor.c", "state": "on"}],
+             "card": {"type": "button", "tap_action": {"action": "perform-action",
+               "perform_action": "light.turn_on", "target": {"entity_id": "light.d"}}}},
+            {"type": "custom:x", "printer": "0123456789abcdef0123456789abcdef"}]}]}""",
+        ),
+      )
+    assertEquals(setOf("sensor.a", "sensor.b", "binary_sensor.c", "light.d"), refs.entities)
+    assertEquals(setOf("0123456789abcdef0123456789abcdef"), refs.devices)
+    val templates = statesTemplates(refs, batch = 3)
+    assertEquals(3, templates.size)
+    assertContains(templates[0], "'light.d'")
+    assertContains(templates[0], "'access_token'")
+    assertContains(templates[2], "device_entities('0123456789abcdef0123456789abcdef')")
+  }
+
+  @Test
+  fun `says what is wrong with the options`() {
+    assertFailsWith<PreviewInputException> { parsePreviewOptions(listOf("--out", "x")) }
+    assertFailsWith<PreviewInputException> { options("--style", "no-such-style") }
+    assertFailsWith<PreviewInputException> { options("--width", "wide") }
+    assertFailsWith<PreviewInputException> { runBlocking { loadPreview(options("--view", "9")) } }
+  }
+}

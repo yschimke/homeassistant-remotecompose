@@ -542,8 +542,11 @@ CARD_GUIDE = {
     "sizing": [
         'Each section is a 12-column grid. Size a card with "grid_options": {"columns": N, '
         '"rows": R}: columns 3, 6, 9 or "full", rows a number of 56 dp rows or "auto".',
-        "On a phone a section is about 400 dp wide: two tiles share a row at 6 columns each; "
-        'gauges, graphs, forecasts and lists read best "full".',
+        "Home Assistant's own pages and harc's wall display use those sizes. harc's phone view "
+        "doesn't: two tile, button or entity cards share a row, and everything else, a "
+        "thermostat dial or a gauge included, takes a whole row of about 400 dp.",
+        "A phone opens a view with only its first section expanded, so put what answers the "
+        "dashboard's question there.",
         "Cards fill a section's rows in order, so order them the way they should read.",
     ],
     "remote_compose": [
