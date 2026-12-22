@@ -125,6 +125,19 @@ const frontend = `${root}custom_components/terrazzo/frontend/`;
     assert.match(await page.locator('remote-compose-card .status').textContent(), /converter bindings unavailable/);
     assert.deepEqual(await page.evaluate(() => card.ownCard.config), await page.evaluate(() => card.config.card));
     assert.equal(await page.evaluate(() => card.player), null, 'never show fixture values from an incompatible template');
+    // Its controls call Home Assistant themselves, so a read-only card takes no input at all.
+    const standsInInert = async (wanted) => {
+      await page.waitForFunction(() => card.dataset.status === 'home-assistant' && card.ownCard);
+      assert.equal(await page.evaluate(() => card.ownCard.inert), wanted);
+    };
+    await standsInInert(false);
+    await page.evaluate(() => card.setAttribute('read-only', ''));
+    assert.equal(await page.evaluate(() => card.ownCard?.inert ?? true), true);
+    await standsInInert(true);
+    await page.evaluate(() => { card.removeOwnCard(); return card.showOwnCard(); });
+    await standsInInert(true);
+    await page.evaluate(() => card.removeAttribute('read-only'));
+    await standsInInert(false);
     // HA can also lazy-load its chrome after the resource; do not claim its tag first.
     const early = await browser.newPage();
     await early.route('https://early.test/**', (route) => {

@@ -324,6 +324,10 @@ export async function loadHomeDesign(hass, designId, card, choice, problems = []
 // Register a distinct tag: HA already owns <ha-card> for its card chrome.
 export class RemoteComposeCard extends HaCardElement {
   static get observedAttributes() { return HaCardElement.observedAttributes; }
+  attributeChangedCallback(name, previous, next) {
+    if (name === 'read-only' && this.ownCard) this.ownCard.inert = next != null;
+    super.attributeChangedCallback(name, previous, next);
+  }
   setConfig(config) {
     const watchFace = config.card?.type === WATCH_FACE_CARD_TYPE;
     if (!isPlainObject(config.card) || typeof config.card.type !== 'string' || !config.card.type.trim()) {
@@ -490,6 +494,8 @@ export class RemoteComposeCard extends HaCardElement {
   placeOwnCard(element) {
     this.removeOwnCard();
     this.ownCard = element;
+    // Home Assistant's card runs its own actions, past the check in [tap].
+    element.inert = this.hasAttribute('read-only');
     if (this._hass) element.hass = this._hass;
     // A card whose code arrives later asks to be made again (Home Assistant's `ll-rebuild`).
     element.addEventListener('ll-rebuild', (event) => {
