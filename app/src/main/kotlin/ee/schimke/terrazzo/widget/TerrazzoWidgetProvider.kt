@@ -31,6 +31,9 @@ import ee.schimke.ha.rc.encodeHaAction
 import ee.schimke.ha.rc.platformWidgetDocument
 import ee.schimke.ha.rc.systemThemedWidgetsProfile
 import ee.schimke.ha.rc.widgetsProfile
+import ee.schimke.terrazzo.capture.SessionCaptures
+import ee.schimke.terrazzo.core.capture.CaptureSources
+import ee.schimke.terrazzo.core.capture.CardLook
 import ee.schimke.terrazzo.core.prefs.LauncherColoursPref
 import ee.schimke.terrazzo.core.session.DemoData
 import ee.schimke.terrazzo.terrazzoGraph
@@ -330,6 +333,7 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
 
     // A card that names a design draws it, as its dashboard does; one that can't (not installed,
     // or not drawable by the launcher) says why in the log and draws as below.
+    var installed: ee.schimke.terrazzo.dashboard.CardDesigns? = null
     val named =
       WidgetNamedDesigns.render(
         context = context,
@@ -344,8 +348,34 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
         systemTheme = captureProfile === systemThemedWidgetsProfile,
         registry = registry,
         fetchImage = fetchImage,
+        onLookup = { installed = it },
       )
+    val capture =
+      SessionCaptures.active.value
+        ?.takeIf { widgetId != AppWidgetManager.INVALID_APPWIDGET_ID }
+        ?.let { recorder ->
+          WidgetCapture(
+            recorder = recorder,
+            widgetId = widgetId,
+            card = card,
+            snapshot = snapshot,
+            look =
+              CardLook(
+                widthDp = targetSizeDp.widthDp,
+                heightDp = targetSizeDp.heightDp,
+                densityDpi = densityDpi,
+                fontScale = context.resources.configuration.fontScale,
+                dark = dark,
+                style = look.appPalette?.name.orEmpty(),
+                cardStyle = look.cardStyle.id,
+              ),
+            android16Wire = android16Wire(captureProfile),
+            named = named,
+            installed = installed,
+          )
+        }
     if (named is WidgetNamedDesigns.Result.Drawn) {
+      capture?.drawn(named.baked.bytes, CaptureSources.DESIGN, named.baked.actions)
       val views =
         designViews(
           context,
@@ -385,6 +415,7 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
       .getOrNull()
     val remoteViews =
       if (baked != null) {
+        capture?.drawn(baked.bytes, CaptureSources.LAUNCHER_DESIGN, baked.actions)
         designViews(
           context,
           widgetId,
@@ -408,6 +439,7 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
           look,
           fontFilter,
           fetchImage,
+          capture,
         ) ?: return null
       }
     onRendered?.invoke(
@@ -474,6 +506,7 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
     look: LauncherLook,
     fontFilter: ee.schimke.ha.rc.LauncherFontFilter?,
     fetchImage: (String) -> ByteArray?,
+    capture: WidgetCapture?,
   ): RemoteViews? {
     val captured = runCatching {
       captureLauncherWidgetDocument(
@@ -497,6 +530,13 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
         Log.w(TAG, "widgets-profile capture failed for id=$widgetId type=${card.type}", it)
         return null
       }
+    capture?.drawn(
+      captured.bytes,
+      CaptureSources.CONVERTER,
+      captured.actions
+        .mapNotNull { (id, payload) -> decodeHaAction(payload)?.let { id to it } }
+        .toMap(),
+    )
     val remoteViews =
       RemoteViews(
         RemoteViews.DrawInstructions.Builder(
@@ -602,7 +642,7 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
     )
   }
 
-  private companion object {
+  internal companion object {
     private val widgetUpdateScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val widgetUpdateMutex = Mutex()
     private val asyncWidgetActions =

@@ -24,6 +24,7 @@ import coil3.request.allowHardware
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import ee.schimke.ha.client.SharedOkHttpClient
+import ee.schimke.terrazzo.capture.SessionCaptures
 import ee.schimke.terrazzo.core.di.AppScope
 import ee.schimke.terrazzo.core.di.DemoNetwork
 import ee.schimke.terrazzo.core.network.LanConnectionPolicy
@@ -321,6 +322,7 @@ class HaImageStack(
         if (img is BitmapImage) "${img.bitmap.width}x${img.bitmap.height}"
         else img::class.java.simpleName
       Log.d(TAG, "onSuccess dataSource=${result.dataSource} image=$dims")
+      if (img is BitmapImage) SessionCaptures.image(request.data.toString(), img.bitmap)
     }
 
     override fun onError(request: ImageRequest, result: ErrorResult) {

@@ -1,0 +1,311 @@
+package ee.schimke.terrazzo.core.capture
+
+import ee.schimke.ha.design.DesignKey
+import ee.schimke.ha.design.DeviceMatch
+import ee.schimke.ha.model.CardConfig
+import ee.schimke.ha.model.Dashboard
+import ee.schimke.ha.model.EntityState
+import ee.schimke.ha.model.HaSnapshot
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+/**
+ * Records one session capture into [dir]: every event as it is reported, stamped with the time it
+ * was reported at, and the files they name, each once. All of it goes through [redactor] first, so
+ * nothing secret reaches the disk.
+ *
+ * Only entities a recorded card uses are recorded ([watch]): a home has thousands, and what the
+ * rest are doing is nobody's business. Safe to call from any thread; the writing happens on the
+ * recorder's own.
+ */
+class SessionRecorder(
+  private val dir: File,
+  private val manifest: CaptureManifest,
+  private val redactor: CaptureRedactor = CaptureRedactor(),
+  private val limits: Limits = Limits(),
+  private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 },
+  /** The recording reached one of its [limits] and takes nothing more; the host should [finish]. */
+  private val onLimit: (reason: String) -> Unit = {},
+) : CaptureTap {
+  class Limits(val durationMs: Long = 15 * 60_000L, val bytes: Long = 64L * 1024 * 1024)
+
+  /** A design a card names, as the app holds it. */
+  class Design(val key: DesignKey, val device: DeviceMatch?, val bytes: ByteArray)
+
+  private val startedAt = nowMs()
+  private val lock = Any()
+  private val writer = Executors.newSingleThreadExecutor {
+    Thread(it, "session-capture").apply { isDaemon = true }
+  }
+  private val events = dir.apply { mkdirs() }.resolve(CaptureArchive.EVENTS)
+
+  private val watched = HashSet<String>()
+  private val latest = HashMap<String, EntityState>()
+  private val fromSocket = HashSet<String>()
+  private val cards = HashMap<String, CaptureEvent.Card>()
+  private val shown = HashMap<String, Map<String, EntityState?>>()
+  private val files = HashSet<String>()
+  private val named = java.util.WeakHashMap<ByteArray, String>()
+  private var latestSnapshot: HaSnapshot? = null
+  private var bytesWritten = 0L
+  private var eventCount = 0
+  private var nextCall = 0
+  private var stoppedBy: String? = null
+  private var finished = false
+
+  val elapsedMs: Long
+    get() = nowMs() - startedAt
+
+  val recorded: Int
+    get() = synchronized(lock) { eventCount }
+
+  init {
+    writeManifest(manifest)
+  }
+
+  /**
+   * The session with the home at [origin] is now [status]; its address is left out from here on.
+   */
+  fun connection(status: String, origin: String) =
+    synchronized(lock) {
+      redactor.addOrigin(origin)
+      record { CaptureEvent.Connection(it, status) }
+    }
+
+  fun note(text: String) = record { CaptureEvent.Note(it, redactor.text(text)) }
+
+  override fun states(snapshot: HaSnapshot) =
+    synchronized(lock) {
+      latestSnapshot = snapshot
+      for (id in watched) {
+        fromSocket += id
+        state(id, snapshot, CaptureEvent.State.VIA_SOCKET)
+      }
+    }
+
+  /** Records [entities] from now on, starting with what they are now if a push has said. */
+  private fun watch(entities: Collection<String>) {
+    for (id in entities) {
+      if (!watched.add(id)) continue
+      latestSnapshot?.let {
+        fromSocket += id
+        state(id, it, CaptureEvent.State.VIA_SCREEN)
+      }
+    }
+  }
+
+  private fun state(id: String, snapshot: HaSnapshot, via: String) {
+    val now = snapshot.states[id]
+    val before = latest[id]
+    if (now == before || (now == null && before == null)) return
+    if (now == null) latest.remove(id) else latest[id] = now
+    // Together, so a password helper's `mode` attribute covers its state.
+    val clean =
+      redactor.obj(JsonObject((now?.attributes.orEmpty()) + ("state" to JsonPrimitive(now?.state))))
+    record { t ->
+      CaptureEvent.State(
+        t = t,
+        entity = id,
+        state = now?.let { (clean["state"] as JsonPrimitive).content },
+        attributes = JsonObject(clean - "state"),
+        via = via,
+        updatedAtMs = now?.lastUpdated?.toEpochMilliseconds(),
+        changedAtMs = now?.lastChanged?.toEpochMilliseconds(),
+        device = snapshot.devices[id].takeIf { before == null },
+      )
+    }
+  }
+
+  fun dashboard(path: String?, dashboard: Dashboard) =
+    synchronized(lock) {
+      val json = CaptureJson.encodeToJsonElement(Dashboard.serializer(), dashboard)
+      val file = file(redactor.json(json).toString().encodeToByteArray(), "json")
+      if (dashboards.put(path, file) != file) {
+        record { CaptureEvent.DashboardLoaded(it, path, file) }
+      }
+    }
+
+  private val dashboards = HashMap<String?, String>()
+
+  /**
+   * [slot] now plays [document], drawn for [snapshot]. Reported as often as the host likes; only a
+   * new document, or a change in how it is drawn, is recorded.
+   */
+  fun card(
+    slot: String,
+    surface: String,
+    card: CardConfig,
+    entities: Collection<String>,
+    snapshot: HaSnapshot,
+    document: ByteArray,
+    source: String,
+    look: CardLook,
+    bindings: Boolean = true,
+    designId: String? = null,
+    designs: List<Design> = emptyList(),
+    fallback: String? = null,
+    actions: Map<Int, JsonElement> = emptyMap(),
+  ) =
+    synchronized(lock) {
+      watch(entities)
+      onScreen(entities, snapshot)
+      val event =
+        CaptureEvent.Card(
+          t = 0,
+          slot = slot,
+          surface = surface,
+          card = CardConfig(card.type, redactor.obj(card.raw)),
+          document = document(document),
+          source = source,
+          look = look,
+          bindings = bindings,
+          designId = designId,
+          designs = designs.map { CapturedDesign(it.key, it.device, document(it.bytes)) },
+          fallback = fallback,
+          actions = actions.mapValues { action(it.value) },
+        )
+      if (cards.put(slot, event) != event) record { event.copy(t = it) }
+      if (surface == CaptureSurfaces.DASHBOARD) shown(slot, entities, snapshot)
+    }
+
+  /** [slot]'s composition has [snapshot]: what its player draws next frame. */
+  fun shown(slot: String, entities: Collection<String>, snapshot: HaSnapshot) =
+    synchronized(lock) {
+      if (slot !in cards) return@synchronized
+      onScreen(entities, snapshot)
+      val now = entities.associateWith { snapshot.states[it] }
+      val before = shown.put(slot, now)
+      val changed = now.filter { (id, state) -> before == null || before[id] != state }
+      if (changed.isEmpty()) return@synchronized
+      record { t ->
+        CaptureEvent.Shown(t, slot, changed.mapValues { (id, state) -> summary(id, state) })
+      }
+    }
+
+  /** A state as a person would name it, with the position of what moves. */
+  private fun summary(id: String, state: EntityState?): String {
+    if (state == null) return "missing"
+    val clean = redactor.obj(JsonObject(state.attributes + ("state" to JsonPrimitive(state.state))))
+    val position = (clean["current_position"] as? JsonPrimitive)?.content
+    return (clean["state"] as JsonPrimitive).content + position?.let { " $it%" }.orEmpty()
+  }
+
+  /** States a surface shows that no push has reported: demo mode, or a widget's stored ones. */
+  private fun onScreen(entities: Collection<String>, snapshot: HaSnapshot) {
+    entities
+      .filter { it !in fromSocket }
+      .forEach {
+        state(it, snapshot, CaptureEvent.State.VIA_SCREEN)
+      }
+  }
+
+  /** Whether [url] would add a picture: false once it is recorded, or without pictures. */
+  fun wantsImage(url: String): Boolean =
+    manifest.images && synchronized(lock) { !finished && redactor.imageUrl(url) !in images }
+
+  private val images = HashSet<String>()
+
+  fun image(url: String, bytes: ByteArray, extension: String) =
+    synchronized(lock) {
+      val name = redactor.imageUrl(url)
+      if (!manifest.images || !images.add(name)) return@synchronized
+      val file = file(bytes, extension)
+      record { CaptureEvent.Image(it, name, file) }
+    }
+
+  fun touch(slot: String, phase: String, x: Float, y: Float) = record {
+    CaptureEvent.Touch(it, slot, phase, x, y)
+  }
+
+  fun action(surface: String, action: JsonElement, outcome: String, slot: String? = null) = record {
+    CaptureEvent.Action(it, surface, action(action), outcome, slot)
+  }
+
+  private fun action(action: JsonElement): JsonElement {
+    val clean = redactor.json(action)
+    // A keypad press is one digit of a code.
+    val keypad =
+      clean is JsonObject &&
+        (clean["type"] as? JsonPrimitive)?.content?.endsWith("AlarmKey") == true
+    return if (keypad)
+      JsonObject((clean as JsonObject) + ("key" to JsonPrimitive(CaptureRedactor.REDACTED)))
+    else clean
+  }
+
+  override fun call(domain: String, service: String, entityId: String?, data: JsonObject): Int =
+    synchronized(lock) {
+      val id = nextCall++
+      record { CaptureEvent.Call(it, id, domain, service, entityId, redactor.obj(data)) }
+      id
+    }
+
+  override fun callResult(id: Int, error: Throwable?) = record {
+    val message = error?.let { e -> redactor.text(e.message ?: e::class.simpleName.orEmpty()) }
+    CaptureEvent.CallResult(it, id, message)
+  }
+
+  /** Stops recording and zips the capture to [target]; the working directory goes. */
+  fun finish(target: File): File {
+    synchronized(lock) {
+      check(!finished) { "This capture is already finished" }
+      finished = true
+      writeManifest(manifest.copy(durationMs = elapsedMs, stoppedBy = stoppedBy))
+    }
+    writer.shutdown()
+    check(writer.awaitTermination(WRITE_TIMEOUT_S, TimeUnit.SECONDS)) {
+      "The capture is still being written"
+    }
+    // Written beside and renamed, so a reader never sees half of one.
+    val partial = File(target.path + ".part")
+    partial.outputStream().use { CaptureArchive.zip(dir, it) }
+    check(partial.renameTo(target)) { "Couldn't write $target" }
+    dir.deleteRecursively()
+    return target
+  }
+
+  private fun writeManifest(value: CaptureManifest) {
+    val text = CaptureJson.encodeToString(CaptureManifest.serializer(), value)
+    writer.execute { dir.resolve(CaptureArchive.MANIFEST).writeText(text) }
+  }
+
+  private fun record(event: (t: Long) -> CaptureEvent) {
+    synchronized(lock) {
+      if (finished || stoppedBy != null) return
+      val t = elapsedMs
+      val line = CaptureJson.encodeToString(CaptureEvent.serializer(), event(t)) + "\n"
+      eventCount++
+      bytesWritten += line.length
+      writer.execute { events.appendText(line) }
+      if (t >= limits.durationMs) limit("time limit")
+      else if (bytesWritten >= limits.bytes) limit("size limit")
+    }
+  }
+
+  private fun limit(reason: String) {
+    stoppedBy = reason
+    onLimit(reason)
+  }
+
+  private fun document(bytes: ByteArray): String =
+    named.getOrPut(bytes) { file(redactor.bytes(bytes), "rc") }
+
+  /** Writes [bytes] under a name from their content, once. */
+  private fun file(bytes: ByteArray, extension: String): String {
+    val hash = MessageDigest.getInstance("SHA-256").digest(bytes).take(8)
+    val name = CaptureArchive.FILES + hash.joinToString("") { "%02x".format(it) } + "." + extension
+    if (!finished && stoppedBy == null && files.add(name)) {
+      bytesWritten += bytes.size
+      writer.execute { dir.resolve(name).apply { parentFile?.mkdirs() }.writeBytes(bytes) }
+    }
+    return name
+  }
+
+  private companion object {
+    const val WRITE_TIMEOUT_S = 20L
+  }
+}

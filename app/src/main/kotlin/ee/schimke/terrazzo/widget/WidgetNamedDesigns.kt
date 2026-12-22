@@ -44,6 +44,7 @@ internal object WidgetNamedDesigns {
   /**
    * [card]'s named design as a launcher widget [widthDp] × [heightDp], or why it isn't. [styleCard]
    * is the card whose design override applies (see `TerrazzoWidgetProvider.renderPreview`).
+   * [onLookup] hears the designs it was looked up among, for a session capture.
    */
   fun render(
     context: Context,
@@ -60,8 +61,10 @@ internal object WidgetNamedDesigns {
     fetchImage: (String) -> ByteArray?,
     designs: () -> CardDesigns? = { cachedDesigns(context) },
     override: CardDesignOverride? = overrideFor(context, styleCard),
+    onLookup: (CardDesigns?) -> Unit = {},
   ): Result {
     val designId = NamedDesigns.designId(styleCard, override) ?: return Result.NotNamed
+    var looked: CardDesigns? = null
     val result = runCatching {
       resolve(
         context,
@@ -76,11 +79,12 @@ internal object WidgetNamedDesigns {
         systemTheme,
         registry,
         fetchImage,
-        designs,
+        { designs().also { looked = it } },
         override,
       )
     }
       .getOrElse { Result.Fallback(designId, "it failed to draw: ${it.message}") }
+    onLookup(looked)
     when (result) {
       is Result.Fallback -> {
         val reason = "launcher widget draws its built-in card: $designId ${result.reason}"

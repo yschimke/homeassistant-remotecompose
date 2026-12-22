@@ -17,6 +17,7 @@ import ee.schimke.ha.rc.HighRiskActions
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.decodeHaAction
 import ee.schimke.ha.rc.encodeHaAction
+import ee.schimke.terrazzo.capture.SessionCaptures
 import ee.schimke.terrazzo.core.prefs.DarkModePref
 import ee.schimke.terrazzo.core.prefs.ThemeChoice
 import ee.schimke.terrazzo.terrazzoGraph
@@ -67,6 +68,7 @@ class WidgetConfirmActivity(
         finish()
         return@launch
       }
+      SessionCaptures.widgetAction(widgetId, action, "asked")
       val entry = widgetStore.get(widgetId)
       val snapshot = entry?.let { offlineCache.latestSnapshot(it.baseUrl) }
       val prompt = widgetConfirmPrompt(action, snapshot)
@@ -125,6 +127,7 @@ class WidgetConfirmActivity(
           if (confirmed) "Widget action confirmed" else "Widget action (unlocked)",
           actionEntityId(action),
         )
+      SessionCaptures.widgetAction(widgetId, action, "sent")
       confirmScope.launch { WidgetActionRunner.run(context, widgetId, action) }
     }
   }

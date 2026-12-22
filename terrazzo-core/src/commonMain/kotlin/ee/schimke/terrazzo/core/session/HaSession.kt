@@ -22,6 +22,8 @@ import ee.schimke.ha.model.forecastRequests
 import ee.schimke.ha.model.forecastsByEntity
 import ee.schimke.ha.model.historyWindows
 import ee.schimke.ha.room.HaArea
+import ee.schimke.terrazzo.core.capture.CaptureTap
+import ee.schimke.terrazzo.core.capture.tappedCall
 import io.ktor.client.engine.HttpClientEngine
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.cancellation.CancellationException
@@ -394,7 +396,10 @@ class LiveHaSession(
         try {
           val events = client.subscribeEvents("state_changed")
           stateSnapshots(events) { client.snapshot().copy(devices = devices(), areas = areas()) }
-            .collect { _liveStates.value = it }
+            .collect {
+              CaptureTap.active?.states(it)
+              _liveStates.value = it
+            }
         } catch (e: CancellationException) {
           throw e
         } catch (e: Exception) {
@@ -607,7 +612,10 @@ class LiveHaSession(
     service: String,
     entityId: String?,
     serviceData: JsonObject,
-  ) = client.callService(domain, service, entityId, serviceData)
+  ) =
+    tappedCall(domain, service, entityId, serviceData) {
+      client.callService(domain, service, entityId, serviceData)
+    }
 
   override suspend fun fetchHistory(
     entityIds: List<String>,

@@ -1,0 +1,244 @@
+package ee.schimke.terrazzo.core.capture
+
+import ee.schimke.ha.model.CardConfig
+import ee.schimke.ha.model.EntityState
+import ee.schimke.ha.model.HaSnapshot
+import java.io.File
+import kotlin.io.path.createTempDirectory
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+
+class SessionRecorderTest {
+  private val dir = createTempDirectory("capture").toFile()
+  private var now = 0L
+
+  @AfterTest
+  fun cleanUp() {
+    dir.deleteRecursively()
+  }
+
+  private fun recorder(
+    limits: SessionRecorder.Limits = SessionRecorder.Limits(),
+    onLimit: (String) -> Unit = {},
+  ) =
+    SessionRecorder(
+      dir.resolve("work"),
+      CaptureManifest(startedAtMs = 1_000),
+      CaptureRedactor(listOf("https://ha.example.org:8123")),
+      limits,
+      nowMs = { now },
+      onLimit = onLimit,
+    )
+
+  private fun SessionRecorder.read(): CaptureArchive =
+    CaptureArchive.read(finish(dir.resolve("out.zip")))
+
+  private fun door(state: String, position: Int, vararg extra: Pair<String, String>) =
+    EntityState(
+      DOOR,
+      state,
+      JsonObject(
+        mapOf("current_position" to JsonPrimitive(position)) +
+          extra.associate { it.first to JsonPrimitive(it.second) },
+      ),
+    )
+
+  private fun home(vararg states: EntityState) = HaSnapshot(states.associateBy { it.entityId })
+
+  private fun SessionRecorder.show(snapshot: HaSnapshot, document: ByteArray = byteArrayOf(1)) =
+    card(
+      "dashboard-tile-1",
+      CaptureSurfaces.DASHBOARD,
+      CARD,
+      listOf(DOOR),
+      snapshot,
+      document,
+      CaptureSources.DESIGN,
+      CardLook(widthDp = 380),
+    )
+
+  @Test
+  fun recordsWhenEachStateArrivedAndWhenItWasShown() {
+    val recorder = recorder()
+    recorder.states(home(door("closed", 0), EntityState("person.someone", "home")))
+    recorder.show(home(door("closed", 0)))
+    now = 500
+    recorder.states(home(door("opening", 20), EntityState("person.someone", "away")))
+    now = 900
+    recorder.shown("dashboard-tile-1", listOf(DOOR), home(door("opening", 20)))
+
+    val events = recorder.read().events
+    val states = events.filterIsInstance<CaptureEvent.State>()
+    assertEquals(listOf("closed" to 0L, "opening" to 500L), states.map { it.state to it.t })
+    val shown = events.filterIsInstance<CaptureEvent.Shown>()
+    assertEquals(listOf("closed 0%", "opening 20%"), shown.map { it.states.getValue(DOOR) })
+    assertEquals(900, shown.last().t)
+    // Nothing on screen uses it, so it is left out.
+    assertFalse(events.any { "person.someone" in it.toString() })
+  }
+
+  @Test
+  fun aStateOnlyTheScreenHasIsRecordedOnceFromThere() {
+    val recorder = recorder()
+    recorder.show(home(door("closed", 0)))
+    recorder.show(home(door("closed", 0)))
+    recorder.shown("dashboard-tile-1", listOf(DOOR), home(door("open", 100)))
+    val events = recorder.read().events
+    assertEquals(
+      listOf("closed", "open"),
+      events.filterIsInstance<CaptureEvent.State>().map { it.state },
+    )
+    assertTrue(events.filterIsInstance<CaptureEvent.State>().all { it.via == "screen" })
+    assertEquals(1, events.count { it is CaptureEvent.Card })
+  }
+
+  @Test
+  fun nothingThatOpensTheHomeReachesTheCapture() {
+    val recorder = recorder()
+    val token = "0123456789abcdef0123456789abcdef"
+    val picture = "/api/camera_proxy/camera.door?token=$token"
+    val state =
+      door(
+        "closed",
+        0,
+        "access_token" to token,
+        "entity_picture" to picture,
+        "link" to "https://ha.example.org:8123/local/x.png",
+      )
+    // The baked document repeats the picture's address.
+    val document = "..https://ha.example.org:8123$picture..".encodeToByteArray()
+    recorder.show(home(state), document)
+    recorder.image("https://ha.example.org:8123$picture", byteArrayOf(9), "png")
+    recorder.action(
+      CaptureSurfaces.DASHBOARD,
+      Json.parseToJsonElement("""{"type":"x.HaAction.AlarmKey","entityId":"a.b","key":"7"}"""),
+      "sent",
+    )
+    recorder.call(
+      "alarm_control_panel",
+      "alarm_disarm",
+      "alarm_control_panel.home",
+      buildJsonObject { put("code", "4821") },
+    )
+    recorder.callResult(0, IllegalStateException("https://ha.example.org:8123 refused $token"))
+
+    val capture = recorder.read()
+    val card = capture.events.filterIsInstance<CaptureEvent.Card>().single()
+    val everything =
+      capture.events.joinToString("\n") {
+        CaptureJson.encodeToString(CaptureEvent.serializer(), it)
+      } + capture.file(card.document).decodeToString()
+    for (secret in listOf(token, "ha.example.org", "4821", "\"7\"")) {
+      assertFalse(secret in everything, "$secret is in $everything")
+    }
+    assertEquals(document.size, capture.file(card.document).size, "a document keeps its layout")
+    // The card's state and the picture it loaded still name the same picture.
+    val image = capture.events.filterIsInstance<CaptureEvent.Image>().single()
+    val shown = capture.events.filterIsInstance<CaptureEvent.State>().single()
+    assertEquals(
+      (shown.attributes["entity_picture"] as JsonPrimitive).content,
+      image.url,
+    )
+    assertContentEquals(byteArrayOf(9), capture.file(image.file))
+  }
+
+  @Test
+  fun aPasswordHelpersValueIsLeftOut() {
+    val redactor = CaptureRedactor()
+    val helper = Json.parseToJsonElement("""{"mode":"password","state":"hunter2"}""").jsonObject
+    assertEquals("REDACTED", (redactor.obj(helper)["state"] as JsonPrimitive).content)
+    val plain = Json.parseToJsonElement("""{"mode":"text","state":"hello"}""").jsonObject
+    assertEquals(plain, redactor.obj(plain))
+  }
+
+  @Test
+  fun stopsByItselfAtItsLimit() {
+    var reason: String? = null
+    val recorder = recorder(SessionRecorder.Limits(durationMs = 1_000)) { reason = it }
+    recorder.note("one")
+    now = 1_000
+    recorder.note("two")
+    now = 2_000
+    recorder.note("three")
+    assertEquals("time limit", reason)
+    val capture = recorder.read()
+    assertEquals(2, capture.events.size)
+    assertEquals("time limit", capture.manifest.stoppedBy)
+  }
+
+  @Test
+  fun aFailedCallIsRecordedAndStillFails() {
+    val recorder = recorder()
+    CaptureTap.active = recorder
+    try {
+      val failure = runCatching {
+        runBlocking {
+          tappedCall("cover", "open_cover", DOOR, JsonObject(emptyMap())) { error("no answer") }
+        }
+      }
+      assertEquals("no answer", failure.exceptionOrNull()?.message)
+    } finally {
+      CaptureTap.active = null
+    }
+    val events = recorder.read().events
+    assertEquals("open_cover", assertIs<CaptureEvent.Call>(events[0]).service)
+    assertEquals("no answer", assertIs<CaptureEvent.CallResult>(events[1]).error)
+  }
+
+  @Test
+  fun anEditedDirectoryReadsInTimeOrderAndNamesABadLine() {
+    val zip = recorder().apply { note("late") }.finish(dir.resolve("out.zip"))
+    val edited = dir.resolve("edited").apply { mkdirs() }
+    java.util.zip.ZipFile(zip).use { file ->
+      file.entries().asSequence().forEach {
+        File(edited, it.name).writeBytes(file.getInputStream(it).readBytes())
+      }
+    }
+    val events = edited.resolve("events.jsonl")
+    events.writeText(
+      """
+      |{"type":"note","t":50,"text":"second"}
+      |
+      |{"type":"note","t":10,"text":"first"}
+      |"""
+        .trimMargin(),
+    )
+    assertEquals(
+      listOf("first", "second"),
+      CaptureArchive.read(edited).events.map { (it as CaptureEvent.Note).text },
+    )
+    events.appendText("""{"type":"note","t":"soon"}""")
+    val message = runCatching { CaptureArchive.read(edited) }.exceptionOrNull()?.message.orEmpty()
+    assertTrue("line 4" in message, message)
+  }
+
+  private companion object {
+    const val DOOR = "cover.garage_door"
+    val CARD =
+      CardConfig(
+        "tile",
+        Json.parseToJsonElement("""{"type":"tile","entity":"$DOOR"}""").jsonObject,
+      )
+  }
+
+  @Test
+  fun aOneWordHostIsTakenOutOfAddressesOnly() {
+    val redactor = CaptureRedactor(origins = listOf("http://garage:8123", "demo://terrazzo"))
+    assertEquals("http://home.invalid/api", redactor.text("http://garage:8123/api"))
+    assertEquals("http://home.invalid/api", redactor.text("http://garage/api"))
+    assertEquals("cover.garage", redactor.text("cover.garage"))
+    assertEquals("terrazzo://open-app", redactor.text("terrazzo://open-app"))
+  }
+}
