@@ -99,7 +99,8 @@ class DashboardPreviewTest {
   @Test
   fun `reads one view or one card as a dashboard`() {
     val card = """{"type": "vertical-stack", "cards": []}"""
-    for (text in listOf(card, """{"cards": [$card]}""")) assertEquals(
+    val panel = """{"type": "panel", "cards": [$card]}"""
+    for (text in listOf(card, """{"cards": [$card]}""", panel)) assertEquals(
       "vertical-stack",
       parsePreviewDashboard(text).views.single().cards.single().type,
     )

@@ -56,6 +56,8 @@ private fun unwrap(element: JsonElement): JsonElement {
   return if (content?.get("type") == JsonPrimitive("text")) unwrap(content["text"]!!) else element
 }
 
+private val VIEW_TYPES = setOf("masonry", "panel", "sidebar", "sections")
+
 /**
  * A dashboard config: bare (`views` at the top), or under `config` as an edit session holds it. One
  * view, or one card, is read as a dashboard of its own.
@@ -69,10 +71,11 @@ internal fun parsePreviewDashboard(text: String): Dashboard {
   }
   if (root == null && given != null) {
     fun dashboard(view: JsonObject) = JsonObject(mapOf("views" to JsonArray(listOf(view))))
-    if (given["sections"] is JsonArray || given["cards"] is JsonArray && "type" !in given)
-      root = dashboard(given)
-    else if (given["type"] is JsonPrimitive)
-      root = dashboard(JsonObject(mapOf("cards" to JsonArray(listOf(given)))))
+    val type = (given["type"] as? JsonPrimitive)?.contentOrNull
+    // A stack or a grid has `cards` too.
+    val isView = given["cards"] is JsonArray && (type == null || type in VIEW_TYPES)
+    if (given["sections"] is JsonArray || isView) root = dashboard(given)
+    else if (type != null) root = dashboard(JsonObject(mapOf("cards" to JsonArray(listOf(given)))))
   }
   if (root == null) throw PreviewInputException("The dashboard has no `views` list.")
   return try {
