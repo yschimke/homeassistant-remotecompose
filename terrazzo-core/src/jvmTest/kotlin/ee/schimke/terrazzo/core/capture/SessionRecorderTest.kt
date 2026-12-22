@@ -241,4 +241,23 @@ class SessionRecorderTest {
     assertEquals("cover.garage", redactor.text("cover.garage"))
     assertEquals("terrazzo://open-app", redactor.text("terrazzo://open-app"))
   }
+
+  @Test
+  fun aPasswordOnACardIsBlankedInItsDocument() {
+    for (password in listOf("hunter2-long", "1234")) {
+      val redactor = CaptureRedactor()
+      redactor.obj(
+        JsonObject(mapOf("mode" to JsonPrimitive("password"), "state" to JsonPrimitive(password))),
+      )
+      fun written(text: String) =
+        byteArrayOf(0, 0, 0, text.length.toByte()) + text.encodeToByteArray()
+      val document = written("Wi-Fi") + written(password) + written("id 91234")
+      val clean = redactor.bytes(document)
+      assertEquals(document.size, clean.size)
+      assertEquals(
+        (written("Wi-Fi") + written("x".repeat(password.length)) + written("id 91234")).toList(),
+        clean.toList(),
+      )
+    }
+  }
 }

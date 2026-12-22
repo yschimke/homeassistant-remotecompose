@@ -90,6 +90,7 @@ class SessionCaptureProviderTest {
     )
 
     assertEquals(1, provider.delete(running, null, null))
+    assertEquals(id, SessionCaptures.saved.value?.let(SessionCaptures::idOf))
     assertEquals(0, provider.delete(running, null, null))
     assertEquals(0, provider.query(running, null, null, null, null)!!.count)
     provider.query(base, null, null, null, null)!!.use {

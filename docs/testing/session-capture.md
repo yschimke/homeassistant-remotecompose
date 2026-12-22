@@ -103,5 +103,7 @@ door's and checks its frames and taps.
 - The phone app and its launcher widgets are recorded. The watch, TV, desktop and web apps aren't.
 - A card is replayed by itself, not the screen around it: scrolling, sheets and navigation are
   listed but not drawn.
+- A dashboard card drawn by a design it doesn't name (the design library's) replays its recorded
+  document in both rows.
 - The replay player is this checkout's, and fonts are Robolectric's, so a frame can differ from the
   phone by its text.

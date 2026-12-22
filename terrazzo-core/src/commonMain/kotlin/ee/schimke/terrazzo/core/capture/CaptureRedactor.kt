@@ -21,6 +21,9 @@ class CaptureRedactor(
   private val hosts = LinkedHashSet<String>()
   private val known = LinkedHashSet<String>()
 
+  /** Secrets too short to look for inside other text (a PIN), so only a whole string is one. */
+  private val short = LinkedHashSet<String>()
+
   init {
     origins.forEach(::addOrigin)
     secrets.forEach(::addSecret)
@@ -38,7 +41,7 @@ class CaptureRedactor(
   }
 
   fun addSecret(value: String) {
-    if (value.length >= MIN_SECRET) known += value
+    if (value.length >= MIN_SECRET) known += value else if (value.isNotEmpty()) short += value
   }
 
   /** [element] without its secrets; [key] is the field it is the value of. */
@@ -60,7 +63,11 @@ class CaptureRedactor(
     val password = (element["mode"] as? JsonPrimitive)?.content == "password"
     return JsonObject(
       element.mapValues { (key, value) ->
-        if (password && key in PASSWORD_VALUES) JsonPrimitive(REDACTED) else json(value, key)
+        if (password && key in PASSWORD_VALUES) {
+          // A document made with it holds it too.
+          (value as? JsonPrimitive)?.takeIf { it !is JsonNull }?.let { addSecret(it.content) }
+          JsonPrimitive(REDACTED)
+        } else json(value, key)
       },
     )
   }
@@ -114,6 +121,16 @@ class CaptureRedactor(
       while (at >= 0) {
         out.fill('x'.code.toByte(), at, at + target.size)
         at = out.indexOf(target, at + target.size)
+      }
+    }
+    // A document writes a string after its length, four bytes: enough to tell a whole one.
+    for (secret in short.map { it.encodeToByteArray() }) {
+      val written = byteArrayOf(0, 0, 0, secret.size.toByte()) + secret
+      var at = out.indexOf(written, 0)
+      if (at >= 0 && out === bytes) out = bytes.copyOf()
+      while (at >= 0) {
+        out.fill('x'.code.toByte(), at + 4, at + written.size)
+        at = out.indexOf(written, at + written.size)
       }
     }
     return out

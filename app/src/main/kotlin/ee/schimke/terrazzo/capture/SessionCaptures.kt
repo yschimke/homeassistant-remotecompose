@@ -60,6 +60,11 @@ object SessionCaptures {
   /** The running capture's recorder, or null. Surfaces report to it while it is there. */
   val active: StateFlow<SessionRecorder?> = _active.asStateFlow()
 
+  private val _saved = MutableStateFlow<File?>(null)
+
+  /** The capture last saved by this process, once its file can be read: after [active] is null. */
+  val saved: StateFlow<File?> = _saved.asStateFlow()
+
   /**
    * Starts a capture and returns its id. [origins] are the home's addresses, which are taken out of
    * everything recorded, with [secrets].
@@ -126,6 +131,7 @@ object SessionCaptures {
     CaptureNotification.cancel(app)
     val file = ended.recorder.finish(directory(app).resolve(ended.id + EXTENSION))
     list(app).drop(KEEP).forEach { it.delete() }
+    _saved.value = file
     Log.i(TAG, "Capture ${ended.id} saved: ${file.length()} bytes")
     return file
   }

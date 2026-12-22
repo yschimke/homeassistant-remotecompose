@@ -45,6 +45,7 @@ import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
 import ee.schimke.ha.client.design.DesignedBlob
 import ee.schimke.ha.client.design.DesignsById
+import ee.schimke.ha.design.CardDesignOverride
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.CachedCardPreview
@@ -253,6 +254,10 @@ internal class SessionReplay(
         ),
     )
 
+  /** The variant chosen on the phone: the one its design has, when it has only one. */
+  private fun variantOf(event: CaptureEvent.Card) =
+    event.designs.map { it.key.variant }.distinct().singleOrNull()
+
   /** The capture's own time, standing still between events so a frame is the same each run. */
   private fun clockAt(t: Long) =
     object : HaClock {
@@ -399,6 +404,7 @@ internal class SessionReplay(
                 look.dark,
                 registry,
                 cardStyle,
+                variant = variantOf(event),
                 designId = event.designId,
                 selectedCard = ee.schimke.terrazzo.dashboard.NamedDesigns.selectedCard(card),
               )
@@ -581,7 +587,7 @@ internal class SessionReplay(
         registry = registry,
         fetchImage = images::bytes,
         designs = { designsOf(event) },
-        override = null,
+        override = CardDesignOverride(variant = variantOf(event), designId = event.designId),
       )
     if (named is WidgetNamedDesigns.Result.Drawn) return named.baked.bytes to named.baked.actions
     LauncherDesigns.render(

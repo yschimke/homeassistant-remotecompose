@@ -20,6 +20,7 @@ import kotlinx.serialization.json.put
  * `report.md` to read and `report.json` to check.
  */
 internal object ReplayReport {
+  private const val MAX_PX = 1800
   private val json = Json { prettyPrint = true }
 
   fun write(replays: List<SlotReplay>, directory: File): File {
@@ -57,7 +58,7 @@ internal object ReplayReport {
         val file = "${replay.slot}-$row-${frame.t.toString().padStart(6, '0')}.png"
         frame.image?.let { image ->
           directory.resolve(file).outputStream().use {
-            image.compress(Bitmap.CompressFormat.PNG, 100, it)
+            scaled(image).compress(Bitmap.CompressFormat.PNG, 100, it)
           }
         }
         val percent = changed?.let { "%.1f %%".format(it * 100) }.orEmpty()
@@ -120,6 +121,18 @@ internal object ReplayReport {
       is HaAction.Url -> "url ${action.url}"
       else -> action.toString()
     }
+
+  /** [image], no larger than this repository's images may be (AGENTS.md). */
+  private fun scaled(image: Bitmap): Bitmap {
+    val scale = MAX_PX.toFloat() / maxOf(image.width, image.height)
+    if (scale >= 1f) return image
+    return Bitmap.createScaledBitmap(
+      image,
+      (image.width * scale).toInt().coerceAtLeast(1),
+      (image.height * scale).toInt().coerceAtLeast(1),
+      true,
+    )
+  }
 
   /** The share of pixels that differ visibly; all of them when the size did. */
   fun changed(a: Bitmap, b: Bitmap): Double {

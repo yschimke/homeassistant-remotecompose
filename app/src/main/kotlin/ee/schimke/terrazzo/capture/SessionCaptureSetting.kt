@@ -33,8 +33,9 @@ internal fun SessionCaptureSetting() {
   val scope = rememberCoroutineScope()
   val active by SessionCaptures.active.collectAsStateWithLifecycle()
   var failure by remember { mutableStateOf<String?>(null) }
+  val saved by SessionCaptures.saved.collectAsStateWithLifecycle()
   val last by
-    produceState<File?>(null, active) {
+    produceState<File?>(null, saved) {
       value = withContext(Dispatchers.IO) { SessionCaptures.list(context).firstOrNull() }
     }
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

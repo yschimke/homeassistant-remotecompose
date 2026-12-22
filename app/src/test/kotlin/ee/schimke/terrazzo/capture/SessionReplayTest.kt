@@ -101,6 +101,25 @@ class SessionReplayTest {
   }
 
   @Test
+  fun aDesignChosenOnThePhoneIsRebuiltThoughTheCardDoesNotNameIt() {
+    val session = garageSession()
+    val tile = CardConfig("tile", remoteComposeInnerCard(card)!!.raw)
+    val chosen =
+      CaptureArchive(
+        session.manifest,
+        session.events.map { if (it is CaptureEvent.Card) it.copy(card = tile) else it },
+        session.events
+          .filterIsInstance<CaptureEvent.Card>()
+          .flatMap { card -> card.designs.map { it.file } + card.document }
+          .associateWith(session::file),
+      )
+    val (recorded, rebuilt) = SessionReplay(context, compose, chosen).run(ReplayRow.entries, WIDGET)
+    recorded.frames.zip(rebuilt.frames).forEach { (a, b) ->
+      assertTrue(ReplayReport.changed(a.image!!, b.image!!) < 0.001, "${a.t}")
+    }
+  }
+
+  @Test
   fun anEditedDocumentIsWhatTheRecordedRowPlays() {
     val dir = createTempDirectory("edited").toFile()
     val cards =
