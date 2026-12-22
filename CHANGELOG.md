@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.6.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.5.0...v1.6.0) (2026-12-22)
+
+
+### Features
+
+* a drafts inbox, full-screen draft previews and links that open them ([#2047](https://github.com/yschimke/homeassistant-remotecompose/issues/2047)) ([9a300a8](https://github.com/yschimke/homeassistant-remotecompose/commit/9a300a89dc8c02c075e7f504023135eb39eb07a2))
+* draw dashboard drafts with the home's current values, for an agent to show in chat ([#2044](https://github.com/yschimke/homeassistant-remotecompose/issues/2044)) ([3ef4685](https://github.com/yschimke/homeassistant-remotecompose/commit/3ef4685f0b9b3f31d0b54b143161353a92adf410))
+* **integration:** let an agent apply a draft the person asked for unseen ([#2045](https://github.com/yschimke/homeassistant-remotecompose/issues/2045)) ([ba3cf1d](https://github.com/yschimke/homeassistant-remotecompose/commit/ba3cf1daa2e3113d42551dacb982b85dd5e8075f))
+* record a phone session and replay it off the phone ([#2043](https://github.com/yschimke/homeassistant-remotecompose/issues/2043)) ([08fecde](https://github.com/yschimke/homeassistant-remotecompose/commit/08fecde4efd025d590d3d4bf4796166bdf32f243))
+
+
+### Bug Fixes
+
+* **play:** correct the privacy text, watch promotion and weekly checks ([#2048](https://github.com/yschimke/homeassistant-remotecompose/issues/2048)) ([cec57f5](https://github.com/yschimke/homeassistant-remotecompose/commit/cec57f588cc42148d6a5dc6ae6c4dfe0fbf6b7bb))
+* **web:** keep a tile's state_content and own icon ([#2046](https://github.com/yschimke/homeassistant-remotecompose/issues/2046)) ([4a3aa85](https://github.com/yschimke/homeassistant-remotecompose/commit/4a3aa85dfae9bb89c61be9fd86db0429f6010968))
+* **widget:** draw a design's layers as still images on the launcher ([#2042](https://github.com/yschimke/homeassistant-remotecompose/issues/2042)) ([8ed3ae6](https://github.com/yschimke/homeassistant-remotecompose/commit/8ed3ae60b44b97225d3d4e22483a3f86c6e76e07))
+* **widget:** draw a moving garage door live, with its percentage ([#2040](https://github.com/yschimke/homeassistant-remotecompose/issues/2040)) ([8d829e8](https://github.com/yschimke/homeassistant-remotecompose/commit/8d829e8097528d0e3911e82ad3061077ac572903))
+
 ## [1.5.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.4.0...v1.5.0) (2026-12-22)
 
 
