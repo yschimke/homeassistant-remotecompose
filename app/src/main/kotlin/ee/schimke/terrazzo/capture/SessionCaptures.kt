@@ -20,6 +20,7 @@ import ee.schimke.terrazzo.core.capture.SessionRecorder
 import ee.schimke.terrazzo.dashboard.CardDesigns
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.lang.ref.WeakReference
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZoneId
@@ -240,16 +241,33 @@ object SessionCaptures {
     visit(card.raw)
   }
 
-  /** Records [bitmap], loaded from [url], if a capture runs and hasn't got it. */
+  /**
+   * Records [bitmap], loaded from [url], if a capture runs and hasn't got it. A camera's picture
+   * changes at the same address, so it is the bitmap that says whether this one is new.
+   */
   fun image(url: String, bitmap: Bitmap) {
     val recorder = _active.value ?: return
-    if (!recorder.wantsImage(url)) return
+    if (!recorder.takesImages) return
+    synchronized(seen) {
+      if (seenBy?.get() !== recorder) {
+        seen.clear()
+        seenBy = WeakReference(recorder)
+      }
+      if (!seen.getOrPut(bitmap) { HashSet() }.add(url)) return
+    }
+    val at = recorder.elapsedMs
     // Encoding is slow and this is called as a card draws. The bitmap is Coil's, never recycled.
-    scope.launch {
-      runCatching { recorder.image(url, png(bitmap), "png") }
+    scope.launch(oneByOne) {
+      runCatching { recorder.image(url, png(bitmap), "png", at) }
         .onFailure { Log.w(TAG, "Couldn't record a picture: ${it.javaClass.simpleName}") }
     }
   }
+
+  private val seen = WeakHashMap<Bitmap, MutableSet<String>>()
+  private var seenBy: WeakReference<SessionRecorder>? = null
+
+  /** So an address's pictures are recorded in the order they came. */
+  private val oneByOne = Dispatchers.IO.limitedParallelism(1)
 
   private fun png(bitmap: Bitmap): ByteArray {
     val readable =

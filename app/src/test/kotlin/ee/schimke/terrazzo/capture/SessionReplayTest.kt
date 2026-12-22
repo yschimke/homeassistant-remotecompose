@@ -193,6 +193,54 @@ class SessionReplayTest {
   }
 
   @Test
+  fun theVariantChosenOnThePhoneIsTheOneRebuilt() {
+    val session = garageSession()
+    val decoy = "files/decoy.rc"
+    val cards = session.events.filterIsInstance<CaptureEvent.Card>()
+    val chosen =
+      CaptureArchive(
+        session.manifest,
+        session.events.map { event ->
+          if (event !is CaptureEvent.Card) event
+          else
+            event.copy(
+              designVariant = "photo",
+              designs =
+                event.designs.flatMap {
+                  listOf(it.copy(file = decoy), it.copy(key = it.key.copy(variant = "photo")))
+                },
+            )
+        },
+        cards
+          .flatMap { card -> card.designs.map { it.file } + card.document }
+          .associateWith(session::file) + (decoy to byteArrayOf(0)),
+      )
+    val replays = SessionReplay(context, compose, chosen).run(ReplayRow.entries)
+    for ((slot, rows) in replays.groupBy { it.slot }) {
+      rows[0].frames.zip(rows[1].frames).forEach { (a, b) ->
+        assertTrue(ReplayReport.changed(a.image!!, b.image!!) < 0.001, "$slot at ${a.t}")
+      }
+    }
+  }
+
+  @Test
+  fun aPictureIsTheOneItsAddressHadThen() {
+    val url = "/api/camera_proxy/camera.door"
+    val images =
+      CapturedImages(
+        CaptureArchive(
+          CaptureManifest(),
+          listOf(CaptureEvent.Image(100, url, "a"), CaptureEvent.Image(200, url, "b")),
+          mapOf("a" to byteArrayOf(1), "b" to byteArrayOf(2)),
+        ),
+      )
+    fun at(t: Long, address: String = url) =
+      images.also { it.at = t }.bytes(address)?.single()?.toInt()
+    assertEquals(listOf(1, 1, 2, 2), listOf(50L, 199L, 200L, 900L).map { at(it) })
+    assertEquals(1, at(150, "https://home.example$url?token=new"))
+  }
+
+  @Test
   fun aWidgetFromANarrowerPhoneIsLaidOutAtThatPhonesWidth() {
     val session = garageSession(designWidth = 296)
     val (recorded, rebuilt) =

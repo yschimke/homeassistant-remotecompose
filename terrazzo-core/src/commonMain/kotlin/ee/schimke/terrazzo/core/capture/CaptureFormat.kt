@@ -104,6 +104,8 @@ sealed interface CaptureEvent {
     /** The design the card names, with every entry of it the app had, to be looked up afresh. */
     val designId: String? = null,
     val designs: List<CapturedDesign> = emptyList(),
+    /** The variant of it chosen for this card. */
+    val designVariant: String? = null,
     /** Why the card's own design wasn't the one drawn. */
     val fallback: String? = null,
     /** A widget document's action ids and what each does. */
@@ -116,7 +118,7 @@ sealed interface CaptureEvent {
   data class Shown(override val t: Long, val slot: String, val states: Map<String, String>) :
     CaptureEvent
 
-  /** A picture a card loaded. [url] has no host or token. */
+  /** A picture a card loaded, again when it changed. [url] has no host or token. */
   @Serializable
   @SerialName("image")
   data class Image(override val t: Long, val url: String, val file: String) : CaptureEvent

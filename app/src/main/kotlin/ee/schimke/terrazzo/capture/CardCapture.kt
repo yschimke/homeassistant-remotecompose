@@ -67,6 +67,7 @@ internal fun rememberCardCapture(
   dark: Boolean,
   cardStyle: String,
   designId: String?,
+  designVariant: String?,
   fallback: String?,
   designs: () -> List<SessionRecorder.Design>,
 ): CardCapture {
@@ -134,6 +135,7 @@ internal fun rememberCardCapture(
             ),
           bindings = bindings,
           designId = designId,
+          designVariant = designVariant,
           designs = held,
           shared = SessionCaptures.sharedEntities(held.map { it.bytes } + bytes),
           fallback = fallback,

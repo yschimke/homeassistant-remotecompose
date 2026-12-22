@@ -373,6 +373,7 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
             android16Wire = android16Wire(captureProfile),
             named = named,
             installed = installed,
+            designVariant = WidgetNamedDesigns.variantFor(context, styleCard, installed),
           )
         }
     if (named is WidgetNamedDesigns.Result.Drawn) {

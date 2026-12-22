@@ -180,6 +180,10 @@ internal object WidgetNamedDesigns {
   private const val DASHBOARD_MARGINS_DP = 24
   private const val MIN_LAYOUT_WIDTH_DP = 240
 
+  /** The variant of its design [card] is drawn in: its own choice, else that of [designs]. */
+  internal fun variantFor(context: Context, card: CardConfig, designs: CardDesigns?): String? =
+    overrideFor(context, card)?.variant ?: designs?.variant
+
   private fun overrideFor(context: Context, card: CardConfig): CardDesignOverride? = runCatching {
     context.terrazzoGraph().cardDesignOverrideStore.overrides.value.forCard(card)
   }

@@ -197,6 +197,7 @@ class SessionRecorder(
     actions: Map<Int, JsonElement> = emptyMap(),
     /** Entities its design reads besides the card's own, such as the sun. */
     shared: Collection<String> = emptyList(),
+    designVariant: String? = null,
   ) =
     synchronized(lock) {
       watch(entities + shared)
@@ -214,6 +215,7 @@ class SessionRecorder(
           bindings = bindings,
           designId = designId,
           designs = designs.map { CapturedDesign(it.key, it.device, document(it.bytes)) },
+          designVariant = designVariant,
           fallback = fallback,
           actions = actions.mapValues { action(it.value) },
         )
@@ -279,18 +281,24 @@ class SessionRecorder(
       }
   }
 
-  /** Whether [url] would add a picture: false once it is recorded, or without pictures. */
+  /** Whether pictures are recorded at all. */
+  val takesImages: Boolean
+    get() = manifest.images
+
+  /** Whether [url] has no picture yet: false once one is recorded, or without pictures. */
   fun wantsImage(url: String): Boolean =
     manifest.images && synchronized(lock) { !finished && redactor.imageUrl(url) !in images }
 
-  private val images = HashSet<String>()
+  /** The last picture's file, by address. */
+  private val images = HashMap<String, String>()
 
-  fun image(url: String, bytes: ByteArray, extension: String) =
+  /** What [url] showed [at] that time; the same picture again is not recorded. */
+  fun image(url: String, bytes: ByteArray, extension: String, at: Long = elapsedMs) =
     synchronized(lock) {
       val name = redactor.imageUrl(url)
-      if (!manifest.images || !images.add(name)) return@synchronized
+      if (!manifest.images) return@synchronized
       val file = file(bytes, extension)
-      record { CaptureEvent.Image(it, name, file) }
+      if (images.put(name, file) != file) record { CaptureEvent.Image(at, name, file) }
     }
 
   fun touch(slot: String, phase: String, x: Float, y: Float) = record {

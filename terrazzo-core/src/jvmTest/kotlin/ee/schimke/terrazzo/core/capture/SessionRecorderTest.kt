@@ -105,6 +105,21 @@ class SessionRecorderTest {
   }
 
   @Test
+  fun aPictureIsRecordedAgainOnlyWhenItChanged() {
+    val recorder = recorder()
+    for ((at, picture) in listOf(1L to 9, 2L to 9, 3L to 8, 4L to 9)) {
+      recorder.image("/api/camera_proxy/camera.door", byteArrayOf(picture.toByte()), "png", at)
+    }
+    val capture = recorder.read()
+    assertEquals(
+      listOf(1L to 9, 3L to 8, 4L to 9),
+      capture.events.filterIsInstance<CaptureEvent.Image>().map {
+        it.t to capture.file(it.file).single().toInt()
+      },
+    )
+  }
+
+  @Test
   fun nothingThatOpensTheHomeReachesTheCapture() {
     val recorder = recorder()
     val token = "0123456789abcdef0123456789abcdef"

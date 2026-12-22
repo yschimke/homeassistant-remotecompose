@@ -1888,6 +1888,7 @@ private fun CardSlot(
       dark = dark,
       cardStyle = cardStyle.id,
       designId = namedDesign,
+      designVariant = override?.variant ?: cardDesigns?.variant,
       fallback =
         namedDesign
           ?.takeIf { template == null }

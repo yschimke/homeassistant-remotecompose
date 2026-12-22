@@ -22,6 +22,7 @@ internal class WidgetCapture(
   private val android16Wire: Boolean,
   private val named: WidgetNamedDesigns.Result,
   private val installed: CardDesigns?,
+  private val designVariant: String?,
 ) {
   /** [bytes], as the launcher is about to get them, with what each of its [actions] does. */
   fun drawn(bytes: ByteArray, source: String, actions: Map<Int, HaAction>) {
@@ -44,6 +45,7 @@ internal class WidgetCapture(
       // A launcher document has its values baked in: a new state is a new document.
       bindings = false,
       designId = designId,
+      designVariant = designVariant,
       designs = designs,
       shared = SessionCaptures.sharedEntities(designs.map { it.bytes }),
       fallback = (named as? WidgetNamedDesigns.Result.Fallback)?.reason,

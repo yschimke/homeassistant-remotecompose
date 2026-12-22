@@ -290,10 +290,6 @@ internal class SessionReplay(
         ),
     )
 
-  /** The variant chosen on the phone: the one its design has, when it has only one. */
-  private fun variantOf(event: CaptureEvent.Card) =
-    event.designs.map { it.key.variant }.distinct().singleOrNull()
-
   /** The capture's own time, standing still between events so a frame is the same each run. */
   private fun clockAt(t: Long) =
     object : HaClock {
@@ -324,6 +320,8 @@ internal class SessionReplay(
     var down: Offset? = null
 
     fun show() {
+      // Whatever it loads has arrived by the frame it is next seen in.
+      images.at = frames.firstOrNull() ?: now
       rule.runOnUiThread {
         playing =
           Playing(
@@ -441,7 +439,7 @@ internal class SessionReplay(
                 look.dark,
                 registry,
                 cardStyle,
-                variant = variantOf(event),
+                variant = event.designVariant,
                 designId = event.designId,
                 selectedCard = ee.schimke.terrazzo.dashboard.NamedDesigns.selectedCard(card),
               )
@@ -523,6 +521,7 @@ internal class SessionReplay(
     var shown: Result<WidgetView>? = null
 
     fun rebuild(t: Long) {
+      images.at = t
       shown = runCatching { ReplayClock.at(clockAt(t)) { launch(card, snapshot, row) } }
     }
     fun drawUntil(t: Long) {
@@ -632,7 +631,7 @@ internal class SessionReplay(
             else designs.copy(loadedFor = CardDesignChoice("", palette, cardStyle))
           }
         },
-        override = CardDesignOverride(variant = variantOf(event), designId = event.designId),
+        override = CardDesignOverride(variant = event.designVariant, designId = event.designId),
         layoutWidthDp =
           look.designWidthDp.takeIf { it > 0 } ?: WidgetNamedDesigns.dashboardCardWidthDp(context),
       )
@@ -758,15 +757,23 @@ internal class SessionReplay(
 internal class CapturedImages(private val capture: CaptureArchive) : BitmapLoader {
   private val events = capture.events.filterIsInstance<CaptureEvent.Image>()
 
+  /** The time in the capture, in ms from its start. */
+  @Volatile var at: Long = 0
+
   /**
-   * [url]'s picture. An address edited, or seen with another token, still finds the last picture
-   * its path had. Null when the capture has none: a replay never fetches one.
+   * [url]'s picture as it was [at] that time, or the first it had after. An address edited, or seen
+   * with another token, still finds the pictures its path had. Null when the capture has none: a
+   * replay never fetches one.
    */
   fun bytes(url: String): ByteArray? {
     val wanted = url.local()
-    val image =
-      events.lastOrNull { it.url.local() == wanted }
-        ?: events.lastOrNull { it.url.local().substringBefore('?') == wanted.substringBefore('?') }
+    val pictures =
+      events
+        .filter { it.url.local() == wanted }
+        .ifEmpty {
+          events.filter { it.url.local().substringBefore('?') == wanted.substringBefore('?') }
+        }
+    val image = pictures.lastOrNull { it.t <= at } ?: pictures.firstOrNull()
     return image?.let { capture.file(it.file) }
   }
 
