@@ -1295,6 +1295,104 @@ export function cardBindings(card, states, recipe, host = {}, options = null) {
   };
 }
 
+// ---------------------------------------------------------------------------------------------
+// Theme colours: the named colours a Home Assistant style design leaves for the active theme.
+// ---------------------------------------------------------------------------------------------
+
+/** What precedes a theme variable's name in a design (`HaHostColors.VARIABLE_PREFIX`). */
+const THEME_VARIABLE_PREFIX = 'HaTheme.';
+
+/**
+ * The theme variables each card role (`HaTheme.namedRoleColors`) is worth, first one set wins. The
+ * placeholder background has none: Home Assistant names no colour like it.
+ */
+const ROLE_VARIABLES = {
+  'WearM3.surfaceContainerHigh': ['--ha-card-background', '--card-background-color'],
+  'WearM3.background': ['--primary-background-color'],
+  'WearM3.surfaceContainer': ['--primary-background-color'],
+  'WearM3.onSurface': ['--primary-text-color'],
+  'WearM3.onSurfaceVariant': ['--secondary-text-color'],
+  'WearM3.tertiary': ['--primary-color'],
+  'WearM3.outlineVariant': ['--divider-color'],
+  'WearM3.primary': ['--primary-color'],
+  'WearM3.secondary': ['--secondary-text-color'],
+};
+
+/** Variables that stand in for another the theme leaves unset, as `<ha-card>` reads them. */
+const VARIABLE_FALLBACKS = { '--ha-card-border-color': ['--divider-color'] };
+
+/** `STATE_COLORED_DOMAIN` in Home Assistant's `state_color.ts`: any other has the icon colour. */
+const STATE_COLORED_DOMAINS = new Set([
+  'alarm_control_panel', 'alert', 'automation', 'binary_sensor', 'calendar', 'camera', 'climate',
+  'cover', 'device_tracker', 'fan', 'group', 'humidifier', 'input_boolean', 'lawn_mower', 'light',
+  'lock', 'media_player', 'person', 'plant', 'remote', 'schedule', 'script', 'siren', 'sun',
+  'switch', 'timer', 'update', 'vacuum', 'valve', 'water_heater', 'weather',
+]);
+
+/** The state a colour is asked for while the entity is in the other one. */
+const OTHER_STATE = {
+  lock: ['locked', 'unlocked'], person: ['home', 'not_home'], device_tracker: ['home', 'not_home'],
+  cover: ['open', 'closed'],
+};
+
+/**
+ * The theme variables that colour [entityId] (`stateColorProperties` in Home Assistant's
+ * `state_color.ts`), first one set wins: while it is on ([on]) or off. An entity in the other
+ * state is asked for by the usual state of that kind, so a switch's track has both its colours.
+ */
+export function stateColorVariables(entityId, entity, on) {
+  const domain = domainOf(entityId);
+  const deviceClass = entity?.attributes?.device_class;
+  if (domain === 'sensor' && deviceClass === 'battery') {
+    const level = Number(entity.state);
+    if (Number.isFinite(level) && String(entity.state).trim() !== '') {
+      return [`--state-sensor-battery-${level >= 70 ? 'high' : level > 20 ? 'medium' : 'low'}-color`];
+    }
+  }
+  if (!STATE_COLORED_DOMAINS.has(domain)) return [on ? '--state-icon-color' : '--state-inactive-color'];
+  const current = entity != null && isOn(entityId, entity.state) === on;
+  const state = current ? entity.state : (OTHER_STATE[domain] ?? ['on', 'off'])[on ? 0 : 1];
+  const key = String(state).toLowerCase().replace(/[^a-z0-9]+/g, '_');
+  // Home Assistant's "active" lock is the one to act on: unlocked.
+  const active = (domain === 'lock' ? !on : on) ? 'active' : 'inactive';
+  return [
+    ...(typeof deviceClass === 'string' && deviceClass ? [`--state-${domain}-${deviceClass}-${key}-color`] : []),
+    `--state-${domain}-${key}-color`,
+    `--state-${domain}-${active}-color`,
+    `--state-${active}-color`,
+  ];
+}
+
+/** The colour names Home Assistant's `color:` option takes that are theme variables. */
+const THEME_COLOR_NAMES = new Set([
+  'primary', 'accent', 'disabled', 'red', 'pink', 'purple', 'deep-purple', 'indigo', 'blue',
+  'light-blue', 'cyan', 'teal', 'green', 'light-green', 'lime', 'yellow', 'amber', 'orange',
+  'deep-orange', 'brown', 'light-grey', 'grey', 'dark-grey', 'blue-grey', 'black', 'white',
+]);
+
+/**
+ * The theme variables the design's colour [name] is worth for [card], first one set wins; none for
+ * a colour that is the design's own, or that the card's config sets itself (`color: "#ff0000"`).
+ */
+export function themeColorVariables(name, card, states) {
+  if (Object.hasOwn(ROLE_VARIABLES, name)) return ROLE_VARIABLES[name];
+  if (name.startsWith(THEME_VARIABLE_PREFIX)) {
+    const variable = `--${name.slice(THEME_VARIABLE_PREFIX.length)}`;
+    return [variable, ...(VARIABLE_FALLBACKS[variable] ?? [])];
+  }
+  const match = /^([a-z_]+\.s(\d+))\.(active|inactive)_color$/.exec(name);
+  if (!match) return [];
+  const entry = (slotEntries(card) ?? [])[Number(match[2])];
+  if (!entry || slotId(domainOf(entry.entityId), Number(match[2])) !== match[1]) return [];
+  const on = match[3] === 'active';
+  const configured = typeof card.color === 'string' ? card.color.trim().toLowerCase().replaceAll('_', '-') : '';
+  if (configured && !['state', 'default', 'none'].includes(configured)) {
+    if (!on) return ['--state-inactive-color'];
+    return THEME_COLOR_NAMES.has(configured) ? [`--${configured}-color`] : [];
+  }
+  return stateColorVariables(entry.entityId, states[entry.entityId] ?? null, on);
+}
+
 /**
  * The host's ambient flag (`RcAmbientValue`, docs/architecture/ambient-mode.md): `1` while the
  * display is in a low-power ambient state. The display's state, not the card's data.
@@ -2248,6 +2346,29 @@ function templateRecipe(context) {
   }
 }
 
+/** Push the theme's colours into [element]'s design ([HaCardElement.setThemeColors]); whether any changed. */
+function pushThemeColors(element, context, card) {
+  if (!element.themeColor && !element.designColors?.size) return false;
+  let changed = false;
+  for (const [key, variable] of context.namedVariables ?? []) {
+    if (variable.type !== 2) continue;
+    const variables = themeColorVariables(key.replace(/^USER:/, ''), card, element.states);
+    let color = null;
+    for (const name of variables) {
+      color ??= element.themeColor?.(name) ?? null;
+    }
+    // Nothing to put back until a theme has replaced the design's own colour.
+    if (color === null && !element.designColors.has(key)) continue;
+    if (!element.designColors.has(key)) element.designColors.set(key, context.getColor(variable.id));
+    color ??= element.designColors.get(key);
+    if (element.pushed.get(key) === color) continue;
+    element.pushed.set(key, color);
+    context.setNamedColorOverride(key, color);
+    changed = true;
+  }
+  return changed;
+}
+
 /** Height of the laid-out card in canvas pixels, read from the root layout; 0 if unknown. */
 function contentHeight(player) {
   try {
@@ -2310,6 +2431,11 @@ export class HaCardElement extends BaseElement {
     this.localStates = null;
     this.localValues = null;
     this.entityRegistry = null;
+    // Reads a theme variable (`--primary-color`) as an ARGB int, null when it is no colour: set by
+    // a host whose theme the card follows ([setThemeColors]).
+    this.themeColor = null;
+    // The design's own colours, by name, for a theme that stops setting one.
+    this.designColors = new Map();
     // What a recipe's `host` expression reads (`hostValuesFromConfig`): Home Assistant's own unit.
     this.hostValues = {};
     const root = this.attachShadow({ mode: 'open' });
@@ -2367,6 +2493,16 @@ export class HaCardElement extends BaseElement {
   setEntityRegistry(entities) {
     this.entityRegistry = isObject(entities) ? entities : null;
     if (this.player) this.render();
+  }
+
+  /**
+   * Fill the colours the design leaves to the theme with [read]'s: a theme variable's name to an
+   * ARGB int, or null when the theme sets no such colour. Null [read] keeps the design's own. Call
+   * it again when the theme changes.
+   */
+  setThemeColors(read) {
+    this.themeColor = read;
+    this.render();
   }
 
   /** Render from these states instead of a Home Assistant: entity id → `{ state, attributes }`. */
@@ -2570,6 +2706,7 @@ export class HaCardElement extends BaseElement {
     this.inputRuntime = RC;
     this.inputSignature = card.type === MESSAGE_CARD_TYPE ? JSON.stringify(messageInputs(card, this.states)) : null;
     this.pushed.clear();
+    this.designColors = new Map();
     const context = player.getRemoteContext();
     patchStringOverrides(context);
     this.recipe = templateRecipe(context);
@@ -2742,9 +2879,11 @@ export class HaCardElement extends BaseElement {
     if (ambient !== null && context.namedVariables?.has(`USER:${AMBIENT_BINDING}`)) {
       changed = push(AMBIENT_BINDING, ambient, (k, x) => context.setNamedFloatOverride(k, x)) || changed;
     }
-    if (!changed) return;
+    const recolored = pushThemeColors(this, context, card);
+    if (!changed && !recolored) return;
+    // A colour moves nothing: laying the card out again would replay its entrance.
     const doc = player.getDocument();
-    if (doc && doc.invalidateMeasure) doc.invalidateMeasure();
+    if (changed && doc && doc.invalidateMeasure) doc.invalidateMeasure();
     player.repaint();
     this.fit();
   }

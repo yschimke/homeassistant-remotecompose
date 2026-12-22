@@ -17,6 +17,8 @@ const CARD_STYLES = [
 ];
 /** The style of a card that names none: it sits among Home Assistant's own cards, so it matches them. */
 export const DEFAULT_CARD_STYLE = 'home-assistant';
+/** The one card style that takes the active Home Assistant theme's colours. */
+const THEMED_STYLE = 'home-assistant';
 const MAX_SUGGESTIONS = 3;
 const DESIGN_ID = /^[^\u0000-\u001f]{1,256}$/;
 
@@ -221,6 +223,32 @@ const CONFIG_FORM = {
   },
 };
 
+const parsedColors = new Map();
+let colorProbe = null;
+
+/** A CSS colour as an ARGB int, or null when it isn't one (a gradient, `none`, unset). */
+export function argbColor(value) {
+  const css = value.trim();
+  if (!css) return null;
+  if (parsedColors.has(css)) return parsedColors.get(css);
+  if (!colorProbe) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    colorProbe = canvas.getContext('2d', { willReadFrequently: true });
+  }
+  let argb = null;
+  if (globalThis.CSS?.supports('color', css)) {
+    // Drawn, not parsed: any colour syntax the browser knows comes back as sRGB bytes.
+    colorProbe.clearRect(0, 0, 1, 1);
+    colorProbe.fillStyle = css;
+    colorProbe.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = colorProbe.getImageData(0, 0, 1, 1).data;
+    argb = (a << 24) | (r << 16) | (g << 8) | b;
+  }
+  parsedColors.set(css, argb);
+  return argb;
+}
+
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -418,9 +446,11 @@ export class RemoteComposeCard extends HaCardElement {
       if (value == null) this.removeAttribute(name);
       else this.setAttribute(name, String(value));
     }
+    this.followTheme();
   }
   set hass(hass) {
-    const wasAuthenticated = !!this._hass;
+    const previous = this._hass;
+    const wasAuthenticated = !!previous;
     const accountChanged = this._hass?.user?.id != null && this._hass.user.id !== hass?.user?.id;
     if (accountChanged) { this.inputDrafts.clear(); this.stop(); }
     this._hass = hass;
@@ -430,6 +460,7 @@ export class RemoteComposeCard extends HaCardElement {
     this.setStates(hass.states);
     if (!wasAuthenticated && this.player) this.configureInputPlayer(this.player, this.config.card);
     this.setAttribute('theme', hass.themes?.darkMode ? 'dark' : 'light');
+    if (hass.themes !== previous?.themes || hass.selectedTheme !== previous?.selectedTheme) this.followTheme();
     if (this.ownCard) this.ownCard.hass = hass;
     if (accountChanged || this.awaitsHass) this.start();
   }
@@ -514,6 +545,24 @@ export class RemoteComposeCard extends HaCardElement {
     this.canvas.parentElement.style.display = '';
     this.fit();
   }
+  /**
+   * Read the theme's colours off this element, where Home Assistant's cards read them, so a theme
+   * set on the view counts too. Only for the Home Assistant style: any other has its own colours.
+   */
+  followTheme() {
+    if (!this.isConnected || this.getAttribute('card-style') !== THEMED_STYLE) {
+      if (this.themeColor) this.setThemeColors(null);
+      return;
+    }
+    const read = () => {
+      const computed = getComputedStyle(this);
+      this.setThemeColors((name) => argbColor(computed.getPropertyValue(name)));
+    };
+    read();
+    // A view applies its own theme as it updates, which can be after its cards are given `hass`.
+    cancelAnimationFrame(this._themeFrame);
+    this._themeFrame = requestAnimationFrame(() => { if (this.isConnected && this.themeColor) read(); });
+  }
   configureInputPlayer(player, card) {
     if (card.type !== MESSAGE_CARD_TYPE) return super.configureInputPlayer(player, card);
     if (!player.configureInputs) throw new Error('Update the player to use message inputs');
@@ -575,6 +624,7 @@ export class RemoteComposeCard extends HaCardElement {
   }
   connectedCallback() {
     super.connectedCallback?.();
+    this.followTheme();
     if (this._longPressCleanup) return;
     let timer = null;
     let startX = 0;

@@ -118,6 +118,13 @@ object CardDesignTemplates {
     if (cardStyle.id == HaUberTheme.Classic.id) DesignKey.bakedTheme(style.name, dark)
     else DesignKey.styledTheme(cardStyle.id, drawnDark(cardStyle, dark))
 
+  /**
+   * Whether [cardStyle]'s designs take the active Home Assistant theme's colours where a host has
+   * them (the web card): only the Home Assistant style. Any other is a look of its own.
+   */
+  private fun followsHostTheme(cardStyle: HaUberTheme): Boolean =
+    cardStyle.id == HaUberTheme.HomeAssistant.id
+
   /** The mode [cardStyle] draws in when the host asks for [dark]: its only one, if it has one. */
   private fun drawnDark(cardStyle: HaUberTheme, dark: Boolean): Boolean =
     when {
@@ -355,7 +362,7 @@ object CardDesignTemplates {
         ) {
           ProvideExpressionNames {
             ProvideCardRegistry(registry) {
-              ProvideCardStyle(cardStyle, palette, dark) {
+              ProvideCardStyle(cardStyle, palette, dark, hostColors = followsHostTheme(cardStyle)) {
                 content(card, snapshot, RemoteModifier.fillMaxWidth().declaringRecipe(recipe))
               }
             }

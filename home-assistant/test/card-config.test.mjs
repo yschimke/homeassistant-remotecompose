@@ -581,3 +581,31 @@ test('a card that names no style matches Home Assistant\'s own cards', () => {
   el.setConfig({ ...config, card_style: 'classic' });
   assert.equal(el.attributes.get('card-style'), 'classic');
 });
+
+test('only the Home Assistant style follows the theme, and re-reads it when the theme changes', () => {
+  const card = host();
+  card.getAttribute = (name) => card.attributes.get(name) ?? null;
+  card.isConnected = true;
+  const pushed = [];
+  card.setThemeColors = (read) => { card.themeColor = read; pushed.push(read === null ? null : read('--primary-color')); };
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.cancelAnimationFrame = () => {};
+  globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' });
+  try {
+    const themes = { darkMode: false };
+    card.setConfig({ ...config, card_style: 'home-assistant' });
+    assert.equal(pushed.length, 1);
+    card.hass = { states: {}, themes };
+    assert.equal(pushed.length, 2);
+    card.hass = { states: {}, themes };
+    assert.equal(pushed.length, 2, 'a state change alone reads nothing');
+    card.hass = { states: {}, themes, selectedTheme: { theme: 'Sand' } };
+    assert.equal(pushed.length, 3);
+    card.setConfig({ ...config, card_style: 'braun' });
+    assert.equal(pushed.at(-1), null, 'its own colours again');
+  } finally {
+    delete globalThis.requestAnimationFrame;
+    delete globalThis.cancelAnimationFrame;
+    delete globalThis.getComputedStyle;
+  }
+});
