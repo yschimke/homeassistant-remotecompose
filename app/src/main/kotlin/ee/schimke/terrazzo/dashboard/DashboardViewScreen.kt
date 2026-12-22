@@ -555,6 +555,8 @@ private fun DashboardList(
   onViewShown: () -> Unit = {},
   pendingCard: CardTarget? = null,
   onCardShown: () -> Unit = {},
+  /** A draft ([DashboardPreview]): no card briefs, and nothing in it can be pinned. */
+  preview: Boolean = false,
 ) {
   // The inner card renderers only carry a `(CardConfig) -> Unit`
   // long-press lambda; bind the current snapshot here (DashboardList is
@@ -819,12 +821,13 @@ private fun DashboardList(
         horizontalAlignment = Alignment.CenterHorizontally,
       ) {
         item(key = "local-card-briefs", contentType = "local-card-briefs") {
-          DashboardPlaceholders(
-            session = placeholderSession,
-            urlPath = dashboardUrlPath.takeIf { it.isNotEmpty() },
-            planning = planningCard,
-            onPlanningDone = { planningCard = false },
-          )
+          if (!preview)
+            DashboardPlaceholders(
+              session = placeholderSession,
+              urlPath = dashboardUrlPath.takeIf { it.isNotEmpty() },
+              planning = planningCard,
+              onPlanningDone = { planningCard = false },
+            )
         }
         layout.views.forEachIndexed { viewIndex, view ->
           val grid = sectionGrids[viewIndex]
@@ -854,7 +857,7 @@ private fun DashboardList(
                 dashboardUrlPath = dashboardUrlPath,
                 viewPath = view.viewPath,
                 pinStore = pinStore,
-                onPinAction = { action -> pinScope.launch { action() } },
+                onPinAction = { action -> if (!preview) pinScope.launch { action() } },
                 onPlanCard = if (canPlanCards) ({ planningCard = true }) else null,
                 onAskAgent =
                   onAskAgentAboutSection?.let { ask ->
@@ -1709,6 +1712,37 @@ internal fun DashboardCardPreview(session: HaSession, card: CardConfig, snapshot
     LocalCardDesignOverrides provides overrides,
   ) {
     StudioCardPreview(session, card, snapshot)
+  }
+}
+
+/**
+ * [dashboard] as [DashboardViewScreen] would show it, for a draft that isn't saved: the same
+ * sections, rows, card styles and server designs. Sections fold, but no tap reaches the home.
+ */
+@Composable
+internal fun DashboardPreview(
+  session: HaSession,
+  dashboard: Dashboard,
+  snapshot: HaSnapshot,
+  contentPadding: PaddingValues,
+) {
+  CompositionLocalProvider(
+    LocalHaActionDispatcher provides ee.schimke.ha.rc.NoOpHaActionDispatcher,
+    ee.schimke.ha.rc.LocalHaInputEditing provides false,
+    ee.schimke.ha.rc.LocalRelativeTimeTick provides ee.schimke.ha.rc.rememberRelativeTimeTick(),
+  ) {
+    DashboardList(
+      dashboard = dashboard,
+      placeholderSession = session,
+      snapshot = snapshot,
+      baseUrl = session.baseUrl,
+      dashboardUrlPath = "",
+      onCardLongPress = { _, _, _ -> },
+      onAskAgentAboutSection = null,
+      canPlanCards = false,
+      contentPadding = contentPadding,
+      preview = true,
+    )
   }
 }
 

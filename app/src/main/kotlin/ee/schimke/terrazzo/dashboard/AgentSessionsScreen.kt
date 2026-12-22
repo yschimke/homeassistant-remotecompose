@@ -82,6 +82,9 @@ internal fun AgentSessionsScreen(
     onEditDraft = onEditDraft,
     initialSessionId = initialSessionId,
     dashboardAgent = dashboardAgent,
+    renderDashboard = { draft, states, padding ->
+      DashboardPreview(session, draft, states, padding)
+    },
   ) { _, card ->
     DashboardCardPreview(session, card, snapshot)
   }

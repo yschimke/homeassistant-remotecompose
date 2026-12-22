@@ -223,6 +223,9 @@ shows each card's **Comment** button. Earlier drafts, **Copy request for an MCP 
 **Discard** are in the menu. A window 840 dp wide or more has the conversation beside the preview.
 A session with no draft yet opens on its conversation.
 
+On the phone that layout is the dashboard screen's own (`DashboardPreview`): folding sections, paired
+tiles, the home's card styles. Sections fold as usual, but no card or pin does anything.
+
 The phone's controls lock (write mode) guards the home's devices. A preview can't reach them, so a
 draft can be applied while it is on; Home Assistant still allows administrators only, and one undo
 is kept.

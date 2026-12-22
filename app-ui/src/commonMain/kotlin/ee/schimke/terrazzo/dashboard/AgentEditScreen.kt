@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -146,6 +147,12 @@ fun AgentEditScreen(
    * a connected external client can also join with the session ID.
    */
   dashboardAgent: DashboardAgent = DashboardAgent.Off,
+  /**
+   * Draws a whole draft exactly as the host's own dashboard screen lays it out, where that isn't
+   * [DashboardContent] (the phone's collapsed sections and paired tiles). Its cards do nothing when
+   * tapped; the padding keeps the last one clear of what floats over it.
+   */
+  renderDashboard: (@Composable (Dashboard, HaSnapshot, PaddingValues) -> Unit)? = null,
   renderCard: @Composable (CardKey, CardConfig) -> Unit,
 ) {
   // The screen the person can show their agent: the app's own capture root, or this screen's.
@@ -164,6 +171,7 @@ fun AgentEditScreen(
         onDashboard,
         onEditDraft,
         dashboardAgent,
+        renderDashboard,
         renderCard,
       )
     }
@@ -181,6 +189,7 @@ fun AgentEditScreen(
       onDashboard,
       onEditDraft,
       dashboardAgent,
+      renderDashboard,
       renderCard,
     )
 }
@@ -200,6 +209,7 @@ private fun AgentEditScreenContent(
   onDashboard: (() -> Unit)?,
   onEditDraft: ((draft: JsonObject, baseline: JsonObject?) -> Unit)?,
   dashboardAgent: DashboardAgent,
+  renderDashboard: (@Composable (Dashboard, HaSnapshot, PaddingValues) -> Unit)?,
   renderCard: @Composable (CardKey, CardConfig) -> Unit,
 ) {
   val capturer = LocalScreenCapturer.current
@@ -514,6 +524,7 @@ private fun AgentEditScreenContent(
                   scope.launch { runCatching { edits.shareRender(current.id, draftId, png) } }
                 },
                 onSeen = { draftId -> edits.seen(current.id, draftId) },
+                renderDashboard = renderDashboard,
                 renderCard = renderCard,
               )
           }
@@ -925,6 +936,7 @@ private fun SessionReview(
   onUndo: () -> Unit,
   onRender: (draftId: String, png: ByteArray) -> Unit,
   onSeen: suspend (draftId: String) -> Unit,
+  renderDashboard: (@Composable (Dashboard, HaSnapshot, PaddingValues) -> Unit)?,
   renderCard: @Composable (CardKey, CardConfig) -> Unit,
 ) {
   // True for the frame the draft is captured for the agent: no Comment buttons in it.
@@ -1015,66 +1027,85 @@ private fun SessionReview(
           Box(Modifier.weight(1f)) {
             if (draft != null && session.isOpen) ReportsDraftSeen(session.id, draft.id, onSeen)
             val focus = session.scope?.takeIf { it.isSection }
-            DashboardContent(
-              dashboard,
-              "agent-draft-${session.id}-${draft?.id ?: "baseline"}",
-              snapshot,
-              Modifier.fillMaxSize()
-                .then(
-                  if (draft != null)
-                    Modifier.onGloballyPositioned { summaryBounds.preview = it }
-                      .sharesRender(draft.id, session.isOpen, summaryBounds::covered, onRender) {
-                        capturing = it
-                      }
-                  else Modifier,
-                ),
-              lead =
-                if (fullScreen) null
-                else {
-                  {
-                    DisposableEffect(summaryBounds) { onDispose { summaryBounds.summary = null } }
-                    Box(
-                      Modifier.fillMaxWidth().onGloballyPositioned { summaryBounds.summary = it },
-                    ) {
-                      summary()
-                    }
+            // The host's own layout, but for what needs this screen's: a card's Comment button, and
+            // a
+            // window too short for a summary that doesn't scroll away.
+            if (renderDashboard != null && draft != null && !picking && compactBar == null)
+              Column(Modifier.fillMaxSize()) {
+                if (!fullScreen)
+                  Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    summary()
                   }
-                },
-              // Room to scroll the last card clear of the floating button.
-              bottomPadding = if (draft != null) 88.dp else 16.dp,
-            ) { key, card ->
-              // A section session comments on its own cards; the rest of the dashboard is context.
-              val commentable =
-                session.isOpen &&
-                  !capturing &&
-                  !fullScreen &&
-                  (picking || draft == null) &&
-                  (focus == null ||
-                    (key.sectionIndex == focus.section && sameView(key, focus, dashboard)))
-              // The Comment buttons are this screen's, not the design's: hidden while it is
-              // captured.
-              if (commentable)
-                Box {
-                  renderCard(key, card)
-                  // Pin the next message to this card, so the agent knows which one you mean.
-                  Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f),
-                    shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
-                  ) {
-                    TextButton(
-                      onClick = {
-                        target = cardLabel(key, card, snapshot)
-                        picking = false
-                        if (!wide) asking = true
-                      },
-                    ) {
-                      Text("Comment")
-                    }
-                  }
+                Box(
+                  Modifier.weight(1f).sharesRender(draft.id, session.isOpen, { 0 }, onRender) {
+                    capturing = it
+                  },
+                ) {
+                  renderDashboard(dashboard, snapshot, PaddingValues(bottom = 88.dp))
                 }
-              else renderCard(key, card)
-            }
+              }
+            else
+              DashboardContent(
+                dashboard,
+                "agent-draft-${session.id}-${draft?.id ?: "baseline"}",
+                snapshot,
+                Modifier.fillMaxSize()
+                  .then(
+                    if (draft != null)
+                      Modifier.onGloballyPositioned { summaryBounds.preview = it }
+                        .sharesRender(draft.id, session.isOpen, summaryBounds::covered, onRender) {
+                          capturing = it
+                        }
+                    else Modifier,
+                  ),
+                lead =
+                  if (fullScreen) null
+                  else {
+                    {
+                      DisposableEffect(summaryBounds) { onDispose { summaryBounds.summary = null } }
+                      Box(
+                        Modifier.fillMaxWidth().onGloballyPositioned { summaryBounds.summary = it },
+                      ) {
+                        summary()
+                      }
+                    }
+                  },
+                // Room to scroll the last card clear of the floating button.
+                bottomPadding = if (draft != null) 88.dp else 16.dp,
+              ) { key, card ->
+                // A section session comments on its own cards; the rest of the dashboard is
+                // context.
+                val commentable =
+                  session.isOpen &&
+                    !capturing &&
+                    !fullScreen &&
+                    (picking || draft == null) &&
+                    (focus == null ||
+                      (key.sectionIndex == focus.section && sameView(key, focus, dashboard)))
+                // The Comment buttons are this screen's, not the design's: hidden while it is
+                // captured.
+                if (commentable)
+                  Box {
+                    renderCard(key, card)
+                    // Pin the next message to this card, so the agent knows which one you mean.
+                    Surface(
+                      color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f),
+                      shape = MaterialTheme.shapes.small,
+                      modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
+                    ) {
+                      TextButton(
+                        onClick = {
+                          target = cardLabel(key, card, snapshot)
+                          picking = false
+                          if (!wide) asking = true
+                        },
+                      ) {
+                        Text("Comment")
+                      }
+                    }
+                  }
+                else renderCard(key, card)
+              }
             if (draft != null)
               FloatingActionButton(
                 onClick = {
@@ -1197,6 +1228,8 @@ private fun ReviewSummary(
     },
     style = MaterialTheme.typography.bodyMedium,
     color = quiet,
+    maxLines = 6,
+    overflow = TextOverflow.Ellipsis,
   )
   if (session.isOpen && draft != null && draft.id != session.latestDraft?.id)
     Row(verticalAlignment = Alignment.CenterVertically) {

@@ -709,6 +709,41 @@ class AgentEditScreenTest {
   }
 
   @Test
+  fun theHostsOwnLayoutDrawsTheDraftUntilACardIsPicked() = runComposeUiTest {
+    val edits = FakeEdits().apply { current.value = pumpDraft }
+    setContent {
+      Box(Modifier.size(400.dp, 800.dp)) {
+        AgentEditScreen(
+          edits = edits,
+          urlPath = "garden",
+          title = "Garden",
+          snapshot = HaSnapshot(),
+          onBack = {},
+          onApplied = {},
+          initialSessionId = "s1",
+          renderDashboard = { dashboard, _, _ ->
+            Text("phone layout, ${dashboard.views.size} view")
+          },
+        ) { _, card ->
+          Text("card:${card.type}")
+        }
+      }
+    }
+    waitUntil { shown(hasText("phone layout, 1 view")) }
+    showTools()
+    onNodeWithText("phone layout, 1 view").assertIsDisplayed()
+    onNodeWithText("Pump first").assertIsDisplayed()
+    // Only this screen's own layout has a Comment button on each card.
+    onNodeWithText("Ask for changes").performClick()
+    waitUntil { shown(hasText("Pick a card to comment on")) }
+    onNodeWithText("Pick a card to comment on").performClick()
+    waitUntil { shown(hasText("Comment")) }
+    onNodeWithText("phone layout, 1 view").assertDoesNotExist()
+    onNodeWithText("Cancel").performClick()
+    waitUntil { shown(hasText("phone layout, 1 view")) }
+  }
+
+  @Test
   fun aDraftThatCannotBeDrawnKeepsTheReviewTools() = runComposeUiTest {
     val broken = Json.parseToJsonElement("""{"views":7}""").jsonObject
     review(
