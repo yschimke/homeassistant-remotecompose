@@ -6,14 +6,18 @@ import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import ee.schimke.ha.rc.AlarmKeypadCoordinator
 import ee.schimke.ha.rc.CardDocumentCache
 import ee.schimke.ha.rc.HaActionDispatcher
 import ee.schimke.ha.rc.LocalCardDocumentCache
+import ee.schimke.ha.rc.components.ActionConfirmation
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.terrazzo.LocalTerrazzoGraph
 import ee.schimke.terrazzo.capture.SessionCaptures
@@ -27,6 +31,7 @@ import ee.schimke.terrazzo.core.session.demoCoverPositionPercent
 import ee.schimke.terrazzo.feedback.FeedbackCue
 import ee.schimke.terrazzo.feedback.InteractionFeedback
 import ee.schimke.terrazzo.feedback.feedbackCueFor
+import ee.schimke.terrazzo.shared.ActionConfirmDialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -50,6 +55,9 @@ import kotlinx.coroutines.launch
  * A write dropped because controls are locked goes to [onLocked] with a `replay` that runs it as if
  * they had been unlocked, so the host can offer to unlock right where the tap failed (and, for a
  * low-risk action, still do what was tapped).
+ *
+ * An action with a `confirmation:` asks it first, in a dialog this composable shows; a locked write
+ * asks after its controls are unlocked.
  *
  * In demo mode the dispatcher also evicts the [CardDocumentCache] so cards baking state into bytes
  * (e.g. the garage shutter card's `closedFraction`) re-encode against the new snapshot on the next
@@ -78,6 +86,13 @@ fun rememberDashboardActionDispatcher(
   val onMoreInfoState = rememberUpdatedState(onMoreInfo)
   val control = rememberUpdatedState(onControl)
   val onLockedState = rememberUpdatedState(onLocked)
+  var asked by remember(session) { mutableStateOf<ConfirmedAction?>(null) }
+  asked?.let { pending ->
+    ActionConfirmDialog(pending.confirmation) { yes ->
+      asked = null
+      if (yes) pending.run()
+    }
+  }
   return remember(session, context, cache, scope, logStore, feedback) {
     val core =
       DashboardActionDispatcher(
@@ -92,6 +107,16 @@ fun rememberDashboardActionDispatcher(
         onMoreInfo = { onMoreInfoState.value(it) },
         onControl = { control.value(it) },
         onLocked = { action, replay -> onLockedState.value(action, replay) },
+        onConfirm = { action, run ->
+          action.confirmation?.let { confirmation ->
+            asked =
+              ConfirmedAction(confirmation) {
+                // The feel of a confirmed action belongs to the yes, not to the tap that asked.
+                feedbackCueFor(action) { stateOfState.value(it) }?.let { feedback?.play(it) }
+                run()
+              }
+          }
+        },
       )
     // The keypad coordinator buffers per-key host actions and
     // translates ARM intents into a single `call_service` with the
@@ -105,12 +130,16 @@ fun rememberDashboardActionDispatcher(
           ?.let { cue ->
             // Locked controls drop every write; a keypad key only fills the local buffer.
             val dropped = readOnlyState.value && cue != FeedbackCue.Key
-            feedback.play(if (dropped) FeedbackCue.Reject else cue)
+            if (dropped) feedback.play(FeedbackCue.Reject)
+            else if (action.confirmation == null) feedback.play(cue)
           }
         dispatcher.dispatch(action)
       }
   }
 }
+
+/** An action waiting on its [confirmation]; [run] runs it. */
+private class ConfirmedAction(val confirmation: ActionConfirmation, val run: () -> Unit)
 
 private class DashboardActionDispatcher(
   private val context: Context,
@@ -124,6 +153,7 @@ private class DashboardActionDispatcher(
   private val onMoreInfo: (String) -> Unit = {},
   private val onControl: (String) -> Unit,
   private val onLocked: (HaAction, () -> Unit) -> Unit = { _, _ -> },
+  private val onConfirm: (HaAction, () -> Unit) -> Unit,
 ) : HaActionDispatcher {
   override fun dispatch(action: HaAction) {
     // Log every dispatched action (before any network round-trip)
@@ -133,15 +163,15 @@ private class DashboardActionDispatcher(
     recordToLog(action)
     capture(action)
     when (action) {
-      is HaAction.Url -> launchUrl(action.url)
+      is HaAction.Url -> confirmed(action) { launchUrl(action.url) }
       is HaAction.Toggle,
       is HaAction.CallService -> runWrite(action)
       // A slider's release: a service call with the value it was dragged to; one released where it
       // rested (a tap) changes nothing and sends nothing.
       is HaAction.SetValue -> if (action.toCallService() != null) runWrite(action)
       // Navigation and more-info only show something: read-only mode keeps them.
-      is HaAction.Navigate -> onNavigate(action.path)
-      is HaAction.MoreInfo -> onMoreInfo(action.entityId)
+      is HaAction.Navigate -> confirmed(action) { onNavigate(action.path) }
+      is HaAction.MoreInfo -> confirmed(action) { onMoreInfo(action.entityId) }
       // AlarmKey / AlarmIntent should be intercepted upstream by
       // AlarmKeypadCoordinator; logging here means an alarm-panel
       // action escaped the coordinator (most likely a bug).
@@ -160,9 +190,15 @@ private class DashboardActionDispatcher(
         action is HaAction.Url || action is HaAction.Navigate || action is HaAction.MoreInfo ->
           "shown"
         readOnly() -> "locked"
+        action.confirmation != null -> "asked"
         else -> "sent"
       }
     SessionCaptures.action(CaptureSurfaces.DASHBOARD, action, outcome)
+  }
+
+  /** Runs [run] at once, or once the person says yes to [action]'s `confirmation:`. */
+  private fun confirmed(action: HaAction, run: () -> Unit) {
+    if (action.confirmation == null) run() else onConfirm(action, run)
   }
 
   /** Runs a write, or hands it to [onLocked] while controls are locked. */
@@ -170,10 +206,10 @@ private class DashboardActionDispatcher(
     if (readOnly()) {
       // Never the whole action: a locked alarm keypad's call carries its PIN in the service data.
       Log.i(TAG, "Controls locked: dropping ${action.logLabel()}")
-      onLocked(action) { perform(action) }
+      onLocked(action) { confirmed(action) { perform(action) } }
       return
     }
-    perform(action)
+    confirmed(action) { perform(action) }
   }
 
   private fun HaAction.logLabel(): String =

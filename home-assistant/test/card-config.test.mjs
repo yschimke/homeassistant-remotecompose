@@ -4,6 +4,7 @@ import { mkdtempSync, copyFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { resolveTap } from '../../embed/ha-card.js';
 
 // Exercise HA's public setConfig contract without loading the browser/player.
 const elements = new Map();
@@ -315,6 +316,33 @@ test('an entity action runs on the card\'s own entity, never on the tap action\'
     // The card's own tap keeps its configured target.
     ['homeassistant', 'toggle', {}, { entity_id: 'cover.other' }],
   ]);
+});
+
+test("a row's own confirmation is asked, and the card's for everything else", async () => {
+  const card = host();
+  card.hasAttribute = (name) => card.attributes.has(name);
+  const calls = [];
+  const asked = [];
+  const before = globalThis.window;
+  globalThis.window = { ...before, confirm: (text) => { asked.push(text); return false; } };
+  try {
+    const row = { entity: 'cover.garage', tap_action: { action: 'toggle', confirmation: { text: 'Open it?' } } };
+    card.setConfig({ card: { type: 'entities', entities: ['light.hall', row] } });
+    card.hass = { states: {}, themes: {}, user: { id: 'u' }, callService: async (...args) => calls.push(args) };
+    const slot = (entityId) => JSON.stringify({ type: 'ee.schimke.ha.rc.components.HaAction.Toggle', entityId });
+    await card.tap(resolveTap(card.config.card, slot('cover.s1')));
+    assert.deepEqual(asked, ['Open it?']);
+    assert.deepEqual(calls, []);
+    await card.tap(resolveTap(card.config.card, slot('light.s0')));
+    assert.equal(asked.length, 1);
+    assert.equal(calls.length, 1);
+    row.tap_action.confirmation.exemptions = [{ user: 'u' }];
+    card.setConfig({ card: { type: 'entities', entities: ['light.hall', row] } });
+    await card.tap(resolveTap(card.config.card, slot('cover.s1')));
+    assert.equal(calls.length, 2);
+  } finally {
+    globalThis.window = before;
+  }
 });
 
 test('bindings, actions, device_id, and hass.entities are validated and forwarded to ha-card', () => {

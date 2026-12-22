@@ -1,5 +1,6 @@
 package ee.schimke.terrazzo.wear.sync
 
+import ee.schimke.ha.rc.components.ActionConfirmation
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.decodeHaAction
 import ee.schimke.terrazzo.wearsync.proto.WearSettings
@@ -60,6 +61,33 @@ class WearTapsTest {
     assertFalse(wearTapsEnabled(on.copy(inputEditingEnabled = false)))
     assertFalse(wearTapsEnabled(on.copy(demoMode = true)))
     assertFalse(wearTapsEnabled(on.copy(baseUrl = "")))
+  }
+
+  @Test
+  fun aConfirmationHoldsTheTapUntilYes() = runTest {
+    val sent = mutableListOf<HaAction>()
+    var question: String? = null
+    var yes: () -> Unit = {}
+    val dispatcher =
+      WearTapDispatcher(
+        card = card,
+        scope = this,
+        enabled = { true },
+        send = { _, action -> sent += action },
+        onConfirm = { confirmation, run ->
+          question = confirmation.question
+          yes = run
+        },
+      )
+    val action = HaAction.Toggle("light.kitchen", ActionConfirmation("Sure?"))
+    dispatcher.dispatch(action)
+    advanceUntilIdle()
+    assertEquals("Sure?", question)
+    assertEquals(emptyList(), sent)
+    yes()
+    advanceUntilIdle()
+    // With its confirmation: the phone runs only an action its own copy of the card makes.
+    assertEquals(listOf<HaAction>(action), sent)
   }
 
   private class Recorder {

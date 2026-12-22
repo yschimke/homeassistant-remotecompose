@@ -141,6 +141,10 @@ One endpoint does both the initial load and the updates, for many cards at once:
   only Home Assistant can evaluate is an `error`). The entities its conditions read re-resolve it.
   While they don't hold it answers `{"hidden": true}`: the device draws nothing for it (and skips
   it when cycling cards). When they hold again it comes whole, as a new design does.
+- A card's **`visibility`**, and that of the section or Remote Compose card it is in, hides it the
+  same way: `{"hidden": true}`, and left out of a screen or stack. It also reads `user` conditions,
+  against the user whose token the device holds. A condition the server can't check (`screen`, `time`)
+  hides nothing. The layout still lists the card.
 - **Screens** (`screens=<view>`): the view's cards, in layout order, packed into screens of the
   player's `height` (grid rows of 56 dp and 8 dp gaps) and at most `SCREEN_ENTITIES` (12) entities, each drawn as one `vertical-stack` of
   its shelves (cards side by side on one row, as a `horizontal-stack`). Screens overlap: each
@@ -231,7 +235,20 @@ switches, locks, …; more-info otherwise). A template can never choose the serv
 
 `ran: null` is an action the device handles itself, from the card's config: `MoreInfo` (show
 something or nothing), `Navigate` (switch view when the path is this dashboard's), `Url`. 403 is a
-service the user may not call. The state change it causes reaches the device through its poll.
+service the user may not call.
+
+A tap runs at once by default, whatever the config's `confirmation:` says. A device that can put a
+question on its screen opts in with `"ask": true` in the body. An action with a confirmation for
+this user then runs nothing and answers with the question:
+
+```json
+{"ran": null, "action": {"kind": "Toggle", "entity_id": "cover.garage",
+ "confirmation": {"text": "Open the garage door?"}}}
+```
+
+On a yes the device posts the same body again without `ask`. `GET /cards`' `tap` carries the
+question too, so a device can ask before its first post. Users the config lists under `exemptions`
+never see one. For an action the device handles itself, asking is up to the device. The state change it causes reaches the device through its poll.
 
 ## The settings dashboard
 

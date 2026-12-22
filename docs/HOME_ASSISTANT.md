@@ -397,8 +397,30 @@ from HA's `hass` property and refreshes relative timestamps on the embed's timer
 Remote Compose chooses the appearance; the card's own Lovelace configuration
 chooses its action. Service calls use `hass.callService`, including full HA targets;
 confirmation, more-info, same-origin navigation and HTTP(S) URL actions are handled
-by the adapter. Unsupported actions resolve to no action. Only tap is supported
+by the adapter. An action's `confirmation:` is also asked in the Android app, on its launcher
+widgets, on the watch and on `/terrazzo`, which don't know the person's Home Assistant user and so
+ask everyone, `exemptions` or not. Other clients run the tap at once unless they ask for the
+question, as a wall display can (`"ask": true`). A widget doesn't ask
+before a tap that only opens the app or a page. Unsupported actions resolve to no action. Only tap is supported
 by the current RC templates; hold and double-tap are not implemented.
+
+### Cards and sections that hide
+
+On a normal dashboard Home Assistant applies `visibility:` itself. The Android app, `/terrazzo`, the
+watch and wall displays honour it too, on cards, on sections and on the cards of a stack or grid:
+
+- `state`, `numeric_state`, `user`, `screen`, and `and` / `or` / `not` of them. Any other condition
+  (`time`, say) can't be checked, and hides nothing.
+- `screen` is checked against the whole window's width, as Home Assistant checks it, not the room a
+  card gets. It understands the `min-width` and `max-width` ranges the dashboard editor writes.
+- A hidden card or section leaves no gap, and a section whose cards are all hidden loses its heading.
+- A card pinned to a launcher widget or the watch stays, whatever its own `visibility:` says; the
+  cards inside a pinned stack still come and go. `screen` hides nothing on either.
+- The watch's list of a dashboard's cards has no sections, so there only a section's `user`
+  conditions count.
+
+`visibility:` arranges a dashboard. It isn't access control: the dashboard's configuration still
+reaches every user who can open it.
 
 ### Watch faces
 

@@ -135,7 +135,12 @@ internal class ChatCards(
   /** A card's tap: checked, then run. */
   fun tap(payload: String) {
     val action = chatCardAction(payload)
-    if (action != null && HighRiskActions.isHighRisk(action, snapshot()))
+    // One with its own `confirmation:` was asked about on its card ([ConfirmedWrites]).
+    if (
+      action != null &&
+        action.confirmation == null &&
+        HighRiskActions.isHighRisk(action, snapshot())
+    )
       confirm = highRiskConfirm(action, snapshot()) to payload
     else run(payload)
   }

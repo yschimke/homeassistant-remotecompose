@@ -2,7 +2,9 @@ package ee.schimke.terrazzo.shared
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.ImageBitmap
 import ee.schimke.ha.client.HaClient
 import ee.schimke.ha.client.design.UsageSource
@@ -52,6 +54,21 @@ internal fun AuthenticatedCard(
       val hasExplicitDesign = explicitDesignId != null || explicitTemplateUrl != null
       // A history graph plots only its own window of the dashboard's shared history.
       val leafSnapshot = remember(leaf, snapshot) { withCardHistoryWindow(leaf, snapshot) }
+      // Taps with a `confirmation:` ask here, on this card. A preview's reach nothing, so ask
+      // nothing.
+      val hostAction by rememberUpdatedState(onAction)
+      val hostToggle by rememberUpdatedState(onToggle)
+      val hostService by rememberUpdatedState(onService)
+      val writes =
+        remember(leaf) {
+          ConfirmedWrites(
+            leaf,
+            onAction = { hostAction(it) },
+            onToggle = { hostToggle(it) },
+            onService = { domain, service, data -> hostService(domain, service, data) },
+          )
+        }
+      if (!readOnly) writes.Prompt()
       val drawLeaf: @Composable () -> Unit = {
         // Template usage (opt-in, AppCardUsage): a design-backed card reports once its lookup
         // settles; everything else is drawn by the app's own code.
@@ -63,7 +80,7 @@ internal fun AuthenticatedCard(
         val conversation = conversationEntity(leaf)
         if (leaf.type == ee.schimke.ha.model.MESSAGE_CARD_TYPE) {
           drawnByApp()
-          MessageComposeCard(leaf, leafSnapshot, editable = !readOnly, onAction = onAction)
+          MessageComposeCard(leaf, leafSnapshot, editable = !readOnly, onAction = writes::action)
         } else if (conversation != null) {
           drawnByApp()
           ConversationCard(leaf, conversation, leafSnapshot, client, onMoreInfo, readOnly)
@@ -84,9 +101,9 @@ internal fun AuthenticatedCard(
                 leafSnapshot,
                 readOnly = readOnly,
                 onMoreInfo = onMoreInfo,
-                onService = onService,
-                onAction = if (readOnly) null else onAction,
-                toggle = onToggle,
+                onService = if (readOnly) onService else writes::service,
+                onAction = if (readOnly) null else writes::action,
+                toggle = if (readOnly) onToggle else writes::toggle,
               )
           }
           // Input helpers and declared actions keep their native controls instead of a generic
@@ -125,11 +142,11 @@ internal fun AuthenticatedCard(
               leafSnapshot,
               leafStyle,
               dark,
-              onToggle,
+              if (readOnly) onToggle else writes::toggle,
               onMoreInfo,
               // A design's entity actions (a garage door's Open, Stop and Close) run through the
               // same dispatch as the card's other writes; a preview runs none.
-              onAction = if (readOnly) null else onAction,
+              onAction = if (readOnly) null else writes::action,
               designCache = designCache,
               // The person's own choice for the card (Card Studio publishes it under the card's
               // fingerprint, a Remote Compose card's own) wins over the `design_id:` it names, as

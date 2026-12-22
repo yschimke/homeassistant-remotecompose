@@ -5,16 +5,16 @@ import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.cardVisible
+import ee.schimke.ha.model.lovelaceConditions
 import ee.schimke.ha.model.remoteComposeInnerCard
 import ee.schimke.ha.rc.CardConverter
 import ee.schimke.ha.rc.CardRegistry
 import ee.schimke.ha.rc.RenderChild
 import ee.schimke.ha.rc.cardHeightDp
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
@@ -28,9 +28,10 @@ import kotlinx.serialization.json.jsonPrimitive
  *   allowed values are accepted.
  * - `numeric_state`: match `entity` numerically against `above` / `below`. The entity's state must
  *   parse as a number.
+ * - `user`, `screen`, and `and` / `or` / `not` ([lovelaceConditions]).
  *
- * Other condition kinds (`screen`, `user`, `and`, `or`, …) are treated as "true" so the inner card
- * renders rather than being silently hidden.
+ * A condition that can't be checked here (another kind, or `screen` in a widget) counts as "true",
+ * so the inner card renders rather than being silently hidden.
  *
  * Height delegation needs the [CardRegistry] but [naturalHeightDp] is not `@Composable`; pass the
  * registry in if you want the inner card's height when conditions match.
@@ -61,21 +62,23 @@ class ConditionalCardConverter(private val registryForHeight: CardRegistry? = nu
 }
 
 /**
- * What [card] draws right now: a conditional's inner card while its conditions hold, null while
- * it's hidden; any other card is itself. A container sizes and places its children by this, so a
- * hidden conditional takes no cell and a shown one sizes like the card it shows. A conditional that
- * shows or hides re-encodes its card through [cardVisibilitySignature].
+ * What [card] draws right now in a section or a container: a conditional's inner card while its
+ * conditions hold, null while they or the card's `visibility:` hide it; any other card is itself. A
+ * container sizes and places its children by this, so a hidden card takes no cell and a shown
+ * conditional sizes like the card it shows. A card that shows or hides re-encodes its container
+ * through [cardVisibilitySignature].
  */
 internal fun shownCard(card: CardConfig, snapshot: HaSnapshot): CardConfig? =
-  if (card.type != CardTypes.CONDITIONAL) card
+  if (!cardVisible(card, snapshot)) null
+  else if (card.type != CardTypes.CONDITIONAL) card
   else if (conditionsMet(card, snapshot)) innerCard(card)?.let { shownCard(it, snapshot) } else null
 
 /**
- * Which of the conditional cards in [card]'s tree (itself, a stack's or grid's children, nested
- * conditionals) are shown under [snapshot], or null when it holds none. A conditional is drawn, or
- * left out, at encode time, and a grid lays its cells out around the ones shown, so a host keys its
- * capture on this: a condition flipping re-encodes the card. Like [cardIconSignature] it joins the
- * key without turning the card's live bindings off.
+ * Which of the cards in [card]'s tree that can hide (a conditional: itself, a stack's or grid's
+ * child, a nested one; or a child with `visibility:`) are shown under [snapshot], or null when it
+ * holds none. Such a card is drawn, or left out, at encode time, and a grid lays its cells out
+ * around the ones shown, so a host keys its capture on this: a condition flipping re-encodes the
+ * card. Like [cardIconSignature] it joins the key without turning the card's live bindings off.
  */
 fun cardVisibilitySignature(card: CardConfig, snapshot: HaSnapshot): String? {
   val flags = StringBuilder()
@@ -92,9 +95,14 @@ fun cardVisibilitySignature(card: CardConfig, snapshot: HaSnapshot): String? {
     }
     (c.raw["cards"] as? JsonArray)?.forEach { el ->
       val obj = el as? JsonObject ?: return@forEach
-      val type =
-        (obj["type"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return@forEach
-      walk(CardConfig(type = type, raw = obj))
+      val type = (obj["type"] as? JsonPrimitive)?.content ?: return@forEach
+      val child = CardConfig(type = type, raw = obj)
+      if ("visibility" in obj) {
+        val visible = cardVisible(child, snapshot)
+        flags.append(if (visible) 'v' else 'h')
+        if (!visible) return@forEach
+      }
+      walk(child)
     }
   }
   walk(card)
@@ -107,41 +115,5 @@ private fun innerCard(card: CardConfig): CardConfig? {
   return CardConfig(type = type, raw = obj)
 }
 
-private fun conditionsMet(card: CardConfig, snapshot: HaSnapshot): Boolean {
-  val conditions: JsonArray = card.raw["conditions"]?.jsonArray ?: return true
-  return conditions.all { el -> (el as? JsonObject)?.let { evaluate(it, snapshot) } ?: true }
-}
-
-private fun evaluate(cond: JsonObject, snapshot: HaSnapshot): Boolean {
-  val kind =
-    cond["condition"]?.jsonPrimitive?.content
-      ?: if (cond.containsKey("above") || cond.containsKey("below")) "numeric_state" else "state"
-  return when (kind) {
-    "state" -> evaluateState(cond, snapshot)
-    "numeric_state" -> evaluateNumeric(cond, snapshot)
-    else -> true
-  }
-}
-
-private fun evaluateState(cond: JsonObject, snapshot: HaSnapshot): Boolean {
-  val entityId = cond["entity"]?.jsonPrimitive?.content ?: return true
-  val state = snapshot.states[entityId]?.state ?: return false
-  cond["state"]?.let { expected -> if (!matches(state, expected)) return false }
-  cond["state_not"]?.let { forbidden -> if (matches(state, forbidden)) return false }
-  return true
-}
-
-private fun evaluateNumeric(cond: JsonObject, snapshot: HaSnapshot): Boolean {
-  val entityId = cond["entity"]?.jsonPrimitive?.content ?: return true
-  val value = snapshot.states[entityId]?.state?.toDoubleOrNull() ?: return false
-  cond["above"]?.jsonPrimitive?.content?.toDoubleOrNull()?.let { if (value <= it) return false }
-  cond["below"]?.jsonPrimitive?.content?.toDoubleOrNull()?.let { if (value >= it) return false }
-  return true
-}
-
-private fun matches(state: String, expected: JsonElement): Boolean =
-  when (expected) {
-    is JsonPrimitive -> state == expected.content
-    is JsonArray -> expected.any { (it as? JsonPrimitive)?.content == state }
-    else -> false
-  }
+private fun conditionsMet(card: CardConfig, snapshot: HaSnapshot): Boolean =
+  lovelaceConditions(card.raw["conditions"], snapshot) != false

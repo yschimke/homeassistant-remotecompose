@@ -5,6 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -16,7 +20,11 @@ import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
+import ee.schimke.ha.model.CardConfig
+import ee.schimke.ha.model.cardVisible
+import ee.schimke.terrazzo.wearsync.proto.CardSummary
 import ee.schimke.terrazzo.wearsync.proto.DashboardData
+import ee.schimke.terrazzo.wearsync.proto.EntityValue
 
 /**
  * Browse-mode list — one row per dashboard the phone published. Tap a row to drill into
@@ -89,6 +97,7 @@ fun WearDashboardScreen(
   onInputSend: (suspend (String, Map<String, String>) -> Unit)? = null,
   onNavigate: (String) -> Unit = {},
 ) {
+  val cards by rememberShownCards(dashboard, values)
   WearListScreen(modifier = modifier) { spec ->
     item {
       ListHeader(
@@ -99,7 +108,7 @@ fun WearDashboardScreen(
       }
     }
 
-    if (dashboard.cards.isEmpty()) {
+    if (cards.isEmpty()) {
       item {
         Text(
           text = "Empty dashboard",
@@ -109,7 +118,7 @@ fun WearDashboardScreen(
         )
       }
     } else {
-      items(dashboard.cards) { card ->
+      items(cards) { card ->
         if (card.type == ee.schimke.ha.model.MESSAGE_CARD_TYPE) {
           WearMessageCard(card.rawJson, values, onInputSend, wearCardModifier(spec))
         } else {
@@ -123,4 +132,34 @@ fun WearDashboardScreen(
       }
     }
   }
+}
+
+/**
+ * [dashboard]'s cards that their `visibility:` shows under the synced values. The phone has already
+ * left out the ones for other users; a `screen` condition has no window to match here, so it shows
+ * its card. Derived, so the list recomposes only when a card shows or hides.
+ */
+@Composable
+private fun rememberShownCards(
+  dashboard: DashboardData,
+  values: WearValues,
+): State<List<CardSummary>> =
+  remember(dashboard, values) {
+    val conditional =
+      dashboard.cards
+        .mapNotNull { summary -> decodeWearCard(summary.rawJson)?.let { summary to it } }
+        .filter { (_, card) -> "visibility" in card.raw }
+        .toMap()
+    derivedStateOf { shownWearCards(dashboard.cards, conditional, values::all) }
+  }
+
+/** [cards] less those of [conditional] (each with its config) hidden under [values]. */
+internal fun shownWearCards(
+  cards: List<CardSummary>,
+  conditional: Map<CardSummary, CardConfig>,
+  values: () -> Map<String, EntityValue>,
+): List<CardSummary> {
+  if (conditional.isEmpty()) return cards
+  val snapshot = wearSnapshot(values())
+  return cards.filter { summary -> conditional[summary]?.let { cardVisible(it, snapshot) } ?: true }
 }

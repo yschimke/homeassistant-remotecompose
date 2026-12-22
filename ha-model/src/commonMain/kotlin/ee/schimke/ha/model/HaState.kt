@@ -2,6 +2,7 @@ package ee.schimke.ha.model
 
 import kotlin.time.Instant
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -35,6 +36,16 @@ data class HaSnapshot(
    * [ee.schimke.ha.design.DeviceInfo.areaId]) by area id. Empty when the area registry wasn't read.
    */
   val areas: Map<String, ee.schimke.ha.room.HaArea> = emptyMap(),
+  /**
+   * The signed-in Home Assistant user's id (`auth/current_user`), for `user` conditions
+   * ([lovelaceConditions]). Null when it wasn't read.
+   */
+  val userId: String? = null,
+  /**
+   * The width in dp of the whole window the cards are drawn in, for `screen` conditions. Set by a
+   * dashboard on screen as it draws; null for a widget or a watch card, which has no such window.
+   */
+  @Transient val windowWidthDp: Float? = null,
 )
 
 /**

@@ -111,11 +111,19 @@ const frontend = `${root}custom_components/terrazzo/frontend/`;
     assert.equal(await page.evaluate(() => card.pushed.get('USER:light.s0.state')), 'Unavailable');
     assert.deepEqual(errors, []);
     assert.deepEqual(await page.evaluate(() => Object.keys(localStorage)), []);
+    await page.evaluate(() => {
+      window.loadCardHelpers = async () => ({
+        createCardElement: (config) => Object.assign(document.createElement('div'), {config}),
+      });
+      card.hass = {...hassFixture, user:{...hassFixture.user, is_admin:true}};
+    });
     await page.evaluate(({source, unsupportedSha}) => card.setConfig(source === 'library'
       ? {...card.config, design: unsupportedSha}
       : {...card.config, template_url: `/local/cards/${unsupportedSha}.rc`}), {source, unsupportedSha});
-    await page.waitForFunction(() => card.dataset.status === 'error');
+    // Home Assistant's own card stands in, and an administrator is told why.
+    await page.waitForFunction(() => card.dataset.status === 'home-assistant');
     assert.match(await page.locator('remote-compose-card .status').textContent(), /converter bindings unavailable/);
+    assert.deepEqual(await page.evaluate(() => card.ownCard.config), await page.evaluate(() => card.config.card));
     assert.equal(await page.evaluate(() => card.player), null, 'never show fixture values from an incompatible template');
     // HA can also lazy-load its chrome after the resource; do not claim its tag first.
     const early = await browser.newPage();
@@ -298,8 +306,12 @@ test('HA custom card computes a gauge template\'s card-level bindings from its r
     });
     await page.waitForFunction(() => card.pushed.get('USER:sensor.s0.numeric_state') === 0);
     // Without the recipe the same template is rejected, never shown with the library's fixture values.
-    await page.evaluate(() => card.setConfig({ ...card.config, template_url: '/local/cards/no-recipe.rc' }));
-    await page.waitForFunction(() => card.dataset.status === 'error');
+    await page.evaluate(() => {
+      window.loadCardHelpers = async () => ({ createCardElement: () => document.createElement('div') });
+      card.hass = { ...card._hass, user: { ...card._hass.user, is_admin: true } };
+      card.setConfig({ ...card.config, template_url: '/local/cards/no-recipe.rc' });
+    });
+    await page.waitForFunction(() => card.dataset.status === 'home-assistant');
     assert.match(await page.locator('remote-compose-card .status').textContent(), /converter bindings unavailable/);
     assert.equal(await page.evaluate(() => card.player), null);
     assert.deepEqual(errors, []);

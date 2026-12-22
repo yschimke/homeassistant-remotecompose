@@ -1357,9 +1357,18 @@ export function decodeTemplateAction(value) {
   }
 }
 
-/** `parseHaAction`: a Lovelace `tap_action` object; `{ kind: 'None' }` when it is none or broken. */
+/**
+ * `parseHaAction`: a Lovelace `tap_action` object; `{ kind: 'None' }` when it is none or broken. One
+ * with a `confirmation:` carries it, `{ text?, exemptions? }`, for the host to ask.
+ */
 export function parseLovelaceAction(cfg, defaultEntityId) {
   if (!isObject(cfg)) return null;
+  const action = parseUnconfirmedAction(cfg, defaultEntityId);
+  if (action.kind === 'None' || !(cfg.confirmation === true || isObject(cfg.confirmation))) return action;
+  return { ...action, confirmation: isObject(cfg.confirmation) ? cfg.confirmation : {} };
+}
+
+function parseUnconfirmedAction(cfg, defaultEntityId) {
   const none = { kind: 'None' };
   switch (content(cfg.action)) {
     case 'toggle': {

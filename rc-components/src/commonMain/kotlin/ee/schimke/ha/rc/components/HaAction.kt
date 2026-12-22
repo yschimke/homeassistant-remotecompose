@@ -39,22 +39,47 @@ import kotlinx.serialization.json.jsonObject
  */
 @Serializable
 sealed interface HaAction {
+  /**
+   * What the dashboard wants the person asked before this runs (Lovelace's `confirmation:`), or
+   * null. Asking is the host's choice: nothing here holds an action back, so a host that doesn't
+   * look runs it at once. Terrazzo's own surfaces (phone, widgets, watch, web) ask.
+   */
+  val confirmation: ActionConfirmation?
+    get() = null
+
   @Serializable
   data class CallService(
     val domain: String,
     val service: String,
     val entityId: String? = null,
     val serviceData: JsonObject = JsonObject(emptyMap()),
+    override val confirmation: ActionConfirmation? = null,
   ) : HaAction
 
   /** Convenience: HA service `<domain>.toggle` on a single entity. */
-  @Serializable data class Toggle(val entityId: String) : HaAction
+  @Serializable
+  data class Toggle(
+    val entityId: String,
+    override val confirmation: ActionConfirmation? = null,
+  ) : HaAction
 
-  @Serializable data class MoreInfo(val entityId: String) : HaAction
+  @Serializable
+  data class MoreInfo(
+    val entityId: String,
+    override val confirmation: ActionConfirmation? = null,
+  ) : HaAction
 
-  @Serializable data class Navigate(val path: String) : HaAction
+  @Serializable
+  data class Navigate(
+    val path: String,
+    override val confirmation: ActionConfirmation? = null,
+  ) : HaAction
 
-  @Serializable data class Url(val url: String) : HaAction
+  @Serializable
+  data class Url(
+    val url: String,
+    override val confirmation: ActionConfirmation? = null,
+  ) : HaAction
 
   /**
    * One press on an alarm-panel keypad. Each digit / `backspace` / `clear` tap fires its own
@@ -138,6 +163,36 @@ sealed interface HaAction {
 
   @Serializable data object None : HaAction
 }
+
+/**
+ * A Lovelace action's `confirmation:`: ask [question] and run the action only on a yes. [text] is
+ * the dashboard's own wording, when it gives one.
+ */
+@Serializable
+data class ActionConfirmation(val text: String? = null) {
+  val question: String
+    get() = text ?: DEFAULT_QUESTION
+
+  companion object {
+    /** The web card's own wording for a confirmation without `text:`. */
+    const val DEFAULT_QUESTION: String = "Run this action?"
+  }
+}
+
+/** This action asking [confirmation] first; one that carries no confirmation is unchanged. */
+fun HaAction.withConfirmation(confirmation: ActionConfirmation?): HaAction =
+  when (this) {
+    is HaAction.CallService -> copy(confirmation = confirmation)
+    is HaAction.Toggle -> copy(confirmation = confirmation)
+    is HaAction.MoreInfo -> copy(confirmation = confirmation)
+    is HaAction.Navigate -> copy(confirmation = confirmation)
+    is HaAction.Url -> copy(confirmation = confirmation)
+    is HaAction.AlarmKey,
+    is HaAction.AlarmPin,
+    is HaAction.AlarmIntent,
+    is HaAction.SetValue,
+    HaAction.None -> this
+  }
 
 /**
  * [HaAction.CallService.serviceData] from its JSON text, e.g. `{"brightness_pct": 40}`. Throws

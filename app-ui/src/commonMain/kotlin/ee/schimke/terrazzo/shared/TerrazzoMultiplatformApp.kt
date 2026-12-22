@@ -164,8 +164,8 @@ internal class AppConnection(
 /**
  * The shared dashboard application runs on Android, desktop and Wasm.
  *
- * @param startInDrafts opens on every dashboard's waiting drafts instead of a dashboard: the page of
- *   Home Assistant's **Drafts** sidebar item.
+ * @param startInDrafts opens on every dashboard's waiting drafts instead of a dashboard: the page
+ *   of Home Assistant's **Drafts** sidebar item.
  * @param registerReturnHome hands the host a callback that goes back to the starting dashboard, its
  *   first view and the top of the page. The Home Assistant panel calls it on a wall panel left
  *   idle.
@@ -529,10 +529,11 @@ private fun DashboardShell(
   }
   // Bumped to drop every screen's saved state (selected view, scroll) when returning home.
   var homeVisit by remember { mutableIntStateOf(0) }
-  var snapshot by
+  var states by
     remember(connection) {
       mutableStateOf(connection.offline?.snapshot(connection.config.baseUrl, null) ?: HaSnapshot())
     }
+  val snapshot = states.inThisWindow()
   var connectionError by remember(connection) { mutableStateOf<String?>(null) }
   var designServer by remember { mutableStateOf("https://ha.coo.ee") }
   // Opt-in template usage: once a launch (and when the server setting settles on a new value),
@@ -562,7 +563,7 @@ private fun DashboardShell(
           val events = connection.client.subscribeEvents("state_changed")
           stateSnapshots(events) { connection.client.snapshotWithDevices() }
             .collect {
-              snapshot = it
+              states = it
               connectionError = null
               connection.keepSnapshot(it)
             }
@@ -1979,7 +1980,8 @@ fun DashboardContent(
         }
       else Text("This dashboard has no cards.", Modifier.padding(24.dp))
     } else {
-      val groups = remember(view, path, index) { dashboardGroups(view, path, index) }
+      val groups =
+        remember(view, path, index, snapshot) { dashboardGroups(view, path, index, snapshot) }
       BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = dashboardColumnCount((maxWidth - 32.dp).value, view.maxColumns)
         LazyVerticalStaggeredGrid(
@@ -1998,18 +2000,22 @@ fun DashboardContent(
               it()
             }
           }
-          view.header?.card?.let { header ->
-            item(
-              key = "view-header",
-              contentType = "view-header",
-              span = androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan.FullLine,
-            ) {
-              renderCard(
-                CardKey(path, view.path ?: "view-$index", cardIndex = -1, type = header.type),
-                header,
-              )
+          view.header
+            ?.card
+            ?.takeIf { cardVisible(it, snapshot) }
+            ?.let { header ->
+              item(
+                key = "view-header",
+                contentType = "view-header",
+                span =
+                  androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan.FullLine,
+              ) {
+                renderCard(
+                  CardKey(path, view.path ?: "view-$index", cardIndex = -1, type = header.type),
+                  header,
+                )
+              }
             }
-          }
           groups.forEach { group ->
             val visibleCards =
               group.cards.filter { visibleDashboardCard(it.second, snapshot) != null }

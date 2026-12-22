@@ -166,7 +166,10 @@ internal fun rememberChatCardDispatcher(
     )
   return remember(dashboard, prompts) {
     HaActionDispatcher { action ->
-      if (!lockedNow && HighRiskActions.isHighRisk(action, current)) {
+      // One with its own `confirmation:` is asked about by the dashboard's dispatcher.
+      if (
+        !lockedNow && action.confirmation == null && HighRiskActions.isHighRisk(action, current)
+      ) {
         prompts?.confirm?.offer(highRiskConfirm(action, current)) {
           if (!lockedNow) dashboard.dispatch(action)
         }

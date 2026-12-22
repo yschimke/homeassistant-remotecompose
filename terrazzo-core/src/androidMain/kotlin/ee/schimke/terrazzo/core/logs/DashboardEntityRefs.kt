@@ -25,7 +25,10 @@ fun referencedEntities(dashboard: Dashboard): Set<String> {
   for (view in dashboard.views) {
     view.header?.card?.let { walk(it.raw, out) }
     view.cards.forEach { walk(it.raw, out) }
-    view.sections.forEach { sec -> sec.cards.forEach { walk(it.raw, out) } }
+    view.sections.forEach { sec ->
+      sec.cards.forEach { walk(it.raw, out) }
+      sec.visibility?.let { walk(it, out) }
+    }
     view.badges.forEach { walk(it, out) }
   }
   return out

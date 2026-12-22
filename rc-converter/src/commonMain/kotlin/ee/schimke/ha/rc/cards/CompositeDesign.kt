@@ -57,6 +57,10 @@ internal object CompositeDesign {
   ): DesignProperties? {
     val children = children(card)
     if (children.isEmpty() || children.size != (card.raw["cards"] as? JsonArray)?.size) return null
+    // A design draws all its children: one that may hide leaves the container to its converter, as
+    // a
+    // conditional child does.
+    if (children.any { "visibility" in it.raw }) return null
     val shapes = children.map { child ->
       // Framed: an unavailable child's design carries its frame, as it would standing alone.
       registry.get(child.type)?.framedDesignProperties(child, snapshot) ?: return null

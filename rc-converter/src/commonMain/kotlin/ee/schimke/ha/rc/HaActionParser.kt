@@ -1,7 +1,9 @@
 package ee.schimke.ha.rc
 
 import ee.schimke.ha.model.CardConfig
+import ee.schimke.ha.rc.components.ActionConfirmation
 import ee.schimke.ha.rc.components.HaAction
+import ee.schimke.ha.rc.components.withConfirmation
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -14,9 +16,27 @@ import kotlinx.serialization.json.jsonPrimitive
  * reference: https://www.home-assistant.io/dashboards/actions/
  *
  * Implemented: call-service / perform-action, toggle, more-info, navigate, url, none. Not yet:
- * assist, fire-dom-event.
+ * assist, fire-dom-event. The action carries its `confirmation:` ([parseActionConfirmation]).
  */
-internal fun parseHaAction(cfg: JsonObject?, defaultEntityId: String?): HaAction {
+internal fun parseHaAction(cfg: JsonObject?, defaultEntityId: String?): HaAction =
+  parseUnconfirmedAction(cfg, defaultEntityId).withConfirmation(parseActionConfirmation(cfg))
+
+/**
+ * The `confirmation:` of a Lovelace action [cfg]: `true`, or an object with an optional `text`.
+ * Null when there is none or it is `false`. Its `exemptions` (users who aren't asked) are ignored:
+ * the hosts here don't know the person's Home Assistant user id, so they ask everyone.
+ */
+fun parseActionConfirmation(cfg: JsonObject?): ActionConfirmation? =
+  when (val confirmation = cfg?.get("confirmation")) {
+    is JsonObject ->
+      ActionConfirmation(
+        (confirmation["text"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() },
+      )
+    is JsonPrimitive -> ActionConfirmation().takeIf { confirmation.booleanOrNull == true }
+    else -> null
+  }
+
+private fun parseUnconfirmedAction(cfg: JsonObject?, defaultEntityId: String?): HaAction {
   if (cfg == null) return HaAction.None
   val action = cfg["action"]?.jsonPrimitive?.content ?: return HaAction.None
   return when (action) {
@@ -29,8 +49,8 @@ internal fun parseHaAction(cfg: JsonObject?, defaultEntityId: String?): HaAction
         cfg["entity"]?.jsonPrimitive?.content ?: defaultEntityId ?: return HaAction.None,
       )
     "navigate" ->
-      cfg["navigation_path"]?.jsonPrimitive?.content?.let(HaAction::Navigate) ?: HaAction.None
-    "url" -> cfg["url_path"]?.jsonPrimitive?.content?.let(HaAction::Url) ?: HaAction.None
+      cfg["navigation_path"]?.jsonPrimitive?.content?.let { HaAction.Navigate(it) } ?: HaAction.None
+    "url" -> cfg["url_path"]?.jsonPrimitive?.content?.let { HaAction.Url(it) } ?: HaAction.None
     "call-service",
     "perform-action" -> {
       val svc =
@@ -94,6 +114,6 @@ internal fun defaultTapActionFor(card: CardConfig, entityId: String?): HaAction 
   val forceDialog =
     card.type == "picture-glance" &&
       (card.raw["force_dialog"] as? JsonPrimitive)?.booleanOrNull == true
-  return if (forceDialog) entityId?.let(HaAction::MoreInfo) ?: HaAction.None
+  return if (forceDialog) entityId?.let { HaAction.MoreInfo(it) } ?: HaAction.None
   else defaultTapActionFor(entityId)
 }

@@ -9,10 +9,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import dev.zacsweers.metro.createGraphFactory
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.HaActionDispatcher
+import ee.schimke.ha.rc.components.ActionConfirmation
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.terrazzo.LocalTerrazzoGraph
 import ee.schimke.terrazzo.core.session.DemoHaSession
@@ -155,6 +158,39 @@ class ChatCardDispatcherTest {
     tap(HaAction.Toggle("light.kitchen"))
     assertEquals(listOf("homeassistant.toggle light.kitchen"), calls)
     assertNull(snackbars.currentSnackbarData)
+  }
+
+  @Test
+  fun anActionsConfirmationIsAskedOnceAndRunsOnlyOnYes() {
+    readOnly = false
+    show()
+    // High risk too: its own question stands in for the chat's.
+    val open = HaAction.Toggle("cover.garage", ActionConfirmation("Open the garage door?"))
+    tap(open)
+    assertNull(snackbars.currentSnackbarData)
+    compose.onNodeWithText("Open the garage door?").assertExists()
+    assertEquals(emptyList(), calls)
+    compose.onNodeWithText("Cancel").performClick()
+    compose.waitForIdle()
+    compose.onNodeWithText("Open the garage door?").assertDoesNotExist()
+    assertEquals(emptyList(), calls)
+
+    tap(open)
+    compose.onNodeWithText("Yes").performClick()
+    compose.waitForIdle()
+    assertEquals(listOf("homeassistant.toggle cover.garage"), calls)
+  }
+
+  @Test
+  fun unlockingStillAsksTheConfirmation() {
+    show()
+    tap(HaAction.Toggle("light.kitchen", ActionConfirmation()))
+    compose.runOnIdle { snackbars.currentSnackbarData!!.performAction() }
+    compose.waitForIdle()
+    assertEquals(emptyList(), calls)
+    compose.onNodeWithText("Yes").performClick()
+    compose.waitForIdle()
+    assertEquals(listOf("homeassistant.toggle light.kitchen"), calls)
   }
 
   @Test

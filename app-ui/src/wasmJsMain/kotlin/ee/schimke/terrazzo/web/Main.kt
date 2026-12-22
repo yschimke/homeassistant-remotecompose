@@ -7,6 +7,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.ComposeViewport
 import ee.schimke.ha.client.HaConfig
 import ee.schimke.terrazzo.shared.*
+import ee.schimke.terrazzo.shared.LocalHostWindowWidth
 import kotlin.js.JsString
 import kotlin.js.Promise
 import kotlinx.coroutines.CancellationException
@@ -79,26 +80,28 @@ private fun App(panel: Boolean, signedInServer: String) {
   val fullScreenToggle: (() -> Unit)? =
     if (canFullScreen(panel)) ({ toggleFullScreen(panel) }) else null
   if (panel)
-    TerrazzoMultiplatformApp(
-      settingsStorageLabel = storageLabel,
-      hostedConfig = HaConfig(homeAssistantOrigin(), ""),
-      hostedAccessToken = ::currentPanelAccessToken,
-      initialDashboardPath = panelDashboard().ifBlank { null },
-      initialDashboardPinned = panelDashboardPinned(),
-      initialViewPath = viewPath,
-      initialDraft = linkedDraft,
-      startInDrafts = panelIsDrafts(),
-      onViewPathChanged = { next ->
-        viewPath = next
-        panelSetViewPath(next)
-      },
-      onOpenHostMenu = if (narrow) ::panelToggleMenu else null,
-      hostedAction = ::panelAction,
-      registerReturnHome = ::panelReturnHome,
-      hostTheme = hostTheme,
-      isFullScreen = fullScreen,
-      onToggleFullScreen = fullScreenToggle,
-    )
+    CompositionLocalProvider(LocalHostWindowWidth provides PanelPageWidth) {
+      TerrazzoMultiplatformApp(
+        settingsStorageLabel = storageLabel,
+        hostedConfig = HaConfig(homeAssistantOrigin(), ""),
+        hostedAccessToken = ::currentPanelAccessToken,
+        initialDashboardPath = panelDashboard().ifBlank { null },
+        initialDashboardPinned = panelDashboardPinned(),
+        initialViewPath = viewPath,
+        initialDraft = linkedDraft,
+        startInDrafts = panelIsDrafts(),
+        onViewPathChanged = { next ->
+          viewPath = next
+          panelSetViewPath(next)
+        },
+        onOpenHostMenu = if (narrow) ::panelToggleMenu else null,
+        hostedAction = ::panelAction,
+        registerReturnHome = ::panelReturnHome,
+        hostTheme = hostTheme,
+        isFullScreen = fullScreen,
+        onToggleFullScreen = fullScreenToggle,
+      )
+    }
   else
     TerrazzoMultiplatformApp(
       settingsStorageLabel = storageLabel,
@@ -112,6 +115,11 @@ private fun App(panel: Boolean, signedInServer: String) {
       reportsWebOrigin = true,
     )
 }
+
+/** Home Assistant's page around the panel, its sidebar included, in CSS pixels. */
+private val PanelPageWidth: () -> Float? = { panelPageWidth().toFloat().takeIf { it > 0 } }
+
+@JsFun("() => window.parent.innerWidth || 0") private external fun panelPageWidth(): Double
 
 // A panel older than this app has no getTheme; the app then follows the browser's light or dark.
 @JsFun("() => window.frameElement.terrazzoHost.getTheme?.() ?? ''")

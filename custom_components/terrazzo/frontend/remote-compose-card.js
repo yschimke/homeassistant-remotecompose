@@ -535,7 +535,9 @@ export class RemoteComposeCard extends HaCardElement {
   }
   async tap(action) {
     if (this.hasAttribute('read-only') || !this._hass || !action || action.kind === 'None') return;
-    const confirmation = this.config.card.tap_action?.confirmation;
+    // The action's own question (a row's, a named action's), else the card's: a design's buttons ask
+    // it too.
+    const confirmation = action.confirmation ?? this.config.card.tap_action?.confirmation;
     if (confirmation && !confirmation.exemptions?.some((e) => e.user === this._hass.user.id)) {
       if (!window.confirm(confirmation.text || 'Run this action?')) return;
     }

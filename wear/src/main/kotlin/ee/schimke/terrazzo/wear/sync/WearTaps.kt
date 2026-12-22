@@ -2,6 +2,7 @@ package ee.schimke.terrazzo.wear.sync
 
 import ee.schimke.ha.rc.AlarmKeypadCoordinator
 import ee.schimke.ha.rc.HaActionDispatcher
+import ee.schimke.ha.rc.components.ActionConfirmation
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.encodeHaAction
 import ee.schimke.terrazzo.wearsync.proto.WearSettings
@@ -71,6 +72,9 @@ internal enum class WearTapOutcome {
  * Navigate taps stay on the watch and open the already-synced target dashboard. URL taps still do
  * nothing because the watch deliberately has no embedded browser.
  *
+ * An action with a `confirmation:` goes to [onConfirm] first, which asks it and calls back on a
+ * yes.
+ *
  * Each tap reports to [onOutcome] at once (the watch's haptic / visual feedback belongs to the
  * touch), and again when the phone answers; a failure also reaches [onFailure] with what to show.
  */
@@ -83,6 +87,7 @@ internal class WearTapDispatcher(
   private val onFailure: (String) -> Unit = {},
   private val onMoreInfo: () -> Unit = {},
   private val onNavigate: (String) -> Unit = {},
+  private val onConfirm: (ActionConfirmation, run: () -> Unit) -> Unit = { _, _ -> },
   alarmIdleTimeoutMs: Long = AlarmKeypadCoordinator.DEFAULT_IDLE_TIMEOUT_MS,
 ) : HaActionDispatcher {
 
@@ -113,15 +118,19 @@ internal class WearTapDispatcher(
           return
         }
         if (action is HaAction.AlarmKey) onOutcome(action, WearTapOutcome.Key)
-        alarms.dispatch(action)
+        confirmed(action) { alarms.dispatch(action) }
       }
       // The watch's details for a card are the card itself, full screen.
-      is HaAction.MoreInfo -> onMoreInfo()
-      is HaAction.Navigate -> onNavigate(action.path)
+      is HaAction.MoreInfo -> confirmed(action, onMoreInfo)
+      is HaAction.Navigate -> confirmed(action) { onNavigate(action.path) }
       // Only show something: nothing on the watch to show it in.
       is HaAction.Url,
       HaAction.None -> Unit
     }
+  }
+
+  private fun confirmed(action: HaAction, run: () -> Unit) {
+    action.confirmation?.let { onConfirm(it, run) } ?: run()
   }
 
   private fun relay(action: HaAction) {

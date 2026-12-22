@@ -2,11 +2,15 @@ package ee.schimke.terrazzo.dashboard
 
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.Dashboard
+import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.SectionSpan
 import ee.schimke.ha.model.SectionsGrid
 import ee.schimke.ha.model.SectionsGridLayout
 import ee.schimke.ha.model.ViewHeader
+import ee.schimke.ha.model.visibilityShows
 import ee.schimke.ha.rc.CardWidthClass
+import ee.schimke.terrazzo.shared.visibleDashboardCard
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
@@ -79,7 +83,41 @@ data class SectionLayout(
   val columnSpan: Int? = null,
   /** HA's `row_span` (null = 1). */
   val rowSpan: Int? = null,
+  /** Its place among the view's sections as configured, whichever of them show ([shown]). */
+  val index: Int = 0,
+  /** HA's `visibility` conditions for the section. */
+  val visibility: JsonElement? = null,
+  /** Every card configured in the section, where [cards] are the ones that show ([shown]). */
+  val authoredCards: List<CardConfig> = cards,
 )
+
+/**
+ * This layout with only what shows under [snapshot]: cards, sections and headers that their
+ * `visibility:` (or a `conditional`'s conditions) hides are left out, and so is a section whose
+ * cards are all hidden, so none of them keeps a gap or a heading. Views stay.
+ */
+fun DashboardLayout.shown(snapshot: HaSnapshot): DashboardLayout {
+  fun List<CardConfig>.showing() = filter { visibleDashboardCard(it, snapshot) != null }
+  return copy(
+    views =
+      views.map { view ->
+        view.copy(
+          orphanCards = view.orphanCards.showing(),
+          sections =
+            view.sections.mapNotNull { section ->
+              if (!visibilityShows(section.visibility, snapshot)) return@mapNotNull null
+              val cards = section.authoredCards.showing()
+              if (cards.isEmpty() && section.authoredCards.isNotEmpty()) null
+              else section.copy(cards = cards)
+            },
+          header =
+            view.header?.takeIf { header ->
+              header.card?.let { visibleDashboardCard(it, snapshot) } != null
+            },
+        )
+      },
+  )
+}
 
 /**
  * Project a Lovelace dashboard payload onto [DashboardLayout]. View / section / card order is
@@ -97,12 +135,14 @@ fun buildDashboardLayout(dashboard: Dashboard): DashboardLayout =
           viewPath = view.path?.takeIf { it.isNotEmpty() } ?: "view-$viewIndex",
           orphanCards = view.cards,
           sections =
-            view.sections.map { section ->
+            view.sections.mapIndexed { index, section ->
               SectionLayout(
                 title = section.title,
                 cards = section.cards,
                 columnSpan = section.columnSpan,
                 rowSpan = section.rowSpan,
+                index = index,
+                visibility = section.visibility,
               )
             },
           header = view.header?.takeIf { it.card != null },

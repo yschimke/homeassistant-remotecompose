@@ -554,12 +554,14 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
         // "remotecompose_metadata". Keep a static copy too: it lets the receiver log whether the
         // platform forwarded metadata and remains a fallback on platform builds that omit it.
         // A locked card's control always goes to the receiver, which needs its metadata (the
-        // static payload would run it while locked) and holds a high-risk one to lock mode.
-        val locked = actionId in captured.lockedActions
+        // static payload would run it while locked) and holds a high-risk one to lock mode. One
+        // with a `confirmation:` goes to the activity that asks it instead, locked or not: the
+        // question guards the tap as the lock would.
+        val action = decodeHaAction(payload)
+        val locked = actionId in captured.lockedActions && action?.confirmation == null
         remoteViews.setOnClickPendingIntent(
           actionId,
-          (if (locked) null
-          else appPendingIntent(context, widgetId, actionId, decodeHaAction(payload), snapshot))
+          (if (locked) null else appPendingIntent(context, widgetId, actionId, action, snapshot))
             ?: widgetActionPendingIntent(
               context,
               widgetId,
@@ -594,10 +596,11 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
         action is HaAction.MoreInfo || action is HaAction.Navigate ->
           WidgetOpenRequests.launchIntent(context, action, widgetId) ?: return null
         // A lock or a garage door reads the phone's lock mode when tapped, and asks while it is
-        // locked: an activity, since a receiver can't put a question in front.
+        // locked: an activity, since a receiver can't put a question in front. So does a tap with
+        // its own `confirmation:`, which always asks.
         action != null &&
           WidgetConfirmActivity.confirms(action) &&
-          HighRiskActions.isHighRisk(action, snapshot) ->
+          (action.confirmation != null || HighRiskActions.isHighRisk(action, snapshot)) ->
           WidgetConfirmActivity.intent(context, widgetId, action)
         else -> return null
       }.apply {

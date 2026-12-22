@@ -42,7 +42,7 @@ class DashboardRenderingTest {
 
   @Test
   fun numericAndLogicalConditionsUseExclusiveFiniteBounds() {
-    fun result(raw: String) = dashboardConditions(Json.parseToJsonElement(raw), snapshot)
+    fun result(raw: String) = lovelaceConditions(Json.parseToJsonElement(raw), snapshot)
     assertEquals(
       true,
       result(

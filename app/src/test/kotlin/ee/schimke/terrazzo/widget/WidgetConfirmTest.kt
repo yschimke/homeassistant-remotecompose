@@ -2,6 +2,7 @@ package ee.schimke.terrazzo.widget
 
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.rc.components.ActionConfirmation
 import ee.schimke.ha.rc.components.HaAction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -40,6 +41,11 @@ class WidgetConfirmTest {
           ),
       )
     assertEquals("Unlock Front door?", widgetConfirmPrompt(unlock, snapshot))
+    // The dashboard's own words win.
+    assertEquals(
+      "Let them in?",
+      widgetConfirmPrompt(unlock.copy(confirmation = ActionConfirmation("Let them in?")), snapshot),
+    )
     // No snapshot on disk yet: the entity id is still a name.
     assertEquals("Unlock lock.front_door?", widgetConfirmPrompt(unlock, null))
     assertEquals(
