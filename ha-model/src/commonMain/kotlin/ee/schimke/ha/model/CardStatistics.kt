@@ -304,6 +304,8 @@ fun cardStatistics(
       request.ids.associateWith { id ->
         val grouped = arrayOfNulls<MutableList<StatisticPoint>>(starts.size)
         for (point in recorded[id].orEmpty()) {
+          // A host may hand over more than it was asked for, such as a saved history file.
+          if (point.start >= window.endInclusive) continue
           val i = starts.bucketOf(point.start, period)
           if (i < 0) continue
           (grouped[i] ?: mutableListOf<StatisticPoint>().also { grouped[i] = it }) += point

@@ -134,6 +134,18 @@ class CardStatisticsTest {
   }
 
   @Test
+  fun readingsAfterTheWindowAreLeftOut() {
+    val request = statistic("""{"calendar":{"period":"day","offset":-1}}""")
+    val hourly =
+      (0 until 48).map {
+        StatisticPoint(Instant.parse("2026-06-16T00:00:00Z") + it.hours, change = 1.0)
+      }
+    val answer =
+      cardStatistics(request, request.window(now, utc), mapOf("sensor.e" to hourly), zone = utc)
+    assertEquals(24.0, answer.buckets.getValue("sensor.e").sumOf { it?.change ?: 0.0 })
+  }
+
+  @Test
   fun aLongWindowIsMergedIntoFewerBuckets() {
     val request = graph(""""days_to_show":30,"period":"hour"""")
     val window = request.window(now, utc)
