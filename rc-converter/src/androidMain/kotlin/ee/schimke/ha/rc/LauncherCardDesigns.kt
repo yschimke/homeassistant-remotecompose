@@ -10,13 +10,12 @@ import ee.schimke.composeai.rcplayer.edit.RcProfileViolation
 import ee.schimke.composeai.rcplayer.edit.RcTargetProfile
 import ee.schimke.composeai.rcplayer.edit.RcTargetProfiles
 import ee.schimke.composeai.rcplayer.edit.adaptTo
-import ee.schimke.composeai.rcplayer.edit.flattenGraphicsLayers
+import ee.schimke.composeai.rcplayer.edit.graphicsLayersAsImages
 import ee.schimke.composeai.rcplayer.edit.hardcodeDensity
 import ee.schimke.composeai.rcplayer.edit.optimize
 import ee.schimke.composeai.rcplayer.protocol.RcDocument
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
 import ee.schimke.composeai.rcplayer.protocol.RcFloatWord
-import ee.schimke.composeai.rcplayer.protocol.RcGraphicsLayerAttribute
 import ee.schimke.composeai.rcplayer.protocol.RcGraphicsLayerModifier
 import ee.schimke.composeai.rcplayer.protocol.RcHeader
 import ee.schimke.composeai.rcplayer.protocol.RcHeightModifier
@@ -72,9 +71,10 @@ import kotlinx.coroutines.runBlocking
  *    design in a two-cell widget is drawn small rather than cropped or reflowed into a width it
  *    wasn't drawn for. The scale is folded into the display density, which every dp and sp of a
  *    host-density design reads.
- * 5. **Layers**: a cell-filling design's graphics layers (a door tilting open, a tint fading in)
- *    are drawn by its canvases ([withLayersDrawnInCanvas]), since the launcher's player leaves out
- *    a component that has one, and what it works out from its values is written in as literals.
+ * 5. **Layers**: each graphics layer (a door tilting open, a tint fading in) is captured as a still
+ *    image ([graphicsLayersAsImages]), since the launcher's player leaves out a component that has
+ *    one. The design is written with the layer it should have; one that can't be captured is
+ *    refused.
  * 6. **Profile**: the widget's header (canvas, density, wire version), and the document adapted to
  *    the launcher's operations ([adaptTo]); a design that can't be made playable there is refused.
  *
@@ -128,25 +128,12 @@ object LauncherCardDesigns {
       if (fillsCell)
         mapOf(HaCellSize.WIDTH_DP to widthDp.toFloat(), HaCellSize.HEIGHT_DP to heightDp.toFloat())
       else emptyMap()
-    val cellWidthPx = widthDp * densityDpi / 160f
-    val cellHeightPx = heightDp * densityDpi / 160f
     val baked =
       LauncherDesigns.bakeValues(template, playback, snapshot, fetchImage, floats = cell)
         ?: return Outcome.Refused("its values or pictures couldn't be written in")
     val document =
-      runCatching {
-        RcDocumentCodec.decode(baked, RcWireLimits())
-          .let { if (fillsCell) it.withSceneLayersDrawn(cellWidthPx, cellHeightPx) else it }
-          .withoutIdentityGraphicsLayers()
-          .flattenGraphicsLayers()
-      }
-        .getOrNull() ?: return Outcome.Refused("it isn't a document this app can read")
-    if (document.nestsGraphicsLayers()) {
-      return Outcome.Refused(
-        "it draws a graphics layer inside another (a tilting door in a dimmed card), which the " +
-          "launcher's player can't",
-      )
-    }
+      runCatching { RcDocumentCodec.decode(baked, RcWireLimits()) }.getOrNull()
+        ?: return Outcome.Refused("it isn't a document this app can read")
     if (document.operations.any { it is RcTouchExpression }) {
       return Outcome.Refused(
         "it has a drag control, and a launcher widget with one starts locked, which a dashboard " +
@@ -175,7 +162,11 @@ object LauncherCardDesigns {
       else
         runCatching {
           RcDocumentCodec.encode(
-            tapped.hardcodeDensity(density, fontScale).dpSizesAsPixels(density).optimize(),
+            tapped
+              .withoutGraphicsLayers()
+              .hardcodeDensity(density, fontScale)
+              .dpSizesAsPixels(density)
+              .optimize(),
           )
         }
           .getOrNull()
@@ -197,17 +188,34 @@ object LauncherCardDesigns {
       runCatching { widgetHeader(context, widthDp, heightDp, densityDpi, captureProfile) }
         .getOrNull() ?: return Outcome.Refused("the widget's header couldn't be made")
     val display = RcDisplay(density * scale, fontScale)
-    val adapted = runCatching {
+    val fitted = runCatching {
       tapped
         .hardcodeDensity(display.density, display.fontScale)
-        .let { if (fillsCell) it.withConstantsWrittenIn(display.density) else it }
         .dpSizesAsPixels(display.density)
         .withoutIdentityDrawContent()
         .centredVertically(
           naturalHeight?.let { (heightDp - it * scale) / 2f * density } ?: 0f,
         )
+        .copy(header = header)
+        .withLayersCaptured(
+          context,
+          widthPx = (widthDp * density).toInt(),
+          heightPx = (heightDp * density).toInt(),
+          display,
+        )
+    }
+      .getOrElse {
+        return Outcome.Refused("its graphics layers couldn't be drawn: ${it.message}")
+      }
+    if (fitted.operations.any { it is RcGraphicsLayerModifier }) {
+      return Outcome.Refused(
+        "it has a graphics layer that can't be captured as an image (it changes as it plays, has " +
+          "a shadow or blur, or holds a button), and the launcher's player leaves those out",
+      )
+    }
+    val adapted = runCatching {
+      fitted
         .optimize()
-        .flattenGraphicsLayers()
         .copy(header = header)
         .adaptTo(target, setOf(RcApproximation.TEXT, RcApproximation.THEME_COLORS), display)
     }
@@ -236,9 +244,25 @@ object LauncherCardDesigns {
     return Outcome.Baked(bytes, actions, scale)
   }
 
-  /** A cell-filling design's layers ([withLayersDrawnInCanvas]), from the numbers written in. */
-  private fun RcDocument.withSceneLayersDrawn(widthPx: Float, heightPx: Float): RcDocument =
-    withConstantsWrittenIn().withLayersDrawnInCanvas(widthPx, heightPx)
+  /**
+   * This document, laid out in a [widthPx] × [heightPx] cell, with its graphics layers as images
+   * the AndroidX player draws.
+   */
+  private fun RcDocument.withLayersCaptured(
+    context: Context,
+    widthPx: Int,
+    heightPx: Int,
+    display: RcDisplay,
+  ): RcDocument {
+    if (operations.none { it is RcGraphicsLayerModifier }) return this
+    // Its layers move nothing they don't draw, and the player can't draw one inside another.
+    val laidOut = RcDocumentCodec.encode(withoutGraphicsLayers())
+    val sizes = componentSizesPx(context, laidOut, widthPx, heightPx)
+    return graphicsLayersAsImages({ layerImage(context, it) }, display) { sizes[it] }.document
+  }
+
+  private fun RcDocument.withoutGraphicsLayers(): RcDocument =
+    copy(operations = operations.filterNot { it is RcGraphicsLayerModifier })
 
   /**
    * The scale that fits a design laid out [layoutWidthDp] wide (and [naturalHeightDp] tall, when
@@ -396,68 +420,6 @@ object LauncherCardDesigns {
       kept += ops[i++]
     }
     return if (kept.size == ops.size) this else copy(operations = kept)
-  }
-
-  /**
-   * This document without graphics layers that change nothing: every attribute a literal at its
-   * identity (scale 1, no turn or move, alpha 1, no shadow, blur or clip shape). A card's frame
-   * wraps a design in an alpha layer for an unavailable entity (`RemoteHaUnavailableFrame`); baked
-   * for an available one, it is alpha 1, and it would otherwise hold the design's own layers.
-   */
-  internal fun RcDocument.withoutIdentityGraphicsLayers(): RcDocument {
-    val kept = operations.filterNot { it is RcGraphicsLayerModifier && it.isIdentity() }
-    return if (kept.size == operations.size) this else copy(operations = kept)
-  }
-
-  private fun RcGraphicsLayerModifier.isIdentity(): Boolean = attributes.all { attribute ->
-    when (attribute) {
-      is RcGraphicsLayerAttribute.FloatValue -> {
-        val word = attribute.value
-        if (attribute.index in LAYER_IRRELEVANT) true
-        else if (word.isNaNEncoded) false
-        else
-          when (attribute.index) {
-            RcGraphicsLayerModifier.SCALE_X,
-            RcGraphicsLayerModifier.SCALE_Y,
-            RcGraphicsLayerModifier.ALPHA -> word.value == 1f
-            else -> word.value == 0f
-          }
-      }
-      is RcGraphicsLayerAttribute.IntValue ->
-        attribute.index == RcGraphicsLayerModifier.COMPOSITING_STRATEGY &&
-          attribute.value == RcGraphicsLayerModifier.COMPOSITING_STRATEGY_AUTO
-    }
-  }
-
-  /** What a layer's look doesn't depend on unless something else is set: its pivot and camera. */
-  private val LAYER_IRRELEVANT =
-    setOf(
-      RcGraphicsLayerModifier.TRANSFORM_ORIGIN_X,
-      RcGraphicsLayerModifier.TRANSFORM_ORIGIN_Y,
-      RcGraphicsLayerModifier.CAMERA_DISTANCE,
-    )
-
-  /**
-   * Whether a component with a graphics layer holds another that has one. The AndroidX and platform
-   * players draw one layer at a time (`AndroidPaintContext` keeps a single render node): the inner
-   * layer's end clears it, and the outer's end then fails, so the widget draws an error.
-   */
-  internal fun RcDocument.nestsGraphicsLayers(): Boolean {
-    // Each open container (a component, its content, a modifier with actions), and whether it
-    // has a layer: a layer modifier follows its component's start, before the content.
-    val open = ArrayDeque<Boolean>()
-    for (op in operations) {
-      when {
-        op is RcGraphicsLayerModifier -> {
-          if (open.isEmpty()) continue
-          if (open.dropLast(1).any { it }) return true
-          open[open.lastIndex] = true
-        }
-        op.opcode in RcOpcodes.CONTAINER_STARTS -> open.addLast(false)
-        op.isNoArg(RcOpcodes.CONTAINER_END) -> open.removeLastOrNull()
-      }
-    }
-    return false
   }
 
   private fun RcOperation.isNoArg(opcode: Int): Boolean = this is RcNoArg && this.opcode == opcode
