@@ -255,9 +255,18 @@ val robolectricSdk36 by configurations.creating {
   isCanBeConsumed = false
   isTransitive = false
 }
+// Android 17, for replaying a session recorded on it. Fetched only then: no other test uses it.
+val robolectricSdk37 by configurations.creating {
+  isCanBeConsumed = false
+  isTransitive = false
+}
+val robolectricSdks =
+  files(robolectricSdk, robolectricSdk36).apply {
+    if (providers.gradleProperty("sessionReplay").isPresent) from(robolectricSdk37)
+  }
 val prepareRobolectricSdk by
   tasks.registering(Sync::class) {
-    from(robolectricSdk, robolectricSdk36)
+    from(robolectricSdks)
     into(layout.buildDirectory.dir("robolectric-sdk"))
   }
 
@@ -268,7 +277,7 @@ tasks
   .withType<Test>()
   .matching { it.name.startsWith("test") && it.name.endsWith("UnitTest") }
   .configureEach {
-    inputs.files(robolectricSdk, robolectricSdk36)
+    inputs.files(robolectricSdks)
     dependsOn(prepareRobolectricSdk)
     systemProperty("robolectric.offline", "true")
     systemProperty(
@@ -278,6 +287,18 @@ tasks
     // `-PdemoImagesOut=<dir>` writes the demo stand-in pictures there as PNGs, for a look.
     providers.gradleProperty("demoImagesOut").orNull?.let {
       systemProperty("demoImagesOut", file(it).absolutePath)
+      outputs.upToDateWhen { false }
+    }
+    // A session capture for SessionReplayTest to play (scripts/session-capture.py replay).
+    providers.gradleProperty("sessionReplay").orNull?.let {
+      systemProperty("sessionReplay", rootProject.file(it).absolutePath)
+      systemProperty(
+        "sessionReplayOut",
+        rootProject.file(providers.gradleProperty("sessionReplayOut").get()).absolutePath,
+      )
+      for (option in listOf("sessionReplayRows", "sessionReplayEvery", "sessionReplaySlots")) {
+        providers.gradleProperty(option).orNull?.let { value -> systemProperty(option, value) }
+      }
       outputs.upToDateWhen { false }
     }
   }
@@ -393,6 +414,7 @@ dependencies {
   testImplementation(libs.androidx.credentials)
   robolectricSdk(libs.robolectric.sdk35)
   robolectricSdk36(libs.robolectric.sdk36)
+  robolectricSdk37(libs.robolectric.sdk37)
   // Offline-first integration tests spin up real fake servers so the
   // round-trip through HaClient (WebSocket) and AddonClient (HTTP) is
   // exercised against an actual socket — not a Ktor MockEngine.

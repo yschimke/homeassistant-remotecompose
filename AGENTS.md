@@ -37,6 +37,10 @@
   document and play in the AndroidX View player; read
   [`docs/architecture/slider-controls.md`](docs/architecture/slider-controls.md) before adding a
   drag control or changing what locks where.
+- **Test a live-data or tap problem on a recorded session.** `scripts/session-capture.py` records the
+  phone app over adb (cards, widgets, states, pictures, taps, calls) and replays it here with no
+  phone or home, with documents, states or taps changed: see
+  [`docs/testing/session-capture.md`](docs/testing/session-capture.md).
 - **Card parts follow the component system.** Theme roles for chrome, `HaType` for text sizes,
   `HaReading` for numeric values, Layer 2 meters before a new canvas: see
   [`docs/architecture/card-component-system.md`](docs/architecture/card-component-system.md).

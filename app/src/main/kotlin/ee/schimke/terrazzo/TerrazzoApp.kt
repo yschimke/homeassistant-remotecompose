@@ -39,6 +39,7 @@ import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.terrazzo.auth.designTokenLogin
 import ee.schimke.terrazzo.auth.rememberDesignSignIn
 import ee.schimke.terrazzo.auth.rememberLoginController
+import ee.schimke.terrazzo.capture.SessionCaptures
 import ee.schimke.terrazzo.core.auth.HaAuthService
 import ee.schimke.terrazzo.core.network.LanConnectionPolicy
 import ee.schimke.terrazzo.core.prefs.PreferencesStore
@@ -777,6 +778,7 @@ private fun DashboardsRoot(
   LaunchedEffect(session, logStore) {
     session.connectionStatus.collect { status ->
       logStore.recordConnection(status = status.toLogStatus(), message = session.baseUrl)
+      SessionCaptures.active.value?.connection(status.name, session.baseUrl)
     }
   }
 

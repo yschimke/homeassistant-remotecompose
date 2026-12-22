@@ -5,7 +5,7 @@ permalink: /privacy/
 
 # Terrazzo — Privacy Policy
 
-_Last updated: 2026-10-25_
+_Last updated: 2026-12-22_
 
 Terrazzo (`ee.schimke.harc`) is built and maintained by Yuri Schimke
 (`yuri@schimke.ee`). Source code:
@@ -88,6 +88,14 @@ usage is never sent without an address set.
   Home Assistant itself. The relay keeps nothing beyond Google Cloud's
   standard request logs and a per-device daily count held in memory to
   limit sending.
+- **Session recordings (only when started).** *Settings → Developer →
+  Record a session*, or a computer you have allowed to debug the phone,
+  records what the cards and widgets show and what you tap, to find
+  problems. The app says so while it runs. Access tokens, codes, your
+  home's address and locations are left out; entity names, states and
+  pictures are in it. The recording stays on the phone, out of backups,
+  until you share it or that computer copies it. Nothing is sent to the
+  developer.
 - **No third-party services.** The app does not contact analytics,
   advertising, or crash-reporting providers.
 

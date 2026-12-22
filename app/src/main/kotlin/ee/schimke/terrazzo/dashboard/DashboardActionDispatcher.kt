@@ -16,6 +16,8 @@ import ee.schimke.ha.rc.HaActionDispatcher
 import ee.schimke.ha.rc.LocalCardDocumentCache
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.terrazzo.LocalTerrazzoGraph
+import ee.schimke.terrazzo.capture.SessionCaptures
+import ee.schimke.terrazzo.core.capture.CaptureSurfaces
 import ee.schimke.terrazzo.core.logs.LogStore
 import ee.schimke.terrazzo.core.session.CoverCommand
 import ee.schimke.terrazzo.core.session.DemoData
@@ -129,6 +131,7 @@ private class DashboardActionDispatcher(
     // Unwired variants are still recorded so the screen reflects
     // that the tap landed.
     recordToLog(action)
+    capture(action)
     when (action) {
       is HaAction.Url -> launchUrl(action.url)
       is HaAction.Toggle,
@@ -148,6 +151,18 @@ private class DashboardActionDispatcher(
       is HaAction.AlarmPin ->
         Log.i(TAG, "Alarm PIN action escaped coordinator for ${action.entityId}")
     }
+  }
+
+  /** To the session capture, if one runs: what was tapped and what became of it. */
+  private fun capture(action: HaAction) {
+    val outcome =
+      when {
+        action is HaAction.Url || action is HaAction.Navigate || action is HaAction.MoreInfo ->
+          "shown"
+        readOnly() -> "locked"
+        else -> "sent"
+      }
+    SessionCaptures.action(CaptureSurfaces.DASHBOARD, action, outcome)
   }
 
   /** Runs a write, or hands it to [onLocked] while controls are locked. */
