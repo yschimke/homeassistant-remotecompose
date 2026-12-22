@@ -129,6 +129,8 @@
                 <data android:scheme="https"
                       android:host="ha.coo.ee"
                       android:pathPrefix="/designs/try/" />
+                <!-- An agent's link to a dashboard draft (dashboard/DraftLinkRequests.kt). -->
+                <data android:pathPrefix="/drafts/" />
             </intent-filter>
         </activity>
 

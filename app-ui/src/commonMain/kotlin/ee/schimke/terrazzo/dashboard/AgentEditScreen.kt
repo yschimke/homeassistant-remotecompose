@@ -5,28 +5,35 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.RateReview
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
@@ -36,7 +43,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -51,10 +60,13 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ee.schimke.ha.client.HaCommandException
@@ -95,13 +107,13 @@ import kotlinx.serialization.json.JsonObject
  * there is nothing to fill in first. The person talks to the agent in the conversation and pins
  * comments to cards on the preview; the agent's drafts replace the preview as they arrive, drawn
  * with the home's real cards and live states ([renderCard]). Home Assistant's own conversation
- * agent, chosen in the Terrazzo integration, answers every session. **Use it** applies a draft
- * (Home Assistant allows administrators only, and only while the dashboard still holds the config
- * the session started from); **Stop** ends it. One undo is kept.
+ * agent, chosen in the Terrazzo integration, answers every session. **Apply** saves a draft (Home
+ * Assistant allows administrators only, and only while the dashboard still holds the config the
+ * session started from); **Discard** ends it. One undo is kept.
  *
  * Without [startScope] the screen opens on the dashboard's sessions, open and recent, newest first.
- * The phone and the Terrazzo panel both show this. [writeBlockedReason] (the phone's read-only
- * mode, say) withholds Use it and Undo: a session can still be started, drafted and reviewed.
+ * The phone and the Terrazzo panel both show this. [writeBlockedReason] (demo mode, say) withholds
+ * Apply and Undo: a session can still be started, drafted and reviewed.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -125,9 +137,9 @@ fun AgentEditScreen(
   onDashboard: (() -> Unit)? = null,
   /**
    * Takes a draft into the dashboard editor to move and resize by hand before saving: offered as
-   * **Adjust** beside **Use it**. Handed the session's baseline too (the config the agent started
-   * from), so the editor can refuse a draft made against a dashboard that has since changed, as
-   * **Use it** would. Null where there is no editor to take it.
+   * **Adjust** in the menu. Handed the session's baseline too (the config the agent started from),
+   * so the editor can refuse a draft made against a dashboard that has since changed, as **Apply**
+   * would. Null where there is no editor to take it.
    */
   onEditDraft: ((draft: JsonObject, baseline: JsonObject?) -> Unit)? = null,
   /**
@@ -135,6 +147,12 @@ fun AgentEditScreen(
    * a connected external client can also join with the session ID.
    */
   dashboardAgent: DashboardAgent = DashboardAgent.Off,
+  /**
+   * Draws a whole draft exactly as the host's own dashboard screen lays it out, where that isn't
+   * [DashboardContent] (the phone's collapsed sections and paired tiles). Its cards do nothing when
+   * tapped; the padding keeps the last one clear of what floats over it.
+   */
+  renderDashboard: (@Composable (Dashboard, HaSnapshot, PaddingValues) -> Unit)? = null,
   renderCard: @Composable (CardKey, CardConfig) -> Unit,
 ) {
   // The screen the person can show their agent: the app's own capture root, or this screen's.
@@ -153,6 +171,7 @@ fun AgentEditScreen(
         onDashboard,
         onEditDraft,
         dashboardAgent,
+        renderDashboard,
         renderCard,
       )
     }
@@ -170,6 +189,7 @@ fun AgentEditScreen(
       onDashboard,
       onEditDraft,
       dashboardAgent,
+      renderDashboard,
       renderCard,
     )
 }
@@ -189,6 +209,7 @@ private fun AgentEditScreenContent(
   onDashboard: (() -> Unit)?,
   onEditDraft: ((draft: JsonObject, baseline: JsonObject?) -> Unit)?,
   dashboardAgent: DashboardAgent,
+  renderDashboard: (@Composable (Dashboard, HaSnapshot, PaddingValues) -> Unit)?,
   renderCard: @Composable (CardKey, CardConfig) -> Unit,
 ) {
   val capturer = LocalScreenCapturer.current
@@ -287,6 +308,11 @@ private fun AgentEditScreenContent(
   }
 
   val current = session?.takeIf { it.id == id }
+  // The newest draft unless the person picked another, or the applied one once applied.
+  var shownDraft by remember(id) { mutableStateOf<String?>(null) }
+  val draft = current?.let { s ->
+    s.drafts.firstOrNull { it.id == (shownDraft ?: s.applied?.draftId) } ?: s.latestDraft
+  }
 
   // Only from the person's tap: Share screen on the agent's request, or Show the agent unasked.
   fun shareScreen(sessionId: String, requestId: String?) {
@@ -308,6 +334,36 @@ private fun AgentEditScreenContent(
       edits.shareScreen(sessionId, png, requestId)
       tell("Shared your screen with the agent.")
     }
+  }
+
+  fun discard(discarded: String) = run {
+    edits.discard(discarded)
+    // Opened for this one session (a section, the inbox): nothing here to go back to.
+    if (startScope != null || initialSessionId != null) onBack()
+    else {
+      shownDraft = null
+      sessionId = null
+      session = null
+    }
+  }
+  // Opened on a draft, the preview is all there is, as the dashboard would be; a floating button
+  // brings the review tools and hides them again. A session still without one opens on its
+  // conversation, and keeps its tools when the first draft arrives. A draft that can't be drawn
+  // always has them: they say so.
+  val opensOnDraft = remember(id, current == null) { current?.let(::opensFullScreen) == true }
+  var toolsPicked by remember(id) { mutableStateOf<Boolean?>(null) }
+  val fullScreen =
+    !(toolsPicked ?: !opensOnDraft) && draft != null && previewDashboard(draft.config) != null
+  val sessionMenu: @Composable () -> Unit = {
+    if (current != null && current.isOpen)
+      SessionMenu(
+        session = current,
+        draft = draft,
+        busy = busy,
+        onShowDraft = { shownDraft = it },
+        onEditDraft = onEditDraft.takeUnless { dashboardAgent.enabled },
+        onDiscard = { discard(current.id) },
+      )
   }
 
   val barTitle = current?.scopeLabel(title) ?: "Agent sessions"
@@ -345,12 +401,13 @@ private fun AgentEditScreenContent(
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
+            sessionMenu()
           }
         }
       }
     Scaffold(
       topBar = {
-        if (!compactHeight)
+        if (!compactHeight && !fullScreen)
           TopAppBar(
             title = { Text(barTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = backButton,
@@ -364,6 +421,7 @@ private fun AgentEditScreenContent(
                 ) {
                   Text(SHOW_THE_AGENT)
                 }
+              sessionMenu()
             },
           )
       },
@@ -413,6 +471,10 @@ private fun AgentEditScreenContent(
               SessionReview(
                 compactBar = compactBar,
                 session = current,
+                draft = draft,
+                fullScreen = fullScreen,
+                onFullScreen = { toolsPicked = !it },
+                onShowLatest = { shownDraft = null },
                 // A session not relayed by this device (an agent signed in to Home Assistant, or
                 // another device) carries its presence and messages itself.
                 live =
@@ -450,7 +512,6 @@ private fun AgentEditScreenContent(
                     )
                   }
                 },
-                onEditDraft = onEditDraft.takeUnless { dashboardAgent.enabled },
                 dashboardAgent = dashboardAgent,
                 onUndo = {
                   run {
@@ -463,14 +524,7 @@ private fun AgentEditScreenContent(
                   scope.launch { runCatching { edits.shareRender(current.id, draftId, png) } }
                 },
                 onSeen = { draftId -> edits.seen(current.id, draftId) },
-                onDiscard = {
-                  run {
-                    edits.discard(current.id)
-                    if (startScope != null) onBack()
-                    sessionId = null
-                    session = null
-                  }
-                },
+                renderDashboard = renderDashboard,
                 renderCard = renderCard,
               )
           }
@@ -479,6 +533,10 @@ private fun AgentEditScreenContent(
     }
   }
 }
+
+/** Whether [session] opens as its draft alone, without the review tools: it has one to review. */
+internal fun opensFullScreen(session: AgentEditSession): Boolean =
+  session.isOpen && session.drafts.isNotEmpty()
 
 /** Whether two scopes name the same part of a dashboard; a null scope is the whole of it. */
 internal infix fun EditScope?.sameAs(other: EditScope?): Boolean {
@@ -838,10 +896,34 @@ internal fun previewDashboard(config: JsonObject?): Dashboard? = config?.let {
   runCatching { draftJson.decodeFromJsonElement(Dashboard.serializer(), it) }.getOrNull()
 }
 
+/** What an MCP client is told to do with a session, for a person who hands it over by hand. */
+internal fun agentRequest(sessionId: String) =
+  "Use my connected Terrazzo MCP tools. Read get_edit_session with session_id $sessionId " +
+    "and get_card_guide. Follow my notes, or ask what to change. Submit a dashboard draft " +
+    "with submit_draft for me to review. Do not apply it or operate devices."
+
+/**
+ * One session's preview, as the one thing that scrolls: what the draft changes leads it, then the
+ * dashboard's cards. What to do with it stays in a bar below, in reach however far down the person
+ * is: **Apply** and **Ask for changes**, which opens the conversation over the preview. A window
+ * wide enough ([WIDE_REVIEW]) keeps the conversation beside the preview instead.
+ *
+ * With no draft yet the conversation is the point, so it leads the scrolling content itself.
+ *
+ * [fullScreen] leaves the draft alone on the screen, as the dashboard will look once applied; the
+ * floating button over it toggles all of the above.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SessionReview(
   compactBar: (@Composable () -> Unit)?,
   session: AgentEditSession,
+  /** The draft on screen, null before the first. */
+  draft: AgentEditSession.Draft?,
+  /** The draft alone, as the dashboard will look: no summary, bar, Comment buttons or chat. */
+  fullScreen: Boolean,
+  onFullScreen: (Boolean) -> Unit,
+  onShowLatest: () -> Unit,
   live: AgentRelayState?,
   liveBusy: Boolean,
   onComment: (String, String?) -> Unit,
@@ -850,24 +932,24 @@ private fun SessionReview(
   busy: Boolean,
   writeBlockedReason: String?,
   onApply: (AgentEditSession.Draft) -> Unit,
-  onEditDraft: ((draft: JsonObject, baseline: JsonObject?) -> Unit)?,
   dashboardAgent: DashboardAgent,
   onUndo: () -> Unit,
-  onDiscard: () -> Unit,
   onRender: (draftId: String, png: ByteArray) -> Unit,
   onSeen: suspend (draftId: String) -> Unit,
+  renderDashboard: (@Composable (Dashboard, HaSnapshot, PaddingValues) -> Unit)?,
   renderCard: @Composable (CardKey, CardConfig) -> Unit,
 ) {
-  var shown by remember(session.id) { mutableStateOf<String?>(null) }
   // True for the frame the draft is captured for the agent: no Comment buttons in it.
   var capturing by remember { mutableStateOf(false) }
-  // The card the next message is about, picked with a card's Comment button.
+  // The conversation, open over the preview.
+  var asking by remember(session.id) { mutableStateOf(false) }
+  // Choosing the card the next message is about: each card shows its Comment button.
+  var picking by remember(session.id) { mutableStateOf(false) }
   var target by remember(session.id) { mutableStateOf<String?>(null) }
-  // The newest draft unless the person picked another, or the applied one once applied.
-  val draft =
-    session.drafts.firstOrNull { it.id == (shown ?: session.applied?.draftId) }
-      ?: session.latestDraft
-  val headerScroll = rememberScrollState()
+  // Kept here, so a message half written survives closing the conversation or scrolling past it.
+  val message = remember(session.id) { mutableStateOf(TextFieldValue("")) }
+  // How much of the preview's top the summary covers: left out of what the agent is shown.
+  val summaryBounds = remember(session.id) { SummaryBounds() }
   val building = session.scope?.isNewDashboard == true
   val canWrite = !busy && writeBlockedReason == null
   // What the message box offers after @: the cards on the preview, then the home's entities.
@@ -875,165 +957,397 @@ private fun SessionReview(
     remember(draft?.id, session.baseline, snapshot.states.keys) {
       chatMentions(previewDashboard(draft?.config ?: session.baseline), session.scope, snapshot)
     }
-  // The draft chips and what to do with the draft: Use it (or Create it), Adjust, Stop, Undo.
-  val actions: @Composable () -> Unit = {
-    if (session.drafts.size > 1) {
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        session.drafts.forEachIndexed { i, d ->
-          FilterChip(
-            selected = d.id == draft?.id,
-            onClick = { shown = d.id },
-            label = { Text("Draft ${i + 1}") },
-          )
-        }
-      }
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      when {
-        session.isApplied -> OutlinedButton(enabled = canWrite, onClick = onUndo) { Text("Undo") }
-        session.isOpen -> {
-          if (draft != null)
-            Button(enabled = canWrite, onClick = { onApply(draft) }) {
-              Text(if (building) "Create it" else "Use it")
-            }
-          val config = draft?.config
-          if (onEditDraft != null && config != null)
-            OutlinedButton(enabled = !busy, onClick = { onEditDraft(config, session.baseline) }) {
-              Text("Adjust")
-            }
-          TextButton(enabled = !busy, onClick = onDiscard) { Text("Stop") }
-        }
-      }
+  val conversation: @Composable () -> Unit = {
+    AgentLivePanel(
+      state = live,
+      busy = liveBusy,
+      onCopyInvite = {},
+      onNewCode = {},
+      onClaim = {},
+      onSend = { text ->
+        onComment(text, target)
+        target = null
+        asking = false
+      },
+      target = target,
+      onClearTarget = { target = null },
+      showCodes = false,
+      composeBeforeJoin = true,
+      compact = compactBar != null,
+      mentions = mentions,
+      onPin = { target = it },
+      message = message,
+    )
+  }
+  val pickCard: @Composable () -> Unit = {
+    TextButton(
+      onClick = {
+        asking = false
+        picking = true
+      },
+    ) {
+      Text("Pick a card to comment on")
     }
   }
-  Column(Modifier.fillMaxSize()) {
-    Column(
-      Modifier.fillMaxWidth()
-        // With the conversation the header can grow: keep room for the preview below it.
-        .heightIn(max = 420.dp)
-        .verticalScroll(headerScroll)
-        .padding(horizontal = 16.dp, vertical = 8.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      compactBar?.invoke()
-      Text(
-        when {
-          session.isApplied && building -> "The dashboard is created. Undo deletes it."
-          session.isApplied -> "Your dashboard uses it. Undo puts it back."
-          !session.isOpen -> "This session was ${session.status}."
-          draft == null && building ->
-            "A new dashboard: tell ${dashboardAgent.name ?: "the agent"} what it should show."
-          draft == null && dashboardAgent.enabled ->
-            "The dashboard as it is: comment on a card, or tell ${dashboardAgent.displayName} " +
-              "what to change: its layout, a card, or a new section."
-          draft == null -> "The dashboard as it is: comment on a card, or tell the agent below."
-          else -> draft.summary.ifBlank { "Draft from the agent" }
-        },
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-      problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-      session.assistantError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-      writeBlockedReason?.let {
-        Text(
-          "$it Drafts can be reviewed but not applied.",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+  BoxWithConstraints(Modifier.fillMaxSize()) {
+    val wide = maxWidth >= WIDE_REVIEW && compactBar == null
+    val summary: @Composable () -> Unit = {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        compactBar?.invoke()
+        ReviewSummary(
+          session = session,
+          draft = draft,
+          onShowLatest = onShowLatest,
+          problem = problem,
+          writeBlockedReason = writeBlockedReason,
+          dashboardAgent = dashboardAgent,
+          // The conversation shows these itself where it is on screen.
+          showLastSaid = draft != null && !wide,
         )
+        if (session.isOpen && draft == null && !wide && !asking) conversation()
       }
-      if (session.isOpen) {
-        @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
-        var copied by remember(session.id) { mutableStateOf(false) }
-        TextButton(
-          onClick = {
-            clipboard.setText(
-              AnnotatedString(
-                "Use my connected Terrazzo MCP tools. Read get_edit_session with session_id ${session.id} " +
-                  "and get_card_guide. Follow my notes, or ask what to change. Submit a dashboard draft " +
-                  "with submit_draft for me to review. Do not apply it or operate devices.",
-              ),
-            )
-            copied = true
-          },
-        ) {
-          Text(if (copied) "Copied for your connected agent" else "Copy request for an MCP agent")
-        }
-        AgentLivePanel(
-          state = live,
-          busy = liveBusy,
-          onCopyInvite = {},
-          onNewCode = {},
-          onClaim = {},
-          onSend = { text ->
-            onComment(text, target)
-            target = null
-          },
-          target = target,
-          onClearTarget = { target = null },
-          showCodes = false,
-          composeBeforeJoin = true,
-          compact = compactBar != null,
-          mentions = mentions,
-          onPin = { target = it },
-        )
-      }
-      if (compactBar != null) actions()
     }
-    // Below the scrolling header, so a long conversation can't scroll Use it away; in a compact
-    // height (a landscape keyboard) the header can fill the window, so it scrolls with it there.
-    if (compactBar == null)
-      Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        actions()
-      }
-    // The preview: the draft once there is one, the dashboard as it is until then.
-    val dashboard = previewDashboard(draft?.config ?: session.baseline)
-    if (dashboard == null) {
-      if (draft != null)
-        Text(
-          "This draft can't be drawn here; ask the agent for a dashboard with a views list.",
-          Modifier.padding(16.dp),
-          color = MaterialTheme.colorScheme.error,
-        )
-    } else {
-      if (draft != null && session.isOpen) ReportsDraftSeen(session.id, draft.id, onSeen)
-      val focus = session.scope?.takeIf { it.isSection }
-      DashboardContent(
-        dashboard,
-        "agent-draft-${session.id}-${draft?.id ?: "baseline"}",
-        snapshot,
-        Modifier.weight(1f)
-          .then(
+    Row(Modifier.fillMaxSize()) {
+      Column(Modifier.weight(1f).fillMaxHeight()) {
+        // The preview: the draft once there is one, the dashboard as it is until then.
+        val dashboard = previewDashboard(draft?.config ?: session.baseline)
+        if (dashboard == null)
+          Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            summary()
             if (draft != null)
-              Modifier.sharesRender(draft.id, session.isOpen, onRender) { capturing = it }
-            else Modifier,
-          ),
-      ) { key, card ->
-        // A section session comments on its own cards; the rest of the dashboard is context.
-        val commentable =
-          session.isOpen &&
-            !capturing &&
-            (focus == null ||
-              (key.sectionIndex == focus.section && sameView(key, focus, dashboard)))
-        // The Comment buttons are this screen's, not the design's: hidden while it is captured.
-        if (commentable)
-          Box {
-            renderCard(key, card)
-            // Pin the next message to this card, so the agent knows which one you mean.
-            Surface(
-              color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f),
-              shape = MaterialTheme.shapes.small,
-              modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
-            ) {
-              TextButton(onClick = { target = cardLabel(key, card, snapshot) }) { Text("Comment") }
+              Text(
+                "This draft can't be drawn here; ask the agent for a dashboard with a views list.",
+                color = MaterialTheme.colorScheme.error,
+              )
+          }
+        else
+          Box(Modifier.weight(1f)) {
+            if (draft != null && session.isOpen) ReportsDraftSeen(session.id, draft.id, onSeen)
+            val focus = session.scope?.takeIf { it.isSection }
+            // The host's own layout, but for what needs this screen's: a card's Comment button, and
+            // a
+            // window too short for a summary that doesn't scroll away.
+            if (renderDashboard != null && draft != null && !picking && compactBar == null)
+              Column(Modifier.fillMaxSize()) {
+                if (!fullScreen)
+                  Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    summary()
+                  }
+                Box(
+                  Modifier.weight(1f).sharesRender(draft.id, session.isOpen, { 0 }, onRender) {
+                    capturing = it
+                  },
+                ) {
+                  renderDashboard(dashboard, snapshot, PaddingValues(bottom = 88.dp))
+                }
+              }
+            else
+              DashboardContent(
+                dashboard,
+                "agent-draft-${session.id}-${draft?.id ?: "baseline"}",
+                snapshot,
+                Modifier.fillMaxSize()
+                  .then(
+                    if (draft != null)
+                      Modifier.onGloballyPositioned { summaryBounds.preview = it }
+                        .sharesRender(draft.id, session.isOpen, summaryBounds::covered, onRender) {
+                          capturing = it
+                        }
+                    else Modifier,
+                  ),
+                lead =
+                  if (fullScreen) null
+                  else {
+                    {
+                      DisposableEffect(summaryBounds) { onDispose { summaryBounds.summary = null } }
+                      Box(
+                        Modifier.fillMaxWidth().onGloballyPositioned { summaryBounds.summary = it },
+                      ) {
+                        summary()
+                      }
+                    }
+                  },
+                // Room to scroll the last card clear of the floating button.
+                bottomPadding = if (draft != null) 88.dp else 16.dp,
+              ) { key, card ->
+                // A section session comments on its own cards; the rest of the dashboard is
+                // context.
+                val commentable =
+                  session.isOpen &&
+                    !capturing &&
+                    !fullScreen &&
+                    (picking || draft == null) &&
+                    (focus == null ||
+                      (key.sectionIndex == focus.section && sameView(key, focus, dashboard)))
+                // The Comment buttons are this screen's, not the design's: hidden while it is
+                // captured.
+                if (commentable)
+                  Box {
+                    renderCard(key, card)
+                    // Pin the next message to this card, so the agent knows which one you mean.
+                    Surface(
+                      color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f),
+                      shape = MaterialTheme.shapes.small,
+                      modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
+                    ) {
+                      TextButton(
+                        onClick = {
+                          target = cardLabel(key, card, snapshot)
+                          picking = false
+                          if (!wide) asking = true
+                        },
+                      ) {
+                        Text("Comment")
+                      }
+                    }
+                  }
+                else renderCard(key, card)
+              }
+            if (draft != null)
+              FloatingActionButton(
+                onClick = {
+                  picking = false
+                  onFullScreen(!fullScreen)
+                },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+              ) {
+                if (fullScreen)
+                  Icon(Icons.Filled.RateReview, contentDescription = "Show review tools")
+                else Icon(Icons.Filled.Fullscreen, contentDescription = "Full screen preview")
+              }
+          }
+        if (!fullScreen && draft != null && (session.isOpen || session.isApplied))
+          ReviewBar {
+            when {
+              session.isApplied -> {
+                Text(
+                  if (building) "Dashboard created" else "Applied",
+                  Modifier.weight(1f),
+                  style = MaterialTheme.typography.titleSmall,
+                )
+                OutlinedButton(enabled = canWrite, onClick = onUndo) { Text("Undo") }
+              }
+              picking -> {
+                Text("Which card?", Modifier.weight(1f))
+                TextButton(onClick = { picking = false }) { Text("Cancel") }
+              }
+              else -> {
+                if (!wide)
+                  OutlinedButton(
+                    enabled = !busy,
+                    onClick = { asking = true },
+                    modifier = Modifier.weight(1f),
+                  ) {
+                    Text("Ask for changes", maxLines = 1)
+                  }
+                Button(
+                  enabled = canWrite,
+                  onClick = { onApply(draft) },
+                  modifier = Modifier.weight(1f),
+                ) {
+                  Text(if (building) "Create it" else "Apply", maxLines = 1)
+                }
+              }
             }
           }
-        else renderCard(key, card)
+      }
+      if (wide && session.isOpen && !fullScreen)
+        Column(
+          Modifier.width(360.dp)
+            .fillMaxHeight()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        ) {
+          conversation()
+          if (draft != null) pickCard()
+        }
+    }
+    if (asking && session.isOpen && !fullScreen)
+      ModalBottomSheet(
+        onDismissRequest = { asking = false },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+      ) {
+        // From its end: the message box, below what was said.
+        Column(
+          Modifier.fillMaxWidth()
+            .verticalScroll(rememberScrollState(Int.MAX_VALUE))
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 16.dp),
+        ) {
+          conversation()
+          pickCard()
+        }
+      }
+  }
+}
+
+/** From this width the conversation has its own column beside the preview. */
+private val WIDE_REVIEW = 840.dp
+
+/** The bar below the preview: what can be done with the draft on screen. */
+@Composable
+private fun ReviewBar(content: @Composable RowScope.() -> Unit) {
+  Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+    Row(
+      Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      content = content,
+    )
+  }
+}
+
+/** What leads the preview: what the draft changes, and only what the person has to know with it. */
+@Composable
+private fun ReviewSummary(
+  session: AgentEditSession,
+  draft: AgentEditSession.Draft?,
+  onShowLatest: () -> Unit,
+  problem: String?,
+  writeBlockedReason: String?,
+  dashboardAgent: DashboardAgent,
+  showLastSaid: Boolean,
+) {
+  val building = session.scope?.isNewDashboard == true
+  val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+  Text(
+    when {
+      session.isApplied && building -> "The dashboard is created. Undo deletes it."
+      session.isApplied -> "Your dashboard uses it. Undo puts it back."
+      !session.isOpen -> "This session was ${session.status}."
+      draft == null && building ->
+        "A new dashboard: tell ${dashboardAgent.name ?: "the agent"} what it should show."
+      draft == null && dashboardAgent.enabled ->
+        "The dashboard as it is: comment on a card, or tell ${dashboardAgent.displayName} " +
+          "what to change: its layout, a card, or a new section."
+      draft == null -> "The dashboard as it is: comment on a card, or tell the agent below."
+      else -> draft.summary.ifBlank { "Draft from the agent" }
+    },
+    style = MaterialTheme.typography.bodyMedium,
+    color = quiet,
+    maxLines = 6,
+    overflow = TextOverflow.Ellipsis,
+  )
+  if (session.isOpen && draft != null && draft.id != session.latestDraft?.id)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Text(
+        "An older draft: ${session.drafts.indexOf(draft) + 1} of ${session.drafts.size}",
+        Modifier.weight(1f),
+        style = MaterialTheme.typography.bodySmall,
+      )
+      TextButton(onClick = onShowLatest) { Text("Show the latest") }
+    }
+  if (showLastSaid && session.isOpen)
+    lastSaidSince(session)?.let {
+      Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 4)
+    }
+  problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+  session.assistantError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+  writeBlockedReason?.let {
+    Text(
+      "$it Drafts can be reviewed but not applied.",
+      style = MaterialTheme.typography.bodySmall,
+      color = quiet,
+    )
+  }
+}
+
+/** The newest thing said since the latest draft, with who said it; null when nothing was. */
+internal fun lastSaidSince(session: AgentEditSession): String? {
+  val since = session.latestDraft?.at ?: return null
+  val note = session.notes.lastOrNull { it.at > since }
+  val message = session.messages.lastOrNull { it.at > since }
+  return when {
+    message != null && (note == null || message.seq > note.seq) -> "Your agent: ${message.text}"
+    note != null -> "You asked: ${note.text}"
+    else -> null
+  }
+}
+
+/**
+ * Where the summary and the preview it leads are laid out, to tell how far one covers the other.
+ */
+private class SummaryBounds {
+  var preview: LayoutCoordinates? = null
+  var summary: LayoutCoordinates? = null
+
+  /** Pixels of the preview's top taken by the summary: 0 once it has scrolled away. */
+  fun covered(): Int {
+    val over = preview?.takeIf { it.isAttached } ?: return 0
+    val part = summary?.takeIf { it.isAttached } ?: return 0
+    return over.localBoundingBoxOf(part, clipBounds = false).bottom.toInt().coerceAtLeast(0)
+  }
+}
+
+/**
+ * What a session's screen offers besides its bar: its earlier drafts, adjusting one by hand,
+ * handing the session to another agent, and ending it.
+ */
+@Composable
+private fun SessionMenu(
+  session: AgentEditSession,
+  draft: AgentEditSession.Draft?,
+  busy: Boolean,
+  onShowDraft: (String) -> Unit,
+  onEditDraft: ((draft: JsonObject, baseline: JsonObject?) -> Unit)?,
+  onDiscard: () -> Unit,
+) {
+  var open by remember { mutableStateOf(false) }
+  var ending by remember { mutableStateOf(false) }
+  @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
+  Box {
+    IconButton(enabled = !busy, onClick = { open = true }) {
+      Icon(Icons.Filled.MoreVert, contentDescription = "More for this draft")
+    }
+    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+      @Composable
+      fun item(label: String, onClick: () -> Unit) =
+        DropdownMenuItem(
+          text = { Text(label) },
+          onClick = {
+            open = false
+            onClick()
+          },
+        )
+      if (session.drafts.size > 1)
+        session.drafts.forEachIndexed { i, d ->
+          if (d.id != draft?.id) item("Show draft ${i + 1}") { onShowDraft(d.id) }
+        }
+      val config = draft?.config
+      if (onEditDraft != null && config != null)
+        item("Adjust by hand") { onEditDraft(config, session.baseline) }
+      item("Copy request for an MCP agent") {
+        clipboard.setText(AnnotatedString(agentRequest(session.id)))
+      }
+      item(if (draft == null) "Stop" else "Discard") {
+        // Nothing drafted yet is nothing to lose.
+        if (draft == null) onDiscard() else ending = true
       }
     }
   }
+  if (ending)
+    DiscardDraftDialog(
+      onDismiss = { ending = false },
+      onDiscard = {
+        ending = false
+        onDiscard()
+      },
+    )
+}
+
+/** Asked before a draft is discarded: it can't be brought back. */
+@Composable
+internal fun DiscardDraftDialog(onDismiss: () -> Unit, onDiscard: () -> Unit) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Discard this draft?") },
+    text = { Text("Your dashboard stays as it is. The draft can't be brought back.") },
+    confirmButton = { TextButton(onClick = onDiscard) { Text("Discard") } },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("Keep it") } },
+  )
 }
 
 /**
@@ -1249,6 +1563,8 @@ internal const val DRAFT_SEEN_AFTER_MS = 1_000L
 private fun Modifier.sharesRender(
   draftId: String,
   enabled: Boolean,
+  /** How many pixels at the top aren't the draft (this screen's summary): left out. */
+  coveredTop: () -> Int,
   onRender: (String, ByteArray) -> Unit,
   onCapturing: (Boolean) -> Unit,
 ): Modifier {
@@ -1267,10 +1583,11 @@ private fun Modifier.sharesRender(
       } finally {
         onCapturing(false)
       } ?: return@LaunchedEffect
-    if (drawn.width == 0 || drawn.height == 0) return@LaunchedEffect
+    val shown = drawn.belowTop(coveredTop())
+    if (shown.width == 0 || shown.height == 0) return@LaunchedEffect
     // Best effort: a render that can't be made is simply not shared.
     runCatching {
-      drawn.drawable().scaledTo(MAX_RENDER_WIDTH, MAX_RENDER_HEIGHT).encodePng()?.takeIf {
+      shown.drawable().scaledTo(MAX_RENDER_WIDTH, MAX_RENDER_HEIGHT).encodePng()?.takeIf {
         it.size <= MAX_RENDER_BYTES
       }
     }
@@ -1287,6 +1604,26 @@ private const val MAX_RENDER_WIDTH = 1080
 /** No image this project shares is over 1800px in either dimension. */
 private const val MAX_RENDER_HEIGHT = 1800
 private const val MAX_RENDER_BYTES = 1_400_000
+
+/** This image without its top [pixels]; whole when that would leave almost nothing. */
+internal fun androidx.compose.ui.graphics.ImageBitmap.belowTop(
+  pixels: Int,
+): androidx.compose.ui.graphics.ImageBitmap {
+  if (pixels <= 0 || pixels > height * 3 / 4) return this
+  val source = drawable()
+  val rest = androidx.compose.ui.unit.IntSize(width, height - pixels)
+  val target = androidx.compose.ui.graphics.ImageBitmap(rest.width, rest.height)
+  androidx.compose.ui.graphics
+    .Canvas(target)
+    .drawImageRect(
+      source,
+      srcOffset = androidx.compose.ui.unit.IntOffset(0, pixels),
+      srcSize = rest,
+      dstSize = rest,
+      paint = androidx.compose.ui.graphics.Paint(),
+    )
+  return target
+}
 
 /** This image no wider than [maxWidth] and no taller than [maxHeight], keeping its aspect ratio. */
 internal fun androidx.compose.ui.graphics.ImageBitmap.scaledTo(

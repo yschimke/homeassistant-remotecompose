@@ -13,6 +13,7 @@ import copy
 import json
 import re
 import secrets
+from urllib.parse import quote
 import unicodedata
 
 OPEN = "open"
@@ -1207,6 +1208,17 @@ def _apply_hint(draft, offered, user_id):
         " Apply it with apply_draft only if they ask you to in their own words; they haven't seen "
         "it in the preview yet, so pass those words as person_request."
     )
+
+
+DRAFT_LINK_URL = "https://ha.coo.ee/drafts/"
+
+
+def draft_link(base_url, session_id):
+    """A link that opens [session_id]'s draft: in the Terrazzo app on the person's phone, which
+    claims these addresses, else on a page with a button to this home's Terrazzo panel. The home's
+    address travels after the #, which a browser never sends to the site."""
+    home = f"#{quote(base_url, safe='')}" if base_url else ""
+    return f"{DRAFT_LINK_URL}{quote(session_id, safe='')}{home}"
 
 
 def draft_submitted_next(offered=None):

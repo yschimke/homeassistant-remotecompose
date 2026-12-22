@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -65,10 +66,14 @@ import ee.schimke.terrazzo.dashboard.DashboardDraftEditor
 import ee.schimke.terrazzo.dashboard.DashboardListState
 import ee.schimke.terrazzo.dashboard.DashboardPickerScreen
 import ee.schimke.terrazzo.dashboard.DashboardSwitcher
+import ee.schimke.terrazzo.dashboard.DraftInboxButton
+import ee.schimke.terrazzo.dashboard.DraftInboxScreen
 import ee.schimke.terrazzo.dashboard.EditorScope
 import ee.schimke.terrazzo.dashboard.NewDashboardChooser
 import ee.schimke.terrazzo.dashboard.NewDashboardSessions
+import ee.schimke.terrazzo.dashboard.OpenDraftLink
 import ee.schimke.terrazzo.dashboard.preferredDashboardPath
+import ee.schimke.terrazzo.dashboard.rememberDraftInbox
 import io.github.timoptr.mdiicons.Mdi
 import io.github.timoptr.mdiicons.generated.Fullscreen
 import io.github.timoptr.mdiicons.generated.FullscreenExit
@@ -95,6 +100,12 @@ private data class DashboardDestination(val path: String?) : NavKey
 
 /** Asking an agent to change [path]'s dashboard, through the Terrazzo integration. */
 private data class AgentEditDestination(val path: String?, val sessionId: String? = null) : NavKey
+
+/** Every dashboard's waiting drafts, in one list ([DraftInboxScreen]). */
+private data object DraftInboxDestination : NavKey
+
+/** A draft an agent linked to, while it is looked up ([OpenDraftLink]). */
+private data class DraftLinkDestination(val sessionId: String) : NavKey
 
 /** Editing [path]'s dashboard: cards, sections and views ([EditorScope.Full]). */
 private data class DashboardEditDestination(val path: String?) : NavKey
@@ -184,6 +195,7 @@ fun TerrazzoMultiplatformApp(
   initialDashboardPath: String? = null,
   initialDashboardPinned: Boolean = false,
   initialViewPath: String? = null,
+  initialDraft: String? = null,
   onViewPathChanged: ((String) -> Unit)? = null,
   onOpenHostMenu: (() -> Unit)? = null,
   onNavigateDashboard: ((String?) -> Boolean)? = null,
@@ -304,6 +316,7 @@ fun TerrazzoMultiplatformApp(
               initialDashboardPath,
               initialDashboardPinned = initialDashboardPinned,
               initialViewPath = initialViewPath,
+              initialDraft = initialDraft,
               onViewPathChanged = onViewPathChanged,
               onOpenHostMenu = onOpenHostMenu,
               onNavigateDashboard = onNavigateDashboard,
@@ -466,6 +479,7 @@ private fun DashboardShell(
   initialDashboardPath: String?,
   initialDashboardPinned: Boolean = false,
   initialViewPath: String? = null,
+  initialDraft: String? = null,
   onViewPathChanged: ((String) -> Unit)? = null,
   onOpenHostMenu: (() -> Unit)? = null,
   onNavigateDashboard: ((String?) -> Boolean)? = null,
@@ -492,7 +506,10 @@ private fun DashboardShell(
   // Bumped to read the list again: a dashboard the dashboard agent built was just created.
   var dashboardListGeneration by remember(connection) { mutableIntStateOf(0) }
   var home by remember { mutableStateOf<NavKey>(DashboardDestination(initialDashboardPath)) }
-  val stack = remember { mutableStateListOf(home) }
+  // An agent's link to a draft opens on it, over the dashboard it goes back to.
+  val stack = remember {
+    mutableStateListOf(home).apply { initialDraft?.let { add(DraftLinkDestination(it)) } }
+  }
   var startupResolved by remember {
     mutableStateOf(initialDashboardPath != null || initialDashboardPinned)
   }
@@ -501,10 +518,7 @@ private fun DashboardShell(
     if (!startupResolved) {
       val route = DashboardDestination(preferredDashboardPath(ready.dashboards, null))
       home = route
-      if (stack.singleOrNull() == DashboardDestination(null)) {
-        stack.clear()
-        stack.add(route)
-      }
+      if (stack.firstOrNull() == DashboardDestination(null)) stack[0] = route
       startupResolved = true
     }
   }
@@ -688,8 +702,22 @@ private fun DashboardShell(
     }
     onDispose { registerReturnHome?.invoke {} }
   }
+  val designs =
+    remember(designServer, privateDesignServer, designToken) {
+      DesignSources(designServer, privateDesignServer, designToken)
+    }
+  // Every dashboard's waiting drafts; read again on each move, such as back from applying one.
+  val draftInbox =
+    rememberDraftInbox(
+      if (editSessions) connection.client.agentEdits else null,
+      (list as? DashboardListState.Ready)?.dashboards.orEmpty(),
+      refreshKey = currentDestination,
+    )
   // Settings and full screen sit in each screen's header; the dashboard title switches dashboards.
   val headerActions: @Composable RowScope.() -> Unit = {
+    DraftInboxButton(draftInbox) {
+      if (stack.lastOrNull() != DraftInboxDestination) stack.add(DraftInboxDestination)
+    }
     HeaderActions(
       onSettings = {
         if (stack.lastOrNull() != SettingsDestination) stack.add(SettingsDestination)
@@ -1014,7 +1042,7 @@ private fun DashboardShell(
                             connection,
                             route.path,
                             snapshot,
-                            designServer,
+                            designs,
                             cardStyle,
                             dark,
                             Modifier.fillMaxSize(),
@@ -1048,7 +1076,7 @@ private fun DashboardShell(
                         drafts =
                           rememberChatDraftHost(
                             connection,
-                            designServer,
+                            designs,
                             cardStyle,
                             dark,
                             snapshot,
@@ -1082,9 +1110,32 @@ private fun DashboardShell(
                     ?.firstOrNull { it.urlPath == route.path }
                     ?.title,
                 snapshot = snapshot,
-                designServer = designServer,
+                designs = designs,
                 cardStyle = cardStyle,
                 dark = dark,
+                onBack = { if (stack.size > 1) stack.removeLastOrNull() },
+              )
+            }
+            entry<DraftInboxDestination> {
+              val preview = rememberDraftPreview(connection, designs, cardStyle, dark)
+              if (draftInbox != null)
+                DraftInboxScreen(
+                  draftInbox,
+                  snapshot,
+                  onOpen = { stack.add(AgentEditDestination(it.urlPath, it.id)) },
+                  onBack = { if (stack.size > 1) stack.removeLastOrNull() },
+                ) { _, card ->
+                  preview(card, snapshot)
+                }
+            }
+            entry<DraftLinkDestination> { route ->
+              OpenDraftLink(
+                connection.client.agentEdits,
+                route.sessionId,
+                onFound = {
+                  stack.remove(route)
+                  stack.add(AgentEditDestination(it.urlPath, it.id))
+                },
                 onBack = { if (stack.size > 1) stack.removeLastOrNull() },
               )
             }
@@ -1098,7 +1149,7 @@ private fun DashboardShell(
                     ?.firstOrNull { it.urlPath == route.path }
                     ?.title,
                 snapshot = snapshot,
-                designServer = designServer,
+                designs = designs,
                 cardStyle = cardStyle,
                 dark = dark,
                 dashboardAgent = dashboardAgent,
@@ -1140,7 +1191,7 @@ private fun AgentEditEntry(
   path: String?,
   title: String?,
   snapshot: HaSnapshot,
-  designServer: String,
+  designs: DesignSources,
   cardStyle: String,
   dark: Boolean,
   dashboardAgent: DashboardAgent,
@@ -1148,7 +1199,7 @@ private fun AgentEditEntry(
   onApplied: () -> Unit,
   onBack: () -> Unit,
 ) {
-  val preview = rememberDraftPreview(connection, designServer, cardStyle, dark)
+  val preview = rememberDraftPreview(connection, designs, cardStyle, dark)
   // Home Assistant's own sessions, answered by its conversation agent.
   AgentEditScreen(
     edits = connection.client.agentEdits,
@@ -1175,7 +1226,7 @@ private fun DashboardDraftEntry(
   connection: AppConnection,
   path: String?,
   snapshot: HaSnapshot,
-  designServer: String,
+  designs: DesignSources,
   cardStyle: String,
   dark: Boolean,
   modifier: Modifier,
@@ -1186,7 +1237,7 @@ private fun DashboardDraftEntry(
   onViewShown: ((View) -> Unit)? = null,
   current: @Composable (Modifier) -> Unit,
 ) {
-  val preview = rememberDraftPreview(connection, designServer, cardStyle, dark)
+  val preview = rememberDraftPreview(connection, designs, cardStyle, dark)
   val sources = remember(connection) { listOf(connection.client.agentEdits) }
   DashboardAgentDraft(
     sources = sources,
@@ -1209,14 +1260,14 @@ private fun DashboardDraftEntry(
 @Composable
 private fun rememberChatDraftHost(
   connection: AppConnection,
-  designServer: String,
+  designs: DesignSources,
   cardStyle: String,
   dark: Boolean,
   snapshot: HaSnapshot,
   onApplied: () -> Unit,
   onOpenSession: (String) -> Unit,
 ): ChatDraftHost {
-  val preview = rememberDraftPreview(connection, designServer, cardStyle, dark)
+  val preview = rememberDraftPreview(connection, designs, cardStyle, dark)
   val latestSnapshot by rememberUpdatedState(snapshot)
   val latestApplied by rememberUpdatedState(onApplied)
   val latestOpen by rememberUpdatedState(onOpenSession)
@@ -1230,23 +1281,45 @@ private fun rememberChatDraftHost(
   }
 }
 
+/** Where cards' designs come from, as [dashboardDesignLoader] takes them. */
+private data class DesignSources(
+  val server: String,
+  /** This Home Assistant has a design server of its own. */
+  val privateServer: Boolean,
+  val token: (suspend () -> String)?,
+)
+
 /**
- * Cards drawn as the dashboard draws them (library designs, entity pictures), read-only: for drafts
- * that aren't the dashboard yet, the editor's and an agent's.
+ * Cards drawn as the dashboard draws them (library designs, the person's private ones, entity
+ * pictures), read-only: for drafts that aren't the dashboard yet, the editor's and an agent's.
  */
 @Composable
 private fun rememberDraftPreview(
   connection: AppConnection,
-  designServer: String,
+  designs: DesignSources,
   cardStyle: String,
   dark: Boolean,
 ): @Composable (CardConfig, HaSnapshot) -> Unit {
   val scope = rememberCoroutineScope()
   val designCache =
-    remember(connection, designServer) {
-      DashboardLoadCache(scope) { key: LibraryDesignKey ->
-        loadLibraryDesign(key, designServer, AppCardUsage.userAgent?.header)
-      }
+    remember(connection, designs) {
+      DashboardLoadCache(
+        scope,
+        load =
+          dashboardDesignLoader(connection, designs.server, designs.privateServer, designs.token),
+      )
+    }
+  // The designs chosen for single cards in Home Assistant, as [LiveDashboard] draws them.
+  val selections by
+    produceState(emptyMap<String, String>(), connection, designs.privateServer) {
+      if (designs.privateServer)
+        try {
+          value = connection.client.terrazzoDesignSelections()
+        } catch (e: CancellationException) {
+          throw e
+        } catch (_: Exception) {
+          // Drawn in the app's own designs, as the dashboard is while it can't read them.
+        }
     }
   val pictureCache =
     remember(connection) {
@@ -1254,7 +1327,7 @@ private fun rememberDraftPreview(
         decodeEntityPicture(connection.pictures.load(key))
       }
     }
-  return remember(designCache, pictureCache, cardStyle, dark) {
+  return remember(designCache, pictureCache, cardStyle, dark, selections) {
     { card, snapshot ->
       AuthenticatedCard(
         card,
@@ -1269,6 +1342,7 @@ private fun rememberDraftPreview(
         onToggle = {},
         onService = { _, _, _ -> },
         readOnly = true,
+        designSelections = selections,
       )
     }
   }
@@ -1285,7 +1359,7 @@ private fun DashboardEditEntry(
   path: String?,
   title: String?,
   snapshot: HaSnapshot,
-  designServer: String,
+  designs: DesignSources,
   cardStyle: String,
   dark: Boolean,
   onBack: () -> Unit,
@@ -1294,7 +1368,7 @@ private fun DashboardEditEntry(
   val snackbars = remember { SnackbarHostState() }
   var edits by remember(connection, path) { mutableStateOf<DashboardEditSession?>(null) }
   var error by remember(connection, path) { mutableStateOf<String?>(null) }
-  val preview = rememberDraftPreview(connection, designServer, cardStyle, dark)
+  val preview = rememberDraftPreview(connection, designs, cardStyle, dark)
   LaunchedEffect(connection, path) {
     connection.client.state.first { it == HaClient.ConnectionState.Ready }
     try {
@@ -1840,6 +1914,10 @@ fun DashboardContent(
   onViewPathChanged: ((String) -> Unit)? = null,
   /** The view on screen, each time it changes: what the dashboard chat tells the agent. */
   onViewShown: ((View) -> Unit)? = null,
+  /** Drawn above the first card, across every column, and scrolled away with them. */
+  lead: (@Composable () -> Unit)? = null,
+  /** Below the last card: more of it where something floats over the dashboard. */
+  bottomPadding: Dp = 16.dp,
   renderCard: @Composable (CardKey, CardConfig) -> Unit,
 ) {
   var selectedView by
@@ -1888,7 +1966,12 @@ fun DashboardContent(
           view.cards.isEmpty() &&
           view.sections.all { it.cards.isEmpty() })
     ) {
-      Text("This dashboard has no cards.", Modifier.padding(24.dp))
+      if (lead != null)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
+          lead()
+          Text("This dashboard has no cards.", Modifier.padding(vertical = 24.dp))
+        }
+      else Text("This dashboard has no cards.", Modifier.padding(24.dp))
     } else {
       val groups = remember(view, path, index) { dashboardGroups(view, path, index) }
       BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -1896,10 +1979,19 @@ fun DashboardContent(
         LazyVerticalStaggeredGrid(
           columns = StaggeredGridCells.Fixed(columns),
           modifier = Modifier.fillMaxSize(),
-          contentPadding = PaddingValues(16.dp),
+          contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, bottomPadding),
           horizontalArrangement = Arrangement.spacedBy(16.dp),
           verticalItemSpacing = 16.dp,
         ) {
+          lead?.let {
+            item(
+              key = "lead",
+              contentType = "lead",
+              span = androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan.FullLine,
+            ) {
+              it()
+            }
+          }
           view.header?.card?.let { header ->
             item(
               key = "view-header",

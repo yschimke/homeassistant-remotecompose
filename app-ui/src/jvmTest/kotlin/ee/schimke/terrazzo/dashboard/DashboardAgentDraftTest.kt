@@ -81,7 +81,7 @@ class DashboardAgentDraftTest {
   fun withNoOpenSessionItIsJustTheDashboard() = runComposeUiTest {
     show(OpenSession(null), mutableListOf())
     onNodeWithText("the dashboard as it is").assertExists()
-    onNodeWithText("Use it").assertDoesNotExist()
+    onNodeWithText("Apply").assertDoesNotExist()
   }
 
   @Test
@@ -97,7 +97,7 @@ class DashboardAgentDraftTest {
       )
     val opened = mutableListOf<String>()
     show(edits, opened)
-    waitUntil { onAllNodesWithText("Use it").fetchSemanticsNodes().isNotEmpty() }
+    waitUntil { onAllNodesWithText("Apply").fetchSemanticsNodes().isNotEmpty() }
     onNodeWithText("Agent draft: Garage tile").assertExists()
     onNodeWithText("draft:\"cover.garage\"").assertExists()
     onNodeWithText("the dashboard as it is").assertDoesNotExist()
@@ -109,7 +109,10 @@ class DashboardAgentDraftTest {
     onNodeWithText("the dashboard as it is").assertExists()
     onNodeWithText("Show draft").performClick()
 
-    // A comment pinned to the card it is about.
+    // A comment pinned to the card it is about, once asked for: until then only the draft shows.
+    onNodeWithText("Comment").assertDoesNotExist()
+    onNodeWithText("Message your agent").assertDoesNotExist()
+    onNodeWithText("Ask for changes").performClick()
     onNodeWithText("Comment").performClick()
     onNodeWithText("Message your agent").performTextInput("Make it taller")
     onNodeWithText("Send").performClick()
@@ -119,10 +122,10 @@ class DashboardAgentDraftTest {
       edits.calls.single(),
     )
 
-    onNodeWithText("Details").performClick()
+    onNodeWithText("Preview").performClick()
     assertEquals(listOf("s1"), opened)
 
-    onNodeWithText("Use it").performClick()
+    onNodeWithText("Apply").performClick()
     waitUntil {
       onAllNodesWithText("Your dashboard uses the agent's draft.")
         .fetchSemanticsNodes()

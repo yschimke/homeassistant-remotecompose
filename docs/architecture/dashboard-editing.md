@@ -26,7 +26,7 @@ integrations, not just dashboards. So the plan gives no caller a token it doesn'
 
 | Caller | Signs in with | Can save dashboards |
 | --- | --- | --- |
-| Phone app | Its own HA OAuth refresh token (`TokenVault`) | If the user is an admin and write mode is on |
+| Phone app | Its own HA OAuth refresh token (`TokenVault`) | If the user is an admin; its own editor also needs write mode on, applying a draft doesn't |
 | Web panel (`/terrazzo`) | The signed-in user's HA frontend session ([HOME_ASSISTANT.md](../HOME_ASSISTANT.md#authorization-and-lifecycle)) | If the user is an admin |
 | Agent | The integration's MCP endpoint, as its pinned user ([assistant-access.md](assistant-access.md)): HA's own OAuth for connector apps, a long-lived token of that user for command-line agents | Never: drafts only |
 
@@ -203,6 +203,49 @@ session may close it, as with discard. Older apps ignore the new fields; an olde
 answers `terrazzo/edit/close` with `unknown_command`, which the app shows as "Update the Terrazzo
 integration".
 
+### The drafts inbox
+
+Home Assistant lists sessions by dashboard, and those building a dashboard that doesn't exist yet
+on their own, so a draft used to be found only by going to the dashboard it is about. While any
+session has a draft, the apps' top bar shows an inbox button with the number waiting
+(`DraftInbox.kt`). It lists them all, newest first, then those the agent is changing after a
+comment. The apps ask per dashboard (`terrazzo/edit/list`, and once with `new_dashboards`) and merge the answers, once
+a minute and when a draft is left, so it needs no newer integration. New dashboards are listed
+whether or not Home Assistant's own agent is on.
+
+### Reviewing a draft
+
+A draft opens **full screen**: only the dashboard as it will look, live, with nothing around it. Its
+cards do nothing when tapped. The floating button brings the review tools and hides them again: a
+summary that scrolls with the preview, and a bar with **Apply** (**Create it** for a new dashboard)
+and **Ask for changes**, which opens the conversation over it. **Pick a card to comment on**, there,
+shows each card's **Comment** button. Earlier drafts, **Copy request for an MCP agent** and
+**Discard** are in the menu. A window 840 dp wide or more has the conversation beside the preview.
+A session with no draft yet opens on its conversation.
+
+On the phone that layout is the dashboard screen's own (`DashboardPreview`): folding sections, paired
+tiles, the home's card styles. Sections fold as usual, but no card or pin does anything.
+
+The phone's controls lock (write mode) guards the home's devices. A preview can't reach them, so a
+draft can be applied while it is on; Home Assistant still allows administrators only, and one undo
+is kept.
+
+### A link to a draft
+
+The agent tools return `preview_url` with a submitted draft, and with each listed or read session
+that has one: `https://ha.coo.ee/drafts/<session>#<home>` (`edit_sessions.draft_link`). An agent
+gives it to the person as a link.
+
+- **On Android** the app claims it (`MainActivity`'s `autoVerify` filter, `DraftLinkRequests`), looks
+  the session up in the home it is signed in to, and opens the draft full screen, a new
+  dashboard's too. Without a verified link (`ANDROID_APP_LINKS`,
+  [card-design-server.md](card-design-server.md)) the page below opens first.
+- **Anywhere else** the page (`DraftLinks.kt`) has **Open in Terrazzo** and **Open in the browser**,
+  which goes to `/terrazzo?draft=<session>` in that home.
+
+The link carries no draft, token or permission: opening it takes a sign-in to that home, and it only
+shows. The home's address is after the `#`, which browsers don't send, so ha.coo.ee never learns it.
+
 ### Cloud agent from the Wasm host
 
 > **Removed from the apps.** Dashboards are edited only with Home Assistant's own agent now; the
@@ -245,10 +288,11 @@ person who started the session, never in what an agent reads. So:
   The design server URL must be HTTPS (plain HTTP only for `localhost`), and Home Assistant calls
   only the relay's two fixed paths on it.
 - **The draft shows on the dashboard.** While a session is open, the dashboard draws its newest
-  draft in place, with live states, under a bar showing what the agent is doing, **Use it**,
-  **Show current**, a message box (pinned to a card by that card's **Comment** button) and
-  **Details** for the full session screen. Sharing the prompt or pressing Back from the session
-  screen returns to the dashboard. Nothing changes in Home Assistant until **Use it**.
+  draft in place, with live states, under a bar showing what the agent is doing, **Apply**,
+  **Show current**, **Preview** for the full session screen, and **Ask for changes**, which brings
+  a message box and each card's **Comment** button. Cards draw the person's private designs too, as
+  the dashboard does; one that can't be loaded says why under the card. Sharing the prompt or pressing Back from the session
+  screen returns to the dashboard. Nothing changes in Home Assistant until **Apply**.
 
 The request on the design server expires an hour after its last activity; Home Assistant forgets
 its link once the server no longer has it. The flow shares the selected dashboard config, not a
@@ -284,7 +328,7 @@ Assistant's storage:
 
 The person can also just tell their agent "apply it". `apply_draft`
 (`session_id`, `draft_id`; on Terrazzo's MCP server, and on Home Assistant's MCP Server and LLM
-API through `llm_tools.MCP_TOOL_NAMES`) runs the same `edits.async_apply` as **Use it**, as the
+API through `llm_tools.MCP_TOOL_NAMES`) runs the same `edits.async_apply` as **Apply**, as the
 agent's user, through `edits.async_agent_apply`, which keeps the review boundary:
 
 - **A person was shown that exact draft, or asked for it unseen.** When the phone, desktop app or panel draws a draft's

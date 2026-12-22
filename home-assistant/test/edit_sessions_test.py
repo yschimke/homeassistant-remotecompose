@@ -220,6 +220,14 @@ class ConversationTest(unittest.TestCase):
         self.assertIn('apply_draft', es.draft_submitted_next(with_apply))
         self.assertIn('apply_draft', es.draft_submitted_next())
 
+    def test_a_draft_link_keeps_the_home_after_the_hash(self):
+        self.assertEqual(
+            es.draft_link('https://home.example:8123', 'aB3_-x'),
+            'https://ha.coo.ee/drafts/aB3_-x#https%3A%2F%2Fhome.example%3A8123',
+        )
+        # A home with no address set: the app still opens it.
+        self.assertEqual(es.draft_link('', 'aB3_-x'), 'https://ha.coo.ee/drafts/aB3_-x')
+
     def test_a_closed_session_refuses_drafts_and_says_where_it_was(self):
         sessions = es.EditSessions()
         sid = sessions.create('garden', 'Garden', BASELINE, 'person', 0)['id']

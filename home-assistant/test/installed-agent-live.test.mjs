@@ -130,14 +130,22 @@ test('Dashboard chat: the person asks from the dashboard, sees the draft in plac
     assert.match(system, /- light\.wall_light \(/);
     assert.ok(ollama.chats[0].tools.some((t) => t.function.name.endsWith('submit_draft')));
 
-    // Its draft is drawn in place, with the dashboard's own cards; Use it applies it.
+    // Its draft is drawn in place, with the dashboard's own cards; Apply saves it.
     await panel.getByText('Agent draft: Switch beside the light', {exact:true}).waitFor({timeout:30_000});
-    await panel.getByText('Use it', {exact:true}).waitFor();
+    // The chat's own draft card has an Apply too: this one shares a row with Show current.
+    const row = await panel.getByText('Show current', {exact:true}).boundingBox();
+    const applies = await panel.getByRole('button', {name:'Apply', exact:true}).all();
+    let apply;
+    for (const button of applies) {
+      const box = await button.boundingBox();
+      if (Math.abs(box.y + box.height / 2 - (row.y + row.height / 2)) < 8) apply = button;
+    }
+    assert.ok(apply, 'the draft in place offers Apply');
     await page.screenshot({path:`${evidence}/agent-live-2-draft.png`});
     const {sessions} = await ws({type:'terrazzo/edit/list', url_path:'live-fixture'});
     const session = sessions.find((s) => s.status === 'open');
     assert.ok(session, 'the chat opened an edit session on this dashboard');
-    await panel.getByText('Use it', {exact:true}).click({force:true});
+    await apply.click({force:true});
     for (let i = 0; ; i++) {
       const saved = await ws({type:'lovelace/config', url_path:'live-fixture'});
       if (JSON.stringify(saved) === JSON.stringify(DRAFT)) break;

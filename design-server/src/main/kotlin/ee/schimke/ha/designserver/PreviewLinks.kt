@@ -111,11 +111,17 @@ internal object PreviewLinks {
 
   /**
    * An `intent:` URL that opens [link] (an https link the app claims) in [packageName], or
-   * [fallback] in the browser when that app isn't installed.
+   * [fallback], if any, in the browser when that app isn't installed.
    */
-  fun intentUrl(host: String, path: String, packageName: String, fallback: String): String =
+  fun intentUrl(
+    host: String,
+    path: String,
+    packageName: String,
+    fallback: String? = null,
+  ): String =
     "intent://$host$path#Intent;scheme=https;package=$packageName;" +
-      "S.browser_fallback_url=${enc(fallback)};end"
+      fallback?.let { "S.browser_fallback_url=${enc(it)};" }.orEmpty() +
+      "end"
 
   fun page(host: String, channel: String, published: LibraryChannels.Published?): String {
     val paths = LibraryPaths(channel)
@@ -175,7 +181,7 @@ internal object PreviewLinks {
       )
     }
 
-  private fun shell(title: String, body: StringBuilder.() -> Unit): String = buildString {
+  internal fun shell(title: String, body: StringBuilder.() -> Unit): String = buildString {
     append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">")
     append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
     append("<meta name=\"robots\" content=\"noindex\">")
@@ -184,7 +190,7 @@ internal object PreviewLinks {
     append("</main></body></html>")
   }
 
-  private fun esc(value: String) = Pages.esc(value)
+  internal fun esc(value: String) = Pages.esc(value)
 
   private fun enc(value: String) = URLEncoder.encode(value, Charsets.UTF_8)
 

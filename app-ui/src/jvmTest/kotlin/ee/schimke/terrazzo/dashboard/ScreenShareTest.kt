@@ -194,6 +194,8 @@ class ScreenShareTest {
   fun show_the_agent_shares_unasked_with_an_outside_agent_only() = runComposeUiTest {
     val edits = Edits(session())
     show(edits)
+    // The draft opens full screen: sharing is one of the review tools.
+    onNodeWithContentDescription("Show review tools").performClick()
     onNodeWithText(SHOW_THE_AGENT).performClick()
     waitUntil(timeoutMillis = 5_000) { edits.shared.isNotEmpty() }
     assertEquals(null, edits.shared.single().first)
@@ -202,6 +204,7 @@ class ScreenShareTest {
   @Test
   fun home_assistants_own_agent_is_not_offered_the_screen() = runComposeUiTest {
     show(Edits(session(kind = AgentEditSession.Client.HOME_ASSISTANT)))
+    onNodeWithContentDescription("Show review tools").performClick()
     waitForIdle()
     onAllNodesWithText(SHOW_THE_AGENT).assertCountEquals(0)
   }

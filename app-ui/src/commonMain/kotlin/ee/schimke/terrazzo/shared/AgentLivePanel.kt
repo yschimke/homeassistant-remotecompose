@@ -24,6 +24,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +86,8 @@ fun AgentLivePanel(
   mentions: List<ChatMention> = emptyList(),
   /** Pins the next message to a card, as picking an @card does. */
   onPin: (String) -> Unit = {},
+  /** The message being written: a caller's own, where it has to outlive this panel. */
+  message: MutableState<TextFieldValue> = remember { mutableStateOf(TextFieldValue("")) },
 ) {
   Surface(
     modifier = modifier.fillMaxWidth(),
@@ -123,6 +126,7 @@ fun AgentLivePanel(
           maxLines = if (compact) 2 else 4,
           mentions = mentions,
           onPin = onPin,
+          message = message,
         )
     }
   }
@@ -286,8 +290,9 @@ private fun Composer(
   maxLines: Int = 4,
   mentions: List<ChatMention> = emptyList(),
   onPin: (String) -> Unit = {},
+  message: MutableState<TextFieldValue>,
 ) {
-  var field by remember { mutableStateOf(TextFieldValue("")) }
+  var field by message
   fun send() {
     if (field.text.isBlank()) return
     onSend(field.text)

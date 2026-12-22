@@ -974,6 +974,12 @@ internal suspend fun loadLibraryDesign(
       http.close()
     }
   }
+  // The public resolve answers a private design with the card's ordinary one, which would then be
+  // drawn as if it were the design asked for.
+  key.designId?.takeIf(::isUserDesignId)?.let {
+    LibraryDesignMisses.unavailable(it, "$it is private and can't be drawn here")
+    return null
+  }
   if (key.designId == null) {
     key.exact?.let {
       return loadDesignByKey(key, it, server, client)

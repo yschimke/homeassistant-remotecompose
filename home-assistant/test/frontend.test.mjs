@@ -172,6 +172,18 @@ test('panel passes only same-origin session capability, refreshes auth and clean
       history.replaceState(null, '', '/terrazzo');
       return {explicit, picker, configured: panel.frame.terrazzoHost.getDashboard()};
     }), {explicit:'second-panel', picker:'', configured:'wall-panel'});
+    // An agent's link to a draft opens once, and leaves the rest of the address alone.
+    assert.deepEqual(await page.evaluate(() => {
+      const { takeDraft } = document.querySelector('terrazzo-panel').frame.terrazzoHost;
+      history.replaceState(null, '', '/terrazzo?dashboard=garden&draft=aB3_-x');
+      const first = takeDraft();
+      const left = location.search;
+      const again = takeDraft();
+      history.replaceState(null, '', '/terrazzo?draft=%3Cscript%3E');
+      const odd = takeDraft();
+      history.replaceState(null, '', '/terrazzo');
+      return {first, left, again, odd};
+    }), {first:'aB3_-x', left:'?dashboard=garden', again:'', odd:''});
     assert.deepEqual(await page.evaluate(() => {
       const panel = document.querySelector('terrazzo-panel');
       const narrowEvents = [];
