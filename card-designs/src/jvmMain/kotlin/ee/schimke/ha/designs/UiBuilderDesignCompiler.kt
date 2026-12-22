@@ -31,6 +31,7 @@ import ee.schimke.composeai.rccreation.compose.modifier.height
 import ee.schimke.composeai.rccreation.compose.modifier.offset
 import ee.schimke.composeai.rccreation.compose.modifier.padding
 import ee.schimke.composeai.rccreation.compose.modifier.size
+import ee.schimke.composeai.rccreation.compose.modifier.visibility
 import ee.schimke.composeai.rccreation.compose.modifier.width
 import ee.schimke.composeai.rccreation.compose.shapes.RemoteRoundedCornerShape
 import ee.schimke.composeai.rccreation.compose.state.RemoteBoolean
@@ -55,6 +56,7 @@ import ee.schimke.composeai.rccreation.compose.state.min as rMin
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
+import ee.schimke.composeai.rccreation.compose.state.ri
 import ee.schimke.composeai.rccreation.compose.state.round as rRound
 import ee.schimke.composeai.rccreation.compose.state.rs
 import ee.schimke.composeai.rccreation.compose.state.rsp
@@ -82,6 +84,7 @@ import ee.schimke.ha.rc.components.HaEntityAction
 import ee.schimke.ha.rc.components.HaType
 import ee.schimke.ha.rc.components.LocalGridCellWidthPx
 import ee.schimke.ha.rc.components.RemoteHaOverlayButton
+import ee.schimke.ha.rc.components.RemoteHaOverlayText
 import ee.schimke.ha.rc.components.RemoteHaTheme
 import ee.schimke.ha.rc.components.RemoteHaToggleSwitch
 import ee.schimke.ha.rc.components.animateRemoteFloat
@@ -92,7 +95,10 @@ import ee.schimke.ha.rc.components.haNeutralAccent
 import ee.schimke.ha.rc.components.overlayGlyphFor
 import ee.schimke.ha.rc.components.rememberExpressionName
 import ee.schimke.ha.rc.components.rememberLocalNamedRemoteBitmap
+import ee.schimke.ha.rc.components.toDecimalRemoteString
 import ee.schimke.ha.rc.components.toRemoteAction
+import ee.schimke.rc.m3.RcEasing
+import ee.schimke.rc.m3.RcMotionSpec
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonArray
@@ -589,8 +595,11 @@ class UiBuilderDesignCompiler(
 
     @Composable
     fun Render(modifier: RemoteModifier) {
+      // A door follows its real one: a short, even glide between reports. The card style's own
+      // tween starts slowly and starts again at each report, so a moving door fell ever behind.
+      val follow = if (haMotion().spatialSlow == RcMotionSpec.Snap) RcMotionSpec.Snap else FOLLOW
       coverSlots.forEach { slot ->
-        openFractions[slot] = animateRemoteFloat(openFraction(slot), haMotion().spatialSlow)
+        openFractions[slot] = animateRemoteFloat(openFraction(slot), follow)
       }
       overlay?.let {
         PhotoWithControls(it, modifier)
@@ -662,15 +671,17 @@ class UiBuilderDesignCompiler(
             RemoteModifier.size(RemoteDp(w), RemoteDp(h)).clip(RemoteRoundedCornerShape(0.rdp)),
         ) {
           Scene(overlay, w, h)
+          coverSlots.firstOrNull()?.let { OpenPercent(it) }
           val places = buttonPlaces(w, h, overlay.buttons.size)
           overlay.buttons.forEachIndexed { index, id ->
             val place = places[index]
-            OverlayButton(
-              id,
-              place.width,
-              place.height,
+            // The place is an outer box's padding: on the button itself it would be part of its
+            // tap target, and the last button would take every tap on the photo.
+            RemoteBox(
               RemoteModifier.padding(start = RemoteDp(place.x), top = RemoteDp(place.y)),
-            )
+            ) {
+              OverlayButton(id, place.width, place.height)
+            }
           }
         }
       }
@@ -926,13 +937,27 @@ class UiBuilderDesignCompiler(
       ) : SceneDraw
     }
 
+    /**
+     * How far open [slot] (a cover) says it is, `42%`, over the photo's top left corner: the
+     * position as reported, not eased, and nothing while it reports none.
+     */
+    @Composable
+    private fun OpenPercent(slot: String) {
+      val position = coverPosition(slot)
+      RemoteBox(
+        RemoteModifier.padding(8.rdp)
+          .visibility(position.isGreaterThan(POSITION_PRESENT_ABOVE.rf).select(1.ri, 0.ri)),
+      ) {
+        RemoteHaOverlayText(position.toDecimalRemoteString(0) + "%", HaType.Title)
+      }
+    }
+
     /** A button over the photo: its tap the design's (an entity action, else its slot's tap). */
     @Composable
     private fun OverlayButton(
       id: String,
       width: RemoteFloat,
       height: RemoteFloat,
-      modifier: RemoteModifier,
     ) {
       val properties = nodes.getValue(id).properties()
       val entity = literal(properties["entityId"])?.contentOrNull?.trim().orEmpty()
@@ -955,7 +980,6 @@ class UiBuilderDesignCompiler(
         action = action,
         widthDp = width,
         heightDp = height,
-        modifier = modifier,
       )
     }
 
@@ -1266,12 +1290,7 @@ class UiBuilderDesignCompiler(
      * a door drawn half up stays half up rather than snapping to the end of its travel.
      */
     private fun openFraction(slot: String): RemoteFloat {
-      val position =
-        RemoteFloat.createNamedRemoteFloat(
-          "$slot.${HaLiveBindings.CURRENT_POSITION}",
-          HaLiveBindings.ABSENT,
-          RemoteValue.Domain.User,
-        )
+      val position = coverPosition(slot)
       val name = "$slot.is_on"
       val initial = variables[name]?.get("initialValue")?.jsonPrimitive?.booleanOrNull ?: false
       val isOn = RemoteBoolean.createNamedRemoteBoolean(name, initial, RemoteValue.Domain.User)
@@ -1279,6 +1298,14 @@ class UiBuilderDesignCompiler(
         .isGreaterThan(POSITION_PRESENT_ABOVE.rf)
         .select(rMin(rMax(position / 100f, 0f.rf), 1f.rf), isOn.select(1f.rf, 0f.rf))
     }
+
+    /** [slot]'s `current_position` as the host pushes it, [HaLiveBindings.ABSENT] without one. */
+    private fun coverPosition(slot: String): RemoteFloat =
+      RemoteFloat.createNamedRemoteFloat(
+        "$slot.${HaLiveBindings.CURRENT_POSITION}",
+        HaLiveBindings.ABSENT,
+        RemoteValue.Domain.User,
+      )
 
     /**
      * A pick between two numbers by a cover's `is_on` (`select(cover.s0.is_on, 86, 0)`, a door's
@@ -1487,7 +1514,7 @@ class UiBuilderDesignCompiler(
      * without waiting for a new revision (e.g. a newly supported component or layout fix). Stored
      * publications written before this version existed default to `0`.
      */
-    const val COMPILER_VERSION: Int = 2
+    const val COMPILER_VERSION: Int = 3
 
     /** What a draft may use: see [Capabilities]. */
     fun capabilities(): Capabilities =
@@ -1508,6 +1535,9 @@ class UiBuilderDesignCompiler(
         remoteCalls = mapOf(GRAPHICS_LAYER to GRAPHICS_LAYER_ARGS.toList()),
         colorTokens = COLOR_TOKENS.toList(),
       )
+
+    /** How a door moves to each position its cover reports: see [Design.Render]. */
+    private val FOLLOW = RcMotionSpec.Tween(0.25f, RcEasing.Linear)
 
     private val SHARED_DOMAIN = RemoteValue.Domain(HaSharedValues.DOMAIN)
     private const val BOX = "layout/box"

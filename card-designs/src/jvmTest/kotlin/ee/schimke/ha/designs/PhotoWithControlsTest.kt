@@ -319,6 +319,35 @@ class PhotoWithControlsTest {
   }
 
   @Test
+  fun theCoversPositionIsInTheTopLeftCornerWhenItReportsOne() {
+    val bytes = compiler.compile(document, assets, key)
+    val dir = File("build/photo-with-controls").also { it.mkdirs() }
+    fun at(position: Float?): Bitmap =
+      play(
+        bytes,
+        350,
+        240,
+        cell = true,
+        extra =
+          position?.let {
+            mapOf(
+              "cover.s0.is_on" to RcNamedValue.Integer(if (it > 0f) 1 else 0),
+              "cover.s0.current_position" to RcNamedValue.FloatValue(it),
+            )
+          } ?: emptyMap(),
+      )
+    fun Bitmap.numberDrawn() = anyLight(0, 0, (70 * D).toInt(), (40 * D).toInt())
+    for (position in listOf(0f, 42f, 100f)) {
+      val pixels = at(position)
+      val png =
+        org.jetbrains.skia.Image.makeFromBitmap(pixels).encodeToData(EncodedImageFormat.PNG)!!
+      File(dir, "at-${position.toInt()}.png").writeBytes(png.bytes)
+      assertTrue(pixels.numberDrawn(), "$position: no number")
+    }
+    assertTrue(!at(null).numberDrawn(), "a cover without a position shows no number")
+  }
+
+  @Test
   fun aStageWithEffectsDeclinesTheOverlayAndKeepsThem() {
     val stateVars = document.getValue("stateVariables").jsonObject
     val nodes = document.getValue("nodes").jsonObject

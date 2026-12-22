@@ -70,8 +70,15 @@ mobile-app document for a user design, so the phone adapts the copy the dashboar
   for its cell (it reads `HaCellSize`'s `__cell.height_dp`, as a compiled photo with controls does,
   [card-design-server.md](card-design-server.md#photo-with-controls)) is instead given the cell's
   own size and drawn unscaled.
-- **Layers**: a graphics layer that changes nothing (a literal identity) is dropped, and a design
-  that draws a layer inside another falls back, since the launcher's player draws one at a time.
+- **Layers**: the launcher's player leaves out a component with a graphics layer. In a design that
+  lays itself out for its cell, each layer whose numbers are known once the values are baked is
+  drawn by its canvases instead (`withLayersDrawnInCanvas`): scale, turn and move as canvas
+  transforms, alpha on each paint, and a tilt foreshortened without its perspective. Elsewhere a
+  layer that changes nothing (a literal identity) is dropped, and a design that draws a layer inside
+  another falls back.
+- **State**: a person's own design (`user:`) published while a door was closed also draws it opening
+  or open: only the glyph the state gives the card may differ (`DesignKey.acceptsInAnyState`).
+  `GarageDoorLauncherTest` plays one in Android 16's own `RemoteViews` player at each position.
 - **Taps**: the design's `ha` and `ha.entity_action` host actions are resolved against the card's
   own entities (the design's slot ids such as `cover.s0` become the real entity) and become
   numeric widget actions. Each runs like the built-in tile's own tap: `trustedWidgetAction` checks

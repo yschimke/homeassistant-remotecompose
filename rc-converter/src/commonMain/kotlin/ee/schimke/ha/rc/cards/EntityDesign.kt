@@ -71,7 +71,7 @@ internal object EntityDesign {
    * The glyph an entity outside [DOMAINS] draws now (`HaIconMap.resolveName`): it stands in for
    * [ICON] and [CARD_ICON], and changes with a state that changes the glyph.
    */
-  const val STATE_ICON = "state_icon"
+  const val STATE_ICON = DesignProperties.STATE_ICON
   /** A sensor tile's `unit_of_measurement`, when its reading draws a meter glyph (tile only). */
   const val UNIT = "unit"
   const val COUNT = "count"

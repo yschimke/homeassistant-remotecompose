@@ -635,9 +635,21 @@ class DesignsById(val entries: Map<String, List<DesignedBlob>> = emptyMap()) {
    * has no entry for the key. Variants don't split a design: [key]'s own variant comes first, then
    * `default`, then any other. Within one variant the most specific entry whose device matches
    * wins, else the generic one ([DeviceMatch.pick]); an entry for another device never does.
+   *
+   * A person's own design (`user:`) is published for the card as it was then, its entity's state
+   * and all, and draws every state from its bindings. With no entry for the state the entity is in
+   * now, it is drawn by one for another ([DesignKey.acceptsInAnyState]).
    */
   fun find(designId: String, key: DesignKey, device: DeviceInfo?): Pair<DesignKey, ByteArray>? {
-    val candidates = entries[designId].orEmpty().filter { it.key.accepts(key) }
+    val all = entries[designId].orEmpty()
+    val candidates =
+      all
+        .filter { it.key.accepts(key) }
+        .ifEmpty {
+          if (designId.startsWith(DesignEntry.userDesignId("")))
+            all.filter { it.key.acceptsInAnyState(key) }
+          else emptyList()
+        }
     if (candidates.isEmpty()) return null
     val variants =
       (listOf(key.variant, DesignKey.DEFAULT_VARIANT) + candidates.map { it.key.variant })

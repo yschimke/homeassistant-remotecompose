@@ -33,6 +33,10 @@ class DesignProperties private constructor(val values: Map<String, String>) {
   fun anyExcept(kept: Set<String>): DesignProperties =
     DesignProperties(values.mapValues { (k, v) -> if (k in kept) v else ANY })
 
+  /** These properties with [name], when they have it, set to [ANY]: see [accepts]. */
+  fun anyOf(name: String): DesignProperties =
+    if (name in values) DesignProperties(values + (name to ANY)) else this
+
   override fun equals(other: Any?): Boolean = other is DesignProperties && other.values == values
 
   override fun hashCode(): Int = values.hashCode()
@@ -55,6 +59,9 @@ class DesignProperties private constructor(val values: Map<String, String>) {
   }
 
   companion object {
+    /** The property holding the glyph a tile's entity draws in its state now. */
+    const val STATE_ICON: String = "state_icon"
+
     /**
      * A published value meaning "any": the design draws a card whatever its value of that property
      * ([accepts]). Only a design chosen by id is matched this way; a card's own key never carries
