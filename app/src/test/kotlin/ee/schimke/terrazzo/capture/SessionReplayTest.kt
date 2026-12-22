@@ -3,10 +3,12 @@
 package ee.schimke.terrazzo.capture
 
 import android.app.Application
+import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
 import ee.schimke.ha.client.design.DesignedBlob
 import ee.schimke.ha.client.design.DesignsById
+import ee.schimke.ha.design.DeviceInfo
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
@@ -191,6 +193,77 @@ class SessionReplayTest {
   }
 
   @Test
+  fun aWidgetFromANarrowerPhoneIsLaidOutAtThatPhonesWidth() {
+    val session = garageSession(designWidth = 296)
+    val (recorded, rebuilt) =
+      SessionReplay(context, compose, session).run(ReplayRow.entries, WIDGET).map { it.frames }
+    recorded.zip(rebuilt).forEach { (a, b) ->
+      assertTrue(ReplayReport.changed(a.image!!, b.image!!) < 0.001, "${a.t}")
+    }
+  }
+
+  @Test
+  fun aPrinterFoundByItsDeviceKeepsItsReadings() {
+    fun printer(prefix: String, progress: String) =
+      listOf("print_progress" to progress, "print_status" to "running").associate { (name, state) ->
+        "sensor.${prefix}_$name".let { it to EntityState(it, state) }
+      }
+    val states = printer("a1mini_sn1", "10") + printer("p2s_sn2", "80")
+    val home =
+      HaSnapshot(
+        states = states,
+        devices =
+          states.keys.associateWith {
+            DeviceInfo("bambu_lab", deviceId = if ("p2s" in it) "dev-p2s" else "dev-a1")
+          },
+      )
+    fun status(printer: String) =
+      CardConfig(
+        "custom:ha-bambulab-print_status-card",
+        JsonObject(
+          mapOf(
+            "type" to JsonPrimitive("custom:ha-bambulab-print_status-card"),
+            "printer" to JsonPrimitive(printer),
+          ),
+        ),
+      )
+    val dir = createTempDirectory("printer").toFile()
+    val recorder = SessionRecorder(dir.resolve("work"), CaptureManifest())
+    // As a home loads: the states first, then which device each belongs to.
+    recorder.states(home.copy(devices = emptyMap()))
+    for (printer in listOf("dev-p2s", "dev-a1", "dev-unknown")) {
+      val card = status(printer)
+      for (seen in listOf(home.copy(devices = emptyMap()), home)) {
+        recorder.states(seen)
+        recorder.card(
+          slot = printer,
+          surface = CaptureSurfaces.DASHBOARD,
+          card = card,
+          entities = SessionCaptures.entities(card, seen),
+          snapshot = seen,
+          document = byteArrayOf(0),
+          source = CaptureSources.CONVERTER,
+          look =
+            CardLook(
+              widthDp = DASHBOARD_W,
+              densityDpi = context.resources.displayMetrics.densityDpi,
+              cardStyle = "classic",
+            ),
+        )
+      }
+    }
+    val session = CaptureArchive.read(recorder.finish(dir.resolve("printer.hacapture.zip")))
+    val (p2s, a1, unknown) =
+      SessionReplay(context, compose, session).run(listOf(ReplayRow.Rebuilt)).map { replay ->
+        replay.frames.last().let { assertNotNull(it.image, it.problem) }
+      }
+    fun differ(a: Bitmap, b: Bitmap) = a.height != b.height || ReplayReport.changed(a, b) > 0.0005
+    assertTrue(differ(p2s, a1), "both cards show one printer")
+    assertTrue(differ(p2s, unknown), "the card shows no printer")
+    dir.deleteRecursively()
+  }
+
+  @Test
   fun aGraphIsRebuiltWithItsHistory() {
     val sensor = "sensor.porch"
     val graph =
@@ -339,6 +412,7 @@ class SessionReplayTest {
   private fun garageSession(
     dir: File = createTempDirectory("session").toFile(),
     palette: ThemeStyle = ThemeStyle.entries.first(),
+    designWidth: Int = WidgetNamedDesigns.dashboardCardWidthDp(context),
   ): CaptureArchive {
     val style = palette
     val key =
@@ -397,6 +471,7 @@ class SessionReplayTest {
               fetchImage = { null },
               designs = { designs },
               override = null,
+              layoutWidthDp = designWidth,
             ),
           )
           .baked
@@ -409,7 +484,13 @@ class SessionReplayTest {
         document = platformWidgetDocument(widget.bytes, android16Wire = true),
         source = CaptureSources.DESIGN,
         look =
-          look.copy(widthDp = WIDGET_W, heightDp = WIDGET_H, style = "", designStyle = style.name),
+          look.copy(
+            widthDp = WIDGET_W,
+            heightDp = WIDGET_H,
+            style = "",
+            designStyle = style.name,
+            designWidthDp = designWidth,
+          ),
         bindings = false,
         designId = DESIGN,
         designs = SessionCaptures.designs(DESIGN, designs),

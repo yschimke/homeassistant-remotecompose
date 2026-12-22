@@ -191,6 +191,8 @@ data class CardLook(
   val cardStyle: String = "",
   /** The palette a widget's own design is looked up under; [style] is what it is drawn in. */
   val designStyle: String = "",
+  /** How wide a widget's design is laid out before it is scaled into the cell: the phone's own. */
+  val designWidthDp: Int = 0,
 )
 
 /** One entry of a named design: the key and device it is for, and its document. */

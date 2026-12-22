@@ -62,6 +62,7 @@ internal object WidgetNamedDesigns {
     designs: () -> CardDesigns? = { cachedDesigns(context) },
     override: CardDesignOverride? = overrideFor(context, styleCard),
     onLookup: (CardDesigns?) -> Unit = {},
+    layoutWidthDp: Int = dashboardCardWidthDp(context),
   ): Result {
     val designId = NamedDesigns.designId(styleCard, override) ?: return Result.NotNamed
     var looked: CardDesigns? = null
@@ -81,6 +82,7 @@ internal object WidgetNamedDesigns {
         fetchImage,
         { designs().also { looked = it } },
         override,
+        layoutWidthDp,
       )
     }
       .getOrElse { Result.Fallback(designId, "it failed to draw: ${it.message}") }
@@ -113,6 +115,7 @@ internal object WidgetNamedDesigns {
     fetchImage: (String) -> ByteArray?,
     designs: () -> CardDesigns?,
     override: CardDesignOverride?,
+    layoutWidthDp: Int,
   ): Result {
     val loaded =
       designs() ?: return Result.Fallback(designId, "can't be read: no card design server is set")
@@ -153,7 +156,7 @@ internal object WidgetNamedDesigns {
           heightDp = heightDp,
           densityDpi = configuration.densityDpi,
           fontScale = configuration.fontScale,
-          layoutWidthDp = dashboardCardWidthDp(context),
+          layoutWidthDp = layoutWidthDp,
           captureProfile = captureProfile,
           target = LauncherCardDesigns.targetFor(systemTheme),
           fetchImage = fetchImage,

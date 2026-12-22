@@ -2,7 +2,6 @@ package ee.schimke.terrazzo.widget
 
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
-import ee.schimke.ha.rc.cardEntityIds
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.encodeHaAction
 import ee.schimke.ha.rc.platformWidgetDocument
@@ -37,7 +36,7 @@ internal class WidgetCapture(
       slot = SessionCaptures.slot(CaptureSurfaces.WIDGET, card, widgetId),
       surface = CaptureSurfaces.WIDGET,
       card = card,
-      entities = cardEntityIds(card),
+      entities = SessionCaptures.entities(card, snapshot),
       snapshot = snapshot,
       document = platformWidgetDocument(bytes, android16Wire),
       source = source,

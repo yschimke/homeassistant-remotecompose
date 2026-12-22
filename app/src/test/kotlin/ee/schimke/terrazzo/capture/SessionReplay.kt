@@ -176,9 +176,15 @@ internal class SessionReplay(
   // --- time
   // ---------------------------------------------------------------------------------------
 
-  /** What happens to [slot], in order; a card's entities are those its config names. */
+  /** What happens to [slot], in order; its entities are found as the capture found them. */
   private fun timeline(slot: String, cards: List<CaptureEvent.Card>): List<CaptureEvent> {
-    val entities = cards.flatMapTo(HashSet()) { cardEntityIds(it.card) }
+    val recorded = capture.events.filterIsInstance<CaptureEvent.State>()
+    val home =
+      HaSnapshot(
+        states = recorded.associate { it.entity to EntityState(it.entity, it.state.orEmpty()) },
+        devices = recorded.mapNotNull { e -> e.device?.let { e.entity to it } }.toMap(),
+      )
+    val entities = cards.flatMapTo(HashSet()) { SessionCaptures.entities(it.card, home) }
     // The sun, for a design shaded by it.
     entities +=
       SessionCaptures.sharedEntities(
@@ -627,6 +633,8 @@ internal class SessionReplay(
           }
         },
         override = CardDesignOverride(variant = variantOf(event), designId = event.designId),
+        layoutWidthDp =
+          look.designWidthDp.takeIf { it > 0 } ?: WidgetNamedDesigns.dashboardCardWidthDp(context),
       )
     if (named is WidgetNamedDesigns.Result.Drawn) return named.baked.bytes to named.baked.actions
     LauncherDesigns.render(

@@ -368,6 +368,7 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
                 dark = dark,
                 style = look.appPalette?.name.orEmpty(),
                 cardStyle = look.cardStyle.id,
+                designWidthDp = WidgetNamedDesigns.dashboardCardWidthDp(context),
               ),
             android16Wire = android16Wire(captureProfile),
             named = named,

@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
-import ee.schimke.ha.rc.cardEntityIds
 import ee.schimke.terrazzo.LocalHaImageStack
 import ee.schimke.terrazzo.core.capture.CaptureEvent
 import ee.schimke.terrazzo.core.capture.CaptureSurfaces
@@ -74,7 +73,7 @@ internal fun rememberCardCapture(
   val active by SessionCaptures.active.collectAsStateWithLifecycle()
   val recorder = active ?: return CardCapture.None
   val slot = remember(card) { SessionCaptures.slot(CaptureSurfaces.DASHBOARD, card) }
-  val entities = remember(card) { cardEntityIds(card) }
+  val entities = remember(card, snapshot) { SessionCaptures.entities(card, snapshot) }
   val density = LocalDensity.current
   val configuration = LocalConfiguration.current
   var size by remember(slot) { mutableStateOf(IntSize.Zero) }

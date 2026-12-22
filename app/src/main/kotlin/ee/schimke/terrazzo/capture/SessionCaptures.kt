@@ -7,6 +7,7 @@ import android.util.Log
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.cardEntityIds
+import ee.schimke.ha.rc.cards.bambuEntityIds
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.encodeHaAction
 import ee.schimke.ha.rc.sharedDesignDependencies
@@ -178,6 +179,13 @@ object SessionCaptures {
       digest.take(3).joinToString("") { "%02x".format(it) }
   }
 
+  /**
+   * The entities [card] draws: those its config names, and for a Bambu Lab card, which finds its
+   * printer by device, the printers' own.
+   */
+  fun entities(card: CardConfig, snapshot: HaSnapshot): Set<String> =
+    cardEntityIds(card) + bambuEntityIds(card, snapshot)
+
   /** Whether where [card] is touched would give a code away. */
   fun touchesAreSecret(card: CardConfig): Boolean =
     cardEntityIds(card).any { it.startsWith("alarm_control_panel.") || it.startsWith("lock.") }
@@ -215,7 +223,7 @@ object SessionCaptures {
         ?.takeIf { it.isString }
         ?.content
         ?.takeIf { it.startsWith("/") || it.startsWith("http") }
-    cardEntityIds(card).forEach { id ->
+    entities(card, snapshot).forEach { id ->
       string(snapshot.states[id]?.attributes?.get("entity_picture"))?.let(::add)
     }
     fun visit(element: kotlinx.serialization.json.JsonElement) {

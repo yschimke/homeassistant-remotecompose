@@ -1,6 +1,7 @@
 package ee.schimke.terrazzo.core.capture
 
 import ee.schimke.ha.design.DesignKey
+import ee.schimke.ha.design.DeviceInfo
 import ee.schimke.ha.design.DeviceMatch
 import ee.schimke.ha.design.HaSharedValues
 import ee.schimke.ha.model.CardConfig
@@ -57,6 +58,7 @@ class SessionRecorder(
 
   private val watched = HashSet<String>()
   private val latest = HashMap<String, EntityState>()
+  private val devices = HashMap<String, DeviceInfo>()
   private val fromSocket = HashSet<String>()
   private val cards = HashMap<String, CaptureEvent.Card>()
   private val shown = HashMap<String, Map<String, EntityState?>>()
@@ -142,7 +144,10 @@ class SessionRecorder(
   private fun state(id: String, snapshot: HaSnapshot, via: String) {
     val now = snapshot.states[id]?.let { if (id == HaSharedValues.SUN) coarse(it) else it }
     val before = latest[id]
-    if (now == before || (now == null && before == null)) return
+    // The registry can load after the states.
+    val device = snapshot.devices[id]?.takeIf { now != null && it != devices[id] }
+    if (now == before && device == null) return
+    device?.let { devices[id] = it }
     if (now == null) latest.remove(id) else latest[id] = now
     // Together, so a password helper's `mode` attribute covers its state.
     val clean =
@@ -156,7 +161,7 @@ class SessionRecorder(
         via = via,
         updatedAtMs = now?.lastUpdated?.toEpochMilliseconds(),
         changedAtMs = now?.lastChanged?.toEpochMilliseconds(),
-        device = snapshot.devices[id].takeIf { before == null },
+        device = device,
       )
     }
   }
