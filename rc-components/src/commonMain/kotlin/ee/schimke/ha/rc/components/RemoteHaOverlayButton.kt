@@ -24,6 +24,8 @@ import ee.schimke.composeai.rccreation.compose.modifier.visibility
 import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteDp
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
+import ee.schimke.composeai.rccreation.compose.state.RemoteString
+import ee.schimke.composeai.rccreation.compose.state.RemoteTextUnit
 import ee.schimke.composeai.rccreation.compose.state.min as rMin
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
@@ -96,6 +98,26 @@ fun RemoteHaOverlayButton(
           )
         }
       }
+    }
+  }
+}
+
+/** [text] drawn **over a picture**, with no fill: light, with [RemoteHaOverlayButton]'s halo. */
+@Composable
+fun RemoteHaOverlayText(
+  text: RemoteString,
+  fontSize: RemoteTextUnit,
+  modifier: RemoteModifier = RemoteModifier,
+) {
+  RemoteBox(modifier) {
+    Haloed { tint, start, top ->
+      RemoteText(
+        text = text,
+        modifier = RemoteModifier.padding(start = start, top = top),
+        color = tint,
+        fontSize = fontSize,
+        maxLines = 1,
+      )
     }
   }
 }

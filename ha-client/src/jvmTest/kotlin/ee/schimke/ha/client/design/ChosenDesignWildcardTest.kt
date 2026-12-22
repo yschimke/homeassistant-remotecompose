@@ -8,6 +8,7 @@ import ee.schimke.ha.design.DeviceMatch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 /**
  * A design chosen by id draws a card whose shape its key accepts: a device pack published with
@@ -36,6 +37,24 @@ class ChosenDesignWildcardTest {
       val found = assertNotNull(byId.find("pack:garage", key(icon), door), icon)
       assertEquals(pack, found.first)
     }
+  }
+
+  @Test
+  fun aPersonsDesignDrawsEveryDoorStateWhicheverItWasPublishedIn() {
+    val closed = DesignedBlob(key("garage"), garage, byteArrayOf(1))
+    val open = DesignedBlob(key("garage-open"), garage, byteArrayOf(2))
+    val one = DesignsById(mapOf("user:door" to listOf(closed)))
+    for (icon in listOf("garage", "garage-open", "arrow-up-box", "arrow-down-box")) {
+      assertEquals(closed.key, assertNotNull(one.find("user:door", key(icon), door), icon).first)
+    }
+    // An entry for the state itself still comes first.
+    val both = DesignsById(mapOf("user:door" to listOf(closed, open)))
+    assertEquals(open.key, both.find("user:door", key("garage-open"), door)?.first)
+    // Only the state's glyph may differ, and only a person's design: a library one draws it.
+    val gate = key("garage").copy(shape = "device_class=gate;domain=cover;state_icon=arrow-up-box")
+    assertNull(one.find("user:door", gate, door))
+    val library = DesignsById(mapOf("library:tile" to listOf(closed)))
+    assertNull(library.find("library:tile", key("garage-open"), door))
   }
 
   @Test

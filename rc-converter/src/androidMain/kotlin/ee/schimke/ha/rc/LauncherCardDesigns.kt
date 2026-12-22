@@ -72,7 +72,10 @@ import kotlinx.coroutines.runBlocking
  *    design in a two-cell widget is drawn small rather than cropped or reflowed into a width it
  *    wasn't drawn for. The scale is folded into the display density, which every dp and sp of a
  *    host-density design reads.
- * 5. **Profile**: the widget's header (canvas, density, wire version), and the document adapted to
+ * 5. **Layers**: a cell-filling design's graphics layers (a door tilting open, a tint fading in)
+ *    are drawn by its canvases ([withLayersDrawnInCanvas]), since the launcher's player leaves out
+ *    a component that has one, and what it works out from its values is written in as literals.
+ * 6. **Profile**: the widget's header (canvas, density, wire version), and the document adapted to
  *    the launcher's operations ([adaptTo]); a design that can't be made playable there is refused.
  *
  * A refusal says why ([Outcome.Refused]); the host logs it and draws the card's built-in widget.
@@ -125,12 +128,15 @@ object LauncherCardDesigns {
       if (fillsCell)
         mapOf(HaCellSize.WIDTH_DP to widthDp.toFloat(), HaCellSize.HEIGHT_DP to heightDp.toFloat())
       else emptyMap()
+    val cellWidthPx = widthDp * densityDpi / 160f
+    val cellHeightPx = heightDp * densityDpi / 160f
     val baked =
       LauncherDesigns.bakeValues(template, playback, snapshot, fetchImage, floats = cell)
         ?: return Outcome.Refused("its values or pictures couldn't be written in")
     val document =
       runCatching {
         RcDocumentCodec.decode(baked, RcWireLimits())
+          .let { if (fillsCell) it.withSceneLayersDrawn(cellWidthPx, cellHeightPx) else it }
           .withoutIdentityGraphicsLayers()
           .flattenGraphicsLayers()
       }
@@ -194,6 +200,7 @@ object LauncherCardDesigns {
     val adapted = runCatching {
       tapped
         .hardcodeDensity(display.density, display.fontScale)
+        .let { if (fillsCell) it.withConstantsWrittenIn(display.density) else it }
         .dpSizesAsPixels(display.density)
         .withoutIdentityDrawContent()
         .centredVertically(
@@ -228,6 +235,10 @@ object LauncherCardDesigns {
     }
     return Outcome.Baked(bytes, actions, scale)
   }
+
+  /** A cell-filling design's layers ([withLayersDrawnInCanvas]), from the numbers written in. */
+  private fun RcDocument.withSceneLayersDrawn(widthPx: Float, heightPx: Float): RcDocument =
+    withConstantsWrittenIn().withLayersDrawnInCanvas(widthPx, heightPx)
 
   /**
    * The scale that fits a design laid out [layoutWidthDp] wide (and [naturalHeightDp] tall, when

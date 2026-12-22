@@ -66,6 +66,15 @@ data class DesignKey(
       (shape == card.shape ||
         DesignProperties.parse(shape).accepts(DesignProperties.parse(card.shape)))
 
+  /**
+   * [accepts], whatever glyph the entity's state gives the card ([DesignProperties.STATE_ICON]): a
+   * design published while a garage door was closed (`garage`) draws the same door `opening`
+   * (`arrow-up-box`) or open (`garage-open`).
+   */
+  fun acceptsInAnyState(card: DesignKey): Boolean =
+    copy(shape = DesignProperties.parse(shape).anyOf(DesignProperties.STATE_ICON).shape)
+      .accepts(card)
+
   /** This design's Wear widget design for [container]: the same card, variant and theme. */
   fun forWearWidget(container: String): DesignKey =
     copy(surface = DesignSurface.WearWidget, container = container)

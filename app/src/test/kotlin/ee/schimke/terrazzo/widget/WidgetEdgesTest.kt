@@ -4,6 +4,8 @@ import ee.schimke.ha.model.EntityState
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** What redraws a widget at once, matching the integration's `state_wakes.py`. */
 class WidgetEdgesTest {
@@ -18,6 +20,23 @@ class WidgetEdgesTest {
     assertTrue(WidgetEdges.isVisible("cover.garage", opening, open))
     assertTrue(WidgetEdges.isMoving(opening))
     assertFalse(WidgetEdges.isMoving(open))
+  }
+
+  @Test
+  fun aMovingCoversPositionIsVisibleAndAStillOnesIsNot() {
+    fun at(state: String, position: Int, extra: Int = 0) =
+      EntityState(
+        entityId = "cover.garage",
+        state = state,
+        attributes =
+          buildJsonObject {
+            put("current_position", position)
+            put("signal", extra)
+          },
+      )
+    assertTrue(WidgetEdges.isVisible("cover.garage", at("opening", 10), at("opening", 20)))
+    assertFalse(WidgetEdges.isVisible("cover.garage", at("opening", 10), at("opening", 10, 1)))
+    assertFalse(WidgetEdges.isVisible("cover.garage", at("open", 40), at("open", 41)))
   }
 
   @Test

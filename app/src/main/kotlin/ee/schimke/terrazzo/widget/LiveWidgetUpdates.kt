@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonElement
 
 /**
  * Keeps the launcher and Wear widgets showing Home Assistant's current states
@@ -318,7 +319,8 @@ object LiveWidgetUpdates {
 /**
  * What a person would notice on a widget, as the Terrazzo integration's `state_wakes.py` judges it:
  * the state flipping, not an attribute or a number ticking; and a movement (a garage door
- * `opening`) worth staying connected for.
+ * `opening`) worth staying connected for. While connected for one, the position it reports counts
+ * too, which `state_wakes.py` never wakes the app for.
  */
 object WidgetEdges {
   private val MOVING =
@@ -340,9 +342,13 @@ object WidgetEdges {
   fun isVisible(entityId: String, before: EntityState?, after: EntityState?): Boolean {
     val from = before?.state
     val to = after?.state
-    if (from == to) return false
+    // A garage door on its way: where it is now is what its card draws.
+    if (from == to) return isMoving(after) && before?.position() != after?.position()
     if (isMoving(before) || isMoving(after)) return true
     // A number ticking (a power sensor) only redraws on the quiet cadence.
     return from?.toDoubleOrNull() == null || to?.toDoubleOrNull() == null
   }
+
+  /** How far open a cover or valve reports it is. */
+  private fun EntityState.position(): JsonElement? = attributes["current_position"]
 }
