@@ -114,6 +114,7 @@ internal fun rememberCardCapture(
     if (size == IntSize.Zero) null
     else
       { bytes ->
+        val held = designs()
         recorder.card(
           slot = slot,
           surface = CaptureSurfaces.DASHBOARD,
@@ -134,7 +135,8 @@ internal fun rememberCardCapture(
             ),
           bindings = bindings,
           designId = designId,
-          designs = designs(),
+          designs = held,
+          shared = SessionCaptures.sharedEntities(held.map { it.bytes } + bytes),
           fallback = fallback,
         )
       }

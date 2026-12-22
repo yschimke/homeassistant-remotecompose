@@ -307,4 +307,45 @@ class SessionRecorderTest {
     )
     assertEquals(expected, events.filterIsInstance<CaptureEvent.Call>().map { value(it.data) })
   }
+
+  @Test
+  fun theSunADesignReadsIsRecordedTooRoughlyToPlaceTheHome() {
+    fun sun(elevation: Double) =
+      EntityState(
+        "sun.sun",
+        "above_horizon",
+        JsonObject(
+          mapOf(
+            "elevation" to JsonPrimitive(elevation),
+            "rising" to JsonPrimitive(true),
+            "next_rising" to JsonPrimitive("2026-12-23T08:03:41.123456+00:00"),
+            "friendly_name" to JsonPrimitive("Sun"),
+          ),
+        ),
+      )
+    val recorder = recorder()
+    for (elevation in listOf(-3.47, -3.21, 6.8)) {
+      recorder.card(
+        "dashboard-tile-1",
+        CaptureSurfaces.DASHBOARD,
+        CARD,
+        listOf(DOOR),
+        home(door("closed", 0), sun(elevation)),
+        byteArrayOf(1),
+        CaptureSources.DESIGN,
+        CardLook(),
+        shared = listOf("sun.sun"),
+      )
+    }
+    val events = recorder.read().events
+    val recorded = events.filterIsInstance<CaptureEvent.State>().filter { it.entity == "sun.sun" }
+    assertEquals(listOf("-3", "7"), recorded.map { "${it.attributes["elevation"]}" })
+    assertEquals(JsonPrimitive("2026-12-23T08:00:00Z"), recorded.first().attributes["next_rising"])
+    assertEquals(setOf("elevation", "rising", "next_rising"), recorded.first().attributes.keys)
+    // Not one of the card's own.
+    assertEquals(
+      setOf(DOOR),
+      events.filterIsInstance<CaptureEvent.Shown>().flatMap { it.states.keys }.toSet(),
+    )
+  }
 }

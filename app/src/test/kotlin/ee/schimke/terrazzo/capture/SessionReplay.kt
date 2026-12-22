@@ -178,6 +178,14 @@ internal class SessionReplay(
   /** What happens to [slot], in order; a card's entities are those its config names. */
   private fun timeline(slot: String, cards: List<CaptureEvent.Card>): List<CaptureEvent> {
     val entities = cards.flatMapTo(HashSet()) { cardEntityIds(it.card) }
+    // The sun, for a design shaded by it.
+    entities +=
+      SessionCaptures.sharedEntities(
+        cards
+          .flatMap { card -> card.designs.map { it.file } + card.document }
+          .distinct()
+          .map(capture::file),
+      )
     return capture.events.filter { event ->
       when (event) {
         is CaptureEvent.Card -> event.slot == slot

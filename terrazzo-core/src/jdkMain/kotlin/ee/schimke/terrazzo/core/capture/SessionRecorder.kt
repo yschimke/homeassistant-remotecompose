@@ -2,6 +2,7 @@ package ee.schimke.terrazzo.core.capture
 
 import ee.schimke.ha.design.DesignKey
 import ee.schimke.ha.design.DeviceMatch
+import ee.schimke.ha.design.HaSharedValues
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.Dashboard
 import ee.schimke.ha.model.EntityState
@@ -10,9 +11,14 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
+import kotlin.time.Instant
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
 
 /**
  * Records one session capture into [dir]: every event as it is reported, stamped with the time it
@@ -105,8 +111,36 @@ class SessionRecorder(
     }
   }
 
+  /**
+   * The sun as a design shades by it, and no finer: where it stands at a known time, or when it
+   * rises, says where the home is. To a whole degree and a quarter of an hour that is a region.
+   */
+  private fun coarse(sun: EntityState): EntityState =
+    EntityState(
+      sun.entityId,
+      sun.state,
+      JsonObject(
+        buildMap {
+          for (key in HaSharedValues.values.mapNotNull { it.attribute }) {
+            val value = sun.attributes[key] as? JsonPrimitive ?: continue
+            val number = if (value.isString) null else value.doubleOrNull
+            val time =
+              if (value.isString) runCatching { Instant.parse(value.content) }.getOrNull() else null
+            when {
+              number != null -> put(key, JsonPrimitive(number.roundToInt()))
+              time != null -> {
+                val quarter = (time.epochSeconds / QUARTER_S.toDouble()).roundToLong() * QUARTER_S
+                put(key, JsonPrimitive(Instant.fromEpochSeconds(quarter).toString()))
+              }
+              value.booleanOrNull != null -> put(key, value)
+            }
+          }
+        },
+      ),
+    )
+
   private fun state(id: String, snapshot: HaSnapshot, via: String) {
-    val now = snapshot.states[id]
+    val now = snapshot.states[id]?.let { if (id == HaSharedValues.SUN) coarse(it) else it }
     val before = latest[id]
     if (now == before || (now == null && before == null)) return
     if (now == null) latest.remove(id) else latest[id] = now
@@ -156,10 +190,12 @@ class SessionRecorder(
     designs: List<Design> = emptyList(),
     fallback: String? = null,
     actions: Map<Int, JsonElement> = emptyMap(),
+    /** Entities its design reads besides the card's own, such as the sun. */
+    shared: Collection<String> = emptyList(),
   ) =
     synchronized(lock) {
-      watch(entities)
-      onScreen(entities, snapshot)
+      watch(entities + shared)
+      onScreen(entities + shared, snapshot)
       data(slot, entities, snapshot)
       val event =
         CaptureEvent.Card(
@@ -376,6 +412,7 @@ class SessionRecorder(
 
   private companion object {
     const val WRITE_TIMEOUT_S = 20L
+    const val QUARTER_S = 15 * 60L
     val TEXT_DOMAINS = setOf("input_text", "text")
   }
 }

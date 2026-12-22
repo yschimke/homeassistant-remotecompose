@@ -32,6 +32,7 @@ internal class WidgetCapture(
         is WidgetNamedDesigns.Result.Fallback -> named.designId
         WidgetNamedDesigns.Result.NotNamed -> null
       }
+    val designs = SessionCaptures.designs(designId, installed)
     recorder.card(
       slot = SessionCaptures.slot(CaptureSurfaces.WIDGET, card, widgetId),
       surface = CaptureSurfaces.WIDGET,
@@ -44,7 +45,8 @@ internal class WidgetCapture(
       // A launcher document has its values baked in: a new state is a new document.
       bindings = false,
       designId = designId,
-      designs = SessionCaptures.designs(designId, installed),
+      designs = designs,
+      shared = SessionCaptures.sharedEntities(designs.map { it.bytes }),
       fallback = (named as? WidgetNamedDesigns.Result.Fallback)?.reason,
       actions = actions.mapValues { Json.parseToJsonElement(encodeHaAction(it.value)) },
     )

@@ -51,7 +51,8 @@ name under `files/`. `t` is milliseconds from the start. `CaptureFormat.kt` desc
 Launchers don't tell a widget's app where it was touched, so a widget has actions but no touches.
 
 **Private things.** Access tokens, signed picture addresses, codes, passwords, the home's address and
-locations are left out. Touches on a card with a lock or an alarm panel aren't recorded. What
+locations are left out. The sun, which a design may shade by, is kept to a whole degree and a quarter
+of an hour: enough to tell the region the home is in, not the place. Touches on a card with a lock or an alarm panel aren't recorded. What
 remains is still someone's home: names, states, and camera pictures unless started with
 `--no-images`, which also blanks every picture inside a document, artwork and all. Captures stay out of backups and leave the phone only when shared or pulled. Don't
 commit one, or attach it to a public issue.

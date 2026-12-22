@@ -9,6 +9,7 @@ import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.cardEntityIds
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.encodeHaAction
+import ee.schimke.ha.rc.sharedDesignDependencies
 import ee.schimke.terrazzo.BuildConfig
 import ee.schimke.terrazzo.core.capture.CaptureManifest
 import ee.schimke.terrazzo.core.capture.CaptureRedactor
@@ -23,6 +24,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.WeakHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -186,6 +188,16 @@ object SessionCaptures {
       ?.let { designs?.byDesign?.entries?.get(it) }
       .orEmpty()
       .map { SessionRecorder.Design(it.key, it.device, it.bytes) }
+
+  /** The home's shared entities (the sun) [documents] read besides their card's own. */
+  fun sharedEntities(documents: Collection<ByteArray>): Set<String> =
+    synchronized(sharedBy) {
+      documents.flatMapTo(LinkedHashSet()) { bytes ->
+        sharedBy.getOrPut(bytes) { sharedDesignDependencies(listOf(bytes)).keys }
+      }
+    }
+
+  private val sharedBy = WeakHashMap<ByteArray, Set<String>>()
 
   fun action(surface: String, action: HaAction, outcome: String, slot: String? = null) {
     val recorder = _active.value ?: return
