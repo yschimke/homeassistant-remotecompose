@@ -110,6 +110,17 @@ class DashboardPreviewTest {
   }
 
   @Test
+  fun `a wide screen keeps loose cards to a readable width`() {
+    val card = """{"type": "markdown", "content": "Hello"}"""
+    val options =
+      PreviewOptions(dashboard = file("wide.json", """{"cards": [$card]}"""), width = 1280)
+    val drawn = runBlocking { drawPreview(options, folder.resolve("wide")) }
+    val placed = drawn.views.single().cards.single()
+    assertEquals(840, placed.width)
+    assertEquals((1280 - 840) / 2, placed.x)
+  }
+
+  @Test
   fun `draws a design given as a file`() {
     val tile = """{"type": "tile", "entity": "light.hall"}"""
     // Any document will do as a design: here, the one the app captures for another card.

@@ -142,7 +142,7 @@ internal fun PreviewDashboardView(
           }
           .forEach { row ->
             Row(
-              Modifier.padding(top = ItemGap).fillMaxWidth(),
+              Modifier.padding(top = ItemGap).widthIn(max = config.maxContentWidth).fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
               row.cards.forEach { Card(it, scene, Modifier.weight(1f)) }
