@@ -56,7 +56,7 @@ jobs:
 
       - name: Verify real app screenshots (never regenerate previews)
         run: |
-          python3 -m pip install Pillow==11.3.0
+          python3 -m pip install Pillow==13.0.0
           python3 scripts/play-captures.py check
       - name: Render icon and feature graphic
         run: scripts/render-play-assets.sh

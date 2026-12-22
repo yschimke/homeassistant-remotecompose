@@ -1,6 +1,6 @@
 name: Play promote (scheduled)
 
-# Promotes each release from internal testing to closed testing (`alpha` / `wear:alpha`) once it has
+# Promotes each release from internal testing to closed testing (`alpha` / `wear:Alpha`) once it has
 # been on internal for a day, by dispatching play-promote.yml; with PLAY_AUTO_PRODUCTION=true that
 # run goes on to production. A job can't wait a day, so this checks hourly instead.
 #

@@ -7,7 +7,14 @@ name: Play promote
 #
 # Phone and Wear have separate tracks: Wear's are prefixed `wear:` (the
 # release job publishes Wear to `wear:internal`), so the same input names
-# both, e.g. `alpha` promotes phone to `alpha` and Wear to `wear:alpha`.
+# both, e.g. `beta` promotes phone to `beta` and Wear to `wear:beta`.
+# Closed testing is the exception: Wear has no built-in `alpha`, only the
+# closed track made by hand in the Console, whose API name is `wear:` plus
+# its Console name, capitals included. That is `wear:Alpha` here; if the
+# track is renamed, set the repository variable PLAY_WEAR_CLOSED_TRACK.
+#
+# Phone and Wear are promoted independently: one failing doesn't stop the
+# other, but the run still ends red.
 #
 # Closed testing and production releases go through Play review before
 # testers see them; a `draft` status stops short of sending for review.
@@ -83,6 +90,8 @@ jobs:
       RELEASE_STATUS: ${{ inputs.release_status }}
       USER_FRACTION: ${{ inputs.user_fraction }}
       PRODUCTION_FRACTION: ${{ vars.PLAY_PRODUCTION_USER_FRACTION }}
+      WEAR_FROM_TRACK: wear:${{ inputs.from_track == 'alpha' && (vars.PLAY_WEAR_CLOSED_TRACK || 'Alpha') || inputs.from_track }}
+      WEAR_TO_TRACK: wear:${{ inputs.to_track == 'alpha' && (vars.PLAY_WEAR_CLOSED_TRACK || 'Alpha') || inputs.to_track }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup
@@ -93,6 +102,7 @@ jobs:
           coo-maven-token: ${{ secrets.COO_MAVEN_TOKEN }}
 
       - name: Check credentials
+        id: check
         run: |
           [ -n "$ANDROID_PUBLISHER_CREDENTIALS" ] || { echo '::error::PLAY_SERVICE_ACCOUNT_JSON is required'; exit 1; }
           if [ "$RELEASE_STATUS" = inProgress ] && [ -z "$USER_FRACTION" ]; then
@@ -102,6 +112,7 @@ jobs:
       # Promote tasks name the `release` variant; the umbrella `promoteArtifact`
       # would also walk the baseline-profile and experimental variants.
       - name: Promote phone
+        id: phone
         if: inputs.promote_app
         run: |
           set -euo pipefail
@@ -110,17 +121,18 @@ jobs:
           ./gradlew :app:promoteReleaseArtifact "${args[@]}" --stacktrace
 
       - name: Promote Wear
-        if: inputs.promote_wear
+        id: wear
+        if: ${{ !cancelled() && steps.check.outcome == 'success' && inputs.promote_wear }}
         run: |
           set -euo pipefail
-          args=(--from-track "wear:$FROM_TRACK" --promote-track "wear:$TO_TRACK" --release-status "$RELEASE_STATUS")
+          args=(--from-track "$WEAR_FROM_TRACK" --promote-track "$WEAR_TO_TRACK" --release-status "$RELEASE_STATUS")
           [ "$RELEASE_STATUS" = inProgress ] && args+=(--user-fraction "$USER_FRACTION")
           ./gradlew :wear:promoteReleaseArtifact "${args[@]}" --stacktrace
 
       # Production right after: Play reviews it, then it goes live (or waits for Publish
       # with managed publishing on). PLAY_PRODUCTION_USER_FRACTION makes it a staged rollout.
       - name: Promote phone to production
-        if: inputs.then_production && inputs.promote_app
+        if: ${{ !cancelled() && inputs.then_production && steps.phone.outcome == 'success' }}
         run: |
           set -euo pipefail
           args=(--from-track "$TO_TRACK" --promote-track production)
@@ -132,10 +144,10 @@ jobs:
           ./gradlew :app:promoteReleaseArtifact "${args[@]}" --stacktrace
 
       - name: Promote Wear to production
-        if: inputs.then_production && inputs.promote_wear
+        if: ${{ !cancelled() && inputs.then_production && steps.wear.outcome == 'success' }}
         run: |
           set -euo pipefail
-          args=(--from-track "wear:$TO_TRACK" --promote-track wear:production)
+          args=(--from-track "$WEAR_TO_TRACK" --promote-track wear:production)
           if [ -n "$PRODUCTION_FRACTION" ]; then
             args+=(--release-status inProgress --user-fraction "$PRODUCTION_FRACTION")
           else
