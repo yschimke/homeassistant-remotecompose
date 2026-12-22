@@ -210,11 +210,13 @@ class ConversationTest(unittest.TestCase):
         with_apply = offered | {'apply_draft'}
         draft_id = sessions.get(sid, 2)['drafts'][-1]['id']
         unseen = es.next_step(sessions.get(sid, 2), with_apply, 'person')
-        self.assertIn('apply_draft only once they have seen it', unseen)
+        self.assertIn('apply_draft only if they ask you to in their own words', unseen)
+        self.assertIn('person_request', unseen)
         sessions.shown(sid, draft_id, 'person', 3)
         seen = es.next_step(sessions.get(sid, 3), with_apply, 'person')
         self.assertIn(f'The person has seen draft {draft_id}', seen)
         self.assertIn('in their own words', seen)
+        self.assertNotIn('person_request', seen)
         self.assertIn('apply_draft', es.draft_submitted_next(with_apply))
         self.assertIn('apply_draft', es.draft_submitted_next())
 

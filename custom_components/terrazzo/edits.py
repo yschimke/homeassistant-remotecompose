@@ -5,7 +5,8 @@ Every command runs as the signed-in user of the connection it arrives on: anyone
 dashboard can start a session on it, read it and leave notes; only an administrator can apply or
 undo a draft, which is Home Assistant's own rule for saving a dashboard. The MCP server reaches
 the same sessions as its pinned user (`mcp_view.py`); its agent applies a draft only for an
-administrator the app or panel has shown that draft to (`terrazzo/edit/seen`, `async_agent_apply`).
+administrator the app or panel has shown that draft to (`terrazzo/edit/seen`) or who told it to
+(`async_agent_apply`).
 """
 import asyncio
 import base64
@@ -566,25 +567,27 @@ async def async_notice_draft(hass, session_id, draft):
             await hass.services.async_call("notify", service, notice, blocking=False)
 
 
-async def async_apply(hass, user, session_id, draft_id):
+async def async_apply(hass, user, session_id, draft_id, person_request=None):
     """Save [draft_id] as the dashboard, only if it still holds the session's starting config.
 
     The check and the save have no await between them once the dashboard is loaded (Lovelace's
     storage writes its in-memory config before it awaits the file), so no other save can land in
     between: unlike a client, which can only read and then write.
+
+    [person_request] is what the person said, when their agent applies it for them.
     """
     if not user.is_admin:
         raise SessionError("Only an administrator can apply a dashboard draft")
     edits, session = _visible_session(hass, user, session_id)
     if edit_sessions.is_new_dashboard(session):
-        return await _async_apply_new(hass, user, edits, session, draft_id)
+        return await _async_apply_new(hass, user, edits, session, draft_id, person_request)
     dashboard = dashboard_for(hass, user, session["url_path"])
     if getattr(dashboard, "mode", None) != "storage":
         raise SessionError("This dashboard is a YAML file; copy the draft into the file instead")
     current = await current_config(dashboard, session["url_path"])
     config = edits.sessions.check_apply(session_id, draft_id, current, _now())
     await dashboard.async_save(copy.deepcopy(config))
-    edits.changed(edits.sessions.applied(session_id, draft_id, user.id, _now()))
+    edits.changed(edits.sessions.applied(session_id, draft_id, user.id, _now(), person_request))
     return edits.sessions.get(session_id, _now())
 
 
@@ -596,17 +599,18 @@ def mark_seen(hass, user, session_id, draft_id):
     edits.save()
 
 
-async def async_agent_apply(hass, user, session_id, draft_id):
+async def async_agent_apply(hass, user, session_id, draft_id, person_request=None):
     """[async_apply] for an agent acting for [user] (apply_draft): the same administrator and
-    conflict checks, and only a draft [user] has been shown in the app or panel."""
+    conflict checks, and only a draft [user] has been shown in the app or panel, or that they told
+    the agent to apply ([person_request], their words)."""
     if not user.is_admin:
         raise SessionError(
             "Only an administrator can apply a dashboard draft: the person applies it in the "
             "Terrazzo app or panel with an administrator account"
         )
     edits, _ = _visible_session(hass, user, session_id)
-    edits.sessions.check_seen(session_id, draft_id, user.id, _now())
-    return await async_apply(hass, user, session_id, draft_id)
+    edits.sessions.check_seen(session_id, draft_id, user.id, _now(), person_request)
+    return await async_apply(hass, user, session_id, draft_id, person_request)
 
 
 async def async_undo(hass, user, session_id):
@@ -682,7 +686,7 @@ async def _async_ha_command(hass, user, command):
     return await asyncio.wait_for(reply.result, 30)
 
 
-async def _async_apply_new(hass, user, edits, session, draft_id):
+async def _async_apply_new(hass, user, edits, session, draft_id, person_request=None):
     """Create the dashboard a new-dashboard session built, with [draft_id] as its config. It is
     created by Lovelace's own `lovelace/dashboards/create`, as the administrator applying it."""
     path = session["url_path"]
@@ -706,7 +710,7 @@ async def _async_apply_new(hass, user, edits, session, draft_id):
     await _async_ha_command(hass, user, command)
     dashboard = dashboard_for(hass, user, path)
     await dashboard.async_save(copy.deepcopy(config))
-    edits.changed(edits.sessions.applied(session_id, draft_id, user.id, _now()))
+    edits.changed(edits.sessions.applied(session_id, draft_id, user.id, _now(), person_request))
     return edits.sessions.get(session_id, _now())
 
 
