@@ -35,6 +35,8 @@ class HaClientStatisticsTest {
   private fun fetch(
     vararg requests: StatisticsRequest,
     refused: Set<String> = emptySet(),
+    at: Instant = now,
+    zone: TimeZone? = TimeZone.UTC,
     check: (Map<String, CardStatistics>) -> Unit,
   ) = testApplication {
     install(WebSockets)
@@ -72,8 +74,8 @@ class HaClientStatisticsTest {
                 buildJsonObject { put("unit_of_measurement", "kWh") },
               ),
           ),
-          now,
-          TimeZone.UTC,
+          at,
+          zone,
         ),
       )
     } finally {
@@ -83,6 +85,7 @@ class HaClientStatisticsTest {
 
   private fun answer(type: String): String =
     when (type) {
+      "get_config" -> """{"time_zone":"America/Los_Angeles"}"""
       "recorder/get_statistics_metadata" ->
         """[{"statistic_id":"sensor.solar","name":null,"has_sum":true,"unit_class":"energy",
              "statistics_unit_of_measurement":"Wh"},
@@ -130,6 +133,22 @@ class HaClientStatisticsTest {
     fetch(request) { assertEquals(4.25, it.getValue(request.key).total?.change) }
     val calendar = asked("recorder/statistic_during_period").getValue("calendar").jsonObject
     assertEquals(JsonPrimitive("month"), calendar["period"])
+  }
+
+  @Test
+  fun todayIsTheHomesWhereverTheDeviceIs() {
+    val request =
+      StatisticsRequest(listOf("sensor.solar"), StatisticsSpan.Calendar("day"), total = true)
+    // Already the 17th in UTC, still the 16th at home.
+    fetch(request, at = Instant.parse("2026-06-17T02:00:00Z"), zone = null) {
+      val answer = it.getValue(request.key)
+      assertEquals("America/Los_Angeles", answer.timeZone)
+      assertEquals(Instant.parse("2026-06-16T07:00:00Z"), answer.starts.first())
+    }
+    assertEquals(
+      JsonPrimitive("2026-06-16T07:00:00Z"),
+      asked("recorder/statistics_during_period")["start_time"],
+    )
   }
 
   @Test

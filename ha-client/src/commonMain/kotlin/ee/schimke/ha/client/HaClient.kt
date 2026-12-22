@@ -1044,15 +1044,20 @@ class HaClient(
    * The recorder's answer to each of [requests] at [now], by [StatisticsRequest.key]: what a
    * dashboard's `statistic` and `statistics-graph` cards draw ([statisticsRequests]). A request
    * that fails is left out and never holds back the others. [states] name the unit each entity is
-   * shown in, which a graph's statistics are converted to where Home Assistant can.
+   * shown in, which a graph's statistics are converted to where Home Assistant can. Days and months
+   * are those of [zone]: by default the home's own, as the recorder's are, wherever this device is.
    */
   suspend fun fetchCardStatistics(
     requests: Collection<StatisticsRequest>,
     states: Map<String, EntityState> = emptyMap(),
     now: Instant = Clock.System.now(),
-    zone: TimeZone = TimeZone.currentSystemDefault(),
+    zone: TimeZone? = null,
   ): Map<String, CardStatistics> {
     if (requests.isEmpty()) return emptyMap()
+    val home =
+      zone
+        ?: attempt { fetchConfig().timeZone?.let { TimeZone.of(it) } }
+        ?: TimeZone.currentSystemDefault()
     val metadata = attempt {
       runCommandArray("recorder/get_statistics_metadata") {
         put(
@@ -1066,7 +1071,7 @@ class HaClient(
       .associateBy { it["statistic_id"]?.nullableString().orEmpty() }
     return buildMap {
       for (request in requests) {
-        attempt { fetchStatistics(request, metadata, states, now, zone) }
+        attempt { fetchStatistics(request, metadata, states, now, home) }
           ?.let { put(request.key, it) }
       }
     }
@@ -1526,6 +1531,8 @@ data class HaInstanceConfig(
   val externalUrl: String? = null,
   /** `unit_system.temperature`: `°C` or `°F`, the unit climate temperatures are reported in. */
   val temperatureUnit: String? = null,
+  /** The home's time zone, as an IANA name. */
+  val timeZone: String? = null,
   /**
    * `components`: the integrations Home Assistant has loaded, such as `terrazzo` once the Terrazzo
    * integration is set up.
@@ -1540,6 +1547,7 @@ internal fun instanceConfigOf(result: JsonObject): HaInstanceConfig =
     locationName = result["location_name"]?.jsonPrimitive?.content,
     internalUrl = result["internal_url"]?.nullableString(),
     externalUrl = result["external_url"]?.nullableString(),
+    timeZone = result["time_zone"]?.nullableString(),
     temperatureUnit =
       ((result["unit_system"] as? JsonObject)?.get("temperature"))?.nullableString()?.takeIf {
         it.isNotBlank()
