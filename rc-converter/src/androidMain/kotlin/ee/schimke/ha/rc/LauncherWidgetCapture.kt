@@ -48,6 +48,10 @@ fun captureLauncherWidgetDocument(
   fontFilter: LauncherFontFilter? = null,
   fetchImage: (String) -> ByteArray?,
 ): LauncherDirectCapture {
+  val fontScale = context.resources.configuration.fontScale
+  val target = LauncherCardDesigns.targetFor(captureProfile === systemThemedWidgetsProfile)
+  fun playable(bytes: ByteArray) =
+    LauncherCardDesigns.playableBy(target, bytes, densityDpi, fontScale)
   // The card's own contents: only a filter that keeps them on the device may see them.
   if (fontFilter != null && fontFilter.readsContents) {
     val withFonts =
@@ -66,23 +70,25 @@ fun captureLauncherWidgetDocument(
         fetchImage,
       )
     fontFilter.filter(withFonts.bytes, densityDpi)?.let {
-      return LauncherDirectCapture(it, withFonts.actions, withFonts.lockedActions)
+      return LauncherDirectCapture(playable(it), withFonts.actions, withFonts.lockedActions)
     }
   }
-  return captureDirect(
-    context,
-    card,
-    snapshot,
-    registry,
-    widthPx,
-    heightPx,
-    densityDpi,
-    captureProfile,
-    dark,
-    look,
-    cardFonts = false,
-    fetchImage,
-  )
+  val plain =
+    captureDirect(
+      context,
+      card,
+      snapshot,
+      registry,
+      widthPx,
+      heightPx,
+      densityDpi,
+      captureProfile,
+      dark,
+      look,
+      cardFonts = false,
+      fetchImage,
+    )
+  return LauncherDirectCapture(playable(plain.bytes), plain.actions, plain.lockedActions)
 }
 
 private fun captureDirect(

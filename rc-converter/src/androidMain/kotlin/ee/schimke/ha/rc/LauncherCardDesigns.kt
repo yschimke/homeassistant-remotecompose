@@ -95,6 +95,28 @@ object LauncherCardDesigns {
     if (systemTheme) RcTargetProfiles.WIDGETS_V7 else RcTargetProfiles.WIDGETS_V6
 
   /**
+   * [bytes], a widget the app captured itself, as [target] can play it: the same generic step a
+   * person's design goes through ([adaptTo]). Android 16's player has no size in dp, for one, and
+   * shows a warning sign for a card with an icon in it.
+   */
+  internal fun playableBy(
+    target: RcTargetProfile,
+    bytes: ByteArray,
+    densityDpi: Int,
+    fontScale: Float,
+  ): ByteArray = runCatching {
+    val document = RcDocumentCodec.decode(bytes, RcWireLimits())
+    val adapted =
+      document.adaptTo(
+        target,
+        setOf(RcApproximation.TEXT, RcApproximation.THEME_COLORS),
+        RcDisplay(densityDpi / 160f, fontScale),
+      )
+    RcDocumentCodec.encode(adapted.document.copy(header = document.header))
+  }
+    .getOrDefault(bytes)
+
+  /**
    * [template] (a host-density dashboard design) as a launcher widget [widthDp] × [heightDp] on
    * this display ([densityDpi], [fontScale]). [playback] binds it for the card
    * ([CardDesignTemplates. playback] over [template]); [measureHeightPx] measures a folded
