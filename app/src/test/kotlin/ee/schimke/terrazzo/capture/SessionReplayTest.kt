@@ -224,6 +224,54 @@ class SessionReplayTest {
   }
 
   @Test
+  fun aStateThatNeedsAnotherDesignLooksItUpAgain() {
+    val alarm = "alarm_control_panel.home"
+    val card =
+      CardConfig(
+        "alarm-panel",
+        Json.parseToJsonElement("""{"type":"alarm-panel","entity":"$alarm"}""").jsonObject,
+      )
+    fun home(state: String) = HaSnapshot(states = mapOf(alarm to EntityState(alarm, state)))
+    fun key(state: String) =
+      CardDesignTemplates.selectedDesignKeyFor(card, home(state), ThemeStyle.entries.first(), false)
+    val disarmed = assertNotNull(key("disarmed"))
+    assertTrue(disarmed != key("armed_away"))
+    val design = javaClass.getResource("/designs/garage-photo-controls.rc")!!.readBytes()
+    val dir = createTempDirectory("shape").toFile()
+    var now = 0L
+    val recorder = SessionRecorder(dir.resolve("work"), CaptureManifest(), nowMs = { now })
+    recorder.states(home("disarmed"))
+    recorder.card(
+      slot = "alarm",
+      surface = CaptureSurfaces.DASHBOARD,
+      card = card,
+      entities = listOf(alarm),
+      snapshot = home("disarmed"),
+      document = design,
+      source = CaptureSources.DESIGN,
+      look =
+        CardLook(
+          widthDp = DASHBOARD_W,
+          densityDpi = context.resources.displayMetrics.densityDpi,
+          style = ThemeStyle.entries.first().name,
+          cardStyle = "classic",
+        ),
+      designId = DESIGN,
+      designs = listOf(SessionRecorder.Design(disarmed, null, design)),
+    )
+    now = 2_000
+    // Only the state: there is no design for it, so the card draws itself.
+    recorder.states(home("armed_away"))
+    val session = CaptureArchive.read(recorder.finish(dir.resolve("shape.hacapture.zip")))
+    val (before, after) =
+      SessionReplay(context, compose, session).run(listOf(ReplayRow.Rebuilt)).single().frames.map {
+        assertNotNull(it.image, it.problem)
+      }
+    assertTrue(before.height != after.height || ReplayReport.changed(before, after) > 0.05)
+    dir.deleteRecursively()
+  }
+
+  @Test
   fun aCardsEntitiesAreAllItsConfigNames() {
     val card =
       CardConfig(

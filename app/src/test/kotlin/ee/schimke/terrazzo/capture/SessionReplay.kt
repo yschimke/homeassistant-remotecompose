@@ -48,6 +48,8 @@ import ee.schimke.ha.client.design.DesignsById
 import ee.schimke.ha.design.CardDesignOverride
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.JinjaTemplate
+import ee.schimke.ha.model.TemplateBindings
 import ee.schimke.ha.rc.CachedCardPreview
 import ee.schimke.ha.rc.CardDesignTemplates
 import ee.schimke.ha.rc.CardSnapshotBindings
@@ -75,7 +77,9 @@ import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.ProvideCardStyle
 import ee.schimke.ha.rc.components.ThemeStyle
 import ee.schimke.ha.rc.components.cardPalette
+import ee.schimke.ha.rc.converterFor
 import ee.schimke.ha.rc.decodeHaAction
+import ee.schimke.ha.rc.framedDesignProperties
 import ee.schimke.ha.rc.platformWidgetDocument
 import ee.schimke.ha.rc.systemThemedWidgetsProfile
 import ee.schimke.ha.rc.widgetsProfile
@@ -426,8 +430,15 @@ internal class SessionReplay(
       LocalHaActionDispatcher provides HaActionDispatcher { dispatched += it },
     ) {
       val designCard = CardDesignTemplates.designCard(card, play.snapshot, registry)
+      // The keys here and below are those of the app's own card slot.
+      val designShape =
+        registry.converterFor(designCard.type)?.framedDesignProperties(designCard, play.snapshot)
+      val templateValues =
+        TemplateBindings.cardTemplates(card).associate {
+          it.key to JinjaTemplate.render(it.template, play.snapshot)
+        }
       val template =
-        remember(play.document, play.row, event, designCard) {
+        remember(play.document, play.row, event, designCard, designShape) {
           when {
             play.row == ReplayRow.Rebuilt && event.designId != null ->
               cardTemplateFor(
@@ -459,8 +470,9 @@ internal class SessionReplay(
           cacheKey =
             listOf(
               play.key,
-              // As the app's own key: what a converter's document is drawn in.
+              card,
               look,
+              templateValues,
               signature,
               cardIconSignature(card, play.snapshot),
               cardVisibilitySignature(card, play.snapshot),
