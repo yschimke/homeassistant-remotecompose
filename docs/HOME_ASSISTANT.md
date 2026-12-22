@@ -577,7 +577,9 @@ the session started. Once the app or panel has shown you a draft, you can also t
 apply it (`apply_draft`): it is refused for a draft your account wasn't shown, and Undo works as
 usual ([agent applies on request](architecture/dashboard-editing.md#agent-applies-on-request)).
 Home Assistant lets only administrators save dashboards anyway, so an MCP server user who isn't
-one can draft but not apply. Sessions are kept for a day after their last change. See [dashboard editing setup](#dashboard-editing-setup) to open a session and hand it to a connected client.
+one can draft but not apply. Sessions are kept for a day after their last change.
+Every waiting draft is in the inbox in the app's top bar, and the assistant can give you a link that
+opens one full screen ([details](architecture/dashboard-editing.md#reviewing-a-draft)). See [dashboard editing setup](#dashboard-editing-setup) to open a session and hand it to a connected client.
 
 **Showing the agent your screen.** While an outside agent works on an edit session, the session
 screen in the app has **Show the agent**: one tap sends the app's screen to it. The agent can also
@@ -620,7 +622,7 @@ dashboard** at the bottom of the dashboard switcher asks it to build one from yo
 - **Chat from the dashboard.** With an agent chosen, every dashboard has **Ask {agent}** in its
   corner. Its chat knows which dashboard and view you are looking at and what their cards show.
   With **Assist** also on for the agent, "turn these off" switches the lights you can see. Asking
-  for a change to the dashboard draws a draft in place, which you apply with **Use it**. See
+  for a change to the dashboard draws a draft in place, which you apply with **Apply**. See
   [dashboard-chat.md](architecture/dashboard-chat.md).
 - **Turn it on.** In the AI integration, open its conversation agent's options and turn on
   **Terrazzo dashboards** among the APIs it may control. Turn on **Assist** too if the chat should
@@ -646,7 +648,7 @@ dashboard** at the bottom of the dashboard switcher asks it to build one from yo
 - **As the person chatting.** Each turn runs as the person who started the session, with their
   Home Assistant permissions only: the dashboard tools read the entities and dashboards they can
   see, and like any agent it only drafts. The person sees each draft drawn with their own cards
-  and live states and chooses **Use it** (or **Create it** for a new dashboard, which then appears
+  and live states and chooses **Apply** (or **Create it** for a new dashboard, which then appears
   in Home Assistant's dashboards and sidebar). Only an administrator can apply; **Undo** puts a
   dashboard back, or deletes a dashboard it created.
 - **What it's sent.** Each turn sends the agent's service the session's request, the conversation

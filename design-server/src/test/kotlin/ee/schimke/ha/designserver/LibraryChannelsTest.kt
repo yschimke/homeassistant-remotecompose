@@ -310,6 +310,20 @@ class LibraryChannelsTest {
   }
 
   @Test
+  fun aDraftLinkOpensTheAppAndNeverLearnsWhichHome() {
+    serve(LibraryChannels(store(), library())) {
+      val html = client.get("$DRAFT_LINK_PATH/aB3_-x").bodyAsText()
+      assertTrue(
+        "intent://localhost/drafts/aB3_-x#Intent;scheme=https;package=ee.schimke.harc;end" in html,
+      )
+      // The home comes from the address's #, read by the page itself.
+      assertTrue("location.hash" in html)
+      assertTrue("/terrazzo?draft=aB3_-x" in html)
+      assertEquals(HttpStatusCode.NotFound, client.get("$DRAFT_LINK_PATH/a%27b").status)
+    }
+  }
+
+  @Test
   fun appLinksAreParsedFromTheEnvironmentAndServedAsAssetLinks() {
     val fp = (0 until 32).joinToString(":") { "%02x".format(it) }
     val other = (0 until 32).joinToString(":") { "AB" }

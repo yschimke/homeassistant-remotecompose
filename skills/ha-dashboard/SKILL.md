@@ -79,7 +79,8 @@ session in the phone app or the panel.
    card config that draws it.
 3. `submit_draft` with the **complete** new dashboard config and a one-line `summary`. The
    integration refuses a config without a `views` list or one naming entities the home doesn't
-   have, and says which.
+   have, and says which. It returns `preview_url`: give the person that link. It opens the draft full
+   screen in the Terrazzo app on their phone, or from a browser.
 4. The person watches the session in harc or the Terrazzo panel and sees each draft at once.
    Use `set_status` while you work and `send_message` to ask them something;
    `get_draft_render` shows the draft exactly as their app draws it, or, before they open it,

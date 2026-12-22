@@ -33,6 +33,7 @@ import ee.schimke.terrazzo.dashboard.CardDesignPreload
 import ee.schimke.terrazzo.dashboard.DESIGN_PRELOAD_WAIT_MS
 import ee.schimke.terrazzo.dashboard.DesignPreviewLinks
 import ee.schimke.terrazzo.dashboard.DesignPreviewPrompt
+import ee.schimke.terrazzo.dashboard.DraftLinkRequests
 import ee.schimke.terrazzo.image.HaImageStack
 import ee.schimke.terrazzo.shared.LocalDeveloperMode
 import ee.schimke.terrazzo.shared.promptForPlayStoreUpgrade
@@ -103,6 +104,8 @@ class MainActivity(
       WidgetOpenRequests.offer(intent, ::widgetEntry)
       // A card design preview link (https://ha.coo.ee/designs/try/...): asked about once drawn.
       DesignPreviewLinks.offer(intent)
+      // An agent's link to a dashboard draft (https://ha.coo.ee/drafts/...).
+      DraftLinkRequests.offer(intent)
     }
 
     // The session lives in a ViewModel so rotation and other
@@ -170,6 +173,7 @@ class MainActivity(
     setIntent(intent)
     WidgetOpenRequests.offer(intent, ::widgetEntry)
     DesignPreviewLinks.offer(intent)
+    DraftLinkRequests.offer(intent)
   }
 
   /**

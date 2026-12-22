@@ -259,6 +259,7 @@ fun Application.designServer(
     }
     libraryChannelRoutes(channels, generators, publishToken)
     previewLinkRoutes(channels, appLinks)
+    draftLinkRoutes()
     val info =
       ServerInfo.of(
         version = version,

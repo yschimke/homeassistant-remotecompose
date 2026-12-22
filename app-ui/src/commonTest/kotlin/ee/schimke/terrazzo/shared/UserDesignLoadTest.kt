@@ -96,6 +96,14 @@ class UserDesignLoadTest {
   }
 
   @Test
+  fun thePublicLibraryNeverStandsInForAPrivateDesign() = runTest {
+    LibraryDesignMisses.available(id)
+    // No request at all: the public resolve would answer with the card's ordinary template.
+    assertNull(loadLibraryDesign(selected, "https://designs.example"))
+    assertTrue("is private" in LibraryDesignMisses.reasons.value[id].orEmpty())
+  }
+
+  @Test
   fun signedOutCardFallsBackAndSaysToSignIn() = runTest {
     val requests = mutableListOf<String>()
     assertNull(loadUserDesign(selected, "https://designs.example", null, server(requests)))

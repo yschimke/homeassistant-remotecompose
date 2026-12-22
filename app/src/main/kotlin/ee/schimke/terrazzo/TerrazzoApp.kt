@@ -57,6 +57,7 @@ import ee.schimke.terrazzo.dashboard.DashboardListState
 import ee.schimke.terrazzo.dashboard.DashboardSelectionScreen
 import ee.schimke.terrazzo.dashboard.DashboardSwitcher
 import ee.schimke.terrazzo.dashboard.DashboardViewScreen
+import ee.schimke.terrazzo.dashboard.DraftLinkRequests
 import ee.schimke.terrazzo.dashboard.SkinInstallWorker
 import ee.schimke.terrazzo.dashboard.Skins
 import ee.schimke.terrazzo.dashboard.StudioCardPreview
@@ -374,9 +375,14 @@ private fun AuthenticatedShell(
   val navigateBack: () -> Unit = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
 
   // A widget's more-info or navigate tap opens on the dashboard, whichever screen was showing.
+  // So does an agent's link to a draft.
   val widgetOpen by WidgetOpenRequests.requests.collectAsStateWithLifecycle()
-  LaunchedEffect(widgetOpen) {
-    if (widgetOpen != null && backStack.lastOrNull() != AppScreen.ChooseDashboards) {
+  val linkedDraft by DraftLinkRequests.requests.collectAsStateWithLifecycle()
+  LaunchedEffect(widgetOpen, linkedDraft) {
+    if (
+      (widgetOpen != null || linkedDraft != null) &&
+        backStack.lastOrNull() != AppScreen.ChooseDashboards
+    ) {
       while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
     }
   }
@@ -543,6 +549,8 @@ private fun DashboardsRoot(
   var editorOpen by remember { mutableStateOf(false) }
   // The agent sessions screen, and the section it was asked about (null: the whole dashboard).
   var agentSessions by remember { mutableStateOf<AgentSessionsTarget?>(null) }
+  // The drafts inbox: every dashboard's waiting drafts. A draft opened from it goes back to it.
+  var draftsOpen by remember { mutableStateOf(false) }
   var dashboardSaves by remember { mutableIntStateOf(0) }
   val studioServer by
     graph.preferencesStore.designServerUrl.collectAsStateWithLifecycle(
@@ -820,6 +828,13 @@ private fun DashboardsRoot(
         }
   }
   val phoneAgentEdits = ee.schimke.terrazzo.dashboard.rememberPhoneAgentEdits(session)
+  // Read again on coming back from a draft: it may have been applied or discarded there.
+  val draftInbox =
+    ee.schimke.terrazzo.dashboard.rememberDraftInbox(
+      phoneAgentEdits?.edits,
+      readyDashboards,
+      refreshKey = Triple(connectionStatus, agentSessions == null, draftsOpen),
+    )
   // The dashboard chat: Home Assistant's agent, told what this dashboard shows. Kept above the
   // session screen a draft opens, so coming back carries the same conversation and session on.
   val shown = remember(openedValue) { ShownDashboard() }
@@ -858,8 +873,31 @@ private fun DashboardsRoot(
         agentSessions = AgentSessionsTarget(null, urlPath = it.urlPath, sessionId = it.id)
       },
     )
+  // An agent's link to a draft opens over whatever was here; Back from the draft is the dashboard.
+  val linkedDraft by DraftLinkRequests.requests.collectAsStateWithLifecycle()
+  LaunchedEffect(linkedDraft) {
+    if (linkedDraft == null) return@LaunchedEffect
+    historyTarget = null
+    actionsTarget = null
+    studioTarget = null
+    styleTarget = null
+    editorOpen = false
+    newDashboardOpen = false
+  }
   val sessionsTarget = agentSessions
-  if (sessionsTarget != null && phoneAgentEdits != null) {
+  val linked = linkedDraft
+  if (linked != null) {
+    BackHandler { DraftLinkRequests.consume(linked) }
+    ee.schimke.terrazzo.dashboard.OpenDraftLink(
+      edits = phoneAgentEdits?.edits,
+      sessionId = linked,
+      onFound = {
+        agentSessions = AgentSessionsTarget(null, urlPath = it.urlPath, sessionId = it.id)
+        DraftLinkRequests.consume(linked)
+      },
+      onBack = { DraftLinkRequests.consume(linked) },
+    )
+  } else if (sessionsTarget != null && phoneAgentEdits != null) {
     val sessionPath = if (sessionsTarget.sessionId != null) sessionsTarget.urlPath else openedValue
     ee.schimke.terrazzo.dashboard.AgentSessionsScreen(
       session = session,
@@ -868,8 +906,9 @@ private fun DashboardsRoot(
       title = readyDashboards.firstOrNull { it.urlPath == sessionPath }?.title,
       saveBlockedReason =
         when {
+          // The controls lock guards the home's devices, which a draft's preview can't reach
+          // (its cards do nothing when tapped): applying a draft works while it is on.
           session is DemoHaSession -> "Demo dashboards can't be saved."
-          readOnly -> "Turn on write mode to save."
           else -> null
         },
       startScope = sessionsTarget.scope,
@@ -880,6 +919,16 @@ private fun DashboardsRoot(
       },
       initialSessionId = sessionsTarget.sessionId,
       dashboardAgent = dashboardAgent,
+    )
+  } else if (draftsOpen && draftInbox != null) {
+    ee.schimke.terrazzo.dashboard.PhoneDraftInbox(
+      session = session,
+      inbox = draftInbox,
+      shown = shown.snapshot,
+      onOpen = {
+        agentSessions = AgentSessionsTarget(null, urlPath = it.urlPath, sessionId = it.id)
+      },
+      onBack = { draftsOpen = false },
     )
   } else if (editorOpen) {
     DashboardEditorScreen(
@@ -996,6 +1045,9 @@ private fun DashboardsRoot(
           cachedDataAtMs = cachedDataAtMs,
           writeMode = writeMode,
           onWriteModeChange = { graph.sessionWriteMode.set(it) },
+          drafts = {
+            ee.schimke.terrazzo.dashboard.DraftInboxButton(draftInbox) { draftsOpen = true }
+          },
           overflowMenu = {
             TopBarOverflowMenu(
               onOpenSettings = onOpenSettings,
@@ -1121,7 +1173,7 @@ private fun DashboardsRoot(
             },
             drafts =
               phoneAgentEdits?.let { edits ->
-                remember(edits, session, openedValue, readOnly) {
+                remember(edits, session, openedValue) {
                   ee.schimke.terrazzo.shared.ChatDraftHost(
                     edits.edits,
                     renderCard = { _, card ->
@@ -1131,7 +1183,6 @@ private fun DashboardsRoot(
                         shown.snapshot ?: HaSnapshot(),
                       )
                     },
-                    writeBlockedReason = if (readOnly) "Turn on write mode to save." else null,
                     // As the session screen's: a draft that creates a dashboard (or an undo
                     // that deletes it) changes the switcher's list too.
                     onApplied = {

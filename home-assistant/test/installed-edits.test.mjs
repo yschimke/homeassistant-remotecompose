@@ -142,6 +142,9 @@ test('Edit sessions: agents draft, administrators apply', {timeout:180_000}, asy
       config:{views:[{cards:[{type:'tile', entity:'light.not_here'}]}]}});
     assert.equal(invented.isError, true, 'a draft naming a missing entity is refused');
     const submitted = await mcp('submit_draft', {session_id:sessionId, config:DRAFT, summary:'Add the switch'});
+    // What the agent hands the person: a link that opens this draft in the app.
+    const link = submitted.structuredContent.preview_url;
+    assert.ok(link.startsWith(`https://ha.coo.ee/drafts/${sessionId}`), link);
     assert.notEqual(submitted.isError, true, submitted.content?.[0]?.text);
     const draftId = submitted.structuredContent.draft_id;
     await owner.page.waitForFunction(() => window.sessionUpdates.some((s) => s.drafts.length === 1));

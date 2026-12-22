@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import ee.schimke.ha.client.dashboard.AgentEditSession
 import ee.schimke.ha.client.dashboard.AgentEdits
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.EditScope
@@ -82,6 +83,26 @@ internal fun AgentSessionsScreen(
     initialSessionId = initialSessionId,
     dashboardAgent = dashboardAgent,
   ) { _, card ->
+    DashboardCardPreview(session, card, snapshot)
+  }
+}
+
+/**
+ * The phone's drafts inbox ([DraftInboxScreen]), its small previews drawn with the home's states:
+ * [shown], the dashboard's own, until they are read afresh.
+ */
+@Composable
+internal fun PhoneDraftInbox(
+  session: HaSession,
+  inbox: DraftInboxState,
+  shown: HaSnapshot?,
+  onOpen: (AgentEditSession) -> Unit,
+  onBack: () -> Unit,
+) {
+  BackHandler(onBack = onBack)
+  var snapshot by remember(session) { mutableStateOf(shown ?: HaSnapshot()) }
+  LaunchedEffect(session) { runCatching { session.loadSnapshot() }.onSuccess { snapshot = it } }
+  DraftInboxScreen(inbox, snapshot, onOpen, onBack) { _, card ->
     DashboardCardPreview(session, card, snapshot)
   }
 }

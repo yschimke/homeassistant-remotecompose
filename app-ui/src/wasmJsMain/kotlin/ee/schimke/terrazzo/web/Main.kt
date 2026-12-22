@@ -66,6 +66,7 @@ private fun App(panel: Boolean, signedInServer: String) {
   var fullScreen by remember { mutableStateOf(isFullScreen(panel)) }
   var narrow by remember { mutableStateOf(if (panel) panelIsNarrow() else false) }
   var viewPath by remember { mutableStateOf(if (panel) panelViewPath() else "") }
+  val linkedDraft = remember { if (panel) panelTakeDraft().ifBlank { null } else null }
   DisposableEffect(Unit) {
     if (panel) {
       watchPanelTheme { hostTheme = HostTheme.parse(it) }
@@ -85,6 +86,7 @@ private fun App(panel: Boolean, signedInServer: String) {
       initialDashboardPath = panelDashboard().ifBlank { null },
       initialDashboardPinned = panelDashboardPinned(),
       initialViewPath = viewPath,
+      initialDraft = linkedDraft,
       onViewPathChanged = { next ->
         viewPath = next
         panelSetViewPath(next)
@@ -198,6 +200,9 @@ private external fun panelAccessToken(): Promise<JsString>
 
 @JsFun("() => window.frameElement.terrazzoHost.getDashboard()")
 private external fun panelDashboard(): String
+
+@JsFun("() => window.frameElement.terrazzoHost.takeDraft?.() ?? ''")
+private external fun panelTakeDraft(): String
 
 @JsFun("(payload) => window.frameElement.terrazzoHost.dispatchAction(payload)")
 private external fun panelAction(payload: String): Boolean

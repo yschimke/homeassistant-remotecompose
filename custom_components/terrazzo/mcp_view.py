@@ -339,9 +339,20 @@ class HassHome:
             ) from failure
 
 
+    def _linked(self, session):
+        """[session] with the link that opens its newest draft in the app, once it has one."""
+        if session["drafts"]:
+            session["preview_url"] = edits.edit_sessions.draft_link(
+                self._base_url, session["session_id"]
+            )
+        return session
+
     def edit_sessions(self):
         try:
-            return edits.open_sessions_for_agent(self._hass, self._user)
+            return [
+                self._linked(session)
+                for session in edits.open_sessions_for_agent(self._hass, self._user)
+            ]
         except edits.SessionError as failure:
             raise mcp.ToolError(str(failure)) from failure
 
@@ -367,8 +378,10 @@ class HassHome:
     async def edit_session(self, session_id):
         try:
             edits.agent_seen(self._hass, self._user, session_id, "Reading the request", self._client)
-            return await edits.async_session_for_agent(
-                self._hass, self._user, session_id, self.offered_tools
+            return self._linked(
+                await edits.async_session_for_agent(
+                    self._hass, self._user, session_id, self.offered_tools
+                )
             )
         except edits.SessionError as failure:
             raise mcp.ToolError(str(failure)) from failure
@@ -385,7 +398,12 @@ class HassHome:
         return {
             "draft_id": draft["id"],
             "status": "submitted",
-            "next": edits.edit_sessions.draft_submitted_next(self.offered_tools),
+            "preview_url": edits.edit_sessions.draft_link(self._base_url, session_id),
+            "next": (
+                edits.edit_sessions.draft_submitted_next(self.offered_tools)
+                + " Give them preview_url as a link too: it opens this draft full screen in the "
+                "Terrazzo app, or from a browser."
+            ),
         }
 
     async def apply_draft(self, session_id, draft_id):

@@ -129,23 +129,36 @@ class AgentEditScreenTest {
     }
   }
 
+  /** A session opened on its draft shows only that: the floating button brings the rest. */
+  private fun ComposeUiTest.showTools() {
+    waitUntil { shown(hasContentDescription("Show review tools")) }
+    onNodeWithContentDescription("Show review tools").performClick()
+    waitUntil { shown(hasContentDescription("Full screen preview")) }
+  }
+
+  private fun ComposeUiTest.shown(matcher: SemanticsMatcher) =
+    onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+
   private fun ComposeUiTest.show(
     edits: FakeEdits,
     shared: MutableList<String>,
     writeBlockedReason: String? = null,
     startScope: EditScope? = null,
+    width: Int = 1_000,
   ) = setContent {
-    AgentEditScreen(
-      edits = edits,
-      urlPath = "garden",
-      title = "Garden",
-      snapshot = HaSnapshot(),
-      onBack = {},
-      onApplied = {},
-      writeBlockedReason = writeBlockedReason,
-      startScope = startScope,
-    ) { _, card ->
-      Text("card:${card.type}:${card.raw["entity"]}")
+    Box(Modifier.size(width.dp, 800.dp)) {
+      AgentEditScreen(
+        edits = edits,
+        urlPath = "garden",
+        title = "Garden",
+        snapshot = HaSnapshot(),
+        onBack = {},
+        onApplied = {},
+        writeBlockedReason = writeBlockedReason,
+        startScope = startScope,
+      ) { _, card ->
+        Text("card:${card.type}:${card.raw["entity"]}")
+      }
     }
   }
 
@@ -169,8 +182,10 @@ class AgentEditScreenTest {
     onNodeWithText("Send").performClick()
     waitUntil { edits.calls.any { it.startsWith("note:") } }
     assertEquals("note:Bigger@switch.pump (view 1, section 1, card 1)", edits.calls.last())
-    onNodeWithText("Copy request for an MCP agent").performClick()
-    onNodeWithText("Copied for your connected agent").assertExists()
+    // Handing it over by hand is in the menu, not on the screen.
+    onNodeWithText("Copy request for an MCP agent").assertDoesNotExist()
+    onNodeWithContentDescription("More for this draft").performClick()
+    onNodeWithText("Copy request for an MCP agent").assertExists()
   }
 
   @Test
@@ -353,16 +368,20 @@ class AgentEditScreenTest {
   @Test
   fun aDirectlySignedInAgentTalksLive() = runComposeUiTest {
     val edits = FakeEdits()
-    show(edits, mutableListOf())
+    show(edits, mutableListOf(), width = 400)
     onNodeWithText("New session").performClick()
     waitUntil { edits.current.value != null }
     edits.current.value =
       edits.current.value!!.copy(
         drafts = listOf(AgentEditSession.Draft("d1", summary = "Pump tile", config = draftConfig)),
-        messages = listOf(AgentEditSession.Message("Full width?", seq = 1)),
+        messages = listOf(AgentEditSession.Message("Full width?", at = 5.0, seq = 1)),
         agent = AgentEditSession.Activity("Waiting for feedback", seenAt = 100.0),
         serverTime = 110.0,
       )
+    waitUntil {
+      onAllNodesWithText("Your agent: Full width?").fetchSemanticsNodes().isNotEmpty()
+    }
+    onNodeWithText("Ask for changes").performClick()
     waitUntil { onAllNodesWithText("Full width?").fetchSemanticsNodes().isNotEmpty() }
     onNodeWithText("Agent · Waiting for feedback").assertExists()
     onNodeWithText("Give your agent this code").assertDoesNotExist()
@@ -381,7 +400,7 @@ class AgentEditScreenTest {
       )
     waitUntil { onAllNodesWithText("Pump tile").fetchSemanticsNodes().isNotEmpty() }
     onNodeWithText("card:tile:\"switch.pump\"").assertExists()
-    onNodeWithText("Use it").performClick()
+    onNodeWithText("Apply").performClick()
     waitUntil {
       onAllNodesWithText("Done: your dashboard uses it.").fetchSemanticsNodes().isNotEmpty()
     }
@@ -419,8 +438,8 @@ class AgentEditScreenTest {
     edits.applyFailure = DashboardConflictException("This dashboard changed in Home Assistant.")
     show(edits, mutableListOf())
     onNodeWithText("New session").performClick()
-    waitUntil { onAllNodesWithText("Use it").fetchSemanticsNodes().isNotEmpty() }
-    onNodeWithText("Use it").performClick()
+    showTools()
+    onNodeWithText("Apply").performClick()
     waitUntil {
       onAllNodesWithText("This dashboard changed in Home Assistant.")
         .fetchSemanticsNodes()
@@ -456,8 +475,8 @@ class AgentEditScreenTest {
       )
     show(edits, mutableListOf(), writeBlockedReason = "Read-only mode is on.")
     onNodeWithText("New session").performClick()
-    waitUntil { onAllNodesWithText("Use it").fetchSemanticsNodes().isNotEmpty() }
-    onNodeWithText("Use it").assertIsNotEnabled()
+    showTools()
+    onNodeWithText("Apply").assertIsNotEnabled()
     onNodeWithText("Read-only mode is on. Drafts can be reviewed but not applied.").assertExists()
     onNodeWithText("card:tile:\"switch.pump\"").assertExists()
   }
@@ -561,7 +580,7 @@ class AgentEditScreenTest {
   }
 
   @Test
-  fun inACompactHeightUseItScrollsWithTheConversation() = runComposeUiTest {
+  fun inACompactHeightApplyStaysInReach() = runComposeUiTest {
     val edits =
       FakeEdits().apply {
         current.value =
@@ -589,12 +608,12 @@ class AgentEditScreenTest {
         }
       }
     }
-    waitUntil { onAllNodesWithText("Use it").fetchSemanticsNodes().isNotEmpty() }
-    onNodeWithText("Use it").performScrollTo().assertIsDisplayed()
+    showTools()
+    onNodeWithText("Apply").assertIsDisplayed()
   }
 
   @Test
-  fun theDashboardAgentIsNamedAndUseItStaysInReachInALongConversation() = runComposeUiTest {
+  fun theDashboardAgentIsNamedAndApplyStaysInReachInALongConversation() = runComposeUiTest {
     val said =
       (1..8).map { i ->
         AgentEditSession.Message("Reply $i: a longer answer about the layout of this dashboard.")
@@ -628,13 +647,154 @@ class AgentEditScreenTest {
         }
       }
     }
-    waitUntil { onAllNodesWithText("Use it").fetchSemanticsNodes().isNotEmpty() }
-    // However long the conversation, Use it isn't scrolled away with it.
-    onNodeWithText("Use it").assertIsDisplayed()
+    showTools()
+    // However long the conversation, Apply isn't scrolled away with it.
+    onNodeWithText("Apply").assertIsDisplayed()
+    onNodeWithText("Ask for changes").performClick()
+    waitUntil { onAllNodesWithText("Ollama · Waiting for you").fetchSemanticsNodes().isNotEmpty() }
     // The agent is named in its status and its messages.
     onNodeWithText("Ollama · Waiting for you").assertExists()
     assertTrue(onAllNodesWithText("Ollama").fetchSemanticsNodes().isNotEmpty())
-    // An external client can join a conversation already answered by HA.
-    onNodeWithText("Copy request for an MCP agent").assertExists()
+  }
+
+  private val pumpDraft =
+    AgentEditSession(
+      id = "s1",
+      urlPath = "garden",
+      baseline = draftConfig,
+      drafts =
+        listOf(
+          AgentEditSession.Draft("d1", "Pump tile", at = 1.0, config = draftConfig),
+          AgentEditSession.Draft("d2", "Pump first", at = 2.0, config = draftConfig),
+        ),
+      agent = AgentEditSession.Activity("Draft submitted", seenAt = 2.0),
+      serverTime = 3_600.0,
+    )
+
+  private fun ComposeUiTest.review(edits: FakeEdits, width: Int = 400, onBack: () -> Unit = {}) =
+    setContent {
+      Box(Modifier.size(width.dp, 800.dp)) {
+        AgentEditScreen(
+          edits = edits,
+          urlPath = "garden",
+          title = "Garden",
+          snapshot = HaSnapshot(),
+          onBack = onBack,
+          onApplied = {},
+          initialSessionId = "s1",
+        ) { _, card ->
+          Text("card:${card.type}")
+        }
+      }
+    }
+
+  @Test
+  fun aDraftOpensAsTheDashboardAloneAndAButtonTogglesTheReviewTools() = runComposeUiTest {
+    review(FakeEdits().apply { current.value = pumpDraft })
+    waitUntil { shown(hasText("card:tile")) }
+    // As the dashboard will look: no bar, summary, actions, or room taken from it.
+    for (gone in
+      listOf("Garden", "Pump first", "Apply", "Ask for changes", "Comment")) onNodeWithText(
+        gone,
+      )
+      .assertDoesNotExist()
+    onNodeWithContentDescription("Back").assertDoesNotExist()
+    showTools()
+    onNodeWithText("Pump first").assertIsDisplayed()
+    onNodeWithText("Apply").assertIsDisplayed()
+    onNodeWithContentDescription("Back").assertIsDisplayed()
+    onNodeWithContentDescription("Full screen preview").performClick()
+    waitUntil { shown(hasContentDescription("Show review tools")) }
+    onNodeWithText("Apply").assertDoesNotExist()
+  }
+
+  @Test
+  fun aDraftThatCannotBeDrawnKeepsTheReviewTools() = runComposeUiTest {
+    val broken = Json.parseToJsonElement("""{"views":7}""").jsonObject
+    review(
+      FakeEdits().apply {
+        current.value =
+          pumpDraft.copy(drafts = listOf(AgentEditSession.Draft("d1", "Odd", config = broken)))
+      },
+    )
+    waitUntil { shown(hasText("Ask for changes")) }
+    onNodeWithContentDescription("Show review tools").assertDoesNotExist()
+  }
+
+  @Test
+  fun aDraftIsOnePreviewWithOnlyItsSummaryAndTwoActions() = runComposeUiTest {
+    review(FakeEdits().apply { current.value = pumpDraft })
+    showTools()
+    // One thing scrolls: the preview, its summary with it.
+    onAllNodes(hasScrollAction()).assertCountEquals(1)
+    onNodeWithText("Pump first").assert(hasAnyAncestor(hasScrollAction()))
+    for (gone in
+      listOf(
+        "Comment",
+        "Draft 1",
+        "Copy request for an MCP agent",
+        "Tell the agent what to change",
+      )) onNodeWithText(gone).assertDoesNotExist()
+    onNodeWithText("Ask for changes").assertIsDisplayed()
+    onNodeWithText("Apply").assertIsDisplayed()
+    // An earlier draft is in the menu, and says it is one.
+    onNodeWithContentDescription("More for this draft").performClick()
+    onNodeWithText("Show draft 1").performClick()
+    onNodeWithText("An older draft: 1 of 2").assertExists()
+    onNodeWithText("Show the latest").performClick()
+    onNodeWithText("Pump first").assertExists()
+  }
+
+  @Test
+  fun changesAreAskedForOverThePreviewAndAboutACard() = runComposeUiTest {
+    val edits = FakeEdits().apply { current.value = pumpDraft }
+    review(edits)
+    showTools()
+    onNodeWithText("Ask for changes").performClick()
+    waitUntil { onAllNodesWithText("Pick a card to comment on").fetchSemanticsNodes().isNotEmpty() }
+    // What is half written is still there after picking the card.
+    onNodeWithText("Tell the agent what to change").performTextInput("Bigger")
+    onNodeWithText("Pick a card to comment on").performClick()
+    waitUntil { onAllNodesWithText("Comment").fetchSemanticsNodes().isNotEmpty() }
+    onNodeWithText("Comment").performClick()
+    waitUntil { onAllNodesWithText("Send").fetchSemanticsNodes().isNotEmpty() }
+    onNodeWithText("Send").performClick()
+    waitUntil { edits.calls.any { it.startsWith("note:") } }
+    assertEquals("note:Bigger@switch.pump (view 1, section 1, card 1)", edits.calls.last())
+    waitUntil { onAllNodesWithText("Apply").fetchSemanticsNodes().isNotEmpty() }
+  }
+
+  @Test
+  fun aWideWindowKeepsTheConversationBesideThePreview() = runComposeUiTest {
+    review(FakeEdits().apply { current.value = pumpDraft }, width = 1000)
+    showTools()
+    onNodeWithText("Tell the agent what to change").assertIsDisplayed()
+    onNodeWithText("Ask for changes").assertDoesNotExist()
+  }
+
+  @Test
+  fun discardingADraftAsksFirstAndGoesBack() = runComposeUiTest {
+    val edits = FakeEdits().apply { current.value = pumpDraft }
+    var back = 0
+    review(edits) { back++ }
+    showTools()
+    onNodeWithContentDescription("More for this draft").performClick()
+    onNodeWithText("Discard").performClick()
+    onNodeWithText("Keep it").performClick()
+    assertTrue(edits.calls.isEmpty(), edits.calls.toString())
+    onNodeWithContentDescription("More for this draft").performClick()
+    onNodeWithText("Discard").performClick()
+    onNodeWithText("Discard").performClick()
+    waitUntil { back == 1 }
+    assertEquals(listOf("discard"), edits.calls)
+  }
+
+  @Test
+  fun theSummaryIsLeftOutOfWhatTheAgentIsShown() {
+    val drawn = androidx.compose.ui.graphics.ImageBitmap(100, 400)
+    assertEquals(300, drawn.belowTop(100).height)
+    assertEquals(400, drawn.belowTop(0).height)
+    // Nearly all of it: better the summary too than no draft at all.
+    assertEquals(400, drawn.belowTop(390).height)
   }
 }

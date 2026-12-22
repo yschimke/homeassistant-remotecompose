@@ -3,6 +3,7 @@ package ee.schimke.terrazzo.dashboard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -42,9 +43,10 @@ import kotlinx.coroutines.launch
  * The dashboard while an agent works on it (docs/architecture/dashboard-editing.md): the newest
  * open edit session on [urlPath] — started on this device or on any of the person's others — is
  * watched, and its newest draft is drawn in place of the dashboard with the home's live states, as
- * the agent edits it. A bar above says what the agent is doing and offers **Use it**, a switch back
- * to the dashboard as it is, a message box (pinned to a card with that card's **Comment** button)
- * and **Details** for the full session screen. Nothing changes in Home Assistant until Use it.
+ * the agent edits it. A bar above says what the agent is doing and offers **Apply**, a switch back
+ * to the dashboard as it is, **Ask for changes** (a message box, and a **Comment** button on each
+ * card to say which one it is about) and **Preview** for the full session screen. Nothing changes
+ * in Home Assistant until Apply.
  *
  * [sources] are asked in order (the cloud relay's sessions, then those of agents signed in to Home
  * Assistant directly); the first open session found is shown. With none it is just [current].
@@ -157,6 +159,8 @@ fun DashboardAgentDraft(
   }
   var showDraft by remember(shown.id) { mutableStateOf(true) }
   var target by remember(shown.id) { mutableStateOf<String?>(null) }
+  // The message box and the cards' Comment buttons, out of the way until asked for.
+  var asking by remember(shown.id) { mutableStateOf(false) }
   val relay = live?.live(shown.id)?.collectAsState()?.value
   val draft = shown.drafts.firstOrNull { it.id == shown.applied?.draftId } ?: shown.latestDraft
   val dashboard = previewDashboard(draft?.config)
@@ -189,6 +193,11 @@ fun DashboardAgentDraft(
       problem = problem,
       busy = busy,
       writeBlockedReason = writeBlockedReason,
+      asking = asking,
+      onAsk = {
+        asking = !asking
+        target = null
+      },
       target = target,
       onClearTarget = { target = null },
       onToggle = { showDraft = !showDraft },
@@ -212,6 +221,7 @@ fun DashboardAgentDraft(
       onSend = { text ->
         val pinned = target
         target = null
+        asking = false
         run {
           if (live != null) live.comment(shown.id, text, pinned)
           else session = edits.note(shown.id, text, pinned)
@@ -230,7 +240,7 @@ fun DashboardAgentDraft(
       ) { key, card ->
         Box {
           renderCard(key, card)
-          if (shown.isOpen)
+          if (shown.isOpen && asking)
             Surface(
               color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f),
               shape = MaterialTheme.shapes.small,
@@ -254,6 +264,8 @@ private fun DraftBar(
   problem: String?,
   busy: Boolean,
   writeBlockedReason: String?,
+  asking: Boolean,
+  onAsk: () -> Unit,
   target: String?,
   onClearTarget: () -> Unit,
   onToggle: () -> Unit,
@@ -305,9 +317,9 @@ private fun DraftBar(
         )
       }
       val canWrite = !busy && writeBlockedReason == null
-      Row(
+      FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        itemVerticalAlignment = Alignment.CenterVertically,
       ) {
         when {
           session.isApplied -> {
@@ -315,15 +327,18 @@ private fun DraftBar(
             TextButton(onClick = onClose) { Text("Close") }
           }
           draft != null -> {
-            Button(enabled = canWrite, onClick = onApply) { Text("Use it") }
+            Button(enabled = canWrite, onClick = onApply) { Text("Apply") }
             OutlinedButton(onClick = onToggle) {
               Text(if (showDraft) "Show current" else "Show draft")
             }
           }
         }
-        TextButton(onClick = onDetails) { Text("Details") }
+        TextButton(onClick = onDetails) { Text(if (draft != null) "Preview" else "Details") }
+        if (session.isOpen && showDraft)
+          TextButton(onClick = onAsk) { Text(if (asking) "Cancel" else "Ask for changes") }
       }
-      if (session.isOpen) {
+      // With no draft on screen yet, talking to the agent is all there is to do.
+      if (session.isOpen && (asking || draft == null)) {
         var text by remember(session.id) { mutableStateOf("") }
         target?.let { AssistChip(onClick = onClearTarget, label = { Text("About $it  ✕") }) }
         Row(

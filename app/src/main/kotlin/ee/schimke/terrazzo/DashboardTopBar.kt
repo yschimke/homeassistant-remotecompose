@@ -58,7 +58,8 @@ import kotlinx.coroutines.delay
  * Every action is a 48 dp touch target and the bar adds a 16 dp title inset and a 4 dp trailing
  * pad, so the title gets `width − 20 dp − 48 dp × actions`: 148 dp on a 360 dp phone with the four
  * actions (notifications, connection, write mode, overflow) — room for "3D Printing" in
- * `titleLarge` (≈107 dp) plus its chevron.
+ * `titleLarge` (≈107 dp) plus its chevron. While an agent's drafts are open their button takes
+ * another 48 dp of it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,6 +74,8 @@ internal fun DashboardTopBar(
   onWriteModeChange: (Boolean) -> Unit,
   overflowMenu: @Composable () -> Unit,
   modifier: Modifier = Modifier,
+  /** The drafts inbox's button, first of the actions; it draws nothing while no draft is open. */
+  drafts: @Composable () -> Unit = {},
   cachedDataAtMs: Long? = null,
 ) {
   Box(modifier = modifier) {
@@ -81,6 +84,7 @@ internal fun DashboardTopBar(
         TopAppBar(
           title = title,
           actions = {
+            drafts()
             NotificationBell(
               notifications = notifications,
               onDismiss = onDismissNotification,

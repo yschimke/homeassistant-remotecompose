@@ -128,6 +128,17 @@ export class TerrazzoPanel extends HTMLElement {
         const query = new URLSearchParams(location.search);
         return query.has('dashboard') ? query.get('dashboard') : this._panel?.config?.dashboard || '';
       },
+      // A draft an agent linked to (`?draft=<session>`), opened once: a later reload, or coming back
+      // to this page, shows the dashboard.
+      takeDraft: () => {
+        const query = new URLSearchParams(location.search);
+        const draft = query.get('draft') || '';
+        if (!draft) return '';
+        query.delete('draft');
+        const rest = query.toString();
+        history.replaceState(null, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`);
+        return /^[A-Za-z0-9_-]{1,64}$/.test(draft) ? draft : '';
+      },
       isPinnedDashboard: () => {
         const query = new URLSearchParams(location.search);
         if (query.has('dashboard')) return false;
