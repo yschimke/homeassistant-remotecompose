@@ -18,6 +18,7 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.Dashboard
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.cardVisibilities
 import ee.schimke.ha.model.visibilityExcludesUser
 import ee.schimke.ha.rc.cards.bambuEntityIds
 import ee.schimke.ha.rc.cards.defaultRegistry
@@ -1283,8 +1284,8 @@ internal fun wearPictureUrls(cards: List<CardConfig>, snapshot: HaSnapshot): Map
 internal fun wearDashboardCards(dashboard: Dashboard, userId: String?): List<CardConfig> =
   dashboard.views.flatMap { view ->
     val sections = view.sections.filterNot { visibilityExcludesUser(it.visibility, userId) }
-    (view.cards + sections.flatMap { it.cards }).filterNot {
-      visibilityExcludesUser(it.raw["visibility"], userId)
+    (view.cards + sections.flatMap { it.cards }).filterNot { card ->
+      cardVisibilities(card).any { visibilityExcludesUser(it, userId) }
     }
   }
 
