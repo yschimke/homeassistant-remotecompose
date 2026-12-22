@@ -280,7 +280,8 @@ private fun clockSeconds(text: String): Long {
 /**
  * [recorded] (each statistic's points, as the recorder returned them) as [request]'s answer: on one
  * time grid over [window], so every statistic lines up and a gap stays a gap, merged into even
- * groups while there are more than [MAX_STATISTICS_BUCKETS].
+ * groups while there are more than [MAX_STATISTICS_BUCKETS]. Without the recorder's own [total], a
+ * request for one gets it from the points as recorded, where each reading counts the same.
  */
 fun cardStatistics(
   request: StatisticsRequest,
@@ -313,7 +314,7 @@ fun cardStatistics(
         grouped.map { it?.merged() }
       },
     info = info.filterKeys { it in request.ids },
-    total = total,
+    total = total ?: if (request.total) recorded.totalOf(request.ids.first(), window) else null,
     timeZone = zone.id,
   )
 }
@@ -327,6 +328,18 @@ private fun StatisticsPeriod.steps(): List<Int> =
     StatisticsPeriod.Week -> listOf(1, 2, 4, 13, 26)
     StatisticsPeriod.Month -> listOf(1, 3, 6)
   }
+
+private fun Map<String, List<StatisticPoint>>.totalOf(
+  id: String,
+  window: ClosedRange<Instant>,
+): StatisticPoint? =
+  this[id]
+    .orEmpty()
+    .filter { it.start >= window.start && it.start < window.endInclusive }
+    .takeIf { it.isNotEmpty() }
+    ?.merged()
+    // A running total isn't what the window came to.
+    ?.copy(sum = null)
 
 private fun List<StatisticPoint>.merged(): StatisticPoint {
   if (size == 1) return first()

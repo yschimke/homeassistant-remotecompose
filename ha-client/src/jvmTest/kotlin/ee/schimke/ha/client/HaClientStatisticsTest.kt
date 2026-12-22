@@ -13,7 +13,6 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
@@ -183,7 +182,7 @@ class HaClientStatisticsTest {
       StatisticsRequest(listOf("sensor.solar"), StatisticsSpan.Calendar("month"), total = true)
     fetch(request, refused = setOf("recorder/statistic_during_period")) {
       val answer = it.getValue(request.key)
-      assertNull(answer.total)
+      assertEquals(4.0, answer.total?.change, "added up from the points")
       assertEquals(4.0, answer.buckets.getValue("sensor.solar").sumOf { p -> p?.change ?: 0.0 })
     }
   }

@@ -167,6 +167,18 @@ class CardStatisticsTest {
   }
 
   @Test
+  fun anAverageCountsEveryReadingTheSame() {
+    val request = statistic("""{"rolling_window":{"duration":{"days":3}}}""")
+    val day = Instant.parse("2026-06-15T00:00:00Z")
+    val readings =
+      (0 until 24).map { StatisticPoint(day + it.hours, mean = 0.0) } +
+        StatisticPoint(day + 30.hours, mean = 100.0)
+    val answer =
+      cardStatistics(request, request.window(now, utc), mapOf("sensor.e" to readings), zone = utc)
+    assertEquals(4.0, answer.total?.mean)
+  }
+
+  @Test
   fun aLongWindowIsMergedIntoFewerBuckets() {
     val request = graph(""""days_to_show":30,"period":"hour"""")
     val window = request.window(now, utc)
