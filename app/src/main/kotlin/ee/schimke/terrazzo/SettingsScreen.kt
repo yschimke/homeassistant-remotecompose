@@ -82,6 +82,7 @@ import ee.schimke.ha.rc.components.ThemeStyle
 import ee.schimke.terrazzo.assistant.AssistantAccess
 import ee.schimke.terrazzo.auth.designTokenLogin
 import ee.schimke.terrazzo.auth.rememberDesignSignIn
+import ee.schimke.terrazzo.capture.SessionCaptureSetting
 import ee.schimke.terrazzo.core.prefs.CardStylePref
 import ee.schimke.terrazzo.core.prefs.DarkModePref
 import ee.schimke.terrazzo.core.prefs.LauncherColoursPref
@@ -515,6 +516,7 @@ internal fun SettingsScreen(
               }
             },
           )
+          SessionCaptureSetting()
           EarlyUpdatesSetting()
           // Sync diagnostics: DataItem write / MessageClient send counts, to sanity-check the
           // watch's chatter. Hidden when the device has no usable Wearable API (no paired watch /

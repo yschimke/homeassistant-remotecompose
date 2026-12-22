@@ -1,14 +1,16 @@
-name: AppFunctions setup
+name: Phone tooling
 
 on:
   pull_request:
     paths:
       - scripts/appfunctions/**
+      - scripts/*session-capture.py
       - .github/workflows/appfunctions-testing.yml
   push:
     branches: [main]
     paths:
       - scripts/appfunctions/**
+      - scripts/*session-capture.py
       - .github/workflows/appfunctions-testing.yml
 
 permissions:
@@ -21,3 +23,5 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - name: Verify setup guards and discovery parsing
         run: python3 -m unittest discover -s scripts/appfunctions -p 'test_*.py'
+      - name: Read, time and edit a session capture
+        run: python3 scripts/test-session-capture.py

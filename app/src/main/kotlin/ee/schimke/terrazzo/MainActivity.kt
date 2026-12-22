@@ -18,6 +18,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.android.ActivityKey
 import dev.zacsweers.metrox.viewmodel.MetroViewModelFactory
+import ee.schimke.terrazzo.capture.SessionCaptureMark
 import ee.schimke.terrazzo.core.cache.OfflineCache
 import ee.schimke.terrazzo.core.di.AppScope
 import ee.schimke.terrazzo.core.di.HaSessionFactory
@@ -156,6 +157,7 @@ class MainActivity(
             AndroidImeHost {
               TerrazzoApp(initialDashboard = initialDashboard, sessionHolder = sessionHolder)
               DesignPreviewPrompt(preferencesStore)
+              SessionCaptureMark()
             }
           }
         }

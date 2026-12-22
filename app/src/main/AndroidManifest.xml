@@ -427,6 +427,22 @@
             android:exported="false"
             tools:ignore="Instantiatable" />
 
+        <!--
+          Session captures (docs/testing/session-capture.md) for an adb shell, which an agent's
+          harness may or may not let it use: the shell holds DUMP, and no app can be granted it by
+          its user. Sharing a capture grants one address of it at a time.
+        -->
+        <provider
+            android:name=".capture.SessionCaptureProvider"
+            android:authorities="${applicationId}.capture"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:grantUriPermissions="true" />
+        <!-- The capture notification's Stop. -->
+        <receiver
+            android:name=".capture.SessionCaptureStopReceiver"
+            android:exported="false" />
+
         <!-- Home Assistant notification buttons, card taps and "Open on watch" (notify/). -->
         <receiver
             android:name=".notify.HaNotificationActionReceiver"
