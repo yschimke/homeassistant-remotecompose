@@ -255,7 +255,36 @@ class SessionRecorder(
     CaptureEvent.Action(it, surface, action(action), outcome, slot)
   }
 
-  private fun action(action: JsonElement): JsonElement {
+  /**
+   * [data] without the text it submits to a password helper, which is a password before any state
+   * says so. Only a helper known to take plain text keeps what was typed.
+   */
+  private fun submitted(domain: String?, service: String?, entity: String?, data: JsonObject) =
+    synchronized(lock) {
+      if (service != "set_value" || domain !in TEXT_DOMAINS) return@synchronized data
+      val id = entity ?: (data["entity_id"] as? JsonPrimitive)?.content
+      val mode = (latest[id] ?: latestSnapshot?.states?.get(id))?.attributes?.get("mode")
+      if ((mode as? JsonPrimitive)?.content == "text") return@synchronized data
+      (data["value"] as? JsonPrimitive)?.let { redactor.addSecret(it.content) }
+      JsonObject(data + ("value" to JsonPrimitive(CaptureRedactor.REDACTED)))
+    }
+
+  private fun action(asked: JsonElement): JsonElement {
+    fun JsonObject.string(key: String) = (this[key] as? JsonPrimitive)?.content
+    val data = (asked as? JsonObject)?.get("serviceData") as? JsonObject
+    val action =
+      if (data == null) asked
+      else
+        JsonObject(
+          asked +
+            ("serviceData" to
+              submitted(
+                asked.string("domain"),
+                asked.string("service"),
+                asked.string("entityId"),
+                data,
+              )),
+        )
     val clean = redactor.json(action)
     // A keypad press is one digit of a code.
     val keypad =
@@ -269,7 +298,8 @@ class SessionRecorder(
   override fun call(domain: String, service: String, entityId: String?, data: JsonObject): Int =
     synchronized(lock) {
       val id = nextCall++
-      record { CaptureEvent.Call(it, id, domain, service, entityId, redactor.obj(data)) }
+      val clean = redactor.obj(submitted(domain, service, entityId, data))
+      record { CaptureEvent.Call(it, id, domain, service, entityId, clean) }
       id
     }
 
@@ -336,5 +366,6 @@ class SessionRecorder(
 
   private companion object {
     const val WRITE_TIMEOUT_S = 20L
+    val TEXT_DOMAINS = setOf("input_text", "text")
   }
 }

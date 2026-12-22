@@ -271,4 +271,40 @@ class SessionRecorderTest {
     )
     assertEquals("unavailable", redactor.text("unavailable"))
   }
+
+  @Test
+  fun aPasswordBeingSetIsLeftOutOfTheActionAndTheCall() {
+    fun helper(id: String, mode: String) =
+      EntityState(id, "", JsonObject(mapOf("mode" to JsonPrimitive(mode))))
+    val recorder = recorder()
+    recorder.states(home(helper("input_text.wifi", "password"), helper("input_text.note", "text")))
+    // The last isn't in any state yet, so nothing says it is plain.
+    for (id in listOf("input_text.wifi", "input_text.note", "text.unheard_of")) {
+      val domain = id.substringBefore('.')
+      val data = JsonObject(mapOf("value" to JsonPrimitive("typed into $id")))
+      recorder.action(
+        CaptureSurfaces.DASHBOARD,
+        JsonObject(
+          mapOf(
+            "domain" to JsonPrimitive(domain),
+            "service" to JsonPrimitive("set_value"),
+            "entityId" to JsonPrimitive(id),
+            "serviceData" to data,
+          ),
+        ),
+        "sent",
+      )
+      recorder.call(domain, "set_value", id, data)
+    }
+    val events = recorder.read().events
+    val expected = listOf("REDACTED", "typed into input_text.note", "REDACTED")
+    fun value(data: Any?) = ((data as JsonObject)["value"] as JsonPrimitive).content
+    assertEquals(
+      expected,
+      events.filterIsInstance<CaptureEvent.Action>().map {
+        value((it.action as JsonObject)["serviceData"])
+      },
+    )
+    assertEquals(expected, events.filterIsInstance<CaptureEvent.Call>().map { value(it.data) })
+  }
 }
