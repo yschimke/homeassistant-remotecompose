@@ -107,6 +107,7 @@ object SessionCaptures {
             ),
           redactor = CaptureRedactor(origins, secrets),
           limits = limits,
+          withoutPictures = ::withoutPictures,
           onLimit = { reason ->
             Log.i(TAG, "Capture $id reached its $reason")
             // Off the caller's thread: it may be the main one, inside a composition.

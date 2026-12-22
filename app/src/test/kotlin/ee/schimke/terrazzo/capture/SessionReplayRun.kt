@@ -39,7 +39,7 @@ class SessionReplayRun {
 
   private val given = capture()
 
-  /** The recorded phone's density, set before the rule below starts its activity. */
+  /** The recorded phone's density and text size, set before the rule below starts its activity. */
   @get:Rule(order = 0)
   val display =
     object : ExternalResource() {
@@ -48,6 +48,7 @@ class SessionReplayRun {
           given?.events?.filterIsInstance<CaptureEvent.Card>()?.firstOrNull()?.look ?: return
         val width = maxOf(look.widthDp + 32, 411)
         RuntimeEnvironment.setQualifiers("w${width}dp-h1200dp-${look.densityDpi}dpi")
+        RuntimeEnvironment.setFontScale(look.fontScale)
       }
     }
 

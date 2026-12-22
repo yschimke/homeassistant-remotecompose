@@ -53,7 +53,7 @@ Launchers don't tell a widget's app where it was touched, so a widget has action
 **Private things.** Access tokens, signed picture addresses, codes, passwords, the home's address and
 locations are left out. Touches on a card with a lock or an alarm panel aren't recorded. What
 remains is still someone's home: names, states, and camera pictures unless started with
-`--no-images`. Captures stay out of backups and leave the phone only when shared or pulled. Don't
+`--no-images`, which also blanks every picture inside a document, artwork and all. Captures stay out of backups and leave the phone only when shared or pulled. Don't
 commit one, or attach it to a public issue.
 
 ## Replaying

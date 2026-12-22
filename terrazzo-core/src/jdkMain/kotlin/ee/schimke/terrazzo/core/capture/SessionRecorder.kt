@@ -29,6 +29,11 @@ class SessionRecorder(
   private val redactor: CaptureRedactor = CaptureRedactor(),
   private val limits: Limits = Limits(),
   private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 },
+  /**
+   * A document with the pictures inside it blank, for a capture that keeps none. One it throws on,
+   * like every one when there is no such function, is recorded empty.
+   */
+  private val withoutPictures: (ByteArray) -> ByteArray = { error("Can't blank pictures") },
   /** The recording reached one of its [limits] and takes nothing more; the host should [finish]. */
   private val onLimit: (reason: String) -> Unit = {},
 ) : CaptureTap {
@@ -351,7 +356,12 @@ class SessionRecorder(
   }
 
   private fun document(bytes: ByteArray): String =
-    named.getOrPut(bytes) { file(redactor.bytes(bytes), "rc") }
+    named.getOrPut(bytes) {
+      val kept =
+        if (manifest.images) bytes
+        else runCatching { withoutPictures(bytes) }.getOrDefault(byteArrayOf())
+      file(redactor.bytes(kept), "rc")
+    }
 
   /** Writes [bytes] under a name from their content, once. */
   private fun file(bytes: ByteArray, extension: String): String {
