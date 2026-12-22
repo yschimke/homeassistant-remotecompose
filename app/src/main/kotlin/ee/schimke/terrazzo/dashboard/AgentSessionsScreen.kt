@@ -3,10 +3,10 @@ package ee.schimke.terrazzo.dashboard
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import ee.schimke.ha.client.dashboard.AgentEditSession
 import ee.schimke.ha.client.dashboard.AgentEdits
 import ee.schimke.ha.client.dashboard.DashboardAgent
@@ -53,23 +53,13 @@ internal fun AgentSessionsScreen(
   dashboardAgent: DashboardAgent = DashboardAgent.Off,
 ) {
   BackHandler(onBack = onBack)
-  var snapshot by remember(session, urlPath) { mutableStateOf(HaSnapshot()) }
   // Cards in a draft are live: they keep up with Home Assistant as the dashboard does.
-  LaunchedEffect(session, urlPath) {
-    val loaded =
+  val snapshot by
+    rememberLiveSnapshot(session, urlPath, initial = null) {
       runCatching { session.loadDashboard(urlPath).second }
         .recoverCatching { session.loadSnapshot() }
-        .getOrNull() ?: return@LaunchedEffect
-    snapshot = loaded
-    val interval = session.refreshIntervalMillis
-    if (interval != null) {
-      while (true) {
-        delay(interval)
-        runCatching { session.loadDashboard(urlPath).second }.onSuccess { snapshot = it }
-      }
+        .getOrThrow()
     }
-    session.liveDashboardSnapshots(loaded).collect { snapshot = it }
-  }
   AgentEditScreen(
     edits = edits.edits,
     urlPath = urlPath,
@@ -92,7 +82,7 @@ internal fun AgentSessionsScreen(
 
 /**
  * The phone's drafts inbox ([DraftInboxScreen]), its small previews drawn with the home's states:
- * [shown], the dashboard's own, until they are read afresh.
+ * [shown], the dashboard's own, until they are read afresh, then kept live.
  */
 @Composable
 internal fun PhoneDraftInbox(
@@ -103,9 +93,36 @@ internal fun PhoneDraftInbox(
   onBack: () -> Unit,
 ) {
   BackHandler(onBack = onBack)
-  var snapshot by remember(session) { mutableStateOf(shown ?: HaSnapshot()) }
-  LaunchedEffect(session) { runCatching { session.loadSnapshot() }.onSuccess { snapshot = it } }
+  val snapshot by rememberLiveSnapshot(session, null, initial = shown) { session.loadSnapshot() }
   DraftInboxScreen(inbox, snapshot, onOpen, onBack) { _, card ->
     DashboardCardPreview(session, card, snapshot)
   }
+}
+
+/**
+ * The home's states for cards outside a saved dashboard: [initial] until [load] answers, then kept
+ * up to date as the dashboard's are, by its subscription or, where
+ * [HaSession.refreshIntervalMillis] asks for it, by loading again.
+ */
+@Composable
+internal fun rememberLiveSnapshot(
+  session: HaSession,
+  key: Any?,
+  initial: HaSnapshot?,
+  load: suspend () -> HaSnapshot,
+): State<HaSnapshot> {
+  val snapshot = remember(session, key) { mutableStateOf(initial ?: HaSnapshot()) }
+  LaunchedEffect(session, key) {
+    val loaded = runCatching { load() }.getOrNull() ?: initial ?: return@LaunchedEffect
+    snapshot.value = loaded
+    val interval = session.refreshIntervalMillis
+    if (interval != null) {
+      while (true) {
+        delay(interval)
+        runCatching { load() }.onSuccess { snapshot.value = it }
+      }
+    }
+    session.liveDashboardSnapshots(loaded).collect { snapshot.value = it }
+  }
+  return snapshot
 }
