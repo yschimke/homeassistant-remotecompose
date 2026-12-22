@@ -46,6 +46,18 @@ class ConfirmedWritesTest {
   }
 
   @Test
+  fun aControlAskedAboutForItsCardIsNotAskedAboutAgain() = runComposeUiTest {
+    val writes = writes(confirmed = true)
+    setContent { writes.Prompt() }
+    val open = HaAction.CallService("cover", "open_cover", "cover.garage")
+    runOnIdle { writes.action(cardActionPayload(open)) }
+    onNodeWithText("Yes").performClick()
+    waitForIdle()
+    val asked = open.copy(confirmation = ActionConfirmation("Open it?"))
+    assertEquals(listOf(cardActionPayload(asked)), ran)
+  }
+
+  @Test
   fun aWriteWaitsForYes() = runComposeUiTest {
     val writes = writes(confirmed = true)
     setContent { writes.Prompt() }
