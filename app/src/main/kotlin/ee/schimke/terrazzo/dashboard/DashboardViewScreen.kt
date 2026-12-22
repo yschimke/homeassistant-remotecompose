@@ -114,6 +114,9 @@ import ee.schimke.ha.rc.image.CoilBitmapLoader
 import ee.schimke.ha.rc.sectionFlowItems
 import ee.schimke.terrazzo.LocalHaImageStack
 import ee.schimke.terrazzo.LocalTerrazzoGraph
+import ee.schimke.terrazzo.capture.SessionCaptures
+import ee.schimke.terrazzo.capture.rememberCardCapture
+import ee.schimke.terrazzo.core.capture.CaptureSources
 import ee.schimke.terrazzo.core.logs.referencedEntities
 import ee.schimke.terrazzo.core.pin.MobilePinnedSection
 import ee.schimke.terrazzo.core.pin.PinStore
@@ -138,6 +141,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -432,6 +436,10 @@ fun DashboardViewScreen(
       is DashboardState.Ready -> {
         val currentOnShown by androidx.compose.runtime.rememberUpdatedState(onShown)
         androidx.compose.runtime.SideEffect { currentOnShown?.invoke(s.dashboard, s.snapshot) }
+        val sessionCapture by SessionCaptures.active.collectAsStateWithLifecycle()
+        LaunchedEffect(sessionCapture, s.dashboard) {
+          withContext(Dispatchers.Default) { sessionCapture?.dashboard(urlPath, s.dashboard) }
+        }
         DashboardList(
           dashboard = s.dashboard,
           placeholderSession = session,
@@ -1838,9 +1846,28 @@ private fun CardSlot(
     remember(context, baseUrl, imageLoader) {
       CoilBitmapLoader(context.applicationContext, imageLoader = imageLoader, baseUrl = baseUrl)
     }
+  val namedDesign = NamedDesigns.designId(card, override)
+  val capture =
+    rememberCardCapture(
+      card = card,
+      snapshot = snapshot,
+      source = if (template != null) CaptureSources.DESIGN else CaptureSources.CONVERTER,
+      bindings = dataSignature == null || template != null,
+      style = style.name,
+      dark = dark,
+      cardStyle = cardStyle.id,
+      designId = namedDesign,
+      designVariant = override?.variant ?: cardDesigns?.variant,
+      fallback =
+        namedDesign
+          ?.takeIf { template == null }
+          ?.let { NamedDesigns.misses.value[it] ?: "it has no entry for this card" },
+      designs = { SessionCaptures.designs(namedDesign, cardDesigns) },
+    )
   Box(
     modifier =
       modifier
+        .then(capture.modifier)
         // Stable semantics tag so uiautomator / Compose tests can
         // address card slots by content-description without
         // depending on the (potentially user-localised) card name.
@@ -1863,6 +1890,7 @@ private fun CardSlot(
       liveBindings = dataSignature == null,
       bitmapLoader = bitmapLoader,
       template = template,
+      onDocument = capture.onDocument,
       rebuildReason = ::cardSlotRebuildReason,
       // A camera's new frame or rotated token loads in place: the capture names pictures by entity.
       stablePictures = true,

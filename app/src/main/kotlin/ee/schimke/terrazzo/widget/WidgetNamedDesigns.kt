@@ -44,6 +44,7 @@ internal object WidgetNamedDesigns {
   /**
    * [card]'s named design as a launcher widget [widthDp] × [heightDp], or why it isn't. [styleCard]
    * is the card whose design override applies (see `TerrazzoWidgetProvider.renderPreview`).
+   * [onLookup] hears the designs it was looked up among, for a session capture.
    */
   fun render(
     context: Context,
@@ -60,8 +61,11 @@ internal object WidgetNamedDesigns {
     fetchImage: (String) -> ByteArray?,
     designs: () -> CardDesigns? = { cachedDesigns(context) },
     override: CardDesignOverride? = overrideFor(context, styleCard),
+    onLookup: (CardDesigns?) -> Unit = {},
+    layoutWidthDp: Int = dashboardCardWidthDp(context),
   ): Result {
     val designId = NamedDesigns.designId(styleCard, override) ?: return Result.NotNamed
+    var looked: CardDesigns? = null
     val result = runCatching {
       resolve(
         context,
@@ -76,11 +80,13 @@ internal object WidgetNamedDesigns {
         systemTheme,
         registry,
         fetchImage,
-        designs,
+        { designs().also { looked = it } },
         override,
+        layoutWidthDp,
       )
     }
       .getOrElse { Result.Fallback(designId, "it failed to draw: ${it.message}") }
+    onLookup(looked)
     when (result) {
       is Result.Fallback -> {
         val reason = "launcher widget draws its built-in card: $designId ${result.reason}"
@@ -109,6 +115,7 @@ internal object WidgetNamedDesigns {
     fetchImage: (String) -> ByteArray?,
     designs: () -> CardDesigns?,
     override: CardDesignOverride?,
+    layoutWidthDp: Int,
   ): Result {
     val loaded =
       designs() ?: return Result.Fallback(designId, "can't be read: no card design server is set")
@@ -149,7 +156,7 @@ internal object WidgetNamedDesigns {
           heightDp = heightDp,
           densityDpi = configuration.densityDpi,
           fontScale = configuration.fontScale,
-          layoutWidthDp = dashboardCardWidthDp(context),
+          layoutWidthDp = layoutWidthDp,
           captureProfile = captureProfile,
           target = LauncherCardDesigns.targetFor(systemTheme),
           fetchImage = fetchImage,
@@ -172,6 +179,10 @@ internal object WidgetNamedDesigns {
 
   private const val DASHBOARD_MARGINS_DP = 24
   private const val MIN_LAYOUT_WIDTH_DP = 240
+
+  /** The variant of its design [card] is drawn in: its own choice, else that of [designs]. */
+  internal fun variantFor(context: Context, card: CardConfig, designs: CardDesigns?): String? =
+    overrideFor(context, card)?.variant ?: designs?.variant
 
   private fun overrideFor(context: Context, card: CardConfig): CardDesignOverride? = runCatching {
     context.terrazzoGraph().cardDesignOverrideStore.overrides.value.forCard(card)

@@ -7,6 +7,7 @@ import android.util.Log
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.decodeWidgetActionMetadata
 import ee.schimke.ha.rc.decodeHaAction
+import ee.schimke.terrazzo.capture.SessionCaptures
 import ee.schimke.terrazzo.terrazzoGraph
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -86,7 +87,10 @@ class WidgetActionReceiver() : BroadcastReceiver() {
     Log.i(TAG, "Decoded widget actionType=${action.javaClass.simpleName}")
     val logStore = injectedLogStore ?: context.terrazzoGraph().logStore
     recordAction(logStore, action)
-    if (!WidgetActionRunner.runs(action)) return
+    if (!WidgetActionRunner.runs(action)) {
+      SessionCaptures.widgetAction(widgetId, action, "shown")
+      return
+    }
     if (
       !trustedWidgetAction(action, fallbackPayload, intent.getStringExtra(EXTRA_RESOLVED_ACTION))
     ) {
@@ -111,8 +115,10 @@ class WidgetActionReceiver() : BroadcastReceiver() {
             "Widget control refused: unlock controls in the app",
             actionEntityId(call),
           )
+          SessionCaptures.widgetAction(widgetId, call, "locked")
           return@launch
         }
+        SessionCaptures.widgetAction(widgetId, call, "sent")
         WidgetActionRunner.run(context.applicationContext, widgetId, call)
       } finally {
         pending.finish()
