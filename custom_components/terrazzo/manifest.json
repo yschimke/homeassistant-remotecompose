@@ -2,7 +2,8 @@
   "domain": "terrazzo",
   "name": "Terrazzo Remote Compose",
   "after_dependencies": [
-    "lovelace"
+    "lovelace",
+    "recorder"
   ],
   "categories": [
     "presence_location.phones_companion_apps"

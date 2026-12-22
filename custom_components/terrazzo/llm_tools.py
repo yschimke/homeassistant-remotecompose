@@ -54,6 +54,8 @@ MCP_TOOL_NAMES = (
     # through these, as get_edit_session's `next` tells it to. Long polls (await_feedback,
     # await_request) stay out: a tool call here must answer within the turn.
     "get_draft_render",
+    # Read-only, and text: how an agent here gets a picture to show in its own chat.
+    "get_preview_data",
     "send_message",
 )
 
@@ -202,8 +204,8 @@ def text_only(result):
         "images": count,
         "images_note": (
             "The render's images can't be returned through Home Assistant's LLM tools. The person "
-            "sees the draft in the Terrazzo preview; an agent connected to Terrazzo's own MCP "
-            "endpoint (/api/terrazzo/mcp) gets the images from get_draft_render there."
+            "sees the draft in the Terrazzo preview. To see it yourself, or show it in your chat, "
+            "with this home's current values: get_preview_data."
         ),
     }
 

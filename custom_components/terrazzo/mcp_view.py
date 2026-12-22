@@ -21,7 +21,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from . import addon_designs, design_server, edits, mcp
+from . import addon_designs, design_server, edits, mcp, preview_data, preview_rules
 from .const import CONF_MCP_USER, DOMAIN, MCP_FULL, MCP_METADATA_URL, MCP_URL, PANEL_URL_PATH, mcp_access
 
 SERVER_VERSION = json.loads((Path(__file__).parent / "manifest.json").read_text())["version"]
@@ -445,6 +445,26 @@ class HassHome:
             while len(cache) > SAMPLE_RENDERS_KEPT:
                 cache.pop(next(iter(cache)))
         return {"draft_id": draft_id, **cache[key]}
+
+    async def preview_data(self, session_id, url_path, entities, inline):
+        """The data that draws [session_id]'s newest draft, or the dashboard at [url_path], with
+        what this home shows its user now. Only reads. See `preview_rules.result`."""
+        if session_id is None:
+            config, of = await self.dashboard(url_path), {"url_path": url_path}
+        else:
+            try:
+                latest = edits.latest_draft(self._hass, self._user, session_id)
+            except edits.SessionError as failure:
+                raise mcp.ToolError(str(failure)) from failure
+            if latest is None:
+                raise mcp.ToolError(
+                    "There's no draft yet: submit_draft first, or pass the dashboard's url_path"
+                )
+            config, of = latest[1], {"draft_id": latest[0]}
+        data, missing = await preview_data.async_snapshot(self._hass, self._user, config, entities)
+        data["of"] = of
+        link = None if inline else preview_data.link(self._hass, self._base_url, data)
+        return preview_rules.result(data, link, missing, inline)
 
     async def request_screenshot(self, session_id, reason):
         """Asks the person to share their screen and waits a little for their tap: (the share, its

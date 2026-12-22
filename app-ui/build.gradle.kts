@@ -125,6 +125,11 @@ val feedbackBuildInfo =
 
 kotlin.sourceSets.commonMain { kotlin.srcDir(feedbackBuildInfo) }
 
+// The phone's Roboto, which `preview` draws a dashboard in (PreviewFonts.kt).
+tasks.named<ProcessResources>("jvmProcessResources") {
+  from(rootProject.file("design-server/src/main/resources")) { include("wall-fonts/*") }
+}
+
 require(Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(desktopVersion)) {
   "desktopVersion must be MAJOR.MINOR.PATCH"
 }

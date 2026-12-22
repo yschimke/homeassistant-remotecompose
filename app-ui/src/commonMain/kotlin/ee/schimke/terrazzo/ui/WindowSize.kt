@@ -66,7 +66,12 @@ fun rememberLayoutConfig(): LayoutConfig {
         WindowSize.Medium
       else -> WindowSize.Compact
     }
-  return when (bucket) {
+  return layoutConfig(bucket)
+}
+
+/** The layout values of a window of [size]. */
+fun layoutConfig(size: WindowSize): LayoutConfig =
+  when (size) {
     WindowSize.Compact ->
       LayoutConfig(
         windowSize = WindowSize.Compact,
@@ -89,4 +94,3 @@ fun rememberLayoutConfig(): LayoutConfig {
         horizontalGutter = 24.dp,
       )
   }
-}

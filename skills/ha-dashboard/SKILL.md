@@ -85,6 +85,11 @@ session in the phone app or the panel.
    Use `set_status` while you work and `send_message` to ask them something;
    `get_draft_render` shows the draft exactly as their app draws it, or, before they open it,
    drawn with made-up sample states (`drawn_by` says which: check layout, not values).
+   To show them the draft in the chat you share, with their home's current values, call
+   `get_preview_data` with the `session_id` and draw its file with the desktop app's
+   `preview --from` ([guide](../../docs/dashboard-preview.md)); its `next` gives the commands. Do
+   this before asking whether they want the draft. Those pictures are their home's real data: only
+   that chat, never a repository.
    To see the person's actual screen (how their app draws the dashboard, a card that falls back
    or clips), `request_screenshot` with a short `reason`: their app asks them, and only their tap
    shares it. It returns the image, `declined`, or `pending` with a `screenshot_id` to wait on
@@ -136,9 +141,19 @@ returns; change both together.
 
 In a sections view each section is a 12-column grid. Size a card with
 `"grid_options": {"columns": N, "rows": R}`: columns 3, 6, 9 or `"full"`, rows a number of 56 dp
-rows or `"auto"`. On a phone a section is about 400 dp wide, so two tiles share a row at 6 columns
-each; gauges, graphs, forecasts and lists read best full width. Cards fill a section's rows in
-order. harc's phone editor writes sizes the same way (`DashboardDraft` in `ha-client`).
+rows or `"auto"`. Cards fill a section's rows in order. harc's phone editor writes sizes the same
+way (`DashboardDraft` in `ha-client`).
+
+Home Assistant's own pages and harc's wall display use those sizes. harc's phone view doesn't: two
+tile, button or entity cards share a row, and everything else, a thermostat dial or a gauge
+included, takes a whole row of about 400 dp. It also opens a view with only its first section
+expanded, so put what answers the dashboard's question there.
+
+## Seeing a draft before the person does
+
+`preview` in the desktop app draws a draft with the home's states as the phone app would, in
+seconds, with no emulator or phone. It isn't connected to Home Assistant, so it can't press
+anything. See [Dashboard previews](../../docs/dashboard-preview.md).
 
 ## Looking at harc's card designs
 

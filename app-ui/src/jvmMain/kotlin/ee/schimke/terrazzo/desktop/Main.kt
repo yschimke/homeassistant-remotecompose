@@ -7,6 +7,8 @@ import androidx.compose.ui.input.key.KeyShortcut
 import androidx.compose.ui.res.loadImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.*
+import ee.schimke.terrazzo.desktop.preview.PREVIEW_COMMAND
+import ee.schimke.terrazzo.desktop.preview.runDashboardPreview
 import ee.schimke.terrazzo.shared.DesktopAgentGrants
 import ee.schimke.terrazzo.shared.DesktopCommands
 import java.awt.Desktop
@@ -17,7 +19,9 @@ import java.awt.desktop.AppReopenedListener
 /** The X11 WM_CLASS, matched by `StartupWMClass` in the Linux packages' `terrazzo.desktop`. */
 private const val WM_CLASS = "terrazzo"
 
-fun main() {
+fun main(args: Array<String>) {
+  // Draws a dashboard draft to pictures and exits: no app window, account or Home Assistant.
+  if (args.firstOrNull() == PREVIEW_COMMAND) runDashboardPreview(args.drop(1))
   val isMac = System.getProperty("os.name").contains("Mac")
   if (isMac) {
     System.setProperty("apple.laf.useScreenMenuBar", "true")
