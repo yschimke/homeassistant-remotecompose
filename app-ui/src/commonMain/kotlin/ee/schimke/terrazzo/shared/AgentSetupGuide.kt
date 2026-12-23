@@ -250,7 +250,7 @@ private fun ChooseStep(
       }
     }
   }
-  if (agent.control) Body("${agent.name} can already switch the devices you share with Assist.")
+  if (agent.control) Body("${agent.name} can already switch devices.")
   else
     Row(
       Modifier.fillMaxWidth()
