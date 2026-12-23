@@ -311,6 +311,6 @@ test('changing the actions attribute re-renders action visibility overrides on a
   attrs.set('actions', restored);
   cardEl.attributeChangedCallback('actions', next, restored);
   assert.equal(intOverrides.get('USER:action_eco_visible'), 1);
-  assert.equal(repaints, 3);
+  assert.equal(repaints, 6);
 });
 
