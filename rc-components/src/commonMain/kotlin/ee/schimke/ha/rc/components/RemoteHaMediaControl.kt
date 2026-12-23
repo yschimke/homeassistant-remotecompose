@@ -33,13 +33,15 @@ import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
 import ee.schimke.composeai.rccreation.compose.state.rs
 import ee.schimke.composeai.rccreation.compose.text.RemoteFontWeight
+import ee.schimke.composeai.rccreation.compose.text.RemoteTextAlign
 import ee.schimke.composeai.rccreation.compose.text.RemoteTextOverflow
 import ee.schimke.composeai.rccreation.foundation.icon.RemoteBasicIcon
 
 /**
  * `media-control` card — title/artist + transport buttons + a position bar. Album art renders as a
  * tinted music-note placeholder; pulling arbitrary HTTP image entities into the .rc document needs
- * a media channel alpha08 doesn't expose.
+ * a media channel alpha08 doesn't expose. [artDp] is the art's side, larger in a launcher widget
+ * with the height for it.
  */
 @Composable
 @RemoteComposable
@@ -47,6 +49,7 @@ fun RemoteHaMediaControl(
   data: HaMediaControlData,
   modifier: RemoteModifier = RemoteModifier,
   fillHeight: Boolean = false,
+  artDp: Int = MediaArtDp,
 ) {
   if (haLayouts().media != HaMediaLayout.ArtBeside) {
     CommunityMediaPanel(data, modifier, fillHeight)
@@ -89,29 +92,163 @@ fun RemoteHaMediaControl(
           SeekBlock(data, theme)
         }
         // Album-art placeholder, vertically centred beside the body.
-        RemoteBox(
-          modifier =
-            RemoteModifier.size(96.rdp)
-              .clip(haControlShape(8))
-              .background(
-                if (haLayouts().artwork == HaArtwork.TapedSlot) ConsoleSlot.rc
-                else haInk(data.accent).copy(alpha = haInk(data.accent).alpha * 0.15f.rf),
-              ),
-          contentAlignment = RemoteAlignment.Center,
-        ) {
-          if (haLayouts().artwork == HaArtwork.TapedSlot)
-            ConsoleTapeLabel("No artwork".rs, RemoteModifier.padding(6.rdp))
-          else
-            RemoteBasicIcon(
-              imageVector = Icons.Filled.MusicNote.toRemoteImageVector(),
-              contentDescription = LiveValues.attribute(data.entityId, "media_title", data.title),
-              modifier = RemoteModifier.size(40.rdp),
-              tint = haInk(data.accent),
-            )
-        }
+        MediaArt(data, RemoteModifier.size(artDp.rdp), iconDp = artDp * 5 / 12)
       }
     }
   }
+}
+
+/** The full card's album art, and the least a launcher widget grows it from. */
+const val MediaArtDp: Int = 96
+
+/** The album-art placeholder: a tinted slot with a music note [iconDp] across. */
+@Composable
+@RemoteComposable
+private fun MediaArt(data: HaMediaControlData, modifier: RemoteModifier, iconDp: Int) {
+  val taped = haLayouts().artwork == HaArtwork.TapedSlot
+  RemoteBox(
+    modifier =
+      modifier
+        .clip(haControlShape(8))
+        .background(
+          if (taped) ConsoleSlot.rc
+          else haInk(data.accent).copy(alpha = haInk(data.accent).alpha * 0.15f.rf),
+        ),
+    contentAlignment = RemoteAlignment.Center,
+  ) {
+    if (taped) ConsoleTapeLabel("No artwork".rs, RemoteModifier.padding(6.rdp))
+    else
+      RemoteBasicIcon(
+        imageVector = Icons.Filled.MusicNote.toRemoteImageVector(),
+        contentDescription = LiveValues.attribute(data.entityId, "media_title", data.title),
+        modifier = RemoteModifier.size(iconDp.rdp),
+        tint = haInk(data.accent),
+      )
+  }
+}
+
+/**
+ * A one-row launcher widget's media card: the art, what is playing and its transport buttons in one
+ * line. [skips] false keeps play/pause alone, for a cell too narrow for three buttons beside the
+ * title; [showArt] false gives the title the art's room too.
+ */
+@Composable
+@RemoteComposable
+fun RemoteHaMediaControlRow(
+  data: HaMediaControlData,
+  modifier: RemoteModifier = RemoteModifier,
+  skips: Boolean = true,
+  showArt: Boolean = true,
+) {
+  val theme = haTheme()
+  RemoteRow(
+    modifier =
+      modifier
+        .fillMaxSize()
+        .then(cardChrome(theme.cardBackground, theme.divider))
+        .padding(start = 12.rdp, end = 4.rdp, top = 4.rdp, bottom = 4.rdp),
+    verticalAlignment = RemoteAlignment.CenterVertically,
+  ) {
+    if (showArt) MediaArt(data, RemoteModifier.size(52.rdp), iconDp = 26)
+    RemoteColumn(
+      modifier =
+        RemoteModifier.weight(1f.rf).padding(start = (if (showArt) 10 else 0).rdp, end = 4.rdp),
+    ) {
+      NowPlaying(data, theme)
+    }
+    TransportRow(data, RemoteModifier, skips)
+  }
+}
+
+/**
+ * A launcher widget as tall as it is wide, or nearly (a `2×2`, a `4×3`): the art over what is
+ * playing over the transport buttons, the art taking what height they leave. [seek] adds the
+ * position bar, for a widget three rows tall.
+ */
+@Composable
+@RemoteComposable
+fun RemoteHaMediaControlStacked(
+  data: HaMediaControlData,
+  modifier: RemoteModifier = RemoteModifier,
+  skips: Boolean = true,
+  seek: Boolean = false,
+) {
+  // A family with its own composition of all these parts keeps it.
+  if (seek && skips && haLayouts().media != HaMediaLayout.ArtBeside) {
+    CommunityMediaPanel(data, modifier, fillHeight = true)
+    return
+  }
+  val theme = haTheme()
+  RemoteColumn(
+    modifier =
+      modifier
+        .fillMaxSize()
+        .then(cardChrome(theme.cardBackground, theme.divider))
+        .padding(
+          start = 10.rdp,
+          end = 10.rdp,
+          top = 10.rdp,
+          bottom = (if (seek) 12 else 4).rdp,
+        ),
+    horizontalAlignment = RemoteAlignment.CenterHorizontally,
+  ) {
+    MediaArt(data, RemoteModifier.fillMaxWidth().weight(1f.rf), iconDp = 36)
+    RemoteColumn(RemoteModifier.fillMaxWidth().padding(top = 6.rdp)) { NowPlaying(data, theme) }
+    TransportRow(data, RemoteModifier, skips)
+    if (seek) SeekBlock(data, theme)
+  }
+}
+
+/** A one-column launcher widget: play/pause over the track's title. */
+@Composable
+@RemoteComposable
+fun RemoteHaMediaControlChip(data: HaMediaControlData, modifier: RemoteModifier = RemoteModifier) {
+  val theme = haTheme()
+  RemoteColumn(
+    modifier =
+      modifier
+        .fillMaxSize()
+        .then(cardChrome(theme.cardBackground, theme.divider))
+        .padding(HaSpace.XS.rdp),
+    verticalArrangement = RemoteArrangement.Center,
+    horizontalAlignment = RemoteAlignment.CenterHorizontally,
+  ) {
+    TransportRow(data, RemoteModifier, skips = false)
+    RemoteText(
+      text = LiveValues.attribute(data.entityId, "media_title", data.title),
+      color = theme.primaryText,
+      fontSize = HaType.Caption,
+      fontWeight = RemoteFontWeight.Medium,
+      style = haTextStyle(),
+      textAlign = RemoteTextAlign.Center,
+      maxLines = 1,
+      overflow = RemoteTextOverflow.Ellipsis,
+    )
+  }
+}
+
+/** What a small launcher widget says is playing: the title over the artist, or over the player. */
+@Composable
+private fun NowPlaying(data: HaMediaControlData, theme: RemoteHaTheme) {
+  RemoteText(
+    text = LiveValues.attribute(data.entityId, "media_title", data.title),
+    color = theme.primaryText,
+    fontSize = HaType.Body,
+    fontWeight = RemoteFontWeight.Medium,
+    style = haTextStyle(),
+    maxLines = 1,
+    overflow = RemoteTextOverflow.Ellipsis,
+  )
+  RemoteText(
+    text =
+      data.artist?.let { LiveValues.attribute(data.entityId, "media_artist", it) }
+        ?: entityName(data.entityId, data.playerName),
+    color = theme.secondaryText,
+    fontSize = HaType.Label,
+    style = haTextStyle(),
+    maxLines = 1,
+    overflow = RemoteTextOverflow.Ellipsis,
+  )
 }
 
 @Composable
@@ -147,17 +284,22 @@ private fun TitleBlock(data: HaMediaControlData, theme: RemoteHaTheme) {
 }
 
 @Composable
-private fun TransportRow(data: HaMediaControlData) {
+private fun TransportRow(
+  data: HaMediaControlData,
+  modifier: RemoteModifier = RemoteModifier.offset((-8).rdp, 2.rdp),
+  skips: Boolean = true,
+) {
   // Each button's 48dp touch target is wider and taller than the button drawn in it. The targets
   // sit edge to edge, so no tap is shared between two buttons (the accessibility checker counts
   // only
   // a target's unshared area): the drawn buttons end up 12dp apart. The row's offset, in place of
   // the 6dp top inset, keeps the first button where it was. The row ends up 2dp taller.
   RemoteRow(
-    modifier = RemoteModifier.offset((-8).rdp, 2.rdp),
+    modifier = modifier,
     verticalAlignment = RemoteAlignment.CenterVertically,
   ) {
-    TransportButton(Icons.Filled.SkipPrevious, "Previous", data.previousAction, data.accent)
+    if (skips)
+      TransportButton(Icons.Filled.SkipPrevious, "Previous", data.previousAction, data.accent)
     TransportButton(
       if (data.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
       if (data.isPlaying) "Pause" else "Play",
@@ -165,7 +307,7 @@ private fun TransportRow(data: HaMediaControlData) {
       data.accent,
       big = true,
     )
-    TransportButton(Icons.Filled.SkipNext, "Next", data.nextAction, data.accent)
+    if (skips) TransportButton(Icons.Filled.SkipNext, "Next", data.nextAction, data.accent)
   }
 }
 

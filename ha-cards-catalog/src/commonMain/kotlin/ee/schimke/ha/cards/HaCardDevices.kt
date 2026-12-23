@@ -657,7 +657,8 @@ internal fun BoundRoundThermostatCard(
           text =
             t.setPresent.select(
               at.stepsTarget.select(setText, "to ".rs + setText + "°".rs),
-              at.stepsTarget.select("—".rs, "".rs),
+              // With no set point and no line for the state, the state goes here.
+              at.stepsTarget.select("—".rs, at.brief.select(doing, "".rs)),
             ),
           color = theme.primaryText,
           fontSize = RemoteDp(at.target.height * 0.72f).toRsp(),
@@ -815,7 +816,17 @@ private class RoundCardLayout(w: RemoteFloat, h: RemoteFloat) {
   // The text beside or under a dial with no room for keys: state, set point, name.
   private val textX = wide.select(sideX, pad)
   private val textW = wide.select(sideW, iw)
-  private val textTop = wide.select((h - TextBlockDp) / 2f - 4f, stackBelow + 6f)
+
+  /**
+   * Whether the text beside the dial has only two lines' height (a watch's small widget): the set
+   * point and the name, since the face's colour already says whether it is heating.
+   */
+  val brief: RemoteBoolean = wide.and(ih.isLessThan((TextBlockDp - 4f).rf))
+  private val textTop =
+    brief.select(
+      (h - BriefBlockDp) / 2f - StateLineDp,
+      wide.select((h - TextBlockDp) / 2f - 4f, stackBelow + 6f),
+    )
 
   /** Whether the set point is between − and +, because the dial beside them is too small for it. */
   val stepsTarget: RemoteBoolean = keys.and(wide).and(dialSize.isLessThan(LabelledDialDp.rf))
@@ -849,12 +860,19 @@ private class RoundCardLayout(w: RemoteFloat, h: RemoteFloat) {
   val raise: Place =
     Place(wide.select(sideX + sideW - sideKey, (w + stackGap) / 2f), keysTop, key, key, keys)
 
-  val state: Place = Place(textX, textTop, textW, 18f.rf, text)
+  val state: Place =
+    Place(
+      textX,
+      textTop,
+      textW,
+      StateLineDp.rf,
+      brief.select(0f.rf, text.asFloat()).isGreaterThan(0.5f.rf),
+    )
 
   val target: Place =
     Place(
       stepsTarget.select(sideX + sideKey, textX),
-      stepsTarget.select(keysTop + sideKey * 0.2f, textTop + 18f),
+      stepsTarget.select(keysTop + sideKey * 0.2f, textTop + StateLineDp),
       stepsTarget.select(sideW - sideKey * 2f, textW),
       stepsTarget.select(sideKey * 0.6f, 24f.rf),
       stepsTarget.select(1f.rf, text.select(1f.rf, 0f.rf)).isGreaterThan(0.5f.rf),
@@ -883,7 +901,8 @@ private class RoundCardLayout(w: RemoteFloat, h: RemoteFloat) {
     )
 
   /** The name under the state and set point, on two lines if it needs them. */
-  val nameUnder: Place = Place(textX, textTop + 42f, textW, NameLineDp.rf * 2f, text)
+  val nameUnder: Place =
+    Place(textX, textTop + 42f, textW, NameLineDp.rf * brief.select(1f.rf, 2f.rf), text)
 
   private fun RemoteBoolean.asFloat() = select(1f.rf, 0f.rf)
 
@@ -895,6 +914,10 @@ private class RoundCardLayout(w: RemoteFloat, h: RemoteFloat) {
     const val SideNameDp = 23f
     const val SideGapDp = 12f
     const val TextBlockDp = 60f
+    const val StateLineDp = 18f
+
+    /** The set point over the name, without the state. */
+    const val BriefBlockDp = 43f
 
     /** The dial's diameter from which it has room for three lines. */
     const val LabelledDialDp = 112f

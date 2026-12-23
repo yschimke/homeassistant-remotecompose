@@ -248,7 +248,11 @@ private fun UnlockStrip(
   ) {
     RemoteBox(
       modifier =
-        RemoteModifier.fillMaxWidth()
+        // Gone at once when it unlocks: one fading out would take the first touch meant for a
+        // control
+        // under it, such as a tile's slider at the bottom of a widget.
+        RemoteModifier.immediateSwap()
+          .fillMaxWidth()
           // Hidden, it is also 0 dp tall: a gone component keeps taking the touches in its
           // bounds, which would hold back the card's own controls under it.
           .height(

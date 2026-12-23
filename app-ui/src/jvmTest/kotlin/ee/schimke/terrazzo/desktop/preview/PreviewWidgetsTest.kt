@@ -168,36 +168,77 @@ class PreviewWidgetsTest {
   /**
    * A published design made into widgets as the phone and the watch make it, never captured here.
    */
-  @Test
-  fun `draws a design as the phone makes it a widget, and finds the watch cuts it`() {
-    val round = DevicePackLibrary.published.single { it.designId == "thermostat-controls-round" }
+  private fun drawDesign(designId: String): CardReport {
+    val published = DevicePackLibrary.published.single { it.designId == designId }
     val bytes =
       DevicePackLibrary.capture(
           CommonCaptureHost(LibraryCaptureProfile.OPERATIONS),
-          DevicePackLibrary.keys(round).first(),
-          round,
+          DevicePackLibrary.keys(published).first(),
+          published,
         )
         .bytes
-    val design = folder.resolve("round.rc").apply { writeBytes(bytes) }
-    val card =
-      draw(
-          """{"type": "custom:remote-compose-card", "design_id": "pack:round",
+    val design = folder.resolve("design.rc").apply { writeBytes(bytes) }
+    return draw(
+        """{"type": "custom:remote-compose-card", "design_id": "pack:drawn",
             "card": {"type": "thermostat", "entity": "climate.hall"}}""",
-          "--design",
-          "pack:round=${design.path}",
-          "--situations",
-          "none",
-          "--widget-sizes",
-          "4x2",
-        )
-        .card()
-    val (launcher, watch) = card.widgets
-    assertEquals("design", launcher.drawnBy)
-    assertEquals("watch small", watch.place)
-    // Its dial is far taller than a small watch widget.
-    assertContains(watch.problems.joinToString(), "runs off the bottom")
+        "--design",
+        "pack:drawn=${design.path}",
+        "--situations",
+        "none",
+        "--widget-sizes",
+        "4x2",
+      )
+      .card()
+  }
+
+  /** It lays itself out for a launcher cell and for a watch's container. */
+  @Test
+  fun `draws a design that fills its cell whole on the phone and the watch`() {
+    val card = drawDesign("thermostat-controls-round")
+    assertEquals(listOf("4x2", "watch small", "watch large"), card.widgets.map { it.place })
+    assertEquals(setOf("design"), card.widgets.map { it.drawnBy }.toSet())
+    assertEquals(emptyList(), card.widgets.flatMap { it.problems })
+  }
+
+  @Test
+  fun `finds that the watch cuts a design with one size`() {
+    val card = drawDesign("thermostat-controls-skeuomorphic")
+    val watch = card.widgets.single { it.place == "watch small" }
+    assertContains(watch.problems.joinToString(), "text is cut through")
     assertTrue(card.widgetFindings.any { it.startsWith("part of the card is cut off") })
-    // It lays itself out for a launcher cell, so none of what was wrong with the first one is here.
-    assertEquals(emptyList(), launcher.problems)
+  }
+
+  /** The app's own cards at every launcher size and on the watch: nothing cut off or half empty. */
+  @Test
+  fun `the app's own cards fit every widget`() {
+    val entities =
+      """[{"entity": "sensor.hall_temperature", "name": "Hall"},
+      {"entity": "sensor.hall_humidity", "name": "Damp"},
+      {"entity": "light.hall", "name": "Lamp"}, {"entity": "lock.front", "name": "Door"}]"""
+    val cards =
+      listOf(
+        """{"type": "alarm-panel", "entity": "alarm_control_panel.home"}""",
+        """{"type": "button", "entity": "light.hall", "show_state": true}""",
+        """{"type": "entity", "entity": "sensor.hall_temperature"}""",
+        """{"type": "glance", "title": "Hall", "entities": $entities}""",
+        """{"type": "humidifier", "entity": "humidifier.hall"}""",
+        """{"type": "light", "entity": "light.hall"}""",
+        """{"type": "markdown", "title": "Today", "content": "Bins go out tonight."}""",
+        """{"type": "media-control", "entity": "media_player.hall"}""",
+        """{"type": "picture-entity", "entity": "camera.drive"}""",
+        """{"type": "statistic", "entity": "sensor.energy", "stat_type": "change"}""",
+        """{"type": "thermostat", "entity": "climate.hall"}""",
+        """{"type": "tile", "entity": "cover.garage",
+          "features": [{"type": "cover-open-close"}]}""",
+        """{"type": "tile", "entity": "light.hall",
+          "features": [{"type": "light-brightness"}]}""",
+        """{"type": "weather-forecast", "entity": "weather.home"}""",
+      )
+    val problems = cards.flatMap { json ->
+      draw(json, "--situations", "none").card().widgets.flatMap { widget ->
+        widget.problems.map { "$json, ${widget.place}: $it" }
+      }
+    }
+    assertEquals(emptyList(), problems)
   }
 }

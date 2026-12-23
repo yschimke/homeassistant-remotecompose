@@ -57,15 +57,24 @@ object PictureDesignParts {
   /**
    * `ha-cards/picture-entity-card-image`: the entity's picture under its name and state strip;
    * [fill] fills the canvas, otherwise the image keeps the card's `aspect_ratio`; [hideName] drops
-   * the name so the state badge alone reads.
+   * the name so the state badge alone reads; [beside] puts the name and state beside a filling
+   * picture instead of under it.
    */
   @Composable
-  fun PictureEntity(fill: Boolean, hideName: Boolean, modifier: RemoteModifier) {
+  fun PictureEntity(
+    fill: Boolean,
+    hideName: Boolean,
+    modifier: RemoteModifier,
+    beside: Boolean = false,
+  ) {
     val (card, snapshot) =
       input { card("picture-entity", mapOf("entity" to JsonPrimitive("camera.front_door"))) }
     val data = pictureEntity.pictureEntityData(card, snapshot)
-    val shown = if (hideName) data.copy(showName = false) else data
-    if (fill) RemoteHaPictureEntity(shown, modifier = modifier, fillHeight = true)
+    // The design's narrow tier hides the name; a widget two columns wide has room for it beside the
+    // state.
+    val roomForName = (LocalWidgetCaptureSizeDp.current?.widthDp ?: 0) >= PICTURE_NAME_MIN_WIDTH_DP
+    val shown = if (hideName && !roomForName) data.copy(showName = false) else data
+    if (fill) RemoteHaPictureEntity(shown, modifier = modifier, fillHeight = true, beside = beside)
     else RemoteHaPictureEntity(shown, modifier = modifier, aspectRatio = pictureAspectRatio(card))
   }
 
@@ -120,12 +129,15 @@ object PictureDesignParts {
   private const val GLANCE_CELL_OVERHANG_DP = 8
   private const val GLANCE_TITLE_MIN_DP = 56
 
+  /** The narrowest launcher widget whose strip holds a name and a state side by side. */
+  private const val PICTURE_NAME_MIN_WIDTH_DP = 120
+
   internal val components: Map<String, CardDesignComponent> =
     mapOf(
       "ha-cards/picture-card-image" to { node, modifier -> Picture(node.bool("fill"), modifier) },
       "ha-cards/picture-entity-card-image" to
         { node, modifier ->
-          PictureEntity(node.bool("fill"), node.bool("hideName"), modifier)
+          PictureEntity(node.bool("fill"), node.bool("hideName"), modifier, node.bool("beside"))
         },
       "ha-cards/picture-glance-card-image" to
         { node, modifier ->

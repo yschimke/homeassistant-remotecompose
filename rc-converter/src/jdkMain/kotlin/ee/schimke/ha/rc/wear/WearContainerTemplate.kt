@@ -43,6 +43,7 @@ import ee.schimke.ha.rc.CaptureProfile
 import ee.schimke.ha.rc.androidXExperimentalWrap
 import ee.schimke.ha.rc.captureSingleRemoteDocument
 import ee.schimke.ha.rc.components.CLASSIC_WEAR_SURFACE
+import ee.schimke.ha.rc.components.HaCellSize
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.HaWearLevel
 import ee.schimke.ha.rc.components.ProvideExpressionNames
@@ -248,5 +249,10 @@ object WearContainerTemplate {
       VERTICAL_PADDING to RcHardcodedValue.FloatValue(frame.verticalPaddingDp),
       CORNER_RADIUS to RcHardcodedValue.FloatValue(frame.cornerRadiusDp),
       CONTAINER_COLOR to RcHardcodedValue.Color(containerArgb ?: SURFACE_CONTAINER_LOW.toArgb()),
+      // A design that lays itself out for its cell gets the room inside the container.
+      HaCellSize.WIDTH_DP to
+        RcHardcodedValue.FloatValue(frame.widthDp - 2 * frame.horizontalPaddingDp),
+      HaCellSize.HEIGHT_DP to
+        RcHardcodedValue.FloatValue(frame.heightDp - 2 * frame.verticalPaddingDp),
     )
 }

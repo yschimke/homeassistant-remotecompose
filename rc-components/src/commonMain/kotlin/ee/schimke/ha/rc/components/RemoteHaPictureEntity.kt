@@ -14,11 +14,14 @@ import ee.schimke.composeai.rccreation.compose.layout.RemoteRow
 import ee.schimke.composeai.rccreation.compose.layout.RemoteText
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.modifier.background
+import ee.schimke.composeai.rccreation.compose.modifier.clip
+import ee.schimke.composeai.rccreation.compose.modifier.fillMaxHeight
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxSize
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
 import ee.schimke.composeai.rccreation.compose.modifier.height
 import ee.schimke.composeai.rccreation.compose.modifier.padding
 import ee.schimke.composeai.rccreation.compose.modifier.size
+import ee.schimke.composeai.rccreation.compose.modifier.width
 import ee.schimke.composeai.rccreation.compose.state.RemoteImageBitmap
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
@@ -51,6 +54,9 @@ import ee.schimke.composeai.rccreation.compose.text.RemoteTextOverflow
  * Otherwise (the dashboard, Wrap) the card's height follows its live width at [aspectRatio] (width
  * ÷ height, HA's `aspect_ratio`), so it keeps its shape in a full-width slot and in a grid cell
  * alike. A null [aspectRatio] keeps the legacy fixed 160 dp band.
+ *
+ * [beside] puts the picture at the left with the name over the state beside it: a strip under the
+ * picture in a Wear Small slot (about 44 dp) leaves the picture a sliver.
  */
 @Composable
 @RemoteComposable
@@ -59,6 +65,7 @@ fun RemoteHaPictureEntity(
   modifier: RemoteModifier = RemoteModifier,
   fillHeight: Boolean = false,
   aspectRatio: Float? = null,
+  beside: Boolean = false,
 ) {
   if (!fillHeight && aspectRatio != null) {
     RemoteAspectRatioBox(aspectRatio, modifier) {
@@ -100,59 +107,42 @@ fun RemoteHaPictureEntity(
     modifier =
       modifier.then(clickable).then(sizeModifier).then(cardChrome(theme.divider, theme.divider)),
   ) {
-    RemoteColumn(modifier = RemoteModifier.fillMaxSize()) {
-      // The picture's area: under a kit with display windows a camera's feed is in one, as its
-      // readouts are; else the area tinted in the accent, edge to edge.
-      val area = RemoteModifier.fillMaxWidth().weight(1f.rf)
-      val picture: @Composable @RemoteComposable () -> Unit = {
-        if (haLayouts().notes == HaNoteStyle.Tape)
-          ConsoleTapeLabel(
-            (if (data.imageUrl == null) "No image" else "Image unavailable").rs,
-            RemoteModifier.padding(6.rdp),
+    // The picture's area: under a kit with display windows a camera's feed is in one, as its
+    // readouts are; else the area tinted in the accent, edge to edge.
+    val picture: @Composable @RemoteComposable () -> Unit = {
+      if (haLayouts().notes == HaNoteStyle.Tape)
+        ConsoleTapeLabel(
+          (if (data.imageUrl == null) "No image" else "Image unavailable").rs,
+          RemoteModifier.padding(6.rdp),
+        )
+      if (data.imageUrl != null) {
+        // The encoding form is picked by the embedding
+        // surface via [LocalPictureImageStrategy]:
+        //   - App dashboard → [PictureImageStrategy.Url],
+        //     the player fetches via the configured
+        //     `BitmapLoader` at playback.
+        //   - Widgets → [PictureImageStrategy.Inline] with
+        //     pre-fetched bytes baked into the doc; widget
+        //     runtime has no loader.
+        // Both go through the local
+        // [rememberLocalNamedRemoteBitmap] helpers, which
+        // work around the alpha010 1×1 default in upstream
+        // `addNamedBitmapUrl(name, url)`. See
+        // [LocalNamedRemoteBitmap.kt] and #277.
+        val rb = rememberPictureBitmap(data.imageUrl, data.pictureEntityId)
+        if (rb != null) {
+          RemoteImage(
+            bitmap = rb,
+            contentDescription = glyphName,
+            modifier = RemoteModifier.fillMaxSize(),
+            // Fill-crop, not letterbox: the image owns the
+            // whole cell at any aspect (HA's `cover`).
+            contentScale = RemoteContentScale.Crop,
           )
-        if (data.imageUrl != null) {
-          // The encoding form is picked by the embedding
-          // surface via [LocalPictureImageStrategy]:
-          //   - App dashboard → [PictureImageStrategy.Url],
-          //     the player fetches via the configured
-          //     `BitmapLoader` at playback.
-          //   - Widgets → [PictureImageStrategy.Inline] with
-          //     pre-fetched bytes baked into the doc; widget
-          //     runtime has no loader.
-          // Both go through the local
-          // [rememberLocalNamedRemoteBitmap] helpers, which
-          // work around the alpha010 1×1 default in upstream
-          // `addNamedBitmapUrl(name, url)`. See
-          // [LocalNamedRemoteBitmap.kt] and #277.
-          val rb = rememberPictureBitmap(data.imageUrl, data.pictureEntityId)
-          if (rb != null) {
-            RemoteImage(
-              bitmap = rb,
-              contentDescription = glyphName,
-              modifier = RemoteModifier.fillMaxSize(),
-              // Fill-crop, not letterbox: the image owns the
-              // whole cell at any aspect (HA's `cover`).
-              contentScale = RemoteContentScale.Crop,
-            )
-          } else {
-            // Inline strategy with no pre-fetched bytes for
-            // this URL — fall back to the icon path so the
-            // tile renders something instead of a hole.
-            if (haLayouts().notes != HaNoteStyle.Tape)
-              HaStateIcon(
-                icon = data.icon,
-                activeIcon = data.accent.activeIcon,
-                initiallyOn = data.accent.initiallyOn,
-                isOn = isOnBinding,
-                activeWhenUnavailable = data.accent.activeIconWhenUnavailable,
-                initiallyAvailable = data.accent.initiallyAvailable,
-                isAvailable = isAvailable,
-                tint = accent.copy(alpha = accent.alpha * 0.55f.rf),
-                contentDescription = glyphName,
-                modifier = RemoteModifier.size(40.rdp),
-              )
-          }
         } else {
+          // Inline strategy with no pre-fetched bytes for
+          // this URL — fall back to the icon path so the
+          // tile renders something instead of a hole.
           if (haLayouts().notes != HaNoteStyle.Tape)
             HaStateIcon(
               icon = data.icon,
@@ -167,23 +157,80 @@ fun RemoteHaPictureEntity(
               modifier = RemoteModifier.size(40.rdp),
             )
         }
-        if (data.frameStamp != null) {
-          RemoteBox(
-            modifier =
-              RemoteModifier.padding(8.rdp)
-                .background(theme.cardBackground.copy(alpha = theme.cardBackground.alpha * 0.8f.rf))
-                .padding(horizontal = 6.rdp, vertical = 2.rdp),
-          ) {
-            RemoteText(
-              text = data.frameStamp.rs,
-              color = theme.secondaryText,
-              fontSize = HaType.Micro,
-              style = haTextStyle(),
-              maxLines = 1,
-            )
-          }
+      } else {
+        if (haLayouts().notes != HaNoteStyle.Tape)
+          HaStateIcon(
+            icon = data.icon,
+            activeIcon = data.accent.activeIcon,
+            initiallyOn = data.accent.initiallyOn,
+            isOn = isOnBinding,
+            activeWhenUnavailable = data.accent.activeIconWhenUnavailable,
+            initiallyAvailable = data.accent.initiallyAvailable,
+            isAvailable = isAvailable,
+            tint = accent.copy(alpha = accent.alpha * 0.55f.rf),
+            contentDescription = glyphName,
+            modifier = RemoteModifier.size(40.rdp),
+          )
+      }
+      // A picture beside its words is too small for the stamp to read.
+      if (data.frameStamp != null && !beside) {
+        RemoteBox(
+          modifier =
+            RemoteModifier.padding(8.rdp)
+              .background(theme.cardBackground.copy(alpha = theme.cardBackground.alpha * 0.8f.rf))
+              .padding(horizontal = 6.rdp, vertical = 2.rdp),
+        ) {
+          RemoteText(
+            text = data.frameStamp.rs,
+            color = theme.secondaryText,
+            fontSize = HaType.Micro,
+            style = haTextStyle(),
+            maxLines = 1,
+          )
         }
       }
+    }
+    if (beside) {
+      RemoteRow(
+        modifier = RemoteModifier.fillMaxSize(),
+        verticalAlignment = RemoteAlignment.CenterVertically,
+      ) {
+        RemoteBox(
+          modifier =
+            RemoteModifier.width(BesidePictureWidthDp.rdp)
+              .fillMaxHeight()
+              .clip(haControlShape(8))
+              .background(accent.copy(alpha = accent.alpha * 0.10f.rf)),
+          contentAlignment = RemoteAlignment.Center,
+        ) {
+          picture()
+        }
+        RemoteColumn(RemoteModifier.weight(1f.rf).padding(start = 10.rdp)) {
+          if (data.showName)
+            RemoteText(
+              text = name,
+              color = theme.primaryText,
+              fontSize = HaType.Body,
+              fontWeight = RemoteFontWeight.Medium,
+              style = haTextStyle(),
+              maxLines = 1,
+              overflow = RemoteTextOverflow.Ellipsis,
+            )
+          if (data.showState)
+            RemoteText(
+              text = data.state,
+              color = theme.secondaryText,
+              fontSize = HaType.Label,
+              style = haTextStyle(),
+              maxLines = 1,
+              overflow = RemoteTextOverflow.Ellipsis,
+            )
+        }
+      }
+      return@RemoteBox
+    }
+    RemoteColumn(modifier = RemoteModifier.fillMaxSize()) {
+      val area = RemoteModifier.fillMaxWidth().weight(1f.rf)
       if (cameraInLcdWindow(data.pictureEntityId)) LcdPictureWindow(area, picture)
       else
         RemoteBox(
@@ -230,6 +277,9 @@ fun RemoteHaPictureEntity(
     }
   }
 }
+
+/** The picture's width beside its words: a camera's 16:9 or so in a Wear Small slot. */
+private const val BesidePictureWidthDp = 72
 
 /**
  * The picture at [url] as the embedding surface encodes it ([LocalPictureImageStrategy]): a named

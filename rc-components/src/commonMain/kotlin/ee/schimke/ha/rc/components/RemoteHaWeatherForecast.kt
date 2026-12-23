@@ -305,6 +305,163 @@ fun RemoteHaWeatherForecastWide(
 }
 
 /**
+ * The weather now in a launcher widget of two rows or more, with no forecast to draw or no width
+ * for one: the condition's icon and the temperature set large, the words under them, then the high
+ * and low. [wide] puts the icon beside the text and adds the row of conditions (humidity, wind…).
+ */
+@Composable
+@RemoteComposable
+fun RemoteHaWeatherForecastCurrent(
+  data: HaWeatherForecastData,
+  modifier: RemoteModifier = RemoteModifier,
+  wide: Boolean = false,
+) {
+  val theme = haTheme()
+  val icon: @Composable @RemoteComposable (Int) -> Unit = { size ->
+    RemoteBasicIcon(
+      imageVector = data.icon.toRemoteImageVector(),
+      contentDescription = data.condition,
+      modifier = RemoteModifier.size(size.rdp),
+      tint = theme.primaryText,
+    )
+  }
+  val words: @Composable @RemoteComposable () -> Unit = {
+    RemoteText(
+      text = LiveValues.attribute(data.entityId, "temperature_label", data.temperature),
+      color = theme.primaryText,
+      fontSize = HaType.Display,
+      fontWeight = haValueWeight(),
+      style = haTextStyle(),
+      maxLines = 1,
+    )
+    RemoteText(
+      text = data.condition,
+      color = theme.primaryText,
+      fontSize = HaType.Title,
+      style = haTextStyle(),
+      maxLines = 1,
+      overflow = RemoteTextOverflow.Ellipsis,
+    )
+    RemoteText(
+      text =
+        if (data.highLow != null) cardText("high_low", data.highLow)
+        else data.supportingLine?.rs ?: entityName(data.entityId, data.name),
+      color = theme.secondaryText,
+      fontSize = HaType.Label,
+      style = haTextStyle(),
+      maxLines = 1,
+      overflow = RemoteTextOverflow.Ellipsis,
+    )
+  }
+  RemoteColumn(
+    modifier =
+      modifier
+        .fillMaxSize()
+        .then(cardChrome(theme.cardBackground, theme.divider))
+        .padding(horizontal = 14.rdp, vertical = 12.rdp),
+    horizontalAlignment = RemoteAlignment.CenterHorizontally,
+    verticalArrangement = RemoteArrangement.spacedBy(2.rdp, RemoteAlignment.CenterVertically),
+  ) {
+    if (wide) {
+      RemoteRow(
+        modifier = RemoteModifier.fillMaxWidth().weight(1f.rf),
+        verticalAlignment = RemoteAlignment.CenterVertically,
+      ) {
+        icon(72)
+        RemoteColumn(modifier = RemoteModifier.weight(1f.rf).padding(start = 16.rdp)) { words() }
+      }
+      if (data.extras.isNotEmpty()) ExtraInfoRow(data.extras, theme)
+    } else {
+      icon(64)
+      words()
+    }
+  }
+}
+
+/**
+ * The weather in a wide launcher widget one row tall: the icon, the temperature over the condition,
+ * and to their right the next days as columns of day, icon and high.
+ */
+@Composable
+@RemoteComposable
+fun RemoteHaWeatherForecastRow(
+  data: HaWeatherForecastData,
+  modifier: RemoteModifier = RemoteModifier,
+) {
+  val theme = haTheme()
+  val days = data.days.take(RowDays)
+  RemoteRow(
+    modifier =
+      modifier
+        .fillMaxSize()
+        .then(cardChrome(theme.cardBackground, theme.divider))
+        .padding(horizontal = 14.rdp, vertical = 6.rdp),
+    verticalAlignment = RemoteAlignment.CenterVertically,
+  ) {
+    RemoteBasicIcon(
+      imageVector = data.icon.toRemoteImageVector(),
+      contentDescription = data.condition,
+      modifier = RemoteModifier.size(44.rdp),
+      tint = theme.primaryText,
+    )
+    RemoteColumn(
+      modifier = RemoteModifier.weight(1f.rf).padding(start = 12.rdp, end = 8.rdp),
+      verticalArrangement = RemoteArrangement.Center,
+    ) {
+      RemoteText(
+        text = LiveValues.attribute(data.entityId, "temperature_label", data.temperature),
+        color = theme.primaryText,
+        fontSize = HaType.ValueLarge,
+        fontWeight = haValueWeight(),
+        style = haTextStyle(),
+        maxLines = 1,
+      )
+      RemoteText(
+        text = data.condition,
+        color = theme.primaryText,
+        fontSize = HaType.Body,
+        style = haTextStyle(),
+        maxLines = 1,
+        overflow = RemoteTextOverflow.Ellipsis,
+      )
+    }
+    days.forEachIndexed { i, day ->
+      val label = cardText("day.$i.label", day.label)
+      RemoteColumn(
+        modifier = RemoteModifier.width(RowDayDp.rdp),
+        horizontalAlignment = RemoteAlignment.CenterHorizontally,
+        verticalArrangement = RemoteArrangement.spacedBy(2.rdp),
+      ) {
+        RemoteText(
+          text = label,
+          color = theme.secondaryText,
+          fontSize = HaType.Caption,
+          style = haTextStyle(),
+          maxLines = 1,
+        )
+        RemoteBasicIcon(
+          imageVector = day.icon.toRemoteImageVector(),
+          contentDescription = label,
+          modifier = RemoteModifier.size(24.rdp),
+          tint = theme.primaryText,
+        )
+        RemoteText(
+          text = cardText("day.$i.high", day.high),
+          color = theme.primaryText,
+          fontSize = HaType.Label,
+          style = haTextStyle(),
+          maxLines = 1,
+        )
+      }
+    }
+  }
+}
+
+/** The days [RemoteHaWeatherForecastRow] shows, and each one's width. */
+private const val RowDays = 3
+private const val RowDayDp = 48
+
+/**
  * The weather in a launcher widget one column wide (`57 dp`): the condition's icon over the
  * temperature, centred. No row fits that width beside the icon, and the condition's words would be
  * cut to a letter; the icon says it.

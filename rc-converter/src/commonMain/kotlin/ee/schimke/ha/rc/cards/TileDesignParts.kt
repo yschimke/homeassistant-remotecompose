@@ -8,6 +8,7 @@ import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.LocalWidgetCaptureSizeDp
 import ee.schimke.ha.rc.components.HaTileFeature
+import ee.schimke.ha.rc.components.HaType
 import ee.schimke.ha.rc.components.RemoteHaIconChip
 import ee.schimke.ha.rc.components.RemoteHaIconHero
 import ee.schimke.ha.rc.components.RemoteHaTile
@@ -64,11 +65,14 @@ object TileDesignParts {
    */
   @Composable
   fun IconChip(modifier: RemoteModifier) {
+    val tile = data()
     RemoteHaIconChip(
-      data(),
+      tile,
       modifier,
       bindState = LocalWidgetCaptureSizeDp.current != null,
       showName = chipKeepsName(),
+      // A measured reading (a temperature, a battery) is short enough to lead.
+      valueFirst = tile.reading != null && chipHoldsValue(),
     )
   }
 
@@ -89,7 +93,15 @@ object TileDesignParts {
   @Composable
   fun WideHero(scale: String, modifier: RemoteModifier) {
     if (scale == "wear")
-      RemoteHaWideHero(data().copy(features = emptyList()), WearHeroScale, modifier, live = false)
+      RemoteHaWideHero(
+        data().copy(features = emptyList()),
+        // A cover says its position beside its state ("Open · 70 %"): a step smaller, it fits.
+        if (data().entityId?.startsWith("cover.") == true)
+          WearHeroScale.copy(name = HaType.Body, state = HaType.Title)
+        else WearHeroScale,
+        modifier,
+        live = false,
+      )
     else RemoteHaWideHero(data(), captureRowScale() ?: WearHeroScale, modifier)
   }
 

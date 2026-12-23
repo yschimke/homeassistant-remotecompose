@@ -64,11 +64,11 @@
       "properties": {
         "axis": {
           "type": "string",
-          "value": "width"
+          "value": "height"
         },
         "thresholdsDp": {
           "type": "string",
-          "value": "180"
+          "value": "80"
         }
       },
       "modifiers": [],

@@ -168,6 +168,8 @@ private fun MarkdownBlocks(data: HaMarkdownData, material: MarkdownMaterial, lar
  * cell that still says "this is the X note and it starts with…"; drops the rest of the body (P5)
  * but keeps the P1 identity (title + first line). Used by the Fixed-mode converter at narrow
  * launcher / Wear cells; see docs/architecture/adaptive-card-layouts.md §"Bulk / time-series".
+ *
+ * [oneLine] is a Wear Small slot's form: about 44 dp, which holds the title and a single line.
  */
 @Composable
 @RemoteComposable
@@ -175,6 +177,7 @@ fun RemoteHaMarkdownIdentity(
   data: HaMarkdownData,
   modifier: RemoteModifier = RemoteModifier,
   narrow: Boolean = false,
+  oneLine: Boolean = false,
 ) {
   val theme = haTheme()
   val firstLine = data.blocks.firstOrNull { it.kind != MarkdownBlock.Kind.Divider }
@@ -191,11 +194,18 @@ fun RemoteHaMarkdownIdentity(
       modifier =
         RemoteModifier.fillMaxSize()
           .then(material.decoration)
-          .then(if (narrow) RemoteModifier.padding(6.rdp) else material.padding),
-      verticalArrangement = RemoteArrangement.spacedBy(4.rdp, RemoteAlignment.CenterVertically),
+          .then(
+            when {
+              oneLine -> RemoteModifier.padding(horizontal = 10.rdp, vertical = 2.rdp)
+              narrow -> RemoteModifier.padding(6.rdp)
+              else -> material.padding
+            },
+          ),
+      verticalArrangement =
+        RemoteArrangement.spacedBy((if (oneLine) 0 else 4).rdp, RemoteAlignment.CenterVertically),
     ) {
       if (data.title != null) {
-        if (narrow)
+        if (narrow || oneLine)
           RemoteText(
             text = cardTitle(data.title),
             color = theme.primaryText,
@@ -222,11 +232,16 @@ fun RemoteHaMarkdownIdentity(
         RemoteText(
           text = firstLine.boundText ?: firstLine.text.rs,
           color = if (currentHaUberTheme().ink != null) material.ink else theme.secondaryText,
-          fontSize = if (narrow) HaType.Caption else HaType.Body,
+          fontSize = if (narrow || oneLine) HaType.Caption else HaType.Body,
           fontWeight = emphasis.weight(RemoteFontWeight.Normal),
           fontFamily = emphasis.fontFamily,
           style = material.bodyStyle,
-          maxLines = if (data.title != null) 2 else 3,
+          maxLines =
+            when {
+              data.title == null -> if (oneLine) 2 else 3
+              oneLine -> 1
+              else -> 2
+            },
           overflow = RemoteTextOverflow.Ellipsis,
         )
       }

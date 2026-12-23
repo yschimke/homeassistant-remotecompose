@@ -12,6 +12,7 @@ import ee.schimke.ha.rc.HaStateColor
 import ee.schimke.ha.rc.LocalCardSizeMode
 import ee.schimke.ha.rc.LocalWidgetCaptureSizeDp
 import ee.schimke.ha.rc.components.HaGlanceCellData
+import ee.schimke.ha.rc.components.HaGlanceCellForm
 import ee.schimke.ha.rc.components.HaGlanceData
 import ee.schimke.ha.rc.components.LiveValues
 import ee.schimke.ha.rc.components.RemoteHaGlance
@@ -93,24 +94,28 @@ class GlanceCardConverter : DesignedCardConverter() {
     val cells = cellsOf(card, snapshot)
     val fillHeight = LocalCardSizeMode.current == CardSizeMode.Fixed
     val size = LocalWidgetCaptureSizeDp.current
-    val shownTitle = title?.takeIf { size == null || fitsTitle(size.heightDp) }
-    val grid = size?.let { gridFor(it.widthDp, it.heightDp, shownTitle) }
+    val grid = size?.let { gridFor(it.widthDp, it.heightDp, title != null, cells.size) }
     RemoteHaGlance(
       HaGlanceData(
-        title = shownTitle,
-        cells = grid?.let { cells.take(it.first * it.second) } ?: cells,
+        title = title?.takeIf { grid == null || grid.showTitle },
+        cells = grid?.let { cells.take(it.perRow * it.rows) } ?: cells,
       ),
       modifier = modifier,
       fillHeight = fillHeight,
-      cellsPerRow = grid?.first ?: GLANCE_MAX_CELLS_PER_ROW,
+      cellsPerRow = grid?.perRow ?: GLANCE_MAX_CELLS_PER_ROW,
+      cellForm = grid?.form ?: HaGlanceCellForm.Reference,
     )
   }
 
-  private companion object {
+  internal companion object {
     val TEMPLATE_CONFIG_KEYS = setOf("type", "title", "entities")
 
-    /** The most cells a glance row holds, as on the dashboard. */
+    /**
+     * The most cells a glance row holds, as on the dashboard, and in a widget four columns wide.
+     */
     const val GLANCE_MAX_CELLS_PER_ROW = 3
+    const val GLANCE_WIDE_MAX_CELLS_PER_ROW = 4
+    const val GLANCE_WIDE_MIN_WIDTH_DP = 320
 
     /** The narrowest a cell can be and still show a short name: `Kitchen` at label size. */
     const val GLANCE_MIN_CELL_WIDTH_DP = 60
@@ -118,27 +123,53 @@ class GlanceCardConverter : DesignedCardConverter() {
     /** A cell's height: name, icon, state and their spacing. */
     const val GLANCE_CELL_HEIGHT_DP = 76
 
+    /** The least room a cell needs for its large icon and state. */
+    const val GLANCE_LARGE_CELL_WIDTH_DP = 72
+    const val GLANCE_LARGE_CELL_HEIGHT_DP = 104
+
     /** The card's padding either side, and a title's line under it. */
     const val GLANCE_PADDING_DP = 24
     const val GLANCE_TITLE_DP = 28
 
-    /** Whether a [heightDp] widget holds a title over one row of cells. */
-    fun fitsTitle(heightDp: Int): Boolean =
-      heightDp >= GLANCE_PADDING_DP + GLANCE_TITLE_DP + GLANCE_CELL_HEIGHT_DP
+    /** How a launcher widget lays its cells out. */
+    class Grid(
+      val perRow: Int,
+      val rows: Int,
+      val showTitle: Boolean,
+      val form: HaGlanceCellForm,
+    )
 
     /**
-     * Cells per row, and rows, that a [widthDp] × [heightDp] widget holds: at least one of each.
+     * The grid of [count] cells in a [widthDp] × [heightDp] widget: as many as it holds, at least
+     * one, in rows of even length. Entities before identity: a title that costs a row of cells the
+     * card has goes first.
      */
-    fun gridFor(widthDp: Int, heightDp: Int, title: String?): Pair<Int, Int> {
-      val perRow =
-        ((widthDp - GLANCE_PADDING_DP) / GLANCE_MIN_CELL_WIDTH_DP).coerceIn(
-          1,
-          GLANCE_MAX_CELLS_PER_ROW,
-        )
-      val titleDp = if (title != null) GLANCE_TITLE_DP else 0
-      val rows = ((heightDp - GLANCE_PADDING_DP - titleDp) / GLANCE_CELL_HEIGHT_DP).coerceAtLeast(1)
-      return perRow to rows
+    fun gridFor(widthDp: Int, heightDp: Int, titled: Boolean, count: Int): Grid {
+      val width = widthDp - GLANCE_PADDING_DP
+      val height = heightDp - GLANCE_PADDING_DP
+      val mostPerRow =
+        if (widthDp >= GLANCE_WIDE_MIN_WIDTH_DP) GLANCE_WIDE_MAX_CELLS_PER_ROW
+        else GLANCE_MAX_CELLS_PER_ROW
+      val fitPerRow = (width / GLANCE_MIN_CELL_WIDTH_DP).coerceIn(1, mostPerRow)
+      val needed = ceilDiv(count.coerceAtLeast(1), fitPerRow)
+      val underTitle = (height - GLANCE_TITLE_DP) / GLANCE_CELL_HEIGHT_DP
+      val alone = (height / GLANCE_CELL_HEIGHT_DP).coerceAtLeast(1)
+      val showTitle = titled && underTitle >= 1 && underTitle >= minOf(needed, alone)
+      val rows = minOf(needed, if (showTitle) underTitle else alone)
+      // Five cells in two rows are three and two, not four and one.
+      val perRow = minOf(fitPerRow, ceilDiv(count.coerceAtLeast(1), rows))
+      val rowHeight = (height - if (showTitle) GLANCE_TITLE_DP else 0) / rows
+      val large =
+        width / perRow >= GLANCE_LARGE_CELL_WIDTH_DP && rowHeight >= GLANCE_LARGE_CELL_HEIGHT_DP
+      return Grid(
+        perRow,
+        rows,
+        showTitle,
+        if (large) HaGlanceCellForm.WidgetLarge else HaGlanceCellForm.Widget,
+      )
     }
+
+    private fun ceilDiv(a: Int, b: Int): Int = (a + b - 1) / b
   }
 
   private fun normalize(el: JsonElement): Pair<String?, JsonObject?> =

@@ -375,14 +375,34 @@ private fun Commands(feature: HaTileFeature.Commands, heightDp: Int, subject: St
  * A tile's Wear form when it has a slider: the compact tile (icon, name, state) over its first
  * slider, at the inline feature height. A Wear container is too short for the full tile's feature
  * row ([tileNaturalHeightDp]), and the other features are taps a watch reaches full screen; the
- * slider is the control worth keeping in the card. Null [slider] draws the compact tile alone.
+ * slider is the control worth keeping in the card. Without one, the compact tile alone.
  */
 @Composable
 @RemoteComposable
 fun RemoteHaTileCompactWithSlider(data: HaTileData, modifier: RemoteModifier = RemoteModifier) {
-  val slider = data.features.firstOrNull { it is HaTileFeature.Slider } as? HaTileFeature.Slider
+  RemoteHaTileCompactWithFeature(
+    data,
+    data.features.firstOrNull { it is HaTileFeature.Slider },
+    modifier,
+    TileInlineFeatureHeightDp,
+  )
+}
+
+/**
+ * The compact tile (icon, name, state) over one [feature] at [featureHeightDp], for a cell too
+ * short for the full tile's rows (a one-row launcher widget, [TileCompactFeatureMinHeightDp]). Null
+ * [feature] draws the compact tile alone.
+ */
+@Composable
+@RemoteComposable
+fun RemoteHaTileCompactWithFeature(
+  data: HaTileData,
+  feature: HaTileFeature?,
+  modifier: RemoteModifier = RemoteModifier,
+  featureHeightDp: Int = TileFeatureHeightDp,
+) {
   val compact = data.copy(features = emptyList())
-  if (slider == null) {
+  if (feature == null) {
     RemoteHaTileCompact(compact, modifier)
     return
   }
@@ -393,7 +413,36 @@ fun RemoteHaTileCompactWithSlider(data: HaTileData, modifier: RemoteModifier = R
   ) {
     RemoteHaTileCompact(compact, RemoteModifier.fillMaxWidth())
     RemoteBox(modifier = RemoteModifier.fillMaxWidth().padding(horizontal = HaSpace.M.rdp)) {
-      RemoteHaSlider(slider.spec, accent, TileInlineFeatureHeightDp, data.name)
+      TileFeature(feature, accent, featureHeightDp, data.name)
+    }
+  }
+}
+
+/** [RemoteHaTileCompactWithFeature]'s height: ~43 dp of tile, a gap, a control and a margin. */
+const val TileCompactFeatureMinHeightDp: Int = 43 + 6 + TileFeatureHeightDp + 4
+
+/**
+ * The hero tier of a tile with controls: [hero] takes what its feature rows leave of the cell, so a
+ * big widget grows the icon and state rather than centring a dashboard tile in a blank cell.
+ */
+@Composable
+@RemoteComposable
+fun RemoteHaTileHeroWithFeatures(
+  data: HaTileData,
+  modifier: RemoteModifier = RemoteModifier,
+  hero: @Composable @RemoteComposable (RemoteModifier) -> Unit,
+) {
+  val accent = entityLook(data.entityId, data.accent).accent
+  RemoteColumn(modifier = modifier.fillMaxSize()) {
+    RemoteBox(modifier = RemoteModifier.fillMaxWidth().weight(1f.rf)) {
+      hero(RemoteModifier.fillMaxSize())
+    }
+    RemoteColumn(
+      modifier =
+        RemoteModifier.fillMaxWidth()
+          .padding(start = HaSpace.M.rdp, end = HaSpace.M.rdp, bottom = HaSpace.M.rdp),
+    ) {
+      TileFeaturesBelow(data.copy(featuresPosition = HaTileFeaturePosition.Bottom), accent)
     }
   }
 }

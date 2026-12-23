@@ -24,9 +24,12 @@ import ee.schimke.ha.rc.cardEntityIds
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.HaArcDialData
 import ee.schimke.ha.rc.components.HaModeChip
+import ee.schimke.ha.rc.components.InsetDialMinWidthDp
 import ee.schimke.ha.rc.components.RemoteHaArcDial
 import ee.schimke.ha.rc.components.RemoteHaArcDialFill
+import ee.schimke.ha.rc.components.RemoteHaArcDialInset
 import ee.schimke.ha.rc.components.RemoteHaArcDialNarrow
+import ee.schimke.ha.rc.components.RemoteHaArcDialSide
 import ee.schimke.ha.rc.components.RemoteHaArcDialWide
 import ee.schimke.ha.rc.components.immediateSwap
 import ee.schimke.ha.rc.design.DesignedCardConverter
@@ -176,6 +179,28 @@ internal fun ArcDialLauncher(
   // inside a multi-entity container leaves naming to the container.
   val named = !LocalInCardContainer.current
   val capture = LocalWidgetCaptureSizeDp.current
+  if (capture != null) {
+    val width = capture.widthDp
+    val height = capture.heightDp
+    // A wide cell too short for the full card: the dial at the cell's height, and beside it what
+    // the width holds, controls included.
+    if (width >= ArcDialSideMinWidthDp && height < ArcDialFullMinHeightDp) {
+      val dial = (height - ArcDialSidePaddingDp).coerceAtMost(width / 2)
+      if (dial >= ArcDialSideMinDialDp) {
+        RemoteHaArcDialSide(data, dial, modifier.fillMaxSize(), showName = named)
+        return
+      }
+    }
+    // One column wide enough to hold the value inside the ring.
+    if (width in InsetDialMinWidthDp until ArcDialFillMinWidthDp) {
+      val showName = named && oneColumnKeepsName
+      val dial = minOf(width - 12, height - 8 - (if (showName) 18 else 0))
+      if (dial >= ArcDialInsetMinDialDp) {
+        RemoteHaArcDialInset(data, dial, modifier.fillMaxSize(), showName = showName)
+        return
+      }
+    }
+  }
   RemoteMinSizeGate(
     minWidthDp = ArcDialFullMinDp,
     minHeightDp = ArcDialFullMinHeightDp,
@@ -184,7 +209,7 @@ internal fun ArcDialLauncher(
     // Both gates swap at once: a state layout's default cross-fade leaves the AndroidX
     // player painting the other branch over the selected one (#309).
     RemoteBox(RemoteModifier.fillMaxSize().immediateSwap()) {
-      if (roomy) RemoteHaArcDial(data, RemoteModifier.fillMaxSize())
+      if (roomy) RemoteHaArcDial(data, RemoteModifier.fillMaxSize(), fillHeight = capture != null)
       else
         RemoteMinSizeGate(
           minWidthDp = ArcDialFillMinWidthDp,
@@ -226,6 +251,16 @@ internal fun ArcDialLauncher(
 }
 
 private const val ArcDialFullMinDp = 260
+
+/** Four launcher columns: a dial, its reading and two 48 dp steppers in a row. */
+private const val ArcDialSideMinWidthDp = 260
+private const val ArcDialSidePaddingDp = 16
+
+/** The smallest dial worth drawing beside a reading; shorter cells keep the Wide row. */
+private const val ArcDialSideMinDialDp = 48
+
+/** The smallest dial that holds a value inside its ring. */
+private const val ArcDialInsetMinDialDp = 60
 
 /** A Wide row at least this wide keeps the 56 dp dial; narrower, a 40 dp one. */
 private const val ArcDialWideRoomyDp = 160

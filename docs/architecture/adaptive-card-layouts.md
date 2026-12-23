@@ -233,8 +233,9 @@ so `naturalHeightDp` grows by 54dp a row. A launcher cell shows them only behind
 `RemoteMinSizeGate` sized to that height (≥ 96dp wide): a roomy cell (2×2 and up) gets the full
 tile with its features, anything shorter the compact tile, whose encode-time colours and unclipped
 icon keep it a safe state-layout sibling. The width ladder's icon-only tier is not reachable for
-such a tile (one gate per card, #224), so a 1×1 cell shows the compact row. Wear slots never show
-features. The arc-dial family (thermostat, humidifier, light) does the same with
+such a tile (one gate per card, #224). A launcher widget, captured for its size, needs no gate
+(`LauncherFeatures`): the control under the compact tile from 95 dp tall, at the end of the row from
+240 dp wide, and under a hero from two rows; a 1×1 widget shows the icon chip. The arc-dial family (thermostat, humidifier, light) does the same with
 a two-line compact Wide row, and the short Wide rows (gauge, alarm panel, media control) keep their
 vertical padding to 2dp so both lines fit the small slot.
 
@@ -313,7 +314,8 @@ column row that steals height. Base shape ~`3×2`.
 | Tier | Min width | Layout |
 |------|-----------|--------|
 | Wrap (dashboard) | width pinned | height follows the live width at HA's `aspect_ratio` (default 16:9; 1:1 in a `square` grid), image fill-crop + scrim |
-| Identity | `w < 180` | image fill-crop fills the whole cell; **name dropped** — only the state badge sits over the image |
+| Beside | Wear Small (`h < 80`) | the image at the left, name over state beside it: a strip would leave the image a sliver |
+| Identity | `w < 180` | image fill-crop fills the whole cell; **name dropped** — only the state badge sits over the image (a captured launcher widget keeps the name from `120 dp`) |
 | Full | `w ≥ 180` | image fill-crop fills the whole cell + name + state scrim |
 
 Implemented as a **single-threshold width-axis** `RemoteSizeBreakpoint`
@@ -560,11 +562,13 @@ as the cards apply them today:
   measurement `Chip`, the gauge's `narrow` stacked tier, the heading
   stepping down to a subtitle.
 - **Density before identity in a short cell.** A glance drops its
-  title when the title would leave no room for a row of cells; cells per
-  row come from the width (`60 dp` a cell), rows from the height, the
-  rest left for a bigger widget.
+  title when the title would cost it a row of cells it has; cells per
+  row come from the width (`60 dp` a cell, four at most from `320 dp`),
+  rows from the height, the rest left for a bigger widget.
 - **Short is not small.** A wide one-row widget is a row: the reading
-  beside its name (`Compact` / `Standard`), not an empty panel.
+  beside its name (`Compact` / `Standard`), not an empty panel, and its
+  controls at the end of the row: a dial's steppers, a tile's slider or
+  buttons, the media transport, the ARM buttons.
 - **A roomy cell gets a hero** (`HaHeroScale.forCell`, from two
   columns × two rows, `120 × 150 dp`): the same identity, name and value,
   set larger and centred — the icon hero for a tile, entity or button,
@@ -589,7 +593,8 @@ as the cards apply them today:
 - **Grow the key element.** A graph gives its plots the spare height, a
   clock sizes its time to the cell, weather adds the forecast days from
   three columns and two rows, markdown steps its type up when the widget
-  has twice the note's height.
+  has twice the note's height, a statistic its value and its trend, the
+  media player its art.
 - **One column is its own form.** `57 dp` holds no row beside an icon:
   weather is its icon over the temperature, the gauge its arc over its
   text, to-do its count over "left", calendar and logbook their next or
@@ -618,7 +623,8 @@ choose its layout at capture: it gates on **height**, once (#224), at
 - **Small** (about 44 dp of content) holds two short lines, never a title
   over a list: `RemoteHaSummaryLine` (caption title over one value line) for
   calendar, to-do and logbook; compact statistic and clock; glance cells as
-  icon over state. A single-entity card keeps its name
+  icon over state; a note's title over one line; a camera's picture beside
+  its name and state. A single-entity card keeps its name
   ([card-information-hierarchy.md](card-information-hierarchy.md)): tile
   and button take the icon beside the name, entity the row, light the dial
   beside the name over the value.

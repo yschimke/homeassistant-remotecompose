@@ -14,6 +14,7 @@ import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
 import ee.schimke.composeai.rccreation.compose.layout.RemoteColumn
 import ee.schimke.composeai.rccreation.compose.layout.RemoteComposable
 import ee.schimke.composeai.rccreation.compose.layout.RemoteRow
+import ee.schimke.composeai.rccreation.compose.layout.RemoteRowScope
 import ee.schimke.composeai.rccreation.compose.layout.RemoteText
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.modifier.background
@@ -22,8 +23,10 @@ import ee.schimke.composeai.rccreation.compose.modifier.clip
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxHeight
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxSize
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
+import ee.schimke.composeai.rccreation.compose.modifier.height
 import ee.schimke.composeai.rccreation.compose.modifier.padding
 import ee.schimke.composeai.rccreation.compose.modifier.size
+import ee.schimke.composeai.rccreation.compose.modifier.width
 import ee.schimke.composeai.rccreation.compose.state.MutableRemoteInt
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
@@ -45,6 +48,9 @@ import ee.schimke.composeai.rccreation.foundation.icon.RemoteBasicIcon
  * for it) decides whether the keypad follows them. The buttons still act without it: an arm that
  * needs a code asks for one ([HaAction.AlarmIntent]). [actionsPerRow] `1` stacks them, for a cell
  * two launcher columns wide, too narrow for two side by side.
+ *
+ * [fillButtons] shares the card's width between the buttons of each row and makes them a full touch
+ * target tall, for a launcher widget with the buttons and no keypad.
  */
 @Composable
 @RemoteComposable
@@ -55,6 +61,7 @@ fun RemoteHaAlarmPanel(
   narrow: Boolean = false,
   showKeypad: Boolean = data.showKeypad,
   actionsPerRow: Int = 2,
+  fillButtons: Boolean = false,
 ) {
   val theme = haTheme()
   val statusByKey = data.statuses.associateBy { it.stateKey }
@@ -86,19 +93,23 @@ fun RemoteHaAlarmPanel(
         data.actions.chunked(actionsPerRow).forEach { row ->
           RemoteRow(
             modifier = RemoteModifier.fillMaxWidth(),
-            horizontalArrangement =
-              RemoteArrangement.spacedBy(8.rdp, RemoteAlignment.CenterHorizontally),
+            horizontalArrangement = pillArrangement(fillButtons),
           ) {
-            row.forEach { action -> ActionPill(action, theme, horizontalPaddingDp = 6) }
+            row.forEach { action ->
+              if (fillButtons) FillingPill(action, theme, last = action === row.last())
+              else ActionPill(action, theme, horizontalPaddingDp = 6)
+            }
           }
         }
       } else if (data.actions.isNotEmpty()) {
         RemoteRow(
           modifier = RemoteModifier.fillMaxWidth(),
-          horizontalArrangement =
-            RemoteArrangement.spacedBy(8.rdp, RemoteAlignment.CenterHorizontally),
+          horizontalArrangement = pillArrangement(fillButtons),
         ) {
-          data.actions.forEach { action -> ActionPill(action, theme) }
+          data.actions.forEach { action ->
+            if (fillButtons) FillingPill(action, theme, last = action === data.actions.last())
+            else ActionPill(action, theme)
+          }
         }
       }
 
@@ -119,16 +130,74 @@ fun RemoteHaAlarmPanel(
 }
 
 /**
+ * A one-row launcher widget's alarm panel: the status at the left, the ARM buttons at the right two
+ * to a column, each as tall as the row allows.
+ */
+@Composable
+@RemoteComposable
+fun RemoteHaAlarmPanelBar(data: HaAlarmPanelData, modifier: RemoteModifier = RemoteModifier) {
+  val theme = haTheme()
+  RemoteRow(
+    modifier =
+      modifier
+        .fillMaxSize()
+        .then(cardChrome(theme.cardBackground, theme.divider))
+        .padding(end = 12.rdp),
+    verticalAlignment = RemoteAlignment.CenterVertically,
+  ) {
+    AlarmStatusHero(data, RemoteModifier.weight(1f.rf).fillMaxHeight())
+    data.actions.chunked(2).forEach { column ->
+      RemoteColumn(
+        modifier =
+          RemoteModifier.width(BarButtonWidthDp.rdp)
+            .fillMaxHeight()
+            .padding(start = 8.rdp, top = 6.rdp, bottom = 6.rdp),
+        verticalArrangement = RemoteArrangement.Center,
+      ) {
+        column.forEach { action ->
+          RemoteBox(
+            RemoteModifier.fillMaxWidth().weight(1f.rf).padding(vertical = 3.rdp),
+            contentAlignment = RemoteAlignment.Center,
+          ) {
+            ActionPill(action, theme, RemoteModifier.fillMaxSize(), horizontalPaddingDp = 4)
+          }
+        }
+      }
+    }
+  }
+}
+
+/** The width of a bar's button with the gap before it: `ARM AWAY` at label size. */
+private const val BarButtonWidthDp = 100
+
+/**
  * Wide-thin Fixed-mode alarm variant — the state shield on the left, panel name + live status label
  * on the right, no ARM buttons and no keypad. Targets short/narrow widget cells (Wear S/L, the
  * smaller launcher chip) where the full keypad won't fit. Keeps the card's identity (shield +
  * state, P1) and its disambiguating name (P2) and stays live: the same `RemoteStateLayout` over the
  * state-int keys swaps the shield colour + label at playback. The keypad (P5) returns once the cell
- * is tall/wide enough for the full card.
+ * is tall/wide enough for the full card. [chip] is a one-column launcher widget: the shield over
+ * its status, centred, and the name left to the shield.
  */
 @Composable
 @RemoteComposable
-fun RemoteHaAlarmPanelWide(data: HaAlarmPanelData, modifier: RemoteModifier = RemoteModifier) {
+fun RemoteHaAlarmPanelWide(
+  data: HaAlarmPanelData,
+  modifier: RemoteModifier = RemoteModifier,
+  chip: Boolean = false,
+) {
+  val theme = haTheme()
+  AlarmStatusHero(data, modifier.then(cardChrome(theme.cardBackground, theme.divider)), chip)
+}
+
+/** The state shield and its words, live, without a card around them ([RemoteHaAlarmPanelWide]). */
+@Composable
+@RemoteComposable
+private fun AlarmStatusHero(
+  data: HaAlarmPanelData,
+  modifier: RemoteModifier,
+  chip: Boolean = false,
+) {
   val theme = haTheme()
   val statusByKey = data.statuses.associateBy { it.stateKey }
   val initialStatus = statusByKey[data.initialStateInt] ?: data.statuses.first()
@@ -138,34 +207,40 @@ fun RemoteHaAlarmPanelWide(data: HaAlarmPanelData, modifier: RemoteModifier = Re
   RemoteBox(
     modifier =
       modifier
-        .then(cardChrome(theme.cardBackground, theme.divider))
         // 2dp, not more: the Wear small slot's content box is ~44dp, and the name (BodyLarge)
         // over the status (Label) is ~39dp of it (lines are ~1.33× their size). The row centres
         // itself on taller cells.
-        .padding(horizontal = 12.rdp, vertical = 2.rdp),
+        .padding(horizontal = (if (chip) 4 else 12).rdp, vertical = 2.rdp),
   ) {
     RemoteAllStatesLayout(stateInt, keys.size, modifier = RemoteModifier.fillMaxSize()) { index ->
       val key = keys[index]
       val status = statusByKey[key] ?: initialStatus
+      if (chip) {
+        RemoteColumn(
+          modifier = RemoteModifier.fillMaxSize(),
+          verticalArrangement = RemoteArrangement.Center,
+          horizontalAlignment = RemoteAlignment.CenterHorizontally,
+        ) {
+          StatusShield(status)
+          RemoteText(
+            text = status.label.rs,
+            modifier = RemoteModifier.padding(top = 4.rdp),
+            color = haInk(status.accent),
+            fontSize = HaType.Caption,
+            fontWeight = RemoteFontWeight.Medium,
+            style = haTextStyle(),
+            maxLines = 1,
+            overflow = RemoteTextOverflow.Ellipsis,
+          )
+        }
+        return@RemoteAllStatesLayout
+      }
       RemoteRow(
         modifier = RemoteModifier.fillMaxSize(),
         verticalAlignment = RemoteAlignment.CenterVertically,
       ) {
         // The gap is the text column's padding: spacedBy isn't taken out of a weighted share.
-        RemoteBox(
-          modifier =
-            RemoteModifier.size(40.rdp)
-              .clip(haControlShape(20, round = true))
-              .border(2.rdp, haInk(status.accent), haControlShape(20, round = true)),
-          contentAlignment = RemoteAlignment.Center,
-        ) {
-          RemoteBasicIcon(
-            imageVector = status.icon.toRemoteImageVector(),
-            contentDescription = status.label.rs,
-            modifier = RemoteModifier.size(22.rdp),
-            tint = haInk(status.accent),
-          )
-        }
+        StatusShield(status)
         RemoteColumn(
           modifier = RemoteModifier.weight(1f.rf).padding(start = 10.rdp),
           verticalArrangement = RemoteArrangement.Center,
@@ -190,6 +265,26 @@ fun RemoteHaAlarmPanelWide(data: HaAlarmPanelData, modifier: RemoteModifier = Re
         }
       }
     }
+  }
+}
+
+/** The state's icon in a ring of its colour. */
+@Composable
+@RemoteComposable
+private fun StatusShield(status: HaAlarmStatus) {
+  RemoteBox(
+    modifier =
+      RemoteModifier.size(40.rdp)
+        .clip(haControlShape(20, round = true))
+        .border(2.rdp, haInk(status.accent), haControlShape(20, round = true)),
+    contentAlignment = RemoteAlignment.Center,
+  ) {
+    RemoteBasicIcon(
+      imageVector = status.icon.toRemoteImageVector(),
+      contentDescription = status.label.rs,
+      modifier = RemoteModifier.size(22.rdp),
+      tint = haInk(status.accent),
+    )
   }
 }
 
@@ -230,21 +325,25 @@ private fun StatusRow(
           maxLines = 1,
         )
       }
-      RemoteBox(
-        modifier =
-          RemoteModifier.size(40.rdp)
-            .clip(haControlShape(20, round = true))
-            .border(2.rdp, haInk(status.accent), haControlShape(20, round = true)),
-        contentAlignment = RemoteAlignment.Center,
-      ) {
-        RemoteBasicIcon(
-          imageVector = status.icon.toRemoteImageVector(),
-          contentDescription = status.label.rs,
-          modifier = RemoteModifier.size(22.rdp),
-          tint = haInk(status.accent),
-        )
-      }
+      StatusShield(status)
     }
+  }
+}
+
+/** Filling buttons carry their own gap: spacing isn't taken out of a weighted row's shares. */
+private fun pillArrangement(fill: Boolean): RemoteArrangement.Horizontal =
+  if (fill) RemoteArrangement.Start
+  else RemoteArrangement.spacedBy(8.rdp, RemoteAlignment.CenterHorizontally)
+
+/** An [ActionPill] taking an equal share of its row, a touch target tall. */
+@Composable
+@RemoteComposable
+private fun RemoteRowScope.FillingPill(action: HaAlarmAction, theme: RemoteHaTheme, last: Boolean) {
+  RemoteBox(
+    RemoteModifier.weight(1f.rf).height(48.rdp).padding(end = (if (last) 0 else 8).rdp),
+    contentAlignment = RemoteAlignment.Center,
+  ) {
+    ActionPill(action, theme, RemoteModifier.fillMaxSize(), horizontalPaddingDp = 4)
   }
 }
 
