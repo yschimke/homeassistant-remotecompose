@@ -5,11 +5,12 @@ import ee.schimke.ha.rc.CardDesignTemplates
 import ee.schimke.ha.rc.ContainerTint
 import ee.schimke.ha.rc.cards.defaultRegistry
 import ee.schimke.ha.rc.components.ThemeStyle
+import ee.schimke.ha.rc.wear.WearWidgetFrame
 import ee.schimke.terrazzo.wear.ui.WearCardLook
 import ee.schimke.terrazzo.wear.ui.decodeWearCard
 import ee.schimke.terrazzo.wear.ui.wearAppTemplate
 import ee.schimke.terrazzo.wear.ui.wearSnapshot
-import ee.schimke.terrazzo.wear.widget.WearWidgetFrame
+import ee.schimke.terrazzo.wear.widget.forContainer
 import ee.schimke.terrazzo.wear.widget.neutralTemplateCaptures
 import ee.schimke.terrazzo.wear.widget.releaseWidgetTemplates
 import ee.schimke.terrazzo.wear.widget.wearAppContainer

@@ -28,9 +28,12 @@ import ee.schimke.composeai.rcplayer.runtime.RcPlayerEvent
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.Dashboard
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.remoteComposeDesignId
+import ee.schimke.ha.model.remoteComposeInnerCard
 import ee.schimke.ha.model.visibilityShows
 import ee.schimke.ha.model.withLiveHistoryTail
 import ee.schimke.ha.rc.HaClock
+import ee.schimke.ha.rc.cardEntityIds
 import ee.schimke.ha.rc.cards.defaultRegistry
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.terrazzo.dashboard.ViewLayout
@@ -65,6 +68,13 @@ private const val USAGE =
       and <view>-1.png, <view>-2.png ... (the whole view, a screen at a time), with
       report.json saying what drew each card, where it landed and what it lacks.
 
+  Each card is also drawn where else it can be put, as <card>-widgets-1.png: launcher widgets, the
+  watch's small and large widgets, and the app beside them, by the phone's and the watch's own code.
+  What is wrong with one (empty space, text cut off or too small, a design the launcher refuses) is
+  marked on the picture, printed, and in report.json.
+
+  With no --states or --from, every entity gets a made-up state, so a card can be tried with no home.
+
   --from       What get_preview_data's link gives, or its whole answer when called inline.
                --dashboard draws another draft with the same values; --states and --history add to them.
   --dashboard  Dashboard config JSON: `views` at the top, or under `config`.
@@ -85,6 +95,14 @@ private const val USAGE =
   --design     A design from a file, as id=design.rc: a private design the server won't give, or one
                not published yet. Give the option once for each.
   --no-designs Draw cards that name a design with the app's own cards; nothing is fetched.
+  --situations The states to draw each card's widgets in, besides those given. auto: what its kind of
+               entity goes through (heating, idle, off, unavailable, a very long name ...), the
+               default when the draft is one card. none: the default for more. Or a file of your own:
+               {"Heating": {"climate.hall": {"state": "heat", "attributes": {...}}}, "Off": {...}}.
+               A state in it goes over the one given; attributes it doesn't name are kept.
+  --widget-sizes Launcher sizes to draw, as 1x1,2x2 (columns x rows), or all. Default 1x1, 2x1, 2x2,
+               4x1, 4x2 and 4x3.
+  --no-widgets Draw only the dashboard.
   --window     Open a window instead, which draws again when a file changes. Taps are printed.
 """
 
@@ -103,7 +121,25 @@ internal data class PreviewOptions(
   val width: Int = PHONE_WIDTH_DP,
   val height: Int = 755,
   val look: PreviewLook = PreviewLook(),
-)
+  /** Where each card is drawn besides the dashboard; none with `--no-widgets`. */
+  val places: List<PreviewPlace> = PreviewPlace.DEFAULT_LAUNCHER + PreviewPlace.WATCH,
+  val situations: Situations = Situations.Default,
+) {
+  /** No state was given, so each is made up. */
+  val madeUp: Boolean
+    get() = from == null && states.isEmpty()
+}
+
+/** `1x1,2x2`, or `all`, as launcher sizes. */
+private fun parseWidgetSizes(text: String): List<PreviewPlace> {
+  if (text == "all") return PreviewPlace.ALL_LAUNCHER
+  return text.split(',').map { size ->
+    PreviewPlace.ALL_LAUNCHER.firstOrNull { it.name == size.trim() }
+      ?: throw PreviewInputException(
+        "--widget-sizes takes all, or some of ${PreviewPlace.ALL_LAUNCHER.joinToString { it.name }}.",
+      )
+  }
+}
 
 internal fun parsePreviewOptions(args: List<String>): PreviewOptions {
   val values = mutableMapOf<String, String>()
@@ -116,7 +152,8 @@ internal fun parsePreviewOptions(args: List<String>): PreviewOptions {
       "--states-template",
       "--dark",
       "--window",
-      "--no-designs" -> flags += name
+      "--no-designs",
+      "--no-widgets" -> flags += name
       "--from",
       "--dashboard",
       "--states",
@@ -129,7 +166,9 @@ internal fun parsePreviewOptions(args: List<String>): PreviewOptions {
       "--height",
       "--density",
       "--font-scale",
-      "--style" -> {
+      "--style",
+      "--situations",
+      "--widget-sizes" -> {
         if (!rest.hasNext()) throw PreviewInputException("$name needs a value.")
         val value = rest.next()
         when (name) {
@@ -180,6 +219,18 @@ internal fun parsePreviewOptions(args: List<String>): PreviewOptions {
           designServer = defaults.designServer.takeUnless { "--no-designs" in flags },
           designs = designs,
         ),
+      places =
+        if ("--no-widgets" in flags) emptyList()
+        else
+          (values["--widget-sizes"]?.let(::parseWidgetSizes) ?: PreviewPlace.DEFAULT_LAUNCHER) +
+            PreviewPlace.WATCH,
+      situations =
+        when (val given = values["--situations"]) {
+          null -> Situations.Default
+          "none" -> Situations.Given
+          "auto" -> Situations.Auto
+          else -> parseSituations(File(given).contents())
+        },
     )
   if (options.dashboard == null && options.from == null)
     throw PreviewInputException("--from or --dashboard is needed.")
@@ -236,6 +287,8 @@ internal class LoadedPreview(
   val cards: Map<CardConfig, PreviewCard>,
   val snapshot: HaSnapshot,
   val clock: HaClock,
+  /** Entities whose state is made up, there being none. */
+  val madeUp: Set<String> = emptySet(),
 ) {
   fun scene(
     look: PreviewLook,
@@ -263,7 +316,7 @@ internal suspend fun loadPreview(options: PreviewOptions): LoadedPreview {
     (bundle?.statistics ?: PreviewStatistics()) +
       (options.history?.let { parsePreviewStatistics(it.contents(), states.clock.zone()) }
         ?: PreviewStatistics())
-  val snapshot =
+  val given =
     states.snapshot
       .copy(
         history = history,
@@ -294,6 +347,8 @@ internal suspend fun loadPreview(options: PreviewOptions): LoadedPreview {
       section.cards.forEachIndexed { i, card -> add(card, "views[$index].sections[$s].cards[$i]") }
     }
   }
+  val madeUp = if (options.madeUp) missingStates(ordered, given) else emptySet()
+  val snapshot = given.withMadeUpStates(madeUp, states.clock)
   val cards =
     ordered.distinct().associateWith {
       preparePreviewCard(it, snapshot, states.clock, PreviewRegistry, options.look)
@@ -307,7 +362,7 @@ internal suspend fun loadPreview(options: PreviewOptions): LoadedPreview {
       ),
     )
   }
-  return LoadedPreview(shown, paths, cards, snapshot, states.clock)
+  return LoadedPreview(shown, paths, cards, snapshot, states.clock, madeUp)
 }
 
 /** What a preview drew, as `report.json` holds it. */
@@ -346,6 +401,11 @@ internal data class CardReport(
   val width: Int,
   val height: Int,
   val notes: List<String> = emptyList(),
+  /** The card as widgets, on the launcher and the watch: the pictures, then each one. */
+  val widgetPictures: List<String> = emptyList(),
+  val widgets: List<PlacedReport> = emptyList(),
+  /** What is wrong with [widgets], a line for each kind of problem. */
+  val widgetFindings: List<String> = emptyList(),
 )
 
 private val PreviewLimits =
@@ -354,6 +414,8 @@ private val PreviewLimits =
     "A weather card has its forecast only with --from, and a graph plots the points it was given.",
     "A garage door's animated shutter is the phone's own; here the card is the app's plain one.",
     "The app's bars are not drawn, and wallpaper colours are not the phone's.",
+    "Widgets are drawn for Android 16's launcher at a Pixel's cell size; other launchers' cells differ.",
+    "The watch is sent only some of an entity's attributes; here its widgets read them all.",
   )
 
 /** A summary for a terminal: the pictures, then only the cards with something to say. */
@@ -364,7 +426,18 @@ internal fun PreviewReport.summary(out: File): String = buildString {
     view.cards
       .filter { it.notes.isNotEmpty() }
       .forEach { appendLine("  ${it.path} ${it.type}: ${it.notes.joinToString("; ")}") }
+    val widgets = view.cards.filter { it.widgetPictures.isNotEmpty() }
+    if (widgets.isNotEmpty()) appendLine("  As widgets, on the launcher and the watch:")
+    for (card in widgets) {
+      appendLine("  ${card.path} ${card.type}")
+      card.widgetPictures.forEach { appendLine("    ${out.resolve(it).path}") }
+      card.widgetFindings.forEach { appendLine("    - $it") }
+    }
   }
+  val bad =
+    views.flatMap { it.cards }.count { card -> card.widgets.any { it.problems.isNotEmpty() } }
+  if (bad > 0)
+    appendLine("$bad card(s) have a problem as a widget: fix it, or say so, before showing them.")
   append("Details: ${out.resolve("report.json").path}")
 }
 
@@ -376,12 +449,79 @@ private val reportJson = Json {
 internal suspend fun drawPreview(options: PreviewOptions, out: File): PreviewReport {
   val loaded = loadPreview(options)
   if (!out.isDirectory && !out.mkdirs()) throw PreviewInputException("Can't create ${out.path}.")
-  val views = loaded.views.map { (index, view) -> drawView(index, view, loaded, options, out) }
+  // An earlier run's widgets: a card since removed would leave its pictures behind.
+  out
+    .listFiles { file -> Regex(".*-widgets-\\d+\\.png").matches(file.name) }
+    ?.forEach { it.delete() }
+  val widgets = drawWidgets(loaded, options, out)
+  val views =
+    loaded.views.map { (index, view) ->
+      drawView(index, view, loaded, options, out).let { drawn ->
+        drawn.copy(cards = drawn.cards.map { widgets[it.path]?.invoke(it) ?: it })
+      }
+    }
   val report = PreviewReport(options.width, loaded.clock.now().toString(), views)
   out
     .resolve("report.json")
     .writeText(reportJson.encodeToString(PreviewReport.serializer(), report))
   return report
+}
+
+/**
+ * Each card as widgets, by its path: its pictures written to [out], and what to add to its report.
+ * Equal cards are drawn once.
+ */
+private suspend fun drawWidgets(
+  loaded: LoadedPreview,
+  options: PreviewOptions,
+  out: File,
+): Map<String, (CardReport) -> CardReport> {
+  if (options.places.isEmpty()) return emptyMap()
+  // Only a card somewhere on a view that is drawn has a place in the report.
+  val paths = loaded.paths.entries.groupBy({ it.key }, { it.value }).filterKeys(::canBePlaced)
+  val situations =
+    if (options.situations != Situations.Default) options.situations
+    else if (paths.size == 1) Situations.Auto else Situations.Given
+  val filled =
+    if (options.situations != Situations.Auto) loaded.madeUp
+    else loaded.madeUp + missingStates(loaded.cards.keys, loaded.snapshot)
+  val snapshot = loaded.snapshot.withMadeUpStates(filled, loaded.clock)
+  return buildMap {
+    for ((card, at) in paths) {
+      val name = at.min().replace(Regex("[^A-Za-z0-9]+"), "-").trim('-')
+      val drawn =
+        drawPlaces(
+          card,
+          listOfNotNull(
+              (remoteComposeInnerCard(card) ?: card).type,
+              remoteComposeDesignId(card),
+              cardEntityIds(card).take(3).joinToString().ifEmpty { null },
+            )
+            .joinToString("  ·  "),
+          situationsFor(card, snapshot, situations),
+          options.places,
+          loaded.clock,
+          PreviewRegistry,
+          options.look,
+        )
+      val files =
+        drawn.sheets.mapIndexed { index, png ->
+          "$name-widgets-${index + 1}.png".also { out.resolve(it).writeBytes(png) }
+        }
+      val made = cardEntityIds(card).filter { it in filled }
+      for (path in at) put(path) { report ->
+        report.copy(
+          notes =
+            report.notes +
+              if (made.isEmpty()) emptyList()
+              else listOf("made-up state for ${made.joinToString()}"),
+          widgetPictures = files,
+          widgets = drawn.reports,
+          widgetFindings = drawn.summary,
+        )
+      }
+    }
+  }
 }
 
 private class Placed(val x: Int, val y: Int, val width: Int, val height: Int)

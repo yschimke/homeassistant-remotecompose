@@ -31,6 +31,7 @@ import ee.schimke.ha.rc.components.HaAlarmAction
 import ee.schimke.ha.rc.components.HaAlarmPanelData
 import ee.schimke.ha.rc.components.HaAlarmStatus
 import ee.schimke.ha.rc.components.RemoteHaAlarmPanel
+import ee.schimke.ha.rc.components.RemoteHaAlarmPanelBar
 import ee.schimke.ha.rc.components.RemoteHaAlarmPanelWide
 import ee.schimke.ha.rc.components.immediateSwap
 import ee.schimke.ha.rc.design.DesignedCardConverter
@@ -214,13 +215,21 @@ class AlarmPanelCardConverter : DesignedCardConverter() {
           RemoteModifier.fillMaxSize(),
           fillHeight = true,
           narrow = true,
+          actionsPerRow = narrowPerRow(data, AlarmKeypadMinHeightDp),
         )
-      else if (keypad) NarrowButtons(data)
+      else if (keypad) NarrowButtons(data, narrowPerRow(data, AlarmButtonsMinHeightDp))
       else
         SwappingGate(AlarmNarrowMinWidthDp, AlarmButtonsMinHeightDp) { buttons ->
-          if (buttons) NarrowButtons(data)
+          if (buttons) NarrowButtons(data, narrowPerRow(data, AlarmButtonsMinHeightDp))
           else if (stacksButtons(data)) NarrowButtons(data, actionsPerRow = 1)
-          else RemoteHaAlarmPanelWide(data, RemoteModifier.fillMaxSize())
+          else {
+            val width = LocalWidgetCaptureSizeDp.current?.widthDp
+            RemoteHaAlarmPanelWide(
+              data,
+              RemoteModifier.fillMaxSize(),
+              chip = width != null && width < AlarmStackedMinWidthDp,
+            )
+          }
         }
     }
   }
@@ -233,7 +242,10 @@ class AlarmPanelCardConverter : DesignedCardConverter() {
    */
   @Composable
   internal fun FullTier(data: HaAlarmPanelData) {
-    if (!data.showKeypad || LocalWidgetCaptureSizeDp.current == null)
+    val height = LocalWidgetCaptureSizeDp.current?.heightDp
+    if (height != null && height < AlarmButtonsRowMinHeightDp && data.actions.size <= 2)
+      RemoteHaAlarmPanelBar(data, RemoteModifier.fillMaxSize())
+    else if (!data.showKeypad || LocalWidgetCaptureSizeDp.current == null)
       RemoteHaAlarmPanel(data, RemoteModifier.fillMaxSize(), fillHeight = true)
     else
       SwappingGate(AlarmFullMinDp, AlarmFullKeypadMinHeightDp) { keypad ->
@@ -244,9 +256,26 @@ class AlarmPanelCardConverter : DesignedCardConverter() {
               data,
               RemoteModifier.fillMaxWidth(),
               showKeypad = false,
+              fillButtons = true,
             )
           }
       }
+  }
+
+  /**
+   * ARM buttons to a row in a captured launcher widget at least [minHeightDp] tall: one over the
+   * other where two side by side would cut their labels and the height has room for the extra rows.
+   */
+  @Composable
+  private fun narrowPerRow(data: HaAlarmPanelData, minHeightDp: Int): Int {
+    val capture = LocalWidgetCaptureSizeDp.current ?: return 2
+    val extraRows = data.actions.size - (data.actions.size + 1) / 2
+    return if (
+      capture.widthDp < AlarmPairedButtonsMinWidthDp &&
+        capture.heightDp >= minHeightDp + AlarmButtonRowDp * extraRows
+    )
+      1
+    else 2
   }
 
   /** The narrow panel without its keypad, centred in the cell. */
@@ -259,6 +288,7 @@ class AlarmPanelCardConverter : DesignedCardConverter() {
         narrow = true,
         showKeypad = false,
         actionsPerRow = actionsPerRow,
+        fillButtons = LocalWidgetCaptureSizeDp.current != null,
       )
     }
   }
@@ -437,3 +467,10 @@ private fun armAccent(suffix: String): Color =
     "disarm" -> Color(0xFFE53935)
     else -> Color(0xFF1565C0)
   }
+
+/** Below this height the full-width card has no room for its status over a row of buttons. */
+private const val AlarmButtonsRowMinHeightDp = 150
+
+/** The width two ARM buttons need side by side, `ARM HOME` whole, and what one more row costs. */
+private const val AlarmPairedButtonsMinWidthDp = 200
+private const val AlarmButtonRowDp = 54

@@ -38,7 +38,8 @@ private val previewJson = Json {
   isLenient = true
 }
 
-private fun parse(text: String, what: String): JsonElement =
+/** [text] as JSON; [what] names it in the error when it isn't. */
+internal fun parsePreviewJson(text: String, what: String): JsonElement =
   try {
     previewJson.parseToJsonElement(text)
   } catch (e: IllegalArgumentException) {
@@ -69,7 +70,7 @@ private val VIEW_TYPES = setOf("masonry", "panel", "sidebar", "sections")
  * view, or one card, is read as a dashboard of its own.
  */
 internal fun parsePreviewDashboard(text: String): Dashboard {
-  val given = unwrap(parse(text, "The dashboard")) as? JsonObject
+  val given = unwrap(parsePreviewJson(text, "The dashboard")) as? JsonObject
   var root = given
   while (root != null && root["views"] == null) {
     root =
@@ -96,7 +97,7 @@ internal fun parsePreviewDashboard(text: String): Dashboard {
  * or a map of them by entity id.
  */
 internal fun parsePreviewStates(text: String): PreviewStates {
-  val root = unwrap(parse(text, "The states"))
+  val root = unwrap(parsePreviewJson(text, "The states"))
   val entities: List<JsonObject> =
     when {
       root is JsonArray -> root.filterIsInstance<JsonObject>()
@@ -217,7 +218,7 @@ internal class PreviewBundle(
 
 /** The file behind the tool's link, or the tool's own answer, which holds the same under `data`. */
 internal fun parsePreviewBundle(text: String): PreviewBundle {
-  val answer = unwrap(parse(text, "The preview data")) as? JsonObject
+  val answer = unwrap(parsePreviewJson(text, "The preview data")) as? JsonObject
   val data = answer?.get("data") as? JsonObject ?: answer
   val dashboard =
     data?.get("dashboard")
@@ -253,7 +254,7 @@ private fun decimals(display: String): Int? =
  */
 internal fun parsePreviewHistory(text: String, zone: TimeZone): Map<String, List<HistoryPoint>> {
   val root =
-    unwrap(parse(text, "The history")) as? JsonObject
+    unwrap(parsePreviewJson(text, "The history")) as? JsonObject
       ?: throw PreviewInputException("The history isn't an object, as get_history returns.")
   val statistics =
     root["statistics"] as? JsonObject
@@ -308,7 +309,7 @@ internal class PreviewStatistics(
  */
 internal fun parsePreviewStatistics(text: String, zone: TimeZone): PreviewStatistics {
   val statistics =
-    (unwrap(parse(text, "The history")) as? JsonObject)?.get("statistics") as? JsonObject
+    (unwrap(parsePreviewJson(text, "The history")) as? JsonObject)?.get("statistics") as? JsonObject
       ?: return PreviewStatistics()
   val points = mutableMapOf<String, List<StatisticPoint>>()
   val info = mutableMapOf<String, StatisticInfo>()

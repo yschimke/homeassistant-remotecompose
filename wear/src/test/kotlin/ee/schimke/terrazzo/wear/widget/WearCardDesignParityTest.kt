@@ -46,6 +46,9 @@ import ee.schimke.ha.rc.cards.WeatherForecastCardConverter
 import ee.schimke.ha.rc.cards.defaultRegistry
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.ThemeStyle
+import ee.schimke.ha.rc.wear.WEAR_ON_PROPERTY
+import ee.schimke.ha.rc.wear.wearDesignProperties
+import ee.schimke.ha.rc.wear.wearDesignTemplate
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals

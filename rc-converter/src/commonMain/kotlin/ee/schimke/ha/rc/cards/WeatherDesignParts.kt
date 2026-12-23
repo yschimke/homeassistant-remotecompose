@@ -9,7 +9,9 @@ import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.LocalWidgetCaptureSizeDp
 import ee.schimke.ha.rc.components.RemoteHaWeatherForecast
+import ee.schimke.ha.rc.components.RemoteHaWeatherForecastCurrent
 import ee.schimke.ha.rc.components.RemoteHaWeatherForecastNarrow
+import ee.schimke.ha.rc.components.RemoteHaWeatherForecastRow
 import ee.schimke.ha.rc.components.RemoteHaWeatherForecastWear
 import ee.schimke.ha.rc.components.RemoteHaWeatherForecastWide
 import ee.schimke.ha.rc.design.CardDesignComponent
@@ -50,8 +52,24 @@ object WeatherDesignParts {
   fun Full(fill: Boolean, modifier: RemoteModifier) {
     val (card, snapshot) = input()
     val data = weatherData(card, snapshot)
-    if (fill) RemoteHaWeatherForecast(data, modifier, fillHeight = true, showExtras = false)
-    else RemoteHaWeatherForecast(data, modifier)
+    val cell = LocalWidgetCaptureSizeDp.current
+    when {
+      !fill -> RemoteHaWeatherForecast(data, modifier)
+      cell == null -> RemoteHaWeatherForecast(data, modifier, fillHeight = true, showExtras = false)
+      // One row: the current conditions, and beside them the days its width holds.
+      cell.heightDp < WEATHER_FORECAST_MIN_HEIGHT_DP ->
+        RemoteHaWeatherForecastRow(data, cell.widthDp, modifier)
+      // Without a forecast the conditions take its place, rather than one row over a blank cell.
+      data.days.isEmpty() -> RemoteHaWeatherForecastCurrent(data, modifier, wide = true)
+      // A tall cell has room for both.
+      else ->
+        RemoteHaWeatherForecast(
+          data,
+          modifier,
+          fillHeight = true,
+          showExtras = cell.heightDp >= WEATHER_EXTRAS_MIN_HEIGHT_DP,
+        )
+    }
   }
 
   /**
@@ -69,7 +87,10 @@ object WeatherDesignParts {
     when {
       cell == null -> RemoteHaWeatherForecastWide(data, modifier)
       cell.widthDp < WEATHER_ROW_MIN_WIDTH_DP -> RemoteHaWeatherForecastNarrow(data, modifier)
-      cell.widthDp < WEATHER_FORECAST_MIN_WIDTH_DP -> RemoteHaWeatherForecastWear(data, modifier)
+      cell.widthDp < WEATHER_FORECAST_MIN_WIDTH_DP ->
+        if (cell.heightDp >= WEATHER_FORECAST_MIN_HEIGHT_DP)
+          RemoteHaWeatherForecastCurrent(data, modifier)
+        else RemoteHaWeatherForecastWear(data, modifier)
       cell.heightDp >= WEATHER_FORECAST_MIN_HEIGHT_DP && data.days.isNotEmpty() ->
         RemoteHaWeatherForecast(
           data.copy(days = data.days.take((cell.widthDp - 28) / WEATHER_DAY_MIN_DP)),
@@ -78,6 +99,8 @@ object WeatherDesignParts {
           showExtras = false,
           showCondition = cell.widthDp >= WEATHER_CONDITION_MIN_WIDTH_DP,
         )
+      cell.heightDp >= WEATHER_FORECAST_MIN_HEIGHT_DP ->
+        RemoteHaWeatherForecastCurrent(data, modifier)
       else -> RemoteHaWeatherForecastWide(data, modifier)
     }
   }
@@ -88,6 +111,9 @@ object WeatherDesignParts {
   private const val WEATHER_FORECAST_MIN_WIDTH_DP = 180
   private const val WEATHER_FORECAST_MIN_HEIGHT_DP = 150
   private const val WEATHER_DAY_MIN_DP = 48
+
+  /** The current row, a strip of days and the row of conditions under them. */
+  private const val WEATHER_EXTRAS_MIN_HEIGHT_DP = 280
 
   /** Below this width the forecast's current row leaves the condition to its icon. */
   private const val WEATHER_CONDITION_MIN_WIDTH_DP = 260

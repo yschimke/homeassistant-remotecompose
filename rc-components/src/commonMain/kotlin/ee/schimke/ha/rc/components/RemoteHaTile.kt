@@ -312,6 +312,9 @@ const val TileTwoLineMinHeightDp: Int = 56
  * such widgets alike; the icon shrinks a little to make room. Without it the icon carries the
  * identity alone, for an evocative icon or a configured `icon:` (card-information-hierarchy.md, the
  * icon exception). The state is never dropped for the name.
+ *
+ * [valueFirst] is for a measured reading in a cell wide enough to set it large ([ChipValueMinDp]):
+ * the value at [HaType.ValueSmall] straight under a smaller icon, and the name last.
  */
 @Composable
 @RemoteComposable
@@ -320,6 +323,7 @@ fun RemoteHaIconChip(
   modifier: RemoteModifier = RemoteModifier,
   bindState: Boolean = false,
   showName: Boolean = false,
+  valueFirst: Boolean = false,
 ) {
   val theme = haTheme()
   val clickable =
@@ -334,7 +338,7 @@ fun RemoteHaIconChip(
   ) {
     // 4 + 28 + 4 + a Caption line (~16dp) + a Label line (~17dp) + 4 is ~73dp with the name: inside
     // a 1×1 cell's 84dp. Without it the icon keeps its 32dp.
-    val iconDp = if (showName) 28 else 32
+    val iconDp = if (valueFirst && showName) 24 else if (showName) 28 else 32
     // A capture-selected launcher tier can bind state without colliding with hidden siblings.
     RemoteBox(
       modifier =
@@ -352,8 +356,8 @@ fun RemoteHaIconChip(
         modifier = RemoteModifier.size(iconDp.rdp),
       )
     }
-    if (showName)
-      RemoteBox(modifier = RemoteModifier.padding(top = 4.rdp)) {
+    val name: @Composable @RemoteComposable (Int) -> Unit = { topDp ->
+      RemoteBox(modifier = RemoteModifier.padding(top = topDp.rdp)) {
         RemoteText(
           text = entityName(data.entityId, data.name),
           color = look.dim(theme.secondaryText),
@@ -364,19 +368,28 @@ fun RemoteHaIconChip(
           overflow = RemoteTextOverflow.Ellipsis,
         )
       }
-    RemoteBox(modifier = RemoteModifier.padding(top = (if (showName) 0 else 6).rdp)) {
-      // The chip's only text, so it reads as the value: primary ink, a step above a caption.
+    }
+    if (showName && !valueFirst) name(4)
+    RemoteBox(
+      modifier = RemoteModifier.padding(top = (if (valueFirst) 2 else if (showName) 0 else 6).rdp),
+    ) {
+      // The value: primary ink, a step above a caption, or as large as the cell holds.
       RemoteText(
         text = data.state,
         color = look.dim(theme.primaryText),
-        fontSize = HaType.Label,
+        fontSize = if (valueFirst) HaType.ValueSmall else HaType.Label,
+        fontWeight = if (valueFirst) haValueWeight() else RemoteFontWeight.Normal,
         style = haTextStyle(),
         maxLines = 1,
         overflow = RemoteTextOverflow.Ellipsis,
       )
     }
+    if (showName && valueFirst) name(0)
   }
 }
+
+/** The narrowest cell that holds a reading such as `21.4 °C` whole at [HaType.ValueSmall]. */
+const val ChipValueMinDp: Int = 80
 
 /** A tile row rearranged by [arrangement] ([HaTileComposition.Arranged]). */
 @Composable

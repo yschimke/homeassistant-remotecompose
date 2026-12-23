@@ -30,15 +30,26 @@ import ee.schimke.ha.rc.LocalWidgetCaptureSizeDp
 import ee.schimke.ha.rc.RemoteMinSizeGate
 import ee.schimke.ha.rc.RemoteSizeBreakpoint
 import ee.schimke.ha.rc.cardDataSignature
+import ee.schimke.ha.rc.components.HaHeroScale
 import ee.schimke.ha.rc.components.HaHostColors
 import ee.schimke.ha.rc.components.HaMeasureKind
 import ee.schimke.ha.rc.components.HaReading
 import ee.schimke.ha.rc.components.HaTileBadge
 import ee.schimke.ha.rc.components.HaTileData
+import ee.schimke.ha.rc.components.HaTileFeature
+import ee.schimke.ha.rc.components.HaTileFeaturePosition
+import ee.schimke.ha.rc.components.HaType
 import ee.schimke.ha.rc.components.LiveValues
 import ee.schimke.ha.rc.components.RemoteHaIconChip
+import ee.schimke.ha.rc.components.RemoteHaIconHero
 import ee.schimke.ha.rc.components.RemoteHaTile
 import ee.schimke.ha.rc.components.RemoteHaTileCompact
+import ee.schimke.ha.rc.components.RemoteHaTileCompactWithFeature
+import ee.schimke.ha.rc.components.RemoteHaTileHeroWithFeatures
+import ee.schimke.ha.rc.components.RemoteHaWideHero
+import ee.schimke.ha.rc.components.TileCompactFeatureMinHeightDp
+import ee.schimke.ha.rc.components.TileFeatureGapDp
+import ee.schimke.ha.rc.components.TileFeatureHeightDp
 import ee.schimke.ha.rc.components.TileTwoLineMinHeightDp
 import ee.schimke.ha.rc.components.tileFeatureRows
 import ee.schimke.ha.rc.components.tileNaturalHeightDp
@@ -108,6 +119,18 @@ class TileCardConverter : DesignedCardConverter() {
 
     /** The narrowest launcher cell that shows a tile's features (the full tile's own minimum). */
     private const val FeaturesMinWidthDp = 96
+
+    /** The narrowest cell a slider still has a throw to set a value by. */
+    private const val FeaturesSliderMinWidthDp = 120
+
+    /** The narrowest cell that holds a control beside the name and state. */
+    private const val FeaturesInlineMinWidthDp = 240
+
+    /** What a hero over a tile's controls needs: a 56 dp icon beside a name and a value. */
+    private const val FeaturesHeroMinHeightDp = 64
+
+    /** The margin under a launcher tile's last control. */
+    private const val FeaturesBottomDp = 8
   }
 
   override val cardType: String = CardTypes.TILE
@@ -185,8 +208,9 @@ class TileCardConverter : DesignedCardConverter() {
     }
 
   /**
-   * A launcher cell for a tile with features: one 2-D gate (alpha010 plays a single gate, #224). A
-   * cell with room for every feature row shows the full tile with its features; anything smaller
+   * A launcher cell for a tile with features. A captured widget knows its size and takes the form
+   * that fits it ([LauncherFeatures]). Otherwise one 2-D gate (alpha010 plays a single gate, #224):
+   * a cell with room for every feature row shows the full tile with its features; anything smaller
    * shows the compact tile — icon, name and state, no features. The compact branch is the
    * state-layout sibling, so it resolves its colours at encode time and draws no clipped chip (see
    * [RemoteHaTileCompact]).
@@ -199,6 +223,10 @@ class TileCardConverter : DesignedCardConverter() {
       RemoteHaIconChip(data, modifier.fillMaxSize(), bindState = true, showName = chipKeepsName)
       return
     }
+    LocalWidgetCaptureSizeDp.current?.let { cell ->
+      LauncherFeatures(data, cell.widthDp, cell.heightDp, modifier)
+      return
+    }
     val rows = tileFeatureRows(data.features, data.featuresPosition).size
     RemoteMinSizeGate(
       minWidthDp = FeaturesMinWidthDp,
@@ -207,6 +235,65 @@ class TileCardConverter : DesignedCardConverter() {
     ) { roomy ->
       if (roomy) CenteredCell { RemoteHaTile(data, RemoteModifier.fillMaxWidth()) }
       else CenteredCell { RemoteHaTileCompact(data, RemoteModifier.fillMaxWidth()) }
+    }
+  }
+
+  /**
+   * A captured launcher widget's tile with features. The state leads and the controls follow it
+   * down to one row (docs/architecture/card-information-hierarchy.md):
+   * - two rows and up: a hero over as many feature rows as leave it room;
+   * - one wide row: the first control beside the name and state;
+   * - one narrow row: the first control under them, where the row is tall enough;
+   * - otherwise the compact tile.
+   */
+  @Composable
+  private fun LauncherFeatures(
+    data: HaTileData,
+    widthDp: Int,
+    heightDp: Int,
+    modifier: RemoteModifier,
+  ) {
+    val controls =
+      data.features.filter { feature ->
+        feature !is HaTileFeature.Slider || widthDp >= FeaturesSliderMinWidthDp
+      }
+    val rowDp = TileFeatureGapDp + TileFeatureHeightDp
+    val rows = ((heightDp - FeaturesHeroMinHeightDp - FeaturesBottomDp) / rowDp).coerceAtLeast(0)
+    val shown = data.copy(features = controls.take(rows))
+    when {
+      controls.isEmpty() ->
+        CenteredCell { RemoteHaTileCompact(data, RemoteModifier.fillMaxWidth()) }
+      shown.features.isNotEmpty() -> {
+        val heroDp = heightDp - shown.features.size * rowDp - FeaturesBottomDp
+        RemoteHaTileHeroWithFeatures(shown, modifier.fillMaxSize()) { hero ->
+          val scale = HaHeroScale.forCell(widthDp, heroDp)
+          if (scale != null && widthDp >= FeaturesInlineMinWidthDp)
+            RemoteHaIconHero(data, scale, hero)
+          else
+            RemoteHaWideHero(
+              data,
+              if (widthDp >= FeaturesInlineMinWidthDp)
+                HaHeroScale(iconDp = 56, name = HaType.Title, state = HaType.ValueLarge)
+              else HaHeroScale(iconDp = 36, name = HaType.Label, state = HaType.ValueSmall),
+              hero,
+            )
+        }
+      }
+      widthDp >= FeaturesInlineMinWidthDp ->
+        CenteredCell {
+          RemoteHaTile(
+            data.copy(
+              features = controls.take(1),
+              featuresPosition = HaTileFeaturePosition.Inline,
+            ),
+            RemoteModifier.fillMaxWidth(),
+          )
+        }
+      heightDp >= TileCompactFeatureMinHeightDp ->
+        CenteredCell {
+          RemoteHaTileCompactWithFeature(data, controls.first(), RemoteModifier.fillMaxWidth())
+        }
+      else -> CenteredCell { RemoteHaTileCompact(data, RemoteModifier.fillMaxWidth()) }
     }
   }
 

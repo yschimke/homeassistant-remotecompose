@@ -59,7 +59,7 @@ internal actual suspend fun captureTemplateDocument(
  * the Android capture compresses it. Without an encoder the creation API drops the bitmap and its
  * draw, so the JVM library lost what the app's own capture keeps (`checkCardDesignParity`).
  */
-private fun encodePng(bitmap: ImageBitmap): ByteArray? = runCatching {
+internal fun encodePng(bitmap: ImageBitmap): ByteArray? = runCatching {
   Image.makeFromBitmap(bitmap.asSkiaBitmap()).encodeToData(EncodedImageFormat.PNG)?.bytes
 }
   .getOrNull()

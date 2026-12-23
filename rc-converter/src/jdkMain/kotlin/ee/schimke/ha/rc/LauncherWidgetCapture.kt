@@ -1,10 +1,8 @@
-@file:Suppress("RestrictedApi", "RestrictedApiAndroidX")
+@file:Suppress("RestrictedApi")
 
 package ee.schimke.ha.rc
 
-import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.graphics.asImageBitmap
 import ee.schimke.composeai.rccreation.compose.capture.RemoteCreationDisplayInfo
 import ee.schimke.composeai.rcplayer.edit.bitmapUrls
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
@@ -35,7 +33,7 @@ class LauncherDirectCapture(
  * bitmap fonts; a capture it can't take is captured again without them.
  */
 fun captureLauncherWidgetDocument(
-  context: Context,
+  context: CaptureHost,
   card: CardConfig,
   snapshot: HaSnapshot,
   registry: CardRegistry,
@@ -46,9 +44,10 @@ fun captureLauncherWidgetDocument(
   dark: Boolean,
   look: LauncherLook = LauncherLook(),
   fontFilter: LauncherFontFilter? = null,
+  clock: HaClock = SystemHaClock,
   fetchImage: (String) -> ByteArray?,
 ): LauncherDirectCapture {
-  val fontScale = context.resources.configuration.fontScale
+  val fontScale = context.captureFontScale
   val target = LauncherCardDesigns.targetFor(captureProfile === systemThemedWidgetsProfile)
   fun playable(bytes: ByteArray) =
     LauncherCardDesigns.playableBy(target, bytes, densityDpi, fontScale)
@@ -67,6 +66,7 @@ fun captureLauncherWidgetDocument(
         dark,
         look,
         cardFonts = true,
+        clock,
         fetchImage,
       )
     fontFilter.filter(withFonts.bytes, densityDpi)?.let {
@@ -86,13 +86,14 @@ fun captureLauncherWidgetDocument(
       dark,
       look,
       cardFonts = false,
+      clock,
       fetchImage,
     )
   return LauncherDirectCapture(playable(plain.bytes), plain.actions, plain.lockedActions)
 }
 
 private fun captureDirect(
-  context: Context,
+  context: CaptureHost,
   card: CardConfig,
   snapshot: HaSnapshot,
   registry: CardRegistry,
@@ -103,6 +104,7 @@ private fun captureDirect(
   dark: Boolean,
   look: LauncherLook,
   cardFonts: Boolean,
+  clock: HaClock,
   fetchImage: (String) -> ByteArray?,
 ): LauncherDirectCapture {
   val widgetActions =
@@ -115,7 +117,10 @@ private fun captureDirect(
     ) {
       // One card per document, so its expressions are named in composition order, as its template's
       // are (ProvideExpressionNames).
-      CompositionLocalProvider(LocalPictureImageStrategy provides strategy) {
+      CompositionLocalProvider(
+        LocalPictureImageStrategy provides strategy,
+        LocalHaClock provides clock,
+      ) {
         ProvideExpressionNames {
           LauncherWidgetContent(
             registry,
@@ -144,7 +149,7 @@ private fun captureDirect(
     if (urls.isEmpty()) initial
     else {
       val bitmaps = urls.associateWith { url ->
-        fetchImage(url)?.let { decodeBoundedBitmap(it)?.asImageBitmap() }
+        fetchImage(url)?.let { decodeCardImage(it) }
       }
       // A missing/invalid image uses the converter's supported icon/name/state fallback.
       capture(PictureImageStrategy.Inline { bitmaps[it] })

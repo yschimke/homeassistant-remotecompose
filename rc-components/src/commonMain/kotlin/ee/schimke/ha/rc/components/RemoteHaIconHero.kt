@@ -111,7 +111,9 @@ fun RemoteHaIconHero(
     RemoteBox(modifier = RemoteModifier.padding(top = HaSpace.M.rdp)) {
       RemoteText(
         text = entityName(data.entityId, data.name),
-        color = look.dim(theme.primaryText),
+        // The state is what the card is read for, so the name steps back beside it; with no state
+        // under it, the name is the main text.
+        color = look.dim(if (showState) theme.secondaryText else theme.primaryText),
         fontSize = scale.name,
         fontWeight = RemoteFontWeight.Medium,
         style = haTextStyle(),
@@ -122,7 +124,7 @@ fun RemoteHaIconHero(
     if (showState) {
       RemoteText(
         text = data.state,
-        color = look.dim(theme.secondaryText),
+        color = look.dim(theme.primaryText),
         fontSize = scale.state,
         fontWeight = haValueWeight(),
         style = haTextStyle(),

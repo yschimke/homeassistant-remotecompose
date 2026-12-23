@@ -947,7 +947,7 @@ class LauncherDesignsTest {
     )
 
   @Test
-  fun shortWideClimateWidgetsKeepTheReadingVisibleWithoutHiddenSteppers() {
+  fun shortWideClimateWidgetsHoldTheirReadingAndSteppersOrNoSteppers() {
     val cases =
       listOf(
         Triple(
@@ -991,9 +991,19 @@ class LauncherDesignsTest {
         val config = card(kind, entityId)
         val look = LauncherLook(family)
         val short = bake(config, snapshot, 304, 80, look)
+        // The row has room for both steppers beside the reading (the render above). A family with
+        // its own body for that dial shows its row without them; none is captured off-screen.
+        val ownBody =
+          (family == HaUberTheme.Console && kind == "thermostat") ||
+            (family == HaUberTheme.Ikea && kind == "light")
+        assertEquals(
+          if (ownBody) 0 else 2,
+          short.actions.values.count { it is HaAction.CallService },
+          "$kind/${family.id}: a short widget's steppers",
+        )
         assertTrue(
-          short.actions.values.none { it is HaAction.CallService },
-          "$kind/${family.id}: a short widget must not capture off-screen steppers",
+          bake(config, snapshot, 304, 57, look).actions.values.none { it is HaAction.CallService },
+          "$kind/${family.id}: a widget too short for a dial has no steppers",
         )
         val full = bake(config, snapshot, 304, 320, look)
         assertTrue(

@@ -16,9 +16,11 @@ import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
 import ee.schimke.composeai.rccreation.compose.modifier.height
 import ee.schimke.composeai.rccreation.compose.modifier.padding
+import ee.schimke.composeai.rccreation.compose.state.RemoteTextUnit
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
+import ee.schimke.composeai.rccreation.compose.state.rsp
 import ee.schimke.composeai.rccreation.compose.text.RemoteFontWeight
 import ee.schimke.composeai.rccreation.compose.text.RemoteTextOverflow
 
@@ -39,6 +41,7 @@ fun RemoteHaStatisticCard(
   modifier: RemoteModifier = RemoteModifier,
   compact: Boolean = false,
   tight: Boolean = false,
+  hero: HaStatisticHero? = null,
 ) {
   val theme = haTheme()
   RemoteBox(
@@ -71,7 +74,7 @@ fun RemoteHaStatisticCard(
       RemoteText(
         text = entityName(data.entityId, data.name),
         color = theme.secondaryText,
-        fontSize = if (compact) HaType.Caption else HaType.Label,
+        fontSize = hero?.name ?: if (compact) HaType.Caption else HaType.Label,
         fontWeight = RemoteFontWeight.Medium,
         style = haTextStyle(),
         maxLines = 1,
@@ -84,7 +87,7 @@ fun RemoteHaStatisticCard(
         RemoteText(
           text = data.valueLabel,
           color = theme.primaryText,
-          fontSize = if (compact) HaType.ValueSmall else HaType.Display,
+          fontSize = hero?.value ?: if (compact) HaType.ValueSmall else HaType.Display,
           fontWeight = haValueWeight(),
           style = haTextStyle(),
           maxLines = 1,
@@ -96,15 +99,24 @@ fun RemoteHaStatisticCard(
             RemoteText(
               text = entityText(data.entityId, "unit", data.unit),
               color = theme.secondaryText,
-              fontSize = if (compact) HaType.Label else HaType.BodyLarge,
+              fontSize = hero?.name ?: if (compact) HaType.Label else HaType.BodyLarge,
               style = haTextStyle(),
               maxLines = 1,
             )
           }
         }
-        if (data.trend != null && !compact && !tight) {
+        if (data.trend != null && !compact && !tight && hero == null) {
           StatisticTrend(data.trend, data.accent, RemoteModifier.weight(1f.rf))
         }
+      }
+      if (data.trend != null && hero != null) {
+        StatisticTrend(
+          data.trend,
+          data.accent,
+          RemoteModifier.fillMaxWidth(),
+          startDp = 0,
+          heightDp = hero.trendHeightDp,
+        )
       }
       if (data.periodLabel != null && !compact) {
         RemoteText(
@@ -119,9 +131,40 @@ fun RemoteHaStatisticCard(
   }
 }
 
+/**
+ * How large a statistic is drawn in a launcher widget two rows tall or more: its [name] and unit,
+ * its [value], and the trend under them across the whole width.
+ */
+data class HaStatisticHero(
+  val name: RemoteTextUnit,
+  val value: RemoteTextUnit,
+  val trendHeightDp: Int,
+) {
+  companion object {
+    /** The hero for a [widthDp] × [heightDp] cell, null for one too small for it. */
+    fun forCell(widthDp: Int, heightDp: Int): HaStatisticHero? {
+      if (HaHeroScale.forCell(widthDp, heightDp) == null) return null
+      val (name, value, textDp) =
+        when {
+          widthDp < 240 -> Triple(HaType.Body, HaType.Display, 95)
+          heightDp < 260 -> Triple(HaType.Title, 44.rsp, 115)
+          else -> Triple(HaType.Headline, 56.rsp, 145)
+        }
+      // The rest of the height, after the 12 dp padding and the lines' gaps.
+      return HaStatisticHero(name, value, (heightDp - 36 - textDp).coerceIn(24, 140))
+    }
+  }
+}
+
 /** The [trend] in the card style's own chart, on its own scale: a shape, not values to read off. */
 @Composable
-private fun StatisticTrend(trend: HaStatisticTrend, accent: Color, modifier: RemoteModifier) {
+private fun StatisticTrend(
+  trend: HaStatisticTrend,
+  accent: Color,
+  modifier: RemoteModifier,
+  startDp: Int = 20,
+  heightDp: Int = TREND_HEIGHT_DP,
+) {
   val range = trend.range()
   val min = cardFloat("trend_min", range.min)
   val span = cardFloat("trend_span", range.span)
@@ -129,8 +172,8 @@ private fun StatisticTrend(trend: HaStatisticTrend, accent: Color, modifier: Rem
   val look = meterLook(accent.rc, haTheme().divider)
   val charts = chartRenderer()
   val grammar = haGrammar()
-  RemoteBox(modifier = modifier.padding(start = 20.rdp)) {
-    RemoteCanvas(modifier = RemoteModifier.fillMaxWidth().height(TREND_HEIGHT_DP.rdp)) {
+  RemoteBox(modifier = modifier.padding(start = startDp.rdp)) {
+    RemoteCanvas(modifier = RemoteModifier.fillMaxWidth().height(heightDp.rdp)) {
       with(charts) {
         if (trend.bars) bars(look, grammar, values, min, span)
         else sparkline(look, grammar, values, min, span)

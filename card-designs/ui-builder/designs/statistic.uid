@@ -146,7 +146,7 @@
         },
         "tight": {
           "type": "bool",
-          "value": false
+          "value": true
         }
       },
       "modifiers": [

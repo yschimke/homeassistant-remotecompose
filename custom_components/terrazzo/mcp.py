@@ -589,6 +589,18 @@ CARD_GUIDE = {
         "in the first one, and names them in tabs to jump between, so start each with a short "
         "heading card.",
         "Cards fill a section's rows in order, so order them the way they should read.",
+        "The same card is also put on a phone's home screen, from one cell (about 90 x 100 dp) to "
+        "4x3, and on a watch (200 x 60 or 200 x 112 dp). Decide what matters most: the smallest "
+        "size shows that alone, larger ones add to it, and none leaves its frame part empty.",
+    ],
+    "previewing": [
+        "Look at a card everywhere before showing or submitting it. If your machine can run a "
+        "command, `Terrazzo preview --dashboard card.json --out <folder>` (the desktop app; no "
+        "home needed) draws it in the app, as launcher widgets and as watch widgets, with "
+        "made-up states: heating, idle, off, unavailable, a very long name.",
+        "It says what is wrong, such as empty space, text cut off or too small, or a design the "
+        "launcher refuses. Fix each problem or tell the person about it, and show them the "
+        "widget pictures too.",
     ],
     "remote_compose": [
         "A card can be drawn by one of harc's card designs: wrap a Home Assistant card in "

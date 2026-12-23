@@ -35,3 +35,21 @@ internal val WearHeroScale =
     name = ee.schimke.ha.rc.components.HaType.Title,
     state = ee.schimke.ha.rc.components.HaType.Value,
   )
+
+/** Whether a captured one-column launcher widget holds a reading at the chip's large size. */
+@androidx.compose.runtime.Composable
+internal fun chipHoldsValue(): Boolean =
+  (ee.schimke.ha.rc.LocalWidgetCaptureSizeDp.current?.widthDp ?: 0) >=
+    ee.schimke.ha.rc.components.ChipValueMinDp
+
+/**
+ * Whether [entity] is a measured reading by its `device_class`, the attribute a card design's key
+ * carries, so a template and the live card choose the same form.
+ */
+internal fun isMeasured(entity: ee.schimke.ha.model.EntityState?): Boolean =
+  entity != null &&
+    entity.entityId.startsWith("sensor.") &&
+    ee.schimke.ha.rc.components.HaMeasureKind.of(
+      (entity.attributes["device_class"] as? kotlinx.serialization.json.JsonPrimitive)?.content,
+      null,
+    ) != ee.schimke.ha.rc.components.HaMeasureKind.Generic

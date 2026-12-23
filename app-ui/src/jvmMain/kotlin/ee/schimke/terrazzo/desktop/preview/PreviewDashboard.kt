@@ -263,7 +263,7 @@ private fun Card(config: CardConfig, scene: PreviewScene, modifier: Modifier) {
 }
 
 /** A draft's pictures sit behind the home's sign-in, which the preview doesn't have. */
-private val NoPictures = RcImageLoader { null }
+internal val NoPictures = RcImageLoader { null }
 
 /** The card at the height its document wants, as the phone's player measures it. */
 private val UnboundedHeight: Modifier = Modifier.layout { measurable, constraints ->
@@ -272,7 +272,7 @@ private val UnboundedHeight: Modifier = Modifier.layout { measurable, constraint
 }
 
 /** The player's clock at this one's time, so a card's "3 h ago" and its clock face agree. */
-private fun HaClock.asRcTimeSource(): RcTimeSource {
+internal fun HaClock.asRcTimeSource(): RcTimeSource {
   val clock = this
   return object : RcTimeSource {
     override fun currentTimeMillis(): Long = clock.now().toEpochMilliseconds()

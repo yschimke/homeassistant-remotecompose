@@ -69,6 +69,57 @@
     },
     "height": {
       "id": "height",
+      "componentId": "ha-cards/size-tiers",
+      "properties": {
+        "axis": {
+          "type": "string",
+          "value": "height"
+        },
+        "thresholdsDp": {
+          "type": "string",
+          "value": "80"
+        }
+      },
+      "modifiers": [
+        {
+          "type": "fillMaxSize"
+        }
+      ],
+      "slots": {
+        "tier0": [
+          "height-small"
+        ],
+        "tier1": [
+          "height-large"
+        ]
+      }
+    },
+    "height-small": {
+      "id": "height-small",
+      "componentId": "ha-cards/picture-entity-card-image",
+      "properties": {
+        "fill": {
+          "type": "bool",
+          "value": true
+        },
+        "hideName": {
+          "type": "bool",
+          "value": false
+        },
+        "beside": {
+          "type": "bool",
+          "value": true
+        }
+      },
+      "modifiers": [
+        {
+          "type": "fillMaxSize"
+        }
+      ],
+      "slots": {}
+    },
+    "height-large": {
+      "id": "height-large",
       "componentId": "ha-cards/picture-entity-card-image",
       "properties": {
         "fill": {

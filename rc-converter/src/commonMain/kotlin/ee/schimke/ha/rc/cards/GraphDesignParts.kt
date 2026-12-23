@@ -189,6 +189,8 @@ object GraphDesignParts {
       markdown.markdownData(card, snapshot),
       modifier,
       narrow = cell != null && cell.widthDp < MARKDOWN_FULL_MIN_WIDTH_DP,
+      // Off a launcher only the Wear Small slot draws this form.
+      oneLine = cell == null,
     )
   }
 

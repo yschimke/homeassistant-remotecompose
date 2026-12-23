@@ -694,7 +694,7 @@ fun HaPictureCardImage(modifier: RemoteModifier = RemoteModifier, fill: Boolean 
 
 /**
  * `ha-cards/picture-entity-card-image`: the entity's picture under its name and state; [fill] fills
- * the canvas; [hideName] drops the name.
+ * the canvas; [hideName] drops the name; [beside] puts the name and state beside a filling picture.
  */
 @Composable
 @RemoteComposable
@@ -702,8 +702,9 @@ fun HaPictureEntityCardImage(
   modifier: RemoteModifier = RemoteModifier,
   fill: Boolean = false,
   hideName: Boolean = false,
+  beside: Boolean = false,
 ) {
-  PictureDesignParts.PictureEntity(fill, hideName, modifier)
+  PictureDesignParts.PictureEntity(fill, hideName, modifier, beside)
 }
 
 /**

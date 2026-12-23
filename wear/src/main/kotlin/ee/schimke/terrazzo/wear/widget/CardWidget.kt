@@ -8,8 +8,6 @@ import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.glance.wear.AssociateWithGlanceWearWidget
 import androidx.glance.wear.GlanceWearWidget
 import androidx.glance.wear.GlanceWearWidgetService
@@ -23,49 +21,35 @@ import androidx.glance.wear.core.WearWidgetRawContent
 import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
 import ee.schimke.composeai.rccreation.compose.layout.RemoteText
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
-import ee.schimke.composeai.rccreation.compose.modifier.fillMaxSize
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
-import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.rs
 import ee.schimke.ha.design.CardDesignSlots
 import ee.schimke.ha.design.DesignKey
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
-import ee.schimke.ha.rc.BreakpointAxis
 import ee.schimke.ha.rc.CardDesignTemplates
 import ee.schimke.ha.rc.CardRegistry
-import ee.schimke.ha.rc.CardSizeMode
 import ee.schimke.ha.rc.ContainerTint
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.LauncherDesigns
-import ee.schimke.ha.rc.ProvideCardRegistry
-import ee.schimke.ha.rc.ProvideCardSizeMode
-import ee.schimke.ha.rc.ProvideFixedCanvasAxis
 import ee.schimke.ha.rc.RenderChild
 import ee.schimke.ha.rc.cards.defaultRegistry
 import ee.schimke.ha.rc.cards.shutter.withEnhancedShutter
 import ee.schimke.ha.rc.components.HaControlLockMode
 import ee.schimke.ha.rc.components.HaUberTheme
-import ee.schimke.ha.rc.components.LocalPictureImageStrategy
-import ee.schimke.ha.rc.components.LocalTemplateBindings
-import ee.schimke.ha.rc.components.PictureImageStrategy
-import ee.schimke.ha.rc.components.ProvideCardChrome
-import ee.schimke.ha.rc.components.ProvideExpressionNames
-import ee.schimke.ha.rc.components.ProvideFlowLayoutSupport
-import ee.schimke.ha.rc.components.ProvideHaControlLockMode
-import ee.schimke.ha.rc.components.ProvideHaUberStyle
-import ee.schimke.ha.rc.components.ProvideHaUberTheme
-import ee.schimke.ha.rc.components.ProvideRemoteHaTheme
-import ee.schimke.ha.rc.components.RemoteHaControlLockFrame
 import ee.schimke.ha.rc.components.RemoteHaTheme
-import ee.schimke.ha.rc.components.TemplateBindings
 import ee.schimke.ha.rc.components.ThemeStyle
-import ee.schimke.ha.rc.components.wearBackground
 import ee.schimke.ha.rc.converterFor
+import ee.schimke.ha.rc.wear.CardDesignWearTemplate
+import ee.schimke.ha.rc.wear.ForWearWidgetRenderer
+import ee.schimke.ha.rc.wear.WearCardContent
+import ee.schimke.ha.rc.wear.WearWidgetFrame
+import ee.schimke.ha.rc.wear.wearDesignProperties
+import ee.schimke.ha.rc.wear.wearDesignTemplate
+import ee.schimke.ha.rc.wear.wearHaTheme
+import ee.schimke.ha.rc.wear.wearLevel
 import ee.schimke.ha.rc.wearWidgets
 import ee.schimke.rc.m3.LocalRcAmbientAware
-import ee.schimke.rc.m3.LocalRcInteractivePlayer
-import ee.schimke.rc.m3.LocalRcSpringsSupported
 import ee.schimke.terrazzo.wear.data.toEntityState
 import ee.schimke.terrazzo.wear.sync.WearDirectAccess
 import ee.schimke.terrazzo.wear.sync.WearOfflineStore
@@ -299,21 +283,16 @@ internal class WearWidgetColors(val scheme: androidx.wear.compose.material3.Colo
    * re-colour the card. Link text reads `primary` and the unknown-state accent `onSurfaceVariant`.
    */
   fun asHaTheme(): RemoteHaTheme =
-    RemoteHaTheme(
-      cardBackground = named("surfaceContainerHigh", scheme.surfaceContainerHigh),
-      dashboardBackground = named("background", scheme.background),
-      sectionBackground = named("surfaceContainer", scheme.surfaceContainer),
-      primaryText = named("onSurface", scheme.onSurface),
-      secondaryText = named("onSurfaceVariant", scheme.onSurfaceVariant),
-      linkText = named("primary", scheme.primary),
-      divider = named("outlineVariant", scheme.outlineVariant),
-      placeholderAccent = named("primary", scheme.primary),
-      placeholderBackground = named("primaryContainer", scheme.primaryContainer),
-      unknownAccent = named("onSurfaceVariant", scheme.onSurfaceVariant),
+    wearHaTheme(
+      surfaceContainerHigh = scheme.surfaceContainerHigh,
+      surfaceContainer = scheme.surfaceContainer,
+      background = scheme.background,
+      onSurface = scheme.onSurface,
+      onSurfaceVariant = scheme.onSurfaceVariant,
+      primary = scheme.primary,
+      primaryContainer = scheme.primaryContainer,
+      outlineVariant = scheme.outlineVariant,
     )
-
-  private fun named(role: String, color: Color): RemoteColor =
-    RemoteColor.createNamedRemoteColor("WearM3.$role", color.toArgb())
 }
 
 /** Unknown ids from a newer phone fall back to this watch's preference. */
@@ -469,8 +448,6 @@ private data class WearTemplateKey(
   val renderer: String,
 )
 
-private val NO_PICTURES = PictureImageStrategy.Inline { null }
-
 /**
  * The container-neutral Wear template for a card of [cardType] and [shape] ([input] is its design
  * template input), in [colors] and [cardStyle]: captured once per shape and theme, and shared by
@@ -515,7 +492,7 @@ internal suspend fun neutralWidgetTemplate(
       runCatching {
         neutralTemplateCaptures.incrementAndGet()
         WearWidgetTemplate.capture(context, cardStyle, wearLevel(input.card, input.snapshot)) {
-          ForSystemRenderer {
+          ForWearWidgetRenderer {
             CompositionLocalProvider(LocalRcAmbientAware provides ambientAware) {
               SlotContent(
                 registry,
@@ -631,7 +608,9 @@ internal fun slotDocument(
       // [params], the watch's display folded in.
       val captured =
         WearWidgetTemplate.capture(context, cardStyle, profile = wearWidgets) {
-          ForSystemRenderer { SlotContent(registry, colors, card, snapshot, template, cardStyle) }
+          ForWearWidgetRenderer {
+            SlotContent(registry, colors, card, snapshot, template, cardStyle)
+          }
         }
       return WearWidgetTemplate.instantiate(context, captured, params, isPreview, tint)
         ?: run {
@@ -642,30 +621,7 @@ internal fun slotDocument(
     }
   }
 
-/**
- * A document for the watch's system widget renderer, whose spring support is unverified: a style's
- * springs encode as tweens of about the same length, with no press feedback or clock loops, and no
- * ambient flag, which the system renderer never writes. The app's own players run springs, so
- * `WearRemoteCard`'s direct captures stay outside this.
- */
-@Composable
-private fun ForSystemRenderer(content: @Composable () -> Unit) {
-  CompositionLocalProvider(
-    LocalRcSpringsSupported provides false,
-    LocalRcInteractivePlayer provides false,
-    LocalRcAmbientAware provides false,
-    content = content,
-  )
-}
-
-/**
- * What a widget shows inside its container: see [slotDocument].
- *
- * [controlLock] is how its controls take a touch ([HaControlLockMode]): read-only on a widget,
- * whose every tap opens the app (a slider shows its value but doesn't drag); the Wear app's list
- * locks a card with a slider behind "Slide to unlock", and its full-screen card, opened
- * deliberately, doesn't.
- */
+/** [WearCardContent] in this watch's [colors]: what a widget shows inside its container. */
 @Composable
 internal fun SlotContent(
   registry: CardRegistry,
@@ -675,72 +631,20 @@ internal fun SlotContent(
   template: Boolean,
   cardStyle: HaUberTheme,
   controlLock: HaControlLockMode = HaControlLockMode.ReadOnly,
-  // What draws the card: its converter, or a card design authored in UI Builder captured for the
-  // card's key (server-owned-card-designs.md, "One source, every surface").
   content: @Composable (RemoteModifier) -> Unit = { RenderChild(card!!, snapshot, it) },
 ) {
-  // The watch's widget host has no image loader. A template names its slot pictures by URL, and
-  // baking embeds the phone-synced bytes; a direct capture can't, so it shows the card's icon.
-  CompositionLocalProvider(
-    LocalTemplateBindings provides if (template) TemplateBindings() else null,
-    LocalPictureImageStrategy provides
-      if (template) PictureImageStrategy.DefaultAppUrl else NO_PICTURES,
-  ) {
-    ProvideCardRegistry(registry) {
-      run {
-        val theme = remember(colors) { colors.asHaTheme() }
-        ProvideRemoteHaTheme(theme) {
-          // The user's card style brings its instruments, type and shapes. Classic keeps the
-          // watch's own palette (the WearM3 colours the widget host updates); a style with a
-          // surface of its own ([wearBackground]) fills the container with it, so it brings the
-          // palette its text reads on, too.
-          WearCardStyle(cardStyle) {
-            ProvideCardSizeMode(CardSizeMode.Fixed) {
-              // The Glance Wear container already supplies its own shape + brush via
-              // WearWidgetBrush, so suppress the per-card rounded clip + divider border that would
-              // otherwise double up.
-              //
-              // Glance Wear's capture profile is fixed by AndroidX to a stable op set that rejects
-              // FlowLayout (op 240). Tell HA card components to use a non-wrapping row fallback so
-              // cards that lean on `RemoteFlowRow` (glance / grid / entity-filter) capture instead
-              // of throwing.
-              ProvideCardChrome(enabled = false) {
-                ProvideFixedCanvasAxis(BreakpointAxis.Height) {
-                  ProvideFlowLayoutSupport(enabled = false, compactEntities = true) {
-                    if (card != null) {
-                      // One card per slot document: its expressions are named in composition
-                      // order, as its template's are.
-                      ProvideExpressionNames {
-                        ProvideHaControlLockMode(controlLock) {
-                          if (controlLock == HaControlLockMode.Locked) {
-                            // The lock's badge and strip overlay the card: a box to draw them in.
-                            RemoteBox(modifier = RemoteModifier.fillMaxSize()) {
-                              RemoteHaControlLockFrame { content(RemoteModifier.fillMaxWidth()) }
-                            }
-                          } else {
-                            content(RemoteModifier.fillMaxWidth())
-                          }
-                        }
-                      }
-                    } else {
-                      ChooseCardPlaceholder(theme)
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-}
-
-/** [cardStyle] for a widget's card: see [SlotContent]. */
-@Composable
-private fun WearCardStyle(cardStyle: HaUberTheme, content: @Composable () -> Unit) {
-  if (cardStyle.wearBackground() == null) ProvideHaUberStyle(cardStyle, darkTheme = true, content)
-  else ProvideHaUberTheme(cardStyle, darkTheme = true, content)
+  val theme = remember(colors) { colors.asHaTheme() }
+  WearCardContent(
+    registry,
+    theme,
+    card,
+    snapshot,
+    template,
+    cardStyle,
+    controlLock,
+    placeholder = { ChooseCardPlaceholder(theme) },
+    content = content,
+  )
 }
 
 /**

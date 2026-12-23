@@ -86,15 +86,13 @@ object EntityDesignParts {
   @Composable
   fun IconChip(modifier: RemoteModifier) {
     val (card, snapshot) = input()
+    val entity = card.raw["entity"]?.jsonPrimitive?.content?.let { snapshot.states[it] }
     RemoteHaIconChip(
       converter.iconChipData(card, snapshot),
       modifier,
       bindState = LocalWidgetCaptureSizeDp.current != null,
-      showName =
-        HaIconIdentity.chipShowsName(
-          card,
-          card.raw["entity"]?.jsonPrimitive?.content?.let { snapshot.states[it] },
-        ),
+      showName = HaIconIdentity.chipShowsName(card, entity),
+      valueFirst = isMeasured(entity) && chipHoldsValue(),
     )
   }
 

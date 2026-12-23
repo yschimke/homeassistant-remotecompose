@@ -679,7 +679,7 @@ internal class SessionReplay(
         look.dark,
         launcherLook,
         null,
-        images::bytes,
+        fetchImage = images::bytes,
       )
     return direct.bytes to
       direct.actions

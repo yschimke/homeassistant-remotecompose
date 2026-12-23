@@ -22,8 +22,10 @@ import ee.schimke.ha.rc.CardSizeMode
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.HaStateColor
+import ee.schimke.ha.rc.LocalWidgetCaptureSizeDp
 import ee.schimke.ha.rc.components.CARD_BINDING_PREFIX
 import ee.schimke.ha.rc.components.HaStatisticCardData
+import ee.schimke.ha.rc.components.HaStatisticHero
 import ee.schimke.ha.rc.components.HaStatisticTrend
 import ee.schimke.ha.rc.components.HaTileData
 import ee.schimke.ha.rc.components.HaToggleAccent
@@ -143,6 +145,8 @@ class StatisticCardConverter : DesignedCardConverter() {
   ) {
     val entityId = card.raw.string("entity")
     val statistic = statisticOf(card, snapshot)
+    val hero =
+      LocalWidgetCaptureSizeDp.current?.let { HaStatisticHero.forCell(it.widthDp, it.heightDp) }
     RemoteHaStatisticCard(
       HaStatisticCardData(
         entityId = entityId,
@@ -156,7 +160,8 @@ class StatisticCardConverter : DesignedCardConverter() {
       ),
       modifier = modifier,
       compact = compact,
-      tight = tight,
+      tight = tight && hero == null,
+      hero = hero,
     )
   }
 

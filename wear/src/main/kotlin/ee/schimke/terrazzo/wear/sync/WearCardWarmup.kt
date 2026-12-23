@@ -7,6 +7,7 @@ import ee.schimke.ha.rc.ContainerTint
 import ee.schimke.ha.rc.cards.defaultRegistry
 import ee.schimke.ha.rc.cards.shutter.withEnhancedShutter
 import ee.schimke.ha.rc.preloadForComposePlayer
+import ee.schimke.ha.rc.wear.WearWidgetFrame
 import ee.schimke.terrazzo.wear.ui.TopLevelEntry
 import ee.schimke.terrazzo.wear.ui.decodeWearCard
 import ee.schimke.terrazzo.wear.ui.mergeOrdered
@@ -15,7 +16,7 @@ import ee.schimke.terrazzo.wear.ui.syncedWearAppTemplate
 import ee.schimke.terrazzo.wear.ui.wearAppTemplate
 import ee.schimke.terrazzo.wear.ui.wearCardLook
 import ee.schimke.terrazzo.wear.ui.wearSnapshot
-import ee.schimke.terrazzo.wear.widget.WearWidgetFrame
+import ee.schimke.terrazzo.wear.widget.forContainer
 import ee.schimke.terrazzo.wear.widget.wearAppContainer
 import ee.schimke.terrazzo.wear.widget.wearWidgetCardStyle
 import ee.schimke.terrazzo.wearsync.proto.CardSummary

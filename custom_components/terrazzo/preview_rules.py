@@ -181,7 +181,8 @@ def result(data, link, missing, as_inline):
         answer["not_found"] = missing
     draw = (
         "draw it with `Terrazzo preview --from preview-data.json --out <folder>`, look at the "
-        "pictures yourself, then show them to the person in your chat with them. They hold this "
+        "pictures yourself (each card's launcher and watch widgets are there too, and it prints "
+        "what is wrong with them: fix that, or say so), then show them to the person in your chat with them. They hold this "
         "home's real values: nowhere else, never a repository."
     )
     if as_inline or link is None:

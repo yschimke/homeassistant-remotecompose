@@ -31,6 +31,7 @@ import ee.schimke.composeai.rccreation.compose.modifier.size
 import ee.schimke.composeai.rccreation.compose.modifier.width
 import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteString
+import ee.schimke.composeai.rccreation.compose.state.RemoteTextUnit
 import ee.schimke.composeai.rccreation.compose.state.min
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
@@ -64,7 +65,12 @@ import ee.schimke.composeai.rccreation.foundation.icon.RemoteBasicIcon
  */
 @Composable
 @RemoteComposable
-fun RemoteHaArcDial(data: HaArcDialData, modifier: RemoteModifier = RemoteModifier) {
+fun RemoteHaArcDial(
+  data: HaArcDialData,
+  modifier: RemoteModifier = RemoteModifier,
+  /** Centre the dial and its steppers in the height given, for a launcher cell. */
+  fillHeight: Boolean = false,
+) {
   if (isIkeaLight(data)) {
     IkeaLightRemote(data, modifier)
     return
@@ -82,9 +88,11 @@ fun RemoteHaArcDial(data: HaArcDialData, modifier: RemoteModifier = RemoteModifi
         .padding(horizontal = 14.rdp, vertical = 12.rdp),
   ) {
     RemoteColumn(
-      modifier = RemoteModifier.fillMaxWidth(),
+      modifier = if (fillHeight) RemoteModifier.fillMaxSize() else RemoteModifier.fillMaxWidth(),
       horizontalAlignment = RemoteAlignment.CenterHorizontally,
-      verticalArrangement = RemoteArrangement.spacedBy(4.rdp),
+      verticalArrangement =
+        if (fillHeight) RemoteArrangement.spacedBy(4.rdp, RemoteAlignment.CenterVertically)
+        else RemoteArrangement.spacedBy(4.rdp),
     ) {
       RemoteText(
         text = entityName(data.entityId, data.name),
@@ -398,6 +406,240 @@ fun RemoteHaArcDialNarrow(
         maxLines = 1,
         overflow = RemoteTextOverflow.Ellipsis,
       )
+  }
+}
+
+/**
+ * The dial in a captured one-column launcher widget wide enough to hold its value inside
+ * ([InsetDialMinWidthDp]): the value in the middle of a dial as wide as the cell, over the name
+ * when [showName]. [dialDp] is the dial's box.
+ */
+@Composable
+@RemoteComposable
+fun RemoteHaArcDialInset(
+  data: HaArcDialData,
+  dialDp: Int,
+  modifier: RemoteModifier = RemoteModifier,
+  showName: Boolean = true,
+) {
+  if (dialBody(data) != HaDialBody.Ring) {
+    RemoteHaArcDialWide(data, modifier)
+    return
+  }
+  val theme = haTheme()
+  val click =
+    data.tapAction.toRemoteAction()?.let { RemoteModifier.haClickable(it) } ?: RemoteModifier
+  RemoteColumn(
+    modifier =
+      modifier
+        .then(click)
+        .fillMaxSize()
+        .then(cardChrome(theme.cardBackground, theme.divider))
+        .padding(horizontal = 4.rdp, vertical = 4.rdp),
+    horizontalAlignment = RemoteAlignment.CenterHorizontally,
+    verticalArrangement = RemoteArrangement.Center,
+  ) {
+    RemoteBox(
+      modifier = RemoteModifier.size(dialDp.rdp),
+      contentAlignment = RemoteAlignment.Center,
+    ) {
+      ArcCanvas(data, theme, trackStrokePx = 8f, fillStrokePx = 8f, paddingPx = 3f)
+      InsetValue(data, theme, dialDp)
+    }
+    if (showName)
+      RemoteText(
+        text = entityName(data.entityId, data.name),
+        color = theme.secondaryText,
+        fontSize = HaType.Caption,
+        style = haTextStyle(),
+        maxLines = 1,
+        overflow = RemoteTextOverflow.Ellipsis,
+      )
+  }
+}
+
+/** The narrowest cell whose dial holds a value such as `19.5°C` inside its ring. */
+const val InsetDialMinWidthDp: Int = 80
+
+/** A dial at least this wide sets the value inside it a step larger. */
+private const val InsetDialRoomyDp = 72
+
+/** The value alone in the middle of a [dialDp] dial. */
+@Composable
+@RemoteComposable
+private fun InsetValue(data: HaArcDialData, theme: RemoteHaTheme, dialDp: Int) {
+  RemoteText(
+    text = centerText(data),
+    color = theme.primaryText,
+    fontSize = if (dialDp >= InsetDialRoomyDp) HaType.Title else HaType.Body,
+    fontWeight = haValueWeight(),
+    style = haTextStyle(),
+    maxLines = 1,
+  )
+}
+
+/**
+ * The dial in a wide launcher widget: the dial at the cell's height on the left, and to its right
+ * the reading and the steppers, so a wide cell carries its controls rather than blank margins.
+ *
+ * [dialDp] is the dial's box. From [SideDialReadoutMinDp] the readout is inside the dial, as on the
+ * dashboard card, and the name sits over the steppers; a smaller one (a widget one row tall) keeps
+ * the readout beside it, the steppers at the row's end. A cell [widthDp] wide with no room for a
+ * reading between the two (three launcher columns) has the value alone inside the dial, and the
+ * name and target over the steppers.
+ *
+ * Families with their own body keep the [RemoteHaArcDialWide] row, as in [RemoteHaArcDialFill].
+ */
+@Composable
+@RemoteComposable
+fun RemoteHaArcDialSide(
+  data: HaArcDialData,
+  dialDp: Int,
+  widthDp: Int,
+  modifier: RemoteModifier = RemoteModifier,
+  showName: Boolean = true,
+) {
+  if (dialBody(data) != HaDialBody.Ring) {
+    RemoteHaArcDialWide(data, modifier, showName = showName)
+    return
+  }
+  val theme = haTheme()
+  val click =
+    data.tapAction.toRemoteAction()?.let { RemoteModifier.haClickable(it) } ?: RemoteModifier
+  val readoutInside = dialDp >= SideDialReadoutMinDp
+  val valueInside =
+    !readoutInside && data.showSteppers && widthDp < dialDp + SideDialSteppersDp + SideDialReadingDp
+  val name: @Composable @RemoteComposable (RemoteTextUnit) -> Unit = { size ->
+    RemoteText(
+      text = entityName(data.entityId, data.name),
+      color = if (readoutInside) theme.primaryText else theme.secondaryText,
+      fontSize = size,
+      fontWeight = RemoteFontWeight.Medium,
+      style = haTextStyle(),
+      maxLines = 1,
+      overflow = RemoteTextOverflow.Ellipsis,
+    )
+  }
+  RemoteRow(
+    modifier =
+      modifier
+        .then(click)
+        .fillMaxSize()
+        .then(cardChrome(theme.cardBackground, theme.divider))
+        .padding(horizontal = 14.rdp, vertical = 8.rdp),
+    verticalAlignment = RemoteAlignment.CenterVertically,
+  ) {
+    RemoteBox(
+      modifier = RemoteModifier.size(dialDp.rdp),
+      contentAlignment = RemoteAlignment.Center,
+    ) {
+      val stroke = if (readoutInside) 12f else 8f
+      ArcCanvas(data, theme, trackStrokePx = stroke, fillStrokePx = stroke, paddingPx = 4f)
+      if (readoutInside) {
+        RemoteColumn(
+          horizontalAlignment = RemoteAlignment.CenterHorizontally,
+          verticalArrangement = RemoteArrangement.spacedBy(2.rdp),
+        ) {
+          if (data.centerIcon != null)
+            RemoteBasicIcon(
+              imageVector = data.centerIcon.toRemoteImageVector(),
+              contentDescription = entityName(data.entityId, data.name),
+              modifier = RemoteModifier.size(36.rdp),
+              tint = dialAccent(data),
+            )
+          ModeChip(data, dialAccent(data))
+          RemoteText(
+            text = centerText(data),
+            color = theme.primaryText,
+            fontSize = HaType.ValueLarge,
+            fontWeight = haValueWeight(),
+            style = haTextStyle(),
+            maxLines = 1,
+          )
+          SupportingLine(data)
+        }
+      } else if (valueInside) InsetValue(data, theme, dialDp)
+    }
+    if (valueInside) {
+      RemoteColumn(
+        modifier = RemoteModifier.weight(1f.rf).padding(start = 12.rdp),
+        horizontalAlignment = RemoteAlignment.CenterHorizontally,
+        verticalArrangement = RemoteArrangement.Center,
+      ) {
+        if (showName) name(HaType.Caption)
+        SupportingLine(data, HaType.Caption)
+        Steppers(dialAccent(data), data.incrementAction, data.decrementAction, theme)
+      }
+    } else if (readoutInside) {
+      RemoteColumn(
+        modifier = RemoteModifier.weight(1f.rf).padding(start = 12.rdp),
+        horizontalAlignment = RemoteAlignment.CenterHorizontally,
+        verticalArrangement = RemoteArrangement.spacedBy(12.rdp, RemoteAlignment.CenterVertically),
+      ) {
+        if (showName) name(HaType.Title)
+        if (data.showSteppers)
+          Steppers(dialAccent(data), data.incrementAction, data.decrementAction, theme)
+      }
+    } else {
+      RemoteColumn(
+        modifier = RemoteModifier.weight(1f.rf).padding(start = 12.rdp),
+        verticalArrangement = RemoteArrangement.Center,
+      ) {
+        if (showName) name(HaType.Label) else ModeChip(data, dialAccent(data))
+        RemoteText(
+          text = centerText(data),
+          color = theme.primaryText,
+          fontSize = HaType.ValueLarge,
+          fontWeight = haValueWeight(),
+          style = haTextStyle(),
+          maxLines = 1,
+        )
+        SupportingLine(data)
+      }
+      if (data.showSteppers) {
+        StepperButton(
+          Icons.Filled.Remove,
+          "Decrease",
+          data.decrementAction,
+          dialAccent(data),
+          theme,
+        )
+        RemoteBox(RemoteModifier.width(8.rdp))
+        StepperButton(
+          Icons.Filled.Add,
+          "Increase",
+          data.incrementAction,
+          dialAccent(data),
+          theme,
+        )
+      }
+    }
+  }
+}
+
+/** The smallest dial that holds the whole readout (mode, value, target) inside its ring. */
+const val SideDialReadoutMinDp: Int = 120
+
+/**
+ * What a [RemoteHaArcDialSide] row needs beside its dial: padding, a gap and two 48 dp steppers.
+ */
+const val SideDialSteppersDp: Int = 28 + 12 + 104
+
+/** The width of a reading such as `20.8°C` beside the dial. */
+private const val SideDialReadingDp = 96
+
+/** The target under the reading, in the accent; nothing for a dial without one. */
+@Composable
+@RemoteComposable
+private fun SupportingLine(data: HaArcDialData, fontSize: RemoteTextUnit = HaType.Label) {
+  supportingText(data)?.let { supporting ->
+    RemoteText(
+      text = supporting,
+      color = dialAccent(data),
+      fontSize = fontSize,
+      style = haTextStyle(),
+      maxLines = 1,
+    )
   }
 }
 

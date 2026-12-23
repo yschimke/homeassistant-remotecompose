@@ -523,7 +523,7 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
         dark,
         look,
         fontFilter,
-        fetchImage,
+        fetchImage = fetchImage,
       )
     }
       .getOrElse {

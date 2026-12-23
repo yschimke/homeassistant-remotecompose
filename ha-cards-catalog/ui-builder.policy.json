@@ -3478,6 +3478,10 @@
           "hideName": {
             "type": "bool",
             "value": false
+          },
+          "beside": {
+            "type": "bool",
+            "value": false
           }
         }
       },
@@ -3493,6 +3497,12 @@
           "jsonType": "boolean",
           "required": false,
           "notes": "Drops the name, so the state badge alone reads."
+        },
+        {
+          "name": "beside",
+          "jsonType": "boolean",
+          "required": false,
+          "notes": "With fill, puts the name and state beside the picture instead of under it (a Wear Small slot)."
         }
       ]
     },

@@ -220,7 +220,8 @@ fun RemoteHaHistoryGraphIdentity(
     ) {
       RemoteText(
         text =
-          if (row != null) entityName(row.entityId, row.name) else (data.title ?: "History").rs,
+          if (row != null) entityName(row.entityId, row.name)
+          else data.title?.let { cardTitle(it) } ?: "History".rs,
         color = theme.secondaryText,
         fontSize = HaType.Caption,
         style = haTextStyle(),

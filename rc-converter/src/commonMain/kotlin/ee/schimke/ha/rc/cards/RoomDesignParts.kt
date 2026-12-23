@@ -9,8 +9,12 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.LocalWidgetCaptureSizeDp
+import ee.schimke.ha.rc.components.MediaArtDp
 import ee.schimke.ha.rc.components.RemoteHaArea
 import ee.schimke.ha.rc.components.RemoteHaMediaControl
+import ee.schimke.ha.rc.components.RemoteHaMediaControlChip
+import ee.schimke.ha.rc.components.RemoteHaMediaControlRow
+import ee.schimke.ha.rc.components.RemoteHaMediaControlStacked
 import ee.schimke.ha.rc.components.RemoteHaMediaControlWide
 import ee.schimke.ha.rc.components.RemoteHaSummaryLine
 import ee.schimke.ha.rc.components.cardText
@@ -75,15 +79,72 @@ object RoomDesignParts {
   @Composable
   fun MediaFull(fill: Boolean, modifier: RemoteModifier) {
     val (card, snapshot) = input("media-control", "entity" to "media_player.living_room")
-    RemoteHaMediaControl(mediaData(card, snapshot), modifier, fillHeight = fill)
+    val data = mediaData(card, snapshot)
+    val cell = LocalWidgetCaptureSizeDp.current
+    when {
+      cell == null -> RemoteHaMediaControl(data, modifier, fillHeight = fill)
+      cell.heightDp < MEDIA_FULL_MIN_HEIGHT_DP ->
+        RemoteHaMediaControlRow(
+          data,
+          modifier,
+          skips = cell.widthDp >= MEDIA_ROW_SKIPS_MIN_WIDTH_DP,
+        )
+      cell.heightDp >= MEDIA_STACK_SEEK_MIN_HEIGHT_DP ->
+        RemoteHaMediaControlStacked(data, modifier, seek = true)
+      // Three columns are too narrow for three buttons beside the art.
+      cell.widthDp < MEDIA_BODY_WIDTH_DP + MediaArtDp -> RemoteHaMediaControlStacked(data, modifier)
+      else ->
+        RemoteHaMediaControl(
+          data,
+          modifier,
+          fillHeight = fill,
+          // The height it has, up to the width the transport buttons beside it leave.
+          artDp =
+            minOf(cell.heightDp - 24, cell.widthDp - MEDIA_BODY_WIDTH_DP).coerceAtLeast(MediaArtDp),
+        )
+    }
   }
 
   /** `ha-cards/media-control-card-wide`: the art and play/pause hero, for a narrow cell. */
   @Composable
   fun MediaWide(modifier: RemoteModifier) {
     val (card, snapshot) = input("media-control", "entity" to "media_player.living_room")
-    RemoteHaMediaControlWide(mediaData(card, snapshot), modifier)
+    val data = mediaData(card, snapshot)
+    val cell = LocalWidgetCaptureSizeDp.current
+    when {
+      cell == null -> RemoteHaMediaControlWide(data, modifier)
+      cell.widthDp < MEDIA_ROW_MIN_WIDTH_DP -> RemoteHaMediaControlChip(data, modifier)
+      cell.heightDp < MEDIA_FULL_MIN_HEIGHT_DP ->
+        RemoteHaMediaControlRow(
+          data,
+          modifier,
+          skips = false,
+          showArt = cell.widthDp >= MEDIA_ROW_ART_MIN_WIDTH_DP,
+        )
+      else ->
+        RemoteHaMediaControlStacked(
+          data,
+          modifier,
+          skips = cell.widthDp >= MEDIA_STACK_SKIPS_MIN_WIDTH_DP,
+          seek = cell.heightDp >= MEDIA_STACK_SEEK_MIN_HEIGHT_DP,
+        )
+    }
   }
+
+  // A launcher widget's media forms, by the room the 48 dp transport buttons need: two rows for the
+  // full card or the stack; two columns for a title beside play/pause, with the art where a title
+  // still reads; three buttons beside a title, or under one.
+  private const val MEDIA_FULL_MIN_HEIGHT_DP = 150
+  private const val MEDIA_ROW_MIN_WIDTH_DP = 120
+  private const val MEDIA_ROW_ART_MIN_WIDTH_DP = 170
+  private const val MEDIA_ROW_SKIPS_MIN_WIDTH_DP = 310
+  private const val MEDIA_STACK_SKIPS_MIN_WIDTH_DP = 168
+
+  /** Three rows: the art over the whole card's lines, the position bar included. */
+  private const val MEDIA_STACK_SEEK_MIN_HEIGHT_DP = 260
+
+  /** The full card's body beside the art: three transport buttons, the gap and the padding. */
+  private const val MEDIA_BODY_WIDTH_DP = 200
 
   internal val components: Map<String, CardDesignComponent> =
     mapOf(

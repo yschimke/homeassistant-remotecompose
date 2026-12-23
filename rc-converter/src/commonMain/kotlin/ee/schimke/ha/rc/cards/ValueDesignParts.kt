@@ -86,6 +86,7 @@ object ValueDesignParts {
     RemoteHaIconChip(
       statistic.iconChipData(card, snapshot),
       modifier,
+      valueFirst = chipHoldsValue(),
       showName =
         HaIconIdentity.chipShowsName(
           card,

@@ -15,6 +15,51 @@ unpacked with `dpkg -x` where nothing can be installed. A run takes about five s
 
 ![The demo climate dashboard: the first screen as the phone opens it, then its first two full pages](images/dashboard-preview-demo.png)
 
+## One card, everywhere it can be put
+
+A card is also a launcher widget and a watch widget, where it has far less room. `preview` draws
+each card there too, beside the app, and says what is wrong:
+
+```
+Terrazzo preview --dashboard card.json --out out
+```
+
+![A thermostat design that fits the app but leaves its launcher widgets half empty: each problem is outlined and named](images/widget-preview-thermostat.png)
+
+The widgets come from the phone's and the watch's own code (`LauncherCardDesigns`, `LauncherDesigns`,
+`WearContainerTemplate`, shared in `:rc-converter`), with the rc-players edits that make a design
+playable there. So a design the launcher refuses falls back to the app's own card here as well, and
+the picture says why.
+
+| Marked as a problem | |
+|---|---|
+| The card stops short of the widget's frame | Transparent space above, below or beside it |
+| The design is shrunk | A dashboard layout scaled under 60% to fit |
+| Text is too small | Under 8 dp |
+| Part of the card is cut off | Text over an edge or cut through, or a fixed-size part that gets less than it needs |
+| Content sits at the top | With blank space under it, in two rows or more |
+| The app's own card is drawn, not the design | With the reason the launcher or watch refused it |
+
+Shortened text and a small card in a large widget are only remarks. The checks find mechanical
+faults; whether the right thing is shown at each size still needs a look.
+
+### Made-up states
+
+Without `--states` or `--from`, every entity gets an ordinary made-up state, so a card can be tried
+before it has a home. A draft of one card is also drawn in the situations its kind of entity goes
+through: a thermostat heating, idle and off, a door open, closing and closed, a sensor at its
+extremes, and any of them unavailable or with a very long name.
+
+- `--situations auto` does that for a whole dashboard too, at about two seconds a card.
+- `--situations none` draws only the states given.
+- `--situations FILE` draws your own. Each goes over the states given, and says only what differs:
+  `{"Boost": {"climate.hall": {"state": "heat", "attributes": {"current_temperature": 12}}}}`
+
+An entity missing from states you did give is still reported as missing, since that is usually a
+mistake in the draft. `--situations auto` fills it in for the widget pictures only, and says so.
+
+`--widget-sizes 1x1,3x2` or `all` picks the launcher sizes, and `--no-widgets` leaves them out.
+
 ## A draft with the home's current values
 
 An agent connected to the home needs one tool call and one command:
@@ -67,7 +112,8 @@ States are a home's real data. Keep the files out of repositories.
 |---|---|
 | `view0-<path>-opened.png` | The first screen as the phone opens it (the same picture as `-1.png`) |
 | `view0-<path>-1.png`, `-2.png`, … | The whole view, a screen at a time |
-| `report.json` | For each card: what drew it, its place and size, whether it is on the first screen, and what it lacks |
+| `<card>-widgets-1.png`, … | One card on the launcher, the watch and in the app, a row for each situation |
+| `report.json` | For each card: what drew it, its place and size, whether it is on the first screen, what it lacks, and each widget's problems |
 
 The report's notes are printed too: an entity with no state or unavailable now, a card hidden by its
 conditions, a design that wasn't found.
@@ -93,4 +139,7 @@ printed as `(not sent)`.
 - The app's bars and the section headings' pin buttons aren't drawn, and colours are the app's
   defaults rather than ones taken from a wallpaper.
 - Medium-weight text is drawn in Regular: only Roboto Regular and Bold are bundled.
-- Launcher widgets aren't covered. They are a different player with its own limits.
+- Launcher widgets are drawn for Android 16, at a Pixel's cell size (89 x 101 dp). Other launchers'
+  cells differ, and newer Androids take the wallpaper's colours. The document is the phone's, but
+  the player here is rc-players' rather than the launcher's own.
+- The watch is sent only the attributes its cards are known to need; here its widgets read them all.

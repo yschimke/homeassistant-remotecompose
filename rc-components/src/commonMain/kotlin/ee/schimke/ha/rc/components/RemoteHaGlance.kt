@@ -20,6 +20,7 @@ import ee.schimke.composeai.rccreation.compose.modifier.size
 import ee.schimke.composeai.rccreation.compose.modifier.widthIn
 import ee.schimke.composeai.rccreation.compose.state.RemoteBoolean
 import ee.schimke.composeai.rccreation.compose.state.RemoteColor
+import ee.schimke.composeai.rccreation.compose.state.RemoteTextUnit
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
 import ee.schimke.composeai.rccreation.compose.text.RemoteFontWeight
@@ -44,6 +45,7 @@ private const val CompactRowMaxCells = 3
  * [cellsPerRow] is how many cells share a row where FlowLayout can't wrap them: a narrow widget
  * gives each cell the width its name needs rather than crushing three into it. [compactCells] draws
  * each cell as its icon over its state, without the name: the two lines a Wear Small slot holds.
+ * [cellForm] sizes a launcher widget's cells for the room each one has.
  */
 @Composable
 @RemoteComposable
@@ -53,6 +55,7 @@ fun RemoteHaGlance(
   fillHeight: Boolean = false,
   cellsPerRow: Int = CompactRowMaxCells,
   compactCells: Boolean = false,
+  cellForm: HaGlanceCellForm = HaGlanceCellForm.Reference,
 ) {
   val theme = haTheme()
   val supportsFlow = LocalSupportsFlowLayout.current
@@ -85,7 +88,7 @@ fun RemoteHaGlance(
         )
         RemoteBox(modifier = RemoteModifier.padding(top = 6.rdp))
       }
-      CellGrid(supportsFlow, cells, cellsPerRow, compactCells)
+      CellGrid(supportsFlow, cells, cellsPerRow, compactCells, cellForm)
     }
   }
 }
@@ -104,6 +107,7 @@ private fun CellGrid(
   cells: List<HaGlanceCellData>,
   cellsPerRow: Int,
   compact: Boolean,
+  form: HaGlanceCellForm,
 ) {
   if (supportsFlow) {
     RemoteFlowRow(
@@ -111,7 +115,7 @@ private fun CellGrid(
       horizontalArrangement = RemoteArrangement.SpaceEvenly,
       verticalArrangement = RemoteArrangement.spacedBy(6.rdp),
     ) {
-      cells.forEach { cell -> RemoteHaGlanceCell(cell, compact = compact) }
+      cells.forEach { cell -> RemoteHaGlanceCell(cell, compact = compact, form = form) }
     }
   } else {
     RemoteColumn(
@@ -127,12 +131,26 @@ private fun CellGrid(
           // An equal share each, so a long name ellipsizes within its cell instead of running
           // into its neighbour's.
           row.forEach { cell ->
-            RemoteHaGlanceCell(cell, RemoteModifier.weight(1f.rf), compact = compact)
+            RemoteHaGlanceCell(cell, RemoteModifier.weight(1f.rf), compact = compact, form = form)
           }
         }
       }
     }
   }
+}
+
+/** How a glance cell sets its name, icon and state. */
+enum class HaGlanceCellForm(
+  internal val iconDp: Int,
+  internal val state: RemoteTextUnit,
+  internal val valueFirst: Boolean,
+) {
+  /** As Home Assistant's: the state a caption under a 28 dp icon. */
+  Reference(28, HaType.Caption, false),
+  /** A launcher widget's: read at arm's length, so the state is in the primary ink. */
+  Widget(28, HaType.Body, true),
+  /** A launcher widget's with room to spare: a larger icon over a value-sized state. */
+  WidgetLarge(44, HaType.ValueSmall, true),
 }
 
 /**
@@ -145,6 +163,7 @@ fun RemoteHaGlanceCell(
   data: HaGlanceCellData,
   modifier: RemoteModifier = RemoteModifier,
   compact: Boolean = false,
+  form: HaGlanceCellForm = HaGlanceCellForm.Reference,
 ) {
   val theme = haTheme()
   val clickable =
@@ -166,7 +185,7 @@ fun RemoteHaGlanceCell(
     if (!compact) {
       RemoteText(
         text = entityName(data.entityId, data.name),
-        color = look.dim(theme.primaryText),
+        color = look.dim(if (form.valueFirst) theme.secondaryText else theme.primaryText),
         fontSize = HaType.Label,
         style = haTextStyle(),
         maxLines = 1,
@@ -185,13 +204,14 @@ fun RemoteHaGlanceCell(
         tint = accent,
         // Decorative: the name is drawn above it.
         contentDescription = null,
-        modifier = RemoteModifier.size((if (compact) 22 else 28).rdp),
+        modifier = RemoteModifier.size((if (compact) 22 else form.iconDp).rdp),
       )
     }
     RemoteText(
       text = data.state,
-      color = look.dim(theme.secondaryText),
-      fontSize = HaType.Caption,
+      color = look.dim(if (form.valueFirst) theme.primaryText else theme.secondaryText),
+      fontSize = form.state,
+      fontWeight = if (form.valueFirst) haValueWeight() else RemoteFontWeight.Normal,
       style = haTextStyle(),
       maxLines = 1,
       overflow = RemoteTextOverflow.Ellipsis,
