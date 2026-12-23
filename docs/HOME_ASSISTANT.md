@@ -301,7 +301,9 @@ Setting Terrazzo up adds `/terrazzo-static/remote-compose-card.js` to
 the card picker as **Remote Compose** on every dashboard, and on dashboards sent
 to Home Assistant Cast. It is added once: if you delete it, Terrazzo leaves it
 deleted, and removing the integration deletes it again. A resource you already
-had for the card is kept as it is.
+had for the card is kept. The address ends in the installed release (`?v=1.8.0`),
+which Terrazzo updates when Home Assistant restarts after an update, so a page
+you reload runs the new card rather than the browser's copy of the old one.
 
 When Lovelace resources are maintained in YAML, Terrazzo can't edit them; add
 the card yourself:
@@ -312,6 +314,10 @@ lovelace:
     - url: /terrazzo-static/remote-compose-card.js
       type: module
 ```
+
+After an update, reload the page twice: Home Assistant shows the browser's copy
+of the old card on the first load. Or end the address in `?v=` and the release,
+and change it with each update.
 
 In a dashboard's editor, **Add card** lists **Remote Compose** with a live preview. Its visual
 editor sets the Home Assistant card it draws (tile, button, entity or gauge, its entity and name)

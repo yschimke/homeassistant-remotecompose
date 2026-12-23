@@ -502,7 +502,7 @@ export class RemoteComposeCard extends HaCardElement {
     const chosen = this.config.design_id ?? this.config.design ?? this.config.template_url;
     const reason = [...(this.homeProblems ?? []), error.message][0];
     this.showOwnCard(chosen != null && this._hass?.user?.is_admin
-      ? `Drawn by Home Assistant: ${reason}` : '');
+      ? `This is Home Assistant's own card. Your chosen design couldn't be shown: ${reason}` : '');
   }
   async showOwnCard(notice = '') {
     const generation = this.generation;
@@ -518,7 +518,10 @@ export class RemoteComposeCard extends HaCardElement {
       }
       this.placeOwnCard(element);
     }
-    this.setStatus('home-assistant', notice);
+    // A card given a fixed number of rows has no room below it: the note would cover the next card.
+    const roomy = typeof this.config.grid_options?.rows !== 'number';
+    this.setStatus('home-assistant', roomy ? notice : '');
+    this.ownCard.title = roomy ? '' : notice;
     // Home Assistant asks for the size again, which is now its own card's.
     this.dispatchEvent(new CustomEvent('card-updated', { bubbles: true, composed: true }));
   }
@@ -533,7 +536,7 @@ export class RemoteComposeCard extends HaCardElement {
       event.stopPropagation();
       if (this.ownCard !== element) return;
       this.removeOwnCard();
-      this.showOwnCard(this.statusLine.textContent);
+      this.showOwnCard(this.statusLine.textContent || element.title);
     }, { once: true });
     this.canvas.parentElement.style.display = 'none';
     this.shadowRoot.insertBefore(element, this.statusLine);
@@ -586,7 +589,10 @@ export class RemoteComposeCard extends HaCardElement {
   }
   getCardSize() { return Math.max(1, Math.ceil((this.offsetHeight || 120) / 50)); }
   getGridOptions() {
-    return this.ownCard?.getGridOptions?.() ?? { columns: 12, rows: 'auto' };
+    const own = this.ownCard?.getGridOptions?.();
+    if (!own) return { columns: 12, rows: 'auto' };
+    // Home Assistant's card asks for its own rows alone: a note below it needs the section to grow.
+    return this.statusLine.textContent ? { ...own, rows: 'auto' } : own;
   }
   async tap(action) {
     if (this.hasAttribute('read-only') || !this._hass || !action || action.kind === 'None') return;

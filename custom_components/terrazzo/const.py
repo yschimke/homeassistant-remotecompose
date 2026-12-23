@@ -1,5 +1,7 @@
 """Shared names for the Terrazzo integration."""
 
+import re
+
 DOMAIN = "terrazzo"
 PANEL_URL_PATH = "terrazzo"
 PANEL_PREFIX = "terrazzo-"
@@ -10,6 +12,9 @@ CONF_TITLE = "title"
 DEFAULT_TITLE = "Terrazzo"
 STATIC_URL = "/terrazzo-static"
 CARD_URL = f"{STATIC_URL}/remote-compose-card.js"
+# The card's Lovelace resource, bare or naming a release: the ones kept at the installed release. Any
+# other query is the user's own and is left alone.
+CARD_RESOURCE = re.compile(re.escape(CARD_URL) + r"(?:\?v=[0-9.]+)?")
 # Entry data: the Lovelace resource id Terrazzo added for the card, or None for the user's own.
 DATA_CARD_RESOURCE = "card_resource"
 # Entry data: {managed, previous} of a default_panel an older Terrazzo set, until it is given back.
