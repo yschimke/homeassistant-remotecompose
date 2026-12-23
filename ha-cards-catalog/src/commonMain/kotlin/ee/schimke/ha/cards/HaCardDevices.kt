@@ -670,7 +670,8 @@ internal fun BoundRoundThermostatCard(
         RemoteText(
           text = boundString(nameBinding, name),
           color = theme.primaryText,
-          fontSize = 13.rsp,
+          fontSize = HaType.Label,
+          style = haTextStyle(),
           maxLines = 1,
           overflow = RemoteTextOverflow.Ellipsis,
         )
@@ -679,7 +680,8 @@ internal fun BoundRoundThermostatCard(
         RemoteText(
           text = boundString(nameBinding, name),
           color = theme.primaryText,
-          fontSize = 13.rsp,
+          fontSize = HaType.Label,
+          style = haTextStyle(),
           textAlign = RemoteTextAlign.Center,
           maxLines = 2,
           overflow = RemoteTextOverflow.Ellipsis,
@@ -689,7 +691,8 @@ internal fun BoundRoundThermostatCard(
         RemoteText(
           text = boundString(nameBinding, name),
           color = theme.primaryText,
-          fontSize = 13.rsp,
+          fontSize = HaType.Label,
+          style = haTextStyle(),
           textAlign = RemoteTextAlign.Center,
           maxLines = 2,
           overflow = RemoteTextOverflow.Ellipsis,
