@@ -144,11 +144,27 @@ every dataset passes.
 | --- | --- |
 | `controls-material3` | Name and mode chip, the thermostat dial (room temperature and set point, on the entity's own range and in its unit), and − / set point / +, which step the set point (`temperature_down`, `temperature_up`). |
 | `controls-skeuomorphic` | A plain wall thermostat (`ha-cards/wall-thermostat`): a white plate with a grey display of the room temperature, the set point and mode, ▲ ▼ (which step the set point) and a status light. |
-| `controls-round` | A round learning thermostat (`ha-cards/round-thermostat`): a steel ring round a face that is black at rest and glows orange while heating (blue while cooling, from `hvac_action_code`), the set point large, ticks lit from the room temperature to the set point with the room reading beside its tick, a leaf in eco (`preset_code`), the room humidity, and − / + under it (`temperature_down`, `temperature_up`). The scale follows the entity's own range and unit. |
+| `controls-round` | A round learning thermostat (`ha-cards/round-thermostat-card`, the dial of `ha-cards/round-thermostat` as a card that lays itself out for its cell; see below): a steel ring round a face that is black at rest and glows orange while heating (blue while cooling, from `hvac_action_code`), the set point large, ticks lit from the room temperature to the set point with the room reading beside its tick, a leaf in eco (`preset_code`), the room humidity, and − / + under it (`temperature_down`, `temperature_up`). The scale follows the entity's own range and unit. |
 | `controls-overlay` | Dark, `cockpit` style: the room reading as a glyph, the mode, the target. |
 | `alert` | Unavailable, not reaching the set point for two hours, or frost risk: what is wrong, the room and target readings, **Turn off** and **Help**. |
 | `toolbar` | The room temperature as a chip. |
 | `real-world` | The device's own picture, with its simulation as the fallback, and the name, mode and room reading under it. |
+
+**The round thermostat in a widget.** `controls-round` reads the cell's size (`HaCellSize`) and
+lays itself out for it, with the dial as large as the cell allows. What a small cell leaves out
+goes in this order, last first: the room temperature, whether it is heating (the face's colour),
+the set point, − and +, the name, the room beside its tick, the humidity.
+
+| Cell | What it shows |
+| --- | --- |
+| 1×1 | The dial with the room temperature. |
+| 2×1, 1×2 | That, and beside or under it what the thermostat is doing, the set point and the name. |
+| 3×1, 4×1 | The dial with the room temperature, the name, and the set point between − and +. |
+| 2×2, 3×2 | The dial with the state, the set point large and the room under it; the name, − and +. |
+| 4×2, 2×3 and larger | The whole dial (scale, room beside its tick, humidity), the name, − and +. |
+
+With no set point (off, say) the large number is the room temperature, or a dash, with
+the state above it. − and + are never under 48 dp. On a dashboard it is drawn as wide as its card.
 
 ## In the design library
 

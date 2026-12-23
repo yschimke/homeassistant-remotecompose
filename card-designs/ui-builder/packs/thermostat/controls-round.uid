@@ -55,39 +55,18 @@
       "modifiers": [],
       "slots": {
         "content": [
-          "column"
-        ]
-      }
-    },
-    "column": {
-      "id": "column",
-      "componentId": "layout/collapsible-column",
-      "properties": {
-        "verticalSpacingDp": {
-          "type": "float",
-          "value": 8.0
-        },
-        "horizontalAlignment": {
-          "type": "enum",
-          "value": "center"
-        }
-      },
-      "modifiers": [
-        {
-          "type": "fillMaxWidth"
-        }
-      ],
-      "slots": {
-        "children": [
-          "round-thermostat",
-          "name"
+          "round-thermostat"
         ]
       }
     },
     "round-thermostat": {
       "id": "round-thermostat",
-      "componentId": "ha-cards/round-thermostat",
+      "componentId": "ha-cards/round-thermostat-card",
       "properties": {
+        "name": {
+          "type": "state",
+          "variable": "climate.s0.name"
+        },
         "entityId": {
           "type": "string",
           "value": "climate.hallway"
@@ -119,26 +98,6 @@
         "mode": {
           "type": "string",
           "value": "Heat"
-        }
-      },
-      "modifiers": [],
-      "slots": {}
-    },
-    "name": {
-      "id": "name",
-      "componentId": "ha-cards/remote-text",
-      "properties": {
-        "text": {
-          "type": "state",
-          "variable": "climate.s0.name"
-        },
-        "fontSize": {
-          "type": "float",
-          "value": 13.0
-        },
-        "maxLines": {
-          "type": "int",
-          "value": 1
         }
       },
       "modifiers": [],

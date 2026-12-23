@@ -384,15 +384,15 @@ private const val PHOTO_QUALITY = 90
  * the gaps between them, a part placed by an offset), however the container aligns it, and it needs
  * that span; where the room before or after it is the same too (a padding, an offset), it needs
  * that as well. Every fixed part needs at least its own width. What fills, wraps (text) or is
- * pushed apart by a part that fills changes between the two widths and needs nothing. Null when it
- * can't be measured.
+ * pushed apart by a part that fills changes between the two widths and needs nothing: 0 when that
+ * is all there is. Null when it can't be measured.
  */
 fun measureDocumentMinWidthPx(context: android.content.Context, bytes: ByteArray): Int? =
   runCatching {
     val narrow = laidOutParts(context, bytes, NARROW_PROBE_PX)
     val wide = laidOutParts(context, bytes, WIDE_PROBE_PX)
     if (narrow == null || wide == null || narrow.size != wide.size) return@runCatching null
-    minWidthOf(narrow, wide)?.toInt()?.takeIf { it in 1 until NARROW_PROBE_PX }
+    (minWidthOf(narrow, wide) ?: 0f).toInt().takeIf { it < NARROW_PROBE_PX }
   }
   .getOrNull()
 

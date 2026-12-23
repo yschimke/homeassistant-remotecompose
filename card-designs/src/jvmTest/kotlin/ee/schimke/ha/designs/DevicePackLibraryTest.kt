@@ -15,8 +15,10 @@ import ee.schimke.ha.rc.CommonCaptureHost
 import ee.schimke.ha.rc.SystemHaClock
 import ee.schimke.ha.rc.components.HA_ENTITY_ACTION_NAME
 import ee.schimke.ha.rc.components.HaAction
+import ee.schimke.ha.rc.components.HaCellSize
 import ee.schimke.ha.rc.components.HaEntityAction
 import ee.schimke.ha.rc.components.encodeHaEntityAction
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -103,6 +105,19 @@ class DevicePackLibraryTest {
     assertTrue("cover.garage_door" !in text, "no example entity left")
   }
 
+  /** The copy the app's launcher tests play (`RoundThermostatLauncherTest`). */
+  @Test
+  fun theAppsRoundThermostatFixtureIsThisDesign() {
+    val round = DevicePackLibrary.published.first { it.designId == "thermostat-controls-round" }
+    val bytes = DevicePackLibrary.capture(host, DevicePackLibrary.keys(round).first(), round).bytes
+    val fixture = File("../app/src/test/resources/designs/thermostat-controls-round.rc")
+    if (System.getProperty("updateFixtures") == "true") fixture.writeBytes(bytes)
+    assertTrue(
+      fixture.isFile && fixture.readBytes().contentEquals(bytes),
+      "${fixture.path} is stale: run with -PupdateFixtures=true",
+    )
+  }
+
   /**
    * Every value [bytes] declares that a host must push: not a colour, its own metadata or the
    * display's.
@@ -114,6 +129,8 @@ class DevicePackLibraryTest {
       .filter { it.type != RcNamedVariable.COLOR_TYPE }
       .map { it.name.removePrefix("USER:") }
       .filterNot { it.startsWith("meta.") || it.startsWith("host.") }
+      // The cell's size: a design that fills its cell has a default for a host that sets none.
+      .filterNot { it == HaCellSize.WIDTH_DP || it == HaCellSize.HEIGHT_DP }
       .toSet()
 
   @Test

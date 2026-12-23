@@ -63,13 +63,17 @@ mobile-app document for a user design, so the phone adapts the copy the dashboar
 
 - **Values**: the design's named slots are baked from the widget's current snapshot, so the first
   frame shows current data; each widget update re-bakes it.
-- **Size**: the design is laid out at the dashboard's card width, widened to what its fixed-width
-  parts need side by side (316 dp and 140 dp columns need 456 dp; what fills, wraps or is
-  end-aligned needs nothing more), and scaled to fit the cell, never cropped or squeezed (a
-  456×300 dp design at 2×2 draws at 144/456), centred vertically. A design that lays itself out
-  for its cell (it reads `HaCellSize`'s `__cell.height_dp`, as a compiled photo with controls does,
-  [card-design-server.md](card-design-server.md#photo-with-controls)) is instead given the cell's
-  own size and drawn unscaled.
+- **Size**: the design is laid out at a width between the dashboard's card width and 240 dp,
+  whichever draws it largest in the cell, but never narrower than its fixed-width parts need side
+  by side (316 dp and 140 dp columns need 456 dp; what fills, wraps or is end-aligned needs nothing
+  more), and scaled to fit the cell, never cropped or squeezed (a 456×300 dp design at 2×2 draws at
+  144/456). The card's surface then fills the cell's height with the card in its middle
+  (`withSurfaceFillingCell`); a design whose surface can't be stretched (drawn on a canvas, or of a
+  set height) is only centred. A design that lays itself out for its cell (it reads `HaCellSize`'s
+  `__cell.height_dp`, as a compiled photo with controls
+  ([card-design-server.md](card-design-server.md#photo-with-controls)) and the round thermostat
+  ([device-packs.md](../design/device-packs.md)) do) is instead given the cell's own size and drawn
+  unscaled.
 - **Layers**: the launcher's player leaves out a component with a graphics layer, and has no
   perspective transform. The design keeps the layer it should have, and `rc-player-edit`'s
   `graphicsLayersAsImages` turns each into a still image as the widget is made: the AndroidX player

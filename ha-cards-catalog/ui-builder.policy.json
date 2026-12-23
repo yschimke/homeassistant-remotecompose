@@ -1910,6 +1910,87 @@
         }
       ]
     },
+    "ha-cards/round-thermostat-card": {
+      "record": "ha-cards-catalog/ee.schimke.ha.cards.HaCardDevicesKt.HaCardRoundThermostatCard",
+      "displayName": "Round thermostat card",
+      "group": "Devices",
+      "insertContent": {
+        "properties": {
+          "entityId": {
+            "type": "string",
+            "value": "climate.hallway"
+          }
+        }
+      },
+      "propertyCapabilities": [
+        {
+          "name": "name",
+          "jsonType": "string",
+          "required": false,
+          "notes": "The thermostat's name; bind it to `climate.s0.name` to follow the card's own. The card lays itself out for its cell: a small launcher widget shows the room temperature alone, a larger one adds the set point, − and +, the name and the humidity."
+        },
+        {
+          "name": "entityId",
+          "jsonType": "string",
+          "required": false,
+          "notes": "The Home Assistant climate entity it follows live. Blank, the drawing shows its seed values. It reads `<entityId>.current_temperature`, `<entityId>.target_temperature` (the mode, `OFF`, shows while there is none), `<entityId>.current_humidity`, and `<entityId>.hvac_action_code` and `<entityId>.preset_code`: the face glows orange while heating and blue while cooling, and a leaf shows in eco. − and + send `temperature_down` and `temperature_up`."
+        },
+        {
+          "name": "current",
+          "jsonType": "number",
+          "required": false,
+          "notes": "The seed room temperature, 20.8 by default."
+        },
+        {
+          "name": "target",
+          "jsonType": "number",
+          "required": false,
+          "notes": "The seed set point, 22 by default."
+        },
+        {
+          "name": "min",
+          "jsonType": "number",
+          "required": false,
+          "notes": "The bottom of the scale, 10 by default; bind it to `climate.s0.min_temp` to follow the thermostat's own range."
+        },
+        {
+          "name": "max",
+          "jsonType": "number",
+          "required": false,
+          "notes": "The top of the scale, 32 by default; bind it to `climate.s0.max_temp`."
+        },
+        {
+          "name": "humidity",
+          "jsonType": "number",
+          "required": false,
+          "notes": "The seed room humidity, 57 by default; below 0 (absent) the unit shows instead."
+        },
+        {
+          "name": "hvacAction",
+          "jsonType": "string",
+          "required": false,
+          "notes": "The seed `hvac_action`: `heating` (the default) glows orange, `cooling` blue, anything else rests black."
+        },
+        {
+          "name": "preset",
+          "jsonType": "string",
+          "required": false,
+          "notes": "The seed preset: `eco` shows the leaf; `none` by default."
+        },
+        {
+          "name": "mode",
+          "jsonType": "string",
+          "required": false,
+          "notes": "The seed mode text, shown while there is no set point; `Heat` by default."
+        },
+        {
+          "name": "unit",
+          "jsonType": "string",
+          "required": false,
+          "notes": "`°C` (the default) or `°F`."
+        }
+      ]
+    },
     "ha-cards/card-template": {
       "record": "ha-cards-catalog/ee.schimke.ha.cards.HaCardComponentsKt.HaCardTemplate",
       "displayName": "Card template",
