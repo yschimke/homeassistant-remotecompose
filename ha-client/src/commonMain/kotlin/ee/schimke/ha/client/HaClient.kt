@@ -2,7 +2,10 @@ package ee.schimke.ha.client
 
 import ee.schimke.ha.client.dashboard.AgentEditSession
 import ee.schimke.ha.client.dashboard.AgentEdits
+import ee.schimke.ha.client.dashboard.AgentOption
+import ee.schimke.ha.client.dashboard.AgentOptions
 import ee.schimke.ha.client.dashboard.DashboardAgent
+import ee.schimke.ha.client.dashboard.DashboardChatLine
 import ee.schimke.ha.client.dashboard.DashboardChatReply
 import ee.schimke.ha.client.dashboard.DashboardConflictException
 import ee.schimke.ha.client.dashboard.EditScope
@@ -816,6 +819,10 @@ class HaClient(
    * [DashboardChatReply.sessionId] names. Pass [DashboardChatReply.conversationId] back as
    * [conversationId] to carry the conversation on. A turn can take a minute: the model may call
    * several tools, and Home Assistant retries a busy provider.
+   *
+   * [home] is the home chat, opened with no dashboard ([urlPath], [view] and [entityIds] are then
+   * ignored), and [spoken] a turn the person talks and hears: both need [DashboardAgent.homeChat],
+   * as does [controlsLocked]: the agent may look, not change anything.
    */
   suspend fun terrazzoAssist(
     text: String,
@@ -825,11 +832,29 @@ class HaClient(
     conversationId: String? = null,
     sessionId: String? = null,
     a2uiCatalogs: List<String> = emptyList(),
+    home: Boolean = false,
+    spoken: Boolean = false,
+    history: List<DashboardChatLine> = emptyList(),
+    controlsLocked: Boolean = false,
   ): DashboardChatReply {
     val result =
       runCommand("terrazzo/assist", timeoutMillis = ASSIST_TIMEOUT_MILLIS) {
         put("text", text)
         put("url_path", urlPath)
+        if (home) put("home", true)
+        if (spoken) put("spoken", true)
+        if (controlsLocked) put("controls_locked", true)
+        if (history.isNotEmpty())
+          put(
+            "history",
+            JsonArray(
+              history.map {
+                JsonObject(
+                  mapOf("person" to JsonPrimitive(it.fromPerson), "text" to JsonPrimitive(it.text)),
+                )
+              },
+            ),
+          )
         view?.let { put("view", it) }
         if (entityIds.isNotEmpty())
           put(
@@ -853,6 +878,32 @@ class HaClient(
           )
       }
     return json.decodeFromJsonElement(DashboardChatReply.serializer(), result)
+  }
+
+  /**
+   * The AI integrations' conversation agents an administrator can choose Terrazzo's from
+   * (`terrazzo/agent/options`); empty while no AI integration has one. Null for someone who isn't
+   * an administrator, and from an integration too old to say.
+   */
+  suspend fun terrazzoAgentOptions(): List<AgentOption>? =
+    try {
+      runCommand("terrazzo/agent/options").let {
+        json.decodeFromJsonElement(AgentOptions.serializer(), it).agents
+      }
+    } catch (e: HaCommandException) {
+      if (e.code == "unknown_command" || e.code == "unauthorized") null else throw e
+    }
+
+  /**
+   * Makes [agentId] the agent Terrazzo's chats use (`terrazzo/agent/choose`), with Home Assistant's
+   * device control turned on for it when [control] and it has none. Home Assistant may reload the
+   * agent, so [terrazzoDashboardAgent] can take a moment to name it.
+   */
+  suspend fun terrazzoChooseAgent(agentId: String, control: Boolean) {
+    awaitCommand("terrazzo/agent/choose") {
+      put("agent_id", agentId)
+      put("control", control)
+    }
   }
 
   /** Put an externally prepared draft into an HA edit session as this signed-in user. */

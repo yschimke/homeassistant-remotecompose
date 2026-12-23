@@ -13,6 +13,20 @@ spec.loader.exec_module(onboarding)
 API = 'terrazzo_dashboards'
 
 
+class ChosenApisTest(unittest.TestCase):
+    def chosen(self, apis, control):
+        return onboarding.chosen_apis(apis, control, dashboards_api='terrazzo_dashboards',
+                                      control_api='assist', control_apis=('assist', 'homeassistant'))
+
+    def test_the_dashboard_tools_always_come_on(self):
+        self.assertEqual({'terrazzo_dashboards': True}, self.chosen(None, False))
+
+    def test_device_control_comes_on_only_when_asked_and_missing(self):
+        self.assertEqual({'terrazzo_dashboards': True, 'assist': True}, self.chosen([], True))
+        self.assertEqual({'terrazzo_dashboards': True}, self.chosen('assist', True))
+        self.assertEqual({'terrazzo_dashboards': True}, self.chosen(['homeassistant'], True))
+
+
 class RepositoryTest(unittest.TestCase):
     def test_added_once_whatever_its_spelling(self):
         self.assertTrue(onboarding.needs_repository([]))

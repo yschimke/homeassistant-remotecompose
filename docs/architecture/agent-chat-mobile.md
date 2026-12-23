@@ -119,13 +119,17 @@ given, bubbles and cards grow to the width (`DashboardChat`, `ChatPlacement`):
   dashboard, and back. The typed message survives the move; the dashboard keeps its state.
 - **Between**: floating only.
 
-Still to come: a phone bottom sheet with peek and half heights that respects IME insets, so the
+The [home chat](home-chat.md), which has no dashboard under it, is a half-height window.
+
+Still to come here: a phone bottom sheet with peek and half heights that respects IME insets, so the
 dashboard stays visible above it and a draft can be previewed behind it; Android docking on
 tablets and foldables.
 
 ### 7. Voice
 
-The Assist pipeline around `terrazzo/assist` (STT, then the turn with screen context, then TTS),
+**Built** for the [home chat](home-chat.md), with the phone's own speech services. For Home
+Assistant's: the Assist pipeline around `terrazzo/assist` (STT, then the turn with screen context,
+then TTS),
 as planned in [dashboard-chat.md](dashboard-chat.md#why-not-home-assistants-own-assist-dialog-or-pipeline).
 
 ### 8. Notify when a draft is ready

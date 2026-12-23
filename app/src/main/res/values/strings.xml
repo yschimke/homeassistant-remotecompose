@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The home chat's launcher entry (chat/ChatActivity.kt), beside "Terrazzo": short, so launchers show all of it. -->
+    <string name="chat_launcher_label">Home chat</string>
+</resources>

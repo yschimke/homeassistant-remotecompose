@@ -1,0 +1,87 @@
+package ee.schimke.terrazzo.shared
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+
+/** Listen, ask, speak, listen again; and every way out of it. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class VoiceConversationTest {
+  private class FakeSpeech(vararg said: String?) : SpeechEngine {
+    val hears = ArrayDeque(said.toList())
+    val spoke = mutableListOf<String>()
+    var speaking: CompletableDeferred<Unit>? = null
+
+    override suspend fun listen(onPartial: (String) -> Unit): String? {
+      if (hears.isEmpty()) awaitCancellation()
+      return hears.removeFirst()?.also(onPartial)
+    }
+
+    override suspend fun speak(text: String) {
+      spoke += text
+      speaking?.await()
+    }
+  }
+
+  @Test
+  fun itGoesOnUntilNothingIsSaid() = runTest {
+    val speech = FakeSpeech("lights off", "and the fan", null)
+    val asked = mutableListOf<String>()
+    val voice =
+      VoiceConversation(this, speech) {
+        asked += it
+        "**Done**: $it"
+      }
+    voice.talk()
+    runCurrent()
+    assertEquals(listOf("lights off", "and the fan"), asked)
+    assertEquals(listOf("Done: lights off.", "Done: and the fan."), speech.spoke)
+    assertEquals(VoicePhase.Off, voice.phase)
+    assertNull(voice.problem)
+  }
+
+  @Test
+  fun talkingOverAReplyCutsItShort() = runTest {
+    val speech = FakeSpeech("status")
+    speech.speaking = CompletableDeferred()
+    val voice = VoiceConversation(this, speech) { "A long reply" }
+    voice.talk()
+    runCurrent()
+    assertEquals(VoicePhase.Speaking, voice.phase)
+    voice.talk()
+    runCurrent()
+    assertEquals(VoicePhase.Listening, voice.phase)
+    voice.stop()
+    runCurrent()
+    assertEquals(VoicePhase.Off, voice.phase)
+  }
+
+  @Test
+  fun aMicrophoneThatCantBeUsedSaysWhy() = runTest {
+    val broken =
+      object : SpeechEngine {
+        override suspend fun listen(onPartial: (String) -> Unit): String? =
+          throw SpeechUnavailable("No microphone")
+
+        override suspend fun speak(text: String) = Unit
+      }
+    val voice = VoiceConversation(this, broken) { null }
+    voice.talk()
+    runCurrent()
+    assertEquals(VoicePhase.Off, voice.phase)
+    assertEquals("No microphone", voice.problem)
+  }
+
+  @Test
+  fun aReplyIsSaidWithoutItsMarkdown() {
+    assertEquals(
+      "Two are on: Kitchen, full. Hall.",
+      spokenText("Two are on:\n\n- **Kitchen**, full\n- Hall"),
+    )
+  }
+}

@@ -34,6 +34,9 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- Talking in the home chat (chat/DeviceSpeech.kt). Asked for on the first tap of the mic. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!--
       Android XR: the room controls spread into spatial panels in full space (room/SpatialRoom.kt).
       Optional, so phones and tablets without it still install the app.
@@ -52,6 +55,13 @@
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="claude" />
+        </intent>
+        <!-- The phone's speech recognizer and voice, for talking in the home chat. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
     </queries>
 
@@ -345,6 +355,37 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+
+        <!--
+          The home chat's own launcher entry: a half-height window over the home screen
+          (chat/ChatActivity.kt), in a task of its own so it never brings the app with it.
+        -->
+        <activity
+            android:name=".chat.ChatActivity"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_chat"
+            android:label="@string/chat_launcher_label"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.chat"
+            android:theme="@style/Theme.Terrazzo.Translucent"
+            android:windowSoftInputMode="adjustResize"
+            tools:ignore="Instantiatable">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- The same chat inside its bubble. Android opens it, by the bubble's own intent. -->
+        <activity
+            android:name=".chat.ChatBubbleActivity"
+            android:allowEmbedded="true"
+            android:documentLaunchMode="always"
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize"
+            tools:ignore="Instantiatable" />
 
         <!--
           A launcher widget's lock or garage-door tap: runs it while the phone's controls are

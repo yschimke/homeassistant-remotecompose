@@ -54,7 +54,8 @@ The phone app's own lock is the top bar's lock icon (a closed lock while locked,
 unlocked; Settings' "Start with controls unlocked" picks the state a launch starts in). While it is
 locked the dashboard dispatcher drops every toggle, service call and slider release, and says so
 where the tap was made: a reject cue and a "Controls are locked" snackbar with **Unlock**
-(`LockedControls.kt`). Unlock unlocks the session and runs the dropped tap, so a locked tap costs
+(`LockedControls.kt`). The chats show the same lock, and
+their agent obeys it ([home-chat.md](home-chat.md#the-controls-lock)). Unlock unlocks the session and runs the dropped tap, so a locked tap costs
 one more tap, not a trip to the top bar and a second try. A high-risk tap
 (`HighRiskActions`: a lock, an alarm, a garage door) is never run on the strength of that Unlock: the
 snackbar asks for it to be tapped again.
