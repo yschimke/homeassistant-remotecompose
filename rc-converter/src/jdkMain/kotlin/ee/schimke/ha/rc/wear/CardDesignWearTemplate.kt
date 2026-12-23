@@ -1,4 +1,4 @@
-package ee.schimke.terrazzo.wear.widget
+package ee.schimke.ha.rc.wear
 
 import ee.schimke.composeai.rcplayer.protocol.RcBackgroundModifier
 import ee.schimke.composeai.rcplayer.protocol.RcBorderModifier
@@ -27,26 +27,26 @@ import ee.schimke.composeai.rcplayer.protocol.RcVisibilityModifier
 import ee.schimke.composeai.rcplayer.protocol.RcWireLimits
 
 /**
- * A phone card design as a [WearWidgetTemplate]: the same document, its card box made into the Wear
- * widget's container, so a card that has no Wear design of its own still plays as one without being
- * captured again.
+ * A phone card design as a [WearContainerTemplate]: the same document, its card box made into the
+ * Wear widget's container, so a card that has no Wear design of its own still plays as one without
+ * being captured again.
  *
  * A card design draws its own surface as one box: a rounded clip, the card's background, in some
  * styles a border, and the card's padding. On the watch that box becomes Glance Wear's container
- * ([WearWidgetTemplate]'s, as androidx's `WearWidgetContainer` draws it): its clip takes the named
- * corner radius, its padding the named horizontal and vertical padding, its border goes, and it and
- * the boxes around it fill the widget, so the card's background is the widget's. Filling the
+ * ([WearContainerTemplate]'s, as androidx's `WearWidgetContainer` draws it): its clip takes the
+ * named corner radius, its padding the named horizontal and vertical padding, its border goes, and
+ * it and the boxes around it fill the widget, so the card's background is the widget's. Filling the
  * widget, the box also centres its content vertically, as the watch's own capture does: a phone
  * card laid out for its own height would otherwise sit at the top of a taller container, over a
- * blank band. The card's body is otherwise untouched. [WearWidgetTemplate.instantiate] then writes
- * in a widget's own values and rewrites what the Wear widget profile can't play, as it does for the
- * watch's own template.
+ * blank band. The card's body is otherwise untouched. [WearContainerTemplate.instantiate] then
+ * writes in a widget's own values and rewrites what the Wear widget profile can't play, as it does
+ * for the watch's own template.
  *
  * Only a card box that holds the whole card is reframed: a design whose first surface sits beside
  * other content (a grid's or a stack's cells, each a card of its own) has no single card box, and
  * gets no template. A conditional overlay after it (a tile's "unavailable" badge) stays as it is.
  */
-internal object CardDesignWearTemplate {
+object CardDesignWearTemplate {
 
   /** [cardDesign] as a container-neutral Wear widget template, or null when it can't be one. */
   fun template(cardDesign: ByteArray): ByteArray? = runCatching {
@@ -97,9 +97,9 @@ internal object CardDesignWearTemplate {
       }
       // The container's values, declared before anything lays out (in the root's content).
       if (index == box.rootContent) {
-        rewritten += named(horizontal, horizontalPx, WearWidgetTemplate.HORIZONTAL_PADDING, 8f)
-        rewritten += named(vertical, verticalPx, WearWidgetTemplate.VERTICAL_PADDING, 8f)
-        rewritten += named(corner, cornerPx, WearWidgetTemplate.CORNER_RADIUS, 26f)
+        rewritten += named(horizontal, horizontalPx, WearContainerTemplate.HORIZONTAL_PADDING, 8f)
+        rewritten += named(vertical, verticalPx, WearContainerTemplate.VERTICAL_PADDING, 8f)
+        rewritten += named(corner, cornerPx, WearContainerTemplate.CORNER_RADIUS, 26f)
       }
     }
     return document.copy(operations = rewritten)

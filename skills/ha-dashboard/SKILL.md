@@ -87,7 +87,8 @@ session in the phone app or the panel.
    drawn with made-up sample states (`drawn_by` says which: check layout, not values).
    To show them the draft in the chat you share, with their home's current values, call
    `get_preview_data` with the `session_id` and draw its file with the desktop app's
-   `preview --from` ([guide](../../docs/dashboard-preview.md)); its `next` gives the commands. Do
+   `preview --from` ([guide](../../docs/dashboard-preview.md)); its `next` gives the commands. It
+   draws each card's launcher and watch widgets as well, and says what is wrong with them. Do
    this before asking whether they want the draft. Those pictures are their home's real data: only
    that chat, never a repository.
    To see the person's actual screen (how their app draws the dashboard, a card that falls back
@@ -156,6 +157,22 @@ each with a short heading card.
 `preview` in the desktop app draws a draft with the home's states as the phone app would, in
 seconds, with no emulator or phone. It isn't connected to Home Assistant, so it can't press
 anything. See [Dashboard previews](../../docs/dashboard-preview.md).
+
+The same card is also put on a phone's home screen, from one cell (about 90 x 100 dp) to 4x3, and on
+a watch (200 x 60 or 200 x 112 dp). Decide what matters most: the smallest size shows that alone,
+larger ones add to it, and none leaves its frame part empty.
+
+Look at a card everywhere before showing or submitting it:
+
+```
+Terrazzo preview --dashboard card.json --out out
+```
+
+With one card in the file it needs no home. It draws the card in the app, as launcher widgets and as
+watch widgets, with made-up states: heating, idle, off, unavailable, a very long name. `--situations
+FILE` takes your own. It prints what is wrong, such as empty space, text cut off or too small, or a
+design the launcher refuses. Fix each problem or tell the person about it, and show them the widget
+pictures (`…-widgets-1.png`) too.
 
 ## Looking at harc's card designs
 

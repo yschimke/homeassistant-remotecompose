@@ -2,7 +2,6 @@
 
 package ee.schimke.ha.rc
 
-import android.content.Context
 import ee.schimke.composeai.rccreation.compose.capture.RemoteCreationDisplayInfo
 import ee.schimke.composeai.rcplayer.edit.RcApproximation
 import ee.schimke.composeai.rcplayer.edit.RcDisplay
@@ -124,7 +123,7 @@ object LauncherCardDesigns {
    * width alone).
    */
   fun render(
-    context: Context,
+    context: CaptureHost,
     template: ByteArray,
     playback: CardTemplatePlayback,
     snapshot: HaSnapshot,
@@ -142,6 +141,7 @@ object LauncherCardDesigns {
     measureMinWidthPx: (bytes: ByteArray) -> Int? = { bytes ->
       measureDocumentMinWidthPx(context, bytes)
     },
+    clock: HaClock = SystemHaClock,
   ): Outcome {
     // A design that lays itself out for its cell reads the cell's size: written in, it fills the
     // cell at its own scale instead of being laid out at the dashboard's width and shrunk.
@@ -151,7 +151,7 @@ object LauncherCardDesigns {
         mapOf(HaCellSize.WIDTH_DP to widthDp.toFloat(), HaCellSize.HEIGHT_DP to heightDp.toFloat())
       else emptyMap()
     val baked =
-      LauncherDesigns.bakeValues(template, playback, snapshot, fetchImage, floats = cell)
+      LauncherDesigns.bakeValues(template, playback, snapshot, fetchImage, clock, floats = cell)
         ?: return Outcome.Refused("its values or pictures couldn't be written in")
     val document =
       runCatching { RcDocumentCodec.decode(baked, RcWireLimits()) }.getOrNull()
@@ -248,7 +248,7 @@ object LauncherCardDesigns {
     if (blocking.isNotEmpty()) {
       return Outcome.Refused(
         "the launcher's player can't draw it: " +
-          blocking.take(3).joinToString("; ") { it.message },
+          blocking.map { it.message }.distinct().take(3).joinToString("; "),
       )
     }
     val bytes = runCatching {
@@ -271,7 +271,7 @@ object LauncherCardDesigns {
    * the AndroidX player draws.
    */
   private fun RcDocument.withLayersCaptured(
-    context: Context,
+    context: CaptureHost,
     widthPx: Int,
     heightPx: Int,
     display: RcDisplay,
@@ -345,7 +345,7 @@ object LauncherCardDesigns {
 
   /** The header a launcher capture writes for this cell: its canvas, density and wire version. */
   private fun widgetHeader(
-    context: Context,
+    context: CaptureHost,
     widthDp: Int,
     heightDp: Int,
     densityDpi: Int,

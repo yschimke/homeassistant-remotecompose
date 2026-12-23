@@ -33,6 +33,7 @@ import ee.schimke.ha.rc.LauncherDesigns
 import ee.schimke.ha.rc.cards.defaultRegistry
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.ThemeStyle
+import ee.schimke.ha.rc.wear.CardDesignWearTemplate
 import ee.schimke.terrazzo.wear.ui.terrazzoWearColorScheme
 import java.io.File
 import kotlin.math.abs

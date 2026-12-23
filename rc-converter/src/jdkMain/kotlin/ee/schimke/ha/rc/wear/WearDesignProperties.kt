@@ -1,4 +1,4 @@
-package ee.schimke.terrazzo.wear.widget
+package ee.schimke.ha.rc.wear
 
 import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
@@ -20,7 +20,7 @@ import kotlinx.serialization.json.JsonPrimitive
  * the off placeholder would show an on light's bulb unlit. Added only when the entity is on, and
  * only to the Wear templates' own keys: the phone's and the design server's keys are unchanged.
  */
-internal const val WEAR_ON_PROPERTY: String = "wear_on"
+const val WEAR_ON_PROPERTY: String = "wear_on"
 
 /**
  * The properties that carry a level's classification ([HaWearLevel.of]) into a Wear template: the
@@ -29,8 +29,8 @@ internal const val WEAR_ON_PROPERTY: String = "wear_on"
  * level, and its template input puts them back on its entity ([wearDesignTemplate]): the cached
  * template then draws the level its card does. Only the Wear templates' own keys.
  */
-internal const val WEAR_LEVEL_CLASS_PROPERTY: String = "wear_level_class"
-internal const val WEAR_LEVEL_UNIT_PROPERTY: String = "wear_level_unit"
+const val WEAR_LEVEL_CLASS_PROPERTY: String = "wear_level_class"
+const val WEAR_LEVEL_UNIT_PROPERTY: String = "wear_level_unit"
 
 private val WEAR_PROPERTIES =
   setOf(WEAR_ON_PROPERTY, WEAR_LEVEL_CLASS_PROPERTY, WEAR_LEVEL_UNIT_PROPERTY)
@@ -39,7 +39,7 @@ private val WEAR_PROPERTIES =
  * [card]'s Wear template properties: its [framedDesignProperties], plus [WEAR_ON_PROPERTY] when the
  * one entity it is about is on, and its level's classification when its container is a level.
  */
-internal fun CardConverter.wearDesignProperties(
+fun CardConverter.wearDesignProperties(
   card: CardConfig,
   snapshot: HaSnapshot,
 ): DesignProperties? {
@@ -67,7 +67,7 @@ internal fun CardConverter.wearDesignProperties(
  * The template input for [properties] from [wearDesignProperties]: with its entity on if marked,
  * and its level's classification on its entity's attributes.
  */
-internal fun CardConverter.wearDesignTemplate(properties: DesignProperties): DesignTemplateInput? {
+fun CardConverter.wearDesignTemplate(properties: DesignProperties): DesignTemplateInput? {
   if (WEAR_PROPERTIES.none { properties[it] != null }) return framedDesignTemplate(properties)
   val own = DesignProperties.build {
     properties.values.forEach { (name, value) -> if (name !in WEAR_PROPERTIES) string(name, value) }
@@ -114,7 +114,7 @@ private val ON_DOMAINS = setOf("light", "switch", "binary_sensor", "input_boolea
  * a battery, humidity or percentage sensor in [snapshot]. Decided from the entity's `device_class`
  * and unit, which a template's shape carries, so a template input and the card it stands for agree.
  */
-internal fun wearLevel(card: CardConfig?, snapshot: HaSnapshot): HaWearLevel? {
+fun wearLevel(card: CardConfig?, snapshot: HaSnapshot): HaWearLevel? {
   val entityId = (card?.raw?.get("entity") as? JsonPrimitive)?.content ?: return null
   val state = snapshot.states[entityId] ?: return null
   fun attribute(name: String) = (state.attributes[name] as? JsonPrimitive)?.content

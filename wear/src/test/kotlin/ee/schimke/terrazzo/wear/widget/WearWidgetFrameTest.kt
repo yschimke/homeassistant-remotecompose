@@ -14,6 +14,10 @@ import ee.schimke.ha.rc.CardDesignTemplates
 import ee.schimke.ha.rc.cards.defaultRegistry
 import ee.schimke.ha.rc.components.ThemeStyle
 import ee.schimke.ha.rc.converterFor
+import ee.schimke.ha.rc.wear.WEAR_ON_PROPERTY
+import ee.schimke.ha.rc.wear.WearWidgetFrame
+import ee.schimke.ha.rc.wear.wearDesignProperties
+import ee.schimke.ha.rc.wear.wearDesignTemplate
 import ee.schimke.rc.m3.RcAmbientValue
 import ee.schimke.terrazzo.wear.ui.WearCardLook
 import ee.schimke.terrazzo.wear.ui.wearAppTemplate
@@ -51,6 +55,15 @@ class WearWidgetFrameTest {
   @After
   fun clearFrames() {
     context.getSharedPreferences("wear_widget_frames", 0).edit().clear().commit()
+  }
+
+  /** The desktop preview draws no Large widget for the cards the watch doesn't offer one. */
+  @Test
+  fun aPreviewLeavesOutTheSameLargeWidgets() {
+    assertEquals(
+      ee.schimke.terrazzo.wearsync.proto.WEAR_SMALL_ONLY_CARD_TYPES,
+      ee.schimke.ha.rc.wear.SMALL_WEAR_WIDGET_ONLY_CARD_TYPES,
+    )
   }
 
   @Test

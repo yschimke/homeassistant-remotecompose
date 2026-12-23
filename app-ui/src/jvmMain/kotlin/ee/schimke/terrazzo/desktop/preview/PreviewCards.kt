@@ -118,7 +118,14 @@ internal suspend fun preparePreviewCard(
   if (hidden) notes += "hidden: its conditions aren't met by these states"
   else notes += dataNotes(leaf, windowed)
 
-  designBytes(card, leaf, windowed, style, look, notes)?.let { bytes ->
+  val design = namedDesign(card, leaf, windowed, style, look)
+  design?.reason?.let {
+    notes += "drawn with the app's own card instead of the design `${design.name}`: $it"
+  }
+  look.designs[design?.name]?.let { file ->
+    notes += "the design `${design?.name}` is the file ${file.name}, not the published one"
+  }
+  design?.bytes?.let { bytes ->
     val bindings = exactTemplatePlayback(leaf, windowed, bytes).bindings(windowed, clock)
     val base = bindings.namedValues()
     val semantic =
@@ -182,32 +189,29 @@ internal suspend fun preparePreviewCard(
   return played(card, bytes, values, drawnBy, notes)
 }
 
-/** The design [card] names, or null (noted, when it names one) to draw it with the app's code. */
-private suspend fun designBytes(
+/**
+ * The design [card] names, compiled, or why it can't be had and the card is drawn with the app's
+ * own code; null for a card that names none.
+ */
+internal suspend fun namedDesign(
   card: CardConfig,
   leaf: CardConfig,
   snapshot: HaSnapshot,
   style: HaUberTheme,
   look: PreviewLook,
-  notes: MutableList<String>,
-): ByteArray? {
+): NamedDesign? {
   val id = remoteComposeDesignId(card)
   val url = remoteComposeTemplateUrl(card)
   val name = id ?: url ?: return null
-  look.designs[name]?.let { file ->
-    notes += "the design `$name` is the file ${file.name}, not the published one"
-    return file.readBytes()
+  fun without(reason: String) = NamedDesign(name, null, reason)
+  look.designs[name]?.let {
+    return NamedDesign(name, it.readBytes(), null)
   }
-  val drawn = "drawn with the app's own card instead of the design `$name`"
-  if (look.designServer == null) {
-    notes += "$drawn: designs are off"
-    return null
-  }
-  if (id != null && isUserDesignId(id)) {
-    notes +=
-      "$drawn, so its height differs: a private design needs its owner's sign-in, or --design"
-    return null
-  }
+  if (look.designServer == null) return without("designs are off")
+  if (id != null && isUserDesignId(id))
+    return without(
+      "a private design needs its owner's sign-in, or --design, so its height differs here",
+    )
   val key =
     LibraryDesignKey(
       anonymousTemplateCard(leaf),
@@ -218,20 +222,17 @@ private suspend fun designBytes(
       device = cardDevice(leaf, snapshot),
       templateUrl = url,
     )
-  val failure =
-    try {
-      loadLibraryDesign(key, look.designServer)?.let {
-        return it
-      }
-      id?.let { LibraryDesignMisses.reasons.value[it] }
-        ?: "the design server has none for this card"
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      e.message ?: "it couldn't be fetched"
-    }
-  notes += "$drawn: $failure"
-  return null
+  return try {
+    loadLibraryDesign(key, look.designServer)?.let { NamedDesign(name, it, null) }
+      ?: without(
+        id?.let { LibraryDesignMisses.reasons.value[it] }
+          ?: "the design server has none for this card",
+      )
+  } catch (e: CancellationException) {
+    throw e
+  } catch (e: Exception) {
+    without(e.message ?: "it couldn't be fetched")
+  }
 }
 
 private fun played(

@@ -2,7 +2,6 @@
 
 package ee.schimke.ha.rc
 
-import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import ee.schimke.composeai.rccreation.compose.capture.RemoteCreationDisplayInfo
@@ -233,7 +232,7 @@ object LauncherDesigns {
 
   /** Capture the template for [key] at [densityDpi], from the card converter's own template. */
   fun capture(
-    context: Context,
+    context: CaptureHost,
     key: DesignKey,
     densityDpi: Int,
     registry: CardRegistry = CardDesignTemplates.defaultTemplateRegistry,
@@ -251,7 +250,7 @@ object LauncherDesigns {
    * rewrite of the card's design, not a source of its own.
    */
   fun captureWith(
-    context: Context,
+    context: CaptureHost,
     key: DesignKey,
     densityDpi: Int,
     registry: CardRegistry = CardDesignTemplates.defaultTemplateRegistry,
@@ -312,9 +311,10 @@ object LauncherDesigns {
     snapshot: HaSnapshot,
     registry: CardRegistry = CardDesignTemplates.defaultTemplateRegistry,
     fetchImage: (url: String) -> ByteArray? = { null },
+    clock: HaClock = SystemHaClock,
   ): Baked? {
     val playback = CardDesignTemplates.playback(card, template.bytes, registry)
-    val bytes = bakeValues(template.bytes, playback, snapshot, fetchImage) ?: return null
+    val bytes = bakeValues(template.bytes, playback, snapshot, fetchImage, clock) ?: return null
     val templateActions = template.actions.mapValues { (_, payload) -> decodeHaAction(payload) }
     // Each host action the template registered runs the card's own action for it. A PIN typed into
     // the widget resolves to an empty AlarmPin on the real entity; the receiver takes the digits
@@ -335,7 +335,7 @@ object LauncherDesigns {
    * cache by its bytes. A template the filter can't take is the plain one.
    */
   fun render(
-    context: Context,
+    context: CaptureHost,
     card: CardConfig,
     snapshot: HaSnapshot,
     widthDp: Int,
@@ -347,6 +347,7 @@ object LauncherDesigns {
     fetchImage: (url: String) -> ByteArray? = { null },
     look: LauncherLook = LauncherLook(),
     fontFilter: LauncherFontFilter? = null,
+    clock: HaClock = SystemHaClock,
   ): Baked? {
     val key =
       keyFor(card, snapshot, widthDp, heightDp, dark, systemTheme, registry, look) ?: return null
@@ -355,7 +356,7 @@ object LauncherDesigns {
         capture(context, key, densityDpi, registry, cardFonts)
       }
     val designCard = CardDesignTemplates.designCard(card, snapshot, registry)
-    fun bake(template: Template) = bake(template, designCard, snapshot, registry, fetchImage)
+    fun bake(template: Template) = bake(template, designCard, snapshot, registry, fetchImage, clock)
     val filtered = fontFilter?.let { filter ->
       val withFonts = template(cardFonts = true)
       filter.filter(withFonts.bytes, densityDpi)?.let { Template(it, withFonts.actions) }
@@ -372,7 +373,7 @@ object LauncherDesigns {
         LauncherCardDesigns.targetFor(systemTheme),
         baked.bytes,
         densityDpi,
-        context.resources.configuration.fontScale,
+        context.captureFontScale,
       )
     return Baked(playable, baked.actions)
   }

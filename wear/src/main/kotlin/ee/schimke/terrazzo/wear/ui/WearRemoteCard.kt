@@ -56,20 +56,22 @@ import ee.schimke.ha.rc.components.RemoteWearContainer
 import ee.schimke.ha.rc.components.ThemeStyle
 import ee.schimke.ha.rc.components.wearBackground
 import ee.schimke.ha.rc.components.wearLevelLook
+import ee.schimke.ha.rc.wear.CardDesignWearTemplate
+import ee.schimke.ha.rc.wear.WearWidgetFrame
+import ee.schimke.ha.rc.wear.wearDesignProperties
+import ee.schimke.ha.rc.wear.wearDesignTemplate
+import ee.schimke.ha.rc.wear.wearLevel
 import ee.schimke.terrazzo.wear.data.toEntityState
 import ee.schimke.terrazzo.wear.sync.WearOfflineStore
 import ee.schimke.terrazzo.wear.sync.WearTapDispatcher
 import ee.schimke.terrazzo.wear.sync.WearTapOutcome
 import ee.schimke.terrazzo.wear.widget.SlotContent
-import ee.schimke.terrazzo.wear.widget.WearWidgetFrame
 import ee.schimke.terrazzo.wear.widget.WearWidgetTemplate
+import ee.schimke.terrazzo.wear.widget.forContainer
 import ee.schimke.terrazzo.wear.widget.neutralWidgetTemplate
 import ee.schimke.terrazzo.wear.widget.syncedPicture
 import ee.schimke.terrazzo.wear.widget.wearAppContainer
 import ee.schimke.terrazzo.wear.widget.wearCardDataTier
-import ee.schimke.terrazzo.wear.widget.wearDesignProperties
-import ee.schimke.terrazzo.wear.widget.wearDesignTemplate
-import ee.schimke.terrazzo.wear.widget.wearLevel
 import ee.schimke.terrazzo.wear.widget.wearWidgetCardStyle
 import ee.schimke.terrazzo.wear.widget.wearWidgetColors
 import ee.schimke.terrazzo.wearsync.proto.CardSummary
@@ -308,7 +310,7 @@ internal fun syncedWearAppTemplate(
 ): ByteArray? {
   val neutral =
     if (WearWidgetTemplate.namesFrame(bytes)) bytes
-    else ee.schimke.terrazzo.wear.widget.CardDesignWearTemplate.template(bytes) ?: bytes
+    else CardDesignWearTemplate.template(bytes) ?: bytes
   return WearWidgetTemplate.forApp(neutral, frame, tint)
 }
 
