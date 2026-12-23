@@ -120,7 +120,10 @@ internal object EntityDesign {
     val domain = properties[prefix + DOMAIN] ?: return null
     return CardDesignSlots.templateEntity(
       CardDesignSlots.slotId(domain, index),
-      placeholderState = PLACEHOLDER_STATE,
+      // A camera has no live on/off to switch its icon by, so the placeholder's icon is the one
+      // that
+      // stays: the camera, not the crossed-out one of a camera that is off.
+      placeholderState = if (domain == "camera") "idle" else PLACEHOLDER_STATE,
       attributes =
         buildMap {
           properties[prefix + DEVICE_CLASS]?.let { put(DEVICE_CLASS, it) }

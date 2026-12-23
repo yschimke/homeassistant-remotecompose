@@ -991,10 +991,13 @@ class LauncherDesignsTest {
         val config = card(kind, entityId)
         val look = LauncherLook(family)
         val short = bake(config, snapshot, 304, 80, look)
-        // The row has room for both steppers beside the reading (the render above); a family with a
-        // body of its own shows its row without them, never captured off-screen.
+        // The row has room for both steppers beside the reading (the render above). A family with
+        // its own body for that dial shows its row without them; none is captured off-screen.
+        val ownBody =
+          (family == HaUberTheme.Console && kind == "thermostat") ||
+            (family == HaUberTheme.Ikea && kind == "light")
         assertEquals(
-          if (family == HaUberTheme.Classic) 2 else 0,
+          if (ownBody) 0 else 2,
           short.actions.values.count { it is HaAction.CallService },
           "$kind/${family.id}: a short widget's steppers",
         )
