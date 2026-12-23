@@ -3,6 +3,7 @@ package ee.schimke.terrazzo.core.session
 import ee.schimke.ha.client.HaPushNotification
 import ee.schimke.ha.client.TerrazzoIntegration
 import ee.schimke.ha.client.dashboard.AgentEdits
+import ee.schimke.ha.client.dashboard.AgentOption
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardChatReply
 
@@ -59,6 +60,35 @@ interface TerrazzoSession {
     a2uiCatalogs: List<String> = emptyList(),
   ): DashboardChatReply =
     throw UnsupportedOperationException("The dashboard chat needs the Terrazzo integration")
+
+  /**
+   * One turn of the home chat: Home Assistant's conversation agent, asked about the home with no
+   * dashboard open. [spoken] when the person talks and hears the reply. [homeAware] is
+   * [DashboardAgent.homeChat]: an integration without it answers as from the Overview dashboard.
+   * Throws where the session can't reach it.
+   */
+  suspend fun homeChat(
+    text: String,
+    conversationId: String?,
+    sessionId: String?,
+    homeAware: Boolean,
+    spoken: Boolean = false,
+    a2uiCatalogs: List<String> = emptyList(),
+  ): DashboardChatReply =
+    throw UnsupportedOperationException("The chat needs the Terrazzo integration")
+
+  /**
+   * The conversation agents an administrator can choose from, empty while no AI integration has
+   * one; null when this person can't choose, or the integration is too old to ask.
+   */
+  suspend fun agentOptions(): List<AgentOption>? = null
+
+  /**
+   * Makes [agentId] the agent the chats use, able to switch devices when [control]
+   * ([ee.schimke.ha.client.HaClient.terrazzoChooseAgent]).
+   */
+  suspend fun chooseAgent(agentId: String, control: Boolean): Unit =
+    throw UnsupportedOperationException("Choosing an agent needs the Terrazzo integration")
 
   /**
    * Registers this device's FCM token with the integration's silent push for [webhookId]: the

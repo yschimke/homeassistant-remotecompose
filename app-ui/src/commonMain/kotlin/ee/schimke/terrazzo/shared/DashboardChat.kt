@@ -922,7 +922,7 @@ private fun ChatOverflowMenu(onContinueInClaude: () -> Unit) {
 }
 
 @Composable
-private fun ChatLine(
+internal fun ChatLine(
   line: DashboardChatLine,
   haCard: ChatCardRenderer,
   inputs: MutableMap<String, ChatSurfaceInput>,

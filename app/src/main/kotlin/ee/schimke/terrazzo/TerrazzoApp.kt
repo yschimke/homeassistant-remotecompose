@@ -155,6 +155,8 @@ fun TerrazzoApp(sessionHolder: SessionHolder, initialDashboard: String? = null) 
       signedOut?.close()
     }
     widgetScheduler.cancelDemo()
+    // The home chat reads the same sign-in, so it goes with it, bubble and all.
+    graph.homeChats.clear()
     if (session === signedOut) session = null
     lastError = reason
   }
@@ -824,6 +826,7 @@ private fun DashboardsRoot(
   val historyOverlay = historyTarget
   val studioOverlay = studioTarget
   val uriHandler = LocalUriHandler.current
+  val chatContext = LocalContext.current
   // The conversation agent answering the integration's edit sessions: while one does, the
   // dashboard's "Ask <agent>" button chats with it, and Edit dashboard stays the editor.
   var dashboardAgent by remember(session) { mutableStateOf(DashboardAgent.Off) }
@@ -1073,13 +1076,25 @@ private fun DashboardsRoot(
                   ({ agentSessions = AgentSessionsTarget(null) })
                 else null,
               onOpenRoom = onOpenRoom,
-              // An administrator's way to set the agent up while it isn't: Home Assistant's
-              // settings for it, in the browser.
+              // An administrator's way to set the agent up while it isn't: the home chat, which
+              // walks through it; for one that already chats and only lacks tools, Home
+              // Assistant's settings for it, in the browser.
               onSetUpAgent =
                 if (session is DemoHaSession) null
                 else
                   dashboardAgent.setupUrl(session.baseUrl)?.let { url ->
-                    { uriHandler.openUri(url) }
+                    {
+                      if (dashboardAgent.chatAvailable) uriHandler.openUri(url)
+                      else
+                        chatContext.startActivity(
+                          android.content
+                            .Intent(
+                              chatContext,
+                              ee.schimke.terrazzo.chat.ChatActivity::class.java,
+                            )
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
                   },
               setUpAgentLabel = dashboardAgent.setupLabel ?: "Set up a chat agent",
             )

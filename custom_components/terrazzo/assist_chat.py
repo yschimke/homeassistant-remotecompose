@@ -16,6 +16,10 @@ Free of Home Assistant imports, like `agent_turn.py`, so it is tested on its own
 """
 
 ASSIST_API = "assist"
+# Home Assistant's own API for administrators (2026.12 and later): every entity, and its settings.
+HOME_ASSISTANT_API = "homeassistant"
+# Either lets an agent switch devices.
+CONTROL_APIS = (ASSIST_API, HOME_ASSISTANT_API)
 DASHBOARDS_API = "terrazzo_dashboards"
 
 MAX_TEXT = 2000
@@ -60,12 +64,65 @@ def apis_on(apis):
         apis = [apis]
     if not isinstance(apis, (list, tuple)):
         return None
-    return {"assist": ASSIST_API in apis, "dashboards": DASHBOARDS_API in apis}
+    return {"assist": any(api in apis for api in CONTROL_APIS), "dashboards": DASHBOARDS_API in apis}
 
 
 def _clip(value):
     value = str(value)
     return value if len(value) <= MAX_STATE_CHARS else value[: MAX_STATE_CHARS - 1] + "…"
+
+
+def _shows(shows_controls, shows_ui):
+    """What the prompt says of the UI tools the app draws: only those it declared."""
+    parts = []
+    if shows_controls:
+        parts.append(
+            "The chat shows what you talk about, not only words. Whenever they ask about, check or "
+            "change a device, here or anywhere in the home, call show_controls with its entities: "
+            "the app shows their cards, live and with working controls, under your reply, so they "
+            "can see the result and fine-tune it themselves. After you switch something, show it. "
+            "Keep your words short when cards say it."
+        )
+    if shows_ui:
+        parts.append(
+            "When a choice, a short form or a comparison says it better than words, lay it out "
+            "with show_ui; its buttons answer you as the person's next message."
+        )
+    return parts
+
+
+def home_prompt(home_name, session_id=None, shows_controls=False, shows_ui=False, spoken=False):
+    """What the agent knows about a turn of the home chat, which is opened on its own (its launcher
+    icon, a chat bubble) with no dashboard on screen: it is about the home, not about editing
+    dashboards. [spoken] says the person is talking and hears the reply. The rest is as
+    [screen_prompt] has it."""
+    parts = [
+        f"The person is chatting with you from Terrazzo, the Home Assistant app, about their home "
+        f"'{home_name}'. They want a quick answer or a quick change: what is on, how warm it is, "
+        "what happened, or a device switched or set. Read and control devices with your device "
+        "tools, as you always would. If you can't tell which device they mean, ask; don't guess.",
+    ]
+    parts += _shows(shows_controls, shows_ui)
+    parts.append(
+        "No dashboard is open. Don't bring dashboards up; only when the person asks to change one, "
+        "use Terrazzo's dashboard tools: get_dashboard, then submit_draft the complete new config "
+        "with the revision it returned. Nothing is saved until they apply the draft, which waits "
+        "in the app's Drafts."
+    )
+    if session_id:
+        parts.append(
+            f"You already have an edit session open for this chat: session_id {session_id}. Submit "
+            "further changes to that dashboard there."
+        )
+    if spoken:
+        parts.append(
+            "The person is speaking, and your reply is read aloud: one or two short sentences, as "
+            "you would say them, with no lists, links, symbols or Markdown."
+        )
+    else:
+        parts.append("Reply briefly in plain text (no Markdown headings or code blocks).")
+    parts.append("After a change to devices, say what you did.")
+    return "\n\n".join(parts)
 
 
 def screen_prompt(home_name, dashboard_title, url_path, view_title=None, on_screen=(), session_id=None,
@@ -87,19 +144,7 @@ def screen_prompt(home_name, dashboard_title, url_path, view_title=None, on_scre
         "dashboard tools; nothing is saved until the person applies the draft, which they see drawn "
         "in place on the dashboard they are looking at.",
     ]
-    if shows_controls:
-        parts.append(
-            "The chat shows what you talk about, not only words. Whenever they ask about, check or "
-            "change a device, here or anywhere in the home, call show_controls with its entities: "
-            "the app shows their cards, live and with working controls, under your reply, so they "
-            "can see the result and fine-tune it themselves. After you switch something, show it. "
-            "Keep your words short when cards say it."
-        )
-    if shows_ui:
-        parts.append(
-            "When a choice, a short form or a comparison says it better than words, lay it out "
-            "with show_ui; its buttons answer you as the person's next message."
-        )
+    parts += _shows(shows_controls, shows_ui)
     if session_id:
         parts.append(
             f"An edit session is open on this dashboard: session_id {session_id}. Read it with "

@@ -340,6 +340,8 @@ data class DashboardAgent(
    * when Home Assistant can't tell.
    */
   val assist: Boolean? = null,
+  /** Whether the chat can be about the home, with no dashboard open (agent capability 4). */
+  @SerialName("home_chat") val homeChat: Boolean = false,
 ) {
   /** Whether the apps offer the dashboard chat on an open dashboard. */
   val chatAvailable: Boolean
@@ -371,6 +373,26 @@ data class DashboardAgent(
     val Off = DashboardAgent()
   }
 }
+
+/**
+ * One of the AI integrations' conversation agents an administrator can have Terrazzo's chats use
+ * (`terrazzo/agent/options`).
+ */
+@Serializable
+data class AgentOption(
+  @SerialName("agent_id") val agentId: String,
+  val name: String,
+  /** Its integration's domain, such as `anthropic`. */
+  val integration: String = "",
+  /** The model it is set to; null when its integration chooses. */
+  val model: String? = null,
+  /** Whether Terrazzo's chats use it now. */
+  val chosen: Boolean = false,
+  /** Whether it can already switch devices. */
+  val control: Boolean = false,
+)
+
+@Serializable internal data class AgentOptions(val agents: List<AgentOption> = emptyList())
 
 /**
  * A session just started, and the prompt to hand an agent: the MCP endpoint and session id only.

@@ -623,6 +623,29 @@ class LiveHaSession(
     a2uiCatalogs: List<String>,
   ) = client.terrazzoAssist(text, urlPath, view, entityIds, conversationId, sessionId, a2uiCatalogs)
 
+  override suspend fun homeChat(
+    text: String,
+    conversationId: String?,
+    sessionId: String?,
+    homeAware: Boolean,
+    spoken: Boolean,
+    a2uiCatalogs: List<String>,
+  ) =
+    client.terrazzoAssist(
+      text,
+      urlPath = null,
+      conversationId = conversationId,
+      sessionId = sessionId,
+      a2uiCatalogs = a2uiCatalogs,
+      home = homeAware,
+      spoken = homeAware && spoken,
+    )
+
+  override suspend fun agentOptions() = client.terrazzoAgentOptions()
+
+  override suspend fun chooseAgent(agentId: String, control: Boolean) =
+    client.terrazzoChooseAgent(agentId, control)
+
   override suspend fun createLongLivedToken(clientName: String, lifespanDays: Int): String =
     client.createLongLivedAccessToken(clientName, lifespanDays)
 

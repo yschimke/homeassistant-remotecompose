@@ -1,0 +1,299 @@
+package ee.schimke.terrazzo.shared
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import ee.schimke.ha.client.TerrazzoIntegration
+import ee.schimke.ha.client.dashboard.AgentOption
+import ee.schimke.ha.client.dashboard.DashboardAgent
+
+/** An AI provider the guide offers: its Home Assistant integration and where its key comes from. */
+internal data class AgentProvider(
+  val name: String,
+  /** The integration's domain, which Home Assistant's "add integration" page takes. */
+  val domain: String,
+  val about: String,
+  /** Where the person makes an API key; null when it needs none. */
+  val keyUrl: String?,
+)
+
+internal val AGENT_PROVIDERS =
+  listOf(
+    AgentProvider(
+      "Claude",
+      "anthropic",
+      "Needs an Anthropic API key. API use is billed separately from a Claude subscription.",
+      "https://platform.claude.com/settings/keys",
+    ),
+    AgentProvider(
+      "ChatGPT",
+      "openai_conversation",
+      "Needs an OpenAI API key. API use is billed separately from a ChatGPT subscription.",
+      "https://platform.openai.com/api-keys",
+    ),
+    AgentProvider(
+      "Gemini",
+      "google_generative_ai_conversation",
+      "Needs a Gemini API key from Google AI Studio.",
+      "https://aistudio.google.com/apikey",
+    ),
+    AgentProvider(
+      "Ollama",
+      "ollama",
+      "Runs on your own computer, with no key. Pick a model that can use tools.",
+      null,
+    ),
+  )
+
+/** Home Assistant's page that starts adding the integration [domain], on the server [baseUrl]. */
+internal fun addIntegrationUrl(baseUrl: String, domain: String): String =
+  "${baseUrl.trimEnd('/')}/config/integrations/dashboard/add?domain=$domain"
+
+/** What is still to do before the chat works ([agentSetupStep]). */
+sealed interface AgentSetupStep {
+  /** The Terrazzo integration isn't in this Home Assistant ([update]: it is, but too old). */
+  data class Integration(val update: Boolean) : AgentSetupStep
+
+  /** Only an administrator can do the rest, and this person isn't one. */
+  data object AskAdministrator : AgentSetupStep
+
+  /** No AI integration has a conversation agent yet: pick a provider and add it. */
+  data object AddProvider : AgentSetupStep
+
+  /** There are agents; pick the one the chat uses. */
+  data class Choose(val agents: List<AgentOption>) : AgentSetupStep
+
+  /** An integration without the guide's commands: finish on [path] in Home Assistant. */
+  data class InHomeAssistant(val path: String) : AgentSetupStep
+}
+
+/**
+ * The next step for [agent], or null when the chat is ready. [options] is what an administrator can
+ * choose from, null for anyone else or from an integration too old to say.
+ */
+fun agentSetupStep(
+  integration: TerrazzoIntegration?,
+  agent: DashboardAgent,
+  options: List<AgentOption>?,
+): AgentSetupStep? =
+  when {
+    agent.chatAvailable -> null
+    integration == TerrazzoIntegration.Absent -> AgentSetupStep.Integration(update = false)
+    integration is TerrazzoIntegration.TooOld -> AgentSetupStep.Integration(update = true)
+    options != null && options.isEmpty() -> AgentSetupStep.AddProvider
+    options != null -> AgentSetupStep.Choose(options)
+    agent.setupPath != null -> AgentSetupStep.InHomeAssistant(agent.setupPath.orEmpty())
+    else -> AgentSetupStep.AskAdministrator
+  }
+
+internal const val INTEGRATION_GUIDE =
+  "https://github.com/yschimke/homeassistant-remotecompose/blob/main/docs/HOME_ASSISTANT.md"
+
+/**
+ * Walks the person through getting an agent to chat with: the Terrazzo integration, an AI provider
+ * added in Home Assistant (which keeps the key), then which agent to use and whether it may switch
+ * devices. The host asks Home Assistant again as they come back from a page [onOpen] opened, so the
+ * guide moves on by itself; [onCheck] is the same by hand.
+ */
+@Composable
+fun AgentSetupGuide(
+  step: AgentSetupStep,
+  baseUrl: String,
+  onOpen: (url: String) -> Unit,
+  onChoose: (agentId: String, control: Boolean) -> Unit,
+  onCheck: () -> Unit,
+  modifier: Modifier = Modifier,
+  /** Home Assistant is being asked, or is setting the chosen agent up. */
+  busy: Boolean = false,
+  problem: String? = null,
+) {
+  Column(
+    modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    when (step) {
+      is AgentSetupStep.Integration -> IntegrationStep(step.update, onOpen)
+      AgentSetupStep.AskAdministrator -> {
+        Heading("Ask an administrator")
+        Body(
+          "Nobody has set up a chat agent for this home yet. Someone who manages Home Assistant " +
+            "can open this chat and follow the steps.",
+        )
+      }
+      AgentSetupStep.AddProvider -> AddProviderStep(baseUrl, onOpen)
+      is AgentSetupStep.Choose -> ChooseStep(step.agents, busy, onChoose, baseUrl, onOpen)
+      is AgentSetupStep.InHomeAssistant -> {
+        Heading("Set up a chat agent")
+        Body("Choose a conversation agent for Terrazzo in Home Assistant, then come back here.")
+        Button(onClick = { onOpen(baseUrl.trimEnd('/') + step.path) }) {
+          Text("Open Home Assistant")
+        }
+      }
+    }
+    problem?.let {
+      Text(
+        it,
+        color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.bodyMedium,
+      )
+    }
+    if (busy) CircularProgressIndicator()
+    else if (step !is AgentSetupStep.Choose) TextButton(onClick = onCheck) { Text("Check again") }
+  }
+}
+
+@Composable
+private fun IntegrationStep(update: Boolean, onOpen: (String) -> Unit) {
+  Heading(if (update) "Update Terrazzo in Home Assistant" else "Add Terrazzo to Home Assistant")
+  Body(
+    if (update)
+      "The chat needs a newer Terrazzo integration than this Home Assistant has. Update it, " +
+        "restart Home Assistant, then come back here."
+    else
+      "The chat runs through the Terrazzo integration, so your AI key stays in Home Assistant. " +
+        "Install it, restart Home Assistant, then come back here.",
+  )
+  Button(onClick = { onOpen(INTEGRATION_GUIDE) }) { Text("How to install it") }
+}
+
+@Composable
+private fun AddProviderStep(baseUrl: String, onOpen: (String) -> Unit) {
+  Heading("Choose who to chat with")
+  Body(
+    "The chat uses an AI agent you add to Home Assistant. Home Assistant keeps the key; Terrazzo " +
+      "never sees it.",
+  )
+  AGENT_PROVIDERS.forEach { provider ->
+    OutlinedCard(Modifier.fillMaxWidth()) {
+      Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(provider.name, style = MaterialTheme.typography.titleMedium)
+        Text(
+          provider.about,
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          Button(onClick = { onOpen(addIntegrationUrl(baseUrl, provider.domain)) }) {
+            Text("Add ${provider.name}")
+          }
+          provider.keyUrl?.let { url ->
+            OutlinedButton(onClick = { onOpen(url) }) { Text("Get a key") }
+          }
+        }
+      }
+    }
+  }
+  Body("Another provider works too, if its Home Assistant integration has a conversation agent.")
+}
+
+@Composable
+private fun ChooseStep(
+  agents: List<AgentOption>,
+  busy: Boolean,
+  onChoose: (String, Boolean) -> Unit,
+  baseUrl: String,
+  onOpen: (String) -> Unit,
+) {
+  var picked by
+    rememberSaveable(agents.map { it.agentId }) {
+      mutableStateOf((agents.firstOrNull { it.chosen } ?: agents.first()).agentId)
+    }
+  var control by rememberSaveable { mutableStateOf(true) }
+  val agent = agents.firstOrNull { it.agentId == picked } ?: agents.first()
+  Heading("Choose who to chat with")
+  Column {
+    agents.forEach { option ->
+      Row(
+        Modifier.fillMaxWidth()
+          .selectable(option.agentId == picked, role = Role.RadioButton) { picked = option.agentId }
+          .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        RadioButton(option.agentId == picked, onClick = null)
+        Column {
+          Text(option.name, style = MaterialTheme.typography.bodyLarge)
+          option.model?.let {
+            Text(
+              it,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
+    }
+  }
+  if (agent.control) Body("${agent.name} can already switch the devices you share with Assist.")
+  else
+    Row(
+      Modifier.fillMaxWidth()
+        .toggleable(control, role = Role.Switch) { control = it }
+        .padding(vertical = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Column(Modifier.weight(1f)) {
+        Text("Let it switch devices", style = MaterialTheme.typography.bodyLarge)
+        Text(
+          "Only the devices you share with Assist, at once and without asking. This applies " +
+            "everywhere this agent is used.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      Switch(control, onCheckedChange = null)
+    }
+  Button(enabled = !busy, onClick = { onChoose(agent.agentId, control && !agent.control) }) {
+    Text("Use ${agent.name}")
+  }
+  TextButton(
+    onClick = { onOpen("${baseUrl.trimEnd('/')}/config/voice-assistants/expose") },
+  ) {
+    Text("Choose the devices shared with Assist")
+  }
+}
+
+@Composable
+private fun Heading(text: String) {
+  Text(
+    text,
+    style = MaterialTheme.typography.titleLarge,
+    modifier = Modifier.semantics { heading() },
+  )
+}
+
+@Composable
+private fun Body(text: String) {
+  Text(
+    text,
+    style = MaterialTheme.typography.bodyMedium,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+  )
+}

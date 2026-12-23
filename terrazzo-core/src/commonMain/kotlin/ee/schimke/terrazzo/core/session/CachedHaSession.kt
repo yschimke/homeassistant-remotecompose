@@ -249,6 +249,23 @@ class CachedHaSession(
     terrazzo?.dashboardChat(text, urlPath, view, entityIds, conversationId, sessionId, a2uiCatalogs)
       ?: throw UnsupportedOperationException("The dashboard chat needs the Terrazzo integration")
 
+  override suspend fun homeChat(
+    text: String,
+    conversationId: String?,
+    sessionId: String?,
+    homeAware: Boolean,
+    spoken: Boolean,
+    a2uiCatalogs: List<String>,
+  ) =
+    terrazzo?.homeChat(text, conversationId, sessionId, homeAware, spoken, a2uiCatalogs)
+      ?: throw UnsupportedOperationException("The chat needs the Terrazzo integration")
+
+  override suspend fun agentOptions() = terrazzo?.agentOptions()
+
+  override suspend fun chooseAgent(agentId: String, control: Boolean) =
+    terrazzo?.chooseAgent(agentId, control)
+      ?: throw UnsupportedOperationException("Choosing an agent needs the Terrazzo integration")
+
   override suspend fun registerSilentPush(webhookId: String, fcmToken: String, relayUrl: String) =
     terrazzo?.registerSilentPush(webhookId, fcmToken, relayUrl)
 
