@@ -56,6 +56,8 @@ states += [{'entity_id': 'image.p2s_' + suffix, 'state': '2026-10-18T17:23:17.43
            for suffix in ['cover', 'pick']]
 states += [{'entity_id': 'light.p2s_chamber', 'state': 'on', 'attributes': {'friendly_name': 'P2S_SERIAL_LONG_Chamber light'}},
            {'entity_id': 'switch.p2s_camera', 'state': 'on', 'attributes': {'friendly_name': 'P2S_SERIAL_LONG_Camera'}}]
+# What each page starts from: an update changes `states`, as it would in Home Assistant.
+initial_states = list(states)
 commands, errors, resolutions, image_reads = [], [], [], []
 # Every state_changed subscription the page has opened, with its socket: the app reconnects, so an
 # update goes to each one rather than to whichever socket happened to open last.
@@ -134,6 +136,7 @@ try:
             print('Printing dashboard:', name, 'before' if before else 'after', flush=True)
             page = browser.new_page(viewport={'width': width, 'height': height}, device_scale_factor=1)
             subscriptions.clear()
+            states[:] = initial_states
             page.on('pageerror', lambda e: errors.append(str(e)))
             page.route_web_socket('wss://ha.example.test/api/websocket', socket_route)
             page_resolutions = len(resolutions)
@@ -206,6 +209,8 @@ try:
                 assert subscriptions, 'The app never subscribed to state_changed'
                 old = next(item for item in states if item['entity_id'] == id)
                 new = {**old, 'state': value}
+                # Kept, so an app that reconnects reads the new state rather than the old one.
+                states[states.index(old)] = new
                 for socket, subscription in subscriptions:
                     try:
                         socket.send(json.dumps({'id': subscription, 'type': 'event', 'event': {
