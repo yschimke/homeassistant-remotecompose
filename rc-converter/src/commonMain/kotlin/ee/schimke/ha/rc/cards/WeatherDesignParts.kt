@@ -57,7 +57,8 @@ object WeatherDesignParts {
       !fill -> RemoteHaWeatherForecast(data, modifier)
       cell == null -> RemoteHaWeatherForecast(data, modifier, fillHeight = true, showExtras = false)
       // One row: the current conditions, and beside them the days its width holds.
-      cell.heightDp < WEATHER_FORECAST_MIN_HEIGHT_DP -> RemoteHaWeatherForecastRow(data, modifier)
+      cell.heightDp < WEATHER_FORECAST_MIN_HEIGHT_DP ->
+        RemoteHaWeatherForecastRow(data, cell.widthDp, modifier)
       // Without a forecast the conditions take its place, rather than one row over a blank cell.
       data.days.isEmpty() -> RemoteHaWeatherForecastCurrent(data, modifier, wide = true)
       // A tall cell has room for both.

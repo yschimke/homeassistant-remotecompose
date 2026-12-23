@@ -380,16 +380,18 @@ fun RemoteHaWeatherForecastCurrent(
 
 /**
  * The weather in a wide launcher widget one row tall: the icon, the temperature over the condition,
- * and to their right the next days as columns of day, icon and high.
+ * and to their right as many of the next days, as columns of day, icon and high, as a cell
+ * [widthDp] wide holds once the temperature has its room.
  */
 @Composable
 @RemoteComposable
 fun RemoteHaWeatherForecastRow(
   data: HaWeatherForecastData,
+  widthDp: Int,
   modifier: RemoteModifier = RemoteModifier,
 ) {
   val theme = haTheme()
-  val days = data.days.take(RowDays)
+  val days = data.days.take(((widthDp - RowCurrentDp) / RowDayDp).coerceIn(0, RowDays))
   RemoteRow(
     modifier =
       modifier
@@ -457,9 +459,12 @@ fun RemoteHaWeatherForecastRow(
   }
 }
 
-/** The days [RemoteHaWeatherForecastRow] shows, and each one's width. */
+/** The most days [RemoteHaWeatherForecastRow] shows, and each one's width. */
 private const val RowDays = 3
 private const val RowDayDp = 48
+
+/** The row less its days: padding, icon, gaps and a reading such as `20.8 °C`. */
+private const val RowCurrentDp = 28 + 44 + 20 + 100
 
 /**
  * The weather in a launcher widget one column wide (`57 dp`): the condition's icon over the
