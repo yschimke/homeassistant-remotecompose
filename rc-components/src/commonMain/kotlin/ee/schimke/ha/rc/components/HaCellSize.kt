@@ -8,8 +8,8 @@ package ee.schimke.ha.rc.components
  * it is given) writes both in, so the same document fills a 4×1, a 2×2 or a 1×1 cell and lays its
  * parts out for it (`LauncherCardDesigns` reads [HEIGHT_DP] as the sign that a design does this).
  *
- * The UI Builder compiler's photo with controls is the one such card today
- * (docs/architecture/card-design-server.md, "Photo with controls").
+ * The UI Builder compiler's photo with controls (docs/architecture/card-design-server.md, "Photo
+ * with controls") and the round thermostat card (`HaCardRoundThermostatCard`) are such cards.
  */
 object HaCellSize {
   /** The cell's width in dp. */

@@ -614,6 +614,20 @@ fun HaCardRoundThermostatSticker() = HaCardSticker {
   HaCardRoundThermostat(entityId = "climate.upstairs")
 }
 
+@CatalogComponent(
+  id = "HaCard/RoundThermostatCard",
+  group = "Devices",
+  noReference = NO_KIT,
+  caption =
+    "The round thermostat as a whole card that lays itself out for its cell: the dial over its " +
+      "− and + and name on a dashboard, down to the room temperature alone on a 1×1 widget.",
+)
+@Preview(widthDp = CARD_WIDTH_DP, heightDp = 300)
+@Composable
+fun HaCardRoundThermostatCardSticker() = HaCardSticker {
+  HaCardRoundThermostatCard(name = "Upstairs", entityId = "climate.upstairs")
+}
+
 /** At rest in eco: a black face, the leaf, and the room above its set point. */
 @Preview(widthDp = 220, heightDp = 260)
 @Composable

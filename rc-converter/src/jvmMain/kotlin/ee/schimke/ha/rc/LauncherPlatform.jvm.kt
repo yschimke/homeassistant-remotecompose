@@ -178,7 +178,7 @@ fun measureDocumentMinWidthPx(context: CaptureHost, bytes: ByteArray): Int? = ru
   val narrow = laidOutParts(context, document, NARROW_PROBE_PX)
   val wide = laidOutParts(context, document, WIDE_PROBE_PX)
   if (narrow == null || wide == null || narrow.size != wide.size) return@runCatching null
-  minWidthOf(narrow, wide)?.toInt()?.takeIf { it in 1 until NARROW_PROBE_PX }
+  (minWidthOf(narrow, wide) ?: 0f).toInt().takeIf { it < NARROW_PROBE_PX }
 }
   .getOrNull()
 

@@ -195,7 +195,9 @@ class PreviewWidgetsTest {
     assertEquals("design", launcher.drawnBy)
     assertEquals("watch small", watch.place)
     // Its dial is far taller than a small watch widget.
-    assertContains(watch.problems.joinToString(), "cut")
+    assertContains(watch.problems.joinToString(), "runs off the bottom")
     assertTrue(card.widgetFindings.any { it.startsWith("part of the card is cut off") })
+    // It lays itself out for a launcher cell, so none of what was wrong with the first one is here.
+    assertEquals(emptyList(), launcher.problems)
   }
 }

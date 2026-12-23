@@ -12,6 +12,9 @@ import ee.schimke.composeai.rcplayer.edit.adaptTo
 import ee.schimke.composeai.rcplayer.edit.graphicsLayersAsImages
 import ee.schimke.composeai.rcplayer.edit.hardcodeDensity
 import ee.schimke.composeai.rcplayer.edit.optimize
+import ee.schimke.composeai.rcplayer.protocol.RcBackgroundModifier
+import ee.schimke.composeai.rcplayer.protocol.RcBoxLayout
+import ee.schimke.composeai.rcplayer.protocol.RcColumnLayout
 import ee.schimke.composeai.rcplayer.protocol.RcDocument
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
 import ee.schimke.composeai.rcplayer.protocol.RcFloatWord
@@ -21,12 +24,14 @@ import ee.schimke.composeai.rcplayer.protocol.RcHeightModifier
 import ee.schimke.composeai.rcplayer.protocol.RcHostMetadataAction
 import ee.schimke.composeai.rcplayer.protocol.RcHostNamedAction
 import ee.schimke.composeai.rcplayer.protocol.RcHostNamedActionValue
+import ee.schimke.composeai.rcplayer.protocol.RcLayoutContent
 import ee.schimke.composeai.rcplayer.protocol.RcNamedVariable
 import ee.schimke.composeai.rcplayer.protocol.RcNoArg
 import ee.schimke.composeai.rcplayer.protocol.RcOpcodes
 import ee.schimke.composeai.rcplayer.protocol.RcOperation
 import ee.schimke.composeai.rcplayer.protocol.RcPaddingModifier
 import ee.schimke.composeai.rcplayer.protocol.RcRootLayout
+import ee.schimke.composeai.rcplayer.protocol.RcRowLayout
 import ee.schimke.composeai.rcplayer.protocol.RcTextData
 import ee.schimke.composeai.rcplayer.protocol.RcTouchExpression
 import ee.schimke.composeai.rcplayer.protocol.RcWidthModifier
@@ -64,12 +69,13 @@ import kotlinx.coroutines.runBlocking
  *    design is refused.
  * 4. **Size**: a design that lays itself out for its cell ([fillsItsCell], [HaCellSize]) gets the
  *    cell's size written in and is drawn at it, unscaled: its photo fills the cell and its buttons
- *    keep their touch size. Any other design is laid out at [render]'s `layoutWidthDp` (the width
- *    the dashboard draws the card at, or the cell's when that is wider), widened to what its
- *    fixed-width parts need side by side, measured, and scaled to fit the cell whole — a 456 dp
- *    design in a two-cell widget is drawn small rather than cropped or reflowed into a width it
- *    wasn't drawn for. The scale is folded into the display density, which every dp and sp of a
- *    host-density design reads.
+ *    keep their touch size. Any other design is laid out between [render]'s `layoutWidthDp` (the
+ *    width the dashboard draws the card at, or the cell's when that is wider) and the narrowest a
+ *    dashboard draws one ([layoutWidths]), wherever it can be drawn largest, never narrower than
+ *    its fixed-width parts need side by side, and scaled to fit the cell whole — a 456 dp design in
+ *    a two-cell widget is drawn small rather than cropped or squeezed. The scale is folded into the
+ *    display density, which every dp and sp of a host-density design reads. The card's surface then
+ *    fills the cell's height with the card in its middle ([withSurfaceFillingCell]).
  * 5. **Layers**: each graphics layer (a door tilting open, a tint fading in) is captured as a still
  *    image ([graphicsLayersAsImages]), since the launcher's player leaves out a component that has
  *    one. The design is written with the layer it should have; one that can't be captured is
@@ -192,19 +198,24 @@ object LauncherCardDesigns {
           )
         }
           .getOrNull()
+    val measureHeightDp = { width: Float ->
+      atOne
+        ?.let { runCatching { measureHeightPx(it, (width * density).toInt()) }.getOrNull() }
+        ?.takeIf { it > 0 }
+        ?.let { it / density }
+    }
     val dashboardWidth = maxOf(widthDp, layoutWidthDp).toFloat()
     val minWidth =
-      atOne
-        ?.let { runCatching { measureMinWidthPx(it) }.getOrNull() }
-        ?.takeIf { it > 0 }
-        ?.let { it / density }
-    val layoutWidth = if (fillsCell) widthDp.toFloat() else maxOf(dashboardWidth, minWidth ?: 0f)
-    val naturalHeight =
-      atOne
-        ?.let { runCatching { measureHeightPx(it, (layoutWidth * density).toInt()) }.getOrNull() }
-        ?.takeIf { it > 0 }
-        ?.let { it / density }
-    val scale = if (fillsCell) 1f else fitScale(widthDp, heightDp, layoutWidth, naturalHeight)
+      atOne?.let { runCatching { measureMinWidthPx(it) }.getOrNull() }?.let { it / density }
+    val (naturalHeight, scale) =
+      if (fillsCell) null to 1f
+      else
+        layoutWidths(widthDp, dashboardWidth, minWidth)
+          .map { width ->
+            val height = measureHeightDp(width)
+            height to fitScale(widthDp, heightDp, width, height)
+          }
+          .maxBy { (_, scale) -> scale }
 
     val header =
       runCatching { widgetHeader(context, widthDp, heightDp, densityDpi, captureProfile) }
@@ -215,9 +226,12 @@ object LauncherCardDesigns {
         .hardcodeDensity(display.density, display.fontScale)
         .dpSizesAsPixels(display.density)
         .withoutIdentityDrawContent()
-        .centredVertically(
-          naturalHeight?.let { (heightDp - it * scale) / 2f * density } ?: 0f,
-        )
+        .let { card ->
+          card.withSurfaceFillingCell()
+            ?: card.centredVertically(
+              naturalHeight?.let { (heightDp - it * scale) / 2f * density } ?: 0f,
+            )
+        }
         .copy(header = header)
         .withLayersCaptured(
           context,
@@ -302,9 +316,33 @@ object LauncherCardDesigns {
   }
 
   /**
+   * The widths, in dp, to try laying a design out at for a cell [widthDp] wide: the dashboard's
+   * first, then narrower ones down to [MIN_LAYOUT_WIDTH_DP], since a card laid out narrower is
+   * scaled down less where the cell has height to spare. Never narrower than the cell or than
+   * [minWidthDp], what its fixed-width parts need; just the one width when that couldn't be
+   * measured.
+   */
+  internal fun layoutWidths(
+    widthDp: Int,
+    dashboardWidthDp: Float,
+    minWidthDp: Float?,
+  ): List<Float> {
+    val widest = maxOf(dashboardWidthDp, minWidthDp ?: 0f)
+    val narrowest = maxOf(MIN_LAYOUT_WIDTH_DP, widthDp.toFloat(), minWidthDp ?: widest)
+    if (narrowest >= widest) return listOf(widest)
+    return List(LAYOUT_WIDTHS) { widest + (narrowest - widest) * it / (LAYOUT_WIDTHS - 1) }
+  }
+
+  /** As narrow as a dashboard column draws a card; a card's text is cut short below it. */
+  private const val MIN_LAYOUT_WIDTH_DP = 240f
+
+  /** How many widths are measured: a launcher re-makes its widgets often. */
+  private const val LAYOUT_WIDTHS = 4
+
+  /**
    * Whether [template] lays itself out for the cell it is drawn in: it reads the cell's height
    * ([HaCellSize.HEIGHT_DP]), which only such a design does (the UI Builder compiler's photo with
-   * controls).
+   * controls, the round thermostat card).
    */
   internal fun fillsItsCell(template: ByteArray): Boolean =
     runCatching { RcDocumentCodec.decode(template, RcWireLimits()) }
@@ -387,6 +425,71 @@ object LauncherCardDesigns {
     )
 
   /**
+   * This document with its card's surface as tall as the cell and what is on it in the middle, so
+   * the card has no bare band above or below it (adaptive-card-layouts.md, "No dead space"). The
+   * surface is the outermost component with a background; it and the boxes around it are given the
+   * cell's height, which a player works out itself, so the surface also fills a cell taller than
+   * the launcher said it was.
+   *
+   * Null when it has no such surface to stretch: one drawn on a canvas, of a set height, or beside
+   * others.
+   */
+  internal fun RcDocument.withSurfaceFillingCell(): RcDocument? {
+    var parent = operations.indexOfFirst { it is RcRootLayout }
+    if (parent < 0) return null
+    val filled = HashSet<Int>()
+    while (true) {
+      val card = componentsIn(parent).singleOrNull() ?: return null
+      val modifiers = operations.drop(card + 1).takeWhile { it !is RcLayoutContent }
+      if (modifiers.any { it is RcHeightModifier }) return null
+      val op = operations[card]
+      if (op !is RcBoxLayout && op !is RcColumnLayout && op !is RcRowLayout) return null
+      filled += card
+      if (modifiers.none { it is RcBackgroundModifier }) {
+        parent = card
+        continue
+      }
+      val centred =
+        when (op) {
+          is RcBoxLayout -> op.copy(verticalPositioning = CENTER)
+          is RcRowLayout -> op.copy(verticalPositioning = CENTER)
+          is RcColumnLayout ->
+            if (op.verticalPositioning == TOP) op.copy(verticalPositioning = CENTER) else op
+          else -> op
+        }
+      return copy(
+        operations =
+          operations.flatMapIndexed { i, it ->
+            if (i !in filled) listOf(it)
+            else
+              listOf(
+                if (i == card) centred else it,
+                RcHeightModifier(FILL, RcFloatWord.literal(1f)),
+              )
+          },
+      )
+    }
+  }
+
+  /** The layout components directly inside the one at [parent], by index. */
+  private fun RcDocument.componentsIn(parent: Int): List<Int> {
+    val found = ArrayList<Int>()
+    var depth = 0
+    for (i in parent + 1 until operations.size) {
+      val op = operations[i]
+      if (op.opcode == RcOpcodes.CONTAINER_END) {
+        if (--depth < 0) break
+      } else if (op.opcode in RcOpcodes.CONTAINER_STARTS) {
+        // A component's children sit in its content, whose end is then the end of the search.
+        if (depth == 0 && op is RcLayoutContent) continue
+        if (depth == 0 && op.javaClass.simpleName.endsWith("Layout")) found += i
+        depth++
+      }
+    }
+    return found
+  }
+
+  /**
    * This document with its card moved [topPx] down, so a card scaled by width sits in the middle of
    * a taller cell rather than against its top edge (adaptive-card-layouts.md, "No dead space"): a
    * top padding ahead of the card's own modifiers, which is outside its size and background.
@@ -449,6 +552,11 @@ object LauncherCardDesigns {
   /** `DimensionModifierOperation.Type`: pixels and dp. */
   private const val EXACT = 0
   private const val EXACT_DP = 6
+  private const val FILL = 1
+
+  /** A layout's vertical positioning: `CENTER` and `TOP`. */
+  private const val CENTER = 2
+  private const val TOP = 4
 
   internal sealed interface Taps {
     class Rewritten(val document: RcDocument, val actions: Map<Int, HaAction>) : Taps
