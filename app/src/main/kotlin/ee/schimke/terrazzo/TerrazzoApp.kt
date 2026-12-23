@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -145,14 +146,21 @@ fun TerrazzoApp(sessionHolder: SessionHolder, initialDashboard: String? = null) 
   fun signOut(signedOut: HaSession?, reason: Throwable? = null) {
     // Delete the account's dashboards, values and pins from the watch too.
     wearSync.clearWatchData()
+    // The home chat reads the same sign-in, so it goes with it, bubble and all, and connects
+    // again only once that sign-in is deleted.
+    graph.homeChats.clear()
     scope.launch {
-      graph.preferencesStore.setDemoMode(false)
-      // While the session can still reach Home Assistant: the watches' own tokens.
-      if (signedOut != null && signedOut !is DemoHaSession) {
-        runCatching { wearSync.revokeWatchAccess(signedOut) }
+      try {
+        graph.preferencesStore.setDemoMode(false)
+        // While the session can still reach Home Assistant: the watches' own tokens.
+        if (signedOut != null && signedOut !is DemoHaSession) {
+          runCatching { wearSync.revokeWatchAccess(signedOut) }
+        }
+        forgetInstance(signedOut?.baseUrl)
+        signedOut?.close()
+      } finally {
+        graph.homeChats.signedOut()
       }
-      forgetInstance(signedOut?.baseUrl)
-      signedOut?.close()
     }
     widgetScheduler.cancelDemo()
     if (session === signedOut) session = null
@@ -824,6 +832,7 @@ private fun DashboardsRoot(
   val historyOverlay = historyTarget
   val studioOverlay = studioTarget
   val uriHandler = LocalUriHandler.current
+  val chatContext = LocalContext.current
   // The conversation agent answering the integration's edit sessions: while one does, the
   // dashboard's "Ask <agent>" button chats with it, and Edit dashboard stays the editor.
   var dashboardAgent by remember(session) { mutableStateOf(DashboardAgent.Off) }
@@ -849,6 +858,7 @@ private fun DashboardsRoot(
   // The dashboard chat: Home Assistant's agent, told what this dashboard shows. Kept above the
   // session screen a draft opens, so coming back carries the same conversation and session on.
   val shown = remember(openedValue) { ShownDashboard() }
+  val currentAgent by rememberUpdatedState(dashboardAgent)
   val chat =
     ee.schimke.terrazzo.shared.rememberDashboardChat(session, openedValue) {
       text,
@@ -866,6 +876,12 @@ private fun DashboardsRoot(
         conversationId,
         sessionId,
         listOf(A2uiSurface.HA_CATALOG_ID, A2uiSurface.BASIC_CATALOG_ID),
+        // Read as it is sent: the lock may have been tapped since the chat opened. An older
+        // integration refuses the field.
+        controlsLocked =
+          currentAgent.homeChat &&
+            !(graph.sessionWriteMode.writeMode.value
+              ?: graph.preferencesStore.permanentWriteMode.first()),
       ) ?: throw IllegalStateException("The dashboard chat needs the Terrazzo integration")
     }
   var newDashboardOpen by remember { mutableStateOf(false) }
@@ -1073,13 +1089,25 @@ private fun DashboardsRoot(
                   ({ agentSessions = AgentSessionsTarget(null) })
                 else null,
               onOpenRoom = onOpenRoom,
-              // An administrator's way to set the agent up while it isn't: Home Assistant's
-              // settings for it, in the browser.
+              // An administrator's way to set the agent up while it isn't: the home chat, which
+              // walks through it; for one that already chats and only lacks tools, Home
+              // Assistant's settings for it, in the browser.
               onSetUpAgent =
                 if (session is DemoHaSession) null
                 else
                   dashboardAgent.setupUrl(session.baseUrl)?.let { url ->
-                    { uriHandler.openUri(url) }
+                    {
+                      if (dashboardAgent.chatAvailable) uriHandler.openUri(url)
+                      else
+                        chatContext.startActivity(
+                          android.content
+                            .Intent(
+                              chatContext,
+                              ee.schimke.terrazzo.chat.ChatActivity::class.java,
+                            )
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
                   },
               setUpAgentLabel = dashboardAgent.setupLabel ?: "Set up a chat agent",
             )
@@ -1158,6 +1186,7 @@ private fun DashboardsRoot(
           ee.schimke.terrazzo.shared.DashboardChat(
             dashboardAgent,
             chat,
+            lock = ee.schimke.terrazzo.shared.ControlsLock(!readOnly, graph.sessionWriteMode::set),
             screen = { shown.screen() },
             // The draft shows in the thread as a card, to apply there; its picture opens the
             // session with the dashboard's own cards.

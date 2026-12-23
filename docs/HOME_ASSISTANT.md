@@ -663,13 +663,20 @@ dashboard** at the bottom of the dashboard switcher asks it to build one from yo
   With **Assist** also on for the agent, "turn these off" switches the lights you can see. Asking
   for a change to the dashboard draws a draft in place, which you apply with **Apply**. See
   [dashboard-chat.md](architecture/dashboard-chat.md).
-- **Turn it on.** In the AI integration, open its conversation agent's options and turn on
+- **Home chat (Android).** The app adds a second launcher icon, **Home chat**: a half-height window
+  to ask about the home or switch things, typed or spoken, without opening a dashboard. **Keep as a
+  bubble** in its menu leaves it floating over other apps. See
+  [home-chat.md](architecture/home-chat.md).
+- **Set it up from the phone.** **Home chat** walks an administrator through it: adding Claude,
+  ChatGPT, Gemini or Ollama to Home Assistant, choosing the agent, and letting it switch the devices
+  you share with Assist. The key goes into Home Assistant, never Terrazzo.
+- **Turn it on by hand.** In the AI integration, open its conversation agent's options and turn on
   **Terrazzo dashboards** among the APIs it may control. Turn on **Assist** too if the chat should
   also switch devices. Then
   open Terrazzo, choose **Configure**, and pick that agent as **Dashboard agent**. Empty turns it
   off. Pick a model that supports tool calling.
 - **Help setting it up.** While no agent is chosen, an administrator's dashboard menu offers **Set
-  up a chat agent**, which opens Terrazzo's settings. If the chosen agent doesn't have Terrazzo
+  up a chat agent**, which opens the guided setup on Android and Terrazzo's settings elsewhere. If the chosen agent doesn't have Terrazzo
   dashboards on, Terrazzo raises a repair (Settings → Repairs) linking to that agent's integration,
   the menu offers **Finish setting up** the agent, and the chat says what to tick instead of asking
   the model; both clear once it is on. Others see neither: they can't change it.

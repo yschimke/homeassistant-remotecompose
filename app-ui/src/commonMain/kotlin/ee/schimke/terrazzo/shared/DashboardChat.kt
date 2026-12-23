@@ -290,6 +290,11 @@ class DashboardChatState(
     turnSince = null
   }
 
+  /** Puts back [said], the thread as it was kept, when nothing has been said since. */
+  fun restore(said: List<DashboardChatLine>) {
+    if (lines.isEmpty()) lines += said
+  }
+
   /**
    * Sends [text] about [screen]; the agent's reply joins [lines], and [onDraft] hears the session
    * its draft is in.
@@ -518,6 +523,8 @@ fun DashboardChat(
   docked: Boolean = false,
   /** Moves the chat between docked and floating; null where it can't dock (a phone, no room). */
   onDockedChange: ((Boolean) -> Unit)? = null,
+  /** The app's controls lock, where the host has one. */
+  lock: ControlsLock? = null,
 ) {
   state.edits = drafts?.edits
   // The attached session, live: its drafts become cards, and its steps the turn's chips.
@@ -578,6 +585,7 @@ fun DashboardChat(
       onOpenSessions,
       ChatPlacement.Docked,
       onDockedChange,
+      lock,
       modifier,
     )
   else
@@ -596,6 +604,7 @@ fun DashboardChat(
         onOpenSessions,
         placement,
         onDockedChange,
+        lock,
         when (placement) {
           ChatPlacement.Sheet -> Modifier.fillMaxSize()
           else ->
@@ -674,6 +683,7 @@ private fun ChatPanel(
   onOpenSessions: (() -> Unit)?,
   placement: ChatPlacement,
   onDockedChange: ((Boolean) -> Unit)?,
+  lock: ControlsLock?,
   modifier: Modifier,
 ) {
   val panelScope = rememberCoroutineScope()
@@ -691,6 +701,7 @@ private fun ChatPanel(
           style = MaterialTheme.typography.titleMedium,
           modifier = Modifier.weight(1f),
         )
+        lock?.let { ControlsLockToggle(it.unlocked, it.onUnlockedChange) }
         onContinueInClaude?.let { handOff ->
           ChatOverflowMenu(
             onContinueInClaude = {
@@ -922,7 +933,7 @@ private fun ChatOverflowMenu(onContinueInClaude: () -> Unit) {
 }
 
 @Composable
-private fun ChatLine(
+internal fun ChatLine(
   line: DashboardChatLine,
   haCard: ChatCardRenderer,
   inputs: MutableMap<String, ChatSurfaceInput>,

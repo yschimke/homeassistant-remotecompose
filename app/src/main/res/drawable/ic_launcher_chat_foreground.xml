@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ic_chat, in an adaptive icon's safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="2"
+        android:scaleY="2"
+        android:translateX="30"
+        android:translateY="31">
+        <path
+            android:fillColor="#FFC4623F"
+            android:fillType="evenOdd"
+            android:pathData="M4,2 H20 A2,2 0 0 1 22,4 V16 A2,2 0 0 1 20,18 H6 L2,22 V4 A2,2 0 0 1 4,2 Z M12,4.8 L6.5,9.8 H8.2 V14.6 H11 V11.6 H13 V14.6 H15.8 V9.8 H17.5 Z" />
+    </group>
+</vector>
