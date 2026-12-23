@@ -4,7 +4,10 @@ import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HistoryPoint
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.time.Instant
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 class MoreInfoHistoryTest {
 
@@ -42,5 +45,39 @@ class MoreInfoHistoryTest {
   fun anEmptyHistoryStaysEmpty() {
     // An entity the recorder excludes, last updated long before the window: no timeline from it.
     assertEquals(emptyList(), withLiveTail(emptyList(), state(-30 * 24 * 60, "on")))
+  }
+
+  @Test
+  fun aValueThatNeverChangedIsHeldToNow() {
+    val points = listOf(point(0, "21"))
+    val end = at(60).toEpochMilliseconds()
+
+    val series = numericSeries(points, end)
+
+    assertEquals(listOf(at(0).toEpochMilliseconds() to 21f, end to 21f), series)
+    assertTrue(isNumeric(points, series))
+  }
+
+  @Test
+  fun aLineBreaksWhereItsValueIsMissing() {
+    val line = listOf(0L to 19f, 10L to null, 20L to null, 30L to 18f, 40L to 18.5f)
+
+    assertEquals(
+      listOf(listOf(0L to 19f, 10L to 19f), listOf(30L to 18f, 40L to 18.5f)),
+      line.unbrokenRuns(),
+    )
+  }
+
+  @Test
+  fun aPushedThermostatReadingJoinsTheChart() {
+    val attributes = buildJsonObject {
+      put("current_temperature", 20.5)
+      put("friendly_name", "Hall")
+    }
+    val pushed = EntityState("climate.hall", "heat", attributes, at(5), at(20))
+
+    val last = withLiveTail(listOf(point(0, "heat")), pushed).last()
+
+    assertEquals(buildJsonObject { put("current_temperature", 20.5) }, last.attributes)
   }
 }

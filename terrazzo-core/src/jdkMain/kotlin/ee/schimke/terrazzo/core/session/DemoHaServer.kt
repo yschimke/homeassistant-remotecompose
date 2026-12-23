@@ -35,6 +35,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -353,8 +354,9 @@ class DemoHaServer(
     put("components", JsonArray(emptyList()))
   }
 
-  /** `minimal_response` history, as [DemoData.history] samples it. */
+  /** History as [DemoData.history] samples it, with attributes unless `no_attributes` is asked. */
   private fun historyJson(command: JsonObject): JsonObject {
+    val attributes = command["no_attributes"]?.jsonPrimitive?.booleanOrNull != true
     val ids = command["entity_ids"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }
     val start = command["start_time"]?.jsonPrimitive?.contentOrNull?.let(Instant::parse)
     val nowMs = clock()
@@ -371,6 +373,7 @@ class DemoHaServer(
               add(
                 buildJsonObject {
                   put("s", point.state)
+                  if (attributes) put("a", point.attributes)
                   put("lu", point.ts.toEpochMilliseconds() / 1000.0)
                 },
               )

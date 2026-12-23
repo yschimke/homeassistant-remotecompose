@@ -105,7 +105,7 @@ fun CardActionsSheet(
   // Drop rows for widgets removed from the launcher before the count can disable "Add".
   LaunchedEffect(Unit) { WidgetSync.reconcile(context.applicationContext) }
   val overrides by graph.cardDesignOverrideStore.overrides.collectAsStateWithLifecycle()
-  val entityIds = remember(card) { card.historyEntityIds() }
+  val entityIds = remember(card) { card.chartedEntityIds() }
   val cameras = remember(card) { cameraEntities(card) }
   val liveCameras by LiveCameras.live.collectAsStateWithLifecycle()
   val state =

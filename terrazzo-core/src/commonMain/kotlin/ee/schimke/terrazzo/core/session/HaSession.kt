@@ -212,8 +212,9 @@ interface HaSession {
   /**
    * Fetch recorder history for [entityIds] over the last [hours]. The card-history screen calls
    * this to draw a chart for whatever entities a card references. Keyed by entity id; each value is
-   * the entity's state changes in chronological order. Sessions that can't reach HA's recorder
-   * (offline) default to empty.
+   * the entity's state changes in chronological order, with the attributes `attributeHistory`
+   * charts for the domains it covers (a thermostat's temperatures). Sessions that can't reach HA's
+   * recorder (offline) default to empty.
    */
   suspend fun fetchHistory(
     entityIds: List<String>,
@@ -655,7 +656,7 @@ class LiveHaSession(
     hours: Int,
   ): Map<String, List<HistoryPoint>> {
     val end = Clock.System.now()
-    return client.fetchHistory(entityIds, end - hours.hours, end)
+    return client.fetchHistory(entityIds, end - hours.hours, end, withAttributes = true)
   }
 
   override fun pushNotifications(webhookId: String): Flow<HaPushNotification> = channelFlow {

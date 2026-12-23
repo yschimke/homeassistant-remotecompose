@@ -47,8 +47,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ee.schimke.ha.model.AttributeHistory
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HistoryPoint
+import ee.schimke.ha.model.attributeHistory
+import ee.schimke.ha.model.heldAverage
+import ee.schimke.ha.model.historyAttributesOf
+import ee.schimke.ha.model.temperatureUnitFor
 import ee.schimke.ha.rc.HaStateColor
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.HaReadoutStyle
@@ -66,8 +71,9 @@ import kotlinx.serialization.json.jsonPrimitive
  * and live value (a camera's live view first, [LiveCameraFeed], or [camera]'s for an entity a
  * picture card pairs with one), the controls its domain and features call for ([entityControls];
  * only with [onAction], the dashboard's dispatcher), then its history over a chosen range — a line
- * chart for a numeric entity (sensors), an on/off timeline for anything else (switches, binary
- * sensors, lights) — with a summary under it, then the entity's attributes.
+ * chart for a numeric entity (sensors) or one whose readings are attributes (a thermostat, a
+ * dimmable light: [AttributeHistoryChart]), an on/off timeline for anything else (switches, binary
+ * sensors) — with a summary under it, then the entity's attributes.
  *
  * Everything is drawn from the app theme's roles, so the sheet re-skins with the chosen palette;
  * the entity's accent (the icon badge, the chart line, the timeline's active runs) is its fixed
@@ -163,6 +169,17 @@ fun EntityMoreInfo(
   // sheet is open stays on the chart, not only the latest. A new fetch starts it again.
   var history by remember(fetched) { mutableStateOf(fetched?.let { withLiveTail(it, state) }) }
   LaunchedEffect(state) { history = history?.let { withLiveTail(it, state) } }
+  val attributeHistory =
+    remember(history, temperatureUnit) {
+      history?.let {
+        attributeHistory(
+          entityId,
+          it,
+          temperatureUnitFor(state, temperatureUnit),
+          Instant.fromEpochMilliseconds(nowMs()),
+        )
+      }
+    }
 
   Column(
     modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
@@ -208,10 +225,12 @@ fun EntityMoreInfo(
     }
 
     SkinPanel(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-      Box(Modifier.padding(16.dp)) { HistoryPanel(history, unit, hours, accent, nowMs) }
+      Box(Modifier.padding(16.dp)) {
+        HistoryPanel(history, attributeHistory, unit, hours, accent, nowMs)
+      }
     }
 
-    history?.let { HistoryStats(it, unit, accent, nowMs) }
+    history?.let { HistoryStats(it, attributeHistory, unit, accent, nowMs) }
 
     Attributes(state, attributes)
 
@@ -347,16 +366,20 @@ private fun Hero(state: EntityState?, unit: String?, accent: Color, nowMs: () ->
   }
 }
 
-/** The chart for [history]: loading, empty, a line chart, or an on/off timeline. */
+/**
+ * The chart for [history]: loading, empty, its [attributes]' lines, a line chart, or an on/off
+ * timeline.
+ */
 @Composable
 private fun HistoryPanel(
   history: List<HistoryPoint>?,
+  attributes: AttributeHistory?,
   unit: String?,
   hours: Int,
   accent: Color,
   nowMs: () -> Long,
 ) {
-  val series = remember(history) { history?.let(::numericSeries).orEmpty() }
+  val series = remember(history) { history?.let { numericSeries(it, nowMs()) }.orEmpty() }
   when {
     history == null ->
       Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
@@ -370,6 +393,7 @@ private fun HistoryPanel(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
+    attributes != null -> AttributeHistoryChart(attributes, hours, accent)
     isNumeric(history, series) ->
       NumericHistoryChart(series = series, unit = unit, hours = hours, lineColor = accent)
     else ->
@@ -384,21 +408,31 @@ private fun HistoryPanel(
 }
 
 /**
- * Min / average / max for a numeric history; for any other, the time in its two longest states
- * (keyed with the timeline's colours) and how often it changed.
+ * Min / average / max for a numeric history, or for the first of its [attributes]' lines; for any
+ * other, the time in its two longest states (keyed with the timeline's colours) and how often it
+ * changed.
  */
 @Composable
 private fun HistoryStats(
   history: List<HistoryPoint>,
+  attributes: AttributeHistory?,
   unit: String?,
   accent: Color,
   nowMs: () -> Long,
 ) {
   if (history.isEmpty()) return
-  val series = remember(history) { numericSeries(history) }
+  val series = remember(history) { numericSeries(history, nowMs()) }
   val stats: List<Stat> =
-    remember(history, unit) {
-      if (isNumeric(history, series)) {
+    remember(history, attributes, unit) {
+      if (attributes != null) {
+        val points = attributes.lines.first().points
+        val values = points.mapNotNull { it.value }
+        listOfNotNull(
+          Stat("Min", "${formatValue(values.min())} ${attributes.unit}"),
+          heldAverage(points)?.let { Stat("Average", "${formatValue(it)} ${attributes.unit}") },
+          Stat("Max", "${formatValue(values.max())} ${attributes.unit}"),
+        )
+      } else if (isNumeric(history, series)) {
         val values = series.map { it.second }
         val suffix = unit?.let { " $it" }.orEmpty()
         listOf(
@@ -530,17 +564,28 @@ internal fun withLiveTail(points: List<HistoryPoint>, state: EntityState?): List
   val at = state.lastUpdated ?: state.lastChanged ?: return points
   val last = points.lastOrNull()
   if (last != null && last.ts >= at) return points
-  return points + HistoryPoint(ts = at, state = state.state)
+  return points +
+    HistoryPoint(
+      ts = at,
+      state = state.state,
+      attributes = historyAttributesOf(state.entityId, state.attributes),
+    )
 }
 
-/** The numeric samples of [points], paired with their epoch-millisecond time. */
-private fun numericSeries(points: List<HistoryPoint>): List<Pair<Long, Float>> =
-  points.mapNotNull { p ->
+/**
+ * The numeric samples of [points], paired with their epoch-millisecond time. A value that never
+ * changed is one sample, which is held to [endMs] so it still draws, as a level line.
+ */
+internal fun numericSeries(points: List<HistoryPoint>, endMs: Long): List<Pair<Long, Float>> {
+  val samples = points.mapNotNull { p ->
     p.state.toFloatOrNull()?.let { p.ts.toEpochMilliseconds() to it }
   }
+  val only = samples.singleOrNull() ?: return samples
+  return if (points.size == 1 && only.first < endMs) samples + (endMs to only.second) else samples
+}
 
 /** A line chart reads [points] when at least two are numbers and most of them are. */
-private fun isNumeric(points: List<HistoryPoint>, series: List<Pair<Long, Float>>): Boolean =
+internal fun isNumeric(points: List<HistoryPoint>, series: List<Pair<Long, Float>>): Boolean =
   series.size >= 2 && series.size * 2 >= points.count { !it.state.isMissingState() }
 
 /** Milliseconds spent in each state over [points] up to [endMs], longest first. */
@@ -567,7 +612,7 @@ internal fun displayState(state: String): String =
 private fun attributeLabel(key: String): String =
   key.replace('_', ' ').replaceFirstChar { it.uppercase() }
 
-private fun formatValue(v: Float): String =
+internal fun formatValue(v: Float): String =
   if (v == v.toLong().toFloat()) v.toLong().toString() else "%.1f".format(v)
 
 /** A span as its two largest units: `45 s`, `12 min`, `3 h 5 min`, `2 d 4 h`. */
