@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -67,6 +68,7 @@ import ee.schimke.terrazzo.dashboard.rememberDashboardListState
 import ee.schimke.terrazzo.dashboard.rememberSelectedDashboardListState
 import ee.schimke.terrazzo.dashboard.rememberStudioDesignKey
 import ee.schimke.terrazzo.discovery.DiscoveryScreen
+import ee.schimke.terrazzo.discovery.displayHost
 import ee.schimke.terrazzo.shared.AppScreen
 import ee.schimke.terrazzo.shared.CardSelectionException
 import ee.schimke.terrazzo.shared.CardStudioDefaults
@@ -197,16 +199,12 @@ fun TerrazzoApp(sessionHolder: SessionHolder, initialDashboard: String? = null) 
     ee.schimke.terrazzo.widget.LiveWidgetUpdates.follow(appContext, s)
   }
 
-  // Once a live session has finished connecting, ask HA for its
-  // config and stash the `external_url` so the OkHttp interceptor
-  // can swap in the public host when LAN isn't reachable
-  // (e.g. on cellular). A demo / offline session returns null
-  // from [fetchInstanceConfig], so this no-ops there.
+  // Each time a live session connects, ask HA for its public address and keep it, so the OkHttp
+  // interceptor can use it when the home network is out of reach. A demo / offline session returns
+  // null from [fetchInstanceConfig], so this no-ops there.
   LaunchedEffect(session) {
     val s = session ?: return@LaunchedEffect
-    s.connectionStatus.first { it == SessionConnectionStatus.Connected }
-    val config = runCatching { s.fetchInstanceConfig() }.getOrNull() ?: return@LaunchedEffect
-    graph.remoteUrlStore.setExternalUrl(s.baseUrl, config.externalUrl)
+    keepPublicUrl(s, graph.remoteUrlStore)
   }
 
   // Plumb session credentials into the process-wide image stack so
@@ -650,6 +648,19 @@ private fun DashboardsRoot(
       val label = n.title?.takeIf { it.isNotBlank() } ?: n.notificationId
       snackbars.showSnackbar(label)
     }
+  }
+
+  // Say once which public address was found for this home; Settings keeps showing it.
+  LaunchedEffect(externalUrl, session.baseUrl) {
+    val found = externalUrl ?: return@LaunchedEffect
+    if (!isAwayAddress(session.baseUrl, found)) return@LaunchedEffect
+    if (graph.remoteUrlStore.announcedUrl(session.baseUrl) == found) return@LaunchedEffect
+    snackbars.showSnackbar(
+      "Found your home's public address, ${displayHost(found)}. " +
+        "It will be used when you're away.",
+      duration = SnackbarDuration.Long,
+    )
+    graph.remoteUrlStore.setAnnouncedUrl(session.baseUrl, found)
   }
 
   // Tie the HA connection to the foreground. We hold the socket open

@@ -191,9 +191,9 @@ interface HaSession {
     throw UnsupportedOperationException("This session can't save dashboards to Home Assistant.")
 
   /**
-   * Fetch HA's `get_config` payload — version + `internal_url` / `external_url`. Live sessions
-   * round-trip the WebSocket; demo / offline sessions return null so callers can skip the
-   * persist-public-URL side effect.
+   * Fetch HA's `get_config` payload — version + `internal_url` / `external_url` — and the public
+   * address it answers on ([HaInstanceConfig.publicUrl]). Live sessions round-trip the WebSocket;
+   * demo / offline sessions return null so callers can skip the persist-public-URL side effect.
    */
   suspend fun fetchInstanceConfig(): HaInstanceConfig? = null
 
@@ -596,7 +596,7 @@ class LiveHaSession(
         integration = null
       }
     }
-    return config
+    return config.copy(publicUrl = client.fetchPublicUrl(config.externalUrl))
   }
 
   override val agentEdits: ee.schimke.ha.client.dashboard.AgentEdits

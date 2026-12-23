@@ -311,6 +311,24 @@ class HaClient(
   suspend fun fetchConfig(): HaInstanceConfig = instanceConfigOf(runCommand("get_config"))
 
   /**
+   * The https address this Home Assistant answers on from the internet, or null when it has none.
+   *
+   * Asks `network/url` (open to every user), which works out the address Home Assistant itself
+   * uses. The `external_url` in `get_config` is only a manual override: it is null for a home on
+   * Home Assistant Cloud, whether at its `ui.nabu.casa` name or a custom domain.
+   * [configuredExternalUrl] is that override, used when the server doesn't answer `network/url`.
+   */
+  suspend fun fetchPublicUrl(configuredExternalUrl: String?): String? {
+    val urls =
+      try {
+        runCommand("network/url")
+      } catch (e: HaCommandException) {
+        JsonObject(emptyMap())
+      }
+    return publicUrlOf(urls, configuredExternalUrl)
+  }
+
+  /**
    * The device behind each entity, for device-specific card designs. The entity registry's display
    * list (`config/entity_registry/list_for_display`, open to every user) gives each entity's
    * integration, translation key, display precision (`dp`) and device id; the device registry
@@ -1582,6 +1600,11 @@ data class HaInstanceConfig(
   val locationName: String? = null,
   val internalUrl: String? = null,
   val externalUrl: String? = null,
+  /**
+   * Where this instance answers from the internet, [externalUrl] or not: see
+   * [HaClient.fetchPublicUrl], which a session fills it from. Not part of `get_config`.
+   */
+  val publicUrl: String? = null,
   /** `unit_system.temperature`: `°C` or `°F`, the unit climate temperatures are reported in. */
   val temperatureUnit: String? = null,
   /** The home's time zone, as an IANA name. */
@@ -1611,6 +1634,19 @@ internal fun instanceConfigOf(result: JsonObject): HaInstanceConfig =
         ?.toSet()
         .orEmpty(),
   )
+
+/**
+ * The first https address among a `network/url` result's `external` and `cloud` and the configured
+ * override. Only https: the app refuses plain http outside the local network.
+ */
+internal fun publicUrlOf(urls: JsonObject, configuredExternalUrl: String?): String? =
+  sequenceOf(
+      urls["external"]?.nullableString(),
+      urls["cloud"]?.nullableString(),
+      configuredExternalUrl,
+    )
+    .mapNotNull { it?.trim()?.trimEnd('/') }
+    .firstOrNull { it.startsWith("https://", ignoreCase = true) }
 
 /** Every value a recorder statistic can carry. */
 private val STATISTIC_TYPES = listOf("mean", "min", "max", "sum", "state", "change")

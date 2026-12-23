@@ -224,16 +224,14 @@ internal fun SettingsScreen(
           )
         }
         if (!isDemo) {
-          val externalUrl by
-            graph.remoteUrlStore
-              .externalUrl(session.baseUrl)
-              .collectAsStateWithLifecycle(initialValue = null)
-          externalUrl?.let { url ->
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-              Text("Public URL (away from home)", style = MaterialTheme.typography.labelMedium)
-              Text(url, style = MaterialTheme.typography.bodyMedium)
+          // Nothing until the stored address is read, rather than a flash of "none found".
+          val publicUrl by
+            produceState<Result<String?>?>(null, session.baseUrl) {
+              graph.remoteUrlStore.externalUrl(session.baseUrl).collect {
+                value = Result.success(it)
+              }
             }
-          }
+          publicUrl?.let { PublicAddressStatus(session.baseUrl, it.getOrNull()) }
         }
         if (!isDemo) {
           // The terrazzo/info handshake, asked once per connection (LiveHaSession caches it).

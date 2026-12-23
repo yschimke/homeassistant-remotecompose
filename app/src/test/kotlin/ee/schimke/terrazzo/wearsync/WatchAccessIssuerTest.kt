@@ -42,7 +42,7 @@ class WatchAccessIssuerTest {
     }
 
     override suspend fun fetchInstanceConfig() =
-      HaInstanceConfig(externalUrl = "https://home.example.org/")
+      HaInstanceConfig(publicUrl = "https://home.example.org/")
 
     override suspend fun connect() = Unit
 

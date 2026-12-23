@@ -126,6 +126,13 @@ class HaAccessTokensTest {
     assertFalse(isRefreshTokenRejected(400, "<html>Bad gateway page</html>"))
     assertFalse(isRefreshTokenRejected(500, """{"error":"invalid_grant"}"""))
     assertFalse(isRefreshTokenRejected(502, ""))
+    // A local-network-only user away from home: the token still works at home.
+    assertFalse(
+      isRefreshTokenRejected(
+        403,
+        """{"error":"access_denied","error_description":"User cannot authenticate remotely"}""",
+      ),
+    )
   }
 
   @Test

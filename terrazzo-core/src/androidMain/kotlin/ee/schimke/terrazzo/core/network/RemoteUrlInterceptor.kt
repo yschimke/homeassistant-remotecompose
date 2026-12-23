@@ -5,46 +5,52 @@ import okhttp3.Interceptor
 import okhttp3.Response
 
 /**
- * Rewrites outgoing requests from an HA instance's internal (LAN) URL to its public
- * (`external_url`) URL when the LAN destination isn't usable from the current network.
+ * Sends requests aimed at an HA instance's internal (LAN) URL to its public URL when the LAN one
+ * isn't usable from the current network. The LAN URL stays the first choice, so at home the app
+ * works with the internet down.
  *
- * Examples:
- * * On home Wi-Fi, the session base is `http://homeassistant.local:8123`. [LanConnectionPolicy]
- *   allows it → request goes through unchanged.
- * * On cellular, the same `http://homeassistant.local:8123` is denied (plaintext LAN over
- *   cellular). If the store knows the public URL HA reports (`https://abc.ui.nabu.casa`), this
- *   interceptor rewrites the request to `https://abc.ui.nabu.casa/...`. HA accepts the same OAuth
- *   bearer over either URL, so headers (including `Authorization`) ride along unchanged.
+ * * On home Wi-Fi, `http://homeassistant.local:8123` is allowed and answers → unchanged.
+ * * On cellular, [LanConnectionPolicy] denies it (plaintext LAN over cellular) → rewritten to
+ *   `https://abc.ui.nabu.casa/...`.
+ * * On any other Wi-Fi, the policy allows it but nothing answers ([LanReachability]) → rewritten.
+ *
+ * HA accepts the same OAuth bearer over either URL, so headers (including `Authorization`) ride
+ * along unchanged.
  *
  * Sits before [LanConnectionPolicyInterceptor] so the rewrite happens first and the downstream
  * policy gate sees an already-public, allow-listed URL.
  *
- * Does nothing when:
- * * The request URL is already on the public host (e.g. the user manually entered the Nabu Casa URL
- *   at login).
- * * No public URL is on file for the request host.
- * * The LAN policy would already allow the request.
+ * Does nothing when no public URL is on file for the request host, or the request is already for a
+ * public host (e.g. the user entered the Nabu Casa URL at login).
  */
 class RemoteUrlInterceptor(
   private val check: (String) -> LanConnectionPolicy.Verdict,
   private val externalFor: (host: String) -> RemoteUrlStore.ExternalTarget?,
+  private val reachable: (host: String, port: Int) -> Boolean,
 ) : Interceptor {
 
   constructor(
     policy: LanConnectionPolicy,
     store: RemoteUrlStore,
-  ) : this(policy::check, store::externalHostFor)
+  ) : this(policy::check, store::externalHostFor, policy.reachability::isReachable)
 
   override fun intercept(chain: Interceptor.Chain): Response {
     val request = chain.request()
     val url = request.url
-    if (check(url.toString()) is LanConnectionPolicy.Verdict.Allow) {
+    val target = externalFor(url.host) ?: return chain.proceed(request)
+    val allowed = check(url.toString()) is LanConnectionPolicy.Verdict.Allow
+    if (allowed && (!url.canBeAwayFrom(target) || reachable(url.host, url.port))) {
       return chain.proceed(request)
     }
-    val target = externalFor(url.host) ?: return chain.proceed(request)
-    val rewritten = url.rewriteTo(target)
-    return chain.proceed(request.newBuilder().url(rewritten).build())
+    return chain.proceed(request.newBuilder().url(url.rewriteTo(target)).build())
   }
+
+  /** Whether this is a home-network URL that [target] could stand in for. */
+  private fun HttpUrl.canBeAwayFrom(target: RemoteUrlStore.ExternalTarget): Boolean =
+    target.scheme == "https" &&
+      target.host != host &&
+      LanConnectionPolicy.isLanHost(host) &&
+      !LanConnectionPolicy.isLoopbackHost(host)
 
   private fun HttpUrl.rewriteTo(target: RemoteUrlStore.ExternalTarget): HttpUrl =
     newBuilder().scheme(target.scheme).host(target.host).port(target.port).build()

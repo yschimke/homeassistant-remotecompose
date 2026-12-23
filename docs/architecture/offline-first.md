@@ -152,8 +152,10 @@ Mobile: one Coil 3 `ImageLoader` with a disk cache in
 `noBackupFilesDir/terrazzo/images` (10–100 MB), moved out of `cacheDir`
 so the system doesn't clear the pictures an offline dashboard draws.
 Its OkHttp client attaches the session bearer by origin, then rewrites a
-LAN URL to the instance's `external_url` off the home network
-(`RemoteUrlInterceptor`).
+LAN URL to the instance's public URL when the LAN can't be reached
+(`RemoteUrlInterceptor`). Home Assistant names that URL over
+`network/url`; `external_url` alone is null for a home on Home Assistant
+Cloud.
 
 Coil 3's default cache strategy serves any disk hit without
 revalidating and ignores `Cache-Control`. For most of what Home

@@ -30,6 +30,42 @@ class InstanceConfigTest {
     assertEquals("https://example.ui.nabu.casa", config.externalUrl)
   }
 
+  private fun publicUrl(urls: String, configured: String? = null) =
+    publicUrlOf(Json.parseToJsonElement(urls).jsonObject, configured)
+
+  @Test
+  fun aCloudHomeWithNoConfiguredExternalUrlStillHasAPublicUrl() {
+    assertEquals(
+      "https://home.example.org",
+      publicUrl(
+        """
+        {
+          "internal": "http://homeassistant:8123",
+          "external": "https://home.example.org/",
+          "cloud": "https://home.example.org"
+        }
+        """,
+      ),
+    )
+  }
+
+  @Test
+  fun onlyAnHttpsAddressCountsAsPublic() {
+    val http = """{"external": "http://home.example.org:8123", "cloud": null}"""
+    assertNull(publicUrl(http))
+    assertEquals(
+      "https://abc.ui.nabu.casa",
+      publicUrl("""{"external": "http://1.2.3.4:8123", "cloud": "https://abc.ui.nabu.casa"}"""),
+    )
+    assertNull(publicUrl("""{"internal": "https://192.168.1.5:8123", "external": null}"""))
+  }
+
+  @Test
+  fun aServerWithoutNetworkUrlFallsBackToTheConfiguredExternalUrl() {
+    assertEquals("https://home.example.org", publicUrl("{}", "https://home.example.org"))
+    assertNull(publicUrl("{}"))
+  }
+
   @Test
   fun aConfigWithoutAUnitSystemHasNoTemperatureUnit() {
     assertNull(config("""{"version": "2026.10.2"}""").temperatureUnit)

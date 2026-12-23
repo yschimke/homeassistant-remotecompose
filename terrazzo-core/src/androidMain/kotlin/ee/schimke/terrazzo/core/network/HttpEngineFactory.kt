@@ -11,8 +11,8 @@ import io.ktor.client.engine.okhttp.OkHttp
  * Builds a Ktor [HttpClientEngine] for HA / addon traffic with two interceptors:
  *
  * 1. [RemoteUrlInterceptor] — rewrites requests aimed at the LAN base URL onto the instance's
- *    public ("external") URL when the current network can't reach the LAN one. Only applies if
- *    we've previously read `external_url` from HA via `get_config`.
+ *    public ("external") URL when the current network can't reach the LAN one. Only applies if HA
+ *    has told us its public URL ([RemoteUrlStore]).
  * 2. [LanConnectionPolicyInterceptor] — final gate: rejects requests still aimed at a private /
  *    plaintext destination the current network can't safely reach.
  *

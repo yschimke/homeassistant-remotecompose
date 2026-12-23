@@ -12,7 +12,8 @@ class RemoteUrlInterceptorTest {
     val interceptor =
       RemoteUrlInterceptor(
         check = { LanConnectionPolicy.Verdict.Allow },
-        externalFor = { error("should not be consulted when LAN is allowed") },
+        externalFor = { HOME },
+        reachable = { host, port -> host == "homeassistant.local" && port == 8123 },
       )
     val original = Request.Builder().url("http://homeassistant.local:8123/api").build()
     val chain = FakeChain(original)
@@ -33,6 +34,7 @@ class RemoteUrlInterceptorTest {
           assertEquals("homeassistant.local", host)
           target
         },
+        reachable = { _, _ -> error("not asked when the policy denies the LAN") },
       )
     val original = Request.Builder().url("http://homeassistant.local:8123/api/x").build()
     val chain = FakeChain(original)
@@ -51,6 +53,7 @@ class RemoteUrlInterceptorTest {
       RemoteUrlInterceptor(
         check = { LanConnectionPolicy.Verdict.Deny("cellular") },
         externalFor = { null },
+        reachable = { _, _ -> error("not asked when the policy denies the LAN") },
       )
     val original = Request.Builder().url("http://homeassistant.local:8123/api/x").build()
     val chain = FakeChain(original)
@@ -68,6 +71,7 @@ class RemoteUrlInterceptorTest {
       RemoteUrlInterceptor(
         check = { LanConnectionPolicy.Verdict.Deny("cellular") },
         externalFor = { target },
+        reachable = { _, _ -> error("not asked when the policy denies the LAN") },
       )
     val original = Request.Builder().url("http://192.168.1.5:8123/api/states?domain=light").build()
     val chain = FakeChain(original)
@@ -75,5 +79,53 @@ class RemoteUrlInterceptorTest {
     interceptor.intercept(chain)
 
     assertEquals("https://remote.example:8443/api/states?domain=light", chain.lastUrl)
+  }
+
+  @Test
+  fun a_lan_that_does_not_answer_on_other_wifi_goes_to_the_public_url() {
+    val interceptor =
+      RemoteUrlInterceptor(
+        check = { LanConnectionPolicy.Verdict.Allow },
+        externalFor = { HOME },
+        reachable = { _, _ -> false },
+      )
+    val chain = FakeChain(Request.Builder().url("http://homeassistant:8123/api/websocket").build())
+
+    interceptor.intercept(chain)
+
+    assertEquals("https://home.example.org/api/websocket", chain.lastUrl)
+  }
+
+  @Test
+  fun public_and_loopback_hosts_are_never_checked() {
+    val interceptor =
+      RemoteUrlInterceptor(
+        check = { LanConnectionPolicy.Verdict.Allow },
+        externalFor = { HOME },
+        reachable = { _, _ -> error("should not be checked") },
+      )
+    for (url in listOf("https://other.example.org/api", "http://127.0.0.1:8123/api")) {
+      val chain = FakeChain(Request.Builder().url(url).build())
+      interceptor.intercept(chain)
+      assertEquals(url, chain.lastUrl)
+    }
+  }
+
+  @Test
+  fun without_a_public_url_the_lan_is_not_checked() {
+    val interceptor =
+      RemoteUrlInterceptor(
+        check = { LanConnectionPolicy.Verdict.Allow },
+        externalFor = { null },
+        reachable = { _, _ -> error("should not be checked") },
+      )
+    val chain = FakeChain(Request.Builder().url("http://homeassistant:8123/api").build())
+    interceptor.intercept(chain)
+    assertEquals("http://homeassistant:8123/api", chain.lastUrl)
+  }
+
+  private companion object {
+    val HOME =
+      RemoteUrlStore.ExternalTarget(scheme = "https", host = "home.example.org", port = 443)
   }
 }
