@@ -295,6 +295,7 @@ internal fun semanticDeviceBindings(
           key in existing ||
           key.startsWith("meta.") ||
           key.startsWith("host.") ||
+          key.startsWith("__cell.") ||
           key.startsWith("HA:") ||
           key == "card.title" ||
           SLOT_KEY.containsMatchIn(key)
