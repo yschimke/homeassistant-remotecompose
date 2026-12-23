@@ -51,6 +51,7 @@ import ee.schimke.composeai.rccreation.compose.state.rs
 import ee.schimke.composeai.rccreation.compose.state.rsp
 import ee.schimke.composeai.rccreation.compose.state.toRsp
 import ee.schimke.composeai.rccreation.compose.text.RemoteFontWeight
+import ee.schimke.composeai.rccreation.compose.text.RemoteTextAlign
 import ee.schimke.composeai.rccreation.compose.text.RemoteTextOverflow
 import ee.schimke.ha.model.HaLiveBindings
 import ee.schimke.ha.rc.components.HaCellSize
@@ -665,12 +666,32 @@ internal fun BoundRoundThermostatCard(
           maxLines = 1,
         )
       }
-      Placed(at.name) {
+      Placed(at.nameLine) {
         RemoteText(
           text = boundString(nameBinding, name),
           color = theme.primaryText,
           fontSize = 13.rsp,
           maxLines = 1,
+          overflow = RemoteTextOverflow.Ellipsis,
+        )
+      }
+      Placed(at.nameBetween) {
+        RemoteText(
+          text = boundString(nameBinding, name),
+          color = theme.primaryText,
+          fontSize = 13.rsp,
+          textAlign = RemoteTextAlign.Center,
+          maxLines = 2,
+          overflow = RemoteTextOverflow.Ellipsis,
+        )
+      }
+      Placed(at.nameUnder, RemoteAlignment.TopCenter) {
+        RemoteText(
+          text = boundString(nameBinding, name),
+          color = theme.primaryText,
+          fontSize = 13.rsp,
+          textAlign = RemoteTextAlign.Center,
+          maxLines = 2,
           overflow = RemoteTextOverflow.Ellipsis,
         )
       }
@@ -690,16 +711,22 @@ private class Place(
 private fun RemoteModifier.shownWhile(shown: RemoteBoolean?): RemoteModifier =
   shown?.let { visibility(it.select(1.ri, 0.ri)) } ?: this
 
-/** [content] centred in [place]: a box from the cell's top left to the place's far corner. */
+/**
+ * [content] at [alignment] in [place]: a box from the cell's top left to the place's far corner.
+ */
 @Composable
 @RemoteComposable
-private fun Placed(place: Place, content: @Composable @RemoteComposable () -> Unit) {
+private fun Placed(
+  place: Place,
+  alignment: RemoteAlignment = RemoteAlignment.Center,
+  content: @Composable @RemoteComposable () -> Unit,
+) {
   RemoteBox(
     RemoteModifier.immediateSwap()
       .shownWhile(place.shown)
       .size(RemoteDp(place.x + place.width), RemoteDp(place.y + place.height))
       .padding(start = RemoteDp(place.x), top = RemoteDp(place.y)),
-    contentAlignment = RemoteAlignment.Center,
+    contentAlignment = alignment,
   ) {
     content()
   }
@@ -788,7 +815,7 @@ private class RoundCardLayout(w: RemoteFloat, h: RemoteFloat) {
   // The text beside or under a dial with no room for keys: state, set point, name.
   private val textX = wide.select(sideX, pad)
   private val textW = wide.select(sideW, iw)
-  private val textTop = wide.select((h - TextBlockDp) / 2f, stackBelow + 6f)
+  private val textTop = wide.select((h - TextBlockDp) / 2f - 4f, stackBelow + 6f)
 
   /** Whether the set point is between − and +, because the dial beside them is too small for it. */
   val stepsTarget: RemoteBoolean = keys.and(wide).and(dialSize.isLessThan(LabelledDialDp.rf))
@@ -806,8 +833,11 @@ private class RoundCardLayout(w: RemoteFloat, h: RemoteFloat) {
 
   private val lineOffset = numeral * 0.59f + 7.5f
 
+  // Close over the number on the whole dial, clear of the room reading that rides round the scale.
+  private val doingOffset = detailed.select(numeral * 0.36f + 9f, lineOffset)
+
   /** Over the number, what the thermostat is doing; under it, the room or its humidity. */
-  val doing: Place = faceLine(-lineOffset)
+  val doing: Place = faceLine(-doingOffset)
   val reading: Place = faceLine(lineOffset)
 
   private fun faceLine(offset: RemoteFloat) =
@@ -830,39 +860,32 @@ private class RoundCardLayout(w: RemoteFloat, h: RemoteFloat) {
       stepsTarget.select(1f.rf, text.select(1f.rf, 0f.rf)).isGreaterThan(0.5f.rf),
     )
 
-  val name: Place =
+  /** The name on a line of its own: over the keys beside a dial, under those beneath one. */
+  val nameLine: Place =
     Place(
-      keys.select(
-        wide.select(sideX, stackNameLine.select(pad, (w - stackGap) / 2f + 2f)),
-        textX,
-      ),
-      keys.select(
-        wide.select(
-          sideKeysTop - SideNameDp,
-          stackBelow + 10f + stackNameLine.select(stackKey + 8f, 0f.rf),
-        ),
-        textTop + 42f,
-      ),
-      keys.select(
-        wide.select(sideW, stackNameLine.select(iw, stackGap - 4f)),
-        textW,
-      ),
-      keys.select(
-        wide.select(NameLineDp.rf, stackNameLine.select(NameLineDp.rf, stackKey)),
-        NameLineDp.rf,
-      ),
-      keys
-        .select(
-          wide.select(
-            sideNameLine.select(1f.rf, 0f.rf),
-            stackGap
-              .isGreaterThanOrEqualTo(52f.rf)
-              .select(1f.rf, stackNameLine.select(1f.rf, 0f.rf)),
-          ),
-          text.select(1f.rf, 0f.rf),
-        )
-        .isGreaterThan(0.5f.rf),
+      wide.select(sideX, pad),
+      wide.select(sideKeysTop - SideNameDp, stackBelow + 10f + stackKey + 8f),
+      wide.select(sideW, iw),
+      NameLineDp.rf,
+      keys.and(wide.select(sideNameLine.asFloat(), stackNameLine.asFloat()).isGreaterThan(0.5f.rf)),
     )
+
+  /** The name between − and +, on two lines if it needs them, in a cell too short for its own. */
+  val nameBetween: Place =
+    Place(
+      (w - stackGap) / 2f + 2f,
+      stackBelow + 10f,
+      stackGap - 4f,
+      stackKey,
+      wide
+        .select(0f.rf, stackKeys.select(stackNameLine.select(0f.rf, stackGap), 0f.rf))
+        .isGreaterThanOrEqualTo(52f.rf),
+    )
+
+  /** The name under the state and set point, on two lines if it needs them. */
+  val nameUnder: Place = Place(textX, textTop + 42f, textW, NameLineDp.rf * 2f, text)
+
+  private fun RemoteBoolean.asFloat() = select(1f.rf, 0f.rf)
 
   private companion object {
     /** The smallest a key is made: Android's minimum touch target. */
