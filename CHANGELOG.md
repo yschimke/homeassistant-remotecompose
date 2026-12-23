@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.8.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.7.0...v1.8.0) (2026-12-23)
+
+
+### Features
+
+* chart thermostats, lights and covers in history ([#2055](https://github.com/yschimke/homeassistant-remotecompose/issues/2055)) ([2a625d2](https://github.com/yschimke/homeassistant-remotecompose/commit/2a625d2f113f0561869aed08bd0ccad69e21fc19))
+* find the home's public address and use it when away ([#2053](https://github.com/yschimke/homeassistant-remotecompose/issues/2053)) ([ec48c91](https://github.com/yschimke/homeassistant-remotecompose/commit/ec48c91871130d64acba45fea29c5bdc106a5758))
+* open every dashboard section, with tabs to jump between them ([#2056](https://github.com/yschimke/homeassistant-remotecompose/issues/2056)) ([deaa243](https://github.com/yschimke/homeassistant-remotecompose/commit/deaa2430111fec922e21de3f2e024c669fd53318))
+
+
+### Bug Fixes
+
+* thermostat buttons move the dial at once and add up ([#2054](https://github.com/yschimke/homeassistant-remotecompose/issues/2054)) ([3d95212](https://github.com/yschimke/homeassistant-remotecompose/commit/3d95212287f4c1e5a81e14368232042e4089d2fa))
+
 ## [1.7.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.6.0...v1.7.0) (2026-12-23)
 
 
