@@ -10,6 +10,7 @@ drafts: a person applies. Clients learn whether an agent answers, and its name, 
 `terrazzo/agent/info`; the provider and its key stay in that agent's own integration.
 """
 import asyncio
+import contextlib
 import copy
 import logging
 
@@ -22,9 +23,22 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import intent
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.chat_session import DATA_CHAT_SESSION
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from . import agent_memory, agent_turn, assist_chat, chat_basic_ui, chat_ui, edit_sessions, edits, llm_api, llm_tools
+from . import (
+    agent_memory,
+    agent_turn,
+    ai_agents,
+    assist_chat,
+    chat_basic_ui,
+    chat_ui,
+    edit_sessions,
+    edits,
+    llm_api,
+    llm_tools,
+    onboarding,
+)
 from .const import CONF_AGENT, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -118,6 +132,9 @@ def info(hass, user=None):
         # switch devices (Assist's tools on the agent) is told to everyone: it changes what the
         # chat offers, not what they may do.
         "chat": True,
+        # `terrazzo/assist` takes `home` (a chat about the home with no dashboard open) and
+        # `controls_locked`.
+        "home_chat": True,
         "assist": assist_state(hass, found.id),
     }
     if admin and tools_state(hass, found.id) is False:
@@ -493,6 +510,69 @@ def ws_cancel(hass, connection, msg):
     connection.send_result(msg["id"], edits._session_reply(hass, session, user=connection.user))
 
 
+@websocket_api.websocket_command({vol.Required("type"): "terrazzo/agent/options"})
+@websocket_api.require_admin
+@callback
+def ws_options(hass, connection, msg):
+    """The AI integrations' conversation agents an administrator can choose from in the apps' guided
+    setup, each with what it can do now. An empty list means an AI integration is still to be
+    added."""
+    chosen = agent_id(hass)
+    agents = ai_agents.async_list(hass)
+    names = [agent.subentry.title for agent in agents]
+    connection.send_result(
+        msg["id"],
+        {
+            "agents": [
+                {
+                    "agent_id": agent.entity_id,
+                    # Its integration's entry too, only when two agents share a name.
+                    "name": name if names.count(name) == 1 else agent.label,
+                    "integration": agent.entry.domain,
+                    "model": _agent_model(hass, agent.entity_id),
+                    "chosen": agent.entity_id == chosen,
+                    "control": bool((assist_chat.apis_on(agent.apis) or {}).get("assist")),
+                }
+                for agent, name in zip(agents, names)
+            ]
+        },
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "terrazzo/agent/choose",
+        vol.Required("agent_id"): str,
+        # Also turn on Home Assistant's device control for it, when it has none.
+        vol.Optional("control", default=False): bool,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_choose(hass, connection, msg):
+    """Makes one of `terrazzo/agent/options` the agent Terrazzo's chats use, as Terrazzo's own setup
+    form does: its dashboard tools on, and device control when asked for. The AI integration may
+    reload the agent, so a client reads `terrazzo/agent/info` until it is there."""
+    agent = next((a for a in ai_agents.async_list(hass) if a.entity_id == msg["agent_id"]), None)
+    entry = next(iter(hass.config_entries.async_loaded_entries(DOMAIN)), None)
+    if agent is None or entry is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "That agent isn't there any more")
+        return
+    ai_agents.async_set_apis(
+        hass,
+        agent,
+        onboarding.chosen_apis(
+            agent.apis,
+            msg["control"],
+            dashboards_api=llm_tools.API_ID,
+            control_api=assist_chat.ASSIST_API,
+            control_apis=assist_chat.CONTROL_APIS,
+        ),
+    )
+    hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_AGENT: agent.entity_id})
+    connection.send_result(msg["id"])
+
+
 def _on_screen(hass, user, entity_ids):
     """The entities the app says its cards show, as `(entity_id, name, state)` the prompt names:
     only ones [user] may read and Home Assistant has."""
@@ -519,6 +599,11 @@ def _dashboard_title(hass, user, url_path):
     return title or ("Overview" if not url_path else url_path)
 
 
+def _remembers(hass, conversation_id):
+    """Whether Home Assistant still has the conversation [conversation_id]."""
+    return conversation_id is not None and conversation_id in (hass.data.get(DATA_CHAT_SESSION) or {})
+
+
 async def async_chat(
     hass,
     user,
@@ -529,9 +614,16 @@ async def async_chat(
     conversation_id=None,
     session_id=None,
     catalogs=frozenset(),
+    home=False,
+    spoken=False,
+    history=(),
+    locked=False,
 ):
-    """One turn of the dashboard chat, as [user], from the dashboard [url_path] they have open:
-    `assist_chat.reply`. The chosen agent answers with its own tools (Assist's, when it has them on)
+    """One turn of the dashboard chat, as [user], from the dashboard [url_path] they have open, or,
+    with [home], of the home chat, which has none ([spoken] when they talk and hear the reply;
+    [history] is that chat so far, told to the agent once Home Assistant has forgotten it, which it
+    does five minutes after the last turn): `assist_chat.reply`. While the app's controls are
+    [locked] nothing the agent calls changes the home (`llm_api.locked_tools`). The chosen agent answers with its own tools (Assist's, when it has them on)
     and Terrazzo's dashboard tools; a draft lands in [session_id], or in the session its
     `submit_draft` opens on the open dashboard. When there is a session, the exchange is kept on it
     too, so its panel and a later note carry on the same conversation."""
@@ -539,7 +631,10 @@ async def async_chat(
     if chosen is None:
         raise edit_sessions.SessionError("No chat agent is set up for Terrazzo")
     text = assist_chat.clean_text(text)
-    title = _dashboard_title(hass, user, url_path)
+    if home:
+        url_path = view = None
+        entity_ids = ()
+    title = None if home else _dashboard_title(hass, user, url_path)
     store = edits.edits_of(hass)
     if session_id:
         _, session = edits._visible_session(hass, user, session_id)
@@ -548,32 +643,52 @@ async def async_chat(
         elif conversation_id is None:
             conversation_id = edit_sessions.warm_conversation(session, edits._now())
     turn = ChatTurn(hass, user, url_path or None, session_id or None, catalogs)
-    house_notes = await agent_memory.async_notes(hass, url_path or None)
-    prompt = assist_chat.screen_prompt(
-        hass.config.location_name,
-        title,
-        url_path or None,
-        (view or "").strip()[:80] or None,
-        _on_screen(hass, user, entity_ids),
-        turn.session_id,
-        shows_controls=turn.shows_controls,
-        shows_ui=turn.shows_ui,
-    )
+    if home:
+        house_notes = None  # They are about dashboards.
+        prompt = assist_chat.home_prompt(
+            hass.config.location_name,
+            turn.session_id,
+            shows_controls=turn.shows_controls,
+            shows_ui=turn.shows_ui,
+            spoken=spoken,
+            earlier=() if _remembers(hass, conversation_id) else assist_chat.earlier_lines(history),
+            locked=locked,
+        )
+    else:
+        house_notes = await agent_memory.async_notes(hass, url_path or None)
+        prompt = assist_chat.screen_prompt(
+            hass.config.location_name,
+            title,
+            url_path or None,
+            (view or "").strip()[:80] or None,
+            _on_screen(hass, user, entity_ids),
+            turn.session_id,
+            shows_controls=turn.shows_controls,
+            shows_ui=turn.shows_ui,
+            locked=locked,
+        )
     if house_notes:
         prompt += "\n\nThe household's standing notes for dashboard edits (their preferences):\n" + house_notes
     retries = iter(agent_turn.RETRY_DELAYS)
     while True:
         token = llm_api.TURN.set(turn)
+        context = Context(user_id=user.id)
+        held = (
+            llm_api.locked_tools(hass, conversation_id, context)
+            if locked
+            else contextlib.nullcontext(conversation_id)
+        )
         try:
-            result = await conversation.async_converse(
-                hass,
-                text,
-                conversation_id,
-                Context(user_id=user.id),
-                language=hass.config.language,
-                agent_id=chosen,
-                extra_system_prompt=prompt,
-            )
+            with held as talking_in:
+                result = await conversation.async_converse(
+                    hass,
+                    text,
+                    talking_in,
+                    context,
+                    language=hass.config.language,
+                    agent_id=chosen,
+                    extra_system_prompt=prompt,
+                )
         except (HomeAssistantError, ValueError) as failure:
             if not turn.drafted and agent_turn.transient(failure) and (delay := next(retries, None)) is not None:
                 await asyncio.sleep(delay)
@@ -639,6 +754,14 @@ def _keep_on_session(hass, user, store, session_id, text, speech, drafted, conve
         # The A2UI catalogs the app draws, as A2UI declares them: `{"v0.9": {"supportedCatalogIds":
         # [...]}}`. The agent is offered only the UI tools whose catalogs are named here.
         vol.Optional("a2uiClientCapabilities"): dict,
+        # The home chat: no dashboard is open, so url_path, view and entities are ignored.
+        vol.Optional("home"): bool,
+        # The person is talking and hears the reply.
+        vol.Optional("spoken"): bool,
+        # The home chat so far, `[{person, text}]`, for an agent whose conversation has expired.
+        vol.Optional("history"): [dict],
+        # The app's controls are locked: the agent may look, not change anything.
+        vol.Optional("controls_locked"): bool,
     }
 )
 @websocket_api.async_response
@@ -655,6 +778,10 @@ async def ws_assist(hass, connection, msg):
             conversation_id=msg.get("conversation_id"),
             session_id=msg.get("session_id"),
             catalogs=chat_ui.catalogs_of(msg.get("a2uiClientCapabilities")),
+            home=msg.get("home", False),
+            spoken=msg.get("spoken", False),
+            history=msg.get("history") or (),
+            locked=msg.get("controls_locked", False),
         )
     except (edit_sessions.SessionError, ValueError) as failure:
         edits._send_failure(connection, msg, failure)
@@ -667,6 +794,8 @@ def async_register(hass):
     """Answer edit sessions as they change; registered once, like the edit session commands."""
     runner = DashboardAgent(hass)
     websocket_api.async_register_command(hass, ws_info)
+    websocket_api.async_register_command(hass, ws_options)
+    websocket_api.async_register_command(hass, ws_choose)
     websocket_api.async_register_command(hass, ws_cancel)
     websocket_api.async_register_command(hass, ws_assist)
     agent_memory.async_register(hass)

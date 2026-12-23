@@ -5,6 +5,7 @@ import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metrox.android.MetroAppComponentProviders
 import dev.zacsweers.metrox.viewmodel.ViewModelGraph
+import ee.schimke.terrazzo.chat.HomeChats
 import ee.schimke.terrazzo.core.di.AppScope
 import ee.schimke.terrazzo.core.di.TerrazzoGraph
 import ee.schimke.terrazzo.crash.CrashReporter
@@ -34,6 +35,7 @@ interface AppGraph : TerrazzoGraph, MetroAppComponentProviders, ViewModelGraph {
   val cardStyleStore: CardStyleStore
   val cardDesignOverrideStore: CardDesignOverrideStore
   val cardUsage: CardUsage
+  val homeChats: HomeChats
   val workerFactory: MetroWorkerFactory
 }
 

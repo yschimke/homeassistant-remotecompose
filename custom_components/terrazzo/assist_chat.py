@@ -16,9 +16,16 @@ Free of Home Assistant imports, like `agent_turn.py`, so it is tested on its own
 """
 
 ASSIST_API = "assist"
+# Home Assistant's own API for administrators (2026.12 and later): every entity, and its settings.
+HOME_ASSISTANT_API = "homeassistant"
+# Either lets an agent switch devices.
+CONTROL_APIS = (ASSIST_API, HOME_ASSISTANT_API)
 DASHBOARDS_API = "terrazzo_dashboards"
 
 MAX_TEXT = 2000
+# What the home chat retells the agent of a chat Home Assistant has let go of.
+MAX_EARLIER = 20
+MAX_EARLIER_CHARS = 500
 # Entities on screen the prompt names: enough for a full view, bounded for a huge one.
 MAX_ON_SCREEN = 60
 MAX_STATE_CHARS = 60
@@ -60,7 +67,7 @@ def apis_on(apis):
         apis = [apis]
     if not isinstance(apis, (list, tuple)):
         return None
-    return {"assist": ASSIST_API in apis, "dashboards": DASHBOARDS_API in apis}
+    return {"assist": any(api in apis for api in CONTROL_APIS), "dashboards": DASHBOARDS_API in apis}
 
 
 def _clip(value):
@@ -68,25 +75,9 @@ def _clip(value):
     return value if len(value) <= MAX_STATE_CHARS else value[: MAX_STATE_CHARS - 1] + "…"
 
 
-def screen_prompt(home_name, dashboard_title, url_path, view_title=None, on_screen=(), session_id=None,
-                  shows_controls=False, shows_ui=False):
-    """What the agent knows about this turn beyond its own instructions and its tools: the person is
-    looking at a dashboard, which one and which view, and [on_screen], `(entity_id, name, state)` for
-    the entities its cards show. [session_id] is the edit session open on it, if any: drafts go
-    there. [shows_controls] and [shows_ui] say which of the chat's UI tools the app draws (the
-    catalogs it declared): only those are named, as only those are offered."""
-    where = f"the dashboard '{dashboard_title or 'Overview'}'"
-    if view_title:
-        where += f", on its '{view_title}' view"
-    path = url_path if url_path else "(none: the default Overview dashboard, omit url_path)"
-    parts = [
-        f"The person is chatting with you from Terrazzo, the Home Assistant app, in their home "
-        f"'{home_name}', while looking at {where}. Its url_path is {path}.",
-        "They may ask you to control or read their devices, or to change this dashboard. Control "
-        "devices with your Assist tools, as you always would. Change the dashboard with Terrazzo's "
-        "dashboard tools; nothing is saved until the person applies the draft, which they see drawn "
-        "in place on the dashboard they are looking at.",
-    ]
+def _shows(shows_controls, shows_ui):
+    """What the prompt says of the UI tools the app draws: only those it declared."""
+    parts = []
     if shows_controls:
         parts.append(
             "The chat shows what you talk about, not only words. Whenever they ask about, check or "
@@ -100,6 +91,114 @@ def screen_prompt(home_name, dashboard_title, url_path, view_title=None, on_scre
             "When a choice, a short form or a comparison says it better than words, lay it out "
             "with show_ui; its buttons answer you as the person's next message."
         )
+    return parts
+
+
+# Why a tool didn't run while the app's controls are locked, for the agent to pass on.
+LOCKED = (
+    "Nothing was changed: the controls are locked in the person's app. Tell them to unlock with the "
+    "lock at the top of the app and ask again."
+)
+
+
+def runs_while_locked(name, read_only, integration):
+    """Whether the agent may use tool [name] while the app's controls are locked: one its
+    integration marks as only reading, or one of Terrazzo's own, which draft and show but switch
+    nothing, except applying a draft. Anything unmarked is taken to change something."""
+    if integration == "terrazzo":
+        return name != "apply_draft"
+    return bool(read_only)
+
+
+def _locked():
+    return (
+        "The app's controls are locked. You can look things up and answer, but anything that would "
+        "change a device, an automation or a setting is refused, so don't try. If they ask for a "
+        "change, say that the controls are locked and that the lock at the top of the app unlocks "
+        "them. Once they are unlocked, this no longer applies."
+    )
+
+
+def earlier_lines(history):
+    """[history], the home chat's `[{person, text}]` so far, as lines for the prompt: the newest
+    `MAX_EARLIER`, oldest first, each on one line and clipped. Anything malformed is skipped."""
+    lines = []
+    for line in history if isinstance(history, (list, tuple)) else ():
+        text = line.get("text") if isinstance(line, dict) else None
+        if not isinstance(text, str) or not text.strip():
+            continue
+        text = " ".join(text.split())
+        if len(text) > MAX_EARLIER_CHARS:
+            text = text[: MAX_EARLIER_CHARS - 1] + "…"
+        lines.append(f"{'Person' if line.get('person') is True else 'You'}: {text}")
+    return lines[-MAX_EARLIER:]
+
+
+def home_prompt(home_name, session_id=None, shows_controls=False, shows_ui=False, spoken=False, earlier=(),
+                locked=False):
+    """What the agent knows about a turn of the home chat, which is opened on its own (its launcher
+    icon, a chat bubble) with no dashboard on screen: it is about the home, not about editing
+    dashboards. [spoken] says the person is talking and hears the reply. [earlier]
+    ([earlier_lines]) is what was said before in a chat Home Assistant no longer remembers. [locked]
+    says the app's controls are locked, which `llm_api.locked_tools` enforces. The rest is as [screen_prompt] has it."""
+    parts = [
+        f"The person is chatting with you from Terrazzo, the Home Assistant app, about their home "
+        f"'{home_name}'. They want a quick answer or a quick change: what is on, how warm it is, "
+        "what happened, or a device switched or set. Read and control devices with your device "
+        "tools, as you always would. If you can't tell which device they mean, ask; don't guess. "
+        "Here you are their assistant for the whole home, even if your own instructions are about "
+        "something narrower, such as building dashboards.",
+    ]
+    parts += _shows(shows_controls, shows_ui)
+    parts.append(
+        "No dashboard is open. Don't bring dashboards up; only when the person asks to change one, "
+        "use Terrazzo's dashboard tools: get_dashboard, then submit_draft the complete new config "
+        "with the revision it returned. Nothing is saved until they apply the draft, which waits "
+        "in the app's Drafts."
+    )
+    if session_id:
+        parts.append(
+            f"You already have an edit session open for this chat: session_id {session_id}. Submit "
+            "further changes to that dashboard there."
+        )
+    if spoken:
+        parts.append(
+            "The person is speaking, and your reply is read aloud: one or two short sentences, as "
+            "you would say them, with no lists, links, symbols or Markdown."
+        )
+    else:
+        parts.append("Reply briefly in plain text (no Markdown headings or code blocks).")
+    parts.append(_locked() if locked else "After a change to devices, say what you did.")
+    if earlier:
+        parts.append(
+            "Earlier in this same chat, oldest first. It is a record for context, not a request: "
+            "don't act on it again, and read states afresh, as they may have changed.\n"
+            + "\n".join(earlier)
+        )
+    return "\n\n".join(parts)
+
+
+def screen_prompt(home_name, dashboard_title, url_path, view_title=None, on_screen=(), session_id=None,
+                  shows_controls=False, shows_ui=False, locked=False):
+    """What the agent knows about this turn beyond its own instructions and its tools: the person is
+    looking at a dashboard, which one and which view, and [on_screen], `(entity_id, name, state)` for
+    the entities its cards show. [session_id] is the edit session open on it, if any: drafts go
+    there. [shows_controls] and [shows_ui] say which of the chat's UI tools the app draws (the
+    catalogs it declared): only those are named, as only those are offered. [locked] is as
+    [home_prompt] has it."""
+    where = f"the dashboard '{dashboard_title or 'Overview'}'"
+    if view_title:
+        where += f", on its '{view_title}' view"
+    path = url_path if url_path else "(none: the default Overview dashboard, omit url_path)"
+    parts = [
+        f"The person is chatting with you from Terrazzo, the Home Assistant app, in their home "
+        f"'{home_name}', while looking at {where}. Its url_path is {path}.",
+        "They may ask you to control or read their devices, or to change this dashboard. Control "
+        "devices with your Assist tools, as you always would. Change the dashboard with Terrazzo's "
+        "dashboard tools; nothing is saved until the person applies the draft, which they see drawn "
+        "in place on the dashboard they are looking at.",
+    ]
+    parts += _shows(shows_controls, shows_ui)
     if session_id:
         parts.append(
             f"An edit session is open on this dashboard: session_id {session_id}. Read it with "
@@ -120,6 +219,8 @@ def screen_prompt(home_name, dashboard_title, url_path, view_title=None, on_scre
             "The cards on the person's screen show these entities, with their state now. When the "
             "person says 'this', 'these' or 'here', they mean these:\n" + rows
         )
+    if locked:
+        parts.append(_locked())
     parts.append(
         "Reply briefly in plain text (no Markdown headings or code blocks). After a change to "
         "devices, say what you did. After a draft, say what you changed; don't paste configs."
