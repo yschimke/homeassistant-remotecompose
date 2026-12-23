@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.7.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.6.0...v1.7.0) (2026-12-23)
+
+
+### Features
+
+* ask before a tap whose card has a `confirmation` ([#2049](https://github.com/yschimke/homeassistant-remotecompose/issues/2049)) ([df7f3d4](https://github.com/yschimke/homeassistant-remotecompose/commit/df7f3d419f5dc667e3bf1e4fb64c94ae0b2ac39e))
+* draw real statistics in the statistics cards ([#2051](https://github.com/yschimke/homeassistant-remotecompose/issues/2051)) ([9b6f707](https://github.com/yschimke/homeassistant-remotecompose/commit/9b6f707da8be029831aafcbab58b74dffbaca836))
+* honour card and section `visibility` in the app, on the web, the watch and wall displays ([#2049](https://github.com/yschimke/homeassistant-remotecompose/issues/2049)) ([df7f3d4](https://github.com/yschimke/homeassistant-remotecompose/commit/df7f3d419f5dc667e3bf1e4fb64c94ae0b2ac39e))
+* one dashboard on the web, with confirmations and card visibility honoured ([#2049](https://github.com/yschimke/homeassistant-remotecompose/issues/2049)) ([2ee2de4](https://github.com/yschimke/homeassistant-remotecompose/commit/2ee2de4f0c21c8326f18093d36de96b936db9605))
+* **web:** Home Assistant style cards take the active theme's colours ([#2050](https://github.com/yschimke/homeassistant-remotecompose/issues/2050)) ([df7f3d4](https://github.com/yschimke/homeassistant-remotecompose/commit/df7f3d419f5dc667e3bf1e4fb64c94ae0b2ac39e))
+* **web:** one Terrazzo sidebar item, Drafts, shown only while a draft waits ([#2049](https://github.com/yschimke/homeassistant-remotecompose/issues/2049)) ([df7f3d4](https://github.com/yschimke/homeassistant-remotecompose/commit/df7f3d419f5dc667e3bf1e4fb64c94ae0b2ac39e))
+
+
+### Bug Fixes
+
+* **web:** the Remote Compose card loads private designs, and Home Assistant's own card stands in when a design can't draw ([#2049](https://github.com/yschimke/homeassistant-remotecompose/issues/2049)) ([df7f3d4](https://github.com/yschimke/homeassistant-remotecompose/commit/df7f3d419f5dc667e3bf1e4fb64c94ae0b2ac39e))
+
 ## [1.6.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.5.0...v1.6.0) (2026-12-22)
 
 
