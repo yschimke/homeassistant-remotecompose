@@ -78,7 +78,7 @@ internal class WatchAccessIssuer(
       session.deleteLongLivedTokens { it == name }
       val token = session.createLongLivedToken(name, TOKEN_LIFESPAN_DAYS) ?: return false
       val external = runCatching {
-        session.fetchInstanceConfig()?.externalUrl
+        session.fetchInstanceConfig()?.publicUrl
       }
         .getOrNull()
         ?.trimEnd('/')

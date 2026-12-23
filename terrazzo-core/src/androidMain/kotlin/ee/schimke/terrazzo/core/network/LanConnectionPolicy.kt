@@ -54,6 +54,9 @@ class LanConnectionPolicy(context: Context) {
    */
   val networkChanges: StateFlow<Int> = _networkChanges.asStateFlow()
 
+  /** Whether an address this policy allows also answers from the current network. */
+  val reachability = LanReachability(networkVersion = { _networkChanges.value })
+
   /** Whether the device has a default network at all; false in airplane mode, say. */
   val isOnline: Boolean
     get() = transport.get() != Transport.None

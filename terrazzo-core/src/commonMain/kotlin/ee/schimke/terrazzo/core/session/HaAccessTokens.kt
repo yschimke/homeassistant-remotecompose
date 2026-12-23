@@ -112,18 +112,20 @@ private val tokenErrorJson = Json { ignoreUnknownKeys = true }
  * a deactivated user with `403 access_denied`. Without one of those OAuth errors in the body the
  * failure stays transient, whatever the status: a reverse proxy, an access gateway or a captive
  * portal answers 401 / 403 / 400 pages of its own, and treating those as a refusal would sign the
- * user out and delete their offline dashboards.
+ * user out and delete their offline dashboards. So does the `access_denied` a local-network-only
+ * user gets through the public address: their token still works at home.
  */
 fun isRefreshTokenRejected(status: Int, body: String): Boolean {
   if (status != 400 && status != 401 && status != 403) return false
-  val error = runCatching {
-    tokenErrorJson.parseToJsonElement(body) as? JsonObject
-  }
-    .getOrNull()
-    ?.get("error")
-    .let { (it as? JsonPrimitive)?.content }
-  return error in REFUSED_TOKEN_ERRORS
+  val answer =
+    runCatching { tokenErrorJson.parseToJsonElement(body) as? JsonObject }.getOrNull()
+      ?: return false
+  if ((answer["error_description"] as? JsonPrimitive)?.content in LOCAL_ONLY_REFUSALS) return false
+  return (answer["error"] as? JsonPrimitive)?.content in REFUSED_TOKEN_ERRORS
 }
+
+/** How Home Assistant refuses a user limited to the local network when they come from outside. */
+private val LOCAL_ONLY_REFUSALS = setOf("User is local only", "User cannot authenticate remotely")
 
 /** The OAuth `error` codes Home Assistant's token endpoint uses to refuse a refresh token. */
 private val REFUSED_TOKEN_ERRORS = setOf("invalid_grant", "invalid_request", "access_denied")

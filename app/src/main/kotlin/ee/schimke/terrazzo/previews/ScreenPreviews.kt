@@ -40,6 +40,7 @@ import ee.schimke.terrazzo.DashboardTopBar
 import ee.schimke.terrazzo.DesignSection
 import ee.schimke.terrazzo.LocalHaImageStack
 import ee.schimke.terrazzo.LocalTerrazzoGraph
+import ee.schimke.terrazzo.PublicAddressStatus
 import ee.schimke.terrazzo.SettingsScreen
 import ee.schimke.terrazzo.UsageSharingSetting
 import ee.schimke.terrazzo.core.logs.LogConnectionStatus
@@ -1069,6 +1070,16 @@ fun Screen_Settings_ThemeStyle(@PreviewParameter(ThemeStyleProvider::class) styl
       onOpenSyncDiagnostics = {},
     )
   }
+
+/** Settings → Connection's public address: one found, and none. */
+@Preview(name = "settings · public address", showBackground = false, widthDp = PHONE_WIDTH_DP)
+@Composable
+fun Screen_Settings_PublicAddress() = PhoneHost {
+  Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    PublicAddressStatus("http://homeassistant:8123", "https://home.example.org")
+    PublicAddressStatus("http://homeassistant:8123", null)
+  }
+}
 
 /** The usage-sharing setting, off (its default) and on. */
 @Preview(name = "settings · usage sharing", showBackground = false, widthDp = PHONE_WIDTH_DP)
