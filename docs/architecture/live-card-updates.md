@@ -59,6 +59,7 @@ derives them from the snapshot, and `CardDesignTemplates.playback` and
 the shared `templateBindings` push them beside the slot bindings. They
 follow the same rule: host-reproducible from the snapshot alone. See
 [Shared values](app-card-studio.md#shared-values-haentity_idvalue).
+The web card pushes the same ones (`sharedBindings` in `embed/ha-card.js`): keep the two in step.
 
 ### 2. Document re-encode — for baked content
 

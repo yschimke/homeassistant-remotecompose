@@ -81,7 +81,9 @@ test('an answer that is not the chosen design says so', async () => {
   assert.equal((await ask('user:door', 'mine-7ac3e8ce1ed2')).substituted, undefined);
   assert.equal((await ask('pack:garage', 'pack-other')).substituted, true);
   assert.equal((await ask('pack:garage', 'pack-garage')).substituted, undefined);
-  // A server that doesn't name the variant, and the library's own designs, are taken at their word.
+  // The library's own design, whose key leaves its variant out.
+  assert.equal((await ask('user:door', undefined)).substituted, true);
+  // A server that doesn't name the key, and the library's own designs, are taken at their word.
   assert.ok(servesDesign('user:door', undefined));
   assert.ok(servesDesign('library:tile', 'default'));
 });

@@ -33,6 +33,13 @@ def package(wasm, player, output, version=None):
     # never pairs a new index.html with an older release's cached scripts.
     index = stage / "frontend/wasm/index.html"
     index.write_text(re.sub(r'src="([\w.-]+\.js)"', rf'src="\1?v={manifest["version"]}"', index.read_text()))
+    # Likewise the module the Lovelace card imports; ha-card.js hands its `v` on to rc-player.js.
+    card = stage / "frontend/remote-compose-card.js"
+    source = card.read_text()
+    imported = "'./ha-card.js?register=false'"
+    if source.count(imported) != 1:
+        raise ValueError("remote-compose-card.js must import ha-card.js once")
+    card.write_text(source.replace(imported, f"'./ha-card.js?register=false&v={manifest['version']}'"))
     shutil.copyfile(ROOT / "embed/ha-card.js", stage / "frontend/ha-card.js")
     shutil.copyfile(player, stage / "frontend/rc-player.js")
     archive = output / "terrazzo-home-assistant.zip"
