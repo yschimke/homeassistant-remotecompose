@@ -142,7 +142,7 @@ test('require-host-bindings permits dot-less design-local state variables while 
   const badHost = makeHost(new Map([['require-host-bindings', '']]));
   await assert.rejects(
     HaCardElement.prototype.play.call(badHost, badRuntime.RC, new ArrayBuffer(0), badHost.card),
-    /converter bindings unavailable/,
+    /information this page can't give it/,
   );
   assert.equal(badRuntime.wasDestroyed(), true);
 });

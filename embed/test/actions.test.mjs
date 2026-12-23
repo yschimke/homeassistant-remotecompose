@@ -293,7 +293,8 @@ test('changing the actions attribute re-renders action visibility overrides on a
   // Initial render binds eco as visible (1).
   cardEl.render();
   assert.equal(intOverrides.get('USER:action_eco_visible'), 1);
-  assert.equal(repaints, 1);
+  // Laid out twice: once for the value, once for what the design works out from it.
+  assert.equal(repaints, 2);
 
   // Suppressing eco via the actions attribute updates visibility to GONE (0) without reloading.
   const prev = attrs.get('actions');
@@ -301,8 +302,8 @@ test('changing the actions attribute re-renders action visibility overrides on a
   attrs.set('actions', next);
   cardEl.attributeChangedCallback('actions', prev, next);
   assert.equal(intOverrides.get('USER:action_eco_visible'), 0);
-  assert.equal(repaints, 2);
-  assert.equal(invalidations, 2);
+  assert.equal(repaints, 4);
+  assert.equal(invalidations, 4);
   assert.equal(fits, 2);
 
   // Re-enabling eco via actions restores visibility to VISIBLE (1).
@@ -310,6 +311,6 @@ test('changing the actions attribute re-renders action visibility overrides on a
   attrs.set('actions', restored);
   cardEl.attributeChangedCallback('actions', next, restored);
   assert.equal(intOverrides.get('USER:action_eco_visible'), 1);
-  assert.equal(repaints, 3);
+  assert.equal(repaints, 6);
 });
 

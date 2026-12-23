@@ -35,6 +35,7 @@ from homeassistant.loader import async_get_integration
 from .const import (
     DATA_USE_ADDON,
     AGENT_OPTIONS,
+    CARD_RESOURCE,
     CARD_URL,
     CONF_DASHBOARD,
     CONF_DEFAULT_DASHBOARD,
@@ -334,13 +335,23 @@ async def _async_add_card_resource(hass, entry):
     early and lose it (home-assistant/frontend#53890), and Cast receivers load only resources.
     It is added once: a user who deletes it keeps it deleted. In YAML mode the resource list is
     the user's to edit, so the docs give the line to add.
+
+    Its URL names the release (`?v=1.8.0`), brought up to date on each start: HA's service worker
+    answers a URL it knows from its cache first, so a page would run the last release's card.
     """
-    if DATA_CARD_RESOURCE in entry.data or (resources := await _async_storage_resources(hass)) is None:
+    if (resources := await _async_storage_resources(hass)) is None:
         return
-    if any(item.get("url", "").split("?")[0] == CARD_URL for item in resources.async_items()):
+    url = f"{CARD_URL}?v={(await async_get_integration(hass, DOMAIN)).version}"
+    ours = [item for item in resources.async_items() if CARD_RESOURCE.fullmatch(item.get("url", ""))]
+    for item in ours:
+        if item["url"] != url:
+            await resources.async_update_item(item["id"], {"url": url})
+    if DATA_CARD_RESOURCE in entry.data:
+        return
+    if ours or any(item.get("url", "").split("?")[0] == CARD_URL for item in resources.async_items()):
         resource_id = None  # The user's own resource; never delete it.
     else:
-        resource_id = (await resources.async_create_item({"res_type": "module", "url": CARD_URL}))["id"]
+        resource_id = (await resources.async_create_item({"res_type": "module", "url": url}))["id"]
     hass.config_entries.async_update_entry(entry, data={**entry.data, DATA_CARD_RESOURCE: resource_id})
 
 
