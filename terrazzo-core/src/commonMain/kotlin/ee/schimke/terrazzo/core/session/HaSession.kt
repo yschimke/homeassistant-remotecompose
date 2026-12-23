@@ -644,10 +644,13 @@ class LiveHaSession(
     history: List<DashboardChatLine>,
     a2uiCatalogs: List<String>,
     controlsLocked: Boolean,
+    over: OpenDashboard?,
   ) =
     client.terrazzoAssist(
       text,
-      urlPath = null,
+      urlPath = over?.urlPath,
+      view = over?.view,
+      entityIds = over?.entityIds.orEmpty(),
       conversationId = conversationId,
       sessionId = sessionId,
       a2uiCatalogs = a2uiCatalogs,

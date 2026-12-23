@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -140,12 +141,14 @@ fun AgentSetupGuide(
   /** Home Assistant is being asked, or is setting the chosen agent up. */
   busy: Boolean = false,
   problem: String? = null,
+  /** Set when the chat already works and the person came to change the agent: back to it. */
+  onBack: (() -> Unit)? = null,
 ) {
   Column(
     modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    SetupProgress(step)
+    if (onBack == null) SetupProgress(step)
     when (step) {
       is AgentSetupStep.Integration -> IntegrationStep(step.update, onOpen)
       AgentSetupStep.AskAdministrator -> {
@@ -156,7 +159,7 @@ fun AgentSetupGuide(
         )
       }
       AgentSetupStep.AddProvider -> AddProviderStep(baseUrl, onOpen)
-      is AgentSetupStep.Choose -> ChooseStep(step.agents, busy, onChoose, baseUrl, onOpen)
+      is AgentSetupStep.Choose -> ChooseStep(step.agents, busy, onChoose, baseUrl, onOpen, onBack)
       is AgentSetupStep.InHomeAssistant -> {
         Heading("Set up a chat agent")
         Body("Choose a conversation agent for Terrazzo in Home Assistant, then come back here.")
@@ -173,7 +176,7 @@ fun AgentSetupGuide(
       )
     }
     if (busy) CircularProgressIndicator()
-    else if (step !is AgentSetupStep.Choose) TextButton(onClick = onCheck) { Text("Check again") }
+    else if (step !is AgentSetupStep.Choose) LinkButton("Check again", onCheck)
   }
 }
 
@@ -235,7 +238,7 @@ private fun ProviderSteps(
     Text("Add ${provider.name}")
   }
   Instruction(number, "Come back here. The next step shows by itself.")
-  TextButton(onClick = onBack) { Text("Choose another") }
+  LinkButton("Choose another provider", onBack)
 }
 
 @Composable
@@ -280,6 +283,7 @@ private fun ChooseStep(
   onChoose: (String, Boolean) -> Unit,
   baseUrl: String,
   onOpen: (String) -> Unit,
+  onBack: (() -> Unit)?,
 ) {
   var picked by
     rememberSaveable(agents.map { it.agentId }) {
@@ -287,7 +291,7 @@ private fun ChooseStep(
     }
   var control by rememberSaveable { mutableStateOf(true) }
   val agent = agents.firstOrNull { it.agentId == picked } ?: agents.first()
-  Heading("Choose the agent")
+  Heading(if (onBack == null) "Choose the agent" else "Change agent")
   Column {
     agents.forEach { option ->
       Row(
@@ -331,14 +335,21 @@ private fun ChooseStep(
       }
       Switch(control, onCheckedChange = null)
     }
-  Button(enabled = !busy, onClick = { onChoose(agent.agentId, control && !agent.control) }) {
-    Text("Use ${agent.name}")
+  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Button(enabled = !busy, onClick = { onChoose(agent.agentId, control && !agent.control) }) {
+      Text("Use ${agent.name}")
+    }
+    onBack?.let { TextButton(onClick = it) { Text("Cancel") } }
   }
-  TextButton(
-    onClick = { onOpen("${baseUrl.trimEnd('/')}/config/voice-assistants/expose") },
-  ) {
-    Text("Choose the devices shared with Assist")
+  LinkButton("Choose the devices shared with Assist") {
+    onOpen("${baseUrl.trimEnd('/')}/config/voice-assistants/expose")
   }
+}
+
+/** A text button whose words line up with the text above it, not with its own touch area. */
+@Composable
+private fun LinkButton(text: String, onClick: () -> Unit) {
+  TextButton(onClick, Modifier.offset(x = (-12).dp)) { Text(text) }
 }
 
 @Composable

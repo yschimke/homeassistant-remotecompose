@@ -238,14 +238,16 @@ private val CHAT_THUMBNAIL_HEIGHT = 128.dp
  */
 @Composable
 internal fun StepChips(steps: List<DashboardChatStep>, status: String? = null) {
-  if (steps.isEmpty() && status == null) return
+  // What these showed is under the reply already.
+  val told = steps.filterNot { it.ok && it.tool in SHOWING_TOOLS }
+  if (told.isEmpty() && status == null) return
   val colors = MaterialTheme.colorScheme
   FlowRow(
     Modifier.fillMaxWidth(),
     horizontalArrangement = Arrangement.spacedBy(4.dp),
     verticalArrangement = Arrangement.spacedBy(4.dp),
   ) {
-    steps.forEach { step ->
+    told.forEach { step ->
       Surface(
         color = if (step.ok) colors.secondaryContainer else colors.errorContainer,
         contentColor = if (step.ok) colors.onSecondaryContainer else colors.onErrorContainer,
@@ -278,9 +280,30 @@ internal fun StepChips(steps: List<DashboardChatStep>, status: String? = null) {
   }
 }
 
-/** A tool step as a chip says it: "Get dashboard", or what it was about when short. */
+private val SHOWING_TOOLS = setOf("show_controls", "show_ui")
+
+/** Terrazzo's own tools as the person would say what they did. */
+private val STEP_NAMES =
+  mapOf(
+    "home_overview" to "Looked around the home",
+    "find_entities" to "Looked up devices",
+    "get_entity_state" to "Checked a device",
+    "list_dashboards" to "Looked up dashboards",
+    "get_dashboard" to "Read the dashboard",
+    "get_card_guide" to "Read the card guide",
+    "find_designs" to "Looked up designs",
+    "start_edit_session" to "Started a draft",
+    "get_edit_session" to "Read the draft",
+    "submit_draft" to "Drafted a change",
+    "get_draft_render" to "Looked at the draft",
+    "apply_draft" to "Applied the draft",
+  )
+
+/** A tool step as a chip says it: "Read the dashboard", with what it was about when short. */
 internal fun stepLabel(step: DashboardChatStep): String {
-  val name = step.tool.replace('_', ' ').trim().replaceFirstChar { it.uppercaseChar() }
+  val name =
+    STEP_NAMES[step.tool]
+      ?: step.tool.replace('_', ' ').trim().replaceFirstChar { it.uppercaseChar() }
   val about = step.input.trim().takeIf { it.isNotEmpty() && it.length <= 24 }
   return (if (about != null) "$name · $about" else name) + if (step.ok) "" else " · failed"
 }

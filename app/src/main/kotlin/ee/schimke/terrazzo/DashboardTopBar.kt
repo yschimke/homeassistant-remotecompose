@@ -13,7 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -45,8 +48,10 @@ import kotlinx.coroutines.delay
  * The dashboard view's top app bar: a [TopAppBar] plus, when the connection is not healthy, a slim
  * full-width status strip below it. The actions are icon-only so the dashboard title (the [title]
  * slot, usually a `DashboardSwitcher`) keeps the bar's width on a ~360 dp phone:
- * - the connection state is always a small coloured dot; the strip says the same thing in words (or
- *   shows progress) for every state but Connected, without taking width from the title;
+ * - the connection state is a small coloured dot; the strip says the same thing in words (or shows
+ *   progress) for every state but Connected, without taking width from the title;
+ * - the "Ask" button of a home with a chat agent takes the dot's place while Connected: the agent
+ *   answers only then, and the healthy dot says the least of the actions;
  * - the controls lock is an [IconToggleButton] (a closed lock while locked, an open one while
  *   unlocked).
  *
@@ -72,6 +77,9 @@ internal fun DashboardTopBar(
   /** The drafts inbox's button, first of the actions; it draws nothing while no draft is open. */
   drafts: @Composable () -> Unit = {},
   cachedDataAtMs: Long? = null,
+  /** Asks the home's agent, [agentName], from here; null while there is none to ask. */
+  onAsk: (() -> Unit)? = null,
+  agentName: String = "",
 ) {
   Box(modifier = modifier) {
     Column(Modifier.fillMaxWidth()) {
@@ -85,7 +93,11 @@ internal fun DashboardTopBar(
               onDismiss = onDismissNotification,
               onClearAll = onClearNotifications,
             )
-            ConnectionStatusDot(status = connectionStatus, onClick = onRetryConnection)
+            if (onAsk != null && connectionStatus == ConnectionStatus.Connected)
+              IconButton(onClick = onAsk) {
+                Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Ask $agentName")
+              }
+            else ConnectionStatusDot(status = connectionStatus, onClick = onRetryConnection)
             ControlsLockToggle(unlocked = writeMode, onUnlockedChange = onWriteModeChange)
             overflowMenu()
           },

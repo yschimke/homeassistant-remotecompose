@@ -651,7 +651,7 @@ covers it and `home-assistant/test/installed-mcp.test.mjs` runs it inside a real
 ## Dashboard agent
 
 Terrazzo uses one of Home Assistant's own conversation agents to chat about and edit dashboards;
-the apps have no AI provider or key of their own. Any AI integration's agent works: any AI integration's agent (OpenAI, Google Gemini, Anthropic, Ollama,
+the apps have no AI provider or key of their own. Any AI integration's agent works (OpenAI, Google Gemini, Anthropic, Ollama,
 OpenRouter, …), with its own provider and key. While one is chosen, the Terrazzo apps and the panel
 chat with it from each dashboard's **Ask {agent}** button (with **Earlier chats** in that chat to
 pick a session back up; it reads **Resume** or **Review draft** while a session on that dashboard
@@ -659,10 +659,12 @@ is in use or has a draft waiting), **Edit dashboard** in the dashboard's menu st
 dashboard** at the bottom of the dashboard switcher asks it to build one from your entities.
 
 - **Chat from the dashboard.** With an agent chosen, every dashboard has **Ask {agent}** in its
-  corner. Its chat knows which dashboard and view you are looking at and what their cards show.
+  corner (on Android, **Edit with {agent}** in its ⋮ menu). Its chat knows which dashboard and view you are looking at and what their cards show.
   With **Assist** also on for the agent, "turn these off" switches the lights you can see. Asking
   for a change to the dashboard draws a draft in place, which you apply with **Apply**. See
   [dashboard-chat.md](architecture/dashboard-chat.md).
+- **Quick prompts (Android).** The chat button at the top of a dashboard opens the home chat over it,
+  with prompts to tap that fit what is on it. Ask about "these" or "here", or anything in the home.
 - **Home chat (Android).** The app adds a second launcher icon, **Home chat**: a half-height window
   to ask about the home or switch things, typed or spoken, without opening a dashboard. **Keep as a
   bubble** in its menu leaves it floating over other apps. See

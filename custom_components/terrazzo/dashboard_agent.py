@@ -591,7 +591,7 @@ def _on_screen(hass, user, entity_ids):
 
 def _dashboard_title(hass, user, url_path):
     """The open dashboard's title as the person sees it; raises when they can't see it."""
-    found = edits.visible_dashboards(hass, user).get(url_path or None)
+    found = edits.visible_dashboards(hass, user).get(url_path)
     if found is None:
         raise edit_sessions.SessionError(f"No dashboard {url_path or 'Overview'}")
     _, config = found
@@ -620,7 +620,7 @@ async def async_chat(
     locked=False,
 ):
     """One turn of the dashboard chat, as [user], from the dashboard [url_path] they have open, or,
-    with [home], of the home chat, which has none ([spoken] when they talk and hear the reply;
+    with [home], of the home chat, which has one only when it was opened over it ([spoken] when they talk and hear the reply;
     [history] is that chat so far, told to the agent once Home Assistant has forgotten it, which it
     does five minutes after the last turn): `assist_chat.reply`. While the app's controls are
     [locked] nothing the agent calls changes the home (`llm_api.locked_tools`). The chosen agent answers with its own tools (Assist's, when it has them on)
@@ -631,18 +631,25 @@ async def async_chat(
     if chosen is None:
         raise edit_sessions.SessionError("No chat agent is set up for Terrazzo")
     text = assist_chat.clean_text(text)
-    if home:
-        url_path = view = None
-        entity_ids = ()
-    title = None if home else _dashboard_title(hass, user, url_path)
+    url_path = edits.dashboard_key(url_path)
+    view = (view or "").strip()[:80] or None
+    # The home chat's launcher icon and bubble have no dashboard behind them.
+    on_dashboard = not home or bool(url_path or view or entity_ids)
+    title = _dashboard_title(hass, user, url_path) if on_dashboard else None
     store = edits.edits_of(hass)
+    elsewhere = None
     if session_id:
         _, session = edits._visible_session(hass, user, session_id)
         if session["status"] != edit_sessions.OPEN:
             session_id = None
+        elif home and on_dashboard and (session.get("url_path") or None) != url_path:
+            # The one home chat goes from dashboard to dashboard: its draft on another one is named to
+            # the agent, but isn't where a change to this one goes.
+            elsewhere = (session_id, session.get("url_path"))
+            session_id = None
         elif conversation_id is None:
             conversation_id = edit_sessions.warm_conversation(session, edits._now())
-    turn = ChatTurn(hass, user, url_path or None, session_id or None, catalogs)
+    turn = ChatTurn(hass, user, url_path, session_id or None, catalogs)
     if home:
         house_notes = None  # They are about dashboards.
         prompt = assist_chat.home_prompt(
@@ -653,14 +660,23 @@ async def async_chat(
             spoken=spoken,
             earlier=() if _remembers(hass, conversation_id) else assist_chat.earlier_lines(history),
             locked=locked,
+            elsewhere=elsewhere,
+            screen={
+                "title": title,
+                "url_path": url_path,
+                "view": view,
+                "entities": _on_screen(hass, user, entity_ids),
+            }
+            if on_dashboard
+            else None,
         )
     else:
-        house_notes = await agent_memory.async_notes(hass, url_path or None)
+        house_notes = await agent_memory.async_notes(hass, url_path)
         prompt = assist_chat.screen_prompt(
             hass.config.location_name,
             title,
-            url_path or None,
-            (view or "").strip()[:80] or None,
+            url_path,
+            view,
             _on_screen(hass, user, entity_ids),
             turn.session_id,
             shows_controls=turn.shows_controls,
@@ -754,7 +770,7 @@ def _keep_on_session(hass, user, store, session_id, text, speech, drafted, conve
         # The A2UI catalogs the app draws, as A2UI declares them: `{"v0.9": {"supportedCatalogIds":
         # [...]}}`. The agent is offered only the UI tools whose catalogs are named here.
         vol.Optional("a2uiClientCapabilities"): dict,
-        # The home chat: no dashboard is open, so url_path, view and entities are ignored.
+        # The home chat. One opened over a dashboard names it as the dashboard chat does.
         vol.Optional("home"): bool,
         # The person is talking and hears the reply.
         vol.Optional("spoken"): bool,

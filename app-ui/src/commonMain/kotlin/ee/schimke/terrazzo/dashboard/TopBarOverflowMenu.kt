@@ -23,10 +23,10 @@ import androidx.compose.runtime.setValue
  * Kept short on purpose, one entry per job: managing which dashboards are listed and the debug logs
  * live in Settings, a new dashboard is made from the [DashboardSwitcher], and the dashboard agent
  * is asked from the dashboard's own "Ask <agent>" button. [onEditDashboard], when non-null, adds
- * "Edit dashboard": the editor. [onChatWithAgent], when non-null, adds [CHAT_WITH_AGENT] before it,
- * only for a host that shows no "Ask <agent>" button. [onInstallOnWatch], when non-null, adds
- * "Install on watch" for a connected watch without the watch app. [onOpenRoom], when non-null,
- * leads with "This room": controls for the room the user is in.
+ * "Edit dashboard": the editor. [onChatWithAgent], when non-null, adds [chatWithAgentLabel] before
+ * it, only for a host that shows no button for that on the dashboard. [onInstallOnWatch], when
+ * non-null, adds "Install on watch" for a connected watch without the watch app. [onOpenRoom], when
+ * non-null, leads with "This room": controls for the room the user is in.
  */
 @Composable
 fun TopBarOverflowMenu(
@@ -40,10 +40,11 @@ fun TopBarOverflowMenu(
   onEditDashboard: (() -> Unit)? = null,
   onOpenRoom: (() -> Unit)? = null,
   /**
-   * [CHAT_WITH_AGENT]: the dashboard agent's sessions, for when the dashboard shows no "Ask
-   * <agent>" button. Null while that button is shown, so the agent has one way in.
+   * The agent's way to change the dashboard: its sessions, or the dashboard's chat. Null while the
+   * dashboard itself shows a button for that, so it has one way in.
    */
   onChatWithAgent: (() -> Unit)? = null,
+  chatWithAgentLabel: String = CHAT_WITH_AGENT,
   /**
    * An administrator's way to set the dashboard agent up, while it isn't
    * (`DashboardAgent.setupLabel`): opens Home Assistant's settings for it.
@@ -61,7 +62,7 @@ fun TopBarOverflowMenu(
       MenuEntry("This room", close, it)
       HorizontalDivider()
     }
-    onChatWithAgent?.let { MenuEntry(CHAT_WITH_AGENT, close, it) }
+    onChatWithAgent?.let { MenuEntry(chatWithAgentLabel, close, it) }
     onEditDashboard?.let { MenuEntry("Edit dashboard", close, it) }
     onSetUpAgent?.let { MenuEntry(setUpAgentLabel, close, it) }
     // One place for cards outside the app: the phone's home screen, the watch's widgets and the

@@ -261,5 +261,21 @@ class ListTest(unittest.TestCase):
         self.assertIs(self.listed()["sessions"][0]["agent_listening"], True)
 
 
+class DashboardKeyTest(unittest.TestCase):
+    def test_overview_goes_by_either_of_its_names(self):
+        overview, garden = FakeDashboard(BASELINE), FakeDashboard(DRAFT)
+        user = User("anna", False)
+        # Older releases keep Overview at None; newer ones list it at "lovelace".
+        for path in (None, "lovelace"):
+            hass = types.SimpleNamespace(
+                data={"lovelace": types.SimpleNamespace(dashboards={path: overview, "garden": garden})}
+            )
+            for asked in (None, "", "lovelace"):
+                self.assertIs(edits.dashboard_for(hass, user, asked), overview)
+            self.assertIs(edits.dashboard_for(hass, user, "garden"), garden)
+            with self.assertRaises(es.SessionError):
+                edits.dashboard_for(hass, user, "attic")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -21,6 +21,7 @@ import ee.schimke.terrazzo.core.logs.LogStore
 import ee.schimke.terrazzo.core.network.LanConnectionPolicy
 import ee.schimke.terrazzo.core.prefs.PreferencesStore
 import ee.schimke.terrazzo.core.session.HaSession
+import ee.schimke.terrazzo.core.session.OpenDashboard
 import ee.schimke.terrazzo.core.session.ReconnectBackoff
 import ee.schimke.terrazzo.core.session.SessionConnectionStatus
 import ee.schimke.terrazzo.core.session.SessionWriteMode
@@ -127,9 +128,22 @@ class HomeChats(
   private var follower: Job? = null
   private var parking: Job? = null
 
-  /** A window shows the chat: connects, or keeps the connection. Pair with [detach]. */
-  fun attach() {
+  /**
+   * The dashboard the chat is shown over, asked as each message goes; null from the launcher icon
+   * and the bubble, which have none behind them.
+   */
+  var over: (() -> OpenDashboard)? = null
+
+  /**
+   * A window shows the chat: connects, or keeps the connection. Pair with [detach]. [known] is the
+   * agent as the app already read it, so the chat shows at once and connects behind it.
+   */
+  fun attach(known: DashboardAgent? = null) {
     windows++
+    if (known?.chatAvailable == true && !signingOut && !agent.chatAvailable) {
+      agent = known
+      status = HomeChatStatus.Ready
+    }
     parking?.cancel()
     ChatBubble.read(context)
     startFollowing()
@@ -283,6 +297,7 @@ class HomeChats(
         history = chat.lines.dropLast(1).filter { !it.error }.takeLast(MAX_HISTORY),
         a2uiCatalogs = listOf(A2uiSurface.HA_CATALOG_ID, A2uiSurface.BASIC_CATALOG_ID),
         controlsLocked = !(writeMode.writeMode.value ?: preferences.permanentWriteMode.first()),
+        over = over?.invoke(),
       )
     // The bubble is collapsed (or the window closed on it): it says there is a reply.
     if (windows == 0) ChatBubble.replied(context, agent.displayName, reply.speech)

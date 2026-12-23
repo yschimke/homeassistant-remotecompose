@@ -65,10 +65,10 @@ interface TerrazzoSession {
     throw UnsupportedOperationException("The dashboard chat needs the Terrazzo integration")
 
   /**
-   * One turn of the home chat: Home Assistant's conversation agent, asked about the home with no
-   * dashboard open. [spoken] when the person talks and hears the reply. [homeAware] is
-   * [DashboardAgent.homeChat]: an integration without it answers as from the Overview dashboard,
-   * and knows no [controlsLocked]. Throws where the session can't reach it.
+   * One turn of the home chat: Home Assistant's conversation agent, asked about the home, on its
+   * own or [over] the dashboard the person has open. [spoken] when the person talks and hears the
+   * reply. [homeAware] is [DashboardAgent.homeChat]: an integration without it answers as from the
+   * Overview dashboard, and knows no [controlsLocked]. Throws where the session can't reach it.
    */
   suspend fun homeChat(
     text: String,
@@ -79,6 +79,7 @@ interface TerrazzoSession {
     history: List<DashboardChatLine> = emptyList(),
     a2uiCatalogs: List<String> = emptyList(),
     controlsLocked: Boolean = false,
+    over: OpenDashboard? = null,
   ): DashboardChatReply =
     throw UnsupportedOperationException("The chat needs the Terrazzo integration")
 
@@ -161,3 +162,10 @@ interface TerrazzoSession {
  */
 val HaSession.terrazzo: TerrazzoSession?
   get() = this as? TerrazzoSession
+
+/** The dashboard behind the home chat, as the person sees it: "these" are [entityIds]. */
+data class OpenDashboard(
+  val urlPath: String?,
+  val view: String? = null,
+  val entityIds: List<String> = emptyList(),
+)

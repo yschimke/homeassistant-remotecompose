@@ -134,11 +134,35 @@ def earlier_lines(history):
     return lines[-MAX_EARLIER:]
 
 
+def _where(dashboard_title, view_title):
+    """The open dashboard, and its view when it has a title, as a sentence names them."""
+    where = f"the dashboard '{dashboard_title or 'Overview'}'"
+    return where + (f", on its '{view_title}' view" if view_title else "")
+
+
+def _path(url_path):
+    return url_path if url_path else "(none: the default Overview dashboard, omit url_path)"
+
+
+def _on_screen(on_screen):
+    """What the prompt says of the entities the open view's cards show, `(entity_id, name, state)`."""
+    rows = "\n".join(
+        f"- {entity_id} ({_clip(name) if name else entity_id}): {_clip(state)}"
+        for entity_id, name, state in on_screen
+    )
+    return (
+        "The cards on the person's screen show these entities, with their state now. When the "
+        "person says 'this', 'these' or 'here', they mean these:\n" + rows
+    )
+
+
 def home_prompt(home_name, session_id=None, shows_controls=False, shows_ui=False, spoken=False, earlier=(),
-                locked=False):
-    """What the agent knows about a turn of the home chat, which is opened on its own (its launcher
-    icon, a chat bubble) with no dashboard on screen: it is about the home, not about editing
-    dashboards. [spoken] says the person is talking and hears the reply. [earlier]
+                locked=False, screen=None, elsewhere=None):
+    """What the agent knows about a turn of the home chat: it is about the home, not about editing
+    dashboards. It is opened on its own (its launcher icon, a chat bubble), or over a dashboard,
+    which [screen] then says: `{"title", "url_path", "view", "entities"}`, the entities as
+    [screen_prompt] has them. [elsewhere], `(session_id, url_path)`, is the chat's edit session when
+    it is on another dashboard than that. [spoken] says the person is talking and hears the reply. [earlier]
     ([earlier_lines]) is what was said before in a chat Home Assistant no longer remembers. [locked]
     says the app's controls are locked, which `llm_api.locked_tools` enforces. The rest is as [screen_prompt] has it."""
     parts = [
@@ -150,16 +174,30 @@ def home_prompt(home_name, session_id=None, shows_controls=False, shows_ui=False
         "something narrower, such as building dashboards.",
     ]
     parts += _shows(shows_controls, shows_ui)
+    if screen:
+        parts.append(
+            f"They opened this chat over {_where(screen.get('title'), screen.get('view'))}, which is still "
+            "in view above it. They may ask about anything in the home, not only what it shows."
+        )
+        if screen.get("entities"):
+            parts.append(_on_screen(screen["entities"]))
     parts.append(
-        "No dashboard is open. Don't bring dashboards up; only when the person asks to change one, "
+        ("" if screen else "No dashboard is open. ")
+        + "Don't bring up editing dashboards; only when the person asks to change one, "
         "use Terrazzo's dashboard tools: get_dashboard, then submit_draft the complete new config "
         "with the revision it returned. Nothing is saved until they apply the draft, which waits "
         "in the app's Drafts."
+        + (f" The url_path of the one they have open is {_path(screen.get('url_path'))}." if screen else "")
     )
     if session_id:
         parts.append(
             f"You already have an edit session open for this chat: session_id {session_id}. Submit "
             "further changes to that dashboard there."
+        )
+    elif elsewhere:
+        parts.append(
+            f"Earlier in this chat you drafted changes to another dashboard, whose url_path is "
+            f"{_path(elsewhere[1])}: session_id {elsewhere[0]}. Submit further changes to that one there."
         )
     if spoken:
         parts.append(
@@ -186,13 +224,9 @@ def screen_prompt(home_name, dashboard_title, url_path, view_title=None, on_scre
     there. [shows_controls] and [shows_ui] say which of the chat's UI tools the app draws (the
     catalogs it declared): only those are named, as only those are offered. [locked] is as
     [home_prompt] has it."""
-    where = f"the dashboard '{dashboard_title or 'Overview'}'"
-    if view_title:
-        where += f", on its '{view_title}' view"
-    path = url_path if url_path else "(none: the default Overview dashboard, omit url_path)"
     parts = [
         f"The person is chatting with you from Terrazzo, the Home Assistant app, in their home "
-        f"'{home_name}', while looking at {where}. Its url_path is {path}.",
+        f"'{home_name}', while looking at {_where(dashboard_title, view_title)}. Its url_path is {_path(url_path)}.",
         "They may ask you to control or read their devices, or to change this dashboard. Control "
         "devices with your Assist tools, as you always would. Change the dashboard with Terrazzo's "
         "dashboard tools; nothing is saved until the person applies the draft, which they see drawn "
@@ -211,14 +245,7 @@ def screen_prompt(home_name, dashboard_title, url_path, view_title=None, on_scre
             "that opens the edit session. Change another dashboard only when the person names it."
         )
     if on_screen:
-        rows = "\n".join(
-            f"- {entity_id} ({_clip(name) if name else entity_id}): {_clip(state)}"
-            for entity_id, name, state in on_screen
-        )
-        parts.append(
-            "The cards on the person's screen show these entities, with their state now. When the "
-            "person says 'this', 'these' or 'here', they mean these:\n" + rows
-        )
+        parts.append(_on_screen(on_screen))
     if locked:
         parts.append(_locked())
     parts.append(

@@ -17,7 +17,8 @@ list and needs no integration. Card Studio still uses the design server relay fo
 
 ## With a dashboard open
 
-The person opens a dashboard and taps **Ask {agent}** (bottom right). A small chat opens over the
+The person opens a dashboard and taps **Ask {agent}** (bottom right; on Android **Edit with {agent}**
+in the ⋮ menu, as the button at the top opens the [home chat](home-chat.md#over-a-dashboard)). A small chat opens over the
 dashboard. In it they can:
 
 | They say | The agent uses | What happens |

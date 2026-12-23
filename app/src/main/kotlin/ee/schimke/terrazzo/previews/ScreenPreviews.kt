@@ -630,6 +630,7 @@ private fun TopBarPreviewHost(
   dashboards: List<DashboardSummary> = TOP_BAR_DASHBOARDS,
   connectionStatus: ConnectionStatus = ConnectionStatus.Connected,
   writeMode: Boolean = true,
+  agentName: String? = null,
 ) =
   TerrazzoTheme(style = ThemeStyle.TerrazzoHome, darkMode = DarkModePref.Follow) {
     DashboardTopBar(
@@ -643,6 +644,8 @@ private fun TopBarPreviewHost(
       onRetryConnection = {},
       writeMode = writeMode,
       onWriteModeChange = {},
+      onAsk = agentName?.let { {} },
+      agentName = agentName.orEmpty(),
       overflowMenu = {
         TopBarOverflowMenu(
           onOpenSettings = {},
@@ -657,6 +660,11 @@ private fun TopBarPreviewHost(
 @Preview(name = "top bar · 360dp · switcher", widthDp = NARROW_PHONE_WIDTH_DP)
 @Composable
 fun Screen_DashboardTopBar_Narrow() = TopBarPreviewHost(currentUrlPath = "printing")
+
+@Preview(name = "top bar · 360dp · chat agent", widthDp = NARROW_PHONE_WIDTH_DP)
+@Composable
+fun Screen_DashboardTopBar_Agent() =
+  TopBarPreviewHost(currentUrlPath = "printing", agentName = "Claude")
 
 @Preview(name = "top bar · 360dp · long title", widthDp = NARROW_PHONE_WIDTH_DP)
 @Composable

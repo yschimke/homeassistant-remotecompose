@@ -7,6 +7,7 @@ with its own model and key. Android phones and tablets only for now.
 | Way in | What opens |
 | --- | --- |
 | **Home chat** in the launcher | A half-height window over the home screen (`ChatActivity`, `ChatSheet`). Its handle drags it to full height or away |
+| The chat button at the top of a dashboard | The same window inside the app, over the dashboard, for a [quick prompt](#over-a-dashboard) |
 | **Keep as a bubble** in the chat's menu | An Android bubble with the same chat (`ChatBubble`, `ChatBubbleActivity`) |
 | **Set up a chat agent** in the dashboard's menu | The window, on the guided setup |
 
@@ -44,6 +45,26 @@ Replies are drawn as in the dashboard chat (`ChatLine`): markdown, the cards `sh
 (Remote Compose, live, behind the app's controls lock) and A2UI's basic components from `show_ui`.
 A draft the agent makes when asked to change a dashboard opens in the app for review.
 
+## Over a dashboard
+
+![The chat button in the top bar, the prompts it offers, the same with controls unlocked, and a reply](images/quick-prompts.png)
+
+On a phone or tablet whose home has an agent, the dashboard's top bar has a chat button. It opens the
+one home chat at half height, with the dashboard still in view, and offers prompts to tap that fit
+what is on it (`quickPrompts`): "Is everything here closed?" where there are doors or locks. Prompts
+that switch something, such as "Turn off the lights here", are offered only while the controls are
+unlocked. They stay above the message box once the chat has begun.
+
+Each message then also carries the dashboard's path, its view and the entities its cards show, as the
+dashboard chat's do (`HomeChats.over`, `OpenDashboard`), so "these" and "here" work. The chat says
+"Can see this dashboard" under the agent's name. A draft it made on one dashboard stays there when
+the chat moves to another.
+
+The button takes the place of the green "Connected" dot, so the title keeps its room; while the
+connection is down, when the agent can't be asked, the dot is back. The dashboard chat, for changing
+the dashboard, is **Edit with {agent}** in the ⋮ menu. The corner of the dashboard shows a button only
+for a draft or session waiting for the person.
+
 ## Voice
 
 The mic button starts a conversation (`VoiceConversation`): listen, ask, read the reply aloud,
@@ -74,7 +95,7 @@ Someone who isn't an administrator is told to ask one. The demo has no agent, an
 ## Not yet
 
 - Replies arrive whole, not word by word.
-- The web, desktop and iOS apps have the dashboard chat only.
+- The web, desktop and iOS apps have the dashboard chat only, opened by its corner button.
 - With the app in the background Android may pause it, and a reply then shows when it is next open.
 
 ## The controls lock
@@ -94,7 +115,7 @@ that ran tools outside it would only be told. An integration too old for `home_c
 
 | What | Where |
 | --- | --- |
-| Setup steps, the voice loop, the panel | `AgentSetupStepTest`, `VoiceConversationTest`, `HomeChatTest` (`app-ui`) |
+| Setup steps, the voice loop, the panel, the prompts | `AgentSetupStepTest`, `VoiceConversationTest`, `HomeChatTest` (`app-ui`) |
 | The commands | `HaClientAgentEditsTest` (`ha-client`) |
 | The bubble's notification, the phone's recognizer, the kept chat | `ChatBubbleTest`, `DeviceSpeechTest`, `HomeChatStoreTest` (`app`) |
 | Prompts, agent options, capability | `assist_chat_test.py`, `onboarding_test.py`, `capabilities_test.py` |

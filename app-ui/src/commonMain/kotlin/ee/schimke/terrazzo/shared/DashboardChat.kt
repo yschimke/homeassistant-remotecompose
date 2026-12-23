@@ -12,31 +12,23 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PictureInPicture
 import androidx.compose.material.icons.filled.ViewSidebar
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,8 +47,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import ee.schimke.ha.client.a2ui.A2uiEvent
@@ -525,6 +515,12 @@ fun DashboardChat(
   onDockedChange: ((Boolean) -> Unit)? = null,
   /** The app's controls lock, where the host has one. */
   lock: ControlsLock? = null,
+  /**
+   * Whether the closed chat shows its "Ask" button. False for a host whose own bar opens an agent
+   * chat and whose menu opens this one: only a session that needs the person ([resume]) is then
+   * worth covering the dashboard for.
+   */
+  askButton: Boolean = true,
 ) {
   state.edits = drafts?.edits
   // The attached session, live: its drafts become cards, and its steps the turn's chips.
@@ -556,17 +552,18 @@ fun DashboardChat(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        SmallFloatingActionButton(
-          onClick = {
-            state.startNew()
-            state.open = true
-          },
-        ) {
-          Icon(Icons.Filled.Add, contentDescription = "New chat with ${agent.displayName}")
-        }
+        if (askButton)
+          SmallFloatingActionButton(
+            onClick = {
+              state.startNew()
+              state.open = true
+            },
+          ) {
+            Icon(Icons.Filled.Add, contentDescription = "New chat with ${agent.displayName}")
+          }
         ExtendedFloatingActionButton(onClick = { onResume(resume) }) { Text(resume.label) }
       }
-    else
+    else if (askButton)
       ExtendedFloatingActionButton(onClick = { state.open = true }, modifier = modifier) {
         Text("Ask ${agent.displayName}")
       }
@@ -702,21 +699,25 @@ private fun ChatPanel(
           modifier = Modifier.weight(1f),
         )
         lock?.let { ControlsLockToggle(it.unlocked, it.onUnlockedChange) }
-        onContinueInClaude?.let { handOff ->
-          ChatOverflowMenu(
-            onContinueInClaude = {
-              val session = state.sessionId?.let { state.sessions[it] }
-              handOff(
-                continueInClaudePrompt(
-                  state.urlPath ?: session?.urlPath,
-                  state.sessionId,
-                  state.lines.lastOrNull { it.fromPerson }?.text ?: session?.request,
-                ),
+        ChatMenu(
+          buildList {
+            onOpenSessions?.let { add(ChatMenuItem("Earlier chats", it)) }
+            onContinueInClaude?.let { handOff ->
+              add(
+                ChatMenuItem("Continue in Claude") {
+                  val session = state.sessionId?.let { state.sessions[it] }
+                  handOff(
+                    continueInClaudePrompt(
+                      state.urlPath ?: session?.urlPath,
+                      state.sessionId,
+                      state.lines.lastOrNull { it.fromPerson }?.text ?: session?.request,
+                    ),
+                  )
+                },
               )
-            },
-          )
-        }
-        onOpenSessions?.let { TextButton(onClick = it) { Text("Earlier chats") } }
+            }
+          },
+        )
         if (onDockedChange != null && placement != ChatPlacement.Sheet) {
           val dock = placement == ChatPlacement.Floating
           IconButton(onClick = { onDockedChange(dock) }) {
@@ -737,13 +738,13 @@ private fun ChatPanel(
         if (thread.isNotEmpty()) listState.animateScrollToItem(thread.size - 1)
       }
       if (state.lines.isEmpty() && state.draftCards.isEmpty())
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-          Text(
-            chatHint(agent),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
+        Starters(
+          chatHint(agent),
+          DASHBOARD_CHAT_STARTERS,
+          enabled = !state.busy,
+          onSend = { said -> scope.launch { state.send(said, screen(), onDraft) } },
+          Modifier.weight(1f),
+        )
       else
         LazyColumn(
           // The thread takes all the room the message box leaves: a tall reply scrolls, and the
@@ -793,31 +794,11 @@ private fun ChatPanel(
             }
           }
         }
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(
-          state.typed,
-          { state.typed = it },
-          label = { Text("Message") },
-          modifier = Modifier.weight(1f).focusRequester(composer),
-          enabled = !state.busy,
-          maxLines = 4,
-        )
-        if (state.busy)
-          CircularProgressIndicator(
-            Modifier.padding(12.dp).size(24.dp).semantics { contentDescription = "Thinking" },
-          )
-        else
-          IconButton(
-            enabled = state.typed.isNotBlank(),
-            onClick = {
-              val said = state.typed
-              state.typed = ""
-              scope.launch { state.send(said, screen(), onDraft) }
-            },
-          ) {
-            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
-          }
-      }
+      ChatComposer(
+        state,
+        onSend = { said -> scope.launch { state.send(said, screen(), onDraft) } },
+        Modifier.focusRequester(composer),
+      )
     }
   }
 }
@@ -909,26 +890,6 @@ private fun SuggestedReplies(
     }
     if (status == ChatDraftStatus.Applied && canWrite)
       SuggestionChip(enabled = enabled, onClick = onUndo, label = { Text("Undo") })
-  }
-}
-
-/** The panel's ⋮ menu: Continue in Claude. */
-@Composable
-private fun ChatOverflowMenu(onContinueInClaude: () -> Unit) {
-  var menu by remember { mutableStateOf(false) }
-  Box {
-    IconButton(onClick = { menu = true }) {
-      Icon(Icons.Filled.MoreVert, contentDescription = "More chat options")
-    }
-    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-      DropdownMenuItem(
-        text = { Text("Continue in Claude") },
-        onClick = {
-          menu = false
-          onContinueInClaude()
-        },
-      )
-    }
   }
 }
 
