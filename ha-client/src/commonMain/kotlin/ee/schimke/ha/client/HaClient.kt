@@ -820,9 +820,10 @@ class HaClient(
    * [conversationId] to carry the conversation on. A turn can take a minute: the model may call
    * several tools, and Home Assistant retries a busy provider.
    *
-   * [home] is the home chat, opened with no dashboard ([urlPath], [view] and [entityIds] are then
-   * ignored), and [spoken] a turn the person talks and hears: both need [DashboardAgent.homeChat],
-   * as does [controlsLocked]: the agent may look, not change anything.
+   * [home] is the home chat: about the home rather than the dashboard, which [urlPath], [view] and
+   * [entityIds] name when it was opened over one, and [spoken] a turn the person talks and hears:
+   * both need [DashboardAgent.homeChat], as does [controlsLocked]: the agent may look, not change
+   * anything.
    */
   suspend fun terrazzoAssist(
     text: String,

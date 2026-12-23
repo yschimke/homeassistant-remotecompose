@@ -268,6 +268,7 @@ class CachedHaSession(
     history: List<DashboardChatLine>,
     a2uiCatalogs: List<String>,
     controlsLocked: Boolean,
+    over: OpenDashboard?,
   ) =
     terrazzo?.homeChat(
       text,
@@ -278,6 +279,7 @@ class CachedHaSession(
       history,
       a2uiCatalogs,
       controlsLocked,
+      over,
     ) ?: throw UnsupportedOperationException("The chat needs the Terrazzo integration")
 
   override suspend fun agentOptions() = terrazzo?.agentOptions()

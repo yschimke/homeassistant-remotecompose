@@ -329,7 +329,7 @@ class DashboardChatTest {
   }
 
   @Test
-  fun earlierChatsAreOneTapFromTheChat() = runComposeUiTest {
+  fun earlierChatsAreInTheChatsMenu() = runComposeUiTest {
     var sessionsOpened = false
     setContent {
       DashboardChat(
@@ -342,6 +342,7 @@ class DashboardChatTest {
     }
     onNodeWithText("Earlier chats").assertDoesNotExist()
     onNodeWithText("Ask Ollama").performClick()
+    onNodeWithContentDescription("More chat options").performClick()
     onNodeWithText("Earlier chats").performClick()
     assertTrue(sessionsOpened)
   }
@@ -493,6 +494,7 @@ class DashboardChatTest {
     onNodeWithText("Resume").assertExists()
     onNodeWithContentDescription("New chat with Ollama").performClick()
     onNodeWithText("Message").assertExists()
+    onNodeWithContentDescription("More chat options").performClick()
     onNodeWithText("Earlier chats").performClick()
     assertTrue(sessionsOpened)
   }

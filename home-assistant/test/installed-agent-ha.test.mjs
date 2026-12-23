@@ -404,8 +404,11 @@ test("Home Assistant's own conversation agent builds a new dashboard; applying c
 
 test('while the app says its controls are locked, the home chat looks but switches nothing', {timeout:180_000}, async () => {
   // A model that tries whatever it was told: the lock has to hold without its help.
-  const ollama = await scriptedOllama(({messages, tool, step}) => {
+  const ollama = await scriptedOllama(({messages, system, tool, step}) => {
     if (step > 0) return {role:'assistant', content:messages.at(-1).content};
+    // What the agent was told is on screen, when the chat was opened over a dashboard.
+    if (messages.at(-1).content.includes('these'))
+      return {role:'assistant', content:/when .*'these'.*\n- .*/i.exec(system)?.[0] ?? 'Which?'};
     const reads = messages.at(-1).content.includes('What is on');
     return {role:'assistant', content:'', tool_calls:[{function:reads
       ? {name:tool('GetLiveContext'), arguments:{}}
@@ -436,8 +439,8 @@ test('while the app says its controls are locked, the home chat looks but switch
     await call('/api/services/light/turn_off', {entity_id:'light.wall_light'});
     await settles('off');
     let conversation_id = null;
-    const ask = async (text, controls_locked) => {
-      const reply = await ws.call({type:'terrazzo/assist', home:true, text, conversation_id, controls_locked});
+    const ask = async (text, controls_locked, over = {}) => {
+      const reply = await ws.call({type:'terrazzo/assist', home:true, text, conversation_id, controls_locked, ...over});
       assert.ok(!reply.error, JSON.stringify(reply));
       if (conversation_id) assert.equal(reply.conversation_id, conversation_id, 'one conversation throughout');
       conversation_id = reply.conversation_id;
@@ -447,6 +450,10 @@ test('while the app says its controls are locked, the home chat looks but switch
     await new Promise((resolve) => setTimeout(resolve, 1000));
     assert.equal(await light(), 'off');
     assert.match(await ask('What is on?', true), /Wall light/);
+    // Over a dashboard, Overview by the path Home Assistant lists it at, 'these' are its entities.
+    assert.equal(await ask('What are these?', true), 'Which?');
+    assert.match(await ask('What are these?', true, {url_path:'lovelace', view:'Hall', entities:['light.wall_light']}),
+      /light\.wall_light \(Wall light\): off/);
     // Unlocked, in the same conversation, it switches; locked again, it doesn't.
     assert.doesNotMatch(await ask('Turn on the wall light', false), /controls are locked/);
     await settles('on');

@@ -60,6 +60,21 @@ class HomePromptTest(unittest.TestCase):
         self.assertNotIn('looking at', prompt)
         self.assertNotIn('read aloud', prompt)
 
+    def test_opened_over_a_dashboard_knows_what_is_on_screen(self):
+        prompt = chat.home_prompt('H', elsewhere=('abc', None), screen={
+            'title': 'Downstairs', 'url_path': 'down-stairs', 'view': 'Lights',
+            'entities': [('light.hall', 'Hall', 'on')],
+        })
+        self.assertNotIn('No dashboard is open', prompt)
+        self.assertIn("'Downstairs', on its 'Lights' view", prompt)
+        self.assertIn('- light.hall (Hall): on', prompt)
+        self.assertIn('is down-stairs.', prompt)
+        self.assertIn('another dashboard', prompt)
+        self.assertIn('session_id abc', prompt)
+        # Still the assistant for the whole home, and nothing to say of entities it wasn't told.
+        self.assertIn('for the whole home', prompt)
+        self.assertNotIn("person's screen", chat.home_prompt('H', screen={'title': None, 'url_path': None}))
+
     def test_a_spoken_turn_asks_for_words_to_say(self):
         self.assertIn('read aloud', chat.home_prompt('H', spoken=True))
 

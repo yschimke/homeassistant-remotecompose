@@ -8,9 +8,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import ee.schimke.ha.client.dashboard.AgentOption
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardChatReply
+import ee.schimke.ha.model.EntityState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** The home chat's panel and its guided setup, as a person uses them. */
 @OptIn(ExperimentalTestApi::class)
@@ -65,6 +68,46 @@ class HomeChatTest {
     waitForIdle()
     assertTrue(unlocked)
     onNodeWithText("Controls are locked", substring = true).assertDoesNotExist()
+  }
+
+  @Test
+  fun overADashboardThePromptsStayAtHand() = runComposeUiTest {
+    val asked = mutableListOf<String>()
+    val state = DashboardChatState { text, _, _, _, _ ->
+      asked += text
+      DashboardChatReply("Done")
+    }
+    val prompts = listOf("What's on here?", "How warm is it?")
+    setContent {
+      HomeChatPanel(agent, state, { _, _, _ -> }, prompts = prompts, overDashboard = true)
+    }
+    onNodeWithText("Can see this dashboard").assertExists()
+    onNodeWithText(prompts[0]).performClick()
+    waitForIdle()
+    onNodeWithText(prompts[1]).performClick()
+    waitForIdle()
+    assertEquals(prompts, asked)
+  }
+
+  @Test
+  fun promptsFollowWhatIsOnScreen() {
+    fun entity(id: String, state: String, deviceClass: String? = null) =
+      EntityState(
+        id,
+        state,
+        JsonObject(deviceClass?.let { mapOf("device_class" to JsonPrimitive(it)) }.orEmpty()),
+      )
+    val screen =
+      listOf(
+        entity("light.hall", "on"),
+        entity("binary_sensor.back", "off", "door"),
+        entity("sensor.hall", "20", "temperature"),
+      )
+    val asks = listOf("What's on here?", "Is everything here closed?", "How warm is it?")
+    assertEquals(listOf("Turn off the lights here") + asks, quickPrompts(screen, unlocked = true))
+    // Locked, nothing is offered that the lock would refuse.
+    assertEquals(asks + "Sum this up for me", quickPrompts(screen, unlocked = false))
+    assertEquals(HOME_CHAT_STARTERS, quickPrompts(emptyList(), unlocked = true))
   }
 
   @Test

@@ -327,7 +327,7 @@ class HassHome:
         return sorted(listed, key=lambda item: (item["url_path"] is not None, item["title"].casefold()))
 
     async def dashboard(self, url_path):
-        found = self._dashboards().get(url_path)
+        found = self._dashboards().get(edits.dashboard_key(url_path))
         if found is None:
             raise mcp.ToolError(f"No dashboard {url_path or 'Overview'}; use list_dashboards")
         try:

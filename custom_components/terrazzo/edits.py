@@ -86,6 +86,12 @@ def edits_of(hass):
     return edits
 
 
+def dashboard_key(url_path):
+    """How dashboards are known here: by url_path, with None for Overview. Home Assistant now lists
+    Overview as an ordinary dashboard at "lovelace", so an app names it that way."""
+    return None if url_path in (None, "", "lovelace") else url_path
+
+
 def visible_dashboards(hass, user):
     """Lovelace's dashboards by url_path (None for Overview) that [user] may see. Lovelace's data
     shape differs across Home Assistant releases."""
@@ -98,12 +104,12 @@ def visible_dashboards(hass, user):
         config = getattr(dashboard, "config", None) or {}
         if isinstance(config, dict) and config.get("require_admin") and not user.is_admin:
             continue
-        visible[None if url_path in (None, "lovelace") else url_path] = (dashboard, config)
+        visible[dashboard_key(url_path)] = (dashboard, config)
     return visible
 
 
 def dashboard_for(hass, user, url_path):
-    found = visible_dashboards(hass, user).get(url_path or None)
+    found = visible_dashboards(hass, user).get(dashboard_key(url_path))
     if found is None:
         raise SessionError(f"No dashboard {url_path or 'Overview'}")
     return found[0]
@@ -192,7 +198,7 @@ async def async_start(hass, user, url_path, request, scope=None, answered=False)
         session = edits.sessions.create(path, request, baseline, user.id, _now(), clean)
     else:
         baseline = await current_config(dashboard_for(hass, user, url_path), url_path)
-        session = edits.sessions.create(url_path or None, request, baseline, user.id, _now(), scope)
+        session = edits.sessions.create(dashboard_key(url_path), request, baseline, user.id, _now(), scope)
     if answered:
         session["assistant"] = {"handled": 0, "error": None}
     edits.changed(session)
@@ -905,7 +911,7 @@ def ws_list(hass, connection, msg):
             ]
             connection.send_result(msg["id"], {"sessions": [_list_entry(s, user, listening) for s in sessions]})
             return
-        url_path = msg.get("url_path") or None
+        url_path = dashboard_key(msg.get("url_path"))
         if url_path not in _all_dashboard_paths(hass) and url_path is not None:
             # A dashboard still being built: its own sessions only.
             sessions = [
@@ -921,7 +927,7 @@ def ws_list(hass, connection, msg):
         _send_failure(connection, msg, failure)
         return
     sessions = edits.sessions.for_dashboard(
-        msg.get("url_path") or None, _now(), msg.get("include_closed", False)
+        dashboard_key(msg.get("url_path")), _now(), msg.get("include_closed", False)
     )
     connection.send_result(
         msg["id"], {"sessions": [_list_entry(s, user, listening) for s in sessions]}

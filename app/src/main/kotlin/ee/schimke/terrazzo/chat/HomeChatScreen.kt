@@ -39,6 +39,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.terrazzo.LocalHaImageStack
 import ee.schimke.terrazzo.LocalTerrazzoGraph
 import ee.schimke.terrazzo.MainActivity
@@ -46,6 +47,7 @@ import ee.schimke.terrazzo.core.prefs.DarkModePref
 import ee.schimke.terrazzo.core.prefs.PreferencesStore
 import ee.schimke.terrazzo.core.prefs.ThemeChoice
 import ee.schimke.terrazzo.core.session.HaSession
+import ee.schimke.terrazzo.core.session.OpenDashboard
 import ee.schimke.terrazzo.dashboard.ChatCardHost
 import ee.schimke.terrazzo.dashboard.rememberChatCardPrompts
 import ee.schimke.terrazzo.di.AppGraph
@@ -54,9 +56,12 @@ import ee.schimke.terrazzo.shared.AgentSetupGuide
 import ee.schimke.terrazzo.shared.AgentSetupStep
 import ee.schimke.terrazzo.shared.ChatMenuItem
 import ee.schimke.terrazzo.shared.ControlsLock
+import ee.schimke.terrazzo.shared.HOME_CHAT_STARTERS
 import ee.schimke.terrazzo.shared.HomeChatPanel
 import ee.schimke.terrazzo.shared.VoiceConversation
 import ee.schimke.terrazzo.ui.TerrazzoTheme
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.delay
 
 /** What the chat's cards read from the app, in the app's theme: for a window outside the app. */
 @Composable
@@ -80,7 +85,8 @@ internal fun HomeChatTheme(
  * The home chat in a window of its own: the thread, or what stands in its way (sign-in, setup, no
  * connection). While started it keeps [chats] connected. [onBubble] closes a window that has just
  * moved into a bubble; null in the bubble itself. [onTall] says whether what shows wants more room
- * than the thread: the list of AI providers does.
+ * than the thread: the list of AI providers does. [over] when it is shown over one of the app's
+ * dashboards.
  */
 @Composable
 internal fun HomeChatScreen(
@@ -88,10 +94,10 @@ internal fun HomeChatScreen(
   onBubble: (() -> Unit)?,
   modifier: Modifier = Modifier,
   onTall: (Boolean) -> Unit = {},
+  over: ChatOverDashboard? = null,
 ) {
-  val context = LocalContext.current
   LifecycleStartEffect(chats) {
-    chats.attach()
+    chats.attach(over?.agent)
     onStopOrDispose { chats.detach() }
   }
   // Back from Home Assistant's pages: the guide moves on by itself.
@@ -99,6 +105,12 @@ internal fun HomeChatScreen(
     chats.check()
     onPauseOrDispose {}
   }
+  if (over != null)
+    // Only while in front: the same chat can be opened from the launcher over something else.
+    LifecycleResumeEffect(chats, over) {
+      chats.over = over.dashboard
+      onPauseOrDispose { chats.over = null }
+    }
   var changingAgent by rememberSaveable { mutableStateOf(false) }
   val status = chats.status
   val step =
@@ -131,33 +143,44 @@ internal fun HomeChatScreen(
         Connecting(failed = (status as? HomeChatStatus.Connecting)?.failed == true)
       step != null -> {
         val uris = LocalUriHandler.current
-        Column(Modifier.fillMaxSize()) {
-          AgentSetupGuide(
-            step,
-            session.baseUrl,
-            onOpen = { uris.openUri(it) },
-            onChoose = { agentId, control ->
-              chats.choose(agentId, control) { changingAgent = false }
-            },
-            onCheck = chats::check,
-            modifier = Modifier.weight(1f),
-            busy = chats.choosing,
-            problem = chats.setupProblem,
-          )
-          if (changingAgent && status is HomeChatStatus.Ready)
-            TextButton(onClick = { changingAgent = false }) { Text("Back to the chat") }
-        }
+        AgentSetupGuide(
+          step,
+          session.baseUrl,
+          onOpen = { uris.openUri(it) },
+          onChoose = { agentId, control ->
+            chats.choose(agentId, control) { changingAgent = false }
+          },
+          onCheck = chats::check,
+          modifier = Modifier.fillMaxSize(),
+          busy = chats.choosing,
+          problem = chats.setupProblem,
+          onBack =
+            if (changingAgent && status is HomeChatStatus.Ready) ({ changingAgent = false })
+            else null,
+        )
       }
-      else -> Chat(chats, session, onBubble, onChangeAgent = { changingAgent = true })
+      else -> Chat(chats, session, onBubble, over, onChangeAgent = { changingAgent = true })
     }
   }
 }
+
+/** The dashboard the chat was opened over, in the app itself. */
+internal class ChatOverDashboard(
+  /** The agent as the app read it. */
+  val agent: DashboardAgent,
+  /** What is on screen now, for the agent. */
+  val dashboard: () -> OpenDashboard,
+  /** What to offer to ask about it, given whether the controls are unlocked. */
+  val prompts: (unlocked: Boolean) -> List<String>,
+  val onOpenDraft: (sessionId: String) -> Unit,
+)
 
 @Composable
 private fun Chat(
   chats: HomeChats,
   session: HaSession,
   onBubble: (() -> Unit)?,
+  over: ChatOverDashboard?,
   onChangeAgent: () -> Unit,
 ) {
   val context = LocalContext.current
@@ -183,6 +206,15 @@ private fun Chat(
       if (granted) voice?.talk()
     }
   val bubble = rememberBubbleMove(chats, onBubble)
+  // Connecting usually takes a moment; only one that doesn't is worth a line.
+  var offline by remember { mutableStateOf(false) }
+  LaunchedEffect(chats.connected) {
+    offline = false
+    if (!chats.connected) {
+      delay(OFFLINE_NOTE_DELAY)
+      offline = true
+    }
+  }
   Box(Modifier.fillMaxSize()) {
     HomeChatPanel(
       agent = chats.agent,
@@ -204,7 +236,8 @@ private fun Chat(
         buildList {
           if (onBubble != null) add(ChatMenuItem("Keep as a bubble", bubble))
           if (!chats.options.isNullOrEmpty()) add(ChatMenuItem("Change agent", onChangeAgent))
-          add(ChatMenuItem("Open Terrazzo") { context.startActivity(appIntent(context)) })
+          if (over == null)
+            add(ChatMenuItem("Open Terrazzo") { context.startActivity(appIntent(context)) })
         },
       onReset = {
         voice?.stop()
@@ -221,23 +254,29 @@ private fun Chat(
       },
       note =
         when {
-          !chats.connected -> "Reconnecting to Home Assistant…"
+          offline -> "Reconnecting to Home Assistant…"
           microphoneRefused -> "Allow the microphone in Android's app settings to talk."
           else -> null
         },
       canSend = chats.connected,
-      onOpenDraft = { id ->
-        context.startActivity(
-          Intent(context, MainActivity::class.java)
-            .setAction(Intent.ACTION_VIEW)
-            .setData(Uri.parse("https://ha.coo.ee/drafts/${Uri.encode(id)}"))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-      },
+      onOpenDraft =
+        over?.onOpenDraft
+          ?: { id ->
+            context.startActivity(
+              Intent(context, MainActivity::class.java)
+                .setAction(Intent.ACTION_VIEW)
+                .setData(Uri.parse("https://ha.coo.ee/drafts/${Uri.encode(id)}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+          },
+      prompts = over?.prompts?.invoke(!readOnly) ?: HOME_CHAT_STARTERS,
+      overDashboard = over != null,
     )
     SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter))
   }
 }
+
+private val OFFLINE_NOTE_DELAY = 1500.milliseconds
 
 /**
  * "Keep as a bubble": asks for what Android still needs (notifications, then bubbles, which start

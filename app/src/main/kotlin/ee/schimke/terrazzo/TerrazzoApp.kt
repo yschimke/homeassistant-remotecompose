@@ -2,16 +2,19 @@ package ee.schimke.terrazzo
 
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -885,9 +888,9 @@ private fun DashboardsRoot(
       ) ?: throw IllegalStateException("The dashboard chat needs the Terrazzo integration")
     }
   var newDashboardOpen by remember { mutableStateOf(false) }
-  // The dashboard's "Ask <agent>" button: while it is shown, it is the one way in to the agent.
-  val chatButtonShown =
-    dashboardAgent.chatAvailable && session.terrazzo != null && session !is DemoHaSession
+  // The top bar's "Ask <agent>": the home chat over this dashboard, told what is on it.
+  var asking by rememberSaveable { mutableStateOf(false) }
+  val canAsk = dashboardAgent.chatAvailable && session.terrazzo != null && session !is DemoHaSession
   if (newDashboardOpen && phoneAgentEdits != null)
     // Also where a dashboard still being built is picked back up: the switcher lists only
     // dashboards Home Assistant has.
@@ -1041,219 +1044,277 @@ private fun DashboardsRoot(
       onShowActions = { actionsTarget = historyCard to historySnapshot },
     )
   } else {
-    Scaffold(
-      topBar = {
-        DashboardTopBar(
-          title = {
-            DashboardSwitcher(
-              dashboards = readyDashboards,
-              currentUrlPath = openedValue,
-              onSwitch = { newPath ->
-                startupResolved = true
-                opened = newPath
-                openedView = null
-                scope.launch { graph.preferencesStore.setLastViewedDashboard(newPath) }
+    Box(Modifier.fillMaxSize()) {
+      Scaffold(
+        topBar = {
+          DashboardTopBar(
+            title = {
+              DashboardSwitcher(
+                dashboards = readyDashboards,
+                currentUrlPath = openedValue,
+                onSwitch = { newPath ->
+                  startupResolved = true
+                  opened = newPath
+                  openedView = null
+                  scope.launch { graph.preferencesStore.setLastViewedDashboard(newPath) }
+                },
+                // New dashboards sit with the dashboards, built with the agent.
+                onNewDashboard =
+                  if (dashboardAgent.enabled && phoneAgentEdits != null)
+                    ({ newDashboardOpen = true })
+                  else null,
+              )
+            },
+            notifications = notifications,
+            onDismissNotification = { n ->
+              scope.launch { runCatching { session.dismissNotification(n.notificationId) } }
+            },
+            onClearNotifications = {
+              scope.launch { runCatching { session.dismissAllNotifications() } }
+            },
+            connectionStatus = connectionStatus,
+            onRetryConnection = onRetryConnection,
+            cachedDataAtMs = cachedDataAtMs,
+            writeMode = writeMode,
+            onWriteModeChange = { graph.sessionWriteMode.set(it) },
+            drafts = {
+              ee.schimke.terrazzo.dashboard.DraftInboxButton(draftInbox) { draftsOpen = true }
+            },
+            onAsk = if (canAsk) ({ asking = true }) else null,
+            agentName = dashboardAgent.displayName,
+            overflowMenu = {
+              TopBarOverflowMenu(
+                onOpenSettings = onOpenSettings,
+                onOpenWidgets = onOpenWidgets,
+                onSignOut = onSignOut,
+                signOutLabel = if (session is DemoHaSession) "Exit demo" else "Sign out",
+                onInstallOnWatch = installOnWatch,
+                onEditDashboard = { editorOpen = true },
+                // Changing this dashboard with the agent: its chat, or where there is none its
+                // sessions.
+                onChatWithAgent =
+                  if (canAsk) ({ chat.open = true })
+                  else if (dashboardAgent.enabled && phoneAgentEdits != null)
+                    ({ agentSessions = AgentSessionsTarget(null) })
+                  else null,
+                chatWithAgentLabel =
+                  if (canAsk) "Edit with ${dashboardAgent.displayName}"
+                  else ee.schimke.terrazzo.dashboard.CHAT_WITH_AGENT,
+                onOpenRoom = onOpenRoom,
+                // An administrator's way to set the agent up while it isn't: the home chat, which
+                // walks through it; for one that already chats and only lacks tools, Home
+                // Assistant's settings for it, in the browser.
+                onSetUpAgent =
+                  if (session is DemoHaSession) null
+                  else
+                    dashboardAgent.setupUrl(session.baseUrl)?.let { url ->
+                      {
+                        if (dashboardAgent.chatAvailable) uriHandler.openUri(url)
+                        else
+                          chatContext.startActivity(
+                            android.content
+                              .Intent(
+                                chatContext,
+                                ee.schimke.terrazzo.chat.ChatActivity::class.java,
+                              )
+                              .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                          )
+                      }
+                    },
+                setUpAgentLabel = dashboardAgent.setupLabel ?: "Set up a chat agent",
+              )
+            },
+          )
+        },
+        snackbarHost = { SnackbarHost(hostState = snackbars) },
+        // Scaffold consumes the top inset for the bar; we hand the
+        // bottom + sides to the content as the inner contentPadding.
+        contentWindowInsets = WindowInsets.safeDrawing,
+      ) { padding ->
+        // Key on the opened dashboard so switching dashboards
+        // disposes the previous one's whole render subtree —
+        // crucially the per-card `AndroidView` players — instead of
+        // reusing their composition slots. The players are hosted via
+        // `AndroidView(factory = { view })`, whose factory runs once
+        // per node; without a fresh node on switch, a reused slot
+        // keeps showing the previous dashboard's view until a
+        // collapse/expand forces recreation. Re-seeding from the
+        // offline cache makes the new dashboard paint immediately.
+        Box(Modifier.fillMaxSize()) {
+          key(openedValue, dashboardSaves) {
+            DashboardViewScreen(
+              onControl = { entity ->
+                if (recentControls.size >= 32) recentControls.removeFirst()
+                recentControls.addLast(entity)
               },
-              // New dashboards sit with the dashboards, built with the agent.
-              onNewDashboard =
-                if (dashboardAgent.enabled && phoneAgentEdits != null) ({ newDashboardOpen = true })
+              session = session,
+              urlPath = openedValue,
+              readOnly = readOnly,
+              connectionPending = connectionStatus == ConnectionStatus.Connecting,
+              // A tap dropped by the lock says so where it was made, with Unlock right there.
+              unlockSnackbars = snackbars,
+              onUnlock = { graph.sessionWriteMode.set(true) },
+              // Long-press opens the card's actions, handed the live
+              // snapshot the card was pressed against so a fork or the
+              // history preview matches the dashboard frame.
+              onCardLongPress = { card, snapshot, section ->
+                actionsTarget = card to snapshot
+                actionsSection = section
+              },
+              contentPadding = padding,
+              initialViewPath = openedView,
+              // A card's navigation to another dashboard the user can open switches to it.
+              onOpenDashboard = { urlPath, viewPath ->
+                val known = readyDashboards.any { it.urlPath == urlPath }
+                if (known) {
+                  opened = urlPath
+                  openedView = viewPath
+                  scope.launch { graph.preferencesStore.setLastViewedDashboard(urlPath) }
+                }
+                known
+              },
+              // Once shown, the view isn't asked for again when the screen is recreated.
+              onInitialViewShown = { openedView = null },
+              canPlanCards = agentConnected,
+              onAskAgentAboutSection =
+                // Home Assistant's own conversation agent answers this one.
+                if (phoneAgentEdits != null && dashboardAgent.enabled)
+                  ({ view, section, title ->
+                    agentSessions =
+                      AgentSessionsTarget(
+                        ee.schimke.ha.client.dashboard.EditScope.section(view, section, title),
+                      )
+                  })
                 else null,
+              onShown = { dashboard, snapshot ->
+                shown.dashboard = dashboard
+                shown.snapshot = snapshot
+              },
             )
-          },
-          notifications = notifications,
-          onDismissNotification = { n ->
-            scope.launch { runCatching { session.dismissNotification(n.notificationId) } }
-          },
-          onClearNotifications = {
-            scope.launch { runCatching { session.dismissAllNotifications() } }
-          },
-          connectionStatus = connectionStatus,
-          onRetryConnection = onRetryConnection,
-          cachedDataAtMs = cachedDataAtMs,
-          writeMode = writeMode,
-          onWriteModeChange = { graph.sessionWriteMode.set(it) },
-          drafts = {
-            ee.schimke.terrazzo.dashboard.DraftInboxButton(draftInbox) { draftsOpen = true }
-          },
-          overflowMenu = {
-            TopBarOverflowMenu(
-              onOpenSettings = onOpenSettings,
-              onOpenWidgets = onOpenWidgets,
-              onSignOut = onSignOut,
-              signOutLabel = if (session is DemoHaSession) "Exit demo" else "Sign out",
-              onInstallOnWatch = installOnWatch,
-              onEditDashboard = { editorOpen = true },
-              // The agent's sessions, only while the dashboard shows no "Ask <agent>" button.
-              onChatWithAgent =
-                if (dashboardAgent.enabled && phoneAgentEdits != null && !chatButtonShown)
-                  ({ agentSessions = AgentSessionsTarget(null) })
-                else null,
-              onOpenRoom = onOpenRoom,
-              // An administrator's way to set the agent up while it isn't: the home chat, which
-              // walks through it; for one that already chats and only lacks tools, Home
-              // Assistant's settings for it, in the browser.
-              onSetUpAgent =
-                if (session is DemoHaSession) null
-                else
-                  dashboardAgent.setupUrl(session.baseUrl)?.let { url ->
-                    {
-                      if (dashboardAgent.chatAvailable) uriHandler.openUri(url)
-                      else
-                        chatContext.startActivity(
-                          android.content
-                            .Intent(
-                              chatContext,
-                              ee.schimke.terrazzo.chat.ChatActivity::class.java,
-                            )
-                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+          }
+          // One set of prompts for every card in the chat: a newer tap's question replaces the
+          // last.
+          val chatPrompts =
+            ee.schimke.terrazzo.dashboard.rememberChatCardPrompts(snackbars, readOnly)
+          if (canAsk) {
+            val chatFillsPhone = chat.open && LocalConfiguration.current.screenWidthDp < 600
+            ee.schimke.terrazzo.shared.DashboardChat(
+              dashboardAgent,
+              chat,
+              lock =
+                ee.schimke.terrazzo.shared.ControlsLock(!readOnly, graph.sessionWriteMode::set),
+              screen = { shown.screen() },
+              // The draft shows in the thread as a card, to apply there; its picture opens the
+              // session with the dashboard's own cards.
+              onDraft = {},
+              // An open chat on a phone is the whole screen, edge to edge; a tablet's floats.
+              modifier =
+                Modifier.align(Alignment.BottomEnd)
+                  .then(
+                    // Its colour goes on behind the navigation bar, not the dashboard.
+                    if (chatFillsPhone)
+                      Modifier.padding(top = padding.calculateTopPadding())
+                        .background(MaterialTheme.colorScheme.surfaceColorAtElevation(3.dp))
+                        .padding(bottom = padding.calculateBottomPadding())
+                    else Modifier.padding(padding).padding(16.dp),
+                  ),
+              // The top bar asks and the menu edits; the corner is for a draft that needs the
+              // person.
+              askButton = false,
+              // The cards the agent shows, drawn as this dashboard draws them, live and working.
+              haCard = { card, slots, cardModifier ->
+                ee.schimke.terrazzo.dashboard.ChatCardHost(
+                  session,
+                  readOnly,
+                  shown.snapshot,
+                  card,
+                  slots,
+                  cardModifier,
+                  prompts = chatPrompts,
+                  onUnlock = { graph.sessionWriteMode.set(true) },
+                )
+              },
+              drafts =
+                phoneAgentEdits?.let { edits ->
+                  remember(edits, session, openedValue) {
+                    ee.schimke.terrazzo.shared.ChatDraftHost(
+                      edits.edits,
+                      renderCard = { _, card ->
+                        ee.schimke.terrazzo.dashboard.DashboardCardPreview(
+                          session,
+                          card,
+                          shown.snapshot ?: HaSnapshot(),
                         )
-                    }
-                  },
-              setUpAgentLabel = dashboardAgent.setupLabel ?: "Set up a chat agent",
-            )
-          },
-        )
-      },
-      snackbarHost = { SnackbarHost(hostState = snackbars) },
-      // Scaffold consumes the top inset for the bar; we hand the
-      // bottom + sides to the content as the inner contentPadding.
-      contentWindowInsets = WindowInsets.safeDrawing,
-    ) { padding ->
-      // Key on the opened dashboard so switching dashboards
-      // disposes the previous one's whole render subtree —
-      // crucially the per-card `AndroidView` players — instead of
-      // reusing their composition slots. The players are hosted via
-      // `AndroidView(factory = { view })`, whose factory runs once
-      // per node; without a fresh node on switch, a reused slot
-      // keeps showing the previous dashboard's view until a
-      // collapse/expand forces recreation. Re-seeding from the
-      // offline cache makes the new dashboard paint immediately.
-      Box(Modifier.fillMaxSize()) {
-        key(openedValue, dashboardSaves) {
-          DashboardViewScreen(
-            onControl = { entity ->
-              if (recentControls.size >= 32) recentControls.removeFirst()
-              recentControls.addLast(entity)
-            },
-            session = session,
-            urlPath = openedValue,
-            readOnly = readOnly,
-            connectionPending = connectionStatus == ConnectionStatus.Connecting,
-            // A tap dropped by the lock says so where it was made, with Unlock right there.
-            unlockSnackbars = snackbars,
-            onUnlock = { graph.sessionWriteMode.set(true) },
-            // Long-press opens the card's actions, handed the live
-            // snapshot the card was pressed against so a fork or the
-            // history preview matches the dashboard frame.
-            onCardLongPress = { card, snapshot, section ->
-              actionsTarget = card to snapshot
-              actionsSection = section
-            },
-            contentPadding = padding,
-            initialViewPath = openedView,
-            // A card's navigation to another dashboard the user can open switches to it.
-            onOpenDashboard = { urlPath, viewPath ->
-              val known = readyDashboards.any { it.urlPath == urlPath }
-              if (known) {
-                opened = urlPath
-                openedView = viewPath
-                scope.launch { graph.preferencesStore.setLastViewedDashboard(urlPath) }
-              }
-              known
-            },
-            // Once shown, the view isn't asked for again when the screen is recreated.
-            onInitialViewShown = { openedView = null },
-            canPlanCards = agentConnected,
-            onAskAgentAboutSection =
-              // Home Assistant's own conversation agent answers this one.
-              if (phoneAgentEdits != null && dashboardAgent.enabled)
-                ({ view, section, title ->
-                  agentSessions =
-                    AgentSessionsTarget(
-                      ee.schimke.ha.client.dashboard.EditScope.section(view, section, title),
+                      },
+                      // As the session screen's: a draft that creates a dashboard (or an undo
+                      // that deletes it) changes the switcher's list too.
+                      onApplied = {
+                        dashboardSaves++
+                        dashboardListRefresh++
+                      },
+                      onOpenSession = { id ->
+                        agentSessions =
+                          AgentSessionsTarget(null, urlPath = openedValue, sessionId = id)
+                      },
                     )
-                })
-              else null,
-            onShown = { dashboard, snapshot ->
-              shown.dashboard = dashboard
-              shown.snapshot = snapshot
-            },
+                  }
+                },
+              snapshot = shown.snapshot ?: HaSnapshot(),
+              onContinueInClaude = { prompt ->
+                openInClaude(
+                  context,
+                  ee.schimke.terrazzo.shared.withConnectorAddress(prompt, externalUrl),
+                )
+              },
+              onOpenSessions =
+                if (phoneAgentEdits != null) ({ agentSessions = AgentSessionsTarget(null) })
+                else null,
+              // A session on this dashboard that needs the person: the button picks it back up.
+              resume =
+                ee.schimke.terrazzo.shared.rememberChatResume(phoneAgentEdits?.edits, openedValue),
+              onResume = {
+                agentSessions =
+                  AgentSessionsTarget(null, urlPath = openedValue, sessionId = it.sessionId)
+              },
+            )
+          }
+        }
+      }
+      if (asking && canAsk) {
+        val over =
+          remember(dashboardAgent, openedValue) {
+            ee.schimke.terrazzo.chat.ChatOverDashboard(
+              dashboardAgent,
+              dashboard = {
+                val screen = shown.screen()
+                ee.schimke.terrazzo.core.session.OpenDashboard(
+                  openedValue,
+                  screen.viewTitle,
+                  screen.entityIds,
+                )
+              },
+              prompts = { unlocked ->
+                val states = shown.snapshot?.states.orEmpty()
+                ee.schimke.terrazzo.shared.quickPrompts(
+                  shown.screen().entityIds.mapNotNull { states[it] },
+                  unlocked,
+                )
+              },
+              onOpenDraft = {
+                asking = false
+                agentSessions = AgentSessionsTarget(null, urlPath = openedValue, sessionId = it)
+              },
+            )
+          }
+        ee.schimke.terrazzo.chat.ChatSheet(onClosed = { asking = false }) {
+          ee.schimke.terrazzo.chat.HomeChatScreen(
+            graph.homeChats,
+            onBubble = close,
+            modifier = Modifier.fillMaxSize(),
+            onTall = resize,
+            over = over,
           )
         }
-        // One set of prompts for every card in the chat: a newer tap's question replaces the last.
-        val chatPrompts = ee.schimke.terrazzo.dashboard.rememberChatCardPrompts(snackbars, readOnly)
-        if (chatButtonShown)
-          ee.schimke.terrazzo.shared.DashboardChat(
-            dashboardAgent,
-            chat,
-            lock = ee.schimke.terrazzo.shared.ControlsLock(!readOnly, graph.sessionWriteMode::set),
-            screen = { shown.screen() },
-            // The draft shows in the thread as a card, to apply there; its picture opens the
-            // session with the dashboard's own cards.
-            onDraft = {},
-            // An open chat on a phone is the whole screen, edge to edge; a tablet's floats.
-            modifier =
-              Modifier.align(Alignment.BottomEnd)
-                .padding(padding)
-                .padding(
-                  if (chat.open && LocalConfiguration.current.screenWidthDp < 600) 0.dp else 16.dp,
-                ),
-            // The cards the agent shows, drawn as this dashboard draws them, live and working.
-            haCard = { card, slots, cardModifier ->
-              ee.schimke.terrazzo.dashboard.ChatCardHost(
-                session,
-                readOnly,
-                shown.snapshot,
-                card,
-                slots,
-                cardModifier,
-                prompts = chatPrompts,
-                onUnlock = { graph.sessionWriteMode.set(true) },
-              )
-            },
-            drafts =
-              phoneAgentEdits?.let { edits ->
-                remember(edits, session, openedValue) {
-                  ee.schimke.terrazzo.shared.ChatDraftHost(
-                    edits.edits,
-                    renderCard = { _, card ->
-                      ee.schimke.terrazzo.dashboard.DashboardCardPreview(
-                        session,
-                        card,
-                        shown.snapshot ?: HaSnapshot(),
-                      )
-                    },
-                    // As the session screen's: a draft that creates a dashboard (or an undo
-                    // that deletes it) changes the switcher's list too.
-                    onApplied = {
-                      dashboardSaves++
-                      dashboardListRefresh++
-                    },
-                    onOpenSession = { id ->
-                      agentSessions =
-                        AgentSessionsTarget(null, urlPath = openedValue, sessionId = id)
-                    },
-                  )
-                }
-              },
-            snapshot = shown.snapshot ?: HaSnapshot(),
-            onContinueInClaude = { prompt ->
-              openInClaude(
-                context,
-                ee.schimke.terrazzo.shared.withConnectorAddress(prompt, externalUrl),
-              )
-            },
-            onOpenSessions =
-              if (phoneAgentEdits != null) ({ agentSessions = AgentSessionsTarget(null) })
-              else null,
-            // A session on this dashboard that needs the person: the button picks it back up.
-            resume =
-              ee.schimke.terrazzo.shared.rememberChatResume(phoneAgentEdits?.edits, openedValue),
-            onResume = {
-              agentSessions =
-                AgentSessionsTarget(null, urlPath = openedValue, sessionId = it.sessionId)
-            },
-          )
       }
     }
   }

@@ -5,6 +5,15 @@
       mode gets its own (values-night), so a dark app doesn't open on a white splash.
     -->
     <style name="Theme.Terrazzo" parent="@android:style/Theme.Material.Light.NoActionBar" />
-    <!-- WidgetConfirmActivity: no window of its own behind the dialog it may show. -->
-    <style name="Theme.Terrazzo.Translucent" parent="@android:style/Theme.Translucent.NoTitleBar" />
+    <!--
+      WidgetConfirmActivity and ChatActivity: no window of their own behind what they show. From
+      Material, as Theme.Translucent's windows get opaque black system bars.
+    -->
+    <style name="Theme.Terrazzo.Translucent" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorBackgroundCacheHint">@null</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+    </style>
 </resources>

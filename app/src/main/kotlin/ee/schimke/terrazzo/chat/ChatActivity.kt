@@ -13,6 +13,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
@@ -43,6 +44,13 @@ class ChatActivity(
       injectedTestSession(graph, intent)?.let(chats::use)
     setContent {
       HomeChatTheme(graph, imageStack, preferences) {
+        val dark = LocalIsDarkTheme.current
+        SideEffect {
+          updateSystemBars(dark)
+          // The sheet is under the navigation bar, and the dimmed screen under the status bar.
+          WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars =
+            false
+        }
         ChatSheet(onClosed = ::finish) {
           HomeChatScreen(
             chats,

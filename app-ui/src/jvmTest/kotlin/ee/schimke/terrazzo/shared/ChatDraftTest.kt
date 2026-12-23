@@ -183,8 +183,8 @@ class ChatDraftTest {
     val applied = mutableListOf<Unit>()
     val state = chat(edits, applied)
     // Already current when it arrives with the reply: the draft's summary, steps, three actions.
-    onNodeWithText("Get dashboard").assertExists()
-    onNodeWithText("Submit draft").assertExists()
+    onNodeWithText("Read the dashboard").assertExists()
+    onNodeWithText("Drafted a change").assertExists()
     onNodeWithText("Draft · Kitchen").assertExists()
     onNodeWithText("Apply").assertExists()
     onNodeWithText("Ask for changes").assertExists()
