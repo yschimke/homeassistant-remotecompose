@@ -30,6 +30,7 @@ enum class CoverCommand {
 class DemoActionRouter {
   private val toggleOverrides: MutableMap<String, String> = mutableMapOf()
   private val coverAnimations: MutableMap<String, CoverAnimation> = mutableMapOf()
+  private val setPoints: MutableMap<String, Pair<String, JsonPrimitive>> = mutableMapOf()
   private val _epoch = MutableStateFlow(0L)
 
   /** Bumped on every mutation. Composables can `collectAsState` to recompose. */
@@ -47,6 +48,23 @@ class DemoActionRouter {
       }
     toggleOverrides[entityId] = flipped
     bump()
+  }
+
+  /**
+   * Move [entityId]'s set point as `climate.set_temperature` or `humidifier.set_humidity`
+   * ([service] with its [data]) does. False, having done nothing, for any other service.
+   */
+  fun applySetPoint(entityId: String, service: String, data: JsonObject): Boolean {
+    val attribute =
+      when (service) {
+        "set_temperature" -> "temperature"
+        "set_humidity" -> "humidity"
+        else -> return false
+      }
+    val value = data[attribute] as? JsonPrimitive ?: return false
+    setPoints[entityId] = attribute to value
+    bump()
+    return true
   }
 
   /**
@@ -83,8 +101,12 @@ class DemoActionRouter {
    * animation is dropped.
    */
   fun snapshotOverrides(base: Map<String, EntityState>, nowMs: Long): Map<String, EntityState> {
-    if (toggleOverrides.isEmpty() && coverAnimations.isEmpty()) return base
+    if (toggleOverrides.isEmpty() && coverAnimations.isEmpty() && setPoints.isEmpty()) return base
     val result = base.toMutableMap()
+    setPoints.forEach { (id, setPoint) ->
+      val state = result[id] ?: return@forEach
+      result[id] = state.copy(attributes = JsonObject(state.attributes + setPoint))
+    }
     toggleOverrides.forEach { (id, override) ->
       result[id] = (result[id] ?: return@forEach).copy(state = override)
     }
@@ -107,6 +129,7 @@ class DemoActionRouter {
   fun reset() {
     toggleOverrides.clear()
     coverAnimations.clear()
+    setPoints.clear()
     bump()
   }
 
