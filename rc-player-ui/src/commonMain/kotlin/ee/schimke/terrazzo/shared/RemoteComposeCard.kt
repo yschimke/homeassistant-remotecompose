@@ -24,7 +24,8 @@ fun canPlayWithCmp(bytes: ByteArray): Boolean = decodePlayableDocument(bytes).is
  * names are the template's own metadata (a card design's binding recipe, `meta.binding_recipe`),
  * carried in the document for hosts that read it, never bound. `host.*` names are the display's
  * state (`host.ambient`, docs/architecture/ambient-mode.md), not the card's data: a host writes
- * them when it knows them, and the document's own value stands otherwise.
+ * them when it knows them, and the document's own value stands otherwise. So with `__cell.*`, the
+ * size of a widget's cell (`HaCellSize`): a dashboard sets none, and the card measures its own.
  */
 fun canBindWithCmp(bytes: ByteArray, bindings: Map<String, RcNamedValue>): Boolean =
   decodePlayableDocument(bytes).getOrNull()?.operations?.filterIsInstance<RcNamedVariable>()?.all {
@@ -33,6 +34,7 @@ fun canBindWithCmp(bytes: ByteArray, bindings: Map<String, RcNamedValue>): Boole
       '.' !in name ||
       name.startsWith("meta.") ||
       name.startsWith("host.") ||
+      name.startsWith("__cell.") ||
       acceptsBinding(it.type, bindings[name])
   } == true
 

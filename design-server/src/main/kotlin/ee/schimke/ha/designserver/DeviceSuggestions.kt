@@ -135,7 +135,7 @@ object DeviceSuggestions {
 
   private val ACTION = Regex("""^action[_.](.+?)(?:[_.]visible)?$""")
   private val SLOT = Regex("""^[a-z0-9_]+\.s\d+\.""")
-  private val HOST_PUSHED = listOf("host.", "meta.", "HA:")
+  private val HOST_PUSHED = listOf("host.", "meta.", "HA:", "__cell.")
 
   fun encode(index: Index): String = json.encodeToString(Index.serializer(), index)
 

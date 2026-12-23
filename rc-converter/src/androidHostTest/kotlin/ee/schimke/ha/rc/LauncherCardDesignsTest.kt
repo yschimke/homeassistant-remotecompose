@@ -295,9 +295,9 @@ class LauncherCardDesignsTest {
   }
 
   @Test
-  fun aDesignThatFillsKeepsTheDashboardWidth() {
+  fun aDesignThatFillsNeedsNoMoreThanTheDashboardWidth() {
     // A padded full-width card with a long label and an end-aligned icon: nothing in it is drawn
-    // to a fixed width wider than the dashboard's card, so it is laid out 387 dp wide as there.
+    // to a fixed width wider than the dashboard's card, so it is never laid out wider than there.
     val key =
       CardDesignTemplates.selectedDesignKeyFor(
         remoteComposeInnerCard(card)!!,
@@ -326,8 +326,10 @@ class LauncherCardDesignsTest {
           }
         }
         .bytes
-    val baked = baked(render(fluid, 144, 168))
-    assertEquals(144f / 387f, baked.scale, 2e-3f)
+    // A cell as wide as a dashboard card draws it as the dashboard does, at its own size.
+    assertEquals(1f, baked(render(fluid, 387, 168)).scale, 2e-3f)
+    // A narrow one with the height for it lays it out narrower, so it is drawn larger.
+    assertEquals(144f / 240f, baked(render(fluid, 144, 168)).scale, 2e-3f)
   }
 
   @Test
@@ -533,6 +535,53 @@ class LauncherCardDesignsTest {
     assertEquals(1f, LauncherCardDesigns.fitScale(1000, 1000, 456f, 300f))
     // Unmeasured: by width.
     assertEquals(0.5f, LauncherCardDesigns.fitScale(200, 50, 400f, null))
+  }
+
+  @Test
+  fun aFlexibleDesignIsTriedNarrowerWhereACellHasHeightToSpare() {
+    // From the dashboard's width to the narrowest a card is drawn, its own parts permitting.
+    assertEquals(listOf(387f, 338f, 289f, 240f), LauncherCardDesigns.layoutWidths(178, 387f, 120f))
+    assertEquals(300f, LauncherCardDesigns.layoutWidths(178, 387f, 300f).last())
+    // Never narrower than the cell, and only the one width when its parts couldn't be measured or
+    // need more than the dashboard's.
+    assertEquals(360f, LauncherCardDesigns.layoutWidths(360, 387f, 120f).last())
+    assertEquals(listOf(387f), LauncherCardDesigns.layoutWidths(178, 387f, null))
+    assertEquals(listOf(456f), LauncherCardDesigns.layoutWidths(178, 387f, 456f))
+  }
+
+  @Test
+  fun aCardsSurfaceFillsATallCellAndACellTallerThanTheLauncherSaid() {
+    val key =
+      CardDesignTemplates.selectedDesignKeyFor(
+        remoteComposeInnerCard(card)!!,
+        snapshot("closed"),
+        ThemeStyle.entries.first(),
+        false,
+      )!!
+    val template =
+      CardDesignTemplates.captureWith(context, key) { _, _, modifier ->
+          RemoteBox(modifier.fillMaxWidth().background(Color(0xFF263238).rc).padding(12.rdp)) {
+            RemoteText(
+              LiveValues.named("cover.s0", "name", "Garage"),
+              color = Color.White.rc,
+              fontSize = 28.rsp,
+            )
+          }
+        }
+        .bytes
+    val baked = baked(render(template, 144, 252))
+    assertEquals(144f / 240f, baked.scale, 2e-3f)
+    for (height in listOf(252, 300)) {
+      val bitmap = play(baked.bytes, 144, height)
+      val rows = (0 until bitmap.height).map { bitmap.getPixel(bitmap.width - 2, it) }
+      assertEquals(setOf(0xFF263238.toInt()), rows.toSet(), "bare rows in a $height dp cell")
+      // Its text is in the middle, not at the top.
+      val lit =
+        (0 until bitmap.height).filter { y ->
+          (0 until bitmap.width).any { android.graphics.Color.red(bitmap.getPixel(it, y)) > 200 }
+        }
+      assertEquals(bitmap.height / 2f, (lit.first() + lit.last()) / 2f, bitmap.height * 0.04f)
+    }
   }
 
   @Test

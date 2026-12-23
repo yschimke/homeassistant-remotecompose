@@ -213,11 +213,11 @@ tasks
     inputs
       .file(rootProject.file("ha-cards-catalog/ui-builder.policy.json"))
       .withPropertyName("haCardsPolicy")
-    // PhotoWithControlsTest compares the app's widget fixture with a fresh compile;
-    // `-PupdateFixtures=true` rewrites it instead.
+    // PhotoWithControlsTest and DevicePackLibraryTest compare the app's widget fixtures with a
+    // fresh compile; `-PupdateFixtures=true` rewrites them instead.
     inputs
-      .file(rootProject.file("app/src/test/resources/designs/garage-photo-controls.rc"))
-      .withPropertyName("appWidgetFixture")
+      .dir(rootProject.file("app/src/test/resources/designs"))
+      .withPropertyName("appWidgetFixtures")
     systemProperty(
       "updateFixtures",
       providers.gradleProperty("updateFixtures").getOrElse("false"),

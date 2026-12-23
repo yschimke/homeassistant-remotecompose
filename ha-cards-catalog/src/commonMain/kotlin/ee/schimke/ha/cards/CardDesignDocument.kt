@@ -60,6 +60,7 @@ class CardDesignDocument private constructor(private val design: CardDesign) {
         "ha-cards/gauge",
         "ha-cards/button",
         "ha-cards/card-size-mode",
+        "ha-cards/round-thermostat-card",
       )
 
     /**
