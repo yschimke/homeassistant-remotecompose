@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.doubleOrNull
 
 /**
@@ -30,9 +31,14 @@ import kotlinx.serialization.json.doubleOrNull
 class PendingSetPoints {
   /**
    * [from]: what Home Assistant reported when the user started changing it. [moved]: whether it has
-   * reported anything else since.
+   * reported anything else since. [step]: the smallest change asked for on the way.
    */
-  private class Pending(val value: JsonPrimitive, val from: Double?, var moved: Boolean)
+  private class Pending(
+    val value: JsonPrimitive,
+    val from: Double?,
+    val step: Double?,
+    var moved: Boolean,
+  )
 
   private data class Key(val entityId: String, val attribute: String)
 
@@ -84,7 +90,16 @@ class PendingSetPoints {
   ): Boolean {
     val (key, value) = setPointOf(call) ?: return false
     val earlier = pending[key]
-    pending[key] = Pending(value, earlier?.from ?: reported?.number(key), earlier?.moved ?: false)
+    val from = earlier?.from ?: reported?.number(key)
+    val previous = earlier?.value?.doubleOrNull ?: from
+    val change = previous?.let { abs(value.double - it) }?.takeIf { it > 1e-6 }
+    pending[key] =
+      Pending(
+        value,
+        from,
+        listOfNotNull(earlier?.step, change).minOrNull(),
+        earlier?.moved ?: false,
+      )
     waiting[key] = call
     if (!sending.add(key)) return true
     scope.launch {
@@ -113,8 +128,8 @@ class PendingSetPoints {
   private fun Pending.isReportedAs(now: Double?): Boolean {
     val asked = value.doubleOrNull ?: return true
     if (now == null) return false
-    // A device may round what it was asked for, but a step short of it is not there yet.
-    val slack = if (from == null) 0.0 else minOf(MAX_ROUNDING, abs(asked - from) / 4)
+    // A device may round what it was asked for, but one step short of it is not there yet.
+    val slack = minOf(MAX_ROUNDING, (step ?: 0.0) / 4)
     return abs(now - asked) <= slack + 1e-6
   }
 

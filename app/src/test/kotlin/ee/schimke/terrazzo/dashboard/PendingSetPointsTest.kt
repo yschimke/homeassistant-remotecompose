@@ -27,7 +27,7 @@ class PendingSetPointsTest {
   private val sent = mutableListOf<Double>()
   private val failures = mutableListOf<Throwable?>()
 
-  private fun home(target: Double) =
+  private fun home(target: Double, step: Double = 0.5) =
     HaSnapshot(
       states =
         mapOf(
@@ -38,6 +38,7 @@ class PendingSetPointsTest {
               JsonObject(
                 mapOf(
                   "temperature" to JsonPrimitive(target),
+                  "target_temp_step" to JsonPrimitive(step),
                   "friendly_name" to JsonPrimitive("Hall"),
                 ),
               ),
@@ -152,6 +153,18 @@ class PendingSetPointsTest {
     first.complete(Unit)
     runCurrent()
     assertEquals(19.0, shown(home(19.0)))
+  }
+
+  @Test
+  fun aReportOneSmallStepShortIsNotTheLastTaps() = runTest {
+    setPoints.observe(home(20.0, step = 0.1))
+    repeat(5) { press("temperature_up", home(20.0, step = 0.1)) }
+    runCurrent()
+    setPoints.observe(home(20.4, step = 0.1))
+    assertEquals(20.5, shown(home(20.4, step = 0.1)))
+    // Rounded by the device: close enough.
+    setPoints.observe(home(20.51, step = 0.1))
+    assertEquals(19.0, shown(home(19.0, step = 0.1)))
   }
 
   @Test
