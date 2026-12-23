@@ -14,7 +14,7 @@ and a `ScrollBenchmark` (`FrameTimingMetric`, i.e. jank), the latter two run wit
 and with the baseline profile so the profile's effect shows as the gap.
 
 `:app-benchmark` also has `DashboardScrollJankBenchmark`, for the jank of cards coming on screen.
-`ScrollBenchmark` flings with sections collapsed (the default), so few cards enter view; this one
+`ScrollBenchmark` flings with sections collapsed, so few cards enter view; this one
 opens every section (`terrazzo.test.expand_sections=true`) and drags the 3D Printing board down
 and back at a steady pace, from a cold process each iteration: the way down meets every card for
 the first time, the way back cards already played. Besides `FrameTimingMetric` it reports

@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Grid
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -166,7 +168,10 @@ import kotlinx.serialization.json.jsonPrimitive
  *   centred. Section titles sit at the top of each section.
  * - **One column** — when every section spans the full width (always on a phone, and for the common
  *   `column_span: 4` dashboards on small tablets) sections stack with their titles as inline
- *   headings, collapsible, and capped at [LayoutConfig.maxContentWidth] from Medium width up.
+ *   headings, collapsible, and capped at [LayoutConfig.maxContentWidth] from Medium width up. All
+ *   of them start open unless the user chose collapsed sections in Settings.
+ * - **Section tabs** — a dashboard longer than the screen names its sections in a row of tabs above
+ *   the cards ([SectionTabs]), to see where you are and go straight to another.
  * - **Cards in a section** — HA's section grid ([SectionCardGrid], shared with the preview
  *   harness): 12 columns per view column the section spans, each card spanning its `grid_options`
  *   columns (its type's HA default otherwise: a tile is 6, so two share a row) in authored order.
@@ -585,7 +590,7 @@ private fun DashboardList(
   val useGridLayout by
     preferencesStore.experimentalGridLayout.collectAsStateWithLifecycle(initialValue = false)
   val collapsedMode by
-    preferencesStore.collapsedMode.collectAsStateWithLifecycle(initialValue = true)
+    preferencesStore.collapsedMode.collectAsStateWithLifecycle(initialValue = false)
   // Debug data-visualisation toggles (Settings). Both default off so
   // production renders are untouched; reads are cheap StateFlows.
   val flashOnDataChange by
@@ -653,21 +658,21 @@ private fun DashboardList(
           contentPadding.calculateRightPadding(layoutDirection))
         .coerceAtLeast(0.dp)
 
-    // Per-view "which section is expanded right now", by [SectionLayout.index]. null = none open
-    // (user collapsed the open one). A view not in it, or whose open section is hidden now, opens
-    // its first shown section, so first paint shows above-the-fold content. Emptied when the
-    // dashboard changes so we don't carry stale indices across dashboards, but not when a card or
-    // section shows or hides, which mustn't fold what someone is reading. Only consulted by views
-    // that render as one column — a view laid out side by side shows everything regardless.
-    val expandedSectionByView: SnapshotStateMap<Int, Int?> =
+    // The sections the user opened (true) or closed (false) themselves, by view and
+    // [SectionLayout.index]. The rest are open, or in collapsed mode only the view's first shown
+    // one is. Opening one leaves the others as they are: closing one above it would pull the tapped
+    // heading out from under the finger. Emptied when the dashboard changes so we don't carry stale
+    // indices across dashboards, but not when a card or section shows or hides. Only consulted by
+    // views that render as one column — a view laid out side by side shows everything regardless.
+    val setByUser: SnapshotStateMap<Pair<Int, Int>, Boolean> =
       remember(configured, collapsedMode) { mutableStateMapOf() }
-    fun expandedSectionOf(viewIndex: Int): Int? {
+    fun openSectionsOf(viewIndex: Int): Set<Int> {
       val sections = layout.views[viewIndex].sections
-      if (viewIndex in expandedSectionByView) {
-        val opened = expandedSectionByView[viewIndex] ?: return null
-        if (sections.any { it.index == opened }) return opened
-      }
-      return sections.firstOrNull()?.index
+      return sections
+        .filterIndexed { position, section ->
+          setByUser[viewIndex to section.index] ?: (!collapsedMode || position == 0)
+        }
+        .mapTo(mutableSetOf()) { it.index }
     }
 
     // Hold the cards (briefly, see rememberPreloadedCardDesigns) rather than paint them through
@@ -724,7 +729,7 @@ private fun DashboardList(
         listWidth = listWidth,
         gutter = cfg.horizontalGutter,
         collapsedMode = collapsedMode && singleTrackViews[viewIndex],
-        expandedSectionIndex = expandedSectionOf(viewIndex),
+        openSections = openSectionsOf(viewIndex),
         snapshot = snapshot,
         registry = registry,
       )
@@ -741,14 +746,87 @@ private fun DashboardList(
             widthClassOf = ::widthClassOf,
           )
         }
-    // A navigation to one of this dashboard's views: open its first section if collapsed mode
-    // closed it, and scroll to the view's first item.
+    // An opened section's rows join the list on the next composition: wait until the list has laid
+    // them out, so what follows sees the items counted by [firstItemOf].
+    suspend fun awaitListItems() {
+      val items = firstItemOf(layout.views.size)
+      withTimeoutOrNull(CARD_LAYOUT_WAIT_MS) {
+        snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it == items }
+      }
+    }
+    // Section [sectionIndex]'s items in the list, from its heading (or first row), or from the row
+    // of the [from] card when it is open, to its last row.
+    fun itemsOfSection(viewIndex: Int, sectionIndex: Int, from: CardConfig? = null): IntRange {
+      val view = layout.views[viewIndex]
+      val position = view.sections.indexOfFirst { it.index == sectionIndex }
+      val stacked = stackedOf(viewIndex)
+      val start =
+        firstItemOf(viewIndex) +
+          (if (view.header?.card != null) 1 else 0) +
+          packAndChunk(view.orphanCards, cfg.compactCardsPerRow, ::widthClassOf).size +
+          stacked.take(position).sumOf { it.itemCount }
+      val section = stacked[position]
+      val row = section.rows.indexOfFirst { row -> row.any { it === from } }
+      val skipped = if (row < 0) 0 else row + if (section.heading != null) 1 else 0
+      return start + skipped until start + section.itemCount
+    }
+    val stops = remember(layout, sectionGrids) { layout.sectionStops(sectionGrids) }
+    // The list item each stop starts at. The first stop is the top of the dashboard, and a view's
+    // first is the view's top: with what sits above it.
+    fun stopItems(): List<Int> {
+      var viewIndex = -1
+      return stops.mapIndexed { index, stop ->
+        val opensView = stop.viewIndex != viewIndex
+        viewIndex = stop.viewIndex
+        when {
+          index == 0 -> 0
+          opensView -> firstItemOf(viewIndex)
+          else -> itemsOfSection(viewIndex, checkNotNull(stop.sectionIndex), stop.heading).first
+        }
+      }
+    }
+    var tappedStop by remember(configured) { mutableStateOf<SectionStop?>(null) }
+    // The tabs earn their row once there is somewhere to scroll to, and then stay: folding a
+    // section away mustn't move the cards up under the finger.
+    var scrolls by remember(configured, viewWidthDp, collapsedMode) { mutableStateOf(false) }
+    LaunchedEffect(configured, viewWidthDp, collapsedMode) {
+      snapshotFlow { listState.canScrollForward || listState.canScrollBackward }.first { it }
+      scrolls = true
+    }
+    val listScope = rememberCoroutineScope()
+    fun goTo(stop: SectionStop) {
+      tappedStop = stop
+      listScope.launch {
+        if (stop.sectionIndex != null) {
+          setByUser[stop.viewIndex to stop.sectionIndex] = true
+          awaitListItems()
+        }
+        listState.scrollToStop(stopItems()[stops.indexOf(stop)])
+      }
+    }
+    fun toggleSection(viewIndex: Int, sectionIndex: Int) {
+      val opens = sectionIndex !in openSectionsOf(viewIndex)
+      setByUser[viewIndex to sectionIndex] = opens
+      if (!opens) return
+      listScope.launch {
+        awaitListItems()
+        // Opened where it was tapped. Only when it runs off the screen does its heading go to the
+        // top, so what shows is its start.
+        val items = itemsOfSection(viewIndex, sectionIndex)
+        if (!listState.shows(items.last, whole = true)) listState.animateScrollToItem(items.first)
+      }
+    }
+    // A navigation to one of this dashboard's views: open its first section if all are closed, and
+    // scroll to the view's first item.
     LaunchedEffect(pendingView, layout) {
       val target = pendingView ?: return@LaunchedEffect
       val viewIndex = dashboard.viewIndexOf(target.segment)
       if (viewIndex != null && viewIndex in layout.views.indices) {
-        if (collapsedMode && singleTrackViews[viewIndex] && expandedSectionOf(viewIndex) == null)
-          expandedSectionByView.remove(viewIndex)
+        tappedStop = null
+        if (openSectionsOf(viewIndex).isEmpty())
+          layout.views[viewIndex].sections.firstOrNull()?.let {
+            setByUser[viewIndex to it.index] = true
+          }
         listState.animateScrollToItem(firstItemOf(viewIndex))
       }
       onViewShown()
@@ -761,15 +839,10 @@ private fun DashboardList(
       val place = layout.placeOf(target.card)
       if (place != null) {
         val (viewIndex, sectionIndex) = place
+        tappedStop = null
         val view = layout.views[viewIndex]
         val stacks = singleTrackViews[viewIndex]
-        if (
-          sectionIndex != null &&
-            stacks &&
-            collapsedMode &&
-            expandedSectionOf(viewIndex) != view.sections[sectionIndex].index
-        )
-          expandedSectionByView[viewIndex] = view.sections[sectionIndex].index
+        if (sectionIndex != null) setByUser[viewIndex to view.sections[sectionIndex].index] = true
         val orphanRows = packAndChunk(view.orphanCards, cfg.compactCardsPerRow, ::widthClassOf)
         val headerItems = if (view.header?.card != null) 1 else 0
         val inView =
@@ -792,12 +865,7 @@ private fun DashboardList(
             }
           }
         val item = firstItemOf(viewIndex) + inView
-        // An opened section's rows join the list on the next composition: wait until the list
-        // has laid them out, so the visibility check and the scroll see the items counted here.
-        val items = firstItemOf(layout.views.size)
-        withTimeoutOrNull(CARD_LAYOUT_WAIT_MS) {
-          snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it == items }
-        }
+        awaitListItems()
         // Side by side, the sections are one tall item: on screen at all is enough.
         if (!listState.shows(item, whole = stacks || sectionIndex == null)) {
           listState.animateScrollToItem(item)
@@ -811,62 +879,86 @@ private fun DashboardList(
       LocalCardDesigns provides cardDesigns,
       LocalCardDesignOverrides provides cardDesignOverrides,
     ) {
-      LazyColumn(
-        state = listState,
-        modifier =
-          Modifier.fillMaxSize()
-            .consumeWindowInsets(contentPadding)
-            .padding(horizontal = cfg.horizontalGutter),
-        contentPadding = contentPadding,
-        // Every item after the first opens with [ItemGap] itself, rather than the list spacing
-        // them: a one-column section's items join up with no gap between them.
-        horizontalAlignment = Alignment.CenterHorizontally,
-      ) {
-        item(key = "local-card-briefs", contentType = "local-card-briefs") {
-          if (!preview)
-            DashboardPlaceholders(
-              session = placeholderSession,
-              urlPath = dashboardUrlPath.takeIf { it.isNotEmpty() },
-              planning = planningCard,
-              onPlanningDone = { planningCard = false },
-            )
-        }
-        layout.views.forEachIndexed { viewIndex, view ->
-          val grid = sectionGrids[viewIndex]
-          renderView(
-            viewIndex = viewIndex,
-            view = view,
-            grid = grid,
-            listWidth = listWidth,
-            snapshot = snapshot,
-            registry = registry,
-            cfg = cfg,
-            orphanMaxWidth = readableCap ?: Dp.Infinity,
-            useGridLayout = useGridLayout,
-            haTheme = haTheme,
-            collapsedMode = collapsedMode && grid.singleTrack,
-            expandedSectionIndex = expandedSectionOf(viewIndex),
-            onToggleSection = { sectionIndex ->
-              expandedSectionByView[viewIndex] =
-                if (expandedSectionOf(viewIndex) == sectionIndex) null else sectionIndex
-            },
-            baseUrl = baseUrl,
-            imageLoader = imageLoader,
-            onLongPress = onLongPress,
-            pinContext =
-              SectionPinContext(
-                baseUrl = baseUrl,
-                dashboardUrlPath = dashboardUrlPath,
-                viewPath = view.viewPath,
-                pinStore = pinStore,
-                onPinAction = { action -> if (!preview) pinScope.launch { action() } },
-                onPlanCard = if (canPlanCards) ({ planningCard = true }) else null,
-                onAskAgent =
-                  onAskAgentAboutSection?.let { ask ->
-                    { sectionIndex, title -> ask(viewIndex, sectionIndex, title) }
-                  },
+      val tabbed = scrolls && stops.size > 1
+      val topPadding = contentPadding.calculateTopPadding()
+      Column(Modifier.fillMaxSize()) {
+        if (tabbed)
+          SectionTabs(
+            stops = stops,
+            items = stopItems(),
+            listState = listState,
+            tapped = tappedStop,
+            onDragged = { tappedStop = null },
+            onSelect = ::goTo,
+            modifier =
+              Modifier.padding(
+                start = contentPadding.calculateStartPadding(layoutDirection),
+                top = topPadding,
+                end = contentPadding.calculateEndPadding(layoutDirection),
               ),
           )
+        LazyColumn(
+          state = listState,
+          modifier =
+            Modifier.weight(1f)
+              .fillMaxWidth()
+              .consumeWindowInsets(contentPadding)
+              .padding(horizontal = cfg.horizontalGutter),
+          contentPadding =
+            PaddingValues(
+              start = contentPadding.calculateStartPadding(layoutDirection),
+              // Under the tabs, which take the top padding themselves.
+              top = if (tabbed) 0.dp else topPadding,
+              end = contentPadding.calculateEndPadding(layoutDirection),
+              bottom = contentPadding.calculateBottomPadding(),
+            ),
+          // Every item after the first opens with [ItemGap] itself, rather than the list spacing
+          // them: a one-column section's items join up with no gap between them.
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          item(key = "local-card-briefs", contentType = "local-card-briefs") {
+            if (!preview)
+              DashboardPlaceholders(
+                session = placeholderSession,
+                urlPath = dashboardUrlPath.takeIf { it.isNotEmpty() },
+                planning = planningCard,
+                onPlanningDone = { planningCard = false },
+              )
+          }
+          layout.views.forEachIndexed { viewIndex, view ->
+            val grid = sectionGrids[viewIndex]
+            renderView(
+              viewIndex = viewIndex,
+              view = view,
+              grid = grid,
+              listWidth = listWidth,
+              snapshot = snapshot,
+              registry = registry,
+              cfg = cfg,
+              orphanMaxWidth = readableCap ?: Dp.Infinity,
+              useGridLayout = useGridLayout,
+              haTheme = haTheme,
+              collapsedMode = collapsedMode && grid.singleTrack,
+              openSections = openSectionsOf(viewIndex),
+              onToggleSection = { sectionIndex -> toggleSection(viewIndex, sectionIndex) },
+              baseUrl = baseUrl,
+              imageLoader = imageLoader,
+              onLongPress = onLongPress,
+              pinContext =
+                SectionPinContext(
+                  baseUrl = baseUrl,
+                  dashboardUrlPath = dashboardUrlPath,
+                  viewPath = view.viewPath,
+                  pinStore = pinStore,
+                  onPinAction = { action -> if (!preview) pinScope.launch { action() } },
+                  onPlanCard = if (canPlanCards) ({ planningCard = true }) else null,
+                  onAskAgent =
+                    onAskAgentAboutSection?.let { ask ->
+                      { sectionIndex, title -> ask(viewIndex, sectionIndex, title) }
+                    },
+                ),
+            )
+          }
         }
       }
     }
@@ -929,14 +1021,15 @@ private class StackedSection(val heading: SectionHeadingModel?, val rows: List<L
 
 /**
  * [ViewLayout.sections] of a [SectionsGridLayout.singleTrack] view as [renderView] stacks them in a
- * list [listWidth] wide: collapsed ones show only their heading.
+ * list [listWidth] wide: those not in [openSections] show only their heading. One with nothing to
+ * name it ([SectionLayout.namesItself]) has a heading, to open it with, only in [collapsedMode].
  */
 private fun ViewLayout.stackedSections(
   grid: SectionsGridLayout,
   listWidth: Dp,
   gutter: Dp,
   collapsedMode: Boolean,
-  expandedSectionIndex: Int?,
+  openSections: Set<Int>,
   snapshot: HaSnapshot,
   registry: ee.schimke.ha.rc.CardRegistry,
 ): List<StackedSection> {
@@ -944,11 +1037,9 @@ private fun ViewLayout.stackedSections(
   val sectionWidth = minOf(listWidth - sectionsPadding * 2, grid.maxWidthDp.dp)
   val cardsWidth = (sectionWidth - SectionInset * 2).coerceAtLeast(0.dp)
   return sections.map { section ->
-    // In collapsed mode every section must remain reachable, even when authored without an
-    // explicit title. Untitled sections get a fallback heading so users can re-expand them.
-    val expanded = !collapsedMode || expandedSectionIndex == section.index
     val headingModel = resolveSectionHeading(section, section.index)
-    val heading = headingModel.takeIf { collapsedMode || section.title != null }
+    val heading = headingModel.takeIf { collapsedMode || section.namesItself }
+    val expanded = heading == null || section.index in openSections
     val cards =
       when {
         !expanded -> emptyList()
@@ -1031,7 +1122,7 @@ private fun LazyListScope.renderView(
   useGridLayout: Boolean,
   haTheme: HaTheme,
   collapsedMode: Boolean,
-  expandedSectionIndex: Int?,
+  openSections: Set<Int>,
   onToggleSection: (Int) -> Unit,
   baseUrl: String?,
   imageLoader: ImageLoader,
@@ -1095,7 +1186,7 @@ private fun LazyListScope.renderView(
         listWidth = listWidth,
         gutter = cfg.horizontalGutter,
         collapsedMode = collapsedMode,
-        expandedSectionIndex = expandedSectionIndex,
+        openSections = openSections,
         snapshot = snapshot,
         registry = registry,
       )
@@ -1118,8 +1209,8 @@ private fun LazyListScope.renderView(
           SectionGroupSurface(haTheme, modifier = pieceModifier.gapAbove(0), shape = shape(0)) {
             PinnableSectionHeading(
               title = heading.title,
-              collapsible = collapsedMode,
-              expanded = !collapsedMode || expandedSectionIndex == section.index,
+              collapsible = true,
+              expanded = section.index in openSections,
               onClick = { onToggleSection(section.index) },
               pinContext = pinContext,
               section = section,
@@ -1251,9 +1342,9 @@ private fun ViewHeaderCard(
 
 /**
  * Heading for a section title. Shared between single-column and wide layouts. In single-column mode
- * with collapsed sections enabled, the heading also acts as the tap target that toggles the section
- * open and shows a chevron reflecting the current state. A long press runs [onLongClick] (planning
- * a placeholder card) when one is given.
+ * the heading also acts as the tap target that toggles the section open and shows a chevron
+ * reflecting the current state. A long press runs [onLongClick] (planning a placeholder card) when
+ * one is given.
  */
 @Composable
 internal fun SectionHeading(

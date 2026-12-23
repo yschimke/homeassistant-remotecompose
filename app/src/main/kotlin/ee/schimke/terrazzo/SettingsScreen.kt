@@ -149,7 +149,7 @@ internal fun SettingsScreen(
   val gridLayoutEnabled by
     graph.preferencesStore.experimentalGridLayout.collectAsStateWithLifecycle(initialValue = false)
   val collapsedModeEnabled by
-    graph.preferencesStore.collapsedMode.collectAsStateWithLifecycle(initialValue = true)
+    graph.preferencesStore.collapsedMode.collectAsStateWithLifecycle(initialValue = false)
   val logsViewEnabled by
     graph.preferencesStore.logsViewEnabled.collectAsStateWithLifecycle(initialValue = false)
   val flashOnDataChange by
@@ -355,9 +355,9 @@ internal fun SettingsScreen(
         SettingSwitch(
           title = "Collapsed sections",
           summary =
-            "On a long single-column dashboard, keep only the first section " +
-              "expanded and collapse the rest to their headings. Tap a heading " +
-              "to swap which section is open.",
+            "Open single-column dashboards with only the first section expanded " +
+              "and the rest collapsed to their headings. On or off, tap a heading " +
+              "to open or close its section.",
           checked = collapsedModeEnabled,
           onCheckedChange = { scope.launch { graph.preferencesStore.setCollapsedMode(it) } },
         )

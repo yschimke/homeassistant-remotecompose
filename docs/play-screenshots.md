@@ -75,8 +75,8 @@ Trinitron and Nixie through Settings → Card design → Browse all designs,
 waiting for each background download to complete before capturing. The normal
 widget navigation extra `--es ee.schimke.terrazzo.widget.OPEN_NAVIGATE
 /meshcore/repeater` opens the sample instrument view; `/climate` opens weather.
-Dashboard sections open as collapsible rows; the two Classic captures also pass
-`--ez terrazzo.test.expand_sections true` on a fresh start (`am start -S`).
+That debug extra opens dashboards with only the first section expanded; the two
+Classic captures also pass `--ez terrazzo.test.expand_sections true` on a fresh start (`am start -S`).
 No screenshot-only screens or preview activities are used.
 
 Wear uses the existing debug-only `--ez terrazzo.test.seed_pins true` launch
