@@ -146,18 +146,23 @@ fun TerrazzoApp(sessionHolder: SessionHolder, initialDashboard: String? = null) 
   fun signOut(signedOut: HaSession?, reason: Throwable? = null) {
     // Delete the account's dashboards, values and pins from the watch too.
     wearSync.clearWatchData()
+    // The home chat reads the same sign-in, so it goes with it, bubble and all, and connects
+    // again only once that sign-in is deleted.
+    graph.homeChats.clear()
     scope.launch {
-      graph.preferencesStore.setDemoMode(false)
-      // While the session can still reach Home Assistant: the watches' own tokens.
-      if (signedOut != null && signedOut !is DemoHaSession) {
-        runCatching { wearSync.revokeWatchAccess(signedOut) }
+      try {
+        graph.preferencesStore.setDemoMode(false)
+        // While the session can still reach Home Assistant: the watches' own tokens.
+        if (signedOut != null && signedOut !is DemoHaSession) {
+          runCatching { wearSync.revokeWatchAccess(signedOut) }
+        }
+        forgetInstance(signedOut?.baseUrl)
+        signedOut?.close()
+      } finally {
+        graph.homeChats.signedOut()
       }
-      forgetInstance(signedOut?.baseUrl)
-      signedOut?.close()
     }
     widgetScheduler.cancelDemo()
-    // The home chat reads the same sign-in, so it goes with it, bubble and all.
-    graph.homeChats.clear()
     if (session === signedOut) session = null
     lastError = reason
   }

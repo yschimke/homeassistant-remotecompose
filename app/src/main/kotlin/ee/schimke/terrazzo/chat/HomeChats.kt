@@ -132,7 +132,7 @@ class HomeChats(
     windows++
     parking?.cancel()
     ChatBubble.read(context)
-    if (follower?.isActive != true) follower = scope.launch { follow() }
+    startFollowing()
   }
 
   /** A window has gone. The connection outlasts a move to the bubble, and a reply on its way. */
@@ -153,11 +153,18 @@ class HomeChats(
   /** Debug builds: chat on [injected], a session signed in by a test. */
   fun use(injected: HaSession) {
     follower?.cancel()
+    follower = null
     session = injected
-    if (windows > 0) follower = scope.launch { follow() }
+    startFollowing()
   }
 
-  /** Signed out: forgets the conversation and removes the bubble, which shows what was said. */
+  /** The app is still deleting the sign-in this would otherwise connect with. */
+  private var signingOut = false
+
+  /**
+   * Signing out: forgets the conversation and removes the bubble, which shows what was said. The
+   * chat stays signed out until [signedOut] says the stored sign-in is gone.
+   */
   fun clear() {
     follower?.cancel()
     follower = null
@@ -168,13 +175,23 @@ class HomeChats(
     options = null
     loaded = null
     chat = newChat()
-    status = HomeChatStatus.Starting
+    signingOut = true
+    status = HomeChatStatus.SignedOut
     ChatBubble.remove(context)
     scope.launch {
       withContext(Dispatchers.IO) { store.write(old?.baseUrl.orEmpty(), emptyList()) }
       old?.close()
     }
-    if (windows > 0) follower = scope.launch { follow() }
+  }
+
+  /** The old sign-in is deleted: a window opened or returned to from now on may use a new one. */
+  fun signedOut() {
+    signingOut = false
+  }
+
+  private fun startFollowing() {
+    if (signingOut || windows == 0 || follower?.isActive == true) return
+    follower = scope.launch { follow() }
   }
 
   /** Empties the one chat, here and for the agent, which starts the next turn afresh. */
@@ -183,8 +200,12 @@ class HomeChats(
     ChatBubble.read(context)
   }
 
-  /** Asks Home Assistant how the agent stands: as a window comes back from a setup page. */
+  /**
+   * A window is back in front, from a setup page or from signing in: asks Home Assistant how the
+   * agent stands, connecting first when the chat was signed out.
+   */
   fun check() {
+    startFollowing()
     if (connected && !choosing) scope.launch { readAgent() }
   }
 
