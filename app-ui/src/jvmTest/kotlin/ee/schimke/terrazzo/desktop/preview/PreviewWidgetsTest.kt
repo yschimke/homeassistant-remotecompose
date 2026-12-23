@@ -200,4 +200,16 @@ class PreviewWidgetsTest {
     // It lays itself out for a launcher cell, so none of what was wrong with the first one is here.
     assertEquals(emptyList(), launcher.problems)
   }
+
+  @Test
+  fun `splits a row too tall for one picture`() {
+    val problem = Finding(FindingKind.StopsShort, "leaves most of its frame empty ".repeat(8))
+    val frames =
+      List(30) {
+        SheetFrame("4x3", 356, 303, null, WidgetFindings(List(4) { problem }, emptyList()))
+      }
+    val sheets = drawSheets("A card", listOf(SheetBand("Now", frames)))
+    assertTrue(sheets.size > 1)
+    sheets.map { Image.makeFromEncoded(it) }.forEach { assertTrue(it.height <= 1800) }
+  }
 }

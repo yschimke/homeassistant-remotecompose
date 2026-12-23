@@ -243,11 +243,12 @@ internal class SheetFrame(
 internal class SheetBand(val situation: String, val frames: List<SheetFrame>)
 
 /**
- * [bands] as pictures to look at, each small enough to read in a chat ([SHEET_PX] a side), a band
- * never split over two.
+ * [bands] as pictures to look at, each small enough to read in a chat ([SHEET_PX] a side). A band
+ * is split over two only when it is too tall for one.
  */
 internal fun drawSheets(title: String, bands: List<SheetBand>): List<ByteArray> {
-  val pictures = listOf(drawPart { SheetTitle(title) }) + bands.map { drawPart { Band(it) } }
+  val heading = drawPart { SheetTitle(title) }
+  val pictures = listOf(heading) + bands.flatMap { drawBand(it, SHEET_PX - heading.height) }
   val sheets = mutableListOf(mutableListOf(pictures.first()))
   for (picture in pictures.drop(1)) {
     val sheet = sheets.last()
@@ -263,6 +264,15 @@ internal fun drawSheets(title: String, bands: List<SheetBand>): List<ByteArray> 
       y += part.height
     }
     checkNotNull(surface.makeImageSnapshot().encodeToData(EncodedImageFormat.PNG)).bytes
+  }
+}
+
+/** [band], in as many parts as it takes for each to be at most [maxPx] tall. */
+private fun drawBand(band: SheetBand, maxPx: Int): List<Image> {
+  val whole = drawPart { Band(band) }
+  if (whole.height <= maxPx || band.frames.size < 2) return listOf(whole)
+  return band.frames.chunked((band.frames.size + 1) / 2).flatMap {
+    drawBand(SheetBand(band.situation, it), maxPx)
   }
 }
 
