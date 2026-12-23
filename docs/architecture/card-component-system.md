@@ -266,6 +266,12 @@ theme it `extends`: `ev-dash`, `aurora`, `engineered`, `cockpit` and `rugged` ad
 `classic` is exactly the look the cards had before uber themes (`HaUberThemeTest` pins it), so
 nothing changes until a host provides another.
 
+**Following the active theme.** The Home Assistant style's designs write their chrome and state
+colours as named colours (`HaHostColors`, `LocalHostThemeColors`), which the web card fills from the
+Home Assistant theme in use; see [card-embedding.md](card-embedding.md#bindings). In this style only,
+rule 2's state accents and gauge bands follow the theme too, as Home Assistant's own cards' do.
+Everywhere else the values are the style's own.
+
 **Built-in Home Assistant.** Select **Home Assistant** (`home-assistant`) and use the host's
 existing light/dark toggle. This is one style with two palettes, independent of the app palette.
 Card/dashboard surfaces, text and link colours were checked against the native demo's built-in

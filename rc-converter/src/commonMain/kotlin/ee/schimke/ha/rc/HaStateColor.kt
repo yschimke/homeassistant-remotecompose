@@ -2,13 +2,18 @@ package ee.schimke.ha.rc
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.ha.model.ClimateMode
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaEntity
 import ee.schimke.ha.model.HaLiveBindings
 import ee.schimke.ha.model.toTyped
+import ee.schimke.ha.rc.components.HaHostColors
 import ee.schimke.ha.rc.components.HaToggleAccent
+import ee.schimke.ha.rc.components.LocalHostThemeColors
+import ee.schimke.ha.rc.components.NeutralAccentAlpha
+import ee.schimke.ha.rc.components.currentHaUberTheme
 import ee.schimke.ha.rc.components.haNeutralAccent
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -115,14 +120,33 @@ object HaStateColor {
   ): HaToggleAccent {
     val isActive = entity?.toTyped()?.isActive
     return HaToggleAccent(
-      activeAccent = activeFor(entity).rc,
-      inactiveAccent = inactiveFor(entity)?.rc ?: haNeutralAccent(),
+      activeAccent = HaHostColors.state(entityId, HaHostColors.ACTIVE, activeFor(entity)),
+      inactiveAccent = inactiveAccentFor(entityId, inactiveFor(entity)),
       initiallyOn = isActive ?: false,
       toggleable = toggleable,
       initiallyAvailable =
         if (entity == null) entityId == null else HaLiveBindings.isAvailable(entity.state),
     )
   }
+
+  /** [color], or the theme's neutral accent when null, as the host-filled inactive colour. */
+  @Composable
+  fun inactiveAccentFor(entityId: String?, color: Color?): RemoteColor =
+    when {
+      entityId != null && LocalHostThemeColors.current ->
+        HaHostColors.state(
+          entityId,
+          HaHostColors.INACTIVE,
+          color
+            ?: currentHaUberTheme()
+              .let { it.theme.palette(it.darkTheme) }
+              .secondaryText
+              .let {
+                it.copy(alpha = it.alpha * NeutralAccentAlpha)
+              },
+        )
+      else -> color?.rc ?: haNeutralAccent()
+    }
 
   /**
    * The colour of HVAC mode [mode] (`heat`, `cool`, …) — the colour a climate entity in that mode

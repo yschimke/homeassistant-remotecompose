@@ -55,7 +55,7 @@ private val HaComponentGrammar.weight: Float
   get() = stroke.scale
 
 /** A stroke paint whose width is a document expression, so it scales with the canvas. */
-private fun strokePaint(width: RemoteFloat, color: RemoteColor, round: Boolean) = RemotePaint {
+internal fun strokePaint(width: RemoteFloat, color: RemoteColor, round: Boolean) = RemotePaint {
   isAntiAlias = true
   style = RemotePaintingStyle.Stroke
   strokeWidth = width

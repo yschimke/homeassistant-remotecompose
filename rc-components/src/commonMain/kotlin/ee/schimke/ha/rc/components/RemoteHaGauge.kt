@@ -20,7 +20,6 @@ import ee.schimke.composeai.rccreation.compose.modifier.width
 import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
 import ee.schimke.composeai.rccreation.compose.state.min
-import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
 import ee.schimke.composeai.rccreation.compose.state.selectIfGe
@@ -395,12 +394,17 @@ private fun gaugeSeverityColor(data: HaGaugeData): RemoteColor {
   return top
     .isEqualTo(red)
     .select(
-      SeverityCritical.rc,
+      HaHostColors.variable("error-color", SeverityCritical),
       top
         .isEqualTo(yellow)
         .select(
-          SeverityWarning.rc,
-          top.isEqualTo(green).select(SeverityNormal.rc, SeverityNone.rc),
+          HaHostColors.variable("warning-color", SeverityWarning),
+          top
+            .isEqualTo(green)
+            .select(
+              HaHostColors.variable("success-color", SeverityNormal),
+              HaHostColors.variable("info-color", SeverityNone),
+            ),
         ),
     )
 }

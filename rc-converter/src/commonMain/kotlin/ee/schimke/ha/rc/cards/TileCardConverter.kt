@@ -7,7 +7,6 @@ import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxSize
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
 import ee.schimke.composeai.rccreation.compose.state.RemoteString
-import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rf
 import ee.schimke.composeai.rccreation.compose.state.rs
 import ee.schimke.ha.design.CardBindingRecipe
@@ -31,6 +30,7 @@ import ee.schimke.ha.rc.LocalWidgetCaptureSizeDp
 import ee.schimke.ha.rc.RemoteMinSizeGate
 import ee.schimke.ha.rc.RemoteSizeBreakpoint
 import ee.schimke.ha.rc.cardDataSignature
+import ee.schimke.ha.rc.components.HaHostColors
 import ee.schimke.ha.rc.components.HaMeasureKind
 import ee.schimke.ha.rc.components.HaReading
 import ee.schimke.ha.rc.components.HaTileBadge
@@ -40,7 +40,6 @@ import ee.schimke.ha.rc.components.RemoteHaIconChip
 import ee.schimke.ha.rc.components.RemoteHaTile
 import ee.schimke.ha.rc.components.RemoteHaTileCompact
 import ee.schimke.ha.rc.components.TileTwoLineMinHeightDp
-import ee.schimke.ha.rc.components.haNeutralAccent
 import ee.schimke.ha.rc.components.tileFeatureRows
 import ee.schimke.ha.rc.components.tileNaturalHeightDp
 import ee.schimke.ha.rc.components.toPaddedRemoteString
@@ -256,7 +255,10 @@ class TileCardConverter : DesignedCardConverter() {
     val stateAccent = HaStateColor.toggleAccentFor(entityId, entity)
     val accent =
       HaNamedColor.resolve(card.raw["color"]?.jsonPrimitive?.content)?.let {
-        stateAccent.copy(activeAccent = it.rc, inactiveAccent = haNeutralAccent())
+        stateAccent.copy(
+          activeAccent = HaHostColors.state(entityId, HaHostColors.ACTIVE, it),
+          inactiveAccent = HaStateColor.inactiveAccentFor(entityId, null),
+        )
       } ?: stateAccent
 
     return HaTileData(

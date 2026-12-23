@@ -353,6 +353,20 @@ taps: a card type Remote Compose has no design for, a chosen design this home ca
 design server that doesn't answer. If you chose the design, administrators also see why it is
 missing, below the card.
 
+### Theme colours
+
+A card with `card_style: home-assistant`, or with none, takes the active Home Assistant
+theme's colours: card background and border, text, dividers, and state colours
+(`--state-light-active-color`, `--state-icon-color` and the rest), looked up as Home
+Assistant's own cards do, so a theme set on one view counts too. Changing the theme
+recolours the card in place. A variable the theme leaves unset, or sets to something that is
+no colour (a gradient), keeps the design's own colour. Only colours follow: corner radius,
+border width, shadows and fonts stay the style's.
+
+Every other `card_style` keeps its own palette, and so does a colour a design sets on purpose (a
+photo, a remote's keys). `library` has to serve designs made since this was added; an older one
+draws the default Home Assistant colours.
+
 The TS player and embed are packaged locally. The default design library is
 `https://ha.coo.ee/designs/v1/`; without `design`, its resolver receives the card
 configuration and style to select a template. It receives **no HA credentials or
