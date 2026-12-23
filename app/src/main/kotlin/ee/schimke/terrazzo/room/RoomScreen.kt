@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -40,6 +41,7 @@ import ee.schimke.terrazzo.core.session.HaSession
 import ee.schimke.terrazzo.core.session.withLiveStates
 import ee.schimke.terrazzo.dashboard.DashboardListState
 import ee.schimke.terrazzo.dashboard.EntityControlsPanel
+import ee.schimke.terrazzo.dashboard.PendingSetPoints
 import ee.schimke.terrazzo.dashboard.currentScreenSkin
 import ee.schimke.terrazzo.dashboard.entityControls
 import ee.schimke.terrazzo.dashboard.rememberDashboardActionDispatcher
@@ -79,17 +81,22 @@ fun RoomScreen(session: HaSession, readOnly: Boolean, onBack: () -> Unit) {
   // The loaded snapshot (polled, for a session that asks to be: demo mode) keeps the instance's
   // metadata, the temperature unit among it; live states replace its states as they arrive.
   val base = polled ?: loaded?.snapshot
-  val snapshot =
+  val reported =
     when {
       base == null -> live
       live == null -> base
       else -> base.withLiveStates(live).copy(areas = live.areas.ifEmpty { base.areas })
     }
+  // As on a dashboard: a set point just asked for shows until Home Assistant reports it.
+  val setPoints = remember(session) { PendingSetPoints() }
+  LaunchedEffect(setPoints, reported) { reported?.let(setPoints::observe) }
+  val snapshot = reported?.let(setPoints::applyTo)
 
   val feedback = rememberInteractionFeedback()
   val dispatcher =
     rememberDashboardActionDispatcher(
       session,
+      setPoints = setPoints,
       readOnly = readOnly,
       feedback = feedback,
       stateOf = { id -> snapshot?.states?.get(id)?.state },

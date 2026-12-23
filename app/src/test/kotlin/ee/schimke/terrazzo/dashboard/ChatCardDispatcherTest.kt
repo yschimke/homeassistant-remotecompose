@@ -109,6 +109,7 @@ class ChatCardDispatcherTest {
             readOnly = readOnly,
             chatReadOnly = chatReadOnly,
             snapshot = snapshot,
+            setPoints = remember { PendingSetPoints() },
             prompts = prompts,
             onUnlock = onUnlock,
           )
@@ -119,6 +120,7 @@ class ChatCardDispatcherTest {
             readOnly = readOnly,
             chatReadOnly = false,
             snapshot = snapshot,
+            setPoints = remember { PendingSetPoints() },
             prompts = prompts,
             onUnlock = onUnlock,
           )

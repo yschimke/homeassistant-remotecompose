@@ -59,6 +59,11 @@ import kotlinx.coroutines.launch
  * An action with a `confirmation:` asks it first, in a dialog this composable shows; a locked write
  * asks after its controls are unlocked.
  *
+ * A thermostat's or humidifier's new set point goes through [setPoints], so the card shows it at
+ * once: the screen draws from [PendingSetPoints.applyTo] and passes each reported snapshot to
+ * [PendingSetPoints.observe]. A call that fails goes to [onFailed] (null for a set point Home
+ * Assistant took but never reported), so the screen can say so.
+ *
  * In demo mode the dispatcher also evicts the [CardDocumentCache] so cards baking state into bytes
  * (e.g. the garage shutter card's `closedFraction`) re-encode against the new snapshot on the next
  * dashboard refresh — without that, toggles fire but the visual doesn't update.
@@ -66,6 +71,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun rememberDashboardActionDispatcher(
   session: HaSession,
+  setPoints: PendingSetPoints,
   readOnly: Boolean = true,
   feedback: InteractionFeedback? = null,
   stateOf: (String) -> String? = { null },
@@ -73,6 +79,7 @@ fun rememberDashboardActionDispatcher(
   onMoreInfo: (String) -> Unit = {},
   onControl: (String) -> Unit = {},
   onLocked: (action: HaAction, replay: () -> Unit) -> Unit = { _, _ -> },
+  onFailed: (entityId: String?, failure: Throwable?) -> Unit = { _, _ -> },
 ): HaActionDispatcher {
   val context = LocalContext.current
   val cache = LocalCardDocumentCache.current
@@ -86,6 +93,7 @@ fun rememberDashboardActionDispatcher(
   val onMoreInfoState = rememberUpdatedState(onMoreInfo)
   val control = rememberUpdatedState(onControl)
   val onLockedState = rememberUpdatedState(onLocked)
+  val onFailedState = rememberUpdatedState(onFailed)
   var asked by remember(session) { mutableStateOf<ConfirmedAction?>(null) }
   asked?.let { pending ->
     ActionConfirmDialog(pending.confirmation) { yes ->
@@ -93,7 +101,7 @@ fun rememberDashboardActionDispatcher(
       if (yes) pending.run()
     }
   }
-  return remember(session, context, cache, scope, logStore, feedback) {
+  return remember(session, context, cache, scope, logStore, feedback, setPoints) {
     val core =
       DashboardActionDispatcher(
         context.applicationContext,
@@ -102,7 +110,11 @@ fun rememberDashboardActionDispatcher(
         scope,
         logStore,
         readOnly = { readOnlyState.value },
-        onFailure = { feedback?.play(FeedbackCue.Reject) },
+        setPoints = setPoints,
+        onFailure = { entityId, failure ->
+          feedback?.play(FeedbackCue.Reject)
+          onFailedState.value(entityId, failure)
+        },
         onNavigate = { onNavigateState.value(it) },
         onMoreInfo = { onMoreInfoState.value(it) },
         onControl = { control.value(it) },
@@ -148,7 +160,8 @@ private class DashboardActionDispatcher(
   private val scope: CoroutineScope,
   private val logStore: LogStore,
   private val readOnly: () -> Boolean,
-  private val onFailure: () -> Unit = {},
+  private val setPoints: PendingSetPoints,
+  private val onFailure: (String?, Throwable?) -> Unit,
   private val onNavigate: (String) -> Unit = {},
   private val onMoreInfo: (String) -> Unit = {},
   private val onControl: (String) -> Unit,
@@ -296,6 +309,18 @@ private class DashboardActionDispatcher(
     val demo = session as? DemoHaSession
     if (demo != null) {
       applyDemoCallService(demo, action)
+    } else if (
+      setPoints.submit(
+        action,
+        scope,
+        send = { session.callService(it.domain, it.service, it.entityId, it.serviceData) },
+        onFailed = { failure ->
+          Log.w(TAG, "${action.logLabel()} didn't take for ${action.entityId}", failure)
+          onFailure(action.entityId, failure)
+        },
+      )
+    ) {
+      // Sent, and shown until Home Assistant reports it.
     } else {
       launchService(
         domain = action.domain,
@@ -346,6 +371,11 @@ private class DashboardActionDispatcher(
           cache.clear()
         }
       }
+      "climate",
+      "humidifier" ->
+        if (demo.actionRouter.applySetPoint(entityId, action.service, action.serviceData)) {
+          cache.clear()
+        }
       else -> Log.i(TAG, "Demo router has no handler for ${action.domain}.${action.service}")
     }
   }
@@ -368,7 +398,7 @@ private class DashboardActionDispatcher(
       }
         .onFailure { e ->
           Log.w(TAG, "call_service $domain.$service failed for $entityId", e)
-          onFailure()
+          onFailure(entityId, e)
         }
     }
   }

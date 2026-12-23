@@ -332,6 +332,11 @@ fun DashboardViewScreen(
       0L
     }
 
+  // Cards draw a set point the user just asked for until Home Assistant reports it.
+  val setPoints = remember(session) { PendingSetPoints() }
+  val reported = (state as? DashboardState.Ready)?.snapshot
+  LaunchedEffect(setPoints, reported) { reported?.let(setPoints::observe) }
+
   val feedback = rememberInteractionFeedback()
   val latestState = rememberUpdatedState(state)
   val context = androidx.compose.ui.platform.LocalContext.current
@@ -402,6 +407,13 @@ fun DashboardViewScreen(
         val snapshot = (latestState.value as? DashboardState.Ready)?.snapshot
         unlockPrompts?.offer(lockedAction(action, snapshot, replay)) { onUnlockState.value() }
       },
+      setPoints = setPoints,
+      onFailed = { entityId, failure ->
+        val snapshot = (latestState.value as? DashboardState.Ready)?.snapshot
+        promptScope.launch {
+          unlockSnackbars?.showSnackbar(callFailureMessage(entityId, failure, snapshot))
+        }
+      },
     )
 
   CompositionLocalProvider(
@@ -448,7 +460,7 @@ fun DashboardViewScreen(
           // long-press sheet) every couple.
           states =
             rememberLiveCameraFrames(
-              s.snapshot,
+              setPoints.applyTo(s.snapshot),
               remember(s.dashboard) {
                 referencedEntities(s.dashboard).filterTo(mutableSetOf()) {
                   it.startsWith("camera.")
@@ -480,7 +492,7 @@ fun DashboardViewScreen(
       remember(ready?.dashboard, entityId) { ready?.dashboard?.let { pairedCamera(it, entityId) } }
     EntityMoreInfoSheet(
       entityId = entityId,
-      state = (state as? DashboardState.Ready)?.snapshot?.states?.get(entityId),
+      state = reported?.let(setPoints::applyTo)?.states?.get(entityId),
       loadHistory = { hours -> session.fetchHistory(listOf(entityId), hours)[entityId].orEmpty() },
       onOpenHistory = historyUrl?.let { url -> { openInBrowser(context, url) } },
       onDismiss = { moreInfoEntity = null },

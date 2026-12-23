@@ -448,7 +448,7 @@ class DemoHaServer(
   private fun JsonObject.ids(key: String): List<String> =
     this[key]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
 
-  /** Toggles and covers, through [router], the same way a demo tap changes them. */
+  /** Toggles, covers and set points, through [router], the same way a demo tap changes them. */
   private fun callService(command: JsonObject) {
     val domain = command["domain"]?.jsonPrimitive?.contentOrNull ?: return
     val service = command["service"]?.jsonPrimitive?.contentOrNull ?: return
@@ -476,6 +476,10 @@ class DemoHaServer(
             }
           router.requestCover(entityId, coverCommand, nowMs, state.demoCoverPositionPercent())
         }
+        domain == "climate" || domain == "humidifier" ->
+          (command["service_data"] as? JsonObject)?.let {
+            router.applySetPoint(entityId, service, it)
+          }
         service == "toggle" -> router.applyToggle(entityId, state.state)
         service == "turn_on" && state.state != "on" -> router.applyToggle(entityId, state.state)
         service == "turn_off" && state.state == "on" -> router.applyToggle(entityId, state.state)

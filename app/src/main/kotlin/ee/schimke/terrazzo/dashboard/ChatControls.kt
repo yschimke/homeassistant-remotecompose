@@ -81,7 +81,10 @@ internal fun ChatCardHost(
     remember(config, slots) {
       (slots + cardEntityIds(config)).filterTo(mutableSetOf()) { it.startsWith("camera.") }
     }
-  val snapshot = rememberLiveCameraFrames(states, cameras)
+  // As on the dashboard: a set point just asked for shows until Home Assistant reports it.
+  val setPoints = remember(session) { PendingSetPoints() }
+  LaunchedEffect(setPoints, states) { setPoints.observe(states) }
+  val snapshot = rememberLiveCameraFrames(setPoints.applyTo(states), cameras)
   var moreInfo by rememberSaveable { mutableStateOf<String?>(null) }
   // A lock or an alarm panel is shown but never switched from a chat card, as Terrazzo's MCP
   // tools refuse them (`mcp.READ_ONLY_DOMAINS`): the agent chose the card, so the person opens
@@ -98,6 +101,7 @@ internal fun ChatCardHost(
       prompts = prompts,
       onUnlock = onUnlock,
       onMoreInfo = { moreInfo = it },
+      setPoints = setPoints,
     )
   // Cards showing a relative time ("3 h ago") move on with this tick, as on the dashboard: the
   // chat sits beside the dashboard's screen, outside its providers.
@@ -147,6 +151,7 @@ internal fun rememberChatCardDispatcher(
   prompts: ChatCardPrompts?,
   onUnlock: () -> Unit = {},
   onMoreInfo: (String) -> Unit = {},
+  setPoints: PendingSetPoints,
 ): HaActionDispatcher {
   val locked = readOnly || chatReadOnly
   val unlock by rememberUpdatedState(onUnlock)
@@ -159,6 +164,7 @@ internal fun rememberChatCardDispatcher(
       feedback = rememberInteractionFeedback(),
       stateOf = { id -> current.states[id]?.state },
       onMoreInfo = onMoreInfo,
+      setPoints = setPoints,
       onLocked = { action, replay ->
         if (!chatReadOnly)
           prompts?.unlock?.offer(lockedAction(action, current, replay)) { unlock() }

@@ -47,6 +47,30 @@ class DemoActionRouterTest {
   }
 
   @Test
+  fun applySetPoint_moves_a_thermostats_target_only() {
+    val router = DemoActionRouter()
+    val id = "climate.hall"
+    val states =
+      mapOf(
+        id to
+          base(
+            id,
+            "heat",
+            mapOf("temperature" to JsonPrimitive(20), "current_temperature" to JsonPrimitive(18)),
+          ),
+      )
+
+    val data = JsonObject(mapOf("temperature" to JsonPrimitive(20.5)))
+    assertTrue(router.applySetPoint(id, "set_temperature", data))
+    assertEquals(false, router.applySetPoint(id, "set_hvac_mode", data))
+
+    val hall = router.snapshotOverrides(states, nowMs = 0L).getValue(id)
+    assertEquals("heat", hall.state)
+    assertEquals("20.5", hall.attributes["temperature"]?.jsonPrimitive?.content)
+    assertEquals("18", hall.attributes["current_temperature"]?.jsonPrimitive?.content)
+  }
+
+  @Test
   fun requestCover_open_starts_animation_from_zero() {
     val router = DemoActionRouter()
     val states = mapOf("cover.garage" to base("cover.garage", "closed"))
