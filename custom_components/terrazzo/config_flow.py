@@ -5,12 +5,10 @@ A first setup walks through three steps: the panel (`user`), the private Card De
 edit dashboards (`assistants`). **Reconfigure** on the entry runs the last two again.
 """
 import asyncio
-from dataclasses import dataclass
 
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.selector import (
     ConversationAgentSelector,
@@ -20,7 +18,7 @@ from homeassistant.helpers.selector import (
     SelectSelectorMode,
 )
 
-from . import design_server, onboarding
+from . import ai_agents, design_server, onboarding
 from .llm_tools import API_ID, API_NAME
 
 from .const import (
@@ -120,54 +118,6 @@ def _schema(hass, options, mcp_users=None):
     return vol.Schema(fields)
 
 
-LLM_HASS_API = "llm_hass_api"
-
-
-@dataclass(frozen=True)
-class AiAgent:
-    """An AI integration's conversation agent: its entity, and the subentry that keeps its APIs."""
-
-    entity_id: str
-    label: str
-    entry: config_entries.ConfigEntry
-    subentry: object
-
-    @property
-    def tools_on(self):
-        return onboarding.has_api(self.subentry.data.get(LLM_HASS_API), API_ID)
-
-
-def _ai_agents(hass):
-    """Every AI integration's conversation agent (OpenAI, Anthropic, Gemini, Ollama, …): the
-    `conversation` subentries that have an agent entity, by label."""
-    registry = er.async_get(hass)
-    found = []
-    for entry in hass.config_entries.async_entries():
-        subentries = getattr(entry, "subentries", None) or {}
-        conversations = {
-            sub_id: sub for sub_id, sub in subentries.items() if sub.subentry_type == "conversation"
-        }
-        if not conversations:
-            continue
-        for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
-            subentry = conversations.get(getattr(entity, "config_subentry_id", None))
-            if entity.domain != "conversation" or subentry is None:
-                continue
-            label = subentry.title if subentry.title == entry.title else f"{subentry.title} ({entry.title})"
-            found.append(AiAgent(entity.entity_id, label, entry, subentry))
-    return sorted(found, key=lambda agent: agent.label.casefold())
-
-
-def _set_tools(hass, agent, on):
-    """Turns the dashboard tools [on] or off in [agent]'s own options, keeping its other APIs. The AI
-    integration reloads the agent itself."""
-    apis = onboarding.apis_with(agent.subentry.data.get(LLM_HASS_API), API_ID, on)
-    data = {key: value for key, value in agent.subentry.data.items() if key != LLM_HASS_API}
-    if apis:
-        data[LLM_HASS_API] = apis
-    hass.config_entries.async_update_subentry(agent.entry, agent.subentry, data=data)
-
-
 def _mcp_hint(hass):
     """Where an AI app outside Home Assistant connects (Terrazzo's own MCP server, MCP_URL), for
     the assistants step's description."""
@@ -261,7 +211,7 @@ class TerrazzoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Which of the AI agents Home Assistant has may edit dashboards (their own "Terrazzo
         dashboards" AI tool, ticked here instead of in each agent's options), which one answers
         the panel's dashboard chat, and where AI apps outside Home Assistant connect."""
-        agents = _ai_agents(self.hass)
+        agents = ai_agents.async_list(self.hass)
         by_id = {agent.entity_id: agent for agent in agents}
         if user_input is not None:
             chosen = set(user_input.get("assistants") or ())
@@ -271,7 +221,7 @@ class TerrazzoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             for agent in agents:
                 on = agent.entity_id in chosen
                 if on != agent.tools_on:
-                    _set_tools(self.hass, agent, on)
+                    ai_agents.async_set_apis(self.hass, agent, {API_ID: on})
             self._options[CONF_AGENT] = edit_agent
             self._options[CONF_MCP_USER] = user_input.get(CONF_MCP_USER) or MCP_OFF
             self._options[CONF_MCP_ACCESS] = user_input.get(CONF_MCP_ACCESS, MCP_DRAFTS)

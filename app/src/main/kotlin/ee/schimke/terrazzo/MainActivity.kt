@@ -230,7 +230,7 @@ class MainActivity(
  * token lasts years and can't be refreshed, so it is given a matching lifetime: the session never
  * tries to mint a new one.
  */
-private fun injectedTestSession(graph: TerrazzoGraph, intent: Intent?): HaSession? {
+internal fun injectedTestSession(graph: TerrazzoGraph, intent: Intent?): HaSession? {
   val token = intent?.getStringExtra(MainActivity.EXTRA_TEST_ACCESS_TOKEN)?.trim()
   val baseUrl = intent?.getStringExtra(MainActivity.EXTRA_TEST_BASE_URL)?.trim()?.trimEnd('/')
   if (token.isNullOrEmpty() || baseUrl.isNullOrEmpty()) return null

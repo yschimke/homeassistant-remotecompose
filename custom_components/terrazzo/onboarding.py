@@ -36,7 +36,8 @@ def install_steps(addon):
     return []
 
 
-def _api_list(apis):
+def api_list(apis):
+    """An agent's `llm_hass_api` (a list of ids, one id, or absent) as a list of ids."""
     if apis is None:
         return []
     if isinstance(apis, str):
@@ -48,14 +49,25 @@ def _api_list(apis):
 
 def has_api(apis, api_id):
     """Whether an agent's `llm_hass_api` (a list of ids, one id, or absent) has [api_id] on."""
-    return api_id in _api_list(apis)
+    return api_id in api_list(apis)
 
 
 def apis_with(apis, api_id, on):
     """An agent's `llm_hass_api` (a list of ids, one id, or absent) with [api_id] turned [on], the
     others kept in their order. Returns a list; an agent without any API gets `[api_id]`."""
-    kept = [api for api in _api_list(apis) if api != api_id]
+    kept = [api for api in api_list(apis) if api != api_id]
     return kept + [api_id] if on else kept
+
+
+def chosen_apis(apis, control, *, dashboards_api, control_api, control_apis):
+    """The AI tools to turn on for an agent chosen from the apps' guided setup: the dashboard tools
+    always (the chat's cards come from them), and [control_api] when the person asked for device
+    control and the agent has none of [control_apis] yet. Nothing is ever turned off: the agent may
+    answer elsewhere too."""
+    changes = {dashboards_api: True}
+    if control and not any(has_api(apis, api) for api in control_apis):
+        changes[control_api] = True
+    return changes
 
 
 def _version(text):

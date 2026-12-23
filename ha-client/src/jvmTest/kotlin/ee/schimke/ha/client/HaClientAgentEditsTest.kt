@@ -2,6 +2,7 @@ package ee.schimke.ha.client
 
 import ee.schimke.ha.client.dashboard.AgentEditSession
 import ee.schimke.ha.client.dashboard.DashboardAgent
+import ee.schimke.ha.client.dashboard.DashboardChatLine
 import ee.schimke.ha.client.dashboard.DashboardConflictException
 import ee.schimke.ha.client.dashboard.EditScope
 import ee.schimke.ha.client.dashboard.scopeLabel
@@ -231,6 +232,58 @@ class HaClientAgentEditsTest {
     assertTrue("session_id" !in command)
     // Said nothing about A2UI: the agent is offered no UI tool.
     assertTrue("a2uiClientCapabilities" !in command)
+  }
+
+  @Test
+  fun theHomeChatSaysItIsOneAndWhenItIsSpoken() {
+    val commands = mutableListOf<JsonObject>()
+    fakeHa(commands, { _, id -> listOf(result(id, """{"speech":"Hi","error":false}""")) }) { client
+      ->
+      client.terrazzoAssist(
+        "Hi",
+        urlPath = null,
+        home = true,
+        spoken = true,
+        controlsLocked = true,
+        history = listOf(DashboardChatLine(fromPerson = true, text = "Is it warm?")),
+      )
+      client.terrazzoAssist("Hi", urlPath = "garden")
+    }
+    val (home, dashboard) = commands
+    assertEquals("true", home.getValue("home").jsonPrimitive.content)
+    assertEquals("true", home.getValue("spoken").jsonPrimitive.content)
+    assertEquals("""[{"person":true,"text":"Is it warm?"}]""", home["history"].toString())
+    assertTrue("history" !in dashboard)
+    assertEquals("true", home["controls_locked"].toString())
+    assertTrue("controls_locked" !in dashboard)
+    // An older integration refuses keys it doesn't know.
+    assertTrue("home" !in dashboard && "spoken" !in dashboard)
+  }
+
+  @Test
+  fun theSetupListsTheAgentsAndChoosesOne() {
+    val commands = mutableListOf<JsonObject>()
+    fakeHa(
+      commands,
+      { command, id ->
+        listOf(
+          result(
+            id,
+            if (command.type == "terrazzo/agent/options")
+              """{"agents":[{"agent_id":"conversation.claude","name":"Claude",
+                "integration":"anthropic","model":"claude","chosen":false,"control":false}]}"""
+            else "{}",
+          ),
+        )
+      },
+    ) { client ->
+      assertEquals("Claude", client.terrazzoAgentOptions()?.single()?.name)
+      client.terrazzoChooseAgent("conversation.claude", control = true)
+    }
+    val choose = commands.last()
+    assertEquals("terrazzo/agent/choose", choose.type)
+    assertEquals("conversation.claude", choose.getValue("agent_id").jsonPrimitive.content)
+    assertEquals("true", choose.getValue("control").jsonPrimitive.content)
   }
 
   @Test

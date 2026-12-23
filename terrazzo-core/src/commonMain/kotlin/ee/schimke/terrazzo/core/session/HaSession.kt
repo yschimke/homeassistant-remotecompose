@@ -9,6 +9,7 @@ import ee.schimke.ha.client.HaInstanceConfig
 import ee.schimke.ha.client.HaPushNotification
 import ee.schimke.ha.client.TerrazzoCapabilities
 import ee.schimke.ha.client.TerrazzoIntegration
+import ee.schimke.ha.client.dashboard.DashboardChatLine
 import ee.schimke.ha.client.detectTerrazzo
 import ee.schimke.ha.client.isDesignAccountServer
 import ee.schimke.ha.client.listRenderableDashboards
@@ -621,7 +622,45 @@ class LiveHaSession(
     conversationId: String?,
     sessionId: String?,
     a2uiCatalogs: List<String>,
-  ) = client.terrazzoAssist(text, urlPath, view, entityIds, conversationId, sessionId, a2uiCatalogs)
+    controlsLocked: Boolean,
+  ) =
+    client.terrazzoAssist(
+      text,
+      urlPath,
+      view,
+      entityIds,
+      conversationId,
+      sessionId,
+      a2uiCatalogs,
+      controlsLocked = controlsLocked,
+    )
+
+  override suspend fun homeChat(
+    text: String,
+    conversationId: String?,
+    sessionId: String?,
+    homeAware: Boolean,
+    spoken: Boolean,
+    history: List<DashboardChatLine>,
+    a2uiCatalogs: List<String>,
+    controlsLocked: Boolean,
+  ) =
+    client.terrazzoAssist(
+      text,
+      urlPath = null,
+      conversationId = conversationId,
+      sessionId = sessionId,
+      a2uiCatalogs = a2uiCatalogs,
+      home = homeAware,
+      spoken = homeAware && spoken,
+      history = if (homeAware) history else emptyList(),
+      controlsLocked = homeAware && controlsLocked,
+    )
+
+  override suspend fun agentOptions() = client.terrazzoAgentOptions()
+
+  override suspend fun chooseAgent(agentId: String, control: Boolean) =
+    client.terrazzoChooseAgent(agentId, control)
 
   override suspend fun createLongLivedToken(clientName: String, lifespanDays: Int): String =
     client.createLongLivedAccessToken(clientName, lifespanDays)

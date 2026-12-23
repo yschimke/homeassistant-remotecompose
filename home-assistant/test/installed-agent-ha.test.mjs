@@ -11,6 +11,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import {
+  addOllamaAgent as addScriptedAgent, fakeOllama as scriptedOllama, setDashboardAgent,
+} from './ollama-fixture.mjs';
 
 const base = 'http://127.0.0.1:8123';
 const client_id = `${base}/`;
@@ -261,7 +264,7 @@ test("Home Assistant's own conversation agent builds a new dashboard; applying c
       const info = await ws.call({type:'terrazzo/agent/info'});
       if (info.enabled) {
         assert.deepEqual(info, {enabled:true, agent_id:agentId, name:'Garden agent', setup:null, setup_path:null,
-          chat:true, assist:false});
+          chat:true, home_chat:true, assist:false});
         break;
       }
       ws.close();
@@ -364,7 +367,7 @@ test("Home Assistant's own conversation agent builds a new dashboard; applying c
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
     assert.deepEqual(plainInfo, {enabled:true, agent_id:plainId, name:'Plain agent', setup:'tools',
-      setup_path:'/config/integrations/integration/ollama', chat:true, assist:false});
+      setup_path:'/config/integrations/integration/ollama', chat:true, home_chat:true, assist:false});
     const {issues} = await ws.call({type:'repairs/list_issues'});
     const noTools = issues.find((issue) => issue.domain === 'terrazzo' && issue.issue_id === 'agent_no_tools');
     assert.ok(noTools, JSON.stringify(issues));
@@ -395,6 +398,63 @@ test("Home Assistant's own conversation agent builds a new dashboard; applying c
   } finally {
     await setOptions(headers);
     if (ollamaEntry) await fetch(`${base}/api/config/config_entries/entry/${ollamaEntry}`, {method:'DELETE', headers});
+    ollama.server.close();
+  }
+});
+
+test('while the app says its controls are locked, the home chat looks but switches nothing', {timeout:180_000}, async () => {
+  // A model that tries whatever it was told: the lock has to hold without its help.
+  const ollama = await scriptedOllama(({messages, tool, step}) => {
+    if (step > 0) return {role:'assistant', content:messages.at(-1).content};
+    const reads = messages.at(-1).content.includes('What is on');
+    return {role:'assistant', content:'', tool_calls:[{function:reads
+      ? {name:tool('GetLiveContext'), arguments:{}}
+      : {name:tool('HassTurnOn'), arguments:{name:'Wall light', domain:['light']}}}]};
+  });
+  const tokens = await signIn('panel', 'fixture-only-password', 'Test panel user');
+  const headers = {Authorization:`Bearer ${tokens.access_token}`};
+  const call = api(headers);
+  let ws = await connect(tokens.access_token);
+  let entryId;
+  const light = async () => (await call('/api/states/light.wall_light')).state;
+  const settles = async (state) => {
+    for (let i = 0; await light() !== state; i++) {
+      assert.ok(i < 20, `the wall light is ${state}`);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  };
+  try {
+    const agent = await addScriptedAgent(call, ollama.port, 'Home agent', ['assist', 'terrazzo_dashboards'],
+      async () => (await ws.call({type:'conversation/agent/list'})).agents);
+    entryId = agent.entryId;
+    await setDashboardAgent(call, agent.agentId);
+    for (let i = 0; ; i++) {
+      if ((await ws.call({type:'terrazzo/agent/info'})).agent_id === agent.agentId) break;
+      assert.ok(i < 40, 'the reloaded entry chooses the home agent');
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    await call('/api/services/light/turn_off', {entity_id:'light.wall_light'});
+    await settles('off');
+    let conversation_id = null;
+    const ask = async (text, controls_locked) => {
+      const reply = await ws.call({type:'terrazzo/assist', home:true, text, conversation_id, controls_locked});
+      assert.ok(!reply.error, JSON.stringify(reply));
+      if (conversation_id) assert.equal(reply.conversation_id, conversation_id, 'one conversation throughout');
+      conversation_id = reply.conversation_id;
+      return reply.speech;
+    };
+    assert.match(await ask('Turn on the wall light', true), /controls are locked/);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    assert.equal(await light(), 'off');
+    assert.match(await ask('What is on?', true), /Wall light/);
+    // Unlocked, in the same conversation, it switches; locked again, it doesn't.
+    assert.doesNotMatch(await ask('Turn on the wall light', false), /controls are locked/);
+    await settles('on');
+    assert.match(await ask('Turn on the wall light', true), /controls are locked/);
+  } finally {
+    await setDashboardAgent(call);
+    ws.close();
+    if (entryId) await fetch(`${base}/api/config/config_entries/entry/${entryId}`, {method:'DELETE', headers});
     ollama.server.close();
   }
 });

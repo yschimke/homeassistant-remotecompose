@@ -50,6 +50,52 @@ class ScreenPromptTest(unittest.TestCase):
         self.assertNotIn('y' * 100, prompt)
 
 
+class HomePromptTest(unittest.TestCase):
+    def test_is_about_the_home_and_not_a_dashboard(self):
+        prompt = chat.home_prompt('Test home', shows_controls=True, shows_ui=True)
+        self.assertIn("'Test home'", prompt)
+        self.assertIn('call show_controls', prompt)
+        self.assertIn('with show_ui', prompt)
+        self.assertIn('No dashboard is open', prompt)
+        self.assertNotIn('looking at', prompt)
+        self.assertNotIn('read aloud', prompt)
+
+    def test_a_spoken_turn_asks_for_words_to_say(self):
+        self.assertIn('read aloud', chat.home_prompt('H', spoken=True))
+
+    def test_locked_controls_leave_only_reading(self):
+        for prompt in (chat.home_prompt('Home', locked=True), chat.screen_prompt('Home', 'Overview', None, locked=True)):
+            self.assertIn('controls are locked', prompt)
+        self.assertNotIn('controls are locked', chat.home_prompt('Home'))
+        runs = chat.runs_while_locked
+        self.assertTrue(runs('get_history', True, None))
+        self.assertFalse(runs('HassTurnOn', False, None))
+        self.assertFalse(runs('unmarked', None, None))
+        # Terrazzo's own only draft and show, until one is applied.
+        self.assertTrue(runs('submit_draft', False, 'terrazzo'))
+        self.assertFalse(runs('apply_draft', False, 'terrazzo'))
+
+    def test_retells_a_chat_home_assistant_forgot(self):
+        self.assertNotIn('Earlier in this same chat', chat.home_prompt('H'))
+        earlier = chat.earlier_lines([
+            {'person': True, 'text': 'Is the\nhall light on?'}, {'person': False, 'text': 'Yes.'},
+            {'text': 5}, 'junk', {'person': True, 'text': ' '},
+        ])
+        self.assertEqual(earlier, ['Person: Is the hall light on?', 'You: Yes.'])
+        self.assertIn('Person: Is the hall light on?\nYou: Yes.', chat.home_prompt('H', earlier=earlier))
+        long = chat.earlier_lines([{'person': True, 'text': f'{n} ' + 'x' * 900} for n in range(40)])
+        self.assertEqual(len(long), chat.MAX_EARLIER)
+        self.assertTrue(long[-1].startswith('Person: 39 '))
+        self.assertLess(len(long[-1]), chat.MAX_EARLIER_CHARS + 20)
+        self.assertEqual(chat.earlier_lines(None), [])
+
+    def test_names_only_the_ui_tools_the_app_draws(self):
+        prompt = chat.home_prompt('H', session_id='abc')
+        self.assertNotIn('show_controls', prompt)
+        self.assertNotIn('show_ui', prompt)
+        self.assertIn('session_id abc', prompt)
+
+
 class CleanTest(unittest.TestCase):
     def test_text_is_required_and_bounded(self):
         with self.assertRaises(ValueError):
@@ -70,6 +116,8 @@ class CleanTest(unittest.TestCase):
         self.assertEqual({'assist': True, 'dashboards': True},
                          chat.apis_on(['assist', 'terrazzo_dashboards']))
         self.assertEqual({'assist': True, 'dashboards': False}, chat.apis_on('assist'))
+        # Home Assistant's own API for administrators switches devices too.
+        self.assertEqual({'assist': True, 'dashboards': False}, chat.apis_on(['homeassistant']))
         self.assertIsNone(chat.apis_on(None))
         self.assertIsNone(chat.apis_on(3))
 
