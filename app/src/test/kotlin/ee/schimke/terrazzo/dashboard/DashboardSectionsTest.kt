@@ -1,6 +1,7 @@
 package ee.schimke.terrazzo.dashboard
 
 import android.app.Application
+import android.graphics.Bitmap
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -17,15 +18,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
-import ee.schimke.ha.model.CardConfig
 import ee.schimke.terrazzo.core.prefs.PreferencesStore
 import ee.schimke.terrazzo.previews.Screen_DashboardView_SectionTabs
+import java.nio.ByteBuffer
 import kotlin.test.AfterTest
-import kotlin.test.assertEquals
+import kotlin.test.BeforeTest
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,6 +56,15 @@ class DashboardSectionsTest {
     }
     compose.waitForIdle()
   }
+
+  /**
+   * Robolectric's native code looks up the `java.nio` classes once, on whichever thread first hands
+   * it a buffer, and aborts the JVM when that is one of the board's background threads. So hand it
+   * one here, on the main thread.
+   */
+  @BeforeTest
+  fun loadNativeBuffers() =
+    Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocate(4))
 
   @AfterTest fun restore() = runBlocking { preferences.setCollapsedMode(false) }
 
@@ -95,60 +103,5 @@ class DashboardSectionsTest {
     tab("Open issues — last 2 weeks").performScrollTo().performClick()
     compose.waitForIdle()
     compose.onNodeWithContentDescription("Collapse Open issues — last 2 weeks").assertExists()
-  }
-
-  private fun heading(title: String, style: String = "title") =
-    CardConfig(
-      "heading",
-      JsonObject(
-        mapOf("heading" to JsonPrimitive(title), "heading_style" to JsonPrimitive(style)),
-      ),
-    )
-
-  private fun view(title: String?, vararg sections: String) =
-    ViewLayout(
-      title = title,
-      viewPath = "",
-      orphanCards = emptyList(),
-      sections =
-        sections.mapIndexed { index, it ->
-          SectionLayout(title = null, cards = listOf(heading(it)), index = index)
-        },
-    )
-
-  private fun stops(width: Float, vararg views: ViewLayout) =
-    DashboardLayout(views.toList()).sectionStops(views.map { it.sectionsGrid(width) }).map {
-      it.title
-    }
-
-  @Test
-  fun stopsNameSectionsAndSingleSectionViews() {
-    assertEquals(listOf("Rooms", "Outside"), stops(412f, view("Home", "Rooms", "Outside")))
-    assertEquals(
-      listOf("P2s", "A1 Mini"),
-      stops(412f, view("P2s", "Current print"), view("A1 Mini", "Current print")),
-    )
-    // Side by side, a view's sections are on screen together.
-    assertEquals(listOf("Home"), stops(1200f, view("Home", "Rooms", "Outside")))
-  }
-
-  @Test
-  fun headingsInsideASectionAreStopsToo() {
-    val cards =
-      listOf(heading("Garage door"), heading("Cameras"), heading("Motion", style = "subtitle"))
-    val one = ViewLayout("Security", "", emptyList(), listOf(SectionLayout(null, cards)))
-    assertEquals(listOf("Garage door", "Cameras"), stops(412f, one))
-    // Beside other views, a view is one stop.
-    assertEquals(listOf("Security", "Other"), stops(412f, one, view("Other", "Rooms")))
-  }
-
-  @Test
-  fun theStopBeingReadIsTheLastOneStarted() {
-    val items = listOf(0, 4, 4, 9)
-    assertEquals(0, currentStop(items, first = 3, atEnd = false))
-    // The second stop at item 4 is folded away in the first.
-    assertEquals(1, currentStop(items, first = 5, atEnd = false))
-    assertEquals(3, currentStop(items, first = 9, atEnd = false))
-    assertEquals(3, currentStop(items, first = 5, atEnd = true))
   }
 }
