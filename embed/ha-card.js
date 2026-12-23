@@ -2923,11 +2923,11 @@ export class HaCardElement extends BaseElement {
    */
   async subscribe(session, card, current, delay) {
     const entityIds = cardEntityIds(card, this.semanticBindingsConfig);
-    // Home Assistant reads an empty `entity_ids` as no filter, which would stream every entity.
-    if (entityIds.length === 0) return this.setStatus('live');
     // A design that reads a shared value reads its entity too.
     const declared = this.player?.getRemoteContext()?.namedVariables;
     if (declaredSharedBindings(this.states, declared) && !entityIds.includes(SUN)) entityIds.push(SUN);
+    // Home Assistant reads an empty `entity_ids` as no filter, which would stream every entity.
+    if (entityIds.length === 0) return this.setStatus('live');
     try {
       const unsubscribe = await session.connection.subscribeEntities(entityIds, (event) => {
         if (!current()) return;

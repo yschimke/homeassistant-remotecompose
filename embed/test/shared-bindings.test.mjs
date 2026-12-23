@@ -3,7 +3,7 @@
 process.env.TZ = 'UTC';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sharedBindings } from '../ha-card.js';
+import { HaCardElement, sharedBindings } from '../ha-card.js';
 
 const names = (values) => Object.values(values).flatMap((kind) => Object.keys(kind)).sort();
 
@@ -35,4 +35,23 @@ test('without the sun every value reads daytime, and only is_available tells', (
     assert.ok(Object.values(values.floats).every(Number.isFinite));
     assert.deepEqual(names(values), names(sharedBindings({ 'sun.sun': { state: 'above_horizon', attributes: {} } })));
   }
+});
+
+test('a design that reads the sun subscribes to it, even on a card with no entity', async () => {
+  const subscribed = async (declared) => {
+    const asked = [];
+    const card = Object.assign(Object.create(HaCardElement.prototype), {
+      states: {},
+      player: { getRemoteContext: () => ({ namedVariables: new Map(declared.map((name) => [name, 0])) }) },
+      setStatus() {},
+      render() {},
+    });
+    const session = {
+      connection: { subscribeEntities: async (ids) => { asked.push(ids); return () => {}; }, send: async () => null },
+    };
+    await card.subscribe(session, { type: 'button', name: 'Night' }, () => true, 1000);
+    return asked;
+  };
+  assert.deepEqual(await subscribed(['HA:sun.sun.elevation']), [['sun.sun']]);
+  assert.deepEqual(await subscribed(['USER:title']), []);
 });
