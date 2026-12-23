@@ -1253,6 +1253,7 @@ export function semanticBindings(card, states, options = {}) {
         key === CARD_TITLE ||
         key.startsWith('meta.') ||
         key.startsWith('host.') ||
+        key.startsWith('__cell.') ||
         key.startsWith('HA:') ||
         SLOT_BINDING_KEY.test(key)
       ) {
