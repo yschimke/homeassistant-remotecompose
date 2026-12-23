@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.9.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.8.0...v1.9.0) (2026-12-23)
+
+
+### Features
+
+* chat with your home from the launcher, by voice or in a bubble ([#2058](https://github.com/yschimke/homeassistant-remotecompose/issues/2058)) ([7b5c748](https://github.com/yschimke/homeassistant-remotecompose/commit/7b5c7489a945545c1e4d778446db8a1ed4325660))
+* lay the built-in cards out for every widget size ([#2063](https://github.com/yschimke/homeassistant-remotecompose/issues/2063)) ([a0c7a13](https://github.com/yschimke/homeassistant-remotecompose/commit/a0c7a132f324178fac4b7db9aba1a3f3149fa5af))
+* lay the round thermostat out for its widget, and fill the cell with any design ([#2060](https://github.com/yschimke/homeassistant-remotecompose/issues/2060)) ([5ef5e43](https://github.com/yschimke/homeassistant-remotecompose/commit/5ef5e43c040e898e4094f69235fd5c6795352837))
+
+
+### Bug Fixes
+
+* **web:** draw photo designs such as the garage door on web dashboards ([#2059](https://github.com/yschimke/homeassistant-remotecompose/issues/2059)) ([c5f77d2](https://github.com/yschimke/homeassistant-remotecompose/commit/c5f77d2f1c0ebef53cd7429c580583d2dfd847a4))
+
 ## [1.8.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.7.0...v1.8.0) (2026-12-23)
 
 
