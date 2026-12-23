@@ -122,7 +122,7 @@ const frontend = `${root}custom_components/terrazzo/frontend/`;
       : {...card.config, template_url: `/local/cards/${unsupportedSha}.rc`}), {source, unsupportedSha});
     // Home Assistant's own card stands in, and an administrator is told why.
     await page.waitForFunction(() => card.dataset.status === 'home-assistant');
-    assert.match(await page.locator('remote-compose-card .status').textContent(), /converter bindings unavailable/);
+    assert.match(await page.locator('remote-compose-card .status').textContent(), /information this page can't give it/);
     assert.deepEqual(await page.evaluate(() => card.ownCard.config), await page.evaluate(() => card.config.card));
     assert.equal(await page.evaluate(() => card.player), null, 'never show fixture values from an incompatible template');
     // Its controls call Home Assistant themselves, so a read-only card takes no input at all.
@@ -325,12 +325,80 @@ test('HA custom card computes a gauge template\'s card-level bindings from its r
       card.setConfig({ ...card.config, template_url: '/local/cards/no-recipe.rc' });
     });
     await page.waitForFunction(() => card.dataset.status === 'home-assistant');
-    assert.match(await page.locator('remote-compose-card .status').textContent(), /converter bindings unavailable/);
+    assert.match(await page.locator('remote-compose-card .status').textContent(), /information this page can't give it/);
     assert.equal(await page.evaluate(() => card.player), null);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
   }
+});
+
+test('a photo design that reads its cell size and the sun is drawn, and follows both entities', async () => {
+  const garage = readFileSync(`${root}app/src/test/resources/designs/garage-photo-controls.rc`);
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 640, height: 600 }, deviceScaleFactor: 1 });
+    const errors = [];
+    const players = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route('https://ha.test/**', (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith('.js')) {
+        const name = url.pathname.split('/').pop();
+        if (name === 'rc-player.js') players.push(url.search);
+        if (name === 'remote-compose-card.js') {
+          // As packaged: the import names the release (scripts/package-home-assistant.py).
+          return route.fulfill({ contentType: 'text/javascript', body: readFileSync(`${frontend}${name}`, 'utf8')
+            .replace('./ha-card.js?register=false', './ha-card.js?register=false&v=1.2.3') });
+        }
+        return route.fulfill({ contentType: 'text/javascript', body: readFileSync(name === 'ha-card.js' ? `${root}embed/ha-card.js` : playerPath) });
+      }
+      if (url.pathname.endsWith('.rc')) return route.fulfill({ body: garage, contentType: 'application/octet-stream' });
+      return route.fulfill({ contentType: 'text/html', body: `<!doctype html><meta charset="utf-8"><style>remote-compose-card{width:390px}</style>
+        <script type="module" src="/terrazzo-static/remote-compose-card.js"></script>` });
+    });
+    await page.goto('https://ha.test/lovelace/0');
+    await page.evaluate(async () => {
+      await customElements.whenDefined('remote-compose-card');
+      const card = document.createElement('remote-compose-card');
+      card.setConfig({ type: 'custom:remote-compose-card', template_url: '/local/garage.rc',
+        card: { type: 'tile', entity: 'cover.garage', features: [{ type: 'cover-open-close' }] } });
+      window.hassWith = (position, elevation) => ({
+        states: {
+          'cover.garage': { state: position ? 'open' : 'closed', attributes: { device_class: 'garage', current_position: position } },
+          'sun.sun': { state: elevation > 0 ? 'above_horizon' : 'below_horizon', attributes: { elevation } },
+        },
+        themes: { darkMode: false }, user: { id: 'viewer', is_admin: true },
+      });
+      card.hass = hassWith(0, 30);
+      document.body.append(card);
+      window.card = card;
+    });
+    await page.waitForFunction(() => ['live', 'home-assistant', 'error'].includes(card.dataset.status));
+    assert.equal(await page.evaluate(() => `${card.dataset.status}${card.statusLine.textContent}`), 'live');
+    assert.deepEqual(players, ['?v=1.2.3'], "the release's own player");
+    assert.equal(await page.evaluate(() => card.pushed.get('HA:sun.sun.elevation')), 30);
+    assert.equal(await page.evaluate(() => [...card.pushed.keys()].some((key) => key.startsWith('USER:HA:') || key.includes('__cell'))), false);
+    const wide = await page.evaluate(() => card.offsetHeight);
+    assert.ok(wide > 150 && wide < 600, `the photo's own height, not ${wide}`);
+    // Its height follows the card's width both ways.
+    for (const width of [260, 390]) {
+      await page.evaluate((width) => { card.style.width = `${width}px`; }, width);
+      await page.waitForTimeout(500);
+      const height = await page.evaluate(() => card.offsetHeight);
+      assert.ok(Math.abs(height - wide * width / 390) <= 2, `${height} px tall at ${width} px wide`);
+    }
+    const canvas = page.locator('remote-compose-card canvas');
+    const day = await canvas.screenshot();
+    await page.evaluate(() => { card.hass = hassWith(0, -20); });
+    await page.waitForTimeout(1000);
+    const night = await canvas.screenshot();
+    assert.notDeepEqual(day, night, 'darker after dusk');
+    await page.evaluate(() => { card.hass = hassWith(100, -20); });
+    await page.waitForTimeout(1000);
+    assert.notDeepEqual(night, await canvas.screenshot(), 'the door follows its position');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
 });
 
 test('two Lovelace resources for the card at different URLs register it once', async () => {

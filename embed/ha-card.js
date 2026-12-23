@@ -1406,6 +1406,89 @@ export function ambientValue(attribute) {
   return attribute === 'false' ? 0 : 1;
 }
 
+/**
+ * The cell a design lays itself out for (`HaCellSize`). Only a host whose cell has a fixed size (a
+ * launcher widget) sets it: here the design's own defaults, the card's width and the height its
+ * proportions give that, are the right size.
+ */
+const CELL_PREFIX = '__cell.';
+
+/** The domain of [sharedBindings]' names, as `USER:` is the card's own (`HaSharedValues.PREFIX`). */
+const SHARED_PREFIX = 'HA:';
+const SUN = 'sun.sun';
+/** The sun's times, and what each reads without the data: a day that never ends. */
+const SUN_TIMES = {
+  next_dawn: 0, next_rising: 0, next_noon: 720, next_setting: 1440, next_dusk: 1440, next_midnight: 0,
+};
+
+/** An attribute's timestamp as the minute of the viewer's local day (0–1440), else null. */
+function minuteOfDay(value) {
+  if (typeof value !== 'string' || !/T.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) return null;
+  const time = new Date(value);
+  if (Number.isNaN(time.getTime())) return null;
+  return time.getHours() * 60 + time.getMinutes() + time.getSeconds() / 60;
+}
+
+/**
+ * `HaSharedValues.bindings`: the values any design may read besides its card's own, by full name
+ * (`HA:sun.sun.elevation`). Without the data each reads daytime; only `is_available` tells.
+ */
+export function sharedBindings(states) {
+  const name = (value) => `${SHARED_PREFIX}${SUN}.${value}`;
+  const sun = states[SUN] && isAvailable(states[SUN].state) ? states[SUN] : null;
+  const attributes = isObject(sun?.attributes) ? sun.attributes : {};
+  const number = (key) => {
+    const text = content(attributes[key]);
+    return text === null ? null : toDoubleOrNull(text);
+  };
+  const floats = {
+    [name('elevation')]: number('elevation') ?? 45,
+    [name('azimuth')]: number('azimuth') ?? 180,
+  };
+  for (const [attribute, daytime] of Object.entries(SUN_TIMES)) {
+    floats[name(`${attribute}.minute_of_day`)] = minuteOfDay(attributes[attribute]) ?? daytime;
+  }
+  return {
+    strings: { [name('state')]: sun ? sun.state : 'above_horizon' },
+    booleans: {
+      [name('is_available')]: sun !== null,
+      [name('above_horizon')]: sun ? sun.state === 'above_horizon' : true,
+      [name('rising')]: attributes.rising === true,
+    },
+    floats,
+  };
+}
+
+/** The shared values a document declares ([namedVariables]), for [states]; none for most designs. */
+function declaredSharedBindings(states, namedVariables) {
+  const declared = (values) => Object.fromEntries(Object.entries(values).filter(([name]) => namedVariables.has(name)));
+  if (![...(namedVariables?.keys() ?? [])].some((name) => name.startsWith(SHARED_PREFIX))) return null;
+  const shared = sharedBindings(states);
+  return { strings: declared(shared.strings), booleans: declared(shared.booleans), floats: declared(shared.floats) };
+}
+
+/** [bindings] with the shared values beside the card's own. */
+function withShared(bindings, shared) {
+  if (!shared) return bindings;
+  return {
+    ...bindings,
+    strings: { ...bindings.strings, ...shared.strings },
+    booleans: { ...bindings.booleans, ...shared.booleans },
+    floats: { ...bindings.floats, ...shared.floats },
+  };
+}
+
+/**
+ * The player beside this script. A host that names its release in this script's address
+ * (`?v=1.8.0`) gets that release's player too, never one a browser kept from an older release.
+ */
+function playerUrl() {
+  const url = new URL('rc-player.js', import.meta.url);
+  const version = new URL(import.meta.url).searchParams.get('v');
+  if (version !== null) url.searchParams.set('v', version);
+  return url.toString();
+}
+
 const OPPOSITE_STATES = new Map([
   ['on', 'off'], ['On', 'Off'], ['open', 'closed'], ['Open', 'Closed'],
   ['locked', 'unlocked'], ['Locked', 'Unlocked'], ['home', 'not_home'], ['Home', 'Away'],
@@ -2289,9 +2372,12 @@ async function askResolver(resolveUrl, card, cardStyle, dark, designId, fetchImp
   if (!SHA256.test(match.sha256 ?? '')) throw new Error('the resolver returned no design');
   const answer = { sha256: match.sha256, exact: match.exact !== false };
   // Said only when it is so: the server drew another design than the one asked for.
-  if (designId && !servesDesign(designId, match.key?.variant)) answer.substituted = true;
+  if (designId && !servesDesign(designId, match.key ? match.key.variant ?? DEFAULT_VARIANT : undefined)) answer.substituted = true;
   return answer;
 }
+
+/** `DesignKey`'s own variant: the library's designs, whose keys leave it out. */
+const DEFAULT_VARIANT = 'default';
 
 /**
  * Whether a resolver's answer of key [variant] is the design [designId]. A library that lacks the
@@ -2381,6 +2467,38 @@ function contentHeight(player) {
     return Math.ceil(bottom);
   } catch {
     return 0;
+  }
+}
+
+/** How tall, in CSS px, a card with no fixed height is laid out to find its own. */
+const MEASURE_HEIGHT = 1200;
+/** Layouts a design's height may take to settle: each value worked out from another takes one. */
+const MAX_LAYOUTS = 6;
+
+/**
+ * The design's own height at [width], with [tall] canvas pixels to find it in. One whose height
+ * follows its measured width (a photo in proportion) knows it a layout later than the width, and a
+ * layout never gives it more than the canvas has, so it is laid out tall until its height settles.
+ */
+function settledHeight(player, width, tall) {
+  const context = player.getRemoteContext();
+  const animated = context?.isAnimationEnabled?.() ?? false;
+  // A part that changes size glides there, and would be measured on its way.
+  context?.setAnimationEnabled?.(false);
+  try {
+    player.resize(width, tall);
+    let height = contentHeight(player);
+    for (let layout = 1; layout < MAX_LAYOUTS; layout++) {
+      player.getDocument()?.invalidateMeasure?.();
+      player.repaint();
+      const next = contentHeight(player);
+      // The first repeat may only be a value that hasn't reached the layout yet.
+      if (next === height && layout > 1) break;
+      height = next;
+    }
+    return height;
+  } finally {
+    context?.setAnimationEnabled?.(animated);
   }
 }
 
@@ -2616,7 +2734,7 @@ export class HaCardElement extends BaseElement {
     this.setStatus('loading');
     try {
       if (card.type === MESSAGE_CARD_TYPE) {
-        const RC = await loadPlayer(new URL('rc-player.js', import.meta.url).toString());
+        const RC = await loadPlayer(playerUrl());
         if (!RC.inputDocument) throw new Error('Update the Remote Compose player for message inputs');
         const bytes = RC.inputDocument(messageInputs(card, this.states));
         if (!current()) return;
@@ -2667,7 +2785,7 @@ export class HaCardElement extends BaseElement {
         }
       }
       const [RC, bytes] = await Promise.all([
-        loadPlayer(new URL('rc-player.js', import.meta.url).toString()),
+        loadPlayer(playerUrl()),
         hosted ? hosted : templateUrl !== null
           ? fetchTemplateUrl(templateUrl, document.baseURI)
           : fetchTemplate(library, design, designKey ? JSON.parse(designKey) : null),
@@ -2693,7 +2811,7 @@ export class HaCardElement extends BaseElement {
     // until then.
     this.canvas.style.visibility = 'hidden';
     this.canvas.width = Math.round((this.canvas.parentElement?.clientWidth || this.clientWidth || 360) * dpr);
-    this.canvas.height = Math.round(Number(this.getAttribute('height') || 1200) * dpr);
+    this.canvas.height = Math.round(Number(this.getAttribute('height') || MEASURE_HEIGHT) * dpr);
     const player = new RC.RcdPlayer(this.canvas);
     player.setDensity(dpr);
     this.configureInputPlayer(player, card);
@@ -2712,13 +2830,13 @@ export class HaCardElement extends BaseElement {
     patchStringOverrides(context);
     this.recipe = templateRecipe(context);
     if (this.hasAttribute('require-host-bindings')) {
-      const bindings = cardBindings(card, this.states, this.recipe, this.hostValues, {
+      const bindings = withShared(cardBindings(card, this.states, this.recipe, this.hostValues, {
         bindings: this.semanticBindingsConfig,
         actions: this.actionsConfig,
         deviceId: this.deviceId,
         entities: this.entityRegistry,
         namedVariables: context.namedVariables,
-      });
+      }), declaredSharedBindings(this.states, context.namedVariables));
       for (const [name, variable] of context.namedVariables) {
         const key = name.replace(/^USER:/, '');
         // Colors are template/theme constants; dot-less named variables are the design's own local
@@ -2727,15 +2845,17 @@ export class HaCardElement extends BaseElement {
         const supported = variable.type === 2 ||
           !key.includes('.') ||
           key === AMBIENT_BINDING ||
+          key.startsWith(CELL_PREFIX) ||
           (variable.type === 0 && key === RECIPE_BINDING) ||
           (variable.type === 0 && Object.hasOwn(bindings.strings, key)) ||
           (variable.type === 1 && Object.hasOwn(bindings.floats, key)) ||
           (variable.type === 4 && (Object.hasOwn(bindings.ints, key) || Object.hasOwn(bindings.booleans, key)));
         if (!supported) {
+          console.warn(`Remote Compose card: no value for ${name}`);
           player.destroy();
           this.player = null;
           this.canvas.style.visibility = 'hidden';
-          throw new Error('this template needs converter bindings unavailable in this host');
+          throw new Error("it uses information this page can't give it");
         }
       }
     }
@@ -2804,6 +2924,9 @@ export class HaCardElement extends BaseElement {
    */
   async subscribe(session, card, current, delay) {
     const entityIds = cardEntityIds(card, this.semanticBindingsConfig);
+    // A design that reads a shared value reads its entity too.
+    const declared = this.player?.getRemoteContext()?.namedVariables;
+    if (declaredSharedBindings(this.states, declared) && !entityIds.includes(SUN)) entityIds.push(SUN);
     // Home Assistant reads an empty `entity_ids` as no filter, which would stream every entity.
     if (entityIds.length === 0) return this.setStatus('live');
     try {
@@ -2856,15 +2979,16 @@ export class HaCardElement extends BaseElement {
     }
     const context = player.getRemoteContext();
     if (!context) return;
-    const bindings = this.localValues ?? cardBindings(card, this.states, this.recipe, this.hostValues, {
+    const bindings = this.localValues ?? withShared(cardBindings(card, this.states, this.recipe, this.hostValues, {
       bindings: this.semanticBindingsConfig,
       actions: this.actionsConfig,
       deviceId: this.deviceId,
       entities: this.entityRegistry,
       namedVariables: context.namedVariables,
-    });
+    }), declaredSharedBindings(this.states, context.namedVariables));
     const push = (name, value, set) => {
-      const key = `USER:${name}`;
+      // A shared value is pushed under its own domain, the card's under `USER:`.
+      const key = name.startsWith(SHARED_PREFIX) ? name : `USER:${name}`;
       if (Object.is(this.pushed.get(key), value)) return false;
       this.pushed.set(key, value);
       set(key, value);
@@ -2884,8 +3008,15 @@ export class HaCardElement extends BaseElement {
     if (!changed && !recolored) return;
     // A colour moves nothing: laying the card out again would replay its entrance.
     const doc = player.getDocument();
-    if (changed && doc && doc.invalidateMeasure) doc.invalidateMeasure();
+    const layOut = changed && doc && doc.invalidateMeasure;
+    if (layOut) doc.invalidateMeasure();
     player.repaint();
+    if (layOut) {
+      // A text the design works out from a value (`42%`) is new only once that is drawn: lay it out
+      // again, or it is cut off at its old width.
+      doc.invalidateMeasure();
+      player.repaint();
+    }
     this.fit();
   }
 
@@ -2896,8 +3027,13 @@ export class HaCardElement extends BaseElement {
     const dpr = globalThis.devicePixelRatio || 1;
     const width = Math.round((this.canvas.parentElement?.clientWidth || this.clientWidth || 360) * dpr);
     const fixed = Number(this.getAttribute('height'));
-    if (width !== this.canvas.width) player.resize(width, this.canvas.height);
-    const height = fixed > 0 ? Math.round(fixed * dpr) : contentHeight(player);
+    let height = Math.round(fixed * dpr);
+    if (!(fixed > 0)) {
+      // The design decides again how tall it is when the card is new or another width.
+      const measured = this.measured?.player === player && this.measured.width === width;
+      height = measured ? contentHeight(player) : settledHeight(player, width, Math.round(MEASURE_HEIGHT * dpr));
+      this.measured = { player, width };
+    } else if (width !== this.canvas.width) player.resize(width, this.canvas.height);
     if (height > 0 && height !== this.canvas.height) player.resize(width, height);
     this.canvas.style.visibility = '';
   }

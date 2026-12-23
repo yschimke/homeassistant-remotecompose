@@ -559,7 +559,17 @@ test('a chosen design that is missing leaves Home Assistant\'s card, and tells a
     await new Promise((resolve) => setTimeout(resolve));
     assert.deepEqual(asked, ['home-assistant', 'classic'], 'published in the app\'s palettes alone, it is still drawn');
     assert.deepEqual(made.map((own) => own.config), [garage]);
-    assert.equal(el.statusLine.textContent, 'Drawn by Home Assistant: Sign in on your phone');
+    const note = "This is Home Assistant's own card. Your chosen design couldn't be shown: Sign in on your phone";
+    assert.equal(el.statusLine.textContent, note);
+    assert.deepEqual(el.getGridOptions(), { columns: 6, rows: 'auto' }, 'room for the note below the card');
+    // A height someone set leaves no room, so the note is the card's tooltip.
+    const fixed = element({ ...config, grid_options: { rows: 1 } }, unlinked(true, 'fixed'));
+    await fixed.start();
+    await new Promise((resolve) => setTimeout(resolve));
+    assert.equal(fixed.statusLine.textContent, '');
+    assert.equal(made.at(-1).title, note);
+    made.pop();
+    asked.length = 0;
     const other = element(config, unlinked(false, 'someone'));
     await other.start();
     await new Promise((resolve) => setTimeout(resolve));

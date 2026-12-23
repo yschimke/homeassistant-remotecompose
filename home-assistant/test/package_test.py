@@ -31,6 +31,9 @@ class PackageTest(unittest.TestCase):
                 (root / 'output/custom_components/terrazzo/frontend/wasm/index.html').read_text(),
                 f'<script src="bootstrap.js?v={version}" defer></script>'
                 f'<script src="terrazzo.js?v={version}" defer></script>')
+            self.assertIn(
+                f"from './ha-card.js?register=false&v={version}'",
+                (root / 'output/custom_components/terrazzo/frontend/remote-compose-card.js').read_text())
             with zipfile.ZipFile(archive) as bundle:
                 names = bundle.namelist()
                 for name in ['manifest.json', '__init__.py', 'frontend/wasm/app.wasm',
