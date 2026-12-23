@@ -107,6 +107,10 @@ class LiveConnectionTest {
       }
       // The dashboard list, the dashboard and the states were each written, and each write failed.
       waitUntil(timeoutMillis = 10_000) { failing.failed.get() >= 2 }
+      // The banner stands until the first states arrive, which can be after the dashboard shows.
+      waitUntil(timeoutMillis = 10_000) {
+        onAllNodes(hasText("Connection lost. Retrying…")).fetchSemanticsNodes().isEmpty()
+      }
       waitForIdle()
       assertEquals(1, ha.connections.get(), "reconnected after a failed cache write")
       check(onAllNodes(hasText("Connection lost. Retrying…")).fetchSemanticsNodes().isEmpty())
