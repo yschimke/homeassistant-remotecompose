@@ -174,6 +174,12 @@ fun resolveSectionHeading(section: SectionLayout, sectionIndex: Int): SectionHea
   return SectionHeadingModel(title = "Section ${sectionIndex + 1}", visibleCards = section.cards)
 }
 
+/** Whether the section has a name of its own: a title, or a heading card at its start. */
+val SectionLayout.namesItself: Boolean
+  get() =
+    title != null ||
+      cards.firstOrNull()?.let { it.type == "heading" && it.canActAsSectionHeader() } == true
+
 private fun CardConfig.canActAsSectionHeader(): Boolean {
   if (type !in SECTION_HEADER_CARD_TYPES) return false
   val entity = raw["entity"]?.jsonPrimitive?.contentOrNull

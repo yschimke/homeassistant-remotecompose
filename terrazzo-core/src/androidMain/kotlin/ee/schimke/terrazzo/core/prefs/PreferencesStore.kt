@@ -200,14 +200,13 @@ class PreferencesStore(private val context: Context) {
   }
 
   /**
-   * Collapsed-section mode for long single-column dashboards. When on, only the first section in a
-   * view stays expanded and the rest collapse to their headings; tapping a heading expands that
-   * section and collapses whichever was previously open. Defaults to on so a long dashboard's
-   * above-the-fold content is visible without scrolling. Wide / side-by-side layouts ignore this —
-   * the whole point there is to show every section at once.
+   * Collapsed-section mode for long single-column dashboards. When on, a view opens with only its
+   * first section expanded and the rest collapsed to their headings. Defaults to off: every section
+   * starts open, and the dashboard's section tabs are the way around a long one. Wide /
+   * side-by-side layouts ignore this — the whole point there is to show every section at once.
    */
   val collapsedMode: Flow<Boolean>
-    get() = context.store.data.map { it[COLLAPSED_MODE_KEY] ?: true }
+    get() = context.store.data.map { it[COLLAPSED_MODE_KEY] ?: false }
 
   suspend fun setCollapsedMode(enabled: Boolean) {
     context.store.edit { it[COLLAPSED_MODE_KEY] = enabled }

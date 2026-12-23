@@ -149,7 +149,7 @@ fun AgentEditScreen(
   dashboardAgent: DashboardAgent = DashboardAgent.Off,
   /**
    * Draws a whole draft exactly as the host's own dashboard screen lays it out, where that isn't
-   * [DashboardContent] (the phone's collapsed sections and paired tiles). Its cards do nothing when
+   * [DashboardContent] (the phone's section tabs and paired tiles). Its cards do nothing when
    * tapped; the padding keeps the last one clear of what floats over it.
    */
   renderDashboard: (@Composable (Dashboard, HaSnapshot, PaddingValues) -> Unit)? = null,

@@ -569,6 +569,20 @@ fun Screen_DashboardView() = PhoneHost {
   DashboardViewScreen(session = demoSession(), urlPath = null, onCardLongPress = { _, _, _ -> })
 }
 
+/**
+ * A dashboard of many sections: longer than the screen, so its section tabs show above the cards.
+ */
+@Preview(
+  name = "dashboard view · section tabs",
+  showBackground = false,
+  widthDp = PHONE_WIDTH_DP,
+  heightDp = PHONE_HEIGHT_DP,
+)
+@Composable
+fun Screen_DashboardView_SectionTabs() = PhoneHost {
+  DashboardViewScreen(session = demoSession(), urlPath = "github", onCardLongPress = { _, _, _ -> })
+}
+
 @Preview(
   name = "dashboard view · phone landscape medium",
   showBackground = false,

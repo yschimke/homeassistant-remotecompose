@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -52,6 +51,7 @@ import ee.schimke.ha.rc.components.terrazzoColorScheme
 import ee.schimke.ha.rc.sectionFlowItems
 import ee.schimke.terrazzo.dashboard.SectionLayout
 import ee.schimke.terrazzo.dashboard.ViewLayout
+import ee.schimke.terrazzo.dashboard.namesItself
 import ee.schimke.terrazzo.dashboard.packAndChunk
 import ee.schimke.terrazzo.dashboard.resolveSectionHeading
 import ee.schimke.terrazzo.shared.RcDisabledWarning
@@ -61,15 +61,6 @@ import ee.schimke.terrazzo.ui.layoutConfig
 import kotlin.time.Instant
 import kotlinx.datetime.offsetAt
 import kotlinx.datetime.toLocalDateTime
-
-/** Which of a one-column view's sections show their cards. */
-internal enum class ShownSections {
-  /** All of them: every card of the draft in one picture. */
-  All,
-
-  /** The first alone, the rest as headings: how the phone app opens a view. */
-  First,
-}
 
 /** What the composables below draw: the captured cards, and who hears of them. */
 internal class PreviewScene(
@@ -93,7 +84,6 @@ internal class PreviewScene(
 internal fun PreviewDashboardView(
   view: ViewLayout,
   width: Dp,
-  shown: ShownSections,
   scene: PreviewScene,
   modifier: Modifier = Modifier,
 ) {
@@ -151,7 +141,7 @@ internal fun PreviewDashboardView(
         if (view.sections.isEmpty()) return@Column
         if (grid.singleTrack)
           view.sections.forEachIndexed { index, section ->
-            StackedSection(section, index, shown, scene, content)
+            StackedSection(section, index, scene, content)
           }
         else
           LovelaceSectionsGrid(grid, content) {
@@ -171,25 +161,21 @@ internal fun PreviewDashboardView(
 private fun StackedSection(
   section: SectionLayout,
   index: Int,
-  shown: ShownSections,
   scene: PreviewScene,
   modifier: Modifier,
 ) {
-  val collapses = shown == ShownSections.First
-  val expanded = !collapses || index == 0
-  val heading = resolveSectionHeading(section, index)
-  val headed = collapses || section.title != null
   SectionSurface(scene, modifier) {
-    if (headed) {
+    if (section.namesItself) {
+      val heading = resolveSectionHeading(section, index)
       // A heading card that names the section is drawn as the section's own heading.
       val titled = section.cards.firstOrNull()?.takeIf { heading.visibleCards.firstOrNull() !== it }
       SectionHeading(
         heading.title,
         Modifier.onPlaced { at -> titled?.let { scene.onCardPlaced(it, at) } },
-        expanded = expanded.takeIf { collapses },
+        collapsible = true,
       )
-    }
-    if (expanded) SectionCards(if (headed) heading.visibleCards else section.cards, scene)
+      SectionCards(heading.visibleCards, scene)
+    } else SectionCards(section.cards, scene)
   }
 }
 
@@ -214,12 +200,12 @@ private fun SectionSurface(
   }
 }
 
-/** A section's title; with [expanded], the phone's tap target that opens and closes it. */
+/** A section's title; when [collapsible], with the arrow that folds the section on the phone. */
 @Composable
 private fun SectionHeading(
   title: String,
   modifier: Modifier = Modifier,
-  expanded: Boolean? = null,
+  collapsible: Boolean = false,
 ) {
   Row(
     modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
@@ -231,9 +217,9 @@ private fun SectionHeading(
       style = MaterialTheme.typography.titleMedium.copy(fontFamily = PreviewTypefaces.default),
       color = MaterialTheme.colorScheme.onSurface,
     )
-    if (expanded != null)
+    if (collapsible)
       Icon(
-        if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+        Icons.Filled.ExpandLess,
         contentDescription = null,
         tint = MaterialTheme.colorScheme.onSurface,
       )

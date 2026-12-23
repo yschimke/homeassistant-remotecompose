@@ -6,7 +6,6 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
@@ -84,10 +83,10 @@ class DashboardPreviewTest {
     assertEquals(first.y, second.y)
     assertTrue(second.x > first.x)
     assertTrue(first.onFirstScreen)
-    // A heading card that names its section shows on the closed section too.
-    assertTrue(cards.getValue("views[0].sections[1].cards[0]").onFirstScreen)
-    // The second section starts closed.
-    assertFalse(cards.getValue("views[0].sections[1].cards[1]").onFirstScreen)
+    // Every section is open, one under the other.
+    val nextSection = cards.getValue("views[0].sections[1].cards[0]")
+    assertTrue(nextSection.y > first.y)
+    assertTrue(cards.getValue("views[0].sections[1].cards[1]").y > nextSection.y)
     assertEquals("placeholder", cards.getValue("views[0].sections[0].cards[2]").drawnBy)
     assertEquals(emptyList(), cards.getValue("views[0].sections[1].cards[1]").notes)
     assertEquals(

@@ -585,8 +585,9 @@ CARD_GUIDE = {
         "Home Assistant's own pages and harc's wall display use those sizes. harc's phone view "
         "doesn't: two tile, button or entity cards share a row, and everything else, a "
         "thermostat dial or a gauge included, takes a whole row of about 400 dp.",
-        "A phone opens a view with only its first section expanded, so put what answers the "
-        "dashboard's question there.",
+        "A phone stacks a view's sections in order, so put what answers the dashboard's question "
+        "in the first one, and names them in tabs to jump between, so start each with a short "
+        "heading card.",
         "Cards fill a section's rows in order, so order them the way they should read.",
     ],
     "remote_compose": [

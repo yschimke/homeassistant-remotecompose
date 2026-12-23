@@ -78,9 +78,10 @@ class MainActivity(
     // last-viewed-dashboard pref so the test starts on HA's
     // default demo dashboard every time, not auto-resumed onto
     // a previous run's cached dashboard. [EXTRA_TEST_EXPAND_SECTIONS]
-    // opens every section (collapsed mode off); without it the
-    // default, collapsed mode, is restored, so one run's choice
-    // never leaks into the next.
+    // opens every section, the app's default; without it only the
+    // first opens (collapsed mode on), so the benchmarks' two
+    // boards stay as they were and one run's choice never leaks
+    // into the next.
     if (BuildConfig.TEST_HOOKS && intent?.getBooleanExtra(EXTRA_TEST_DEMO_MODE, false) == true) {
       val expandSections = intent.getBooleanExtra(EXTRA_TEST_EXPAND_SECTIONS, false)
       runBlocking {

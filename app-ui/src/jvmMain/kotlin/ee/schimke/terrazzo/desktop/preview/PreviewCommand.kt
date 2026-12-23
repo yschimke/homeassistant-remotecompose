@@ -61,8 +61,8 @@ private const val USAGE =
       Render each, and save its answer as it comes to a file for --states.
 
   preview --dashboard <file> [--states <file>] [--history <file>] --out <folder>
-      Writes, for each view, <view>-opened.png (the first screen as the phone opens it, only the
-      first section expanded) and <view>-1.png, <view>-2.png ... (every section expanded), with
+      Writes, for each view, <view>-opened.png (the first screen as the phone opens it)
+      and <view>-1.png, <view>-2.png ... (the whole view, a screen at a time), with
       report.json saying what drew each card, where it landed and what it lacks.
 
   --from       What get_preview_data's link gives, or its whole answer when called inline.
@@ -325,9 +325,9 @@ internal data class PreviewReport(
 internal data class ViewReport(
   val title: String?,
   val path: String,
-  /** The first screen with only the first section open, as the phone opens the view. */
+  /** The first screen, as the phone opens the view: the same picture as the first of [pages]. */
   val opened: String?,
-  /** Every section open, a screen a picture. */
+  /** The whole view, a screen a picture. */
   val pages: List<String>,
   val heightDp: Int,
   val cards: List<CardReport>,
@@ -400,24 +400,17 @@ private fun drawView(
     ?.forEach { it.delete() }
   val opened =
     "$name-opened.png".takeIf { view.sections.isNotEmpty() && stacks(view, options.width) }
-  val first = opened?.let { file ->
-    drawPages(view, ShownSections.First, loaded, options, onlyFirst = true) { _, png ->
-      out.resolve(file).writeBytes(png)
-    }
-  }
   val pages = mutableListOf<String>()
   val all =
-    drawPages(view, ShownSections.All, loaded, options, onlyFirst = false) { page, png ->
+    drawPages(view, loaded, options) { page, png ->
       val file = "$name-${page + 1}.png"
       out.resolve(file).writeBytes(png)
+      if (page == 0) opened?.let { out.resolve(it).writeBytes(png) }
       pages += file
     }
   // A card with nothing to show is placed too, at no size.
   val onFirstScreen =
-    (first ?: all)
-      .placed
-      .filterValues { it.width > 0 && it.height > 0 && it.y < options.height }
-      .keys
+    all.placed.filterValues { it.width > 0 && it.height > 0 && it.y < options.height }.keys
   return ViewReport(
     title = view.title,
     path = view.viewPath,
@@ -442,7 +435,7 @@ private fun drawView(
   )
 }
 
-/** Whether the phone stacks [view]'s sections in one column at [width], and so collapses them. */
+/** Whether the phone stacks [view]'s sections in one column at [width]. */
 private fun stacks(view: ViewLayout, width: Int): Boolean =
   view.sectionsGrid(width.toFloat()).singleTrack
 
@@ -458,10 +451,8 @@ private class DrawnView(val heightDp: Int, val placed: Map<CardRef, Placed>)
 /** Draws [view] a screen at a time, handing each picture to [onPage]. */
 private fun drawPages(
   view: ViewLayout,
-  shown: ShownSections,
   loaded: LoadedPreview,
   options: PreviewOptions,
-  onlyFirst: Boolean,
   onPage: (Int, ByteArray) -> Unit,
 ): DrawnView {
   val density = options.look.density
@@ -503,7 +494,7 @@ private fun drawPages(
         },
         propagateMinConstraints = true,
       ) {
-        PreviewDashboardView(view, options.width.dp, shown, scene)
+        PreviewDashboardView(view, options.width.dp, scene)
       }
     }
     .use { composed ->
@@ -514,7 +505,7 @@ private fun drawPages(
         time += SETTLED_NANOS
       }
       settle()
-      val pages = if (onlyFirst) 1 else ceil(contentHeight / pageHeight.toFloat()).toInt()
+      val pages = ceil(contentHeight / pageHeight.toFloat()).toInt()
       for (index in 0 until pages.coerceAtLeast(1)) {
         page = index
         settle()
@@ -572,7 +563,7 @@ private fun openPreviewWindow(options: PreviewOptions) {
       Box(Modifier.verticalScroll(rememberScrollState())) {
         Column {
           current.views.forEach { (_, view) ->
-            PreviewDashboardView(view, state.size.width, ShownSections.All, scene)
+            PreviewDashboardView(view, state.size.width, scene)
           }
         }
       }

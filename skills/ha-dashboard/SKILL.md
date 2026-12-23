@@ -147,8 +147,9 @@ way (`DashboardDraft` in `ha-client`).
 
 Home Assistant's own pages and harc's wall display use those sizes. harc's phone view doesn't: two
 tile, button or entity cards share a row, and everything else, a thermostat dial or a gauge
-included, takes a whole row of about 400 dp. It also opens a view with only its first section
-expanded, so put what answers the dashboard's question there.
+included, takes a whole row of about 400 dp. It stacks a view's sections in order, so put what
+answers the dashboard's question in the first one, and names them in tabs to jump between, so start
+each with a short heading card.
 
 ## Seeing a draft before the person does
 

@@ -24,8 +24,8 @@ private const val UI_TIMEOUT_MS = 15_000L
  * dashboard's first card. The demo hatch also clears the last-viewed dashboard, so every run lands
  * on the same board.
  *
- * Sections start collapsed (the app's default), so a phone shows one section's cards at a time;
- * [expandSections] opens them all, so scrolling brings card after card on screen.
+ * Sections start collapsed, so a phone shows one section's cards at a time; [expandSections] opens
+ * them all, so scrolling brings card after card on screen.
  *
  * Only a launch that is itself measured goes through macrobenchmark's `startActivityAndWait`
  * ([measured]). On the API 36 emulator that call now and then cannot confirm a launch ("Unable to
