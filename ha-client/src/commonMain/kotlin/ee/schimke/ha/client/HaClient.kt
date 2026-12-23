@@ -5,6 +5,7 @@ import ee.schimke.ha.client.dashboard.AgentEdits
 import ee.schimke.ha.client.dashboard.AgentOption
 import ee.schimke.ha.client.dashboard.AgentOptions
 import ee.schimke.ha.client.dashboard.DashboardAgent
+import ee.schimke.ha.client.dashboard.DashboardChatLine
 import ee.schimke.ha.client.dashboard.DashboardChatReply
 import ee.schimke.ha.client.dashboard.DashboardConflictException
 import ee.schimke.ha.client.dashboard.EditScope
@@ -820,7 +821,8 @@ class HaClient(
    * several tools, and Home Assistant retries a busy provider.
    *
    * [home] is the home chat, opened with no dashboard ([urlPath], [view] and [entityIds] are then
-   * ignored), and [spoken] a turn the person talks and hears: both need [DashboardAgent.homeChat].
+   * ignored), and [spoken] a turn the person talks and hears: both need [DashboardAgent.homeChat],
+   * as does [controlsLocked]: the agent may look, not change anything.
    */
   suspend fun terrazzoAssist(
     text: String,
@@ -832,6 +834,8 @@ class HaClient(
     a2uiCatalogs: List<String> = emptyList(),
     home: Boolean = false,
     spoken: Boolean = false,
+    history: List<DashboardChatLine> = emptyList(),
+    controlsLocked: Boolean = false,
   ): DashboardChatReply {
     val result =
       runCommand("terrazzo/assist", timeoutMillis = ASSIST_TIMEOUT_MILLIS) {
@@ -839,6 +843,18 @@ class HaClient(
         put("url_path", urlPath)
         if (home) put("home", true)
         if (spoken) put("spoken", true)
+        if (controlsLocked) put("controls_locked", true)
+        if (history.isNotEmpty())
+          put(
+            "history",
+            JsonArray(
+              history.map {
+                JsonObject(
+                  mapOf("person" to JsonPrimitive(it.fromPerson), "text" to JsonPrimitive(it.text)),
+                )
+              },
+            ),
+          )
         view?.let { put("view", it) }
         if (entityIds.isNotEmpty())
           put(

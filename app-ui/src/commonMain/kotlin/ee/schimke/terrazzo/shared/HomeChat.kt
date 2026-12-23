@@ -16,6 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -77,6 +78,12 @@ fun HomeChatPanel(
   /** Messages can't be sent now (no connection). */
   canSend: Boolean = true,
   onOpenDraft: ((sessionId: String) -> Unit)? = null,
+  /**
+   * Empties the chat, once the person has confirmed it. There is one chat, so no list of others.
+   */
+  onReset: () -> Unit = state::startNew,
+  /** The app's controls lock, where the host has one. */
+  lock: ControlsLock? = null,
 ) {
   val panelScope = rememberCoroutineScope()
   val scope = state.scope ?: panelScope
@@ -91,6 +98,8 @@ fun HomeChatPanel(
         style = MaterialTheme.typography.titleMedium,
         modifier = Modifier.weight(1f),
       )
+      if (state.lines.isNotEmpty()) ResetButton(agent.displayName, onReset)
+      lock?.let { ControlsLockToggle(it.unlocked, it.onUnlockedChange) }
       ChatMenu(menu)
     }
     note?.let {
@@ -101,7 +110,7 @@ fun HomeChatPanel(
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
       )
     }
-    if (state.lines.isEmpty()) Starters(agent, canSend, ::send, Modifier.weight(1f))
+    if (state.lines.isEmpty()) Starters(agent, lock, canSend, ::send, Modifier.weight(1f))
     else Thread(state, haCard, scope, onOpenDraft, Modifier.weight(1f))
     if (voice != null && talking) VoiceBar(voice, onTalk)
     else {
@@ -120,16 +129,22 @@ fun HomeChatPanel(
 @Composable
 private fun Starters(
   agent: DashboardAgent,
+  lock: ControlsLock?,
   enabled: Boolean,
   onSend: (String) -> Unit,
   modifier: Modifier,
 ) {
   Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Text(
-      if (agent.assist == false)
-        "Ask about your home. ${agent.displayName} can't switch devices yet: turn that on under " +
-          "“Change agent”."
-      else "Ask about your home, or say what to switch.",
+      when {
+        agent.assist == false ->
+          "Ask about your home. ${agent.displayName} can't switch devices yet: turn that on under " +
+            "“Change agent”."
+        lock?.unlocked == false ->
+          "Ask about your home. Controls are locked: tap the lock to let ${agent.displayName} " +
+            "switch things."
+        else -> "Ask about your home, or say what to switch."
+      },
       style = MaterialTheme.typography.bodyMedium,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -243,6 +258,29 @@ private fun VoiceBar(voice: VoiceConversation, onTalk: () -> Unit) {
       }
     }
   }
+}
+
+@Composable
+private fun ResetButton(agentName: String, onReset: () -> Unit) {
+  var asking by remember { mutableStateOf(false) }
+  TextButton(onClick = { asking = true }) { Text("Reset") }
+  if (asking)
+    AlertDialog(
+      onDismissRequest = { asking = false },
+      title = { Text("Start over?") },
+      text = { Text("This clears the chat, and $agentName forgets what was said in it.") },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            asking = false
+            onReset()
+          },
+        ) {
+          Text("Reset chat")
+        }
+      },
+      dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
+    )
 }
 
 @Composable

@@ -6,17 +6,21 @@ server uses: that user's permissions decide what it reads, and only an administr
 draft, in Terrazzo. While the agent answers an edit session (`dashboard_agent.py`), each call is
 also a step in that session's chat ([TURN]).
 """
+import contextlib
 import contextvars
+import inspect
 
 import voluptuous as vol
 from homeassistant.auth.permissions.const import POLICY_READ
+from homeassistant.components import conversation
 from homeassistant.core import callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import llm
+from homeassistant.helpers.chat_session import async_get_chat_session
 
-from . import edit_sessions, llm_tools
+from . import assist_chat, edit_sessions, llm_tools
 from .mcp_view import HassHome
 
 # What home_overview lists: enough to plan a dashboard, bounded for a large home.
@@ -153,6 +157,63 @@ class _DashboardTool(llm.Tool):
         if turn is not None and turn.user_id == user.id:
             turn.called(self.name, arguments, result)
         return llm_tools.tool_result(result, _TOOL_RESULT)
+
+
+class _LockedTool(llm.Tool):
+    """Another integration's tool while the app's controls are locked: offered as usual, so the agent
+    can say what it would do, but it only answers that they are locked."""
+
+    def __init__(self, tool):
+        self.name = tool.name
+        self.title = getattr(tool, "title", None)
+        self.description = tool.description
+        self.parameters = tool.parameters
+        for field in ("annotations", "integration"):
+            if hasattr(tool, field):
+                setattr(self, field, getattr(tool, field))
+
+    async def async_call(self, hass, tool_input, llm_context):
+        return llm_tools.tool_result({"error": assist_chat.LOCKED}, _TOOL_RESULT)
+
+
+def _held(tool):
+    """[tool] as a turn with the controls locked may call it."""
+    # Two APIs with a tool of the same name: Home Assistant wraps each, prefixing its name.
+    own = getattr(tool, "tool", tool)
+    integration = "terrazzo" if isinstance(own, _DashboardTool) else None
+    read_only = getattr(getattr(tool, "annotations", None), "read_only", False)
+    return tool if assist_chat.runs_while_locked(own.name, read_only, integration) else _LockedTool(tool)
+
+
+@contextlib.contextmanager
+def locked_tools(hass, conversation_id, context):
+    """A turn while the app's controls are locked: yields the conversation id to run it with. The
+    agent gets its tools from the conversation's chat log, which is opened here first, so every tool
+    that changes something is replaced by one that refuses ([_LockedTool]), whichever integration it
+    is from. It holds for agents that keep Home Assistant's chat log, as every AI integration's
+    does; one that runs tools of its own is only told ([assist_chat.home_prompt])."""
+    # Older versions of Home Assistant don't take a context.
+    takes = inspect.signature(async_get_chat_session).parameters
+    kwargs = {"context": context} if "context" in takes else {}
+    with (
+        async_get_chat_session(hass, conversation_id, **kwargs) as session,
+        conversation.async_get_chat_log(hass, session) as log,
+    ):
+        provide = log.async_provide_llm_data
+
+        async def provide_locked(*args, **kwargs):
+            await provide(*args, **kwargs)
+            if log.llm_api is not None:
+                log.llm_api.tools = [_held(tool) for tool in log.llm_api.tools]
+
+        # The log keeps its tools for the next turn: neither turn may see the other's.
+        log.llm_api = None
+        log.async_provide_llm_data = provide_locked
+        try:
+            yield session.conversation_id
+        finally:
+            del log.async_provide_llm_data
+            log.llm_api = None
 
 
 class TerrazzoDashboardsApi(llm.API):

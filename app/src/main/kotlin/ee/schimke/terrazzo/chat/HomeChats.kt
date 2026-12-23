@@ -23,6 +23,7 @@ import ee.schimke.terrazzo.core.prefs.PreferencesStore
 import ee.schimke.terrazzo.core.session.HaSession
 import ee.schimke.terrazzo.core.session.ReconnectBackoff
 import ee.schimke.terrazzo.core.session.SessionConnectionStatus
+import ee.schimke.terrazzo.core.session.SessionWriteMode
 import ee.schimke.terrazzo.core.session.terrazzo
 import ee.schimke.terrazzo.image.HaImageStack
 import ee.schimke.terrazzo.shared.AgentSetupStep
@@ -40,9 +41,11 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Where the home chat stands with Home Assistant, for its windows to show. */
@@ -81,6 +84,8 @@ class HomeChats(
   private val preferences: PreferencesStore,
   private val connectionPolicy: LanConnectionPolicy,
   private val imageStack: HaImageStack,
+  private val store: HomeChatStore,
+  private val writeMode: SessionWriteMode,
   logStore: LogStore,
 ) {
   private val scope =
@@ -165,11 +170,15 @@ class HomeChats(
     chat = newChat()
     status = HomeChatStatus.Starting
     ChatBubble.remove(context)
-    scope.launch { old?.close() }
+    scope.launch {
+      withContext(Dispatchers.IO) { store.write(old?.baseUrl.orEmpty(), emptyList()) }
+      old?.close()
+    }
     if (windows > 0) follower = scope.launch { follow() }
   }
 
-  fun startNew() {
+  /** Empties the one chat, here and for the agent, which starts the next turn afresh. */
+  fun reset() {
     chat.startNew()
     ChatBubble.read(context)
   }
@@ -249,7 +258,10 @@ class HomeChats(
         sessionId,
         homeAware = agent.homeChat,
         spoken = spoken,
+        // Home Assistant forgets a conversation after five minutes; this chat goes on.
+        history = chat.lines.dropLast(1).filter { !it.error }.takeLast(MAX_HISTORY),
         a2uiCatalogs = listOf(A2uiSurface.HA_CATALOG_ID, A2uiSurface.BASIC_CATALOG_ID),
+        controlsLocked = !(writeMode.writeMode.value ?: preferences.permanentWriteMode.first()),
       )
     // The bubble is collapsed (or the window closed on it): it says there is a reply.
     if (windows == 0) ChatBubble.replied(context, agent.displayName, reply.speech)
@@ -260,9 +272,15 @@ class HomeChats(
   private suspend fun follow() {
     val session = session ?: signIn() ?: return
     this.session = session
+    chat.restore(withContext(Dispatchers.IO) { store.read(session.baseUrl) })
     if (!agent.chatAvailable) status = HomeChatStatus.Connecting(failed = false)
     coroutineScope {
       launch { keepConnected(session) }
+      launch {
+        snapshotFlow { chat.lines.toList() }
+          .drop(1)
+          .collect { lines -> withContext(Dispatchers.IO) { store.write(session.baseUrl, lines) } }
+      }
       launch {
         session.needsReauth.first { it }
         status = HomeChatStatus.SignedOut
@@ -344,5 +362,7 @@ class HomeChats(
     /** As long as one turn may take. */
     val REPLY_WAIT = 3.minutes
     const val AGENT_RELOAD_TRIES = 20
+    /** Lines said before that go with a message; the integration keeps no more. */
+    const val MAX_HISTORY = 20
   }
 }

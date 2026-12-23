@@ -115,8 +115,9 @@ Firebase.
   own privacy terms; Terrazzo sends nothing to the developer.
 - **Chatting with your home (only if you set up an agent).** What you
   type or say in a chat goes to your Home Assistant, which passes it to
-  the AI agent you chose there, under that provider's terms. Terrazzo
-  sends none of it to the developer.
+  the AI agent you chose there, under that provider's terms. The Android
+  home chat keeps its last 100 lines on your phone, out of backups, until
+  you reset it or sign out. Terrazzo sends none of it to the developer.
 - **Voice (Android phone, only when you tap the microphone).** Your
   phone's own speech recognizer turns what you say into text. It runs on
   the phone where Android offers that; otherwise the phone's speech
@@ -152,7 +153,8 @@ Firebase.
 
 The app requests the Android permissions it needs for the features
 listed above (network, foreground service for live state, the
-microphone the first time you talk in the home chat, etc.). Of these, only network access is used to send the developer the data
+microphone the first time you talk in the home chat, etc.). Of these,
+only network access is used to send the developer the data
 described on this page.
 
 ## Children

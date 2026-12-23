@@ -1,11 +1,16 @@
 package ee.schimke.terrazzo.shared
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.onNodeWithContentDescription
 import ee.schimke.ha.client.dashboard.AgentOption
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardChatReply
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** The home chat's panel and its guided setup, as a person uses them. */
 @OptIn(ExperimentalTestApi::class)
@@ -24,6 +29,42 @@ class HomeChatTest {
     waitForIdle()
     onNodeWithText("Two lights are on.").assertExists()
     assertEquals(listOf(HOME_CHAT_STARTERS.first()), asked)
+  }
+
+  @Test
+  fun resetAsksFirstThenEmptiesTheChat() = runComposeUiTest {
+    val state = DashboardChatState { _, _, _, _, _ -> DashboardChatReply("Yes") }
+    setContent { HomeChatPanel(agent, state, haCard = { _, _, _ -> }) }
+    onNodeWithText("Reset").assertDoesNotExist()
+    onNodeWithText(HOME_CHAT_STARTERS.first()).performClick()
+    waitForIdle()
+    onNodeWithText("Reset").performClick()
+    onNodeWithText("Cancel").performClick()
+    onNodeWithText("Yes").assertExists()
+    onNodeWithText("Reset").performClick()
+    onNodeWithText("Reset chat").performClick()
+    waitForIdle()
+    assertEquals(0, state.lines.size)
+    onNodeWithText(HOME_CHAT_STARTERS.first()).assertExists()
+  }
+
+  @Test
+  fun lockedControlsSaySoAndUnlockFromTheHeader() = runComposeUiTest {
+    var unlocked by mutableStateOf(false)
+    val state = DashboardChatState { _, _, _, _, _ -> DashboardChatReply("Yes") }
+    setContent {
+      HomeChatPanel(
+        agent.copy(assist = true),
+        state,
+        haCard = { _, _, _ -> },
+        lock = ControlsLock(unlocked) { unlocked = it },
+      )
+    }
+    onNodeWithText("Controls are locked", substring = true).assertExists()
+    onNodeWithContentDescription("Controls").performClick()
+    waitForIdle()
+    assertTrue(unlocked)
+    onNodeWithText("Controls are locked", substring = true).assertDoesNotExist()
   }
 
   @Test
@@ -76,7 +117,9 @@ class HomeChatTest {
         onCheck = {},
       )
     }
-    onNodeWithText("Add Claude").performClick()
+    onNodeWithText("Step 2 of 3: AI provider").assertExists()
+    onNodeWithText("Claude").performClick()
+    onNode(hasText("Add Claude") and hasClickAction()).performClick()
     assertEquals(listOf(addIntegrationUrl("http://ha.local", "anthropic")), opened)
   }
 }

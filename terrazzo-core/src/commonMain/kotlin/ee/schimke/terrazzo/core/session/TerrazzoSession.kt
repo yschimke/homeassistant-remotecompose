@@ -5,6 +5,7 @@ import ee.schimke.ha.client.TerrazzoIntegration
 import ee.schimke.ha.client.dashboard.AgentEdits
 import ee.schimke.ha.client.dashboard.AgentOption
 import ee.schimke.ha.client.dashboard.DashboardAgent
+import ee.schimke.ha.client.dashboard.DashboardChatLine
 import ee.schimke.ha.client.dashboard.DashboardChatReply
 
 /**
@@ -47,8 +48,9 @@ interface TerrazzoSession {
    * One turn of the dashboard chat (`terrazzo/assist`,
    * [ee.schimke.ha.client.HaClient.terrazzoAssist]): Home Assistant's conversation agent, asked
    * from the dashboard [urlPath] the person has open. [a2uiCatalogs] are the A2UI catalogs this
-   * host draws: the agent is offered only the UI tools for those. Throws where the session can't
-   * reach it.
+   * host draws: the agent is offered only the UI tools for those. With [controlsLocked] it can look
+   * but not change anything, on an integration with [DashboardAgent.homeChat]. Throws where the
+   * session can't reach it.
    */
   suspend fun dashboardChat(
     text: String,
@@ -58,14 +60,15 @@ interface TerrazzoSession {
     conversationId: String?,
     sessionId: String?,
     a2uiCatalogs: List<String> = emptyList(),
+    controlsLocked: Boolean = false,
   ): DashboardChatReply =
     throw UnsupportedOperationException("The dashboard chat needs the Terrazzo integration")
 
   /**
    * One turn of the home chat: Home Assistant's conversation agent, asked about the home with no
    * dashboard open. [spoken] when the person talks and hears the reply. [homeAware] is
-   * [DashboardAgent.homeChat]: an integration without it answers as from the Overview dashboard.
-   * Throws where the session can't reach it.
+   * [DashboardAgent.homeChat]: an integration without it answers as from the Overview dashboard,
+   * and knows no [controlsLocked]. Throws where the session can't reach it.
    */
   suspend fun homeChat(
     text: String,
@@ -73,7 +76,9 @@ interface TerrazzoSession {
     sessionId: String?,
     homeAware: Boolean,
     spoken: Boolean = false,
+    history: List<DashboardChatLine> = emptyList(),
     a2uiCatalogs: List<String> = emptyList(),
+    controlsLocked: Boolean = false,
   ): DashboardChatReply =
     throw UnsupportedOperationException("The chat needs the Terrazzo integration")
 

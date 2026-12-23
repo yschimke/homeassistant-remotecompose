@@ -11,6 +11,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
@@ -26,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -41,6 +43,8 @@ internal data class AgentProvider(
   val about: String,
   /** Where the person makes an API key; null when it needs none. */
   val keyUrl: String?,
+  /** What to do on the integration's own form, once it is open in Home Assistant. */
+  val inHomeAssistant: String,
 )
 
 internal val AGENT_PROVIDERS =
@@ -50,24 +54,28 @@ internal val AGENT_PROVIDERS =
       "anthropic",
       "Needs an Anthropic API key. API use is billed separately from a Claude subscription.",
       "https://platform.claude.com/settings/keys",
+      "Paste the key there.",
     ),
     AgentProvider(
       "ChatGPT",
       "openai_conversation",
       "Needs an OpenAI API key. API use is billed separately from a ChatGPT subscription.",
       "https://platform.openai.com/api-keys",
+      "Paste the key there.",
     ),
     AgentProvider(
       "Gemini",
       "google_generative_ai_conversation",
       "Needs a Gemini API key from Google AI Studio.",
       "https://aistudio.google.com/apikey",
+      "Paste the key there.",
     ),
     AgentProvider(
       "Ollama",
       "ollama",
       "Runs on your own computer, with no key. Pick a model that can use tools.",
       null,
+      "Give it your Ollama address, then add a conversation agent to it with your model.",
     ),
   )
 
@@ -137,6 +145,7 @@ fun AgentSetupGuide(
     modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
+    SetupProgress(step)
     when (step) {
       is AgentSetupStep.Integration -> IntegrationStep(step.update, onOpen)
       AgentSetupStep.AskAdministrator -> {
@@ -184,32 +193,84 @@ private fun IntegrationStep(update: Boolean, onOpen: (String) -> Unit) {
 
 @Composable
 private fun AddProviderStep(baseUrl: String, onOpen: (String) -> Unit) {
+  var picked by rememberSaveable { mutableStateOf<String?>(null) }
+  val provider = AGENT_PROVIDERS.firstOrNull { it.domain == picked }
+  if (provider != null) {
+    ProviderSteps(provider, baseUrl, onOpen, onBack = { picked = null })
+    return
+  }
   Heading("Choose who to chat with")
-  Body(
-    "The chat uses an AI agent you add to Home Assistant. Home Assistant keeps the key; Terrazzo " +
-      "never sees it.",
-  )
-  AGENT_PROVIDERS.forEach { provider ->
-    OutlinedCard(Modifier.fillMaxWidth()) {
-      Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(provider.name, style = MaterialTheme.typography.titleMedium)
+  Body("Home Assistant keeps the key; Terrazzo never sees it.")
+  AGENT_PROVIDERS.forEach {
+    OutlinedCard(onClick = { picked = it.domain }, modifier = Modifier.fillMaxWidth()) {
+      Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(it.name, style = MaterialTheme.typography.titleMedium)
         Text(
-          provider.about,
+          it.about,
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          Button(onClick = { onOpen(addIntegrationUrl(baseUrl, provider.domain)) }) {
-            Text("Add ${provider.name}")
-          }
-          provider.keyUrl?.let { url ->
-            OutlinedButton(onClick = { onOpen(url) }) { Text("Get a key") }
-          }
-        }
       }
     }
   }
-  Body("Another provider works too, if its Home Assistant integration has a conversation agent.")
+  Body("Added another provider to Home Assistant already? Give it a conversation agent.")
+}
+
+/** One provider, start to finish: its key, its integration, and back here. */
+@Composable
+private fun ProviderSteps(
+  provider: AgentProvider,
+  baseUrl: String,
+  onOpen: (String) -> Unit,
+  onBack: () -> Unit,
+) {
+  Heading("Add ${provider.name}")
+  var number = 1
+  provider.keyUrl?.let { url ->
+    Instruction(number++, "Make an API key and copy it.")
+    OutlinedButton(onClick = { onOpen(url) }) { Text("Get a key") }
+  }
+  Instruction(number++, "Add ${provider.name} to Home Assistant. ${provider.inHomeAssistant}")
+  Button(onClick = { onOpen(addIntegrationUrl(baseUrl, provider.domain)) }) {
+    Text("Add ${provider.name}")
+  }
+  Instruction(number, "Come back here. The next step shows by itself.")
+  TextButton(onClick = onBack) { Text("Choose another") }
+}
+
+@Composable
+private fun Instruction(number: Int, text: String) {
+  Text("$number. $text", style = MaterialTheme.typography.bodyLarge)
+}
+
+/** The setup's parts, in order, as [SetupProgress] names them. */
+internal val SETUP_PARTS = listOf("Terrazzo", "AI provider", "Agent")
+
+/** Which of [SETUP_PARTS] [step] is in, or null for one outside the guide. */
+internal fun setupPart(step: AgentSetupStep): Int? =
+  when (step) {
+    is AgentSetupStep.Integration -> 0
+    AgentSetupStep.AddProvider -> 1
+    is AgentSetupStep.Choose -> 2
+    is AgentSetupStep.InHomeAssistant,
+    AgentSetupStep.AskAdministrator -> null
+  }
+
+/** "Step 2 of 3", with what is done and what is left. */
+@Composable
+private fun SetupProgress(step: AgentSetupStep) {
+  val current = setupPart(step) ?: return
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(
+      "Step ${current + 1} of ${SETUP_PARTS.size}: ${SETUP_PARTS[current]}",
+      style = MaterialTheme.typography.labelLarge,
+      color = MaterialTheme.colorScheme.primary,
+    )
+    LinearProgressIndicator(
+      progress = { (current + 1f) / SETUP_PARTS.size },
+      modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
+    )
+  }
 }
 
 @Composable
@@ -226,7 +287,7 @@ private fun ChooseStep(
     }
   var control by rememberSaveable { mutableStateOf(true) }
   val agent = agents.firstOrNull { it.agentId == picked } ?: agents.first()
-  Heading("Choose who to chat with")
+  Heading("Choose the agent")
   Column {
     agents.forEach { option ->
       Row(

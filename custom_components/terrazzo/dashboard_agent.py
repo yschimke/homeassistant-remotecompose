@@ -10,6 +10,7 @@ drafts: a person applies. Clients learn whether an agent answers, and its name, 
 `terrazzo/agent/info`; the provider and its key stay in that agent's own integration.
 """
 import asyncio
+import contextlib
 import copy
 import logging
 
@@ -22,6 +23,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import intent
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.chat_session import DATA_CHAT_SESSION
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from . import (
@@ -130,7 +132,8 @@ def info(hass, user=None):
         # switch devices (Assist's tools on the agent) is told to everyone: it changes what the
         # chat offers, not what they may do.
         "chat": True,
-        # `terrazzo/assist` takes `home`: a chat about the home with no dashboard open.
+        # `terrazzo/assist` takes `home` (a chat about the home with no dashboard open) and
+        # `controls_locked`.
         "home_chat": True,
         "assist": assist_state(hass, found.id),
     }
@@ -596,6 +599,11 @@ def _dashboard_title(hass, user, url_path):
     return title or ("Overview" if not url_path else url_path)
 
 
+def _remembers(hass, conversation_id):
+    """Whether Home Assistant still has the conversation [conversation_id]."""
+    return conversation_id is not None and conversation_id in (hass.data.get(DATA_CHAT_SESSION) or {})
+
+
 async def async_chat(
     hass,
     user,
@@ -608,10 +616,14 @@ async def async_chat(
     catalogs=frozenset(),
     home=False,
     spoken=False,
+    history=(),
+    locked=False,
 ):
     """One turn of the dashboard chat, as [user], from the dashboard [url_path] they have open, or,
-    with [home], of the home chat, which has none ([spoken] when they talk and hear the reply):
-    `assist_chat.reply`. The chosen agent answers with its own tools (Assist's, when it has them on)
+    with [home], of the home chat, which has none ([spoken] when they talk and hear the reply;
+    [history] is that chat so far, told to the agent once Home Assistant has forgotten it, which it
+    does five minutes after the last turn): `assist_chat.reply`. While the app's controls are
+    [locked] nothing the agent calls changes the home (`llm_api.locked_tools`). The chosen agent answers with its own tools (Assist's, when it has them on)
     and Terrazzo's dashboard tools; a draft lands in [session_id], or in the session its
     `submit_draft` opens on the open dashboard. When there is a session, the exchange is kept on it
     too, so its panel and a later note carry on the same conversation."""
@@ -639,6 +651,8 @@ async def async_chat(
             shows_controls=turn.shows_controls,
             shows_ui=turn.shows_ui,
             spoken=spoken,
+            earlier=() if _remembers(hass, conversation_id) else assist_chat.earlier_lines(history),
+            locked=locked,
         )
     else:
         house_notes = await agent_memory.async_notes(hass, url_path or None)
@@ -651,22 +665,30 @@ async def async_chat(
             turn.session_id,
             shows_controls=turn.shows_controls,
             shows_ui=turn.shows_ui,
+            locked=locked,
         )
     if house_notes:
         prompt += "\n\nThe household's standing notes for dashboard edits (their preferences):\n" + house_notes
     retries = iter(agent_turn.RETRY_DELAYS)
     while True:
         token = llm_api.TURN.set(turn)
+        context = Context(user_id=user.id)
+        held = (
+            llm_api.locked_tools(hass, conversation_id, context)
+            if locked
+            else contextlib.nullcontext(conversation_id)
+        )
         try:
-            result = await conversation.async_converse(
-                hass,
-                text,
-                conversation_id,
-                Context(user_id=user.id),
-                language=hass.config.language,
-                agent_id=chosen,
-                extra_system_prompt=prompt,
-            )
+            with held as talking_in:
+                result = await conversation.async_converse(
+                    hass,
+                    text,
+                    talking_in,
+                    context,
+                    language=hass.config.language,
+                    agent_id=chosen,
+                    extra_system_prompt=prompt,
+                )
         except (HomeAssistantError, ValueError) as failure:
             if not turn.drafted and agent_turn.transient(failure) and (delay := next(retries, None)) is not None:
                 await asyncio.sleep(delay)
@@ -736,6 +758,10 @@ def _keep_on_session(hass, user, store, session_id, text, speech, drafted, conve
         vol.Optional("home"): bool,
         # The person is talking and hears the reply.
         vol.Optional("spoken"): bool,
+        # The home chat so far, `[{person, text}]`, for an agent whose conversation has expired.
+        vol.Optional("history"): [dict],
+        # The app's controls are locked: the agent may look, not change anything.
+        vol.Optional("controls_locked"): bool,
     }
 )
 @websocket_api.async_response
@@ -754,6 +780,8 @@ async def ws_assist(hass, connection, msg):
             catalogs=chat_ui.catalogs_of(msg.get("a2uiClientCapabilities")),
             home=msg.get("home", False),
             spoken=msg.get("spoken", False),
+            history=msg.get("history") or (),
+            locked=msg.get("controls_locked", False),
         )
     except (edit_sessions.SessionError, ValueError) as failure:
         edits._send_failure(connection, msg, failure)

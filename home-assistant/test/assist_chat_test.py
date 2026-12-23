@@ -63,6 +63,32 @@ class HomePromptTest(unittest.TestCase):
     def test_a_spoken_turn_asks_for_words_to_say(self):
         self.assertIn('read aloud', chat.home_prompt('H', spoken=True))
 
+    def test_locked_controls_leave_only_reading(self):
+        for prompt in (chat.home_prompt('Home', locked=True), chat.screen_prompt('Home', 'Overview', None, locked=True)):
+            self.assertIn('controls are locked', prompt)
+        self.assertNotIn('controls are locked', chat.home_prompt('Home'))
+        runs = chat.runs_while_locked
+        self.assertTrue(runs('get_history', True, None))
+        self.assertFalse(runs('HassTurnOn', False, None))
+        self.assertFalse(runs('unmarked', None, None))
+        # Terrazzo's own only draft and show, until one is applied.
+        self.assertTrue(runs('submit_draft', False, 'terrazzo'))
+        self.assertFalse(runs('apply_draft', False, 'terrazzo'))
+
+    def test_retells_a_chat_home_assistant_forgot(self):
+        self.assertNotIn('Earlier in this same chat', chat.home_prompt('H'))
+        earlier = chat.earlier_lines([
+            {'person': True, 'text': 'Is the\nhall light on?'}, {'person': False, 'text': 'Yes.'},
+            {'text': 5}, 'junk', {'person': True, 'text': ' '},
+        ])
+        self.assertEqual(earlier, ['Person: Is the hall light on?', 'You: Yes.'])
+        self.assertIn('Person: Is the hall light on?\nYou: Yes.', chat.home_prompt('H', earlier=earlier))
+        long = chat.earlier_lines([{'person': True, 'text': f'{n} ' + 'x' * 900} for n in range(40)])
+        self.assertEqual(len(long), chat.MAX_EARLIER)
+        self.assertTrue(long[-1].startswith('Person: 39 '))
+        self.assertLess(len(long[-1]), chat.MAX_EARLIER_CHARS + 20)
+        self.assertEqual(chat.earlier_lines(None), [])
+
     def test_names_only_the_ui_tools_the_app_draws(self):
         prompt = chat.home_prompt('H', session_id='abc')
         self.assertNotIn('show_controls', prompt)

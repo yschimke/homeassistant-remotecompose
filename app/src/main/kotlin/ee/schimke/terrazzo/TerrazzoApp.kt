@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -852,6 +853,7 @@ private fun DashboardsRoot(
   // The dashboard chat: Home Assistant's agent, told what this dashboard shows. Kept above the
   // session screen a draft opens, so coming back carries the same conversation and session on.
   val shown = remember(openedValue) { ShownDashboard() }
+  val currentAgent by rememberUpdatedState(dashboardAgent)
   val chat =
     ee.schimke.terrazzo.shared.rememberDashboardChat(session, openedValue) {
       text,
@@ -869,6 +871,12 @@ private fun DashboardsRoot(
         conversationId,
         sessionId,
         listOf(A2uiSurface.HA_CATALOG_ID, A2uiSurface.BASIC_CATALOG_ID),
+        // Read as it is sent: the lock may have been tapped since the chat opened. An older
+        // integration refuses the field.
+        controlsLocked =
+          currentAgent.homeChat &&
+            !(graph.sessionWriteMode.writeMode.value
+              ?: graph.preferencesStore.permanentWriteMode.first()),
       ) ?: throw IllegalStateException("The dashboard chat needs the Terrazzo integration")
     }
   var newDashboardOpen by remember { mutableStateOf(false) }
@@ -1173,6 +1181,7 @@ private fun DashboardsRoot(
           ee.schimke.terrazzo.shared.DashboardChat(
             dashboardAgent,
             chat,
+            lock = ee.schimke.terrazzo.shared.ControlsLock(!readOnly, graph.sessionWriteMode::set),
             screen = { shown.screen() },
             // The draft shows in the thread as a card, to apply there; its picture opens the
             // session with the dashboard's own cards.

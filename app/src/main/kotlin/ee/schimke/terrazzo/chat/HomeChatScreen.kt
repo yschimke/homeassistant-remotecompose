@@ -53,6 +53,7 @@ import ee.schimke.terrazzo.image.HaImageStack
 import ee.schimke.terrazzo.shared.AgentSetupGuide
 import ee.schimke.terrazzo.shared.AgentSetupStep
 import ee.schimke.terrazzo.shared.ChatMenuItem
+import ee.schimke.terrazzo.shared.ControlsLock
 import ee.schimke.terrazzo.shared.HomeChatPanel
 import ee.schimke.terrazzo.shared.VoiceConversation
 import ee.schimke.terrazzo.ui.TerrazzoTheme
@@ -201,11 +202,15 @@ private fun Chat(
       modifier = Modifier.fillMaxSize().padding(bottom = 8.dp),
       menu =
         buildList {
-          if (chats.chat.lines.isNotEmpty()) add(ChatMenuItem("New chat", chats::startNew))
           if (onBubble != null) add(ChatMenuItem("Keep as a bubble", bubble))
           if (!chats.options.isNullOrEmpty()) add(ChatMenuItem("Change agent", onChangeAgent))
           add(ChatMenuItem("Open Terrazzo") { context.startActivity(appIntent(context)) })
         },
+      onReset = {
+        voice?.stop()
+        chats.reset()
+      },
+      lock = ControlsLock(!readOnly, graph.sessionWriteMode::set),
       voice = voice,
       onTalk = {
         microphoneRefused = false

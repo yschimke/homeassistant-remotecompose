@@ -5,6 +5,7 @@ import ee.schimke.ha.client.HaInstanceConfig
 import ee.schimke.ha.client.cache.OfflineCacheStore
 import ee.schimke.ha.client.dashboard.AgentEdits
 import ee.schimke.ha.client.dashboard.DashboardAgent
+import ee.schimke.ha.client.dashboard.DashboardChatLine
 import ee.schimke.ha.model.Dashboard
 import ee.schimke.ha.model.HaNotification
 import ee.schimke.ha.model.HaSnapshot
@@ -245,9 +246,18 @@ class CachedHaSession(
     conversationId: String?,
     sessionId: String?,
     a2uiCatalogs: List<String>,
+    controlsLocked: Boolean,
   ) =
-    terrazzo?.dashboardChat(text, urlPath, view, entityIds, conversationId, sessionId, a2uiCatalogs)
-      ?: throw UnsupportedOperationException("The dashboard chat needs the Terrazzo integration")
+    terrazzo?.dashboardChat(
+      text,
+      urlPath,
+      view,
+      entityIds,
+      conversationId,
+      sessionId,
+      a2uiCatalogs,
+      controlsLocked,
+    ) ?: throw UnsupportedOperationException("The dashboard chat needs the Terrazzo integration")
 
   override suspend fun homeChat(
     text: String,
@@ -255,10 +265,20 @@ class CachedHaSession(
     sessionId: String?,
     homeAware: Boolean,
     spoken: Boolean,
+    history: List<DashboardChatLine>,
     a2uiCatalogs: List<String>,
+    controlsLocked: Boolean,
   ) =
-    terrazzo?.homeChat(text, conversationId, sessionId, homeAware, spoken, a2uiCatalogs)
-      ?: throw UnsupportedOperationException("The chat needs the Terrazzo integration")
+    terrazzo?.homeChat(
+      text,
+      conversationId,
+      sessionId,
+      homeAware,
+      spoken,
+      history,
+      a2uiCatalogs,
+      controlsLocked,
+    ) ?: throw UnsupportedOperationException("The chat needs the Terrazzo integration")
 
   override suspend fun agentOptions() = terrazzo?.agentOptions()
 
