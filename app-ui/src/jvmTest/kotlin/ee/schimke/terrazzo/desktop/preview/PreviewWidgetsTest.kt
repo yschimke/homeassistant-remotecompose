@@ -235,7 +235,7 @@ class PreviewWidgetsTest {
         """{"type": "weather-forecast", "entity": "weather.home"}""",
       )
     val problems = cards.flatMap { json ->
-      draw(json, "--situations", "none").card().widgets.flatMap { widget ->
+      draw(json, "--situations", "none", "--widget-sizes", "all").card().widgets.flatMap { widget ->
         widget.problems.map { "$json, ${widget.place}: $it" }
       }
     }

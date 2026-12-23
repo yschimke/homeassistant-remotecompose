@@ -305,9 +305,9 @@ private fun StatusRow(
     RemoteRow(
       modifier = RemoteModifier.fillMaxWidth(),
       verticalAlignment = RemoteAlignment.CenterVertically,
-      horizontalArrangement = RemoteArrangement.SpaceBetween,
     ) {
-      RemoteColumn {
+      // The name gives way to the shield, not the other way round.
+      RemoteColumn(RemoteModifier.weight(1f.rf).padding(end = 10.rdp)) {
         RemoteText(
           text = entityName(data.entityId, data.title),
           color = theme.primaryText,

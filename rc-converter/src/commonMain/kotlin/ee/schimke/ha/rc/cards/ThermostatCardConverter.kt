@@ -31,6 +31,7 @@ import ee.schimke.ha.rc.components.RemoteHaArcDialInset
 import ee.schimke.ha.rc.components.RemoteHaArcDialNarrow
 import ee.schimke.ha.rc.components.RemoteHaArcDialSide
 import ee.schimke.ha.rc.components.RemoteHaArcDialWide
+import ee.schimke.ha.rc.components.SideDialSteppersDp
 import ee.schimke.ha.rc.components.immediateSwap
 import ee.schimke.ha.rc.design.DesignedCardConverter
 import kotlinx.serialization.json.JsonObject
@@ -185,9 +186,10 @@ internal fun ArcDialLauncher(
     // A wide cell too short for the full card: the dial at the cell's height, and beside it what
     // the width holds, controls included.
     if (width >= ArcDialSideMinWidthDp && height < ArcDialFullMinHeightDp) {
-      val dial = (height - ArcDialSidePaddingDp).coerceAtMost(width / 2)
+      val widest = if (data.showSteppers) width - SideDialSteppersDp else width / 2
+      val dial = (height - ArcDialSidePaddingDp).coerceAtMost(minOf(width / 2, widest))
       if (dial >= ArcDialSideMinDialDp) {
-        RemoteHaArcDialSide(data, dial, modifier.fillMaxSize(), showName = named)
+        RemoteHaArcDialSide(data, dial, width, modifier.fillMaxSize(), showName = named)
         return
       }
     }
@@ -252,7 +254,7 @@ internal fun ArcDialLauncher(
 
 private const val ArcDialFullMinDp = 260
 
-/** Four launcher columns: a dial, its reading and two 48 dp steppers in a row. */
+/** Three launcher columns or more: a dial, its reading and two 48 dp steppers in a row. */
 private const val ArcDialSideMinWidthDp = 260
 private const val ArcDialSidePaddingDp = 16
 

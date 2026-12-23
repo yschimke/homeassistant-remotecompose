@@ -91,6 +91,8 @@ object RoomDesignParts {
         )
       cell.heightDp >= MEDIA_STACK_SEEK_MIN_HEIGHT_DP ->
         RemoteHaMediaControlStacked(data, modifier, seek = true)
+      // Three columns are too narrow for three buttons beside the art.
+      cell.widthDp < MEDIA_BODY_WIDTH_DP + MediaArtDp -> RemoteHaMediaControlStacked(data, modifier)
       else ->
         RemoteHaMediaControl(
           data,

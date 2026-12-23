@@ -444,14 +444,7 @@ fun RemoteHaArcDialInset(
       contentAlignment = RemoteAlignment.Center,
     ) {
       ArcCanvas(data, theme, trackStrokePx = 8f, fillStrokePx = 8f, paddingPx = 3f)
-      RemoteText(
-        text = centerText(data),
-        color = theme.primaryText,
-        fontSize = if (dialDp >= InsetDialRoomyDp) HaType.Title else HaType.Body,
-        fontWeight = haValueWeight(),
-        style = haTextStyle(),
-        maxLines = 1,
-      )
+      InsetValue(data, theme, dialDp)
     }
     if (showName)
       RemoteText(
@@ -471,13 +464,29 @@ const val InsetDialMinWidthDp: Int = 80
 /** A dial at least this wide sets the value inside it a step larger. */
 private const val InsetDialRoomyDp = 72
 
+/** The value alone in the middle of a [dialDp] dial. */
+@Composable
+@RemoteComposable
+private fun InsetValue(data: HaArcDialData, theme: RemoteHaTheme, dialDp: Int) {
+  RemoteText(
+    text = centerText(data),
+    color = theme.primaryText,
+    fontSize = if (dialDp >= InsetDialRoomyDp) HaType.Title else HaType.Body,
+    fontWeight = haValueWeight(),
+    style = haTextStyle(),
+    maxLines = 1,
+  )
+}
+
 /**
  * The dial in a wide launcher widget: the dial at the cell's height on the left, and to its right
  * the reading and the steppers, so a wide cell carries its controls rather than blank margins.
  *
  * [dialDp] is the dial's box. From [SideDialReadoutMinDp] the readout is inside the dial, as on the
  * dashboard card, and the name sits over the steppers; a smaller one (a widget one row tall) keeps
- * the readout beside it, the steppers at the row's end.
+ * the readout beside it, the steppers at the row's end. A cell [widthDp] wide with no room for a
+ * reading between the two (three launcher columns) has the value alone inside the dial, and the
+ * name and target over the steppers.
  *
  * Families with their own body keep the [RemoteHaArcDialWide] row, as in [RemoteHaArcDialFill].
  */
@@ -486,6 +495,7 @@ private const val InsetDialRoomyDp = 72
 fun RemoteHaArcDialSide(
   data: HaArcDialData,
   dialDp: Int,
+  widthDp: Int,
   modifier: RemoteModifier = RemoteModifier,
   showName: Boolean = true,
 ) {
@@ -497,6 +507,8 @@ fun RemoteHaArcDialSide(
   val click =
     data.tapAction.toRemoteAction()?.let { RemoteModifier.haClickable(it) } ?: RemoteModifier
   val readoutInside = dialDp >= SideDialReadoutMinDp
+  val valueInside =
+    !readoutInside && data.showSteppers && widthDp < dialDp + SideDialSteppersDp + SideDialReadingDp
   val name: @Composable @RemoteComposable (RemoteTextUnit) -> Unit = { size ->
     RemoteText(
       text = entityName(data.entityId, data.name),
@@ -546,9 +558,19 @@ fun RemoteHaArcDialSide(
           )
           SupportingLine(data)
         }
-      }
+      } else if (valueInside) InsetValue(data, theme, dialDp)
     }
-    if (readoutInside) {
+    if (valueInside) {
+      RemoteColumn(
+        modifier = RemoteModifier.weight(1f.rf).padding(start = 12.rdp),
+        horizontalAlignment = RemoteAlignment.CenterHorizontally,
+        verticalArrangement = RemoteArrangement.Center,
+      ) {
+        if (showName) name(HaType.Caption)
+        SupportingLine(data, HaType.Caption)
+        Steppers(dialAccent(data), data.incrementAction, data.decrementAction, theme)
+      }
+    } else if (readoutInside) {
       RemoteColumn(
         modifier = RemoteModifier.weight(1f.rf).padding(start = 12.rdp),
         horizontalAlignment = RemoteAlignment.CenterHorizontally,
@@ -596,17 +618,25 @@ fun RemoteHaArcDialSide(
 }
 
 /** The smallest dial that holds the whole readout (mode, value, target) inside its ring. */
-const val SideDialReadoutMinDp: Int = 130
+const val SideDialReadoutMinDp: Int = 120
+
+/**
+ * What a [RemoteHaArcDialSide] row needs beside its dial: padding, a gap and two 48 dp steppers.
+ */
+const val SideDialSteppersDp: Int = 28 + 12 + 104
+
+/** The width of a reading such as `20.8°C` beside the dial. */
+private const val SideDialReadingDp = 96
 
 /** The target under the reading, in the accent; nothing for a dial without one. */
 @Composable
 @RemoteComposable
-private fun SupportingLine(data: HaArcDialData) {
+private fun SupportingLine(data: HaArcDialData, fontSize: RemoteTextUnit = HaType.Label) {
   supportingText(data)?.let { supporting ->
     RemoteText(
       text = supporting,
       color = dialAccent(data),
-      fontSize = HaType.Label,
+      fontSize = fontSize,
       style = haTextStyle(),
       maxLines = 1,
     )
