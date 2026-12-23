@@ -2,6 +2,7 @@ package ee.schimke.terrazzo.dashboard
 
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.remoteComposeInnerCard
+import ee.schimke.ha.rc.cardEntityIds
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -19,8 +20,7 @@ import kotlinx.serialization.json.jsonPrimitive
  *
  * Order is preserved and duplicates are removed so a card that names the same entity twice (e.g.
  * once at top level, once in a row) charts it once. Cards with no recognisable entity reference
- * yield an empty list; the history screen then shows a "not linked to an entity" message rather
- * than an empty chart.
+ * yield an empty list; [chartedEntityIds] also looks inside those that hold other cards.
  */
 fun CardConfig.historyEntityIds(): List<String> {
   val target = remoteComposeInnerCard(this) ?: this
@@ -36,6 +36,13 @@ fun CardConfig.historyEntityIds(): List<String> {
   }
   return ids.toList()
 }
+
+/**
+ * The entities the card-history screen charts: [historyEntityIds], or for a card that names none
+ * itself (a stack, a grid, picture elements) those of everything inside it.
+ */
+fun CardConfig.chartedEntityIds(): List<String> =
+  historyEntityIds().ifEmpty { cardEntityIds(this).filter { it.isEntityId() } }
 
 /**
  * A human-readable title for the card, reusing the same key precedence the pin/section code uses

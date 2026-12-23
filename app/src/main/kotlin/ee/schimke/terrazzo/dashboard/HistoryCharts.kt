@@ -3,12 +3,17 @@ package ee.schimke.terrazzo.dashboard
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,7 +39,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ee.schimke.ha.model.AttributeHistory
 import ee.schimke.ha.model.HistoryPoint
+import ee.schimke.ha.model.attributeHistory
+import ee.schimke.ha.rc.HaStateColor
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.ceil
@@ -59,6 +67,44 @@ internal fun NumericHistoryChart(
   lineColor: Color = MaterialTheme.colorScheme.primary,
   height: Dp = 180.dp,
   style: HistoryChartStyle = currentScreenSkin().chart,
+) =
+  HistoryLinesChart(
+    lines = remember(series, lineColor) { listOf(ChartLine(series, lineColor)) },
+    unit = unit,
+    hours = hours,
+    modifier = modifier,
+    height = height,
+    style = style,
+  )
+
+/** One line of a [HistoryLinesChart]; a null value breaks it. */
+internal data class ChartLine(
+  val points: List<Pair<Long, Float?>>,
+  val color: Color,
+  /** Holds each value until the next, whatever the skin: a target, a brightness. */
+  val stepped: Boolean = false,
+  /** Drawn dashed and bare, behind the lines that measure something. */
+  val setPoint: Boolean = false,
+)
+
+/** A stretch of time shaded behind a chart's lines (the hours a boiler ran). */
+internal data class ChartBand(val startMs: Long, val endMs: Long, val color: Color)
+
+/**
+ * [NumericHistoryChart] for several [lines] on one pair of axes, over shaded [bands]. The value
+ * axis fits the data, or runs from 0 to 100 for a [percentage]. The lines need a value between
+ * them.
+ */
+@Composable
+internal fun HistoryLinesChart(
+  lines: List<ChartLine>,
+  unit: String?,
+  hours: Int,
+  modifier: Modifier = Modifier,
+  bands: List<ChartBand> = emptyList(),
+  percentage: Boolean = false,
+  height: Dp = 180.dp,
+  style: HistoryChartStyle = currentScreenSkin().chart,
 ) {
   val gridColor = MaterialTheme.colorScheme.outlineVariant
   val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -66,10 +112,13 @@ internal fun NumericHistoryChart(
   val typeface = MaterialTheme.typography.labelSmall.fontFamily.toTypeface()
   val density = LocalDensity.current
 
-  val values = remember(series) { series.map { it.second } }
-  val axis = remember(values) { niceAxis(values.min(), values.max()) }
-  val tMin = series.first().first
-  val tMax = series.last().first
+  val axis =
+    remember(lines, percentage) {
+      val values = lines.flatMap { line -> line.points.mapNotNull { it.second } }
+      if (percentage) PERCENT_AXIS else niceAxis(values.min(), values.max())
+    }
+  val tMin = lines.minOf { it.points.first().first }
+  val tMax = lines.maxOf { it.points.last().first }
   val tSpan = (tMax - tMin).takeIf { it > 0L } ?: 1L
 
   val labelPaint =
@@ -98,6 +147,16 @@ internal fun NumericHistoryChart(
 
     fun yOf(v: Float) = bottom - ((v - axis.min) / axisSpan) * plotH
     fun xOf(t: Long) = left + ((t - tMin).toFloat() / tSpan) * plotW
+
+    bands.forEach { band ->
+      val x0 = xOf(band.startMs.coerceIn(tMin, tMax))
+      val x1 = xOf(band.endMs.coerceIn(tMin, tMax))
+      drawRect(
+        color = band.color,
+        topLeft = Offset(x0, top),
+        size = Size((x1 - x0).coerceAtLeast(1f), plotH),
+      )
+    }
 
     // Horizontal value gridlines + right-aligned labels in the left gutter.
     labelPaint.textAlign = Paint.Align.RIGHT
@@ -141,61 +200,200 @@ internal fun NumericHistoryChart(
       drawContext.canvas.nativeCanvas.drawText(unit, 0f, labelPaint.textSize, labelPaint)
     }
 
-    val line = Path()
-    var lastY = 0f
-    series.forEachIndexed { i, (t, v) ->
-      val x = xOf(t)
-      val y = yOf(v)
-      when {
-        i == 0 -> line.moveTo(x, y)
-        // A stepped trace holds each value until the next sample, as a meter reads.
-        style.stepped -> {
-          line.lineTo(x, lastY)
-          line.lineTo(x, y)
-        }
-        else -> line.lineTo(x, y)
-      }
-      lastY = y
-    }
-    val area =
-      Path().apply {
-        addPath(line)
-        lineTo(xOf(tMax), bottom)
-        lineTo(xOf(tMin), bottom)
-        close()
-      }
-    if (style.fill)
-      drawPath(
-        path = area,
-        brush =
-          Brush.verticalGradient(
-            listOf(lineColor.copy(alpha = 0.28f), lineColor.copy(alpha = 0f)),
-            startY = top,
-            endY = bottom,
-          ),
-      )
     val lineWidth = style.lineWidth.toPx()
-    val join = if (style.stepped) StrokeJoin.Miter else StrokeJoin.Round
-    val cap = if (style.stepped) StrokeCap.Square else StrokeCap.Round
-    if (style.glow) {
-      drawPath(
-        path = line,
-        color = lineColor.copy(alpha = 0.22f),
-        style = Stroke(width = lineWidth * 4f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-      )
+    // Set points first, so a measured line stays on top of its target.
+    lines
+      .sortedByDescending { it.setPoint }
+      .forEach { chartLine ->
+        val stepped = chartLine.stepped || style.stepped
+        val lineColor = chartLine.color
+        val join = if (stepped) StrokeJoin.Miter else StrokeJoin.Round
+        val cap = if (stepped) StrokeCap.Square else StrokeCap.Round
+        for (run in chartLine.points.unbrokenRuns()) {
+          val line = Path()
+          var lastY = 0f
+          run.forEachIndexed { i, (t, v) ->
+            val x = xOf(t)
+            val y = yOf(v)
+            when {
+              i == 0 -> line.moveTo(x, y)
+              // A stepped trace holds each value until the next sample, as a meter reads.
+              stepped -> {
+                line.lineTo(x, lastY)
+                line.lineTo(x, y)
+              }
+              else -> line.lineTo(x, y)
+            }
+            lastY = y
+          }
+          if (chartLine.setPoint) {
+            drawPath(
+              path = line,
+              color = lineColor,
+              style =
+                Stroke(
+                  width = 1.5.dp.toPx(),
+                  pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())),
+                ),
+            )
+            continue
+          }
+          if (style.fill) {
+            val area =
+              Path().apply {
+                addPath(line)
+                lineTo(xOf(run.last().first), bottom)
+                lineTo(xOf(run.first().first), bottom)
+                close()
+              }
+            drawPath(
+              path = area,
+              brush =
+                Brush.verticalGradient(
+                  listOf(lineColor.copy(alpha = 0.28f), lineColor.copy(alpha = 0f)),
+                  startY = top,
+                  endY = bottom,
+                ),
+            )
+          }
+          if (style.glow) {
+            drawPath(
+              path = line,
+              color = lineColor.copy(alpha = 0.22f),
+              style =
+                Stroke(width = lineWidth * 4f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+          }
+          drawPath(
+            path = line,
+            color = lineColor,
+            style = Stroke(width = lineWidth, cap = cap, join = join),
+          )
+        }
+        val latest = chartLine.points.last()
+        val latestValue = latest.second
+        if (style.endDot && !chartLine.setPoint && latestValue != null) {
+          val end = Offset(xOf(latest.first), yOf(latestValue))
+          drawCircle(color = dotRing, radius = lineWidth + 3.dp.toPx(), center = end)
+          drawCircle(color = lineColor, radius = lineWidth + 1.5.dp.toPx(), center = end)
+        }
+      }
+  }
+}
+
+/** The stretches between gaps, each held up to the gap's start. */
+internal fun List<Pair<Long, Float?>>.unbrokenRuns(): List<List<Pair<Long, Float>>> = buildList {
+  var run = mutableListOf<Pair<Long, Float>>()
+  for ((t, v) in this@unbrokenRuns) {
+    if (v != null) {
+      run += t to v
+    } else if (run.isNotEmpty()) {
+      run += t to run.last().second
+      add(run)
+      run = mutableListOf()
     }
-    drawPath(
-      path = line,
-      color = lineColor,
-      style = Stroke(width = lineWidth, cap = cap, join = join),
+  }
+  if (run.isNotEmpty()) add(run)
+}
+
+/**
+ * The chart of an entity whose readings are in its attributes ([attributeHistory]): a thermostat's
+ * room temperature against its dashed target, shaded while it heated or cooled; a light's
+ * brightness; a cover's position. Lines and shades with a name are keyed underneath, each with its
+ * latest value or how long it lasted.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AttributeHistoryChart(history: AttributeHistory, hours: Int, accent: Color) {
+  val setPointColor = MaterialTheme.colorScheme.onSurfaceVariant
+  val activityColors =
+    history.activities.map { activity ->
+      actionMode(activity.action)
+        ?.let { HaStateColor.climateModeColor(it) }
+        ?.let { skinnedAccent(it) } ?: accent
+    }
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    HistoryLinesChart(
+      lines =
+        history.lines.map { line ->
+          ChartLine(
+            points = line.points.map { it.ts.toEpochMilliseconds() to it.value },
+            color = if (line.setPoint) setPointColor else accent,
+            stepped = line.setPoint || history.percentage,
+            setPoint = line.setPoint,
+          )
+        },
+      unit = history.unit,
+      hours = hours,
+      bands =
+        history.activities.flatMapIndexed { i, activity ->
+          activity.spans.map {
+            ChartBand(
+              it.start.toEpochMilliseconds(),
+              it.end.toEpochMilliseconds(),
+              activityColors[i].copy(alpha = 0.16f),
+            )
+          }
+        },
+      percentage = history.percentage,
     )
-    if (style.endDot) {
-      val end = Offset(xOf(tMax), yOf(series.last().second))
-      drawCircle(color = dotRing, radius = lineWidth + 3.dp.toPx(), center = end)
-      drawCircle(color = lineColor, radius = lineWidth + 1.5.dp.toPx(), center = end)
+    val named = history.lines.filter { it.label != null }
+    if (named.isEmpty() && history.activities.isEmpty()) return@Column
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(16.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      named.forEach { line ->
+        val latest = line.points.last().value?.let { " ${formatValue(it)} ${history.unit}" }
+        LegendEntry(line.label + latest.orEmpty()) {
+          Canvas(Modifier.size(width = 16.dp, height = 8.dp)) {
+            drawLine(
+              color = if (line.setPoint) setPointColor else accent,
+              start = Offset(0f, size.height / 2),
+              end = Offset(size.width, size.height / 2),
+              strokeWidth = 2.dp.toPx(),
+              pathEffect =
+                if (line.setPoint) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 2.dp.toPx()))
+                else null,
+            )
+          }
+        }
+      }
+      history.activities.forEachIndexed { i, activity ->
+        LegendEntry("${displayState(activity.action)} ${durationLabel(activity.totalMs)}") {
+          Box(Modifier.size(12.dp).background(activityColors[i].copy(alpha = 0.32f)))
+        }
+      }
     }
   }
 }
+
+@Composable
+private fun LegendEntry(text: String, key: @Composable () -> Unit) {
+  Row(
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    key()
+    Text(
+      currentScreenSkin().label(text),
+      style = MaterialTheme.typography.labelMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+  }
+}
+
+/** The HVAC mode whose colour an `hvac_action` takes; null for any other device's action. */
+private fun actionMode(action: String): String? =
+  when (action) {
+    "heating",
+    "preheating" -> "heat"
+    "cooling",
+    "defrosting" -> "cool"
+    "drying" -> "dry"
+    "fan" -> "fan_only"
+    else -> null
+  }
 
 /**
  * On/off-style timeline for non-numeric entities: each state run is a coloured segment sized by its
@@ -329,11 +527,30 @@ private fun FontFamily?.toTypeface(): Typeface =
     else -> Typeface.DEFAULT
   }
 
-private val ACTIVE_STATES = setOf("on", "open", "home", "playing", "active", "unlocked", "detected")
+private val ACTIVE_STATES =
+  setOf(
+    "on",
+    "open",
+    "opening",
+    "closing",
+    "home",
+    "playing",
+    "active",
+    "unlocked",
+    "detected",
+    "cleaning",
+    "heat",
+    "cool",
+    "heat_cool",
+    "dry",
+    "fan_only",
+  )
 
 internal fun String.isActiveState(): Boolean = lowercase() in ACTIVE_STATES
 
 internal fun String.isMissingState(): Boolean = this == "unavailable" || this == "unknown"
+
+private val PERCENT_AXIS by lazy { ValueAxis(0f, 100f, listOf(0f, 25f, 50f, 75f, 100f)) }
 
 /** Value axis: a "nice"-rounded min/max plus the gridline ticks in between. */
 private data class ValueAxis(val min: Float, val max: Float, val ticks: List<Float>)

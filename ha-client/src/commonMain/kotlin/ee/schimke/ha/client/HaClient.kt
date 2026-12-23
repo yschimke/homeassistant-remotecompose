@@ -19,6 +19,8 @@ import ee.schimke.ha.model.StatisticPoint
 import ee.schimke.ha.model.StatisticsRequest
 import ee.schimke.ha.model.StatisticsSpan
 import ee.schimke.ha.model.cardStatistics
+import ee.schimke.ha.model.historyAttributes
+import ee.schimke.ha.model.historyAttributesOf
 import ee.schimke.ha.model.statisticsRequests
 import ee.schimke.ha.room.HaArea
 import io.ktor.client.engine.HttpClientEngine
@@ -1036,11 +1038,28 @@ class HaClient(
    * hauling every attribute change across the socket. `significant_changes_only` is left off so
    * on/off entities keep every flip (otherwise HA elides the intermediate transitions a timeline
    * needs).
+   *
+   * [withAttributes] also asks for the attributes of the entities whose attributes are what a chart
+   * shows ([historyAttributes]: a thermostat's temperatures), in a request of their own, and keeps
+   * only those.
    */
   suspend fun fetchHistory(
     entityIds: List<String>,
     startTime: Instant,
     endTime: Instant? = null,
+    withAttributes: Boolean = false,
+  ): Map<String, List<HistoryPoint>> {
+    val (detailed, plain) =
+      entityIds.partition { withAttributes && historyAttributes(it).isNotEmpty() }
+    return historyDuringPeriod(plain, startTime, endTime, attributes = false) +
+      historyDuringPeriod(detailed, startTime, endTime, attributes = true)
+  }
+
+  private suspend fun historyDuringPeriod(
+    entityIds: List<String>,
+    startTime: Instant,
+    endTime: Instant?,
+    attributes: Boolean,
   ): Map<String, List<HistoryPoint>> {
     if (entityIds.isEmpty()) return emptyMap()
     val result =
@@ -1048,12 +1067,12 @@ class HaClient(
         put("start_time", startTime.toString())
         if (endTime != null) put("end_time", endTime.toString())
         put("entity_ids", buildJsonArray { entityIds.forEach { add(it) } })
-        put("minimal_response", true)
-        put("no_attributes", true)
+        put("minimal_response", !attributes)
+        put("no_attributes", !attributes)
         put("significant_changes_only", false)
       }
-    return result.mapValues { (_, points) ->
-      (points as? JsonArray ?: JsonArray(emptyList())).mapNotNull { parseHistoryPoint(it) }
+    return result.mapValues { (id, points) ->
+      (points as? JsonArray ?: JsonArray(emptyList())).mapNotNull { parseHistoryPoint(id, it) }
     }
   }
 
@@ -1240,15 +1259,22 @@ class HaClient(
   /**
    * Decode one compressed history entry. HA emits `s` for the state and a float epoch-seconds
    * timestamp under `lu` (last updated), falling back to `lc` (last changed) on the first sample of
-   * a run. Anything missing a state or timestamp is dropped rather than guessed.
+   * a run. Anything missing a state or timestamp is dropped rather than guessed. Of the attributes
+   * (`a`) only those [entityId]'s chart reads are kept.
    */
-  private fun parseHistoryPoint(element: kotlinx.serialization.json.JsonElement): HistoryPoint? {
+  private fun parseHistoryPoint(
+    entityId: String,
+    element: kotlinx.serialization.json.JsonElement,
+  ): HistoryPoint? {
     val obj = element as? JsonObject ?: return null
     val state = obj["s"]?.jsonPrimitive?.content ?: return null
     val seconds = (obj["lu"] ?: obj["lc"])?.jsonPrimitive?.content?.toDoubleOrNull() ?: return null
     return HistoryPoint(
       ts = Instant.fromEpochMilliseconds((seconds * 1000).toLong()),
       state = state,
+      attributes =
+        (obj["a"] as? JsonObject)?.let { historyAttributesOf(entityId, it) }
+          ?: JsonObject(emptyMap()),
     )
   }
 

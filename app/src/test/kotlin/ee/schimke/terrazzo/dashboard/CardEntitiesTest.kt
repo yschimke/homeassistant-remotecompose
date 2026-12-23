@@ -128,6 +128,10 @@ class CardEntitiesTest {
     }
     assertEquals("State, Garage light +1", grid.historyTitle())
     assertEquals(
+      listOf("cover.garage", "light.garage", "binary_sensor.bridge"),
+      grid.chartedEntityIds(),
+    )
+    assertEquals(
       "Hall",
       card {
         put("type", "vertical-stack")

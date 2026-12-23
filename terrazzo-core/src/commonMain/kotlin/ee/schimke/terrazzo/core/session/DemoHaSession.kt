@@ -9,8 +9,11 @@ import ee.schimke.ha.model.HistoryPoint
 import ee.schimke.ha.model.Section
 import ee.schimke.ha.model.View
 import ee.schimke.ha.model.ViewHeader
+import ee.schimke.ha.model.historyAttributesOf
 import ee.schimke.ha.room.HaArea
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.math.sin
@@ -22,6 +25,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -244,9 +248,39 @@ object DemoData {
       val base = baseStates[id] ?: return@associateWith emptyList()
       (pointCount downTo 0).map { k ->
         val t = nowMs - k * stepMs
-        HistoryPoint(ts = Instant.fromEpochMilliseconds(t), state = drift(id, base, t).state)
+        val state = drift(id, base, t)
+        val attributes =
+          if (id.startsWith("climate.") && k > 0) heatingAt(state.attributes, k * stepMs)
+          else state.attributes
+        HistoryPoint(
+          ts = Instant.fromEpochMilliseconds(t),
+          state = state.state,
+          attributes = historyAttributesOf(id, attributes),
+        )
       }
     }
+  }
+
+  /**
+   * A demo thermostat's temperatures [agoMs] before its [now] attributes: the room rises while it
+   * heats and falls while it rests, every four hours, under a target set back by 2° for eight hours
+   * of each day.
+   */
+  private fun heatingAt(now: JsonObject, agoMs: Long): JsonObject {
+    val room = now["current_temperature"]?.jsonPrimitive?.doubleOrNull ?: return now
+    val target = now["temperature"]?.jsonPrimitive?.doubleOrNull ?: return now
+    val hoursAgo = agoMs / 3_600_000.0
+    val intoSetBack = hoursAgo % 24 - 8
+    val setBack = intoSetBack in 0.0..8.0
+    val dip = if (setBack) 1.2 * sin(intoSetBack / 8 * PI) else 0.0
+    val cycle = hoursAgo / 4 * 2 * PI
+    val attributes = now.toMutableMap()
+    attributes["current_temperature"] =
+      JsonPrimitive(fixedDecimals(room - 0.7 * sin(cycle) - dip, 1).toDouble())
+    attributes["temperature"] = JsonPrimitive(if (setBack) target - 2 else target)
+    // Time runs against `hoursAgo`, so the room warms where the cycle's slope is positive.
+    attributes["hvac_action"] = JsonPrimitive(if (cos(cycle) > 0) "heating" else "idle")
+    return JsonObject(attributes)
   }
 
   /**

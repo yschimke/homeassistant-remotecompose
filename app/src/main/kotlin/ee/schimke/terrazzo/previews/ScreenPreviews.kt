@@ -66,6 +66,7 @@ import ee.schimke.terrazzo.dashboard.EntityMoreInfo
 import ee.schimke.terrazzo.dashboard.PinRowItem
 import ee.schimke.terrazzo.dashboard.ProvideScreenSkin
 import ee.schimke.terrazzo.dashboard.TopBarOverflowMenu
+import ee.schimke.terrazzo.dashboard.chartedEntityIds
 import ee.schimke.terrazzo.dashboard.currentScreenSkin
 import ee.schimke.terrazzo.dashboard.historyEntityIds
 import ee.schimke.terrazzo.discovery.DiscoveryScreen
@@ -715,6 +716,7 @@ fun Screen_CardHistory() = PhoneHost {
     onBack = {},
     onShowActions = {},
     initialHistory = HISTORY_SAMPLE_SERIES,
+    nowMs = { DEMO_CLOCK_MS },
   )
 }
 
@@ -734,8 +736,44 @@ fun Screen_CardHistory_ThemeStyle(@PreviewParameter(ThemeStyleProvider::class) s
       onBack = {},
       onShowActions = {},
       initialHistory = HISTORY_SAMPLE_SERIES,
+      nowMs = { DEMO_CLOCK_MS },
     )
   }
+
+/** A card whose entity's state is a mode: its history is in its attributes. */
+private val HISTORY_THERMOSTAT_CARD =
+  CardConfig(
+    type = "thermostat",
+    raw =
+      buildJsonObject {
+        put("type", "thermostat")
+        put("entity", "climate.kids_room")
+      },
+  )
+
+@Preview(
+  name = "card history · thermostat",
+  showBackground = false,
+  widthDp = PHONE_WIDTH_DP,
+  heightDp = PHONE_HEIGHT_DP,
+)
+@Composable
+fun Screen_CardHistory_Thermostat() = PhoneHost {
+  CardHistoryScreen(
+    session = demoSession(),
+    card = HISTORY_THERMOSTAT_CARD,
+    snapshot = DemoData.snapshot(DEMO_CLOCK_MS),
+    onBack = {},
+    onShowActions = {},
+    initialHistory =
+      DemoData.history(
+        HISTORY_THERMOSTAT_CARD.chartedEntityIds(),
+        hours = 24,
+        nowMs = DEMO_CLOCK_MS,
+      ),
+    nowMs = { DEMO_CLOCK_MS },
+  )
+}
 
 /** The frozen end of the more-info previews' history window: 2026-10-24 09:25 UTC. */
 private const val MORE_INFO_NOW_MS = 1_792_833_900_000L
@@ -917,6 +955,71 @@ fun Screen_MoreInfo_LightControls() = PhoneHost {
 fun Screen_MoreInfo_ThermostatControls() = PhoneHost {
   MoreInfoSheetFrame(MORE_INFO_CLIMATE_STATE, emptyList(), withControls = true)
 }
+
+/** The hallway through a day: warmed for the morning and the evening, set back overnight. */
+private val MORE_INFO_CLIMATE_HISTORY: List<HistoryPoint> =
+  (96 downTo 0).map { k ->
+    val minutesAgo = k * 15
+    val setBack = minutesAgo in 2 * 60..10 * 60
+    val cooled = if (setBack) minOf(k - 8, 40 - k, 12) / 10.0 else 0.0
+    val room = 19.8 - 0.6 * kotlin.math.sin(k / 8.0) - cooled
+    HistoryPoint(
+      ts = Instant.fromEpochMilliseconds(MORE_INFO_NOW_MS - minutesAgo * 60_000L),
+      state = "heat",
+      attributes =
+        buildJsonObject {
+          put("current_temperature", (room * 10).toInt() / 10.0)
+          put("temperature", if (setBack) 17.0 else 20.5)
+          put("hvac_action", if (!setBack && k / 6 % 2 == 0) "heating" else "idle")
+        },
+    )
+  }
+
+@Preview(
+  name = "more info · thermostat history",
+  showBackground = false,
+  widthDp = PHONE_WIDTH_DP,
+  heightDp = PHONE_HEIGHT_DP,
+)
+@Composable
+fun Screen_MoreInfo_Thermostat() = PhoneHost {
+  MoreInfoSheetFrame(MORE_INFO_CLIMATE_STATE, MORE_INFO_CLIMATE_HISTORY)
+}
+
+private val MORE_INFO_LIGHT_HISTORY: List<HistoryPoint> =
+  listOf(24 * 60 to null, 17 * 60 to 255, 15 * 60 to 110, 14 * 60 to null, 6 * 60 to 60, 72 to 166)
+    .map { (minutesAgo, brightness) ->
+      HistoryPoint(
+        ts = Instant.fromEpochMilliseconds(MORE_INFO_NOW_MS - minutesAgo * 60_000L),
+        state = if (brightness == null) "off" else "on",
+        attributes = buildJsonObject { brightness?.let { put("brightness", it) } },
+      )
+    }
+
+@Preview(
+  name = "more info · light history",
+  showBackground = false,
+  widthDp = PHONE_WIDTH_DP,
+  heightDp = PHONE_HEIGHT_DP,
+)
+@Composable
+fun Screen_MoreInfo_Light() = PhoneHost {
+  MoreInfoSheetFrame(MORE_INFO_LIGHT_STATE, MORE_INFO_LIGHT_HISTORY)
+}
+
+@Preview(
+  name = "more info · thermostat history · card style",
+  showBackground = false,
+  widthDp = PHONE_WIDTH_DP,
+  heightDp = PHONE_HEIGHT_DP,
+)
+@Composable
+fun Screen_MoreInfo_Thermostat_CardStyle(
+  @PreviewParameter(CardStyleProvider::class) cardStyle: HaUberTheme,
+) =
+  PhoneHost(cardStyle = cardStyle) {
+    MoreInfoSheetFrame(MORE_INFO_CLIMATE_STATE, MORE_INFO_CLIMATE_HISTORY)
+  }
 
 @Preview(
   name = "more info · numeric · theme",
