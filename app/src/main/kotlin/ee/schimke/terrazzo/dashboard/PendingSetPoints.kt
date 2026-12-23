@@ -28,8 +28,11 @@ import kotlinx.serialization.json.doubleOrNull
  * flood a rate-limited service or land out of order.
  */
 class PendingSetPoints {
-  /** [from]: what Home Assistant reported when the user started changing it. */
-  private class Pending(val value: JsonPrimitive, val from: Double?)
+  /**
+   * [from]: what Home Assistant reported when the user started changing it. [moved]: whether it has
+   * reported anything else since.
+   */
+  private class Pending(val value: JsonPrimitive, val from: Double?, var moved: Boolean)
 
   private data class Key(val entityId: String, val attribute: String)
 
@@ -53,9 +56,19 @@ class PendingSetPoints {
   /** Home Assistant's own [snapshot], before [applyTo]: drops each set point it now reports. */
   fun observe(snapshot: HaSnapshot) {
     reported = snapshot
-    pending.entries
-      .filter { (key, asked) -> asked.isReportedAs(snapshot.number(key)) }
-      .forEach { pending.remove(it.key) }
+    pending.keys.toList().forEach(::settle)
+  }
+
+  /** Drops [key]'s set point if Home Assistant has reported it, and not merely not moved yet. */
+  private fun settle(key: Key) {
+    val asked = pending[key] ?: return
+    val now = reported?.number(key)
+    if (now != asked.from) asked.moved = true
+    // While a call is on its way, a matching report may be from before it.
+    if (key in sending || !asked.isReportedAs(now)) return
+    // Back where it started (+ then −): the value between may still be on its way.
+    if (asked.value.doubleOrNull == asked.from && !asked.moved) return
+    pending.remove(key)
   }
 
   /**
@@ -70,7 +83,8 @@ class PendingSetPoints {
     onFailed: (Throwable?) -> Unit,
   ): Boolean {
     val (key, value) = setPointOf(call) ?: return false
-    pending[key] = Pending(value, pending[key]?.from ?: reported?.number(key))
+    val earlier = pending[key]
+    pending[key] = Pending(value, earlier?.from ?: reported?.number(key), earlier?.moved ?: false)
     waiting[key] = call
     if (!sending.add(key)) return true
     scope.launch {
@@ -85,11 +99,12 @@ class PendingSetPoints {
       } finally {
         sending.remove(key)
       }
+      settle(key)
       val sent = pending[key] ?: return@launch
       delay(UNCONFIRMED_AFTER_MS)
       if (pending[key] === sent) {
         pending.remove(key)
-        onFailed(null)
+        if (!sent.isReportedAs(reported?.number(key))) onFailed(null)
       }
     }
     return true

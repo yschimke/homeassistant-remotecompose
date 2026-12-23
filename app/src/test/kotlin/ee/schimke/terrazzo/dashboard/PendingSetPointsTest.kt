@@ -114,6 +114,47 @@ class PendingSetPointsTest {
   }
 
   @Test
+  fun aTapBackToTheStartIsHeldUntilBothCallsReport() = runTest {
+    setPoints.observe(home(20.0))
+    val first = CompletableDeferred<Unit>()
+    press("temperature_up", home(20.0)) { first.await() }
+    runCurrent()
+    press("temperature_down", home(20.0))
+    // Another entity's update, still with the old target, says nothing about either call.
+    setPoints.observe(home(20.0))
+    first.complete(Unit)
+    runCurrent()
+    assertEquals(listOf(20.5, 20.0), sent)
+    setPoints.observe(home(20.0))
+    setPoints.observe(home(20.5))
+    assertEquals(20.0, shown(home(20.5)))
+    setPoints.observe(home(20.0))
+    assertEquals(19.0, shown(home(19.0)))
+  }
+
+  @Test
+  fun aTapBackToTheStartNeverSeenMovingEndsQuietly() = runTest {
+    setPoints.observe(home(20.0))
+    press("temperature_up", home(20.0))
+    press("temperature_down", home(20.0))
+    advanceTimeBy(PendingSetPoints.UNCONFIRMED_AFTER_MS + 1)
+    assertEquals(19.0, shown(home(19.0)))
+    assertEquals(emptyList(), failures)
+  }
+
+  @Test
+  fun aReportBeforeTheCallReturnsSettlesIt() = runTest {
+    setPoints.observe(home(20.0))
+    val first = CompletableDeferred<Unit>()
+    press("temperature_up", home(20.0)) { first.await() }
+    runCurrent()
+    setPoints.observe(home(20.5))
+    first.complete(Unit)
+    runCurrent()
+    assertEquals(19.0, shown(home(19.0)))
+  }
+
+  @Test
   fun aRefusedCallGoesBackAndSaysWhy() = runTest {
     setPoints.observe(home(20.0))
     press("temperature_up", home(20.0)) {
