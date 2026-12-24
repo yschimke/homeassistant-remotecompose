@@ -68,7 +68,8 @@ interface TerrazzoSession {
    * One turn of the home chat: Home Assistant's conversation agent, asked about the home, on its
    * own or [over] the dashboard the person has open. [spoken] when the person talks and hears the
    * reply. [homeAware] is [DashboardAgent.homeChat]: an integration without it answers as from the
-   * Overview dashboard, and knows no [controlsLocked]. Throws where the session can't reach it.
+   * Overview dashboard, and knows no [controlsLocked] (see [refusalWhileLocked]). Throws where the
+   * session can't reach it.
    */
   suspend fun homeChat(
     text: String,

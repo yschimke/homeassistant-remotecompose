@@ -25,6 +25,7 @@ import ee.schimke.terrazzo.core.session.OpenDashboard
 import ee.schimke.terrazzo.core.session.SessionConnectionStatus
 import ee.schimke.terrazzo.core.session.SessionWriteMode
 import ee.schimke.terrazzo.core.session.keepConnected
+import ee.schimke.terrazzo.core.session.refusalWhileLocked
 import ee.schimke.terrazzo.core.session.terrazzo
 import ee.schimke.terrazzo.image.HaImageStack
 import ee.schimke.terrazzo.shared.AgentSetupStep
@@ -292,6 +293,10 @@ class HomeChats(
     sessionId: String?,
   ): DashboardChatReply {
     val terrazzo = session?.terrazzo ?: throw IllegalStateException("not connected")
+    val locked = !(writeMode.writeMode.value ?: preferences.permanentWriteMode.first())
+    agent.refusalWhileLocked(locked, conversationId, sessionId)?.let {
+      return it
+    }
     val reply =
       terrazzo.homeChat(
         text,
@@ -302,7 +307,7 @@ class HomeChats(
         // Home Assistant forgets a conversation after five minutes; this chat goes on.
         history = chat.lines.dropLast(1).filter { !it.error }.takeLast(MAX_HISTORY),
         a2uiCatalogs = listOf(A2uiSurface.HA_CATALOG_ID, A2uiSurface.BASIC_CATALOG_ID),
-        controlsLocked = !(writeMode.writeMode.value ?: preferences.permanentWriteMode.first()),
+        controlsLocked = locked,
         over = elsewhere ?: over?.invoke(),
       )
     // The bubble is collapsed (or the window closed on it): it says there is a reply.

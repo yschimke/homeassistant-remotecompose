@@ -120,7 +120,8 @@ Each message says so (`controls_locked`), and the integration enforces it rather
 model (`llm_api.turn_log`): for that turn, every tool its integration doesn't mark as only
 reading answers that the controls are locked. Terrazzo's own tools still draft and show; applying a
 draft waits. It works through Home Assistant's chat log, as every AI integration there does; an agent
-that ran tools outside it would only be told. An integration too old for `home_chat` isn't told.
+that ran tools outside it would only be told. An integration too old for `home_chat`
+can't be told, so while locked the phone doesn't ask its agent and says why (`refusalWhileLocked`).
 
 ## Tests
 

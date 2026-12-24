@@ -52,6 +52,7 @@ import ee.schimke.terrazzo.core.session.HaSession
 import ee.schimke.terrazzo.core.session.ReconnectBackoff
 import ee.schimke.terrazzo.core.session.SessionConnectionStatus
 import ee.schimke.terrazzo.core.session.keepPublicUrl
+import ee.schimke.terrazzo.core.session.refusalWhileLocked
 import ee.schimke.terrazzo.core.session.terrazzo
 import ee.schimke.terrazzo.dashboard.CardActionsSheet
 import ee.schimke.terrazzo.dashboard.CardDesignSync
@@ -871,6 +872,13 @@ private fun DashboardsRoot(
       entityIds,
       conversationId,
       sessionId ->
+      // Read as it is sent: the lock may have been tapped since the chat opened.
+      val locked =
+        !(graph.sessionWriteMode.writeMode.value
+          ?: graph.preferencesStore.permanentWriteMode.first())
+      currentAgent.refusalWhileLocked(locked, conversationId, sessionId)?.let {
+        return@rememberDashboardChat it
+      }
       // The phone draws Terrazzo's cards (ChatCardHost) and A2UI's basic components (ChatSurface).
       session.terrazzo?.dashboardChat(
         text,
@@ -880,12 +888,7 @@ private fun DashboardsRoot(
         conversationId,
         sessionId,
         listOf(A2uiSurface.HA_CATALOG_ID, A2uiSurface.BASIC_CATALOG_ID),
-        // Read as it is sent: the lock may have been tapped since the chat opened. An older
-        // integration refuses the field.
-        controlsLocked =
-          currentAgent.homeChat &&
-            !(graph.sessionWriteMode.writeMode.value
-              ?: graph.preferencesStore.permanentWriteMode.first()),
+        controlsLocked = locked,
       ) ?: throw IllegalStateException("The dashboard chat needs the Terrazzo integration")
     }
   var newDashboardOpen by remember { mutableStateOf(false) }
