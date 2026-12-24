@@ -15,11 +15,16 @@ import androidx.car.app.model.ParkedOnlyOnClickListener
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withStarted
 import ee.schimke.terrazzo.core.speech.DeviceSpeechException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 
@@ -124,9 +129,32 @@ private suspend fun Screen.shown() {
   yield()
 }
 
+/** Whether the driver has this screen in front of them, rather than the map or another app. */
+private val Screen.onShow
+  get() = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+
+/** Runs [work] only while this screen is on show: null when it goes, or had gone already. */
+private suspend fun <T> Screen.whileShown(work: suspend () -> T): T? = coroutineScope {
+  if (!onShow) return@coroutineScope null
+  val working = async { work() }
+  val watching = launch {
+    lifecycle.currentStateFlow.first { !it.isAtLeast(Lifecycle.State.STARTED) }
+    working.cancel()
+  }
+  try {
+    working.await()
+  } catch (_: CancellationException) {
+    ensureActive()
+    null
+  } finally {
+    watching.cancel()
+  }
+}
+
 /**
  * One question and its answer: [question], or what the person says when that is null. The answer is
- * read out, so the driver needn't look; the conversation goes on with "Ask again".
+ * read out, so the driver needn't look; the conversation goes on with "Ask again". Listening and
+ * reading out stop when the driver turns to the map; the answer is on the screen when they return.
  */
 class ReplyScreen(
   carContext: CarContext,
@@ -148,11 +176,11 @@ class ReplyScreen(
     val asked =
       question
         ?: try {
-          voice.listen()
+          whileShown { voice.listen() }
         } catch (e: DeviceSpeechException) {
           return giveUp(e.message.orEmpty())
         }
-        ?: return giveUp("Didn't hear a question")
+        ?: return if (onShow) giveUp("Didn't hear a question") else screenManager.remove(this)
     question = asked
     invalidate()
     val answer =
@@ -166,7 +194,7 @@ class ReplyScreen(
     reply = answer
     invalidate()
     try {
-      voice.speak(answer)
+      whileShown { voice.speak(answer) }
     } catch (_: DeviceSpeechException) {
       // It is on the screen.
     }

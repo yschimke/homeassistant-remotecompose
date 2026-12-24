@@ -141,8 +141,15 @@ class CarHome(
     }
   }
 
+  /**
+   * Counts the sign-ins and sign-outs in the car, so nothing said under one is used under another.
+   */
+  var signIns = 0
+    private set
+
   /** Somebody signed in or out in the car: looks at once, with nothing left of the last home. */
   fun signInChanged() {
+    signIns++
     follower?.cancel()
     wanted.value = null
     snapshot = null

@@ -255,6 +255,35 @@ class CarScreensTest {
   }
 
   @Test
+  fun turningToTheMapStopsListening() {
+    app.heard = CompletableDeferred()
+    dashboard()
+    val ask = AskScreen(car)
+    screens.push(ask)
+    until { screens.top is ReplyScreen }
+    car.lifecycleOwner.registry.currentState = Lifecycle.State.CREATED
+    until { screens.top == ask }
+    app.heard!!.complete("is the garage closed")
+    until { true }
+    assertEquals(emptyList(), app.asked)
+  }
+
+  @Test
+  fun anAnswerThatComesOverTheMapIsShownButNotReadOut() {
+    app.heard = CompletableDeferred("is the garage closed" as String?)
+    app.answer = CompletableDeferred()
+    dashboard()
+    screens.push(AskScreen(car))
+    until { app.asked.isNotEmpty() }
+    val reply = assertIs<ReplyScreen>(screens.top)
+    car.lifecycleOwner.registry.currentState = Lifecycle.State.CREATED
+    app.answer.complete("Yes, it is.")
+    until { !assertIs<MessageTemplate>(reply.onGetTemplate()).isLoading }
+    assertEquals("Yes, it is.", assertIs<MessageTemplate>(reply.onGetTemplate()).message.toString())
+    assertEquals(emptyList(), app.said)
+  }
+
+  @Test
   fun silenceGoesBackToTheQuestions() {
     app.heard = CompletableDeferred(null as String?)
     dashboard()

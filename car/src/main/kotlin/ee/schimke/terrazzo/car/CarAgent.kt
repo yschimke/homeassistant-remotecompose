@@ -44,8 +44,8 @@ interface CarAgent {
 /** [CarAgent] over [home]'s own connection, for a car that runs the app itself. */
 class HomeCarAgent(private val home: CarHome) : CarAgent {
   private val agent = MutableStateFlow(DashboardAgent.Off)
-  /** The home the conversation is with: another one starts afresh. */
-  private var talkingTo: String? = null
+  /** The home and the sign-in the conversation is under: another of either starts afresh. */
+  private var talkingAs: Pair<String, Int>? = null
   private var conversation: String? = null
   private val said = mutableListOf<DashboardChatLine>()
 
@@ -56,11 +56,6 @@ class HomeCarAgent(private val home: CarHome) : CarAgent {
         emit(CarAgentStatus.Connecting)
         if (session == null) return@flow
         val terrazzo = session.terrazzo ?: return@flow emit(CarAgentStatus.Unavailable.Demo)
-        if (session.baseUrl != talkingTo) {
-          talkingTo = session.baseUrl
-          conversation = null
-          said.clear()
-        }
         emitAll(
           session.connectionStatus.flatMapLatest { connection ->
             flow {
@@ -92,6 +87,12 @@ class HomeCarAgent(private val home: CarHome) : CarAgent {
   override suspend fun ask(question: String): String? {
     val session = home.session.value ?: return null
     val terrazzo = session.terrazzo ?: return null
+    val asking = session.baseUrl to home.signIns
+    if (asking != talkingAs) {
+      talkingAs = asking
+      conversation = null
+      said.clear()
+    }
     val reply =
       terrazzo.homeChat(
         question,
@@ -104,6 +105,8 @@ class HomeCarAgent(private val home: CarHome) : CarAgent {
         controlsLocked = !home.unlocked.first(),
         over = OpenDashboard(home.state.value.dashboard?.urlPath, null, home.shownEntities()),
       )
+    // An answer that comes after signing out belongs to nobody's conversation any more.
+    if (asking != session.baseUrl to home.signIns) return null
     conversation = reply.conversationId
     if (!reply.error) {
       said += DashboardChatLine(fromPerson = true, text = question)
