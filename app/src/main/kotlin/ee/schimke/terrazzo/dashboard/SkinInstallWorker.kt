@@ -9,17 +9,24 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.binding
 import ee.schimke.ha.design.cardFingerprint
 import ee.schimke.ha.model.CardConfig
+import ee.schimke.terrazzo.core.di.AppScope
+import ee.schimke.terrazzo.di.AssistedWorkerFactory
+import ee.schimke.terrazzo.di.WorkerKey
 import ee.schimke.terrazzo.widget.WidgetRefreshScheduler
 import kotlinx.coroutines.flow.first
 
 /** Downloads a skin and applies it to its card, even after the picker has closed. */
-class SkinInstallWorker
-@dev.zacsweers.metro.AssistedInject
-constructor(
-  @dev.zacsweers.metro.Assisted context: Context,
-  @dev.zacsweers.metro.Assisted params: WorkerParameters,
+@AssistedInject
+class SkinInstallWorker(
+  @Assisted context: Context,
+  @Assisted params: WorkerParameters,
   private val prefs: ee.schimke.terrazzo.core.prefs.PreferencesStore,
   private val overrideStore: CardDesignOverrideStore,
 ) : CoroutineWorker(context, params) {
@@ -36,13 +43,13 @@ constructor(
     return if (installed) Result.success() else Result.failure()
   }
 
-  @dev.zacsweers.metro.AssistedFactory
-  @dev.zacsweers.metro.ContributesIntoMap(
-    ee.schimke.terrazzo.core.di.AppScope::class,
-    dev.zacsweers.metro.binding<ee.schimke.terrazzo.di.AssistedWorkerFactory>(),
+  @AssistedFactory
+  @ContributesIntoMap(
+    AppScope::class,
+    binding<AssistedWorkerFactory>(),
   )
-  @ee.schimke.terrazzo.di.WorkerKey(SkinInstallWorker::class)
-  fun interface Factory : ee.schimke.terrazzo.di.AssistedWorkerFactory {
+  @WorkerKey(SkinInstallWorker::class)
+  fun interface Factory : AssistedWorkerFactory {
     override fun create(context: Context, params: WorkerParameters): SkinInstallWorker
   }
 

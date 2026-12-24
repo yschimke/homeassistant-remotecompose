@@ -9,7 +9,15 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.binding
+import ee.schimke.terrazzo.core.di.AppScope
 import ee.schimke.terrazzo.core.session.DemoData
+import ee.schimke.terrazzo.di.AssistedWorkerFactory
+import ee.schimke.terrazzo.di.WorkerKey
 import ee.schimke.terrazzo.terrazzoGraph
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -25,11 +33,10 @@ import kotlinx.coroutines.flow.first
  *
  * Scheduled while there is a widget to refresh ([sync]); it cancels itself once there is none.
  */
-class WidgetRoutineRefreshWorker
-@dev.zacsweers.metro.AssistedInject
-constructor(
-  @dev.zacsweers.metro.Assisted context: Context,
-  @dev.zacsweers.metro.Assisted params: WorkerParameters,
+@AssistedInject
+class WidgetRoutineRefreshWorker(
+  @Assisted context: Context,
+  @Assisted params: WorkerParameters,
   private val widgetStore: ee.schimke.terrazzo.core.widget.WidgetStore,
   private val wearSyncManager: ee.schimke.terrazzo.core.wearsync.WearSyncManager,
   private val mobileAppStore: ee.schimke.terrazzo.core.mobileapp.MobileAppStore,
@@ -66,13 +73,13 @@ constructor(
     return Result.success()
   }
 
-  @dev.zacsweers.metro.AssistedFactory
-  @dev.zacsweers.metro.ContributesIntoMap(
-    ee.schimke.terrazzo.core.di.AppScope::class,
-    dev.zacsweers.metro.binding<ee.schimke.terrazzo.di.AssistedWorkerFactory>(),
+  @AssistedFactory
+  @ContributesIntoMap(
+    AppScope::class,
+    binding<AssistedWorkerFactory>(),
   )
-  @ee.schimke.terrazzo.di.WorkerKey(WidgetRoutineRefreshWorker::class)
-  fun interface Factory : ee.schimke.terrazzo.di.AssistedWorkerFactory {
+  @WorkerKey(WidgetRoutineRefreshWorker::class)
+  fun interface Factory : AssistedWorkerFactory {
     override fun create(context: Context, params: WorkerParameters): WidgetRoutineRefreshWorker
   }
 

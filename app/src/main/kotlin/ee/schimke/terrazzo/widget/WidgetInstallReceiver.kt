@@ -5,7 +5,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.android.BroadcastReceiverKey
 import ee.schimke.ha.model.CardConfig
+import ee.schimke.terrazzo.core.di.AppScope
 import ee.schimke.terrazzo.core.widget.WidgetStore
 import ee.schimke.terrazzo.terrazzoGraph
 import kotlinx.coroutines.runBlocking
@@ -17,15 +22,18 @@ import kotlinx.serialization.json.JsonObject
  * `EXTRA_APPWIDGET_ID`; we persist the mapping from that id → HA card config into [WidgetStore],
  * then nudge the provider to publish the first frame.
  */
-@dev.zacsweers.metro.ContributesIntoMap(
-  ee.schimke.terrazzo.core.di.AppScope::class,
-  dev.zacsweers.metro.binding<BroadcastReceiver>(),
+@ContributesIntoMap(
+  AppScope::class,
+  binding<BroadcastReceiver>(),
 )
-@dev.zacsweers.metrox.android.BroadcastReceiverKey
+@BroadcastReceiverKey
+// The no-arg constructor is for when there is no graph to inject from: a process started with a
+// plain
+// Application (a backup or restore, or a Robolectric test).
 class WidgetInstallReceiver() : BroadcastReceiver() {
   private var injectedStore: WidgetStore? = null
 
-  @dev.zacsweers.metro.Inject
+  @Inject
   constructor(store: WidgetStore) : this() {
     this.injectedStore = store
   }

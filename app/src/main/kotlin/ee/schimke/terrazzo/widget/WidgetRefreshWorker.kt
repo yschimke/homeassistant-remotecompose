@@ -30,9 +30,8 @@ import kotlinx.coroutines.flow.first
  * itself on completion as long as demo mode is still on. Chained `OneTimeWorkRequest`s (vs.
  * `PeriodicWorkRequest`) keep the cadence adjustable at runtime.
  */
-class WidgetRefreshWorker
 @AssistedInject
-constructor(
+class WidgetRefreshWorker(
   @Assisted context: Context,
   @Assisted params: WorkerParameters,
   private val widgetStore: WidgetStore,

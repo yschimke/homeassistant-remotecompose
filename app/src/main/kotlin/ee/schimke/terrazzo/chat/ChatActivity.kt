@@ -15,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import dev.zacsweers.metro.ContributesIntoMap
-import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.android.ActivityKey
 import ee.schimke.terrazzo.BuildConfig
@@ -29,8 +28,7 @@ import ee.schimke.terrazzo.ui.updateSystemBars
 
 /** The home chat from its own launcher icon: a half-height window ([ChatSheet]). */
 @ContributesIntoMap(AppScope::class, binding<Activity>())
-@ActivityKey(ChatActivity::class)
-@Inject
+@ActivityKey
 class ChatActivity(
   private val chats: HomeChats,
   private val preferences: PreferencesStore,
@@ -72,8 +70,7 @@ class ChatActivity(
 
 /** The home chat in its bubble. Android destroys it whenever the bubble collapses. */
 @ContributesIntoMap(AppScope::class, binding<Activity>())
-@ActivityKey(ChatBubbleActivity::class)
-@Inject
+@ActivityKey
 class ChatBubbleActivity(
   private val chats: HomeChats,
   private val preferences: PreferencesStore,
