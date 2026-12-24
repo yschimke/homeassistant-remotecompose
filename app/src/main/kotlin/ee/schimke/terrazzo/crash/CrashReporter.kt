@@ -2,7 +2,6 @@ package ee.schimke.terrazzo.crash
 
 import android.content.Context
 import dev.zacsweers.metro.ContributesBinding
-import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import ee.schimke.terrazzo.core.di.AppScope
 
@@ -43,7 +42,6 @@ interface CrashReporter {
 /** Used when no backend is selected; the LogStore sink stands alone. */
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
-@Inject
 class NoopCrashReporter : CrashReporter {
   override fun install(context: Context) = Unit
 

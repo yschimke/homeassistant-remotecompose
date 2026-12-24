@@ -1,9 +1,9 @@
 package ee.schimke.ha.integration
 
 import java.io.File
-import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertTrue
+import org.junit.jupiter.api.Assumptions.assumeTrue
 
 /**
  * Pixel-level regression tests for the `tile` converter.
@@ -50,14 +50,14 @@ class TileCardPixelDiffTest {
     val rendered = locateRendered(previewName)
     val reference = referenceFile(referenceRelPath)
     assumeTrue(
-      "reference $referenceRelPath missing — run integration/scripts/capture-references.sh",
       reference.exists(),
+      "reference $referenceRelPath missing — run integration/scripts/capture-references.sh",
     )
     val report = ImageDiff.compare(rendered, reference)
     println(report)
     assertTrue(
-      "pixel diff above threshold: ${report.pctChanged}% > $maxPctChanged% — $report",
       report.pctChanged <= maxPctChanged,
+      "pixel diff above threshold: ${report.pctChanged}% > $maxPctChanged% — $report",
     )
   }
 

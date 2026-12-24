@@ -6,7 +6,6 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.analytics.FirebaseAnalytics
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import dev.zacsweers.metro.ContributesBinding
-import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import ee.schimke.terrazzo.core.di.AppScope
 
@@ -23,7 +22,6 @@ import ee.schimke.terrazzo.core.di.AppScope
  */
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class, replaces = [NoopCrashReporter::class])
-@Inject
 class FirebaseCrashReporter : CrashReporter {
   private val crashlytics: FirebaseCrashlytics by lazy { FirebaseCrashlytics.getInstance() }
   @Volatile private var analytics: FirebaseAnalytics? = null

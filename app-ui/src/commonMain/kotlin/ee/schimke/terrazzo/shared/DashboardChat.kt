@@ -361,7 +361,7 @@ class DashboardChatState(
  * (docs/architecture/agent-chat-mobile.md, question 4), the action's `message` when the agent gave
  * one, else what the button said, else the action's name. Never an event for the agent to parse.
  */
-internal fun eventMessage(event: A2uiEvent): String {
+fun eventMessage(event: A2uiEvent): String {
   val said =
     (event.context["message"] as? JsonPrimitive)
       ?.takeIf { it.isString }
@@ -894,7 +894,7 @@ private fun SuggestedReplies(
 }
 
 @Composable
-internal fun ChatLine(
+fun ChatLine(
   line: DashboardChatLine,
   haCard: ChatCardRenderer,
   inputs: MutableMap<String, ChatSurfaceInput>,
@@ -925,28 +925,29 @@ private fun ChatBubble(line: DashboardChatLine) {
   ) {
     // A bubble takes the panel's width less a margin on the other side, up to a readable line.
     if (line.fromPerson) Spacer(Modifier.width(48.dp))
-    Surface(
-      color =
-        when {
-          line.error -> colors.errorContainer
-          line.fromPerson -> colors.primaryContainer
-          else -> colors.surfaceContainerHighest
-        },
-      shape = MaterialTheme.shapes.medium,
-      modifier = Modifier.weight(1f, fill = false).widthIn(max = 560.dp),
-    ) {
-      // The agent writes a little markdown: bold, lists, inline code and links.
-      val link = colors.primary
-      val code = colors.surfaceContainerHigh
-      val text =
-        remember(line.text, line.fromPerson, link, code) {
-          if (line.fromPerson) AnnotatedString(line.text) else chatMarkdown(line.text, link, code)
-        }
-      Text(
-        text,
-        style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-      )
+    // The agent writes a little markdown: bold, lists, inline code and links.
+    val link = colors.primary
+    val code = colors.surfaceContainerHigh
+    val text =
+      remember(line.text, line.fromPerson, link, code) {
+        if (line.fromPerson) AnnotatedString(line.text) else chatMarkdown(line.text, link, code)
+      }
+    CopyMenu(text.text, Modifier.weight(1f, fill = false).widthIn(max = 560.dp)) {
+      Surface(
+        color =
+          when {
+            line.error -> colors.errorContainer
+            line.fromPerson -> colors.primaryContainer
+            else -> colors.surfaceContainerHighest
+          },
+        shape = MaterialTheme.shapes.medium,
+      ) {
+        Text(
+          text,
+          style = MaterialTheme.typography.bodyMedium,
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+      }
     }
     if (!line.fromPerson) Spacer(Modifier.width(48.dp))
   }

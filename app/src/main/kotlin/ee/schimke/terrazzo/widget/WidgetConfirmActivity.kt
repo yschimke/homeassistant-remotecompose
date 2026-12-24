@@ -12,12 +12,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.android.ActivityKey
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.HighRiskActions
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.decodeHaAction
 import ee.schimke.ha.rc.encodeHaAction
 import ee.schimke.terrazzo.capture.SessionCaptures
+import ee.schimke.terrazzo.core.di.AppScope
 import ee.schimke.terrazzo.core.prefs.DarkModePref
 import ee.schimke.terrazzo.core.prefs.ThemeChoice
 import ee.schimke.terrazzo.terrazzoGraph
@@ -41,12 +45,11 @@ import kotlinx.serialization.json.contentOrNull
  * launcher can't replace: the action is the one the app put on the widget, as [trustedWidgetAction]
  * requires of the receiver's.
  */
-@dev.zacsweers.metro.ContributesIntoMap(
-  ee.schimke.terrazzo.core.di.AppScope::class,
-  dev.zacsweers.metro.binding<android.app.Activity>(),
+@ContributesIntoMap(
+  AppScope::class,
+  binding<android.app.Activity>(),
 )
-@dev.zacsweers.metrox.android.ActivityKey(WidgetConfirmActivity::class)
-@dev.zacsweers.metro.Inject
+@ActivityKey
 class WidgetConfirmActivity(
   private val sessionWriteMode: ee.schimke.terrazzo.core.session.SessionWriteMode,
   private val preferencesStore: ee.schimke.terrazzo.core.prefs.PreferencesStore,

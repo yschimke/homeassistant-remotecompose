@@ -29,6 +29,9 @@ class FakeHome:
     def device_info(self, entity_id):
         return None
 
+    def image_links(self, pngs):
+        return []
+
     async def design_index(self):
         return {'designs': [{'designId': 'pack:garage-door-controls-skeuomorphic', 'cardType': 'tile',
                              'device': {'deviceClass': 'garage'}, 'domain': 'cover', 'title': 'Garage door · Wall console'}]}
@@ -118,6 +121,14 @@ class LlmToolsTest(unittest.TestCase):
         self.assertEqual(result['images'], 2)
         self.assertEqual(result['draft_id'], 'd1')
         json.dumps(result)  # Home Assistant's MCP Server encodes the result as JSON text.
+        self.assertIn('get_preview_data', result['images_note'])
+        # Each picture by a link instead, where this home knows its own address.
+        linked = llm_tools.text_only(rendered, lambda pngs: [f'http://ha/{len(png)}' for png in pngs])
+        self.assertNotIn(mcp.IMAGE, linked)
+        self.assertEqual((linked['images'], linked['image_links']), (2, ['http://ha/5', 'http://ha/5']))
+        self.assertIn('curl', linked['images_note'])
+        one = llm_tools.text_only({mcp.IMAGE: b'\x89PNG'}, lambda pngs: ['http://ha/k'] * len(pngs))
+        self.assertEqual((one['images'], one['image_links']), (1, ['http://ha/k']))
         self.assertEqual(llm_tools.text_only({'status': 'none'}), {'status': 'none'})
 
     def test_refusals_and_unoffered_tools_are_errors_for_the_model(self):

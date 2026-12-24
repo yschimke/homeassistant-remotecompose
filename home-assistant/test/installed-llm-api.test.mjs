@@ -104,6 +104,12 @@ test('the dashboard tools are an LLM API a conversation agent or the MCP Server 
   // The draft's render crosses the MCP Server as JSON text: never image bytes, which it can't encode.
   const render = await tool('get_draft_render', {session_id:session.session_id});
   assert.ok(!('_png' in render), JSON.stringify(render).slice(0, 200));
+  // The design server may be out of reach here; a picture it did draw opens by its link.
+  assert.equal((render.image_links ?? []).length, render.images ?? 0, JSON.stringify(render).slice(0, 300));
+  for (const link of render.image_links ?? []) {
+    const image = await fetch(link.replace(/^https?:\/\/[^/]+/, base));
+    assert.deepEqual([image.status, image.headers.get('content-type')], [200, 'image/png'], link);
+  }
   // The draft with this home's own values: behind a link that needs no sign-in, or in the answer.
   const linked = await tool('get_preview_data', {session_id:session.session_id});
   assert.deepEqual(linked.of, {draft_id:draft.draft_id});

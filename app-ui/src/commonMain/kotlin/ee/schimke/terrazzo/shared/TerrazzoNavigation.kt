@@ -13,8 +13,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
-import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigation3.ui.NavDisplay
 
@@ -29,12 +29,17 @@ enum class AppScreen : NavKey {
   Room,
 }
 
+/**
+ * Shows the last of [backStack], moving between screens as the app does everywhere. A screen
+ * covered by another keeps its saved state (scroll position, choices) under its [contentKey].
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun TerrazzoNavigation(
-  backStack: List<AppScreen>,
+fun <T : NavKey> TerrazzoNavigation(
+  backStack: List<T>,
   onBack: () -> Unit,
-  content: @Composable (AppScreen) -> Unit,
+  contentKey: (T) -> Any = { it.toString() },
+  content: @Composable (T) -> Unit,
 ) {
   val motionScheme = MaterialTheme.motionScheme
   NavDisplay(
@@ -58,7 +63,9 @@ fun TerrazzoNavigation(
         scaleOut(motionScheme.defaultSpatialSpec(), targetScale = 0.92f) +
           fadeOut(motionScheme.fastEffectsSpec())
     },
-    entryProvider = entryProvider { entry<AppScreen> { HiddenWhileLeaving { content(it) } } },
+    entryProvider = { screen ->
+      NavEntry(screen, contentKey(screen)) { HiddenWhileLeaving { content(it) } }
+    },
   )
 }
 

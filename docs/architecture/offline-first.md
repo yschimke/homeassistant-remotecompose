@@ -99,15 +99,9 @@ This way:
 
 ### TV (`tv/`)
 
-TV does not yet wire an HA session — it's kiosk + demo today. The
-offline-first scaffold added here is `TvOfflineCache`: a blob store
-under the TV app's `filesDir/terrazzo/tv/<scope>/<name>`, with the
-same per-instance / atomic-write semantics as the mobile and wear
-caches. The cache stores raw payloads (callers own the format —
-JSON for HA-shaped data, proto if the TV app ever pairs with the
-phone) so the TV module can stay minimal until it has a real use
-for it. A future change that lands a `TvHaSession` will plug into
-the same `CachedHaSession` wrapper used by mobile.
+The TV app uses the phone's classes unchanged: `OfflineCache`, `TokenVault` and
+`HaSessionFactory` from `terrazzo-core`. It opens the last home from the cache, then
+connects, and drops the connection while it is off screen. See [tv.md](tv.md).
 
 ## Auto-resume
 

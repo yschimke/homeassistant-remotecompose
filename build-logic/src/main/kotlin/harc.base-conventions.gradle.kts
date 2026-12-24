@@ -160,3 +160,29 @@ abstract class BouncyCastleAlignmentRule : ComponentMetadataRule {
 }
 
 dependencies { components.all(BouncyCastleAlignmentRule::class.java) }
+
+// JVM tests run on JUnit 6: a Kotlin/JVM module's `test` and a multiplatform module's `jvmTest`.
+// Matched by name, because the compose-preview plugin adds render tasks of the same type with a
+// classpath of their own. Android unit and host tests stay on JUnit 4: on the JUnit Platform,
+// `kotlin.test.Test` is a Jupiter test, which ignores `@RunWith`, so a Robolectric class would run
+// without Robolectric.
+fun runOnJUnitPlatform(testTask: String, runtimeOnly: String) {
+  tasks.withType<Test>().configureEach { if (name == testTask) useJUnitPlatform() }
+  configurations.configureEach {
+    if (name == runtimeOnly) {
+      val libs = project.extensions.getByType<VersionCatalogsExtension>().named("libs")
+      val handler = project.dependencies
+      handler.add(name, handler.platform(libs.findLibrary("junit-bom").get()))
+      handler.add(name, libs.findLibrary("junit-jupiter-engine").get())
+      handler.add(name, libs.findLibrary("junit-platform-launcher").get())
+    }
+  }
+}
+
+pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
+  runOnJUnitPlatform("test", "testRuntimeOnly")
+}
+
+pluginManager.withPlugin("org.jetbrains.kotlin.multiplatform") {
+  runOnJUnitPlatform("jvmTest", "jvmTestRuntimeOnly")
+}

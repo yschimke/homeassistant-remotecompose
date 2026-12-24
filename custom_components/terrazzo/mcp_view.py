@@ -340,11 +340,9 @@ class HassHome:
 
 
     def _linked(self, session):
-        """[session] with the link that opens its newest draft in the app, once it has one."""
+        """[session] with the links that open its newest draft, once it has one."""
         if session["drafts"]:
-            session["preview_url"] = edits.edit_sessions.draft_link(
-                self._base_url, session["session_id"]
-            )
+            session.update(edits.edit_sessions.draft_links(self._base_url, session["session_id"]))
         return session
 
     def edit_sessions(self):
@@ -398,12 +396,8 @@ class HassHome:
         return {
             "draft_id": draft["id"],
             "status": "submitted",
-            "preview_url": edits.edit_sessions.draft_link(self._base_url, session_id),
-            "next": (
-                edits.edit_sessions.draft_submitted_next(self.offered_tools)
-                + " Give them preview_url as a link too: it opens this draft full screen in the "
-                "Terrazzo app, or from a browser."
-            ),
+            **edits.edit_sessions.draft_links(self._base_url, session_id),
+            "next": edits.edit_sessions.draft_submitted_next(self.offered_tools),
         }
 
     async def apply_draft(self, session_id, draft_id, person_request=None):
@@ -468,6 +462,11 @@ class HassHome:
         data["of"] = of
         link = None if inline else preview_data.link(self._hass, self._base_url, data)
         return preview_rules.result(data, link, missing, inline)
+
+    def image_links(self, pngs):
+        """A short-lived link to each of [pngs], for an agent whose tools can't return images; none
+        when this instance doesn't know its own address."""
+        return preview_data.links(self._hass, self._base_url, pngs)
 
     async def request_screenshot(self, session_id, reason):
         """Asks the person to share their screen and waits a little for their tap: (the share, its

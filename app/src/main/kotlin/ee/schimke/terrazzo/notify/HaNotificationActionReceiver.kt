@@ -7,9 +7,13 @@ import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.android.BroadcastReceiverKey
 import ee.schimke.ha.client.HaPushNotification
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.encodeHaAction
+import ee.schimke.terrazzo.core.di.AppScope
 import ee.schimke.terrazzo.core.session.DemoData
 import ee.schimke.terrazzo.widget.WidgetActionReceiver
 import ee.schimke.terrazzo.widget.WidgetActionRunner
@@ -31,12 +35,11 @@ import kotlinx.serialization.json.put
  *
  * An action with a `uri` never reaches here: it is an activity `PendingIntent` that opens it.
  */
-@dev.zacsweers.metro.ContributesIntoMap(
-  ee.schimke.terrazzo.core.di.AppScope::class,
-  dev.zacsweers.metro.binding<BroadcastReceiver>(),
+@ContributesIntoMap(
+  AppScope::class,
+  binding<BroadcastReceiver>(),
 )
-@dev.zacsweers.metrox.android.BroadcastReceiverKey(HaNotificationActionReceiver::class)
-@dev.zacsweers.metro.Inject
+@BroadcastReceiverKey
 class HaNotificationActionReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     when (intent.action) {

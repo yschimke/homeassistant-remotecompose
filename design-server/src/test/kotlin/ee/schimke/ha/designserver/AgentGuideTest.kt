@@ -383,6 +383,41 @@ class AgentGuideTest {
   }
 
   @Test
+  fun aDraftsStacksCamerasAndHiddenCardsAreDrawnToo() = testApplication {
+    val guide = AgentGuide(LibraryHolder(libraryDir()))
+    application { routing { dashboardRenderRoutes(guide) } }
+    val dashboard =
+      """
+      {"views": [{"title": "Security", "type": "sections", "sections": [{"type": "grid", "cards": [
+        {"type": "conditional", "conditions": [{"entity": "binary_sensor.smoke", "state": "never"}],
+         "card": {"type": "tile", "entity": "binary_sensor.smoke", "name": "Smoke alarm"}},
+        {"type": "conditional", "conditions": [{"entity": "binary_sensor.person", "state": "never"}],
+         "card": {"type": "picture-entity", "entity": "camera.drive", "name": "Person on drive"}},
+        {"type": "vertical-stack", "cards": [
+          {"type": "tile", "entity": "event.back_door", "name": "Back door",
+           "state_content": ["state", "event_type"]},
+          {"type": "tile", "entity": "light.garage", "name": "Garage light"}]},
+        {"type": "tile", "entity": "button.vent", "name": "Vent door"},
+        {"type": "horizontal-stack", "cards": [
+          {"type": "tile", "entity": "light.hall", "name": "Hall"},
+          {"type": "conditional", "conditions": [{"entity": "light.hall", "state": "never"}],
+           "card": {"type": "tile", "entity": "light.porch", "name": "Porch"}}]}
+      ]}]}]}
+      """
+    val response = client.post(DASHBOARD_RENDER_PATH) { setBody("""{"dashboard": $dashboard}""") }
+    assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+    val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+    assertEquals("[]", body.getValue("undrawable").toString())
+    val notes =
+      body.getValue("cards").jsonArray.map { it.jsonObject["notes"]?.toString().orEmpty() }
+    assertEquals(listOf(true, true, false, false, true), notes.map { "can hide it" in it })
+    body.getValue("images").jsonArray.forEachIndexed { i, image ->
+      val png = image.jsonObject.getValue("png").jsonPrimitive.content
+      check(Base64.getDecoder().decode(png), "security-$i")
+    }
+  }
+
+  @Test
   fun aDashboardAgentLearnsTheCardTypesAndSeesItsDraftWithSampleStates() = testApplication {
     val guide = AgentGuide(LibraryHolder(libraryDir()))
     val relay = AgentRelay(AgentDesignSessions(), DashboardAgentSessions(), guide = guide)

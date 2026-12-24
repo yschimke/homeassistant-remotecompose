@@ -7,10 +7,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
+import ee.schimke.composeai.rccreation.compose.capture.RemoteCreationDisplayInfo
+import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
+import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
 import ee.schimke.composeai.rcplayer.compose.LocalRcTimeSource
 import ee.schimke.composeai.rcplayer.compose.RcComposePlayer
 import ee.schimke.composeai.rcplayer.runtime.RcNamedValue
@@ -18,15 +22,29 @@ import ee.schimke.composeai.rcplayer.runtime.RcTimeSnapshot
 import ee.schimke.composeai.rcplayer.runtime.RcTimeSource
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.rc.CardRegistry
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.CardTemplatePlayback
 import ee.schimke.ha.rc.CommonCaptureHost
+import ee.schimke.ha.rc.LocalHaClock
+import ee.schimke.ha.rc.ProvideCardRegistry
+import ee.schimke.ha.rc.RenderChild
+import ee.schimke.ha.rc.androidXExperimentalWrap
+import ee.schimke.ha.rc.captureRemoteDocument
+import ee.schimke.ha.rc.cardDataSignature
+import ee.schimke.ha.rc.cardEntityIds
+import ee.schimke.ha.rc.cardSnapshotBindings
+import ee.schimke.ha.rc.components.HaUberTheme
+import ee.schimke.ha.rc.components.ProvideCardStyle
+import ee.schimke.ha.rc.components.ThemeStyle
+import ee.schimke.ha.rc.components.cardPalette
 import java.io.File
 import kotlin.system.exitProcess
 import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.Image
 
 /**
  * Generates the card design library on the JVM, with no Android: captured with the Compose
@@ -142,6 +160,47 @@ class JvmCardPreviewRenderer(private val density: Float = 2f) : CardPreviewRende
           scene.render(SETTLED_NANOS)
         }
     return requireNotNull(image.encodeToData(EncodedImageFormat.PNG)).bytes
+  }
+
+  /**
+   * [card] as its converter draws it with [snapshot]'s values, for one no library design covers: a
+   * stack or grid, a camera picture (its placeholder), a tile with unusual options. The app draws
+   * these the same way.
+   */
+  suspend fun renderCard(
+    card: CardConfig,
+    snapshot: HaSnapshot,
+    cardStyle: HaUberTheme,
+    dark: Boolean,
+    registry: CardRegistry,
+  ): ByteArray {
+    val clock = CardPreviewRenderer.PREVIEW_CLOCK
+    val palette = cardStyle.cardPalette(ThemeStyle.entries.first(), dark)
+    val bytes =
+      captureRemoteDocument(
+        RemoteCreationDisplayInfo(
+          width = (CardPreviewRenderer.CARD_WIDTH_DP * density).toInt(),
+          height = MAX_HEIGHT_PX,
+          densityDpi = (160 * density).toInt(),
+          fontScale = 1f,
+        ),
+        androidXExperimentalWrap,
+        encodePng = { bitmap ->
+          Image.makeFromBitmap(bitmap.asSkiaBitmap()).encodeToData(EncodedImageFormat.PNG)?.bytes
+        },
+      ) {
+        CompositionLocalProvider(LocalHaClock provides clock) {
+          ProvideCardRegistry(registry) {
+            ProvideCardStyle(cardStyle, palette, dark) {
+              RenderChild(card, snapshot, RemoteModifier.fillMaxWidth())
+            }
+          }
+        }
+      }
+    // A card that bakes its data (a graph, a forecast) takes no bindings.
+    val baked = registry.cardDataSignature(card, snapshot) != null
+    val bound = if (baked) emptySet() else cardEntityIds(card)
+    return render(bytes, namedValues(cardSnapshotBindings(bound, snapshot, clock.zone())))
   }
 
   private fun scene(width: Int, height: Int, content: @Composable () -> Unit) =

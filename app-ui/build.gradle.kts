@@ -76,7 +76,7 @@ kotlin {
       runtimeOnly(libs.gluegen.runtime)
     }
     jvmTest.dependencies {
-      implementation(libs.compose.multiplatform.ui.test.junit4)
+      implementation(libs.compose.multiplatform.ui.test)
       // Captures designs by key as the design server does (ExactDesignKeyTest).
       implementation(project(":card-designs"))
       // The device packs those designs include (LibraryCardDevicePackTest).

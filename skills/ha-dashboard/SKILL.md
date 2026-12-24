@@ -79,12 +79,14 @@ session in the phone app or the panel.
    card config that draws it.
 3. `submit_draft` with the **complete** new dashboard config and a one-line `summary`. The
    integration refuses a config without a `views` list or one naming entities the home doesn't
-   have, and says which. It returns `preview_url`: give the person that link. It opens the draft full
-   screen in the Terrazzo app on their phone, or from a browser.
+   have, and says which. Then, in this order: show the person a picture of the draft in your chat
+   (step 4's `get_preview_data`), and give them `preview_url`, which opens it full screen in the
+   Terrazzo app on their phone, and `browser_url`, which opens it in their home's Terrazzo panel.
 4. The person watches the session in harc or the Terrazzo panel and sees each draft at once.
    Use `set_status` while you work and `send_message` to ask them something;
    `get_draft_render` shows the draft exactly as their app draws it, or, before they open it,
-   drawn with made-up sample states (`drawn_by` says which: check layout, not values).
+   drawn with made-up sample states (`drawn_by` says which: check layout, not values). Through
+   Home Assistant's own MCP server it answers with `image_links` to fetch instead of the images.
    To show them the draft in the chat you share, with their home's current values, call
    `get_preview_data` with the `session_id` and draw its file with the desktop app's
    `preview --from` ([guide](../../docs/dashboard-preview.md)); its `next` gives the commands. It

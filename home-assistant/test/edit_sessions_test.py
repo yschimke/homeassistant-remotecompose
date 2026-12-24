@@ -228,6 +228,19 @@ class ConversationTest(unittest.TestCase):
         # A home with no address set: the app still opens it.
         self.assertEqual(es.draft_link('', 'aB3_-x'), 'https://ha.coo.ee/drafts/aB3_-x')
 
+    def test_a_draft_also_links_straight_to_the_home(self):
+        self.assertEqual(
+            es.draft_links('https://home.example:8123', 'aB3_-x'),
+            {'preview_url': 'https://ha.coo.ee/drafts/aB3_-x#https%3A%2F%2Fhome.example%3A8123',
+             'browser_url': 'https://home.example:8123/terrazzo?draft=aB3_-x'},
+        )
+        self.assertEqual(list(es.draft_links('', 'aB3_-x')), ['preview_url'])
+
+    def test_a_submitted_draft_is_shown_as_a_picture_before_its_links(self):
+        hint = es.draft_submitted_next({'get_preview_data', 'submit_draft'})
+        self.assertLess(hint.index('get_preview_data'), hint.index('preview_url'))
+        self.assertNotIn('get_preview_data', es.draft_submitted_next({'submit_draft'}))
+
     def test_a_closed_session_refuses_drafts_and_says_where_it_was(self):
         sessions = es.EditSessions()
         sid = sessions.create('garden', 'Garden', BASELINE, 'person', 0)['id']

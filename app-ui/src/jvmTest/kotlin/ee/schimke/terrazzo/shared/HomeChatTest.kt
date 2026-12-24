@@ -1,10 +1,14 @@
 package ee.schimke.terrazzo.shared
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.text.AnnotatedString
 import ee.schimke.ha.client.dashboard.AgentOption
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardChatReply
@@ -16,6 +20,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** The home chat's panel and its guided setup, as a person uses them. */
+@Suppress("DEPRECATION")
 @OptIn(ExperimentalTestApi::class)
 class HomeChatTest {
   private val agent = DashboardAgent(enabled = true, name = "Claude", chat = true, assist = true)
@@ -32,6 +37,37 @@ class HomeChatTest {
     waitForIdle()
     onNodeWithText("Two lights are on.").assertExists()
     assertEquals(listOf(HOME_CHAT_STARTERS.first()), asked)
+  }
+
+  @Test
+  fun aLongPressCopiesAMessageAsItReads() = runComposeUiTest {
+    var copied: AnnotatedString? = null
+    val clipboard =
+      object : ClipboardManager {
+        override fun getText() = copied
+
+        override fun setText(annotatedString: AnnotatedString) {
+          copied = annotatedString
+        }
+      }
+    val state = DashboardChatState { _, _, _, _, _ ->
+      DashboardChatReply("The **hall** light is on.", error = true)
+    }
+    setContent {
+      CompositionLocalProvider(LocalClipboardManager provides clipboard) {
+        HomeChatPanel(agent, state, haCard = { _, _, _ -> })
+      }
+    }
+    val asked = HOME_CHAT_STARTERS.first()
+    onNodeWithText(asked).performClick()
+    waitForIdle()
+    for (said in listOf("The hall light is on.", asked)) {
+      onNodeWithText(said).performTouchInput { longClick() }
+      onNodeWithText("Copy").performClick()
+      waitForIdle()
+      assertEquals(said, copied?.text)
+      onNodeWithText("Copy").assertDoesNotExist()
+    }
   }
 
   @Test

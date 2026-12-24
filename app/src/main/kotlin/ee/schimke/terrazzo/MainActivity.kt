@@ -14,7 +14,6 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zacsweers.metro.ContributesIntoMap
-import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.android.ActivityKey
 import dev.zacsweers.metrox.viewmodel.MetroViewModelFactory
@@ -46,8 +45,7 @@ import ee.schimke.terrazzo.widget.WidgetRefreshScheduler
 import kotlinx.coroutines.runBlocking
 
 @ContributesIntoMap(AppScope::class, binding<Activity>())
-@ActivityKey(MainActivity::class)
-@Inject
+@ActivityKey
 class MainActivity(
   private val viewModelFactory: MetroViewModelFactory,
   private val preferencesStore: PreferencesStore,

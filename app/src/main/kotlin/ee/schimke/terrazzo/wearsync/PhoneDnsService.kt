@@ -4,6 +4,10 @@ import android.util.Log
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.WearableListenerService
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.android.ServiceKey
+import ee.schimke.terrazzo.core.di.AppScope
 import ee.schimke.terrazzo.wearsync.proto.WearDnsAnswer
 import ee.schimke.terrazzo.wearsync.proto.WearDnsLookup
 import ee.schimke.terrazzo.wearsync.proto.WearSyncPaths
@@ -20,12 +24,11 @@ import java.util.concurrent.Executors
  * (`WearPhoneDns` on the watch). Advertised as [WearSyncPaths.PHONE_DNS_CAPABILITY]; answers even
  * while the app isn't running.
  */
-@dev.zacsweers.metro.ContributesIntoMap(
-  ee.schimke.terrazzo.core.di.AppScope::class,
-  dev.zacsweers.metro.binding<android.app.Service>(),
+@ContributesIntoMap(
+  AppScope::class,
+  binding<android.app.Service>(),
 )
-@dev.zacsweers.metrox.android.ServiceKey(PhoneDnsService::class)
-@dev.zacsweers.metro.Inject
+@ServiceKey
 class PhoneDnsService : WearableListenerService() {
   override fun onRequest(nodeId: String, path: String, request: ByteArray): Task<ByteArray>? {
     if (path != WearSyncPaths.DNS_LOOKUP_REQUEST) return null

@@ -15,7 +15,6 @@ kotlin { jvmToolchain(libs.versions.java.get().toInt()) }
 
 dependencies {
   testImplementation(libs.kotlin.test)
-  testImplementation(libs.junit)
   testImplementation(libs.testcontainers)
   testImplementation(libs.kotlinx.serialization.json)
 }

@@ -1,6 +1,5 @@
 package ee.schimke.terrazzo.dashboard
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -52,7 +51,6 @@ internal fun AgentSessionsScreen(
   initialSessionId: String? = null,
   dashboardAgent: DashboardAgent = DashboardAgent.Off,
 ) {
-  BackHandler(onBack = onBack)
   // Cards in a draft are live: they keep up with Home Assistant as the dashboard does.
   val snapshot by
     rememberLiveSnapshot(session, urlPath, initial = null) {
@@ -92,7 +90,6 @@ internal fun PhoneDraftInbox(
   onOpen: (AgentEditSession) -> Unit,
   onBack: () -> Unit,
 ) {
-  BackHandler(onBack = onBack)
   val snapshot by rememberLiveSnapshot(session, null, initial = shown) { session.loadSnapshot() }
   DraftInboxScreen(inbox, snapshot, onOpen, onBack) { _, card ->
     DashboardCardPreview(session, card, snapshot)

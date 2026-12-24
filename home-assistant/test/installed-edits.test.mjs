@@ -145,6 +145,7 @@ test('Edit sessions: agents draft, administrators apply', {timeout:180_000}, asy
     // What the agent hands the person: a link that opens this draft in the app.
     const link = submitted.structuredContent.preview_url;
     assert.ok(link.startsWith(`https://ha.coo.ee/drafts/${sessionId}`), link);
+    assert.ok(submitted.structuredContent.browser_url.endsWith(`/terrazzo?draft=${sessionId}`));
     assert.notEqual(submitted.isError, true, submitted.content?.[0]?.text);
     const draftId = submitted.structuredContent.draft_id;
     await owner.page.waitForFunction(() => window.sessionUpdates.some((s) => s.drafts.length === 1));

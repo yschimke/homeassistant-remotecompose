@@ -5,12 +5,14 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import androidx.annotation.ChecksSdkIntAtLeast
 import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -36,8 +38,7 @@ class DeviceSpeech(private val context: Context) : AutoCloseable {
    */
   suspend fun listen(request: Intent.() -> Unit = {}, onPartial: (String) -> Unit = {}): String? {
     val recognizer =
-      if (SpeechRecognizer.isOnDeviceRecognitionAvailable(context))
-        SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+      if (onDevice(context)) SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
       else SpeechRecognizer.createSpeechRecognizer(context)
     try {
       return suspendCancellableCoroutine { waiting ->
@@ -163,10 +164,10 @@ class DeviceSpeech(private val context: Context) : AutoCloseable {
       SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
       SpeechRecognizer.ERROR_SERVER,
       SpeechRecognizer.ERROR_SERVER_DISCONNECTED ->
-        "The speech service can't be reached. Try again."
+        "The device's speech service can't be reached. Try again."
       SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
       SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
-        "The speech service doesn't have your language yet."
+        "The device's speech service doesn't have your language yet."
       else -> "Couldn't listen. Try again."
     }
 
@@ -177,9 +178,13 @@ class DeviceSpeech(private val context: Context) : AutoCloseable {
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         .build()
 
+    @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.S)
+    private fun onDevice(context: Context): Boolean =
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+
     /** Whether this device has a speech recognizer at all: without one there is no mic button. */
     fun available(context: Context): Boolean =
-      SpeechRecognizer.isRecognitionAvailable(context) ||
-        SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+      SpeechRecognizer.isRecognitionAvailable(context) || onDevice(context)
   }
 }
