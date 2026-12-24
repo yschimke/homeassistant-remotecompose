@@ -22,8 +22,8 @@ import org.robolectric.shadows.ShadowSpeechRecognizer
 /** The phone's recognizer, heard as the voice chat hears it. */
 @ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35], application = Application::class)
-class DeviceSpeechTest {
-  private val speech = DeviceSpeech(RuntimeEnvironment.getApplication())
+class ChatSpeechTest {
+  private val speech = ChatSpeech(RuntimeEnvironment.getApplication())
 
   private fun words(text: String) =
     Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(text)) }

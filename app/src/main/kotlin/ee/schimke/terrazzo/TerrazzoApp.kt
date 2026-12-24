@@ -51,6 +51,7 @@ import ee.schimke.terrazzo.core.session.DemoHaSession
 import ee.schimke.terrazzo.core.session.HaSession
 import ee.schimke.terrazzo.core.session.ReconnectBackoff
 import ee.schimke.terrazzo.core.session.SessionConnectionStatus
+import ee.schimke.terrazzo.core.session.keepPublicUrl
 import ee.schimke.terrazzo.core.session.refusalWhileLocked
 import ee.schimke.terrazzo.core.session.terrazzo
 import ee.schimke.terrazzo.dashboard.CardActionsSheet
@@ -165,6 +166,8 @@ fun TerrazzoApp(sessionHolder: SessionHolder, initialDashboard: String? = null) 
         signedOut?.close()
       } finally {
         graph.homeChats.signedOut()
+        // A car showing this home lets go of it now, not at its next look.
+        graph.carHome.signInChanged()
       }
     }
     widgetScheduler.cancelDemo()

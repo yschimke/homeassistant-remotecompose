@@ -23,6 +23,7 @@ jobs:
   parity:
     uses: yschimke/design-parity/.github/workflows/uid-parity-reusable.yml@af2f6a34342d5cfa5db2c00cd66ba46ca6e375eb
     with:
+      java-version: '21'
       export-catalog: true
       pilot-directory: adaptive-uid-pilot
       artifact-prefix: adaptive-uid

@@ -2,7 +2,8 @@
 
 Kotlin Multiplatform library that converts Home Assistant Lovelace dashboard
 cards into [RemoteCompose](https://developer.android.com/jetpack/androidx/releases/compose-remote)
-documents. Android and iOS app targets are included. The SwiftUI app under [`ios/`](ios/) uses the
+documents. Android and iOS app targets are included, and
+[screens for the car](docs/architecture/car.md) on Android Auto and Android Automotive. The SwiftUI app under [`ios/`](ios/) uses the
 pure Swift/UIKit player from `yschimke/rc-players`; shared Kotlin data/client layers remain KMP.
 
 ## Home Assistant integration

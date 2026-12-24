@@ -4,6 +4,8 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import androidx.car.app.Screen
+import androidx.car.app.model.Template
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
@@ -14,6 +16,11 @@ import ee.schimke.ha.rc.FileLocalDesignStore
 import ee.schimke.ha.rc.components.LauncherIcons
 import ee.schimke.ha.rc.components.enableRemoteImageUrls
 import ee.schimke.ha.rc.enableRemoteComposeWrapContent
+import ee.schimke.terrazzo.car.CarAgent
+import ee.schimke.terrazzo.car.CarApp
+import ee.schimke.terrazzo.car.CarHome
+import ee.schimke.terrazzo.car.PhoneCarAgent
+import ee.schimke.terrazzo.car.signInOnPhone
 import ee.schimke.terrazzo.core.monitor.CardMonitor
 import ee.schimke.terrazzo.crash.CrashedDocuments
 import ee.schimke.terrazzo.dashboard.CardDesignPreload
@@ -41,11 +48,19 @@ class TerrazzoApplication :
   Application(),
   TerrazzoGraphProvider,
   dev.zacsweers.metrox.android.MetroApplication,
-  androidx.work.Configuration.Provider {
+  androidx.work.Configuration.Provider,
+  CarApp {
 
   override val graph: AppGraph by lazy {
     createGraphFactory<ee.schimke.terrazzo.di.RealAppGraph.Factory>().create(applicationContext)
   }
+
+  override val carHome: CarHome
+    get() = graph.carHome
+
+  override val carAgent: CarAgent by lazy { PhoneCarAgent(graph.homeChats, graph.carHome) }
+
+  override fun signedOut(screen: Screen): Template = signInOnPhone(screen)
 
   override val appComponentProviders: dev.zacsweers.metrox.android.MetroAppComponentProviders
     get() = graph

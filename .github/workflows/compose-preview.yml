@@ -33,7 +33,7 @@ jobs:
       catalog-key: compose-preview-plugin
       missing-renders: warn
       skip: notifications
-      java-version: '21.0.13+100000002.0.LTS'
+      java-version: '21'
       android-sdk-packages: 'platform-tools platforms;android-37.2 build-tools;37.0.0'
       post-render-command: bash .github/scripts/check-render-errors.sh .
     secrets:
