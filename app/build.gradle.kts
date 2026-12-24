@@ -404,12 +404,15 @@ dependencies {
 
   // Plays widget documents in widget pipeline tests (WidgetNamedDesignsTest).
   testImplementation(libs.remote.player.view)
-  testImplementation(libs.kotlin.test.junit)
+  testImplementation(libs.kotlin.test.junit5)
   testImplementation(libs.compose.ui.test.junit4)
+  // Compose's test rules are JUnit 4.
+  testRuntimeOnly(libs.junit.vintage.engine)
   debugImplementation(libs.compose.ui.test.manifest)
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation("androidx.work:work-testing:2.12.0")
-  testImplementation("org.robolectric:robolectric:4.18.1")
+  testImplementation(libs.robolectric)
+  testImplementation(libs.robolectric.junit.platform)
   // RestoreKeyEscrowRoundTripTest's fake Credential Manager.
   testImplementation(libs.androidx.credentials)
   robolectricSdk(libs.robolectric.sdk35)

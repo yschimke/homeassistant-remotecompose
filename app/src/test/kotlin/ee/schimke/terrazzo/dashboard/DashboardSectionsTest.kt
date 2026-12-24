@@ -21,10 +21,10 @@ import androidx.test.core.app.ApplicationProvider
 import ee.schimke.terrazzo.core.prefs.PreferencesStore
 import ee.schimke.terrazzo.previews.Screen_DashboardView_SectionTabs
 import java.nio.ByteBuffer
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -62,11 +62,11 @@ class DashboardSectionsTest {
    * it a buffer, and aborts the JVM when that is one of the board's background threads. So hand it
    * one here, on the main thread.
    */
-  @BeforeTest
+  @Before
   fun loadNativeBuffers() =
     Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocate(4))
 
-  @AfterTest fun restore() = runBlocking { preferences.setCollapsedMode(false) }
+  @After fun restore() = runBlocking { preferences.setCollapsedMode(false) }
 
   @Test
   fun everySectionIsOpenAndATabGoesToIt() {

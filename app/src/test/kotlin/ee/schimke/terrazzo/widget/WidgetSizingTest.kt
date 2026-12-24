@@ -4,15 +4,15 @@ import android.app.Application
 import android.appwidget.AppWidgetManager
 import android.os.Bundle
 import ee.schimke.terrazzo.R
+import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35], application = Application::class)
 class WidgetSizingTest {
   private val context: Application = RuntimeEnvironment.getApplication()

@@ -59,11 +59,11 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * A card's named design drawn as a launcher widget ([LauncherCardDesigns]): a garage door design in
@@ -73,7 +73,7 @@ import org.robolectric.annotation.GraphicsMode
  * own entity, it is scaled whole into the cell at every launcher size class, and it plays in the
  * launcher's operation set. Each render is saved to `build/launcher-card-designs/` for review.
  */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LauncherCardDesignsTest {

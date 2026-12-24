@@ -21,8 +21,8 @@ import ee.schimke.ha.rc.CardTemplatePlayback
 import ee.schimke.ha.rc.androidXExperimentalWrap
 import java.io.ByteArrayOutputStream
 import java.io.File
-import kotlin.test.Test
 import org.junit.Rule
+import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment

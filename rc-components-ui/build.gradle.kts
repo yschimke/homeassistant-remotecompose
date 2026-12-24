@@ -43,6 +43,6 @@ dependencies {
   implementation(libs.remote.tooling.preview)
 
   testImplementation(libs.kotlin.test)
-  testImplementation(libs.kotlin.test.junit)
+  testImplementation(libs.kotlin.test.junit5)
   testImplementation(libs.compose.material.icons.extended)
 }

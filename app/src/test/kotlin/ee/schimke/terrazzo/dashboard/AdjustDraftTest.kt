@@ -1,10 +1,10 @@
 package ee.schimke.terrazzo.dashboard
 
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Test
 
 /** An agent's draft comes into the editor only when it was made from what the editor saves over. */
 class AdjustDraftTest {

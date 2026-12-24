@@ -143,18 +143,21 @@ kotlin {
       // The end-to-end test publishes and refreshes through the real DesignRepository.
       implementation(project(":ha-client"))
       implementation(libs.kotlin.test)
-      implementation(libs.kotlin.test.junit)
+      implementation(libs.kotlin.test.junit5)
       implementation(libs.kotlinx.coroutines.test)
       // `Rc.AndroidColors`, which SystemRemoteHaThemeTest reads a themed colour's resources by.
       implementation(libs.remote.creation.core)
       implementation(libs.indriya)
       implementation(libs.ktor.client.mock)
-      implementation("org.robolectric:robolectric:4.18.1")
+      implementation(libs.robolectric)
+      implementation(libs.robolectric.junit.platform)
       implementation(
         "com.google.android.apps.common.testing.accessibility.framework:accessibility-test-framework:4.1.1",
       )
       implementation(project.dependencies.platform(libs.compose.bom))
       implementation(libs.compose.ui.test.junit4)
+      // Compose's test rules are JUnit 4.
+      runtimeOnly(libs.junit.vintage.engine)
       implementation(libs.compose.ui.test.manifest)
     }
   }

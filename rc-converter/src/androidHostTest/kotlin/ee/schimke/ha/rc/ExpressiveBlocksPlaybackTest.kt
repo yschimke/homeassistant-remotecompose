@@ -60,11 +60,11 @@ import ee.schimke.rc.m3.RemoteM3LoadingIndicator
 import ee.schimke.rc.m3.RemoteM3WavyProgress
 import ee.schimke.rc.m3.RemoteM3WavyProgressRing
 import ee.schimke.rc.m3.animate
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
+import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config

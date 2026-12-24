@@ -11,15 +11,15 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * A card scrolling back into view plays the same bytes it played before; the Compose player must
  * not decode them again on the main thread (a section's cards all compose in one frame).
  */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 class DecodedDocumentCacheTest {
 

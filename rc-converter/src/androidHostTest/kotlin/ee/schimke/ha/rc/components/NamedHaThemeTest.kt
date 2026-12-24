@@ -13,16 +13,16 @@ import java.io.ByteArrayInputStream
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * [ProvideNamedHaTheme] carries an HA palette as Remote Material 3's named `WearM3.<role>` colours,
  * which is what lets the preview server re-theme a published sticker. This pins that the names
  * reach the document.
  */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 class NamedHaThemeTest {
 

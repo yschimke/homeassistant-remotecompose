@@ -18,9 +18,9 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * The entities card's Fixed-mode size tiers: every tier is a list of rows, and the rows register
@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
  * and direct widgets is in `LauncherDesignsTest` and the Wear module's `SlotWidgetDesignTest`.
  */
 @Suppress("RestrictedApi")
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 class EntitiesSizeTiersTest {
 

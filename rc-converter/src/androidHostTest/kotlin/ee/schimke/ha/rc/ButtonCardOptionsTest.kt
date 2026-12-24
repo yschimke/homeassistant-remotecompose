@@ -15,16 +15,16 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * The button card honours HA's `show_state` and `show_icon` (`hui-button-card.ts`: `show_icon` and
  * `show_name` default true, `show_state` false), and a shown state is the live `<id>.state`
  * binding, so it follows the entity without a re-encode (live-card-updates.md, path 1).
  */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35], qualifiers = "w420dp-h800dp-mdpi")
 class ButtonCardOptionsTest {
 

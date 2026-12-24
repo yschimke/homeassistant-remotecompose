@@ -36,7 +36,6 @@ import ee.schimke.ha.rc.framedDesignProperties
 import ee.schimke.ha.rc.framedDesignTemplate
 import ee.schimke.terrazzo.wear.ui.terrazzoWearColorScheme
 import java.io.File
-import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -47,6 +46,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Rule
+import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment

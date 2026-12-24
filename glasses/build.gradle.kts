@@ -47,5 +47,5 @@ dependencies {
   implementation(libs.activity.compose)
   implementation(libs.kotlinx.coroutines.core)
 
-  testImplementation(libs.kotlin.test.junit)
+  testImplementation(libs.kotlin.test.junit5)
 }

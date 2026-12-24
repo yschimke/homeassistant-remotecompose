@@ -27,6 +27,7 @@ import java.util.ServiceLoader
 import kotlin.test.*
 import kotlinx.serialization.json.*
 import org.junit.Rule
+import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config

@@ -28,15 +28,15 @@ import ee.schimke.rc.m3.encode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.runBlocking
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * The switch takes its motion from the card style's scheme: the animation descriptions in the
  * encoded document are the scheme's tokens, as the player will read them.
  */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 class MotionSchemeSwitchTest {
   private fun animations(theme: HaUberTheme, mode: RcMotionMode = RcMotionMode.Normal) =

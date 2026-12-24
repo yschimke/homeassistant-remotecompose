@@ -89,11 +89,11 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 import org.robolectric.shadows.ShadowNetwork
 import org.robolectric.shadows.ShadowNetworkCapabilities
 
@@ -108,7 +108,7 @@ import org.robolectric.shadows.ShadowNetworkCapabilities
  * 3. Driving off home Wi-Fi onto cellular dropped [WidgetStateWorker]'s WebSocket mid-movement with
  *    no reconnect or retry.
  */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35], application = WidgetMovingStateTest.TestApp::class)
 class WidgetMovingStateTest {
 

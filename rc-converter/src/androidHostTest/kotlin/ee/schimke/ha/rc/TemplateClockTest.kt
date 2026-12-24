@@ -16,18 +16,18 @@ import kotlin.test.assertTrue
 import kotlinx.datetime.toJavaLocalDateTime
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * Design templates are captured under [TemplateHaClock], so a template that reads the time (the
  * clock's date line) has the same bytes in the design server's library, in a capture it makes on
  * request and on a device, whatever day each captured it.
  */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TemplateClockTest {

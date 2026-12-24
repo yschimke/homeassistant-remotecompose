@@ -17,15 +17,15 @@ import kotlin.test.assertNotNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * A Home Assistant style design names the colours it takes from the theme, so the web card can fill
  * them, and carries the style's own as their values; any other style names none.
  */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 class HostThemeColorsTemplateTest {
   /** The named colours of a [type] card's design in [cardStyle], with their values. */

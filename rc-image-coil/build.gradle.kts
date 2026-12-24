@@ -34,5 +34,5 @@ dependencies {
   implementation(libs.coil)
 
   testImplementation(libs.kotlin.test)
-  testImplementation(libs.kotlin.test.junit)
+  testImplementation(libs.kotlin.test.junit5)
 }
