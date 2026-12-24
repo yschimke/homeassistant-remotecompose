@@ -36,14 +36,16 @@ class PhoneCarAgent(private val chats: HomeChats) : CarAgent {
   }
     .distinctUntilChanged()
 
-  override suspend fun ask(question: String): String? = chats.say(question)?.ifBlank { null }
+  override suspend fun ask(question: String): String? =
+    if (CarAgentStatus.of(chats.agent) != CarAgentStatus.Ready) null
+    else chats.say(question)?.ifBlank { null }
 
   private fun HomeChats.carStatus(): CarAgentStatus =
     when (val now = status) {
       HomeChatStatus.Starting -> CarAgentStatus.Connecting
       is HomeChatStatus.Connecting ->
         if (now.failed) CarAgentStatus.Unavailable.Unreachable else CarAgentStatus.Connecting
-      HomeChatStatus.Ready -> if (connected) CarAgentStatus.Ready else CarAgentStatus.Connecting
+      HomeChatStatus.Ready -> if (connected) CarAgentStatus.of(agent) else CarAgentStatus.Connecting
       HomeChatStatus.Demo -> CarAgentStatus.Unavailable.Demo
       HomeChatStatus.SignedOut -> CarAgentStatus.Unavailable(SIGN_IN)
       is HomeChatStatus.SetUp -> CarAgentStatus.Unavailable.NotSetUp

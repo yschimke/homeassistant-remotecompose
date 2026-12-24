@@ -67,7 +67,9 @@ tap. The reply is read out and shown.
 - It listens with the car's microphone (`CarAudioRecord`) and the device's recognizer, which can
   take that sound since Android 13. Before that, and where there is no recognizer, only the prepared
   questions are offered.
-- With controls locked, the assistant can look but not change anything, as in the phone's chat.
+- With controls locked, the assistant can look but not change anything, as in the phone's chat. An
+  integration from before the home chat ignores the lock, so the car says to update it instead of
+  asking.
 
 ## Signing in on Android Automotive
 

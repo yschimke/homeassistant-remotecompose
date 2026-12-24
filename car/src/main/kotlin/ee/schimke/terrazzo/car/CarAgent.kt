@@ -28,7 +28,26 @@ sealed interface CarAgentStatus {
         Unavailable(
           "Your home has no assistant yet. When it's safe, set one up in Terrazzo on your phone.",
         )
+      val Outdated =
+        Unavailable(
+          "Asking your home needs a newer Terrazzo integration. " +
+            "When it's safe, update it in Home Assistant.",
+        )
     }
+  }
+
+  companion object {
+    /**
+     * How [agent] stands once it is known. An integration from before the home chat ignores the
+     * controls' lock: its agent could switch things while the car shows them locked, so it isn't
+     * asked at all.
+     */
+    fun of(agent: DashboardAgent): CarAgentStatus =
+      when {
+        !agent.chatAvailable -> Unavailable.NotSetUp
+        !agent.homeChat -> Unavailable.Outdated
+        else -> Ready
+      }
   }
 }
 
@@ -73,10 +92,7 @@ class HomeCarAgent(private val home: CarHome) : CarAgent {
                     return@flow // The connection dropped; asked again on the next one.
                   }
                 agent.value = found
-                emit(
-                  if (found.chatAvailable) CarAgentStatus.Ready
-                  else CarAgentStatus.Unavailable.NotSetUp,
-                )
+                emit(CarAgentStatus.of(found))
               }
             }
           },
@@ -87,6 +103,7 @@ class HomeCarAgent(private val home: CarHome) : CarAgent {
   override suspend fun ask(question: String): String? {
     val session = home.session.value ?: return null
     val terrazzo = session.terrazzo ?: return null
+    if (CarAgentStatus.of(agent.value) != CarAgentStatus.Ready) return null
     val asking = session.baseUrl to home.signIns
     if (asking != talkingAs) {
       talkingAs = asking
@@ -98,7 +115,7 @@ class HomeCarAgent(private val home: CarHome) : CarAgent {
         question,
         conversation,
         sessionId = null,
-        homeAware = agent.value.homeChat,
+        homeAware = true,
         spoken = true,
         // Home Assistant forgets a conversation after five minutes; a drive goes on.
         history = said.takeLast(MAX_HISTORY),
