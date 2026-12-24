@@ -3,6 +3,10 @@ package ee.schimke.terrazzo.notify
 import android.util.Log
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.android.ServiceKey
+import ee.schimke.terrazzo.core.di.AppScope
 import ee.schimke.terrazzo.terrazzoGraph
 import ee.schimke.terrazzo.widget.WidgetStateWorker
 import kotlin.time.Duration.Companion.seconds
@@ -16,12 +20,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  * takes what was held. A `type: state` wake says an entity a widget reads changed
  * ([WidgetStateWorker]).
  */
-@dev.zacsweers.metro.ContributesIntoMap(
-  ee.schimke.terrazzo.core.di.AppScope::class,
-  dev.zacsweers.metro.binding<android.app.Service>(),
+@ContributesIntoMap(
+  AppScope::class,
+  binding<android.app.Service>(),
 )
-@dev.zacsweers.metrox.android.ServiceKey(TerrazzoMessagingService::class)
-@dev.zacsweers.metro.Inject
+@ServiceKey
 class TerrazzoMessagingService : FirebaseMessagingService() {
   override fun onMessageReceived(message: RemoteMessage) {
     // An entity a widget reads visibly changed: redraw them, following it while it moves.

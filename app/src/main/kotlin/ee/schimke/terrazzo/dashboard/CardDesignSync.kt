@@ -12,6 +12,11 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.binding
 import ee.schimke.ha.client.design.DesignRepository
 import ee.schimke.ha.client.design.DesignServerConfig
 import ee.schimke.ha.client.design.RefreshResult
@@ -20,7 +25,10 @@ import ee.schimke.ha.client.design.createDesignRepository
 import ee.schimke.ha.design.DesignQuery
 import ee.schimke.ha.design.DesignTags
 import ee.schimke.ha.design.Sha256
+import ee.schimke.terrazzo.core.di.AppScope
 import ee.schimke.terrazzo.core.prefs.PreferencesStore
+import ee.schimke.terrazzo.di.AssistedWorkerFactory
+import ee.schimke.terrazzo.di.WorkerKey
 import ee.schimke.terrazzo.terrazzoGraph
 import ee.schimke.terrazzo.ui.toThemeStyle
 import ee.schimke.terrazzo.ui.toUberTheme
@@ -307,11 +315,10 @@ object CardDesignSync {
 }
 
 /** Refreshes the card design cache for the configured server, if one is configured. */
-class CardDesignSyncWorker
-@dev.zacsweers.metro.AssistedInject
-constructor(
-  @dev.zacsweers.metro.Assisted context: Context,
-  @dev.zacsweers.metro.Assisted params: WorkerParameters,
+@AssistedInject
+class CardDesignSyncWorker(
+  @Assisted context: Context,
+  @Assisted params: WorkerParameters,
   private val preferencesStore: PreferencesStore,
   private val cardUsage: CardUsage,
 ) : CoroutineWorker(context, params) {
@@ -334,13 +341,13 @@ constructor(
     return Result.success()
   }
 
-  @dev.zacsweers.metro.AssistedFactory
-  @dev.zacsweers.metro.ContributesIntoMap(
-    ee.schimke.terrazzo.core.di.AppScope::class,
-    dev.zacsweers.metro.binding<ee.schimke.terrazzo.di.AssistedWorkerFactory>(),
+  @AssistedFactory
+  @ContributesIntoMap(
+    AppScope::class,
+    binding<AssistedWorkerFactory>(),
   )
-  @ee.schimke.terrazzo.di.WorkerKey(CardDesignSyncWorker::class)
-  fun interface Factory : ee.schimke.terrazzo.di.AssistedWorkerFactory {
+  @WorkerKey(CardDesignSyncWorker::class)
+  fun interface Factory : AssistedWorkerFactory {
     override fun create(context: Context, params: WorkerParameters): CardDesignSyncWorker
   }
 

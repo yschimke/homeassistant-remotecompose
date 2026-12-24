@@ -169,6 +169,7 @@ fun DashboardEditorScreen(
   val agentEdits =
     rememberPhoneAgentEdits(session)?.takeIf { integration == IntegrationStatus.Installed }
   if (askingAgent && agentEdits != null) {
+    BackHandler { askingAgent = false }
     AgentSessionsScreen(
       session = session,
       edits = agentEdits,

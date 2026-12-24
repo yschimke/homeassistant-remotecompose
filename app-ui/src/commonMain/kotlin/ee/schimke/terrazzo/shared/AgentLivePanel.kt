@@ -247,7 +247,11 @@ private fun Conversation(messages: List<AgentRelayMessage>, agentName: String) {
     // The latest lines: the agent's steps count as part of the turn they belong to.
     chatItems(messages).takeLast(8).forEach { item ->
       when (item) {
-        is ChatItem.Turn -> AgentTurnView(item.turn, agentName)
+        is ChatItem.Turn -> {
+          val reply = item.turn.reply
+          if (reply == null) AgentTurnView(item.turn, agentName)
+          else CopyMenu(reply.text) { AgentTurnView(item.turn, agentName) }
+        }
         is ChatItem.Said -> {
           val m = item.message
           val mine = !m.fromAgent

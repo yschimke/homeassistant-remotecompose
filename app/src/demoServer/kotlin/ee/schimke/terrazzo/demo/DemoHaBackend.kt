@@ -2,7 +2,6 @@ package ee.schimke.terrazzo.demo
 
 import android.graphics.Bitmap
 import dev.zacsweers.metro.ContributesBinding
-import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import ee.schimke.terrazzo.core.di.AppScope
 import ee.schimke.terrazzo.core.di.DemoNetwork
@@ -27,7 +26,6 @@ import kotlin.time.Duration.Companion.minutes
  */
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
-@Inject
 class DemoHaBackend(private val httpEngineFactory: HttpEngineFactory) : DemoNetwork {
   private val serverLazy = lazy { DemoHaServer(images = ::image).start() }
 

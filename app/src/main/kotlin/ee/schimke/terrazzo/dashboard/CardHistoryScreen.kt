@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -119,7 +120,7 @@ fun CardHistoryScreen(
   nowMs: () -> Long = System::currentTimeMillis,
 ) {
   val entityIds = remember(card) { card.chartedEntityIds() }
-  var hours by remember { mutableIntStateOf(24) }
+  var hours by rememberSaveable { mutableIntStateOf(24) }
 
   // Skinned in the card style, as the more-info sheet is: the card above sits on its own dashboard
   // background and the charts below draw in the style's grammar.

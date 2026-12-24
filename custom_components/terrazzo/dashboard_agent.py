@@ -404,24 +404,26 @@ class DashboardAgent:
         house_notes = await agent_memory.async_notes(hass, session.get("url_path"))
         while True:
             token = llm_api.TURN.set(turn)
+            context = Context(user_id=user.id)
             try:
-                result = await conversation.async_converse(
-                    hass,
-                    agent_turn.turn_text(session),
-                    warm,
-                    Context(user_id=user.id),
-                    language=hass.config.language,
-                    agent_id=chosen,
-                    extra_system_prompt=agent_turn.extra_system_prompt(
-                        session, hass.config.location_name, warm=warm is not None, house_notes=house_notes
-                    ),
-                )
+                with _talking_in(hass, warm, context) as talking_in:
+                    result = await conversation.async_converse(
+                        hass,
+                        agent_turn.turn_text(session),
+                        talking_in,
+                        context,
+                        language=hass.config.language,
+                        agent_id=chosen,
+                        extra_system_prompt=agent_turn.extra_system_prompt(
+                            session, hass.config.location_name, warm=warm is not None, house_notes=house_notes
+                        ),
+                    )
             except (HomeAssistantError, ValueError) as failure:
                 if await self._retry(turn, chosen, failure, retries):
                     continue
                 _LOGGER.warning("Terrazzo's dashboard agent %s couldn't answer: %s", chosen, failure)
-                self._failed(session_id, str(failure) or "The agent couldn't answer")
-                self._post(user, session_id, f"Sorry, I couldn't answer: {failure}")
+                self._failed(session_id, agent_turn.plain_failure(failure) or "The agent couldn't answer")
+                self._post(user, session_id, f"Sorry, I couldn't answer: {agent_turn.plain_failure(failure)}")
                 return
             finally:
                 llm_api.TURN.reset(token)
@@ -434,6 +436,8 @@ class DashboardAgent:
                 continue
             break
         if response.response_type == intent.IntentResponseType.ERROR:
+            _LOGGER.warning("Terrazzo's dashboard agent %s couldn't answer: %s", chosen, speech)
+            speech = agent_turn.plain_failure(speech)
             self._failed(session_id, speech or "The agent couldn't answer")
         self._post(user, session_id, agent_turn.reply_text(speech, turn.drafted))
 
@@ -604,6 +608,14 @@ def _remembers(hass, conversation_id):
     return conversation_id is not None and conversation_id in (hass.data.get(DATA_CHAT_SESSION) or {})
 
 
+def _talking_in(hass, conversation_id, context, locked=False):
+    """The conversation a turn runs in, as `llm_api.turn_log` readies it. One Home Assistant doesn't
+    have, with nothing locked, needs no readying."""
+    if locked or _remembers(hass, conversation_id):
+        return llm_api.turn_log(hass, conversation_id, context, locked)
+    return contextlib.nullcontext(conversation_id)
+
+
 async def async_chat(
     hass,
     user,
@@ -623,7 +635,7 @@ async def async_chat(
     with [home], of the home chat, which has one only when it was opened over it ([spoken] when they talk and hear the reply;
     [history] is that chat so far, told to the agent once Home Assistant has forgotten it, which it
     does five minutes after the last turn): `assist_chat.reply`. While the app's controls are
-    [locked] nothing the agent calls changes the home (`llm_api.locked_tools`). The chosen agent answers with its own tools (Assist's, when it has them on)
+    [locked] nothing the agent calls changes the home (`llm_api.turn_log`). The chosen agent answers with its own tools (Assist's, when it has them on)
     and Terrazzo's dashboard tools; a draft lands in [session_id], or in the session its
     `submit_draft` opens on the open dashboard. When there is a session, the exchange is kept on it
     too, so its panel and a later note carry on the same conversation."""
@@ -689,13 +701,8 @@ async def async_chat(
     while True:
         token = llm_api.TURN.set(turn)
         context = Context(user_id=user.id)
-        held = (
-            llm_api.locked_tools(hass, conversation_id, context)
-            if locked
-            else contextlib.nullcontext(conversation_id)
-        )
         try:
-            with held as talking_in:
+            with _talking_in(hass, conversation_id, context, locked) as talking_in:
                 result = await conversation.async_converse(
                     hass,
                     text,
@@ -711,7 +718,7 @@ async def async_chat(
                 continue
             _LOGGER.warning("Terrazzo's dashboard chat with %s couldn't answer: %s", chosen, failure)
             return assist_chat.reply(
-                f"Sorry, I couldn't answer: {failure}",
+                f"Sorry, I couldn't answer: {agent_turn.plain_failure(failure)}",
                 "error",
                 conversation_id,
                 turn.session_id,
@@ -728,6 +735,9 @@ async def async_chat(
             await asyncio.sleep(delay)
             continue
         break
+    if failed:
+        _LOGGER.warning("Terrazzo's dashboard chat with %s couldn't answer: %s", chosen, speech)
+        speech = agent_turn.plain_failure(speech)
     conversation_id = getattr(result, "conversation_id", None) or conversation_id
     if turn.session_id:
         _keep_on_session(hass, user, store, turn.session_id, text, speech, turn.drafted, conversation_id)

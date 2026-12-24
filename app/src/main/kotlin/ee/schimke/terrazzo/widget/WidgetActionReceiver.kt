@@ -4,10 +4,16 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.android.BroadcastReceiverKey
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.decodeWidgetActionMetadata
 import ee.schimke.ha.rc.decodeHaAction
 import ee.schimke.terrazzo.capture.SessionCaptures
+import ee.schimke.terrazzo.core.di.AppScope
+import ee.schimke.terrazzo.core.logs.LogStore
 import ee.schimke.terrazzo.terrazzoGraph
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -24,16 +30,19 @@ import kotlinx.coroutines.launch
  * activity `PendingIntent`s, see `TerrazzoWidgetProvider`). Every action is also recorded for the
  * debug log.
  */
-@dev.zacsweers.metro.ContributesIntoMap(
-  ee.schimke.terrazzo.core.di.AppScope::class,
-  dev.zacsweers.metro.binding<BroadcastReceiver>(),
+@ContributesIntoMap(
+  AppScope::class,
+  binding<BroadcastReceiver>(),
 )
-@dev.zacsweers.metrox.android.BroadcastReceiverKey
+@BroadcastReceiverKey
+// The no-arg constructor is for when there is no graph to inject from: a process started with a
+// plain
+// Application (a backup or restore, or a Robolectric test).
 class WidgetActionReceiver() : BroadcastReceiver() {
-  private var injectedLogStore: ee.schimke.terrazzo.core.logs.LogStore? = null
+  private var injectedLogStore: LogStore? = null
 
-  @dev.zacsweers.metro.Inject
-  constructor(logStore: ee.schimke.terrazzo.core.logs.LogStore) : this() {
+  @Inject
+  constructor(logStore: LogStore) : this() {
     this.injectedLogStore = logStore
   }
 
@@ -131,7 +140,7 @@ class WidgetActionReceiver() : BroadcastReceiver() {
     }
   }
 
-  private fun recordAction(logStore: ee.schimke.terrazzo.core.logs.LogStore, action: HaAction) {
+  private fun recordAction(logStore: LogStore, action: HaAction) {
     val (summary, entityId) =
       when (action) {
         is HaAction.Toggle -> "Widget toggle" to action.entityId

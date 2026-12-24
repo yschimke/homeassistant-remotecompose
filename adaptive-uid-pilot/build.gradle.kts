@@ -19,7 +19,6 @@ dependencies {
   implementation(libs.compose.multiplatform.adaptive.navigation)
   testImplementation(kotlin("test"))
   testImplementation(libs.compose.multiplatform.ui.test)
-  testImplementation(libs.compose.multiplatform.ui.test.junit4)
 }
 
 tasks.register<JavaExec>("renderPilot") {

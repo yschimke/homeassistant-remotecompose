@@ -6,10 +6,9 @@ plugins {
 kotlin { jvmToolchain(libs.versions.java.get().toInt()) }
 
 dependencies {
-  testImplementation(libs.kotlin.test.junit5)
-  // CardPixelDiffTest is a JUnit 4 Parameterized class.
-  testImplementation(libs.junit)
-  testRuntimeOnly(libs.junit.vintage.engine)
+  testImplementation(libs.kotlin.test)
+  testImplementation(platform(libs.junit.bom))
+  testImplementation(libs.junit.jupiter.params)
 }
 
 tasks.test {

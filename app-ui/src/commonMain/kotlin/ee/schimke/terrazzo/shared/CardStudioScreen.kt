@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -152,7 +153,7 @@ fun CardStudioScreen(
       else CardStudioMode.CloudAgent,
     )
   }
-  var instruction by remember { mutableStateOf(recovered?.instruction.orEmpty()) }
+  var instruction by rememberSaveable { mutableStateOf(recovered?.instruction.orEmpty()) }
   /** The cloud session's owner capability: the agent itself joins with a code. */
   var cloudSession by remember { mutableStateOf(recovered?.ownerToken) }
   var cloudServer by remember { mutableStateOf(recovered?.server) }

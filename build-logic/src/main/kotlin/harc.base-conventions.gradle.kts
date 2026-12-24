@@ -97,22 +97,6 @@ pluginManager.withPlugin("ee.schimke.composeai.preview") {
   sdkVersion.convention(36)
 }
 
-// Every JVM and Android unit test runs on JUnit 6 (JUnit Platform); the BOM lifts the JUnit 5 that
-// kotlin-test-junit5 asks for. Classes with Compose's JUnit 4 rules run beside the Jupiter ones
-// through the vintage engine and use `org.junit.Test`. Instrumented tests stay on JUnit 4.
-// Not compose-preview's own render tasks (`composePreviewRender`, ...), which are JUnit 4.
-tasks.withType<Test>().configureEach {
-  if (!name.startsWith("composePreview")) useJUnitPlatform()
-}
-
-val junitBom = the<VersionCatalogsExtension>().named("libs").findLibrary("junit-bom").get()
-
-configurations
-  .matching {
-    it.name in setOf("testImplementation", "jvmTestImplementation", "androidHostTestImplementation")
-  }
-  .configureEach { dependencies.addLater(junitBom.map { project.dependencies.platform(it) }) }
-
 // Unify every `org.hamcrest:*` coord on the 2.x unified jar. JUnit 4 and
 // Espresso still pull `hamcrest-core:1.3` (and the split `-library` /
 // `-integration` jars) transitively; their classes overlap with the
@@ -176,3 +160,37 @@ abstract class BouncyCastleAlignmentRule : ComponentMetadataRule {
 }
 
 dependencies { components.all(BouncyCastleAlignmentRule::class.java) }
+
+// Unit tests run on JUnit 6: a Kotlin/JVM module's `test`, a multiplatform module's `jvmTest` and
+// `testAndroidHostTest`, and an Android module's `test<Variant>UnitTest`. Matched by name, because the
+// compose-preview plugin adds render tasks of the same type with a classpath of their own.
+// `kotlin.test.Test` is a Jupiter test, which ignores `@RunWith`: a Robolectric class uses
+// `@ExtendWith(RobolectricExtension::class)`, and one with a JUnit 4 rule (Compose's) keeps `@RunWith`
+// with `org.junit.Test`, which the vintage engine runs. Instrumented tests stay on JUnit 4.
+fun runOnJUnitPlatform(testTasks: Regex, runtimeOnly: String) {
+  tasks.withType<Test>().configureEach { if (testTasks.matches(name)) useJUnitPlatform() }
+  configurations.configureEach {
+    if (name == runtimeOnly) {
+      val libs = project.extensions.getByType<VersionCatalogsExtension>().named("libs")
+      val handler = project.dependencies
+      handler.add(name, handler.platform(libs.findLibrary("junit-bom").get()))
+      handler.add(name, libs.findLibrary("junit-jupiter-engine").get())
+      handler.add(name, libs.findLibrary("junit-platform-launcher").get())
+    }
+  }
+}
+
+pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
+  runOnJUnitPlatform(Regex("test"), "testRuntimeOnly")
+}
+
+pluginManager.withPlugin("org.jetbrains.kotlin.multiplatform") {
+  runOnJUnitPlatform(Regex("jvmTest"), "jvmTestRuntimeOnly")
+  runOnJUnitPlatform(Regex("testAndroidHostTest"), "androidHostTestRuntimeOnly")
+}
+
+for (plugin in listOf("com.android.application", "com.android.library")) {
+  pluginManager.withPlugin(plugin) {
+    runOnJUnitPlatform(Regex("test\\w+UnitTest"), "testRuntimeOnly")
+  }
+}
