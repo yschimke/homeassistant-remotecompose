@@ -30,6 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -128,7 +129,13 @@ fun HomeScreen(home: TvHome, session: HaSession, prefs: TvPrefs) {
         anyChosen = chosen != null && page == Page.Dashboard,
         settings = page == Page.Settings,
         modifier = Modifier.focusRequester(menu),
-        onDashboard = { show(it) },
+        onRight = { runCatching { content.requestFocus() } },
+        onDashboard = {
+          // The one already open: only close the menu, back to its cards.
+          if (page == Page.Dashboard && chosen != null && chosen?.path == it)
+            runCatching { content.requestFocus() }
+          else show(it)
+        },
         onAsk = {
           page = Page.Dashboard
           chatting = true
@@ -281,6 +288,7 @@ private fun NavigationDrawerScope.Menu(
   anyChosen: Boolean,
   settings: Boolean,
   modifier: Modifier,
+  onRight: () -> Unit,
   onDashboard: (String?) -> Unit,
   onAsk: () -> Unit,
   onSlideshow: () -> Unit,
@@ -293,7 +301,11 @@ private fun NavigationDrawerScope.Menu(
       .background(MaterialTheme.colorScheme.background)
       .padding(start = 14.dp, end = 10.dp, top = TV_EDGE_Y, bottom = TV_EDGE_Y)
       .then(modifier)
-      .focusProperties { onEnter = { runCatching { here.requestFocus() } } }
+      .focusProperties {
+        onEnter = { runCatching { here.requestFocus() } }
+        // Back to the card it came from, not to whatever is level with the menu's item.
+        onExit = { if (requestedFocusDirection == FocusDirection.Right) onRight() }
+      }
       .focusGroup(),
   ) {
     Column(

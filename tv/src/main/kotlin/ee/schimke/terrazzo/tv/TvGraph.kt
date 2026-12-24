@@ -13,8 +13,11 @@ import ee.schimke.terrazzo.core.di.HaSessionFactory
 import ee.schimke.terrazzo.core.network.HttpEngineFactory
 import ee.schimke.terrazzo.core.network.LanConnectionPolicy
 import ee.schimke.terrazzo.core.network.LanConnectionPolicyInterceptor
+import ee.schimke.terrazzo.core.network.RemoteUrlInterceptor
 import ee.schimke.terrazzo.core.network.RemoteUrlStore
+import ee.schimke.terrazzo.core.session.HaSession
 import ee.schimke.terrazzo.image.DemoImageFetcher
+import ee.schimke.terrazzo.image.HaBearerAuthInterceptor
 import ee.schimke.terrazzo.tv.data.TvPrefs
 import okio.Path.Companion.toOkioPath
 
@@ -23,7 +26,8 @@ class TvGraph(context: Context) {
   private val app = context.applicationContext
   val prefs = TvPrefs(app)
   val policy = LanConnectionPolicy(app)
-  private val engines = HttpEngineFactory(policy, RemoteUrlStore(app))
+  private val remoteUrls = RemoteUrlStore(app)
+  private val engines = HttpEngineFactory(policy, remoteUrls)
   val engine
     get() = engines.engine
 
@@ -33,14 +37,19 @@ class TvGraph(context: Context) {
   val cache = OfflineCache(app)
   val sessions = HaSessionFactory(cache, engines, tokens, auth)
 
-  /**
-   * Cards' pictures. A signed `entity_picture` or `camera_proxy` URL carries its own token, so
-   * nothing here adds the session's.
-   */
-  val images: ImageLoader by lazy {
+  /** The home on show, whose sign-in its own pictures are asked for with. */
+  @Volatile var pictureSession: HaSession? = null
+
+  private val pictures = lazy {
     val client =
       SharedOkHttpClient.client
         .newBuilder()
+        // In the phone's order: the token goes on by the home's own address, before a request made
+        // away from home is sent to its public one.
+        .addInterceptor(
+          HaBearerAuthInterceptor({ pictureSession?.baseUrl }, { pictureSession?.accessToken }),
+        )
+        .addInterceptor(RemoteUrlInterceptor(policy, remoteUrls))
         .addInterceptor(LanConnectionPolicyInterceptor(policy))
         .build()
     ImageLoader.Builder(app)
@@ -49,12 +58,23 @@ class TvGraph(context: Context) {
         add(DemoImageFetcher.Factory())
         add(OkHttpNetworkFetcherFactory(callFactory = { client }))
       }
-      .diskCache {
-        DiskCache.Builder()
-          .directory(app.noBackupFilesDir.resolve("terrazzo/images").toOkioPath())
-          .maxSizeBytes(50L * 1024 * 1024)
-          .build()
-      }
+      .diskCache(pictureFiles)
       .build()
+  }
+
+  private val pictureFiles by lazy {
+    DiskCache.Builder()
+      .directory(app.noBackupFilesDir.resolve("terrazzo/images").toOkioPath())
+      .maxSizeBytes(50L * 1024 * 1024)
+      .build()
+  }
+
+  /** Cards' pictures. */
+  val images: ImageLoader by pictures
+
+  /** Forgets every picture, so the next home on this TV can't show the last one's cameras. */
+  fun clearPictures() {
+    if (pictures.isInitialized()) images.memoryCache?.clear()
+    pictureFiles.clear()
   }
 }

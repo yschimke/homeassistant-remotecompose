@@ -141,6 +141,7 @@ class TvHome(private val graph: TvGraph) {
   /** Forgets this home, its sign-in and what the TV kept of it. */
   fun signOut(expired: Boolean = false) {
     val old = session
+    graph.pictureSession = null
     follower?.cancel()
     follower = null
     connected = false
@@ -159,6 +160,7 @@ class TvHome(private val graph: TvGraph) {
         graph.tokens.clear(old.baseUrl)
         graph.cache.clearLastInstance()
         graph.cache.clearInstance(old.baseUrl)
+        graph.clearPictures()
       }
     }
   }
@@ -209,6 +211,7 @@ class TvHome(private val graph: TvGraph) {
 
   private fun open(session: HaSession) {
     val old = this.session
+    graph.pictureSession = session
     follower?.cancel()
     follower = null
     if (old != null && old !== session) scope.launch { runCatching { old.close() } }

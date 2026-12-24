@@ -1,5 +1,6 @@
 package ee.schimke.terrazzo.tv.settings
 
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import ee.schimke.terrazzo.core.session.DemoHaSession
@@ -75,7 +77,9 @@ internal fun SettingsScreen(
     TvKioskPreview(
       style = design.palette,
       demoMode = true,
-      modifier = Modifier.weight(1f),
+      // A picture of the design: the remote has nothing to do on it.
+      modifier =
+        Modifier.weight(1f).focusProperties { onEnter = { cancelFocusChange() } }.focusGroup(),
       cardStyle = design.cardStyle,
     )
   }

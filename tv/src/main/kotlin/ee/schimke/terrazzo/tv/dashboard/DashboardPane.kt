@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.layout.Layout
@@ -101,10 +102,16 @@ internal fun DashboardPane(
   val current = layout.views.getOrNull(index)
   Column(modifier.fillMaxSize()) {
     val colors = MaterialTheme.colorScheme
+    // Up from the cards lands on the open view's tab, wherever the card is: stopping on another
+    // one would open it.
+    val openTab = remember { FocusRequester() }
     if (layout.views.size > 1)
       TabRow(
         selectedTabIndex = index,
-        modifier = Modifier.padding(start = 4.dp, bottom = 12.dp).focusRestorer(),
+        modifier =
+          Modifier.padding(start = 4.dp, bottom = 12.dp)
+            .focusProperties { onEnter = { openTab.requestFocus() } }
+            .focusGroup(),
         indicator = { positions, active ->
           positions.getOrNull(index)?.let {
             TabRowDefaults.PillIndicator(
@@ -120,6 +127,7 @@ internal fun DashboardPane(
           Tab(
             selected = i == index,
             onFocus = { onView(i) },
+            modifier = if (i == index) Modifier.focusRequester(openTab) else Modifier,
             colors =
               TabDefaults.pillIndicatorTabColors(
                 contentColor = colors.onSurfaceVariant,
@@ -185,7 +193,9 @@ internal fun ViewCards(
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(20.dp),
       ) {
-        view.header?.card?.let { item(key = "header") { card(it) } }
+        view.header?.card?.let {
+          item(key = "header") { Box(Modifier.padding(horizontal = 6.dp)) { card(it) } }
+        }
         if (view.orphanCards.isNotEmpty())
           item(key = "cards") {
             ShortestColumn(minWidth = MASONRY_COLUMN, gap = 12.dp) {

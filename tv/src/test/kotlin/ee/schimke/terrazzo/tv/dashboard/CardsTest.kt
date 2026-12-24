@@ -70,6 +70,20 @@ class CardsTest {
   }
 
   @Test
+  fun aGroupIsSpokenAsWhatIsOnIt() {
+    val snapshot =
+      home(
+        entity("light.hall", "on", """{"friendly_name":"Hall light"}"""),
+        entity("light.porch", "on", """{"friendly_name":"Porch light"}"""),
+      )
+    val group =
+      """{"type":"grid","cards":[{"type":"tile","entity":"light.hall"},""" +
+        """{"type":"tile","entity":"light.porch"}]}"""
+    assertEquals("Hall light, Porch light", cardSpokenName(card(group), snapshot))
+    assertEquals("clock card", cardSpokenName(card("""{"type":"clock"}"""), snapshot))
+  }
+
+  @Test
   fun locksAndAlarmsAreOnlyShown() {
     val snapshot =
       home(

@@ -66,8 +66,7 @@ fun TvCard(
   Surface(
     onClick = onClick,
     // Named for what is on it: the picture inside says the rest.
-    modifier =
-      modifier.semantics { contentDescription = cardTitle(card, snapshot) ?: "${card.type} card" },
+    modifier = modifier.semantics { contentDescription = cardSpokenName(card, snapshot) },
     shape = ClickableSurfaceDefaults.shape(shape),
     colors =
       ClickableSurfaceDefaults.colors(

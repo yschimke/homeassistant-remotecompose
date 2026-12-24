@@ -29,6 +29,16 @@ internal fun cardTitle(card: CardConfig, snapshot: HaSnapshot): String? =
       inner.text("type")?.let { cardTitle(CardConfig(it, inner), snapshot) }
     }
 
+/** What a screen reader calls [card]: its title, else the first few things on it. */
+internal fun cardSpokenName(card: CardConfig, snapshot: HaSnapshot): String =
+  cardTitle(card, snapshot)
+    ?: cardEntityIds(card)
+      .take(SPOKEN_ENTITIES)
+      .joinToString { snapshot.nameOf(it) }
+      .ifEmpty { "${card.type} card" }
+
+private const val SPOKEN_ENTITIES = 3
+
 /** A dashboard, and one of its views by path or position. */
 internal data class Place(val dashboard: String?, val view: String?)
 

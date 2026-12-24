@@ -145,7 +145,8 @@ private fun Entities(
   var asking by remember { mutableStateOf<CardControl?>(null) }
   var refused by remember { mutableStateOf<String?>(null) }
   val controls = entities.associateWith { entityControls(it, snapshot) }
-  LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+  // Again once unlocked: the button that was pressed goes, and the remote needs somewhere to be.
+  LaunchedEffect(unlocked) { runCatching { first.requestFocus() } }
 
   fun run(action: HaAction.CallService) {
     refused = null
