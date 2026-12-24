@@ -33,11 +33,11 @@ import ee.schimke.ha.rc.components.ProvideHaControlLockMode
 import ee.schimke.ha.rc.components.RemoteHaControlLockFrame
 import ee.schimke.ha.rc.components.RemoteHaSlider
 import ee.schimke.ha.rc.components.toRemoteAction
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
+import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config

@@ -13,12 +13,12 @@ import ee.schimke.terrazzo.shared.RcDisabledDocuments
 import ee.schimke.terrazzo.shared.RcErrorBoundary
 import ee.schimke.terrazzo.shared.RcSafeMode
 import ee.schimke.terrazzo.shared.rcDocumentKey
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import org.junit.After
+import org.junit.Before
 import org.junit.Rule
+import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -37,9 +37,9 @@ class RcSafeModeBoundaryTest {
       ),
     )
 
-  @BeforeTest fun safeMode() = run { RcSafeMode.active = true }
+  @Before fun safeMode() = run { RcSafeMode.active = true }
 
-  @AfterTest
+  @After
   fun cleanUp() {
     RcSafeMode.clear()
     RcDisabledDocuments.clear()

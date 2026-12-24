@@ -14,13 +14,13 @@ import ee.schimke.ha.rc.components.enableRemoteImageUrls
 import java.io.ByteArrayOutputStream
 import kotlin.test.*
 import kotlinx.serialization.json.*
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.junit.jupiter.RobolectricExtension
 
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LauncherWidgetPicturesTest {

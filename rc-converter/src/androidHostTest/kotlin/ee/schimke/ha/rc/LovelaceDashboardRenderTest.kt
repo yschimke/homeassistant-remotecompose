@@ -14,13 +14,13 @@ import java.io.File
 import kotlin.test.*
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /** Actual converter bytes for the dashboard render port, not an imitation of card visuals. */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 class LovelaceDashboardRenderTest {
   private val states =

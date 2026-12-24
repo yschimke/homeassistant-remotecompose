@@ -7,11 +7,11 @@ import ee.schimke.ha.rc.components.HaUberTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * The other surfaces are rewrites of the card's design, not sources of their own
@@ -101,12 +101,12 @@ abstract class CardDesignSurfaceParityShard(private val shard: Int) {
 /** How many [CardDesignSurfaceParityShard] classes there are. */
 internal const val SurfaceParityShards = 2
 
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35], qualifiers = "xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CardDesignSurfaceParityShard0Test : CardDesignSurfaceParityShard(0)
 
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35], qualifiers = "xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CardDesignSurfaceParityShard1Test : CardDesignSurfaceParityShard(1)

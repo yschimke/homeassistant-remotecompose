@@ -9,23 +9,23 @@ import ee.schimke.terrazzo.wearsync.proto.PinnedSectionSet
 import ee.schimke.terrazzo.wearsync.proto.WearWidgetCardChoice
 import ee.schimke.terrazzo.wearsync.proto.WearWidgetCards
 import java.io.File
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import org.junit.After
-import org.junit.Before
-import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * Which card each placed widget shows, chosen on the watch, and the cards the picker offers: the
  * ones the phone shows on the watch.
  */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 class WearWidgetCardStoreTest {
   private val context = RuntimeEnvironment.getApplication()
@@ -43,8 +43,8 @@ class WearWidgetCardStoreTest {
   private val boiler = summary("thermostat", "climate.boiler", "Boiler")
   private val door = summary("tile", "lock.front_door", "Front door")
 
-  @Before
-  @After
+  @BeforeTest
+  @AfterTest
   fun clearStore() {
     File(context.filesDir, "terrazzo/wear").deleteRecursively()
   }

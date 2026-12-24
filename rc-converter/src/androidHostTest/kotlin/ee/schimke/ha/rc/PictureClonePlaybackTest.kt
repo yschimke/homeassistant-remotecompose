@@ -18,10 +18,10 @@ import ee.schimke.ha.rc.components.RemoteHaImageUrl
 import ee.schimke.ha.rc.components.enableRemoteImageUrls
 import java.io.InputStream
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
+import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config

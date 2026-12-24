@@ -34,13 +34,13 @@ import ee.schimke.ha.rc.wear.wearDesignProperties
 import ee.schimke.ha.rc.wear.wearDesignTemplate
 import ee.schimke.ha.rc.wear.wearLevel
 import ee.schimke.terrazzo.wear.ui.terrazzoWearColorScheme
-import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Rule
+import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment

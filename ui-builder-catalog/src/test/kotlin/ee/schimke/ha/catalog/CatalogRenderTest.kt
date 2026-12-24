@@ -23,6 +23,7 @@ import java.io.File
 import kotlin.test.*
 import kotlinx.serialization.json.*
 import org.junit.Rule
+import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.ParameterizedRobolectricTestRunner.Parameters

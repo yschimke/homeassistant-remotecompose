@@ -26,6 +26,9 @@ import ee.schimke.terrazzo.wearsync.proto.PinnedSectionSet
 import ee.schimke.terrazzo.wearsync.proto.WearSyncPaths
 import ee.schimke.terrazzo.wearsync.proto.encodeProto
 import java.io.File
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -35,16 +38,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
-import org.junit.After
-import org.junit.Before
-import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /** The pinned cards' templates are ready, and the phone's last pins kept, before the app opens. */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 class WearCardWarmupTest {
   private val context = RuntimeEnvironment.getApplication()
@@ -57,8 +57,8 @@ class WearCardWarmupTest {
       cardStyleOverride = style,
     )
 
-  @Before
-  @After
+  @BeforeTest
+  @AfterTest
   fun clearStore() {
     File(context.filesDir, "terrazzo/wear").deleteRecursively()
     CardDesignLibrary.store = null

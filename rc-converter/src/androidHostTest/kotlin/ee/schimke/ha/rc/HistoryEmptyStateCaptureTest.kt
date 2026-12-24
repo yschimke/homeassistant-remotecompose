@@ -15,9 +15,9 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * Which cards show the history graph's single "No history in …" empty state: the `history-graph`
@@ -25,7 +25,7 @@ import org.robolectric.annotation.Config
  * Checked on the encoded document's text.
  */
 @Suppress("RestrictedApi")
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 class HistoryEmptyStateCaptureTest {
 

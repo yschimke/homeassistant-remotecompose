@@ -29,6 +29,8 @@ import java.io.File
 import java.util.Base64
 import java.util.concurrent.Executor
 import kotlin.random.Random
+import kotlin.test.BeforeTest
+import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -43,12 +45,10 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
-import org.junit.Before
-import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * [CredentialManagerRestoreKeyEscrow]'s own requests and parsing: what [RestoreKeyEscrow.store]
@@ -60,7 +60,7 @@ import org.robolectric.annotation.Config
  * and rejects what the guide says it rejects. The simulator's zero-tap test covers the same path
  * through its Play services, end to end.
  */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35], application = Application::class)
 class RestoreKeyEscrowRoundTripTest {
   private val context: Context
@@ -68,7 +68,7 @@ class RestoreKeyEscrowRoundTripTest {
 
   private val authenticator = LargeBlobAuthenticator()
 
-  @Before
+  @BeforeTest
   fun setUp() {
     // This install's "key created" marker.
     context.noBackupFilesDir.listFiles()?.forEach(File::delete)

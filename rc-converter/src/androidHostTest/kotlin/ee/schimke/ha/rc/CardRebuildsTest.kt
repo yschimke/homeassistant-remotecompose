@@ -14,14 +14,14 @@ import ee.schimke.ha.rc.cards.defaultRegistry
 import ee.schimke.ha.rc.components.ProvideHaTheme
 import ee.schimke.ha.rc.components.ThemeStyle
 import ee.schimke.ha.rc.components.haThemeFor
-import kotlin.test.AfterTest
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import org.junit.After
 import org.junit.Rule
+import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -33,7 +33,7 @@ class CardRebuildsTest {
 
   @get:Rule val compose = createComposeRule()
 
-  @AfterTest fun reset() = CardRebuilds.drain().let {}
+  @After fun reset() = CardRebuilds.drain().let {}
 
   private fun camera(state: String, picture: String) =
     HaSnapshot(
