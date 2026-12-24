@@ -18,6 +18,7 @@ import dev.zacsweers.metro.createGraphFactory
 import ee.schimke.terrazzo.car.CarAgent
 import ee.schimke.terrazzo.car.CarApp
 import ee.schimke.terrazzo.car.CarHome
+import ee.schimke.terrazzo.car.CarIcons
 import ee.schimke.terrazzo.car.HomeCarAgent
 import ee.schimke.terrazzo.car.startOver
 import ee.schimke.terrazzo.core.di.AppScope
@@ -83,6 +84,7 @@ class AutomotiveApplication : Application(), CarApp {
     return listOf(
       Row.Builder()
         .setTitle(if (demo) "Leave the demo" else "Sign out")
+        .setImage(CarIcons.icon("logout"), Row.IMAGE_TYPE_ICON)
         .setOnClickListener(
           ParkedOnlyOnClickListener.create {
             screen.lifecycleScope.launch {

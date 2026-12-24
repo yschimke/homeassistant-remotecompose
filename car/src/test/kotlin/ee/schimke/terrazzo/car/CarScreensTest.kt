@@ -193,6 +193,23 @@ class CarScreensTest {
     assertIs<GridTemplate>(dashboard().onGetTemplate())
   }
 
+  /** The demo is always connected, but a car that has gone away is not: what it kept says so. */
+  @Test
+  fun aCarWithoutSectionsSaysTooWhenItIsNotConnected() {
+    car.updateApi(7)
+    val screen = dashboard()
+    fun titles() =
+      assertIs<GridTemplate>(screen.onGetTemplate()).singleList!!.items.map {
+        (it as GridItem).title.toString()
+      }
+    assertTrue("Not connected" !in titles())
+    app.carHome.detach()
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(31))
+    assertEquals("Not connected", titles().first())
+    assertEquals(6, titles().size)
+    app.carHome.attach()
+  }
+
   @Test
   fun theGarageDoorOpensAfterTheQuestion() {
     val screen = dashboard()

@@ -36,8 +36,9 @@ entity a visible card shows is one tile, where it first appears, under its headi
 `conditional` cards and `visibility:` hold. Charts, maps, cameras and text have nothing to show.
 
 `DashboardScreen` draws a group's controls as a grid of buttons and its readings as rows below, so
-what can be tapped looks it. How many tiles fit is the car's to say; the rest is behind **More**, for
-two further pages. A car whose templates have no sections yet (car API 7) gets one grid.
+what can be tapped looks it. How many tiles fit is the car's to say (up to 24 a page:
+Android Automotive allows a hundred, a long scroll); the rest is behind **More**, for two further
+pages. A car whose templates have no sections yet (car API 7) gets one grid.
 
 `CarHome` holds the connection, one for the process and open only while a car shows the app. It opens
 the dashboard last viewed, among those picked on the phone, and offline shows what was last known,
@@ -88,6 +89,9 @@ car microphone and doesn't hold an app to the five steps. For those, use Google'
 or an Automotive emulator.
 
 ![A dashboard in the car](images/car/dashboard.png)
+
+It has run on an Android Automotive 16 emulator (Car API 8, templates host 1.007), parked and in demo
+mode. Driving, speaking and Android Auto on a real head unit haven't been tried.
 
 | What | Test |
 | --- | --- |

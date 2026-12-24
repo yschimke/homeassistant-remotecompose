@@ -17,7 +17,7 @@ import ee.schimke.ha.rc.icons.mdi.MdiIcons
  * take bitmaps: any of some 7000 can be on a dashboard, too many to ship as drawables. White, for
  * the car to tint.
  */
-internal object CarIcons {
+object CarIcons {
   /** The car draws icons in a 128dp box at most; its screens are mostly 160 to 240dpi. */
   private const val SIZE = 144
   private const val VIEWPORT = 24f

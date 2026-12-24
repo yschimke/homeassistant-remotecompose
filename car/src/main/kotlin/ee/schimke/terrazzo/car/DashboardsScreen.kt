@@ -25,6 +25,7 @@ class DashboardsScreen(carContext: CarContext, private val skipped: Int = 0) : S
       carContext
         .getCarService(ConstraintManager::class.java)
         .getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
+        .coerceAtMost(LONGEST_PAGE)
     val rows = ItemList.Builder()
     val left = state.dashboards.drop(skipped)
     val room = limit - account.size
@@ -49,6 +50,7 @@ class DashboardsScreen(carContext: CarContext, private val skipped: Int = 0) : S
       rows.addItem(
         Row.Builder()
           .setTitle("More")
+          .setImage(CarIcons.icon("dots-horizontal"), Row.IMAGE_TYPE_ICON)
           .setBrowsable(true)
           .setOnClickListener {
             screenManager.push(DashboardsScreen(carContext, skipped + shown.size))

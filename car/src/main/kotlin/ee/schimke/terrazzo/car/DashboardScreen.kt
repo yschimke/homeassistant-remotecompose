@@ -102,6 +102,7 @@ class DashboardScreen(carContext: CarContext, private val page: Int = 0) : Scree
   private fun limit(): Int {
     val constraints = carContext.getCarService(ConstraintManager::class.java)
     return minOf(
+      LONGEST_PAGE,
       constraints.getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_GRID),
       constraints.getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST),
     )
@@ -148,10 +149,11 @@ class DashboardScreen(carContext: CarContext, private val page: Int = 0) : Scree
             if (page < LAST_PAGE)
               Row.Builder()
                 .setTitle("More")
+                .setImage(CarIcons.icon("dots-horizontal"), Row.IMAGE_TYPE_ICON)
                 .setBrowsable(true)
                 .setOnClickListener { screenManager.push(DashboardScreen(carContext, page + 1)) }
                 .build()
-            else Row.Builder().setTitle("The rest is in Terrazzo on your phone").build(),
+            else Row.Builder().setTitle("This dashboard has more than fits in a car").build(),
           )
           .build(),
       )
@@ -163,8 +165,17 @@ class DashboardScreen(carContext: CarContext, private val page: Int = 0) : Scree
     val template = GridTemplate.Builder().setHeader(header())
     if (page == 0) template.addAction(askAction())
     if (groups == null) return template.setLoading(true).build()
-    val shown = carPage(groups, page, limit())
+    val stale = staleness()
+    val shown = carPage(groups, page, limit() - if (stale != null) 1 else 0)
     val items = ItemList.Builder()
+    if (stale != null)
+      items.addItem(
+        GridItem.Builder()
+          .setTitle("Not connected")
+          .setText(stale)
+          .setImage(CarIcons.icon("cloud-off-outline"), GridItem.IMAGE_TYPE_ICON)
+          .build(),
+      )
     shown.groups.flatMap { it.tiles }.forEach { items.addItem(gridItem(it)) }
     if (shown.hasMore && page < LAST_PAGE)
       items.addItem(
@@ -194,9 +205,11 @@ class DashboardScreen(carContext: CarContext, private val page: Int = 0) : Scree
   private fun CarTile.carIcon() = CarIcons.icon(icon, if (on) CarColor.YELLOW else CarColor.DEFAULT)
 
   private fun gridItem(tile: CarTile): GridItem {
-    val item = GridItem.Builder().setTitle(tile.name).setText(tile.value)
-    if (tile.entityId in state.pending) return item.setLoading(true).build()
-    item.setImage(tile.carIcon(), GridItem.IMAGE_TYPE_ICON)
+    val item =
+      GridItem.Builder().setTitle(tile.name).setImage(tile.carIcon(), GridItem.IMAGE_TYPE_ICON)
+    // Not the template's own loading state: that takes the icon away, and the tile jumps.
+    if (tile.entityId in state.pending) return item.setText("Sending…").build()
+    item.setText(tile.value)
     tile.control?.let { control -> item.setOnClickListener { tapped(control) } }
     return item.build()
   }
@@ -251,3 +264,6 @@ internal suspend fun CarContext.run(control: CarControl) {
       }
   CarToast.makeText(this, said, CarToast.LENGTH_SHORT).show()
 }
+
+/** Android Automotive may allow a hundred items; a driver shouldn't have to scroll through them. */
+internal const val LONGEST_PAGE = 24
