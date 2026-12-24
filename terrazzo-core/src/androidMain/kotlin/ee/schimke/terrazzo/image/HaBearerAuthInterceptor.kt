@@ -7,14 +7,14 @@ import okhttp3.Response
 /**
  * OkHttp interceptor that attaches `Authorization: Bearer …` to requests on the HA server's origin.
  * Reads both the base URL and the token through provider lambdas, so the OkHttp client can stay a
- * process-singleton: when [HaImageStack.setAuth] swaps the active session, the next request picks
- * up the new credentials with no client rebuild.
+ * process-singleton: when the app swaps the active session, the next request picks up the new
+ * credentials with no client rebuild.
  *
  * Everything else (external CDN icons, third-party thumbnails, another service on the HA host's
  * other ports, plain http to an https instance) passes through unmodified so the bearer doesn't
  * leak: see [haBearerAllowed].
  */
-internal class HaBearerAuthInterceptor(
+class HaBearerAuthInterceptor(
   private val haBaseUrl: () -> String?,
   private val accessToken: () -> String?,
 ) : Interceptor {

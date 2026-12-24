@@ -235,6 +235,28 @@ class HaAuthService(context: Context, httpEngineFactory: HttpEngineFactory) {
   suspend fun passwordLogin(baseUrl: String, username: String, password: String): RefreshedTokens =
     parseTokenResponse(HaPasswordLogin.login(httpClient, baseUrl, username, password))
 
+  /**
+   * Exchanges [code] for tokens where another device's browser did the signing in (the TV app's
+   * pairing page): the authorize page went back to [clientId]'s own origin, not to [REDIRECT_URI].
+   * The tokens refresh only with that `client_id`, so the caller records it
+   * ([TokenVault.putClientId]).
+   */
+  suspend fun exchangeCode(baseUrl: String, code: String, clientId: String): RefreshedTokens {
+    val response =
+      httpClient.submitForm(
+        url = "${baseUrl.trim().removeSuffix("/")}/auth/token",
+        formParameters =
+          Parameters.build {
+            append("grant_type", "authorization_code")
+            append("code", code)
+            append("client_id", clientId)
+          },
+      )
+    val body = response.bodyAsText()
+    if (!response.status.isSuccess()) error("HA refused the sign-in: ${response.status} $body")
+    return parseTokenResponse(body)
+  }
+
   companion object {
     private const val TAG = "HaAuthService"
 

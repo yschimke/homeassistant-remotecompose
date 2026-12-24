@@ -5,12 +5,14 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import androidx.annotation.ChecksSdkIntAtLeast
 import ee.schimke.terrazzo.shared.SpeechEngine
 import ee.schimke.terrazzo.shared.SpeechUnavailable
 import java.util.UUID
@@ -20,19 +22,18 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
- * The phone's own speech recognizer and voice, so talking works with nothing to set up in Home
- * Assistant. Recognition stays on the device where Android offers that; otherwise the phone's
- * speech service hears it. Call on the main thread; [close] when the window goes.
+ * The device's own speech recognizer and voice, so talking works with nothing to set up in Home
+ * Assistant. Recognition stays on the device where Android offers that; otherwise its speech
+ * service hears it. Call on the main thread; [close] when the window goes.
  */
-internal class DeviceSpeech(private val context: Context) : SpeechEngine, AutoCloseable {
+class DeviceSpeech(private val context: Context) : SpeechEngine, AutoCloseable {
   private val audio = context.getSystemService(AudioManager::class.java)
   private var voice: TextToSpeech? = null
   private var voiceReady: CompletableDeferred<Boolean>? = null
 
   override suspend fun listen(onPartial: (String) -> Unit): String? {
     val recognizer =
-      if (SpeechRecognizer.isOnDeviceRecognitionAvailable(context))
-        SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+      if (onDevice(context)) SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
       else SpeechRecognizer.createSpeechRecognizer(context)
     try {
       return suspendCancellableCoroutine { waiting ->
@@ -85,7 +86,7 @@ internal class DeviceSpeech(private val context: Context) : SpeechEngine, AutoCl
 
   override suspend fun speak(text: String) {
     if (text.isBlank()) return
-    val tts = voice() ?: throw SpeechUnavailable("This phone has no voice to read replies with.")
+    val tts = voice() ?: throw SpeechUnavailable("This device has no voice to read replies with.")
     val focus =
       AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(ATTRIBUTES)
@@ -155,10 +156,10 @@ internal class DeviceSpeech(private val context: Context) : SpeechEngine, AutoCl
       SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
       SpeechRecognizer.ERROR_SERVER,
       SpeechRecognizer.ERROR_SERVER_DISCONNECTED ->
-        "The phone's speech service can't be reached. Try again."
+        "The device's speech service can't be reached. Try again."
       SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
       SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
-        "The phone's speech service doesn't have your language yet."
+        "The device's speech service doesn't have your language yet."
       else -> "Couldn't listen. Try again."
     }
 
@@ -169,9 +170,13 @@ internal class DeviceSpeech(private val context: Context) : SpeechEngine, AutoCl
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         .build()
 
-    /** Whether this phone has a speech recognizer at all: without one there is no mic button. */
-    fun available(context: Context): Boolean =
-      SpeechRecognizer.isRecognitionAvailable(context) ||
+    @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.S)
+    private fun onDevice(context: Context): Boolean =
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+
+    /** Whether this device has a speech recognizer at all: without one there is no mic button. */
+    fun available(context: Context): Boolean =
+      SpeechRecognizer.isRecognitionAvailable(context) || onDevice(context)
   }
 }
