@@ -1,5 +1,6 @@
 package ee.schimke.terrazzo.automotive
 
+import android.os.Build
 import dev.zacsweers.metro.Inject
 import ee.schimke.terrazzo.car.CarHome
 import ee.schimke.terrazzo.core.auth.HaAuthService
@@ -86,3 +87,10 @@ internal fun homeAddress(typed: String): String? {
   val port = if (uri.port > 0) ":${uri.port}" else ""
   return "${uri.scheme}://${uri.host}$port"
 }
+
+/** Whether Android asks before an app may reach [address]: since 16, one on the home's network. */
+internal fun needsLocalNetwork(address: String, sdk: Int = Build.VERSION.SDK_INT): Boolean =
+  sdk >= Build.VERSION_CODES.BAKLAVA && LanConnectionPolicy.isLanHost(URI(address).host)
+
+// Written out, as the platform's own constant is newer than the oldest Android this runs on.
+internal const val ACCESS_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"

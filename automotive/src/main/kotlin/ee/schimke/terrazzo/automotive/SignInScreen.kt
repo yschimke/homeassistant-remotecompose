@@ -1,5 +1,8 @@
 package ee.schimke.terrazzo.automotive
 
+import android.content.pm.PackageManager.PERMISSION_GRANTED
+import android.os.Build.VERSION.SDK_INT
+import android.os.Build.VERSION_CODES
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
@@ -7,6 +10,7 @@ import androidx.car.app.model.InputCallback
 import androidx.car.app.model.Template
 import androidx.car.app.model.signin.InputSignInMethod
 import androidx.car.app.model.signin.SignInTemplate
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import ee.schimke.terrazzo.car.startOver
 import kotlinx.coroutines.launch
@@ -90,6 +94,7 @@ class SignInScreen(carContext: CarContext, private val signIn: CarSignIn) : Scre
         problem = if (typed == null) "That isn't an address" else signIn.problemWith(typed)
         if (typed != null && problem == null) {
           address = typed
+          if (needsLocalNetwork(typed) && !localNetworkAllowed()) return askForLocalNetwork()
           step = Step.Username
         }
       }
@@ -103,6 +108,17 @@ class SignInScreen(carContext: CarContext, private val signIn: CarSignIn) : Scre
     }
     invalidate()
   }
+
+  private fun localNetworkAllowed() =
+    ContextCompat.checkSelfPermission(carContext, ACCESS_LOCAL_NETWORK) == PERMISSION_GRANTED
+
+  private fun askForLocalNetwork() =
+    carContext.requestPermissions(listOf(ACCESS_LOCAL_NETWORK)) { granted, _ ->
+      // Android 16 takes no answer for a permission it doesn't enforce yet: go on either way.
+      if (ACCESS_LOCAL_NETWORK in granted || SDK_INT == VERSION_CODES.BAKLAVA) step = Step.Username
+      else problem = "Allow Terrazzo to use the local network to reach this address"
+      invalidate()
+    }
 
   private fun finish(password: String) {
     working = true

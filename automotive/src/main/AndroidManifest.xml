@@ -12,6 +12,8 @@
     <uses-feature android:name="android.hardware.screen.landscape" android:required="false" />
 
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- A Home Assistant at an address of the home's own network; asked for at sign-in. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <application
         android:name=".AutomotiveApplication"
