@@ -40,6 +40,10 @@ android {
   kotlin { jvmToolchain(libs.versions.java.get().toInt()) }
 }
 
+// A phone emulator can't install this app, whose package id is the phone app's too: nothing of it
+// may go to the device where that app's tests run.
+androidComponents { beforeVariants { it.androidTest.enable = false } }
+
 dependencies {
   implementation(project(":car"))
   implementation(project(":terrazzo-core"))

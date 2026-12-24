@@ -24,6 +24,10 @@ android {
   testOptions { unitTests.isIncludeAndroidResources = true }
 }
 
+// Its tests run on the JVM. An empty device test would only get in the way of the other modules'
+// tests, which share one emulator.
+androidComponents { beforeVariants { it.androidTest.enable = false } }
+
 dependencies {
   api(project(":terrazzo-core"))
   api(libs.androidx.car.app)
