@@ -62,6 +62,10 @@ class PreviewRulesTest(unittest.TestCase):
             links.add(b'more')
         self.assertIsNone(links.get(first))
 
+    def test_a_link_serves_a_picture_as_one(self):
+        self.assertEqual(rules.content_type(b'\x89PNG\r\n\x1a\n...'), 'image/png')
+        self.assertEqual(rules.content_type(b'{"now": 1}'), 'application/json')
+
     def test_the_answer_is_a_link_or_the_data_itself(self):
         linked = rules.result(data(), 'http://ha/api/terrazzo/preview-data/k', ['light.gone'], False)
         self.assertNotIn('data', linked)

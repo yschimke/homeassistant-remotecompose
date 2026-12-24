@@ -1211,6 +1211,9 @@ def _apply_hint(draft, offered, user_id):
 
 
 DRAFT_LINK_URL = "https://ha.coo.ee/drafts/"
+# The Terrazzo panel's path in Home Assistant (`const.PANEL_URL_PATH`; this module imports nothing
+# of the integration's, so it is tested without it).
+PANEL_PATH = "terrazzo"
 
 
 def draft_link(base_url, session_id):
@@ -1221,23 +1224,47 @@ def draft_link(base_url, session_id):
     return f"{DRAFT_LINK_URL}{quote(session_id, safe='')}{home}"
 
 
+def draft_browser_link(base_url, session_id):
+    """The same draft in this home's own Terrazzo panel, for a computer or when [draft_link]'s site
+    is down: it needs nothing outside the home. None when the home doesn't know its address."""
+    return f"{base_url}/{PANEL_PATH}?draft={quote(session_id, safe='')}" if base_url else None
+
+
+def draft_links(base_url, session_id):
+    """Both links to [session_id]'s draft, as the agent tools return them."""
+    links = {"preview_url": draft_link(base_url, session_id)}
+    if browser := draft_browser_link(base_url, session_id):
+        links["browser_url"] = browser
+    return links
+
+
 def draft_submitted_next(offered=None):
     """submit_draft's `next`, naming only the tools in [offered] (see [next_step])."""
+    if offered is None or "get_preview_data" in offered:
+        picture = (
+            "Show the person a picture of it in this conversation before anything else: call "
+            "get_preview_data with this session_id, which says how to draw it with their home's "
+            "current values. If you can't run a program here, say you haven't seen it drawn. "
+        )
+    else:
+        picture = "If you can draw it, show them its picture in this conversation. "
+    links = (
+        "Then give them preview_url as a link, which opens the draft full screen in the Terrazzo "
+        "app, and browser_url (if there is one) for a computer. "
+    )
     apply = (
         "" if offered is not None and "apply_draft" not in offered
         else " Apply it with apply_draft only if they ask you to in their own words."
     )
     if offered is None or "await_feedback" in offered:
         return (
-            "The person sees this draft in the app now, drawn with their own cards; if you can draw "
-            "it, show them its picture in this conversation too and ask there. Call await_feedback "
-            f"to hear what they think.{apply}"
+            f"{picture}{links}The app shows them this draft now too, drawn with their own cards. "
+            f"Call await_feedback to hear what they think.{apply}"
         )
     messages = " with send_message" if "send_message" in offered else ""
     return (
-        "The person sees this draft in the app now, drawn with their own cards; if you can draw it, "
-        "show them its picture in this conversation too and ask there. Tell them what you changed"
-        f"{messages}; get_edit_session later returns the notes they leave on it (notes).{apply}"
+        f"{picture}{links}The app shows them this draft now too, drawn with their own cards. Tell "
+        f"them what you changed{messages}; get_edit_session later returns the notes they leave on it (notes).{apply}"
     )
 
 

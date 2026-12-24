@@ -143,6 +143,11 @@ def inline(data):
     return {**data, "history": history}
 
 
+def content_type(body):
+    """What a link's [body] is served as: a PNG (a draft's picture) or a snapshot's JSON."""
+    return "image/png" if body.startswith(b"\x89PNG\r\n\x1a\n") else "application/json"
+
+
 class Links:
     """Snapshots handed out by link. The key is the only way to one, so it is long and random; a
     link is read-only, gives the same copy each time, and is gone after [LINK_LASTS] seconds."""

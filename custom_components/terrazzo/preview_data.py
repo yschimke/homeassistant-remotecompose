@@ -159,11 +159,13 @@ async def _forecasts(hass, user, requests, readable):
 
 
 def link(hass, base_url, data):
-    """A link that gives [data] for a few minutes, or None when this instance's URL isn't known."""
+    """A link that gives [data] (a snapshot, or a PNG's bytes) for a few minutes, or None when this
+    instance's URL isn't known."""
     if not base_url:
         return None
     links = hass.data.setdefault(DOMAIN, {}).setdefault(_LINKS, preview_rules.Links())
-    return f"{base_url}{preview_rules.PREVIEW_DATA_URL}/{links.add(json_bytes(data))}"
+    body = data if isinstance(data, bytes) else json_bytes(data)
+    return f"{base_url}{preview_rules.PREVIEW_DATA_URL}/{links.add(body)}"
 
 
 class PreviewDataView(HomeAssistantView):
@@ -182,7 +184,7 @@ class PreviewDataView(HomeAssistantView):
         body = links.get(key) if links else None
         if body is None:
             return web.json_response({"message": "No such link, or it has expired"}, status=404)
-        response = web.Response(body=body, content_type="application/json")
+        response = web.Response(body=body, content_type=preview_rules.content_type(body))
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.enable_compression()
