@@ -57,6 +57,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
@@ -116,7 +118,8 @@ internal fun AgentPanel(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
-      if (home.chat.lines.isNotEmpty())
+      // Without an agent the conversation isn't shown, so there is nothing to start again.
+      if (agent is TvAgent.Ready && home.chat.lines.isNotEmpty())
         TvButton(
           "New chat",
           {
@@ -203,7 +206,8 @@ private fun ColumnScope.Chat(
   val newest = remember { FocusRequester() }
   var awaited by remember { mutableStateOf(false) }
 
-  // One conversation for as long as the panel is open. Closing it stops listening and speaking.
+  // One conversation for as long as the panel is open. Closing it, or leaving the app, stops
+  // listening and speaking.
   val speech = remember(context) { DeviceSpeech(context.applicationContext) }
   val voice =
     remember(home) { VoiceConversation(home.scope, speech) { home.say(it, aloud = true) } }
@@ -213,6 +217,7 @@ private fun ColumnScope.Chat(
       speech.close()
     }
   }
+  LifecycleEventEffect(Lifecycle.Event.ON_STOP) { voice.stop() }
   val microphone =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
       if (granted) voice.talk()
