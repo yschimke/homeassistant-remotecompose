@@ -6,11 +6,12 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 /**
- * TV-local preferences: the design the kiosk is drawn in plus a demo-mode toggle. Unlike the Wear
- * app, the TV has no phone pairing, so both are local to the TV itself.
+ * TV-local preferences: the design cards are drawn in, demo mode, and the dashboard shown last.
+ * Unlike the Wear app, the TV follows no phone, so they are local to the TV itself.
  *
  * Defaults to [TvDesign.Kiosk] since wall-mounted dashboards are the TV module's brief.
  */
@@ -30,15 +31,20 @@ class TvPrefs(private val context: Context) {
     context.store.edit { it[DESIGN_KEY] = design.id }
   }
 
-  /**
-   * Demo-mode toggle. When on, the kiosk preview pulls from `DemoData` instead of the
-   * (not-yet-wired) live HA session, so the room sees animated values without a working HA
-   * instance. Offered in debug builds only.
-   */
-  val demoMode: Flow<Boolean> = context.store.data.map { prefs -> prefs[DEMO_KEY] ?: false }
+  /** Whether the TV shows the demo home, which needs no Home Assistant. */
+  suspend fun demoModeNow(): Boolean = context.store.data.first()[DEMO_KEY] ?: false
 
   suspend fun setDemoMode(enabled: Boolean) {
     context.store.edit { it[DEMO_KEY] = enabled }
+  }
+
+  /** The `url_path` of the dashboard shown last. */
+  suspend fun lastDashboardNow(): String? = context.store.data.first()[DASHBOARD_KEY]
+
+  suspend fun setLastDashboard(urlPath: String?) {
+    context.store.edit {
+      if (urlPath == null) it.remove(DASHBOARD_KEY) else it[DASHBOARD_KEY] = urlPath
+    }
   }
 
   companion object {
@@ -49,5 +55,6 @@ class TvPrefs(private val context: Context) {
     /** Legacy (read-only): the card style before [DESIGN_KEY]. */
     private val CARD_STYLE_KEY = stringPreferencesKey("card_style")
     private val DEMO_KEY = booleanPreferencesKey("demo_mode")
+    private val DASHBOARD_KEY = stringPreferencesKey("last_dashboard")
   }
 }

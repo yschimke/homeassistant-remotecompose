@@ -3,7 +3,9 @@ package ee.schimke.terrazzo.discovery
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.os.Build
 import android.util.Log
+import java.net.InetAddress
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
@@ -86,7 +88,7 @@ class HaDiscovery(context: Context) {
               discoveredBaseUrl(
                 internalUrl = attrs["internal_url"]?.decode(),
                 baseUrl = attrs["base_url"]?.decode(),
-                address = resolved.hostAddresses.firstOrNull()?.hostAddress,
+                address = resolved.address()?.hostAddress,
                 port = resolved.port,
               )
             if (baseUrl == null) {
@@ -107,6 +109,10 @@ class HaDiscovery(context: Context) {
         },
       )
     }
+
+  private fun NsdServiceInfo.address(): InetAddress? =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) hostAddresses.firstOrNull()
+    else @Suppress("DEPRECATION") host
 
   private fun ByteArray?.decode(): String? = this?.toString(Charsets.UTF_8)
 

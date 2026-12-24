@@ -350,7 +350,7 @@ object DemoImages {
   }
 
   /** `camera.back_door_camera` → `BACK DOOR`; `…_high_resolution_channel` suffixes dropped. */
-  internal fun cameraLabel(entityId: String): String =
+  fun cameraLabel(entityId: String): String =
     entityId
       .substringAfter('.')
       .replace(Regex("_(ultra_)?(high|low|medium)_resolution_channel$"), "")
@@ -536,7 +536,7 @@ object DemoImages {
    * The word an avatar's initial comes from: the last path segment that names something (not `icon`
    * / `picture` / a size), without its extension or redacted `XXXX_` prefix.
    */
-  internal fun avatarName(path: String): String {
+  fun avatarName(path: String): String {
     val segment =
       path
         .split('/')

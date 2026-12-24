@@ -361,7 +361,7 @@ class DashboardChatState(
  * (docs/architecture/agent-chat-mobile.md, question 4), the action's `message` when the agent gave
  * one, else what the button said, else the action's name. Never an event for the agent to parse.
  */
-internal fun eventMessage(event: A2uiEvent): String {
+fun eventMessage(event: A2uiEvent): String {
   val said =
     (event.context["message"] as? JsonPrimitive)
       ?.takeIf { it.isString }
@@ -894,7 +894,7 @@ private fun SuggestedReplies(
 }
 
 @Composable
-internal fun ChatLine(
+fun ChatLine(
   line: DashboardChatLine,
   haCard: ChatCardRenderer,
   inputs: MutableMap<String, ChatSurfaceInput>,

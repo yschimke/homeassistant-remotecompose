@@ -124,6 +124,8 @@ kotlin {
       // DemoHaServer: demo mode's Home Assistant, on loopback.
       implementation(libs.ktor.server.cio)
       implementation(libs.ktor.server.websockets)
+      // DemoImageFetcher: the demo home's pictures, for the phone's and the TV's image loaders.
+      implementation(libs.coil)
     }
   }
 }

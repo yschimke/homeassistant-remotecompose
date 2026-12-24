@@ -40,7 +40,7 @@ internal val CONTROL_CARD_TYPES: Set<String> =
   setOf(CardTypes.THERMOSTAT, CardTypes.HUMIDIFIER, CardTypes.MEDIA_CONTROL)
 
 /** One host control on a card: a button that runs [action], or shows [selected] in a group. */
-internal data class CardControl(
+data class CardControl(
   /** What the control does, for a screen reader and for tests: "Raise target temperature". */
   val description: String,
   /** What the button shows. */
@@ -52,7 +52,7 @@ internal data class CardControl(
 )
 
 /** A card's host controls, in rows, with the reading they adjust. */
-internal data class CardControls(
+data class CardControls(
   /** The value the steppers move ("Target 21 °C"), or null. */
   val reading: String? = null,
   /** The set point / transport row: present in the built-in card, which has no design. */
@@ -69,7 +69,7 @@ internal data class CardControls(
  * card's own entity and carries service data computed here from its live state, never from a
  * document.
  */
-internal fun cardControls(card: CardConfig, snapshot: HaSnapshot): CardControls? {
+fun cardControls(card: CardConfig, snapshot: HaSnapshot): CardControls? {
   if (card.type !in CONTROL_CARD_TYPES) return null
   val entityId = (card.raw["entity"] as? JsonPrimitive)?.contentOrNull ?: return null
   val entity = snapshot.states[entityId] ?: return null
