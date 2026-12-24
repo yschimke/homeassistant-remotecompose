@@ -41,6 +41,17 @@ Home Assistant forgets a conversation five minutes after its last turn. So that 
 chat, the app sends its last 20 lines (`history`), and the integration retells them to the agent only
 once Home Assistant has forgotten.
 
+What the agent is told about the screen, the lock and the draft changes from message to message, so
+its instructions do too. Claude refuses its own earlier thinking when that comes back under other
+instructions or tools, so `llm_api.turn_log` drops it from Home Assistant's chat log whenever they
+were written anew; what was said, and the tools' results, stay. This holds for every chat with the
+agent: this one, the dashboard chat and edit sessions.
+
+A provider's raw error is told in words (`agent_turn.plain_failure`) and logged whole in Home
+Assistant. A long press on any message offers **Copy** (`CopyMenu`).
+
+![An error in words, and the Copy menu on a message](images/copy-message.png)
+
 Replies are drawn as in the dashboard chat (`ChatLine`): markdown, the cards `show_controls` picks
 (Remote Compose, live, behind the app's controls lock) and A2UI's basic components from `show_ui`.
 A draft the agent makes when asked to change a dashboard opens in the app for review.
@@ -106,7 +117,7 @@ While it is locked the cards don't switch, and neither does the agent. The dashb
 too.
 
 Each message says so (`controls_locked`), and the integration enforces it rather than trust the
-model (`llm_api.locked_tools`): for that turn, every tool its integration doesn't mark as only
+model (`llm_api.turn_log`): for that turn, every tool its integration doesn't mark as only
 reading answers that the controls are locked. Terrazzo's own tools still draft and show; applying a
 draft waits. It works through Home Assistant's chat log, as every AI integration there does; an agent
 that ran tools outside it would only be told. An integration too old for `home_chat` isn't told.
@@ -119,4 +130,5 @@ that ran tools outside it would only be told. An integration too old for `home_c
 | The commands | `HaClientAgentEditsTest` (`ha-client`) |
 | The bubble's notification, the phone's recognizer, the kept chat | `ChatBubbleTest`, `DeviceSpeechTest`, `HomeChatStoreTest` (`app`) |
 | Prompts, agent options, capability | `assist_chat_test.py`, `onboarding_test.py`, `capabilities_test.py` |
+| A chat that goes on as the screen changes, against a real Home Assistant and a Claude that checks its thinking | `installed-agent-thinking.test.mjs` |
 | The lock, against a real Home Assistant and a model that tries anyway | `installed-agent-ha.test.mjs` |

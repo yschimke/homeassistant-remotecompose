@@ -185,13 +185,30 @@ def _held(tool):
     return tool if assist_chat.runs_while_locked(own.name, read_only, integration) else _LockedTool(tool)
 
 
+def _drop_thinking(log):
+    """Takes the signed thinking out of [log]'s earlier replies; their words and tool calls stay.
+    Claude refuses a thinking block sent back under other instructions or tools than it was written
+    with ("Invalid `signature` in `thinking` block"), which ends every later turn of the chat."""
+    for content in log.content:
+        native = getattr(content, "native", None)
+        for field in ("thinking_signature", "redacted_thinking"):
+            if getattr(native, field, None) is not None:
+                setattr(native, field, None)
+
+
 @contextlib.contextmanager
-def locked_tools(hass, conversation_id, context):
-    """A turn while the app's controls are locked: yields the conversation id to run it with. The
-    agent gets its tools from the conversation's chat log, which is opened here first, so every tool
-    that changes something is replaced by one that refuses ([_LockedTool]), whichever integration it
-    is from. It holds for agents that keep Home Assistant's chat log, as every AI integration's
-    does; one that runs tools of its own is only told ([assist_chat.home_prompt])."""
+def turn_log(hass, conversation_id, context, locked=False):
+    """One turn in [conversation_id] (None starts one): yields the conversation id to run it with.
+    The agent gets its instructions and tools from the conversation's chat log, which is opened here
+    first, for two things.
+
+    Terrazzo's part of the instructions says what is on screen now, so they differ from turn to turn.
+    When Home Assistant writes them anew, the thinking tied to the old ones goes ([_drop_thinking]).
+
+    While the app's controls are [locked], every tool that changes something is replaced by one that
+    refuses ([_LockedTool]), whichever integration it is from. It holds for agents that keep Home
+    Assistant's chat log, as every AI integration's does; one that runs tools of its own is only told
+    ([assist_chat.home_prompt])."""
     # Older versions of Home Assistant don't take a context.
     takes = inspect.signature(async_get_chat_session).parameters
     kwargs = {"context": context} if "context" in takes else {}
@@ -201,19 +218,25 @@ def locked_tools(hass, conversation_id, context):
     ):
         provide = log.async_provide_llm_data
 
-        async def provide_locked(*args, **kwargs):
+        async def provide_for_turn(*args, **kwargs):
+            instructions = log.content[0]
             await provide(*args, **kwargs)
-            if log.llm_api is not None:
+            # The same object when Home Assistant kept the last turn's instructions and tools.
+            if log.content[0] is not instructions:
+                _drop_thinking(log)
+            if locked and log.llm_api is not None:
                 log.llm_api.tools = [_held(tool) for tool in log.llm_api.tools]
 
         # The log keeps its tools for the next turn: neither turn may see the other's.
-        log.llm_api = None
-        log.async_provide_llm_data = provide_locked
+        if locked:
+            log.llm_api = None
+        log.async_provide_llm_data = provide_for_turn
         try:
             yield session.conversation_id
         finally:
             del log.async_provide_llm_data
-            log.llm_api = None
+            if locked:
+                log.llm_api = None
 
 
 class TerrazzoDashboardsApi(llm.API):

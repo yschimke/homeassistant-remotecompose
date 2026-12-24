@@ -80,22 +80,25 @@ internal fun ChatBubble(label: String, text: String, mine: Boolean) {
     Modifier.fillMaxWidth(),
     horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
   ) {
-    Surface(
-      color =
-        if (mine) MaterialTheme.colorScheme.secondaryContainer
-        else MaterialTheme.colorScheme.surfaceContainerLowest,
-      shape = MaterialTheme.shapes.small,
-      modifier =
-        Modifier.widthIn(max = 520.dp)
-          .padding(start = if (mine) 32.dp else 0.dp, end = if (mine) 0.dp else 32.dp),
+    CopyMenu(
+      text,
+      Modifier.widthIn(max = 520.dp)
+        .padding(start = if (mine) 32.dp else 0.dp, end = if (mine) 0.dp else 32.dp),
     ) {
-      Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-        Text(
-          label,
-          style = MaterialTheme.typography.labelSmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(text, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Start)
+      Surface(
+        color =
+          if (mine) MaterialTheme.colorScheme.secondaryContainer
+          else MaterialTheme.colorScheme.surfaceContainerLowest,
+        shape = MaterialTheme.shapes.small,
+      ) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+          Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Text(text, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Start)
+        }
       }
     }
   }
