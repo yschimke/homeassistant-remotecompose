@@ -23,6 +23,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.android.ServiceKey
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.rc.CardMemory
 import ee.schimke.ha.rc.captureCardDocument
@@ -30,6 +33,7 @@ import ee.schimke.ha.rc.cardHeightDp
 import ee.schimke.ha.rc.cards.defaultRegistry
 import ee.schimke.ha.rc.cards.shutter.withEnhancedShutter
 import ee.schimke.terrazzo.MainActivity
+import ee.schimke.terrazzo.core.di.AppScope
 import ee.schimke.terrazzo.core.session.DemoData
 import ee.schimke.terrazzo.terrazzoGraph
 import ee.schimke.terrazzo.widget.TerrazzoWidgetProvider
@@ -57,12 +61,11 @@ import kotlinx.serialization.json.JsonObject
  * Invariant: the window is bounded. The service self-stops after [EXTRA_DURATION_MINUTES]; nothing
  * here can run forever.
  */
-@dev.zacsweers.metro.ContributesIntoMap(
-  ee.schimke.terrazzo.core.di.AppScope::class,
-  dev.zacsweers.metro.binding<Service>(),
+@ContributesIntoMap(
+  AppScope::class,
+  binding<Service>(),
 )
-@dev.zacsweers.metrox.android.ServiceKey(MonitoringService::class)
-@dev.zacsweers.metro.Inject
+@ServiceKey
 class MonitoringService : Service() {
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

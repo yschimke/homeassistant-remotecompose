@@ -29,7 +29,7 @@ import kotlinx.coroutines.plus
  * runs, and [HaSession.close] suspends.
  */
 @ContributesIntoMap(AppScope::class, binding<ViewModel>())
-@ViewModelKey(SessionHolder::class)
+@ViewModelKey
 class SessionHolder(private val closeScope: CoroutineScope) : ViewModel() {
 
   @Inject

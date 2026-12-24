@@ -11,6 +11,9 @@ import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.PutDataRequest
 import com.google.android.gms.wearable.Wearable
 import com.google.android.horologist.data.WearDataLayerRegistry
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import ee.schimke.ha.design.CardDesignOverrides
 import ee.schimke.ha.design.CardDesignSlots
 import ee.schimke.ha.design.HaSharedValues
@@ -26,6 +29,7 @@ import ee.schimke.ha.rc.cards.resolveBambuDevices
 import ee.schimke.ha.rc.cards.shutter.withEnhancedShutter
 import ee.schimke.ha.rc.displayPrecisionOf
 import ee.schimke.ha.rc.sharedDesignDependencies
+import ee.schimke.terrazzo.core.di.AppScope
 import ee.schimke.terrazzo.core.pin.MobilePinnedCard
 import ee.schimke.terrazzo.core.pin.MobilePinnedSection
 import ee.schimke.terrazzo.core.pin.PinStore
@@ -112,8 +116,8 @@ import kotlinx.serialization.json.jsonPrimitive
  *
  * Diagnostics: every write / send updates [MobileSyncStatsStore].
  */
-@dev.zacsweers.metro.SingleIn(ee.schimke.terrazzo.core.di.AppScope::class)
-@dev.zacsweers.metro.ContributesBinding(ee.schimke.terrazzo.core.di.AppScope::class)
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
 class MobileWearSyncManager
 internal constructor(
   private val context: Context,
@@ -123,7 +127,7 @@ internal constructor(
   private val fetchPicture: suspend (baseUrl: String, url: String) -> ByteArray?,
 ) : WearSyncManager {
 
-  @dev.zacsweers.metro.Inject
+  @Inject
   constructor(
     context: Context,
     statsStore: MobileSyncStatsStore,

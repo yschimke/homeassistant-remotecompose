@@ -11,6 +11,14 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.binding
+import ee.schimke.terrazzo.core.di.AppScope
+import ee.schimke.terrazzo.di.AssistedWorkerFactory
+import ee.schimke.terrazzo.di.WorkerKey
 import ee.schimke.terrazzo.notify.PushRelay
 import ee.schimke.terrazzo.notify.registerRestored
 import ee.schimke.terrazzo.terrazzoGraph
@@ -26,11 +34,10 @@ import ee.schimke.terrazzo.terrazzoGraph
  * network constraint, so it runs straight after the restore when it can, and when the phone gets a
  * connection when it can't. Best effort: the app's first connection registers too.
  */
-class RestoredPushWorker
-@dev.zacsweers.metro.AssistedInject
-constructor(
-  @dev.zacsweers.metro.Assisted context: Context,
-  @dev.zacsweers.metro.Assisted params: WorkerParameters,
+@AssistedInject
+class RestoredPushWorker(
+  @Assisted context: Context,
+  @Assisted params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
 
   override suspend fun doWork(): Result {
@@ -40,13 +47,13 @@ constructor(
     return Result.success()
   }
 
-  @dev.zacsweers.metro.AssistedFactory
-  @dev.zacsweers.metro.ContributesIntoMap(
-    ee.schimke.terrazzo.core.di.AppScope::class,
-    dev.zacsweers.metro.binding<ee.schimke.terrazzo.di.AssistedWorkerFactory>(),
+  @AssistedFactory
+  @ContributesIntoMap(
+    AppScope::class,
+    binding<AssistedWorkerFactory>(),
   )
-  @ee.schimke.terrazzo.di.WorkerKey(RestoredPushWorker::class)
-  fun interface Factory : ee.schimke.terrazzo.di.AssistedWorkerFactory {
+  @WorkerKey(RestoredPushWorker::class)
+  fun interface Factory : AssistedWorkerFactory {
     override fun create(context: Context, params: WorkerParameters): RestoredPushWorker
   }
 

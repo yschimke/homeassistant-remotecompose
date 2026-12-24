@@ -12,6 +12,10 @@ import android.os.Build
 import android.util.Log
 import android.widget.RemoteViews
 import androidx.annotation.RequiresApi
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.android.BroadcastReceiverKey
 import ee.schimke.ha.client.design.UsageSource
 import ee.schimke.ha.client.design.UsageSurfaces
 import ee.schimke.ha.design.DesignKey
@@ -34,6 +38,7 @@ import ee.schimke.ha.rc.widgetsProfile
 import ee.schimke.terrazzo.capture.SessionCaptures
 import ee.schimke.terrazzo.core.capture.CaptureSources
 import ee.schimke.terrazzo.core.capture.CardLook
+import ee.schimke.terrazzo.core.di.AppScope
 import ee.schimke.terrazzo.core.prefs.LauncherColoursPref
 import ee.schimke.terrazzo.core.session.DemoData
 import ee.schimke.terrazzo.terrazzoGraph
@@ -71,17 +76,17 @@ import kotlinx.coroutines.sync.withLock
  * `RemoteViews.DrawInstructions`. The app also runs on API 35; providers are disabled there because
  * the original player lacks layouts. The `@RequiresApi` is here to keep lint quiet.
  */
-@dev.zacsweers.metro.ContributesIntoMap(
-  ee.schimke.terrazzo.core.di.AppScope::class,
-  dev.zacsweers.metro.binding<android.content.BroadcastReceiver>(),
+@ContributesIntoMap(
+  AppScope::class,
+  binding<android.content.BroadcastReceiver>(),
 )
-@dev.zacsweers.metrox.android.BroadcastReceiverKey(TerrazzoWidgetProvider::class)
+@BroadcastReceiverKey
 open class TerrazzoWidgetProvider() : AppWidgetProvider() {
   private var injectedWidgetStore: ee.schimke.terrazzo.core.widget.WidgetStore? = null
   private var injectedOfflineCache: ee.schimke.terrazzo.core.cache.OfflineCache? = null
   private var injectedCardUsage: ee.schimke.terrazzo.dashboard.CardUsage? = null
 
-  @dev.zacsweers.metro.Inject
+  @Inject
   constructor(
     widgetStore: ee.schimke.terrazzo.core.widget.WidgetStore,
     offlineCache: ee.schimke.terrazzo.core.cache.OfflineCache,

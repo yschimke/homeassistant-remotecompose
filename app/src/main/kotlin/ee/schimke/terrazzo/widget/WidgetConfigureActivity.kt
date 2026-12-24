@@ -45,9 +45,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.android.ActivityKey
 import ee.schimke.ha.design.CardDesignScope
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.terrazzo.core.di.AppScope
 import ee.schimke.terrazzo.core.prefs.DarkModePref
 import ee.schimke.terrazzo.core.prefs.ThemeChoice
 import ee.schimke.terrazzo.core.session.DemoData
@@ -71,12 +75,11 @@ import kotlinx.serialization.json.contentOrNull
  * already chosen. Exported because the launcher starts it; a widget id that isn't one of this app's
  * placed widgets closes it.
  */
-@dev.zacsweers.metro.ContributesIntoMap(
-  ee.schimke.terrazzo.core.di.AppScope::class,
-  dev.zacsweers.metro.binding<Activity>(),
+@ContributesIntoMap(
+  AppScope::class,
+  binding<Activity>(),
 )
-@dev.zacsweers.metrox.android.ActivityKey(WidgetConfigureActivity::class)
-@dev.zacsweers.metro.Inject
+@ActivityKey
 class WidgetConfigureActivity(
   private val widgetStore: WidgetStore,
   private val offlineCache: ee.schimke.terrazzo.core.cache.OfflineCache,

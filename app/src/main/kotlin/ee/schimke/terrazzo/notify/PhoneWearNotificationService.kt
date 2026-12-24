@@ -5,7 +5,11 @@ import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.WearableListenerService
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.android.ServiceKey
 import ee.schimke.ha.rc.components.HaAction
+import ee.schimke.terrazzo.core.di.AppScope
 import ee.schimke.terrazzo.core.session.DemoData
 import ee.schimke.terrazzo.wearsync.proto.WearNotificationTap
 import ee.schimke.terrazzo.wearsync.proto.WearSyncPaths
@@ -26,12 +30,11 @@ import kotlinx.serialization.protobuf.ProtoBuf
  *   (`mobile_app_notification_action`, which also dismisses it on both), run on the phone's login.
  *   The offline demo flips its own entity and fires nothing.
  */
-@dev.zacsweers.metro.ContributesIntoMap(
-  ee.schimke.terrazzo.core.di.AppScope::class,
-  dev.zacsweers.metro.binding<android.app.Service>(),
+@ContributesIntoMap(
+  AppScope::class,
+  binding<android.app.Service>(),
 )
-@dev.zacsweers.metrox.android.ServiceKey(PhoneWearNotificationService::class)
-@dev.zacsweers.metro.Inject
+@ServiceKey
 @OptIn(ExperimentalSerializationApi::class)
 class PhoneWearNotificationService : WearableListenerService() {
   override fun onDataChanged(events: DataEventBuffer) {
