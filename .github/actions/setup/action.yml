@@ -34,8 +34,9 @@ runs:
     - uses: actions/setup-java@v6.3.0
       with:
         distribution: temurin
-        # Reuse the runner's JDK 21 cache instead of forcing an exact release-asset download.
-        java-version: '21.0.13+100000002.0.LTS'
+        # The major alone takes the JDK 21 already on the runner. An exact build that isn't there is
+        # looked up at api.adoptium.net, and every job fails while that is down.
+        java-version: '21'
     - uses: gradle/actions/setup-gradle@v6.4.1
       with:
         cache-read-only: ${{ inputs.cache-read-only }}
