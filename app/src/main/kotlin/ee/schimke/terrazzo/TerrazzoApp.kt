@@ -164,6 +164,8 @@ fun TerrazzoApp(sessionHolder: SessionHolder, initialDashboard: String? = null) 
         signedOut?.close()
       } finally {
         graph.homeChats.signedOut()
+        // A car showing this home lets go of it now, not at its next look.
+        graph.carHome.signInChanged()
       }
     }
     widgetScheduler.cancelDemo()

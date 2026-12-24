@@ -115,6 +115,9 @@ class CarHome(
   private var follower: Job? = null
   private var parking: Job? = null
 
+  /** The sign-in the connection was made with; null in demo mode. */
+  private var signedInWith: SignedIn? = null
+
   /** A sign-in Home Assistant refused: not tried again until there is another. */
   private var refused: String? = null
 
@@ -141,13 +144,14 @@ class CarHome(
     }
   }
 
-  /**
-   * Counts the sign-ins and sign-outs in the car, so nothing said under one is used under another.
-   */
+  /** Counts the sign-ins and sign-outs, so nothing said under one is used under another. */
   var signIns = 0
     private set
 
-  /** Somebody signed in or out in the car: looks at once, with nothing left of the last home. */
+  /**
+   * Somebody signed in or out, in the car or on the phone: looks at once, with nothing left of the
+   * last home.
+   */
   fun signInChanged() {
     signIns++
     follower?.cancel()
@@ -247,7 +251,8 @@ class CarHome(
           }
           follow(session)
         } finally {
-          _session.value = null
+          // The next one may be here already.
+          _session.compareAndSet(session, null)
           withContext(NonCancellable) { session.close() }
         }
       }
@@ -255,14 +260,20 @@ class CarHome(
   }
 
   private suspend fun signIn(demo: Boolean): HaSession? {
+    signedInWith = null
     if (demo) return sessionFactory.createDemo()
-    val baseUrl = offlineCache.lastInstance() ?: return null
-    val token = tokenVault.get(baseUrl)
-    if (token == null || token == refused) return null
-    return sessionFactory.create(baseUrl, accessToken = null)
+    val stored = storedSignIn()
+    if (stored == null || stored.refreshToken == refused) return null
+    signedInWith = stored
+    return sessionFactory.create(stored.baseUrl, accessToken = null)
   }
 
-  /** Returns once the sign-in is gone: refused by Home Assistant, or deleted on the phone. */
+  private suspend fun storedSignIn(): SignedIn? {
+    val baseUrl = offlineCache.lastInstance() ?: return null
+    return tokenVault.get(baseUrl)?.let { SignedIn(baseUrl, it) }
+  }
+
+  /** Returns once Home Assistant refuses the sign-in; one replaced on the phone starts afresh. */
   private suspend fun follow(session: HaSession): Unit = coroutineScope {
     launch { keepConnected(session, connectionPolicy) }
     launch { keepPublicUrl(session, remoteUrls) }
@@ -274,12 +285,13 @@ class CarHome(
     }
     if (session !is DemoHaSession)
       launch {
-        while (tokenVault.get(session.baseUrl) != null) delay(SIGN_OUT_POLL)
-        this@coroutineScope.coroutineContext.cancelChildren()
+        // Another account's token at the same address is another sign-in too.
+        while (storedSignIn() == signedInWith) delay(SIGN_OUT_POLL)
+        signInChanged()
       }
     launch {
       session.needsReauth.first { it }
-      refused = tokenVault.get(session.baseUrl)
+      refused = signedInWith?.refreshToken
       this@coroutineScope.coroutineContext.cancelChildren()
     }
   }
@@ -359,6 +371,8 @@ class CarHome(
       delay(1.seconds)
     }
   }
+
+  private data class SignedIn(val baseUrl: String, val refreshToken: String)
 
   private companion object {
     val PARK_AFTER = 30.seconds

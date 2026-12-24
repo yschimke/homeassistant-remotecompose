@@ -26,6 +26,8 @@ import androidx.lifecycle.Lifecycle
 import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.createGraphFactory
+import ee.schimke.terrazzo.core.auth.TokenVault
+import ee.schimke.terrazzo.core.cache.OfflineCache
 import ee.schimke.terrazzo.core.di.AppScope
 import ee.schimke.terrazzo.core.prefs.PreferencesStore
 import ee.schimke.terrazzo.core.session.DemoData
@@ -38,8 +40,11 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -51,6 +56,8 @@ import org.robolectric.annotation.Config
 interface TestCarGraph {
   val carHome: CarHome
   val preferences: PreferencesStore
+  val tokenVault: TokenVault
+  val offlineCache: OfflineCache
 
   @DependencyGraph.Factory
   fun interface Factory {
@@ -175,6 +182,30 @@ class CarScreensTest {
     app.carHome.attach()
     until { app.carHome.state.value.stage == CarHomeState.Stage.SignedOut }
     assertEquals("Sign in", assertIs<MessageTemplate>(screen.onGetTemplate()).message.toString())
+  }
+
+  /** On the phone, between two looks: the car must not go on with the last account's connection. */
+  @Test
+  fun anotherAccountAtTheSameAddressIsAnotherSignIn() {
+    InMemoryAndroidKeyStore.install()
+    val address = "http://127.0.0.1:1"
+    val home = app.carHome
+    runBlocking {
+      app.graph.preferences.setDemoMode(false)
+      app.graph.offlineCache.setLastInstance(address)
+      app.graph.tokenVault.put(address, "first")
+    }
+    home.attach()
+    until { home.session.value != null }
+    val first = home.session.value
+    val signIns = home.signIns
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(11))
+    assertEquals(first, home.session.value)
+
+    // Not blocking this thread, which the car's own look at the sign-in needs too.
+    CoroutineScope(Dispatchers.IO).launch { app.graph.tokenVault.put(address, "second") }
+    until { home.session.value.let { it != null && it !== first } }
+    assertEquals(signIns + 1, home.signIns)
   }
 
   @Test
