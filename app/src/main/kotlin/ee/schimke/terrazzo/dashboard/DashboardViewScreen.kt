@@ -55,6 +55,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.SnapshotStateMap
@@ -799,8 +800,10 @@ private fun DashboardList(
     }
     var tappedStop by remember(configured) { mutableStateOf<SectionStop?>(null) }
     // The tabs earn their row once there is somewhere to scroll to, and then stay: folding a
-    // section away mustn't move the cards up under the finger.
-    var scrolls by remember(configured, viewWidthDp, collapsedMode) { mutableStateOf(false) }
+    // section away mustn't move the cards up under the finger. Saved, so that coming back to the
+    // end of the dashboard finds the list as tall as it was, and the same place in it.
+    var scrolls by
+      rememberSaveable(configured, viewWidthDp, collapsedMode) { mutableStateOf(false) }
     LaunchedEffect(configured, viewWidthDp, collapsedMode) {
       snapshotFlow { listState.canScrollForward || listState.canScrollBackward }.first { it }
       scrolls = true
