@@ -10,18 +10,18 @@ import ee.schimke.terrazzo.core.session.DemoData
 import ee.schimke.terrazzo.image.DemoImageFetcher
 import ee.schimke.terrazzo.image.DemoImages
 import ee.schimke.terrazzo.image.HaImageStack
+import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /** A widget's server-relative pictures resolve against its own server, never the foreground's. */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35], application = Application::class)
 class WidgetImagesTargetTest {
 

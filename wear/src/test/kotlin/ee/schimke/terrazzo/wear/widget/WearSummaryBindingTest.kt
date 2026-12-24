@@ -23,17 +23,17 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * A list card's Wear Small tier is one summary line, and the widget renders it from the card's
  * design. The line must be a binding the bake fills with the real card's text: as a literal, the
  * template's own placeholder list reached the watch instead of the user's.
  */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 class WearSummaryBindingTest {
   private val registry = defaultRegistry()

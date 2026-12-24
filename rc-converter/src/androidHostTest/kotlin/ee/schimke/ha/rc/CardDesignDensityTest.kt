@@ -11,10 +11,10 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * A card design is captured once (on the design server, at whatever density its build runs) and
@@ -22,7 +22,7 @@ import org.robolectric.annotation.Config
  * key captures to the same bytes at any density and font scale, and the device folds its own
  * display in once ([CardDesignTemplates.forDisplay]).
  */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 class CardDesignDensityTest {
 

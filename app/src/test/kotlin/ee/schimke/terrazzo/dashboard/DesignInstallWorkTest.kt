@@ -8,16 +8,16 @@ import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.terrazzo.core.prefs.CardStylePref
+import kotlin.test.BeforeTest
+import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import org.junit.Before
-import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35], application = Application::class)
 class DesignInstallWorkTest {
   private val context
@@ -26,7 +26,7 @@ class DesignInstallWorkTest {
   private val manager
     get() = WorkManager.getInstance(context)
 
-  @Before
+  @BeforeTest
   fun setUp() {
     WorkManagerTestInitHelper.initializeTestWorkManager(
       context,

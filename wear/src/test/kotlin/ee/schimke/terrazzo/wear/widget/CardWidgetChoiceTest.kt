@@ -10,23 +10,23 @@ import ee.schimke.terrazzo.wearsync.proto.LiveValues
 import ee.schimke.terrazzo.wearsync.proto.PinnedCard
 import ee.schimke.terrazzo.wearsync.proto.PinnedCardSet
 import java.io.File
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
-import org.junit.After
-import org.junit.Before
-import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * A placed widget draws the card chosen for it on the watch, and one with no card chosen asks for
  * one: the phone assigns no widget slots any more.
  */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CardWidgetChoiceTest {
@@ -54,8 +54,8 @@ class CardWidgetChoiceTest {
       rawJson = """{"type":"tile","entity":"light.kitchen","name":"Kitchen"}""",
     )
 
-  @Before
-  @After
+  @BeforeTest
+  @AfterTest
   fun clearStore() {
     File(context.filesDir, "terrazzo/wear").deleteRecursively()
   }

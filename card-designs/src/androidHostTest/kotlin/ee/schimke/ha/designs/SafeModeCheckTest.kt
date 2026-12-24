@@ -5,18 +5,18 @@ import ee.schimke.terrazzo.shared.RcSafeMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * Safe mode (the run after a crash) only plays a document once it passes [RcSafeMode.check], so a
  * check that rejected a healthy document would disable a working card. Every card type the library
  * captures, in each of its variants and shapes, must pass it.
  */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35], qualifiers = "xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SafeModeCheckTest {

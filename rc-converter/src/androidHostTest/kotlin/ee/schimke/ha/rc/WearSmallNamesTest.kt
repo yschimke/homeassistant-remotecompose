@@ -15,9 +15,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * A single-entity card names its entity in a Wear Small container
@@ -26,7 +26,7 @@ import org.robolectric.annotation.Config
  * `<id>.is_on` / `<id>.state` bindings; the light's name takes its dial's mode-chip line.
  */
 @Suppress("RestrictedApi")
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 class WearSmallNamesTest {
 

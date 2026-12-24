@@ -3,6 +3,7 @@ package ee.schimke.terrazzo.dashboard
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.ThemeStyle
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -10,16 +11,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 // Robolectric because NamedDesigns.record writes to android.util.Log.
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 class DesignDiagnosticsTest {
   // NamedDesigns.misses is process-wide: another test class's misses must not count here.
-  @org.junit.Before fun forgetOtherTestsMisses() = NamedDesigns.resetAttempts()
+  @BeforeTest fun forgetOtherTestsMisses() = NamedDesigns.resetAttempts()
 
   private fun choice(serverUrl: String, token: String = "", homeAssistant: String = "") =
     CardDesignChoice(

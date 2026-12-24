@@ -97,6 +97,22 @@ pluginManager.withPlugin("ee.schimke.composeai.preview") {
   sdkVersion.convention(36)
 }
 
+// Every JVM and Android unit test runs on JUnit 6 (JUnit Platform); the BOM lifts the JUnit 5 that
+// kotlin-test-junit5 asks for. Classes with Compose's JUnit 4 rules run beside the Jupiter ones
+// through the vintage engine and use `org.junit.Test`. Instrumented tests stay on JUnit 4.
+// Not compose-preview's own render tasks (`composePreviewRender`, ...), which are JUnit 4.
+tasks.withType<Test>().configureEach {
+  if (!name.startsWith("composePreview")) useJUnitPlatform()
+}
+
+val junitBom = the<VersionCatalogsExtension>().named("libs").findLibrary("junit-bom").get()
+
+configurations
+  .matching {
+    it.name in setOf("testImplementation", "jvmTestImplementation", "androidHostTestImplementation")
+  }
+  .configureEach { dependencies.addLater(junitBom.map { project.dependencies.platform(it) }) }
+
 // Unify every `org.hamcrest:*` coord on the 2.x unified jar. JUnit 4 and
 // Espresso still pull `hamcrest-core:1.3` (and the split `-library` /
 // `-integration` jars) transitively; their classes overlap with the

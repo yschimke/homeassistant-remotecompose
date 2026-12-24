@@ -55,11 +55,11 @@ import kotlin.test.assertEquals
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * The Wear widget is a rewrite of the card's design, not a source of its own
@@ -67,7 +67,7 @@ import org.robolectric.annotation.GraphicsMode
  * template captured from the card's `.uid` is the one its converter gives, byte for byte, for every
  * templated tile shape, available or not, off or on, in every watch palette and card style.
  */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WearCardDesignParityTest {

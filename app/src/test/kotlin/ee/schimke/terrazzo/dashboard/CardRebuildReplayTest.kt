@@ -15,9 +15,9 @@ import ee.schimke.ha.rc.components.ThemeStyle
 import ee.schimke.terrazzo.core.session.DemoData
 import java.io.File
 import kotlin.test.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * How often each dashboard card rebuilds its document on live data, replayed over an hour of demo
@@ -29,7 +29,7 @@ import org.robolectric.annotation.Config
  *
  * Writes `build/reports/card-rebuilds.md`; prints the same table.
  */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 class CardRebuildReplayTest {
 

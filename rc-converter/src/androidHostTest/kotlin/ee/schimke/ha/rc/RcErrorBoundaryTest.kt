@@ -19,14 +19,14 @@ import ee.schimke.terrazzo.shared.RcDisabledDocuments
 import ee.schimke.terrazzo.shared.RcErrorBoundary
 import ee.schimke.terrazzo.shared.rcDocumentKey
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.test.AfterTest
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import org.junit.After
 import org.junit.Rule
+import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -45,7 +45,7 @@ class RcErrorBoundaryTest {
   private val bytes = byteArrayOf(1, 2, 3)
   private val key = rcDocumentKey(bytes)
 
-  @AfterTest fun cleanUp() = RcDisabledDocuments.clear()
+  @After fun cleanUp() = RcDisabledDocuments.clear()
 
   @Test
   fun aPlayerThatThrowsWhileMeasuringIsDisabled() {

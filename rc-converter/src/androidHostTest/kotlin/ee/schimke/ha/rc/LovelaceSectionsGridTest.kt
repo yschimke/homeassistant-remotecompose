@@ -15,8 +15,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import ee.schimke.ha.model.SectionSpan
 import ee.schimke.ha.model.SectionsGrid
-import kotlin.test.Test
 import org.junit.Rule
+import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config

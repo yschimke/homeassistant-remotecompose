@@ -268,15 +268,18 @@ dependencies {
   implementation(libs.rc.player.edit)
 
   testImplementation(libs.kotlin.test)
-  testImplementation(libs.kotlin.test.junit)
+  testImplementation(libs.kotlin.test.junit5)
   testImplementation(libs.kotlinx.coroutines.test)
-  testImplementation("org.robolectric:robolectric:4.18.1")
+  testImplementation(libs.robolectric)
+  testImplementation(libs.robolectric.junit.platform)
   // The AndroidX View player: what a slider card plays in (WearSliderTest).
   testImplementation(libs.remote.player.view)
   // Card designs authored in UI Builder, drawn by the catalog's components: the Wear surface is
   // checked against them (WearCardDesignParityTest).
   testImplementation(project(":ha-cards-catalog"))
   testImplementation(libs.compose.ui.test.junit4)
+  // Compose's test rules are JUnit 4.
+  testRuntimeOnly(libs.junit.vintage.engine)
   robolectricSdk(libs.robolectric.sdk35)
 
   androidTestImplementation(libs.androidx.test.ext.junit)

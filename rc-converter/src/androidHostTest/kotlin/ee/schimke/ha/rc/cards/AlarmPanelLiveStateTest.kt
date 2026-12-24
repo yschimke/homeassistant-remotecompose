@@ -23,9 +23,9 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * The alarm panel's button row follows its entity as Home Assistant's card does: the configured ARM
@@ -33,7 +33,7 @@ import org.robolectric.annotation.Config
  * re-encode (its `dataSignature`) and, on the design path, re-key (`disarm_row`) when it changes.
  */
 @Suppress("RestrictedApi")
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 class AlarmPanelLiveStateTest {
   private val registry = defaultRegistry()

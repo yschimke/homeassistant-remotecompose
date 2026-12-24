@@ -58,7 +58,7 @@ kotlin {
     }
     jvmTest.dependencies {
       implementation(libs.kotlin.test)
-      implementation(libs.kotlin.test.junit)
+      implementation(libs.kotlin.test.junit5)
     }
     getByName("androidHostTest").dependencies {
       implementation(project(":rc-player-ui"))
@@ -70,10 +70,13 @@ kotlin {
       implementation(libs.remote.creation.core)
       implementation(libs.remote.creation)
       implementation(libs.compose.ui.test.junit4)
+      // Compose's test rules are JUnit 4.
+      runtimeOnly(libs.junit.vintage.engine)
       implementation(libs.compose.ui.test.manifest)
       implementation(libs.kotlin.test)
-      implementation(libs.kotlin.test.junit)
-      implementation("org.robolectric:robolectric:4.18.1")
+      implementation(libs.kotlin.test.junit5)
+      implementation(libs.robolectric)
+      implementation(libs.robolectric.junit.platform)
     }
   }
 }

@@ -29,9 +29,9 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * The card design server spike end to end, with no real server: capture a values-free tile
@@ -39,7 +39,7 @@ import org.robolectric.annotation.Config
  * repository from a fake host, then resolve it for a live card and derive the slot bindings the
  * player receives.
  */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 class CardDesignTemplatesEndToEndTest {
 

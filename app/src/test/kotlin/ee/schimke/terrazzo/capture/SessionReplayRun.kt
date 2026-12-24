@@ -5,10 +5,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import ee.schimke.terrazzo.core.capture.CaptureArchive
 import ee.schimke.terrazzo.core.capture.CaptureEvent
 import java.io.File
-import kotlin.test.Test
 import kotlin.test.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
+import org.junit.Test
 import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -33,7 +33,11 @@ class SessionReplayRun {
     RobolectricTestRunner(
       testClass,
       defaultInjector()
-        .bind(GlobalConfigProvider::class.java, GlobalConfigProvider { recordedOn() })
+        // Robolectric 4.19 takes every provider, as an array: one bound on its own is ignored.
+        .bind(
+          Array<GlobalConfigProvider>::class.java,
+          arrayOf(GlobalConfigProvider { recordedOn() }),
+        )
         .build(),
     )
 

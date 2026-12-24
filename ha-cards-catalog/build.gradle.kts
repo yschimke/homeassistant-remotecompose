@@ -159,7 +159,7 @@ kotlin {
       implementation(libs.livery.client)
       implementation(libs.livery.protocol)
       implementation(libs.kotlin.test)
-      implementation(libs.kotlin.test.junit)
+      implementation(libs.kotlin.test.junit5)
       implementation(libs.kotlinx.serialization.json)
       // RemoteJsonRecipeProofTest: this catalog's Remote JSON recipes (ui-builder.policy.json's
       // `remoteJson`), exported by the UI builder's JSON lane and compiled by the released

@@ -37,7 +37,7 @@ kotlin {
     getByName("androidHostTest").dependencies {
       implementation(libs.remote.core)
       implementation(libs.kotlin.test)
-      implementation(libs.kotlin.test.junit)
+      implementation(libs.kotlin.test.junit5)
     }
   }
 }

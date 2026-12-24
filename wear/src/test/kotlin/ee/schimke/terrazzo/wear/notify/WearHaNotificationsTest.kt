@@ -3,16 +3,16 @@ package ee.schimke.terrazzo.wear.notify
 import androidx.core.app.NotificationCompat
 import ee.schimke.terrazzo.wearsync.proto.WearNotification
 import ee.schimke.terrazzo.wearsync.proto.WearNotificationAction
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 class WearHaNotificationsTest {
   private val context = RuntimeEnvironment.getApplication()
@@ -43,7 +43,7 @@ class WearHaNotificationsTest {
       n.extras.getCharSequence(NotificationCompat.EXTRA_SUB_TEXT).toString(),
     )
     assertEquals(listOf("Turn off", "OK"), n.actions.map { it.title.toString() })
-    assertNotNull("a dismissal tells the phone", n.deleteIntent)
+    assertNotNull(n.deleteIntent, "a dismissal tells the phone")
     assertTrue(n.contentView == null && n.bigContentView == null)
   }
 
