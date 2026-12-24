@@ -58,7 +58,6 @@ kotlin {
     }
     jvmTest.dependencies {
       implementation(libs.kotlin.test)
-      implementation(libs.kotlin.test.junit)
     }
     getByName("androidHostTest").dependencies {
       implementation(project(":rc-player-ui"))

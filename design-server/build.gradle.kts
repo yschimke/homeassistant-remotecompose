@@ -155,7 +155,6 @@ dependencies {
   }
 
   testImplementation(libs.kotlin.test)
-  testImplementation(libs.kotlin.test.junit)
   testImplementation(libs.ktor.server.test.host)
   testImplementation(libs.ktor.client.mock)
 }

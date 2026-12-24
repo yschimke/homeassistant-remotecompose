@@ -1,9 +1,9 @@
 package ee.schimke.terrazzo.containers
 
 import java.io.File
+import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlin.test.fail
-import org.junit.Test
 import org.testcontainers.DockerClientFactory
 
 /**

@@ -1,11 +1,10 @@
 package ee.schimke.ha.integration
 
 import java.io.File
-import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
-import org.junit.Test
-import org.junit.runner.RunWith
-import org.junit.runners.Parameterized
+import kotlin.test.assertTrue
+import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.MethodSource
 
 /**
  * Pixel-level regression tests for every HA-referenced card (not just the 4 tile variants in
@@ -15,19 +14,13 @@ import org.junit.runners.Parameterized
  * Parameterized so a missing reference is a single skip, not a spray of assumeTrue failures. A
  * per-test threshold lets stacks / state variants float higher than tile while we tune.
  */
-@RunWith(Parameterized::class)
-class CardPixelDiffTest(
-  private val previewPattern: String,
-  private val referenceRel: String,
-  private val maxPct: Double,
-) {
+class CardPixelDiffTest {
 
   companion object {
     /** The renderer's 8-hex-character filename digest, in the two positions it can occupy. */
     private val DIGEST = Regex("-[0-9a-f]{8}(?=[._])")
 
     @JvmStatic
-    @Parameterized.Parameters(name = "{1} <= {2}%")
     fun cases(): Collection<Array<Any>> =
       listOf(
         // tile — pinned functions
@@ -105,16 +98,17 @@ class CardPixelDiffTest(
       )
   }
 
-  @Test
-  fun diff() {
+  @ParameterizedTest(name = "{1} <= {2}%")
+  @MethodSource("cases")
+  fun diff(previewPattern: String, referenceRel: String, maxPct: Double) {
     val rendered = locateRendered(previewPattern)
     val reference = referenceFile(referenceRel)
-    assumeTrue("reference $referenceRel missing", reference.exists())
+    assumeTrue(reference.exists(), "reference $referenceRel missing")
     val report = ImageDiff.compare(rendered, reference)
     println(report)
     assertTrue(
-      "pixel diff above threshold: ${report.pctChanged}% > $maxPct% — $report",
       report.pctChanged <= maxPct,
+      "pixel diff above threshold: ${report.pctChanged}% > $maxPct% — $report",
     )
   }
 
