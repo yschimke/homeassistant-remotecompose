@@ -19,14 +19,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
@@ -152,12 +154,18 @@ internal fun DashboardPane(
       return@Column
     }
     key(board.path, current.viewPath) {
+      // The card the remote was on, to come back to from the menu or the tabs. focusRestorer
+      // chose the first card in sight instead.
+      var last by remember { mutableStateOf<FocusRequester?>(null) }
       ViewCards(
         session,
         current,
         snapshot,
-        Modifier.focusRequester(content).focusRestorer().focusGroup(),
+        Modifier.focusRequester(content)
+          .focusProperties { onEnter = { runCatching { last?.requestFocus() } } }
+          .focusGroup(),
         contentPadding = PaddingValues(top = 8.dp, bottom = TV_EDGE_Y + 8.dp),
+        onFocus = { last = it },
         onCard = onCard,
       )
     }
@@ -176,12 +184,21 @@ internal fun ViewCards(
   modifier: Modifier = Modifier,
   state: LazyListState = rememberLazyListState(),
   contentPadding: PaddingValues = PaddingValues(),
+  onFocus: (FocusRequester) -> Unit = {},
   onCard: ((CardConfig) -> Unit)?,
 ) {
   val registry = remember { defaultRegistry() }
   @Composable
   fun card(card: CardConfig) {
-    TvCard(card, snapshot, registry, session.baseUrl, onClick = onCard?.let { { it(card) } })
+    val here = remember { FocusRequester() }
+    TvCard(
+      card,
+      snapshot,
+      registry,
+      session.baseUrl,
+      Modifier.focusRequester(here).onFocusChanged { if (it.isFocused) onFocus(here) },
+      onClick = onCard?.let { { it(card) } },
+    )
   }
   ProvideCardUpdates(session) {
     BoxWithConstraints(modifier) {

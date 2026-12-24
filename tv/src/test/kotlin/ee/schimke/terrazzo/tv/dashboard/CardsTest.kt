@@ -80,6 +80,10 @@ class CardsTest {
       """{"type":"grid","cards":[{"type":"tile","entity":"light.hall"},""" +
         """{"type":"tile","entity":"light.porch"}]}"""
     assertEquals("Hall light, Porch light", cardSpokenName(card(group), snapshot))
+    fun note(content: String) =
+      cardSpokenName(card("""{"type":"markdown","content":"$content"}"""), snapshot)
+    assertEquals("Energy", note("{% set a = 1 %}\\n## <ha-icon icon='x'></ha-icon> Energy\\nNow"))
+    assertEquals("Open P2s detail", note("[Open P2s detail →](/dashboard-bambu/p2s)"))
     assertEquals("clock card", cardSpokenName(card("""{"type":"clock"}"""), snapshot))
   }
 
