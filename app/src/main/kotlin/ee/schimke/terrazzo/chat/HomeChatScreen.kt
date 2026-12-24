@@ -48,6 +48,7 @@ import ee.schimke.terrazzo.core.prefs.PreferencesStore
 import ee.schimke.terrazzo.core.prefs.ThemeChoice
 import ee.schimke.terrazzo.core.session.HaSession
 import ee.schimke.terrazzo.core.session.OpenDashboard
+import ee.schimke.terrazzo.core.speech.DeviceSpeech
 import ee.schimke.terrazzo.dashboard.ChatCardHost
 import ee.schimke.terrazzo.dashboard.rememberChatCardPrompts
 import ee.schimke.terrazzo.di.AppGraph
@@ -194,7 +195,7 @@ private fun Chat(
 
   val scope = rememberCoroutineScope()
   val speech =
-    remember(context) { if (DeviceSpeech.available(context)) DeviceSpeech(context) else null }
+    remember(context) { if (DeviceSpeech.available(context)) ChatSpeech(context) else null }
   DisposableEffect(speech) { onDispose { speech?.close() } }
   val voice = remember(speech, chats) { speech?.let { VoiceConversation(scope, it, chats::say) } }
   // Out of sight, it neither listens nor talks.

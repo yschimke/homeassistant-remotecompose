@@ -34,7 +34,7 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
-    <!-- Talking in the home chat (chat/DeviceSpeech.kt). Asked for on the first tap of the mic. -->
+    <!-- Talking in the home chat (chat/ChatSpeech.kt). Asked for on the first tap of the mic. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!--
@@ -118,6 +118,14 @@
         <meta-data
             android:name="google_analytics_adid_collection_enabled"
             android:value="false" />
+
+        <!--
+          Android Auto shows the car screens (:car's TerrazzoCarAppService) of an app that says it
+          has some. The Android Automotive app must not carry this: it is the phone's alone.
+        -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
 
         <activity
             android:name=".MainActivity"

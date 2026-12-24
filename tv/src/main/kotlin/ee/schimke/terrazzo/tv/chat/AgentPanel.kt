@@ -63,7 +63,7 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.cards.defaultRegistry
-import ee.schimke.terrazzo.chat.DeviceSpeech
+import ee.schimke.terrazzo.core.speech.DeviceSpeech
 import ee.schimke.terrazzo.shared.AgentSetupStep
 import ee.schimke.terrazzo.shared.ChatLine
 import ee.schimke.terrazzo.shared.VoiceConversation
@@ -208,7 +208,7 @@ private fun ColumnScope.Chat(
 
   // One conversation for as long as the panel is open. Closing it, or leaving the app, stops
   // listening and speaking.
-  val speech = remember(context) { DeviceSpeech(context.applicationContext) }
+  val speech = remember(context) { ChatSpeech(context.applicationContext) }
   val voice =
     remember(home) { VoiceConversation(home.scope, speech) { home.say(it, aloud = true) } }
   DisposableEffect(voice) {

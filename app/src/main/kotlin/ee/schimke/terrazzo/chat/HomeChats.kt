@@ -22,9 +22,9 @@ import ee.schimke.terrazzo.core.network.LanConnectionPolicy
 import ee.schimke.terrazzo.core.prefs.PreferencesStore
 import ee.schimke.terrazzo.core.session.HaSession
 import ee.schimke.terrazzo.core.session.OpenDashboard
-import ee.schimke.terrazzo.core.session.ReconnectBackoff
 import ee.schimke.terrazzo.core.session.SessionConnectionStatus
 import ee.schimke.terrazzo.core.session.SessionWriteMode
+import ee.schimke.terrazzo.core.session.keepConnected
 import ee.schimke.terrazzo.core.session.terrazzo
 import ee.schimke.terrazzo.image.HaImageStack
 import ee.schimke.terrazzo.shared.AgentSetupStep
@@ -39,7 +39,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
@@ -254,25 +253,32 @@ class HomeChats(
     }
   }
 
-  /** Sends [said] as a spoken turn; the reply's words, or null when none came. */
-  suspend fun say(said: String): String? {
+  /**
+   * Sends [said] as a spoken turn; the reply's words, or null when none came. [seeing] is the
+   * dashboard in front of who said it, when that isn't the phone's.
+   */
+  suspend fun say(said: String, seeing: OpenDashboard? = null): String? {
     val asked = chat
     // Sent from here, so stopping the voice doesn't cancel a question already on its way.
     return scope
       .async {
         spoken = true
+        elsewhere = seeing
         try {
           val before = asked.lines.size
           asked.send(said, ChatScreen(), onDraft = {})
           asked.lines.drop(before).lastOrNull { !it.fromPerson }?.text
         } finally {
           spoken = false
+          elsewhere = null
         }
       }
       .await()
   }
 
   private var spoken = false
+  /** The dashboard another display shows, for a question asked there. */
+  private var elsewhere: OpenDashboard? = null
 
   private fun newChat(): DashboardChatState =
     DashboardChatState { text, _, _, conversationId, sessionId ->
@@ -297,7 +303,7 @@ class HomeChats(
         history = chat.lines.dropLast(1).filter { !it.error }.takeLast(MAX_HISTORY),
         a2uiCatalogs = listOf(A2uiSurface.HA_CATALOG_ID, A2uiSurface.BASIC_CATALOG_ID),
         controlsLocked = !(writeMode.writeMode.value ?: preferences.permanentWriteMode.first()),
-        over = over?.invoke(),
+        over = elsewhere ?: over?.invoke(),
       )
     // The bubble is collapsed (or the window closed on it): it says there is a reply.
     if (windows == 0) ChatBubble.replied(context, agent.displayName, reply.speech)
@@ -311,7 +317,7 @@ class HomeChats(
     chat.restore(withContext(Dispatchers.IO) { store.read(session.baseUrl) })
     if (!agent.chatAvailable) status = HomeChatStatus.Connecting(failed = false)
     coroutineScope {
-      launch { keepConnected(session) }
+      launch { keepConnected(session, connectionPolicy) }
       launch {
         snapshotFlow { chat.lines.toList() }
           .drop(1)
@@ -349,31 +355,6 @@ class HomeChats(
       return null
     }
     return sessionFactory.create(baseUrl, accessToken = null)
-  }
-
-  private suspend fun keepConnected(session: HaSession) {
-    val backoff = ReconnectBackoff()
-    while (true) {
-      if (session.connectionStatus.value != SessionConnectionStatus.Connected)
-        try {
-          session.connect()
-        } catch (e: CancellationException) {
-          throw e
-        } catch (_: Exception) {
-          // Its status says so; tried again below.
-        }
-      if (session.connectionStatus.value == SessionConnectionStatus.Connected) backoff.reset()
-      else {
-        if (session.needsReauth.value) awaitCancellation()
-        // The network coming back tries again at once.
-        val network = connectionPolicy.networkChanges.value
-        withTimeoutOrNull(backoff.next()) {
-          connectionPolicy.networkChanges.first { it != network }
-        }
-        continue
-      }
-      session.connectionStatus.first { it != SessionConnectionStatus.Connected }
-    }
   }
 
   private suspend fun readAgent() {
