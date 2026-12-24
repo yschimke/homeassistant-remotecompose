@@ -42,10 +42,11 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
 
   testImplementation(libs.kotlin.test)
-  testImplementation(libs.kotlin.test.junit)
+  testImplementation(libs.kotlin.test.junit5)
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.androidx.car.app.testing)
-  testImplementation("org.robolectric:robolectric:4.18.1")
+  testImplementation(libs.robolectric)
+  testImplementation(libs.robolectric.junit.platform)
 }
 
 // Robolectric's SDK jar, resolved by Gradle (offline at test time), as in `:rc-converter`.

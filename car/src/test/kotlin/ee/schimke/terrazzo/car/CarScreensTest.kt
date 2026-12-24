@@ -46,11 +46,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 @DependencyGraph(scope = AppScope::class)
 interface TestCarGraph {
@@ -108,7 +108,7 @@ class TestCarApplication : Application(), CarApp {
 }
 
 /** The car's screens, on demo mode's made-up home. */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35], application = TestCarApplication::class)
 class CarScreensTest {
   private val app = RuntimeEnvironment.getApplication() as TestCarApplication
