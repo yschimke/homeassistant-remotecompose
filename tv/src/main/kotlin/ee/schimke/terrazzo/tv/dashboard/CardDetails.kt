@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -146,9 +147,15 @@ private fun Entities(
   var refused by remember { mutableStateOf<String?>(null) }
   val controls = entities.associateWith { entityControls(it, snapshot) }
   // Again once unlocked: the button that was pressed goes, and the remote needs somewhere to be.
-  LaunchedEffect(unlocked) { runCatching { first.requestFocus() } }
+  LaunchedEffect(unlocked) {
+    // Locked again, as leaving the app does: a question still open goes with it.
+    if (!unlocked) asking = null
+    runCatching { first.requestFocus() }
+  }
+  val open by rememberUpdatedState(unlocked)
 
   fun run(action: HaAction.CallService) {
+    if (!open) return
     refused = null
     scope.launch {
       if (!runControl(session, action, snapshot))
@@ -156,14 +163,16 @@ private fun Entities(
     }
   }
 
-  asking?.let { control ->
-    val action = control.action ?: return@let
-    val name = snapshot.nameOf(action.entityId.orEmpty())
-    Confirm("${control.label} $name?", control.label, onNo = { asking = null }) {
-      asking = null
-      run(action)
+  asking
+    ?.takeIf { unlocked }
+    ?.let { control ->
+      val action = control.action ?: return@let
+      val name = snapshot.nameOf(action.entityId.orEmpty())
+      Confirm("${control.label} $name?", control.label, onNo = { asking = null }) {
+        asking = null
+        run(action)
+      }
     }
-  }
   Column(
     modifier.verticalScroll(rememberScrollState()),
     verticalArrangement = Arrangement.spacedBy(10.dp),
