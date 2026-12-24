@@ -1,9 +1,9 @@
 package ee.schimke.terrazzo.auth
 
 import java.util.Base64
+import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
-import org.junit.Test
 
 /** Settings names who a design server token is for, from the token alone. */
 class DesignTokenLoginTest {

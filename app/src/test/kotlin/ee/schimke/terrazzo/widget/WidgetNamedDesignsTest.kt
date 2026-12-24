@@ -56,11 +56,11 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * The widget pipeline draws a card's named design (`design_id:`) as its dashboard does
@@ -69,7 +69,7 @@ import org.robolectric.annotation.GraphicsMode
  * `TerrazzoWidgetProvider` hands `RemoteViews`, played in the AndroidX View player — are saved to
  * `build/widget-named-designs/`.
  */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WidgetNamedDesignsTest {

@@ -25,17 +25,17 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * The watch keeps only a token for the instance it is signed in to, asks the phone for one when it
  * has none, and reads its cards' values itself only when the phone's are stale: `https` first, and
  * a refused token is dropped and asked for again.
  */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 class WearDirectAccessTest {
   /** Robolectric has no AndroidKeyStore: a reversible stand-in that still isn't the plaintext. */

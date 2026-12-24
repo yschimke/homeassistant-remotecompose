@@ -161,13 +161,14 @@ abstract class BouncyCastleAlignmentRule : ComponentMetadataRule {
 
 dependencies { components.all(BouncyCastleAlignmentRule::class.java) }
 
-// JVM tests run on JUnit 6: a Kotlin/JVM module's `test` and a multiplatform module's `jvmTest`.
-// Matched by name, because the compose-preview plugin adds render tasks of the same type with a
-// classpath of their own. Android unit and host tests stay on JUnit 4: on the JUnit Platform,
-// `kotlin.test.Test` is a Jupiter test, which ignores `@RunWith`, so a Robolectric class would run
-// without Robolectric.
-fun runOnJUnitPlatform(testTask: String, runtimeOnly: String) {
-  tasks.withType<Test>().configureEach { if (name == testTask) useJUnitPlatform() }
+// Unit tests run on JUnit 6: a Kotlin/JVM module's `test`, a multiplatform module's `jvmTest` and
+// `testAndroidHostTest`, and an Android module's `test<Variant>UnitTest`. Matched by name, because the
+// compose-preview plugin adds render tasks of the same type with a classpath of their own.
+// `kotlin.test.Test` is a Jupiter test, which ignores `@RunWith`: a Robolectric class uses
+// `@ExtendWith(RobolectricExtension::class)`, and one with a JUnit 4 rule (Compose's) keeps `@RunWith`
+// with `org.junit.Test`, which the vintage engine runs. Instrumented tests stay on JUnit 4.
+fun runOnJUnitPlatform(testTasks: Regex, runtimeOnly: String) {
+  tasks.withType<Test>().configureEach { if (testTasks.matches(name)) useJUnitPlatform() }
   configurations.configureEach {
     if (name == runtimeOnly) {
       val libs = project.extensions.getByType<VersionCatalogsExtension>().named("libs")
@@ -180,9 +181,16 @@ fun runOnJUnitPlatform(testTask: String, runtimeOnly: String) {
 }
 
 pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
-  runOnJUnitPlatform("test", "testRuntimeOnly")
+  runOnJUnitPlatform(Regex("test"), "testRuntimeOnly")
 }
 
 pluginManager.withPlugin("org.jetbrains.kotlin.multiplatform") {
-  runOnJUnitPlatform("jvmTest", "jvmTestRuntimeOnly")
+  runOnJUnitPlatform(Regex("jvmTest"), "jvmTestRuntimeOnly")
+  runOnJUnitPlatform(Regex("testAndroidHostTest"), "androidHostTestRuntimeOnly")
+}
+
+for (plugin in listOf("com.android.application", "com.android.library")) {
+  pluginManager.withPlugin(plugin) {
+    runOnJUnitPlatform(Regex("test\\w+UnitTest"), "testRuntimeOnly")
+  }
 }

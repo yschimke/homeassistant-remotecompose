@@ -16,11 +16,11 @@ import androidx.compose.ui.unit.dp
 import ee.schimke.ha.previews.*
 import ee.schimke.ha.rc.components.HaUberTheme
 import java.io.File
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.*
 import org.junit.Rule
+import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config

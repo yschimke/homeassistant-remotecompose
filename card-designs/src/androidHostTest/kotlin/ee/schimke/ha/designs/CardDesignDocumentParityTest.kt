@@ -6,11 +6,11 @@ import ee.schimke.ha.rc.CardDesignTemplates
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * A card type migrates to a UI Builder card design only once its design draws what its converter
@@ -64,28 +64,28 @@ abstract class CardDesignKeyParityShard(private val shard: Int) {
 /** How many [CardDesignKeyParityShard] classes there are. */
 internal const val KeyParityShards = 4
 
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35], qualifiers = "xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CardDesignKeyParityShard0Test : CardDesignKeyParityShard(0)
 
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35], qualifiers = "xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CardDesignKeyParityShard1Test : CardDesignKeyParityShard(1)
 
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35], qualifiers = "xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CardDesignKeyParityShard2Test : CardDesignKeyParityShard(2)
 
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35], qualifiers = "xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CardDesignKeyParityShard3Test : CardDesignKeyParityShard(3)
 
 /** Every checked-in design parses and validates. */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35], qualifiers = "xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CardDesignDocumentParityTest {

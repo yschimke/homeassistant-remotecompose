@@ -5,15 +5,15 @@ import android.content.pm.Signature
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * Mirrors play-services-wearable's connect-time signature check on the China Wear OS companion,
  * which dereferences `PackageInfo.signatures` without a null check (Crashlytics: `zzkp.zzc`).
  */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 class WearableApiGuardTest {
   @Test

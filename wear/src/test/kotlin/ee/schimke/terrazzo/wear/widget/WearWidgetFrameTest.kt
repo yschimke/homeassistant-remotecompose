@@ -22,6 +22,7 @@ import ee.schimke.rc.m3.RcAmbientValue
 import ee.schimke.terrazzo.wear.ui.WearCardLook
 import ee.schimke.terrazzo.wear.ui.wearAppTemplate
 import ee.schimke.terrazzo.wear.ui.wearTemplateShape
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -30,14 +31,13 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
-import org.junit.After
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /** The Wear app draws each card in the frame its widget gets on this watch. */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 class WearWidgetFrameTest {
   private val context = RuntimeEnvironment.getApplication()
@@ -52,7 +52,7 @@ class WearWidgetFrameTest {
           .associate { (id, state) -> id to EntityState(id, state) },
     )
 
-  @After
+  @AfterTest
   fun clearFrames() {
     context.getSharedPreferences("wear_widget_frames", 0).edit().clear().commit()
   }

@@ -7,13 +7,13 @@ import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.displayPrecisionOf
 import ee.schimke.ha.rc.formatState
 import ee.schimke.terrazzo.wearsync.proto.EntityValue
+import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.protobuf.ProtoBuf
-import org.junit.Assert.assertEquals
-import org.junit.Test
 
 /** Wear text reads exactly what the phone's cards show: the shared `formatState`, not raw state. */
 class EntityValueStateTest {
@@ -46,8 +46,8 @@ class EntityValueStateTest {
         Triple("sensor.x", EntityValue(state = "unknown"), "Unknown"),
       )
     for ((id, value, expected) in cases) {
-      assertEquals(id, expected, value.displayState(id))
-      assertEquals(id, formatState(value.toEntityState(id)), value.displayState(id))
+      assertEquals(expected, value.displayState(id), id)
+      assertEquals(formatState(value.toEntityState(id)), value.displayState(id), id)
     }
   }
 
@@ -91,7 +91,7 @@ class EntityValueStateTest {
           EntityValue.serializer(),
           ProtoBuf.encodeToByteArray(EntityValue.serializer(), sent),
         )
-      assertEquals(entity.entityId, phone, received.displayState(entity.entityId))
+      assertEquals(phone, received.displayState(entity.entityId), entity.entityId)
     }
     assertEquals("21.46 °C", formatState(registry, snapshot))
     assertEquals("21.0 °C", formatState(suggested, snapshot))

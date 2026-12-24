@@ -14,16 +14,16 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.annotation.Config
+import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * A template capture that fails at runtime (Crashlytics: `CardDesignTemplates.capture`,
  * "captureSingleRemoteDocument did not reach a quiescent Idle state") leaves its card on the
  * converter path and is reported once, instead of crashing the app.
  */
-@RunWith(RobolectricTestRunner::class)
+@ExtendWith(RobolectricExtension::class)
 @Config(sdk = [35])
 class CardDesignLibraryFailureTest {
 
