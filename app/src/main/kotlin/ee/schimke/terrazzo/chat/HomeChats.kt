@@ -253,25 +253,32 @@ class HomeChats(
     }
   }
 
-  /** Sends [said] as a spoken turn; the reply's words, or null when none came. */
-  suspend fun say(said: String): String? {
+  /**
+   * Sends [said] as a spoken turn; the reply's words, or null when none came. [seeing] is the
+   * dashboard in front of who said it, when that isn't the phone's.
+   */
+  suspend fun say(said: String, seeing: OpenDashboard? = null): String? {
     val asked = chat
     // Sent from here, so stopping the voice doesn't cancel a question already on its way.
     return scope
       .async {
         spoken = true
+        elsewhere = seeing
         try {
           val before = asked.lines.size
           asked.send(said, ChatScreen(), onDraft = {})
           asked.lines.drop(before).lastOrNull { !it.fromPerson }?.text
         } finally {
           spoken = false
+          elsewhere = null
         }
       }
       .await()
   }
 
   private var spoken = false
+  /** The dashboard another display shows, for a question asked there. */
+  private var elsewhere: OpenDashboard? = null
 
   private fun newChat(): DashboardChatState =
     DashboardChatState { text, _, _, conversationId, sessionId ->
@@ -296,7 +303,7 @@ class HomeChats(
         history = chat.lines.dropLast(1).filter { !it.error }.takeLast(MAX_HISTORY),
         a2uiCatalogs = listOf(A2uiSurface.HA_CATALOG_ID, A2uiSurface.BASIC_CATALOG_ID),
         controlsLocked = !(writeMode.writeMode.value ?: preferences.permanentWriteMode.first()),
-        over = over?.invoke(),
+        over = elsewhere ?: over?.invoke(),
       )
     // The bubble is collapsed (or the window closed on it): it says there is a reply.
     if (windows == 0) ChatBubble.replied(context, agent.displayName, reply.speech)

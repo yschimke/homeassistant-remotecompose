@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
  * The phone app on a car's display, through Android Auto. The car asks the one home chat, so the
  * conversation is there on the phone after the drive.
  */
-class PhoneCarAgent(private val chats: HomeChats) : CarAgent {
+class PhoneCarAgent(private val chats: HomeChats, private val home: CarHome) : CarAgent {
   override val status: Flow<CarAgentStatus> = channelFlow {
     chats.attach()
     // The chat's state is Compose's, whose changes reach snapshotFlow only once something
@@ -38,7 +38,7 @@ class PhoneCarAgent(private val chats: HomeChats) : CarAgent {
 
   override suspend fun ask(question: String): String? =
     if (CarAgentStatus.of(chats.agent) != CarAgentStatus.Ready) null
-    else chats.say(question)?.ifBlank { null }
+    else chats.say(question, seeing = home.showing())?.ifBlank { null }
 
   private fun HomeChats.carStatus(): CarAgentStatus =
     when (val now = status) {

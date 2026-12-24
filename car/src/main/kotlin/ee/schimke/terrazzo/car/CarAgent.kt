@@ -2,7 +2,6 @@ package ee.schimke.terrazzo.car
 
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardChatLine
-import ee.schimke.terrazzo.core.session.OpenDashboard
 import ee.schimke.terrazzo.core.session.SessionConnectionStatus
 import ee.schimke.terrazzo.core.session.terrazzo
 import kotlinx.coroutines.CancellationException
@@ -120,7 +119,7 @@ class HomeCarAgent(private val home: CarHome) : CarAgent {
         // Home Assistant forgets a conversation after five minutes; a drive goes on.
         history = said.takeLast(MAX_HISTORY),
         controlsLocked = !home.unlocked.first(),
-        over = OpenDashboard(home.state.value.dashboard?.urlPath, null, home.shownEntities()),
+        over = home.showing(),
       )
     // An answer that comes after signing out belongs to nobody's conversation any more.
     if (asking != session.baseUrl to home.signIns) return null

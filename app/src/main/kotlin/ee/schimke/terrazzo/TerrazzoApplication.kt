@@ -58,7 +58,7 @@ class TerrazzoApplication :
   override val carHome: CarHome
     get() = graph.carHome
 
-  override val carAgent: CarAgent by lazy { PhoneCarAgent(graph.homeChats) }
+  override val carAgent: CarAgent by lazy { PhoneCarAgent(graph.homeChats, graph.carHome) }
 
   override fun signedOut(screen: Screen): Template = signInOnPhone(screen)
 

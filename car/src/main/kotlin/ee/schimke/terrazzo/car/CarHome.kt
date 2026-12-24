@@ -15,6 +15,7 @@ import ee.schimke.terrazzo.core.prefs.PreferencesStore
 import ee.schimke.terrazzo.core.session.CoverCommand
 import ee.schimke.terrazzo.core.session.DemoHaSession
 import ee.schimke.terrazzo.core.session.HaSession
+import ee.schimke.terrazzo.core.session.OpenDashboard
 import ee.schimke.terrazzo.core.session.SessionConnectionStatus
 import ee.schimke.terrazzo.core.session.SessionWriteMode
 import ee.schimke.terrazzo.core.session.demoCoverPositionPercent
@@ -173,9 +174,12 @@ class CarHome(
 
   fun unlock() = writeMode.set(true)
 
-  /** The entities on the open dashboard, for the agent to know what "these" are. */
-  fun shownEntities(): List<String> =
-    _state.value.groups.orEmpty().flatMap { group -> group.tiles.map { it.entityId } }
+  /** The open dashboard and what is on it, for the agent to know what "these" are. */
+  fun showing(): OpenDashboard {
+    val now = _state.value
+    val shown = now.groups.orEmpty().flatMap { group -> group.tiles.map { it.entityId } }
+    return OpenDashboard(now.dashboard?.urlPath, null, shown)
+  }
 
   /**
    * Sends [control], showing its tile as working until Home Assistant reports a change. Returns
