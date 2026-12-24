@@ -121,7 +121,11 @@ class CarScreensTest {
     DemoData.actionRouter.reset()
     // A screen can only be left while the app is running.
     car.lifecycleOwner.registry.currentState = Lifecycle.State.RESUMED
-    runBlocking { app.graph.preferences.setDemoMode(true) }
+    runBlocking {
+      app.graph.preferences.setDemoMode(true)
+      // Another test may have opened another dashboard.
+      app.graph.preferences.clearLastViewedDashboard()
+    }
   }
 
   @AfterTest fun leave() = app.carHome.detach()
@@ -255,6 +259,20 @@ class CarScreensTest {
     until { garage().value != "Closed" }
     assertEquals(screen, screens.top)
     assertEquals("Opening", garage().value)
+  }
+
+  /** The phone may sign in elsewhere meanwhile, to a home whose door has the same name. */
+  @Test
+  fun aQuestionAboutOneHomeOpensNothingInAnother() {
+    val screen = dashboard()
+    screen.buttons().first { it.title.toString() == garage().name }.onClickDelegate.click()
+    val question = assertIs<MessageTemplate>(screens.top.onGetTemplate())
+    app.carHome.signInChanged()
+    until { app.carHome.state.value.groups != null }
+    question.actions.first().onClickDelegate.click()
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+    assertEquals("Closed", garage().value)
+    assertEquals(screen, screens.top)
   }
 
   @Test

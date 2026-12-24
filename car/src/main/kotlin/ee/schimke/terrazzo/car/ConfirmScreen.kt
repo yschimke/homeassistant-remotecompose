@@ -1,6 +1,7 @@
 package ee.schimke.terrazzo.car
 
 import androidx.car.app.CarContext
+import androidx.car.app.CarToast
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
 import androidx.car.app.model.CarColor
@@ -19,6 +20,9 @@ class ConfirmScreen(
   private val control: CarControl,
   private val locked: Boolean,
 ) : Screen(carContext) {
+  private val home = carContext.carApp.carHome
+  /** The connection the question is about: a yes to it is no yes to another home's door. */
+  private val asked = home.session.value
   private var sent = false
 
   override fun onGetTemplate(): Template {
@@ -48,7 +52,13 @@ class ConfirmScreen(
     // A second tap while the first is on its way would send it twice.
     if (sent) return
     sent = true
-    if (locked) carContext.carApp.carHome.unlock()
+    if (home.session.value !== asked) {
+      screenManager.pop()
+      CarToast.makeText(carContext, "The connection changed. Try again.", CarToast.LENGTH_LONG)
+        .show()
+      return
+    }
+    if (locked) home.unlock()
     // From the dashboard, which outlasts this screen and shows the tile working.
     screenManager.pop()
     screenManager.top.lifecycleScope.launch { carContext.run(control) }

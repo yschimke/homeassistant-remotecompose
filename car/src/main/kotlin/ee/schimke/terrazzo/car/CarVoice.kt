@@ -9,13 +9,16 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.speech.RecognizerIntent
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import androidx.annotation.RequiresPermission
 import androidx.car.app.CarContext
 import androidx.car.app.media.CarAudioRecord
 import androidx.core.content.ContextCompat
 import ee.schimke.terrazzo.core.speech.DeviceSpeech
 import ee.schimke.terrazzo.core.speech.DeviceSpeechException
-import java.io.IOException
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -66,22 +69,24 @@ class CarContextVoice(private val carContext: CarContext) : CarVoice {
     if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
       throw DeviceSpeechException("The car is using its microphone. Try again.")
     val (heard, spoken) = ParcelFileDescriptor.createPipe()
+    // A recognizer that stops reading must not hold the microphone: a full pipe is waited for.
+    Os.fcntlInt(spoken.fileDescriptor, OsConstants.F_SETFL, OsConstants.O_NONBLOCK)
     val microphone = CarAudioRecord.create(carContext)
     try {
       return coroutineScope {
         microphone.startRecording()
         val recording =
           launch(Dispatchers.IO) {
-            ParcelFileDescriptor.AutoCloseOutputStream(spoken).use { out ->
+            spoken.use { out ->
               val buffer = ByteArray(CarAudioRecord.AUDIO_CONTENT_BUFFER_SIZE)
               try {
                 while (isActive) {
                   // -1: the driver dismissed the microphone.
                   val read = microphone.read(buffer, 0, buffer.size)
                   if (read < 0) break
-                  out.write(buffer, 0, read)
+                  out.send(buffer, read)
                 }
-              } catch (_: IOException) {
+              } catch (_: ErrnoException) {
                 // The recognizer has heard enough and closed its end.
               } catch (_: IllegalStateException) {
                 // Stopped from the other side, by the timeout or the answer.
@@ -132,5 +137,18 @@ class CarContextVoice(private val carContext: CarContext) : CarVoice {
 
   private companion object {
     val LONGEST_QUESTION = 15.seconds
+  }
+}
+
+/** Writes [count] bytes of [bytes] to this non-blocking pipe, as fast as they are read there. */
+internal suspend fun ParcelFileDescriptor.send(bytes: ByteArray, count: Int) {
+  var sent = 0
+  while (sent < count) {
+    try {
+      sent += Os.write(fileDescriptor, bytes, sent, count - sent)
+    } catch (e: ErrnoException) {
+      if (e.errno != OsConstants.EAGAIN) throw e
+      delay(20.milliseconds)
+    }
   }
 }
