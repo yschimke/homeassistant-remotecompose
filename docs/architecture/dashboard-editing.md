@@ -248,6 +248,13 @@ gives it to the person as a link.
 - **Anywhere else** the page (`DraftLinks.kt`) has **Open in Terrazzo** and **Open in the browser**,
   which goes to `/terrazzo?draft=<session>` in that home.
 
+`browser_url`, beside it, is that same panel address with no page in between
+(`edit_sessions.draft_browser_link`), so a draft can still be opened when ha.coo.ee can't be.
+
+A new path on ha.coo.ee also needs a line in its proxy (yschimke/preview-coo-ee,
+`deploy/image/ha.caddy`), which sends the design server only the paths it lists; its deploy checks
+`/drafts/` and `/.well-known/assetlinks.json`.
+
 The link carries no draft, token or permission: opening it takes a sign-in to that home, and it only
 shows. The home's address is after the `#`, which browsers don't send, so ha.coo.ee never learns it.
 

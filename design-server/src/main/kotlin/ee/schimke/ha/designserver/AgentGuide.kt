@@ -562,6 +562,18 @@ class AgentGuide(
       // Drawn as Terrazzo draws it, the stray key dropped: it would otherwise change the card's
       // shape, so no design would match it.
       else JsonObject(placed - "design_id")
+    return drawResolved(placed, wrapped, alwaysShown(card), snapshot, dark, hides = hides(card))
+  }
+
+  /** [drawCard], for [card]: [placed]'s own card with nothing in it that could hide it. */
+  private suspend fun drawResolved(
+    placed: JsonObject,
+    wrapped: Boolean,
+    card: JsonObject,
+    snapshot: HaSnapshot,
+    dark: Boolean,
+    hides: Boolean,
+  ): CardOutcome {
     val type = card.text("type") ?: return CardOutcome.Undrawable("the card has no type")
     if (registry.get(type).let { it == null || it is UnsupportedCardConverter })
       return CardOutcome.Undrawable("Terrazzo doesn't draw `$type` cards: it shows a placeholder")
@@ -576,6 +588,8 @@ class AgentGuide(
         else
           remoteComposeCardStyle(CardConfig(type = REMOTE_COMPOSE_CARD, raw = placed))
             ?.let(HaUberTheme::byId) ?: HaUberTheme.Classic
+      val notes = mutableListOf<String>()
+      if (hides) notes += "drawn as when it shows: its conditions can hide it, or a card in it"
       val key =
         CardDesignTemplates.keyFor(
           config,
@@ -583,8 +597,13 @@ class AgentGuide(
           ThemeStyle.entries.first(),
           dark,
           cardStyle = cardStyle,
-        ) ?: return CardOutcome.Undrawable("this card has no design template to draw it with")
-      val notes = mutableListOf<String>()
+        )
+          ?: return CardOutcome.Drawn(
+            withContext(compiles) {
+              renderer.renderCard(config, snapshot, cardStyle, dark, registry)
+            },
+            notes,
+          )
       if (!wrapped && placed.text("design_id") != null)
         notes +=
           "design_id is ignored on a bare card; wrap it in a $REMOTE_COMPOSE_CARD to keep a design"
@@ -626,6 +645,29 @@ class AgentGuide(
     private const val MAX_GUIDE_DESIGNS = 80
     private const val MAX_DASHBOARD_CARDS = 40
     private const val MAX_LISTED_STATES = 60
+
+    /** Whether [card], or a card in it, shows only while its conditions hold. */
+    internal fun hides(card: JsonObject): Boolean = alwaysShown(card) != card
+
+    /**
+     * [card] as it is while everything in it shows: a `conditional` card is the card it wraps, and
+     * no card keeps its `visibility`. Sample states are invented, so whether they meet a condition
+     * says nothing, and an agent needs to see the card it drafted.
+     */
+    internal fun alwaysShown(card: JsonObject): JsonObject {
+      val inner = card["card"] as? JsonObject
+      if (card.text("type") == "conditional" && inner != null) return alwaysShown(inner)
+      return JsonObject(
+        (card - "visibility").mapValues { (name, value) ->
+          when {
+            name == "card" && value is JsonObject -> alwaysShown(value)
+            name == "cards" && value is JsonArray ->
+              JsonArray(value.map { (it as? JsonObject)?.let(::alwaysShown) ?: it })
+            else -> value
+          }
+        },
+      )
+    }
 
     /** [key] in light or [dark] mode: its theme's mode swapped, whatever its palette or style. */
     internal fun withMode(key: DesignKey, dark: Boolean): DesignKey {
