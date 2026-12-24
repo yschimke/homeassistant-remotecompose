@@ -208,6 +208,25 @@ class SetupTest(unittest.TestCase):
             self.assertFalse(turn.transient(text), text)
         self.assertTrue(turn.RETRY_DELAYS and all(d > 0 for d in turn.RETRY_DELAYS))
 
+    def test_a_raw_provider_failure_is_told_in_words(self):
+        def raw(code, kind, message):
+            return (f"Anthropic API error: Error code: {code} - {{'type': 'error', 'error': {{'type': '{kind}', "
+                    f"'message': '{message}'}}, 'request_id': 'req_01'}}")
+
+        for text, said in (
+            (raw(400, 'invalid_request_error', 'messages.1.content.0: Invalid `signature`'), 'error 400'),
+            (raw(400, 'invalid_request_error', 'Your credit balance is too low'), 'out of credit'),
+            (raw(401, 'authentication_error', 'invalid x-api-key'), "didn't accept its key"),
+            (raw(400, 'invalid_request_error', 'prompt is too long: 210000 tokens'), 'Start a new one'),
+            (raw(529, 'overloaded_error', 'Overloaded'), 'busy'),
+        ):
+            plain = turn.plain_failure(text)
+            self.assertIn(said, plain)
+            self.assertNotIn('{', plain)
+        for text in ("Couldn't find the kitchen light", 'Error preparing LLM API', ''):
+            self.assertEqual(turn.plain_failure(text), text)
+        self.assertEqual(turn.plain_failure(None), '')
+
     def test_every_setup_repair_has_words(self):
         import json
         for file in ('strings.json', 'translations/en.json'):

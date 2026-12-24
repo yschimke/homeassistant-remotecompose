@@ -164,7 +164,7 @@ def home_prompt(home_name, session_id=None, shows_controls=False, shows_ui=False
     [screen_prompt] has them. [elsewhere], `(session_id, url_path)`, is the chat's edit session when
     it is on another dashboard than that. [spoken] says the person is talking and hears the reply. [earlier]
     ([earlier_lines]) is what was said before in a chat Home Assistant no longer remembers. [locked]
-    says the app's controls are locked, which `llm_api.locked_tools` enforces. The rest is as [screen_prompt] has it."""
+    says the app's controls are locked, which `llm_api.turn_log` enforces. The rest is as [screen_prompt] has it."""
     parts = [
         f"The person is chatting with you from Terrazzo, the Home Assistant app, about their home "
         f"'{home_name}'. They want a quick answer or a quick change: what is on, how warm it is, "

@@ -37,6 +37,43 @@ def transient(text):
     return bool(_TRANSIENT.search(str(text or "")))
 
 
+# A provider's answer passed on as its client library words it: "Error code: 400 - {'type': …}".
+_ERROR_CODE = re.compile(r"\berror code: (\d{3})\b", re.IGNORECASE)
+_RAW = re.compile(r"[{\[]\s*['\"]\w+['\"]\s*:|\brequest_id\b")
+_PLAIN = (
+    (
+        re.compile(r"credit balance|insufficient_quota|exceeded your current quota|billing", re.IGNORECASE),
+        "The AI service says the account is out of credit or over its limit. Check its billing page.",
+    ),
+    (
+        re.compile(
+            r"\b401\b|authentication_error|invalid.{0,10}api.?key|incorrect api key", re.IGNORECASE
+        ),
+        "The AI service didn't accept its key. An administrator can enter a new one in Home Assistant, "
+        "in the AI integration's settings.",
+    ),
+    (
+        re.compile(r"prompt is too long|context.?length|maximum context", re.IGNORECASE),
+        "This chat has grown too long for the AI service. Start a new one.",
+    ),
+    (_TRANSIENT, "The AI service is busy. Try again in a moment."),
+)
+
+
+def plain_failure(text):
+    """A provider's failure [text] as the person reads it. One that is a raw answer from its API is
+    told in words, with the rest left to Home Assistant's log; one already in words stays as it is."""
+    text = str(text or "").strip()
+    code = _ERROR_CODE.search(text)
+    if code is None and not _RAW.search(text):
+        return text
+    for pattern, plain in _PLAIN:
+        if pattern.search(text):
+            return plain
+    number = f" (error {code.group(1)})" if code else ""
+    return f"The AI service couldn't take that message{number}. Home Assistant's log has the details."
+
+
 # What the chat's status line says while the agent calls a tool.
 STATUS = {
     "find_entities": "Looking for entities",
