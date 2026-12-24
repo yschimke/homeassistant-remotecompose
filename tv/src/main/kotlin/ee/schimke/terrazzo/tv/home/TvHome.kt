@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import ee.schimke.ha.client.DashboardSummary
 import ee.schimke.ha.client.TerrazzoIntegration
 import ee.schimke.ha.client.a2ui.A2uiSurface
+import ee.schimke.ha.client.dashboard.AgentOption
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardChatReply
 import ee.schimke.terrazzo.core.network.LanConnectionPolicy
@@ -62,6 +63,23 @@ sealed interface TvAgent {
   data class SetUp(val step: AgentSetupStep) : TvAgent
 
   data class Ready(val agent: DashboardAgent) : TvAgent
+}
+
+/**
+ * How [found] stands on a TV. An integration too old for the home chat needs an update first: it
+ * doesn't know the controls' lock, so its agent could switch things while the TV shows them locked.
+ */
+internal fun agentStands(
+  integration: TerrazzoIntegration?,
+  found: DashboardAgent,
+  options: List<AgentOption>?,
+): TvAgent {
+  val step = agentSetupStep(integration, found, options)
+  return when {
+    step != null -> TvAgent.SetUp(step)
+    !found.homeChat -> TvAgent.SetUp(AgentSetupStep.Integration(update = true))
+    else -> TvAgent.Ready(found)
+  }
 }
 
 /**
@@ -293,8 +311,7 @@ class TvHome(private val graph: TvGraph) {
       val found = terrazzo.dashboardAgent()
       val options =
         if (integration is TerrazzoIntegration.Installed) terrazzo.agentOptions() else null
-      val step = agentSetupStep(integration, found, options)
-      agent = if (step == null) TvAgent.Ready(found) else TvAgent.SetUp(step)
+      agent = agentStands(integration, found, options)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
@@ -327,12 +344,13 @@ class TvHome(private val graph: TvGraph) {
     sessionId: String?,
   ): DashboardChatReply {
     val terrazzo = session?.terrazzo ?: error("not connected")
-    val aware = (agent as? TvAgent.Ready)?.agent?.homeChat == true
+    // An integration without the home chat drops controlsLocked, so it is never asked.
+    check((agent as? TvAgent.Ready)?.agent?.homeChat == true) { "the agent can't be asked yet" }
     return terrazzo.homeChat(
       text,
       conversationId,
       sessionId,
-      homeAware = aware,
+      homeAware = true,
       spoken = spoken,
       // Home Assistant forgets a conversation after five minutes; this chat goes on.
       history = chat.lines.dropLast(1).filter { !it.error }.takeLast(MAX_HISTORY),
