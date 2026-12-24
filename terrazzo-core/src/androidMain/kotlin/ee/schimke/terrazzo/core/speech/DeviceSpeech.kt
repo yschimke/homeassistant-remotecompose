@@ -1,4 +1,4 @@
-package ee.schimke.terrazzo.chat
+package ee.schimke.terrazzo.core.speech
 
 import android.content.Context
 import android.content.Intent
@@ -11,25 +11,30 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
-import ee.schimke.terrazzo.shared.SpeechEngine
-import ee.schimke.terrazzo.shared.SpeechUnavailable
 import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.suspendCancellableCoroutine
 
+/** The microphone, its recognizer or the voice can't be used; [message] tells the person why. */
+class DeviceSpeechException(message: String) : Exception(message)
+
 /**
- * The phone's own speech recognizer and voice, so talking works with nothing to set up in Home
- * Assistant. Recognition stays on the device where Android offers that; otherwise the phone's
- * speech service hears it. Call on the main thread; [close] when the window goes.
+ * The device's own speech recognizer and voice, so talking works with nothing to set up in Home
+ * Assistant. Recognition stays on the device where Android offers that; otherwise its speech
+ * service hears it. Call on the main thread; [close] when the window goes.
  */
-internal class DeviceSpeech(private val context: Context) : SpeechEngine, AutoCloseable {
+class DeviceSpeech(private val context: Context) : AutoCloseable {
   private val audio = context.getSystemService(AudioManager::class.java)
   private var voice: TextToSpeech? = null
   private var voiceReady: CompletableDeferred<Boolean>? = null
 
-  override suspend fun listen(onPartial: (String) -> Unit): String? {
+  /**
+   * What the person says, or null when they say nothing. [request] adds to what the recognizer is
+   * asked: a car's microphone in place of the device's.
+   */
+  suspend fun listen(request: Intent.() -> Unit = {}, onPartial: (String) -> Unit = {}): String? {
     val recognizer =
       if (SpeechRecognizer.isOnDeviceRecognitionAvailable(context))
         SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
@@ -52,7 +57,7 @@ internal class DeviceSpeech(private val context: Context) : SpeechEngine, AutoCl
                 // Nothing was said: the conversation is over.
                 SpeechRecognizer.ERROR_NO_MATCH,
                 SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> waiting.resume(null)
-                else -> waiting.resumeWithException(SpeechUnavailable(problem(error)))
+                else -> waiting.resumeWithException(DeviceSpeechException(problem(error)))
               }
             }
 
@@ -75,7 +80,8 @@ internal class DeviceSpeech(private val context: Context) : SpeechEngine, AutoCl
               RecognizerIntent.EXTRA_LANGUAGE_MODEL,
               RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
             )
-            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true),
+            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .apply(request),
         )
       }
     } finally {
@@ -83,9 +89,11 @@ internal class DeviceSpeech(private val context: Context) : SpeechEngine, AutoCl
     }
   }
 
-  override suspend fun speak(text: String) {
+  /** Says [text], returning once it was said; cancelling stops it. */
+  suspend fun speak(text: String) {
     if (text.isBlank()) return
-    val tts = voice() ?: throw SpeechUnavailable("This phone has no voice to read replies with.")
+    val tts =
+      voice() ?: throw DeviceSpeechException("This device has no voice to read replies with.")
     val focus =
       AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(ATTRIBUTES)
@@ -155,10 +163,10 @@ internal class DeviceSpeech(private val context: Context) : SpeechEngine, AutoCl
       SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
       SpeechRecognizer.ERROR_SERVER,
       SpeechRecognizer.ERROR_SERVER_DISCONNECTED ->
-        "The phone's speech service can't be reached. Try again."
+        "The speech service can't be reached. Try again."
       SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
       SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
-        "The phone's speech service doesn't have your language yet."
+        "The speech service doesn't have your language yet."
       else -> "Couldn't listen. Try again."
     }
 
@@ -169,7 +177,7 @@ internal class DeviceSpeech(private val context: Context) : SpeechEngine, AutoCl
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         .build()
 
-    /** Whether this phone has a speech recognizer at all: without one there is no mic button. */
+    /** Whether this device has a speech recognizer at all: without one there is no mic button. */
     fun available(context: Context): Boolean =
       SpeechRecognizer.isRecognitionAvailable(context) ||
         SpeechRecognizer.isOnDeviceRecognitionAvailable(context)

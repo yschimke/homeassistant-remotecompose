@@ -7,37 +7,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import ee.schimke.terrazzo.core.network.LanConnectionPolicy
-import ee.schimke.terrazzo.core.network.RemoteUrlStore
-import ee.schimke.terrazzo.core.session.HaSession
-import ee.schimke.terrazzo.core.session.SessionConnectionStatus
 import java.net.URI
-import kotlin.time.Duration.Companion.minutes
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-
-/**
- * Keeps [store]'s public address for [session]'s home up to date: asks on each connect. "None" only
- * replaces a known address when Home Assistant still says so a minute later, since just after a
- * restart its cloud connection isn't up yet.
- */
-internal suspend fun keepPublicUrl(session: HaSession, store: RemoteUrlStore) {
-  session.connectionStatus.collectLatest { status ->
-    if (status != SessionConnectionStatus.Connected) return@collectLatest
-    try {
-      var config = session.fetchInstanceConfig() ?: return@collectLatest
-      if (config.publicUrl == null && store.externalUrlNow(session.baseUrl) != null) {
-        delay(1.minutes)
-        config = session.fetchInstanceConfig() ?: return@collectLatest
-      }
-      store.setExternalUrl(session.baseUrl, config.publicUrl)
-    } catch (e: CancellationException) {
-      throw e
-    } catch (_: Exception) {
-      // Best effort: the last known address stays, and the next connect asks again.
-    }
-  }
-}
 
 /**
  * Whether [publicUrl] gives a user signed in at [baseUrl] another way in: they signed in at a

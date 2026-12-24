@@ -118,12 +118,13 @@ Firebase.
   the AI agent you chose there, under that provider's terms. The Android
   home chat keeps its last 100 lines on your phone, out of backups, until
   you reset it or sign out. Terrazzo sends none of it to the developer.
-- **Voice (Android phone, only when you tap the microphone).** Your
+- **Voice (Android phone and car, only when you tap the microphone).** Your
   phone's own speech recognizer turns what you say into text. It runs on
   the phone where Android offers that; otherwise the phone's speech
   service, such as Google's, receives the audio under its own terms.
   Terrazzo keeps no recording and listens only while the chat shows
-  "Listening".
+  "Listening". In a car it uses the car's microphone, only on the screen
+  you open with the microphone button, and the same speech recognizer.
 - **Notifications while the app is closed (Play builds, with the
   Terrazzo Home Assistant integration).** Home Assistant sends the
   messages you address to this device (`notify.mobile_app_…`) straight

@@ -150,6 +150,8 @@ if (providers.gradleProperty("addonServerOnly").orNull == "true") {
     ":wear-sync-proto",
     ":wear-benchmark",
     ":tv",
+    ":car",
+    ":automotive",
     ":integration",
     ":addon-server",
     ":card-designs",

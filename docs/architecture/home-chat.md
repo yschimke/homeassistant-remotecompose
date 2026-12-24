@@ -117,6 +117,6 @@ that ran tools outside it would only be told. An integration too old for `home_c
 | --- | --- |
 | Setup steps, the voice loop, the panel, the prompts | `AgentSetupStepTest`, `VoiceConversationTest`, `HomeChatTest` (`app-ui`) |
 | The commands | `HaClientAgentEditsTest` (`ha-client`) |
-| The bubble's notification, the phone's recognizer, the kept chat | `ChatBubbleTest`, `DeviceSpeechTest`, `HomeChatStoreTest` (`app`) |
+| The bubble's notification, the phone's recognizer, the kept chat | `ChatBubbleTest`, `ChatSpeechTest`, `HomeChatStoreTest` (`app`) |
 | Prompts, agent options, capability | `assist_chat_test.py`, `onboarding_test.py`, `capabilities_test.py` |
 | The lock, against a real Home Assistant and a model that tries anyway | `installed-agent-ha.test.mjs` |

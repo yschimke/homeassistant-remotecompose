@@ -329,6 +329,9 @@ dependencies {
   implementation(project(":rc-image-coil"))
   implementation(project(":terrazzo-core"))
   implementation(project(":room-ui"))
+  // The car screens, and what lets them run through Android Auto.
+  implementation(project(":car"))
+  implementation(libs.androidx.car.app.projected)
 
   implementation(platform(libs.compose.bom))
   implementation(libs.compose.ui)
