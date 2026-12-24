@@ -159,13 +159,17 @@ async def _forecasts(hass, user, requests, readable):
 
 
 def link(hass, base_url, data):
-    """A link that gives [data] (a snapshot, or a PNG's bytes) for a few minutes, or None when this
+    """A link that gives [data] for a few minutes, or None when this instance's URL isn't known."""
+    return next(iter(links(hass, base_url, [json_bytes(data)])), None)
+
+
+def links(hass, base_url, bodies):
+    """A link to each of [bodies] (a snapshot's JSON, or a PNG) for a few minutes; none when this
     instance's URL isn't known."""
     if not base_url:
-        return None
-    links = hass.data.setdefault(DOMAIN, {}).setdefault(_LINKS, preview_rules.Links())
-    body = data if isinstance(data, bytes) else json_bytes(data)
-    return f"{base_url}{preview_rules.PREVIEW_DATA_URL}/{links.add(body)}"
+        return []
+    held = hass.data.setdefault(DOMAIN, {}).setdefault(_LINKS, preview_rules.Links())
+    return [f"{base_url}{preview_rules.PREVIEW_DATA_URL}/{key}" for key in held.add_all(bodies)]
 
 
 class PreviewDataView(HomeAssistantView):

@@ -466,8 +466,7 @@ class HassHome:
     def image_links(self, pngs):
         """A short-lived link to each of [pngs], for an agent whose tools can't return images; none
         when this instance doesn't know its own address."""
-        links = [preview_data.link(self._hass, self._base_url, png) for png in pngs]
-        return [link for link in links if link]
+        return preview_data.links(self._hass, self._base_url, pngs)
 
     async def request_screenshot(self, session_id, reason):
         """Asks the person to share their screen and waits a little for their tap: (the share, its

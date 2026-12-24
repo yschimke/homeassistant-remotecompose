@@ -62,6 +62,16 @@ class PreviewRulesTest(unittest.TestCase):
             links.add(b'more')
         self.assertIsNone(links.get(first))
 
+    def test_one_drafts_pictures_never_push_each_other_out(self):
+        links = rules.Links(clock=lambda: 0)
+        pictures = [b'%d' % i for i in range(rules.LINKS_KEPT * 2)]
+        keys = links.add_all(pictures)
+        self.assertEqual([links.get(key) for key in keys], pictures)
+        self.assertEqual(links.add_all([]), [])
+        for _ in range(rules.LINKS_KEPT):
+            links.add(b'more')
+        self.assertEqual({links.get(key) for key in keys}, {None})
+
     def test_a_link_serves_a_picture_as_one(self):
         self.assertEqual(rules.content_type(b'\x89PNG\r\n\x1a\n...'), 'image/png')
         self.assertEqual(rules.content_type(b'{"now": 1}'), 'application/json')

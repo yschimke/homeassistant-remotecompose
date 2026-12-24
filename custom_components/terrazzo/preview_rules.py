@@ -157,17 +157,22 @@ class Links:
         self._held = {}
 
     def add(self, body):
+        return self.add_all([body])[0]
+
+    def add_all(self, bodies):
+        """A key for each of [bodies], kept and dropped together: they count as one of LINKS_KEPT,
+        so however many pictures one draft has, the last never pushes out the first."""
         self._drop_old()
-        key = secrets.token_urlsafe(32)
-        self._held[key] = (self._clock() + LINK_LASTS, body)
+        batch = {secrets.token_urlsafe(32): body for body in bodies}
+        if batch:
+            self._held[next(iter(batch))] = (self._clock() + LINK_LASTS, batch)
         while len(self._held) > LINKS_KEPT:
             self._held.pop(next(iter(self._held)))
-        return key
+        return list(batch)
 
     def get(self, key):
         self._drop_old()
-        held = self._held.get(key)
-        return held[1] if held else None
+        return next((batch[key] for _, batch in self._held.values() if key in batch), None)
 
     def _drop_old(self):
         now = self._clock()
