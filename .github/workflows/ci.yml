@@ -103,10 +103,12 @@ jobs:
           coo-maven-user: ${{ vars.COO_MAVEN_USER }}
           coo-maven-token: ${{ secrets.COO_MAVEN_TOKEN }}
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-java@v6.3.0
-        with:
-          distribution: temurin
-          java-version: '21'
+      # setup-java doesn't find the JDK on the macOS image, and would look for one to download.
+      - name: Use the runner's JDK 21
+        run: |
+          "$JAVA_HOME_21_arm64/bin/java" -version
+          echo "JAVA_HOME=$JAVA_HOME_21_arm64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_arm64/bin" >> "$GITHUB_PATH"
       - uses: gradle/actions/setup-gradle@v6.4.1
       - uses: ./.github/actions/buildfetch-cache
         with:
