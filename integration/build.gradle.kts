@@ -7,7 +7,8 @@ kotlin { jvmToolchain(libs.versions.java.get().toInt()) }
 
 dependencies {
   testImplementation(libs.kotlin.test)
-  testImplementation(libs.junit)
+  testImplementation(platform(libs.junit.bom))
+  testImplementation(libs.junit.jupiter.params)
 }
 
 tasks.test {
