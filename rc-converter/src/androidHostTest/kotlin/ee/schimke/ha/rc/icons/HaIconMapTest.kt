@@ -122,7 +122,7 @@ val HaIconMapTest by testSuite {
     assertEquals("clock", name(entity("input_datetime.wake", "07:00", "has_date" to false)))
   }
 
-  test("alarm panel follows its state") {
+  testSuite("alarm panel follows its state") {
     val expected =
       mapOf(
         "armed_home" to "shield-home",
@@ -134,7 +134,7 @@ val HaIconMapTest by testSuite {
         "unknown" to "shield",
       )
     for ((state, icon) in expected) {
-      assertEquals(icon, name(entity("alarm_control_panel.home", state)), state)
+      test(state) { assertEquals(icon, name(entity("alarm_control_panel.home", state)), state) }
     }
   }
 

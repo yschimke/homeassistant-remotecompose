@@ -333,7 +333,7 @@ val HaStateFormatCasesTest by testSuite {
     )
   }
 
-  test("compass points cover the circle") {
+  testSuite("compass points cover the circle") {
     val cases =
       mapOf(
         0.0 to "N",
@@ -347,7 +347,11 @@ val HaStateFormatCasesTest by testSuite {
         -90.0 to "W",
         720.0 to "N",
       )
-    cases.forEach { (deg, point) -> assertEquals(point, compassPoint(deg), "$deg") }
+    for ((deg, point) in cases) {
+      test("$deg") {
+        assertEquals(point, compassPoint(deg))
+      }
+    }
   }
 
   // C7 ----------------------------------------------------------------------------------------

@@ -83,7 +83,7 @@ val LiveBindingsMultiplatformTest by testSuite {
     assertEquals(listOf(0, 1, 2, 3, 4, 5, 5), keys)
   }
 
-  test("is on follows the active state converters bake") {
+  testSuite("is on follows the active state converters bake") {
     val cases =
       mapOf(
         ("climate.living_room" to "heat") to true,
@@ -105,19 +105,20 @@ val LiveBindingsMultiplatformTest by testSuite {
         ("valve.garden" to "open") to true,
         ("valve.garden" to "closed") to false,
       )
-    cases.forEach { (entity, expected) ->
-      val (id, state) = entity
-      assertEquals(expected, HaLiveBindings.isOn(id, state), "$id=$state")
-      val snapshot = HaSnapshot(states = mapOf(id to EntityState(id, state)))
-      assertEquals(
-        expected,
-        cardSnapshotBindings(setOf(id), snapshot).booleans["$id.is_on"],
-        "$id=$state",
-      )
+    for ((entity, expected) in cases) {
+      test("${entity.first}: ${entity.second}") {
+        val (id, state) = entity
+        assertEquals(expected, HaLiveBindings.isOn(id, state))
+        val snapshot = HaSnapshot(states = mapOf(id to EntityState(id, state)))
+        assertEquals(
+          expected,
+          cardSnapshotBindings(setOf(id), snapshot).booleans["$id.is_on"],
+        )
+      }
     }
   }
 
-  test("decimal rounding matches authoring on every host") {
+  testSuite("decimal rounding matches authoring on every host") {
     val cases =
       mapOf(
         "1.005" to "1.01",
@@ -135,8 +136,10 @@ val LiveBindingsMultiplatformTest by testSuite {
         "1e-2147483648" to "0",
         "1e99999999999" to "1e99999999999",
       )
-    cases.forEach { (input, expected) ->
-      assertEquals(expected, formatValueWithUnit(input, null), input)
+    for ((input, expected) in cases) {
+      test(input) {
+        assertEquals(expected, formatValueWithUnit(input, null))
+      }
     }
   }
 

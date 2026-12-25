@@ -53,15 +53,16 @@ val HaIconIdentityTest by testSuite {
     }
   }
 
-  test("a cover is evocative only as a garage gate or door") {
+  testSuite("a cover is evocative only as a garage gate or door") {
     for (deviceClass in listOf("garage", "gate", "door")) {
-      assertTrue(HaIconIdentity.isEvocative(card("cover.x"), entity("cover.x", deviceClass)))
+      test(deviceClass) {
+        assertTrue(HaIconIdentity.isEvocative(card("cover.x"), entity("cover.x", deviceClass)))
+      }
     }
     for (deviceClass in listOf(null, "blind", "shade", "window", "curtain")) {
-      assertFalse(
-        HaIconIdentity.isEvocative(card("cover.x"), entity("cover.x", deviceClass)),
-        "$deviceClass",
-      )
+      test("not $deviceClass") {
+        assertFalse(HaIconIdentity.isEvocative(card("cover.x"), entity("cover.x", deviceClass)))
+      }
     }
   }
 

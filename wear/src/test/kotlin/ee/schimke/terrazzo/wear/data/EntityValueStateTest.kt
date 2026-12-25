@@ -26,7 +26,7 @@ val EntityValueStateTest by testSuite {
     assertEquals(45f, HaSharedValues.bindings(HaSnapshot()).floats["HA:sun.sun.elevation"]!!, 0f)
   }
 
-  test("wear text uses the shared formatter") {
+  testSuite("wear text uses the shared formatter") {
     val cases =
       listOf(
         Triple("light.kitchen", EntityValue(state = "on"), "On"),
@@ -44,8 +44,10 @@ val EntityValueStateTest by testSuite {
         Triple("sensor.x", EntityValue(state = "unknown"), "Unknown"),
       )
     for ((id, value, expected) in cases) {
-      assertEquals(expected, value.displayState(id), id)
-      assertEquals(formatState(value.toEntityState(id)), value.displayState(id), id)
+      test(id) {
+        assertEquals(expected, value.displayState(id))
+        assertEquals(formatState(value.toEntityState(id)), value.displayState(id))
+      }
     }
   }
 

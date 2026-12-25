@@ -92,13 +92,13 @@ val HaStateColorTest by testSuite {
     }
   }
 
-  test("non boolean binary states are neutral") {
-    // `stale`, `fresh`, `Active`: a binary sensor state with no defined on mapping is not active.
-    for (raw in listOf("stale", "fresh", "Active")) {
+  // `stale`, `fresh`, `Active`: a binary sensor state with no defined on mapping is not active.
+  for (raw in listOf("stale", "fresh", "Active")) {
+    test("non boolean binary states are neutral: $raw") {
       val entity = state("binary_sensor.contact", raw, "connectivity")
-      assertEquals(Look.Inactive, lookOf(entity), raw)
-      assertNull(HaStateColor.inactiveFor(entity), raw)
-      assertEquals(HaStateColor.Neutral, HaStateColor.resolve(entity), raw)
+      assertEquals(Look.Inactive, lookOf(entity))
+      assertNull(HaStateColor.inactiveFor(entity))
+      assertEquals(HaStateColor.Neutral, HaStateColor.resolve(entity))
     }
   }
 

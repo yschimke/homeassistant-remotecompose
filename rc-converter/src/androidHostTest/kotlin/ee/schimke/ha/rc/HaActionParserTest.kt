@@ -227,10 +227,9 @@ val HaActionParserTest by testSuite {
       .forEach { id -> assertEquals(HaAction.Toggle(id), defaultTapActionFor(id)) }
   }
 
-  test("default tap action never actuates covers locks or media players") {
-    // A tap on a garage door or a lock opens more-info in HA; it must not open or unlock it.
-    listOf("cover.garage_door", "lock.front_door", "media_player.tv", "climate.hall").forEach { id
-      ->
+  // A tap on a garage door or a lock opens more-info in HA; it must not open or unlock it.
+  for (id in listOf("cover.garage_door", "lock.front_door", "media_player.tv", "climate.hall")) {
+    test("a default tap never actuates $id") {
       assertEquals(HaAction.MoreInfo(id), defaultTapActionFor(id))
     }
   }

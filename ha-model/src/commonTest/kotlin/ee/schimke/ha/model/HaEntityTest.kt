@@ -61,55 +61,58 @@ val HaEntityTest by testSuite {
     }
   }
 
-  test("cover is active while open or moving") {
-    listOf("open", "opening", "closing").forEach {
-      assertTrue(entity("cover.k", it).isActive == true, "cover $it")
+  testSuite("cover is active while open or moving") {
+    for (state in listOf("open", "opening", "closing")) {
+      test(state) { assertTrue(entity("cover.k", state).isActive == true) }
     }
-    listOf("closed", "stopped").forEach {
-      assertFalse(entity("cover.k", it).isActive == true, "cover $it")
-    }
-  }
-
-  test("media player is active only while playing on or buffering") {
-    listOf("playing", "on", "buffering").forEach {
-      assertTrue(entity("media_player.k", it).isActive == true, "media $it")
-    }
-    listOf("off", "idle", "standby", "paused", "unavailable", "weird").forEach {
-      assertFalse(entity("media_player.k", it).isActive == true, "media $it")
+    for (state in listOf("closed", "stopped")) {
+      test(state) { assertFalse(entity("cover.k", state).isActive == true) }
     }
   }
 
-  test("climate is active for any running mode") {
-    listOf("heat", "cool", "heat_cool", "auto", "dry", "fan_only").forEach {
-      assertTrue(entity("climate.k", it).isActive == true, "climate $it")
+  testSuite("media player is active only while playing on or buffering") {
+    for (state in listOf("playing", "on", "buffering")) {
+      test(state) { assertTrue(entity("media_player.k", state).isActive == true) }
     }
-    listOf("off", "unavailable").forEach {
-      assertFalse(entity("climate.k", it).isActive == true, "climate $it")
-    }
-  }
-
-  test("alarm is active when armed or in transition but not disarmed") {
-    listOf("armed_home", "armed_away", "armed_night", "triggered", "pending", "arming").forEach {
-      assertTrue(entity("alarm_control_panel.k", it).isActive == true, "alarm $it")
-    }
-    listOf("disarmed", "disarming", "unavailable").forEach {
-      assertFalse(entity("alarm_control_panel.k", it).isActive == true, "alarm $it")
+    for (state in listOf("off", "idle", "standby", "paused", "unavailable", "weird")) {
+      test(state) { assertFalse(entity("media_player.k", state).isActive == true) }
     }
   }
 
-  test("lock is active only when locked") {
-    assertTrue(entity("lock.k", "locked").isActive == true)
-    listOf("unlocked", "jammed", "open").forEach {
-      assertFalse(entity("lock.k", it).isActive == true, "lock $it")
+  testSuite("climate is active for any running mode") {
+    for (state in listOf("heat", "cool", "heat_cool", "auto", "dry", "fan_only")) {
+      test(state) { assertTrue(entity("climate.k", state).isActive == true) }
+    }
+    for (state in listOf("off", "unavailable")) {
+      test(state) { assertFalse(entity("climate.k", state).isActive == true) }
     }
   }
 
-  test("vacuum is active while cleaning or returning") {
-    listOf("cleaning", "returning").forEach {
-      assertTrue(entity("vacuum.k", it).isActive == true, "vacuum $it")
+  testSuite("alarm is active when armed or in transition but not disarmed") {
+    for (state in
+      listOf("armed_home", "armed_away", "armed_night", "triggered", "pending", "arming")) {
+      test(state) { assertTrue(entity("alarm_control_panel.k", state).isActive == true) }
     }
-    listOf("docked", "idle", "paused", "error").forEach {
-      assertFalse(entity("vacuum.k", it).isActive == true, "vacuum $it")
+    for (state in listOf("disarmed", "disarming", "unavailable")) {
+      test(state) { assertFalse(entity("alarm_control_panel.k", state).isActive == true) }
+    }
+  }
+
+  testSuite("lock is active only when locked") {
+    for (state in listOf("locked")) {
+      test(state) { assertTrue(entity("lock.k", state).isActive == true) }
+    }
+    for (state in listOf("unlocked", "jammed", "open")) {
+      test(state) { assertFalse(entity("lock.k", state).isActive == true) }
+    }
+  }
+
+  testSuite("vacuum is active while cleaning or returning") {
+    for (state in listOf("cleaning", "returning")) {
+      test(state) { assertTrue(entity("vacuum.k", state).isActive == true) }
+    }
+    for (state in listOf("docked", "idle", "paused", "error")) {
+      test(state) { assertFalse(entity("vacuum.k", state).isActive == true) }
     }
   }
 
