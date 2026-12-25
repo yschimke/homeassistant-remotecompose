@@ -25,7 +25,7 @@
 # renovate: datasource=github-releases depName=yschimke/compose-preview-server extractVersion=^v(?<version>.+)$
 ARG UI_BUILDER_VERSION=3.217.0
 
-FROM eclipse-temurin:21-jre AS ui-builder
+FROM eclipse-temurin:25-jre AS ui-builder
 ARG UI_BUILDER_VERSION
 ADD https://github.com/yschimke/compose-preview-server/releases/download/v${UI_BUILDER_VERSION}/compose-preview-server-${UI_BUILDER_VERSION}.tar.gz /tmp/ui-builder.tar.gz
 RUN mkdir -p /opt && tar xzf /tmp/ui-builder.tar.gz -C /opt \
@@ -33,7 +33,7 @@ RUN mkdir -p /opt && tar xzf /tmp/ui-builder.tar.gz -C /opt \
 
 # UI Builder's launcher is a shell script, so a JRE with a shell rather than distroless. Its
 # renderer and image compiler (Skiko) load libGL, libEGL and fontconfig even offscreen.
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 RUN apt-get update \
   && apt-get install -y --no-install-recommends libgl1 libegl1 libfontconfig1 fonts-dejavu-core \
   && rm -rf /var/lib/apt/lists/*
