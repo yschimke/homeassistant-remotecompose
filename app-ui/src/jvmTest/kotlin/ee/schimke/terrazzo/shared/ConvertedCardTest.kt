@@ -26,6 +26,7 @@ import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.ThemeStyle
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -232,6 +233,22 @@ class ConvertedCardTest {
     val zoned = """{"type":"clock","display":"time","time_zone":"Europe/London"}"""
     assertEquals(key(zoned, "2026-03-28T12:00:00Z"), key(zoned, "2026-03-29T00:59:00Z"))
     assertNotEquals(key(zoned, "2026-03-29T00:59:00Z"), key(zoned, "2026-03-29T01:00:00Z"))
+  }
+
+  @Test
+  fun aCardWithAnInputHelperKeepsItsEditor() {
+    fun glance(vararg ids: String) =
+      card("""{"type":"glance","entities":[${ids.joinToString { "\"$it\"" }}]}""")
+    assertTrue(drawsConverted(glance("light.lamp", "sensor.hall")))
+    for (id in listOf("select.mode", "input_select.scene", "text.note", "input_text.note")) {
+      assertFalse(drawsConverted(glance("light.lamp", id)), id)
+      assertFalse(
+        drawsConverted(
+          card("""{"type":"tile","entity":"$id","features":[{"type":"select-options"}]}"""),
+        ),
+        id,
+      )
+    }
   }
 
   @Test

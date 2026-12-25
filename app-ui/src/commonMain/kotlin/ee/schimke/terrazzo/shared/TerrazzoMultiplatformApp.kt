@@ -2162,11 +2162,7 @@ internal fun NativeCard(
               Text(if (value == null) "Entity not found" else formatState(value, snapshot))
             },
             trailingContent = {
-              if (
-                value != null &&
-                  onService != null &&
-                  id.substringBefore('.') in setOf("select", "input_select", "text", "input_text")
-              )
+              if (value != null && onService != null && id.substringBefore('.') in EDITED_DOMAINS)
                 EntityEditor(value, !readOnly, onService)
               else if (id.substringBefore('.') in setOf("light", "switch", "input_boolean", "fan"))
                 Switch(
