@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
@@ -48,6 +49,9 @@ class ConvertedCardTest {
       ),
       temperatureUnit = "°C",
     )
+
+  private fun service(payload: String) =
+    listOf("volume_set", "volume_up", "set_hvac_mode").firstOrNull { it in payload } ?: payload
 
   private val climate =
     card(
@@ -96,6 +100,56 @@ class ConvertedCardTest {
     waitForIdle()
     assertEquals(listOf("climate.downstairs"), opened.distinct())
     assertTrue(asked.isEmpty(), "no design draws it, so none is asked for: $asked")
+  }
+
+  /** The mode chips and volume buttons the drawn card has no part for stay beneath it. */
+  @Test
+  fun aConvertedCardKeepsTheControlsItsDrawingLacks() = runComposeUiTest {
+    val snapshot =
+      HaSnapshot(
+        mapOf(
+          state(
+            "climate.downstairs",
+            "heat",
+            """{"friendly_name":"Downstairs","hvac_modes":["off","heat"],
+              "current_temperature":22.2,"temperature":20.9}""",
+          ),
+          state("media_player.den", "playing", """{"friendly_name":"Den","volume_level":0.5}"""),
+        ),
+        temperatureUnit = "°C",
+      )
+    val sent = mutableListOf<String>()
+    setContent {
+      val scope = rememberCoroutineScope()
+      val cache = remember { DashboardLoadCache<LibraryDesignKey, ByteArray?>(scope) { null } }
+      MaterialTheme {
+        Column {
+          for (json in
+            listOf(
+              """{"type":"thermostat","entity":"climate.downstairs"}""",
+              """{"type":"media-control","entity":"media_player.den"}""",
+            )) LibraryCard(
+            card(json),
+            snapshot,
+            "classic",
+            false,
+            onAction = { sent += it },
+            requireExactDesign = true,
+            designCache = cache,
+          ) {
+            Text("built-in")
+          }
+        }
+      }
+    }
+    waitUntil(timeoutMillis = 10_000) {
+      onAllNodesWithText("built-in").fetchSemanticsNodes().isEmpty()
+    }
+    waitForIdle()
+    onNodeWithContentDescription("Volume up").performClick()
+    onNodeWithContentDescription("HVAC mode Off").performClick()
+    waitForIdle()
+    assertEquals(listOf("volume_set", "set_hvac_mode"), sent.map(::service))
   }
 
   @Test

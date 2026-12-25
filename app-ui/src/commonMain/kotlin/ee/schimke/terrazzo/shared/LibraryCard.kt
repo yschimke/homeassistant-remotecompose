@@ -251,7 +251,11 @@ internal fun LibraryCard(
             onAction,
             onToggle = onToggle,
             onUnavailable = { if (drawsLibraryDesign) notice() },
-            controls = { EntitySwitches(card, snapshot, onMoreInfo, onToggle) },
+            controls = {
+              // As beneath a design: what the drawn card has no part for.
+              CardHostControls(card, snapshot, onAction, designed = true)
+              EntitySwitches(card, snapshot, onMoreInfo, onToggle)
+            },
           ) {
             DashboardCardTheme(style, dark) { key(tick) { fallback() } }
           }
