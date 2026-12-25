@@ -83,6 +83,7 @@ import ee.schimke.terrazzo.shared.CardStudioScreen
 import ee.schimke.terrazzo.shared.HomeDesignServer
 import ee.schimke.terrazzo.shared.TerrazzoNavigation
 import ee.schimke.terrazzo.shared.rememberAgentConnected
+import ee.schimke.terrazzo.video.ProvideLiveVideos
 import ee.schimke.terrazzo.wearsync.wearInstallPrompts
 import ee.schimke.terrazzo.widget.WidgetActionRunner
 import ee.schimke.terrazzo.widget.WidgetInstallSheet
@@ -323,11 +324,13 @@ fun TerrazzoApp(sessionHolder: SessionHolder, initialDashboard: String? = null) 
         error = lastError,
       )
     else ->
-      AuthenticatedShell(
-        session = s,
-        initialDashboard = initialDashboard,
-        onSignOut = { signOut(session) },
-      )
+      ProvideLiveVideos(s) {
+        AuthenticatedShell(
+          session = s,
+          initialDashboard = initialDashboard,
+          onSignOut = { signOut(session) },
+        )
+      }
   }
 }
 

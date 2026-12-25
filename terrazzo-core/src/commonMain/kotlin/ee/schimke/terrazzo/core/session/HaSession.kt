@@ -1,5 +1,6 @@
 package ee.schimke.terrazzo.core.session
 
+import ee.schimke.ha.client.CameraWebRtc
 import ee.schimke.ha.client.DashboardSummary
 import ee.schimke.ha.client.HaAuthInvalidException
 import ee.schimke.ha.client.HaClient
@@ -228,6 +229,13 @@ interface HaSession {
    * HA as each lands. Empty for sessions with no live HA behind them.
    */
   fun pushNotifications(webhookId: String): Flow<HaPushNotification> = emptyFlow()
+
+  /**
+   * Cameras' WebRTC streams, set up through Home Assistant. Null for sessions with no live HA
+   * behind them (demo, offline).
+   */
+  val cameraWebRtc: CameraWebRtc?
+    get() = null
 
   /** Fires [eventType] on HA's bus, as a notification's action button does. */
   suspend fun fireEvent(eventType: String, eventData: JsonObject): Unit = Unit
@@ -720,6 +728,9 @@ class LiveHaSession(
       }
     }
   }
+
+  override val cameraWebRtc: CameraWebRtc
+    get() = client.cameraWebRtc
 
   override suspend fun fireEvent(eventType: String, eventData: JsonObject) =
     client.fireEvent(eventType, eventData)

@@ -389,6 +389,7 @@ dependencies {
   implementation(libs.appauth)
   implementation(libs.coil)
   implementation(libs.coil.network.okhttp)
+  implementation(libs.webrtc)
 
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.kotlinx.serialization.json)

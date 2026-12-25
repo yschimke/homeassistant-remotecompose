@@ -65,6 +65,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -589,6 +590,46 @@ class HaClient(
     subscription("mobile_app/push_notification_channel", lossless = true) {
       put("webhook_id", webhookId)
       put("support_confirm", true)
+    }
+
+  /** Cameras' WebRTC streams, set up over this connection. */
+  val cameraWebRtc: CameraWebRtc =
+    object : CameraWebRtc {
+      override suspend fun clientConfig(entityId: String): WebRtcClientConfig? =
+        try {
+          WebRtcClientConfig.parse(
+            runCommand("camera/webrtc/get_client_config") { put("entity_id", entityId) },
+          )
+        } catch (e: HaCommandException) {
+          // No WebRTC for this camera, or a Home Assistant from before these commands (2024.11).
+          if (e.code in NO_WEBRTC_CODES) null else throw e
+        }
+
+      override fun offer(entityId: String, sdp: String): Flow<WebRtcSignal> =
+        subscription("camera/webrtc/offer", lossless = true) {
+            put("entity_id", entityId)
+            put("offer", sdp)
+          }
+          .mapNotNull(WebRtcSignal::parse)
+
+      override suspend fun addCandidate(
+        entityId: String,
+        sessionId: String,
+        candidate: WebRtcCandidate,
+      ) {
+        awaitCommand("camera/webrtc/candidate") {
+          put("entity_id", entityId)
+          put("session_id", sessionId)
+          put(
+            "candidate",
+            buildJsonObject {
+              put("candidate", candidate.candidate)
+              candidate.sdpMid?.let { put("sdpMid", it) }
+              candidate.sdpMLineIndex?.let { put("sdpMLineIndex", it) }
+            },
+          )
+        }
+      }
     }
 
   /** Tells HA a [pushNotificationChannel] message arrived (its `hass_confirm_id`). */
@@ -1609,6 +1650,9 @@ internal fun camelizeState(obj: JsonObject): JsonObject = buildJsonObject {
 
 /** The `type` Home Assistant gives a long-lived access token's refresh token. */
 private const val LONG_LIVED_TOKEN_TYPE = "long_lived_access_token"
+
+/** How Home Assistant says a camera has no WebRTC stream, or that it knows no such command. */
+private val NO_WEBRTC_CODES = setOf("webrtc_get_client_config_failed", "unknown_command")
 
 /** How long a command waits for its result. */
 private const val COMMAND_TIMEOUT_MILLIS = 30_000L

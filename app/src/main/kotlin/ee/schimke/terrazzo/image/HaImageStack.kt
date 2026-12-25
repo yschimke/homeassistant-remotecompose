@@ -31,6 +31,8 @@ import ee.schimke.terrazzo.core.network.LanConnectionPolicy
 import ee.schimke.terrazzo.core.network.LanConnectionPolicyInterceptor
 import ee.schimke.terrazzo.core.network.RemoteUrlInterceptor
 import ee.schimke.terrazzo.core.network.RemoteUrlStore
+import ee.schimke.terrazzo.video.VideoPictureInterceptor
+import ee.schimke.terrazzo.video.VideoPictures
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -67,6 +69,9 @@ class HaImageStack(
   /** Demo mode's loopback server, in builds that have one (the benchmark build). */
   private val demoNetwork: DemoNetwork = DemoNetwork.InProcess,
 ) {
+
+  /** Pictures from the cameras playing as WebRTC video, served in place of their stills. */
+  val videoPictures = VideoPictures()
 
   @Volatile private var baseUrl: String? = null
   @Volatile private var accessToken: String? = null
@@ -144,6 +149,9 @@ class HaImageStack(
         // Demo mode's pictures come from its loopback server once one is running; first, so the
         // cache interceptor below sees the URL that is actually fetched.
         add(DemoServerImageInterceptor { demoNetwork.url })
+        // A camera playing as video: its latest picture, never its still. Before the cache below,
+        // so a video picture is neither fetched nor written to disk.
+        add(VideoPictureInterceptor(videoPictures))
         // Camera and image-entity pictures: one disk entry per entity, network first, the last
         // one on disk when offline. Other pictures that can change in place refresh once a day.
         add(
@@ -190,6 +198,7 @@ class HaImageStack(
    */
   suspend fun clearCaches() {
     clearMemoryCache()
+    videoPictures.clear()
     withContext(Dispatchers.IO) { diskCache.clear() }
   }
 

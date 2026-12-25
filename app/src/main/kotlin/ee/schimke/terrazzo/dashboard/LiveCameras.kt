@@ -120,13 +120,18 @@ fun cameraEntities(card: CardConfig): Set<String> =
 /**
  * [snapshot] with each of [cameras] (the open dashboard's) moved on to its current frame while the
  * screen is resumed: every [LiveCameras.DASHBOARD_FRAME_INTERVAL_MS], or every
- * [LiveCameras.FRAME_INTERVAL_MS] for a live one. The first frame is the snapshot's own picture,
- * which the dashboard prewarmed, so cards arrive showing it. With no camera, [snapshot] itself, and
- * no ticker.
+ * [LiveCameras.FRAME_INTERVAL_MS] for a live one or one [playing] as video. The first frame is the
+ * snapshot's own picture, which the dashboard prewarmed, so cards arrive showing it. With no
+ * camera, [snapshot] itself, and no ticker.
  */
 @Composable
-internal fun rememberLiveCameraFrames(snapshot: HaSnapshot, cameras: Set<String>): HaSnapshot {
-  val live by LiveCameras.live.collectAsStateWithLifecycle()
+internal fun rememberLiveCameraFrames(
+  snapshot: HaSnapshot,
+  cameras: Set<String>,
+  playing: Set<String> = emptySet(),
+): HaSnapshot {
+  val asked by LiveCameras.live.collectAsStateWithLifecycle()
+  val live = asked.keys + playing
   if (cameras.isEmpty() && live.isEmpty()) return snapshot
   // Each tick's wall-clock time, 0 before the first: a frame URL is never one an earlier visit to
   // the dashboard used, which the shared memory cache would answer with that visit's picture.
@@ -152,8 +157,8 @@ internal fun rememberLiveCameraFrames(snapshot: HaSnapshot, cameras: Set<String>
       }
     }
   }
-  return remember(snapshot, cameras, live.keys, dashboardFrame, liveFrame) {
-    snapshot.withLiveFrames(cameraFrames(cameras, live.keys, dashboardFrame, liveFrame))
+  return remember(snapshot, cameras, live, dashboardFrame, liveFrame) {
+    snapshot.withLiveFrames(cameraFrames(cameras, live, dashboardFrame, liveFrame))
   }
 }
 
