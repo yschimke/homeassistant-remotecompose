@@ -275,8 +275,9 @@ jobs:
           ref: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
       - uses: actions/setup-java@v6.3.0
         with:
-          distribution: temurin
-          java-version: 21.0.13+100000002.0.LTS
+          # Not Temurin: Adoptium's API, which looks its builds up, went offline on 2026-12-24.
+          distribution: zulu
+          java-version: '21'
       - uses: gradle/actions/setup-gradle@v6.4.1
 
       - name: Build TerrazzoKit XCFramework
@@ -615,8 +616,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-java@v6.3.0
         with:
-          distribution: temurin
-          java-version: 21.0.13+100000002.0.LTS
+          # Not Temurin: Adoptium's API, which looks its builds up, went offline on 2026-12-24.
+          distribution: zulu
+          java-version: '21'
       - uses: gradle/actions/setup-gradle@v6.4.1
         with:
           cache-read-only: true
