@@ -3,6 +3,8 @@ package ee.schimke.terrazzo.widget
 import android.app.Application
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Looper
@@ -17,7 +19,11 @@ import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
 import androidx.work.workDataOf
 import dev.zacsweers.metro.createGraphFactory
+import ee.schimke.ha.client.CameraWebRtc
 import ee.schimke.ha.client.DashboardSummary
+import ee.schimke.ha.client.WebRtcCandidate
+import ee.schimke.ha.client.WebRtcClientConfig
+import ee.schimke.ha.client.WebRtcSignal
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.Dashboard
 import ee.schimke.ha.model.EntityState
@@ -75,8 +81,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -154,6 +162,7 @@ class WidgetMovingStateTest {
     )
     WidgetStateWorker.resetForTest()
     LiveWidgetUpdates.resetTimingForTest()
+    WidgetCameraFrames.resetForTest()
     WidgetActionRunner.newSessionFactory = null
     WidgetActionRunner.setAppSession(null)
     app.wearSync.reset()
@@ -171,6 +180,7 @@ class WidgetMovingStateTest {
   fun tearDown() {
     WidgetStateWorker.resetForTest()
     LiveWidgetUpdates.resetTimingForTest()
+    WidgetCameraFrames.resetForTest()
     WidgetActionRunner.newSessionFactory = null
     WidgetActionRunner.setAppSession(null)
     app.wearSync.reset()
@@ -262,6 +272,155 @@ class WidgetMovingStateTest {
         workerJob.cancel()
       }
     }
+
+  @Test
+  fun aWakeTakesAFrameOfTheChangedWidgetsCameraAndDrawsItWithItsTime() =
+    runBlocking(Dispatchers.Default) {
+      val graph = context.terrazzoGraph()
+      val frames = graph.haImageStack.cameraFrames
+      frames.clear()
+      graph.widgetStore.put(21, BASE_URL, doorCard("camera.door", "sensor.door"))
+      graph.widgetStore.put(22, BASE_URL, doorCard("camera.garden", "sensor.garden"))
+      val before = snapshotOf("sensor.door" to "Quiet", "sensor.garden" to "Quiet")
+      graph.offlineCache.putLatestStates(BASE_URL, before)
+      WidgetStateWorker.settleMs = 30L
+      LiveWidgetUpdates.checkMs = 10L
+      val asked = CopyOnWriteArrayList<String>()
+      WidgetCameraFrames.takeFrame = { _, _, camera ->
+        asked += camera
+        // Longer than the window would otherwise stay open.
+        delay(200L)
+        Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+      }
+      WidgetActionRunner.newSessionFactory = {
+        ControllableHaSession(
+          baseUrl = BASE_URL,
+          initialStates = snapshotOf("sensor.door" to "Person", "sensor.garden" to "Quiet"),
+          cameraWebRtc = NoSignals,
+        )
+      }
+      shadowOf(app).clearBroadcastIntents()
+
+      suspend fun wake() =
+        TestListenableWorkerBuilder<WidgetStateWorker>(context)
+          .setWorkerFactory(app.graph.workerFactory)
+          .setInputData(workDataOf(WidgetStateWorker.KEY_BASE_URL to BASE_URL))
+          .build()
+          .doWork()
+
+      assertEquals(ListenableWorker.Result.success(), withTimeout(5_000L) { wake() })
+      assertEquals(listOf("camera.door"), asked.toList())
+      val takenAt = checkNotNull(frames.takenAtMs(BASE_URL, "camera.door"))
+      assertEquals(2, widgetBroadcastIds().count { 21 in it }, "drawn at once, then with its frame")
+
+      // Within the minute, another change keeps that frame.
+      graph.offlineCache.putLatestStates(BASE_URL, before)
+      assertEquals(ListenableWorker.Result.success(), withTimeout(5_000L) { wake() })
+      assertEquals(listOf("camera.door"), asked.toList())
+
+      val drawn =
+        WidgetCameraFrames.withTimes(
+          context,
+          doorCard("camera.door", "sensor.door"),
+          before,
+          mapOf("camera.door" to takenAt),
+        )
+      val name = drawn.raw.getValue("name").jsonPrimitive.content
+      assertTrue(Regex("Back door · \\d+:\\d\\d.*").matches(name), name)
+    }
+
+  @Test
+  fun aTapOnALiveCamerasPictureTakesANewFrameAndSaysSoMeanwhile() =
+    runBlocking(Dispatchers.Default) {
+      val graph = context.terrazzoGraph()
+      val card = doorCard("camera.door", "sensor.door")
+      val snapshot = snapshotOf("sensor.door" to "Person")
+      graph.widgetStore.put(23, BASE_URL, card)
+      val frames = graph.haImageStack.cameraFrames
+      // Taken a moment ago, which only a tap may follow so soon.
+      frames.put(BASE_URL, "camera.door", bitmap(4), System.currentTimeMillis() - 1_000)
+      val before = frames.takenAtMs(BASE_URL, "camera.door")
+      val meanwhile = CompletableDeferred<String>()
+      WidgetCameraFrames.takeFrame = { _, _, _ ->
+        meanwhile.complete(widgetName(card, 23))
+        bitmap(8)
+      }
+      WidgetActionRunner.newSessionFactory = {
+        ControllableHaSession(BASE_URL, initialStates = snapshot, cameraWebRtc = NoSignals)
+      }
+      assertEquals(setOf("camera.door", "sensor.door"), WidgetCameraFrames.refreshTaps(card))
+
+      WidgetActionReceiver()
+        .onReceive(
+          context,
+          Intent(WidgetActionReceiver.ACTION_REFRESH_CAMERA)
+            .putExtra(WidgetActionReceiver.EXTRA_WIDGET_ID, 23),
+        )
+
+      withTimeout(5_000L) {
+        while (
+          frames.takenAtMs(BASE_URL, "camera.door") == before || widgetName(card, 23) != "Back door"
+        ) {
+          delay(10L)
+        }
+      }
+      assertEquals("Back door · updating…", meanwhile.await())
+    }
+
+  @Test
+  fun aTapWithNoWayToReachTheHomeKeepsTheLastFrame() =
+    runBlocking(Dispatchers.Default) {
+      val graph = context.terrazzoGraph()
+      val card = doorCard("camera.door", "sensor.door")
+      graph.widgetStore.put(24, BASE_URL, card)
+      graph.haImageStack.cameraFrames.put(BASE_URL, "camera.door", bitmap(4), 1_000_000L)
+      WidgetActionRunner.newSessionFactory = {
+        ControllableHaSession(BASE_URL, onConnect = { throw IOException("offline") })
+      }
+      val result =
+        TestListenableWorkerBuilder<WidgetFrameWorker>(context)
+          .setWorkerFactory(app.graph.workerFactory)
+          .setInputData(workDataOf(WidgetFrameWorker.KEY_WIDGET_ID to 24))
+          .build()
+          .doWork()
+      assertEquals(ListenableWorker.Result.success(), result)
+      assertEquals(1_000_000L, graph.haImageStack.cameraFrames.takenAtMs(BASE_URL, "camera.door"))
+      assertEquals("Back door", widgetName(card, 24), "not left updating")
+    }
+
+  /** The name [card]'s widget shows, with no frame's time after it. */
+  private fun widgetName(card: CardConfig, widgetId: Int): String =
+    WidgetCameraFrames.withTimes(context, card, HaSnapshot(), emptyMap(), widgetId)
+      .raw
+      .getValue("name")
+      .jsonPrimitive
+      .content
+
+  private fun bitmap(size: Int) = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+
+  private fun doorCard(camera: String, status: String) =
+    CardConfig(
+      "picture-entity",
+      buildJsonObject {
+        put("type", "picture-entity")
+        put("entity", status)
+        put("camera_image", camera)
+        put("camera_view", "live")
+        put("name", "Back door")
+      },
+    )
+
+  private object NoSignals : CameraWebRtc {
+    override suspend fun clientConfig(entityId: String): WebRtcClientConfig? = null
+
+    override suspend fun addCandidate(
+      entityId: String,
+      sessionId: String,
+      candidate: WebRtcCandidate,
+    ) = Unit
+
+    override fun offer(entityId: String, sdp: String): Flow<WebRtcSignal> = emptyFlow()
+  }
 
   @Test
   fun plainOnOffLightToggleUpdatesOptimisticallyWithoutEnqueuingFollowWorker() =
@@ -884,6 +1043,7 @@ class WidgetMovingStateTest {
       { _, _, lease ->
         lease
       },
+    override val cameraWebRtc: CameraWebRtc? = null,
   ) : HaSession, TerrazzoSession {
     private val _status = MutableStateFlow(initialStatus)
     override val connectionStatus: StateFlow<SessionConnectionStatus> = _status

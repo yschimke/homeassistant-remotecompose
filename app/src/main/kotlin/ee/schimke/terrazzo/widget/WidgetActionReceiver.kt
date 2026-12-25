@@ -47,6 +47,13 @@ class WidgetActionReceiver() : BroadcastReceiver() {
   }
 
   override fun onReceive(context: Context, intent: Intent) {
+    if (intent.action == ACTION_REFRESH_CAMERA) {
+      WidgetFrameWorker.enqueue(
+        context.applicationContext,
+        intent.getIntExtra(EXTRA_WIDGET_ID, APP_WIDGET_ID_MISSING),
+      )
+      return
+    }
     if (intent.action != ACTION_WIDGET_ACTION) return
 
     val widgetId = intent.getIntExtra(EXTRA_WIDGET_ID, APP_WIDGET_ID_MISSING)
@@ -163,6 +170,9 @@ class WidgetActionReceiver() : BroadcastReceiver() {
     private val runnerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     const val ACTION_WIDGET_ACTION = "ee.schimke.terrazzo.WIDGET_ACTION"
+
+    /** A tap on a live camera's picture, which takes a new frame ([WidgetFrameWorker]). */
+    const val ACTION_REFRESH_CAMERA = "ee.schimke.terrazzo.WIDGET_REFRESH_CAMERA"
     const val EXTRA_WIDGET_ID = "widget_id"
     const val EXTRA_ACTION_ID = "action_id"
     const val EXTRA_ACTION_PAYLOAD = "action_payload"

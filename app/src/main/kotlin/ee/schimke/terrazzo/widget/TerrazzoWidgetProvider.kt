@@ -44,6 +44,9 @@ import ee.schimke.terrazzo.core.session.DemoData
 import ee.schimke.terrazzo.terrazzoGraph
 import ee.schimke.terrazzo.ui.toThemeStyle
 import ee.schimke.terrazzo.ui.toUberTheme
+import ee.schimke.terrazzo.video.CameraFrame
+import ee.schimke.terrazzo.video.cameraOfPicture
+import ee.schimke.terrazzo.video.liveViewCameras
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -292,6 +295,44 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
     onRendered: ((source: UsageSource, cardStyle: String, cardType: String) -> Unit)? = null,
     styleCard: ee.schimke.ha.model.CardConfig = card,
   ): RemoteViews? {
+    // Frames sampled from the cameras it shows live, which the launcher can't play.
+    val frames =
+      liveViewCameras(card)
+        .mapNotNull { id ->
+          context.terrazzoGraph().haImageStack.cameraFrames.get(baseUrl, id)?.let { id to it }
+        }
+        .toMap()
+    return render(
+      context,
+      baseUrl,
+      WidgetCameraFrames.withTimes(
+        context,
+        card,
+        snapshot,
+        frames.mapValues { it.value.takenAtMs },
+        widgetId,
+      ),
+      snapshot,
+      targetSizeDp,
+      widgetId,
+      onRendered,
+      styleCard,
+      frames,
+    )
+  }
+
+  private fun render(
+    context: Context,
+    baseUrl: String,
+    card: ee.schimke.ha.model.CardConfig,
+    snapshot: HaSnapshot,
+    targetSizeDp: WidgetSizeDp,
+    widgetId: Int,
+    onRendered: ((source: UsageSource, cardStyle: String, cardType: String) -> Unit)?,
+    styleCard: ee.schimke.ha.model.CardConfig,
+    frames: Map<String, CameraFrame>,
+  ): RemoteViews? {
+    val refreshTaps = WidgetCameraFrames.refreshTaps(card)
     val registry = defaultRegistry().withEnhancedShutter()
     val widthPx = WidgetSizing.dpToPx(context, targetSizeDp.widthDp)
     val heightPx = WidgetSizing.dpToPx(context, targetSizeDp.heightDp)
@@ -321,18 +362,22 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
     val fetchImage: (String) -> ByteArray? = { url ->
       if (url in images) images[url]
       else {
-        runBlocking {
-          WidgetImages.png(
-            context,
-            baseUrl,
-            url,
-            WIDGET_IMAGE_MAX_PX,
-            maxBytes = minOf(256 * 1024, remainingImageBytes),
-            fresh = true,
-          )
-        }
-          ?.also { remainingImageBytes -= it.size }
-          .also { images[url] = it }
+        val maxBytes = minOf(256 * 1024, remainingImageBytes)
+        val frame = cameraOfPicture(WidgetImages.target(baseUrl, url))?.let(frames::get)
+        val png =
+          if (frame != null) WidgetImages.encode(frame.bitmap, WIDGET_IMAGE_MAX_PX, maxBytes)
+          else
+            runBlocking {
+              WidgetImages.png(
+                context,
+                baseUrl,
+                url,
+                WIDGET_IMAGE_MAX_PX,
+                maxBytes = maxBytes,
+                fresh = true,
+              )
+            }
+        png?.also { remainingImageBytes -= it.size }.also { images[url] = it }
       }
     }
 
@@ -391,6 +436,7 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
           named.baked.actions,
           snapshot,
           android16Wire(captureProfile),
+          refreshTaps,
         )
       onRendered?.invoke(
         UsageSource.Remote,
@@ -430,6 +476,7 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
           baked.actions,
           snapshot,
           android16Wire(captureProfile),
+          refreshTaps,
         )
       } else {
         captureDirect(
@@ -447,6 +494,7 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
           fontFilter,
           fetchImage,
           capture,
+          refreshTaps,
         ) ?: return null
       }
     onRendered?.invoke(
@@ -475,6 +523,7 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
     actions: Map<Int, HaAction>,
     snapshot: HaSnapshot,
     android16Wire: Boolean,
+    refreshTaps: Set<String>,
   ): RemoteViews =
     RemoteViews(
         RemoteViews.DrawInstructions.Builder(listOf(platformWidgetDocument(bytes, android16Wire)))
@@ -486,7 +535,7 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
           .forEach { (actionId, action) ->
             views.setOnClickPendingIntent(
               actionId,
-              appPendingIntent(context, widgetId, actionId, action, snapshot)
+              appPendingIntent(context, widgetId, actionId, action, snapshot, refreshTaps)
                 ?: widgetActionPendingIntent(
                   context,
                   widgetId,
@@ -514,6 +563,7 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
     fontFilter: ee.schimke.ha.rc.LauncherFontFilter?,
     fetchImage: (String) -> ByteArray?,
     capture: WidgetCapture?,
+    refreshTaps: Set<String>,
   ): RemoteViews? {
     val captured = runCatching {
       captureLauncherWidgetDocument(
@@ -566,7 +616,8 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
         val locked = actionId in captured.lockedActions && action?.confirmation == null
         remoteViews.setOnClickPendingIntent(
           actionId,
-          (if (locked) null else appPendingIntent(context, widgetId, actionId, action, snapshot))
+          (if (locked) null
+          else appPendingIntent(context, widgetId, actionId, action, snapshot, refreshTaps))
             ?: widgetActionPendingIntent(
               context,
               widgetId,
@@ -592,7 +643,11 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
     actionId: Int,
     action: HaAction?,
     snapshot: HaSnapshot,
+    refreshTaps: Set<String>,
   ): PendingIntent? {
+    if (action is HaAction.MoreInfo && action.entityId in refreshTaps) {
+      return refreshPendingIntent(context, widgetId, actionId)
+    }
     val intent =
       when {
         action is HaAction.Url -> Intent(Intent.ACTION_VIEW, Uri.parse(action.url))
@@ -620,6 +675,20 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
   }
+
+  /** A tap on a live camera's picture: a new frame, as the widget can't play its video. */
+  private fun refreshPendingIntent(context: Context, widgetId: Int, actionId: Int): PendingIntent =
+    PendingIntent.getBroadcast(
+      context,
+      actionId,
+      Intent(context, WidgetActionReceiver::class.java).apply {
+        action = WidgetActionReceiver.ACTION_REFRESH_CAMERA
+        // Identity only (see widgetActionPendingIntent).
+        data = Uri.parse("terrazzo://widget-refresh/$widgetId/$actionId")
+        putExtra(WidgetActionReceiver.EXTRA_WIDGET_ID, widgetId)
+      },
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
 
   private fun widgetActionPendingIntent(
     context: Context,
