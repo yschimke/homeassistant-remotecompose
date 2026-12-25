@@ -78,6 +78,32 @@ class TileDesignPropertiesTest {
   }
 
   @Test
+  fun aHostWithNoConverterKeysAClimateTileByWhatItsStateDraws() {
+    val climate =
+      state("climate.living", "heat", "hvac_action" to "idle", "current_temperature" to "22.2")
+    val properties =
+      assertNotNull(tile.playedDesignProperties(card("climate.living"), snapshotOf(climate)))
+    assertEquals(
+      "domain=climate;hvac_action=idle;mode=heat;state_icon=thermostat",
+      properties.shape,
+    )
+    val input = assertNotNull(tile.designTemplate(properties))
+    assertEquals(properties, tile.playedDesignProperties(input.card, input.snapshot))
+    // Words Home Assistant doesn't define draw nothing of their own, so they key nothing.
+    val odd = state("climate.living", "my mode", "hvac_action" to "my action")
+    assertEquals(
+      "domain=climate;state_icon=thermostat",
+      tile.playedDesignProperties(card("climate.living"), snapshotOf(odd))?.shape,
+    )
+    // Any other tile's properties are the same on every host.
+    val light = snapshotOf(state("light.kitchen"))
+    assertEquals(
+      tile.designProperties(card("light.kitchen"), light),
+      tile.playedDesignProperties(card("light.kitchen"), light),
+    )
+  }
+
+  @Test
   fun configIconIsAProperty() {
     val snapshot = snapshotOf(state("light.kitchen"))
     assertEquals(

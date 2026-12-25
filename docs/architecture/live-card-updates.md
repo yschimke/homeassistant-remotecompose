@@ -213,7 +213,9 @@ under a newer snapshot must never draw the stale bake, frame by frame.
   line goes under `<id>.state_label`, never `<id>.state`; the web and desktop card has no converter
   to re-encode with, so there a tile's `state_content` is path 1: it plays the plain tile's design,
   keyed with the tile's own icon, and pushes the composed line as `<slot>.state`; a cover's
-  configured `state_content` is not played there yet),
+  configured `state_content` is not played there yet; a climate tile's mode and `hvac_action` are
+  part of its key there (`playedDesignProperties`), so either changing fetches another design, and
+  its line is pushed as `<slot>.state_label`),
   sensor (its history sparkline; on the design path the samples are `SeriesDesign` slot bindings),
   alarm-panel (its button row is the configured ARM states while `disarmed` and DISARM in every
   other state, as in HA; the status variants still switch on `state_int`, and on the design path

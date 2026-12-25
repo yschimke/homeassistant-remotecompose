@@ -60,6 +60,12 @@ internal object EntityDesign {
         "button",
       )
 
+  /**
+   * The tile domain whose colour follows the state, so only a host with no converter takes its
+   * designs ([ee.schimke.ha.rc.CardConverter.playedDesignProperties]).
+   */
+  val CLIMATE_DOMAINS: List<String> = listOf("climate")
+
   /** Domains whose `device_class` changes the icon or colour. */
   private val DEVICE_CLASS_DOMAINS = setOf("sensor", "binary_sensor", "cover", "event", "button")
 
@@ -74,6 +80,10 @@ internal object EntityDesign {
   const val STATE_ICON = DesignProperties.STATE_ICON
   /** A sensor tile's `unit_of_measurement`, when its reading draws a meter glyph (tile only). */
   const val UNIT = "unit"
+  /** A climate entity's HVAC mode, which picks its tile's colour ([CLIMATE_DOMAINS] only). */
+  const val MODE = "mode"
+  /** A climate entity's `hvac_action`, which picks its tile's badge ([CLIMATE_DOMAINS] only). */
+  const val HVAC_ACTION = "hvac_action"
   const val COUNT = "count"
   const val TITLE_SIZE = "title_size"
 
@@ -123,12 +133,14 @@ internal object EntityDesign {
       // A camera has no live on/off to switch its icon by, so the placeholder's icon is the one
       // that
       // stays: the camera, not the crossed-out one of a camera that is off.
-      placeholderState = if (domain == "camera") "idle" else PLACEHOLDER_STATE,
+      placeholderState =
+        properties[prefix + MODE] ?: if (domain == "camera") "idle" else PLACEHOLDER_STATE,
       attributes =
         buildMap {
           properties[prefix + DEVICE_CLASS]?.let { put(DEVICE_CLASS, it) }
           properties[prefix + ICON]?.let { put(ICON, it) }
           properties[prefix + UNIT]?.let { put("unit_of_measurement", it) }
+          properties[prefix + HVAC_ACTION]?.let { put(HVAC_ACTION, it) }
         },
     )
   }

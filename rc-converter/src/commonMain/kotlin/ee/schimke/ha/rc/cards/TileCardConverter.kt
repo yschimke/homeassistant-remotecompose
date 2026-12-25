@@ -172,19 +172,44 @@ class TileCardConverter : DesignedCardConverter() {
    */
   override fun designProperties(card: CardConfig, snapshot: HaSnapshot): DesignProperties? =
     EntityDesign.single(card, snapshot, TEMPLATE_CONFIG_KEYS, EntityDesign.TILE_DOMAINS) {
-      // A configured colour is baked as the active accent, so it is part of the shape.
-      string(
-        COLOR,
-        (card.raw["color"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf {
-          it.isNotEmpty() && ';' !in it
-        },
-      )
+      configuredColor(card)
       val entityId = entityIdOf(card)
       val entity = entityId?.let { snapshot.states[it] }
       if (entityId != null && entity != null && measureKind(entityId, entity) != null) {
         string(EntityDesign.UNIT, entity.unit())
       }
     }
+
+  /**
+   * Also a climate tile, which this converter draws itself: its mode picks its colour and its
+   * `hvac_action` its badge, so both are properties. Its secondary line is the `<slot>.state_label`
+   * binding ([tileStateLabel]), so the temperature never is.
+   */
+  override fun playedDesignProperties(card: CardConfig, snapshot: HaSnapshot): DesignProperties? =
+    designProperties(card, snapshot)
+      ?: EntityDesign.single(card, snapshot, TEMPLATE_CONFIG_KEYS, EntityDesign.CLIMATE_DOMAINS) {
+        configuredColor(card)
+        val entity = entityIdOf(card)?.let { snapshot.states[it] }
+        string(EntityDesign.MODE, TileContent.climateMode(entity))
+        string(
+          EntityDesign.HVAC_ACTION,
+          entity
+            ?.takeIf { TileContent.badge(it) != null }
+            ?.attributes
+            ?.get("hvac_action")
+            ?.jsonPrimitive
+            ?.contentOrNull,
+        )
+      }
+
+  /** A configured colour is baked as the active accent, so it is part of the shape. */
+  private fun DesignProperties.Builder.configuredColor(card: CardConfig) =
+    string(
+      COLOR,
+      (card.raw["color"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf {
+        it.isNotEmpty() && ';' !in it
+      },
+    )
 
   /**
    * A template that draws a meter glyph carries [CardBindingRecipes.TILE], so a non-numeric slot

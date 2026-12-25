@@ -86,6 +86,15 @@ interface CardConverter {
   fun designProperties(card: CardConfig, snapshot: HaSnapshot): DesignProperties? = null
 
   /**
+   * [designProperties] for a host that only plays designs and can't run [Render] (the web app):
+   * also covers a card this converter would rather draw itself, because its look follows the state.
+   * Such a card's properties name that look (a climate tile's mode), so the host asks for another
+   * design when it changes. Still never a reading or a name.
+   */
+  fun playedDesignProperties(card: CardConfig, snapshot: HaSnapshot): DesignProperties? =
+    designProperties(card, snapshot)
+
+  /**
    * The config and placeholder snapshot a template for [properties] is captured from: slot entity
    * ids (`CardDesignSlots.slotId`) in place of real ones, and the properties mapped back onto the
    * placeholder entity. Required whenever [designProperties] can return non-null.

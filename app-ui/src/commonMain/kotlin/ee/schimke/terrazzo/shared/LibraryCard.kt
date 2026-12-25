@@ -38,6 +38,7 @@ import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.CardTemplatePlayback
 import ee.schimke.ha.rc.SystemHaClock
 import ee.schimke.ha.rc.cards.tileStateContentText
+import ee.schimke.ha.rc.cards.tileStateLabel
 import ee.schimke.ha.rc.components.HA_ACTION_NAME
 import ee.schimke.ha.rc.components.HA_ENTITY_ACTION_NAME
 import ee.schimke.ha.rc.components.HaAction
@@ -474,6 +475,7 @@ internal fun exactDesignKey(
       ThemeStyle.entries.first(),
       dark,
       cardStyle = HaUberTheme.byId(style),
+      playedOnly = true,
     )
   keyOf(card) ?: plainTile(card)?.let(::keyOf)
 }
@@ -513,12 +515,19 @@ private fun bindsStateContent(card: CardConfig): Boolean =
 
 /**
  * A tile's `state_content` line ("41 min ago · Person"), under the state its design draws, so it
- * follows the entity and the clock with no new design. Empty for any other card.
+ * follows the entity and the clock with no new design; a climate tile's always, under the
+ * `state_label` its design draws ([tileStateLabel]). Empty for any other card.
  */
 internal fun stateContentBindings(
   card: CardConfig,
   snapshot: HaSnapshot,
 ): Map<String, RcNamedValue> {
+  if (card.type != CardTypes.TILE) return emptyMap()
+  // A climate tile's design has a line of its own, with or without a configured `state_content`.
+  tileStateLabel(card, snapshot)?.let { label ->
+    val slot = CardDesignSlots.slotMap(card).values.singleOrNull() ?: return emptyMap()
+    return mapOf("$slot.state_label" to RcNamedValue.Text(label))
+  }
   if (!bindsStateContent(card)) return emptyMap()
   val text = tileStateContentText(card, snapshot) ?: return emptyMap()
   val slot = CardDesignSlots.slotMap(card).values.single()
