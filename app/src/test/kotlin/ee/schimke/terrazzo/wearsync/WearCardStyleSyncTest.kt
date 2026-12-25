@@ -1,5 +1,6 @@
 package ee.schimke.terrazzo.wearsync
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.design.CardDesignOverride
 import ee.schimke.ha.design.CardDesignOverrides
 import ee.schimke.ha.design.CardDesignScope
@@ -10,27 +11,12 @@ import ee.schimke.terrazzo.core.pin.PinnedCardData
 import ee.schimke.terrazzo.wearsync.proto.CardSummary
 import ee.schimke.terrazzo.wearsync.proto.decodeProto
 import ee.schimke.terrazzo.wearsync.proto.encodeProto
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-class WearCardStyleSyncTest {
-  private val raw = """{"type":"sensor","entity":"sensor.temperature"}"""
-  private val card = Json.decodeFromString(CardConfig.serializer(), raw)
-  private val pin =
-    MobilePinnedCard(
-      key = "temperature",
-      baseUrl = "demo",
-      dashboardUrlPath = "home",
-      card = PinnedCardData(type = "sensor", rawJson = raw),
-    )
-
-  private fun style(overrides: CardDesignOverrides) =
-    listOf(pin).toWearPinnedCards(overrides, updatedAtMs = 1).cards.single().card.cardStyleOverride
-
-  @Test
-  fun explicitCardStyleWinsOverTypeAndClearingRestoresInheritance() {
+val WearCardStyleSyncTest by testSuite {
+  test("explicit card style wins over type and clearing restores inheritance") {
     val type =
       CardDesignOverrides()
         .with(CardDesignScope.CardType, card, CardDesignOverride(cardStyle = "braun"))
@@ -40,8 +26,7 @@ class WearCardStyleSyncTest {
     assertEquals("", style(CardDesignOverrides()))
   }
 
-  @Test
-  fun variantOnlyOverrideStillInheritsTheTypesStyle() {
+  test("variant only override still inherits the types style") {
     val overrides =
       CardDesignOverrides()
         .with(CardDesignScope.CardType, card, CardDesignOverride(cardStyle = "console"))
@@ -56,8 +41,7 @@ class WearCardStyleSyncTest {
     )
   }
 
-  @Test
-  fun malformedPinnedConfigKeepsTheWatchDefault() {
+  test("malformed pinned config keeps the watch default") {
     val broken = pin.copy(card = pin.card.copy(rawJson = "invalid"))
     assertEquals(
       "",
@@ -65,8 +49,7 @@ class WearCardStyleSyncTest {
     )
   }
 
-  @Test
-  fun styleOverrideIsAnAdditiveWireField() {
+  test("style override is an additive wire field") {
     val summary = CardSummary(type = "sensor", rawJson = raw, cardStyleOverride = "lcd")
     assertEquals(summary, decodeProto<CardSummary>(encodeProto(summary)))
     assertEquals("sensor", decodeProto<OldCardSummary>(encodeProto(summary))?.type)
@@ -76,8 +59,7 @@ class WearCardStyleSyncTest {
     )
   }
 
-  @Test
-  fun sectionsAndDashboardsCarryAndClearTheSameOverrideAsPins() {
+  test("sections and dashboards carry and clear the same override as pins") {
     val overrides =
       CardDesignOverrides()
         .with(CardDesignScope.CardType, card, CardDesignOverride(cardStyle = "lcd"))
@@ -103,12 +85,27 @@ class WearCardStyleSyncTest {
         .cardStyleOverride,
     )
   }
-
-  @Serializable
-  data class OldCardSummary(
-    val type: String = "",
-    val title: String = "",
-    val primaryEntityId: String = "",
-    val rawJson: String = "",
-  )
 }
+
+@Serializable
+private data class OldCardSummary(
+  val type: String = "",
+  val title: String = "",
+  val primaryEntityId: String = "",
+  val rawJson: String = "",
+)
+
+private val raw = """{"type":"sensor","entity":"sensor.temperature"}"""
+
+private val card = Json.decodeFromString(CardConfig.serializer(), raw)
+
+private val pin =
+  MobilePinnedCard(
+    key = "temperature",
+    baseUrl = "demo",
+    dashboardUrlPath = "home",
+    card = PinnedCardData(type = "sensor", rawJson = raw),
+  )
+
+private fun style(overrides: CardDesignOverrides) =
+  listOf(pin).toWearPinnedCards(overrides, updatedAtMs = 1).cards.single().card.cardStyleOverride

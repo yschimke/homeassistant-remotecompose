@@ -1,17 +1,16 @@
 package ee.schimke.terrazzo.dashboard
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardKey
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-class CardLabelTest {
-  @Test
-  fun aCommentNamesTheCardAndWhereItIs() {
+val CardLabelTest by testSuite {
+  test("a comment names the card and where it is") {
     val camera =
       CardConfig("picture-entity", buildJsonObject { put("entity", "camera.front_door") })
     assertEquals(
@@ -26,8 +25,7 @@ class CardLabelTest {
     assertEquals("Locks (card 1)", cardLabel(CardKey(null, null, null, 0, "entities"), titled))
   }
 
-  @Test
-  fun anEntityCardIsNamedAsHomeAssistantNamesIt() {
+  test("an entity card is named as home assistant names it") {
     val tile =
       CardConfig("tile", buildJsonObject { put("entity", "sensor.living_room_temperature") })
     val snapshot =

@@ -1,26 +1,14 @@
 package ee.schimke.ha.design
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 
-class DesignEntryWireTest {
-  private val json = Json { ignoreUnknownKeys = true }
-
-  private val key =
-    DesignKey(
-      cardType = "tile",
-      surface = DesignSurface.MobileApp,
-      rcApiLevel = 8,
-      shape = "domain=light",
-      theme = DesignKey.bakedTheme("Material3", dark = false),
-    )
-
-  @Test
-  fun anEntryWithADesignIdRoundTrips() {
+val DesignEntryWireTest by testSuite {
+  test("an entry with a design id round trips") {
     val entry =
       DesignEntry(
         key = key,
@@ -37,8 +25,7 @@ class DesignEntryWireTest {
     assertEquals(entry, json.decodeFromString(DesignEntry.serializer(), text))
   }
 
-  @Test
-  fun anEntryFromBeforeDesignIdsStillParsesAndWritesNoId() {
+  test("an entry from before design ids still parses and writes no id") {
     val old =
       """{"key":{"cardType":"tile","surface":"mobile-app","rcApiLevel":8,"shape":"domain=light",""" +
         """"theme":"baked:Material3:light"},"sha256":"00","bytes":1,"slots":1}"""
@@ -49,8 +36,7 @@ class DesignEntryWireTest {
     assertFalse("designId" in json.encodeToString(DesignEntry.serializer(), entry))
   }
 
-  @Test
-  fun anOldClientIgnoresTheNewFields() {
+  test("an old client ignores the new fields") {
     val manifest =
       DesignManifest(
         serial = 1,
@@ -74,8 +60,7 @@ class DesignEntryWireTest {
     assertEquals(1, strictOld.decodeFromString(DesignManifest.serializer(), text).designs.size)
   }
 
-  @Test
-  fun aLibraryEntryWithoutAnIdGetsTheLibrarysId() {
+  test("a library entry without an id gets the librarys id") {
     val library = DesignEntry(key, "00", 1, 1)
     assertEquals("library:tile", library.stableDesignId)
     assertNull(library.copy(author = "github:octocat").stableDesignId)
@@ -85,8 +70,7 @@ class DesignEntryWireTest {
     )
   }
 
-  @Test
-  fun aQueryCanNameOneDesign() {
+  test("a query can name one design") {
     val entry = DesignEntry(key, "00", 1, 1, author = "github:octocat", designId = "user:x")
     assertTrue(DesignQuery(designId = "user:x").matches(entry))
     assertFalse(DesignQuery(designId = "user:y").matches(entry))
@@ -95,3 +79,14 @@ class DesignEntryWireTest {
     assertEquals(query, DesignQuery.of(query.parameters().toMap()::get))
   }
 }
+
+private val json = Json { ignoreUnknownKeys = true }
+
+private val key =
+  DesignKey(
+    cardType = "tile",
+    surface = DesignSurface.MobileApp,
+    rcApiLevel = 8,
+    shape = "domain=light",
+    theme = DesignKey.bakedTheme("Material3", dark = false),
+  )

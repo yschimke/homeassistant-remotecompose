@@ -1,13 +1,12 @@
 package ee.schimke.terrazzo.shared
 
 import androidx.compose.ui.graphics.Color
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-class HostThemeTest {
-  @Test
-  fun parsesCanvasNormalizedColors() {
+val HostThemeTest by testSuite {
+  test("parses canvas normalized colors") {
     assertEquals(Color(0xFF03A9F4), parseCssColor("#03a9f4"))
     assertEquals(Color(0xFFFFFFFF), parseCssColor("#fff"))
     assertEquals(Color(0x80112233), parseCssColor("#11223380"))
@@ -15,16 +14,14 @@ class HostThemeTest {
     assertEquals(Color(0xFF1C1C1C), parseCssColor("rgb(28, 28, 28)"))
   }
 
-  @Test
-  fun rejectsWhatIsNotAColor() {
+  test("rejects what is not a color") {
     assertNull(parseCssColor(""))
     assertNull(parseCssColor("var(--primary-color)"))
     assertNull(parseCssColor("#12345"))
     assertNull(parseCssColor("rgb(1, 2)"))
   }
 
-  @Test
-  fun readsThePanelsTheme() {
+  test("reads the panels theme") {
     val theme =
       HostTheme.parse(
         """{"dark":true,"primary":"#ff9800","background":"#111111","card":"","text":"#e1e1e1"}""",

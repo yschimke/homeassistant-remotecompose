@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.composeai.rccreation.compose.state.rf
 import ee.schimke.composeai.rcplayer.compose.RcComposePlayer
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
@@ -30,7 +31,6 @@ import ee.schimke.ha.rc.components.HaCellSize
 import ee.schimke.ha.rc.components.HaEntityAction
 import ee.schimke.ha.rc.components.decodeHaEntityAction
 import java.io.File
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
@@ -53,58 +53,8 @@ import org.jetbrains.skia.Surface
  * the cover's entity actions, the whole is in dp, its pictures fit the phone's budget, and it lays
  * itself out for every launcher cell with both buttons whole and as big as the cell allows.
  */
-class PhotoWithControlsTest {
-  private val compiler = UiBuilderDesignCompiler()
-
-  private val key =
-    DesignKey(
-      cardType = "tile",
-      surface = DesignSurface.MobileApp,
-      rcApiLevel = CardDesignTemplates.MOBILE_APP_API_LEVEL,
-      shape = "device_class=garage;domain=cover;state_icon=garage",
-      theme = "baked:Material3:light",
-    )
-
-  private val document: JsonObject =
-    Json.parseToJsonElement(
-        requireNotNull(javaClass.getResource("/garage-photo-controls.json")).readText(),
-      )
-      .jsonObject
-
-  /** A placeholder photo: [color], a little darker towards the bottom. */
-  private fun placeholder(color: Int, width: Int, height: Int): ByteArray {
-    val surface = Surface.makeRasterN32Premul(width, height)
-    surface.canvas.clear(color)
-    val shade = org.jetbrains.skia.Paint().apply { this.color = 0x33000000 }
-    surface.canvas.drawRect(
-      org.jetbrains.skia.Rect.makeXYWH(0f, height * 0.6f, width.toFloat(), height * 0.4f),
-      shade,
-    )
-    return requireNotNull(surface.makeImageSnapshot().encodeToData(EncodedImageFormat.PNG)).bytes
-  }
-
-  /** Placeholder pictures: a green garage and a blue door, small, so the fixture stays small. */
-  private val assets =
-    mapOf(
-      "garage-open" to placeholder(PHOTO, 180, 150),
-      "garage-door" to placeholder(DOOR, 142, 96),
-    )
-
-  /** A noisy [width] × [height] picture, as hard to compress as a photo. */
-  private fun noise(width: Int, height: Int): ByteArray {
-    val bitmap = Bitmap().apply { allocN32Pixels(width, height) }
-    val random = java.util.Random(11)
-    bitmap.installPixels(
-      ByteArray(width * height * 4) { i -> if (i % 4 == 3) -1 else random.nextInt(256).toByte() },
-    )
-    return requireNotNull(
-        org.jetbrains.skia.Image.makeFromBitmap(bitmap).encodeToData(EncodedImageFormat.PNG),
-      )
-      .bytes
-  }
-
-  @Test
-  fun itsButtonsCompileToTheCoversEntityActions() {
+val PhotoWithControlsTest by testSuite {
+  test("its buttons compile to the covers entity actions") {
     assertEquals(emptyList(), compiler.problems(document, assets.keys))
     val operations =
       RcDocumentCodec.decode(compiler.compile(document, assets, key), RcWireLimits()).operations
@@ -121,8 +71,7 @@ class PhotoWithControlsTest {
     }
   }
 
-  @Test
-  fun itIsBuiltInDpNotFixedPixels() {
+  test("it is built in dp not fixed pixels") {
     val operations =
       RcDocumentCodec.decode(compiler.compile(document, assets, key), RcWireLimits()).operations
     val sizes = operations.mapNotNull {
@@ -139,8 +88,7 @@ class PhotoWithControlsTest {
     assertTrue(sizes.isNotEmpty())
   }
 
-  @Test
-  fun aFullSizePhotoFitsThePhonesBudget() {
+  test("a full size photo fits the phones budget") {
     val photos = mapOf("garage-open" to noise(1440, 1202), "garage-door" to noise(1138, 768))
     val bytes = compiler.compile(document, photos, key)
     val budget = UiBuilderDesignCompiler.imageBudget(DesignSurface.MobileApp)
@@ -149,8 +97,7 @@ class PhotoWithControlsTest {
     assertTrue(bytes.size <= budget + 64 * 1024, "${bytes.size} bytes")
   }
 
-  @Test
-  fun aButtonNamesItsSlotAndAnActionOfItsDomain() {
+  test("a button names its slot and an action of its domain") {
     fun with(property: String, value: String): JsonObject {
       val nodes = document.getValue("nodes").jsonObject
       val button = nodes.getValue("open-button").jsonObject
@@ -175,58 +122,40 @@ class PhotoWithControlsTest {
     assertTrue(service.any { "isn't an action a `cover` slot takes" in it }, "$service")
   }
 
-  /** The cells a launcher gives a widget, in dp: the smallest (70n − 30) and a typical phone's. */
-  private val cells =
-    listOf(
-        "1x1" to (1 to 1),
-        "2x1" to (2 to 1),
-        "2x2" to (2 to 2),
-        "4x1" to (4 to 1),
-        "4x2" to (4 to 2),
-        "4x3" to (4 to 3),
-      )
-      .flatMap { (name, size) ->
-        val (n, m) = size
-        listOf(
-          "smallest $name" to (70f * n - 30f to 70f * m - 30f),
-          "phone $name" to (90f * n - 10f to 100f * m - 10f),
-        )
-      }
-
-  @Test
-  fun bothButtonsAreWholeInsideEveryCellAndAsBigAsItAllows() {
+  testSuite("both buttons are whole inside every cell and as big as it allows") {
     for ((name, size) in cells) {
-      val (w, h) = size
-      val places =
-        UiBuilderDesignCompiler.buttonPlaces(w.rf, h.rf, 2).map { place ->
-          listOf(place.x, place.y, place.width, place.height).map {
-            requireNotNull(it.constantValueOrNull) { "$name: a place isn't worked out" }
+      test(name) {
+        val (w, h) = size
+        val places =
+          UiBuilderDesignCompiler.buttonPlaces(w.rf, h.rf, 2).map { place ->
+            listOf(place.x, place.y, place.width, place.height).map {
+              requireNotNull(it.constantValueOrNull) { "$name: a place isn't worked out" }
+            }
           }
+        for ((x, y, bw, bh) in places) {
+          assertTrue(
+            x >= 0f && y >= 0f && x + bw <= w + 0.01f && y + bh <= h + 0.01f,
+            "$name: $places",
+          )
+          assertTrue(bw > 0f && bh > 0f, "$name: $places")
         }
-      for ((x, y, bw, bh) in places) {
-        assertTrue(
-          x >= 0f && y >= 0f && x + bw <= w + 0.01f && y + bh <= h + 0.01f,
-          "$name: $places",
-        )
-        assertTrue(bw > 0f && bh > 0f, "$name: $places")
+        val (a, b) = places
+        val apart = a[0] + a[2] <= b[0] + 0.01f || a[1] + a[3] <= b[1] + 0.01f
+        assertTrue(apart, "$name: the buttons overlap: $places")
+        // Two 48 dp targets fit side by side or one over the other: each gets at least that.
+        val gap = 2f
+        val room = (w >= 2 * 48f + gap && h >= 48f) || (h >= 2 * 48f + gap && w >= 48f)
+        if (room) {
+          assertTrue(places.all { it[2] >= 48f && it[3] >= 48f }, "$name ${w}x$h: $places")
+        }
+        // Wide cells along the right edge; square and tall ones along the bottom.
+        if (w > h * 1.15f) assertTrue(places.maxOf { it[0] + it[2] } >= w - 7f, "$name: $places")
+        else assertTrue(places.all { it[1] + it[3] >= h - 7f }, "$name: $places")
       }
-      val (a, b) = places
-      val apart = a[0] + a[2] <= b[0] + 0.01f || a[1] + a[3] <= b[1] + 0.01f
-      assertTrue(apart, "$name: the buttons overlap: $places")
-      // Two 48 dp targets fit side by side or one over the other: each gets at least that.
-      val gap = 2f
-      val room = (w >= 2 * 48f + gap && h >= 48f) || (h >= 2 * 48f + gap && w >= 48f)
-      if (room) {
-        assertTrue(places.all { it[2] >= 48f && it[3] >= 48f }, "$name ${w}x$h: $places")
-      }
-      // Wide cells along the right edge; square and tall ones along the bottom.
-      if (w > h * 1.15f) assertTrue(places.maxOf { it[0] + it[2] } >= w - 7f, "$name: $places")
-      else assertTrue(places.all { it[1] + it[3] >= h - 7f }, "$name: $places")
     }
   }
 
-  @Test
-  fun thePhotoFillsEveryCellAndTheButtonsAreDrawnOverIt() {
+  test("the photo fills every cell and the buttons are drawn over it") {
     val bytes = compiler.compile(document, assets, key)
     for ((name, size) in cells) {
       val (w, h) = size
@@ -260,8 +189,7 @@ class PhotoWithControlsTest {
     }
   }
 
-  @Test
-  fun onTheDashboardItKeepsTheDesignsProportions() {
+  test("on the dashboard it keeps the designs proportions") {
     val bytes = compiler.compile(document, assets, key)
     val pixels = play(bytes, 387, 0, cell = false)
     // 387 dp wide, as tall as the photo's 360 × 300.5 proportions make it.
@@ -274,8 +202,7 @@ class PhotoWithControlsTest {
    * The compiled fixture the app's widget test plays (WidgetNamedDesignsTest), written where it
    * reads it; this fails when the committed copy is stale, and `-PupdateFixtures=true` rewrites it.
    */
-  @Test
-  fun everyEffectOfTheDesignIsKeptLive() {
+  test("every effect of the design is kept live") {
     val bytes = compiler.compile(document, assets, key)
     val operations = RcDocumentCodec.decode(bytes, RcWireLimits()).operations
     val names = operations.filterIsInstance<RcNamedVariable>().map { it.name }
@@ -289,21 +216,7 @@ class PhotoWithControlsTest {
     assertEquals(5, operations.count { it is RcGraphicsLayerModifier }, "graphics layers")
   }
 
-  /** The values the app pushes for a sun at [elevation]°, the cover closed. */
-  private fun sunAt(elevation: Double): Map<String, RcNamedValue> {
-    val sun =
-      EntityState(
-        "sun.sun",
-        if (elevation > 0) "above_horizon" else "below_horizon",
-        buildJsonObject { put("elevation", JsonPrimitive(elevation)) },
-      )
-    return HaSharedValues.bindings(HaSnapshot(states = mapOf("sun.sun" to sun))).floats.mapValues {
-      RcNamedValue.FloatValue(it.value)
-    }
-  }
-
-  @Test
-  fun itDarkensAfterSunsetAroundAndOnTheDoor() {
+  test("it darkens after sunset around and on the door") {
     val bytes = compiler.compile(document, assets, key)
     val (w, h) = 350 to 190
     val day = play(bytes, w, h, cell = true, extra = sunAt(45.0))
@@ -318,8 +231,7 @@ class PhotoWithControlsTest {
     }
   }
 
-  @Test
-  fun theCoversPositionIsInTheTopLeftCornerWhenItReportsOne() {
+  test("the covers position is in the top left corner when it reports one") {
     val bytes = compiler.compile(document, assets, key)
     val dir = File("build/photo-with-controls").also { it.mkdirs() }
     fun at(position: Float?): Bitmap =
@@ -347,8 +259,7 @@ class PhotoWithControlsTest {
     assertTrue(!at(null).numberDrawn(), "a cover without a position shows no number")
   }
 
-  @Test
-  fun aStageWithEffectsDeclinesTheOverlayAndKeepsThem() {
+  test("a stage with effects declines the overlay and keeps them") {
     val stateVars = document.getValue("stateVariables").jsonObject
     val nodes = document.getValue("nodes").jsonObject
     val stage = nodes.getValue("stage").jsonObject
@@ -440,8 +351,7 @@ class PhotoWithControlsTest {
     )
   }
 
-  @Test
-  fun aStateDrivenTransformOriginStaysLiveInTheScene() {
+  test("a state driven transform origin stays live in the scene") {
     val stateVars = document.getValue("stateVariables").jsonObject
     val nodes = document.getValue("nodes").jsonObject
     val door = nodes.getValue("door").jsonObject
@@ -529,8 +439,7 @@ class PhotoWithControlsTest {
     )
   }
 
-  @Test
-  fun controlsWithEffectsDeclineTheOverlayAndKeepThem() {
+  test("controls with effects decline the overlay and keep them") {
     val stateVars = document.getValue("stateVariables").jsonObject
     val nodes = document.getValue("nodes").jsonObject
     fun withAlphaOn(nodeId: String, variable: String): JsonObject {
@@ -589,8 +498,7 @@ class PhotoWithControlsTest {
     }
   }
 
-  @Test
-  fun centeredStageAlignmentFillsTheCellWithoutABlankStrip() {
+  test("centered stage alignment fills the cell without a blank strip") {
     val nodes = document.getValue("nodes").jsonObject
     val stage = nodes.getValue("stage").jsonObject
     val centered =
@@ -629,8 +537,7 @@ class PhotoWithControlsTest {
     }
   }
 
-  @Test
-  fun theAppsFixtureIsThisCompile() {
+  test("the apps fixture is this compile") {
     val bytes = compiler.compile(document, assets, key)
     val fixture = File("../app/src/test/resources/designs/garage-photo-controls.rc")
     if (System.getProperty("updateFixtures") == "true") {
@@ -643,51 +550,131 @@ class PhotoWithControlsTest {
       "${fixture.path} is stale: run with -PupdateFixtures=true",
     )
   }
+}
 
-  private fun play(
-    bytes: ByteArray,
-    w: Int,
-    h: Int,
-    cell: Boolean,
-    extra: Map<String, RcNamedValue> = emptyMap(),
-  ): Bitmap {
-    val values =
-      mutableStateMapOf<String, RcNamedValue>("cover.s0.is_on" to RcNamedValue.Integer(0))
-    values.putAll(extra)
-    if (cell) {
-      values[HaCellSize.WIDTH_DP] = RcNamedValue.FloatValue(w.toFloat())
-      values[HaCellSize.HEIGHT_DP] = RcNamedValue.FloatValue(h.toFloat())
+private const val D = 2f
+
+private val PHOTO = 0xFF2E5D3A.toInt()
+
+private val DOOR = 0xFF2B3A67.toInt()
+
+private val compiler = UiBuilderDesignCompiler()
+
+private val key =
+  DesignKey(
+    cardType = "tile",
+    surface = DesignSurface.MobileApp,
+    rcApiLevel = CardDesignTemplates.MOBILE_APP_API_LEVEL,
+    shape = "device_class=garage;domain=cover;state_icon=garage",
+    theme = "baked:Material3:light",
+  )
+
+private val document: JsonObject by lazy {
+  Json.parseToJsonElement(
+      requireNotNull(object {}.javaClass.getResource("/garage-photo-controls.json")).readText(),
+    )
+    .jsonObject
+}
+
+/** A placeholder photo: [color], a little darker towards the bottom. */
+private fun placeholder(color: Int, width: Int, height: Int): ByteArray {
+  val surface = Surface.makeRasterN32Premul(width, height)
+  surface.canvas.clear(color)
+  val shade = org.jetbrains.skia.Paint().apply { this.color = 0x33000000 }
+  surface.canvas.drawRect(
+    org.jetbrains.skia.Rect.makeXYWH(0f, height * 0.6f, width.toFloat(), height * 0.4f),
+    shade,
+  )
+  return requireNotNull(surface.makeImageSnapshot().encodeToData(EncodedImageFormat.PNG)).bytes
+}
+
+/** Placeholder pictures: a green garage and a blue door, small, so the fixture stays small. */
+private val assets =
+  mapOf(
+    "garage-open" to placeholder(PHOTO, 180, 150),
+    "garage-door" to placeholder(DOOR, 142, 96),
+  )
+
+/** A noisy [width] × [height] picture, as hard to compress as a photo. */
+private fun noise(width: Int, height: Int): ByteArray {
+  val bitmap = Bitmap().apply { allocN32Pixels(width, height) }
+  val random = java.util.Random(11)
+  bitmap.installPixels(
+    ByteArray(width * height * 4) { i -> if (i % 4 == 3) -1 else random.nextInt(256).toByte() },
+  )
+  return requireNotNull(
+      org.jetbrains.skia.Image.makeFromBitmap(bitmap).encodeToData(EncodedImageFormat.PNG),
+    )
+    .bytes
+}
+
+/** The cells a launcher gives a widget, in dp: the smallest (70n − 30) and a typical phone's. */
+private val cells =
+  listOf(
+      "1x1" to (1 to 1),
+      "2x1" to (2 to 1),
+      "2x2" to (2 to 2),
+      "4x1" to (4 to 1),
+      "4x2" to (4 to 2),
+      "4x3" to (4 to 3),
+    )
+    .flatMap { (name, size) ->
+      val (n, m) = size
+      listOf(
+        "smallest $name" to (70f * n - 30f to 70f * m - 30f),
+        "phone $name" to (90f * n - 10f to 100f * m - 10f),
+      )
     }
-    val height = if (cell) h else w
-    val image =
-      ImageComposeScene((w * D).toInt(), (height * D).toInt(), Density(D)) {
-          Box(if (cell) Modifier.size(w.dp, h.dp) else Modifier.width(w.dp)) {
-            RcComposePlayer(bytes, namedValues = values)
-          }
-        }
-        .use { scene ->
-          scene.render()
-          scene.render(2_000_000_000L)
-        }
-    return Bitmap.makeFromImage(image)
+
+/** The values the app pushes for a sun at [elevation]°, the cover closed. */
+private fun sunAt(elevation: Double): Map<String, RcNamedValue> {
+  val sun =
+    EntityState(
+      "sun.sun",
+      if (elevation > 0) "above_horizon" else "below_horizon",
+      buildJsonObject { put("elevation", JsonPrimitive(elevation)) },
+    )
+  return HaSharedValues.bindings(HaSnapshot(states = mapOf("sun.sun" to sun))).floats.mapValues {
+    RcNamedValue.FloatValue(it.value)
   }
+}
 
-  /** Nothing drawn here: the scene's clear background. */
-  private fun Bitmap.isBackground(x: Int, y: Int): Boolean = Color.getA(getColor(x, y)) < 16
-
-  private fun Bitmap.anyLight(left: Int, top: Int, right: Int, bottom: Int): Boolean {
-    for (y in top.coerceAtLeast(0) until bottom.coerceAtMost(height)) {
-      for (x in left.coerceAtLeast(0) until right.coerceAtMost(width)) {
-        val c = getColor(x, y)
-        if (Color.getR(c) > 230 && Color.getG(c) > 230 && Color.getB(c) > 230) return true
+private fun play(
+  bytes: ByteArray,
+  w: Int,
+  h: Int,
+  cell: Boolean,
+  extra: Map<String, RcNamedValue> = emptyMap(),
+): Bitmap {
+  val values = mutableStateMapOf<String, RcNamedValue>("cover.s0.is_on" to RcNamedValue.Integer(0))
+  values.putAll(extra)
+  if (cell) {
+    values[HaCellSize.WIDTH_DP] = RcNamedValue.FloatValue(w.toFloat())
+    values[HaCellSize.HEIGHT_DP] = RcNamedValue.FloatValue(h.toFloat())
+  }
+  val height = if (cell) h else w
+  val image =
+    ImageComposeScene((w * D).toInt(), (height * D).toInt(), Density(D)) {
+        Box(if (cell) Modifier.size(w.dp, h.dp) else Modifier.width(w.dp)) {
+          RcComposePlayer(bytes, namedValues = values)
+        }
       }
-    }
-    return false
-  }
+      .use { scene ->
+        scene.render()
+        scene.render(2_000_000_000L)
+      }
+  return Bitmap.makeFromImage(image)
+}
 
-  private companion object {
-    const val D = 2f
-    val PHOTO = 0xFF2E5D3A.toInt()
-    val DOOR = 0xFF2B3A67.toInt()
+/** Nothing drawn here: the scene's clear background. */
+private fun Bitmap.isBackground(x: Int, y: Int): Boolean = Color.getA(getColor(x, y)) < 16
+
+private fun Bitmap.anyLight(left: Int, top: Int, right: Int, bottom: Int): Boolean {
+  for (y in top.coerceAtLeast(0) until bottom.coerceAtMost(height)) {
+    for (x in left.coerceAtLeast(0) until right.coerceAtMost(width)) {
+      val c = getColor(x, y)
+      if (Color.getR(c) > 230 && Color.getG(c) > 230 && Color.getB(c) > 230) return true
+    }
   }
+  return false
 }

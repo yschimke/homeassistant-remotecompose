@@ -1,7 +1,10 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
 package ee.schimke.terrazzo.shared
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.client.HaConfig
 import ee.schimke.ha.design.DeviceInfo
 import ee.schimke.ha.model.*
@@ -12,18 +15,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
 
-@OptIn(ExperimentalCoroutinesApi::class)
-class DashboardRenderingTest {
-  private fun obj(raw: String) = Json.parseToJsonElement(raw).jsonObject
-
-  private fun card(raw: String) =
-    obj(raw).let { CardConfig(it.getValue("type").jsonPrimitive.content, it) }
-
-  private val snapshot =
-    HaSnapshot(states = mapOf("sensor.progress" to EntityState("sensor.progress", "50")))
-
-  @Test
-  fun conditionsFollowLiveStateAndPackHiddenWrappers() {
+val DashboardRenderingTest by testSuite {
+  test("conditions follow live state and pack hidden wrappers") {
     val conditional =
       card(
         """{"type":"conditional","conditions":[{"entity":"sensor.progress","state_not":["0","100"]}],"card":{"type":"tile","entity":"sensor.progress"}}""",
@@ -40,8 +33,7 @@ class DashboardRenderingTest {
     assertEquals("tile", visibleDashboardCard(nested, snapshot)?.type)
   }
 
-  @Test
-  fun numericAndLogicalConditionsUseExclusiveFiniteBounds() {
+  test("numeric and logical conditions use exclusive finite bounds") {
     fun result(raw: String) = lovelaceConditions(Json.parseToJsonElement(raw), snapshot)
     assertEquals(
       true,
@@ -69,8 +61,7 @@ class DashboardRenderingTest {
     )
   }
 
-  @Test
-  fun ambiguousOrLegacyResolverResponsesAreNotExactDesigns() {
+  test("ambiguous or legacy resolver responses are not exact designs") {
     assertFalse(
       exactLibraryDesign(
         obj("""{"exact":false,"key":{"shape":"device_class=temperature;domain=sensor"}}"""),
@@ -80,8 +71,7 @@ class DashboardRenderingTest {
     assertTrue(exactLibraryDesign(obj("""{"exact":true}""")))
   }
 
-  @Test
-  fun bambuReadingsNeverComeFromAnotherPrinter() {
+  test("bambu readings never come from another printer") {
     val status = EntityState("sensor.p2s_print_status", "finish")
     val other = EntityState("sensor.other_print_status", "running")
     val configured =
@@ -109,8 +99,7 @@ class DashboardRenderingTest {
     )
   }
 
-  @Test
-  fun imageEntitiesUsePicturesAndInvalidateOnNewFramesAndTokens() {
+  test("image entities use pictures and invalidate on new frames and tokens") {
     val image =
       EntityState(
         "image.cover",
@@ -133,8 +122,7 @@ class DashboardRenderingTest {
     assertFalse(isEntityPictureCard(card("""{"type":"entity","entity":"sensor.progress"}""")))
   }
 
-  @Test
-  fun picturesAuthenticateOnlyToTheConfiguredOrigin() = runTest {
+  test("pictures authenticate only to the configured origin") {
     var reads = 0
     val client =
       EntityPictureClient(
@@ -166,53 +154,54 @@ class DashboardRenderingTest {
     client.close()
   }
 
-  @Test
-  fun scrollingSharesInflightLoadsAndKeepsCompletedValues() = runTest {
-    val gate = CompletableDeferred<Unit>()
-    var loads = 0
-    val cache =
-      DashboardLoadCache<String, String>(backgroundScope) { key ->
-        loads++
-        gate.await()
-        key
-      }
-    val leaving = backgroundScope.async { cache.get("classic") }
-    runCurrent()
-    leaving.cancelAndJoin()
-    val returning = backgroundScope.async { cache.get("classic") }
-    gate.complete(Unit)
-    runCurrent()
-    assertEquals("classic", returning.await())
-    assertEquals("classic", cache.peek("classic"))
-    assertEquals("classic", cache.get("classic"))
-    assertEquals(1, loads)
-    assertEquals("lcd", cache.get("lcd"))
-    assertEquals(2, loads)
-  }
-
-  @Test
-  fun cacheIsBoundedAndFailedLoadsDoNotCancelTheDashboard() = runTest {
-    var failures = 0
-    val cache =
-      DashboardLoadCache<String, String>(backgroundScope, capacity = 2) { key ->
-        if (key == "failure") {
-          failures++
-          error("Fixture failure")
+  test("scrolling shares inflight loads and keeps completed values") {
+    testScope.run {
+      val gate = CompletableDeferred<Unit>()
+      var loads = 0
+      val cache =
+        DashboardLoadCache<String, String>(backgroundScope) { key ->
+          loads++
+          gate.await()
+          key
         }
-        key
-      }
-    assertEquals("a", cache.get("a"))
-    assertEquals("b", cache.get("b"))
-    assertEquals("c", cache.get("c"))
-    assertNull(cache.peek("a"))
-    assertFailsWith<IllegalStateException> { cache.get("failure") }
-    assertFailsWith<IllegalStateException> { cache.get("failure") }
-    assertEquals(2, failures)
-    assertEquals("still alive", cache.get("still alive"))
+      val leaving = backgroundScope.async { cache.get("classic") }
+      runCurrent()
+      leaving.cancelAndJoin()
+      val returning = backgroundScope.async { cache.get("classic") }
+      gate.complete(Unit)
+      runCurrent()
+      assertEquals("classic", returning.await())
+      assertEquals("classic", cache.peek("classic"))
+      assertEquals("classic", cache.get("classic"))
+      assertEquals(1, loads)
+      assertEquals("lcd", cache.get("lcd"))
+      assertEquals(2, loads)
+    }
   }
 
-  @Test
-  fun lightStatesStayDistinctAndLitInkContrastsWithEveryCardPalette() {
+  test("cache is bounded and failed loads do not cancel the dashboard") {
+    testScope.run {
+      var failures = 0
+      val cache =
+        DashboardLoadCache<String, String>(backgroundScope, capacity = 2) { key ->
+          if (key == "failure") {
+            failures++
+            error("Fixture failure")
+          }
+          key
+        }
+      assertEquals("a", cache.get("a"))
+      assertEquals("b", cache.get("b"))
+      assertEquals("c", cache.get("c"))
+      assertNull(cache.peek("a"))
+      assertFailsWith<IllegalStateException> { cache.get("failure") }
+      assertFailsWith<IllegalStateException> { cache.get("failure") }
+      assertEquals(2, failures)
+      assertEquals("still alive", cache.get("still alive"))
+    }
+  }
+
+  test("light states stay distinct and lit ink contrasts with every card palette") {
     val neutral = Color(0xFF46503A)
     assertEquals("Light on", lightIconDescription("on"))
     assertEquals("Light off", lightIconDescription("off"))
@@ -232,3 +221,11 @@ class DashboardRenderingTest {
     }
   }
 }
+
+private fun obj(raw: String) = Json.parseToJsonElement(raw).jsonObject
+
+private fun card(raw: String) =
+  obj(raw).let { CardConfig(it.getValue("type").jsonPrimitive.content, it) }
+
+private val snapshot =
+  HaSnapshot(states = mapOf("sensor.progress" to EntityState("sensor.progress", "50")))

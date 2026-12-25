@@ -1,24 +1,15 @@
 package ee.schimke.ha.design
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-class CardDesignOverridesTest {
-  private fun card(json: String): CardConfig {
-    val raw = Json.parseToJsonElement(json).jsonObject
-    return CardConfig(type = raw["type"]!!.jsonPrimitive.content, raw = raw)
-  }
-
-  private val kitchen = card("""{"type":"thermostat","entity":"climate.kitchen"}""")
-  private val hall = card("""{"type":"thermostat","entity":"climate.hall"}""")
-
-  @Test
-  fun aCardOverrideWinsOverItsTypeFieldByField() {
+val CardDesignOverridesTest by testSuite {
+  test("a card override wins over its type field by field") {
     val overrides =
       CardDesignOverrides()
         .with(
@@ -31,8 +22,7 @@ class CardDesignOverridesTest {
     assertEquals(CardDesignOverride(cardStyle = "braun", variant = "v"), overrides.forCard(hall))
   }
 
-  @Test
-  fun aCardIsRecognisedWhateverOrderItsFieldsArriveIn() {
+  test("a card is recognised whatever order its fields arrive in") {
     val reordered = card("""{"entity":"climate.kitchen","type":"thermostat"}""")
     val overrides =
       CardDesignOverrides()
@@ -41,8 +31,7 @@ class CardDesignOverridesTest {
     assertNull(overrides.forCard(hall))
   }
 
-  @Test
-  fun clearingAnOverrideRemovesIt() {
+  test("clearing an override removes it") {
     val set =
       CardDesignOverrides()
         .with(CardDesignScope.Card, kitchen, CardDesignOverride(cardStyle = "lcd"))
@@ -53,8 +42,7 @@ class CardDesignOverridesTest {
     )
   }
 
-  @Test
-  fun stylesAndVariantsListWhatTheSyncMustFetch() {
+  test("styles and variants list what the sync must fetch") {
     val overrides =
       CardDesignOverrides()
         .with(CardDesignScope.Card, kitchen, CardDesignOverride(cardStyle = "lcd"))
@@ -63,8 +51,7 @@ class CardDesignOverridesTest {
     assertEquals(setOf("garage"), overrides.variants)
   }
 
-  @Test
-  fun overridesRoundTripAndSurviveBadInput() {
+  test("overrides round trip and survive bad input") {
     val overrides =
       CardDesignOverrides()
         .with(CardDesignScope.Card, kitchen, CardDesignOverride(cardStyle = "lcd"))
@@ -73,8 +60,7 @@ class CardDesignOverridesTest {
     assertEquals(CardDesignOverrides(), CardDesignOverrides.decode(null))
   }
 
-  @Test
-  fun aChosenDesignRoundTripsAndOldFilesStillLoad() {
+  test("a chosen design round trips and old files still load") {
     val overrides =
       CardDesignOverrides()
         .with(CardDesignScope.Card, kitchen, CardDesignOverride(designId = "user:boiler-dial"))
@@ -107,3 +93,12 @@ class CardDesignOverridesTest {
     assertEquals(emptySet(), automatic.designIds)
   }
 }
+
+private fun card(json: String): CardConfig {
+  val raw = Json.parseToJsonElement(json).jsonObject
+  return CardConfig(type = raw["type"]!!.jsonPrimitive.content, raw = raw)
+}
+
+private val kitchen = card("""{"type":"thermostat","entity":"climate.kitchen"}""")
+
+private val hall = card("""{"type":"thermostat","entity":"climate.hall"}""")

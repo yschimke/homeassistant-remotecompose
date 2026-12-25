@@ -1,13 +1,12 @@
 package ee.schimke.terrazzo.crash
 
 import android.app.ApplicationExitInfo
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-class ProcessExitDiagnosticsTest {
-  @Test
-  fun classifiesMemoryAndAnomalyExitReasons() {
+val ProcessExitDiagnosticsTest by testSuite {
+  test("classifies memory and anomaly exit reasons") {
     assertEquals(
       "memory_limiter",
       ProcessExitDiagnostics.classifyExitReason(ProcessExitDiagnostics.REASON_MEMORY_LIMITER, null),
@@ -36,8 +35,7 @@ class ProcessExitDiagnosticsTest {
     )
   }
 
-  @Test
-  fun ignoresNonMemoryExitReasons() {
+  test("ignores non memory exit reasons") {
     assertNull(
       ProcessExitDiagnostics.classifyExitReason(ApplicationExitInfo.REASON_EXIT_SELF, null),
     )

@@ -1,13 +1,12 @@
 package ee.schimke.ha.rc.components
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class HaUberThemeTest {
-  @Test
-  fun homeAssistantUsesBuiltInTokensInBothModes() {
+val HaUberThemeTest by testSuite {
+  test("home assistant uses built in tokens in both modes") {
     val theme = HaUberTheme.byId("HOME-ASSISTANT")
     assertEquals(HaUberTheme.HomeAssistant, theme)
     assertEquals(HaVisualFamily.HomeAssistant, theme.visuals)
@@ -29,16 +28,14 @@ class HaUberThemeTest {
     }
   }
 
-  @Test
-  fun idsAreUniqueAndResolve() {
+  test("ids are unique and resolve") {
     val ids = HaUberTheme.all.map { it.id }
     assertEquals(ids.toSet().size, ids.size)
     HaUberTheme.all.forEach { assertEquals(it, HaUberTheme.byId(it.id.uppercase())) }
     assertEquals(HaUberTheme.Classic, HaUberTheme.byId("nonsense"))
   }
 
-  @Test
-  fun ikeaHasAccessiblePaperAndCharcoalPalettes() {
+  test("ikea has accessible paper and charcoal palettes") {
     val ikea = HaUberTheme.byId("ikea")
     assertEquals(HaUberTheme.Ikea, ikea)
     assertEquals(HaVisualFamily.Ikea, ikea.visuals)
@@ -53,8 +50,7 @@ class HaUberThemeTest {
     assertNull(ikea.ink, "Warnings and readings retain their semantic colours")
   }
 
-  @Test
-  fun classicIsTheCardsOwnLook() {
+  test("classic is the cards own look") {
     val classic = HaUberTheme.Classic
     assertEquals(HaTheme.Light, classic.palette(darkTheme = false))
     assertEquals(HaTheme.Dark, classic.palette(darkTheme = true))
@@ -64,35 +60,30 @@ class HaUberThemeTest {
     assertNull(classic.inkFor(darkTheme = false))
   }
 
-  @Test
-  fun singleModeThemesFallBack() {
+  test("single mode themes fall back") {
     assertTrue(HaUberTheme.Nixie.palette(darkTheme = false).isDark)
     assertTrue(HaUberTheme.Trinitron.palette(darkTheme = false).isDark)
   }
 
-  @Test
-  fun everyPaletteMatchesItsMode() {
-    for (theme in HaUberTheme.all) {
+  for (theme in HaUberTheme.all) {
+    test("every palette matches its mode: ${theme.id}") {
       theme.light?.let { assertEquals(false, it.isDark, "${theme.id} light") }
       theme.dark?.let { assertEquals(true, it.isDark, "${theme.id} dark") }
     }
   }
 
-  @Test
-  fun lcdInksPerMode() {
+  test("lcd inks per mode") {
     assertEquals(HaUberTheme.Lcd.light!!.primaryText, HaUberTheme.Lcd.inkFor(darkTheme = false))
     assertEquals(HaUberTheme.Lcd.dark!!.primaryText, HaUberTheme.Lcd.inkFor(darkTheme = true))
   }
 
-  @Test
-  fun everyBespokeThemeDrawsItsOwnVisuals() {
+  test("every bespoke theme draws its own visuals") {
     // Each bespoke theme is its own design, not a restyle of another's.
     val families = HaUberTheme.bespoke.map { it.visuals }
     assertEquals(families.toSet().size, families.size)
   }
 
-  @Test
-  fun everyKitExtendsABespokeThemeAndDrawsThroughItsGrammar() {
+  test("every kit extends a bespoke theme and draws through its grammar") {
     // A kit shares its base's family for what isn't drawn through slots yet, and draws every slot
     // from its own grammar — so it is a look of its own without a Meters<Family>.kt.
     assertTrue(HaUberTheme.kits.isNotEmpty())
@@ -113,9 +104,8 @@ class HaUberThemeTest {
     assertEquals(HaUberTheme.kits.size, HaUberTheme.kits.map { it.grammar }.toSet().size)
   }
 
-  @Test
-  fun kitPalettesAreLegible() {
-    for (kit in HaUberTheme.kits) for (dark in listOf(false, true)) {
+  for (kit in HaUberTheme.kits) for (dark in listOf(false, true)) {
+    test("kit palettes are legible: ${kit.id} dark=$dark") {
       val palette = kit.palette(dark)
       assertTrue(contrast(palette.primaryText, palette.cardBackground) >= 4.5f, "${kit.id} text")
       assertTrue(
@@ -126,8 +116,7 @@ class HaUberThemeTest {
     }
   }
 
-  @Test
-  fun bespokeThemesKeepTheirOwnDrawings() {
+  test("bespoke themes keep their own drawings") {
     // Bespoke themes draw every older visual by hand; only new slots fall back to the grammar.
     for (theme in HaUberTheme.bespoke) assertEquals(HaComponentSlots.None, theme.components)
     assertEquals(HaComponentGrammar.Default, HaUberTheme.Classic.grammar)
@@ -135,23 +124,20 @@ class HaUberThemeTest {
     assertEquals(HaLevelStyle.Pointer, HaUberTheme.Braun.grammar.level)
   }
 
-  @Test
-  fun lcdHasAHotInkPerMode() {
+  test("lcd has a hot ink per mode") {
     assertTrue(HaUberTheme.Lcd.hotInkFor(darkTheme = false) != null)
     assertTrue(HaUberTheme.Lcd.hotInkFor(darkTheme = true) != null)
     assertNull(HaUberTheme.Classic.hotInkFor(darkTheme = false))
   }
 
-  @Test
-  fun onlyConsoleIsPaintedMetal() {
+  test("only console is painted metal") {
     // The skeuomorphic material is the Console's alone; every other theme stays flat.
     val metal = HaUberTheme.all.filter { it.shape.material == HaSurfaceMaterial.PaintedMetal }
     assertEquals(listOf(HaUberTheme.Console), metal)
     assertEquals(HaVisualFamily.Console, HaUberTheme.Console.visuals)
   }
 
-  @Test
-  fun accentsAreLegibleOnStyledCards() {
+  test("accents are legible on styled cards") {
     val green = androidx.compose.ui.graphics.Color(0xFF43A047)
     val console = HaActiveUberTheme(HaUberTheme.Console, darkTheme = true)
     val surface = HaUberTheme.Console.palette(darkTheme = true).cardBackground
@@ -168,8 +154,7 @@ class HaUberThemeTest {
     assertEquals(white, legibleOn(console, white))
   }
 
-  @Test
-  fun communityFamiliesHaveTwoAccessibleModesAndDistinctDesigns() {
+  test("community families have two accessible modes and distinct designs") {
     val ids =
       setOf(
         "mushroom",

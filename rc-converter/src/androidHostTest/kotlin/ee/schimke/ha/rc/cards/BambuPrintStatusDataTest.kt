@@ -1,45 +1,16 @@
 package ee.schimke.ha.rc.cards
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.components.HaBambuPrintPhase
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-class BambuPrintStatusDataTest {
-  private fun entity(id: String, state: String, vararg attrs: Pair<String, String>) =
-    EntityState(id, state, JsonObject(attrs.associate { (k, v) -> k to JsonPrimitive(v) }))
-
-  private fun snapshot(vararg states: EntityState) =
-    HaSnapshot(states = states.associateBy { it.entityId })
-
-  /** The demo dashboard's A1 mini, switched on and not printing. */
-  private val idleA1Mini =
-    listOf(
-      entity(
-        "sensor.a1mini_sn1_print_progress",
-        "0",
-        "friendly_name" to "A1MINI_sn1 Print progress",
-      ),
-      entity(
-        "sensor.a1mini_sn1_print_status",
-        "idle",
-        "friendly_name" to "A1MINI_sn1 Print status",
-      ),
-      entity("sensor.a1mini_sn1_current_stage", "idle"),
-      entity("sensor.a1mini_sn1_printer_name", "3DP-030-293"),
-      entity("sensor.a1mini_sn1_current_layer", "0"),
-      entity("sensor.a1mini_sn1_total_layer_count", "0"),
-      entity("sensor.a1mini_sn1_remaining_time", "0.0"),
-      entity("sensor.a1mini_sn1_nozzle_temperature", "23", "unit_of_measurement" to "°C"),
-      entity("sensor.a1mini_sn1_bed_temperature", "22", "unit_of_measurement" to "°C"),
-    )
-
-  @Test
-  fun anIdlePrinterShowsItsStateNotAnEmptyJob() {
+val BambuPrintStatusDataTest by testSuite {
+  test("an idle printer shows its state not an empty job") {
     val data = buildPrintStatusData("a1mini_sn1", snapshot(*idleA1Mini.toTypedArray()))
     assertEquals(HaBambuPrintPhase.Idle, data.phase)
     assertEquals("Idle", data.stage)
@@ -50,8 +21,7 @@ class BambuPrintStatusDataTest {
     assertEquals("Bed 22 °C", data.bedLine)
   }
 
-  @Test
-  fun aPrintingPrinterKeepsItsJobLines() {
+  test("a printing printer keeps its job lines") {
     val data =
       buildPrintStatusData(
         "x1c",
@@ -71,8 +41,7 @@ class BambuPrintStatusDataTest {
     assertEquals("1h 35m left", data.remainingLine)
   }
 
-  @Test
-  fun remainingTimeInHoursIsConvertedToMinutes() {
+  test("remaining time in hours is converted to minutes") {
     val data =
       buildPrintStatusData(
         "x1c",
@@ -85,8 +54,7 @@ class BambuPrintStatusDataTest {
     assertEquals("1h 30m left", data.remainingLine)
   }
 
-  @Test
-  fun phaseReadsPrintStatusThenStageThenProgress() {
+  test("phase reads print status then stage then progress") {
     fun phase(status: String?, stage: String? = null, online: String? = null) =
       bambuPrintPhase(status, stage, online, progress = 0f, totalLayers = 0)
     assertEquals(HaBambuPrintPhase.Finished, phase("finish"))
@@ -103,8 +71,7 @@ class BambuPrintStatusDataTest {
     )
   }
 
-  @Test
-  fun printerNamePrefersTheOwnersNameAndDropsTheEntityName() {
+  test("printer name prefers the owners name and drops the entity name") {
     fun name(vararg states: EntityState) = bambuPrinterName("p2s_sn2", snapshot(*states))
     val status =
       entity("sensor.p2s_sn2_print_status", "idle", "friendly_name" to "P2S_sn2 Print status")
@@ -135,8 +102,7 @@ class BambuPrintStatusDataTest {
     )
   }
 
-  @Test
-  fun targetTemperaturesAreReadUnderEitherName() {
+  test("target temperatures are read under either name") {
     // The integration's ids, as the demo P2S reports them while heating.
     val current =
       buildPrintStatusData(
@@ -167,3 +133,31 @@ class BambuPrintStatusDataTest {
     assertEquals("Bed 50 °C → 65 °C", older.bedLine)
   }
 }
+
+private fun entity(id: String, state: String, vararg attrs: Pair<String, String>) =
+  EntityState(id, state, JsonObject(attrs.associate { (k, v) -> k to JsonPrimitive(v) }))
+
+private fun snapshot(vararg states: EntityState) =
+  HaSnapshot(states = states.associateBy { it.entityId })
+
+/** The demo dashboard's A1 mini, switched on and not printing. */
+private val idleA1Mini =
+  listOf(
+    entity(
+      "sensor.a1mini_sn1_print_progress",
+      "0",
+      "friendly_name" to "A1MINI_sn1 Print progress",
+    ),
+    entity(
+      "sensor.a1mini_sn1_print_status",
+      "idle",
+      "friendly_name" to "A1MINI_sn1 Print status",
+    ),
+    entity("sensor.a1mini_sn1_current_stage", "idle"),
+    entity("sensor.a1mini_sn1_printer_name", "3DP-030-293"),
+    entity("sensor.a1mini_sn1_current_layer", "0"),
+    entity("sensor.a1mini_sn1_total_layer_count", "0"),
+    entity("sensor.a1mini_sn1_remaining_time", "0.0"),
+    entity("sensor.a1mini_sn1_nozzle_temperature", "23", "unit_of_measurement" to "°C"),
+    entity("sensor.a1mini_sn1_bed_temperature", "22", "unit_of_measurement" to "°C"),
+  )

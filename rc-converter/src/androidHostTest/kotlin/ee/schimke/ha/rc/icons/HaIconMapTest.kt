@@ -1,9 +1,9 @@
 package ee.schimke.ha.rc.icons
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.rc.icons.mdi.MdiIcons
 import java.io.File
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -15,50 +15,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /** Home Assistant's icons in Material Design Icons: overrides, domain defaults, state variants. */
-class HaIconMapTest {
-
-  private fun entity(id: String, state: String = "on", vararg attrs: Pair<String, Any>) =
-    EntityState(
-      id,
-      state,
-      JsonObject(
-        attrs.associate { (k, v) ->
-          k to
-            when (v) {
-              is Boolean -> JsonPrimitive(v)
-              is Number -> JsonPrimitive(v)
-              else -> JsonPrimitive(v.toString())
-            }
-        },
-      ),
-    )
-
-  private fun name(entity: EntityState?, override: String? = null) =
-    HaIconMap.resolveName(override, entity)
-
-  // --- the demo dashboards ---
-
-  /**
-   * Not Material Design Icons at the bundled version (a newer MDI name, or a custom icon set): Home
-   * Assistant draws nothing for them either, so they fall back to the entity's default.
-   */
-  private val notInMdi = setOf("calendar-yesterday", "spool")
-
-  private val dashboards: File =
-    File(
-      System.getProperty("harc.demoDashboards")
-        ?: "../terrazzo-core/src/androidMain/resources/dashboards",
-    )
-
-  private fun dashboardFiles(): List<File> =
-    dashboards
-      .walkTopDown()
-      .filter { it.isFile && it.extension == "json" }
-      .toList()
-      .also { assertTrue(it.isNotEmpty(), "no demo dashboards under $dashboards") }
-
-  @Test
-  fun everyIconTheDemoDashboardsNameIsBundled() {
+val HaIconMapTest by testSuite {
+  test("every icon the demo dashboards name is bundled") {
     val names =
       dashboardFiles()
         .flatMap { file ->
@@ -80,8 +38,7 @@ class HaIconMapTest {
     }
   }
 
-  @Test
-  fun noDemoEntityFallsBackToTheDefaultIcon() {
+  test("no demo entity falls back to the default icon") {
     val states =
       dashboardFiles()
         .filter { it.name == "entity_states.json" }
@@ -103,9 +60,7 @@ class HaIconMapTest {
   }
 
   // --- overrides ---
-
-  @Test
-  fun overridesAreNormalisedAndBeatTheEntity() {
+  test("overrides are normalised and beat the entity") {
     val temp = entity("sensor.t", "21", "device_class" to "temperature", "icon" to "mdi:sofa")
     assertEquals("sofa", name(temp))
     assertEquals("lamp", name(temp, " MDI:Lamp "))
@@ -113,8 +68,7 @@ class HaIconMapTest {
     assertEquals("fan", name(null, "fan"))
   }
 
-  @Test
-  fun unknownOverridesFallThroughToTheDefault() {
+  test("unknown overrides fall through to the default") {
     val temp = entity("sensor.t", "21", "device_class" to "temperature")
     assertEquals("thermometer", name(temp, "mdi:not-an-icon"))
     assertEquals("thermometer", name(temp, "phu:rooms-living"))
@@ -126,49 +80,13 @@ class HaIconMapTest {
     assertEquals(HaIconTables.DEFAULT_ICON, name(entity("made_up.thing")))
   }
 
-  // --- domain and device-class defaults ---
-
-  private val defaults: List<Triple<EntityState, String, String>> =
-    listOf(
-      Triple(entity("sensor.a", "12", "device_class" to "duration"), "progress-clock", "duration"),
-      Triple(entity("sensor.a", "3.2", "device_class" to "monetary"), "cash", "monetary"),
-      Triple(entity("sensor.a", "-60", "device_class" to "signal_strength"), "wifi", "signal"),
-      Triple(entity("sensor.a", "4", "device_class" to "distance"), "arrow-left-right", "distance"),
-      Triple(entity("sensor.a", "idle", "device_class" to "enum"), "eye", "enum"),
-      Triple(entity("sensor.a", "2026-01-01", "device_class" to "timestamp"), "clock", "timestamp"),
-      Triple(entity("sensor.a", "21", "device_class" to "temperature"), "thermometer", "temp"),
-      Triple(entity("sensor.a", "40", "device_class" to "humidity"), "water-percent", "humidity"),
-      Triple(entity("sensor.a", "900", "device_class" to "power"), "flash", "power"),
-      Triple(entity("sensor.a", "3", "device_class" to "energy"), "lightning-bolt", "energy"),
-      Triple(entity("sensor.a", "1000", "device_class" to "pressure"), "gauge", "pressure"),
-      Triple(entity("sensor.a", "42"), "eye", "sensor without a class"),
-      Triple(entity("button.restart_router", "unknown"), "button-pointer", "button"),
-      Triple(
-        entity("button.r", "unknown", "device_class" to "restart"),
-        "restart",
-        "restart button",
-      ),
-      Triple(entity("select.mode", "eco"), "format-list-bulleted", "select"),
-      Triple(entity("input_select.mode", "eco"), "format-list-bulleted", "input_select"),
-      Triple(entity("input_number.n", "3"), "ray-vertex", "input_number"),
-      Triple(entity("camera.porch", "idle"), "video", "camera"),
-      Triple(entity("scene.movie", "scening"), "palette", "scene"),
-      Triple(entity("script.bedtime", "off"), "script-text", "script"),
-      Triple(entity("vacuum.robo", "docked"), "robot-vacuum", "vacuum"),
-      Triple(entity("climate.living", "heat"), "thermostat", "climate"),
-      Triple(entity("media_player.tv", "on", "device_class" to "tv"), "television", "tv"),
-      Triple(entity("weather.home", "rainy"), "weather-rainy", "weather"),
-      Triple(entity("timer.tea", "active"), "timer-outline", "timer"),
-      Triple(entity("zone.home", "2"), "map-marker-radius", "zone"),
-    )
-
-  @Test
-  fun domainAndDeviceClassDefaultsFollowHomeAssistant() {
-    for ((e, expected, label) in defaults) assertEquals(expected, name(e), label)
+  for ((e, expected, label) in defaults) {
+    test("domain and device class defaults follow home assistant: $label") {
+      assertEquals(expected, name(e), label)
+    }
   }
 
-  @Test
-  fun everyTableIconIsBundled() {
+  test("every table icon is bundled") {
     val names =
       HaIconTables.RULES.flatMap { line ->
         line.split(' ').drop(2).map { it.substringAfter('=') }
@@ -184,9 +102,7 @@ class HaIconMapTest {
   }
 
   // --- state-following glyphs ---
-
-  @Test
-  fun stateSpecialCases() {
+  test("state special cases") {
     assertEquals("white-balance-sunny", name(entity("sun.sun", "above_horizon")))
     assertEquals("weather-night", name(entity("sun.sun", "below_horizon")))
     assertEquals("package-up", name(entity("update.core", "on")))
@@ -206,8 +122,7 @@ class HaIconMapTest {
     assertEquals("clock", name(entity("input_datetime.wake", "07:00", "has_date" to false)))
   }
 
-  @Test
-  fun alarmPanelFollowsItsState() {
+  testSuite("alarm panel follows its state") {
     val expected =
       mapOf(
         "armed_home" to "shield-home",
@@ -219,12 +134,11 @@ class HaIconMapTest {
         "unknown" to "shield",
       )
     for ((state, icon) in expected) {
-      assertEquals(icon, name(entity("alarm_control_panel.home", state)), state)
+      test(state) { assertEquals(icon, name(entity("alarm_control_panel.home", state)), state) }
     }
   }
 
-  @Test
-  fun weatherConditionsUseTheirWeatherGlyphs() {
+  test("weather conditions use their weather glyphs") {
     val expected =
       mapOf(
         "sunny" to "weather-sunny",
@@ -250,8 +164,7 @@ class HaIconMapTest {
     assertEquals("mdi:weather-partly-cloudy", HaIconMap.weatherCondition(null).name)
   }
 
-  @Test
-  fun everyWeatherGlyphHasItsOwnDesignKey() {
+  test("every weather glyph has its own design key") {
     val conditions =
       listOf(
         "sunny",
@@ -292,8 +205,7 @@ class HaIconMapTest {
     assertTrue(HaIconMap.weatherConditionKey("rainy") != HaIconMap.weatherConditionKey("pouring"))
   }
 
-  @Test
-  fun unavailableOnOffEntitiesKnowWhichGlyphHomeAssistantDraws() {
+  test("unavailable on off entities know which glyph home assistant draws") {
     // HA has no glyph for unavailable / unknown, so it draws the rule's default: the on glyph for
     // a light, a fan or a switch, the off glyph for a door sensor. `is_on` is false either way.
     for (id in listOf("light.k", "fan.c", "switch.s", "input_boolean.b")) {
@@ -314,8 +226,7 @@ class HaIconMapTest {
     assertEquals(HaIconMap.resolveNameForState(null, door), icons.icon.name.removePrefix("mdi:"))
   }
 
-  @Test
-  fun coversAndLocksFollowTheirState() {
+  test("covers and locks follow their state") {
     val garage = entity("cover.garage", "closed", "device_class" to "garage")
     assertEquals("garage", name(garage))
     assertEquals("garage-open", name(garage.copy(state = "open")))
@@ -323,49 +234,8 @@ class HaIconMapTest {
     assertEquals("lock-open-variant", name(entity("lock.front", "unlocked")))
   }
 
-  /** On/off pairs, as core's binary_sensor / light / switch tables give them. */
-  private val toggles: List<Triple<EntityState, String, String>> =
-    listOf(
-      Triple(
-        entity("binary_sensor.m", "on", "device_class" to "motion"),
-        "motion-sensor-off",
-        "motion-sensor",
-      ),
-      Triple(entity("binary_sensor.d", "on", "device_class" to "door"), "door-closed", "door-open"),
-      Triple(
-        entity("binary_sensor.w", "on", "device_class" to "window"),
-        "window-closed",
-        "window-open",
-      ),
-      Triple(
-        entity("binary_sensor.n", "on", "device_class" to "connectivity"),
-        "close-network-outline",
-        "check-network-outline",
-      ),
-      Triple(
-        entity("binary_sensor.p", "on", "device_class" to "problem"),
-        "check-circle",
-        "alert-circle",
-      ),
-      Triple(
-        entity("binary_sensor.o", "on", "device_class" to "occupancy"),
-        "home-outline",
-        "home",
-      ),
-      Triple(entity("binary_sensor.x", "on"), "radiobox-blank", "checkbox-marked-circle"),
-      Triple(entity("light.kitchen", "on"), "lightbulb-off", "lightbulb"),
-      Triple(entity("switch.fan", "on"), "toggle-switch-variant-off", "toggle-switch-variant"),
-      Triple(
-        entity("switch.plug", "on", "device_class" to "outlet"),
-        "power-plug-off",
-        "power-plug",
-      ),
-      Triple(entity("fan.ceiling", "on"), "fan-off", "fan"),
-    )
-
-  @Test
-  fun onOffEntitiesCarryBothGlyphsWhateverTheirState() {
-    for ((e, off, on) in toggles) {
+  for ((e, off, on) in toggles) {
+    test("on off entities carry both glyphs whatever their state: ${e.entityId}") {
       for (state in listOf("on", "off")) {
         val icons = HaIconMap.entityIcons(null, e.copy(state = state))
         assertEquals("mdi:$off", icons.icon.name, "${e.entityId} $state")
@@ -384,8 +254,7 @@ class HaIconMapTest {
     }
   }
 
-  @Test
-  fun aFixedIconHasNoVariants() {
+  test("a fixed icon has no variants") {
     val lamp = entity("light.lamp", "on", "icon" to "mdi:floor-lamp")
     val icons = HaIconMap.entityIcons(null, lamp)
     assertEquals("mdi:floor-lamp", icons.icon.name)
@@ -398,8 +267,7 @@ class HaIconMapTest {
     assertNull(HaIconMap.entityIcons(null, entity("sun.sun", "above_horizon")).activeIcon)
   }
 
-  @Test
-  fun batteryLevelsOnlyWhenReEncoded() {
+  test("battery levels only when re encoded") {
     val battery = entity("sensor.phone_battery", "45", "device_class" to "battery")
     // A bound document can't follow the level: the level-independent glyph.
     assertEquals("battery", name(battery))
@@ -411,8 +279,7 @@ class HaIconMapTest {
     assertEquals("battery-unknown", level("unavailable"))
   }
 
-  @Test
-  fun stateSignatureChangesWithStateFollowingGlyphs() {
+  test("state signature changes with state following glyphs") {
     val sun = entity("sun.sun", "above_horizon")
     assertEquals("white-balance-sunny", HaIconMap.stateSignature(sun))
     assertEquals("weather-night", HaIconMap.stateSignature(sun.copy(state = "below_horizon")))
@@ -424,3 +291,119 @@ class HaIconMapTest {
     assertNull(HaIconMap.stateSignature(null))
   }
 }
+
+private fun entity(id: String, state: String = "on", vararg attrs: Pair<String, Any>) =
+  EntityState(
+    id,
+    state,
+    JsonObject(
+      attrs.associate { (k, v) ->
+        k to
+          when (v) {
+            is Boolean -> JsonPrimitive(v)
+            is Number -> JsonPrimitive(v)
+            else -> JsonPrimitive(v.toString())
+          }
+      },
+    ),
+  )
+
+private fun name(entity: EntityState?, override: String? = null) =
+  HaIconMap.resolveName(override, entity)
+
+// --- the demo dashboards ---
+
+/**
+ * Not Material Design Icons at the bundled version (a newer MDI name, or a custom icon set): Home
+ * Assistant draws nothing for them either, so they fall back to the entity's default.
+ */
+private val notInMdi = setOf("calendar-yesterday", "spool")
+
+private val dashboards: File =
+  File(
+    System.getProperty("harc.demoDashboards")
+      ?: "../terrazzo-core/src/androidMain/resources/dashboards",
+  )
+
+private fun dashboardFiles(): List<File> =
+  dashboards
+    .walkTopDown()
+    .filter { it.isFile && it.extension == "json" }
+    .toList()
+    .also { assertTrue(it.isNotEmpty(), "no demo dashboards under $dashboards") }
+
+// --- domain and device-class defaults ---
+
+private val defaults: List<Triple<EntityState, String, String>> =
+  listOf(
+    Triple(entity("sensor.a", "12", "device_class" to "duration"), "progress-clock", "duration"),
+    Triple(entity("sensor.a", "3.2", "device_class" to "monetary"), "cash", "monetary"),
+    Triple(entity("sensor.a", "-60", "device_class" to "signal_strength"), "wifi", "signal"),
+    Triple(entity("sensor.a", "4", "device_class" to "distance"), "arrow-left-right", "distance"),
+    Triple(entity("sensor.a", "idle", "device_class" to "enum"), "eye", "enum"),
+    Triple(entity("sensor.a", "2026-01-01", "device_class" to "timestamp"), "clock", "timestamp"),
+    Triple(entity("sensor.a", "21", "device_class" to "temperature"), "thermometer", "temp"),
+    Triple(entity("sensor.a", "40", "device_class" to "humidity"), "water-percent", "humidity"),
+    Triple(entity("sensor.a", "900", "device_class" to "power"), "flash", "power"),
+    Triple(entity("sensor.a", "3", "device_class" to "energy"), "lightning-bolt", "energy"),
+    Triple(entity("sensor.a", "1000", "device_class" to "pressure"), "gauge", "pressure"),
+    Triple(entity("sensor.a", "42"), "eye", "sensor without a class"),
+    Triple(entity("button.restart_router", "unknown"), "button-pointer", "button"),
+    Triple(
+      entity("button.r", "unknown", "device_class" to "restart"),
+      "restart",
+      "restart button",
+    ),
+    Triple(entity("select.mode", "eco"), "format-list-bulleted", "select"),
+    Triple(entity("input_select.mode", "eco"), "format-list-bulleted", "input_select"),
+    Triple(entity("input_number.n", "3"), "ray-vertex", "input_number"),
+    Triple(entity("camera.porch", "idle"), "video", "camera"),
+    Triple(entity("scene.movie", "scening"), "palette", "scene"),
+    Triple(entity("script.bedtime", "off"), "script-text", "script"),
+    Triple(entity("vacuum.robo", "docked"), "robot-vacuum", "vacuum"),
+    Triple(entity("climate.living", "heat"), "thermostat", "climate"),
+    Triple(entity("media_player.tv", "on", "device_class" to "tv"), "television", "tv"),
+    Triple(entity("weather.home", "rainy"), "weather-rainy", "weather"),
+    Triple(entity("timer.tea", "active"), "timer-outline", "timer"),
+    Triple(entity("zone.home", "2"), "map-marker-radius", "zone"),
+  )
+
+/** On/off pairs, as core's binary_sensor / light / switch tables give them. */
+private val toggles: List<Triple<EntityState, String, String>> =
+  listOf(
+    Triple(
+      entity("binary_sensor.m", "on", "device_class" to "motion"),
+      "motion-sensor-off",
+      "motion-sensor",
+    ),
+    Triple(entity("binary_sensor.d", "on", "device_class" to "door"), "door-closed", "door-open"),
+    Triple(
+      entity("binary_sensor.w", "on", "device_class" to "window"),
+      "window-closed",
+      "window-open",
+    ),
+    Triple(
+      entity("binary_sensor.n", "on", "device_class" to "connectivity"),
+      "close-network-outline",
+      "check-network-outline",
+    ),
+    Triple(
+      entity("binary_sensor.p", "on", "device_class" to "problem"),
+      "check-circle",
+      "alert-circle",
+    ),
+    Triple(
+      entity("binary_sensor.o", "on", "device_class" to "occupancy"),
+      "home-outline",
+      "home",
+    ),
+    Triple(entity("binary_sensor.x", "on"), "radiobox-blank", "checkbox-marked-circle"),
+    Triple(entity("light.kitchen", "on"), "lightbulb-off", "lightbulb"),
+    Triple(entity("switch.fan", "on"), "toggle-switch-variant-off", "toggle-switch-variant"),
+    Triple(
+      entity("switch.plug", "on", "device_class" to "outlet"),
+      "power-plug-off",
+      "power-plug",
+    ),
+    Triple(entity("fan.ceiling", "on"), "fan-off", "fan"),
+  )

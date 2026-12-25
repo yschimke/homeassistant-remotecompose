@@ -1,30 +1,23 @@
 package ee.schimke.terrazzo.shared
 
 import androidx.compose.ui.text.LinkAnnotation
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 
-class DashboardMarkdownTest {
-  private fun links(line: String) =
-    markdownInline(line).getLinkAnnotations(0, line.length).map {
-      (it.item as LinkAnnotation.Url).url
-    }
-
-  @Test
-  fun aLinkShowsItsTextAndOpensItsUrl() {
+val DashboardMarkdownTest by testSuite {
+  test("a link shows its text and opens its url") {
     val line = "See [the docs](https://example.com/docs \"Docs\") for more"
     assertEquals("See the docs for more", markdownInline(line).text)
     assertEquals(listOf("https://example.com/docs"), links(line))
   }
 
-  @Test
-  fun aBadgeLinkShowsItsAltText() {
+  test("a badge link shows its alt text") {
     val line =
       "[![Last commit](https://img.shields.io/github/last-commit/o/r)](https://github.com/o/r) " +
         "![build](https://example.com/badge.svg)"
@@ -32,22 +25,19 @@ class DashboardMarkdownTest {
     assertEquals(listOf("https://github.com/o/r"), links(line))
   }
 
-  @Test
-  fun aHomeAssistantPathIsText() {
+  test("a home assistant path is text") {
     val line = "[Open P2s detail →](/dashboard-bambu/p2s)"
     assertEquals("Open P2s detail →", markdownInline(line).text)
     assertEquals(emptyList(), links(line))
   }
 
-  @Test
-  fun boldStillWorksAroundLinks() {
+  test("bold still works around links") {
     val text = markdownInline("**Hub:** [up](https://x.example)")
     assertEquals("Hub: up", text.text)
     assertTrue(text.spanStyles.isNotEmpty())
   }
 
-  @Test
-  fun aMissingEntityIsNoticedOnlyOnceStatesArrive() {
+  test("a missing entity is noticed only once states arrive") {
     val card =
       Json.decodeFromString<CardConfig>("""{"type":"tile","entity":"device_tracker.gone"}""")
     assertFalse(namesMissingEntity(card, HaSnapshot()))
@@ -60,3 +50,8 @@ class DashboardMarkdownTest {
     assertFalse(namesMissingEntity(card, present))
   }
 }
+
+private fun links(line: String) =
+  markdownInline(line).getLinkAnnotations(0, line.length).map {
+    (it.item as LinkAnnotation.Url).url
+  }

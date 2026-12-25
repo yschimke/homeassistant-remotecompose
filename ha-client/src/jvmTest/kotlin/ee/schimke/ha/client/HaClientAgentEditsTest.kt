@@ -1,5 +1,6 @@
 package ee.schimke.ha.client
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.client.dashboard.AgentEditSession
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardChatLine
@@ -12,7 +13,6 @@ import io.ktor.server.websocket.WebSockets
 import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
@@ -26,49 +26,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /** The Terrazzo integration's edit session commands, as the phone and panel call them. */
-class HaClientAgentEditsTest {
-
-  private fun session(status: String = "open", drafts: String = "[]") =
-    """{"session":{"session_id":"s1","url_path":"garden","request":"Add the pump",
-      "status":"$status","notes":[],"applied":null,"drafts":$drafts,
-      "baseline":{"views":[]},"created_at":1,"updated_at":1,"expires_at":2}}"""
-
-  /** A fake Home Assistant answering each command with [answer]'s frames (results and events). */
-  private fun fakeHa(
-    commands: MutableList<JsonObject>,
-    answer: (JsonObject, Int) -> List<String>,
-    block: suspend (HaClient) -> Unit,
-  ) = testApplication {
-    install(WebSockets)
-    routing {
-      webSocket("/api/websocket") {
-        send(Frame.Text("""{"type":"auth_required"}"""))
-        incoming.receive()
-        send(Frame.Text("""{"type":"auth_ok"}"""))
-        for (frame in incoming) {
-          val command = Json.parseToJsonElement((frame as Frame.Text).readText()).jsonObject
-          synchronized(commands) { commands += command }
-          answer(command, command.getValue("id").jsonPrimitive.int).forEach { send(Frame.Text(it)) }
-        }
-      }
-    }
-    val client = HaClient(HaConfig("http://localhost", "token"), createClient {}.engine)
-    try {
-      client.connect()
-      block(client)
-    } finally {
-      client.close()
-    }
-  }
-
-  private val JsonObject.type
-    get() = getValue("type").jsonPrimitive.content
-
-  private fun result(id: Int, body: String) =
-    """{"id":$id,"type":"result","success":true,"result":$body}"""
-
-  @Test
-  fun aSessionsAgeFollowsHomeAssistantsLastChange() {
+val HaClientAgentEditsTest by testSuite {
+  test("a sessions age follows home assistants last change") {
     // An agent's status, a tool call or a discard moves only updated_at: the age follows it.
     val discarded =
       AgentEditSession(
@@ -83,8 +42,7 @@ class HaClientAgentEditsTest {
     assertEquals(160.0, discarded.copy(updatedAt = 0.0).lastActivityAt)
   }
 
-  @Test
-  fun theListSaysWhereEachSessionIsAndClosingOneSendsClose() {
+  test("the list says where each session is and closing one sends close") {
     val commands = mutableListOf<JsonObject>()
     fakeHa(
       commands,
@@ -121,8 +79,7 @@ class HaClientAgentEditsTest {
     }
   }
 
-  @Test
-  fun aSessionTheListCannotReadLeavesTheOthersListed() {
+  test("a session the list cannot read leaves the others listed") {
     fakeHa(
       mutableListOf(),
       { _, id ->
@@ -140,8 +97,7 @@ class HaClientAgentEditsTest {
     }
   }
 
-  @Test
-  fun startingASessionReturnsItAndThePrompt() {
+  test("starting a session returns it and the prompt") {
     val commands = mutableListOf<JsonObject>()
     fakeHa(
       commands,
@@ -161,8 +117,7 @@ class HaClientAgentEditsTest {
     assertEquals("Add the pump", command.getValue("request").jsonPrimitive.content)
   }
 
-  @Test
-  fun theDashboardAgentIsReadAndOffForAnOlderIntegration() {
+  test("the dashboard agent is read and off for an older integration") {
     fakeHa(
       mutableListOf(),
       { _, id ->
@@ -193,8 +148,7 @@ class HaClientAgentEditsTest {
     }
   }
 
-  @Test
-  fun theDashboardChatSendsWhatIsOnScreenAndReadsTheDraftsSession() {
+  test("the dashboard chat sends what is on screen and reads the drafts session") {
     val commands = mutableListOf<JsonObject>()
     fakeHa(
       commands,
@@ -234,8 +188,7 @@ class HaClientAgentEditsTest {
     assertTrue("a2uiClientCapabilities" !in command)
   }
 
-  @Test
-  fun theHomeChatSaysItIsOneAndWhenItIsSpoken() {
+  test("the home chat says it is one and when it is spoken") {
     val commands = mutableListOf<JsonObject>()
     fakeHa(commands, { _, id -> listOf(result(id, """{"speech":"Hi","error":false}""")) }) { client
       ->
@@ -260,8 +213,7 @@ class HaClientAgentEditsTest {
     assertTrue("home" !in dashboard && "spoken" !in dashboard)
   }
 
-  @Test
-  fun theSetupListsTheAgentsAndChoosesOne() {
+  test("the setup lists the agents and chooses one") {
     val commands = mutableListOf<JsonObject>()
     fakeHa(
       commands,
@@ -286,8 +238,7 @@ class HaClientAgentEditsTest {
     assertEquals("true", choose.getValue("control").jsonPrimitive.content)
   }
 
-  @Test
-  fun theDashboardChatDeclaresTheA2uiCatalogsItDraws() {
+  test("the dashboard chat declares the a2ui catalogs it draws") {
     val commands = mutableListOf<JsonObject>()
     fakeHa(commands, { _, id -> listOf(result(id, """{"speech":"Hi","error":false}""")) }) { client
       ->
@@ -301,15 +252,13 @@ class HaClientAgentEditsTest {
     )
   }
 
-  @Test
-  fun theChatIsOfferedOnlyWhenTheIntegrationHasIt() {
+  test("the chat is offered only when the integration has it") {
     assertTrue(DashboardAgent(enabled = true, chat = true).chatAvailable)
     assertTrue(!DashboardAgent(enabled = true).chatAvailable)
     assertTrue(!DashboardAgent(enabled = false, chat = true).chatAvailable)
   }
 
-  @Test
-  fun aListedSessionSaysWhetherAnAgentIsListening() {
+  test("a listed session says whether an agent is listening") {
     val listed =
       """{"sessions":[
         {"session_id":"s1","url_path":"garden","status":"open","drafts":[],"agent_listening":true},
@@ -320,8 +269,7 @@ class HaClientAgentEditsTest {
     }
   }
 
-  @Test
-  fun aNewDashboardIsStartedWithItsScopeAndListedWhileBeingBuilt() {
+  test("a new dashboard is started with its scope and listed while being built") {
     val commands = mutableListOf<JsonObject>()
     val building =
       """{"session_id":"s2","url_path":"dashboard-garden","request":"Build it","status":"open",
@@ -352,8 +300,7 @@ class HaClientAgentEditsTest {
     assertEquals(true, list.getValue("new_dashboards").jsonPrimitive.content.toBoolean())
   }
 
-  @Test
-  fun aRelayedDraftUsesTheSignedInHomeAssistantSession() {
+  test("a relayed draft uses the signed in home assistant session") {
     val commands = mutableListOf<JsonObject>()
     fakeHa(commands, { _, id -> listOf(result(id, session())) }) { client ->
       val draft = Json.parseToJsonElement("""{"views":[{"title":"Garden"}]}""").jsonObject
@@ -367,8 +314,7 @@ class HaClientAgentEditsTest {
     }
   }
 
-  @Test
-  fun aDraftShownToThePersonIsReportedSeen() {
+  test("a draft shown to the person is reported seen") {
     val commands = mutableListOf<JsonObject>()
     fakeHa(commands, { _, id -> listOf(result(id, """{"seen":true}""")) }) { client ->
       client.agentEdits.seen("s1", "d1")
@@ -379,8 +325,7 @@ class HaClientAgentEditsTest {
     }
   }
 
-  @Test
-  fun aConflictingApplyIsAConflict() {
+  test("a conflicting apply is a conflict") {
     fakeHa(
       mutableListOf(),
       { _, id ->
@@ -396,8 +341,7 @@ class HaClientAgentEditsTest {
     }
   }
 
-  @Test
-  fun aRefusedApplyKeepsHomeAssistantsCode() {
+  test("a refused apply keeps home assistants code") {
     fakeHa(
       mutableListOf(),
       { _, id ->
@@ -412,8 +356,7 @@ class HaClientAgentEditsTest {
     }
   }
 
-  @Test
-  fun watchingASessionSeesTheLatestAndUnsubscribesWhenDone() {
+  test("watching a session sees the latest and unsubscribes when done") {
     val commands = mutableListOf<JsonObject>()
     val draft = """[{"id":"d1","summary":"Pump card","by":"u","at":3,"config":{"views":[]}}]"""
     fakeHa(
@@ -451,8 +394,7 @@ class HaClientAgentEditsTest {
     )
   }
 
-  @Test
-  fun aWatchStartedLateStillSeesTheCurrentSession() {
+  test("a watch started late still sees the current session") {
     fakeHa(
       mutableListOf(),
       { command, id ->
@@ -466,3 +408,42 @@ class HaClientAgentEditsTest {
     }
   }
 }
+
+private fun session(status: String = "open", drafts: String = "[]") =
+  """{"session":{"session_id":"s1","url_path":"garden","request":"Add the pump",
+      "status":"$status","notes":[],"applied":null,"drafts":$drafts,
+      "baseline":{"views":[]},"created_at":1,"updated_at":1,"expires_at":2}}"""
+
+/** A fake Home Assistant answering each command with [answer]'s frames (results and events). */
+private fun fakeHa(
+  commands: MutableList<JsonObject>,
+  answer: (JsonObject, Int) -> List<String>,
+  block: suspend (HaClient) -> Unit,
+) = testApplication {
+  install(WebSockets)
+  routing {
+    webSocket("/api/websocket") {
+      send(Frame.Text("""{"type":"auth_required"}"""))
+      incoming.receive()
+      send(Frame.Text("""{"type":"auth_ok"}"""))
+      for (frame in incoming) {
+        val command = Json.parseToJsonElement((frame as Frame.Text).readText()).jsonObject
+        synchronized(commands) { commands += command }
+        answer(command, command.getValue("id").jsonPrimitive.int).forEach { send(Frame.Text(it)) }
+      }
+    }
+  }
+  val client = HaClient(HaConfig("http://localhost", "token"), createClient {}.engine)
+  try {
+    client.connect()
+    block(client)
+  } finally {
+    client.close()
+  }
+}
+
+private val JsonObject.type
+  get() = getValue("type").jsonPrimitive.content
+
+private fun result(id: Int, body: String) =
+  """{"id":$id,"type":"result","success":true,"result":$body}"""

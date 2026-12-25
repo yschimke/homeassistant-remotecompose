@@ -1,9 +1,9 @@
 package ee.schimke.ha.rc
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
@@ -13,37 +13,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-class StablePicturesTest {
-
-  private val card =
-    CardConfig(
-      "picture-entity",
-      buildJsonObject {
-        put("type", "picture-entity")
-        put("entity", "camera.front")
-      },
-    )
-
-  private fun snapshot(picture: String?) =
-    HaSnapshot(
-      states =
-        mapOf(
-          "camera.front" to
-            EntityState(
-              "camera.front",
-              "idle",
-              JsonObject(
-                buildMap {
-                  put("friendly_name", JsonPrimitive("Front"))
-                  if (picture != null) put("entity_picture", JsonPrimitive(picture))
-                },
-              ),
-            ),
-        ),
-    )
-
-  @Test
-  fun aNewFrameKeepsTheBakedSnapshotAndPresence() {
+val StablePicturesTest by testSuite {
+  test("a new frame keeps the baked snapshot and presence") {
     val first = snapshot("/api/camera_proxy/camera.front?token=a")
     val next = snapshot("/api/camera_proxy/camera.front?token=b")
 
@@ -52,8 +23,7 @@ class StablePicturesTest {
     assertNotEquals(cardPictureSignature(card, first), cardPictureSignature(card, next))
   }
 
-  @Test
-  fun thePlaceholderResolvesToTheLiveUrl() {
+  test("the placeholder resolves to the live url") {
     val baked = StablePictures.snapshot(card, snapshot("/a?token=a"))
     val placeholder =
       (baked.states.getValue("camera.front").attributes["entity_picture"] as JsonPrimitive).content
@@ -62,8 +32,7 @@ class StablePicturesTest {
     assertNull(StablePictures.resolve("/local/plain.png", snapshot("/a?token=b")))
   }
 
-  @Test
-  fun aSlotWithoutAPictureStaysAsIsAndChangesPresence() {
+  test("a slot without a picture stays as is and changes presence") {
     val none = snapshot(null)
 
     assertSame(none, StablePictures.snapshot(card, none))
@@ -73,8 +42,7 @@ class StablePicturesTest {
     )
   }
 
-  @Test
-  fun aCameraImageIsTheSlotsPicture() {
+  test("a camera image is the slots picture") {
     // A door sensor drawn over the camera watching the door: the camera's frames are the
     // picture, so they load in place like the camera's own card.
     val door =
@@ -101,3 +69,30 @@ class StablePicturesTest {
     assertNotEquals(cardPictureSignature(door, first), cardPictureSignature(door, next))
   }
 }
+
+private val card =
+  CardConfig(
+    "picture-entity",
+    buildJsonObject {
+      put("type", "picture-entity")
+      put("entity", "camera.front")
+    },
+  )
+
+private fun snapshot(picture: String?) =
+  HaSnapshot(
+    states =
+      mapOf(
+        "camera.front" to
+          EntityState(
+            "camera.front",
+            "idle",
+            JsonObject(
+              buildMap {
+                put("friendly_name", JsonPrimitive("Front"))
+                if (picture != null) put("entity_picture", JsonPrimitive(picture))
+              },
+            ),
+          ),
+      ),
+  )

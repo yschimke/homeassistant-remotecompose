@@ -1,5 +1,6 @@
 package ee.schimke.terrazzo.wear.data
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.design.DeviceInfo
 import ee.schimke.ha.design.HaSharedValues
 import ee.schimke.ha.model.EntityState
@@ -7,7 +8,6 @@ import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.displayPrecisionOf
 import ee.schimke.ha.rc.formatState
 import ee.schimke.terrazzo.wearsync.proto.EntityValue
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.buildJsonObject
@@ -16,10 +16,9 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.protobuf.ProtoBuf
 
 /** Wear text reads exactly what the phone's cards show: the shared `formatState`, not raw state. */
-class EntityValueStateTest {
-
-  @Test
-  fun sharedSunElevationSurvivesTheWatchSnapshot() {
+@OptIn(ExperimentalSerializationApi::class)
+val EntityValueStateTest by testSuite {
+  test("shared sun elevation survives the watch snapshot") {
     val sun = EntityValue(state = "below_horizon", attributes = mapOf("elevation" to "-12.5"))
     val snapshot =
       HaSnapshot(states = mapOf(HaSharedValues.SUN to sun.toEntityState(HaSharedValues.SUN)))
@@ -27,8 +26,7 @@ class EntityValueStateTest {
     assertEquals(45f, HaSharedValues.bindings(HaSnapshot()).floats["HA:sun.sun.elevation"]!!, 0f)
   }
 
-  @Test
-  fun wearTextUsesTheSharedFormatter() {
+  testSuite("wear text uses the shared formatter") {
     val cases =
       listOf(
         Triple("light.kitchen", EntityValue(state = "on"), "On"),
@@ -46,8 +44,10 @@ class EntityValueStateTest {
         Triple("sensor.x", EntityValue(state = "unknown"), "Unknown"),
       )
     for ((id, value, expected) in cases) {
-      assertEquals(expected, value.displayState(id), id)
-      assertEquals(formatState(value.toEntityState(id)), value.displayState(id), id)
+      test(id) {
+        assertEquals(expected, value.displayState(id))
+        assertEquals(formatState(value.toEntityState(id)), value.displayState(id))
+      }
     }
   }
 
@@ -56,9 +56,7 @@ class EntityValueStateTest {
    * entity's attributes), it crosses the wire in [EntityValue.displayPrecision], and the watch's
    * `formatState` rounds to it.
    */
-  @OptIn(ExperimentalSerializationApi::class)
-  @Test
-  fun precisionSurvivesTheWireAndMatchesThePhone() {
+  test("precision survives the wire and matches the phone") {
     val registry =
       EntityState("sensor.t", "21.46", buildJsonObject { put("unit_of_measurement", "°C") })
     val suggested =
@@ -99,8 +97,7 @@ class EntityValueStateTest {
   }
 
   /** A spool's colour and remaining filament reach the converters as the attributes they read. */
-  @Test
-  fun spoolAttributesBecomeTheEntitysAttributes() {
+  test("spool attributes become the entitys attributes") {
     val value =
       EntityValue(
         state = "PLA",

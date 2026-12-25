@@ -9,6 +9,7 @@
 plugins {
   id("harc.base-conventions")
   alias(libs.plugins.kotlin.jvm)
+  alias(libs.plugins.testballoon)
   alias(libs.plugins.compose.compiler)
   // From build-logic's classpath, at the version livery-bom pins.
   id("ee.schimke.composeai.livery.catalog")

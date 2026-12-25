@@ -4,6 +4,7 @@ plugins {
   id("harc.base-conventions")
   id("harc.publishing")
   alias(libs.plugins.kotlin.multiplatform)
+  alias(libs.plugins.testballoon)
   alias(libs.plugins.kotlin.serialization)
   alias(libs.plugins.android.kmp.library)
 }

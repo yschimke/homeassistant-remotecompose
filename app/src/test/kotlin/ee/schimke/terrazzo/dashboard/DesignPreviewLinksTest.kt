@@ -1,15 +1,14 @@
 package ee.schimke.terrazzo.dashboard
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.ThemeStyle
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /** Which links switch the app's card designs, and to where. */
-class DesignPreviewLinksTest {
-  @Test
-  fun aPullRequestLinkNamesItsChannel() {
+val DesignPreviewLinksTest by testSuite {
+  test("a pull request link names its channel") {
     val request = DesignPreviewLinks.parse("https://ha.coo.ee/designs/try/pr-1953")
     assertEquals("pr-1953", request?.channel)
     assertEquals(1953, request?.pullRequest)
@@ -19,16 +18,15 @@ class DesignPreviewLinksTest {
     )
   }
 
-  @Test
-  fun mainGoesBackToThePublishedLibrary() {
+  test("main goes back to the published library") {
     val request = DesignPreviewLinks.parse("https://ha.coo.ee/designs/try/main")
     assertEquals(true, request?.isMain)
     assertNull(request?.pullRequest)
   }
 
-  @Test
-  fun anyOtherLinkIsNotOne() {
-    listOf(
+  testSuite("any other link is not one") {
+    for (link in
+      listOf(
         null,
         "",
         "http://ha.coo.ee/designs/try/pr-1",
@@ -39,12 +37,12 @@ class DesignPreviewLinksTest {
         "https://ha.coo.ee/designs/try/pr-1/extra",
         "https://ha.coo.ee/designs/try/https%3A%2F%2Fevil.example",
         "https://ha.coo.ee/designs/pr-1",
-      )
-      .forEach { assertNull(DesignPreviewLinks.parse(it), "$it") }
+      )) {
+      test("'$link'") { assertNull(DesignPreviewLinks.parse(link), "$link") }
+    }
   }
 
-  @Test
-  fun aChannelIsAlwaysServedFromHaCooEe() {
+  test("a channel is always served from ha coo ee") {
     assertEquals(
       "https://ha.coo.ee/designs/v1/channels/pr-42",
       DesignPreviewLinks.serverUrl("pr-42"),
@@ -54,8 +52,7 @@ class DesignPreviewLinksTest {
     assertNull(DesignPreviewLinks.serverUrl("https://evil.example"))
   }
 
-  @Test
-  fun aPreviewWinsOverTheHomeAssistantAddOnAndTurnsDesignsOn() {
+  test("a preview wins over the home assistant add on and turns designs on") {
     val addOn =
       CardDesignChoice("https://ha.coo.ee/designs/v1", ThemeStyle.TerrazzoHome, HaUberTheme.Classic)
         .withPrivateServer("https://home.example/")

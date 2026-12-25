@@ -1,9 +1,9 @@
 package ee.schimke.ha.rc.cards
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.HaTileFeature
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -14,35 +14,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** The tile's slider features ([TileContent.sliderFeature]) and the release they send. */
-class TileSliderFeaturesTest {
-
-  private fun entity(id: String, state: String, vararg attributes: Pair<String, Any>) =
-    EntityState(
-      id,
-      state,
-      JsonObject(
-        attributes.associate { (key, value) ->
-          key to
-            when (value) {
-              is Number -> JsonPrimitive(value)
-              is List<*> -> JsonArray(value.map { JsonPrimitive(it as String) })
-              else -> JsonPrimitive(value.toString())
-            }
-        },
-      ),
-    )
-
-  private fun feature(type: String, vararg extra: Pair<String, String>) =
-    JsonObject(
-      mapOf("type" to JsonPrimitive(type)) +
-        extra.associate { it.first to JsonPrimitive(it.second) },
-    )
-
-  private fun slider(entity: EntityState, type: String, vararg extra: Pair<String, String>) =
-    TileContent.sliderFeature(entity, feature(type, *extra))
-
-  @Test
-  fun aLightsBrightnessRestsAtItsPercentAndSendsBrightnessPct() {
+val TileSliderFeaturesTest by testSuite {
+  test("a lights brightness rests at its percent and sends brightness pct") {
     val light =
       entity(
         "light.kitchen",
@@ -60,8 +33,7 @@ class TileSliderFeaturesTest {
     assertEquals(JsonPrimitive(80L), call.serviceData["brightness_pct"])
   }
 
-  @Test
-  fun anOffLightRestsAtZeroAndAnOnOffLightHasNoSlider() {
+  test("an off light rests at zero and an on off light has no slider") {
     val off = entity("light.porch", "off", "supported_color_modes" to listOf("color_temp"))
     assertEquals(0, assertNotNull(slider(off, "light-brightness")).spec.action.from)
     val onOff = entity("light.plug", "on", "supported_color_modes" to listOf("onoff"))
@@ -70,8 +42,7 @@ class TileSliderFeaturesTest {
     assertNull(slider(entity("switch.fan", "on"), "light-brightness"))
   }
 
-  @Test
-  fun aCoverMovesOnlyWithSetPosition() {
+  test("a cover moves only with set position") {
     val blind = entity("cover.blind", "open", "current_position" to 40, "supported_features" to 15)
     val spec = assertNotNull(slider(blind, "cover-position")).spec
     assertEquals(40, spec.action.from)
@@ -83,8 +54,7 @@ class TileSliderFeaturesTest {
     assertNull(slider(entity("cover.door", "open", "supported_features" to 11), "cover-position"))
   }
 
-  @Test
-  fun aVolumeShowsPercentAndSendsTheLevel() {
+  test("a volume shows percent and sends the level") {
     val speaker =
       entity("media_player.kitchen", "playing", "volume_level" to 0.25, "supported_features" to 4)
     val spec = assertNotNull(slider(speaker, "media-player-volume-slider")).spec
@@ -95,8 +65,7 @@ class TileSliderFeaturesTest {
     )
   }
 
-  @Test
-  fun aNumericInputSliderMovesInTheEntitysSteps() {
+  test("a numeric input slider moves in the entitys steps") {
     val number =
       entity(
         "input_number.target",
@@ -122,15 +91,13 @@ class TileSliderFeaturesTest {
     )
   }
 
-  @Test
-  fun anUnavailableEntityDrawsAMutedSlider() {
+  test("an unavailable entity draws a muted slider") {
     val gone =
       entity("light.kitchen", "unavailable", "supported_color_modes" to listOf("brightness"))
     assertFalse(assertNotNull(slider(gone, "light-brightness")).spec.available)
   }
 
-  @Test
-  fun aReleaseWhereItRestedOrOffTheTrackSendsNothing() {
+  test("a release where it rested or off the track sends nothing") {
     val action =
       HaAction.SetValue("light", "turn_on", "light.a", "brightness_pct", 0.0, 1.0, 100, 30, 30)
     assertTrue(action.isUnchanged)
@@ -139,8 +106,7 @@ class TileSliderFeaturesTest {
     assertNull(action.copy(ticks = -1).toCallService())
   }
 
-  @Test
-  fun aSliderTakesARowOfItsOwn() {
+  test("a slider takes a row of its own") {
     val light =
       entity(
         "light.kitchen",
@@ -158,8 +124,7 @@ class TileSliderFeaturesTest {
     assertEquals(listOf(listOf<HaTileFeature>(brightness), listOf(other, other)), rows)
   }
 
-  @Test
-  fun aNumericSliderNeverPassesTheEntitysMaximum() {
+  test("a numeric slider never passes the entitys maximum") {
     val number =
       entity(
         "input_number.odd",
@@ -191,3 +156,27 @@ class TileSliderFeaturesTest {
     )
   }
 }
+
+private fun entity(id: String, state: String, vararg attributes: Pair<String, Any>) =
+  EntityState(
+    id,
+    state,
+    JsonObject(
+      attributes.associate { (key, value) ->
+        key to
+          when (value) {
+            is Number -> JsonPrimitive(value)
+            is List<*> -> JsonArray(value.map { JsonPrimitive(it as String) })
+            else -> JsonPrimitive(value.toString())
+          }
+      },
+    ),
+  )
+
+private fun feature(type: String, vararg extra: Pair<String, String>) =
+  JsonObject(
+    mapOf("type" to JsonPrimitive(type)) + extra.associate { it.first to JsonPrimitive(it.second) },
+  )
+
+private fun slider(entity: EntityState, type: String, vararg extra: Pair<String, String>) =
+  TileContent.sliderFeature(entity, feature(type, *extra))

@@ -1,5 +1,6 @@
 package ee.schimke.terrazzo.shared
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.composeai.rcplayer.protocol.RcDocument
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
 import ee.schimke.composeai.rcplayer.protocol.RcHeader
@@ -17,7 +18,6 @@ import ee.schimke.ha.model.remoteComposeDesignId
 import ee.schimke.ha.model.remoteComposeDeviceId
 import ee.schimke.ha.model.remoteComposeTemplateUrl
 import ee.schimke.ha.rc.components.HaAction
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlinx.serialization.json.Json
@@ -28,17 +28,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
-class SemanticDeviceBindingsTest {
-  private fun doc(vararg vars: Pair<String, Int>): ByteArray =
-    RcDocumentCodec.encode(
-      RcDocument(
-        RcHeader(RcVersion(1, 0, 0)),
-        vars.mapIndexed { i, (name, type) -> RcNamedVariable(42 + i, type, "USER:$name") },
-      ),
-    )
-
-  @Test
-  fun wrapperAccessorsReadDesignTemplateBindingsActionsAndDeviceId() {
+val SemanticDeviceBindingsTest by testSuite {
+  test("wrapper accessors read design template bindings actions and device id") {
     val raw =
       Json.parseToJsonElement(
           """
@@ -66,8 +57,7 @@ class SemanticDeviceBindingsTest {
     assertEquals(JsonPrimitive("button.dw_start"), remoteComposeActions(wrapper)?.get("start"))
   }
 
-  @Test
-  fun semanticBindingsCombineExplicitMappingsAndSiblingAutoDiscovery() {
+  test("semantic bindings combine explicit mappings and sibling auto discovery") {
     val card =
       CardConfig(
         "tile",
@@ -132,8 +122,7 @@ class SemanticDeviceBindingsTest {
     assertNull(bound["active_tab"])
   }
 
-  @Test
-  fun semanticActionsResolveExplicitMapAndDeviceSiblings() {
+  test("semantic actions resolve explicit map and device siblings") {
     val card =
       CardConfig(
         "tile",
@@ -179,8 +168,7 @@ class SemanticDeviceBindingsTest {
     )
   }
 
-  @Test
-  fun resolveDirectTemplateUrlHandlesRelativeAndRejectsBadSchemes() {
+  test("resolve direct template url handles relative and rejects bad schemes") {
     assertEquals(
       "https://ha.example/designs/v1/blobs/abc.rc",
       resolveDirectTemplateUrl("/designs/v1/blobs/abc.rc", "https://ha.example/"),
@@ -193,8 +181,7 @@ class SemanticDeviceBindingsTest {
     assertNull(resolveDirectTemplateUrl("https://u:p@cdn.example/card.rc", "https://ha.example/"))
   }
 
-  @Test
-  fun semanticActionsPreserveFullTargetsWithoutSubstitutingPrimaryEntity() {
+  test("semantic actions preserve full targets without substituting primary entity") {
     val card =
       CardConfig(
         "tile",
@@ -257,8 +244,7 @@ class SemanticDeviceBindingsTest {
     )
   }
 
-  @Test
-  fun standaloneNavigationUriHandlesNavigateAndUrlSafely() {
+  test("standalone navigation uri handles navigate and url safely") {
     val navPayload = cardActionPayload(HaAction.Navigate("/lovelace/kitchen"))
     assertEquals(
       "https://ha.example/lovelace/kitchen",
@@ -286,8 +272,7 @@ class SemanticDeviceBindingsTest {
     )
   }
 
-  @Test
-  fun semanticActionVisibilityHidesUnmappedAndSuppressedButtons() {
+  test("semantic action visibility hides unmapped and suppressed buttons") {
     val card =
       CardConfig(
         "tile",
@@ -365,3 +350,11 @@ class SemanticDeviceBindingsTest {
     assertEquals(RcNamedValue.Text(""), bound["action_missing"])
   }
 }
+
+private fun doc(vararg vars: Pair<String, Int>): ByteArray =
+  RcDocumentCodec.encode(
+    RcDocument(
+      RcHeader(RcVersion(1, 0, 0)),
+      vars.mapIndexed { i, (name, type) -> RcNamedVariable(42 + i, type, "USER:$name") },
+    ),
+  )

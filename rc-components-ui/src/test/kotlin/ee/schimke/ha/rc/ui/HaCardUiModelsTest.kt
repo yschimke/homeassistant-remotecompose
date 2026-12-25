@@ -6,22 +6,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.ui.graphics.Color
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.HaModeChip
 import ee.schimke.ha.rc.components.HaPictureElement
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 
 /** Plain → Remote conversion for the Tier-2 card models in `HaCardUiModels.kt`. */
-class HaCardUiModelsTest {
-
-  private val amber = Color(0xFFFFC107)
-
-  @Test
-  fun gauge_maps_text_range_and_severity() {
+val HaCardUiModelsTest by testSuite {
+  test("gauge maps text range and severity") {
     val remote =
       HaGaugeUiData(
           name = "CPU",
@@ -39,8 +35,7 @@ class HaCardUiModelsTest {
     assertEquals(85.0, remote.severity.red)
   }
 
-  @Test
-  fun arcDial_supporting_label_keeps_an_attribute_key_only_when_present() {
+  test("arc dial supporting label keeps an attribute key only when present") {
     val base =
       HaArcDialUiData(
         name = "Living room",
@@ -56,8 +51,7 @@ class HaCardUiModelsTest {
     assertEquals("supporting_label", withSupporting.supportingLabelAttribute)
   }
 
-  @Test
-  fun modeChip_sealed_variants_map_one_to_one() {
+  test("mode chip sealed variants map one to one") {
     val static = HaModeChipUiData.Static("Heat").toRemote()
     assertIs<HaModeChip.Static>(static)
     assertEquals("Heat", static.initial)
@@ -69,8 +63,7 @@ class HaCardUiModelsTest {
     assertEquals("Off", remote.offLabel)
   }
 
-  @Test
-  fun statisticsGraph_chartType_maps_to_ha_string() {
+  test("statistics graph chart type maps to ha string") {
     val ui =
       HaStatisticsGraphUiData(
         title = "Energy",
@@ -93,8 +86,7 @@ class HaCardUiModelsTest {
     assertEquals("12 kWh", remote.rows.single().summary.constantValueOrNull)
   }
 
-  @Test
-  fun pictureElements_sealed_variants_and_positions_map_through() {
+  test("picture elements sealed variants and positions map through") {
     val ui =
       HaPictureElementsUiData(
         captionUrl = null,
@@ -124,8 +116,7 @@ class HaCardUiModelsTest {
     assertEquals("All off", assertIs<HaPictureElement.ServiceButton>(button).label)
   }
 
-  @Test
-  fun alarmPanel_rejects_duplicate_state_keys() {
+  test("alarm panel rejects duplicate state keys") {
     val status = HaAlarmStatusUiData(0, "Disarmed", amber, Icons.Filled.Lightbulb)
     assertFailsWith<IllegalArgumentException> {
       HaAlarmPanelUiData(
@@ -138,8 +129,7 @@ class HaCardUiModelsTest {
     }
   }
 
-  @Test
-  fun bambuSpool_material_feeds_both_binding_and_text() {
+  test("bambu spool material feeds both binding and text") {
     val remote =
       HaBambuSpoolDetailUiData(
           HaBambuSpoolSlotUiData(
@@ -156,3 +146,5 @@ class HaCardUiModelsTest {
     assertNull(remote.slot.entityId)
   }
 }
+
+private val amber = Color(0xFFFFC107)

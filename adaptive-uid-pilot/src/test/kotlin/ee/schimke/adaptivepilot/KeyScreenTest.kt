@@ -3,13 +3,12 @@ package ee.schimke.adaptivepilot
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
-class KeyScreenTest {
-  @Test
-  fun editedConnectionAddressSurvivesResizeAndReachesCallback() =
+val KeyScreenTest by testSuite {
+  test("edited connection address survives resize and reaches callback") {
     runDesktopComposeUiTest(width = 1000, height = 800) {
       val width = mutableStateOf(412.dp)
       var connection: Pair<String, String>? = null
@@ -32,9 +31,9 @@ class KeyScreenTest {
       onNodeWithTag("input").performTextReplacement("not a URL")
       onNodeWithTag("action").assertIsNotEnabled()
     }
+  }
 
-  @Test
-  fun dashboardSelectionRetainsOtherChoicesAcrossNavigation() =
+  test("dashboard selection retains other choices across navigation") {
     runDesktopComposeUiTest(width = 1000, height = 800) {
       var result: Pair<String, String>? = null
       setContent {
@@ -53,9 +52,9 @@ class KeyScreenTest {
       onNodeWithTag("panel-0").performClick()
       onNodeWithTag("control").assertIsOff()
     }
+  }
 
-  @Test
-  fun emptySelectionCannotBeSaved() =
+  test("empty selection cannot be saved") {
     runDesktopComposeUiTest(width = 840, height = 800) {
       setContent { KeyScreen("choose-dashboards", emptySelection = true) }
       onNodeWithTag("action").assertIsNotEnabled()
@@ -63,18 +62,18 @@ class KeyScreenTest {
       onNodeWithTag("control").performClick()
       onNodeWithTag("action").assertIsEnabled()
     }
+  }
 
-  @Test
-  fun offlineDashboardCannotOperateDevices() =
+  test("offline dashboard cannot operate devices") {
     runDesktopComposeUiTest(width = 840, height = 800) {
       setContent { KeyScreen("dashboard-view", unavailable = true) }
       onNodeWithTag("control").assertIsNotEnabled()
       onNodeWithText("Offline · Saved values may be out of date. Controls are disabled.")
         .assertIsDisplayed()
     }
+  }
 
-  @Test
-  fun deviceControlUsesTheSelectedEntity() =
+  test("device control uses the selected entity") {
     runDesktopComposeUiTest(width = 840, height = 800) {
       var action: Pair<String, String>? = null
       setContent {
@@ -88,9 +87,9 @@ class KeyScreenTest {
       onNodeWithTag("control").performClick()
       runOnIdle { assertEquals("light.kitchen" to "true", action) }
     }
+  }
 
-  @Test
-  fun emptyWatchSlotCannotBeClearedAndAssignUsesSelectedSlot() =
+  test("empty watch slot cannot be cleared and assign uses selected slot") {
     runDesktopComposeUiTest(width = 840, height = 800) {
       var action: Pair<String, String>? = null
       setContent {
@@ -105,9 +104,9 @@ class KeyScreenTest {
       onNodeWithTag("assign").performClick()
       runOnIdle { assertEquals("assign-slot" to "2:light.living_room", action) }
     }
+  }
 
-  @Test
-  fun settingsCallsTheCorrectPreference() =
+  test("settings calls the correct preference") {
     runDesktopComposeUiTest(width = 840, height = 800) {
       var action: Pair<String, String>? = null
       setContent {
@@ -121,12 +120,13 @@ class KeyScreenTest {
       onNodeWithTag("control").performClick()
       runOnIdle { assertEquals("grid-layout" to "true", action) }
     }
+  }
 
-  @Test
-  fun installedWidgetPlaceholderDoesNotInventActions() =
+  test("installed widget placeholder does not invent actions") {
     runDesktopComposeUiTest(width = 840, height = 800) {
       setContent { KeyScreen("widgets") }
       onNodeWithTag("action").assertDoesNotExist()
       onNodeWithText("No widgets yet").assertIsDisplayed()
     }
+  }
 }

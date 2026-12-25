@@ -1,14 +1,12 @@
 package ee.schimke.ha.client.design.glyphs
 
+import de.infix.testBalloon.framework.core.testSuite
 import java.nio.file.Files
-import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertNull
-import kotlinx.coroutines.test.runTest
 
-class DirectoryGlyphStoreTest {
-  @Test
-  fun aPackWrittenIsReadBackByItsKeyAcrossStores() = runTest {
+val DirectoryGlyphStoreTest by testSuite {
+  test("a pack written is read back by its key across stores") {
     val directory = Files.createTempDirectory("glyphs").toFile()
     val key = "google:lobster two 14 @2 w400 italic"
     DirectoryGlyphStore(directory).write(key, byteArrayOf(1, 2, 3))

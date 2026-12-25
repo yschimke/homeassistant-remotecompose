@@ -1,46 +1,26 @@
 package ee.schimke.ha.model
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 
-class TemplateBindingsTest {
-
-  private val json = Json {
-    ignoreUnknownKeys = true
-    isLenient = true
-  }
-
-  // Trimmed-down version of the "Card Tracker — Am I close to home?"
-  // card from the bug report: statement blocks, filters and state_attr.
-  private val scriptyTemplate =
-    """
-    {% set e = 'binary_sensor.meshcore_contact' %}
-    {% set lat = state_attr(e, 'latitude') %}
-    {% if states(e) == 'on' %} 🟢 Online {% else %} 🔴 Stale {% endif %}
-    {{ d | round0 | int }} km from home
-    """
-      .trimIndent()
-
-  @Test
-  fun needsTemplateRender_flagsStatementBlocks() {
+val TemplateBindingsTest by testSuite {
+  test("needs template render flags statement blocks") {
     assertTrue(TemplateBindings.needsTemplateRender(scriptyTemplate))
     assertTrue(TemplateBindings.needsTemplateRender("{% if true %}x{% endif %}"))
     assertTrue(TemplateBindings.needsTemplateRender("{# a comment #}"))
   }
 
-  @Test
-  fun needsTemplateRender_flagsNonTrivialExpressions() {
+  test("needs template render flags non trivial expressions") {
     assertTrue(TemplateBindings.needsTemplateRender("{{ state_attr('x', 'y') }}"))
     assertTrue(TemplateBindings.needsTemplateRender("{{ states('x') | round(1) }}"))
     // Double-quoted states() isn't handled by the simple binding either.
     assertTrue(TemplateBindings.needsTemplateRender("""{{ states("x") }}"""))
   }
 
-  @Test
-  fun needsTemplateRender_leavesSimpleContentToTheLiveBinding() {
+  test("needs template render leaves simple content to the live binding") {
     assertFalse(TemplateBindings.needsTemplateRender("## Notes\nplain text"))
     assertFalse(TemplateBindings.needsTemplateRender("Temp: {{ states('sensor.t') }}"))
     assertFalse(
@@ -50,24 +30,21 @@ class TemplateBindingsTest {
     )
   }
 
-  @Test
-  fun templateKey_isStableAndCollapsesWhitespaceEquivalentSources() {
+  test("template key is stable and collapses whitespace equivalent sources") {
     val a = TemplateBindings.templateKey(scriptyTemplate)
     val b = TemplateBindings.templateKey("\n$scriptyTemplate\n  ")
     assertEquals(a, b)
     assertEquals(a, TemplateBindings.templateKey(scriptyTemplate))
   }
 
-  @Test
-  fun templateKey_differsForDifferentTemplates() {
+  test("template key differs for different templates") {
     assertTrue(
       TemplateBindings.templateKey("{% if a %}1{% endif %}") !=
         TemplateBindings.templateKey("{% if b %}2{% endif %}"),
     )
   }
 
-  @Test
-  fun cardTemplates_extractsServerRenderMarkdownOnly() {
+  test("card templates extracts server render markdown only") {
     val card =
       json.decodeFromString(
         CardConfig.serializer(),
@@ -85,8 +62,7 @@ class TemplateBindingsTest {
     assertTrue(TemplateBindings.cardTemplates(simple).isEmpty())
   }
 
-  @Test
-  fun cardTemplates_recursesNestedStacksAndDeduplicates() {
+  test("card templates recurses nested stacks and deduplicates") {
     val tpl = "{% if states('x') == 'on' %}on{% endif %}"
     val card =
       json.decodeFromString(
@@ -110,8 +86,7 @@ class TemplateBindingsTest {
     assertEquals(2, refs.size)
   }
 
-  @Test
-  fun dashboardTemplates_walksViewsAndSections() {
+  test("dashboard templates walks views and sections") {
     val dashboard =
       json.decodeFromString(
         Dashboard.serializer(),
@@ -138,3 +113,19 @@ class TemplateBindingsTest {
     assertEquals(2, refs.size)
   }
 }
+
+private val json = Json {
+  ignoreUnknownKeys = true
+  isLenient = true
+}
+
+// Trimmed-down version of the "Card Tracker — Am I close to home?"
+// card from the bug report: statement blocks, filters and state_attr.
+private val scriptyTemplate =
+  """
+  {% set e = 'binary_sensor.meshcore_contact' %}
+  {% set lat = state_attr(e, 'latitude') %}
+  {% if states(e) == 'on' %} 🟢 Online {% else %} 🔴 Stale {% endif %}
+  {{ d | round0 | int }} km from home
+  """
+    .trimIndent()

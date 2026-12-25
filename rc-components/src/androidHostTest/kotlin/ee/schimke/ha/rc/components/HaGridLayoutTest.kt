@@ -1,20 +1,18 @@
 package ee.schimke.ha.rc.components
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class HaGridLayoutTest {
-  @Test
-  fun columnsIsTheMostPerRow() {
+val HaGridLayoutTest by testSuite {
+  test("columns is the most per row") {
     // Plenty of room: capped at columns.
     assertEquals(3, HaGridLayout.perRow(widthDp = 900f, minCellDp = 100, columns = 3))
     assertEquals(5, HaGridLayout.perRow(widthDp = 900f, minCellDp = 100, columns = 5))
   }
 
-  @Test
-  fun perRowCountsCellsAndGapsThatFit() {
+  test("per row counts cells and gaps that fit") {
     // 2 × 140 + 8 = 288 fits in 300; 3 × 140 + 16 = 436 doesn't.
     assertEquals(2, HaGridLayout.perRow(widthDp = 300f, minCellDp = 140, columns = 4))
     // Exactly the width of n cells and their gaps still fits n.
@@ -25,40 +23,34 @@ class HaGridLayoutTest {
     assertEquals(3, HaGridLayout.perRow(widthDp = 343f, minCellDp = 80, columns = 4))
   }
 
-  @Test
-  fun tooNarrowForOneCellIsStillOnePerRow() {
+  test("too narrow for one cell is still one per row") {
     assertEquals(1, HaGridLayout.perRow(widthDp = 60f, minCellDp = 140, columns = 3))
     assertEquals(1, HaGridLayout.perRow(widthDp = 0f, minCellDp = 140, columns = 3))
   }
 
-  @Test
-  fun degenerateInputsStayPositive() {
+  test("degenerate inputs stay positive") {
     assertEquals(1, HaGridLayout.perRow(widthDp = 500f, minCellDp = 100, columns = 0))
     assertEquals(3, HaGridLayout.perRow(widthDp = 10f, minCellDp = 0, columns = 3))
   }
 
-  @Test
-  fun widthForIsTheInverseOfPerRow() {
+  test("width for is the inverse of per row") {
     assertEquals(140, HaGridLayout.widthFor(1, 140))
     assertEquals(288, HaGridLayout.widthFor(2, 140))
     assertEquals(344, HaGridLayout.widthFor(4, 80))
   }
 
-  @Test
-  fun planOfTwoSquarePicturesSwitchesBetweenTwoAndOne() {
+  test("plan of two square pictures switches between two and one") {
     val plan = HaGridLayout.plan(cellCount = 2, columns = 2, minCellDp = 140)
     assertEquals(HaGridLayout.Plan(widePerRow = 2, narrowPerRow = 1, thresholdDp = 288), plan)
   }
 
-  @Test
-  fun planCapsWideTierAtTheCardCount() {
+  test("plan caps wide tier at the card count") {
     // Two cards in a three-column grid share the row rather than leave a third empty.
     val plan = HaGridLayout.plan(cellCount = 2, columns = 3, minCellDp = 100)
     assertEquals(2, plan.widePerRow)
   }
 
-  @Test
-  fun planNarrowTierFitsAPhone() {
+  test("plan narrow tier fits a phone") {
     // Tiles: three need 436 dp; a 320 dp phone takes two.
     assertEquals(
       HaGridLayout.Plan(widePerRow = 3, narrowPerRow = 2, thresholdDp = 436),
@@ -73,8 +65,7 @@ class HaGridLayoutTest {
     assertEquals(2, HaGridLayout.plan(cellCount = 10, columns = 5, minCellDp = 140).narrowPerRow)
   }
 
-  @Test
-  fun aWidgetPlanKeepsShrinkingBelowAPhone() {
+  test("a widget plan keeps shrinking below a phone") {
     // Four 80 dp buttons in a widget: two need 168 dp, so the narrow tier is one per row, and a
     // 160 dp slot gets 160 dp cells rather than three 48 dp ones.
     assertEquals(
@@ -99,8 +90,7 @@ class HaGridLayoutTest {
     )
   }
 
-  @Test
-  fun aCaptureOfKnownWidthLaysOutWhatFitsThatWidth() {
+  test("a capture of known width lays out what fits that width") {
     // The review's example: four-column buttons at 160 dp are one per row, at 200 dp two.
     assertEquals(
       1,
@@ -126,8 +116,7 @@ class HaGridLayoutTest {
     )
   }
 
-  @Test
-  fun noTierCellIsNarrowerThanItsMinimumFromTheFloorUp() {
+  test("no tier cell is narrower than its minimum from the floor up") {
     val floors = listOf(HaGridLayout.NARROW_REFERENCE_DP, HaGridLayout.FIXED_NARROW_REFERENCE_DP)
     for (floor in floors) for (minCell in listOf(60, 80, 100, 120, 140, 160, 240)) {
       for (columns in 1..6) {
@@ -148,15 +137,13 @@ class HaGridLayoutTest {
     }
   }
 
-  @Test
-  fun singleColumnPlanHasNoGate() {
+  test("single column plan has no gate") {
     assertNull(HaGridLayout.plan(cellCount = 4, columns = 1, minCellDp = 140).thresholdDp)
     assertNull(HaGridLayout.plan(cellCount = 1, columns = 3, minCellDp = 140).thresholdDp)
     assertNull(HaGridLayout.plan(cellCount = 0, columns = 3, minCellDp = 140).thresholdDp)
   }
 
-  @Test
-  fun aspectRatiosInEveryFormHaAccepts() {
+  test("aspect ratios in every form ha accepts") {
     assertEquals(1f, parseHaAspectRatio("1:1"))
     assertEquals(16f / 9f, parseHaAspectRatio("16:9"))
     assertEquals(4f / 3f, parseHaAspectRatio("4x3"))
@@ -168,8 +155,7 @@ class HaGridLayoutTest {
     assertEquals(1f, parseHaAspectRatio("100%"))
   }
 
-  @Test
-  fun malformedAspectRatiosAreNull() {
+  test("malformed aspect ratios are null") {
     assertNull(parseHaAspectRatio(null))
     assertNull(parseHaAspectRatio(""))
     assertNull(parseHaAspectRatio("wide"))
@@ -180,8 +166,7 @@ class HaGridLayoutTest {
     assertNull(parseHaAspectRatio("1:2:3"))
   }
 
-  @Test
-  fun launcherFitKeepsTheWidthCountWhenTheRowsFit() {
+  test("launcher fit keeps the width count when the rows fit") {
     // A 2 × 2 launcher widget (130 × 220): two 48 dp rows of two hold all four cards.
     assertEquals(
       HaGridLayout.Fit(perRow = 2, shown = 4),
@@ -189,8 +174,7 @@ class HaGridLayoutTest {
     )
   }
 
-  @Test
-  fun launcherFitPutsMoreToARowWhenTheHeightIsShort() {
+  test("launcher fit puts more to a row when the height is short") {
     // One row tall (276 × 102): four cards go in one row rather than stacking off the bottom.
     assertEquals(
       HaGridLayout.Fit(perRow = 4, shown = 4),
@@ -198,8 +182,7 @@ class HaGridLayoutTest {
     )
   }
 
-  @Test
-  fun launcherFitShowsOnlyTheCardsThatFit() {
+  test("launcher fit shows only the cards that fit") {
     // A 1 × 1 widget (57 × 102) holds one 48 dp cell.
     assertEquals(
       HaGridLayout.Fit(perRow = 1, shown = 1),
@@ -212,8 +195,7 @@ class HaGridLayoutTest {
     )
   }
 
-  @Test
-  fun launcherFitPrefersFullRows() {
+  test("launcher fit prefers full rows") {
     // Square cells in a 4 × 2 widget (276 × 220): three to a row would fit (3 + 1), four to a row
     // fits as well and leaves no hole.
     assertEquals(

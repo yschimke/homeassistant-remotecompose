@@ -1,14 +1,12 @@
 package ee.schimke.terrazzo.shared
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.*
 import kotlin.test.*
 import kotlinx.serialization.json.*
 
-class AdaptiveDashboardGroupsTest {
-  private fun card(raw: String) = Json.decodeFromString(CardConfig.serializer(), raw)
-
-  @Test
-  fun headingsPartitionAnOversizedHASectionWithoutLosingOrReorderingCards() {
+val AdaptiveDashboardGroupsTest by testSuite {
+  test("headings partition an oversized HA section without losing or reordering cards") {
     val cards =
       listOf(
         card("""{"type":"heading","heading":"Hub"}"""),
@@ -30,8 +28,7 @@ class AdaptiveDashboardGroupsTest {
     assertEquals(result.size, result.map { it.id }.distinct().size)
   }
 
-  @Test
-  fun sectionBoundariesAndLegacyCardsRemainIndependent() {
+  test("section boundaries and legacy cards remain independent") {
     val tile = card("""{"type":"tile","entity":"sensor.x"}""")
     val result =
       dashboardGroups(
@@ -50,8 +47,7 @@ class AdaptiveDashboardGroupsTest {
     assertEquals(4, result.flatMap { it.cards }.map { it.first.toCacheKey() }.distinct().size)
   }
 
-  @Test
-  fun readableTracksUseAvailableSpaceAndRespectTheViewLimit() {
+  test("readable tracks use available space and respect the view limit") {
     assertEquals(1, dashboardColumnCount(358f, 4))
     assertEquals(2, dashboardColumnCount(720f, 4))
     assertEquals(3, dashboardColumnCount(1340f, 4))
@@ -60,3 +56,5 @@ class AdaptiveDashboardGroupsTest {
     assertEquals(1, dashboardColumnCount(1000f, 0))
   }
 }
+
+private fun card(raw: String) = Json.decodeFromString(CardConfig.serializer(), raw)

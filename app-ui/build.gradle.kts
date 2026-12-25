@@ -5,6 +5,7 @@ import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 plugins {
   id("harc.base-conventions")
   alias(libs.plugins.kotlin.multiplatform)
+  alias(libs.plugins.testballoon)
   alias(libs.plugins.kotlin.serialization)
   alias(libs.plugins.android.kmp.library)
   alias(libs.plugins.compose.multiplatform)

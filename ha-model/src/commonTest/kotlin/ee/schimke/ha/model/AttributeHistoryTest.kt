@@ -1,6 +1,6 @@
 package ee.schimke.ha.model
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -10,26 +10,8 @@ import kotlin.time.Instant
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-class AttributeHistoryTest {
-  private val start = Instant.fromEpochSeconds(1_000_000)
-  private val end = start + 10.hours
-
-  private fun point(hour: Int, state: String, vararg attributes: Pair<String, Any>) =
-    HistoryPoint(
-      start + hour.hours,
-      state,
-      JsonObject(
-        attributes.associate { (key, value) ->
-          key to if (value is Number) JsonPrimitive(value) else JsonPrimitive("$value")
-        },
-      ),
-    )
-
-  private fun chart(entityId: String, vararg points: HistoryPoint) =
-    attributeHistory(entityId, points.toList(), "°C", end)
-
-  @Test
-  fun aThermostatChartsItsRoomAgainstItsTarget() {
+val AttributeHistoryTest by testSuite {
+  test("a thermostat charts its room against its target") {
     val history =
       assertNotNull(
         chart(
@@ -46,8 +28,7 @@ class AttributeHistoryTest {
     assertEquals("°C", history.unit)
   }
 
-  @Test
-  fun heatingIsTimedFromItsActions() {
+  test("heating is timed from its actions") {
     val history =
       assertNotNull(
         chart(
@@ -68,8 +49,7 @@ class AttributeHistoryTest {
     assertEquals(4.hours.inWholeMilliseconds, heating.totalMs)
   }
 
-  @Test
-  fun aThermostatThatWasUnavailableLeavesAGap() {
+  test("a thermostat that was unavailable leaves a gap") {
     val history =
       assertNotNull(
         chart(
@@ -83,8 +63,7 @@ class AttributeHistoryTest {
     assertEquals(listOf(19f, null, 18f, 18f), history.lines.single().points.map { it.value })
   }
 
-  @Test
-  fun aLightChartsItsBrightnessWithOffAsZero() {
+  test("a light charts its brightness with off as zero") {
     val history =
       assertNotNull(
         chart("light.desk", point(0, "off"), point(2, "on", "brightness" to 255), point(4, "off")),
@@ -95,16 +74,14 @@ class AttributeHistoryTest {
     assertEquals(20f, heldAverage(history.lines.single().points))
   }
 
-  @Test
-  fun anEntityWithoutThoseAttributesKeepsItsTimeline() {
+  test("an entity without those attributes keeps its timeline") {
     assertNull(chart("light.on_off", point(0, "off"), point(2, "on")))
     assertNull(chart("cover.gate", point(0, "closed"), point(2, "open")))
     assertNull(chart("switch.boiler", point(0, "off"), point(2, "on")))
     assertNull(chart("climate.hall"))
   }
 
-  @Test
-  fun onlyChartedAttributesAreKept() {
+  test("only charted attributes are kept") {
     val attributes =
       JsonObject(
         mapOf("temperature" to JsonPrimitive(21), "hvac_modes" to JsonPrimitive("heat, off")),
@@ -114,3 +91,21 @@ class AttributeHistoryTest {
     assertTrue(historyAttributesOf("sensor.power", attributes).isEmpty())
   }
 }
+
+private val start = Instant.fromEpochSeconds(1_000_000)
+
+private val end = start + 10.hours
+
+private fun point(hour: Int, state: String, vararg attributes: Pair<String, Any>) =
+  HistoryPoint(
+    start + hour.hours,
+    state,
+    JsonObject(
+      attributes.associate { (key, value) ->
+        key to if (value is Number) JsonPrimitive(value) else JsonPrimitive("$value")
+      },
+    ),
+  )
+
+private fun chart(entityId: String, vararg points: HistoryPoint) =
+  attributeHistory(entityId, points.toList(), "°C", end)

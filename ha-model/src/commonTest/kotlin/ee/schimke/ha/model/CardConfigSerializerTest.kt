@@ -1,6 +1,6 @@
 package ee.schimke.ha.model
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
@@ -8,15 +8,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 
-class CardConfigSerializerTest {
-
-  private val json = Json {
-    ignoreUnknownKeys = true
-    isLenient = true
-  }
-
-  @Test
-  fun decode_capturesEveryFieldOfTheCardObjectAsRaw() {
+val CardConfigSerializerTest by testSuite {
+  test("decode captures every field of the card object as raw") {
     val payload =
       """
       {
@@ -36,8 +29,7 @@ class CardConfigSerializerTest {
     assertEquals("mdi:lightbulb", card.raw["icon"]?.jsonPrimitive?.content)
   }
 
-  @Test
-  fun decode_inDashboard_carriesCardFieldsThroughViewsAndSections() {
+  test("decode in dashboard carries card fields through views and sections") {
     val payload =
       """
       {
@@ -74,8 +66,7 @@ class CardConfigSerializerTest {
     assertEquals("Lamp", sectionCard.raw["name"]?.jsonPrimitive?.content)
   }
 
-  @Test
-  fun encode_writesTypeAtTopLevelEvenWhenAbsentFromRaw() {
+  test("encode writes type at top level even when absent from raw") {
     val card = CardConfig(type = "tile", raw = JsonObject(emptyMap()))
 
     val encoded = json.encodeToString(CardConfig.serializer(), card)
@@ -85,8 +76,7 @@ class CardConfigSerializerTest {
     assertEquals(JsonPrimitive("tile"), roundTrip.raw["type"])
   }
 
-  @Test
-  fun encode_preservesExistingTypeFieldInRaw() {
+  test("encode preserves existing type field in raw") {
     val raw =
       JsonObject(mapOf("type" to JsonPrimitive("tile"), "entity" to JsonPrimitive("light.kitchen")))
     val card = CardConfig(type = "tile", raw = raw)
@@ -102,4 +92,9 @@ class CardConfigSerializerTest {
     )
     assertTrue(encoded.contains("light.kitchen"), "expected entity preserved, got: $encoded")
   }
+}
+
+private val json = Json {
+  ignoreUnknownKeys = true
+  isLenient = true
 }

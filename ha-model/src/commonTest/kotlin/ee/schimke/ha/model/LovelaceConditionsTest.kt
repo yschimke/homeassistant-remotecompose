@@ -1,6 +1,6 @@
 package ee.schimke.ha.model
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -9,22 +9,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
 /** `visibility:` and `conditions:` checked as Home Assistant checks them. */
-class LovelaceConditionsTest {
-  private val phone =
-    HaSnapshot(
-      states = mapOf("binary_sensor.door" to EntityState("binary_sensor.door", "on")),
-      userId = "me",
-      windowWidthDp = 411f,
-    )
-  private val desktop = phone.copy(windowWidthDp = 1400f)
-
-  private fun shows(visibility: String, snapshot: HaSnapshot = phone) =
-    visibilityShows(Json.parseToJsonElement(visibility), snapshot)
-
-  private fun screen(query: String) = """[{"condition":"screen","media_query":"$query"}]"""
-
-  @Test
-  fun everyConditionMustHold() {
+val LovelaceConditionsTest by testSuite {
+  test("every condition must hold") {
     val open = """{"condition":"state","entity":"binary_sensor.door","state":"on"}"""
     val mine = """{"condition":"user","users":["me"]}"""
     val theirs = """{"condition":"user","users":["someone"]}"""
@@ -35,8 +21,7 @@ class LovelaceConditionsTest {
     assertFalse(shows("""[{"condition":"not","conditions":[$mine]}]"""))
   }
 
-  @Test
-  fun screenConditionsReadTheRangesTheEditorWrites() {
+  test("screen conditions read the ranges the editor writes") {
     val mobile = screen("(max-width: 767px)")
     val tabletOrWide = screen("(min-width: 768px) and (max-width: 1023px), (min-width: 1280px)")
     assertTrue(shows(mobile))
@@ -47,8 +32,7 @@ class LovelaceConditionsTest {
     assertFalse(shows(tabletOrWide, phone.copy(windowWidthDp = 1100f)))
   }
 
-  @Test
-  fun whatCannotBeCheckedShowsTheCard() {
+  test("what cannot be checked shows the card") {
     assertTrue(shows(screen("(orientation: portrait)")))
     assertTrue(shows(screen("(min-width: 768px)"), phone.copy(windowWidthDp = null)))
     assertTrue(shows("""[{"condition":"user","users":["someone"]}]""", phone.copy(userId = null)))
@@ -63,8 +47,7 @@ class LovelaceConditionsTest {
     )
   }
 
-  @Test
-  fun aMissingEntityIsUnavailableForVisibility() {
+  test("a missing entity is unavailable for visibility") {
     assertFalse(shows("""[{"condition":"state","entity":"light.gone","state":"on"}]"""))
     assertTrue(shows("""[{"condition":"state","entity":"light.gone","state_not":"on"}]"""))
     // A conditional card keeps hiding on one.
@@ -77,8 +60,7 @@ class LovelaceConditionsTest {
     )
   }
 
-  @Test
-  fun aStateMayBeComparedWithAnotherEntity() {
+  test("a state may be compared with another entity") {
     val snapshot =
       HaSnapshot(
         states =
@@ -93,8 +75,7 @@ class LovelaceConditionsTest {
     )
   }
 
-  @Test
-  fun aWrappedCardKeepsItsVisibility() {
+  test("a wrapped card keeps its visibility") {
     val hidden = """"visibility":[{"condition":"user","users":["someone"]}]"""
     fun visible(outer: String, inner: String) =
       cardVisible(
@@ -111,8 +92,7 @@ class LovelaceConditionsTest {
     assertFalse(visible("", ",$hidden"))
   }
 
-  @Test
-  fun onlyUserConditionsExcludeAUser() {
+  test("only user conditions exclude a user") {
     fun excludes(visibility: String, user: String? = "me") =
       visibilityExcludesUser(Json.parseToJsonElement(visibility), user)
     val theirs = """{"condition":"user","users":["someone"]}"""
@@ -125,10 +105,23 @@ class LovelaceConditionsTest {
     assertFalse(visibilityExcludesUser(null, "me"))
   }
 
-  @Test
-  fun unknownWidthOrQueryIsNoAnswer() {
+  test("unknown width or query is no answer") {
     assertNull(mediaQueryMatches("(min-width: 768px)", null))
     assertNull(mediaQueryMatches("print", 800f))
     assertEquals(true, mediaQueryMatches("screen and (min-width: 768px)", 800f))
   }
 }
+
+private val phone =
+  HaSnapshot(
+    states = mapOf("binary_sensor.door" to EntityState("binary_sensor.door", "on")),
+    userId = "me",
+    windowWidthDp = 411f,
+  )
+
+private val desktop = phone.copy(windowWidthDp = 1400f)
+
+private fun shows(visibility: String, snapshot: HaSnapshot = phone) =
+  visibilityShows(Json.parseToJsonElement(visibility), snapshot)
+
+private fun screen(query: String) = """[{"condition":"screen","media_query":"$query"}]"""

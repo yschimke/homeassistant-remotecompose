@@ -1,27 +1,16 @@
 package ee.schimke.ha.rc
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.design.DesignKey
 import ee.schimke.ha.design.DesignSurface
 import java.nio.file.Files
-import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /** The local library's templates on disk. */
-class FileLocalDesignStoreTest {
-  private val key =
-    DesignKey(
-      cardType = "tile",
-      surface = DesignSurface.MobileApp,
-      rcApiLevel = 8,
-      shape = "domain=light",
-      theme = DesignKey.bakedTheme("Material3", dark = false),
-    )
-  private val bytes = "captured rc document".encodeToByteArray()
-
-  @Test
-  fun keepsATemplateForItsScopeOnly() {
+val FileLocalDesignStoreTest by testSuite {
+  test("keeps a template for its scope only") {
     val root = Files.createTempDirectory("designs").toFile()
     var scope = "build1-320-1.0"
     val store = FileLocalDesignStore(root) { scope }
@@ -39,3 +28,14 @@ class FileLocalDesignStoreTest {
     assertContentEquals(bytes, store.read(key))
   }
 }
+
+private val key =
+  DesignKey(
+    cardType = "tile",
+    surface = DesignSurface.MobileApp,
+    rcApiLevel = 8,
+    shape = "domain=light",
+    theme = DesignKey.bakedTheme("Material3", dark = false),
+  )
+
+private val bytes = "captured rc document".encodeToByteArray()

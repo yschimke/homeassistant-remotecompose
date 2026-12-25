@@ -1,20 +1,12 @@
 package ee.schimke.terrazzo.shared
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.View
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-class PanelViewRouteTest {
-  private val views =
-    listOf(
-      View(title = "Home"),
-      View(title = "Kitchen", path = "kitchen"),
-      View(title = "Climate", path = "climate-room"),
-    )
-
-  @Test
-  fun resolveViewIndexMatchesNamedPathAndNumericIndex() {
+val PanelViewRouteTest by testSuite {
+  test("resolve view index matches named path and numeric index") {
     assertNull(resolveViewIndex(views, null))
     assertNull(resolveViewIndex(emptyList(), ""))
     assertEquals(0, resolveViewIndex(views, ""))
@@ -28,8 +20,7 @@ class PanelViewRouteTest {
     assertNull(resolveViewIndex(views, "unknown"))
   }
 
-  @Test
-  fun viewRouteSegmentUsesExplicitPathElseNonZeroIndex() {
+  test("view route segment uses explicit path else non zero index") {
     assertEquals("", viewRouteSegment(views, 0))
     assertEquals("kitchen", viewRouteSegment(views, 1))
     assertEquals("climate-room", viewRouteSegment(views, 2))
@@ -37,3 +28,10 @@ class PanelViewRouteTest {
     assertEquals("", viewRouteSegment(views, 99))
   }
 }
+
+private val views =
+  listOf(
+    View(title = "Home"),
+    View(title = "Kitchen", path = "kitchen"),
+    View(title = "Climate", path = "climate-room"),
+  )

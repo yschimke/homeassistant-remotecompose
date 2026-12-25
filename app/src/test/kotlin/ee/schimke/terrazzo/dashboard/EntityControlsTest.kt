@@ -1,8 +1,8 @@
 package ee.schimke.terrazzo.dashboard
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.rc.components.HaAction
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -11,17 +11,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-class EntityControlsTest {
-
-  private fun entity(id: String, state: String, vararg attrs: Pair<String, JsonElement>) =
-    EntityState(id, state, JsonObject(mapOf(*attrs)))
-
-  private fun strings(vararg values: String) = JsonArray(values.map(::JsonPrimitive))
-
-  private fun HaAction.data(key: String) = (this as HaAction.CallService).serviceData[key]
-
-  @Test
-  fun aDimmableLightGetsPowerBrightnessAndColourTemperature() {
+val EntityControlsTest by testSuite {
+  test("a dimmable light gets power brightness and colour temperature") {
     val light =
       entity(
         "light.desk",
@@ -46,14 +37,12 @@ class EntityControlsTest {
     assertEquals(JsonPrimitive(4000), temperature.set(4000f).data("color_temp_kelvin"))
   }
 
-  @Test
-  fun anOnOffLightIsOnlyASwitch() {
+  test("an on off light is only a switch") {
     val light = entity("light.porch", "off", "supported_color_modes" to strings("onoff"))
     assertEquals(1, entityControls("light.porch", light).size)
   }
 
-  @Test
-  fun aCoverShowsWhatItSupports() {
+  test("a cover shows what it supports") {
     // Open, close and set position; no stop.
     val cover =
       entity(
@@ -81,8 +70,7 @@ class EntityControlsTest {
     )
   }
 
-  @Test
-  fun aThermostatStepsItsTargetAndPicksAMode() {
+  test("a thermostat steps its target and picks a mode") {
     val climate =
       entity(
         "climate.hall",
@@ -105,8 +93,7 @@ class EntityControlsTest {
     assertEquals(JsonPrimitive("auto"), mode.choose("auto").data("hvac_mode"))
   }
 
-  @Test
-  fun aFahrenheitInstanceStepsWholeDegrees() {
+  test("a fahrenheit instance steps whole degrees") {
     // No unit or step on the entity: the instance's unit decides.
     val climate =
       entity(
@@ -122,8 +109,7 @@ class EntityControlsTest {
     assertEquals("°F", target.unit)
   }
 
-  @Test
-  fun aMediaPlayerOnlyTurnsTheWaysItSupports() {
+  test("a media player only turns the ways it supports") {
     // Turn on only.
     val player = entity("media_player.tv", "on", "supported_features" to JsonPrimitive(128))
     val power = assertIs<EntityControl.Power>(entityControls("media_player.tv", player)[0])
@@ -131,8 +117,7 @@ class EntityControlsTest {
     assertEquals(HaAction.CallService("media_player", "turn_on", "media_player.tv"), power.turnOn)
   }
 
-  @Test
-  fun aLargeNumberIsSentWhole() {
+  test("a large number is sent whole") {
     val number =
       entity(
         "number.budget",
@@ -144,8 +129,7 @@ class EntityControlsTest {
     assertEquals(JsonPrimitive(5_000_000.0), level.set(5_000_000f).data("value"))
   }
 
-  @Test
-  fun aPlayingMediaPlayerOffersPauseAndVolume() {
+  test("a playing media player offers pause and volume") {
     // Pause, volume set, previous, next, play.
     val features = 1 or 4 or 16 or 32 or 16384
     val player =
@@ -165,8 +149,7 @@ class EntityControlsTest {
     assertEquals(JsonPrimitive(0.55), volume.set(55f).data("volume_level"))
   }
 
-  @Test
-  fun aNumberSnapsToItsStep() {
+  test("a number snaps to its step") {
     val number =
       entity(
         "input_number.level",
@@ -182,23 +165,20 @@ class EntityControlsTest {
     assertEquals(JsonPrimitive(3.5), level.set(3.5f).data("value"))
   }
 
-  @Test
-  fun readOnlyAndUnavailableEntitiesHaveNoControls() {
+  test("read only and unavailable entities have no controls") {
     assertTrue(entityControls("sensor.temp", entity("sensor.temp", "21")).isEmpty())
     assertTrue(entityControls("switch.fan", entity("switch.fan", "unavailable")).isEmpty())
     assertTrue(entityControls("switch.fan", null).isEmpty())
   }
 
-  @Test
-  fun levelsFormatToTheirStep() {
+  test("levels format to their step") {
     assertEquals("40%", formatLevel(40f, 1f, "%"))
     assertEquals("20.5°C", formatLevel(20.5f, 0.5f, "°C"))
     assertEquals("3000 K", formatLevel(3000f, 100f, "K"))
     assertEquals("1.25", formatLevel(1.25f, 0.05f, null))
   }
 
-  @Test
-  fun aColourLightOffersSwatchesAndRingsItsOwnColour() {
+  test("a colour light offers swatches and rings its own colour") {
     val light =
       entity(
         "light.strip",
@@ -231,11 +211,17 @@ class EntityControlsTest {
     assertEquals(0f, nearestPresetHue(350f))
   }
 
-  @Test
-  fun unlockingAsksFirst() {
+  test("unlocking asks first") {
     val lock = entity("lock.front", "locked", "friendly_name" to JsonPrimitive("Front door"))
     val buttons = assertIs<EntityControl.Buttons>(entityControls("lock.front", lock)[0]).buttons
     assertEquals(null, buttons[0].confirm)
     assertEquals("Unlock Front door?", buttons[1].confirm)
   }
 }
+
+private fun entity(id: String, state: String, vararg attrs: Pair<String, JsonElement>) =
+  EntityState(id, state, JsonObject(mapOf(*attrs)))
+
+private fun strings(vararg values: String) = JsonArray(values.map(::JsonPrimitive))
+
+private fun HaAction.data(key: String) = (this as HaAction.CallService).serviceData[key]

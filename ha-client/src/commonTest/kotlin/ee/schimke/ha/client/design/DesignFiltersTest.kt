@@ -1,24 +1,20 @@
 package ee.schimke.ha.client.design
 
+import de.infix.testBalloon.framework.core.testSuite
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlinx.coroutines.test.runTest
 
-class DesignFiltersTest {
-  private val document = "..digital7..".encodeToByteArray()
-
-  @Test
-  fun theDocumentGoesToTheFilterForItsHostWithTheServersBearer() = runTest {
+val DesignFiltersTest by testSuite {
+  test("the document goes to the filter for its host with the servers bearer") {
     val seen = mutableListOf<String>()
     val client =
       HttpClient(
@@ -58,17 +54,17 @@ class DesignFiltersTest {
     )
   }
 
-  @Test
-  fun aServerThatCantFilterGivesNothingSoTheDocumentGoesAsItIs() = runTest {
+  test("a server that cant filter gives nothing so the document goes as it is") {
     val older = HttpClient(MockEngine { respond("", HttpStatusCode.NotFound) })
     assertNull(
       DesignFilters.bitmapFonts("https://old", document, DesignFilters.LAUNCHER_WIDGETS, 2f, older),
     )
   }
 
-  @Test
-  fun onlyADocumentNamingACardFontIsWorthARequest() {
+  test("only a document naming a card font is worth a request") {
     assertTrue(DesignFilters.namesAny(document, setOf("gspot", "digital7")))
     assertFalse(DesignFilters.namesAny("sans-serif".encodeToByteArray(), setOf("digital7")))
   }
 }
+
+private val document = "..digital7..".encodeToByteArray()

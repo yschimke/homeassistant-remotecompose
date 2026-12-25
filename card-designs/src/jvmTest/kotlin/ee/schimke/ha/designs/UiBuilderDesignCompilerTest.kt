@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.composeai.rcplayer.compose.RcComposePlayer
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
 import ee.schimke.composeai.rcplayer.protocol.RcNamedVariable
@@ -22,7 +23,6 @@ import ee.schimke.composeai.rcplayer.runtime.RcNamedValue
 import ee.schimke.ha.design.DesignKey
 import ee.schimke.ha.design.DesignSurface
 import ee.schimke.ha.rc.CardDesignTemplates
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
@@ -42,102 +42,8 @@ import org.jetbrains.skia.Surface
  * the doorway, scaled from its top edge by the cover's `is_on` (open folds it up under the lintel).
  * Compiled here, it binds the card's own value by name, and the door moves when the host pushes it.
  */
-class UiBuilderDesignCompilerTest {
-  private val compiler = UiBuilderDesignCompiler()
-
-  private val key =
-    DesignKey(
-      cardType = "tile",
-      surface = DesignSurface.MobileApp,
-      rcApiLevel = CardDesignTemplates.MOBILE_APP_API_LEVEL,
-      shape = "device_class=garage;domain=cover;state_icon=garage",
-      theme = "baked:Material3:light",
-    )
-
-  /** A solid [color] picture, [width] × [height]: stand-ins for photos. */
-  private fun picture(color: Int, width: Int = 64, height: Int = 48): ByteArray {
-    val surface = Surface.makeRasterN32Premul(width, height)
-    surface.canvas.clear(color)
-    return requireNotNull(surface.makeImageSnapshot().encodeToData(EncodedImageFormat.PNG)).bytes
-  }
-
-  private val assets =
-    mapOf("garage-open" to picture(Color.GREEN), "garage-door" to picture(Color.RED))
-
-  private val document =
-    Json.parseToJsonElement(
-        """
-        {
-          "schema": "compose-ui-builder-document/v1-candidate",
-          "id": "garage", "title": "Garage door", "revision": 5,
-          "catalogPin": {"systemId": "ha-cards", "catalogRevision": "candidate",
-            "capabilityDigest": "candidate", "nativeRuntimeId": "candidate"},
-          "environment": {"widthDp": 360, "heightDp": 300, "density": 2, "theme": "light",
-            "locale": "en-GB", "fontScale": 1, "layoutDirection": "ltr"},
-          "stateVariables": {
-            "cover.s0.is_on": {"type": "value", "valueType": "bool", "nullable": false,
-              "initialValue": false, "persistence": "preview"}
-          },
-          "roots": ["stage"],
-          "nodes": {
-            "stage": {"id": "stage", "componentId": "layout/box", "properties": {},
-              "modifiers": [{"type": "size", "widthDp": 360, "heightDp": 300}],
-              "slots": {"children": ["inside", "door-well"]}},
-            "inside": {"id": "inside", "componentId": "asset/image",
-              "properties": {
-                "assetKey": {"type": "string", "value": "garage-open"},
-                "contentDescription": {"type": "string", "value": "Garage door"},
-                "contentScale": {"type": "string", "value": "fillBounds"}},
-              "modifiers": [{"type": "fillMaxSize"}], "slots": {}},
-            "door-well": {"id": "door-well", "componentId": "layout/box",
-              "properties": {"contentAlignment": {"type": "string", "value": "topCenter"}},
-              "modifiers": [{"type": "offset", "xDp": 40, "yDp": 80},
-                {"type": "size", "widthDp": 280, "heightDp": 200}],
-              "slots": {"children": ["door"]}},
-            "door": {"id": "door", "componentId": "asset/image",
-              "properties": {
-                "assetKey": {"type": "string", "value": "garage-door"},
-                "contentScale": {"type": "string", "value": "fillBounds"}},
-              "modifiers": [{"type": "fillMaxSize"},
-                {"type": "offset", "xDp": 0, "yDp": {"type": "expr", "op": "select", "args": [
-                  {"type": "state", "variable": "cover.s0.is_on"},
-                  {"type": "float", "value": -98.5}, {"type": "float", "value": 0}]}},
-                {"type": "scale", "scaleX": 1, "scaleY": {"type": "expr", "op": "select",
-                  "args": [{"type": "state", "variable": "cover.s0.is_on"},
-                  {"type": "float", "value": 0.015}, {"type": "float", "value": 1}]}}],
-              "slots": {}}
-          }
-        }
-        """,
-      )
-      .jsonObject
-
-  /** [bytes] played at 360dp wide with [values] pushed, as ARGB pixels. */
-  private fun play(bytes: ByteArray, values: Map<String, RcNamedValue>, width: Int = 360): Bitmap {
-    val density = 1f
-    val image =
-      ImageComposeScene(width, width * 300 / 360, Density(density)) {
-          Box(Modifier.width(width.dp)) {
-            RcComposePlayer(
-              bytes,
-              namedValues = mutableStateMapOf<String, RcNamedValue>().apply { putAll(values) },
-            )
-          }
-        }
-        .use { scene ->
-          scene.render()
-          scene.render(2_000_000_000L)
-        }
-    return Bitmap.makeFromImage(image)
-  }
-
-  private fun Bitmap.isRed(x: Int, y: Int): Boolean {
-    val pixel = getColor(x, y)
-    return Color.getR(pixel) > 200 && Color.getG(pixel) < 60
-  }
-
-  @Test
-  fun theDoorBindsTheCoversOpenStateByName() {
+val UiBuilderDesignCompilerTest by testSuite {
+  test("the door binds the covers open state by name") {
     val bytes = compiler.compile(document, assets, key)
     val names =
       RcDocumentCodec.decode(bytes, RcWireLimits())
@@ -147,8 +53,7 @@ class UiBuilderDesignCompilerTest {
     assertTrue("USER:cover.s0.is_on" in names, "named values: $names")
   }
 
-  @Test
-  fun theDoorFollowsTheCover() {
+  test("the door follows the cover") {
     val bytes = compiler.compile(document, assets, key)
     // Halfway down the doorway: the door's picture when closed, the garage's when open.
     val closed = play(bytes, mapOf("cover.s0.is_on" to RcNamedValue.Integer(0)))
@@ -157,8 +62,7 @@ class UiBuilderDesignCompilerTest {
     assertTrue(!open.isRed(180, 200), "open: the doorway shows the garage")
   }
 
-  @Test
-  fun illustratedSceneKeepsItsAspectAndDoorEdgesAtNarrowCardWidths() {
+  test("illustrated scene keeps its aspect and door edges at narrow card widths") {
     val wrapper =
       Json.parseToJsonElement(
         """{"id":"card-root","componentId":"ha-cards/dashboard-card","properties":{},"modifiers":[],"slots":{"content":["stage"]}}""",
@@ -182,8 +86,7 @@ class UiBuilderDesignCompilerTest {
     }
   }
 
-  @Test
-  fun theDoorMovesOnTheFirstChangeTheHostPushes() {
+  test("the door moves on the first change the host pushes") {
     val bytes = compiler.compile(document, assets, key)
     var open by mutableStateOf(0)
     // As RemoteComposeCard pushes values: into its own map, as it composes.
@@ -218,66 +121,7 @@ class UiBuilderDesignCompilerTest {
     }
   }
 
-  /**
-   * [document] with a tint over the door in the palette's accent, moving with it, and a night scrim
-   * over everything.
-   */
-  private val adaptive: JsonObject by lazy {
-    val nodes = document.getValue("nodes").jsonObject
-    val door = nodes.getValue("door").jsonObject
-    val well = nodes.getValue("door-well").jsonObject
-    val stage = nodes.getValue("stage").jsonObject
-    fun withChildren(node: JsonObject, children: List<String>) =
-      JsonObject(
-        node +
-          ("slots" to
-            JsonObject(mapOf("children" to JsonArray(children.map { JsonPrimitive(it) })))),
-      )
-    val tint =
-      Json.parseToJsonElement(
-          """
-          {"id": "tint", "componentId": "layout/box", "modifiers": ${
-            JsonArray(
-              door.getValue("modifiers").jsonArray +
-                Json.parseToJsonElement(
-                    """[{"type": "alpha", "alpha": 0.5},
-                    {"type": "background", "color": {"type": "colorToken", "value": "accent"}}]""",
-                  )
-                  .jsonArray,
-            )
-          }}
-          """,
-        )
-        .jsonObject
-    val night =
-      Json.parseToJsonElement(
-          """
-          {"id": "night", "componentId": "layout/box", "modifiers": [{"type": "fillMaxSize"},
-            {"type": "alpha", "alpha": 0.5},
-            {"type": "background", "color": {"type": "colorToken", "value": "night"}}]}
-          """,
-        )
-        .jsonObject
-    JsonObject(
-      document +
-        ("nodes" to
-          JsonObject(
-            nodes +
-              mapOf(
-                "door-well" to withChildren(well, listOf("door", "tint")),
-                "stage" to withChildren(stage, listOf("inside", "door-well", "night")),
-                "tint" to tint,
-                "night" to night,
-              ),
-          )),
-    )
-  }
-
-  private fun Bitmap.rgb(x: Int, y: Int): Triple<Int, Int, Int> =
-    getColor(x, y).let { Triple(Color.getR(it), Color.getG(it), Color.getB(it)) }
-
-  @Test
-  fun coloursFollowTheThemeItIsPublishedIn() {
+  test("colours follow the theme it is published in") {
     val closed = mapOf("cover.s0.is_on" to RcNamedValue.Integer(0))
     val light = play(compiler.compile(adaptive, assets, key), closed)
     val dark =
@@ -297,8 +141,7 @@ class UiBuilderDesignCompilerTest {
     assertEquals(Triple(0, 255, 0), open.rgb(180, 200))
   }
 
-  @Test
-  fun aPropertyReadingStateIsRefusedUnlessItIsDrawnLive() {
+  test("a property reading state is refused unless it is drawn live") {
     val text =
       Json.parseToJsonElement(
           """
@@ -327,8 +170,7 @@ class UiBuilderDesignCompilerTest {
     )
   }
 
-  @Test
-  fun capabilitiesDescribeWhatProblemsAccepts() {
+  test("capabilities describe what problems accepts") {
     val capabilities = UiBuilderDesignCompiler.capabilities()
     assertEquals(UiBuilderDesignCompiler.CATALOG, capabilities.catalog)
     assertTrue(UiBuilderDesignCompiler.SWITCH in capabilities.components)
@@ -365,21 +207,7 @@ class UiBuilderDesignCompilerTest {
     )
   }
 
-  /** A noisy [width] × [height] picture, as hard to compress as a photo. */
-  private fun noise(width: Int, height: Int): ByteArray {
-    val bitmap = Bitmap().apply { allocN32Pixels(width, height) }
-    val random = java.util.Random(7)
-    bitmap.installPixels(
-      ByteArray(width * height * 4) { i -> if (i % 4 == 3) -1 else random.nextInt(256).toByte() },
-    )
-    return requireNotNull(
-        org.jetbrains.skia.Image.makeFromBitmap(bitmap).encodeToData(EncodedImageFormat.PNG),
-      )
-      .bytes
-  }
-
-  @Test
-  fun picturesFitTheirTargetsBudget() {
+  test("pictures fit their targets budget") {
     val photos = mapOf("garage-open" to noise(400, 300), "garage-door" to noise(300, 200))
     // A phone card keeps them as they are when they fit.
     val roomy = UiBuilderDesignCompiler.fitPictures(photos, budgetBytes = 10 * 1024 * 1024)
@@ -404,23 +232,7 @@ class UiBuilderDesignCompilerTest {
     assertEquals(50 * 1024, UiBuilderDesignCompiler.imageBudget(DesignSurface.Launcher))
   }
 
-  /** [document] with the door tilted up and over by [layer]'s `graphicsLayer` arguments. */
-  private fun tilted(layer: String): JsonObject {
-    val nodes = document.getValue("nodes").jsonObject
-    val door = nodes.getValue("door").jsonObject
-    val modifiers =
-      Json.parseToJsonElement(
-        """[{"type": "fillMaxSize"},
-            {"type": "remoteCall", "name": "graphicsLayer", "args": $layer}]""",
-      )
-    return JsonObject(
-      document +
-        ("nodes" to JsonObject(nodes + ("door" to JsonObject(door + ("modifiers" to modifiers))))),
-    )
-  }
-
-  @Test
-  fun aDoorTiltsUpAndOverInPerspective() {
+  test("a door tilts up and over in perspective") {
     val door =
       tilted(
         """{"rotationX": {"type": "expr", "op": "select", "args": [
@@ -436,8 +248,7 @@ class UiBuilderDesignCompilerTest {
     assertTrue(!play(bytes, mapOf("cover.s0.is_on" to RcNamedValue.Integer(1))).isRed(180, 200))
   }
 
-  @Test
-  fun onlyTheGraphicsLayerItDrawsIsCalled() {
+  test("only the graphics layer it draws is called") {
     val unknownArgument = tilted("""{"renderEffect": {"type": "string", "value": "blur"}}""")
     assertTrue(compiler.problems(unknownArgument, assets.keys).any { "renderEffect" in it })
     val otherCall =
@@ -448,44 +259,7 @@ class UiBuilderDesignCompilerTest {
     assertTrue(compiler.problems(otherCall, assets.keys).any { "drawWithContent" in it })
   }
 
-  /** [document] with a black scrim over everything whose alpha is [alpha]. */
-  private fun withScrim(alpha: String): JsonObject {
-    val nodes = document.getValue("nodes").jsonObject
-    val stage = nodes.getValue("stage").jsonObject
-    val scrim =
-      Json.parseToJsonElement(
-          """{"id": "scrim", "componentId": "layout/box", "modifiers": [{"type": "fillMaxSize"},
-              {"type": "alpha", "alpha": $alpha},
-              {"type": "background", "color": {"type": "color", "value": "#FF000000"}}]}""",
-        )
-        .jsonObject
-    val children =
-      JsonArray(
-        stage.getValue("slots").jsonObject.getValue("children").jsonArray + JsonPrimitive("scrim"),
-      )
-    return JsonObject(
-      document +
-        ("nodes" to
-          JsonObject(
-            nodes +
-              mapOf(
-                "stage" to
-                  JsonObject(stage + ("slots" to JsonObject(mapOf("children" to children)))),
-                "scrim" to scrim,
-              ),
-          )),
-    )
-  }
-
-  /** `select(time.year <op> 2000, 0.8, 0)`: the clock decides, whenever the test runs. */
-  private fun byYear(op: String) =
-    """{"type": "expr", "op": "select", "args": [
-         {"type": "expr", "op": "$op", "args": [
-           {"type": "system", "value": "time.year"}, {"type": "float", "value": 2000}]},
-         {"type": "float", "value": 0.8}, {"type": "float", "value": 0}]}"""
-
-  @Test
-  fun theClockDrivesADesignLive() {
+  test("the clock drives a design live") {
     val closed = mapOf("cover.s0.is_on" to RcNamedValue.Integer(1))
     // The player's clock is read as it plays, not when the design was built.
     val dimmed = play(compiler.compile(withScrim(byYear("gt")), assets, key), closed)
@@ -494,8 +268,7 @@ class UiBuilderDesignCompilerTest {
     assertTrue(dimmed.rgb(10, 10).second < 100, "dimmed: ${dimmed.rgb(10, 10)}")
   }
 
-  @Test
-  fun aSharedValueFromHomeAssistantDrivesADesignLive() {
+  test("a shared value from home assistant drives a design live") {
     // Night by the sun Home Assistant reports for the home, not by a sum in the design.
     val elevation = "HA:sun.sun.elevation"
     val night =
@@ -562,8 +335,7 @@ class UiBuilderDesignCompilerTest {
     assertTrue(at(-12.0).rgb(10, 10).second < 100, "night: ${at(-12.0).rgb(10, 10)}")
   }
 
-  @Test
-  fun theSunsElevationIsDrawnInUiBuildersExpressions() {
+  test("the suns elevation is drawn in ui builders expressions") {
     // A night scrim by the sun: declination from the day of the year, hour angle from local
     // time, the UTC offset and the longitude, faded through civil twilight.
     fun f(v: Double) = """{"type": "float", "value": $v}"""
@@ -613,8 +385,7 @@ class UiBuilderDesignCompilerTest {
     )
   }
 
-  @Test
-  fun anUnknownColourTokenIsRefused() {
+  test("an unknown colour token is refused") {
     val unknown =
       Json.parseToJsonElement(
           adaptive.toString().replace("\"value\":\"accent\"", "\"value\":\"brandPink\""),
@@ -623,8 +394,7 @@ class UiBuilderDesignCompilerTest {
     assertTrue(compiler.problems(unknown, assets.keys).any { "brandPink" in it })
   }
 
-  @Test
-  fun whatIsntDrawnHereIsRefusedByNode() {
+  test("what isnt drawn here is refused by node") {
     val unknown =
       JsonObject(
         document +
@@ -643,3 +413,216 @@ class UiBuilderDesignCompilerTest {
     assertFailsWith<IllegalArgumentException> { compiler.compile(unknown, assets, key) }
   }
 }
+
+private val compiler = UiBuilderDesignCompiler()
+
+private val key =
+  DesignKey(
+    cardType = "tile",
+    surface = DesignSurface.MobileApp,
+    rcApiLevel = CardDesignTemplates.MOBILE_APP_API_LEVEL,
+    shape = "device_class=garage;domain=cover;state_icon=garage",
+    theme = "baked:Material3:light",
+  )
+
+/** A solid [color] picture, [width] × [height]: stand-ins for photos. */
+private fun picture(color: Int, width: Int = 64, height: Int = 48): ByteArray {
+  val surface = Surface.makeRasterN32Premul(width, height)
+  surface.canvas.clear(color)
+  return requireNotNull(surface.makeImageSnapshot().encodeToData(EncodedImageFormat.PNG)).bytes
+}
+
+private val assets =
+  mapOf("garage-open" to picture(Color.GREEN), "garage-door" to picture(Color.RED))
+
+private val document =
+  Json.parseToJsonElement(
+      """
+        {
+          "schema": "compose-ui-builder-document/v1-candidate",
+          "id": "garage", "title": "Garage door", "revision": 5,
+          "catalogPin": {"systemId": "ha-cards", "catalogRevision": "candidate",
+            "capabilityDigest": "candidate", "nativeRuntimeId": "candidate"},
+          "environment": {"widthDp": 360, "heightDp": 300, "density": 2, "theme": "light",
+            "locale": "en-GB", "fontScale": 1, "layoutDirection": "ltr"},
+          "stateVariables": {
+            "cover.s0.is_on": {"type": "value", "valueType": "bool", "nullable": false,
+              "initialValue": false, "persistence": "preview"}
+          },
+          "roots": ["stage"],
+          "nodes": {
+            "stage": {"id": "stage", "componentId": "layout/box", "properties": {},
+              "modifiers": [{"type": "size", "widthDp": 360, "heightDp": 300}],
+              "slots": {"children": ["inside", "door-well"]}},
+            "inside": {"id": "inside", "componentId": "asset/image",
+              "properties": {
+                "assetKey": {"type": "string", "value": "garage-open"},
+                "contentDescription": {"type": "string", "value": "Garage door"},
+                "contentScale": {"type": "string", "value": "fillBounds"}},
+              "modifiers": [{"type": "fillMaxSize"}], "slots": {}},
+            "door-well": {"id": "door-well", "componentId": "layout/box",
+              "properties": {"contentAlignment": {"type": "string", "value": "topCenter"}},
+              "modifiers": [{"type": "offset", "xDp": 40, "yDp": 80},
+                {"type": "size", "widthDp": 280, "heightDp": 200}],
+              "slots": {"children": ["door"]}},
+            "door": {"id": "door", "componentId": "asset/image",
+              "properties": {
+                "assetKey": {"type": "string", "value": "garage-door"},
+                "contentScale": {"type": "string", "value": "fillBounds"}},
+              "modifiers": [{"type": "fillMaxSize"},
+                {"type": "offset", "xDp": 0, "yDp": {"type": "expr", "op": "select", "args": [
+                  {"type": "state", "variable": "cover.s0.is_on"},
+                  {"type": "float", "value": -98.5}, {"type": "float", "value": 0}]}},
+                {"type": "scale", "scaleX": 1, "scaleY": {"type": "expr", "op": "select",
+                  "args": [{"type": "state", "variable": "cover.s0.is_on"},
+                  {"type": "float", "value": 0.015}, {"type": "float", "value": 1}]}}],
+              "slots": {}}
+          }
+        }
+        """,
+    )
+    .jsonObject
+
+/** [bytes] played at 360dp wide with [values] pushed, as ARGB pixels. */
+private fun play(bytes: ByteArray, values: Map<String, RcNamedValue>, width: Int = 360): Bitmap {
+  val density = 1f
+  val image =
+    ImageComposeScene(width, width * 300 / 360, Density(density)) {
+        Box(Modifier.width(width.dp)) {
+          RcComposePlayer(
+            bytes,
+            namedValues = mutableStateMapOf<String, RcNamedValue>().apply { putAll(values) },
+          )
+        }
+      }
+      .use { scene ->
+        scene.render()
+        scene.render(2_000_000_000L)
+      }
+  return Bitmap.makeFromImage(image)
+}
+
+private fun Bitmap.isRed(x: Int, y: Int): Boolean {
+  val pixel = getColor(x, y)
+  return Color.getR(pixel) > 200 && Color.getG(pixel) < 60
+}
+
+/**
+ * [document] with a tint over the door in the palette's accent, moving with it, and a night scrim
+ * over everything.
+ */
+private val adaptive: JsonObject by lazy {
+  val nodes = document.getValue("nodes").jsonObject
+  val door = nodes.getValue("door").jsonObject
+  val well = nodes.getValue("door-well").jsonObject
+  val stage = nodes.getValue("stage").jsonObject
+  fun withChildren(node: JsonObject, children: List<String>) =
+    JsonObject(
+      node +
+        ("slots" to JsonObject(mapOf("children" to JsonArray(children.map { JsonPrimitive(it) })))),
+    )
+  val tint =
+    Json.parseToJsonElement(
+        """
+          {"id": "tint", "componentId": "layout/box", "modifiers": ${
+            JsonArray(
+              door.getValue("modifiers").jsonArray +
+                Json.parseToJsonElement(
+                    """[{"type": "alpha", "alpha": 0.5},
+                    {"type": "background", "color": {"type": "colorToken", "value": "accent"}}]""",
+                  )
+                  .jsonArray,
+            )
+          }}
+          """,
+      )
+      .jsonObject
+  val night =
+    Json.parseToJsonElement(
+        """
+          {"id": "night", "componentId": "layout/box", "modifiers": [{"type": "fillMaxSize"},
+            {"type": "alpha", "alpha": 0.5},
+            {"type": "background", "color": {"type": "colorToken", "value": "night"}}]}
+          """,
+      )
+      .jsonObject
+  JsonObject(
+    document +
+      ("nodes" to
+        JsonObject(
+          nodes +
+            mapOf(
+              "door-well" to withChildren(well, listOf("door", "tint")),
+              "stage" to withChildren(stage, listOf("inside", "door-well", "night")),
+              "tint" to tint,
+              "night" to night,
+            ),
+        )),
+  )
+}
+
+private fun Bitmap.rgb(x: Int, y: Int): Triple<Int, Int, Int> =
+  getColor(x, y).let { Triple(Color.getR(it), Color.getG(it), Color.getB(it)) }
+
+/** A noisy [width] × [height] picture, as hard to compress as a photo. */
+private fun noise(width: Int, height: Int): ByteArray {
+  val bitmap = Bitmap().apply { allocN32Pixels(width, height) }
+  val random = java.util.Random(7)
+  bitmap.installPixels(
+    ByteArray(width * height * 4) { i -> if (i % 4 == 3) -1 else random.nextInt(256).toByte() },
+  )
+  return requireNotNull(
+      org.jetbrains.skia.Image.makeFromBitmap(bitmap).encodeToData(EncodedImageFormat.PNG),
+    )
+    .bytes
+}
+
+/** [document] with the door tilted up and over by [layer]'s `graphicsLayer` arguments. */
+private fun tilted(layer: String): JsonObject {
+  val nodes = document.getValue("nodes").jsonObject
+  val door = nodes.getValue("door").jsonObject
+  val modifiers =
+    Json.parseToJsonElement(
+      """[{"type": "fillMaxSize"},
+            {"type": "remoteCall", "name": "graphicsLayer", "args": $layer}]""",
+    )
+  return JsonObject(
+    document +
+      ("nodes" to JsonObject(nodes + ("door" to JsonObject(door + ("modifiers" to modifiers))))),
+  )
+}
+
+/** [document] with a black scrim over everything whose alpha is [alpha]. */
+private fun withScrim(alpha: String): JsonObject {
+  val nodes = document.getValue("nodes").jsonObject
+  val stage = nodes.getValue("stage").jsonObject
+  val scrim =
+    Json.parseToJsonElement(
+        """{"id": "scrim", "componentId": "layout/box", "modifiers": [{"type": "fillMaxSize"},
+              {"type": "alpha", "alpha": $alpha},
+              {"type": "background", "color": {"type": "color", "value": "#FF000000"}}]}""",
+      )
+      .jsonObject
+  val children =
+    JsonArray(
+      stage.getValue("slots").jsonObject.getValue("children").jsonArray + JsonPrimitive("scrim"),
+    )
+  return JsonObject(
+    document +
+      ("nodes" to
+        JsonObject(
+          nodes +
+            mapOf(
+              "stage" to JsonObject(stage + ("slots" to JsonObject(mapOf("children" to children)))),
+              "scrim" to scrim,
+            ),
+        )),
+  )
+}
+
+/** `select(time.year <op> 2000, 0.8, 0)`: the clock decides, whenever the test runs. */
+private fun byYear(op: String) =
+  """{"type": "expr", "op": "select", "args": [
+         {"type": "expr", "op": "$op", "args": [
+           {"type": "system", "value": "time.year"}, {"type": "float", "value": 2000}]},
+         {"type": "float", "value": 0.8}, {"type": "float", "value": 0}]}"""

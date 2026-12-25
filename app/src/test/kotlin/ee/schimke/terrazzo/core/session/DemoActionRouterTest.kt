@@ -1,7 +1,7 @@
 package ee.schimke.terrazzo.core.session
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.EntityState
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
@@ -9,13 +9,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 
-class DemoActionRouterTest {
-
-  private fun base(id: String, state: String, attrs: Map<String, JsonPrimitive> = emptyMap()) =
-    EntityState(entityId = id, state = state, attributes = JsonObject(attrs))
-
-  @Test
-  fun applyToggle_flips_on_off() {
+val DemoActionRouterTest by testSuite {
+  test("apply toggle flips on off") {
     val router = DemoActionRouter()
     val states = mapOf("light.kitchen" to base("light.kitchen", "off"))
 
@@ -25,8 +20,7 @@ class DemoActionRouterTest {
     assertEquals("on", result["light.kitchen"]?.state)
   }
 
-  @Test
-  fun applyToggle_flips_open_closed() {
+  test("apply toggle flips open closed") {
     val router = DemoActionRouter()
     val states = mapOf("cover.front" to base("cover.front", "open"))
 
@@ -35,8 +29,7 @@ class DemoActionRouterTest {
     assertEquals("closed", router.snapshotOverrides(states, nowMs = 0L)["cover.front"]?.state)
   }
 
-  @Test
-  fun applyToggle_ignores_non_binary_state() {
+  test("apply toggle ignores non binary state") {
     val router = DemoActionRouter()
     val states = mapOf("sensor.temp" to base("sensor.temp", "21.5"))
 
@@ -46,8 +39,7 @@ class DemoActionRouterTest {
     assertEquals("21.5", router.snapshotOverrides(states, nowMs = 0L)["sensor.temp"]?.state)
   }
 
-  @Test
-  fun applySetPoint_moves_a_thermostats_target_only() {
+  test("apply set point moves a thermostats target only") {
     val router = DemoActionRouter()
     val id = "climate.hall"
     val states =
@@ -70,8 +62,7 @@ class DemoActionRouterTest {
     assertEquals("18", hall.attributes["current_temperature"]?.jsonPrimitive?.content)
   }
 
-  @Test
-  fun requestCover_open_starts_animation_from_zero() {
+  test("request cover open starts animation from zero") {
     val router = DemoActionRouter()
     val states = mapOf("cover.garage" to base("cover.garage", "closed"))
 
@@ -84,8 +75,7 @@ class DemoActionRouterTest {
     assertTrue(pos != null && pos in 1..10, "expected partial-open position, got $pos")
   }
 
-  @Test
-  fun requestCover_eventually_settles_to_open() {
+  test("request cover eventually settles to open") {
     val router = DemoActionRouter()
     val states = mapOf("cover.garage" to base("cover.garage", "closed"))
 
@@ -96,8 +86,7 @@ class DemoActionRouterTest {
     assertEquals("open", terminal?.state)
   }
 
-  @Test
-  fun requestCover_close_flips_state_when_already_at_target() {
+  test("request cover close flips state when already at target") {
     val router = DemoActionRouter()
     val states = mapOf("cover.garage" to base("cover.garage", "closed"))
 
@@ -108,8 +97,7 @@ class DemoActionRouterTest {
     assertEquals("closed", router.snapshotOverrides(states, nowMs = 0L)["cover.garage"]?.state)
   }
 
-  @Test
-  fun mutations_bump_epoch() {
+  test("mutations bump epoch") {
     val router = DemoActionRouter()
     val before = router.epoch.value
 
@@ -123,8 +111,7 @@ class DemoActionRouterTest {
     assertNotEquals(afterToggle, afterCover)
   }
 
-  @Test
-  fun reset_clears_overrides_and_bumps_epoch() {
+  test("reset clears overrides and bumps epoch") {
     val router = DemoActionRouter()
     router.applyToggle("light.kitchen", "off")
     val states = mapOf("light.kitchen" to base("light.kitchen", "off"))
@@ -139,16 +126,17 @@ class DemoActionRouterTest {
     assertNotEquals(epochBeforeReset, router.epoch.value)
   }
 
-  @Test
-  fun demoCoverPositionPercent_reads_attribute() {
+  test("demo cover position percent reads attribute") {
     val state = base("cover.x", "open", attrs = mapOf("current_position" to JsonPrimitive(73)))
     assertEquals(73, state.demoCoverPositionPercent())
   }
 
-  @Test
-  fun demoCoverPositionPercent_falls_back_by_state() {
+  test("demo cover position percent falls back by state") {
     assertEquals(100, base("cover.x", "open").demoCoverPositionPercent())
     assertEquals(0, base("cover.x", "closed").demoCoverPositionPercent())
     assertEquals(50, base("cover.x", "opening").demoCoverPositionPercent())
   }
 }
+
+private fun base(id: String, state: String, attrs: Map<String, JsonPrimitive> = emptyMap()) =
+  EntityState(entityId = id, state = state, attributes = JsonObject(attrs))

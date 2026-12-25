@@ -1,14 +1,13 @@
 package ee.schimke.terrazzo.automotive
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class HomeAddressTest {
-  @Test
-  fun anAddressAsPeopleTypeIt() {
+val HomeAddressTest by testSuite {
+  test("an address as people type it") {
     assertEquals("https://example.ui.nabu.casa", homeAddress(" example.ui.nabu.casa/ "))
     assertEquals("https://ha.example.com:8443", homeAddress("ha.example.com:8443"))
     assertEquals("https://ha.example.com", homeAddress("https://ha.example.com/lovelace/0"))
@@ -16,16 +15,14 @@ class HomeAddressTest {
     assertEquals("http://192.168.1.50:8123", homeAddress("192.168.1.50:8123"))
   }
 
-  @Test
-  fun onlyAnAddressAtHomeNeedsTheLocalNetwork() {
+  test("only an address at home needs the local network") {
     assertTrue(needsLocalNetwork("http://homeassistant.local:8123", sdk = 37))
     assertTrue(needsLocalNetwork("http://192.168.1.50:8123", sdk = 36))
     assertFalse(needsLocalNetwork("http://192.168.1.50:8123", sdk = 35))
     assertFalse(needsLocalNetwork("https://example.ui.nabu.casa", sdk = 37))
   }
 
-  @Test
-  fun whatIsNoAddress() {
+  test("what is no address") {
     assertNull(homeAddress(""))
     assertNull(homeAddress("my home"))
     assertNull(homeAddress("ftp://ha.example.com"))

@@ -1,6 +1,6 @@
 package ee.schimke.ha.client
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
@@ -8,12 +8,8 @@ import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
-class HaPushNotificationTest {
-  private fun parse(json: String) =
-    HaPushNotification.parse(Json.parseToJsonElement(json).jsonObject)
-
-  @Test
-  fun parsesTheCompanionAppKeys() {
+val HaPushNotificationTest by testSuite {
+  test("parses the companion app keys") {
     val n =
       parse(
         """{"message":"Door open","title":"Front","hass_confirm_id":"c1",
@@ -37,20 +33,17 @@ class HaPushNotificationTest {
     )
   }
 
-  @Test
-  fun aMessageIsRequired() {
+  test("a message is required") {
     assertNull(parse("""{"title":"No body"}"""))
   }
 
-  @Test
-  fun theTagIsTheDedupeKeySoAResendReplacesTheFirst() {
+  test("the tag is the dedupe key so a resend replaces the first") {
     val a = parse("""{"message":"one","data":{"tag":"t"}}""")!!
     val b = parse("""{"message":"two","data":{"tag":"t"}}""")!!
     assertEquals(a.dedupeKey, b.dedupeKey)
   }
 
-  @Test
-  fun untaggedMessagesDedupeOnTheirContent() {
+  test("untagged messages dedupe on their content") {
     val a = parse("""{"message":"same","title":"x","hass_confirm_id":"1"}""")!!
     val b = parse("""{"message":"same","title":"x","hass_confirm_id":"2"}""")!!
     val c = parse("""{"message":"other","title":"x"}""")!!
@@ -58,8 +51,9 @@ class HaPushNotificationTest {
     assertNotEquals(a.dedupeKey, c.dedupeKey)
   }
 
-  @Test
-  fun clearNotificationIsRecognised() {
+  test("clear notification is recognised") {
     assertTrue(parse("""{"message":"clear_notification","data":{"tag":"t"}}""")!!.isClear)
   }
 }
+
+private fun parse(json: String) = HaPushNotification.parse(Json.parseToJsonElement(json).jsonObject)

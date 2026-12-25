@@ -1,8 +1,8 @@
 package ee.schimke.ha.designserver
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.EntityState
 import java.io.File
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.fail
@@ -29,9 +29,8 @@ import kotlinx.serialization.json.put
  * `ha-cards`, and written only in ids the policy declares (or the builder's own `layout/`
  * vocabulary), with icon keys the `icon` property allows.
  */
-class HaCardsTemplatesTest {
-  @Test
-  fun cardCanvasesConsumeTheirContentSlot() {
+val HaCardsTemplatesTest by testSuite {
+  test("card canvases consume their content slot") {
     val policy =
       Json.parseToJsonElement(File(catalogDir, "ui-builder.policy.json").readText()).jsonObject
     val builtins = policy.getValue("builtins").jsonObject
@@ -47,168 +46,7 @@ class HaCardsTemplatesTest {
     }
   }
 
-  private val catalogDir = File(System.getProperty("haCards.dir") ?: "../ha-cards-catalog")
-  private val update = System.getProperty("haCards.update") == "true"
-  private val json = Json {
-    prettyPrint = true
-    prettyPrintIndent = "  "
-  }
-
-  private fun state(id: String, state: String, vararg attributes: Pair<String, Any>) =
-    id to
-      EntityState(
-        id,
-        state,
-        buildJsonObject {
-          for ((k, v) in attributes) when (v) {
-            is Number -> put(k, v)
-            else -> put(k, v.toString())
-          }
-        },
-      )
-
-  private fun card(raw: String) = Json.parseToJsonElement(raw).jsonObject
-
-  private val lightTile =
-    CardSchema.fromCard(
-      card("""{"type": "tile", "entity": "light.kitchen"}"""),
-      mapOf(state("light.kitchen", "on", "friendly_name" to "Kitchen")),
-    )
-
-  private val livingRoom =
-    CardSchema.fromCard(
-      card(
-        """{"type": "entities", "title": "Living room",
-           "entities": ["light.living_room", "switch.fan", "sensor.living_room_temperature"]}""",
-      ),
-      mapOf(
-        state("light.living_room", "on", "friendly_name" to "Ceiling light"),
-        state("switch.fan", "off", "friendly_name" to "Fan"),
-        state(
-          "sensor.living_room_temperature",
-          "21.5",
-          "friendly_name" to "Temperature",
-          "unit_of_measurement" to "°C",
-          "device_class" to "temperature",
-        ),
-      ),
-    )
-
-  private val humidity =
-    CardSchema.fromCard(
-      card("""{"type": "gauge", "entity": "sensor.humidity", "min": 0, "max": 100}"""),
-      mapOf(
-        state(
-          "sensor.humidity",
-          "46",
-          "friendly_name" to "Humidity",
-          "unit_of_measurement" to "%",
-          "device_class" to "humidity",
-        ),
-      ),
-    )
-
-  private val fan =
-    CardSchema.fromCard(
-      card("""{"type": "button", "entity": "switch.fan"}"""),
-      mapOf(state("switch.fan", "on", "friendly_name" to "Fan")),
-    )
-
-  private fun thermometer(designId: String, title: String, target: UiBuilderSeed.Target) =
-    HaCardsSeed.measurement(
-      designId,
-      title,
-      target,
-      name = "Living room",
-      value = 21.5,
-      entityId = "sensor.living_room_temperature",
-      presentation = "standard",
-    )
-
-  /**
-   * Every template, by id, in the order the policy lists them: dashboard sections, cards, then the
-   * components cards are made of.
-   */
-  private val templates: Map<String, JsonObject> =
-    linkedMapOf(
-      "section-living-room" to
-        HaCardsSeed.section(
-          "section-living-room",
-          "Living room",
-          HaCardsSeed.section("section-living-room", heightDp = 480),
-          heading = "Living room",
-          cards =
-            listOf(
-              HaCardsSeed.haCard(lightTile, "tile", "Light tile", HaCardsSeed.card("tile")),
-              HaCardsSeed.haCard(
-                livingRoom,
-                "entities",
-                "Entities",
-                HaCardsSeed.card("entities", title = false),
-              ),
-              thermometer("thermometer", "Thermometer", HaCardsSeed.card("thermometer")),
-            ),
-        ),
-      "section-climate" to
-        HaCardsSeed.section(
-          "section-climate",
-          "Climate",
-          HaCardsSeed.section("section-climate", heightDp = 420),
-          heading = "Climate",
-          cards =
-            listOf(
-              HaCardsSeed.haCard(humidity, "gauge", "Gauge", HaCardsSeed.card("gauge")),
-              thermometer("thermometer", "Thermometer", HaCardsSeed.card("thermometer")),
-            ),
-        ),
-      "card-light-tile" to
-        HaCardsSeed.haCard(
-          lightTile,
-          "card-light-tile",
-          "Light tile",
-          HaCardsSeed.card("card-light-tile", heightDp = 96),
-        ),
-      "card-entities" to
-        UiBuilderSeed.document(
-          livingRoom,
-          "card-entities",
-          "Entities",
-          HaCardsSeed.card("card-entities"),
-        ),
-      "card-gauge" to
-        HaCardsSeed.haCard(
-          humidity,
-          "card-gauge",
-          "Gauge",
-          HaCardsSeed.card("card-gauge", heightDp = 220),
-        ),
-      "card-button" to
-        HaCardsSeed.haCard(
-          fan,
-          "card-button",
-          "Button",
-          HaCardsSeed.card("card-button", heightDp = 120),
-        ),
-      "component-sensor-metric" to
-        HaCardsSeed.metric(
-          "component-sensor-metric",
-          "Sensor metric",
-          HaCardsSeed.card("component-sensor-metric", heightDp = 120),
-          label = "Living room",
-          value = "21.5",
-          unit = "°C",
-          entityId = "sensor.living_room_temperature",
-        ),
-      "component-thermometer" to
-        thermometer(
-          "component-thermometer",
-          "Thermometer",
-          HaCardsSeed.card("component-thermometer", heightDp = 112),
-        ),
-    )
-
-  @Test
-  fun gaugeUnitComesFromTheCardOrTheFormattedState() {
+  test("gauge unit comes from the card or the formatted state") {
     assertEquals("%", HaCardsSeed.gaugeUnit(null, "46 %"))
     assertEquals("°C", HaCardsSeed.gaugeUnit(null, "21.5 °C"))
     assertEquals("kWh", HaCardsSeed.gaugeUnit(buildJsonObject { put("unit", "kWh") }, "46 %"))
@@ -218,15 +56,13 @@ class HaCardsTemplatesTest {
     assertEquals(null, HaCardsSeed.gaugeUnit(null, null))
   }
 
-  @Test
-  fun theGaugeTemplateCarriesItsUnit() {
+  test("the gauge template carries its unit") {
     val gauge = templates.getValue("card-gauge")["nodes"]!!.jsonObject["gauge"]!!.jsonObject
     val unit = gauge["properties"]!!.jsonObject["unit"]?.jsonObject?.get("value")
     assertEquals("%", unit?.jsonPrimitive?.content)
   }
 
-  @Test
-  fun aSectionStacksItsCardsUnderAHeading() {
+  test("a section stacks its cards under a heading") {
     val section = templates.getValue("section-living-room")["nodes"]!!.jsonObject
     fun component(id: String) =
       section.getValue(id).jsonObject["componentId"]!!.jsonPrimitive.content
@@ -256,8 +92,7 @@ class HaCardsTemplatesTest {
     assertTrue("card1-heading" !in section, "a card in a section leaves its own heading out")
   }
 
-  @Test
-  fun templatesMatchTheSeed() {
+  test("templates match the seed") {
     val stale = mutableListOf<String>()
     for ((id, document) in templates) {
       val file = File(catalogDir, "ui-builder/designs/$id.json")
@@ -278,8 +113,7 @@ class HaCardsTemplatesTest {
     }
   }
 
-  @Test
-  fun templatesStayInsideThePolicy() {
+  test("templates stay inside the policy") {
     val policy =
       Json.parseToJsonElement(File(catalogDir, "ui-builder.policy.json").readText()).jsonObject
     val listed =
@@ -325,3 +159,165 @@ class HaCardsTemplatesTest {
     }
   }
 }
+
+private val catalogDir = File(System.getProperty("haCards.dir") ?: "../ha-cards-catalog")
+
+private val update = System.getProperty("haCards.update") == "true"
+
+private val json = Json {
+  prettyPrint = true
+  prettyPrintIndent = "  "
+}
+
+private fun state(id: String, state: String, vararg attributes: Pair<String, Any>) =
+  id to
+    EntityState(
+      id,
+      state,
+      buildJsonObject {
+        for ((k, v) in attributes) when (v) {
+          is Number -> put(k, v)
+          else -> put(k, v.toString())
+        }
+      },
+    )
+
+private fun card(raw: String) = Json.parseToJsonElement(raw).jsonObject
+
+private val lightTile =
+  CardSchema.fromCard(
+    card("""{"type": "tile", "entity": "light.kitchen"}"""),
+    mapOf(state("light.kitchen", "on", "friendly_name" to "Kitchen")),
+  )
+
+private val livingRoom =
+  CardSchema.fromCard(
+    card(
+      """{"type": "entities", "title": "Living room",
+           "entities": ["light.living_room", "switch.fan", "sensor.living_room_temperature"]}""",
+    ),
+    mapOf(
+      state("light.living_room", "on", "friendly_name" to "Ceiling light"),
+      state("switch.fan", "off", "friendly_name" to "Fan"),
+      state(
+        "sensor.living_room_temperature",
+        "21.5",
+        "friendly_name" to "Temperature",
+        "unit_of_measurement" to "°C",
+        "device_class" to "temperature",
+      ),
+    ),
+  )
+
+private val humidity =
+  CardSchema.fromCard(
+    card("""{"type": "gauge", "entity": "sensor.humidity", "min": 0, "max": 100}"""),
+    mapOf(
+      state(
+        "sensor.humidity",
+        "46",
+        "friendly_name" to "Humidity",
+        "unit_of_measurement" to "%",
+        "device_class" to "humidity",
+      ),
+    ),
+  )
+
+private val fan =
+  CardSchema.fromCard(
+    card("""{"type": "button", "entity": "switch.fan"}"""),
+    mapOf(state("switch.fan", "on", "friendly_name" to "Fan")),
+  )
+
+private fun thermometer(designId: String, title: String, target: UiBuilderSeed.Target) =
+  HaCardsSeed.measurement(
+    designId,
+    title,
+    target,
+    name = "Living room",
+    value = 21.5,
+    entityId = "sensor.living_room_temperature",
+    presentation = "standard",
+  )
+
+/**
+ * Every template, by id, in the order the policy lists them: dashboard sections, cards, then the
+ * components cards are made of.
+ */
+private val templates: Map<String, JsonObject> =
+  linkedMapOf(
+    "section-living-room" to
+      HaCardsSeed.section(
+        "section-living-room",
+        "Living room",
+        HaCardsSeed.section("section-living-room", heightDp = 480),
+        heading = "Living room",
+        cards =
+          listOf(
+            HaCardsSeed.haCard(lightTile, "tile", "Light tile", HaCardsSeed.card("tile")),
+            HaCardsSeed.haCard(
+              livingRoom,
+              "entities",
+              "Entities",
+              HaCardsSeed.card("entities", title = false),
+            ),
+            thermometer("thermometer", "Thermometer", HaCardsSeed.card("thermometer")),
+          ),
+      ),
+    "section-climate" to
+      HaCardsSeed.section(
+        "section-climate",
+        "Climate",
+        HaCardsSeed.section("section-climate", heightDp = 420),
+        heading = "Climate",
+        cards =
+          listOf(
+            HaCardsSeed.haCard(humidity, "gauge", "Gauge", HaCardsSeed.card("gauge")),
+            thermometer("thermometer", "Thermometer", HaCardsSeed.card("thermometer")),
+          ),
+      ),
+    "card-light-tile" to
+      HaCardsSeed.haCard(
+        lightTile,
+        "card-light-tile",
+        "Light tile",
+        HaCardsSeed.card("card-light-tile", heightDp = 96),
+      ),
+    "card-entities" to
+      UiBuilderSeed.document(
+        livingRoom,
+        "card-entities",
+        "Entities",
+        HaCardsSeed.card("card-entities"),
+      ),
+    "card-gauge" to
+      HaCardsSeed.haCard(
+        humidity,
+        "card-gauge",
+        "Gauge",
+        HaCardsSeed.card("card-gauge", heightDp = 220),
+      ),
+    "card-button" to
+      HaCardsSeed.haCard(
+        fan,
+        "card-button",
+        "Button",
+        HaCardsSeed.card("card-button", heightDp = 120),
+      ),
+    "component-sensor-metric" to
+      HaCardsSeed.metric(
+        "component-sensor-metric",
+        "Sensor metric",
+        HaCardsSeed.card("component-sensor-metric", heightDp = 120),
+        label = "Living room",
+        value = "21.5",
+        unit = "°C",
+        entityId = "sensor.living_room_temperature",
+      ),
+    "component-thermometer" to
+      thermometer(
+        "component-thermometer",
+        "Thermometer",
+        HaCardsSeed.card("component-thermometer", heightDp = 112),
+      ),
+  )

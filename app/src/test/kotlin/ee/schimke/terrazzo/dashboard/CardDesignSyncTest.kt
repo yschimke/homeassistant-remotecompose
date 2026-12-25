@@ -1,14 +1,12 @@
 package ee.schimke.terrazzo.dashboard
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.client.design.RefreshResult
 import ee.schimke.terrazzo.designRefreshStatusMessage
-import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class CardDesignSyncTest {
-
-  @Test
-  fun combineRefreshResultsPrefersUpdatesAndSurfacesFallbackFailures() {
+val CardDesignSyncTest by testSuite {
+  test("combine refresh results prefers updates and surfaces fallback failures") {
     assertEquals(
       RefreshResult.Updated,
       CardDesignSync.combineRefreshResults(RefreshResult.NotModified, RefreshResult.Updated),
@@ -35,8 +33,7 @@ class CardDesignSyncTest {
     )
   }
 
-  @Test
-  fun designRefreshStatusMessageMapsEveryRefreshResult() {
+  test("design refresh status message maps every refresh result") {
     assertEquals("Designs updated", designRefreshStatusMessage(RefreshResult.Updated))
     assertEquals("Designs updated", designRefreshStatusMessage(RefreshResult.Filled))
     assertEquals("Designs are up to date", designRefreshStatusMessage(RefreshResult.NotModified))

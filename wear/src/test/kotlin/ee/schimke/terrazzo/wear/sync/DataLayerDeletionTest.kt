@@ -1,18 +1,16 @@
 package ee.schimke.terrazzo.wear.sync
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.terrazzo.wearsync.proto.DashboardData
 import ee.schimke.terrazzo.wearsync.proto.WearSyncPaths
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** What the watch forgets when the phone deletes a Data Layer item. */
-class DataLayerDeletionTest {
-
-  @Test
-  fun eachMirroredPathIsRecognised() {
+val DataLayerDeletionTest by testSuite {
+  test("each mirrored path is recognised") {
     assertEquals(ForgottenItem.Pinned, forgottenItemFor(WearSyncPaths.PINNED))
     assertEquals(ForgottenItem.Sections, forgottenItemFor(WearSyncPaths.SECTIONS))
     assertEquals(ForgottenItem.Values, forgottenItemFor(WearSyncPaths.VALUES))
@@ -29,8 +27,7 @@ class DataLayerDeletionTest {
     )
   }
 
-  @Test
-  fun unknownPathsAndBarePrefixesAreIgnored() {
+  test("unknown paths and bare prefixes are ignored") {
     assertNull(forgottenItemFor("/somebody/else"))
     // An older phone's widget slot assignments: the watch no longer mirrors them.
     assertNull(forgottenItemFor(WearSyncPaths.SLOTS))
@@ -39,8 +36,7 @@ class DataLayerDeletionTest {
     assertNull(forgottenItemFor(WearSyncPaths.DESIGN_PREFIX))
   }
 
-  @Test
-  fun aDeletedDashboardMatchesItsOwnDataOnly() {
+  test("a deleted dashboard matches its own data only") {
     val default = forgottenItemFor(WearSyncPaths.dashboardPath(null)) as ForgottenItem.Dashboard
     assertTrue(default.matches(DashboardData(urlPath = "")))
     assertFalse(default.matches(DashboardData(urlPath = "energy")))
@@ -48,8 +44,7 @@ class DataLayerDeletionTest {
     assertTrue(nested.matches(DashboardData(urlPath = "a/b")))
   }
 
-  @Test
-  fun signOutForgetsValuesAndPicturesWithThePins() {
+  test("sign out forgets values and pictures with the pins") {
     // The listener service isn't woken for values or pictures, only for pins and the like.
     val forgotten = forgottenOnDeletion(listOf(WearSyncPaths.PINNED, WearSyncPaths.SLOTS))
     assertTrue(signsOut(listOf(WearSyncPaths.SECTIONS)))
@@ -63,8 +58,7 @@ class DataLayerDeletionTest {
     assertTrue(WearSyncPaths.PINNED in forgotten)
   }
 
-  @Test
-  fun newDesignsOrCardsRedrawTheWidgetsAndOtherChangesDoNot() {
+  test("new designs or cards redraw the widgets and other changes do not") {
     assertTrue(redrawsOnChange(listOf(WearSyncPaths.SLOT_DESIGNS)))
     // A placed widget may show any pinned card or pinned section's card.
     assertTrue(redrawsOnChange(listOf(WearSyncPaths.PINNED)))
@@ -72,8 +66,7 @@ class DataLayerDeletionTest {
     assertFalse(redrawsOnChange(listOf(WearSyncPaths.SLOTS, WearSyncPaths.dashboardPath("x"))))
   }
 
-  @Test
-  fun aRemovedDashboardForgetsThatDashboardOnly() {
+  test("a removed dashboard forgets that dashboard only") {
     val path = WearSyncPaths.dashboardPath("old-board")
     assertEquals(listOf(path), forgottenOnDeletion(listOf(path)))
   }

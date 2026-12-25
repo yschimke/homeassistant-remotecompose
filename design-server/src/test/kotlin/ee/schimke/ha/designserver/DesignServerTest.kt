@@ -1,5 +1,6 @@
 package ee.schimke.ha.designserver
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.client.design.DesignPublisher
 import ee.schimke.ha.design.BuiltDesign
 import ee.schimke.ha.design.DesignCatalog
@@ -29,7 +30,6 @@ import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.writeFully
 import java.io.File
 import java.nio.file.Files
-import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -48,82 +48,8 @@ import kotlinx.serialization.json.put
  * The design server over a small library: one real template (a light tile, captured by
  * `:card-designs`) in two themes, and a catalog whose example card carries markup to escape.
  */
-class DesignServerTest {
-  private val template = javaClass.getResource("/tile-light.rc")!!.readBytes()
-  private val light = key("baked:Material3:light")
-  private val dark = key("baked:Material3:dark")
-  private val png = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10)
-
-  private fun key(theme: String) =
-    DesignKey(
-      cardType = "tile",
-      surface = DesignSurface.MobileApp,
-      rcApiLevel = 8,
-      shape = "domain=light",
-      theme = theme,
-    )
-
-  /**
-   * Writes a library to a temp dir: [catalog] adds catalog.json and previews, [extra] more designs
-   * (with no catalog entry).
-   */
-  private fun library(
-    catalog: Boolean = true,
-    serial: Long = 1,
-    extra: List<BuiltDesign> = emptyList(),
-  ): File {
-    val dir = Files.createTempDirectory("designs").toFile()
-    val output =
-      DesignPublisher.publish(
-        listOf(BuiltDesign(light, 1, template), BuiltDesign(dark, 1, template)) + extra,
-        serial = serial,
-        nowEpochMs = 1_000,
-      )
-    for ((path, bytes) in output.files) File(dir, path)
-      .also { it.parentFile.mkdirs() }
-      .writeBytes(bytes)
-    if (catalog) {
-      val entries =
-        listOf(light, dark).map { key ->
-          val id = DesignLibrary.idOf(key)
-          DesignCatalogEntry(
-            id = id,
-            sha256 = output.manifest.designs.first().sha256,
-            key = key,
-            example =
-              DesignExample(
-                "fixture:tile",
-                buildJsonObject {
-                  put("type", "tile")
-                  put("entity", "light.kitchen")
-                  put("name", "<script>alert(1)</script>")
-                },
-              ),
-            previews =
-              DesignPreviews(
-                example = DesignCatalog.previewPath(id, "example"),
-                template = DesignCatalog.previewPath(id, "template"),
-              ),
-          )
-        }
-      for (entry in entries) {
-        File(dir, entry.previews.example!!).also { it.parentFile.mkdirs() }.writeBytes(png)
-      }
-      File(dir, DesignCatalog.PATH)
-        .writeText(
-          Json.encodeToString(DesignCatalog.serializer(), DesignCatalog(serial, 1_000, entries)),
-        )
-    }
-    return dir
-  }
-
-  private fun serve(dir: File, block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
-    application { designServer(LibraryHolder(dir)) }
-    block()
-  }
-
-  @Test
-  fun servesTheManifestAndRevalidatesByEtag() =
+val DesignServerTest by testSuite {
+  test("serves the manifest and revalidates by etag") {
     serve(library()) {
       val response = client.get("$API_BASE/manifest.json")
       assertEquals(HttpStatusCode.OK, response.status)
@@ -135,9 +61,9 @@ class DesignServerTest {
       val again = client.get("$API_BASE/manifest.json") { header(HttpHeaders.IfNoneMatch, etag) }
       assertEquals(HttpStatusCode.NotModified, again.status)
     }
+  }
 
-  @Test
-  fun manifestCarriesEveryTagAClientFiltersBy() {
+  test("manifest carries every tag a client filters by") {
     val console = key(DesignKey.styledTheme("console", dark = true)).copy(cardType = "gauge")
     serve(library(extra = listOf(BuiltDesign(console, 1, template)))) {
       val manifest =
@@ -156,8 +82,7 @@ class DesignServerTest {
     }
   }
 
-  @Test
-  fun servesBlobsImmutablyAndNothingElse() =
+  test("serves blobs immutably and nothing else") {
     serve(library()) {
       val sha = DesignLibrary.load(library()).manifest.designs.first().sha256
       val blob = client.get("$API_BASE/blobs/$sha.rc")
@@ -175,9 +100,9 @@ class DesignServerTest {
         client.get("$API_BASE/previews/..%2Fmanifest.json").status,
       )
     }
+  }
 
-  @Test
-  fun servesTheEmbedToAnyOrigin() =
+  test("serves the embed to any origin") {
     serve(library()) {
       // Pages on other origins import the embed as a module and fetch the library's files.
       val sha = DesignLibrary.load(library()).manifest.designs.first().sha256
@@ -198,17 +123,16 @@ class DesignServerTest {
       assertEquals(HttpStatusCode.NotFound, client.get("/embed/v1/index.html").status)
       assertEquals(HttpStatusCode.NotFound, client.get("/embed/v1/..%2F..%2Flogback.xml").status)
     }
+  }
 
-  @Test
-  fun refusesALibraryWhoseBlobDoesntMatchItsManifest() {
+  test("refuses a library whose blob doesnt match its manifest") {
     val dir = library()
     val sha = DesignLibrary.load(dir).manifest.designs.first().sha256
     File(dir, DesignManifest.blobPath(sha)).writeBytes(template + 0)
     assertFailsWith<IllegalStateException> { DesignLibrary.load(dir) }
   }
 
-  @Test
-  fun browserListsDesignsAndEscapesExamples() =
+  test("browser lists designs and escapes examples") {
     serve(library()) {
       val page = client.get("/designs?style=all&mode=all").bodyAsText()
       assertTrue("2 designs" in page, "stats")
@@ -223,13 +147,13 @@ class DesignServerTest {
       assertTrue("&lt;script&gt;" in detail)
       assertTrue("/designs/${DesignLibrary.idOf(dark)}" in detail, "links its other theme")
     }
+  }
 
   /**
    * "On a watch" is opt in: off, no watch panes; on, each design's preview shows on a round and a
    * square watch, Small and Large, and the filter keeps it in its links.
    */
-  @Test
-  fun onAWatchShowsEachPreviewInFourWearPanes() =
+  test("on a watch shows each preview in four wear panes") {
     serve(library()) {
       val off = client.get("/designs?style=all&mode=all").bodyAsText()
       assertFalse("class=\"wear\"" in off, "off by default")
@@ -250,14 +174,14 @@ class DesignServerTest {
       val detailOnWatch = client.get("/designs/$id?wear=1").bodyAsText()
       assertEquals(4, Regex("class=\"watch ").findAll(detailOnWatch).count())
     }
+  }
 
   /**
    * "Live" is opt in: off, pictures and no script; on, each design is a placeholder the embed's
    * player takes over, carrying its blob, library and example card (escaped), under the Ambient
    * switch and the Change values button. A design's own page always has them.
    */
-  @Test
-  fun liveDesignsPlayWithAmbientAndChangeValues() =
+  test("live designs play with ambient and change values") {
     serve(library()) {
       val off = client.get("/designs?style=all&mode=all").bodyAsText()
       assertFalse("live-ambient" in off, "off by default")
@@ -282,18 +206,18 @@ class DesignServerTest {
       assertTrue("class=\"live big\"" in detail)
       assertTrue("id=\"live-change\"" in detail)
     }
+  }
 
-  @Test
-  fun browserDefaultsToOneThemeAndFilters() =
+  test("browser defaults to one theme and filters") {
     serve(library()) {
       // Unfiltered, the first page shows each shape once: the first theme, light.
       assertTrue("1 shown" in client.get("/designs").bodyAsText())
       assertTrue("2 shown" in client.get("/designs?style=all&mode=all").bodyAsText())
       assertTrue("0 shown" in client.get("/designs?type=gauge").bodyAsText())
     }
+  }
 
-  @Test
-  fun consoleUsesTheSameDesignInBothModes() {
+  test("console uses the same design in both modes") {
     val console = key(DesignKey.styledTheme("console", dark = true))
     serve(library(extra = listOf(BuiltDesign(console, 1, template)))) {
       for (mode in listOf("light", "dark", "all")) {
@@ -344,8 +268,7 @@ class DesignServerTest {
     }
   }
 
-  @Test
-  fun modeRecoveryPreservesOtherFiltersAndEscapesLinks() {
+  test("mode recovery preserves other filters and escapes links") {
     val nixie = key(DesignKey.styledTheme("nixie", dark = true))
     serve(library(extra = listOf(BuiltDesign(nixie, 1, template)))) {
       val page =
@@ -371,8 +294,7 @@ class DesignServerTest {
     }
   }
 
-  @Test
-  fun frontPageSellsTheAppAndLinksTheDesigner() =
+  test("front page sells the app and links the designer") {
     serve(library()) {
       val page = client.get("/").bodyAsText()
       assertTrue("<h1>Terrazzo</h1>" in page)
@@ -425,9 +347,9 @@ class DesignServerTest {
       }
       assertEquals(HttpStatusCode.NotFound, client.get("/site/feature.png").status)
     }
+  }
 
-  @Test
-  fun oldBrowserLinksRedirect() =
+  test("old browser links redirect") {
     serve(library()) {
       val noFollow = createClient { followRedirects = false }
       val response = noFollow.get("/?type=tile&style=all")
@@ -437,9 +359,9 @@ class DesignServerTest {
       assertEquals(HttpStatusCode.OK, campaign.status, "other queries stay on the front page")
       assertTrue("<h1>Terrazzo</h1>" in campaign.bodyAsText())
     }
+  }
 
-  @Test
-  fun apiDescribesDesigns() =
+  test("api describes designs") {
     serve(library()) {
       val list =
         Json.parseToJsonElement(client.get("/api/designs?mode=dark").bodyAsText()).jsonObject
@@ -456,9 +378,9 @@ class DesignServerTest {
       assertEquals(JsonPrimitive("light"), detail["properties"]!!.jsonObject["domain"])
       assertEquals(HttpStatusCode.NotFound, client.get("/api/designs/nope").status)
     }
+  }
 
-  @Test
-  fun servesOnlyCatalogPreviews() =
+  test("serves only catalog previews") {
     serve(library()) {
       val path = DesignCatalog.previewPath(DesignLibrary.idOf(light), "example")
       assertContentEquals(png, client.get("$API_BASE/$path").bodyAsBytes())
@@ -466,9 +388,9 @@ class DesignServerTest {
       val missing = DesignCatalog.previewPath(DesignLibrary.idOf(light), "template")
       assertEquals(HttpStatusCode.NotFound, client.get("$API_BASE/$missing").status)
     }
+  }
 
-  @Test
-  fun servesALibraryWithoutACatalog() =
+  test("serves a library without a catalog") {
     serve(library(catalog = false)) {
       assertEquals(HttpStatusCode.OK, client.get("$API_BASE/manifest.json").status)
       assertEquals(HttpStatusCode.NotFound, client.get("$API_BASE/catalog.json").status)
@@ -476,9 +398,9 @@ class DesignServerTest {
       assertTrue("no catalog" in page)
       assertTrue("light.s0.name" in page)
     }
+  }
 
-  @Test
-  fun reloadsWhenTheManifestChanges() {
+  test("reloads when the manifest changes") {
     val dir = library(serial = 1)
     var now = 0L
     val holder = LibraryHolder(dir, checkIntervalMs = 1_000, clock = { now })
@@ -498,8 +420,7 @@ class DesignServerTest {
     assertEquals(2, holder.current().manifest.serial)
   }
 
-  @Test
-  fun refusesAnOversizedBodyBeforeReadingIt() =
+  test("refuses an oversized body before reading it") {
     serve(library()) {
       val card = """{"card":{"type":"entities","entities":["light.kitchen"]}}"""
       // A legitimate body well over the routes' own caps still goes through.
@@ -537,9 +458,9 @@ class DesignServerTest {
         }
       assertEquals(HttpStatusCode.PayloadTooLarge, streamed.status)
     }
+  }
 
-  @Test
-  fun tokensMatchOnlyTheSameToken() {
+  test("tokens match only the same token") {
     assertTrue(tokensMatch("secret", "secret"))
     assertTrue(tokensMatch("sécret", "sécret"))
     assertFalse(tokensMatch(null, "secret"))
@@ -548,4 +469,80 @@ class DesignServerTest {
     assertFalse(tokensMatch("secret-and-more", "secret"))
     assertFalse(tokensMatch("sécret", "secret"))
   }
+}
+
+private val template = object {}.javaClass.getResource("/tile-light.rc")!!.readBytes()
+
+private val light = key("baked:Material3:light")
+
+private val dark = key("baked:Material3:dark")
+
+private val png = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10)
+
+private fun key(theme: String) =
+  DesignKey(
+    cardType = "tile",
+    surface = DesignSurface.MobileApp,
+    rcApiLevel = 8,
+    shape = "domain=light",
+    theme = theme,
+  )
+
+/**
+ * Writes a library to a temp dir: [catalog] adds catalog.json and previews, [extra] more designs
+ * (with no catalog entry).
+ */
+private fun library(
+  catalog: Boolean = true,
+  serial: Long = 1,
+  extra: List<BuiltDesign> = emptyList(),
+): File {
+  val dir = Files.createTempDirectory("designs").toFile()
+  val output =
+    DesignPublisher.publish(
+      listOf(BuiltDesign(light, 1, template), BuiltDesign(dark, 1, template)) + extra,
+      serial = serial,
+      nowEpochMs = 1_000,
+    )
+  for ((path, bytes) in output.files) File(dir, path)
+    .also { it.parentFile.mkdirs() }
+    .writeBytes(bytes)
+  if (catalog) {
+    val entries =
+      listOf(light, dark).map { key ->
+        val id = DesignLibrary.idOf(key)
+        DesignCatalogEntry(
+          id = id,
+          sha256 = output.manifest.designs.first().sha256,
+          key = key,
+          example =
+            DesignExample(
+              "fixture:tile",
+              buildJsonObject {
+                put("type", "tile")
+                put("entity", "light.kitchen")
+                put("name", "<script>alert(1)</script>")
+              },
+            ),
+          previews =
+            DesignPreviews(
+              example = DesignCatalog.previewPath(id, "example"),
+              template = DesignCatalog.previewPath(id, "template"),
+            ),
+        )
+      }
+    for (entry in entries) {
+      File(dir, entry.previews.example!!).also { it.parentFile.mkdirs() }.writeBytes(png)
+    }
+    File(dir, DesignCatalog.PATH)
+      .writeText(
+        Json.encodeToString(DesignCatalog.serializer(), DesignCatalog(serial, 1_000, entries)),
+      )
+  }
+  return dir
+}
+
+private fun serve(dir: File, block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
+  application { designServer(LibraryHolder(dir)) }
+  block()
 }

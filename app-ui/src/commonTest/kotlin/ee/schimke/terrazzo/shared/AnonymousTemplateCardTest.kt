@@ -1,14 +1,13 @@
 package ee.schimke.terrazzo.shared
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlinx.serialization.json.*
 
-class AnonymousTemplateCardTest {
-  @Test
-  fun repeatedRowsRetainTheirPositionsWithoutSharingPrivateNames() {
+val AnonymousTemplateCardTest by testSuite {
+  test("repeated rows retain their positions without sharing private names") {
     val card =
       CardConfig(
         "entities",

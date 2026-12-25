@@ -1,38 +1,29 @@
+@file:OptIn(ExperimentalEncodingApi::class)
+
 package ee.schimke.terrazzo.core.mobileapp
 
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 /**
  * Vectors from PyNaCl's `SecretBox(key, encoder=HexEncoder).encrypt(msg, nonce)`, as HA reads them.
  */
-@OptIn(ExperimentalEncodingApi::class)
-class SecretBoxTest {
-  private val key =
-    SecretBox.keyFromHex("0f1e2d3c4b5a69788796a5b4c3d2e1f00112233445566778899aabbccddeeff0")
-  private val nonce = ByteArray(24) { it.toByte() }
-
-  private fun sealed(message: String) =
-    Base64.encode(SecretBox.seal(key, nonce, message.encodeToByteArray()))
-
-  @Test
-  fun anEmptyMessageIsJustTheNonceAndTag() {
+val SecretBoxTest by testSuite {
+  test("an empty message is just the nonce and tag") {
     assertEquals("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXv4Dm0bpVhN7z1707ATbp7g==", sealed(""))
   }
 
-  @Test
-  fun aShortMessageMatchesPyNaCl() {
+  test("a short message matches py na cl") {
     assertEquals(
       "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXsEHQqrEYXHjNyJrSiqNXZEYbw5qsUUU=",
       sealed("{\"a\":1}"),
     )
   }
 
-  @Test
-  fun aMessageSpanningSeveralBlocksMatchesPyNaCl() {
+  test("a message spanning several blocks matches py na cl") {
     assertEquals(
       "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXVFsPIii+gXsMH/DMGqunB0VB2sDuGEC4oh0gKeri3K2jtZCIMSPHZuJl" +
         "cN2h8pSGEZlWkYxrfy9OjpPgP5k3lGNKeCHAH14cRJ/uCNtvUzRwnF/hXZFwzDWnNRDuvg0XnE2gbGLjnfdzZaNW" +
@@ -43,8 +34,7 @@ class SecretBoxTest {
   }
 
   /** Lengths either side of Poly1305's 16-byte and Salsa20's 64-byte blocks. */
-  @Test
-  fun blockBoundariesMatchPyNaCl() {
+  test("block boundaries match py na cl") {
     val expected =
       mapOf(
         15 to "AAECAwQFBgcICQoLDA0ODxAREhMUFRYX6vvslB+SfLyME2kOi9wIFD4zs6CJRhX04ScRAcXEwQ==",
@@ -71,8 +61,15 @@ class SecretBoxTest {
     }
   }
 
-  @Test
-  fun aSecretThatIsNotAKeyIsRefused() {
+  test("a secret that is not a key is refused") {
     assertFailsWith<IllegalArgumentException> { SecretBox.keyFromHex("abcd") }
   }
 }
+
+private val key =
+  SecretBox.keyFromHex("0f1e2d3c4b5a69788796a5b4c3d2e1f00112233445566778899aabbccddeeff0")
+
+private val nonce = ByteArray(24) { it.toByte() }
+
+private fun sealed(message: String) =
+  Base64.encode(SecretBox.seal(key, nonce, message.encodeToByteArray()))

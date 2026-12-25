@@ -1,21 +1,18 @@
 package ee.schimke.ha.rc.cards
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.components.HaHeadingStyle
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-class HeadingCardConverterTest {
-  private val converter = HeadingCardConverter()
-
-  @Test
-  fun resolvesOptionalMdiIcon() {
+val HeadingCardConverterTest by testSuite {
+  test("resolves optional mdi icon") {
     val card =
       CardConfig(
         type = CardTypes.HEADING,
@@ -35,8 +32,7 @@ class HeadingCardConverterTest {
     assertEquals("home-floor-l", converter.designProperties(card, HaSnapshot())?.get("icon"))
   }
 
-  @Test
-  fun headingWithoutIconKeepsTemplatePath() {
+  test("heading without icon keeps template path") {
     val card =
       CardConfig(
         type = CardTypes.HEADING,
@@ -52,3 +48,5 @@ class HeadingCardConverterTest {
     assertNotNull(converter.designProperties(card, HaSnapshot()))
   }
 }
+
+private val converter = HeadingCardConverter()

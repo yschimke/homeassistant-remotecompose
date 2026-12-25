@@ -1,5 +1,6 @@
 package ee.schimke.ha.client.design.glyphs
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.design.glyphs.GlyphPack
 import ee.schimke.ha.design.glyphs.GlyphPackCodec
 import ee.schimke.ha.design.glyphs.GlyphRequest
@@ -10,7 +11,6 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
-import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -18,40 +18,10 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 
-class GlyphCacheTest {
-  /**
-   * A 3x2 glyph for [chars] with coverage 0, 85, 170, 255, 255, 0, standing [above] the baseline.
-   */
-  private fun glyph(chars: String, top: Int = 0, lineHeight: Int = 4) =
-    GlyphPack.Glyph(
-      chars,
-      marginLeft = 0,
-      marginTop = top,
-      marginRight = 1,
-      marginBottom = lineHeight - top - 2,
-      width = 3,
-      height = 2,
-      coverage = byteArrayOf(0, 85, 170.toByte(), 255.toByte(), 255.toByte(), 0),
-    )
-
-  private fun pack(vararg chars: String, baseline: Int = 3, lineHeight: Int = 4) =
-    GlyphPack(
-      "roboto",
-      14f,
-      2f,
-      400,
-      false,
-      lineHeight,
-      baseline,
-      chars.map { glyph(it, top = baseline - 2, lineHeight = lineHeight) },
-      kerning = mapOf("AV" to -1),
-    )
-
-  @Test
-  fun aPackRoundTripsAtEveryDepth() {
+val GlyphCacheTest by testSuite {
+  test("a pack round trips at every depth") {
     val pack = pack("A", "V")
     for (bits in GlyphPackCodec.BITS) {
       val decoded = assertNotNull(GlyphPackCodec.decode(GlyphPackCodec.encode(pack, bits)), "$bits")
@@ -63,8 +33,7 @@ class GlyphCacheTest {
     }
   }
 
-  @Test
-  fun aColourPackKeepsEachPixelAndItsCoverage() {
+  test("a colour pack keeps each pixel and its coverage") {
     val rocket = 0x80402010.toInt() // premultiplied: alpha 0x80
     val glyph =
       GlyphPack.Glyph(
@@ -89,8 +58,7 @@ class GlyphCacheTest {
     assertEquals(0x55555555, a.argb!![1])
   }
 
-  @Test
-  fun coverageIsQuantisedToItsDepth() {
+  test("coverage is quantised to its depth") {
     val two = GlyphPackCodec.decode(GlyphPackCodec.encode(pack("A"), bits = 2))!!.glyphs[0]
     assertContentEquals(
       byteArrayOf(0, 85, 170.toByte(), 255.toByte(), 255.toByte(), 0),
@@ -107,15 +75,13 @@ class GlyphCacheTest {
     )
   }
 
-  @Test
-  fun bytesThatArentAPackDecodeToNull() {
+  test("bytes that arent a pack decode to null") {
     assertNull(GlyphPackCodec.decode(byteArrayOf(1, 2, 3)))
     val bytes = GlyphPackCodec.encode(pack("A"))
     assertNull(GlyphPackCodec.decode(bytes.copyOf(bytes.size - 1)), "truncated")
   }
 
-  @Test
-  fun mergingSetsBothPacksGlyphsOnTheLowerBaseline() {
+  test("merging sets both packs glyphs on the lower baseline") {
     // The second request's tallest glyph stood higher: its baseline is two pixels lower.
     val first = pack("a", baseline = 3, lineHeight = 4)
     val second = pack("b", baseline = 5, lineHeight = 6)
@@ -128,28 +94,7 @@ class GlyphCacheTest {
     }
   }
 
-  private fun server(requests: MutableList<String>, offline: () -> Boolean = { false }) =
-    HttpClient(
-      MockEngine { request ->
-        requests += request.url.toString()
-        yield() // Lets another request's fetch start meanwhile.
-        if (offline()) return@MockEngine respond("", HttpStatusCode.ServiceUnavailable)
-        val chars = GlyphRequest.charsOf(request.url.parameters["chars"].orEmpty())
-        // A face with no glyph for "?".
-        val drawn = (chars - "?").sorted().toTypedArray()
-        respond(
-          GlyphPackCodec.encode(pack(*drawn), bits = request.url.parameters["bits"]!!.toInt()),
-          HttpStatusCode.OK,
-          headersOf(HttpHeaders.ContentType, GlyphPack.CONTENT_TYPE),
-        )
-      },
-    )
-
-  private fun request(text: String) =
-    GlyphRequest("roboto", 14f, 2f, chars = GlyphRequest.charsOf(text))
-
-  @Test
-  fun aCacheFetchesOnlyTheCharactersItHasntStored() = runTest {
+  test("a cache fetches only the characters it hasnt stored") {
     val requests = mutableListOf<String>()
     val store = InMemoryGlyphStore()
     val cache = GlyphCache("https://example.test/designs/v1/", store, server(requests), bits = 2)
@@ -167,8 +112,7 @@ class GlyphCacheTest {
     assertNotNull(store.read(request("1").key), "kept in the store")
   }
 
-  @Test
-  fun aCharacterTheFaceCantDrawIsAskedForOnce() = runTest {
+  test("a character the face cant draw is asked for once") {
     val requests = mutableListOf<String>()
     val cache = GlyphCache("https://example.test", InMemoryGlyphStore(), server(requests))
     assertEquals(setOf("a"), cache.glyphs(request("a?"))!!.chars)
@@ -176,8 +120,7 @@ class GlyphCacheTest {
     assertEquals(1, requests.size)
   }
 
-  @Test
-  fun offlineACacheHasWhatItStored() = runTest {
+  test("offline a cache has what it stored") {
     var offline = false
     val requests = mutableListOf<String>()
     val store = InMemoryGlyphStore()
@@ -187,8 +130,7 @@ class GlyphCacheTest {
     assertEquals(setOf("a", "b"), cache.glyphs(request("abc"))!!.chars)
   }
 
-  @Test
-  fun concurrentRequestsForOneFaceKeepBothFetches() = runTest {
+  test("concurrent requests for one face keep both fetches") {
     val store = InMemoryGlyphStore()
     val cache = GlyphCache("https://example.test", store, server(mutableListOf()))
     listOf("a", "b").map { async { cache.glyphs(request(it)) } }.awaitAll()
@@ -196,3 +138,49 @@ class GlyphCacheTest {
     assertEquals(setOf("a", "b"), kept.chars, "neither write lost the other's glyphs")
   }
 }
+
+/** A 3x2 glyph for [chars] with coverage 0, 85, 170, 255, 255, 0, standing [above] the baseline. */
+private fun glyph(chars: String, top: Int = 0, lineHeight: Int = 4) =
+  GlyphPack.Glyph(
+    chars,
+    marginLeft = 0,
+    marginTop = top,
+    marginRight = 1,
+    marginBottom = lineHeight - top - 2,
+    width = 3,
+    height = 2,
+    coverage = byteArrayOf(0, 85, 170.toByte(), 255.toByte(), 255.toByte(), 0),
+  )
+
+private fun pack(vararg chars: String, baseline: Int = 3, lineHeight: Int = 4) =
+  GlyphPack(
+    "roboto",
+    14f,
+    2f,
+    400,
+    false,
+    lineHeight,
+    baseline,
+    chars.map { glyph(it, top = baseline - 2, lineHeight = lineHeight) },
+    kerning = mapOf("AV" to -1),
+  )
+
+private fun server(requests: MutableList<String>, offline: () -> Boolean = { false }) =
+  HttpClient(
+    MockEngine { request ->
+      requests += request.url.toString()
+      yield() // Lets another request's fetch start meanwhile.
+      if (offline()) return@MockEngine respond("", HttpStatusCode.ServiceUnavailable)
+      val chars = GlyphRequest.charsOf(request.url.parameters["chars"].orEmpty())
+      // A face with no glyph for "?".
+      val drawn = (chars - "?").sorted().toTypedArray()
+      respond(
+        GlyphPackCodec.encode(pack(*drawn), bits = request.url.parameters["bits"]!!.toInt()),
+        HttpStatusCode.OK,
+        headersOf(HttpHeaders.ContentType, GlyphPack.CONTENT_TYPE),
+      )
+    },
+  )
+
+private fun request(text: String) =
+  GlyphRequest("roboto", 14f, 2f, chars = GlyphRequest.charsOf(text))

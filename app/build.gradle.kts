@@ -20,6 +20,7 @@ val appVersionCode: Int = run {
 plugins {
   id("harc.base-conventions")
   alias(libs.plugins.android.application)
+  alias(libs.plugins.testballoon)
   alias(libs.plugins.compose.compiler)
   alias(libs.plugins.metro)
   alias(libs.plugins.ksp)

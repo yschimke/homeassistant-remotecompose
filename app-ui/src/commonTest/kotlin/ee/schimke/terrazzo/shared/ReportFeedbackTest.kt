@@ -1,14 +1,13 @@
 package ee.schimke.terrazzo.shared
 
+import de.infix.testBalloon.framework.core.testSuite
 import io.ktor.http.Url
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-class ReportFeedbackTest {
-  @Test
-  fun draftIsAnEditableBrowserFlowWithOnlySafeContext() {
+val ReportFeedbackTest by testSuite {
+  test("draft is an editable browser flow with only safe context") {
     val url = Url(feedbackIssueUrl("0.1.43", "Web (Wasm)"))
     assertEquals("https", url.protocol.name)
     assertEquals("github.com", url.host)
@@ -31,8 +30,7 @@ class ReportFeedbackTest {
     assertFalse(body.contains("https://"))
   }
 
-  @Test
-  fun contextCannotCreateAdditionalQueryParameters() {
+  test("context cannot create additional query parameters") {
     val version = "dev + &token=secret#fragment\nUnicode: ü"
     val platform = "Desktop / test?"
     val url = Url(feedbackIssueUrl(version, platform))

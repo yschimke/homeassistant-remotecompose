@@ -1,9 +1,9 @@
 package ee.schimke.ha.design
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlinx.serialization.json.Json
@@ -13,19 +13,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /** A card's device is its main entity's: the one a device-specific design is picked for. */
-class CardDeviceTest {
-  private val boiler = DeviceInfo(integration = "vaillant", model = "ecoTEC plus")
-  private val lamp = DeviceInfo(integration = "hue", model = "LCT015")
-  private val snapshot =
-    HaSnapshot(devices = mapOf("sensor.boiler_flow" to boiler, "light.hall" to lamp))
-
-  private fun card(json: String): CardConfig {
-    val raw = Json.parseToJsonElement(json).jsonObject
-    return CardConfig(type = raw["type"]!!.jsonPrimitive.content, raw = raw)
-  }
-
-  @Test
-  fun theMainEntityDecides() {
+val CardDeviceTest by testSuite {
+  test("the main entity decides") {
     assertEquals(
       boiler,
       cardDevice(card("""{"type":"gauge","entity":"sensor.boiler_flow"}"""), snapshot),
@@ -39,8 +28,7 @@ class CardDeviceTest {
     )
   }
 
-  @Test
-  fun aLaterEntitysDeviceNeverRestylesTheCard() {
+  test("a later entitys device never restyles the card") {
     assertNull(
       cardDevice(
         card("""{"type":"entities","entities":["sensor.x","sensor.boiler_flow"]}"""),
@@ -49,8 +37,7 @@ class CardDeviceTest {
     )
   }
 
-  @Test
-  fun anEntityAnActionNamesNeverDecides() {
+  test("an entity an action names never decides") {
     val tile =
       card(
         """
@@ -63,8 +50,7 @@ class CardDeviceTest {
     assertEquals(boiler, cardDevice(tile, snapshot))
   }
 
-  @Test
-  fun aStackIsItsFirstChildsAndACardWithoutSlotsItsFirstEntity() {
+  test("a stack is its first childs and a card without slots its first entity") {
     val stack =
       card(
         """
@@ -82,8 +68,7 @@ class CardDeviceTest {
     assertNull(cardDevice(card("""{"type":"tile","entity":"light.unknown"}"""), snapshot))
   }
 
-  @Test
-  fun theEntitysDeviceClassComesFromItsState() {
+  test("the entitys device class comes from its state") {
     val garage =
       HaSnapshot(
         states =
@@ -110,4 +95,16 @@ class CardDeviceTest {
       ),
     )
   }
+}
+
+private val boiler = DeviceInfo(integration = "vaillant", model = "ecoTEC plus")
+
+private val lamp = DeviceInfo(integration = "hue", model = "LCT015")
+
+private val snapshot =
+  HaSnapshot(devices = mapOf("sensor.boiler_flow" to boiler, "light.hall" to lamp))
+
+private fun card(json: String): CardConfig {
+  val raw = Json.parseToJsonElement(json).jsonObject
+  return CardConfig(type = raw["type"]!!.jsonPrimitive.content, raw = raw)
 }
