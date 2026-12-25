@@ -167,10 +167,11 @@ val GoogleFontsTest by testSuite {
 }
 
 /** A real face to stand in for Google's file: the server's own Roboto Bold. */
-private val ttf: ByteArray =
+private val ttf: ByteArray by lazy {
   GoogleFontsTest::class.java.classLoader.getResourceAsStream("wall-fonts/Roboto-Bold.ttf")!!.use {
     it.readBytes()
   }
+}
 
 private fun css(weight: Int, url: String = "https://fonts.gstatic.com/s/lobstertwo/v22/a.ttf") =
   """

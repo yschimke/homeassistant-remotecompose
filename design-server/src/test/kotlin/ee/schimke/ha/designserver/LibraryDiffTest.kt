@@ -123,7 +123,7 @@ private fun library(
   return DesignLibrary.load(dir, paths)
 }
 
-private val base =
+private val base by lazy {
   library(
     mapOf(
       same to (tile to png),
@@ -133,8 +133,9 @@ private val base =
     ),
     LibraryPaths.Main,
   )
+}
 
-private val pr =
+private val pr by lazy {
   library(
     mapOf(
       same to (tile to png),
@@ -144,8 +145,11 @@ private val pr =
     ),
     LibraryPaths("pr-42"),
   )
+}
 
-private val diff = LibraryDiff.of(pr, base)
+private val diff by lazy {
+  LibraryDiff.of(pr, base)
+}
 
 private fun change(key: DesignKey) = diff.of(pr.designFor(key)!!)
 

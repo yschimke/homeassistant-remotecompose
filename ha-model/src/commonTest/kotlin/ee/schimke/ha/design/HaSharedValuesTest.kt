@@ -56,8 +56,8 @@ val HaSharedValuesTest by testSuite {
     }
   }
 
-  test("each values daytime is of its kind") {
-    for (value in HaSharedValues.values) {
+  for (value in HaSharedValues.values) {
+    test("each values daytime is of its kind: ${value.name}") {
       val ok =
         when (value.kind) {
           HaSharedValues.Kind.Text -> value.daytime is String

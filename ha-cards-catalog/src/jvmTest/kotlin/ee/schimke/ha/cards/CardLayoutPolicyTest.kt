@@ -64,11 +64,17 @@ val CardLayoutPolicyTest by testSuite {
   }
 }
 
-private val policy = Json.parseToJsonElement(File("ui-builder.policy.json").readText()).jsonObject
+private val policy by lazy {
+  Json.parseToJsonElement(File("ui-builder.policy.json").readText()).jsonObject
+}
 
-private val components = policy["components"]!!.jsonObject
+private val components by lazy {
+  policy["components"]!!.jsonObject
+}
 
-private val builtins = policy["builtins"]!!.jsonObject
+private val builtins by lazy {
+  policy["builtins"]!!.jsonObject
+}
 
 private fun entry(id: String): JsonObject? = (components[id] ?: builtins[id]) as? JsonObject
 
@@ -89,8 +95,9 @@ private fun JsonObject.slotNames(): Set<String> =
       ?.toSet()
     ?: this["slots"]?.jsonObject?.keys.orEmpty()
 
-private val designs: Map<String, JsonObject> =
+private val designs: Map<String, JsonObject> by lazy {
   File("../card-designs/ui-builder/designs")
     .listFiles { file -> file.extension == "uid" }
     .orEmpty()
     .associate { it.name to Json.parseToJsonElement(it.readText()).jsonObject }
+}

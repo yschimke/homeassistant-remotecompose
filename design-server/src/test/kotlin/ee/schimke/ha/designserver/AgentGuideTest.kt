@@ -670,7 +670,7 @@ private val hallStates =
   )
 
 /** The key the app plays the hall tile with, as it computes it. */
-private val hallKey: DesignKey =
+private val hallKey: DesignKey by lazy {
   requireNotNull(
     CardDesignTemplates.keyFor(
       CardConfig("tile", hall),
@@ -679,6 +679,7 @@ private val hallKey: DesignKey =
       dark = false,
     ),
   )
+}
 
 private fun JsonObject.data() = getValue("structuredContent").jsonObject
 

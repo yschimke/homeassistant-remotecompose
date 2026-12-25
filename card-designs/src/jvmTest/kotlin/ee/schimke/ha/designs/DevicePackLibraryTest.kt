@@ -69,8 +69,10 @@ val DevicePackLibraryTest by testSuite {
         assertEquals("thermostat", DevicePackLibrary.cardType(thermostat))
       }
 
-      test("each design is keyed by its own variant in every theme of its tile") {
-        for (design in DevicePackLibrary.published) {
+      for (design in DevicePackLibrary.published) {
+        test(
+          "each design is keyed by its own variant in every theme of its tile: ${design.designId}",
+        ) {
           val keys = DevicePackLibrary.keys(design)
           val tile =
             DevicePackLibrary.example(design).let { CardDesignLibrary.keysOf(it.card, it.snapshot) }
@@ -118,8 +120,8 @@ val DevicePackLibraryTest by testSuite {
         )
       }
 
-      test("every value a pack reads is pushed and follows the entity") {
-        for (design in DevicePackLibrary.published) {
+      for (design in DevicePackLibrary.published) {
+        test("every value a pack reads is pushed and follows the entity: ${design.designId}") {
           val example = DevicePackLibrary.example(design)
           val bytes =
             DevicePackLibrary.capture(host, DevicePackLibrary.keys(design).first(), design).bytes

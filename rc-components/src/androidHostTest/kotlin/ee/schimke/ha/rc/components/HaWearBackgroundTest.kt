@@ -8,8 +8,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 val HaWearBackgroundTest by testSuite {
-  test("every style but classic brings its own container") {
-    for (style in HaUberTheme.all) {
+  for (style in HaUberTheme.all) {
+    test("every style but classic brings its own container: ${style.id}") {
       val background = style.wearBackground()
       if (style == HaUberTheme.Classic) assertNull(background)
       else assertEquals(style.palette(darkTheme = true).cardBackground, background?.base, style.id)
@@ -21,11 +21,11 @@ val HaWearBackgroundTest by testSuite {
     assertEquals(HaUberTheme.all.size, looks.toSet().size)
   }
 
-  test("a fill level keeps its styles text readable") {
-    for (style in HaUberTheme.all) {
+  for (style in HaUberTheme.all) {
+    test("a fill level keeps its styles text readable: ${style.id}") {
       val look = style.wearLevelLook()
       // A ring lies in the container's padding, outside the text.
-      if (look.ringDp > 0f) continue
+      if (look.ringDp > 0f) return@test
       val palette = style.palette(darkTheme = true)
       val filled = lerp(style.wearBackground()!!.base, look.color, look.alpha)
       assertTrue(contrast(palette.primaryText, filled) >= 4.5f, "${style.id} primary text")
@@ -73,8 +73,8 @@ val HaWearBackgroundTest by testSuite {
     assertTrue(HaUberTheme.Aurora.wearLevelLook().sweep.size > 2)
   }
 
-  test("bespoke styles keep their familys container") {
-    for (style in HaUberTheme.bespoke) {
+  for (style in HaUberTheme.bespoke) {
+    test("bespoke styles keep their familys container: ${style.id}") {
       assertEquals(FamilyWearContainer.of(style.visuals), style.wearContainer(), style.id)
     }
   }

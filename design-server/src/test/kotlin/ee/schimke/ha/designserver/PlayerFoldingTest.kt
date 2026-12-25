@@ -148,8 +148,9 @@ val PlayerFoldingTest by testSuite {
 }
 
 /** A `RemoteDensity.Host` heading card: its title's padding reads a variable over density. */
-private val heading =
+private val heading by lazy {
   checkNotNull(object {}.javaClass.getResource("/player-folding/heading.rc")).readBytes()
+}
 
 private fun operations(bytes: ByteArray) = RcDocumentCodec.decode(bytes, RcWireLimits()).operations
 

@@ -52,8 +52,9 @@ val HaControlSlotsTest by testSuite {
     assertSame(FamilyControls.IkeaKey, familyKey(HaVisualFamily.Ikea))
   }
 
-  test("kits draw the shared controls unless they pick one") {
-    for (kit in HaUberTheme.kits) {
+  for (kit in HaUberTheme.kits) {
+    test("kits draw the shared controls unless they pick one: ${kit.id}") {
+
       // Rugged Digital's keys are its complication windows; every other kit's are the grammar's.
       assertSame(
         if (kit == HaUberTheme.RuggedDigital) LcdWindowKey else GrammarKey,

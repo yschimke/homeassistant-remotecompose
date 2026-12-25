@@ -50,13 +50,14 @@ val RemoteJsonThemeColoursTest by testSuite {
   }
 }
 
-private val declared: JsonObject =
+private val declared: JsonObject by lazy {
   Json.parseToJsonElement(File("../ha-cards-catalog/ui-builder.policy.json").readText())
     .jsonObject
     .getValue("remoteJson")
     .jsonObject
     .getValue("colors")
     .jsonObject
+}
 
 /** What the policy declares [token] as: its named colour and `#AARRGGBB` value. */
 private fun declaredAs(token: String): Pair<String, String> {

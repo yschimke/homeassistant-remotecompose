@@ -925,15 +925,20 @@ val RemoteJsonRecipeProofTest by testSuite {
   }
 }
 
-private val evidence = File("../docs/evidence/remote-json-recipes")
+private val evidence by lazy {
+  File("../docs/evidence/remote-json-recipes")
+}
 
 /** Where the renders of a run land, for the evidence directory. */
-private val out = File("build/remote-json-recipes")
+private val out by lazy {
+  File("build/remote-json-recipes")
+}
 
-private val recipes: RemoteJsonRecipeBook =
+private val recipes: RemoteJsonRecipeBook by lazy {
   RemoteJsonRecipeBook.of(
     Json.parseToJsonElement(File("ui-builder.policy.json").readText()).jsonObject,
   )
+}
 
 private fun export(document: UiBuilderDocument): RemoteDocumentJsonExporter.Result =
   RemoteDocumentJsonExporter.export(document, recipes)

@@ -68,11 +68,12 @@ val SeededCardCompileTest by testSuite {
 
 private val compiler = UiBuilderDesignCompiler()
 
-private val seed: JsonObject =
+private val seed: JsonObject by lazy {
   Json.parseToJsonElement(
       requireNotNull(object {}.javaClass.getResource("/seeded-light-card.json")).readText(),
     )
     .jsonObject
+}
 
 private val key =
   DesignKey(

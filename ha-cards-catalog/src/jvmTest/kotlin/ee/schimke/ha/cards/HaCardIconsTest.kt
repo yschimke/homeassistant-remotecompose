@@ -51,6 +51,10 @@ val HaCardIconsTest by testSuite {
   }
 }
 
-private val policy = Json.parseToJsonElement(File("ui-builder.policy.json").readText()).jsonObject
+private val policy by lazy {
+  Json.parseToJsonElement(File("ui-builder.policy.json").readText()).jsonObject
+}
 
-private val components = policy["components"]!!.jsonObject
+private val components by lazy {
+  policy["components"]!!.jsonObject
+}

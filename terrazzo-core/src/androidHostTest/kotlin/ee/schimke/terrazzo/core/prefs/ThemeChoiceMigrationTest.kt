@@ -46,8 +46,8 @@ val ThemeChoiceMigrationTest by testSuite {
     )
   }
 
-  test("any other card style becomes that design") {
-    for (style in CardStylePref.entries - CardStylePref.Classic) {
+  for (style in CardStylePref.entries - CardStylePref.Classic) {
+    test("any other card style becomes that design: ${style.name}") {
       for (palette in ThemePref.entries) {
         val choice =
           PreferencesStore.themeChoiceOf(

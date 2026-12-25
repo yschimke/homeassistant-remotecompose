@@ -37,8 +37,8 @@ val FeedbackTest by testSuite {
 
   testSuite("every cue is short quiet and deterministic") {
     for (voice in SoundVoice.entries) {
-      test("$voice") {
-        for (cue in FeedbackCue.entries) {
+      for (cue in FeedbackCue.entries) {
+        test("$voice: $cue") {
           val pcm = synthesizeCue(voice, cue)
           assertTrue(pcm.isNotEmpty(), "$voice $cue is silent")
           assertTrue(pcm.size <= FeedbackSampleRate / 4, "$voice $cue is longer than 250 ms")

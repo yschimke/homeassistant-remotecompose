@@ -32,10 +32,11 @@ val HaCardMeasurementsTest by testSuite {
   }
 }
 
-private val components =
+private val components by lazy {
   Json.parseToJsonElement(File("ui-builder.policy.json").readText())
     .jsonObject["components"]!!
     .jsonObject
+}
 
 private fun allowed(property: String): List<List<String>> =
   components.values

@@ -80,8 +80,10 @@ val HaIconMapTest by testSuite {
     assertEquals(HaIconTables.DEFAULT_ICON, name(entity("made_up.thing")))
   }
 
-  test("domain and device class defaults follow home assistant") {
-    for ((e, expected, label) in defaults) assertEquals(expected, name(e), label)
+  for ((e, expected, label) in defaults) {
+    test("domain and device class defaults follow home assistant: $label") {
+      assertEquals(expected, name(e), label)
+    }
   }
 
   test("every table icon is bundled") {
@@ -232,8 +234,8 @@ val HaIconMapTest by testSuite {
     assertEquals("lock-open-variant", name(entity("lock.front", "unlocked")))
   }
 
-  test("on off entities carry both glyphs whatever their state") {
-    for ((e, off, on) in toggles) {
+  for ((e, off, on) in toggles) {
+    test("on off entities carry both glyphs whatever their state: ${e.entityId}") {
       for (state in listOf("on", "off")) {
         val icons = HaIconMap.entityIcons(null, e.copy(state = state))
         assertEquals("mdi:$off", icons.icon.name, "${e.entityId} $state")

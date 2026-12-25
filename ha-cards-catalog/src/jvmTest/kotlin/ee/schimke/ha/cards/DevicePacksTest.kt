@@ -286,11 +286,17 @@ val DevicePacksTest by testSuite {
   }
 }
 
-private val policy = Json.parseToJsonElement(File("ui-builder.policy.json").readText()).jsonObject
+private val policy by lazy {
+  Json.parseToJsonElement(File("ui-builder.policy.json").readText()).jsonObject
+}
 
-private val components = policy["components"]!!.jsonObject
+private val components by lazy {
+  policy["components"]!!.jsonObject
+}
 
-private val builtins = policy["builtins"]!!.jsonObject
+private val builtins by lazy {
+  policy["builtins"]!!.jsonObject
+}
 
 /**
  * The frame's own layouts (remote-m3's `frame/widget-host`, which has no record in this policy):
@@ -327,15 +333,18 @@ private val modifiers = setOf("fillMaxWidth", "fillMaxHeight", "fillMaxSize")
 /** Livery's own reading of a contract file: unknown keys are mistakes, not extensions. */
 private val contractJson = Json { ignoreUnknownKeys = false }
 
-private val contractDir = File("../card-designs/ui-builder/packs/contracts")
+private val contractDir by lazy {
+  File("../card-designs/ui-builder/packs/contracts")
+}
 
 /** The packs' contracts (the JSON files in `contracts/`), by reference (`ha-device/cover@1`). */
-private val contracts: Map<String, Contract> =
+private val contracts: Map<String, Contract> by lazy {
   contractDir
     .listFiles { file -> file.extension == "json" }
     .orEmpty()
     .map { contractJson.decodeFromString(Contract.serializer(), it.readText()) }
     .associateBy { it.ref }
+}
 
 private fun contractOf(dir: File): Contract? =
   read(File(dir, "pack.json"))["contract"]?.jsonPrimitive?.content?.let(contracts::get)
@@ -358,13 +367,16 @@ private fun JsonObject.slotNames(): Set<String> =
     ?: (this["insertContent"] as? JsonObject)?.get("slots")?.jsonObject?.keys
     ?: this["slots"]?.jsonObject?.keys.orEmpty()
 
-private val packDir = File("../card-designs/ui-builder/packs")
+private val packDir by lazy {
+  File("../card-designs/ui-builder/packs")
+}
 
-private val packs: Map<String, File> =
+private val packs: Map<String, File> by lazy {
   packDir
     .listFiles { file -> file.isDirectory && file.name != "contracts" }
     .orEmpty()
     .associateBy { it.name }
+}
 
 private fun read(file: File): JsonObject = Json.parseToJsonElement(file.readText()).jsonObject
 

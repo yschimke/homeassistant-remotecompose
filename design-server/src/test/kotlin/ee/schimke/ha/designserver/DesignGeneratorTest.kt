@@ -222,7 +222,7 @@ private val kitchen = buildJsonObject {
 private val states = mapOf("light.kitchen" to EntityState("light.kitchen", "on"))
 
 /** The key the app gives the kitchen tile, as the app computes it. */
-private val kitchenKey: DesignKey =
+private val kitchenKey: DesignKey by lazy {
   requireNotNull(
     CardDesignTemplates.keyFor(
       CardConfig("tile", kitchen),
@@ -231,6 +231,7 @@ private val kitchenKey: DesignKey =
       dark = false,
     ),
   )
+}
 
 /** A library holding one design, for another key than the kitchen tile's. */
 private fun libraryDir(): File {

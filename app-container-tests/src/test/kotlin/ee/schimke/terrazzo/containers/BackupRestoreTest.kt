@@ -1,9 +1,12 @@
 package ee.schimke.terrazzo.containers
 
+import de.infix.testBalloon.framework.core.TestConfig
+import de.infix.testBalloon.framework.core.testScope
 import de.infix.testBalloon.framework.core.testSuite
 import java.io.File
 import kotlin.test.assertTrue
 import kotlin.test.fail
+import kotlin.time.Duration.Companion.minutes
 import org.testcontainers.DockerClientFactory
 
 /**
@@ -24,39 +27,41 @@ import org.testcontainers.DockerClientFactory
  * Needs Docker and one booted emulator. Run it with `./gradlew :app-container-tests:test
  * -PcontainerTests=true`.
  */
-val BackupRestoreTest by testSuite {
-  test("restored app is signed out cleanly and signs in again") {
-    assertTrue(DockerClientFactory.instance().isDockerAvailable, "Docker is not available")
-    assertTrue(adb.deviceReady(), "No booted Android device or emulator is connected")
-    assertTrue(appApk.isFile, "App APK missing: $appApk")
-    assertTrue(testApk.isFile, "Test APK missing: $testApk")
-    evidenceDir.mkdirs()
+// The backup, the restore and two instrumentation runs take minutes on the emulator.
+val BackupRestoreTest by
+  testSuite(testConfig = TestConfig.testScope(isEnabled = true, timeout = 30.minutes)) {
+    test("restored app is signed out cleanly and signs in again") {
+      assertTrue(DockerClientFactory.instance().isDockerAvailable, "Docker is not available")
+      assertTrue(adb.deviceReady(), "No booted Android device or emulator is connected")
+      assertTrue(appApk.isFile, "App APK missing: $appApk")
+      assertTrue(testApk.isFile, "Test APK missing: $testApk")
+      evidenceDir.mkdirs()
 
-    HomeAssistantContainer().use { ha ->
-      ha.start()
-      ha.onboard(USERNAME, PASSWORD)
-      val deviceUrl = ha.deviceUrl(hostAddressForDevice)
-      val previousTransport = currentBackupTransport()
-      try {
-        reinstall(appApk)
-        adb.run("install", "-r", "-t", testApk.absolutePath)
-        adb.shell("logcat -c")
+      HomeAssistantContainer().use { ha ->
+        ha.start()
+        ha.onboard(USERNAME, PASSWORD)
+        val deviceUrl = ha.deviceUrl(hostAddressForDevice)
+        val previousTransport = currentBackupTransport()
+        try {
+          reinstall(appApk)
+          adb.run("install", "-r", "-t", testApk.absolutePath)
+          adb.shell("logcat -c")
 
-        runStep("signInBeforeBackup", deviceUrl)
-        backUp()
-        // A new phone: no app, so no Keystore keys, then the app back with its backup.
-        reinstall(appApk)
-        restore()
-        runStep("signedOutAfterRestore", deviceUrl)
-      } finally {
-        File(evidenceDir, "logcat.txt")
-          .writeText(runCatching { adb.run("logcat", "-d") }.getOrDefault(""))
-        File(evidenceDir, "home-assistant.log").writeText(ha.logs)
-        previousTransport?.let { runCatching { adb.shell("bmgr transport $it") } }
+          runStep("signInBeforeBackup", deviceUrl)
+          backUp()
+          // A new phone: no app, so no Keystore keys, then the app back with its backup.
+          reinstall(appApk)
+          restore()
+          runStep("signedOutAfterRestore", deviceUrl)
+        } finally {
+          File(evidenceDir, "logcat.txt")
+            .writeText(runCatching { adb.run("logcat", "-d") }.getOrDefault(""))
+          File(evidenceDir, "home-assistant.log").writeText(ha.logs)
+          previousTransport?.let { runCatching { adb.shell("bmgr transport $it") } }
+        }
       }
     }
   }
-}
 
 private const val APP_PACKAGE = "ee.schimke.harc"
 

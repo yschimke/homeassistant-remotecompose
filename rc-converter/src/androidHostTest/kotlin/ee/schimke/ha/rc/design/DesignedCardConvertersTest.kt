@@ -45,9 +45,10 @@ val DesignedCardConvertersTest by testSuite {
 }
 
 /** The card types with a checked-in design, relative to this module (the test's directory). */
-private val checkedIn: Set<String> =
+private val checkedIn: Set<String> by lazy {
   File("../card-designs/ui-builder/designs")
     .listFiles { file -> file.extension == CardDesignFiles.EXTENSION }
     .orEmpty()
     .map { CardDesignFiles.cardType(it.nameWithoutExtension) }
     .toSet()
+}

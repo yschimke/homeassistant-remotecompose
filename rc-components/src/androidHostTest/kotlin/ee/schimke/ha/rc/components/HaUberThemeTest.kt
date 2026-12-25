@@ -65,8 +65,8 @@ val HaUberThemeTest by testSuite {
     assertTrue(HaUberTheme.Trinitron.palette(darkTheme = false).isDark)
   }
 
-  test("every palette matches its mode") {
-    for (theme in HaUberTheme.all) {
+  for (theme in HaUberTheme.all) {
+    test("every palette matches its mode: ${theme.id}") {
       theme.light?.let { assertEquals(false, it.isDark, "${theme.id} light") }
       theme.dark?.let { assertEquals(true, it.isDark, "${theme.id} dark") }
     }
@@ -104,8 +104,8 @@ val HaUberThemeTest by testSuite {
     assertEquals(HaUberTheme.kits.size, HaUberTheme.kits.map { it.grammar }.toSet().size)
   }
 
-  test("kit palettes are legible") {
-    for (kit in HaUberTheme.kits) for (dark in listOf(false, true)) {
+  for (kit in HaUberTheme.kits) for (dark in listOf(false, true)) {
+    test("kit palettes are legible: ${kit.id} dark=$dark") {
       val palette = kit.palette(dark)
       assertTrue(contrast(palette.primaryText, palette.cardBackground) >= 4.5f, "${kit.id} text")
       assertTrue(

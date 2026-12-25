@@ -569,11 +569,12 @@ private val key =
     theme = "baked:Material3:light",
   )
 
-private val document: JsonObject =
+private val document: JsonObject by lazy {
   Json.parseToJsonElement(
       requireNotNull(object {}.javaClass.getResource("/garage-photo-controls.json")).readText(),
     )
     .jsonObject
+}
 
 /** A placeholder photo: [color], a little darker towards the bottom. */
 private fun placeholder(color: Int, width: Int, height: Int): ByteArray {
