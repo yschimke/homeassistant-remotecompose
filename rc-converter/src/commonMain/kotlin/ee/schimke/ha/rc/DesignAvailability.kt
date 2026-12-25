@@ -18,17 +18,12 @@ const val UNAVAILABLE_DESIGN_PROPERTY: String = "unavailable"
  * This converter's [CardConverter.designProperties] for [card], plus [UNAVAILABLE_DESIGN_PROPERTY]
  * when the one entity the card is about is unavailable (or missing). A baked widget, which plays no
  * availability binding, then draws the theme's unavailable treatment because its template does.
- * [playedOnly] asks for [CardConverter.playedDesignProperties] instead.
  */
 fun CardConverter.framedDesignProperties(
   card: CardConfig,
   snapshot: HaSnapshot,
-  playedOnly: Boolean = false,
 ): DesignProperties? {
-  val own = card.withoutLayoutKeys()
-  val base =
-    (if (playedOnly) playedDesignProperties(own, snapshot) else designProperties(own, snapshot))
-      ?: return null
+  val base = designProperties(card.withoutLayoutKeys(), snapshot) ?: return null
   val entityId = unavailableFrameEntity(card) ?: return base
   val available = snapshot.states[entityId]?.let { HaLiveBindings.isAvailable(it.state) } ?: false
   if (available) return base

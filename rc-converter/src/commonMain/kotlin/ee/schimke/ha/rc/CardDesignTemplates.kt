@@ -51,9 +51,7 @@ object CardDesignTemplates {
   /**
    * The [DesignKey] a live [card] renders with on [surface], or null when the card has no template
    * shape (it then renders through the local converter). The shape is the card converter's
-   * [CardConverter.designProperties]: discrete generation inputs, never values. A host with no
-   * local converter passes [playedOnly], for a key to every card a design can draw
-   * ([CardConverter.playedDesignProperties]).
+   * [CardConverter.designProperties]: discrete generation inputs, never values.
    */
   fun keyFor(
     card: CardConfig,
@@ -63,15 +61,12 @@ object CardDesignTemplates {
     registry: CardRegistry = defaultTemplateRegistry,
     surface: DesignSurface = DesignSurface.MobileApp,
     cardStyle: HaUberTheme = HaUberTheme.Classic,
-    playedOnly: Boolean = false,
   ): DesignKey? {
     if (surface != DesignSurface.MobileApp) return null
     val design = designCard(card, snapshot, registry)
     val shape =
-      registry
-        .converterFor(design.type)
-        ?.framedDesignProperties(design, snapshot, playedOnly)
-        ?.shape ?: return null
+      registry.converterFor(design.type)?.framedDesignProperties(design, snapshot)?.shape
+        ?: return null
     return DesignKey(
       cardType = design.type,
       surface = surface,

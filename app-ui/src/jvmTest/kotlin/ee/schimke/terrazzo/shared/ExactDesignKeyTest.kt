@@ -152,44 +152,6 @@ class ExactDesignKeyTest {
   }
 
   @Test
-  fun aClimateTileHasADesignThatShowsItsStateContent() {
-    val thermostat =
-      """{"friendly_name":"Downstairs","hvac_action":"idle","current_temperature":22.2,
-        "temperature":20.9}"""
-    val tiles =
-      mapOf(
-        """{"type":"tile","entity":"climate.downstairs"}""" to "Heat · 22.2 °C",
-        """{"type":"tile","entity":"climate.downstairs","name":"Downstairs",
-          "state_content":["hvac_action","current_temperature"],
-          "tap_action":{"action":"more-info"}}""" to
-          "Idle · 22.2 °C",
-        """{"type":"tile","entity":"climate.downstairs","state_content":"state"}""" to "Heat",
-      )
-    val heating =
-      HaSnapshot(mapOf(state("climate.downstairs", "heat", thermostat)), temperatureUnit = "°C")
-    for ((config, line) in tiles) {
-      val tile = card(config)
-      val key = assertNotNull(exactDesignKey(tile, heating, "classic", dark = false), config)
-      for (value in listOf("downstairs", "Downstairs", "22.2", "20.9")) {
-        assertFalse(value in key.toString(), "the key must not carry \"$value\": $key")
-      }
-      val label = stateContentBindings(tile, heating)
-      assertEquals(mapOf("climate.s0.state_label" to RcNamedValue.Text(line)), label)
-      val bytes = CardDesignTemplates.capture(host, key).bytes
-      assertTrue(canBindWithCmp(bytes, exactTemplateBindings(tile, heating, bytes) + label), config)
-    }
-    val offline = HaSnapshot(mapOf(state("climate.downstairs", "unavailable")))
-    for ((config, _) in tiles) {
-      val tile = card(config)
-      val key = assertNotNull(exactDesignKey(tile, offline, "classic", dark = false), config)
-      val bytes = CardDesignTemplates.capture(host, key).bytes
-      val label = stateContentBindings(tile, offline)
-      assertEquals(RcNamedValue.Text("Unavailable"), label.values.single())
-      assertTrue(canBindWithCmp(bytes, exactTemplateBindings(tile, offline, bytes) + label), config)
-    }
-  }
-
-  @Test
   fun onlyATilesStateContentReplacesItsState() {
     val plain = card("""{"type":"tile","entity":"event.front_door"}""")
     assertEquals(emptyMap(), stateContentBindings(plain, doorbell))

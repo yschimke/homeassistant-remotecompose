@@ -6,7 +6,6 @@ import ee.schimke.composeai.rccreation.compose.state.RemoteBoolean
 import ee.schimke.composeai.rccreation.compose.state.rf
 import ee.schimke.composeai.rccreation.compose.state.ri
 import ee.schimke.ha.model.CardConfig
-import ee.schimke.ha.model.ClimateMode
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaLiveBindings
 import ee.schimke.ha.model.HaSnapshot
@@ -44,16 +43,6 @@ fun tileStateContentText(card: CardConfig, snapshot: HaSnapshot): String? {
   val entityId = (card.raw["entity"] as? JsonPrimitive)?.contentOrNull ?: return null
   val content = TileContent.stateContent(card, entityId) ?: return null
   return TileContent.secondaryText(content, snapshot.states[entityId], snapshot.temperatureUnit)
-}
-
-/**
- * The text a climate tile's design binds as `<slot>.state_label`: its `state_content`, by default
- * "Heat · 22.8 °C". Null for a card whose design binds its plain state instead.
- */
-fun tileStateLabel(card: CardConfig, snapshot: HaSnapshot): String? {
-  val entityId = (card.raw["entity"] as? JsonPrimitive)?.contentOrNull ?: return null
-  if (entityId.substringBefore('.') !in EntityDesign.CLIMATE_DOMAINS) return null
-  return tileStateContentText(card, snapshot) ?: formatState(snapshot.states[entityId], snapshot)
 }
 
 /**
@@ -210,15 +199,6 @@ internal object TileContent {
       description = humanize(action),
     )
   }
-
-  /**
-   * The HVAC mode that gives a climate tile its colour; null when unavailable or not a known one.
-   */
-  fun climateMode(entity: EntityState?): String? =
-    entity?.state?.takeIf {
-      val mode = ClimateMode.parse(it)
-      mode !is ClimateMode.Unknown && mode !is ClimateMode.Unavailable
-    }
 
   /** A resolved [badge]: its icon, its disc colour (null: neutral) and its spoken description. */
   data class Badge(val icon: ImageVector, val color: Color?, val description: String)
