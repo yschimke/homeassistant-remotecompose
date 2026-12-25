@@ -47,8 +47,8 @@ val ThemeChoiceMigrationTest by testSuite {
   }
 
   for (style in CardStylePref.entries - CardStylePref.Classic) {
-    test("any other card style becomes that design: ${style.name}") {
-      for (palette in ThemePref.entries) {
+    for (palette in ThemePref.entries) {
+      test("any other card style becomes that design: ${style.name} in $palette") {
         val choice =
           PreferencesStore.themeChoiceOf(
             // The legacy card style was stored by its enum name, not its id.

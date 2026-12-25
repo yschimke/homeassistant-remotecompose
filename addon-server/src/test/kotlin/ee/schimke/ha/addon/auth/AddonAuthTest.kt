@@ -29,6 +29,26 @@ import kotlinx.coroutines.runBlocking
 val AddonAuthTest by testSuite {
   testFixture {
     object {
+      // Never started: the routes under test only read its (empty) state cache.
+      val bridge = HaSupervisorBridge("http://ha.invalid", "supervisor-token")
+
+      /**
+       * Boots the real add-on module. testApplication's in-memory engine reports a fixed TCP peer
+       * address; [peerIsIngress] decides whether that peer is configured as the supervisor ingress
+       * proxy, which is how ingress vs direct-port traffic differ on the wire.
+       */
+      fun authApp(peerIsIngress: Boolean, block: suspend ApplicationTestBuilder.() -> Unit) =
+        testApplication {
+          application {
+            configure(bridge) {
+              trustedProxyAddresses =
+                if (peerIsIngress) setOf(TEST_PEER) else setOf(SUPERVISOR_INGRESS_ADDRESS)
+              tokenValidator = validator
+            }
+          }
+          block()
+        }
+
       fun closeBridge() = runBlocking { bridge.close() }
     }
   }
@@ -223,28 +243,8 @@ private const val TEST_PEER = "localhost"
 
 private val JSON = headersOf(HttpHeaders.ContentType, "application/json")
 
-// Never started: the routes under test only read its (empty) state cache.
-private val bridge = HaSupervisorBridge("http://ha.invalid", "supervisor-token")
-
 private val validTokens = setOf("good-token")
 
 private val validator = TokenValidator {
   if (it in validTokens) TokenCheck.Valid else TokenCheck.Invalid
 }
-
-/**
- * Boots the real add-on module. testApplication's in-memory engine reports a fixed TCP peer
- * address; [peerIsIngress] decides whether that peer is configured as the supervisor ingress proxy,
- * which is how ingress vs direct-port traffic differ on the wire.
- */
-private fun authApp(peerIsIngress: Boolean, block: suspend ApplicationTestBuilder.() -> Unit) =
-  testApplication {
-    application {
-      configure(bridge) {
-        trustedProxyAddresses =
-          if (peerIsIngress) setOf(TEST_PEER) else setOf(SUPERVISOR_INGRESS_ADDRESS)
-        tokenValidator = validator
-      }
-    }
-    block()
-  }

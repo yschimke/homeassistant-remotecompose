@@ -7,9 +7,8 @@ import kotlinx.serialization.json.*
 val CardActionCallTest by testSuite {
   testSuite("toggle sends home assistant toggle like android") {
     for (type in listOf("Toggle", "ee.schimke.ha.rc.components.HaAction.Toggle")) {
-      test(type) {
-        for (entity in
-          listOf("light.kitchen", "switch.coffee", "input_boolean.guest", "fan.attic")) {
+      for (entity in listOf("light.kitchen", "switch.coffee", "input_boolean.guest", "fan.attic")) {
+        test("$type $entity") {
           assertEquals(
             CardActionCall("homeassistant", "toggle", entity),
             cardActionCall("""{"type":"$type","entityId":"$entity"}"""),

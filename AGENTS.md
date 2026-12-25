@@ -79,10 +79,11 @@
 - Write tests with TestBalloon, asserting with `kotlin.test`:
   `val FooTest by testSuite { test("what it does") { … } }`, in a module that applies
   `alias(libs.plugins.testballoon)`.
-  - Loop around `test`, not inside one, so each case is a test of its own.
+  - Loop around `test`, not inside one, so each case is a test of its own. A sweep over numbers,
+    or a loop after setup its cases share, may stay in one test if its messages name the case.
   - State a test changes goes in a fixture, new for each test:
-    `testFixture { object { … } }.closeWith { … }.asContextForEach { … }`. A file-level value is set up
-    while tests are discovered, where a failure stops the whole module.
+    `testFixture { object { … } }.closeWith { … }.asContextForEach { … }`. A file-level value is shared
+    by the whole suite and set up while tests are discovered, where a failure stops the whole module.
   - Robolectric tests, and those with a JUnit 4 rule (Compose's on Android), stay JUnit classes: see
     `harc.base-conventions`.
   - Filters need a trailing wildcard: `--tests '*FooTest*'`.

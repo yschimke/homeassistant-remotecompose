@@ -12,6 +12,7 @@ import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -22,6 +23,20 @@ import kotlinx.coroutines.runBlocking
 val InfoRouteTest by testSuite {
   testFixture {
     object {
+      val bridge = HaSupervisorBridge("http://ha.invalid", "supervisor-token")
+
+      fun app(block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
+        application {
+          configure(bridge, version = "0.1.99") {
+            trustedProxyAddresses = emptySet()
+            tokenValidator = TokenValidator {
+              if (it == "good-token") TokenCheck.Valid else TokenCheck.Invalid
+            }
+          }
+        }
+        block()
+      }
+
       fun closeBridge() = runBlocking { bridge.close() }
     }
   }
@@ -58,18 +73,3 @@ val InfoRouteTest by testSuite {
       }
     }
 }
-
-private val bridge = HaSupervisorBridge("http://ha.invalid", "supervisor-token")
-
-private fun app(block: suspend io.ktor.server.testing.ApplicationTestBuilder.() -> Unit) =
-  testApplication {
-    application {
-      configure(bridge, version = "0.1.99") {
-        trustedProxyAddresses = emptySet()
-        tokenValidator = TokenValidator {
-          if (it == "good-token") TokenCheck.Valid else TokenCheck.Invalid
-        }
-      }
-    }
-    block()
-  }
