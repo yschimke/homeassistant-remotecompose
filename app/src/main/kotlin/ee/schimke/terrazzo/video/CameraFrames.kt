@@ -20,12 +20,17 @@ class CameraFrames(private val directory: File) {
   /** Keeps [bitmap] as [entityId]'s frame on [baseUrl], in place of the last. */
   fun put(baseUrl: String, entityId: String, bitmap: Bitmap, takenAtMs: Long) {
     val file = file(baseUrl, entityId)
-    file.parentFile?.mkdirs()
-    // Written aside, so a widget drawn meanwhile reads the last frame or this one, never half.
-    val partial = File(file.path + ".part")
-    partial.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
-    partial.setLastModified(takenAtMs)
-    if (!partial.renameTo(file)) throw IOException("Couldn't keep the camera's frame")
+    val home = checkNotNull(file.parentFile).also { it.mkdirs() }
+    // Written aside, so a widget drawn meanwhile reads the last frame or this one, never half; a
+    // file of its own, as a tap and a state change can each take a frame of the camera at once.
+    val partial = File.createTempFile(entityId, ".part", home)
+    try {
+      partial.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
+      partial.setLastModified(takenAtMs)
+      if (!partial.renameTo(file)) throw IOException("Couldn't keep the camera's frame")
+    } finally {
+      partial.delete()
+    }
   }
 
   fun get(baseUrl: String, entityId: String): CameraFrame? {

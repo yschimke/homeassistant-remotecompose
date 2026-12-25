@@ -100,7 +100,7 @@ internal val DOMAINS_TOGGLE: Set<String> =
  * `tap_action` takes it: HA's entity, glance, gauge and picture cards fall back to more-info even
  * for a light, but more-info isn't a view in every host here, so they keep the toggle.
  */
-internal fun defaultTapActionFor(entityId: String?): HaAction {
+fun defaultTapActionFor(entityId: String?): HaAction {
   val domain = entityId?.substringBefore('.') ?: return HaAction.None
   return if (domain in DOMAINS_TOGGLE) HaAction.Toggle(entityId) else HaAction.MoreInfo(entityId)
 }

@@ -36,11 +36,12 @@ A launcher can't play video, so a widget shows one frame, sampled from the video
 - when the app connects, and as a widget's entities visibly change while it is open;
 - when a state wake ([live widget updates](live-widget-updates.md)) opens a background window for a
   widget with **Live updates** on: the cameras of the widgets whose entities changed;
-- when its picture is tapped (`WidgetFrameWorker`), in place of opening the camera's details. The
-  widget says "updating…" meanwhile. A card whose `tap_action` is anything but more-info keeps it.
+- when a `picture-entity` card's picture is tapped (`WidgetFrameWorker`), in place of opening the
+  camera's details. The widget says "updating…" meanwhile. A card whose `tap_action` is anything
+  but more-info keeps it.
 
-Except for a tap, a camera is asked at most once a minute. It has 15 s to show a frame. The widget is drawn with its
-new states first and again with the frame. `CameraFrames` keeps the frame, out of backups, until
+Except for a tap, a camera is asked at most once a minute. It has 15 s to show a frame. The widget
+is drawn with its new states first and again with the frame. `CameraFrames` keeps the frame, out of backups, until
 the next one or sign-out, so the redraws in between, the routine 30-minute one included, show it
 again and never connect to the camera. The time it was taken follows the card's name ("Back door ·
 09:17"); a card that hides its name shows no time.

@@ -8,6 +8,8 @@ import android.util.Log
 import ee.schimke.ha.client.CameraWebRtc
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.rc.components.HaAction
+import ee.schimke.ha.rc.defaultTapActionFor
 import ee.schimke.terrazzo.core.logs.referencedEntities
 import ee.schimke.terrazzo.core.session.HaSession
 import ee.schimke.terrazzo.terrazzoGraph
@@ -31,7 +33,9 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 
 /**
  * How a launcher widget shows a WebRTC camera (`docs/architecture/live-cameras.md`): a widget can't
@@ -147,77 +151,67 @@ internal object WidgetCameraFrames {
     if (on) updating.add(widgetId) else updating.remove(widgetId)
 
   /**
-   * The entities whose more-info is a tap on a live camera's picture on [card]. On its widget that
-   * tap takes a new frame instead; any other tap the card names stays as it is.
+   * What a tap on a live camera's picture does on its widget: takes a new frame. Written into that
+   * picture's own config ([asWidget]) as more-info on an entity no home has, so a tap on another
+   * part of the widget that shows the same entity keeps opening its details.
    */
-  fun refreshTaps(card: CardConfig): Set<String> {
-    val entities = mutableSetOf<String>()
-    fun visit(element: JsonElement) {
-      when (element) {
-        is JsonArray -> element.forEach(::visit)
-        is JsonObject -> {
-          liveCameraOf(element)?.let { camera ->
-            entities += camera
-            element.text("entity")?.let(entities::add)
-            (element["tap_action"] as? JsonObject)?.let { tap ->
-              tap
-                .text("entity")
-                ?.let(
-                  entities::add,
-                )
-            }
-          }
-          element.values.forEach(::visit)
-        }
-        else -> Unit
-      }
-    }
-    visit(card.raw)
-    return entities
+  val REFRESH_TAP: HaAction = HaAction.MoreInfo("terrazzo.refresh_camera")
+
+  private val refreshTapConfig = buildJsonObject {
+    put("action", "more-info")
+    put("entity", "terrazzo.refresh_camera")
   }
 
   /**
-   * [card], widget [widgetId]'s, with the time after the name of each picture whose camera has a
-   * frame in [takenAtMs] ("Back door · 09:17", with the date once it isn't today's), so an old
-   * frame isn't taken for now; "updating…" while a tap refreshes it. A card that hides its name
-   * hides these too.
+   * [card] as widget [widgetId] draws it. After the name of each picture whose camera has a frame
+   * in [takenAtMs] comes the time it was taken ("Back door · 09:17", with the date once it isn't
+   * today's), so an old frame isn't taken for now, or "updating…" while a tap refreshes it; a card
+   * that hides its name hides these too. A live `picture-entity` whose tap would open details has
+   * [REFRESH_TAP] instead.
    */
-  fun withTimes(
+  fun asWidget(
     context: Context,
     card: CardConfig,
     snapshot: HaSnapshot,
     takenAtMs: Map<String, Long>,
     widgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
   ): CardConfig {
+    if (liveViewCameras(card).isEmpty()) return card
     val isUpdating = widgetId in updating
-    if (takenAtMs.isEmpty() && !isUpdating) return card
     fun visit(element: JsonElement): JsonElement =
       when (element) {
         is JsonArray -> JsonArray(element.map(::visit))
         is JsonObject -> {
-          val visited = element.mapValues { visit(it.value) }
-          val note =
-            liveCameraOf(element)?.let { camera ->
+          val drawn = element.mapValuesTo(LinkedHashMap()) { visit(it.value) }
+          val camera = liveCameraOf(element)
+          if (camera != null) {
+            val note =
               if (isUpdating) "updating…" else takenAtMs[camera]?.let { timeText(context, it) }
-            }
-          val key = if (element.text("type") == "picture-glance") "title" else "name"
-          val name =
-            element.text(key)
-              ?: element
-                .text("entity")
-                ?.takeIf { key == "name" }
-                ?.let { id ->
-                  (snapshot.states[id]?.attributes?.get("friendly_name") as? JsonPrimitive)
-                    ?.contentOrNull ?: id
-                }
-          JsonObject(
-            if (note == null || name == null) visited
-            else visited + (key to JsonPrimitive("$name · $note")),
-          )
+            val key = if (element.text("type") == "picture-glance") "title" else "name"
+            val name =
+              element.text(key) ?: if (key == "name") element.entityName(snapshot) else null
+            if (note != null && name != null) drawn[key] = JsonPrimitive("$name · $note")
+            if (element.opensDetails()) drawn["tap_action"] = refreshTapConfig
+          }
+          JsonObject(drawn)
         }
         else -> element
       }
     return card.copy(raw = visit(card.raw) as JsonObject)
+  }
+
+  private fun JsonObject.entityName(snapshot: HaSnapshot): String? {
+    val id = text("entity") ?: return null
+    val name = snapshot.states[id]?.attributes?.get("friendly_name") as? JsonPrimitive
+    return name?.contentOrNull ?: id
+  }
+
+  /** Whether a tap on this `picture-entity` opens an entity's details, as configured or not. */
+  private fun JsonObject.opensDetails(): Boolean {
+    if (text("type") != "picture-entity") return false
+    val tap = this["tap_action"] as? JsonObject
+    return if (tap != null) tap.text("action") == "more-info"
+    else defaultTapActionFor(text("entity")) is HaAction.MoreInfo
   }
 
   /** [atMs] in the phone's own time format, after its day and month unless that is today. */

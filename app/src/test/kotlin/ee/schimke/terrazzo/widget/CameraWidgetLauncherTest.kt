@@ -25,8 +25,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
@@ -115,6 +117,42 @@ class CameraWidgetLauncherTest {
     val tap = shadowOf(app).broadcastIntents.single()
     assertEquals(WidgetActionReceiver.ACTION_REFRESH_CAMERA, tap.action)
     assertEquals(42, tap.getIntExtra(WidgetActionReceiver.EXTRA_WIDGET_ID, -1))
+  }
+
+  @Test
+  fun onlyThePicturesOwnTapRefreshes() {
+    fun raw(json: String) = Json.parseToJsonElement(json).jsonObject
+    val tile = raw("""{"type":"tile","entity":"sensor.door"}""")
+    val browse =
+      raw(
+        """
+        |{"type":"picture-entity","entity":"camera.door","camera_view":"live",
+        |"tap_action":{"action":"navigate","navigation_path":"/security"}}
+        """
+          .trimMargin(),
+      )
+    val stack =
+      CardConfig(
+        "vertical-stack",
+        JsonObject(
+          mapOf(
+            "type" to JsonPrimitive("vertical-stack"),
+            "cards" to JsonArray(listOf(card.raw, tile, browse)),
+          ),
+        ),
+      )
+    val (picture, tileAfter, browseAfter) =
+      WidgetCameraFrames.asWidget(context, stack, snapshot, emptyMap())
+        .raw
+        .getValue("cards")
+        .jsonArray
+        .map { it.jsonObject }
+    assertEquals(
+      raw("""{"action":"more-info","entity":"terrazzo.refresh_camera"}"""),
+      picture["tap_action"],
+    )
+    assertEquals(tile, tileAfter)
+    assertEquals(browse, browseAfter)
   }
 
   private val card =

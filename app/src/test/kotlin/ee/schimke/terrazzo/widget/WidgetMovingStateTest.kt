@@ -319,7 +319,7 @@ class WidgetMovingStateTest {
       assertEquals(listOf("camera.door"), asked.toList())
 
       val drawn =
-        WidgetCameraFrames.withTimes(
+        WidgetCameraFrames.asWidget(
           context,
           doorCard("camera.door", "sensor.door"),
           before,
@@ -348,8 +348,6 @@ class WidgetMovingStateTest {
       WidgetActionRunner.newSessionFactory = {
         ControllableHaSession(BASE_URL, initialStates = snapshot, cameraWebRtc = NoSignals)
       }
-      assertEquals(setOf("camera.door", "sensor.door"), WidgetCameraFrames.refreshTaps(card))
-
       WidgetActionReceiver()
         .onReceive(
           context,
@@ -390,7 +388,7 @@ class WidgetMovingStateTest {
 
   /** The name [card]'s widget shows, with no frame's time after it. */
   private fun widgetName(card: CardConfig, widgetId: Int): String =
-    WidgetCameraFrames.withTimes(context, card, HaSnapshot(), emptyMap(), widgetId)
+    WidgetCameraFrames.asWidget(context, card, HaSnapshot(), emptyMap(), widgetId)
       .raw
       .getValue("name")
       .jsonPrimitive
