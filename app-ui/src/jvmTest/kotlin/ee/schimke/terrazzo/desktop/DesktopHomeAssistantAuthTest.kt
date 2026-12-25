@@ -287,19 +287,20 @@ val DesktopHomeAssistantAuthTest by testSuite {
     }
   }
 
-  test("rejected refresh forgets card capabilities before returning to sign in") {
-    runBlocking<Unit> {
-      val keys = listOf("https://ha.test:card-a", "https://ha.test:card-b")
-      val capabilities =
-        SavedCardAgentSession(
-          "https://design.test",
-          "old-owner",
-          "old request",
-          Long.MAX_VALUE,
-          "old-agent",
-        )
-      for (restoring in listOf(false, true)) {
-        for (failClear in listOf(false, true)) {
+  for (restoring in listOf(false, true)) {
+    for (failClear in listOf(false, true)) {
+      val case = (if (restoring) "restore" else "refresh") + if (failClear) ", store fails" else ""
+      test("rejected refresh forgets card capabilities before returning to sign in: $case") {
+        runBlocking<Unit> {
+          val keys = listOf("https://ha.test:card-a", "https://ha.test:card-b")
+          val capabilities =
+            SavedCardAgentSession(
+              "https://design.test",
+              "old-owner",
+              "old request",
+              Long.MAX_VALUE,
+              "old-agent",
+            )
           val store =
             MemoryStore().apply { value = DesktopSavedSignIn("https://ha.test", "refresh") }
           var rejected = false
@@ -346,24 +347,26 @@ val DesktopHomeAssistantAuthTest by testSuite {
     }
   }
 
-  test("gateway errors preserve credentials and allow recovery during restore and refresh") {
-    runBlocking<Unit> {
-      for (active in listOf(false, true)) {
-        for (status in
-          listOf(
-            HttpStatusCode.BadRequest,
-            HttpStatusCode.Unauthorized,
-            HttpStatusCode.Forbidden,
-          )) {
-          for (body in
-            listOf(
-              "",
-              "<html>Gateway denied access</html>",
-              "{invalid json",
-              "{}",
-              """{"error":"temporarily_unavailable"}""",
-              """{"error":{"code":"invalid_grant"}}""",
-            )) {
+  for (active in listOf(false, true)) {
+    for (status in
+      listOf(
+        HttpStatusCode.BadRequest,
+        HttpStatusCode.Unauthorized,
+        HttpStatusCode.Forbidden,
+      )) {
+      for (body in
+        listOf(
+          "",
+          "<html>Gateway denied access</html>",
+          "{invalid json",
+          "{}",
+          """{"error":"temporarily_unavailable"}""",
+          """{"error":{"code":"invalid_grant"}}""",
+        )) {
+        test(
+          "gateway errors preserve credentials and allow recovery during restore and refresh: ${if (active) "refresh" else "restore"}, ${status.value} ${body.ifEmpty { "empty" }}",
+        ) {
+          runBlocking<Unit> {
             val saved = DesktopSavedSignIn("https://ha.test", "refresh")
             val store = MemoryStore().apply { value = saved }
             var clock = 0L
@@ -417,15 +420,15 @@ val DesktopHomeAssistantAuthTest by testSuite {
     }
   }
 
-  test("confirmed o auth rejections remove saved credentials") {
-    runBlocking<Unit> {
-      for ((status, error) in
-        listOf(
-          HttpStatusCode.BadRequest to "invalid_grant",
-          HttpStatusCode.BadRequest to "invalid_request",
-          HttpStatusCode.Unauthorized to "invalid_grant",
-          HttpStatusCode.Forbidden to "access_denied",
-        )) {
+  for ((status, error) in
+    listOf(
+      HttpStatusCode.BadRequest to "invalid_grant",
+      HttpStatusCode.BadRequest to "invalid_request",
+      HttpStatusCode.Unauthorized to "invalid_grant",
+      HttpStatusCode.Forbidden to "access_denied",
+    )) {
+    test("confirmed o auth rejections remove saved credentials: ${status.value} $error") {
+      runBlocking<Unit> {
         val store = MemoryStore().apply { value = DesktopSavedSignIn("https://ha.test", "refresh") }
         val http = HttpClient(MockEngine { respond("""{"error":"$error"}""", status) })
         val auth = DesktopHomeAssistantAuth(store, http)
