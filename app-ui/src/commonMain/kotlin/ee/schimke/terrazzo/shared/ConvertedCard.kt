@@ -54,7 +54,9 @@ internal fun ConvertedCard(
   val host = rememberCaptureHost()
   val entities = remember(card) { cardEntityIds(card) }
   // A relative time ("3 h ago") a converter bakes moves with the clock, not the entity.
-  val relative = entities.any { isRelativeTimeState(snapshot.states[it]) }
+  // So do a clock card's date and zone offset.
+  val relative =
+    ConvertedCards.followsClock(card) || entities.any { isRelativeTimeState(snapshot.states[it]) }
   val tick by
     produceState(0L, relative) {
       while (relative) {

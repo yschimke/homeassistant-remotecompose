@@ -20,9 +20,15 @@ import androidx.compose.ui.unit.dp
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.rc.ConvertedCards
+import ee.schimke.ha.rc.FixedHaClock
+import ee.schimke.ha.rc.components.HaUberTheme
+import ee.schimke.ha.rc.components.ThemeStyle
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
@@ -205,6 +211,27 @@ class ConvertedCardTest {
     waitForText("vacuum.robot")
     runOnIdle { snapshot = home() }
     waitForText("Robot")
+  }
+
+  @Test
+  fun aClockIsDrawnAgainOnlyWhenItsDateOrZoneOffsetChanges() {
+    fun key(config: String, now: String) =
+      ConvertedCards.key(
+        card(config),
+        HaSnapshot(),
+        ThemeStyle.entries.first(),
+        false,
+        HaUberTheme.byId("classic"),
+        sharedConverters,
+        FixedHaClock(Instant.parse(now)),
+      )
+    val clock = """{"type":"clock"}"""
+    assertEquals(key(clock, "2026-12-25T08:00:00Z"), key(clock, "2026-12-25T23:59:00Z"))
+    assertNotEquals(key(clock, "2026-12-25T23:59:00Z"), key(clock, "2026-12-26T00:00:00Z"))
+    // No date line, so only London's switch to summer time at 01:00 UTC counts.
+    val zoned = """{"type":"clock","display":"time","time_zone":"Europe/London"}"""
+    assertEquals(key(zoned, "2026-03-28T12:00:00Z"), key(zoned, "2026-03-29T00:59:00Z"))
+    assertNotEquals(key(zoned, "2026-03-29T00:59:00Z"), key(zoned, "2026-03-29T01:00:00Z"))
   }
 
   @Test

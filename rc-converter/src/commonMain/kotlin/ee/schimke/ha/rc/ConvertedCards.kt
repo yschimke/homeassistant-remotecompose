@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
 import ee.schimke.ha.model.CardConfig
+import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.cards.cardVisibilitySignature
 import ee.schimke.ha.rc.components.HaUberTheme
@@ -40,6 +41,7 @@ object ConvertedCards {
     private val icons: String?,
     private val visibility: String?,
     private val pictures: String,
+    private val clock: CardSnapshotBindings?,
   )
 
   /**
@@ -50,6 +52,12 @@ object ConvertedCards {
   private val BAKED_ATTRIBUTES =
     listOf("friendly_name", "icon", "device_class", "unit_of_measurement")
 
+  /**
+   * Whether [card] bakes something that moves with the clock and no entity: the clock card's date
+   * line and zone offset. Its host takes a new [key] now and then, which changes only with those.
+   */
+  fun followsClock(card: CardConfig): Boolean = card.type == CardTypes.CLOCK
+
   fun key(
     card: CardConfig,
     snapshot: HaSnapshot,
@@ -57,6 +65,7 @@ object ConvertedCards {
     dark: Boolean,
     cardStyle: HaUberTheme,
     registry: CardRegistry,
+    clock: HaClock = SystemHaClock,
   ): Key =
     Key(
       card,
@@ -72,6 +81,8 @@ object ConvertedCards {
       cardIconSignature(card, snapshot),
       cardVisibilitySignature(card, snapshot),
       cardPictureSignature(card, snapshot),
+      if (followsClock(card)) registry.get(card.type)?.designBindings(card, snapshot, clock)
+      else null,
     )
 
   /**
