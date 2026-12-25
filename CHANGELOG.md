@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.10.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.9.0...v1.10.0) (2026-12-25)
+
+
+### Features
+
+* **car:** dashboards, controls and asking the home on Android Auto and Android Automotive ([#2067](https://github.com/yschimke/homeassistant-remotecompose/issues/2067)) ([658914f](https://github.com/yschimke/homeassistant-remotecompose/commit/658914f980c850878fcd9ad81facc2365940c737))
+* make the TV app show the home's dashboards and ask its agent ([#2066](https://github.com/yschimke/homeassistant-remotecompose/issues/2066)) ([26b30be](https://github.com/yschimke/homeassistant-remotecompose/commit/26b30be73b31bd0a49d2eef9472654ec3ff16e5b))
+* play WebRTC cameras live in the app ([#2078](https://github.com/yschimke/homeassistant-remotecompose/issues/2078)) ([4428042](https://github.com/yschimke/homeassistant-remotecompose/commit/4428042c8ee40cb54dd75d0e24dfd74e125707ea))
+* quick prompts from the top of a dashboard, and a tidier agent chat ([#2064](https://github.com/yschimke/homeassistant-remotecompose/issues/2064)) ([39ee461](https://github.com/yschimke/homeassistant-remotecompose/commit/39ee4611ee4787102f9dfe6134e4b9ec478149bd))
+* show a dashboard draft as a picture, with a link that needs no other server ([#2070](https://github.com/yschimke/homeassistant-remotecompose/issues/2070)) ([ac904db](https://github.com/yschimke/homeassistant-remotecompose/commit/ac904dbf0af63f6af18d971c0534bb3ba767bc25))
+* show a live camera's latest frame on its widget, and refresh it on a tap ([#2079](https://github.com/yschimke/homeassistant-remotecompose/issues/2079)) ([d9b6ee8](https://github.com/yschimke/homeassistant-remotecompose/commit/d9b6ee81e3549f94b5968aafe169cc467247372b))
+
+
+### Bug Fixes
+
+* **deps:** update dependency com.google.zxing:core to v3.6.0 ([#2074](https://github.com/yschimke/homeassistant-remotecompose/issues/2074)) ([df86d41](https://github.com/yschimke/homeassistant-remotecompose/commit/df86d41fe423c256a44d9d2f02cb1bec5d3df14d))
+* don't ask an agent that can't keep to the phone's controls lock ([#2075](https://github.com/yschimke/homeassistant-remotecompose/issues/2075)) ([d1688d8](https://github.com/yschimke/homeassistant-remotecompose/commit/d1688d8feb29139e7eed3c19ca82e897b20b6853))
+* keep agent chats going past the first reply, and copy messages ([#2068](https://github.com/yschimke/homeassistant-remotecompose/issues/2068)) ([77f5b2a](https://github.com/yschimke/homeassistant-remotecompose/commit/77f5b2a7a665bc48442383aac0bc7c8067b6f5db))
+* keep your place on the dashboard when a screen opens over it ([#2071](https://github.com/yschimke/homeassistant-remotecompose/issues/2071)) ([51f6de1](https://github.com/yschimke/homeassistant-remotecompose/commit/51f6de1b2adb4cb49cb10a54882b17f5bd32c2cc))
+
 ## [1.9.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.8.0...v1.9.0) (2026-12-23)
 
 
