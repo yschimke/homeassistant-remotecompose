@@ -7,23 +7,23 @@ import kotlin.test.*
 import kotlinx.serialization.json.*
 
 val PublishedInstrumentTemplateTest by testSuite {
-  test("console instruments only play with complete host owned bindings") {
-    val root =
-      generateSequence(File(".").canonicalFile) { it.parentFile }
-        .first { File(it, "settings.gradle.kts").exists() }
-    for ((type, id, attributes) in
-      listOf(
-        Triple(
-          "gauge",
-          "sensor.demo_power",
-          """{"friendly_name":"Power draw","unit_of_measurement":"W"}""",
-        ),
-        Triple(
-          "thermostat",
-          "climate.demo_thermostat",
-          """{"friendly_name":"Thermostat","temperature":22,"current_temperature":21.5,"min_temp":16,"max_temp":28,"hvac_action":"heating"}""",
-        ),
-      )) {
+  for ((type, id, attributes) in
+    listOf(
+      Triple(
+        "gauge",
+        "sensor.demo_power",
+        """{"friendly_name":"Power draw","unit_of_measurement":"W"}""",
+      ),
+      Triple(
+        "thermostat",
+        "climate.demo_thermostat",
+        """{"friendly_name":"Thermostat","temperature":22,"current_temperature":21.5,"min_temp":16,"max_temp":28,"hvac_action":"heating"}""",
+      ),
+    )) {
+    test("console instruments only play with complete host owned bindings: $type") {
+      val root =
+        generateSequence(File(".").canonicalFile) { it.parentFile }
+          .first { File(it, "settings.gradle.kts").exists() }
       val bytes = File(root, "scripts/fixtures/demo/$type-console.rc").readBytes()
       val card =
         CardConfig(

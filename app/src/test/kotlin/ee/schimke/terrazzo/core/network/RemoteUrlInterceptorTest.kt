@@ -90,14 +90,14 @@ val RemoteUrlInterceptorTest by testSuite {
     assertEquals("https://home.example.org/api/websocket", chain.lastUrl)
   }
 
-  test("public and loopback hosts are never checked") {
-    val interceptor =
-      RemoteUrlInterceptor(
-        check = { LanConnectionPolicy.Verdict.Allow },
-        externalFor = { HOME },
-        reachable = { _, _ -> error("should not be checked") },
-      )
-    for (url in listOf("https://other.example.org/api", "http://127.0.0.1:8123/api")) {
+  for (url in listOf("https://other.example.org/api", "http://127.0.0.1:8123/api")) {
+    test("public and loopback hosts are never checked: $url") {
+      val interceptor =
+        RemoteUrlInterceptor(
+          check = { LanConnectionPolicy.Verdict.Allow },
+          externalFor = { HOME },
+          reachable = { _, _ -> error("should not be checked") },
+        )
       val chain = FakeChain(Request.Builder().url(url).build())
       interceptor.intercept(chain)
       assertEquals(url, chain.lastUrl)

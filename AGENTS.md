@@ -79,9 +79,8 @@
 - Write tests with TestBalloon, asserting with `kotlin.test`:
   `val FooTest by testSuite { test("what it does") { … } }`, in a module that applies
   `alias(libs.plugins.testballoon)`.
-  - Loop around `test`, not inside one, so each case is a test of its own. A sweep over numbers,
-    a loop after setup its cases share, or a short list checked as part of a larger test may stay in
-    one test if its messages name the case.
+  - Prefer a test per case: loop around `test`, not inside one, when each case runs a scenario of its
+    own. A loop of short checks may stay inside a test if its messages name the case.
   - State a test changes goes in a fixture, new for each test:
     `testFixture { object { … } }.closeWith { … }.asContextForEach { … }`. A file-level value is shared
     by the whole suite and set up while tests are discovered, where a failure stops the whole module.

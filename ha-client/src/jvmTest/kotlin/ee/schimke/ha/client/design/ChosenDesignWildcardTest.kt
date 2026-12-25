@@ -15,10 +15,10 @@ import kotlin.test.assertNull
  * `state_icon=*` keeps drawing a garage door as it opens, closes and moves.
  */
 val ChosenDesignWildcardTest by testSuite {
-  test("find draws the chosen pack in every door state") {
-    val byId =
-      DesignsById(mapOf("pack:garage" to listOf(DesignedBlob(pack, garage, byteArrayOf(1)))))
-    for (icon in listOf("garage", "garage-open", "arrow-up-box", "arrow-down-box")) {
+  for (icon in listOf("garage", "garage-open", "arrow-up-box", "arrow-down-box")) {
+    test("find draws the chosen pack in every door state: $icon") {
+      val byId =
+        DesignsById(mapOf("pack:garage" to listOf(DesignedBlob(pack, garage, byteArrayOf(1)))))
       val found = assertNotNull(byId.find("pack:garage", key(icon), door), icon)
       assertEquals(pack, found.first)
     }
@@ -41,18 +41,18 @@ val ChosenDesignWildcardTest by testSuite {
     assertNull(library.find("library:tile", key("garage-open"), door))
   }
 
-  test("the picker offers the pack in every door state") {
-    val entry =
-      DesignEntry(
-        key = pack,
-        sha256 = "0".repeat(64),
-        bytes = 1,
-        slots = 1,
-        device = garage,
-        designId = "pack:garage",
-        title = "Garage door · Wall console",
-      )
-    for (icon in listOf("garage", "garage-open", "arrow-up-box")) {
+  for (icon in listOf("garage", "garage-open", "arrow-up-box")) {
+    test("the picker offers the pack in every door state: $icon") {
+      val entry =
+        DesignEntry(
+          key = pack,
+          sha256 = "0".repeat(64),
+          bytes = 1,
+          slots = 1,
+          device = garage,
+          designId = "pack:garage",
+          title = "Garage door · Wall console",
+        )
       assertEquals(
         listOf("pack:garage"),
         designOptions(listOf(entry), key(icon), door).map { it.designId },

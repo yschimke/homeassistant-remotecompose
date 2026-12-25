@@ -15,9 +15,9 @@ import kotlinx.serialization.json.JsonPrimitive
  * same cases.
  */
 val CardEntityActionsTest by testSuite {
-  test("a garage doors buttons each send their own service") {
-    val door = snapshot("cover.garage", "closed", null, "supported_features" to 15)
-    for (service in listOf("open_cover", "stop_cover", "close_cover")) {
+  for (service in listOf("open_cover", "stop_cover", "close_cover")) {
+    test("a garage doors buttons each send their own service: $service") {
+      val door = snapshot("cover.garage", "closed", null, "supported_features" to 15)
       assertEquals(
         ServiceCall("cover", service, "cover.garage"),
         CardEntityActions.resolve("cover.garage", service, door),

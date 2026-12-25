@@ -46,9 +46,12 @@ val RenderableDashboardsTest by testSuite {
     )
   }
 
-  test("transport failure aborts both empty and partially resolved lists") {
-    val named = listOf(DashboardSummary("climate", "Climate"), DashboardSummary("office", "Office"))
-    for (failedPath in listOf(null, "office")) {
+  for (failedPath in listOf(null, "office")) {
+    test(
+      "transport failure aborts both empty and partially resolved lists: ${failedPath ?: "home"}",
+    ) {
+      val named =
+        listOf(DashboardSummary("climate", "Climate"), DashboardSummary("office", "Office"))
       val probed = mutableListOf<String?>()
       val failure = CommandNotSentException("socket disconnected during config probing")
       val thrown =

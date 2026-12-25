@@ -55,21 +55,17 @@ val RealLovelaceConfigDecodingTest by testSuite {
     )
   }
 
-  test("decodes every bundled dashboard with non empty card raw") {
-    // Cover every captured dashboard so card shapes that 3d_printing
-    // doesn't include (markdown, picture-entity, weather-forecast, etc.)
-    // also exercise the production decoding path.
-    val slugs =
-      listOf("security", "3d_printing", "climate", "energy", "github", "meshcore", "networks")
-
-    for (slug in slugs) {
-      val dashboard = loadDashboard(slug)
-      val cards = walkCards(dashboard).toList()
-      assertTrue(cards.isNotEmpty(), "$slug: expected non-empty card list")
+  // Every captured dashboard, so card shapes that 3d_printing doesn't include (markdown,
+  // picture-entity, weather-forecast, etc.) also exercise the production decoding path.
+  for (slug in
+    listOf("security", "3d_printing", "climate", "energy", "github", "meshcore", "networks")) {
+    test("decodes the $slug dashboard with non empty card raw") {
+      val cards = walkCards(loadDashboard(slug)).toList()
+      assertTrue(cards.isNotEmpty(), "expected non-empty card list")
       val empty = cards.filter { it.raw.isEmpty() }
       assertTrue(
         empty.isEmpty(),
-        "$slug: ${empty.size} cards decoded with empty raw (types=${empty.map { it.type }.distinct()})",
+        "${empty.size} cards decoded with empty raw (types=${empty.map { it.type }.distinct()})",
       )
     }
   }
