@@ -75,13 +75,17 @@ internal fun LiveCameraFeed(entityId: String, state: EntityState?, modifier: Mod
   val videos = LocalLiveVideos.current
   val video = remember(videos, entityId) { videos?.video(entityId) }
   var status by remember(video) { mutableStateOf<VideoStatus>(VideoStatus.Connecting) }
+  var useStream by remember(video) { mutableStateOf(video == null) }
   LaunchedEffect(video, lifecycle) {
     if (video == null) return@LaunchedEffect
-    lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { video.status.collect { status = it } }
+    lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+      video.status.collect {
+        useStream = streamStandsIn(useStream, it)
+        status = it
+      }
+    }
   }
   val playing = status as? VideoStatus.Playing
-  // The stream stands in once the video is known not to come, and stops when it does.
-  val useStream = video == null || status is VideoStatus.Failed || status is VideoStatus.Unsupported
   LaunchedEffect(entityId, imageStack) {
     imageStack.still(currentPicture, fresh = false)?.let { frame = it }
   }
@@ -156,6 +160,19 @@ internal fun LiveCameraFeed(entityId: String, state: EntityState?, modifier: Mod
     }
   }
 }
+
+/**
+ * Whether Home Assistant's own stream shows in place of the WebRTC video, now at [status], given
+ * whether it did ([standingIn]): from when the video is known not to come until it plays, so a
+ * retry doesn't stop a stream that works.
+ */
+internal fun streamStandsIn(standingIn: Boolean, status: VideoStatus): Boolean =
+  when (status) {
+    VideoStatus.Connecting -> standingIn
+    is VideoStatus.Playing -> false
+    VideoStatus.Failed,
+    VideoStatus.Unsupported -> true
+  }
 
 /** "Live" with a red dot while the stream plays, else how often the still refreshes. */
 @Composable

@@ -6,6 +6,7 @@ import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.Section
 import ee.schimke.ha.model.View
+import ee.schimke.terrazzo.video.VideoStatus
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -44,6 +45,17 @@ class LiveCamerasTest {
     assertEquals(snapshot.states["camera.door"], framed.states["camera.door"])
     // No live camera on this dashboard: the same snapshot, so nothing recomposes for it.
     assertSame(snapshot, snapshot.withLiveFrames(mapOf("camera.other" to "3")))
+  }
+
+  @Test
+  fun aStreamThatStandsInKeepsPlayingWhileTheVideoIsRetried() {
+    var standingIn = false
+    fun after(status: VideoStatus) = streamStandsIn(standingIn, status).also { standingIn = it }
+    // The first attempt waits for the video; a failure brings the stream in, and it stays.
+    assertEquals(false, after(VideoStatus.Connecting))
+    assertEquals(true, after(VideoStatus.Failed))
+    assertEquals(true, after(VideoStatus.Connecting))
+    assertEquals(false, after(VideoStatus.Playing(1280, 720)))
   }
 
   @Test
