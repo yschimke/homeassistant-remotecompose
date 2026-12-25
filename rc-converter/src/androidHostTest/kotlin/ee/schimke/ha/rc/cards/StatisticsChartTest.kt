@@ -1,5 +1,6 @@
 package ee.schimke.ha.rc.cards
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardStatistics
 import ee.schimke.ha.model.EntityState
@@ -10,7 +11,6 @@ import ee.schimke.ha.model.StatisticsPeriod
 import ee.schimke.ha.model.statisticsRequest
 import ee.schimke.ha.rc.components.statisticsAxis
 import ee.schimke.ha.rc.components.statisticsChartBindings
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -24,65 +24,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
 /** What the statistics cards draw from the recorder's answer: series, axes, totals and words. */
-class StatisticsChartTest {
-  private val start = Instant.parse("2026-06-01T00:00:00Z")
-
-  private fun card(json: String): CardConfig {
-    val raw = Json.parseToJsonElement(json).jsonObject
-    return CardConfig(raw.getValue("type").let { (it as JsonPrimitive).content }, raw)
-  }
-
-  private fun graph(entities: String, more: String = "") =
-    card("""{"type":"statistics-graph","entities":[$entities]$more}""")
-
-  private fun changes(vararg values: Double?) = values.mapIndexed { i, v ->
-    v?.let { StatisticPoint(start + i.days, change = it) }
-  }
-
-  private fun means(vararg values: Double) = values.mapIndexed { i, v ->
-    StatisticPoint(start + i.days, mean = v, min = v - 1, max = v + 2)
-  }
-
-  private fun snapshot(
-    card: CardConfig,
-    buckets: Map<String, List<StatisticPoint?>>,
-    units: Map<String, String>,
-    total: StatisticPoint? = null,
-  ) =
-    HaSnapshot(
-      states =
-        units
-          .filterKeys { '.' in it }
-          .mapValues { (id, unit) ->
-            EntityState(
-              id,
-              "7",
-              JsonObject(
-                mapOf(
-                  "friendly_name" to JsonPrimitive(id.substringAfter('.')),
-                  "unit_of_measurement" to JsonPrimitive(unit),
-                ),
-              ),
-            )
-          },
-      cardStatistics =
-        mapOf(
-          assertNotNull(statisticsRequest(card.raw)).key to
-            CardStatistics(
-              period = StatisticsPeriod.Day,
-              starts = List(buckets.values.maxOf { it.size }) { start + it.days },
-              buckets = buckets,
-              info =
-                buckets.mapValues { (id, points) ->
-                  StatisticInfo(unit = units[id], counts = points.any { it?.change != null })
-                },
-              total = total,
-            ),
-        ),
-    )
-
-  @Test
-  fun aMeterIsWhatItCountedAndAGapStaysAGap() {
+val StatisticsChartTest by testSuite {
+  test("a meter is what it counted and a gap stays a gap") {
     val card = graph("\"sensor.grid\"", ""","chart_type":"bar"""")
     val data =
       statisticsChart(
@@ -101,8 +44,7 @@ class StatisticsChartTest {
     assertEquals(listOf("1 Jun", "2 Jun", "3 Jun"), data.timeLabels)
   }
 
-  @Test
-  fun aMeasurementIsItsMeanOverItsRange() {
+  test("a measurement is its mean over its range") {
     val card = graph("\"sensor.out\"")
     val data =
       statisticsChart(
@@ -117,8 +59,7 @@ class StatisticsChartTest {
     assertTrue(data.axes.single().min > 0f, "a temperature's scale need not start at zero")
   }
 
-  @Test
-  fun eachUnitHasItsOwnAxis() {
+  test("each unit has its own axis") {
     val card = graph("\"sensor.grid\",\"sensor.out\",\"solar:made\"")
     val data =
       statisticsChart(
@@ -137,29 +78,29 @@ class StatisticsChartTest {
     assertEquals(3, data.series.map { it.color }.distinct().size)
   }
 
-  @Test
-  fun stackedBarsStandOnEachOther() {
+  testSuite("stacked bars stand on each other") {
     for (config in
       listOf(""","chart_type":"bar","stack":true""", ""","chart_type":"bar-stack"""")) {
-      val card = graph("\"sensor.a\",\"sensor.b\"", config)
-      val data =
-        statisticsChart(
-          card,
-          snapshot(
+      test(config) {
+        val card = graph("\"sensor.a\",\"sensor.b\"", config)
+        val data =
+          statisticsChart(
             card,
-            mapOf("sensor.a" to changes(3.0, 1.0), "sensor.b" to changes(2.0, -1.0)),
-            mapOf("sensor.a" to "kWh", "sensor.b" to "kWh"),
-          ),
-        )
-      assertTrue(data.stacked)
-      assertEquals(listOf<Float?>(3f, -1f), data.series[1].low)
-      assertEquals(listOf<Float?>(5f, 0f), data.series[1].high)
-      assertTrue(data.axes.single().let { it.min <= -1f && it.min + it.span >= 5f })
+            snapshot(
+              card,
+              mapOf("sensor.a" to changes(3.0, 1.0), "sensor.b" to changes(2.0, -1.0)),
+              mapOf("sensor.a" to "kWh", "sensor.b" to "kWh"),
+            ),
+          )
+        assertTrue(data.stacked)
+        assertEquals(listOf<Float?>(3f, -1f), data.series[1].low)
+        assertEquals(listOf<Float?>(5f, 0f), data.series[1].high)
+        assertTrue(data.axes.single().let { it.min <= -1f && it.min + it.span >= 5f })
+      }
     }
   }
 
-  @Test
-  fun aStackedLineFollowsNegativeValuesDown() {
+  test("a stacked line follows negative values down") {
     val card = graph("\"sensor.a\",\"sensor.b\"", ""","chart_type":"line-stack"""")
     val data =
       statisticsChart(
@@ -174,8 +115,7 @@ class StatisticsChartTest {
     assertEquals(listOf<Float?>(-5f, 5f, 1f), data.series[1].values)
   }
 
-  @Test
-  fun aRowsOwnColourKeepsTheCardOffTheTemplate() {
+  test("a rows own colour keeps the card off the template") {
     fun properties(row: String) =
       graph(row).let {
         StatisticsGraphCardConverter()
@@ -188,8 +128,7 @@ class StatisticsChartTest {
     assertNull(properties("""{"entity":"sensor.out","color":"red"}"""))
   }
 
-  @Test
-  fun configuredTypesNamesAndColoursAreFollowed() {
+  test("configured types names and colours are followed") {
     val card =
       graph(
         """{"entity":"sensor.out","name":"Garden","color":"red"}""",
@@ -206,8 +145,7 @@ class StatisticsChartTest {
     assertEquals(false, data.showLegend)
   }
 
-  @Test
-  fun anAxisHasRoundLinesAroundItsValues() {
+  test("an axis has round lines around its values") {
     assertEquals(
       listOf("0", "12", "24", "36", "48"),
       statisticsAxis(listOf(17f, 41f), fromZero = true).labels,
@@ -231,8 +169,7 @@ class StatisticsChartTest {
     }
   }
 
-  @Test
-  fun aStatisticCardReadsHomeAssistantsPeriodObject() {
+  test("a statistic card reads home assistants period object") {
     val card =
       card(
         """{"type":"statistic","entity":"sensor.grid","stat_type":"change",
@@ -257,8 +194,7 @@ class StatisticsChartTest {
     )
   }
 
-  @Test
-  fun newStatisticsRedrawTheCardEvenWithoutAnEntity() {
+  test("new statistics redraw the card even without an entity") {
     val card = graph("\"solar:made\"")
     val units = mapOf("solar:made" to "kWh")
     val before = snapshot(card, mapOf("solar:made" to changes(1.0, 2.0)), units)
@@ -269,8 +205,7 @@ class StatisticsChartTest {
   }
 
   /** A launcher widget with room for one plot still plays the values bound for the whole card. */
-  @Test
-  fun aCardTrimmedToItsFirstPlotKeepsItsSeriesNames() {
+  test("a card trimmed to its first plot keeps its series names") {
     val card = graph("\"sensor.grid\",\"sensor.out\",\"sensor.solar\"")
     val data =
       statisticsChart(
@@ -297,8 +232,7 @@ class StatisticsChartTest {
   /**
    * A template must have a binding for every value the live card pushes, and the same structure.
    */
-  @Test
-  fun aTemplateHasTheCardsStructure() {
+  test("a template has the cards structure") {
     val entities = "\"sensor.grid\",\"sensor.out\""
     for (more in
       listOf(
@@ -326,3 +260,59 @@ class StatisticsChartTest {
     }
   }
 }
+
+private val start = Instant.parse("2026-06-01T00:00:00Z")
+
+private fun card(json: String): CardConfig {
+  val raw = Json.parseToJsonElement(json).jsonObject
+  return CardConfig(raw.getValue("type").let { (it as JsonPrimitive).content }, raw)
+}
+
+private fun graph(entities: String, more: String = "") =
+  card("""{"type":"statistics-graph","entities":[$entities]$more}""")
+
+private fun changes(vararg values: Double?) = values.mapIndexed { i, v ->
+  v?.let { StatisticPoint(start + i.days, change = it) }
+}
+
+private fun means(vararg values: Double) = values.mapIndexed { i, v ->
+  StatisticPoint(start + i.days, mean = v, min = v - 1, max = v + 2)
+}
+
+private fun snapshot(
+  card: CardConfig,
+  buckets: Map<String, List<StatisticPoint?>>,
+  units: Map<String, String>,
+  total: StatisticPoint? = null,
+) =
+  HaSnapshot(
+    states =
+      units
+        .filterKeys { '.' in it }
+        .mapValues { (id, unit) ->
+          EntityState(
+            id,
+            "7",
+            JsonObject(
+              mapOf(
+                "friendly_name" to JsonPrimitive(id.substringAfter('.')),
+                "unit_of_measurement" to JsonPrimitive(unit),
+              ),
+            ),
+          )
+        },
+    cardStatistics =
+      mapOf(
+        assertNotNull(statisticsRequest(card.raw)).key to
+          CardStatistics(
+            period = StatisticsPeriod.Day,
+            starts = List(buckets.values.maxOf { it.size }) { start + it.days },
+            buckets = buckets,
+            info =
+              buckets.mapValues { (id, points) ->
+                StatisticInfo(unit = units[id], counts = points.any { it?.change != null })
+              },
+            total = total,
+          ),
+      ),
+  )

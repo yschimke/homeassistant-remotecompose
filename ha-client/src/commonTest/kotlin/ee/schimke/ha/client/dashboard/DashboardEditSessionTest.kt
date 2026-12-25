@@ -1,17 +1,11 @@
 package ee.schimke.ha.client.dashboard
 
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.*
-import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 
-class DashboardEditSessionTest {
-  private fun config(title: String) = buildJsonObject {
-    put("title", title)
-    put("views", JsonArray(emptyList()))
-  }
-
-  @Test
-  fun saveAndUndoPreserveCompleteUnknownConfig() = runTest {
+val DashboardEditSessionTest by testSuite {
+  test("save and undo preserve complete unknown config") {
     val initial =
       Json.parseToJsonElement("""{"title":"old","unknown":{"custom":[1,null]},"views":[]}""")
         .jsonObject
@@ -32,8 +26,7 @@ class DashboardEditSessionTest {
     assertFalse(edits.canUndoSave)
   }
 
-  @Test
-  fun externalChangesRefuseBothSaveAndUndoWithoutLosingDraft() = runTest {
+  test("external changes refuse both save and undo without losing draft") {
     var remote = config("initial")
     var writes = 0
     val edits =
@@ -57,8 +50,7 @@ class DashboardEditSessionTest {
     assertEquals(1, writes)
   }
 
-  @Test
-  fun failedSaveCanBeRetriedAndUndoKeepsLaterLocalEdits() = runTest {
+  test("failed save can be retried and undo keeps later local edits") {
     val initial = config("initial")
     var fail = true
     var remote = initial
@@ -79,23 +71,24 @@ class DashboardEditSessionTest {
     assertEquals(initial, remote)
   }
 
-  @Test
-  fun yamlAndNonAdminSessionsCanDraftButNeverWrite() = runTest {
+  testSuite("yaml and non admin sessions can draft but never write") {
     for (reason in
       listOf(
         "YAML dashboards support draft export only",
         "An administrator must save this dashboard",
       )) {
-      val edits = DashboardEditSession(config("initial"), reason) { _, _ -> fail("must not write") }
-      edits.edit(config("draft"))
-      assertEquals(config("draft"), edits.draft)
-      assertFailsWith<IllegalStateException> { edits.save() }
-      assertFailsWith<IllegalStateException> { edits.undoSave() }
+      test(reason) {
+        val edits =
+          DashboardEditSession(config("initial"), reason) { _, _ -> fail("must not write") }
+        edits.edit(config("draft"))
+        assertEquals(config("draft"), edits.draft)
+        assertFailsWith<IllegalStateException> { edits.save() }
+        assertFailsWith<IllegalStateException> { edits.undoSave() }
+      }
     }
   }
 
-  @Test
-  fun editsDuringASaveStayAheadOfTheBaseline() = runTest {
+  test("edits during a save stay ahead of the baseline") {
     lateinit var edits: DashboardEditSession
     edits =
       DashboardEditSession(config("a")) { _, _ ->
@@ -107,4 +100,9 @@ class DashboardEditSessionTest {
     assertEquals(config("b"), edits.baseline)
     assertEquals(config("c"), edits.draft)
   }
+}
+
+private fun config(title: String) = buildJsonObject {
+  put("title", title)
+  put("views", JsonArray(emptyList()))
 }

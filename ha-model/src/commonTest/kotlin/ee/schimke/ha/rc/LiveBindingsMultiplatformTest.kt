@@ -1,16 +1,15 @@
 package ee.schimke.ha.rc
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaLiveBindings
 import ee.schimke.ha.model.HaSnapshot
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-class LiveBindingsMultiplatformTest {
-  @Test
-  fun climateTemperaturesAreFloatBindings() {
+val LiveBindingsMultiplatformTest by testSuite {
+  test("climate temperatures are float bindings") {
     val id = "climate.living_room"
     val attributes = buildJsonObject {
       put("current_temperature", 21.5)
@@ -37,8 +36,7 @@ class LiveBindingsMultiplatformTest {
     assertEquals(emptyMap(), HaLiveBindings.attributeFloats("sensor.temp", attributes))
   }
 
-  @Test
-  fun climateActionAndPresetArriveAsCodes() {
+  test("climate action and preset arrive as codes") {
     val id = "climate.upstairs"
     val nest = buildJsonObject {
       put("current_humidity", 57)
@@ -59,8 +57,7 @@ class LiveBindingsMultiplatformTest {
     assertEquals(0, HaLiveBindings.presetCode("Vacation"))
   }
 
-  @Test
-  fun coverStateAndPositionAreBindings() {
+  test("cover state and position are bindings") {
     val id = "cover.garage"
     val attributes = buildJsonObject {
       put("current_position", 40)
@@ -86,8 +83,7 @@ class LiveBindingsMultiplatformTest {
     assertEquals(listOf(0, 1, 2, 3, 4, 5, 5), keys)
   }
 
-  @Test
-  fun isOnFollowsTheActiveStateConvertersBake() {
+  testSuite("is on follows the active state converters bake") {
     val cases =
       mapOf(
         ("climate.living_room" to "heat") to true,
@@ -109,20 +105,20 @@ class LiveBindingsMultiplatformTest {
         ("valve.garden" to "open") to true,
         ("valve.garden" to "closed") to false,
       )
-    cases.forEach { (entity, expected) ->
-      val (id, state) = entity
-      assertEquals(expected, HaLiveBindings.isOn(id, state), "$id=$state")
-      val snapshot = HaSnapshot(states = mapOf(id to EntityState(id, state)))
-      assertEquals(
-        expected,
-        cardSnapshotBindings(setOf(id), snapshot).booleans["$id.is_on"],
-        "$id=$state",
-      )
+    for ((entity, expected) in cases) {
+      test("${entity.first}: ${entity.second}") {
+        val (id, state) = entity
+        assertEquals(expected, HaLiveBindings.isOn(id, state))
+        val snapshot = HaSnapshot(states = mapOf(id to EntityState(id, state)))
+        assertEquals(
+          expected,
+          cardSnapshotBindings(setOf(id), snapshot).booleans["$id.is_on"],
+        )
+      }
     }
   }
 
-  @Test
-  fun decimalRoundingMatchesAuthoringOnEveryHost() {
+  testSuite("decimal rounding matches authoring on every host") {
     val cases =
       mapOf(
         "1.005" to "1.01",
@@ -140,13 +136,14 @@ class LiveBindingsMultiplatformTest {
         "1e-2147483648" to "0",
         "1e99999999999" to "1e99999999999",
       )
-    cases.forEach { (input, expected) ->
-      assertEquals(expected, formatValueWithUnit(input, null), input)
+    for ((input, expected) in cases) {
+      test(input) {
+        assertEquals(expected, formatValueWithUnit(input, null))
+      }
     }
   }
 
-  @Test
-  fun changedSnapshotsRefreshFormattedAndNumericBindings() {
+  test("changed snapshots refresh formatted and numeric bindings") {
     fun snapshot(value: String) =
       HaSnapshot(
         states =

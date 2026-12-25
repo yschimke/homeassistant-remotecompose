@@ -1,5 +1,6 @@
 package ee.schimke.ha.room
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.design.DeviceInfo
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.Dashboard
@@ -7,7 +8,6 @@ import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.Section
 import ee.schimke.ha.model.View
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -18,94 +18,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
-class RoomControlsTest {
-
-  private val living = HaArea("living_room", "Living Room", aliases = listOf("Lounge"))
-  private val kitchen = HaArea("kitchen", "Kitchen")
-  private val office = HaArea("office", "Office")
-
-  private fun state(
-    id: String,
-    state: String,
-    name: String? = null,
-    deviceClass: String? = null,
-    changed: Long? = null,
-    attrs: JsonObject.() -> JsonObject = { this },
-  ) =
-    EntityState(
-      entityId = id,
-      state = state,
-      attributes = buildJsonObject {
-          if (name != null) put("friendly_name", name)
-          if (deviceClass != null) put("device_class", deviceClass)
-        }
-          .attrs(),
-      lastChanged = changed?.let { Instant.fromEpochSeconds(it) },
-    )
-
-  private fun card(json: String) =
-    Json.parseToJsonElement(json).jsonObject.let {
-      CardConfig(type = it["type"].toString().trim('"'), raw = it)
-    }
-
-  private val snapshot =
-    HaSnapshot(
-      states =
-        listOf(
-            state("climate.living_room_heater", "heat", "Living Room Heater"),
-            state("media_player.living_room_tv", "playing", "Living Room TV"),
-            state("light.living_room_lamp", "off", "Living Room Lamp"),
-            state("switch.living_room_fan_plug", "off", "Fan plug"),
-            state("switch.living_room_identify", "off", "Identify"),
-            state("sensor.living_room_temperature", "21.5", "Living Room Temperature"),
-            state("light.kitchen", "on", "Kitchen Lights"),
-            state("binary_sensor.kitchen_motion", "on", deviceClass = "motion", changed = 200),
-            state("binary_sensor.office_occupancy", "on", deviceClass = "occupancy", changed = 100),
-            state("sensor.phone_area", "Lounge"),
-            state("device_tracker.phone", "home"),
-          )
-          .associateBy { it.entityId },
-      devices =
-        mapOf(
-          "climate.living_room_heater" to DeviceInfo(areaId = "living_room"),
-          "media_player.living_room_tv" to DeviceInfo(areaId = "living_room"),
-          "light.living_room_lamp" to DeviceInfo(areaId = "living_room"),
-          "switch.living_room_fan_plug" to DeviceInfo(areaId = "living_room"),
-          "switch.living_room_identify" to
-            DeviceInfo(areaId = "living_room", entityCategory = "config"),
-          "sensor.living_room_temperature" to DeviceInfo(areaId = "living_room"),
-          "light.kitchen" to DeviceInfo(areaId = "kitchen"),
-          "binary_sensor.kitchen_motion" to DeviceInfo(areaId = "kitchen"),
-          "binary_sensor.office_occupancy" to DeviceInfo(areaId = "office"),
-        ),
-      areas = listOf(living, kitchen, office).associateBy { it.id },
-    )
-
-  private val dashboard =
-    Dashboard(
-      views =
-        listOf(
-          View(
-            sections =
-              listOf(
-                Section(
-                  cards =
-                    listOf(
-                      card(
-                        """{"type":"tile","entity":"media_player.living_room_tv","features":[{"type":"media-player-volume-slider"}]}""",
-                      ),
-                      card("""{"type":"thermostat","entity":"climate.living_room_heater"}"""),
-                      card("""{"type":"entities","entities":["light.living_room_lamp"]}"""),
-                    ),
-                ),
-              ),
-          ),
-          View(cards = listOf(card("""{"type":"tile","entity":"light.living_room_lamp"}"""))),
-        ),
-    )
-
-  @Test
-  fun dashboardScoresControlCardsAboveRowsAndFirstViewAboveLater() {
+val RoomControlsTest by testSuite {
+  test("dashboard scores control cards above rows and first view above later") {
     val importance = dashboardImportance(dashboard)
     // Tile with a feature on the first view: (3 + 1) * 1.5.
     assertEquals(6f, importance.of("media_player.living_room_tv"))
@@ -115,8 +29,7 @@ class RoomControlsTest {
     assertEquals(0f, importance.of("light.kitchen"))
   }
 
-  @Test
-  fun nestedCardsAndAreaCardsCount() {
+  test("nested cards and area cards count") {
     val nested =
       Dashboard(
         views =
@@ -137,8 +50,7 @@ class RoomControlsTest {
     assertEquals(1.5f, importance.areas["kitchen"])
   }
 
-  @Test
-  fun roomControlsLeadWithDashboardEntitiesAndKeepTheRestReachable() {
+  test("room controls lead with dashboard entities and keep the rest reachable") {
     val controls = roomControls(living, snapshot, dashboardImportance(dashboard))
     assertEquals(
       listOf("media_player.living_room_tv", "light.living_room_lamp", "climate.living_room_heater"),
@@ -148,8 +60,7 @@ class RoomControlsTest {
     assertEquals(listOf("switch.living_room_fan_plug"), controls.more.map { it.entityId })
   }
 
-  @Test
-  fun anActiveEntityComesFirstAtTheSameScore() {
+  test("an active entity comes first at the same score") {
     val controls = roomControls(living, snapshot, DashboardImportance.Empty)
     assertEquals(
       listOf(
@@ -163,8 +74,7 @@ class RoomControlsTest {
     assertTrue(controls.primary.isEmpty())
   }
 
-  @Test
-  fun primaryLimitMovesTheRestToMore() {
+  test("primary limit moves the rest to more") {
     val controls = roomControls(living, snapshot, dashboardImportance(dashboard), primaryLimit = 1)
     assertEquals(listOf("media_player.living_room_tv"), controls.primary.map { it.entityId })
     assertEquals(
@@ -173,28 +83,24 @@ class RoomControlsTest {
     )
   }
 
-  @Test
-  fun namesDropTheRoomPrefix() {
+  test("names drop the room prefix") {
     val names =
       roomControls(living, snapshot, dashboardImportance(dashboard)).primary.map { it.name }
     assertEquals(listOf("TV", "Lamp", "Heater"), names)
   }
 
-  @Test
-  fun roomsAreOrderedByWhatTheDashboardsShowInThem() {
+  test("rooms are ordered by what the dashboards show in them") {
     val rooms = roomsWithControls(snapshot, dashboardImportance(dashboard))
     // The office has only a sensor: nothing to control.
     assertEquals(listOf("living_room", "kitchen"), rooms.map { it.id })
   }
 
-  @Test
-  fun pickedRoomWinsOverTrackerAndPresence() {
+  test("picked room wins over tracker and presence") {
     val room = currentRoom(snapshot, picked = "kitchen", trackerEntityId = "sensor.phone_area")
     assertEquals(CurrentRoom(kitchen, CurrentRoom.Source.Picked), room)
   }
 
-  @Test
-  fun aPinnedControlNamesItsRoomAheadOfTheTracker() {
+  test("a pinned control names its room ahead of the tracker") {
     val room =
       currentRoom(
         snapshot,
@@ -205,8 +111,7 @@ class RoomControlsTest {
     assertEquals(CurrentRoom(kitchen, CurrentRoom.Source.Pinned), room)
   }
 
-  @Test
-  fun aPinWithoutAnAreaFallsThroughToTheTracker() {
+  test("a pin without an area falls through to the tracker") {
     val room =
       currentRoom(
         snapshot,
@@ -217,14 +122,12 @@ class RoomControlsTest {
     assertEquals(CurrentRoom.Source.Tracker, room.source)
   }
 
-  @Test
-  fun trackerStateMatchesAnAreaAlias() {
+  test("tracker state matches an area alias") {
     val room = currentRoom(snapshot, picked = null, trackerEntityId = "sensor.phone_area")
     assertEquals(CurrentRoom(living, CurrentRoom.Source.Tracker), room)
   }
 
-  @Test
-  fun trackerAttributeNamesTheArea() {
+  test("tracker attribute names the area") {
     val withAttribute =
       snapshot.copy(
         states =
@@ -238,14 +141,12 @@ class RoomControlsTest {
     assertEquals(kitchen, room.area)
   }
 
-  @Test
-  fun presencePrefersOccupancyOverMoreRecentMotion() {
+  test("presence prefers occupancy over more recent motion") {
     val room = currentRoom(snapshot, picked = null, trackerEntityId = "device_tracker.phone")
     assertEquals(CurrentRoom(office, CurrentRoom.Source.Presence), room)
   }
 
-  @Test
-  fun noSignalsMeansNoRoom() {
+  test("no signals means no room") {
     val quiet =
       snapshot.copy(states = snapshot.states.filterKeys { !it.startsWith("binary_sensor") })
     val room = currentRoom(quiet, picked = "gone", trackerEntityId = null)
@@ -253,15 +154,99 @@ class RoomControlsTest {
     assertEquals(CurrentRoom.Source.None, room.source)
   }
 
-  @Test
-  fun trackerCandidatesAreEntitiesNamingAnAreaNow() {
+  test("tracker candidates are entities naming an area now") {
     assertEquals(listOf("sensor.phone_area"), roomTrackerCandidates(snapshot))
   }
 
-  @Test
-  fun areaLabelsMatchAcrossSeparatorsAndCase() {
+  test("area labels match across separators and case") {
     assertTrue(living.isNamed("living-room"))
     assertTrue(living.isNamed(" LIVING ROOM "))
     assertTrue(!living.isNamed("living"))
   }
 }
+
+private val living = HaArea("living_room", "Living Room", aliases = listOf("Lounge"))
+
+private val kitchen = HaArea("kitchen", "Kitchen")
+
+private val office = HaArea("office", "Office")
+
+private fun state(
+  id: String,
+  state: String,
+  name: String? = null,
+  deviceClass: String? = null,
+  changed: Long? = null,
+  attrs: JsonObject.() -> JsonObject = { this },
+) =
+  EntityState(
+    entityId = id,
+    state = state,
+    attributes = buildJsonObject {
+        if (name != null) put("friendly_name", name)
+        if (deviceClass != null) put("device_class", deviceClass)
+      }
+        .attrs(),
+    lastChanged = changed?.let { Instant.fromEpochSeconds(it) },
+  )
+
+private fun card(json: String) =
+  Json.parseToJsonElement(json).jsonObject.let {
+    CardConfig(type = it["type"].toString().trim('"'), raw = it)
+  }
+
+private val snapshot =
+  HaSnapshot(
+    states =
+      listOf(
+          state("climate.living_room_heater", "heat", "Living Room Heater"),
+          state("media_player.living_room_tv", "playing", "Living Room TV"),
+          state("light.living_room_lamp", "off", "Living Room Lamp"),
+          state("switch.living_room_fan_plug", "off", "Fan plug"),
+          state("switch.living_room_identify", "off", "Identify"),
+          state("sensor.living_room_temperature", "21.5", "Living Room Temperature"),
+          state("light.kitchen", "on", "Kitchen Lights"),
+          state("binary_sensor.kitchen_motion", "on", deviceClass = "motion", changed = 200),
+          state("binary_sensor.office_occupancy", "on", deviceClass = "occupancy", changed = 100),
+          state("sensor.phone_area", "Lounge"),
+          state("device_tracker.phone", "home"),
+        )
+        .associateBy { it.entityId },
+    devices =
+      mapOf(
+        "climate.living_room_heater" to DeviceInfo(areaId = "living_room"),
+        "media_player.living_room_tv" to DeviceInfo(areaId = "living_room"),
+        "light.living_room_lamp" to DeviceInfo(areaId = "living_room"),
+        "switch.living_room_fan_plug" to DeviceInfo(areaId = "living_room"),
+        "switch.living_room_identify" to
+          DeviceInfo(areaId = "living_room", entityCategory = "config"),
+        "sensor.living_room_temperature" to DeviceInfo(areaId = "living_room"),
+        "light.kitchen" to DeviceInfo(areaId = "kitchen"),
+        "binary_sensor.kitchen_motion" to DeviceInfo(areaId = "kitchen"),
+        "binary_sensor.office_occupancy" to DeviceInfo(areaId = "office"),
+      ),
+    areas = listOf(living, kitchen, office).associateBy { it.id },
+  )
+
+private val dashboard =
+  Dashboard(
+    views =
+      listOf(
+        View(
+          sections =
+            listOf(
+              Section(
+                cards =
+                  listOf(
+                    card(
+                      """{"type":"tile","entity":"media_player.living_room_tv","features":[{"type":"media-player-volume-slider"}]}""",
+                    ),
+                    card("""{"type":"thermostat","entity":"climate.living_room_heater"}"""),
+                    card("""{"type":"entities","entities":["light.living_room_lamp"]}"""),
+                  ),
+              ),
+            ),
+        ),
+        View(cards = listOf(card("""{"type":"tile","entity":"light.living_room_lamp"}"""))),
+      ),
+  )

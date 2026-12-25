@@ -1,6 +1,6 @@
 package ee.schimke.ha.cards
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -9,15 +9,13 @@ import kotlin.test.assertTrue
  * component this host draws, with literal or declared-state properties, so `:previews` renders all
  * of them and a pack change shows in the preview diff.
  */
-class DevicePackRenderTest {
-  @Test
-  fun everyPackDesignIsBundled() {
+val DevicePackRenderTest by testSuite {
+  test("every pack design is bundled") {
     assertEquals(13, DevicePacks.paths.size, DevicePacks.paths.toString())
     assertTrue(DevicePacks.paths.all { DevicePacks.design(it) != null })
   }
 
-  @Test
-  fun everyPackDesignCanBeDrawnHere() {
+  test("every pack design can be drawn here") {
     val problems =
       DevicePacks.paths.flatMap { path ->
         DevicePacks.design(path)!!.validate().map { "$path: $it" }

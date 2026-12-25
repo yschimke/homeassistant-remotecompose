@@ -1,6 +1,6 @@
 package ee.schimke.terrazzo.core.auth
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
@@ -10,10 +10,8 @@ import kotlin.test.assertNull
  * OkHttp engine and gets covered end-to-end via instrumented tests; this verifies the JSON shape we
  * expect from HA's `/auth/token` endpoint.
  */
-class HaAuthServiceTokenParseTest {
-
-  @Test
-  fun parses_access_refresh_and_expires() {
+val HaAuthServiceTokenParseTest by testSuite {
+  test("parses access refresh and expires") {
     val body =
       """
       {
@@ -33,8 +31,7 @@ class HaAuthServiceTokenParseTest {
     assertEquals("Bearer", tokens.tokenType)
   }
 
-  @Test
-  fun missing_refresh_token_is_null() {
+  test("missing refresh token is null") {
     // HA usually doesn't rotate the refresh token on the
     // `grant_type=refresh_token` exchange, so the field is often absent.
     val body =
@@ -49,8 +46,7 @@ class HaAuthServiceTokenParseTest {
     assertNull(tokens.refreshToken)
   }
 
-  @Test
-  fun unknown_fields_are_ignored() {
+  test("unknown fields are ignored") {
     val body =
       """
       { "access_token": "abc", "ha_auth_provider": { "id": "homeassistant" } }
@@ -62,8 +58,7 @@ class HaAuthServiceTokenParseTest {
     assertEquals("abc", tokens.accessToken)
   }
 
-  @Test
-  fun garbage_body_throws() {
+  test("garbage body throws") {
     assertFailsWith<Exception> { HaAuthService.parseTokenResponse("not json") }
   }
 }

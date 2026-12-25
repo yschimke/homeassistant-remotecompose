@@ -1,8 +1,10 @@
+@file:OptIn(ExperimentalEncodingApi::class)
+
 package ee.schimke.ha.client
 
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -11,25 +13,14 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
 /** When the phone hands its design sign-in to Home Assistant (`terrazzo/design_account/link`). */
-@OptIn(ExperimentalEncodingApi::class)
-class DesignAccountLinkTest {
-  private fun token(login: String, signature: String = "sig") =
-    Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
-      .encode("device|$login|1893456000000".encodeToByteArray()) + "." + signature
-
-  private val mine = token("yschimke")
-  private val hosted = "https://ha.coo.ee/designs/v1"
-  private val unlinked = DesignAccountStatus(linked = false, canLink = true)
-
-  @Test
-  fun theLoginIsReadFromADeviceToken() {
+val DesignAccountLinkTest by testSuite {
+  test("the login is read from a device token") {
     assertEquals("yschimke", designTokenLoginOf(mine))
     assertNull(designTokenLoginOf("pasted-from-elsewhere"))
     assertNull(designTokenLoginOf(""))
   }
 
-  @Test
-  fun anAdministratorLinksAnUnlinkedHomeAssistant() {
+  test("an administrator links an unlinked home assistant") {
     assertTrue(shouldLinkDesignAccount(unlinked, mine, hosted))
     assertTrue(shouldLinkDesignAccount(unlinked, mine, "https://ha.coo.ee"))
     assertTrue(shouldLinkDesignAccount(unlinked, mine, ""))
@@ -37,17 +28,17 @@ class DesignAccountLinkTest {
     assertFalse(shouldLinkDesignAccount(unlinked, "", hosted), "signed out")
   }
 
-  @Test
-  fun aTokenForAnotherDesignServerIsNeverSentToHomeAssistant() {
+  testSuite("a token for another design server is never sent to home assistant") {
     for (server in
       listOf("https://designs.example/designs/v1", "http://ha.coo.ee", "https://ha.coo.ee.evil")) {
-      assertFalse(shouldLinkDesignAccount(unlinked, mine, server), server)
-      assertFalse(isDesignAccountServer(server), server)
+      test(server) {
+        assertFalse(shouldLinkDesignAccount(unlinked, mine, server), server)
+        assertFalse(isDesignAccountServer(server), server)
+      }
     }
   }
 
-  @Test
-  fun theSameTokenIsNotSentAgainButAFreshOneOfTheSameAccountIs() {
+  test("the same token is not sent again but a fresh one of the same account is") {
     val held =
       DesignAccountStatus(
         linked = true,
@@ -60,8 +51,7 @@ class DesignAccountLinkTest {
     assertTrue(shouldLinkDesignAccount(held.copy(rejected = true), mine, hosted), "refused")
   }
 
-  @Test
-  fun anotherAccountsWorkingLinkIsLeftAlone() {
+  test("another accounts working link is left alone") {
     val theirs =
       DesignAccountStatus(
         linked = true,
@@ -74,8 +64,7 @@ class DesignAccountLinkTest {
     assertTrue(shouldLinkDesignAccount(theirs.copy(rejected = true), mine, hosted))
   }
 
-  @Test
-  fun theIntegrationsAnswerIsRead() {
+  test("the integrations answer is read") {
     val status =
       DesignAccountStatus.of(
         Json.parseToJsonElement(
@@ -92,3 +81,13 @@ class DesignAccountLinkTest {
     assertEquals("ba7816bf8f01cfea", designTokenFingerprint("abc"))
   }
 }
+
+private fun token(login: String, signature: String = "sig") =
+  Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
+    .encode("device|$login|1893456000000".encodeToByteArray()) + "." + signature
+
+private val mine = token("yschimke")
+
+private val hosted = "https://ha.coo.ee/designs/v1"
+
+private val unlinked = DesignAccountStatus(linked = false, canLink = true)

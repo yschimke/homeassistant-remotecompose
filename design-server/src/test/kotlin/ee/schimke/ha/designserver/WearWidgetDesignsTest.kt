@@ -1,5 +1,6 @@
 package ee.schimke.ha.designserver
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.composeai.rcplayer.edit.RcTargetProfiles
 import ee.schimke.composeai.rcplayer.edit.namedVariables
 import ee.schimke.composeai.rcplayer.edit.validateFor
@@ -16,7 +17,6 @@ import ee.schimke.ha.rc.CommonCaptureHost
 import ee.schimke.ha.rc.components.ThemeStyle
 import java.util.Base64
 import kotlin.math.abs
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -35,10 +35,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /** A card's UI Builder design becomes its Wear widgets: the card without its surface. */
-class WearWidgetDesignsTest {
-
-  @Test
-  fun fittedImageSceneCompilesForTheWearPlayerAndKeepsItsLiveBinding() {
+val WearWidgetDesignsTest by testSuite {
+  test("fitted image scene compiles for the wear player and keeps its live binding") {
     val source =
       Json.parseToJsonElement(
           """
@@ -182,72 +180,34 @@ class WearWidgetDesignsTest {
     }
   }
 
-  /** The editable source of a library card: section root → template → surface → body. */
-  private val card: JsonObject =
-    UiBuilderSeed.envelope(
-      HaCardsSeed.section(template = "starter"),
-      designId = "card-tile",
-      title = "Tile",
-      heightDp = 120,
-      stateVariables = emptyList(),
-      nodes =
-        mapOf(
-          "root" to
-            UiBuilderSeed.node(
-              "root",
-              HaCardsSeed.DASHBOARD_SECTION,
-              slots = mapOf("content" to listOf("template")),
-            ),
-          "template" to
-            UiBuilderSeed.node(
-              "template",
-              HaCardsSeed.CARD_TEMPLATE,
-              slots = mapOf("children" to listOf("surface")),
-            ),
-          "surface" to
-            UiBuilderSeed.node(
-              "surface",
-              HaCardsSeed.CARD_SURFACE,
-              slots = mapOf("content" to listOf("tile", "row")),
-            ),
-          "tile" to UiBuilderSeed.node("tile", HaCardsSeed.TILE),
-          "row" to UiBuilderSeed.node("row", "layout/row"),
-        ),
-    )
-
-  private fun JsonObject.node(id: String) = getValue("nodes").jsonObject.getValue(id).jsonObject
-
-  private fun JsonObject.children(id: String, slot: String) =
-    node(id).getValue("slots").jsonObject.getValue(slot).jsonArray.map { it.jsonPrimitive.content }
-
-  @Test
-  fun aCardIsRootedOnEachWearContainerWithoutItsSurface() {
+  testSuite("a card is rooted on each wear container without its surface") {
     for ((container, component, height) in
       listOf(
         Triple(DesignKey.WEAR_SMALL, HaCardsSeed.WEAR_SMALL, 76),
         Triple(DesignKey.WEAR_LARGE, HaCardsSeed.WEAR_LARGE, 124),
       )) {
-      val wear = WearWidgetDesigns.document(card, container)!!
-      assertEquals(component, wear.node("root").getValue("componentId").jsonPrimitive.content)
-      assertEquals(listOf("template"), wear.children("root", "content"))
-      // The surface's place goes to what it held: the container draws the shape and background.
-      assertEquals(listOf("tile", "row"), wear.children("template", "children"))
-      assertFalse("surface" in wear.getValue("nodes").jsonObject)
-      val environment = wear.getValue("environment").jsonObject
-      assertEquals(216, environment.getValue("widthDp").jsonPrimitive.content.toInt())
-      assertEquals(height, environment.getValue("heightDp").jsonPrimitive.content.toInt())
-      assertEquals("dark", environment.getValue("theme").jsonPrimitive.content)
-      assertEquals("card-tile-wear-$container", wear.getValue("id").jsonPrimitive.content)
-      // A design, not a starting template.
-      assertNull(wear["template"]?.jsonPrimitive?.contentOrNull)
-      // The card's catalog, state and body are kept as drawn.
-      assertEquals(card["catalogPin"], wear["catalogPin"])
-      assertEquals(card.node("tile"), wear.node("tile"))
+      test("$container") {
+        val wear = WearWidgetDesigns.document(card, container)!!
+        assertEquals(component, wear.node("root").getValue("componentId").jsonPrimitive.content)
+        assertEquals(listOf("template"), wear.children("root", "content"))
+        // The surface's place goes to what it held: the container draws the shape and background.
+        assertEquals(listOf("tile", "row"), wear.children("template", "children"))
+        assertFalse("surface" in wear.getValue("nodes").jsonObject)
+        val environment = wear.getValue("environment").jsonObject
+        assertEquals(216, environment.getValue("widthDp").jsonPrimitive.content.toInt())
+        assertEquals(height, environment.getValue("heightDp").jsonPrimitive.content.toInt())
+        assertEquals("dark", environment.getValue("theme").jsonPrimitive.content)
+        assertEquals("card-tile-wear-$container", wear.getValue("id").jsonPrimitive.content)
+        // A design, not a starting template.
+        assertNull(wear["template"]?.jsonPrimitive?.contentOrNull)
+        // The card's catalog, state and body are kept as drawn.
+        assertEquals(card["catalogPin"], wear["catalogPin"])
+        assertEquals(card.node("tile"), wear.node("tile"))
+      }
     }
   }
 
-  @Test
-  fun aCardRootIsDroppedAndNestedSurfacesUnwrap() {
+  test("a card root is dropped and nested surfaces unwrap") {
     val nested =
       JsonObject(
         card +
@@ -281,14 +241,12 @@ class WearWidgetDesignsTest {
     assertEquals(setOf("root", "tile"), wear.getValue("nodes").jsonObject.keys)
   }
 
-  @Test
-  fun anUnknownContainerOrADesignWithoutOneRootHasNoWearWidget() {
+  test("an unknown container or a design without one root has no wear widget") {
     assertNull(WearWidgetDesigns.document(card, "medium"))
     assertNull(WearWidgetDesigns.document(JsonObject(card - "roots"), DesignKey.WEAR_SMALL))
   }
 
-  @Test
-  fun fixedIllustrationFitsEachWidgetWithoutStretchingOrLosingTheDoor() {
+  test("fixed illustration fits each widget without stretching or losing the door") {
     val scene =
       Json.parseToJsonElement(
           """
@@ -427,3 +385,41 @@ class WearWidgetDesignsTest {
     )
   }
 }
+
+/** The editable source of a library card: section root → template → surface → body. */
+private val card: JsonObject =
+  UiBuilderSeed.envelope(
+    HaCardsSeed.section(template = "starter"),
+    designId = "card-tile",
+    title = "Tile",
+    heightDp = 120,
+    stateVariables = emptyList(),
+    nodes =
+      mapOf(
+        "root" to
+          UiBuilderSeed.node(
+            "root",
+            HaCardsSeed.DASHBOARD_SECTION,
+            slots = mapOf("content" to listOf("template")),
+          ),
+        "template" to
+          UiBuilderSeed.node(
+            "template",
+            HaCardsSeed.CARD_TEMPLATE,
+            slots = mapOf("children" to listOf("surface")),
+          ),
+        "surface" to
+          UiBuilderSeed.node(
+            "surface",
+            HaCardsSeed.CARD_SURFACE,
+            slots = mapOf("content" to listOf("tile", "row")),
+          ),
+        "tile" to UiBuilderSeed.node("tile", HaCardsSeed.TILE),
+        "row" to UiBuilderSeed.node("row", "layout/row"),
+      ),
+  )
+
+private fun JsonObject.node(id: String) = getValue("nodes").jsonObject.getValue(id).jsonObject
+
+private fun JsonObject.children(id: String, slot: String) =
+  node(id).getValue("slots").jsonObject.getValue(slot).jsonArray.map { it.jsonPrimitive.content }

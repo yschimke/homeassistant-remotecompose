@@ -1,5 +1,6 @@
 package ee.schimke.ha.rc.cards
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.CardDesignTemplates
@@ -8,7 +9,6 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -20,27 +20,8 @@ import kotlinx.serialization.json.putJsonArray
  * offset — from the injected clock, the same one [ClockCardConverter.Render] reads through
  * `LocalHaClock`, never from the wall clock.
  */
-class ClockCardConverterTest {
-
-  private val converter = ClockCardConverter()
-
-  private fun clock() =
-    CardConfig(
-      type = "clock",
-      raw =
-        buildJsonObject {
-          put("type", "clock")
-          put("title", "Kitchen clock")
-        },
-    )
-
-  private val lastSecond = ZonedDateTime.of(2026, 5, 5, 23, 59, 59, 0, ZoneOffset.UTC)
-
-  /** The direct render's date line for [now]: `ClockCardConverter`'s own pattern. */
-  private fun dateLine(now: ZonedDateTime) = now.format(DateTimeFormatter.ofPattern("EEE d MMM"))
-
-  @Test
-  fun dateBindingReadsTheInjectedClock() {
+val ClockCardConverterTest by testSuite {
+  test("date binding reads the injected clock") {
     val bindings = converter.designBindings(clock(), HaSnapshot(), FixedHaClock(lastSecond))
 
     assertEquals(dateLine(lastSecond), bindings.strings["card.date"])
@@ -52,8 +33,7 @@ class ClockCardConverterTest {
     )
   }
 
-  @Test
-  fun templatePlaybackPushesTheDateOfTheClockItIsPlayedUnder() {
+  test("template playback pushes the date of the clock it is played under") {
     val card = clock()
     val playback = CardDesignTemplates.playback(card, ByteArray(0), defaultRegistry())
 
@@ -62,8 +42,7 @@ class ClockCardConverterTest {
     assertEquals(dateLine(lastSecond), bindings.strings["card.date"])
   }
 
-  @Test
-  fun zoneOffsetIsTheCardZoneLessTheClockZone() {
+  test("zone offset is the card zone less the clock zone") {
     val tokyo =
       CardConfig(
         type = "clock",
@@ -91,8 +70,7 @@ class ClockCardConverterTest {
     )
   }
 
-  @Test
-  fun stackPassesTheClockToItsClockChild() {
+  test("stack passes the clock to its clock child") {
     val stack =
       CardConfig(
         type = "vertical-stack",
@@ -114,3 +92,20 @@ class ClockCardConverterTest {
     assertEquals(dateLine(lastSecond), bindings.strings["card.c0.date"])
   }
 }
+
+private val converter = ClockCardConverter()
+
+private fun clock() =
+  CardConfig(
+    type = "clock",
+    raw =
+      buildJsonObject {
+        put("type", "clock")
+        put("title", "Kitchen clock")
+      },
+  )
+
+private val lastSecond = ZonedDateTime.of(2026, 5, 5, 23, 59, 59, 0, ZoneOffset.UTC)
+
+/** The direct render's date line for [now]: `ClockCardConverter`'s own pattern. */
+private fun dateLine(now: ZonedDateTime) = now.format(DateTimeFormatter.ofPattern("EEE d MMM"))

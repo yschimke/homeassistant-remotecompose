@@ -1,6 +1,6 @@
 package ee.schimke.terrazzo.core.session
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
@@ -15,17 +15,14 @@ import kotlinx.serialization.json.jsonPrimitive
  * dashboard list, fallback, drifting values — without pinning specific entity ids, so re-scrubs
  * that move pseudonyms around don't churn the test file.
  */
-class DemoDataTest {
-
-  @Test
-  fun isDemo_marker() {
+val DemoDataTest by testSuite {
+  test("is demo marker") {
     assertTrue(DemoData.isDemo(DemoData.BASE_URL))
     assertFalse(DemoData.isDemo("http://homeassistant.local:8123"))
     assertFalse(DemoData.isDemo(null))
   }
 
-  @Test
-  fun dashboards_cover_seven_captured_boards() {
+  test("dashboards cover seven captured boards") {
     // The picker shows the seven captured dashboards. The first
     // entry uses urlPath=null so the default-dashboard load still
     // works; the rest carry their slug as urlPath.
@@ -35,15 +32,13 @@ class DemoDataTest {
     assertTrue(list.drop(1).all { it.urlPath != null }, "every other board has a urlPath")
   }
 
-  @Test
-  fun dashboard_falls_back_to_default_for_unknown_paths() {
+  test("dashboard falls back to default for unknown paths") {
     val defaultTitle = DemoData.dashboards.first().title
     assertEquals(defaultTitle, DemoData.dashboard(null).title)
     assertEquals(defaultTitle, DemoData.dashboard("not-a-real-path").title)
   }
 
-  @Test
-  fun snapshot_includes_entities_from_every_captured_board() {
+  test("snapshot includes entities from every captured board") {
     // Every board's lovelace_config references entities that should
     // resolve in the snapshot — otherwise the demo dashboard renders
     // half the cards as "unavailable".
@@ -51,8 +46,7 @@ class DemoDataTest {
     assertTrue(ids.size > 200, "snapshot should aggregate hundreds of entities, was ${ids.size}")
   }
 
-  @Test
-  fun snapshot_values_change_per_minute() {
+  test("snapshot values change per minute") {
     // Numeric sensors drift on a per-minute cadence. Two snapshots
     // a minute apart should differ in *some* numeric state.
     val early = DemoData.snapshot(nowMs = 0L)
@@ -64,8 +58,7 @@ class DemoDataTest {
     )
   }
 
-  @Test
-  fun snapshot_within_minute_is_stable() {
+  test("snapshot within minute is stable") {
     // The drift bucket is `nowMs / 60_000`. Two snapshots inside
     // the same minute must produce identical state strings (so the
     // dashboard re-poll inside the minute doesn't flicker).
@@ -77,8 +70,7 @@ class DemoDataTest {
     }
   }
 
-  @Test
-  fun temperature_sensors_keep_celsius_unit() {
+  test("temperature sensors keep celsius unit") {
     // The drift function preserves unit_of_measurement / device_class
     // attributes — the dashboard renders the unit beside the value.
     val temps =
@@ -92,8 +84,7 @@ class DemoDataTest {
     )
   }
 
-  @Test
-  fun humidity_stays_in_sane_range() {
+  test("humidity stays in sane range") {
     // Guardrail: drifted humidity values must remain plausible
     // (0..100%) so the dashboard doesn't show "humidity 142%".
     for (t in 0L until 60L * 60_000L step 60_000L) {
@@ -107,8 +98,7 @@ class DemoDataTest {
     }
   }
 
-  @Test
-  fun cameras_have_relative_frame_urls_and_no_debug_attributes() {
+  test("cameras have relative frame urls and no debug attributes") {
     // A demo camera looks like a real one: a server-relative `camera_proxy` picture (served by
     // the app's demo stand-in fetcher) that changes per frame, and nothing demo-only for a card
     // to draw.
@@ -130,8 +120,7 @@ class DemoDataTest {
     )
   }
 
-  @Test
-  fun snapshot_does_not_change_dashboard_size() {
+  test("snapshot does not change dashboard size") {
     // Drifting changes state strings, never the entity-id set.
     // Pinned widgets cache id → slot mappings; a stable id set
     // means a widget never has to re-discover its target.

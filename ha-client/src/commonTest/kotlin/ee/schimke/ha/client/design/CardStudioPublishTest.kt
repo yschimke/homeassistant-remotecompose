@@ -1,5 +1,6 @@
 package ee.schimke.ha.client.design
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.design.DesignKey
 import ee.schimke.ha.design.DesignSurface
 import io.ktor.client.engine.mock.MockEngine
@@ -10,23 +11,11 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import kotlin.test.*
-import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 
 /** The app publishes a design it opened in UI Builder privately, with its device token. */
-class CardStudioPublishTest {
-  private val key =
-    DesignKey(
-      cardType = "tile",
-      surface = DesignSurface.MobileApp,
-      rcApiLevel = 8,
-      shape = "device_class=garage;domain=cover;state_icon=garage",
-      theme = "baked:Material3:light",
-    )
-  private val json = headersOf(HttpHeaders.ContentType, "application/json")
-
-  @Test
-  fun listsTheDesignsOpenedForThisCardTypeWithTheDeviceToken() = runTest {
+val CardStudioPublishTest by testSuite {
+  test("lists the designs opened for this card type with the device token") {
     val engine = MockEngine { request ->
       assertEquals("/api/my/studio", request.url.encodedPath)
       assertEquals(HttpMethod.Get, request.method)
@@ -46,8 +35,7 @@ class CardStudioPublishTest {
     )
   }
 
-  @Test
-  fun throughHomeAssistantEveryCallCarriesItsTokenOnItsOwnScheme() = runTest {
+  test("through home assistant every call carries its token on its own scheme") {
     val seen = mutableListOf<Pair<String, String?>>()
     val engine = MockEngine { request ->
       seen += request.url.toString() to request.headers[HttpHeaders.Authorization]
@@ -75,8 +63,7 @@ class CardStudioPublishTest {
     )
   }
 
-  @Test
-  fun aHomeAssistantsAddOnNamesItsEditorByPathForTheOneTimeLink() = runTest {
+  test("a home assistants add on names its editor by path for the one time link") {
     // The add-on runs with UI_BUILDER_BROWSER_URL empty: its editor is a page on itself, which the
     // app hands to `terrazzo/design_server/open` (whose PAGE_PATHS start `ui-builder/`) as is.
     val engine = MockEngine { request ->
@@ -96,8 +83,7 @@ class CardStudioPublishTest {
     assertEquals("h1", opened.handoff)
   }
 
-  @Test
-  fun anEditorLinkIsAnHttpUrlOrAPageOnTheServer() {
+  test("an editor link is an http url or a page on the server") {
     assertTrue(isEditorLink("https://ha.coo.ee/ui-builder/card-x?token=t"))
     assertTrue(isEditorLink("http://homeassistant.local:8123/ui-builder/card-x"))
     assertTrue(isEditorLink("/ui-builder/card-x"))
@@ -111,8 +97,7 @@ class CardStudioPublishTest {
       )) assertFalse(isEditorLink(url), url)
   }
 
-  @Test
-  fun publishesPrivatelyAndReturnsTheSkinToSwitchTo() = runTest {
+  test("publishes privately and returns the skin to switch to") {
     val engine = MockEngine { request ->
       assertEquals("/api/my/designs", request.url.encodedPath)
       assertEquals("Bearer device-token", request.headers[HttpHeaders.Authorization])
@@ -130,8 +115,7 @@ class CardStudioPublishTest {
     assertEquals("user:card-new", client.publishPrivately("device-token", "card-new", key))
   }
 
-  @Test
-  fun eachDesignPublishesUnderItsOwnValidVariant() {
+  test("each design publishes under its own valid variant") {
     val a = privateVariant("card-AbC_123")
     assertNotEquals(a, privateVariant("card-other"))
     assertEquals(a, privateVariant("card-AbC_123"))
@@ -139,8 +123,7 @@ class CardStudioPublishTest {
     assertEquals("tok", handoffToken("https://ha.example/studio/tok"))
   }
 
-  @Test
-  fun publishesTheDesignOpenedFromThisCardNeverAnothers() {
+  test("publishes the design opened from this card never anothers") {
     val mine = StudioDesign("a", "tile", handoff = "h-a")
     val other = StudioDesign("b", "tile", handoff = "h-b")
     // Newest first: another tile's design was opened since.
@@ -150,28 +133,40 @@ class CardStudioPublishTest {
     assertEquals(mine, designForCard(listOf(mine), opened = emptyList()))
   }
 
-  @Test
-  fun refusalsSayWhatToDoWithoutEchoingTheServer() = runTest {
+  testSuite("refusals say what to do without echoing the server") {
     for ((status, expected) in
       listOf(
         HttpStatusCode.Unauthorized to "Sign in again in Settings",
         HttpStatusCode.Forbidden to "made or edit",
         HttpStatusCode.UnprocessableEntity to "it reads values this card doesn't provide",
       )) {
-      val engine = MockEngine {
-        respond(
-          if (status == HttpStatusCode.UnprocessableEntity)
-            "That design can't be published: it reads values this card doesn't provide: x.y"
-          else "private server detail",
-          status,
-        )
-      }
-      val error =
-        assertFailsWith<CardPublishException> {
-          CardStudioClient("https://ha.example", engine).publishPrivately("t", "d", key)
+      test("$status") {
+        val engine = MockEngine {
+          respond(
+            if (status == HttpStatusCode.UnprocessableEntity)
+              "That design can't be published: it reads values this card doesn't provide: x.y"
+            else "private server detail",
+            status,
+          )
         }
-      assertTrue(expected in error.message!!, error.message)
-      assertFalse("private server detail" in error.message!!)
+        val error =
+          assertFailsWith<CardPublishException> {
+            CardStudioClient("https://ha.example", engine).publishPrivately("t", "d", key)
+          }
+        assertTrue(expected in error.message!!, error.message)
+        assertFalse("private server detail" in error.message!!)
+      }
     }
   }
 }
+
+private val key =
+  DesignKey(
+    cardType = "tile",
+    surface = DesignSurface.MobileApp,
+    rcApiLevel = 8,
+    shape = "device_class=garage;domain=cover;state_icon=garage",
+    theme = "baked:Material3:light",
+  )
+
+private val json = headersOf(HttpHeaders.ContentType, "application/json")

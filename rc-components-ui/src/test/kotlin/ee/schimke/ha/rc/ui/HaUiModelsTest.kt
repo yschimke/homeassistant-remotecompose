@@ -5,8 +5,8 @@ package ee.schimke.ha.rc.ui
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.ui.graphics.Color
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.rc.components.HaAction
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -16,38 +16,20 @@ import kotlin.test.assertTrue
  * instrumentation env. The composables themselves need a running RemoteCompose document host to be
  * useful; those land in `previews/` next to the existing Tier-1 fixtures.
  */
-class HaUiModelsTest {
-
-  private val accentOn =
-    HaToggleAccentUi(
-      activeAccent = Color(0xFFFFC107),
-      inactiveAccent = Color(0xFF8F8F8F),
-      isOn = true,
-    )
-
-  private val accentReadOnly =
-    HaToggleAccentUi(
-      activeAccent = Color(0xFF607D8B),
-      inactiveAccent = Color(0xFF607D8B),
-      isOn = null,
-    )
-
-  @Test
-  fun toggleAccent_isOn_marks_toggleable_and_seeds_initial_state() {
+val HaUiModelsTest by testSuite {
+  test("toggle accent is on marks toggleable and seeds initial state") {
     val remote = accentOn.toRemote()
     assertTrue(remote.toggleable, "isOn != null implies toggleable")
     assertEquals(true, remote.initiallyOn)
   }
 
-  @Test
-  fun toggleAccent_readonly_drops_toggleable_flag() {
+  test("toggle accent readonly drops toggleable flag") {
     val remote = accentReadOnly.toRemote()
     assertFalse(remote.toggleable, "isOn = null must produce a non-toggleable accent")
     assertEquals(false, remote.initiallyOn)
   }
 
-  @Test
-  fun tile_uiData_round_trips_simple_fields() {
+  test("tile ui data round trips simple fields") {
     val ui =
       HaTileUiData(
         name = "Kitchen",
@@ -63,8 +45,7 @@ class HaUiModelsTest {
     assertEquals(ui.tapAction, remote.tapAction)
   }
 
-  @Test
-  fun entities_uiData_carries_each_row_through() {
+  test("entities ui data carries each row through") {
     val ui =
       HaEntitiesUiData(
         title = "Living Room",
@@ -86,3 +67,17 @@ class HaUiModelsTest {
     }
   }
 }
+
+private val accentOn =
+  HaToggleAccentUi(
+    activeAccent = Color(0xFFFFC107),
+    inactiveAccent = Color(0xFF8F8F8F),
+    isOn = true,
+  )
+
+private val accentReadOnly =
+  HaToggleAccentUi(
+    activeAccent = Color(0xFF607D8B),
+    inactiveAccent = Color(0xFF607D8B),
+    isOn = null,
+  )

@@ -1,20 +1,16 @@
 package ee.schimke.terrazzo.widget
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.encodeHaAction
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class WidgetActionRunnerTest {
-
-  private val toggle = HaAction.Toggle("light.kitchen")
-
-  @Test
-  fun aWriteRunsOnlyAsTheAppsOwnAction() {
+val WidgetActionRunnerTest by testSuite {
+  test("a write runs only as the apps own action") {
     assertTrue(trustedWidgetAction(toggle, encodeHaAction(toggle), resolvedAction = null))
     // A design widget's resolved action is the card's own, and wins over the document's payload.
     assertTrue(
@@ -31,8 +27,7 @@ class WidgetActionRunnerTest {
     assertFalse(trustedWidgetAction(toggle, fallbackPayload = null, resolvedAction = null))
   }
 
-  @Test
-  fun togglesServiceCallsAndAlarmTapsRun() {
+  test("toggles service calls and alarm taps run") {
     assertTrue(WidgetActionRunner.runs(toggle))
     assertTrue(WidgetActionRunner.runs(HaAction.CallService("cover", "open_cover", "cover.garage")))
     // A script or scene names no entity of its own: it still runs, with nothing to show at once.
@@ -48,8 +43,7 @@ class WidgetActionRunnerTest {
   }
 
   /** The receiver pairs alarm taps as they arrive, before handing the call to its pool. */
-  @Test
-  fun alarmTapsPairInTheOrderTheyArrive() {
+  test("alarm taps pair in the order they arrive") {
     val house = "alarm_control_panel.prepare_test"
     for (key in listOf("1", "2", "backspace", "3")) assertNull(
       WidgetActionRunner.prepare(41, HaAction.AlarmKey(house, key)),
@@ -65,8 +59,7 @@ class WidgetActionRunnerTest {
     assertNull(WidgetActionRunner.prepare(41, HaAction.MoreInfo("light.kitchen")))
   }
 
-  @Test
-  fun aWidgetPinIsTrustedOnlyForTheEntityTheAppPutOnIt() {
+  test("a widget pin is trusted only for the entity the app put on it") {
     val placeholder = encodeHaAction(HaAction.AlarmPin("alarm_control_panel.home", ""))
     assertTrue(
       trustedWidgetAction(HaAction.AlarmPin("alarm_control_panel.home", "1234"), placeholder, null),
@@ -84,8 +77,7 @@ class WidgetActionRunnerTest {
     )
   }
 
-  @Test
-  fun onOffActionsShowAtOnce() {
+  test("on off actions show at once") {
     assertEquals("on", optimisticState(toggle, "off"))
     assertEquals("off", optimisticState(toggle, "on"))
     assertEquals(
@@ -99,21 +91,7 @@ class WidgetActionRunnerTest {
     assertNull(optimisticState(HaAction.Toggle("cover.garage"), "closed"))
   }
 
-  private val slider =
-    HaAction.SetValue(
-      domain = "light",
-      service = "turn_on",
-      entityId = "light.kitchen",
-      field = "brightness_pct",
-      min = 0.0,
-      step = 1.0,
-      maxTicks = 100,
-      from = 30,
-      ticks = 30,
-    )
-
-  @Test
-  fun aSliderMayMoveOnlyItsPositionWithinItsRange() {
+  test("a slider may move only its position within its range") {
     val own = encodeHaAction(slider)
     assertTrue(trustedWidgetAction(slider.copy(ticks = 75), own, null))
     assertTrue(trustedWidgetAction(slider.copy(ticks = 0), own, null))
@@ -128,8 +106,7 @@ class WidgetActionRunnerTest {
     assertFalse(trustedWidgetAction(slider.copy(ticks = 75, scale = 2.0), own, null))
   }
 
-  @Test
-  fun aSliderReleasedWhereItRestedSendsNothing() {
+  test("a slider released where it rested sends nothing") {
     assertNull(WidgetActionRunner.prepare(1, slider))
     val moved =
       assertIs<HaAction.CallService>(WidgetActionRunner.prepare(1, slider.copy(ticks = 62)))
@@ -141,8 +118,7 @@ class WidgetActionRunnerTest {
     )
   }
 
-  @Test
-  fun aLockedControlSendsNoneWhateverItsResolvedAction() {
+  test("a locked control sends none whatever its resolved action") {
     val toggle = HaAction.Toggle("light.kitchen")
     val lockedTap =
       encodeHaAction(HaAction.None) +
@@ -156,3 +132,18 @@ class WidgetActionRunnerTest {
     assertFalse(WidgetActionRunner.runs(HaAction.None))
   }
 }
+
+private val toggle = HaAction.Toggle("light.kitchen")
+
+private val slider =
+  HaAction.SetValue(
+    domain = "light",
+    service = "turn_on",
+    entityId = "light.kitchen",
+    field = "brightness_pct",
+    min = 0.0,
+    step = 1.0,
+    maxTicks = 100,
+    from = 30,
+    ticks = 30,
+  )

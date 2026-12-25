@@ -1,20 +1,16 @@
 package ee.schimke.ha.client
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
-class RenderableDashboardsTest {
-  private fun config(value: String) = Json.parseToJsonElement(value).jsonObject
-
-  @Test
-  fun pickerIncludesAnyExplicitLovelaceDashboardWithoutInventingHome() = runTest {
+val RenderableDashboardsTest by testSuite {
+  test("picker includes any explicit lovelace dashboard without inventing home") {
     val dashboards =
       listOf(
         DashboardSummary("wall-panel", "Wall panel"),
@@ -34,8 +30,7 @@ class RenderableDashboardsTest {
     assertEquals(listOf("wall-panel", "hidden-yaml"), result.map { it.urlPath })
   }
 
-  @Test
-  fun defaultIsOfferedOnlyWhenItHasExplicitViewsAndIsNotDuplicated() = runTest {
+  test("default is offered only when it has explicit views and is not duplicated") {
     val explicit = config("""{"views":[]}""")
     assertEquals(
       listOf(null),
@@ -51,10 +46,12 @@ class RenderableDashboardsTest {
     )
   }
 
-  @Test
-  fun transportFailureAbortsBothEmptyAndPartiallyResolvedLists() = runTest {
-    val named = listOf(DashboardSummary("climate", "Climate"), DashboardSummary("office", "Office"))
-    for (failedPath in listOf(null, "office")) {
+  for (failedPath in listOf(null, "office")) {
+    test(
+      "transport failure aborts both empty and partially resolved lists: ${failedPath ?: "home"}",
+    ) {
+      val named =
+        listOf(DashboardSummary("climate", "Climate"), DashboardSummary("office", "Office"))
       val probed = mutableListOf<String?>()
       val failure = CommandNotSentException("socket disconnected during config probing")
       val thrown =
@@ -70,15 +67,13 @@ class RenderableDashboardsTest {
     }
   }
 
-  @Test
-  fun unexpectedConfigReadFailuresAreNotSilentlyClassifiedAsUnsupported() = runTest {
+  test("unexpected config read failures are not silently classified as unsupported") {
     assertFailsWith<IllegalStateException> {
       resolveRenderableDashboards(emptyList()) { error("WebSocket read failed") }
     }
   }
 
-  @Test
-  fun generatedOrNonLovelaceConfigsAreRejectedInsteadOfRenderingBlank() {
+  test("generated or non lovelace configs are rejected instead of rendering blank") {
     assertTrue(config("""{"views":[{"type":"sections","sections":[]}]}""").hasRenderableViews())
     for (value in
       listOf(
@@ -90,10 +85,11 @@ class RenderableDashboardsTest {
       )) assertFalse(config(value).hasRenderableViews(), value)
   }
 
-  @Test
-  fun cancellationIsNotMistakenForAnUnsupportedDashboard() = runTest {
+  test("cancellation is not mistaken for an unsupported dashboard") {
     assertFailsWith<CancellationException> {
       resolveRenderableDashboards(emptyList()) { throw CancellationException() }
     }
   }
 }
+
+private fun config(value: String) = Json.parseToJsonElement(value).jsonObject

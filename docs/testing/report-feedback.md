@@ -23,7 +23,7 @@ their phone. Wear system-back dismisses the review before leaving Settings.
 ## Automated checks
 
 - `./gradlew :app-ui:jvmTest`: draft contents, encoding, native URL handler success/failure.
-- `./gradlew :app:testDebugUnitTest --tests ee.schimke.terrazzo.ReportFeedbackTest`:
+- `./gradlew :app:testDebugUnitTest --tests '*ReportFeedbackTest*'`:
   warning before handoff, cancellation without opening a URL, and missing-browser recovery.
 - `./gradlew :app-ui:wasmJsBrowserDistribution` then
   `python scripts/test-wasm-browser.py app-ui/build/dist/wasmJs/productionExecutable`:

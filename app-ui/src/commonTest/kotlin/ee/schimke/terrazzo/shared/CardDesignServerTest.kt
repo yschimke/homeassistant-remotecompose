@@ -1,13 +1,10 @@
 package ee.schimke.terrazzo.shared
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 
-class CardDesignServerTest {
-  private val sha = "a".repeat(64)
-
-  @Test
-  fun defaultServerIsHostedLibrary() {
+val CardDesignServerTest by testSuite {
+  test("default server is hosted library") {
     assertEquals("https://ha.coo.ee/api/cards/resolve", cardDesignResolveUrl("https://ha.coo.ee"))
     assertEquals(
       "https://ha.coo.ee/designs/v1/blobs/$sha.rc",
@@ -15,8 +12,7 @@ class CardDesignServerTest {
     )
   }
 
-  @Test
-  fun configuredServerIsUsedForResolveAndBlob() {
+  test("configured server is used for resolve and blob") {
     assertEquals(
       "http://localhost:8080/api/cards/resolve",
       cardDesignResolveUrl(" http://localhost:8080/ "),
@@ -27,8 +23,9 @@ class CardDesignServerTest {
     )
   }
 
-  @Test
-  fun blankServerFallsBackToDefault() {
+  test("blank server falls back to default") {
     assertEquals("https://ha.coo.ee/api/cards/resolve", cardDesignResolveUrl("  "))
   }
 }
+
+private val sha = "a".repeat(64)

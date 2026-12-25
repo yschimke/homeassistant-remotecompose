@@ -1,11 +1,11 @@
 package ee.schimke.ha.rc.cards
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.design.CardDesignSlots
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.HistoryPoint
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -18,64 +18,15 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
-class HistoryGraphCardConverterTest {
-
-  private val converter = HistoryGraphCardConverter()
-
-  private fun state(id: String, friendlyName: String? = null) =
-    EntityState(
-      id,
-      "1",
-      JsonObject(friendlyName?.let { mapOf("friendly_name" to JsonPrimitive(it)) } ?: emptyMap()),
-    )
-
-  private fun series(vararg values: Int) = values.mapIndexed { i, v ->
-    HistoryPoint(Instant.fromEpochMilliseconds(i * 600_000L), v.toString())
-  }
-
-  private fun card(hours: Int? = null) =
-    CardConfig(
-      type = "history-graph",
-      raw =
-        buildJsonObject {
-          put("type", "history-graph")
-          hours?.let { put("hours_to_show", it) }
-          putJsonArray("entities") {
-            addJsonObject {
-              put("entity", "sensor.meter_import")
-              put("name", "Import")
-            }
-            add("sensor.solar_power")
-            addJsonObject { put("entity", "sensor.no_name") }
-          }
-        },
-    )
-
-  private val snapshot =
-    HaSnapshot(
-      states =
-        listOf(
-            state(
-              "sensor.meter_import",
-              "Electricity Meter Export Current Rate Import Electricity",
-            ),
-            state("sensor.solar_power", "solaredge Current power"),
-            state("sensor.no_name"),
-          )
-          .associateBy { it.entityId },
-      history = mapOf("sensor.solar_power" to series(1, 2, 3)),
-    )
-
-  @Test
-  fun aRowsOwnNameWinsOverTheFriendlyName() {
+val HistoryGraphCardConverterTest by testSuite {
+  test("a rows own name wins over the friendly name") {
     assertEquals(
       listOf("Import", "solaredge Current power", "sensor.no_name"),
       historyRowNames(card(), snapshot),
     )
   }
 
-  @Test
-  fun templateBindingsCarryTheConfiguredNames() {
+  test("template bindings carry the configured names") {
     val strings = converter.designBindings(card(48), snapshot).strings
     val import = CardDesignSlots.slotId("sensor", 0)
     val solar = CardDesignSlots.slotId("sensor", 1)
@@ -85,8 +36,7 @@ class HistoryGraphCardConverterTest {
     assertEquals("No history in the last 2 days", strings["card.empty"])
   }
 
-  @Test
-  fun aNameOverrideIsNotStructure() {
+  test("a name override is not structure") {
     val plain =
       CardConfig(
         type = "history-graph",
@@ -104,8 +54,7 @@ class HistoryGraphCardConverterTest {
     assertEquals(converter.designProperties(plain, snapshot), named)
   }
 
-  @Test
-  fun windowsReadLikeHomeAssistant() {
+  test("windows read like home assistant") {
     assertEquals("last hour", historyWindow(1.0))
     assertEquals("last 6 hours", historyWindow(6.0))
     assertEquals("last 24 hours", historyWindow(24.0))
@@ -121,16 +70,14 @@ class HistoryGraphCardConverterTest {
     assertEquals("last 1.5 hours", historyWindow(1.5))
   }
 
-  @Test
-  fun theSubtitleAndEmptyStateUseTheWindow() {
+  test("the subtitle and empty state use the window") {
     assertEquals("Last 24 hours", historyRangeLabel(card()))
     assertEquals("Last 7 days", historyRangeLabel(card(168)))
     assertEquals("Last 2 weeks", historyRangeLabel(card(336)))
     assertEquals("No history in the last 30 days", historyEmptyLabel(card(720)))
   }
 
-  @Test
-  fun emptySeriesTakeLessRoom() {
+  test("empty series take less room") {
     val allEmpty = HaSnapshot(states = snapshot.states)
     val partly = snapshot
     val full =
@@ -147,3 +94,49 @@ class HistoryGraphCardConverterTest {
     assertTrue(h(partly) < h(full), "partly ${h(partly)} < full ${h(full)}")
   }
 }
+
+private val converter = HistoryGraphCardConverter()
+
+private fun state(id: String, friendlyName: String? = null) =
+  EntityState(
+    id,
+    "1",
+    JsonObject(friendlyName?.let { mapOf("friendly_name" to JsonPrimitive(it)) } ?: emptyMap()),
+  )
+
+private fun series(vararg values: Int) = values.mapIndexed { i, v ->
+  HistoryPoint(Instant.fromEpochMilliseconds(i * 600_000L), v.toString())
+}
+
+private fun card(hours: Int? = null) =
+  CardConfig(
+    type = "history-graph",
+    raw =
+      buildJsonObject {
+        put("type", "history-graph")
+        hours?.let { put("hours_to_show", it) }
+        putJsonArray("entities") {
+          addJsonObject {
+            put("entity", "sensor.meter_import")
+            put("name", "Import")
+          }
+          add("sensor.solar_power")
+          addJsonObject { put("entity", "sensor.no_name") }
+        }
+      },
+  )
+
+private val snapshot =
+  HaSnapshot(
+    states =
+      listOf(
+          state(
+            "sensor.meter_import",
+            "Electricity Meter Export Current Rate Import Electricity",
+          ),
+          state("sensor.solar_power", "solaredge Current power"),
+          state("sensor.no_name"),
+        )
+        .associateBy { it.entityId },
+    history = mapOf("sensor.solar_power" to series(1, 2, 3)),
+  )

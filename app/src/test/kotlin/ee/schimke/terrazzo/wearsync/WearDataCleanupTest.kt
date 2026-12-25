@@ -1,15 +1,13 @@
 package ee.schimke.terrazzo.wearsync
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.terrazzo.wearsync.proto.EntityValue
 import ee.schimke.terrazzo.wearsync.proto.WearSyncPaths
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-class WearDataCleanupTest {
-
-  @Test
-  fun signOutDeletesEveryAccountItemButKeepsSettings() {
+val WearDataCleanupTest by testSuite {
+  test("sign out deletes every account item but keeps settings") {
     val paths = WATCH_ACCOUNT_DATA.map { it.path }
     for (path in
       listOf(
@@ -39,8 +37,7 @@ class WearDataCleanupTest {
     assertTrue(WATCH_ACCOUNT_DATA.filter { !it.prefix }.none { it.path.endsWith("/") })
   }
 
-  @Test
-  fun dashboardsNoLongerInHomeAssistantAreStale() {
+  test("dashboards no longer in home assistant are stale") {
     val existing =
       listOf(
         WearSyncPaths.dashboardPath(null),
@@ -54,8 +51,7 @@ class WearDataCleanupTest {
     )
   }
 
-  @Test
-  fun onlyDashboardItemsArePruned() {
+  test("only dashboard items are pruned") {
     val existing =
       listOf(WearSyncPaths.VALUES, WearSyncPaths.PINNED, WearSyncPaths.dashboardPath("x"))
     assertEquals(
@@ -68,24 +64,20 @@ class WearDataCleanupTest {
     )
   }
 
-  @Test
-  fun cachedValuesKeepTheirFetchTime() {
+  test("cached values keep their fetch time") {
     // Backgrounded phone serving a snapshot fetched ten minutes ago.
     assertEquals(1_000L, valuesCapturedAtMs(fetchedAtMs = 1_000L, nowMs = 601_000L))
   }
 
-  @Test
-  fun freshlyFetchedValuesAreStampedNow() {
+  test("freshly fetched values are stamped now") {
     assertEquals(601_000L, valuesCapturedAtMs(fetchedAtMs = null, nowMs = 601_000L))
   }
 
-  @Test
-  fun aFetchTimeAheadOfTheClockIsCappedAtNow() {
+  test("a fetch time ahead of the clock is capped at now") {
     assertEquals(500L, valuesCapturedAtMs(fetchedAtMs = 900L, nowMs = 500L))
   }
 
-  @Test
-  fun deltasLostToAFailedSendAreResent() {
+  test("deltas lost to a failed send are resent") {
     val before = mapOf("light.kitchen" to EntityValue(state = "off"))
     val tick1 = mapOf("light.kitchen" to EntityValue(state = "on"))
     assertEquals(tick1, streamDeltas(before, tick1))
@@ -98,8 +90,7 @@ class WearDataCleanupTest {
     assertEquals(tick1, streamDeltas(baseline, tick1))
   }
 
-  @Test
-  fun deliveredDeltasAreNotResent() {
+  test("delivered deltas are not resent") {
     val before = mapOf("light.kitchen" to EntityValue(state = "off"))
     val tick1 = mapOf("light.kitchen" to EntityValue(state = "on"))
     val baseline = streamBaselineAfterSend(before, tick1, delivered = true)

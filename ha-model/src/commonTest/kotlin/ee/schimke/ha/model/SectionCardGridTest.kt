@@ -1,6 +1,6 @@
 package ee.schimke.ha.model
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlinx.serialization.json.Json
@@ -11,19 +11,8 @@ import kotlinx.serialization.json.jsonObject
  * [SectionCardGrid] against the HA frontend's `hui-grid-section`, `computeCardGridSize`,
  * `migrateLayoutToGridOptions` and the cards' `getGridOptions()`.
  */
-class SectionCardGridTest {
-
-  private fun card(json: String): CardConfig {
-    val obj: JsonObject = Json.parseToJsonElement(json).jsonObject
-    return CardConfig(type = (obj["type"] as kotlinx.serialization.json.JsonPrimitive).content, obj)
-  }
-
-  private fun size(json: String) = SectionCardGrid.size(card(json))
-
-  private fun SectionCardPlan.cells() = placements.map { listOf(it.row, it.column, it.columnSpan) }
-
-  @Test
-  fun defaults_followEachCardsGetGridOptions() {
+val SectionCardGridTest by testSuite {
+  test("defaults follow each cards get grid options") {
     assertEquals(CardGridSize(6, 1), size("""{"type":"tile","entity":"light.a"}"""))
     assertEquals(CardGridSize(6, 2), size("""{"type":"tile","vertical":true}"""))
     // Two bottom features add a row each.
@@ -67,8 +56,7 @@ class SectionCardGridTest {
     assertEquals(CardGridSize(6, 2), size("""{"type":"clock","clock_style":"analog"}"""))
   }
 
-  @Test
-  fun typesWithoutGridOptions_areTwelveColumnsAuto() {
+  testSuite("types without grid options are twelve columns auto") {
     for (type in
       listOf(
         "glance",
@@ -81,12 +69,13 @@ class SectionCardGridTest {
         "conditional",
         "custom:ha-bambulab-print_status-card",
       )) {
-      assertEquals(CardGridSize(12, null), size("""{"type":"$type"}"""), type)
+      test(type) {
+        assertEquals(CardGridSize(12, null), size("""{"type":"$type"}"""), type)
+      }
     }
   }
 
-  @Test
-  fun gridOptions_overrideTheDefaultsKeyByKey() {
+  test("grid options override the defaults key by key") {
     assertEquals(
       CardGridSize(null, 1),
       size("""{"type":"tile","grid_options":{"columns":"full"}}"""),
@@ -116,8 +105,7 @@ class SectionCardGridTest {
     )
   }
 
-  @Test
-  fun legacyLayoutOptions_multiplyColumnsByThree() {
+  test("legacy layout options multiply columns by three") {
     assertEquals(
       CardGridSize(6, 1),
       size("""{"type":"markdown","layout_options":{"grid_columns":2,"grid_rows":1}}"""),
@@ -137,8 +125,7 @@ class SectionCardGridTest {
     )
   }
 
-  @Test
-  fun plan_wrapsInAuthoredOrderOnTwelveColumns() {
+  test("plan wraps in authored order on twelve columns") {
     val plan =
       SectionCardGrid.plan(
         listOf(
@@ -159,8 +146,7 @@ class SectionCardGridTest {
     assertNull(plan.placements[4].fixedHeightDp)
   }
 
-  @Test
-  fun plan_isSparse_notDense() {
+  test("plan is sparse not dense") {
     // [tile 6][     hole    ] / [entities 12] / then the 3-column button goes after, not back.
     val plan =
       SectionCardGrid.plan(
@@ -173,8 +159,7 @@ class SectionCardGridTest {
     assertEquals(listOf(listOf(0, 0, 6), listOf(1, 0, 12), listOf(2, 0, 3)), plan.cells())
   }
 
-  @Test
-  fun plan_rowSpansReserveLaterRows() {
+  test("plan row spans reserve later rows") {
     // An entity card (6×2) beside two tiles (6×1): the second tile goes under the first.
     val plan =
       SectionCardGrid.plan(
@@ -190,8 +175,7 @@ class SectionCardGridTest {
     assertEquals(2, plan.rowCount)
   }
 
-  @Test
-  fun plan_sectionSpanMultipliesTheColumns() {
+  test("plan section span multiplies the columns") {
     // A section spanning two view columns is a 24-column grid: four tiles to a row.
     val tiles = List(5) { card("""{"type":"tile"}""") }
     val plan = SectionCardGrid.plan(tiles, sectionColumnSpan = 2)
@@ -206,8 +190,7 @@ class SectionCardGridTest {
     assertEquals(listOf(listOf(0, 0, 24), listOf(1, 0, 12)), mixed.cells())
   }
 
-  @Test
-  fun plan_clampsSpansToTheGrid_andRejectsNonPositiveValues() {
+  test("plan clamps spans to the grid and rejects non positive values") {
     val plan =
       SectionCardGrid.plan(
         listOf(
@@ -219,17 +202,24 @@ class SectionCardGridTest {
     assertNull(plan.placements[1].fixedHeightDp)
   }
 
-  @Test
-  fun fixedHeight_isRowsTimes56PlusGaps() {
+  test("fixed height is rows times56 plus gaps") {
     assertEquals(56f, SectionCardGrid.fixedHeightDp(1))
     assertEquals(120f, SectionCardGrid.fixedHeightDp(2))
     assertEquals(376f, SectionCardGrid.fixedHeightDp(6))
   }
 
-  @Test
-  fun cellWidth_onAPhoneWideSection() {
+  test("cell width on a phone wide section") {
     // A 360 dp section: a tile is (360 - 11·8) / 12 · 6 + 5·8 = 176 dp.
     val plan = SectionCardGrid.plan(listOf(card("""{"type":"tile"}""")))
     assertEquals(176f, plan.cellWidthDp(plan.placements[0], 360f))
   }
 }
+
+private fun card(json: String): CardConfig {
+  val obj: JsonObject = Json.parseToJsonElement(json).jsonObject
+  return CardConfig(type = (obj["type"] as kotlinx.serialization.json.JsonPrimitive).content, obj)
+}
+
+private fun size(json: String) = SectionCardGrid.size(card(json))
+
+private fun SectionCardPlan.cells() = placements.map { listOf(it.row, it.column, it.columnSpan) }

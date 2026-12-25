@@ -1,6 +1,7 @@
 plugins {
   id("harc.base-conventions")
   alias(libs.plugins.kotlin.jvm)
+  alias(libs.plugins.testballoon)
   alias(libs.plugins.compose.multiplatform)
   alias(libs.plugins.compose.compiler)
 }

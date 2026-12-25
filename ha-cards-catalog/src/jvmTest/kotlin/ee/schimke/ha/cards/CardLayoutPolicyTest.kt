@@ -1,8 +1,8 @@
 package ee.schimke.ha.cards
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.rc.design.CardDesigns
 import java.io.File
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
@@ -19,44 +19,13 @@ import kotlinx.serialization.json.jsonPrimitive
  * and every slot, property and value a checked-in design uses is one the shelf declares. A design
  * that gains a slot or a value the shelf can't place fails here, not in UI Builder.
  */
-class CardLayoutPolicyTest {
-  private val policy = Json.parseToJsonElement(File("ui-builder.policy.json").readText()).jsonObject
-  private val components = policy["components"]!!.jsonObject
-  private val builtins = policy["builtins"]!!.jsonObject
-
-  private fun entry(id: String): JsonObject? = (components[id] ?: builtins[id]) as? JsonObject
-
-  /**
-   * A record's slot names: a component's `slotCapabilities`, the slots a canvas-mapped component
-   * maps its canvas's onto (`canvasMapping.slots`), or a builtin's `slots`.
-   */
-  private fun JsonObject.slotNames(): Set<String> =
-    this["slotCapabilities"]
-      ?.jsonArray
-      ?.map { it.jsonObject["name"]!!.jsonPrimitive.content }
-      ?.toSet()
-      ?: (this["canvasMapping"] as? JsonObject)
-        ?.get("slots")
-        ?.jsonObject
-        ?.values
-        ?.map { it.jsonPrimitive.content }
-        ?.toSet()
-      ?: this["slots"]?.jsonObject?.keys.orEmpty()
-
-  private val designs: Map<String, JsonObject> =
-    File("../card-designs/ui-builder/designs")
-      .listFiles { file -> file.extension == "uid" }
-      .orEmpty()
-      .associate { it.name to Json.parseToJsonElement(it.readText()).jsonObject }
-
-  @Test
-  fun everyCardLayoutComponentIsOnTheShelf() {
+val CardLayoutPolicyTest by testSuite {
+  test("every card layout component is on the shelf") {
     val missing = CardDesigns.components.keys.filter { entry(it) == null }
     assertEquals(emptyList(), missing.sorted(), "card layout components without a policy record")
   }
 
-  @Test
-  fun everySlotPropertyAndValueADesignUsesIsDeclared() {
+  test("every slot property and value a design uses is declared") {
     assertTrue(designs.isNotEmpty(), "card designs are checked in")
     val problems = buildList {
       for ((file, design) in designs) {
@@ -93,4 +62,42 @@ class CardLayoutPolicyTest {
     }
     assertEquals(emptyList(), problems)
   }
+}
+
+private val policy by lazy {
+  Json.parseToJsonElement(File("ui-builder.policy.json").readText()).jsonObject
+}
+
+private val components by lazy {
+  policy["components"]!!.jsonObject
+}
+
+private val builtins by lazy {
+  policy["builtins"]!!.jsonObject
+}
+
+private fun entry(id: String): JsonObject? = (components[id] ?: builtins[id]) as? JsonObject
+
+/**
+ * A record's slot names: a component's `slotCapabilities`, the slots a canvas-mapped component maps
+ * its canvas's onto (`canvasMapping.slots`), or a builtin's `slots`.
+ */
+private fun JsonObject.slotNames(): Set<String> =
+  this["slotCapabilities"]
+    ?.jsonArray
+    ?.map { it.jsonObject["name"]!!.jsonPrimitive.content }
+    ?.toSet()
+    ?: (this["canvasMapping"] as? JsonObject)
+      ?.get("slots")
+      ?.jsonObject
+      ?.values
+      ?.map { it.jsonPrimitive.content }
+      ?.toSet()
+    ?: this["slots"]?.jsonObject?.keys.orEmpty()
+
+private val designs: Map<String, JsonObject> by lazy {
+  File("../card-designs/ui-builder/designs")
+    .listFiles { file -> file.extension == "uid" }
+    .orEmpty()
+    .associate { it.name to Json.parseToJsonElement(it.readText()).jsonObject }
 }

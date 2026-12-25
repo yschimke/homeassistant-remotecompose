@@ -1,12 +1,12 @@
 package ee.schimke.ha.client
 
+import de.infix.testBalloon.framework.core.testSuite
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import io.ktor.server.websocket.WebSockets
 import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlinx.serialization.json.Json
@@ -17,39 +17,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /** The Terrazzo integration's silent push commands, as the phone calls them. */
-class HaClientTerrazzoPushTest {
-
-  private fun fakeHa(
-    commands: MutableList<JsonObject>,
-    answer: (Int) -> String,
-    block: suspend (HaClient) -> Unit,
-  ) = testApplication {
-    install(WebSockets)
-    routing {
-      webSocket("/api/websocket") {
-        send(Frame.Text("""{"type":"auth_required"}"""))
-        incoming.receive()
-        send(Frame.Text("""{"type":"auth_ok"}"""))
-        for (frame in incoming) {
-          val command = Json.parseToJsonElement((frame as Frame.Text).readText()).jsonObject
-          synchronized(commands) { commands += command }
-          send(Frame.Text(answer(command.getValue("id").jsonPrimitive.int)))
-        }
-      }
-    }
-    val client = HaClient(HaConfig("http://localhost", "token"), createClient {}.engine)
-    try {
-      client.connect()
-      block(client)
-    } finally {
-      client.close()
-    }
-  }
-
-  private fun JsonObject.string(key: String) = getValue(key).jsonPrimitive.content
-
-  @Test
-  fun registeringSendsTheTokenAndRelayAndReturnsWhatHaIsToCall() {
+val HaClientTerrazzoPushTest by testSuite {
+  test("registering sends the token and relay and returns what ha is to call") {
     val commands = mutableListOf<JsonObject>()
     fakeHa(
       commands,
@@ -69,8 +38,7 @@ class HaClientTerrazzoPushTest {
     assertEquals("https://relay.test/haPush", command.string("relay_url"))
   }
 
-  @Test
-  fun takingReturnsTheHeldMessagesInOrder() {
+  test("taking returns the held messages in order") {
     fakeHa(
       mutableListOf(),
       { id ->
@@ -85,8 +53,7 @@ class HaClientTerrazzoPushTest {
     }
   }
 
-  @Test
-  fun watchingSendsTheEntitiesAndLeaseAndReturnsTheLeaseGranted() {
+  test("watching sends the entities and lease and returns the lease granted") {
     val commands = mutableListOf<JsonObject>()
     fakeHa(
       commands,
@@ -104,8 +71,7 @@ class HaClientTerrazzoPushTest {
     assertEquals(120, command.getValue("lease_seconds").jsonPrimitive.int)
   }
 
-  @Test
-  fun withoutTheIntegrationTheCommandIsRefused() {
+  test("without the integration the command is refused") {
     fakeHa(
       mutableListOf(),
       { id ->
@@ -121,8 +87,7 @@ class HaClientTerrazzoPushTest {
     }
   }
 
-  @Test
-  fun theDesignServerIsAskedForAndALinkOpensOnlyThePageNamed() {
+  test("the design server is asked for and a link opens only the page named") {
     val commands = mutableListOf<JsonObject>()
     fakeHa(
       commands,
@@ -146,8 +111,7 @@ class HaClientTerrazzoPushTest {
     assertEquals("/ui-builder/card-x", commands[1].string("path"))
   }
 
-  @Test
-  fun cardSelectionsAreReadAndChangedAsTheAuthenticatedUser() {
+  test("card selections are read and changed as the authenticated user") {
     val commands = mutableListOf<JsonObject>()
     val fingerprint = "a".repeat(64)
     fakeHa(
@@ -167,3 +131,32 @@ class HaClientTerrazzoPushTest {
     assertEquals(kotlinx.serialization.json.JsonNull, commands[2]["design_id"])
   }
 }
+
+private fun fakeHa(
+  commands: MutableList<JsonObject>,
+  answer: (Int) -> String,
+  block: suspend (HaClient) -> Unit,
+) = testApplication {
+  install(WebSockets)
+  routing {
+    webSocket("/api/websocket") {
+      send(Frame.Text("""{"type":"auth_required"}"""))
+      incoming.receive()
+      send(Frame.Text("""{"type":"auth_ok"}"""))
+      for (frame in incoming) {
+        val command = Json.parseToJsonElement((frame as Frame.Text).readText()).jsonObject
+        synchronized(commands) { commands += command }
+        send(Frame.Text(answer(command.getValue("id").jsonPrimitive.int)))
+      }
+    }
+  }
+  val client = HaClient(HaConfig("http://localhost", "token"), createClient {}.engine)
+  try {
+    client.connect()
+    block(client)
+  } finally {
+    client.close()
+  }
+}
+
+private fun JsonObject.string(key: String) = getValue(key).jsonPrimitive.content

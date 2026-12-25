@@ -1,44 +1,20 @@
 package ee.schimke.ha.design
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class DesignQueryTest {
-  private fun entry(
-    cardType: String = "tile",
-    theme: String = DesignKey.bakedTheme("Material3", dark = false),
-    variant: String = DesignKey.DEFAULT_VARIANT,
-    author: String = DesignEntry.BUILTIN_AUTHOR,
-  ) =
-    DesignEntry(
-      key =
-        DesignKey(
-          cardType = cardType,
-          variant = variant,
-          surface = DesignSurface.MobileApp,
-          rcApiLevel = 8,
-          shape = "domain=light",
-          theme = theme,
-        ),
-      sha256 = "00",
-      bytes = 1,
-      slots = 1,
-      author = author,
-    )
-
-  @Test
-  fun cardStyleComesFromTheTheme() {
+val DesignQueryTest by testSuite {
+  test("card style comes from the theme") {
     assertEquals(DesignKey.CLASSIC_STYLE, entry().key.cardStyle)
     assertEquals("console", entry(theme = DesignKey.styledTheme("console", true)).key.cardStyle)
     // Before card styles had their own theme form, the id rode on a baked theme.
     assertEquals("lcd", entry(theme = "baked:Material3:dark:lcd").key.cardStyle)
   }
 
-  @Test
-  fun tagsMatchWithoutCaseAndUnsetMatchesAnything() {
+  test("tags match without case and unset matches anything") {
     val console =
       entry(cardType = "gauge", theme = DesignKey.styledTheme("console", true), author = "github:a")
     assertTrue(DesignQuery().matches(console))
@@ -49,8 +25,7 @@ class DesignQueryTest {
     assertFalse(DesignQuery(variant = "modern").matches(console))
   }
 
-  @Test
-  fun parametersRoundTrip() {
+  test("parameters round trip") {
     val query =
       DesignQuery(
         cardType = "tile",
@@ -64,8 +39,7 @@ class DesignQueryTest {
     assertNull(DesignQuery.of { if (it == DesignQuery.SURFACE) "fridge" else null })
   }
 
-  @Test
-  fun tagsCountTheManifest() {
+  test("tags count the manifest") {
     val tags =
       DesignTags.of(
         listOf(
@@ -80,8 +54,7 @@ class DesignQueryTest {
     assertEquals(mapOf("github:a" to 1, "terrazzo" to 2), tags.author)
   }
 
-  @Test
-  fun aDeviceQueryFindsOnlyDesignsMadeForThatDevice() {
+  test("a device query finds only designs made for that device") {
     val generic = entry()
     val forBoiler = entry().copy(device = DeviceMatch(integration = "vaillant", model = "ecoTEC*"))
     val boiler = DesignQuery(device = DeviceInfo(integration = "vaillant", model = "ecoTEC plus"))
@@ -102,8 +75,7 @@ class DesignQueryTest {
    * The display precision and device id say how to format and which device, not what kind of
    * device, so a query whose device carries only those still matches generic designs.
    */
-  @Test
-  fun precisionAndDeviceIdDoNotMakeAQueryDeviceSpecific() {
+  test("precision and device id do not make a query device specific") {
     val generic = entry()
     assertTrue(DesignQuery(device = DeviceInfo(displayPrecision = 1)).matches(generic))
     assertTrue(DesignQuery(device = DeviceInfo(deviceId = "abc123")).matches(generic))
@@ -113,3 +85,25 @@ class DesignQueryTest {
     assertFalse(DesignQuery(device = boiler).matches(generic))
   }
 }
+
+private fun entry(
+  cardType: String = "tile",
+  theme: String = DesignKey.bakedTheme("Material3", dark = false),
+  variant: String = DesignKey.DEFAULT_VARIANT,
+  author: String = DesignEntry.BUILTIN_AUTHOR,
+) =
+  DesignEntry(
+    key =
+      DesignKey(
+        cardType = cardType,
+        variant = variant,
+        surface = DesignSurface.MobileApp,
+        rcApiLevel = 8,
+        shape = "domain=light",
+        theme = theme,
+      ),
+    sha256 = "00",
+    bytes = 1,
+    slots = 1,
+    author = author,
+  )

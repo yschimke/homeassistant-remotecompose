@@ -1,18 +1,15 @@
 package ee.schimke.terrazzo.widget
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.EntityState
-import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /** What redraws a widget at once, matching the integration's `state_wakes.py`. */
-class WidgetEdgesTest {
-  private fun state(id: String, state: String) = EntityState(entityId = id, state = state)
-
-  @Test
-  fun aMovementStartingOrEndingIsVisible() {
+val WidgetEdgesTest by testSuite {
+  test("a movement starting or ending is visible") {
     val closed = state("cover.garage", "closed")
     val opening = state("cover.garage", "opening")
     val open = state("cover.garage", "open")
@@ -22,8 +19,7 @@ class WidgetEdgesTest {
     assertFalse(WidgetEdges.isMoving(open))
   }
 
-  @Test
-  fun aMovingCoversPositionIsVisibleAndAStillOnesIsNot() {
+  test("a moving covers position is visible and a still ones is not") {
     fun at(state: String, position: Int, extra: Int = 0) =
       EntityState(
         entityId = "cover.garage",
@@ -39,8 +35,7 @@ class WidgetEdgesTest {
     assertFalse(WidgetEdges.isVisible("cover.garage", at("open", 40), at("open", 41)))
   }
 
-  @Test
-  fun aStateFlippingIsVisible() {
+  test("a state flipping is visible") {
     assertTrue(
       WidgetEdges.isVisible("light.porch", state("light.porch", "off"), state("light.porch", "on")),
     )
@@ -53,8 +48,7 @@ class WidgetEdgesTest {
     )
   }
 
-  @Test
-  fun attributesAndNumbersTickingAreNot() {
+  test("attributes and numbers ticking are not") {
     val on = state("light.porch", "on")
     assertFalse(WidgetEdges.isVisible("light.porch", on, on.copy(attributes = on.attributes)))
     assertFalse(
@@ -74,3 +68,5 @@ class WidgetEdgesTest {
     assertFalse(WidgetEdges.movesDomain("sensor.door"))
   }
 }
+
+private fun state(id: String, state: String) = EntityState(entityId = id, state = state)

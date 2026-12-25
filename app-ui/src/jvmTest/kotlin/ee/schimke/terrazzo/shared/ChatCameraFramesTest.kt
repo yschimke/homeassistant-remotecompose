@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalTestApi::class)
+
 package ee.schimke.terrazzo.shared
 
 import androidx.compose.runtime.getValue
@@ -6,10 +8,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.test.*
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertSame
@@ -21,25 +23,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /** A camera in the chat moves on a frame every few seconds, with no blank between frames. */
-@OptIn(ExperimentalTestApi::class)
-class ChatCameraFramesTest {
-  private val yard =
-    EntityState(
-      "camera.yard",
-      "idle",
-      JsonObject(mapOf("entity_picture" to JsonPrimitive("/api/camera_proxy/camera.yard?token=t"))),
-      lastUpdated = Instant.parse("2026-12-20T10:00:00Z"),
-    )
-  private val porch =
-    EntityState(
-      "sensor.porch",
-      "on",
-      JsonObject(mapOf("entity_picture" to JsonPrimitive("/local/porch.png"))),
-    )
-  private val snapshot = HaSnapshot(states = mapOf(yard.entityId to yard, porch.entityId to porch))
-
-  @Test
-  fun eachFrameIsANewPictureForTheCameraOnly() {
+val ChatCameraFramesTest by testSuite {
+  test("each frame is a new picture for the camera only") {
     assertSame(snapshot, withCameraFrame(snapshot, setOf("camera.yard"), 0))
     val first = withCameraFrame(snapshot, setOf("camera.yard"), 1)
     val second = withCameraFrame(snapshot, setOf("camera.yard"), 2)
@@ -52,8 +37,7 @@ class ChatCameraFramesTest {
     assertEquals(snapshot.states["sensor.porch"], second.states["sensor.porch"])
   }
 
-  @Test
-  fun theLastFrameStaysUpWhileTheNextLoads() =
+  test("the last frame stays up while the next loads") {
     @Suppress("DEPRECATION")
     runDesktopComposeUiTest(width = 400, height = 400) {
       val frames = mutableMapOf<String, CompletableDeferred<ImageBitmap>>()
@@ -93,4 +77,22 @@ class ChatCameraFramesTest {
       waitForIdle()
       onNodeWithText("Couldn't refresh", substring = true).assertDoesNotExist()
     }
+  }
 }
+
+private val yard =
+  EntityState(
+    "camera.yard",
+    "idle",
+    JsonObject(mapOf("entity_picture" to JsonPrimitive("/api/camera_proxy/camera.yard?token=t"))),
+    lastUpdated = Instant.parse("2026-12-20T10:00:00Z"),
+  )
+
+private val porch =
+  EntityState(
+    "sensor.porch",
+    "on",
+    JsonObject(mapOf("entity_picture" to JsonPrimitive("/local/porch.png"))),
+  )
+
+private val snapshot = HaSnapshot(states = mapOf(yard.entityId to yard, porch.entityId to porch))

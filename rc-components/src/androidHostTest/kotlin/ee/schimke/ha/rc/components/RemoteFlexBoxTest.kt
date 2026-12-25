@@ -2,12 +2,11 @@ package ee.schimke.ha.rc.components
 
 import androidx.compose.foundation.layout.FlexBasis
 import androidx.compose.ui.unit.dp
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 
-class RemoteFlexBoxTest {
-  @Test
-  fun decodesEveryFlexBasisKind() {
+val RemoteFlexBoxTest by testSuite {
+  test("decodes every flex basis kind") {
     assertEquals(Basis.Auto, FlexBasis.Auto.decode())
     assertEquals(Basis.Fixed(64.dp), FlexBasis.Dp(64.dp).decode())
     assertEquals(Basis.Fixed(0.dp), FlexBasis.Dp(0.dp).decode())

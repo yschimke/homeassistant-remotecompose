@@ -1,5 +1,6 @@
 package ee.schimke.ha.designserver
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.client.design.DesignLibraryInfo
 import ee.schimke.ha.client.design.DesignPublisher
 import ee.schimke.ha.design.BuiltDesign
@@ -28,7 +29,6 @@ import java.io.File
 import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -50,90 +50,8 @@ import kotlinx.serialization.json.jsonPrimitive
  * channels seeded from the image, CI uploads to `main` and to each pull request's preview, only the
  * files the server lacks, and edits to the library's designs in UI Builder published as they save.
  */
-class LibraryChannelsTest {
-  private val template = javaClass.getResource("/tile-light.rc")!!.readBytes()
-  private val light = key("baked:Material3:light")
-  private val dark = key("baked:Material3:dark")
-
-  private fun key(theme: String) =
-    DesignKey(
-      cardType = "tile",
-      surface = DesignSurface.MobileApp,
-      rcApiLevel = 8,
-      shape = "domain=light",
-      theme = theme,
-    )
-
-  /** A library directory, generated at [generatedAt], optionally with a second design. */
-  private fun library(generatedAt: Long = 1_000, withDark: Boolean = true): File {
-    val dir = Files.createTempDirectory("library").toFile()
-    val designs =
-      listOfNotNull(
-        BuiltDesign(light, 1, template),
-        BuiltDesign(dark, 1, template).takeIf { withDark },
-      )
-    val output = DesignPublisher.publish(designs, serial = generatedAt, nowEpochMs = generatedAt)
-    for ((path, bytes) in output.files) File(dir, path)
-      .also { it.parentFile.mkdirs() }
-      .writeBytes(bytes)
-    File(dir, "${DesignLibrary.SOURCES}/tile.uid")
-      .also { it.parentFile.mkdirs() }
-      .writeText("""{"id":"tile","revision":0,"nodes":{}}""")
-    return dir
-  }
-
-  private fun store() = Files.createTempDirectory("store").toFile()
-
-  /** [dir] as a zip, with only [only] (paths) when given, and [index] as `files.json`. */
-  private fun zip(
-    dir: File,
-    only: Set<String>? = null,
-    index: Map<String, String>? = null,
-  ): ByteArray {
-    val out = ByteArrayOutputStream()
-    ZipOutputStream(out).use { zip ->
-      dir
-        .walkTopDown()
-        .filter { it.isFile }
-        .forEach { file ->
-          val path = file.relativeTo(dir).path
-          if (only != null && path !in only) return@forEach
-          zip.putNextEntry(ZipEntry(path))
-          file.inputStream().use { it.copyTo(zip) }
-          zip.closeEntry()
-        }
-      if (index != null) {
-        zip.putNextEntry(ZipEntry(LibraryChannels.INDEX))
-        zip.write(
-          Json.encodeToString(
-              JsonObject.serializer(),
-              JsonObject(mapOf("files" to JsonObject(index.mapValues { JsonPrimitive(it.value) }))),
-            )
-            .encodeToByteArray(),
-        )
-        zip.closeEntry()
-      }
-    }
-    return out.toByteArray()
-  }
-
-  private fun indexOf(dir: File): Map<String, String> =
-    dir
-      .walkTopDown()
-      .filter { it.isFile }
-      .associate { it.relativeTo(dir).path to LibraryChannels.sha256(it) }
-
-  private fun serve(
-    channels: LibraryChannels,
-    token: String? = "ci-token",
-    block: suspend ApplicationTestBuilder.() -> Unit,
-  ) = testApplication {
-    application { designServer(channels.main, channels = channels, publishToken = token) }
-    block()
-  }
-
-  @Test
-  fun mainIsSeededFromTheImageAndStampedByTheServer() {
+val LibraryChannelsTest by testSuite {
+  test("main is seeded from the image and stamped by the server") {
     var now = 50_000L
     val channels =
       LibraryChannels(store(), library(generatedAt = 1_000), ttlSeconds = 600, clock = { now })
@@ -144,8 +62,7 @@ class LibraryChannelsTest {
     assertEquals("image", channels.list().single().published?.origin)
   }
 
-  @Test
-  fun aNewerImageReplacesAnOlderPublishAndNeverANewerOne() {
+  test("a newer image replaces an older publish and never a newer one") {
     val root = store()
     var now = 10_000L
     LibraryChannels(root, library(generatedAt = 1_000), clock = { now })
@@ -172,8 +89,7 @@ class LibraryChannelsTest {
     assertTrue(newer.main.current().manifest.serial >= 40_000)
   }
 
-  @Test
-  fun aChannelsInfoLeavesOutPrivateDesignsItCannotServe() {
+  test("a channels info leaves out private designs it cannot serve") {
     val channels = LibraryChannels(store(), library())
     testApplication {
       val github =
@@ -210,8 +126,7 @@ class LibraryChannelsTest {
     }
   }
 
-  @Test
-  fun aPullRequestIsPublishedToItsOwnChannelAndShownUntilItCloses() {
+  test("a pull request is published to its own channel and shown until it closes") {
     val channels = LibraryChannels(store(), library())
     serve(channels) {
       val bundle = zip(library(generatedAt = 2_000, withDark = false))
@@ -272,8 +187,7 @@ class LibraryChannelsTest {
     }
   }
 
-  @Test
-  fun aPreviewLinkNamesItsPullRequestAndHandsItToTheApp() {
+  test("a preview link names its pull request and hands it to the app") {
     val channels = LibraryChannels(store(), library())
     serve(channels) {
       val published =
@@ -309,8 +223,7 @@ class LibraryChannelsTest {
     }
   }
 
-  @Test
-  fun aDraftLinkOpensTheAppAndNeverLearnsWhichHome() {
+  test("a draft link opens the app and never learns which home") {
     serve(LibraryChannels(store(), library())) {
       val html = client.get("$DRAFT_LINK_PATH/aB3_-x").bodyAsText()
       assertTrue(
@@ -323,8 +236,7 @@ class LibraryChannelsTest {
     }
   }
 
-  @Test
-  fun appLinksAreParsedFromTheEnvironmentAndServedAsAssetLinks() {
+  test("app links are parsed from the environment and served as asset links") {
     val fp = (0 until 32).joinToString(":") { "%02x".format(it) }
     val other = (0 until 32).joinToString(":") { "AB" }
     val targets = AppLinkTarget.parse("ee.schimke.harc=$fp, ee.schimke.harc=$other,bad=nothex,=$fp")
@@ -343,8 +255,7 @@ class LibraryChannelsTest {
     assertEquals(2, target["sha256_cert_fingerprints"]!!.jsonArray.size)
   }
 
-  @Test
-  fun onlyTheTokenPublishesAndMainIsNeverDeleted() {
+  test("only the token publishes and main is never deleted") {
     val channels = LibraryChannels(store(), library())
     serve(channels) {
       val bundle = zip(library())
@@ -385,8 +296,7 @@ class LibraryChannelsTest {
     }
   }
 
-  @Test
-  fun aMirrorFollowsTheUpstreamsNewerLibraryDownloadingOnlyWhatItLacks() {
+  test("a mirror follows the upstreams newer library downloading only what it lacks") {
     // Upstream published a library built at 5 000 with a new source; the mirror's image is older.
     val upstream = LibraryChannels(store(), library(generatedAt = 1_000))
     val next = library(generatedAt = 5_000)
@@ -422,8 +332,7 @@ class LibraryChannelsTest {
     }
   }
 
-  @Test
-  fun aChannelsFilesAreReadByPathAndNothingElse() {
+  test("a channels files are read by path and nothing else") {
     serve(LibraryChannels(store(), library())) {
       assertEquals(
         HttpStatusCode.OK,
@@ -443,8 +352,7 @@ class LibraryChannelsTest {
     }
   }
 
-  @Test
-  fun aPublishSendsOnlyWhatTheServerLacks() {
+  test("a publish sends only what the server lacks") {
     val channels = LibraryChannels(store(), library())
     serve(channels) {
       // The same designs plus a source the server hasn't seen.
@@ -482,8 +390,7 @@ class LibraryChannelsTest {
     }
   }
 
-  @Test
-  fun whatItSaidItHoldsIsKeptThroughTheUpload() {
+  test("what it said it holds is kept through the upload") {
     var now = 10_000L
     val channels = LibraryChannels(store(), library(), clock = { now })
     val first = library(generatedAt = 3_000)
@@ -512,8 +419,7 @@ class LibraryChannelsTest {
     assertTrue(index.getValue("sources/gauge.uid") in channels.missing(index.values))
   }
 
-  @Test
-  fun refusesABundleThatLeavesTheLibraryOrNamesFilesItLacks() {
+  test("refuses a bundle that leaves the library or names files it lacks") {
     val channels = LibraryChannels(store(), library())
     val escape =
       ByteArrayOutputStream().also { out ->
@@ -533,8 +439,7 @@ class LibraryChannelsTest {
     }
   }
 
-  @Test
-  fun onlyTheMostRecentlyUsedPullRequestChannelsStayLoaded() {
+  test("only the most recently used pull request channels stay loaded") {
     val channels = LibraryChannels(store(), library(), maxLoadedChannels = 2)
     for (n in 1..3) {
       channels.install(
@@ -566,8 +471,7 @@ class LibraryChannelsTest {
     assertEquals(listOf("main", "pr-1", "pr-3"), channels.list().map { it.channel })
   }
 
-  @Test
-  fun aLibraryDerivedFromAnOlderMainIsNotInstalled() {
+  test("a library derived from an older main is not installed") {
     val channels = LibraryChannels(store(), library())
     val served = channels.main.current().manifest.serial
     channels.install(
@@ -585,57 +489,142 @@ class LibraryChannelsTest {
     }
   }
 
-  @Test
-  fun anEditInUiBuilderIsPublishedToMainOnceAndCopiedIntoItsSource() = testApplication {
-    val channels = LibraryChannels(store(), library())
-    val stored = mutableMapOf<String, JsonObject>()
-    externalServices {
-      hosts("http://uib") {
-        routing {
-          get("/api/ui-builder/v1/designs/{id}") {
-            val document =
-              stored[call.parameters["id"]!!]
-                ?: return@get call.respondText("", status = HttpStatusCode.NotFound)
-            call.respondText(Json.encodeToString(JsonObject.serializer(), document))
-          }
-          put("/api/ui-builder/v1/designs/{id}") {
-            stored[call.parameters["id"]!!] = Json.parseToJsonElement(call.receiveText()).jsonObject
-            call.respondText("created", status = HttpStatusCode.Created)
+  test("an edit in ui builder is published to main once and copied into its source") {
+    testApplication {
+      val channels = LibraryChannels(store(), library())
+      val stored = mutableMapOf<String, JsonObject>()
+      externalServices {
+        hosts("http://uib") {
+          routing {
+            get("/api/ui-builder/v1/designs/{id}") {
+              val document =
+                stored[call.parameters["id"]!!]
+                  ?: return@get call.respondText("", status = HttpStatusCode.NotFound)
+              call.respondText(Json.encodeToString(JsonObject.serializer(), document))
+            }
+            put("/api/ui-builder/v1/designs/{id}") {
+              stored[call.parameters["id"]!!] =
+                Json.parseToJsonElement(call.receiveText()).jsonObject
+              call.respondText("created", status = HttpStatusCode.Created)
+            }
           }
         }
       }
-    }
-    val config =
-      UiBuilderConfig(apiUrl = "http://uib", browserUrl = "https://builder.example", "secret")
-    val integration = UiBuilderIntegration(config, UiBuilderClient(config, createClient {}))
-    val sources = LibrarySources(channels.main, integration)
-    val rebuilt = mutableListOf<String>()
-    val publisher =
-      LibraryEditPublisher(channels, sources) { source, target, cardType, document, previews ->
-        // Stands in for the capture: the same designs, the edited source.
-        rebuilt += "$cardType:$previews"
-        source.copyRecursively(target)
-        File(target, LibraryChannels.PUBLISHED).delete()
-        File(target, "${DesignLibrary.SOURCES}/tile.uid").writeText(document.toString())
-        2
+      val config =
+        UiBuilderConfig(apiUrl = "http://uib", browserUrl = "https://builder.example", "secret")
+      val integration = UiBuilderIntegration(config, UiBuilderClient(config, createClient {}))
+      val sources = LibrarySources(channels.main, integration)
+      val rebuilt = mutableListOf<String>()
+      val publisher =
+        LibraryEditPublisher(channels, sources) { source, target, cardType, document, previews ->
+          // Stands in for the capture: the same designs, the edited source.
+          rebuilt += "$cardType:$previews"
+          source.copyRecursively(target)
+          File(target, LibraryChannels.PUBLISHED).delete()
+          File(target, "${DesignLibrary.SOURCES}/tile.uid").writeText(document.toString())
+          2
+        }
+      application {}
+      startApplication()
+      runBlocking {
+        assertEquals(emptyList(), publisher.syncOnce(), "nothing edited yet")
+
+        stored["library-tile"] =
+          Json.parseToJsonElement("""{"id":"library-tile","revision":3,"nodes":{"x":{}}}""")
+            .jsonObject
+        assertEquals(listOf("tile"), publisher.syncOnce())
+        val main = channels.main.current()
+        assertEquals("3", main.sources["tile"]!!["revision"]!!.jsonPrimitive.content)
+        assertEquals("edit:tile", channels.list().first().published?.origin)
+
+        // Published: the library now says it was drawn from that edit, so there's nothing to do.
+        assertEquals(emptyList(), publisher.syncOnce())
+        assertEquals(listOf("tile:false", "tile:true"), rebuilt, "designs first, then previews")
       }
-    application {}
-    startApplication()
-    runBlocking {
-      assertEquals(emptyList(), publisher.syncOnce(), "nothing edited yet")
-
-      stored["library-tile"] =
-        Json.parseToJsonElement("""{"id":"library-tile","revision":3,"nodes":{"x":{}}}""")
-          .jsonObject
-      assertEquals(listOf("tile"), publisher.syncOnce())
-      val main = channels.main.current()
-      assertEquals("3", main.sources["tile"]!!["revision"]!!.jsonPrimitive.content)
-      assertEquals("edit:tile", channels.list().first().published?.origin)
-
-      // Published: the library now says it was drawn from that edit, so there's nothing to do.
-      assertEquals(emptyList(), publisher.syncOnce())
-      assertEquals(listOf("tile:false", "tile:true"), rebuilt, "designs first, then previews")
+      assertNull(channels.holder("pr-1"))
     }
-    assertNull(channels.holder("pr-1"))
   }
+}
+
+private val template = object {}.javaClass.getResource("/tile-light.rc")!!.readBytes()
+
+private val light = key("baked:Material3:light")
+
+private val dark = key("baked:Material3:dark")
+
+private fun key(theme: String) =
+  DesignKey(
+    cardType = "tile",
+    surface = DesignSurface.MobileApp,
+    rcApiLevel = 8,
+    shape = "domain=light",
+    theme = theme,
+  )
+
+/** A library directory, generated at [generatedAt], optionally with a second design. */
+private fun library(generatedAt: Long = 1_000, withDark: Boolean = true): File {
+  val dir = Files.createTempDirectory("library").toFile()
+  val designs =
+    listOfNotNull(
+      BuiltDesign(light, 1, template),
+      BuiltDesign(dark, 1, template).takeIf { withDark },
+    )
+  val output = DesignPublisher.publish(designs, serial = generatedAt, nowEpochMs = generatedAt)
+  for ((path, bytes) in output.files) File(dir, path)
+    .also { it.parentFile.mkdirs() }
+    .writeBytes(bytes)
+  File(dir, "${DesignLibrary.SOURCES}/tile.uid")
+    .also { it.parentFile.mkdirs() }
+    .writeText("""{"id":"tile","revision":0,"nodes":{}}""")
+  return dir
+}
+
+private fun store() = Files.createTempDirectory("store").toFile()
+
+/** [dir] as a zip, with only [only] (paths) when given, and [index] as `files.json`. */
+private fun zip(
+  dir: File,
+  only: Set<String>? = null,
+  index: Map<String, String>? = null,
+): ByteArray {
+  val out = ByteArrayOutputStream()
+  ZipOutputStream(out).use { zip ->
+    dir
+      .walkTopDown()
+      .filter { it.isFile }
+      .forEach { file ->
+        val path = file.relativeTo(dir).path
+        if (only != null && path !in only) return@forEach
+        zip.putNextEntry(ZipEntry(path))
+        file.inputStream().use { it.copyTo(zip) }
+        zip.closeEntry()
+      }
+    if (index != null) {
+      zip.putNextEntry(ZipEntry(LibraryChannels.INDEX))
+      zip.write(
+        Json.encodeToString(
+            JsonObject.serializer(),
+            JsonObject(mapOf("files" to JsonObject(index.mapValues { JsonPrimitive(it.value) }))),
+          )
+          .encodeToByteArray(),
+      )
+      zip.closeEntry()
+    }
+  }
+  return out.toByteArray()
+}
+
+private fun indexOf(dir: File): Map<String, String> =
+  dir
+    .walkTopDown()
+    .filter { it.isFile }
+    .associate { it.relativeTo(dir).path to LibraryChannels.sha256(it) }
+
+private fun serve(
+  channels: LibraryChannels,
+  token: String? = "ci-token",
+  block: suspend ApplicationTestBuilder.() -> Unit,
+) = testApplication {
+  application { designServer(channels.main, channels = channels, publishToken = token) }
+  block()
 }

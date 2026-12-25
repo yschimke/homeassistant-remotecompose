@@ -1,16 +1,15 @@
 package ee.schimke.terrazzo.core.network
 
+import de.infix.testBalloon.framework.core.testSuite
 import java.net.ServerSocket
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 
-class LanReachabilityTest {
-  @Test
-  fun the_answer_is_kept_until_the_network_changes_or_it_is_old() {
+val LanReachabilityTest by testSuite {
+  test("the answer is kept until the network changes or it is old") {
     var network = 0
     var atHome = true
     var checks = 0
@@ -41,8 +40,7 @@ class LanReachabilityTest {
     assertEquals(3, checks)
   }
 
-  @Test
-  fun a_real_port_answers_only_while_something_listens() {
+  test("a real port answers only while something listens") {
     val server = ServerSocket(0)
     val port = server.localPort
     assertTrue(LanReachability({ 0 }).isReachable("127.0.0.1", port))

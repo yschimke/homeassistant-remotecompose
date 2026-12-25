@@ -1,6 +1,6 @@
 package ee.schimke.ha.model
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -13,20 +13,8 @@ import kotlinx.serialization.json.jsonObject
  * [SectionCardFlow]: a section keeps HA's card order, and lays its cards out by their own minimum
  * widths. Widths are dp: a 328 dp phone section (360 dp minus gutters), a 500 dp tablet section.
  */
-class SectionCardFlowTest {
-  private val gap = 8f
-
-  private fun item(min: Int, ownRow: Boolean = false) = SectionFlowItem(min.toFloat(), ownRow)
-
-  private fun List<SectionFlowRow>.indices() = map { it.indices }
-
-  private fun card(json: String): CardConfig {
-    val obj: JsonObject = Json.parseToJsonElement(json).jsonObject
-    return CardConfig(type = (obj["type"] as JsonPrimitive).content, obj)
-  }
-
-  @Test
-  fun compactCardsShareARowWhileEachKeepsItsMinimum() {
+val SectionCardFlowTest by testSuite {
+  test("compact cards share a row while each keeps its minimum") {
     // Tiles want 140 dp: two fit a phone section, three a tablet one.
     val tiles = List(4) { item(140) }
     assertEquals(
@@ -39,8 +27,7 @@ class SectionCardFlowTest {
     )
   }
 
-  @Test
-  fun aRowIsSharedInProportionToMinimumsAndFillsTheWidth() {
+  test("a row is shared in proportion to minimums and fills the width") {
     val rows = SectionCardFlow.rows(listOf(item(140), item(240)), 500f, gap)
     assertEquals(listOf(listOf(0, 1)), rows.indices())
     val (tile, list) = rows.single().widths
@@ -50,15 +37,13 @@ class SectionCardFlowTest {
     assertEquals(listOf(500f), SectionCardFlow.rows(listOf(item(140)), 500f, gap).single().widths)
   }
 
-  @Test
-  fun orderIsNeverChangedToFillAGap() {
+  test("order is never changed to fill a gap") {
     // A wide card that doesn't fit after the tile starts a new row; the tile after it stays after.
     val rows = SectionCardFlow.rows(listOf(item(140), item(240), item(140)), 328f, gap)
     assertEquals(listOf(listOf(0), listOf(1), listOf(2)), rows.indices())
   }
 
-  @Test
-  fun ownRowCardsStandAlone() {
+  test("own row cards stand alone") {
     val rows =
       SectionCardFlow.rows(
         listOf(item(140), item(120, ownRow = true), item(140), item(140)),
@@ -68,15 +53,13 @@ class SectionCardFlowTest {
     assertEquals(listOf(listOf(0), listOf(1), listOf(2, 3)), rows.indices())
   }
 
-  @Test
-  fun aCardWiderThanTheSectionStillGetsItsOwnRow() {
+  test("a card wider than the section still gets its own row") {
     val rows = SectionCardFlow.rows(listOf(item(400), item(400)), 328f, gap)
     assertEquals(listOf(listOf(0), listOf(1)), rows.indices())
     assertEquals(328f, rows.first().widths.single())
   }
 
-  @Test
-  fun onlyHeadingsKeepARowToThemselves() {
+  test("only headings keep a row to themselves") {
     assertTrue(SectionCardFlow.ownRow(card("""{"type":"heading","heading":"Lights"}""")))
     assertFalse(SectionCardFlow.ownRow(card("""{"type":"tile","entity":"light.a"}""")))
     // HA's grid_options size HA's design of the card, so they don't pin harc's layout, `full`
@@ -88,8 +71,7 @@ class SectionCardFlowTest {
     assertFalse(SectionCardFlow.ownRow(card("""{"type":"tile","grid_options":{"columns":12}}""")))
   }
 
-  @Test
-  fun aHiddenCardTakesNoRoomAndNoGap() {
+  test("a hidden card takes no room and no gap") {
     val hidden = SectionFlowItem(0f, hidden = true)
     // 140 + 8 + 140 = 288: two tiles fit with a hidden conditional between them, with one gap.
     val rows = SectionCardFlow.rows(listOf(item(140), hidden, item(140)), 288f, gap)
@@ -99,8 +81,7 @@ class SectionCardFlowTest {
     assertEquals(emptyList(), SectionCardFlow.rows(listOf(hidden), 288f, gap))
   }
 
-  @Test
-  fun splitsMatchRowsAtEveryWidth() {
+  test("splits match rows at every width") {
     val hidden = SectionFlowItem(0f, hidden = true)
     val items =
       listOf(
@@ -128,4 +109,15 @@ class SectionCardFlowTest {
       )
     }
   }
+}
+
+private val gap = 8f
+
+private fun item(min: Int, ownRow: Boolean = false) = SectionFlowItem(min.toFloat(), ownRow)
+
+private fun List<SectionFlowRow>.indices() = map { it.indices }
+
+private fun card(json: String): CardConfig {
+  val obj: JsonObject = Json.parseToJsonElement(json).jsonObject
+  return CardConfig(type = (obj["type"] as JsonPrimitive).content, obj)
 }

@@ -1,10 +1,10 @@
 package ee.schimke.ha.rc.cards
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.HaTileFeature
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -20,26 +20,8 @@ import kotlinx.serialization.json.JsonPrimitive
  * be tapped is bound in the document; this checks the commands, the captured-state fallback a
  * widget goes by, and that the tile doesn't re-encode for them.
  */
-class TileCoverOpenCloseFeatureTest {
-
-  private fun cover(state: String, position: Int?, features: Int = 15) =
-    EntityState(
-      "cover.garage_door",
-      state,
-      JsonObject(
-        buildMap {
-          put("supported_features", JsonPrimitive(features))
-          put("device_class", JsonPrimitive("garage"))
-          if (position != null) put("current_position", JsonPrimitive(position))
-        },
-      ),
-    )
-
-  private fun commands(entity: EntityState) =
-    assertNotNull(TileContent.coverOpenClose(entity)).commands
-
-  @Test
-  fun opensStopsAndClosesTheCover() {
+val TileCoverOpenCloseFeatureTest by testSuite {
+  test("opens stops and closes the cover") {
     val commands = commands(cover("closed", 0))
     assertEquals(listOf("Open", "Stop", "Close"), commands.map { it.label })
     val services = commands.map { assertIs<HaAction.CallService>(it.action) }
@@ -47,8 +29,7 @@ class TileCoverOpenCloseFeatureTest {
     assertTrue(services.all { it.domain == "cover" && it.entityId == "cover.garage_door" })
   }
 
-  @Test
-  fun theCapturedStateDisablesWhatHaDoes() {
+  test("the captured state disables what ha does") {
     assertEquals(listOf(true, false, false), commands(cover("closed", 0)).map { it.enabledNow })
     assertEquals(listOf(false, false, true), commands(cover("open", 100)).map { it.enabledNow })
     assertEquals(listOf(false, true, true), commands(cover("opening", 40)).map { it.enabledNow })
@@ -58,15 +39,13 @@ class TileCoverOpenCloseFeatureTest {
     assertTrue(commands(cover("unavailable", null)).none { it.enabledNow })
   }
 
-  @Test
-  fun anUnsupportedCommandIsNeverEnabled() {
+  test("an unsupported command is never enabled") {
     // Open and close only (1 + 2), moving: stop would be enabled, but the cover can't stop.
     val commands = commands(cover("opening", 40, features = 3))
     assertEquals(listOf(false, false, true), commands.map { it.enabledNow })
   }
 
-  @Test
-  fun anAssumedStateCoverKeepsEverySupportedCommand() {
+  test("an assumed state cover keeps every supported command") {
     val optimistic =
       EntityState(
         "cover.garage_door",
@@ -88,15 +67,13 @@ class TileCoverOpenCloseFeatureTest {
     assertTrue(commands(gone).none { it.enabledNow })
   }
 
-  @Test
-  fun onlyCoversHaveIt() {
+  test("only covers have it") {
     assertNull(
       TileContent.coverOpenClose(EntityState("light.porch", "on", JsonObject(emptyMap()))),
     )
   }
 
-  @Test
-  fun aTileWithOnlyCoverOpenCloseDoesNotBake() {
+  test("a tile with only cover open close does not bake") {
     val card =
       CardConfig(
         "tile",
@@ -115,3 +92,19 @@ class TileCoverOpenCloseFeatureTest {
     assertFalse(TileContent.bakes(card, "cover.garage_door", entity))
   }
 }
+
+private fun cover(state: String, position: Int?, features: Int = 15) =
+  EntityState(
+    "cover.garage_door",
+    state,
+    JsonObject(
+      buildMap {
+        put("supported_features", JsonPrimitive(features))
+        put("device_class", JsonPrimitive("garage"))
+        if (position != null) put("current_position", JsonPrimitive(position))
+      },
+    ),
+  )
+
+private fun commands(entity: EntityState) =
+  assertNotNull(TileContent.coverOpenClose(entity)).commands

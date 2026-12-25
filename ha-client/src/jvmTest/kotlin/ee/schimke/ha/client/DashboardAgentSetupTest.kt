@@ -1,19 +1,14 @@
 package ee.schimke.ha.client
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.client.dashboard.DashboardAgent
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlinx.serialization.json.Json
 
 /** What `terrazzo/agent/info` tells an administrator about setting the dashboard agent up. */
-class DashboardAgentSetupTest {
-  private val json = Json { ignoreUnknownKeys = true }
-
-  private fun agent(text: String) = json.decodeFromString(DashboardAgent.serializer(), text)
-
-  @Test
-  fun noAgentPointsAtTerrazzosSettings() {
+val DashboardAgentSetupTest by testSuite {
+  test("no agent points at terrazzos settings") {
     val off =
       agent(
         """{"enabled":false,"agent_id":null,"name":null,"setup":"agent",
@@ -26,8 +21,7 @@ class DashboardAgentSetupTest {
     )
   }
 
-  @Test
-  fun anAgentWithoutTheToolsPointsAtItsIntegration() {
+  test("an agent without the tools points at its integration") {
     val plain =
       agent(
         """{"enabled":true,"agent_id":"conversation.plain","name":"Plain agent","setup":"tools",
@@ -40,8 +34,7 @@ class DashboardAgentSetupTest {
     )
   }
 
-  @Test
-  fun nothingToSetUpOrNotAnAdministrator() {
+  test("nothing to set up or not an administrator") {
     // An older integration sends neither field; a person who isn't an administrator gets nulls.
     for (text in
       listOf(
@@ -59,3 +52,7 @@ class DashboardAgentSetupTest {
     )
   }
 }
+
+private val json = Json { ignoreUnknownKeys = true }
+
+private fun agent(text: String) = json.decodeFromString(DashboardAgent.serializer(), text)

@@ -1,70 +1,72 @@
+@file:OptIn(ExperimentalTestApi::class)
+
 package ee.schimke.terrazzo.shared
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.client.DashboardSummary
 import ee.schimke.terrazzo.dashboard.DashboardListState
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-@OptIn(ExperimentalTestApi::class)
-class DesktopWorkspaceTest {
-  @Test
-  fun sidebarSelectsTheDefaultDashboardAndNavigatesByPath() = runComposeUiTest {
-    var selected: String? = null
-    var settings = 0
-    setContent {
-      MaterialTheme {
-        DesktopDashboardSidebar(
-          dashboards,
-          null,
-          true,
-          false,
-          true,
-          onDashboard = { selected = it },
-          onSettings = { settings++ },
-        )
+val DesktopWorkspaceTest by testSuite {
+  test("sidebar selects the default dashboard and navigates by path") {
+    runComposeUiTest {
+      var selected: String? = null
+      var settings = 0
+      setContent {
+        MaterialTheme {
+          DesktopDashboardSidebar(
+            dashboards,
+            null,
+            true,
+            false,
+            true,
+            onDashboard = { selected = it },
+            onSettings = { settings++ },
+          )
+        }
       }
+      onNodeWithText("Overview").assertIsSelected()
+      onNodeWithText("Upstairs").performClick()
+      runOnIdle { assertEquals("upstairs", selected) }
+      onNodeWithText("Settings").performClick()
+      runOnIdle { assertEquals(1, settings) }
     }
-    onNodeWithText("Overview").assertIsSelected()
-    onNodeWithText("Upstairs").performClick()
-    runOnIdle { assertEquals("upstairs", selected) }
-    onNodeWithText("Settings").performClick()
-    runOnIdle { assertEquals(1, settings) }
   }
 
-  @Test
-  fun editingDisablesSidebarActionsUntilEditingFinishes() = runComposeUiTest {
-    var enabled by mutableStateOf(false)
-    var navigations = 0
-    setContent {
-      MaterialTheme {
-        DesktopDashboardSidebar(
-          dashboards,
-          null,
-          false,
-          false,
-          enabled,
-          onDashboard = { navigations++ },
-          onSettings = { navigations++ },
-        )
+  test("editing disables sidebar actions until editing finishes") {
+    runComposeUiTest {
+      var enabled by mutableStateOf(false)
+      var navigations = 0
+      setContent {
+        MaterialTheme {
+          DesktopDashboardSidebar(
+            dashboards,
+            null,
+            false,
+            false,
+            enabled,
+            onDashboard = { navigations++ },
+            onSettings = { navigations++ },
+          )
+        }
       }
+      onNodeWithText("Upstairs").assertIsNotEnabled().performClick()
+      onNodeWithText("Settings").assertIsNotEnabled().performClick()
+      runOnIdle {
+        assertEquals(0, navigations)
+        enabled = true
+      }
+      onNodeWithText("Upstairs").assertIsEnabled().performClick()
+      runOnIdle { assertEquals(1, navigations) }
     }
-    onNodeWithText("Upstairs").assertIsNotEnabled().performClick()
-    onNodeWithText("Settings").assertIsNotEnabled().performClick()
-    runOnIdle {
-      assertEquals(0, navigations)
-      enabled = true
-    }
-    onNodeWithText("Upstairs").assertIsEnabled().performClick()
-    runOnIdle { assertEquals(1, navigations) }
   }
 
-  @Test
-  fun clearingTheConnectionRevokesNativeCommands() {
+  test("clearing the connection revokes native commands") {
     val commands = DesktopCommands()
     var calls = 0
     assertFalse(commands.canNavigate)
@@ -84,9 +86,9 @@ class DesktopWorkspaceTest {
     assertFalse(commands.canEdit)
     assertEquals(3, calls)
   }
-
-  private val dashboards =
-    DashboardListState.Ready(
-      listOf(DashboardSummary(null, "Overview"), DashboardSummary("upstairs", "Upstairs")),
-    )
 }
+
+private val dashboards =
+  DashboardListState.Ready(
+    listOf(DashboardSummary(null, "Overview"), DashboardSummary("upstairs", "Upstairs")),
+  )

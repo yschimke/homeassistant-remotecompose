@@ -1,14 +1,12 @@
 package ee.schimke.ha.model
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-class HaDomainStateTest {
-
-  @Test
-  fun knownValuesParseToSymbolicStates() {
+val HaDomainStateTest by testSuite {
+  test("known values parse to symbolic states") {
     assertEquals(OnOffState.On, OnOffState.parse("on"))
     assertEquals(OnOffState.Off, OnOffState.parse("off"))
     assertEquals(CoverState.Opening, CoverState.parse("opening"))
@@ -20,8 +18,7 @@ class HaDomainStateTest {
     assertEquals(PersonState.NotHome, PersonState.parse("not_home"))
   }
 
-  @Test
-  fun everyDomainMapsUnavailable() {
+  test("every domain maps unavailable") {
     assertEquals(OnOffState.Unavailable, OnOffState.parse("unavailable"))
     assertEquals(CoverState.Unavailable, CoverState.parse("unavailable"))
     assertEquals(LockState.Unavailable, LockState.parse("unavailable"))
@@ -32,8 +29,7 @@ class HaDomainStateTest {
     assertEquals(PersonState.Unavailable, PersonState.parse("unavailable"))
   }
 
-  @Test
-  fun unrecognisedValuesCarryRawThroughUnknown() {
+  test("unrecognised values carry raw through unknown") {
     // The stability promise: a new HA release / custom integration state
     // flows through as Unknown(raw) instead of crashing the converter.
     assertEquals(OnOffState.Unknown("flickering"), OnOffState.parse("flickering"))
@@ -42,15 +38,13 @@ class HaDomainStateTest {
     assertEquals("eco_boost", (ClimateMode.parse("eco_boost") as ClimateMode.Unknown).raw)
   }
 
-  @Test
-  fun parseIsCaseSensitiveByContract() {
+  test("parse is case sensitive by contract") {
     // HA state strings are canonical lower-case; an upper-case value is an
     // unknown, not a silent match.
     assertEquals(OnOffState.Unknown("ON"), OnOffState.parse("ON"))
   }
 
-  @Test
-  fun alarmIsArmedOnlyForArmedVariants() {
+  test("alarm is armed only for armed variants") {
     listOf(
         AlarmState.ArmedHome,
         AlarmState.ArmedAway,
@@ -71,8 +65,7 @@ class HaDomainStateTest {
       .forEach { assertFalse(it.isArmed, "$it should not be armed") }
   }
 
-  @Test
-  fun alarmIntKeysAreStableDistinctAndDeclarationOrdered() {
+  test("alarm int keys are stable distinct and declaration ordered") {
     // These keys are a host <-> .rc wire contract: stable, distinct, and in
     // the same order as AlarmStateInt.All.
     val expected =
@@ -96,8 +89,7 @@ class HaDomainStateTest {
     assertEquals(AlarmStateInt.All.size, AlarmStateInt.All.toSet().size, "keys must be distinct")
   }
 
-  @Test
-  fun alarmStateIntFromRawComposesParseAndIntKey() {
+  test("alarm state int from raw composes parse and int key") {
     assertEquals(AlarmStateInt.ArmedAway, alarmStateIntFromRaw("armed_away"))
     assertEquals(AlarmStateInt.Unknown, alarmStateIntFromRaw("armed_pets"))
   }

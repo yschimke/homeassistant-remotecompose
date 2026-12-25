@@ -1,20 +1,17 @@
 package ee.schimke.ha.rc.components
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-class WidgetActionMetadataTest {
-
-  @Test
-  fun rawActionPayloadRemainsCompatible() {
+val WidgetActionMetadataTest by testSuite {
+  test("raw action payload remains compatible") {
     val raw = """{"type":"toggle"}"""
 
     assertEquals(WidgetActionMetadata(actionPayload = raw), decodeWidgetActionMetadata(raw))
   }
 
-  @Test
-  fun enrichedMetadataSeparatesCurrentDocumentContext() {
+  test("enriched metadata separates current document context") {
     val raw =
       """{"type":"toggle"}""" +
         "\n--RC-METADATA-V1--\nlight.kitchen" +
@@ -32,8 +29,5 @@ class WidgetActionMetadataTest {
     )
   }
 
-  @Test
-  fun nullMetadataStaysNull() {
-    assertNull(decodeWidgetActionMetadata(null))
-  }
+  test("null metadata stays null") { assertNull(decodeWidgetActionMetadata(null)) }
 }

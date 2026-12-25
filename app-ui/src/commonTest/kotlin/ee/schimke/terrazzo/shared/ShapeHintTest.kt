@@ -1,11 +1,11 @@
 package ee.schimke.terrazzo.shared
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.design.DesignKey
 import ee.schimke.ha.design.DesignSurface
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonObject
@@ -17,25 +17,8 @@ import kotlinx.serialization.json.put
 /**
  * [shapeHint]: the observable shape a converter-less card sends so the design server can pin it.
  */
-class ShapeHintTest {
-  private fun tile(entityId: String, cardIcon: String? = null) =
-    CardConfig(
-      "tile",
-      buildJsonObject {
-        put("type", "tile")
-        put("entity", entityId)
-        if (cardIcon != null) put("icon", cardIcon)
-      },
-    )
-
-  private fun state(entityId: String, vararg attrs: Pair<String, String>) =
-    EntityState(entityId, "on", buildJsonObject { attrs.forEach { (k, v) -> put(k, v) } })
-
-  private fun snapshot(vararg states: EntityState) =
-    HaSnapshot(states = states.associateBy { it.entityId })
-
-  @Test
-  fun aDoorBinarySensorCarriesItsDeviceClass() {
+val ShapeHintTest by testSuite {
+  test("a door binary sensor carries its device class") {
     assertEquals(
       buildJsonObject { put("device_class", "door") },
       shapeHint(
@@ -45,8 +28,7 @@ class ShapeHintTest {
     )
   }
 
-  @Test
-  fun aTemperatureSensorCarriesDeviceClassAndUnit() {
+  test("a temperature sensor carries device class and unit") {
     assertEquals(
       buildJsonObject {
         put("device_class", "temperature")
@@ -61,8 +43,7 @@ class ShapeHintTest {
     )
   }
 
-  @Test
-  fun anIconIsNormalisedAndTheCardIconKept() {
+  test("an icon is normalised and the card icon kept") {
     assertEquals(
       buildJsonObject {
         put("icon", "mdi:thermometer")
@@ -75,8 +56,7 @@ class ShapeHintTest {
     )
   }
 
-  @Test
-  fun aSwitchCarriesNoDeviceClass() {
+  test("a switch carries no device class") {
     // device_class only shapes sensor / binary_sensor tiles; other domains ignore it.
     assertEquals(
       JsonObject(emptyMap()),
@@ -84,8 +64,7 @@ class ShapeHintTest {
     )
   }
 
-  @Test
-  fun anExactKeyKeepsItsHintOutOfTheCacheKey() {
+  test("an exact key keeps its hint out of the cache key") {
     // The card reads observable attributes, so its shape hint is non-empty...
     val card = tile("sensor.temp")
     val snapshot =
@@ -104,16 +83,14 @@ class ShapeHintTest {
     assertEquals(JsonObject(emptyMap()), cacheShapeHint(exact, card, snapshot))
   }
 
-  @Test
-  fun withoutAnExactKeyTheCacheKeepsTheHint() {
+  test("without an exact key the cache keeps the hint") {
     val card = tile("sensor.temp")
     val snapshot =
       snapshot(state("sensor.temp", "device_class" to "temperature", "unit_of_measurement" to "°C"))
     assertEquals(shapeHint(card, snapshot), cacheShapeHint(null, card, snapshot))
   }
 
-  @Test
-  fun aMultiSlotCardHasNoHint() {
+  test("a multi slot card has no hint") {
     val entities =
       CardConfig(
         "entities",
@@ -134,3 +111,19 @@ class ShapeHintTest {
     )
   }
 }
+
+private fun tile(entityId: String, cardIcon: String? = null) =
+  CardConfig(
+    "tile",
+    buildJsonObject {
+      put("type", "tile")
+      put("entity", entityId)
+      if (cardIcon != null) put("icon", cardIcon)
+    },
+  )
+
+private fun state(entityId: String, vararg attrs: Pair<String, String>) =
+  EntityState(entityId, "on", buildJsonObject { attrs.forEach { (k, v) -> put(k, v) } })
+
+private fun snapshot(vararg states: EntityState) =
+  HaSnapshot(states = states.associateBy { it.entityId })

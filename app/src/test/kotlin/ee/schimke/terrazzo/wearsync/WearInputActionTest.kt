@@ -1,16 +1,12 @@
 package ee.schimke.terrazzo.wearsync
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.*
 import kotlin.test.*
 import kotlinx.serialization.json.*
 
-class WearInputActionTest {
-  private val raw =
-    """{"type":"custom:terrazzo-message","inputs":[{"key":"message","label":"Message"}],"tap_action":{"action":"perform-action","perform_action":"script.send_message","data":{"message":"{{input.message}}"}}}"""
-  private val card = CardConfig(MESSAGE_CARD_TYPE, Json.parseToJsonElement(raw).jsonObject)
-
-  @Test
-  fun watchValuesUseThePhonesPublishedActionAndPreserveUnicode() {
+val WearInputActionTest by testSuite {
+  test("watch values use the phones published action and preserve unicode") {
     val action =
       wearInputAction(
         raw,
@@ -24,8 +20,7 @@ class WearInputActionTest {
     assertEquals("Hello 🏡\nroom", action.serviceData["message"]?.jsonPrimitive?.content)
   }
 
-  @Test
-  fun demoUnknownAndModifiedCardRequestsCannotCallServices() {
+  test("demo unknown and modified card requests cannot call services") {
     assertFailsWith<IllegalArgumentException> {
       wearInputAction(raw, emptyMap(), mapOf(raw to card), HaSnapshot(), readOnly = true)
     }
@@ -43,3 +38,8 @@ class WearInputActionTest {
     }
   }
 }
+
+private val raw =
+  """{"type":"custom:terrazzo-message","inputs":[{"key":"message","label":"Message"}],"tap_action":{"action":"perform-action","perform_action":"script.send_message","data":{"message":"{{input.message}}"}}}"""
+
+private val card = CardConfig(MESSAGE_CARD_TYPE, Json.parseToJsonElement(raw).jsonObject)

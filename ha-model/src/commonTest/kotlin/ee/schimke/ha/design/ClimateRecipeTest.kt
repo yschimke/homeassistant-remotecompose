@@ -1,10 +1,10 @@
 package ee.schimke.ha.design
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaLiveBindings
 import ee.schimke.ha.model.HaSnapshot
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -15,40 +15,8 @@ import kotlinx.serialization.json.put
  * [CardBindingRecipes.CLIMATE]: a thermostat design reads its entity's own unit, range and step,
  * and its readings as labels, so a °F thermostat reads °F on its own range.
  */
-class ClimateRecipeTest {
-  private val card =
-    CardConfig(
-      "thermostat",
-      buildJsonObject {
-        put("type", "thermostat")
-        put("entity", "climate.hall")
-      },
-    )
-
-  private fun snapshot(
-    state: String = "heat",
-    unitSystem: String? = null,
-    vararg attributes: Pair<String, Any>,
-  ) =
-    HaSnapshot(
-      states =
-        mapOf(
-          "climate.hall" to
-            EntityState(
-              "climate.hall",
-              state,
-              JsonObject(
-                attributes.associate { (k, v) ->
-                  k to if (v is Number) JsonPrimitive(v) else JsonPrimitive(v.toString())
-                },
-              ),
-            ),
-        ),
-      temperatureUnit = unitSystem,
-    )
-
-  @Test
-  fun aFahrenheitThermostatReadsItsOwnUnitAndRange() {
+val ClimateRecipeTest by testSuite {
+  test("a fahrenheit thermostat reads its own unit and range") {
     val bindings =
       CardBindingRecipes.CLIMATE.evaluate(
         card,
@@ -90,8 +58,7 @@ class ClimateRecipeTest {
     )
   }
 
-  @Test
-  fun aNestThermostatInEcoReadsItsHumidityActionAndPreset() {
+  test("a nest thermostat in eco reads its humidity action and preset") {
     val bindings =
       CardBindingRecipes.CLIMATE.evaluate(
         card,
@@ -119,8 +86,7 @@ class ClimateRecipeTest {
     assertEquals(0f, own.floats["climate.s0.preset_code"])
   }
 
-  @Test
-  fun theEntitysOwnUnitWinsAndDefaultsFillTheRest() {
+  test("the entitys own unit wins and defaults fill the rest") {
     val own =
       CardBindingRecipes.CLIMATE.evaluate(
         card,
@@ -142,8 +108,7 @@ class ClimateRecipeTest {
     )
   }
 
-  @Test
-  fun aHostThatDoesntKnowTheNewerExpressionsShowsNeutralValues() {
+  test("a host that doesnt know the newer expressions shows neutral values") {
     // As an older host reads the recipe: `host` and the label functions evaluate to null there.
     val older =
       CardBindingRecipe.parse(
@@ -166,8 +131,7 @@ class ClimateRecipeTest {
     assertEquals(0f, bindings.floats["climate.s0.preset_code"])
   }
 
-  @Test
-  fun labelFunctions() {
+  test("label functions") {
     val with = CardBindingRecipe.FUNCTIONS.getValue("with_unit")
     assertEquals("19.5°C", with(listOf(19.5, "°C")))
     assertEquals("21°F", with(listOf(21.0, "°F")))
@@ -184,3 +148,34 @@ class ClimateRecipeTest {
     assertEquals(null, indexOf(listOf(null, "none")))
   }
 }
+
+private val card =
+  CardConfig(
+    "thermostat",
+    buildJsonObject {
+      put("type", "thermostat")
+      put("entity", "climate.hall")
+    },
+  )
+
+private fun snapshot(
+  state: String = "heat",
+  unitSystem: String? = null,
+  vararg attributes: Pair<String, Any>,
+) =
+  HaSnapshot(
+    states =
+      mapOf(
+        "climate.hall" to
+          EntityState(
+            "climate.hall",
+            state,
+            JsonObject(
+              attributes.associate { (k, v) ->
+                k to if (v is Number) JsonPrimitive(v) else JsonPrimitive(v.toString())
+              },
+            ),
+          ),
+      ),
+    temperatureUnit = unitSystem,
+  )

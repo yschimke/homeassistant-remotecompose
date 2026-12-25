@@ -1,7 +1,7 @@
 package ee.schimke.ha.designserver
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.design.Sha256
-import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -14,9 +14,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
-class AgentDesignSessionsTest {
-  @Test
-  fun imagesAreScopedToTheSessionAndExpireWithIt() {
+val AgentDesignSessionsTest by testSuite {
+  test("images are scoped to the session and expire with it") {
     var now = 0L
     val sessions = AgentDesignSessions { now }
     val card = Json.parseToJsonElement("""{"type":"tile","entity":"light.s0"}""").jsonObject
@@ -48,8 +47,7 @@ class AgentDesignSessionsTest {
     assertNull(sessions.asset(other.owner, "door"))
   }
 
-  @Test
-  fun submittedAssetBindingsMustMatchTheImagesTheAgentAttached() {
+  test("submitted asset bindings must match the images the agent attached") {
     val sessions = AgentDesignSessions()
     val card = Json.parseToJsonElement("""{"type":"tile","entity":"light.s0"}""").jsonObject
     val original =
@@ -79,8 +77,7 @@ class AgentDesignSessionsTest {
     assertTrue(sessions.submit(access.agent, 0, candidate))
   }
 
-  @Test
-  fun capabilitiesAreScopedRevocableAndKeepTheOriginalBindings() {
+  test("capabilities are scoped revocable and keep the original bindings") {
     var now = 0L
     val sessions = AgentDesignSessions { now }
     val card = Json.parseToJsonElement("""{"type":"tile","entity":"light.s0"}""").jsonObject

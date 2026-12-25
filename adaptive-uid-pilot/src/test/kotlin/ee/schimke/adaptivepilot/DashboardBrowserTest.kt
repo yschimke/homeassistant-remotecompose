@@ -18,13 +18,12 @@ import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
-class DashboardBrowserTest {
-  @Test
-  fun selectionSurvivesResizeAndBackReturnsToList() =
+val DashboardBrowserTest by testSuite {
+  test("selection survives resize and back returns to list") {
     runDesktopComposeUiTest(width = 1000, height = 800) {
       var opened: String? = null
       val width = mutableStateOf(412.dp)
@@ -46,9 +45,9 @@ class DashboardBrowserTest {
       onNodeWithTag("dashboards-list").assertIsDisplayed()
       onNodeWithTag("dashboards-detail").assertDoesNotExist()
     }
+  }
 
-  @Test
-  fun windowSizeDrivesAdaptationEvenWhenContentIsNarrower() =
+  test("window size drives adaptation even when content is narrower") {
     runDesktopComposeUiTest(width = 840, height = 800) {
       setContent {
         // A rail or parent padding can reduce content width below the window breakpoint.
@@ -57,9 +56,9 @@ class DashboardBrowserTest {
       onNodeWithTag("dashboards-list").assertIsDisplayed()
       onNodeWithTag("dashboards-detail").assertIsDisplayed()
     }
+  }
 
-  @Test
-  fun breakpointOpensBothPanesAt840dp() =
+  test("breakpoint opens both panes at840dp") {
     runDesktopComposeUiTest(width = 1000, height = 800) {
       val width = mutableStateOf(839.dp)
       setContent { TestWindow(width.value) { DashboardBrowser() } }
@@ -68,6 +67,7 @@ class DashboardBrowserTest {
       onNodeWithTag("dashboards-list").assertIsDisplayed()
       onNodeWithTag("dashboards-detail").assertIsDisplayed()
     }
+  }
 }
 
 // Model a window resize, rather than deriving adaptive information from the content box.

@@ -1,5 +1,6 @@
 package ee.schimke.ha.client.design
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
@@ -7,21 +8,8 @@ import ee.schimke.ha.model.REMOTE_COMPOSE_CARD_TYPE
 import kotlin.test.*
 import kotlinx.serialization.json.*
 
-class CardStudioTest {
-  private val document =
-    Json.parseToJsonElement(
-        """{
-    "schema":"compose-ui-builder-document/v1-candidate","id":"card-test",
-    "catalogPin":{"systemId":"ha-cards"},"stateVariables":{"sensor.s0.state":{"type":"text","initialValue":"21 °C"}},
-    "roots":["root"],"nodes":{
-      "root":{"id":"root","componentId":"ha-cards/dashboard-card","properties":{},"slots":{"content":["text"]}},
-      "text":{"id":"text","componentId":"ha-cards/remote-text","properties":{"text":{"type":"state","variable":"sensor.s0.state"}},"slots":{}}
-    }}""",
-      )
-      .jsonObject
-
-  @Test
-  fun previewIncludesOnlySelectedEntitiesAndPresentationAttributes() {
+val CardStudioTest by testSuite {
+  test("preview includes only selected entities and presentation attributes") {
     val card =
       CardConfig(
         "gauge",
@@ -57,8 +45,7 @@ class CardStudioTest {
     )
   }
 
-  @Test
-  fun aRemoteComposeCardPreviewsAsTheCardItWraps() {
+  test("a remote compose card previews as the card it wraps") {
     // The Security dashboard's Garage tile: a design named on a Remote Compose card around a
     // cover tile. Its design binds the cover as `cover.s0`, as every host draws it.
     val card =
@@ -103,8 +90,7 @@ class CardStudioTest {
     )
   }
 
-  @Test
-  fun aCardThatWrapsNothingPreviewsAsItself() {
+  test("a card that wraps nothing previews as itself") {
     val tile =
       CardConfig(
         "tile",
@@ -119,8 +105,7 @@ class CardStudioTest {
     assertSame(empty, studioCard(empty))
   }
 
-  @Test
-  fun draftGateRejectsContractChangesUnknownBindingsAndCycles() {
+  test("draft gate rejects contract changes unknown bindings and cycles") {
     assertFailsWith<IllegalArgumentException> {
       validateCardDraft(
         document,
@@ -143,8 +128,7 @@ class CardStudioTest {
     assertFailsWith<IllegalArgumentException> { validateCardDraft(document, cycle) }
   }
 
-  @Test
-  fun draftGateRejectsReplacingLiveValuesWithFrozenPreviewText() {
+  test("draft gate rejects replacing live values with frozen preview text") {
     val frozen =
       Json.parseToJsonElement(
           document
@@ -158,8 +142,7 @@ class CardStudioTest {
     assertFailsWith<IllegalArgumentException> { validateCardDraft(document, frozen) }
   }
 
-  @Test
-  fun draftCanUseAnExistingCardBindingNotReadByTheSeedLayout() {
+  test("draft can use an existing card binding not read by the seed layout") {
     val state = document.getValue("stateVariables").jsonObject
     val bindings = JsonObject(state + ("sensor.s0.is_on" to state.getValue("sensor.s0.state")))
     val extended = JsonObject(document + ("stateVariables" to bindings))
@@ -173,8 +156,7 @@ class CardStudioTest {
     validateCardDraft(extended, redesigned)
   }
 
-  @Test
-  fun draftCanAddOnlyKnownSharedValuesWithTheirDeclaredTypes() {
+  test("draft can add only known shared values with their declared types") {
     val original = document.getValue("stateVariables").jsonObject
     val sun =
       Json.parseToJsonElement(
@@ -197,8 +179,7 @@ class CardStudioTest {
     }
   }
 
-  @Test
-  fun anImageNodeRequiresAnUploadedDigestAndCannotIntroduceActions() {
+  test("an image node requires an uploaded digest and cannot introduce actions") {
     val digest = "sha256:" + "a".repeat(64)
     val binding =
       Json.parseToJsonElement(
@@ -246,8 +227,7 @@ class CardStudioTest {
     assertFailsWith<IllegalArgumentException> { validateCardDraft(document, unsafe) }
   }
 
-  @Test
-  fun draftMayStopReadingAnUnneededValueButMustKeepALiveCardBinding() {
+  test("draft may stop reading an unneeded value but must keep a live card binding") {
     val state = document.getValue("stateVariables").jsonObject
     val nodes = document.getValue("nodes").jsonObject
     val root = nodes.getValue("root").jsonObject
@@ -274,8 +254,7 @@ class CardStudioTest {
     validateCardDraft(original, simplified)
   }
 
-  @Test
-  fun serverSettingsAcceptLibraryUrlAndRejectCredentialsOrInsecureUrls() {
+  test("server settings accept library url and reject credentials or insecure urls") {
     assertEquals("https://designs.test", studioServerUrl("https://designs.test/designs/v1/"))
     for (url in
       listOf(
@@ -286,3 +265,15 @@ class CardStudioTest {
       )) assertFailsWith<IllegalArgumentException> { studioServerUrl(url) }
   }
 }
+
+private val document =
+  Json.parseToJsonElement(
+      """{
+    "schema":"compose-ui-builder-document/v1-candidate","id":"card-test",
+    "catalogPin":{"systemId":"ha-cards"},"stateVariables":{"sensor.s0.state":{"type":"text","initialValue":"21 °C"}},
+    "roots":["root"],"nodes":{
+      "root":{"id":"root","componentId":"ha-cards/dashboard-card","properties":{},"slots":{"content":["text"]}},
+      "text":{"id":"text","componentId":"ha-cards/remote-text","properties":{"text":{"type":"state","variable":"sensor.s0.state"}},"slots":{}}
+    }}""",
+    )
+    .jsonObject

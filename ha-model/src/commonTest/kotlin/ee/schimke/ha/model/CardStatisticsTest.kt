@@ -1,6 +1,6 @@
 package ee.schimke.ha.model
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -14,22 +14,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
 /** What a statistics card asks the recorder for, and how the answer is laid out for its chart. */
-class CardStatisticsTest {
-  private val now = Instant.parse("2026-06-17T10:30:00Z")
-  private val utc = TimeZone.UTC
-
-  private fun request(json: String) = statisticsRequest(Json.parseToJsonElement(json).jsonObject)
-
-  private fun statistic(period: String) =
-    assertNotNull(
-      request("""{"type":"statistic","entity":"sensor.e","stat_type":"change","period":$period}"""),
-    )
-
-  private fun window(period: String) =
-    statistic(period).window(now, utc).let { "${it.start}" to "${it.endInclusive}" }
-
-  @Test
-  fun aGraphAsksForItsDaysAndPeriod() {
+val CardStatisticsTest by testSuite {
+  test("a graph asks for its days and period") {
     val graph =
       assertNotNull(
         request(
@@ -43,8 +29,7 @@ class CardStatisticsTest {
     assertTrue(graph.bars)
   }
 
-  @Test
-  fun aGraphWithoutAPeriodPicksOneForItsLength() {
+  test("a graph without a period picks one for its length") {
     fun period(days: Int) =
       assertNotNull(
           request(
@@ -57,8 +42,7 @@ class CardStatisticsTest {
     assertEquals(StatisticsPeriod.Month, period(365))
   }
 
-  @Test
-  fun aStatisticCoversItsCalendarPeriod() {
+  test("a statistic covers its calendar period") {
     assertEquals(
       "2026-06-01T00:00:00Z" to "$now",
       window("""{"calendar":{"period":"month"}}"""),
@@ -76,8 +60,7 @@ class CardStatisticsTest {
     )
   }
 
-  @Test
-  fun aStatisticCoversARollingOrFixedPeriod() {
+  test("a statistic covers a rolling or fixed period") {
     assertEquals(
       "${now - 25.hours}" to "${now - 1.hours}",
       window("""{"rolling_window":{"duration":{"hours":24},"offset":{"hours":-1}}}"""),
@@ -88,8 +71,7 @@ class CardStatisticsTest {
     )
   }
 
-  @Test
-  fun aPeriodIsSaidInWords() {
+  test("a period is said in words") {
     fun label(period: String) = statistic(period).span.label()
     assertEquals("This month", label("""{"calendar":{"period":"month"}}"""))
     assertEquals("Yesterday", label("""{"calendar":{"period":"day","offset":-1}}"""))
@@ -97,8 +79,7 @@ class CardStatisticsTest {
     assertEquals("Last 7 days", label("""{"rolling_window":{"duration":{"days":7}}}"""))
   }
 
-  @Test
-  fun twoCardsOfOneEntityHaveTheirOwnAnswers() {
+  test("two cards of one entity have their own answers") {
     assertNotEquals(
       statistic("""{"calendar":{"period":"month"}}""").key,
       statistic("""{"calendar":{"period":"year"}}""").key,
@@ -106,11 +87,7 @@ class CardStatisticsTest {
     assertNull(request("""{"type":"tile","entity":"sensor.a"}"""))
   }
 
-  private fun graph(json: String) =
-    assertNotNull(request("""{"type":"statistics-graph","entities":["sensor.a"],$json}"""))
-
-  @Test
-  fun aDayWithoutStatisticsStaysAGap() {
+  test("a day without statistics stays a gap") {
     val request = graph(""""days_to_show":3,"period":"day"""")
     val answer =
       cardStatistics(
@@ -133,8 +110,7 @@ class CardStatisticsTest {
     assertEquals("Last 3 days · by day", statisticsRangeLabel(request, answer))
   }
 
-  @Test
-  fun readingsAfterTheWindowAreLeftOut() {
+  test("readings after the window are left out") {
     val request = statistic("""{"calendar":{"period":"day","offset":-1}}""")
     val hourly =
       (0 until 48).map {
@@ -145,8 +121,7 @@ class CardStatisticsTest {
     assertEquals(24.0, answer.buckets.getValue("sensor.e").sumOf { it?.change ?: 0.0 })
   }
 
-  @Test
-  fun hourlyReadingsAddUpToTheirOwnDays() {
+  test("hourly readings add up to their own days") {
     val request = graph(""""days_to_show":2,"period":"day"""")
     val answer =
       cardStatistics(
@@ -166,8 +141,7 @@ class CardStatisticsTest {
     )
   }
 
-  @Test
-  fun anAverageCountsEveryReadingTheSame() {
+  test("an average counts every reading the same") {
     val request = statistic("""{"rolling_window":{"duration":{"days":3}}}""")
     val day = Instant.parse("2026-06-15T00:00:00Z")
     val readings =
@@ -178,8 +152,7 @@ class CardStatisticsTest {
     assertEquals(4.0, answer.total?.mean)
   }
 
-  @Test
-  fun aLongWindowIsMergedIntoFewerBuckets() {
+  test("a long window is merged into fewer buckets") {
     val request = graph(""""days_to_show":30,"period":"hour"""")
     val window = request.window(now, utc)
     val hourly =
@@ -200,8 +173,7 @@ class CardStatisticsTest {
     assertEquals(2.0, buckets.first().mean)
   }
 
-  @Test
-  fun aSnapshotAnswersFromPlainStatisticsWhenNoneWasLoadedForTheCard() {
+  test("a snapshot answers from plain statistics when none was loaded for the card") {
     val request = graph(""""period":"hour"""")
     val point = StatisticPoint(now, mean = 3.0)
     assertNull(HaSnapshot().statisticsFor(request))
@@ -214,8 +186,7 @@ class CardStatisticsTest {
     )
   }
 
-  @Test
-  fun aNestedCardIsAskedForOnce() {
+  test("a nested card is asked for once") {
     val card = """{"type":"statistic","entity":"sensor.a","period":{"calendar":{"period":"day"}}}"""
     val dashboard = Json {
       ignoreUnknownKeys = true
@@ -226,3 +197,20 @@ class CardStatisticsTest {
     assertEquals(1, statisticsRequests(dashboard).size)
   }
 }
+
+private val now = Instant.parse("2026-06-17T10:30:00Z")
+
+private val utc = TimeZone.UTC
+
+private fun request(json: String) = statisticsRequest(Json.parseToJsonElement(json).jsonObject)
+
+private fun statistic(period: String) =
+  assertNotNull(
+    request("""{"type":"statistic","entity":"sensor.e","stat_type":"change","period":$period}"""),
+  )
+
+private fun window(period: String) =
+  statistic(period).window(now, utc).let { "${it.start}" to "${it.endInclusive}" }
+
+private fun graph(json: String) =
+  assertNotNull(request("""{"type":"statistics-graph","entities":["sensor.a"],$json}"""))

@@ -1,7 +1,7 @@
 package ee.schimke.ha.client.a2ui
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.client.dashboard.DashboardChatReply
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -11,25 +11,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-class A2uiSurfaceTest {
-  private val json = Json { ignoreUnknownKeys = true }
-
-  // What `terrazzo/assist` answers after a show_controls call
-  // (home-assistant/test/chat_ui_test.py).
-  private val reply =
-    """
-    {"speech": "The hall is heating.", "ui": [{"version": "v0.9", "surfaceId": "controls-1", "messages": [
-      {"version": "v0.9", "createSurface": {"surfaceId": "controls-1",
-        "catalogId": "https://ha.coo.ee/a2ui/catalog/ha-cards-v1"}},
-      {"version": "v0.9", "updateComponents": {"surfaceId": "controls-1", "components": [
-        {"id": "root", "component": "Column", "children": ["title", "card0"]},
-        {"id": "title", "component": "Text", "text": "Heating", "variant": "h5"},
-        {"id": "card0", "component": "HaCard", "card": {"type": "thermostat", "entity": "climate.hall"},
-         "slots": ["climate.hall"]}]}}]}]}
-    """
-
-  @Test
-  fun aReplyCarriesItsSurfaces() {
+val A2uiSurfaceTest by testSuite {
+  test("a reply carries its surfaces") {
     val surface = json.decodeFromString(DashboardChatReply.serializer(), reply).surfaces.single()
     assertEquals("controls-1", surface.surfaceId)
     assertEquals(A2uiSurface.HA_CATALOG_ID, surface.catalogId)
@@ -44,14 +27,12 @@ class A2uiSurfaceTest {
     )
   }
 
-  @Test
-  fun aReplyFromAnOlderTerrazzoHasNone() {
+  test("a reply from an older terrazzo has none") {
     val old = json.decodeFromString(DashboardChatReply.serializer(), """{"speech": "Hi"}""")
     assertTrue(old.surfaces.isEmpty())
   }
 
-  @Test
-  fun dataModelUpdatesBindAndEventsResolveTheirContext() {
+  test("data model updates bind and events resolve their context") {
     val messages =
       json.parseToJsonElement(
         """
@@ -76,8 +57,7 @@ class A2uiSurfaceTest {
     assertEquals(JsonPrimitive(1), event.context["k"])
   }
 
-  @Test
-  fun deleteSurfaceRemovesItAndV08ComponentsRead() {
+  test("delete surface removes it and V08 components read") {
     val messages =
       json.parseToJsonElement(
         """
@@ -95,11 +75,7 @@ class A2uiSurfaceTest {
     assertNull(surface.eventOf(surface.root!!))
   }
 
-  private fun surfaceOf(text: String): A2uiSurface =
-    A2uiSurface.of(listOf(json.parseToJsonElement(text).jsonObject)).single()
-
-  @Test
-  fun aTemplateDrawsEachItemInItsOwnScope() {
+  test("a template draws each item in its own scope") {
     val surface =
       surfaceOf(
         """
@@ -120,8 +96,7 @@ class A2uiSurfaceTest {
     )
   }
 
-  @Test
-  fun inputsWriteTheirPathAndChecksAndFormatsReadIt() {
+  test("inputs write their path and checks and formats read it") {
     val surface =
       surfaceOf(
         """
@@ -145,3 +120,22 @@ class A2uiSurfaceTest {
     assertEquals("/name", named.pathOf(json.parseToJsonElement("""{"@path": "name"}"""), ""))
   }
 }
+
+private val json = Json { ignoreUnknownKeys = true }
+
+// What `terrazzo/assist` answers after a show_controls call
+// (home-assistant/test/chat_ui_test.py).
+private val reply =
+  """
+    {"speech": "The hall is heating.", "ui": [{"version": "v0.9", "surfaceId": "controls-1", "messages": [
+      {"version": "v0.9", "createSurface": {"surfaceId": "controls-1",
+        "catalogId": "https://ha.coo.ee/a2ui/catalog/ha-cards-v1"}},
+      {"version": "v0.9", "updateComponents": {"surfaceId": "controls-1", "components": [
+        {"id": "root", "component": "Column", "children": ["title", "card0"]},
+        {"id": "title", "component": "Text", "text": "Heating", "variant": "h5"},
+        {"id": "card0", "component": "HaCard", "card": {"type": "thermostat", "entity": "climate.hall"},
+         "slots": ["climate.hall"]}]}}]}]}
+    """
+
+private fun surfaceOf(text: String): A2uiSurface =
+  A2uiSurface.of(listOf(json.parseToJsonElement(text).jsonObject)).single()

@@ -1,5 +1,6 @@
 package ee.schimke.ha.rc
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
@@ -7,7 +8,6 @@ import ee.schimke.ha.rc.cards.MarkdownCardConverter
 import ee.schimke.ha.rc.cards.haExprToken
 import ee.schimke.ha.rc.components.Markdown
 import ee.schimke.ha.rc.components.MarkdownInline
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -15,19 +15,8 @@ import kotlin.test.assertTrue
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-class MarkdownCardConverterTest {
-
-  private val snapshot =
-    HaSnapshot(
-      states =
-        mapOf(
-          "sensor.living_room_temperature" to EntityState("sensor.living_room_temperature", "21.5"),
-          "sensor.office_humidity" to EntityState("sensor.office_humidity", "44"),
-        ),
-    )
-
-  @Test
-  fun markdownWithoutTemplatesIsUnchanged() {
+val MarkdownCardConverterTest by testSuite {
+  test("markdown without templates is unchanged") {
     val content = "## Notes\nNo templates here."
 
     val template = MarkdownCardConverter.MarkdownTemplateBindings.from(content, snapshot)
@@ -35,8 +24,7 @@ class MarkdownCardConverterTest {
     assertEquals(content, template.rendered)
   }
 
-  @Test
-  fun markdownTemplateBindingSupportsSingleLineExpressions() {
+  test("markdown template binding supports single line expressions") {
     val template =
       MarkdownCardConverter.MarkdownTemplateBindings.from(
         "Temperature: {{ states('sensor.living_room_temperature') }}",
@@ -46,8 +34,7 @@ class MarkdownCardConverterTest {
     assertEquals("Temperature: ${haExprToken(0)}", template.rendered)
   }
 
-  @Test
-  fun markdownTemplateBindingSupportsMultilineExpressions() {
+  test("markdown template binding supports multiline expressions") {
     val template =
       MarkdownCardConverter.MarkdownTemplateBindings.from(
         """
@@ -63,8 +50,7 @@ class MarkdownCardConverterTest {
     assertEquals("Temperature:\n${haExprToken(0)}", template.rendered)
   }
 
-  @Test
-  fun markdownTemplateBindingSupportsMultipleExpressions() {
+  test("markdown template binding supports multiple expressions") {
     val template =
       MarkdownCardConverter.MarkdownTemplateBindings.from(
         "Temp {{ states('sensor.living_room_temperature') }} / Humidity {{ states('sensor.office_humidity') }}",
@@ -74,8 +60,7 @@ class MarkdownCardConverterTest {
     assertEquals("Temp ${haExprToken(0)} / Humidity ${haExprToken(1)}", template.rendered)
   }
 
-  @Test
-  fun unsupportedTemplateExpressionsRemainLiteral() {
+  test("unsupported template expressions remain literal") {
     val content = "Value: {{ state_attr('sensor.office_humidity', 'friendly_name') }}"
 
     val template = MarkdownCardConverter.MarkdownTemplateBindings.from(content, snapshot)
@@ -83,8 +68,7 @@ class MarkdownCardConverterTest {
     assertEquals(content, template.rendered)
   }
 
-  @Test
-  fun malformedTemplateExpressionsRemainLiteral() {
+  test("malformed template expressions remain literal") {
     val content = "Temperature {{ states('sensor.living_room_temperature') "
 
     val template = MarkdownCardConverter.MarkdownTemplateBindings.from(content, snapshot)
@@ -92,8 +76,7 @@ class MarkdownCardConverterTest {
     assertEquals(content, template.rendered)
   }
 
-  @Test
-  fun inlineTemplateTokenNextToLinkStaysBound() {
+  test("inline template token next to link stays bound") {
     // A line mixing a simple {{ states('x') }} binding with a link takes
     // the rich flow-row path (hasInlineMarkup). The tokenised text run
     // must survive markdown parsing and resolve to a live binding rather
@@ -118,8 +101,7 @@ class MarkdownCardConverterTest {
     assertEquals("/lovelace/history", link.url)
   }
 
-  @Test
-  fun plainTemplateTokenSurvivesParsingAndStaysBound() {
+  test("plain template token survives parsing and stays bound") {
     // Regression: the binding token must not be markdown-active. A
     // `__…__` token parsed as bold emphasis, stripping the delimiters
     // so the bind regex missed it and the card showed the literal text.
@@ -133,8 +115,7 @@ class MarkdownCardConverterTest {
     assertNotNull(template.bind(block.text))
   }
 
-  @Test
-  fun templatesCanBeEmbeddedInMarkdownFormatting() {
+  test("templates can be embedded in markdown formatting") {
     val template =
       MarkdownCardConverter.MarkdownTemplateBindings.from(
         "- **Temp**: {{ states('sensor.living_room_temperature') }} °C",
@@ -144,18 +125,7 @@ class MarkdownCardConverterTest {
     assertEquals("- **Temp**: ${haExprToken(0)} °C", template.rendered)
   }
 
-  private fun markdown(content: String) =
-    CardConfig(
-      type = "markdown",
-      raw =
-        buildJsonObject {
-          put("type", "markdown")
-          put("content", content)
-        },
-    )
-
-  @Test
-  fun wholeBlockEmphasisIsPartOfTheDesignKey() {
+  test("whole block emphasis is part of the design key") {
     val converter = MarkdownCardConverter()
     val properties =
       assertNotNull(
@@ -170,8 +140,26 @@ class MarkdownCardConverterTest {
     assertNotNull(converter.designTemplate(properties))
   }
 
-  @Test
-  fun mixedEmphasisKeepsTheConverter() {
+  test("mixed emphasis keeps the converter") {
     assertNull(MarkdownCardConverter().designProperties(markdown("some **bold** words"), snapshot))
   }
 }
+
+private val snapshot =
+  HaSnapshot(
+    states =
+      mapOf(
+        "sensor.living_room_temperature" to EntityState("sensor.living_room_temperature", "21.5"),
+        "sensor.office_humidity" to EntityState("sensor.office_humidity", "44"),
+      ),
+  )
+
+private fun markdown(content: String) =
+  CardConfig(
+    type = "markdown",
+    raw =
+      buildJsonObject {
+        put("type", "markdown")
+        put("content", content)
+      },
+  )

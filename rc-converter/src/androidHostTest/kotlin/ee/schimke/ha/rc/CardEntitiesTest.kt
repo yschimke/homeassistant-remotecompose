@@ -1,37 +1,28 @@
 package ee.schimke.ha.rc
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaLiveBindings
 import ee.schimke.ha.model.HaSnapshot
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
-class CardEntitiesTest {
-
-  private fun rawConfig(json: String): JsonObject = Json.parseToJsonElement(json) as JsonObject
-
-  private fun card(json: String, type: String = "tile"): CardConfig =
-    CardConfig(type = type, raw = rawConfig(json))
-
-  @Test
-  fun singleEntityField() {
+val CardEntitiesTest by testSuite {
+  test("single entity field") {
     val ids = cardEntityIds(card("""{"entity":"light.kitchen"}"""))
     assertEquals(setOf("light.kitchen"), ids)
   }
 
-  @Test
-  fun ignoresEntityFieldWithoutDomain() {
+  test("ignores entity field without domain") {
     // `entity: foo` (no `.`) is HA-illegal; skip rather than emit.
     val ids = cardEntityIds(card("""{"entity":"name-not-an-id"}"""))
     assertTrue(ids.isEmpty())
   }
 
-  @Test
-  fun entitiesArrayOfStrings() {
+  test("entities array of strings") {
     val ids =
       cardEntityIds(
         card("""{"entities":["sensor.temp","sensor.humidity"]}""", type = "history-graph"),
@@ -39,8 +30,7 @@ class CardEntitiesTest {
     assertEquals(setOf("sensor.temp", "sensor.humidity"), ids)
   }
 
-  @Test
-  fun entitiesArrayOfObjects() {
+  test("entities array of objects") {
     val ids =
       cardEntityIds(
         card(
@@ -52,8 +42,7 @@ class CardEntitiesTest {
     assertEquals(setOf("light.bed", "switch.fan"), ids)
   }
 
-  @Test
-  fun nestedConditionalAndStack() {
+  test("nested conditional and stack") {
     // `conditional` wraps `card`, `vertical-stack` wraps `cards`;
     // both should be walked so the inner entity surfaces.
     val ids =
@@ -75,8 +64,7 @@ class CardEntitiesTest {
     assertEquals(setOf("binary_sensor.door", "light.kitchen", "sensor.temp"), ids)
   }
 
-  @Test
-  fun snapshotBindingsForKnownEntities() {
+  test("snapshot bindings for known entities") {
     val snapshot =
       HaSnapshot(
         states =
@@ -123,8 +111,7 @@ class CardEntitiesTest {
     assertTrue(bindings.ints.values.all { it == HaLiveBindings.NO_TIME })
   }
 
-  @Test
-  fun snapshotBindingsEmitDomainStateInt() {
+  test("snapshot bindings emit domain state int") {
     val snapshot =
       HaSnapshot(
         states =
@@ -145,8 +132,7 @@ class CardEntitiesTest {
     )
   }
 
-  @Test
-  fun snapshotBindingsCarryLastChangedAsWholeSeconds() {
+  test("snapshot bindings carry last changed as whole seconds") {
     val changed = kotlin.time.Instant.parse("2026-10-29T10:15:20.732Z")
     val snapshot =
       HaSnapshot(
@@ -157,8 +143,7 @@ class CardEntitiesTest {
     assertEquals(changed.epochSeconds.toInt(), bindings.ints["light.kitchen.last_changed"])
   }
 
-  @Test
-  fun snapshotBindingsCarryTheOffsetInForceAtLastChanged() {
+  test("snapshot bindings carry the offset in force at last changed") {
     // Read in October, a June change keeps its summer offset.
     val zone = kotlinx.datetime.TimeZone.of("Europe/London")
     fun offsetAt(changed: String) =
@@ -182,8 +167,7 @@ class CardEntitiesTest {
     assertEquals(0, offsetAt("2026-10-29T10:15:20Z"))
   }
 
-  @Test
-  fun dataSignatureChangesWithState() {
+  test("data signature changes with state") {
     val before = HaSnapshot(states = mapOf("sensor.temp" to EntityState("sensor.temp", "21.4")))
     val after = HaSnapshot(states = mapOf("sensor.temp" to EntityState("sensor.temp", "22.0")))
     val ids = setOf("sensor.temp")
@@ -192,8 +176,7 @@ class CardEntitiesTest {
     assertEquals(cardDataSignature(ids, before), cardDataSignature(ids, before))
   }
 
-  @Test
-  fun snapshotBindingsSkipMissingEntities() {
+  test("snapshot bindings skip missing entities") {
     // Card references entities the snapshot doesn't carry yet
     // (e.g. cold-start, or HA hasn't reported them). Skip rather
     // than push an empty string — the document keeps its bake.
@@ -203,8 +186,7 @@ class CardEntitiesTest {
     assertEquals(setOf("light.kitchen.is_on", "light.kitchen.is_available"), bindings.booleans.keys)
   }
 
-  @Test
-  fun snapshotBindingsCarryAvailability() {
+  test("snapshot bindings carry availability") {
     // An entity going offline (or coming back) restyles through `is_available`, like `is_on`.
     val snapshot =
       HaSnapshot(
@@ -222,8 +204,7 @@ class CardEntitiesTest {
     assertEquals(false, bindings.booleans["binary_sensor.contact.is_on"])
   }
 
-  @Test
-  fun emptyEntitySetReturnsEmptyBindings() {
+  test("empty entity set returns empty bindings") {
     val bindings = cardSnapshotBindings(emptySet(), HaSnapshot())
     assertTrue(bindings.strings.isEmpty())
     assertTrue(bindings.booleans.isEmpty())
@@ -231,8 +212,7 @@ class CardEntitiesTest {
     assertTrue(bindings.floats.isEmpty())
   }
 
-  @Test
-  fun pictureEntityIdsTopLevel() {
+  test("picture entity ids top level") {
     val ids =
       cardPictureEntityIds(
         card("""{"type":"picture-entity","entity":"camera.front"}""", type = "picture-entity"),
@@ -240,16 +220,14 @@ class CardEntitiesTest {
     assertEquals(setOf("camera.front"), ids)
   }
 
-  @Test
-  fun pictureEntityIdsSkipsNonPictureCards() {
+  test("picture entity ids skips non picture cards") {
     // Same `entity` key in a tile card — must not be picked up.
     val ids =
       cardPictureEntityIds(card("""{"type":"tile","entity":"camera.front"}""", type = "tile"))
     assertTrue(ids.isEmpty())
   }
 
-  @Test
-  fun pictureEntityIdsInsideStack() {
+  test("picture entity ids inside stack") {
     // A vertical-stack of mixed cards; only the picture-entity
     // children should surface their entities.
     val ids =
@@ -269,8 +247,7 @@ class CardEntitiesTest {
     assertEquals(setOf("camera.front", "camera.back"), ids)
   }
 
-  @Test
-  fun pictureEntityIdsSkipsEntitiesWithoutDomain() {
+  test("picture entity ids skips entities without domain") {
     // `entity:"front"` (no domain.id dot) — HA-illegal, skip.
     val ids =
       cardPictureEntityIds(
@@ -279,8 +256,7 @@ class CardEntitiesTest {
     assertTrue(ids.isEmpty())
   }
 
-  @Test
-  fun pictureSignatureFollowsOnlyTheEntityPicture() {
+  test("picture signature follows only the entity picture") {
     // The bundled demo shape: camera cards nested in a grid, with keys that keep them off the
     // card-design template path.
     val grid =
@@ -338,3 +314,8 @@ class CardEntitiesTest {
     )
   }
 }
+
+private fun rawConfig(json: String): JsonObject = Json.parseToJsonElement(json) as JsonObject
+
+private fun card(json: String, type: String = "tile"): CardConfig =
+  CardConfig(type = type, raw = rawConfig(json))

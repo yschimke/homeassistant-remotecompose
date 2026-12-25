@@ -1,10 +1,10 @@
 package ee.schimke.terrazzo.wear.ui
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HistoryPoint
 import ee.schimke.terrazzo.wearsync.proto.CardSummary
 import ee.schimke.terrazzo.wearsync.proto.EntityValue
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.hours
@@ -17,14 +17,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /** A card's details screen: the chart it draws from history, and the facts it lists. */
-class WearCardDetailsTest {
-  private val end = Instant.parse("2026-10-25T12:00:00Z")
-  private val start = end - 24.hours
-
-  private fun at(hoursAgo: Int, state: String) = HistoryPoint(end - hoursAgo.hours, state)
-
-  @Test
-  fun numbersDrawAStepLineHeldToNow() {
+val WearCardDetailsTest by testSuite {
+  test("numbers draw a step line held to now") {
     val chart = historyChart(listOf(at(24, "18"), at(12, "unavailable"), at(6, "22")), start, end)
     val line = chart as HistoryChart.Line
     assertEquals(18f, line.min)
@@ -33,8 +27,7 @@ class WearCardDetailsTest {
     assertEquals(listOf(0f to 18f, 0.75f to 18f, 0.75f to 22f, 1f to 22f), line.points)
   }
 
-  @Test
-  fun statesDrawATimelineOfRuns() {
+  test("states draw a timeline of runs") {
     val chart = historyChart(listOf(at(30, "off"), at(12, "on"), at(6, "off")), start, end)
     assertEquals(
       HistoryChart.Timeline(
@@ -48,13 +41,11 @@ class WearCardDetailsTest {
     )
   }
 
-  @Test
-  fun nothingToDrawIsEmpty() {
+  test("nothing to draw is empty") {
     assertEquals(HistoryChart.Empty, historyChart(emptyList(), start, end))
   }
 
-  @Test
-  fun theDetailsCoverTheCardsEntitiesMainOneFirst() {
+  test("the details cover the cards entities main one first") {
     val entities =
       CardSummary(
         type = "entities",
@@ -68,8 +59,7 @@ class WearCardDetailsTest {
     assertEquals(emptyList(), detailsEntityIds(CardSummary(type = "markdown", rawJson = "{}")))
   }
 
-  @Test
-  fun theTitleIsTheCardsElseItsEntitysName() {
+  test("the title is the cards else its entitys name") {
     val named = CardSummary(type = "tile", title = "Hall", primaryEntityId = "light.hall")
     assertEquals("Hall", detailsTitle(named, "light.hall", null))
     val untitled = CardSummary(type = "tile")
@@ -80,8 +70,7 @@ class WearCardDetailsTest {
     assertEquals("sensor.outside", detailsTitle(untitled, "sensor.outside", null))
   }
 
-  @Test
-  fun syncedFactsListTheStateTypeAndAttributes() {
+  test("synced facts list the state type and attributes") {
     val value =
       EntityValue(state = "on", deviceClass = "garage_door", attributes = mapOf("remain" to "40"))
     assertEquals(
@@ -91,8 +80,7 @@ class WearCardDetailsTest {
     assertEquals(listOf("State" to "Not synced yet"), entityFacts("cover.garage", null, null, end))
   }
 
-  @Test
-  fun liveFactsAddWhenItChangedAndTheWellKnownAttributesFormatted() {
+  test("live facts add when it changed and the well known attributes formatted") {
     val live =
       EntityState(
         "light.hall",
@@ -119,22 +107,19 @@ class WearCardDetailsTest {
     )
   }
 
-  @Test
-  fun aSecretIsNeverListed() {
+  test("a secret is never listed") {
     val camera =
       EntityState("camera.door", "idle", buildJsonObject { put("access_token", "secret") })
     assertEquals(emptyList(), liveAttributeFacts(camera))
   }
 
-  @Test
-  fun agesReadShort() {
+  test("ages read short") {
     assertEquals("now", ago(20.seconds))
     assertEquals("5 min ago", ago(5.minutes))
     assertEquals("2 d ago", ago(50.hours))
   }
 
-  @Test
-  fun aFullScreenCardFillsTheRoundScreensInscribedWidthWithinItsSpace() {
+  test("a full screen card fills the round screens inscribed width within its space") {
     // A 227 dp round watch, the page giving the card 140 dp of height: width-limited.
     assertEquals(227 * 0.87f / 200, fullScreenScale(200f, 112f, 227f, 140f, 227f, true), 0.001f)
     // Little height: height-limited.
@@ -146,3 +131,9 @@ class WearCardDetailsTest {
     assertTrue(fullScreenScale(200f, 112f, 192f, Float.POSITIVE_INFINITY, 192f, true) < 1f)
   }
 }
+
+private val end = Instant.parse("2026-10-25T12:00:00Z")
+
+private val start = end - 24.hours
+
+private fun at(hoursAgo: Int, state: String) = HistoryPoint(end - hoursAgo.hours, state)

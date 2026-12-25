@@ -1,38 +1,11 @@
 package ee.schimke.ha.model
 
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.*
 import kotlinx.serialization.json.*
 
-class MessageCardTest {
-  private fun card(): CardConfig {
-    val raw =
-      Json.parseToJsonElement(
-          """{"type":"custom:terrazzo-message","inputs":[{"key":"channel","label":"Channel","type":"choice","entity":"input_select.channel"},{"key":"message","label":"Message","type":"multiline","chrome":"none"}],"tap_action":{"action":"perform-action","perform_action":"script.send_room_message","data":{"message":"{{input.message}}","channel":"{{input.channel}}"}}}""",
-        )
-        .jsonObject
-    return CardConfig(MESSAGE_CARD_TYPE, raw)
-  }
-
-  private fun snapshot(value: String = "matrix") =
-    HaSnapshot(
-      states =
-        mapOf(
-          "input_select.channel" to
-            EntityState(
-              "input_select.channel",
-              value,
-              buildJsonObject {
-                put(
-                  "options",
-                  JsonArray(listOf(JsonPrimitive("matrix"), JsonPrimitive("telegram"))),
-                )
-              },
-            ),
-        ),
-    )
-
-  @Test
-  fun typedChoicesAndUnicodeMessageRoundTripThroughExistingActionPayload() {
+val MessageCardTest by testSuite {
+  test("typed choices and unicode message round trip through existing action payload") {
     val fields = messageInputs(card(), snapshot())
     assertEquals(listOf("matrix", "telegram"), fields[0].options)
     assertTrue(fields[1].multiline)
@@ -48,8 +21,7 @@ class MessageCardTest {
     )
   }
 
-  @Test
-  fun unsupportedInputsAndUndeclaredChoicesAreRejected() {
+  test("unsupported inputs and undeclared choices are rejected") {
     assertFailsWith<IllegalArgumentException> {
       messageAction(card(), snapshot(), mapOf("channel" to "invented"))
     }
@@ -74,3 +46,30 @@ class MessageCardTest {
     assertFailsWith<IllegalArgumentException> { messageInputs(invalid, snapshot()) }
   }
 }
+
+private fun card(): CardConfig {
+  val raw =
+    Json.parseToJsonElement(
+        """{"type":"custom:terrazzo-message","inputs":[{"key":"channel","label":"Channel","type":"choice","entity":"input_select.channel"},{"key":"message","label":"Message","type":"multiline","chrome":"none"}],"tap_action":{"action":"perform-action","perform_action":"script.send_room_message","data":{"message":"{{input.message}}","channel":"{{input.channel}}"}}}""",
+      )
+      .jsonObject
+  return CardConfig(MESSAGE_CARD_TYPE, raw)
+}
+
+private fun snapshot(value: String = "matrix") =
+  HaSnapshot(
+    states =
+      mapOf(
+        "input_select.channel" to
+          EntityState(
+            "input_select.channel",
+            value,
+            buildJsonObject {
+              put(
+                "options",
+                JsonArray(listOf(JsonPrimitive("matrix"), JsonPrimitive("telegram"))),
+              )
+            },
+          ),
+      ),
+  )

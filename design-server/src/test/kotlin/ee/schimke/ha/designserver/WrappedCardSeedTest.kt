@@ -1,5 +1,6 @@
 package ee.schimke.ha.designserver
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.client.design.DesignPublisher
 import ee.schimke.ha.client.design.cardPreviewData
 import ee.schimke.ha.client.design.validateCardDraft
@@ -25,32 +26,8 @@ import kotlinx.serialization.json.*
  * the seed is the wrapped tile's contract, so a design made for it binds the cover (`cover.s0.*`)
  * as the dashboard draws it, beside the shared `HA:` values.
  */
-class WrappedCardSeedTest {
-  private val wrapper =
-    Json.parseToJsonElement(
-        """{"type":"$REMOTE_COMPOSE_CARD_TYPE","design_id":"user:garage-door-test",
-          "card":{"type":"tile","entity":"cover.garage_door","name":"Garage"}}""",
-      )
-      .jsonObject
-
-  private val snapshot =
-    HaSnapshot(
-      states =
-        mapOf(
-          "cover.garage_door" to
-            EntityState(
-              "cover.garage_door",
-              "open",
-              buildJsonObject {
-                put("friendly_name", "Garage door")
-                put("device_class", "garage")
-              },
-            ),
-        ),
-    )
-
-  @Test
-  fun aWrappedCardsSchemaIsTheCardItWraps() {
+val WrappedCardSeedTest by testSuite {
+  test("a wrapped cards schema is the card it wraps") {
     val schema = CardSchema.fromCard(wrapper, snapshot.states)
     assertEquals("tile", schema.cardType)
     assertEquals(listOf("cover.s0"), schema.slots.map { it.slot })
@@ -64,8 +41,7 @@ class WrappedCardSeedTest {
     )
   }
 
-  @Test
-  fun theSeedCarriesTheCoverAndSharedValuesAndAcceptsAGarageDraft() {
+  test("the seed carries the cover and shared values and accepts a garage draft") {
     // What the app sends (cardPreviewData), and the wrapper itself as an agent's tool might.
     val fromApp = seed(cardPreviewData(CardConfig(REMOTE_COMPOSE_CARD_TYPE, wrapper), snapshot))
     val fromWrapper = seed(buildJsonObject { put("card", wrapper) })
@@ -92,8 +68,7 @@ class WrappedCardSeedTest {
     validateCardDraft(fromApp, garageDraft(fromApp))
   }
 
-  @Test
-  fun aSeedWithoutTheCoverRefusesTheGarageDraft() {
+  test("a seed without the cover refuses the garage draft") {
     // The seed before this fix: the wrapper's tile was dropped, so only the shared values were
     // there to bind, and a draft that reads the cover can't be used.
     val unwrapped =
@@ -106,113 +81,142 @@ class WrappedCardSeedTest {
     }
   }
 
-  @Test
-  fun studioSeedRouteSeedsTheWrappedCover() = testApplication {
-    val dir = Files.createTempDirectory("wrapped-seed-library").toFile()
-    DesignPublisher.publish(emptyList(), serial = 1, nowEpochMs = 1_000).files.forEach {
-      (path, bytes) ->
-      File(dir, path).also { it.parentFile.mkdirs() }.writeBytes(bytes)
-    }
-    externalServices {
-      hosts("https://builder.test") {
-        routing {
-          studioCatalogFixture()
-          put("/api/ui-builder/v1/designs/{id}") {
-            call.respondText("created", status = HttpStatusCode.Created)
+  test("studio seed route seeds the wrapped cover") {
+    testApplication {
+      val dir = Files.createTempDirectory("wrapped-seed-library").toFile()
+      DesignPublisher.publish(emptyList(), serial = 1, nowEpochMs = 1_000).files.forEach {
+        (path, bytes) ->
+        File(dir, path).also { it.parentFile.mkdirs() }.writeBytes(bytes)
+      }
+      externalServices {
+        hosts("https://builder.test") {
+          routing {
+            studioCatalogFixture()
+            put("/api/ui-builder/v1/designs/{id}") {
+              call.respondText("created", status = HttpStatusCode.Created)
+            }
           }
         }
       }
-    }
-    val http = createClient { followRedirects = false }
-    val config = UiBuilderConfig("https://builder.test", "https://builder.test", "operator")
-    application {
-      designServer(LibraryHolder(dir), UiBuilderIntegration(config, UiBuilderClient(config, http)))
-    }
-    val response =
-      client.post("/api/studio/seed") {
-        setBody(cardPreviewData(CardConfig(REMOTE_COMPOSE_CARD_TYPE, wrapper), snapshot).toString())
-      }
-    assertEquals(HttpStatusCode.OK, response.status)
-    val document = Json.parseToJsonElement(response.bodyAsText()).jsonObject
-    val state = document.getValue("stateVariables").jsonObject
-    assertTrue("cover.s0.is_on" in state, "${state.keys}")
-    assertTrue("HA:sun.sun.elevation" in state, "${state.keys}")
-    // An agent session starts from it with the garage draft's bindings in its contract.
-    val session =
-      client.post("/api/studio/agent-sessions") {
-        setBody(
-          buildJsonObject {
-            put("instruction", "Swing the garage door")
-            put("document", document)
-          }
-            .toString(),
+      val http = createClient { followRedirects = false }
+      val config = UiBuilderConfig("https://builder.test", "https://builder.test", "operator")
+      application {
+        designServer(
+          LibraryHolder(dir),
+          UiBuilderIntegration(config, UiBuilderClient(config, http)),
         )
       }
-    assertEquals(HttpStatusCode.OK, session.status)
-  }
-
-  private fun seed(request: JsonObject): JsonObject {
-    val (card, states) = CardSchema.parseRequest(request)
-    val schema = CardSchema.fromCard(card, states)
-    return JsonObject(
-      UiBuilderSeed.document(
-        schema,
-        "card-preview",
-        schema.cardType,
-        HaCardsSeed.card("app-card"),
-      ) - "template" + ("id" to JsonPrimitive("card-test")),
-    )
-  }
-
-  /** [seed] with a text bound to the door's `is_on` and one to the sun's elevation added. */
-  private fun garageDraft(seed: JsonObject): JsonObject {
-    val nodes = seed.getValue("nodes").jsonObject
-    val rootId = seed.getValue("roots").jsonArray.first().jsonPrimitive.content
-    val root = nodes.getValue(rootId).jsonObject
-    val slots = root.getValue("slots").jsonObject
-    val (slot, children) = slots.entries.first()
-    fun text(id: String, variable: String) = buildJsonObject {
-      put("id", id)
-      put("componentId", "ha-cards/remote-text")
-      putJsonObject("properties") {
-        putJsonObject("text") {
-          put("type", "state")
-          put("variable", variable)
+      val response =
+        client.post("/api/studio/seed") {
+          setBody(
+            cardPreviewData(CardConfig(REMOTE_COMPOSE_CARD_TYPE, wrapper), snapshot).toString(),
+          )
         }
-      }
-      putJsonObject("slots") {}
+      assertEquals(HttpStatusCode.OK, response.status)
+      val document = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+      val state = document.getValue("stateVariables").jsonObject
+      assertTrue("cover.s0.is_on" in state, "${state.keys}")
+      assertTrue("HA:sun.sun.elevation" in state, "${state.keys}")
+      // An agent session starts from it with the garage draft's bindings in its contract.
+      val session =
+        client.post("/api/studio/agent-sessions") {
+          setBody(
+            buildJsonObject {
+              put("instruction", "Swing the garage door")
+              put("document", document)
+            }
+              .toString(),
+          )
+        }
+      assertEquals(HttpStatusCode.OK, session.status)
     }
-    val door = text("door", "cover.s0.is_on")
-    val sky = text("sky", "HA:sun.sun.elevation")
-    val newRoot =
+  }
+}
+
+private val wrapper =
+  Json.parseToJsonElement(
+      """{"type":"$REMOTE_COMPOSE_CARD_TYPE","design_id":"user:garage-door-test",
+          "card":{"type":"tile","entity":"cover.garage_door","name":"Garage"}}""",
+    )
+    .jsonObject
+
+private val snapshot =
+  HaSnapshot(
+    states =
+      mapOf(
+        "cover.garage_door" to
+          EntityState(
+            "cover.garage_door",
+            "open",
+            buildJsonObject {
+              put("friendly_name", "Garage door")
+              put("device_class", "garage")
+            },
+          ),
+      ),
+  )
+
+private fun seed(request: JsonObject): JsonObject {
+  val (card, states) = CardSchema.parseRequest(request)
+  val schema = CardSchema.fromCard(card, states)
+  return JsonObject(
+    UiBuilderSeed.document(
+      schema,
+      "card-preview",
+      schema.cardType,
+      HaCardsSeed.card("app-card"),
+    ) - "template" + ("id" to JsonPrimitive("card-test")),
+  )
+}
+
+/** [seed] with a text bound to the door's `is_on` and one to the sun's elevation added. */
+private fun garageDraft(seed: JsonObject): JsonObject {
+  val nodes = seed.getValue("nodes").jsonObject
+  val rootId = seed.getValue("roots").jsonArray.first().jsonPrimitive.content
+  val root = nodes.getValue(rootId).jsonObject
+  val slots = root.getValue("slots").jsonObject
+  val (slot, children) = slots.entries.first()
+  fun text(id: String, variable: String) = buildJsonObject {
+    put("id", id)
+    put("componentId", "ha-cards/remote-text")
+    putJsonObject("properties") {
+      putJsonObject("text") {
+        put("type", "state")
+        put("variable", variable)
+      }
+    }
+    putJsonObject("slots") {}
+  }
+  val door = text("door", "cover.s0.is_on")
+  val sky = text("sky", "HA:sun.sun.elevation")
+  val newRoot =
+    JsonObject(
+      root +
+        ("slots" to
+          JsonObject(
+            slots +
+              (slot to
+                JsonArray(children.jsonArray + JsonPrimitive("door") + JsonPrimitive("sky"))),
+          )),
+    )
+  val state = seed.getValue("stateVariables").jsonObject
+  val sun =
+    if ("HA:sun.sun.elevation" in state) state
+    else
       JsonObject(
-        root +
-          ("slots" to
-            JsonObject(
-              slots +
-                (slot to
-                  JsonArray(children.jsonArray + JsonPrimitive("door") + JsonPrimitive("sky"))),
-            )),
+        state +
+          ("HA:sun.sun.elevation" to
+            buildJsonObject {
+              put("type", "value")
+              put("valueType", "float")
+              put("initialValue", 30.0)
+            }),
       )
-    val state = seed.getValue("stateVariables").jsonObject
-    val sun =
-      if ("HA:sun.sun.elevation" in state) state
-      else
-        JsonObject(
-          state +
-            ("HA:sun.sun.elevation" to
-              buildJsonObject {
-                put("type", "value")
-                put("valueType", "float")
-                put("initialValue", 30.0)
-              }),
-        )
-    return JsonObject(
-      seed +
-        mapOf(
-          "nodes" to JsonObject(nodes + (rootId to newRoot) + ("door" to door) + ("sky" to sky)),
-          "stateVariables" to sun,
-        ),
-    )
-  }
+  return JsonObject(
+    seed +
+      mapOf(
+        "nodes" to JsonObject(nodes + (rootId to newRoot) + ("door" to door) + ("sky" to sky)),
+        "stateVariables" to sun,
+      ),
+  )
 }

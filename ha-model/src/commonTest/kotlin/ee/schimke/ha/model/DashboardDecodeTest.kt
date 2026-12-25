@@ -1,6 +1,6 @@
 package ee.schimke.ha.model
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -12,18 +12,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /** Decoding of the `type: sections` view fields: header, max_columns, column_span and friends. */
-class DashboardDecodeTest {
-
-  private val json = Json {
-    ignoreUnknownKeys = true
-    isLenient = true
-  }
-
-  private fun decode(payload: String): Dashboard =
-    json.decodeFromString(Dashboard.serializer(), payload.trimIndent())
-
-  @Test
-  fun sectionsView_readsSnakeCaseLayoutFields() {
+val DashboardDecodeTest by testSuite {
+  test("sections view reads snake case layout fields") {
     val view =
       decode(
           """
@@ -52,8 +42,7 @@ class DashboardDecodeTest {
     assertNull(view.sections[1].columnSpan)
   }
 
-  @Test
-  fun header_decodesCardLayoutAndBadgeOptions() {
+  test("header decodes card layout and badge options") {
     val view =
       decode(
           """
@@ -91,8 +80,7 @@ class DashboardDecodeTest {
     assertEquals(false, header.centered)
   }
 
-  @Test
-  fun header_defaultsToCentredAndToleratesUnknownFields() {
+  test("header defaults to centred and tolerates unknown fields") {
     val header =
       assertNotNull(
         decode(
@@ -117,8 +105,7 @@ class DashboardDecodeTest {
     assertEquals("markdown", header.card?.type)
   }
 
-  @Test
-  fun header_withoutAUsableCard_decodesWithoutFailingTheDashboard() {
+  test("header without a usable card decodes without failing the dashboard") {
     val views =
       decode(
           """
@@ -139,13 +126,11 @@ class DashboardDecodeTest {
     assertEquals("center", views[0].header?.layout)
   }
 
-  @Test
-  fun viewWithoutHeader_hasNullHeader() {
+  test("view without header has null header") {
     assertNull(decode("""{ "views": [ { "type": "sections" } ] }""").views.single().header)
   }
 
-  @Test
-  fun header_roundTripsThroughEncoding() {
+  test("header round trips through encoding") {
     val withDefaults = Json {
       ignoreUnknownKeys = true
       encodeDefaults = true
@@ -170,8 +155,7 @@ class DashboardDecodeTest {
     assertEquals(original, withDefaults.decodeFromString(Dashboard.serializer(), text))
   }
 
-  @Test
-  fun legacyCamelCaseCache_stillReadsLayoutFields() {
+  test("legacy camel case cache still reads layout fields") {
     // Dashboards cached before the wire names were mapped were written with property names.
     val view =
       decode(
@@ -187,8 +171,7 @@ class DashboardDecodeTest {
     assertEquals(1, view.sections.single().rowSpan)
   }
 
-  @Test
-  fun fromJson_readsARawHeaderElementLeniently() {
+  test("from json reads a raw header element leniently") {
     val header =
       ViewHeader.fromJson(
         buildJsonObject {
@@ -203,8 +186,7 @@ class DashboardDecodeTest {
     assertNull(ViewHeader.fromJson(null))
   }
 
-  @Test
-  fun dashboardTemplates_includeTheHeaderCard() {
+  test("dashboard templates include the header card") {
     val dashboard =
       decode(
         """
@@ -227,3 +209,11 @@ class DashboardDecodeTest {
     )
   }
 }
+
+private val json = Json {
+  ignoreUnknownKeys = true
+  isLenient = true
+}
+
+private fun decode(payload: String): Dashboard =
+  json.decodeFromString(Dashboard.serializer(), payload.trimIndent())

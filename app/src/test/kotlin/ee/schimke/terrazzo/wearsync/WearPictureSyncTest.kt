@@ -1,5 +1,6 @@
 package ee.schimke.terrazzo.wearsync
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
@@ -7,7 +8,6 @@ import ee.schimke.terrazzo.wearsync.proto.EntityValue
 import ee.schimke.terrazzo.wearsync.proto.WearPicture
 import ee.schimke.terrazzo.wearsync.proto.decodeProto
 import ee.schimke.terrazzo.wearsync.proto.encodeProto
-import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlinx.serialization.Serializable
@@ -16,22 +16,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** Wear widget pictures: which ones the phone syncs, and the wire shape they travel in. */
-class WearPictureSyncTest {
-
-  private fun card(json: String): CardConfig {
-    val raw = Json.parseToJsonElement(json) as JsonObject
-    return CardConfig(type = (raw["type"] as JsonPrimitive).content, raw = raw)
-  }
-
-  private fun entity(id: String, picture: String? = null) =
-    EntityState(
-      id,
-      "idle",
-      JsonObject(buildMap { picture?.let { put("entity_picture", JsonPrimitive(it)) } }),
-    )
-
-  @Test
-  fun syncsThePicturesOfEveryEntityTheSlotCardsBind() {
+val WearPictureSyncTest by testSuite {
+  test("syncs the pictures of every entity the slot cards bind") {
     val snapshot =
       HaSnapshot(
         states =
@@ -62,8 +48,7 @@ class WearPictureSyncTest {
     )
   }
 
-  @Test
-  fun aWatchOnTheOldSchemaStillDecodesEntityValues() {
+  test("a watch on the old schema still decodes entity values") {
     val bytes = encodeProto(EntityValue(state = "idle", entityPicture = "/local/a.png"))
     assertEquals("idle", decodeProto<OldEntityValue>(bytes)?.state)
     // And the other way: values from an older phone carry no picture.
@@ -71,8 +56,7 @@ class WearPictureSyncTest {
     assertEquals(EntityValue(state = "on"), old)
   }
 
-  @Test
-  fun picturesRoundTrip() {
+  test("pictures round trip") {
     val png = byteArrayOf(-119, 80, 78, 71, 1, 2, 3)
     val decoded =
       decodeProto<WearPicture>(
@@ -83,33 +67,42 @@ class WearPictureSyncTest {
     assertContentEquals(png, decoded?.png)
     assertEquals(42, decoded?.updatedAtMs)
   }
-
-  /** [EntityValue] before `entity_picture`. */
-  @Serializable
-  data class OldEntityValue(
-    val state: String = "",
-    val friendlyName: String = "",
-    val unit: String = "",
-    val deviceClass: String = "",
-  )
 }
 
+/** [EntityValue] before `entity_picture`. */
+@Serializable
+private data class OldEntityValue(
+  val state: String = "",
+  val friendlyName: String = "",
+  val unit: String = "",
+  val deviceClass: String = "",
+)
+
+private fun card(json: String): CardConfig {
+  val raw = Json.parseToJsonElement(json) as JsonObject
+  return CardConfig(type = (raw["type"] as JsonPrimitive).content, raw = raw)
+}
+
+private fun entity(id: String, picture: String? = null) =
+  EntityState(
+    id,
+    "idle",
+    JsonObject(buildMap { picture?.let { put("entity_picture", JsonPrimitive(it)) } }),
+  )
+
 /** How entity values reach the watch: its widgets must get them with the watch app closed. */
-class WearValuesDeliveryTest {
-  @Test
-  fun aClosedWatchAppWithPinnedCardsStillGetsThePersistentValues() {
+val WearValuesDeliveryTest by testSuite {
+  test("a closed watch app with pinned cards still gets the persistent values") {
     // Pinned cards keep the stream warm, but only a running app receives it.
     assertEquals(ValuesDelivery(stream = true, dataItem = true), valuesDelivery(true, false))
   }
 
-  @Test
-  fun anOpenWatchAppStreams() {
+  test("an open watch app streams") {
     assertEquals(ValuesDelivery(stream = true, dataItem = false), valuesDelivery(true, true))
     assertEquals(ValuesDelivery(stream = true, dataItem = false), valuesDelivery(false, true))
   }
 
-  @Test
-  fun nothingPinnedAndTheAppClosedWritesTheDataItemOnly() {
+  test("nothing pinned and the app closed writes the data item only") {
     assertEquals(ValuesDelivery(stream = false, dataItem = true), valuesDelivery(false, false))
   }
 }

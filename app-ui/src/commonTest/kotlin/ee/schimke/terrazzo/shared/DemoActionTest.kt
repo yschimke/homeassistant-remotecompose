@@ -1,22 +1,12 @@
 package ee.schimke.terrazzo.shared
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import kotlin.test.*
 import kotlinx.serialization.json.*
 
-class DemoActionTest {
-  private val card =
-    CardConfig(
-      "entities",
-      raw =
-        Json.parseToJsonElement(
-            """{"entities":["sensor.demo_temperature","light.demo_lamp","switch.demo_coffee"]}""",
-          )
-          .jsonObject,
-    )
-
-  @Test
-  fun templateToggleResolvesOnlyCardLocalControllableSlots() {
+val DemoActionTest by testSuite {
+  test("template toggle resolves only card local controllable slots") {
     assertEquals(
       "light.demo_lamp",
       demoToggleEntity(card, """{"type":"Toggle","entityId":"light.s1"}"""),
@@ -34,8 +24,7 @@ class DemoActionTest {
     }
   }
 
-  @Test
-  fun administrativeAndMalformedTemplateActionsAreIgnored() {
+  testSuite("administrative and malformed template actions are ignored") {
     for (payload in
       listOf(
         null,
@@ -46,7 +35,19 @@ class DemoActionTest {
         """{"type":"CallService","domain":"homeassistant","service":"restart","entityId":"light.s1"}""",
         """{"type":[],"entityId":{}}""",
       )) {
-      assertNull(demoToggleEntity(card, payload))
+      test("'$payload'") {
+        assertNull(demoToggleEntity(card, payload))
+      }
     }
   }
 }
+
+private val card =
+  CardConfig(
+    "entities",
+    raw =
+      Json.parseToJsonElement(
+          """{"entities":["sensor.demo_temperature","light.demo_lamp","switch.demo_coffee"]}""",
+        )
+        .jsonObject,
+  )

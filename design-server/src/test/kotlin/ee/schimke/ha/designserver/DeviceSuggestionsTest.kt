@@ -1,5 +1,6 @@
 package ee.schimke.ha.designserver
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.client.design.DesignPublisher
 import ee.schimke.ha.design.BuiltDesign
 import ee.schimke.ha.design.DesignKey
@@ -10,7 +11,6 @@ import ee.schimke.ha.designs.DevicePackLibrary
 import ee.schimke.ha.model.EntityState
 import java.io.File
 import java.nio.file.Files
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlinx.serialization.json.Json
@@ -18,50 +18,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /** The device designs a dashboard editor suggests, and resolving a card set to one by its id. */
-class DeviceSuggestionsTest {
-  private val template = javaClass.getResource("/tile-light.rc")!!.readBytes()
-
-  private fun key(theme: String = "baked:Material3:light", variant: String = "default") =
-    DesignKey(
-      cardType = "tile",
-      variant = variant,
-      surface = DesignSurface.MobileApp,
-      rcApiLevel = 8,
-      shape = "domain=light",
-      theme = theme,
-    )
-
-  private val printer = DeviceMatch(integration = " Bambu_Lab ", model = "X1*")
-
-  /** The library's tile, plus a printer design of the same card in a variant of its own. */
-  private fun library(): DesignLibrary {
-    val dir = Files.createTempDirectory("designs").toFile()
-    val keys = listOf(key(), key(variant = "printer"), key("baked:Material3:dark", "printer"))
-    val output =
-      DesignPublisher.publish(keys.map { BuiltDesign(it, 1, template) }, serial = 7, nowEpochMs = 1)
-    for ((path, bytes) in output.files) File(dir, path)
-      .also { it.parentFile.mkdirs() }
-      .writeBytes(bytes)
-    val designs =
-      output.manifest.designs.map {
-        if (it.key.variant == "printer")
-          it.copy(
-            designId = "user:printer",
-            title = "Printer",
-            author = "github:someone",
-            device = printer,
-          )
-        else it
-      }
-    File(dir, "manifest.json")
-      .writeText(
-        Json.encodeToString(DesignManifest.serializer(), output.manifest.copy(designs = designs)),
-      )
-    return DesignLibrary.load(dir)
-  }
-
-  @Test
-  fun aPacksContractIsTheInputsAndActionsItsTemplateBinds() {
+val DeviceSuggestionsTest by testSuite {
+  test("a packs contract is the inputs and actions its template binds") {
     val (inputs, actions) =
       DeviceSuggestions.contract(
         listOf(
@@ -83,8 +41,7 @@ class DeviceSuggestionsTest {
     assertEquals(listOf("auto", "eco_50", "start"), actions)
   }
 
-  @Test
-  fun aTemplatesNamedColorsAreNoInputsAndAnUnreadableOneHasNoContract() {
+  test("a templates named colors are no inputs and an unreadable one has no contract") {
     val template =
       DecodedTemplate(
         bindings =
@@ -107,8 +64,7 @@ class DeviceSuggestionsTest {
     assertNull(DeviceSuggestions.namedValues(DecodedTemplate.Missing))
   }
 
-  @Test
-  fun suggestionsCarryTheContractOnlyWhenTheTemplateDeclaresOne() {
+  test("suggestions carry the contract only when the template declares one") {
     val library = library()
     val withContract =
       DeviceSuggestions.index(library.manifest.serial, library.manifest.designs) {
@@ -132,8 +88,7 @@ class DeviceSuggestionsTest {
     assertEquals(listOf("user:printer"), decoded.designs.map { it.designId })
   }
 
-  @Test
-  fun onlyDesignsMadeForADeviceAreSuggestedOncePerDesignAndCardType() {
+  test("only designs made for a device are suggested once per design and card type") {
     val library = library()
     val index = DeviceSuggestions.index(library.manifest.serial, library.manifest.designs)
     assertEquals(7, index.serial)
@@ -151,8 +106,7 @@ class DeviceSuggestionsTest {
     )
   }
 
-  @Test
-  fun aLibraryDesignForAClassIsPublishedWithItsIdAndSuggestedForThatClass() {
+  test("a library design for a class is published with its id and suggested for that class") {
     // What the library generator publishes for a device pack (DevicePackLibrary).
     val pack =
       BuiltDesign(
@@ -185,8 +139,7 @@ class DeviceSuggestionsTest {
     )
   }
 
-  @Test
-  fun aDomainsPackIsListedForItsDomainWithNoDevice() {
+  test("a domains pack is listed for its domain with no device") {
     // The thermostat pack is for every climate entity: no device, so the picker never suggests
     // it, but its domain lets the dashboard agent offer it for one.
     val wall =
@@ -225,8 +178,7 @@ class DeviceSuggestionsTest {
     )
   }
 
-  @Test
-  fun revokedAndUnidentifiedDeviceDesignsAreNotSuggested() {
+  test("revoked and unidentified device designs are not suggested") {
     val entries = library().manifest.designs
     val revoked = entries.map { if (it.device != null) it.copy(revoked = true) else it }
     assertEquals(emptyList(), DeviceSuggestions.index(1, revoked).designs)
@@ -234,20 +186,7 @@ class DeviceSuggestionsTest {
     assertEquals(emptyList(), DeviceSuggestions.index(1, empty).designs)
   }
 
-  private fun request(designId: String?, dark: Boolean = false) =
-    ResolveRequest(
-      card =
-        buildJsonObject {
-          put("type", "tile")
-          put("entity", "light.printer_chamber")
-        },
-      states = mapOf("light.printer_chamber" to EntityState("light.printer_chamber", "on")),
-      dark = dark,
-      designId = designId,
-    )
-
-  @Test
-  fun aCardSetToADesignResolvesToThatDesignInItsMode() {
+  test("a card set to a design resolves to that design in its mode") {
     val library = library()
     assertEquals("default", CardResolve.resolve(library, request(null))!!.key.variant)
     val light = CardResolve.resolveChosen(library, request("user:printer"))!!
@@ -263,15 +202,13 @@ class DeviceSuggestionsTest {
     )
   }
 
-  @Test
-  fun aChoiceTheLibraryCantDrawLeavesTheCardToItsUsualDesign() {
+  test("a choice the library cant draw leaves the card to its usual design") {
     val library = library()
     assertNull(CardResolve.resolveChosen(library, request(null)))
     assertNull(CardResolve.resolveChosen(library, request("user:gone")))
   }
 
-  @Test
-  fun theRequestCarriesTheChoice() {
+  test("the request carries the choice") {
     val body =
       Json.parseToJsonElement(
         """{"card":{"type":"tile","entity":"light.a"},"designId":"user:printer"}""",
@@ -282,3 +219,56 @@ class DeviceSuggestionsTest {
     assertNull(ResolveRequest.parse(blank).designId)
   }
 }
+
+private val template = object {}.javaClass.getResource("/tile-light.rc")!!.readBytes()
+
+private fun key(theme: String = "baked:Material3:light", variant: String = "default") =
+  DesignKey(
+    cardType = "tile",
+    variant = variant,
+    surface = DesignSurface.MobileApp,
+    rcApiLevel = 8,
+    shape = "domain=light",
+    theme = theme,
+  )
+
+private val printer = DeviceMatch(integration = " Bambu_Lab ", model = "X1*")
+
+/** The library's tile, plus a printer design of the same card in a variant of its own. */
+private fun library(): DesignLibrary {
+  val dir = Files.createTempDirectory("designs").toFile()
+  val keys = listOf(key(), key(variant = "printer"), key("baked:Material3:dark", "printer"))
+  val output =
+    DesignPublisher.publish(keys.map { BuiltDesign(it, 1, template) }, serial = 7, nowEpochMs = 1)
+  for ((path, bytes) in output.files) File(dir, path)
+    .also { it.parentFile.mkdirs() }
+    .writeBytes(bytes)
+  val designs =
+    output.manifest.designs.map {
+      if (it.key.variant == "printer")
+        it.copy(
+          designId = "user:printer",
+          title = "Printer",
+          author = "github:someone",
+          device = printer,
+        )
+      else it
+    }
+  File(dir, "manifest.json")
+    .writeText(
+      Json.encodeToString(DesignManifest.serializer(), output.manifest.copy(designs = designs)),
+    )
+  return DesignLibrary.load(dir)
+}
+
+private fun request(designId: String?, dark: Boolean = false) =
+  ResolveRequest(
+    card =
+      buildJsonObject {
+        put("type", "tile")
+        put("entity", "light.printer_chamber")
+      },
+    states = mapOf("light.printer_chamber" to EntityState("light.printer_chamber", "on")),
+    dark = dark,
+    designId = designId,
+  )

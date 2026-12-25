@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalTestApi::class)
+
 package ee.schimke.terrazzo.shared
 
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
@@ -24,7 +27,6 @@ import ee.schimke.ha.rc.ConvertedCards
 import ee.schimke.ha.rc.FixedHaClock
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.ThemeStyle
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
@@ -34,113 +36,27 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
 /** Cards no design draws, drawn by their converters as the Android app does ([ConvertedCard]). */
-@OptIn(ExperimentalTestApi::class)
-class ConvertedCardTest {
-  private fun card(json: String) = Json.decodeFromString<CardConfig>(json)
-
-  private fun state(id: String, state: String, attributes: String) =
-    id to EntityState(id, state, Json.parseToJsonElement(attributes).jsonObject)
-
-  private fun home(action: String = "idle", temperature: Double = 22.2) =
-    HaSnapshot(
-      mapOf(
-        state(
-          "climate.downstairs",
-          "heat",
-          """{"friendly_name":"Downstairs","hvac_action":"$action",
-            "current_temperature":$temperature,"temperature":20.9}""",
-        ),
-        state("lock.front", "locked", """{"friendly_name":"Front door"}"""),
-        state("vacuum.robot", "docked", """{"friendly_name":"Robot"}"""),
-        state("light.lamp", "on", """{"friendly_name":"Lamp"}"""),
-      ),
-      temperatureUnit = "°C",
-    )
-
-  private fun service(payload: String) =
-    listOf("volume_set", "volume_up", "set_hvac_mode").firstOrNull { it in payload } ?: payload
-
-  private val climate =
-    card(
-      """{"type":"tile","entity":"climate.downstairs",
-        "state_content":["hvac_action","current_temperature"],"tap_action":{"action":"more-info"}}""",
-    )
-
-  private fun ComposeUiTest.waitForText(text: String) =
-    waitUntil(timeoutMillis = 10_000) {
-      onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
-    }
-
-  @Test
-  fun aCardWithNoDesignIsConvertedWithoutAskingTheServerAndFollowsItsEntity() = runComposeUiTest {
-    var snapshot by mutableStateOf(home())
-    val asked = mutableListOf<LibraryDesignKey>()
-    val opened = mutableListOf<String>()
-    setContent {
-      val scope = rememberCoroutineScope()
-      val cache = remember {
-        DashboardLoadCache<LibraryDesignKey, ByteArray?>(scope) {
-          asked += it
-          null
+val ConvertedCardTest by testSuite {
+  test("a card with no design is converted without asking the server and follows its entity") {
+    runComposeUiTest {
+      var snapshot by mutableStateOf(home())
+      val asked = mutableListOf<LibraryDesignKey>()
+      val opened = mutableListOf<String>()
+      setContent {
+        val scope = rememberCoroutineScope()
+        val cache = remember {
+          DashboardLoadCache<LibraryDesignKey, ByteArray?>(scope) {
+            asked += it
+            null
+          }
         }
-      }
-      MaterialTheme {
-        LibraryCard(
-          climate,
-          snapshot,
-          "classic",
-          false,
-          onMoreInfo = { opened += it },
-          requireExactDesign = true,
-          designCache = cache,
-        ) {
-          Text("built-in")
-        }
-      }
-    }
-    waitForText("Idle · 22.2 °C")
-    onNodeWithText("built-in").assertDoesNotExist()
-    onNodeWithText("Design unavailable", substring = true).assertDoesNotExist()
-    runOnIdle { snapshot = home("heating", 21.5) }
-    waitForText("Heating · 21.5 °C")
-    onNodeWithText("Heating · 21.5 °C").performClick()
-    waitForIdle()
-    assertEquals(listOf("climate.downstairs"), opened.distinct())
-    assertTrue(asked.isEmpty(), "no design draws it, so none is asked for: $asked")
-  }
-
-  /** The mode chips and volume buttons the drawn card has no part for stay beneath it. */
-  @Test
-  fun aConvertedCardKeepsTheControlsItsDrawingLacks() = runComposeUiTest {
-    val snapshot =
-      HaSnapshot(
-        mapOf(
-          state(
-            "climate.downstairs",
-            "heat",
-            """{"friendly_name":"Downstairs","hvac_modes":["off","heat"],
-              "current_temperature":22.2,"temperature":20.9}""",
-          ),
-          state("media_player.den", "playing", """{"friendly_name":"Den","volume_level":0.5}"""),
-        ),
-        temperatureUnit = "°C",
-      )
-    val sent = mutableListOf<String>()
-    setContent {
-      val scope = rememberCoroutineScope()
-      val cache = remember { DashboardLoadCache<LibraryDesignKey, ByteArray?>(scope) { null } }
-      MaterialTheme {
-        Column {
-          for (json in
-            listOf(
-              """{"type":"thermostat","entity":"climate.downstairs"}""",
-              """{"type":"media-control","entity":"media_player.den"}""",
-            )) LibraryCard(
-            card(json),
+        MaterialTheme {
+          LibraryCard(
+            climate,
             snapshot,
             "classic",
             false,
-            onAction = { sent += it },
+            onMoreInfo = { opened += it },
             requireExactDesign = true,
             designCache = cache,
           ) {
@@ -148,74 +64,127 @@ class ConvertedCardTest {
           }
         }
       }
+      waitForText("Idle · 22.2 °C")
+      onNodeWithText("built-in").assertDoesNotExist()
+      onNodeWithText("Design unavailable", substring = true).assertDoesNotExist()
+      runOnIdle { snapshot = home("heating", 21.5) }
+      waitForText("Heating · 21.5 °C")
+      onNodeWithText("Heating · 21.5 °C").performClick()
+      waitForIdle()
+      assertEquals(listOf("climate.downstairs"), opened.distinct())
+      assertTrue(asked.isEmpty(), "no design draws it, so none is asked for: $asked")
     }
-    waitUntil(timeoutMillis = 10_000) {
-      onAllNodesWithText("built-in").fetchSemanticsNodes().isEmpty()
-    }
-    waitForIdle()
-    onNodeWithContentDescription("Volume up").performClick()
-    onNodeWithContentDescription("HVAC mode Off").performClick()
-    waitForIdle()
-    assertEquals(listOf("volume_set", "set_hvac_mode"), sent.map(::service))
   }
 
-  @Test
-  fun otherCardsWithNoDesignAreConvertedToo() = runComposeUiTest {
-    val cards =
-      listOf(
-        """{"type":"tile","entity":"lock.front"}""",
-        """{"type":"tile","entity":"vacuum.robot"}""",
-        """{"type":"glance","entities":["light.lamp"]}""",
-        """{"type":"light","entity":"light.lamp"}""",
-      )
-    val failures = mutableListOf<String>()
-    setContent {
-      MaterialTheme {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          for (json in cards) ConvertedCard(
-            card(json),
-            home(),
+  // The mode chips and volume buttons the drawn card has no part for stay beneath it.
+  test("a converted card keeps the controls its drawing lacks") {
+    runComposeUiTest {
+      val snapshot =
+        HaSnapshot(
+          mapOf(
+            state(
+              "climate.downstairs",
+              "heat",
+              """{"friendly_name":"Downstairs","hvac_modes":["off","heat"],
+              "current_temperature":22.2,"temperature":20.9}""",
+            ),
+            state("media_player.den", "playing", """{"friendly_name":"Den","volume_level":0.5}"""),
+          ),
+          temperatureUnit = "°C",
+        )
+      val sent = mutableListOf<String>()
+      setContent {
+        val scope = rememberCoroutineScope()
+        val cache = remember { DashboardLoadCache<LibraryDesignKey, ByteArray?>(scope) { null } }
+        MaterialTheme {
+          Column {
+            for (json in
+              listOf(
+                """{"type":"thermostat","entity":"climate.downstairs"}""",
+                """{"type":"media-control","entity":"media_player.den"}""",
+              )) LibraryCard(
+              card(json),
+              snapshot,
+              "classic",
+              false,
+              onAction = { sent += it },
+              requireExactDesign = true,
+              designCache = cache,
+            ) {
+              Text("built-in")
+            }
+          }
+        }
+      }
+      waitUntil(timeoutMillis = 10_000) {
+        onAllNodesWithText("built-in").fetchSemanticsNodes().isEmpty()
+      }
+      waitForIdle()
+      onNodeWithContentDescription("Volume up").performClick()
+      onNodeWithContentDescription("HVAC mode Off").performClick()
+      waitForIdle()
+      assertEquals(listOf("volume_set", "set_hvac_mode"), sent.map(::service))
+    }
+  }
+
+  test("other cards with no design are converted too") {
+    runComposeUiTest {
+      val cards =
+        listOf(
+          """{"type":"tile","entity":"lock.front"}""",
+          """{"type":"tile","entity":"vacuum.robot"}""",
+          """{"type":"glance","entities":["light.lamp"]}""",
+          """{"type":"light","entity":"light.lamp"}""",
+        )
+      val failures = mutableListOf<String>()
+      setContent {
+        MaterialTheme {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (json in cards) ConvertedCard(
+              card(json),
+              home(),
+              "classic",
+              false,
+              onMoreInfo = null,
+              onAction = null,
+              onUnavailable = { failures += json },
+            ) {
+              Text("loading")
+            }
+          }
+        }
+      }
+      waitUntil(timeoutMillis = 10_000) {
+        onAllNodesWithText("loading").fetchSemanticsNodes().isEmpty()
+      }
+      assertEquals(emptyList(), failures)
+    }
+  }
+
+  test("a card drawn before its states arrive takes its name") {
+    runComposeUiTest {
+      var snapshot by mutableStateOf(HaSnapshot())
+      setContent {
+        MaterialTheme {
+          ConvertedCard(
+            card("""{"type":"tile","entity":"vacuum.robot"}"""),
+            snapshot,
             "classic",
             false,
             onMoreInfo = null,
             onAction = null,
-            onUnavailable = { failures += json },
           ) {
             Text("loading")
           }
         }
       }
+      waitForText("vacuum.robot")
+      runOnIdle { snapshot = home() }
+      waitForText("Robot")
     }
-    waitUntil(timeoutMillis = 10_000) {
-      onAllNodesWithText("loading").fetchSemanticsNodes().isEmpty()
-    }
-    assertEquals(emptyList(), failures)
   }
 
-  @Test
-  fun aCardDrawnBeforeItsStatesArriveTakesTheEntitysName() = runComposeUiTest {
-    var snapshot by mutableStateOf(HaSnapshot())
-    setContent {
-      MaterialTheme {
-        ConvertedCard(
-          card("""{"type":"tile","entity":"vacuum.robot"}"""),
-          snapshot,
-          "classic",
-          false,
-          onMoreInfo = null,
-          onAction = null,
-        ) {
-          Text("loading")
-        }
-      }
-    }
-    waitForText("vacuum.robot")
-    runOnIdle { snapshot = home() }
-    waitForText("Robot")
-  }
-
-  @Test
-  fun aClockIsDrawnAgainOnlyWhenItsDateOrZoneOffsetChanges() {
+  test("a clock is drawn again only when its date or zone offset changes") {
     fun key(config: String, now: String) =
       ConvertedCards.key(
         card(config),
@@ -235,8 +204,7 @@ class ConvertedCardTest {
     assertNotEquals(key(zoned, "2026-03-29T00:59:00Z"), key(zoned, "2026-03-29T01:00:00Z"))
   }
 
-  @Test
-  fun aCardWithAnInputHelperKeepsItsEditor() {
+  test("a card with an input helper keeps its editor") {
     fun glance(vararg ids: String) =
       card("""{"type":"glance","entities":[${ids.joinToString { "\"$it\"" }}]}""")
     assertTrue(drawsConverted(glance("light.lamp", "sensor.hall")))
@@ -251,24 +219,60 @@ class ConvertedCardTest {
     }
   }
 
-  @Test
-  fun aCardWithNoConverterKeepsItsFallback() = runComposeUiTest {
-    setContent {
-      MaterialTheme {
-        ConvertedCard(
-          card("""{"type":"custom:unknown-card"}"""),
-          home(),
-          "classic",
-          false,
-          onMoreInfo = null,
-          onAction = null,
-          onUnavailable = { Text("unavailable") },
-        ) {
-          Text("built-in")
+  test("a card with no converter keeps its fallback") {
+    runComposeUiTest {
+      setContent {
+        MaterialTheme {
+          ConvertedCard(
+            card("""{"type":"custom:unknown-card"}"""),
+            home(),
+            "classic",
+            false,
+            onMoreInfo = null,
+            onAction = null,
+            onUnavailable = { Text("unavailable") },
+          ) {
+            Text("built-in")
+          }
         }
       }
+      onNodeWithText("built-in").assertExists()
+      onNodeWithText("unavailable").assertExists()
     }
-    onNodeWithText("built-in").assertExists()
-    onNodeWithText("unavailable").assertExists()
   }
 }
+
+private fun card(json: String) = Json.decodeFromString<CardConfig>(json)
+
+private fun state(id: String, state: String, attributes: String) =
+  id to EntityState(id, state, Json.parseToJsonElement(attributes).jsonObject)
+
+private fun home(action: String = "idle", temperature: Double = 22.2) =
+  HaSnapshot(
+    mapOf(
+      state(
+        "climate.downstairs",
+        "heat",
+        """{"friendly_name":"Downstairs","hvac_action":"$action",
+          "current_temperature":$temperature,"temperature":20.9}""",
+      ),
+      state("lock.front", "locked", """{"friendly_name":"Front door"}"""),
+      state("vacuum.robot", "docked", """{"friendly_name":"Robot"}"""),
+      state("light.lamp", "on", """{"friendly_name":"Lamp"}"""),
+    ),
+    temperatureUnit = "°C",
+  )
+
+private fun service(payload: String) =
+  listOf("volume_set", "volume_up", "set_hvac_mode").firstOrNull { it in payload } ?: payload
+
+private val climate =
+  card(
+    """{"type":"tile","entity":"climate.downstairs",
+      "state_content":["hvac_action","current_temperature"],"tap_action":{"action":"more-info"}}""",
+  )
+
+private fun ComposeUiTest.waitForText(text: String) =
+  waitUntil(timeoutMillis = 10_000) {
+    onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+  }

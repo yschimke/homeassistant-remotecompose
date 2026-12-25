@@ -1,12 +1,12 @@
 package ee.schimke.ha.client
 
+import de.infix.testBalloon.framework.core.testSuite
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import io.ktor.server.websocket.WebSockets
 import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
@@ -22,9 +22,8 @@ import kotlinx.serialization.json.jsonPrimitive
  * HA's push channel delivers distinct messages, so none may be dropped while the app is busy with
  * an earlier one (a `clear_notification` after its post must still arrive).
  */
-class HaClientPushChannelTest {
-  @Test
-  fun everyMessageArrivesInOrderWhileTheCollectorIsSlow() {
+val HaClientPushChannelTest by testSuite {
+  test("every message arrives in order while the collector is slow") {
     val commands = mutableListOf<JsonObject>()
     testApplication {
       install(WebSockets)

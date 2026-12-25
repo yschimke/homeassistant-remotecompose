@@ -1,9 +1,9 @@
 package ee.schimke.ha.design
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonObject
@@ -11,21 +11,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-class CardDesignSlotsTest {
-
-  private fun tile(entity: String, vararg extra: Pair<String, String>) =
-    CardConfig(
-      type = "tile",
-      raw =
-        buildJsonObject {
-          put("type", "tile")
-          put("entity", entity)
-          for ((k, v) in extra) put(k, v)
-        },
-    )
-
-  @Test
-  fun slotBindingsAreKeyedBySlotAndAlwaysComplete() {
+val CardDesignSlotsTest by testSuite {
+  test("slot bindings are keyed by slot and always complete") {
     val card = tile("light.kitchen", "name" to "Kitchen")
     val snapshot = HaSnapshot(states = mapOf("light.kitchen" to EntityState("light.kitchen", "on")))
     val bindings = CardDesignSlots.slotBindings(card, snapshot)
@@ -38,8 +25,7 @@ class CardDesignSlotsTest {
     assertTrue(bindings.strings.keys.none { it.startsWith("light.kitchen") })
   }
 
-  @Test
-  fun missingAndUnavailableEntitiesStillPushEveryBinding() {
+  test("missing and unavailable entities still push every binding") {
     val card = tile("sensor.temp")
     val missing = CardDesignSlots.slotBindings(card, HaSnapshot())
     assertEquals(CardDesignSlots.STATUS_MISSING, missing.ints["sensor.s0.status"])
@@ -67,8 +53,7 @@ class CardDesignSlotsTest {
     assertTrue(unavailable.floats["sensor.s0.numeric_state"]!!.isNaN())
   }
 
-  @Test
-  fun listCardsBindEveryRowAndTheTitle() {
+  test("list cards bind every row and the title") {
     val card =
       CardConfig(
         type = "entities",
@@ -117,3 +102,14 @@ class CardDesignSlotsTest {
     assertEquals(CardDesignSlots.STATUS_MISSING, bindings.ints["sensor.s2.status"])
   }
 }
+
+private fun tile(entity: String, vararg extra: Pair<String, String>) =
+  CardConfig(
+    type = "tile",
+    raw =
+      buildJsonObject {
+        put("type", "tile")
+        put("entity", entity)
+        for ((k, v) in extra) put(k, v)
+      },
+  )

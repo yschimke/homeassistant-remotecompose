@@ -1,9 +1,9 @@
 package ee.schimke.ha.design
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -14,34 +14,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-class CardBindingRecipeTest {
-  private fun gauge(block: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = {}) =
-    CardConfig(
-      "gauge",
-      buildJsonObject {
-        put("type", "gauge")
-        put("entity", "sensor.cpu")
-        block()
-      },
-    )
-
-  private fun snapshot(state: String, unit: String? = "%") =
-    HaSnapshot(
-      states =
-        mapOf(
-          "sensor.cpu" to
-            EntityState(
-              "sensor.cpu",
-              state,
-              JsonObject(
-                unit?.let { mapOf("unit_of_measurement" to JsonPrimitive(it)) } ?: emptyMap(),
-              ),
-            ),
-        ),
-    )
-
-  @Test
-  fun gaugeDefaults() {
+val CardBindingRecipeTest by testSuite {
+  test("gauge defaults") {
     val bindings = CardBindingRecipes.GAUGE.evaluate(gauge(), snapshot("64"))
     assertEquals(
       mapOf(
@@ -57,8 +31,7 @@ class CardBindingRecipeTest {
     assertEquals(mapOf("card.range" to "0 – 100 %"), bindings.strings)
   }
 
-  @Test
-  fun gaugeConfigOverridesAndFallbacks() {
+  test("gauge config overrides and fallbacks") {
     val card = gauge {
       put("min", "-10")
       put("max", 42.5)
@@ -74,14 +47,12 @@ class CardBindingRecipeTest {
     assertEquals("-10 – 42.5 °C", bindings.strings["card.range"])
   }
 
-  @Test
-  fun noUnitNoRangeLine() {
+  test("no unit no range line") {
     val bindings = CardBindingRecipes.GAUGE.evaluate(gauge(), snapshot("1", unit = null))
     assertFalse("card.range" in bindings.strings)
   }
 
-  @Test
-  fun jsonRoundTrip() {
+  test("json round trip") {
     val json = Json.parseToJsonElement(CardBindingRecipes.GAUGE.toJson().toString()) as JsonObject
     val parsed = assertNotNull(CardBindingRecipe.parse(json))
     assertEquals(CardBindingRecipes.GAUGE.toJson(), parsed.toJson())
@@ -91,8 +62,7 @@ class CardBindingRecipeTest {
     )
   }
 
-  @Test
-  fun unknownVersionIsRejected() {
+  test("unknown version is rejected") {
     assertNull(
       CardBindingRecipe.parse(
         buildJsonObject {
@@ -103,8 +73,7 @@ class CardBindingRecipeTest {
     )
   }
 
-  @Test
-  fun malformedExpressionsAreNull() {
+  test("malformed expressions are null") {
     val recipe =
       CardBindingRecipe.parse(
         Json.parseToJsonElement(
@@ -116,8 +85,7 @@ class CardBindingRecipeTest {
     assertEquals(mapOf("d" to 7f), recipe.evaluate(gauge(), snapshot("1")).floats)
   }
 
-  @Test
-  fun rangeNumbers() {
+  test("range numbers") {
     assertEquals("0", CardBindingRecipe.formatRangeNumber(0.0))
     assertEquals("-3", CardBindingRecipe.formatRangeNumber(-3.0))
     assertEquals("0.3", CardBindingRecipe.formatRangeNumber(0.25))
@@ -126,3 +94,28 @@ class CardBindingRecipeTest {
     assertEquals("99.9", CardBindingRecipe.formatRangeNumber(99.94))
   }
 }
+
+private fun gauge(block: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = {}) =
+  CardConfig(
+    "gauge",
+    buildJsonObject {
+      put("type", "gauge")
+      put("entity", "sensor.cpu")
+      block()
+    },
+  )
+
+private fun snapshot(state: String, unit: String? = "%") =
+  HaSnapshot(
+    states =
+      mapOf(
+        "sensor.cpu" to
+          EntityState(
+            "sensor.cpu",
+            state,
+            JsonObject(
+              unit?.let { mapOf("unit_of_measurement" to JsonPrimitive(it)) } ?: emptyMap(),
+            ),
+          ),
+      ),
+  )

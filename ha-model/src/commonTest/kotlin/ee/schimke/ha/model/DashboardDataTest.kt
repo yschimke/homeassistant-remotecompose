@@ -1,6 +1,6 @@
 package ee.schimke.ha.model
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
@@ -9,28 +9,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-class DashboardDataTest {
-  private val json = Json { ignoreUnknownKeys = true }
-
-  private val dashboard =
-    json.decodeFromString<Dashboard>(
-      """
-      {"views":[{"type":"sections","sections":[{"cards":[
-        {"type":"history-graph","hours_to_show":48,"entities":["sensor.power",{"entity":"sensor.temp"}]},
-        {"type":"grid","cards":[{"type":"history-graph","entities":["sensor.temp"]}]},
-        {"type":"conditional","conditions":[],"card":{"type":"history-graph","hours_to_show":2,"entities":["binary_sensor.door"]}},
-        {"type":"custom:remote-compose-card","card":{"type":"history-graph","hours_to_show":9999,"entities":["sensor.week"]}},
-        {"type":"weather-forecast","entity":"weather.home","forecast_type":"daily"},
-        {"type":"weather-forecast","entity":"weather.office","forecast_type":"hourly"},
-        {"type":"weather-forecast","entity":"weather.cabin"},
-        {"type":"weather-forecast","entity":"weather.quiet","show_forecast":false},
-        {"type":"tile","entity":"sensor.other"}
-      ]}]}]}
-      """,
-    )
-
-  @Test
-  fun everyHistoryGraphEntityWithItsLongestWindow() {
+val DashboardDataTest by testSuite {
+  test("every history graph entity with its longest window") {
     assertEquals(
       mapOf(
         "sensor.power" to 48,
@@ -42,16 +22,14 @@ class DashboardDataTest {
     )
   }
 
-  @Test
-  fun everyWeatherCardsForecastByType() {
+  test("every weather cards forecast by type") {
     assertEquals(
       mapOf("daily" to setOf("weather.home", "weather.cabin"), "hourly" to setOf("weather.office")),
       forecastRequests(dashboard),
     )
   }
 
-  @Test
-  fun forecastsAreHeldByEntityThenType() {
+  test("forecasts are held by entity then type") {
     val daily = JsonArray(listOf(JsonPrimitive("d")))
     val hourly = JsonArray(listOf(JsonPrimitive("h")))
     assertEquals(
@@ -65,8 +43,7 @@ class DashboardDataTest {
     )
   }
 
-  @Test
-  fun aSeriesEndsAtTheLiveState() {
+  test("a series ends at the live state") {
     val fetched = listOf(HistoryPoint(Instant.fromEpochSeconds(100), "20"))
     val live = EntityState("sensor.temp", "21.5", lastUpdated = Instant.fromEpochSeconds(200))
     val snapshot =
@@ -78,8 +55,7 @@ class DashboardDataTest {
     assertEquals(fetched + tail, current.withLiveHistoryTail().history["sensor.temp"])
   }
 
-  @Test
-  fun eachGraphPlotsOnlyItsOwnWindow() {
+  test("each graph plots only its own window") {
     val now = Instant.fromEpochSeconds(100 * 3600)
     fun at(hoursAgo: Int, value: String) = HistoryPoint(now - hoursAgo.hours, value)
     val snapshot =
@@ -96,3 +72,22 @@ class DashboardDataTest {
     assertEquals(snapshot, snapshot.forCardHistoryWindow(tile, now))
   }
 }
+
+private val json = Json { ignoreUnknownKeys = true }
+
+private val dashboard =
+  json.decodeFromString<Dashboard>(
+    """
+      {"views":[{"type":"sections","sections":[{"cards":[
+        {"type":"history-graph","hours_to_show":48,"entities":["sensor.power",{"entity":"sensor.temp"}]},
+        {"type":"grid","cards":[{"type":"history-graph","entities":["sensor.temp"]}]},
+        {"type":"conditional","conditions":[],"card":{"type":"history-graph","hours_to_show":2,"entities":["binary_sensor.door"]}},
+        {"type":"custom:remote-compose-card","card":{"type":"history-graph","hours_to_show":9999,"entities":["sensor.week"]}},
+        {"type":"weather-forecast","entity":"weather.home","forecast_type":"daily"},
+        {"type":"weather-forecast","entity":"weather.office","forecast_type":"hourly"},
+        {"type":"weather-forecast","entity":"weather.cabin"},
+        {"type":"weather-forecast","entity":"weather.quiet","show_forecast":false},
+        {"type":"tile","entity":"sensor.other"}
+      ]}]}]}
+      """,
+  )

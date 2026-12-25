@@ -1,8 +1,8 @@
 package ee.schimke.ha.designs
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.rc.CommonCaptureHost
 import ee.schimke.ha.rc.components.HaBundledImages
-import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -11,9 +11,8 @@ import kotlin.test.assertTrue
  * library is captured here, and a capture with no PNG encoder dropped the Rugged clock's G-SPOT
  * wordmark that the app's own capture keeps (`checkCardDesignParity`).
  */
-class JvmCaptureBitmapTest {
-  @Test
-  fun theRuggedClockCarriesItsWordmark() {
+val JvmCaptureBitmapTest by testSuite {
+  test("the rugged clock carries its wordmark") {
     JvmComposeGraphics.ensureRegistered()
     assertNotNull(HaBundledImages.gSpotWordmarkBitmap, "the wordmark decodes on the JVM")
     val key =
@@ -28,12 +27,12 @@ class JvmCaptureBitmapTest {
       CardDesignLibrary.capture(CommonCaptureHost(LibraryCaptureProfile.OPERATIONS), key).bytes
     assertTrue(bytes.containsPng(HaBundledImages.gSpotWordmark), "the document embeds the PNG")
   }
+}
 
-  private fun ByteArray.containsPng(png: ByteArray): Boolean {
-    // The capture re-encodes the bitmap, so look for any PNG, not these exact bytes.
-    val signature = png.copyOfRange(0, 8)
-    return (0..size - signature.size).any { i ->
-      signature.indices.all { this[i + it] == signature[it] }
-    }
+private fun ByteArray.containsPng(png: ByteArray): Boolean {
+  // The capture re-encodes the bitmap, so look for any PNG, not these exact bytes.
+  val signature = png.copyOfRange(0, 8)
+  return (0..size - signature.size).any { i ->
+    signature.indices.all { this[i + it] == signature[it] }
   }
 }

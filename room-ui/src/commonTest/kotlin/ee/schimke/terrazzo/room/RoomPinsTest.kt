@@ -1,13 +1,11 @@
 package ee.schimke.terrazzo.room
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-class RoomPinsTest {
-
-  @Test
-  fun pinsRoundTrip() {
+val RoomPinsTest by testSuite {
+  test("pins round trip") {
     val pins =
       listOf(
         RoomPin("6f1c0c1e-0000-4000-8000-000000000001", "https://ha.local", "climate.heater"),
@@ -16,20 +14,17 @@ class RoomPinsTest {
     assertEquals(pins, decodeRoomPins(encodeRoomPins(pins)))
   }
 
-  @Test
-  fun nothingOrGarbageDecodesToNoPins() {
+  test("nothing or garbage decodes to no pins") {
     assertEquals(emptyList(), decodeRoomPins(null))
     assertEquals(emptyList(), decodeRoomPins("not json"))
   }
 
-  @Test
-  fun theNearestPinWithinReachNamesTheRoom() {
+  test("the nearest pin within reach names the room") {
     val placed = listOf("climate.heater" to 2.5f, "media_player.tv" to 1.2f, "light.hall" to 9f)
     assertEquals("media_player.tv", nearestPinnedEntity(placed))
   }
 
-  @Test
-  fun pinsOutOfReachNameNoRoom() {
+  test("pins out of reach name no room") {
     assertNull(nearestPinnedEntity(listOf("light.hall" to 9f)))
     assertNull(nearestPinnedEntity(emptyList()))
   }

@@ -1,9 +1,9 @@
 package ee.schimke.ha.rc.cards
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.components.EntityRowMinHeightDp
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.serialization.json.JsonArrayBuilder
 import kotlinx.serialization.json.add
@@ -16,58 +16,8 @@ import kotlinx.serialization.json.putJsonArray
  * HA's special entities-card rows (`section`, `divider`, `weblink`, …: a `type` and no `entity`)
  * are not entity rows: they must not render as a "—" row with a switch.
  */
-class EntitiesCardConverterTest {
-
-  private fun card(entities: JsonArrayBuilder.() -> Unit) =
-    CardConfig(
-      type = "entities",
-      raw =
-        buildJsonObject {
-          put("type", "entities")
-          putJsonArray("entities", entities)
-        },
-    )
-
-  private val mixed = card {
-    add("light.lamp")
-    addJsonObject { put("type", "divider") }
-    addJsonObject {
-      put("type", "section")
-      put("label", "Sensors")
-    }
-    add("binary_sensor.door")
-    addJsonObject {
-      put("type", "weblink")
-      put("name", "Docs")
-      put("url", "https://www.home-assistant.io")
-    }
-    addJsonObject {
-      put("type", "call-service")
-      put("name", "Run")
-      put("service", "script.turn_on")
-    }
-    addJsonObject {
-      put("type", "conditional")
-      putJsonArray("conditions") {}
-      put("row", buildJsonObject { put("entity", "switch.hidden") })
-    }
-    addJsonObject {
-      put("entity", "switch.coffee")
-      put("name", "Coffee")
-    }
-    addJsonObject {
-      put("type", "attribute")
-      put("entity", "light.lamp")
-      put("attribute", "brightness")
-    }
-    addJsonObject {
-      put("type", "simple-entity")
-      put("entity", "switch.coffee")
-    }
-  }
-
-  @Test
-  fun specialRowsWithoutAnEntityAreNotEntityRows() {
+val EntitiesCardConverterTest by testSuite {
+  test("special rows without an entity are not entity rows") {
     val rows = EntitiesCardConverter.entityRows(mixed)
     assertEquals(
       listOf("light.lamp", "binary_sensor.door", "switch.coffee", "light.lamp", "switch.coffee"),
@@ -75,8 +25,7 @@ class EntitiesCardConverterTest {
     )
   }
 
-  @Test
-  fun onlySwitchableEntityRowsToggle() {
+  test("only switchable entity rows toggle") {
     val toggles = EntitiesCardConverter.entityRows(mixed).map { it.entityId to it.toggle }
     assertEquals(
       listOf(
@@ -91,8 +40,7 @@ class EntitiesCardConverterTest {
     )
   }
 
-  @Test
-  fun editableInputsDoNotBecomeToggleRows() {
+  test("editable inputs do not become toggle rows") {
     val inputs = card {
       add("input_text.message")
       addJsonObject { put("type", "divider") }
@@ -116,15 +64,13 @@ class EntitiesCardConverterTest {
     )
   }
 
-  @Test
-  fun aRowWithNoEntityNeverToggles() {
+  test("a row with no entity never toggles") {
     val rows = EntitiesCardConverter.entityRows(card { addJsonObject { put("name", "Nothing") } })
     assertEquals(listOf<String?>(null), rows.map { it.entityId })
     assertEquals(listOf(false), rows.map { it.toggle })
   }
 
-  @Test
-  fun naturalHeightCountsOnlyEntityRows() {
+  test("natural height counts only entity rows") {
     val withDividers = card {
       add("light.lamp")
       addJsonObject { put("type", "divider") }
@@ -145,5 +91,53 @@ class EntitiesCardConverterTest {
       converter.naturalHeightDp(plain, snapshot),
       converter.naturalHeightDp(withDividers, snapshot),
     )
+  }
+}
+
+private fun card(entities: JsonArrayBuilder.() -> Unit) =
+  CardConfig(
+    type = "entities",
+    raw =
+      buildJsonObject {
+        put("type", "entities")
+        putJsonArray("entities", entities)
+      },
+  )
+
+private val mixed = card {
+  add("light.lamp")
+  addJsonObject { put("type", "divider") }
+  addJsonObject {
+    put("type", "section")
+    put("label", "Sensors")
+  }
+  add("binary_sensor.door")
+  addJsonObject {
+    put("type", "weblink")
+    put("name", "Docs")
+    put("url", "https://www.home-assistant.io")
+  }
+  addJsonObject {
+    put("type", "call-service")
+    put("name", "Run")
+    put("service", "script.turn_on")
+  }
+  addJsonObject {
+    put("type", "conditional")
+    putJsonArray("conditions") {}
+    put("row", buildJsonObject { put("entity", "switch.hidden") })
+  }
+  addJsonObject {
+    put("entity", "switch.coffee")
+    put("name", "Coffee")
+  }
+  addJsonObject {
+    put("type", "attribute")
+    put("entity", "light.lamp")
+    put("attribute", "brightness")
+  }
+  addJsonObject {
+    put("type", "simple-entity")
+    put("entity", "switch.coffee")
   }
 }

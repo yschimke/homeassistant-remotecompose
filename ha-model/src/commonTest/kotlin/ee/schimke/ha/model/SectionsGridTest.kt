@@ -1,6 +1,6 @@
 package ee.schimke.ha.model
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -9,16 +9,8 @@ import kotlin.test.assertTrue
  * [SectionsGrid] against the HA frontend's `hui-sections-view` rules. Widths are the grid's
  * available width; the gap is the host's column gap.
  */
-class SectionsGridTest {
-
-  private val gap = 16f
-
-  private fun spans(vararg columnSpans: Int?) = columnSpans.map { SectionSpan(columnSpan = it) }
-
-  private fun List<GridPlacement>.cells() = map { Triple(it.row, it.column, it.columnSpan) }
-
-  @Test
-  fun fittingColumns_followsHaMinimumColumnWidth() {
+val SectionsGridTest by testSuite {
+  test("fitting columns follows ha minimum column width") {
     // floor((w + gap) / (320 + gap))
     assertEquals(1, SectionsGrid.fittingColumns(388f, gap)) // phone portrait
     assertEquals(1, SectionsGrid.fittingColumns(655f, gap))
@@ -31,8 +23,7 @@ class SectionsGridTest {
     assertEquals(1, SectionsGrid.fittingColumns(0f, gap))
   }
 
-  @Test
-  fun columnCount_isClampedToMaxColumns_defaultFour() {
+  test("column count is clamped to max columns default four") {
     val six = spans(1, 1, 1, 1, 1, 1)
     assertEquals(4, SectionsGrid.layout(six, 3000f, gap).columnCount)
     assertEquals(2, SectionsGrid.layout(six, 3000f, gap, maxColumns = 2).columnCount)
@@ -40,8 +31,7 @@ class SectionsGridTest {
     assertEquals(1, SectionsGrid.layout(six, 3000f, gap, maxColumns = 0).columnCount)
   }
 
-  @Test
-  fun columnCount_neverExceedsTheSumOfSpans() {
+  test("column count never exceeds the sum of spans") {
     // F2: one span-1 section on a tablet is one centred column, not a column beside an empty one.
     val one = SectionsGrid.layout(spans(null), 784f, gap)
     assertEquals(1, one.columnCount)
@@ -54,8 +44,7 @@ class SectionsGridTest {
     assertEquals(listOf(Triple(0, 0, 2)), wide.placements.cells())
   }
 
-  @Test
-  fun columnSpan_isClampedToTheColumnsAvailable() {
+  test("column span is clamped to the columns available") {
     // Every demo dashboard section is `column_span: 4`; on a 2-column tablet each spans both.
     val layout = SectionsGrid.layout(spans(4, 4), 784f, gap)
     assertEquals(2, layout.columnCount)
@@ -69,8 +58,7 @@ class SectionsGridTest {
     assertTrue(phone.placements.all { it.columnSpan == 1 })
   }
 
-  @Test
-  fun placement_isSparseRowFlowInAuthoredOrder() {
+  test("placement is sparse row flow in authored order") {
     // 3 columns: [1][2 2] / [3 3 3] / [1]...
     val layout = SectionsGrid.layout(spans(1, 2, 3, 1, 1), 1232f, gap)
     assertEquals(3, layout.columnCount)
@@ -82,8 +70,7 @@ class SectionsGridTest {
     assertEquals(3, layout.rowCount)
   }
 
-  @Test
-  fun sparsePlacement_leavesHolesThatDensePlacementBackFills() {
+  test("sparse placement leaves holes that dense placement back fills") {
     // 3 columns: a span-2, a span-2 that does not fit beside it, then a span-1.
     val items = listOf(GridSpan(2), GridSpan(2), GridSpan(1))
     assertEquals(
@@ -96,8 +83,7 @@ class SectionsGridTest {
     )
   }
 
-  @Test
-  fun rowSpan_reservesCellsInLaterRows() {
+  test("row span reserves cells in later rows") {
     val placements =
       SectionsGrid.placeAuto(
         listOf(GridSpan(1, rowSpan = 2), GridSpan(1), GridSpan(1), GridSpan(1)),
@@ -111,8 +97,7 @@ class SectionsGridTest {
     assertEquals(2, placements[0].rowSpan)
   }
 
-  @Test
-  fun layout_readsTheViewConfig() {
+  test("layout reads the view config") {
     val view =
       View(
         type = "sections",
@@ -125,15 +110,13 @@ class SectionsGridTest {
     assertEquals(listOf(0, 1), layout.placements.map { it.row })
   }
 
-  @Test
-  fun maxWidth_isHaColumnMaxWidthTimesColumns() {
+  test("max width is ha column max width times columns") {
     val layout = SectionsGrid.layout(spans(1, 1, 1), 3000f, gap)
     assertEquals(3, layout.columnCount)
     assertEquals(3 * 500f + 2 * gap, layout.maxWidthDp)
   }
 
-  @Test
-  fun readableCap_appliesOnlyToSingleTrackLayouts() {
+  test("readable cap applies only to single track layouts") {
     // A Medium window whose full-span sections read as one column takes the readable cap.
     val cap = SectionsGrid.readableMaxWidthDp(732f)
     assertEquals(SectionsGrid.MEDIUM_MAX_CONTENT_WIDTH_DP, cap)
@@ -151,8 +134,7 @@ class SectionsGridTest {
     assertEquals(500f, narrow.maxWidthDp)
   }
 
-  @Test
-  fun columnGap_isHaResponsiveGap() {
+  test("column gap is ha responsive gap") {
     // `@media (max-width: 600px)` switches to the narrow gap; the boundary is inclusive.
     assertEquals(8f, SectionsGrid.columnGapDp(411f))
     assertEquals(8f, SectionsGrid.columnGapDp(600f))
@@ -160,8 +142,7 @@ class SectionsGridTest {
     assertEquals(32f, SectionsGrid.columnGapDp(1280f))
   }
 
-  @Test
-  fun layoutInView_takesHaPaddingAndGapsOffTheViewWidth() {
+  test("layout in view takes ha padding and gaps off the view width") {
     fun columns(viewWidth: Float) =
       SectionsGrid.layoutInView(spans(1, 1, 1, 1), viewWidth).columnCount
 
@@ -191,25 +172,28 @@ class SectionsGridTest {
     assertEquals(32f, SectionsGrid.layoutInView(spans(1), 500f, windowWidthDp = 900f).columnGapDp)
   }
 
-  @Test
-  fun maxWidth_usesTheResponsiveGap() {
+  test("max width uses the responsive gap") {
     val wide = SectionsGrid.layoutInView(spans(1, 1, 1), 3000f)
     assertEquals(3 * 500f + 2 * 32f, wide.maxWidthDp)
   }
 
-  @Test
-  fun readableMaxWidth_followsWindowSizeClasses() {
+  test("readable max width follows window size classes") {
     assertEquals(null, SectionsGrid.readableMaxWidthDp(412f))
     assertEquals(600f, SectionsGrid.readableMaxWidthDp(600f))
     assertEquals(600f, SectionsGrid.readableMaxWidthDp(839f))
     assertEquals(840f, SectionsGrid.readableMaxWidthDp(840f))
   }
 
-  @Test
-  fun emptyView_hasOneColumnAndNoPlacements() {
+  test("empty view has one column and no placements") {
     val layout = SectionsGrid.layout(emptyList(), 1000f, gap)
     assertEquals(1, layout.columnCount)
     assertEquals(0, layout.rowCount)
     assertTrue(layout.singleTrack)
   }
 }
+
+private val gap = 16f
+
+private fun spans(vararg columnSpans: Int?) = columnSpans.map { SectionSpan(columnSpan = it) }
+
+private fun List<GridPlacement>.cells() = map { Triple(it.row, it.column, it.columnSpan) }

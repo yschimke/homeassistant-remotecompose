@@ -1,15 +1,13 @@
 package ee.schimke.terrazzo.image
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class LiveImageCacheInterceptorTest {
-
-  @Test
-  fun onlyLoopbackPicturesAreReachableWithoutANetwork() {
+val LiveImageCacheInterceptorTest by testSuite {
+  test("only loopback pictures are reachable without a network") {
     assertTrue(
       LiveImageCacheInterceptor.reachableWithoutNetwork(
         "http://127.0.0.1:41234/api/camera_proxy/camera.driveway?frame=12",
@@ -23,8 +21,7 @@ class LiveImageCacheInterceptorTest {
     assertFalse(LiveImageCacheInterceptor.reachableWithoutNetwork("demo://terrazzo/api/x"))
   }
 
-  @Test
-  fun liveImagesAreKeyedWithoutTheirRotatingToken() {
+  test("live images are keyed without their rotating token") {
     assertEquals(
       "http://ha.local:8123/api/camera_proxy/camera.yard",
       liveImageDiskKey("http://ha.local:8123/api/camera_proxy/camera.yard?token=abc"),
@@ -36,8 +33,7 @@ class LiveImageCacheInterceptorTest {
     )
   }
 
-  @Test
-  fun aLiveCamerasFramesShareOneEntry() {
+  test("a live cameras frames share one entry") {
     assertEquals(
       "http://ha.local:8123/api/camera_proxy/camera.yard",
       liveImageDiskKey(
@@ -46,8 +42,7 @@ class LiveImageCacheInterceptorTest {
     )
   }
 
-  @Test
-  fun otherPicturesKeepCoilsDefaultKey() {
+  test("other pictures keep coils default key") {
     assertNull(liveImageDiskKey("http://ha.local:8123/api/image/serve/abc/512x512"))
     assertNull(
       liveImageDiskKey("http://ha.local:8123/api/media_player_proxy/media_player.tv?token=t"),
@@ -56,8 +51,7 @@ class LiveImageCacheInterceptorTest {
     assertNull(liveImageDiskKey("/api/camera_proxy/camera.yard?token=abc"))
   }
 
-  @Test
-  fun picturesThatCanChangeInPlaceRefreshDaily() {
+  test("pictures that can change in place refresh daily") {
     assertTrue(refreshesDaily("http://ha.local:8123/local/floorplan.png"))
     assertTrue(refreshesDaily("https://brands.home-assistant.io/hue/icon.png"))
     // Content-addressed: a changed picture is a new URL.

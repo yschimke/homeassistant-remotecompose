@@ -1,5 +1,6 @@
 package ee.schimke.ha.rc.cards.shutter
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
@@ -7,7 +8,6 @@ import ee.schimke.ha.rc.cards.shutter.CoverButtonState.Disabled
 import ee.schimke.ha.rc.cards.shutter.CoverButtonState.Enabled
 import ee.schimke.ha.rc.cards.shutter.CoverButtonState.Hidden
 import ee.schimke.ha.rc.components.HaAction
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -18,67 +18,35 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
-class CoverControlsTest {
-
-  private fun cover(
-    state: String,
-    position: Int? = null,
-    features: Int? =
-      CoverFeature.OPEN or CoverFeature.CLOSE or CoverFeature.SET_POSITION or CoverFeature.STOP,
-    extra: Map<String, JsonPrimitive> = emptyMap(),
-  ) =
-    EntityState(
-      entityId = "cover.garage",
-      state = state,
-      attributes =
-        JsonObject(
-          buildMap {
-            put("device_class", JsonPrimitive("garage"))
-            if (position != null) put("current_position", JsonPrimitive(position))
-            if (features != null) put("supported_features", JsonPrimitive(features))
-            putAll(extra)
-          },
-        ),
-    )
-
-  private fun controls(open: CoverButtonState, stop: CoverButtonState, close: CoverButtonState) =
-    CoverControls(open = open, stop = stop, close = close)
-
-  @Test
-  fun closedDoorCanOnlyOpen() {
+val CoverControlsTest by testSuite {
+  test("closed door can only open") {
     assertEquals(controls(Enabled, Disabled, Disabled), coverControls(cover("closed", 0)))
     assertEquals(controls(Enabled, Disabled, Disabled), coverControls(cover("closed")))
   }
 
-  @Test
-  fun openDoorCanOnlyClose() {
+  test("open door can only close") {
     assertEquals(controls(Disabled, Disabled, Enabled), coverControls(cover("open", 100)))
     assertEquals(controls(Disabled, Disabled, Enabled), coverControls(cover("open")))
   }
 
-  @Test
-  fun openingDoorCanStopOrClose() {
+  test("opening door can stop or close") {
     assertEquals(controls(Disabled, Enabled, Enabled), coverControls(cover("opening", 40)))
   }
 
-  @Test
-  fun closingDoorCanStopOrOpen() {
+  test("closing door can stop or open") {
     assertEquals(controls(Enabled, Enabled, Disabled), coverControls(cover("closing", 40)))
   }
 
-  @Test
-  fun partlyOpenDoorCanOpenOrClose() {
+  test("partly open door can open or close") {
     assertEquals(controls(Enabled, Disabled, Enabled), coverControls(cover("open", 45)))
   }
 
-  @Test
-  fun positionWinsOverStateForFullyOpenAndClosed() {
+  test("position wins over state for fully open and closed") {
     // HA's isFullyOpen / isFullyClosed read current_position first.
     assertEquals(controls(Enabled, Disabled, Enabled), coverControls(cover("closed", 30)))
   }
 
-  @Test
-  fun unsupportedButtonsAreHidden() {
+  test("unsupported buttons are hidden") {
     val openCloseOnly = cover("closed", features = CoverFeature.OPEN or CoverFeature.CLOSE)
     assertEquals(controls(Enabled, Hidden, Disabled), coverControls(openCloseOnly))
     val openOnly = cover("closed", features = CoverFeature.OPEN)
@@ -86,28 +54,24 @@ class CoverControlsTest {
     assertEquals(controls(Hidden, Hidden, Hidden), coverControls(cover("closed", features = 0)))
   }
 
-  @Test
-  fun missingSupportedFeaturesAssumesOpenCloseStop() {
+  test("missing supported features assumes open close stop") {
     assertEquals(
       controls(Enabled, Disabled, Disabled),
       coverControls(cover("closed", 0, features = null)),
     )
   }
 
-  @Test
-  fun unavailableOrMissingCoverDisablesEverything() {
+  test("unavailable or missing cover disables everything") {
     assertEquals(controls(Disabled, Disabled, Disabled), coverControls(cover("unavailable")))
     assertEquals(controls(Disabled, Disabled, Disabled), coverControls(null))
   }
 
-  @Test
-  fun assumedStateKeepsEverySupportedButtonEnabled() {
+  test("assumed state keeps every supported button enabled") {
     val assumed = cover("closed", 0, extra = mapOf("assumed_state" to JsonPrimitive(true)))
     assertEquals(controls(Enabled, Enabled, Enabled), coverControls(assumed))
   }
 
-  @Test
-  fun hideStatesFromTheEnhancedShutterConfigHideButtons() {
+  test("hide states from the enhanced shutter config hide buttons") {
     // The demo Security dashboard's garage door config.
     val hide =
       CoverHideStates.fromEntry(
@@ -127,15 +91,13 @@ class CoverControlsTest {
     assertEquals(controls(Disabled, Disabled, Disabled), coverControls(cover("unavailable"), hide))
   }
 
-  @Test
-  fun partialOpenIsTheHideStateOfAPartlyOpenCover() {
+  test("partial open is the hide state of a partly open cover") {
     assertEquals("partial_open", coverHideState(cover("open", 45)))
     assertEquals("open", coverHideState(cover("open", 100)))
     assertEquals("closed", coverHideState(cover("closed", 0)))
   }
 
-  @Test
-  fun stateLabelSaysThePositionOnlyWhenItAddsSomething() {
+  test("state label says the position only when it adds something") {
     assertEquals("Closed", coverStateLabel(cover("closed", 0)))
     assertEquals("Open", coverStateLabel(cover("open", 100)))
     assertEquals("Open · 45%", coverStateLabel(cover("open", 45)))
@@ -147,8 +109,7 @@ class CoverControlsTest {
     assertEquals("Unavailable", coverStateLabel(null))
   }
 
-  @Test
-  fun closedFractionFollowsPositionThenState() {
+  test("closed fraction follows position then state") {
     assertEquals(1f, coverClosedFraction(cover("closed", 0), unknownFraction = 0.5f))
     assertEquals(0f, coverClosedFraction(cover("open", 100), unknownFraction = 0.5f))
     assertEquals(0.75f, coverClosedFraction(cover("opening", 25), unknownFraction = 0.5f))
@@ -156,8 +117,7 @@ class CoverControlsTest {
     assertEquals(1f, coverClosedFraction(cover("unavailable"), unknownFraction = 1f))
   }
 
-  @Test
-  fun garageAndGateDrawAsADoor() {
+  test("garage and gate draw as a door") {
     assertTrue(isGarageLike(cover("closed")))
     assertFalse(
       isGarageLike(
@@ -171,8 +131,7 @@ class CoverControlsTest {
     assertFalse(isGarageLike(EntityState("cover.bedroom", "closed")))
   }
 
-  @Test
-  fun bothConvertersRenderFromCardDesignsWhateverTheDoorDoes() {
+  test("both converters render from card designs whatever the door does") {
     val enhanced =
       CardConfig(
         "custom:enhanced-shutter-card",
@@ -214,3 +173,27 @@ class CoverControlsTest {
     }
   }
 }
+
+private fun cover(
+  state: String,
+  position: Int? = null,
+  features: Int? =
+    CoverFeature.OPEN or CoverFeature.CLOSE or CoverFeature.SET_POSITION or CoverFeature.STOP,
+  extra: Map<String, JsonPrimitive> = emptyMap(),
+) =
+  EntityState(
+    entityId = "cover.garage",
+    state = state,
+    attributes =
+      JsonObject(
+        buildMap {
+          put("device_class", JsonPrimitive("garage"))
+          if (position != null) put("current_position", JsonPrimitive(position))
+          if (features != null) put("supported_features", JsonPrimitive(features))
+          putAll(extra)
+        },
+      ),
+  )
+
+private fun controls(open: CoverButtonState, stop: CoverButtonState, close: CoverButtonState) =
+  CoverControls(open = open, stop = stop, close = close)

@@ -1,5 +1,6 @@
 package ee.schimke.terrazzo.tv.dashboard
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.client.DashboardSummary
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
@@ -7,7 +8,6 @@ import ee.schimke.ha.model.GridPlacement
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.HistoryPoint
 import ee.schimke.ha.model.SectionsGridLayout
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -32,35 +32,22 @@ private fun entity(id: String, state: String, attributes: String = "{}", changed
 
 private fun home(vararg states: EntityState) = HaSnapshot(states.associateBy { it.entityId })
 
-class CardsTest {
-  private val dashboards =
-    listOf(DashboardSummary(null, "Overview"), DashboardSummary("dashboard-rooms", "Rooms"))
-
-  private fun leadsTo(path: String) =
-    cardDestination(
-      card("""{"type":"button","tap_action":{"action":"navigate","navigation_path":"$path"}}"""),
-      "dashboard-rooms",
-      dashboards,
-    )
-
-  @Test
-  fun aNavigateCardLeadsToItsDashboardAndView() {
+val CardsTest by testSuite {
+  test("a navigate card leads to its dashboard and view") {
     assertEquals(Place("dashboard-rooms", "sleep"), leadsTo("/dashboard-rooms/sleep?x=1"))
     assertEquals(Place("dashboard-rooms", null), leadsTo("/dashboard-rooms"))
     assertEquals(Place(null, "0"), leadsTo("/lovelace/0"))
     assertEquals(Place("dashboard-rooms", "sleep"), leadsTo("sleep"))
   }
 
-  @Test
-  fun otherCardsLeadNowhere() {
+  test("other cards lead nowhere") {
     assertNull(leadsTo("/config/devices"))
     assertNull(cardDestination(card("""{"type":"tile"}"""), null, dashboards))
     val url = """{"type":"button","tap_action":{"action":"url","url_path":"https://x.example"}}"""
     assertNull(cardDestination(card(url), null, dashboards))
   }
 
-  @Test
-  fun aCardIsNamedByItsTitleOrItsEntity() {
+  test("a card is named by its title or its entity") {
     val snapshot = home(entity("light.hall", "on", """{"friendly_name":"Hall light"}"""))
     assertEquals("Doors", cardTitle(card("""{"type":"entities","title":"Doors"}"""), snapshot))
     assertEquals(
@@ -69,8 +56,7 @@ class CardsTest {
     )
   }
 
-  @Test
-  fun aGroupIsSpokenAsWhatIsOnIt() {
+  test("a group is spoken as what is on it") {
     val snapshot =
       home(
         entity("light.hall", "on", """{"friendly_name":"Hall light"}"""),
@@ -87,8 +73,7 @@ class CardsTest {
     assertEquals("clock card", cardSpokenName(card("""{"type":"clock"}"""), snapshot))
   }
 
-  @Test
-  fun locksAndAlarmsAreOnlyShown() {
+  test("locks and alarms are only shown") {
     val snapshot =
       home(
         entity("lock.front", "locked"),
@@ -99,8 +84,7 @@ class CardsTest {
     snapshot.states.keys.forEach { assertNull(entityControls(it, snapshot), it) }
   }
 
-  @Test
-  fun aLightHasOnOffAndBrightness() {
+  test("a light has on off and brightness") {
     val on = home(entity("light.hall", "on", """{"brightness":128}"""))
     val controls = assertNotNull(entityControls("light.hall", on))
     assertEquals(listOf("On", "Off"), controls.primary.map { it.label })
@@ -114,8 +98,7 @@ class CardsTest {
     assertTrue(entityControls("light.hall", off)!!.secondary.isEmpty())
   }
 
-  @Test
-  fun aCoverOffersOnlyWhatItCanDo() {
+  test("a cover offers only what it can do") {
     val controls = entityControls("cover.garage", home(entity("cover.garage", "closed")))!!.primary
     assertEquals(listOf("Open", "Stop", "Close"), controls.map { it.label })
     assertEquals("open_cover", controls[0].action!!.service)
@@ -123,8 +106,7 @@ class CardsTest {
     assertNull(controls[2].action)
   }
 
-  @Test
-  fun theSlideshowGoesThroughEveryViewAndStartsOver() {
+  test("the slideshow goes through every view and starts over") {
     var slide = Slide(0, 0)
     val views = listOf(2, 1)
     val seen =
@@ -137,8 +119,7 @@ class CardsTest {
     assertEquals(Slide(0, 0, 1), nextSlide(Slide(0, 0), 1, 1))
   }
 
-  @Test
-  fun sectionsAreDrawnARowAtATime() {
+  test("sections are drawn a row at a time") {
     fun grid(vararg placements: GridPlacement) =
       SectionsGridLayout(2, placements.toList(), 1000f, singleTrack = false)
     val rows =
@@ -159,8 +140,7 @@ class CardsTest {
     assertEquals(listOf(listOf(0, 1)), sectionRows(spanning).map { it.first })
   }
 
-  @Test
-  fun theLastChangesSkipWhereThePeriodBeganAndDropouts() {
+  test("the last changes skip where the period began and dropouts") {
     fun at(second: Long, state: String) = HistoryPoint(Instant.fromEpochSeconds(second), state)
     val points =
       listOf(at(0, "off"), at(10, "on"), at(20, "unavailable"), at(30, "on"), at(40, "off"))
@@ -174,3 +154,13 @@ class CardsTest {
     assertTrue(isReadings(listOf(at(0, "20.1"), at(10, "unavailable"), at(20, "20.4"))))
   }
 }
+
+private val dashboards =
+  listOf(DashboardSummary(null, "Overview"), DashboardSummary("dashboard-rooms", "Rooms"))
+
+private fun leadsTo(path: String) =
+  cardDestination(
+    card("""{"type":"button","tap_action":{"action":"navigate","navigation_path":"$path"}}"""),
+    "dashboard-rooms",
+    dashboards,
+  )

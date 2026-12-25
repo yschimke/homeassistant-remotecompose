@@ -2,33 +2,30 @@ package ee.schimke.ha.rc.components
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class HaWearBackgroundTest {
-  @Test
-  fun everyStyleButClassicBringsItsOwnContainer() {
-    for (style in HaUberTheme.all) {
+val HaWearBackgroundTest by testSuite {
+  for (style in HaUberTheme.all) {
+    test("every style but classic brings its own container: ${style.id}") {
       val background = style.wearBackground()
       if (style == HaUberTheme.Classic) assertNull(background)
       else assertEquals(style.palette(darkTheme = true).cardBackground, background?.base, style.id)
     }
   }
 
-  @Test
-  fun everyStyleLooksDifferentOnTheWatch() {
+  test("every style looks different on the watch") {
     val looks = HaUberTheme.all.map { it.wearBackground() to it.wearLevelLook() }
     assertEquals(HaUberTheme.all.size, looks.toSet().size)
   }
 
-  @Test
-  fun aFillLevelKeepsItsStylesTextReadable() {
-    for (style in HaUberTheme.all) {
+  for (style in HaUberTheme.all) {
+    test("a fill level keeps its styles text readable: ${style.id}") {
       val look = style.wearLevelLook()
       // A ring lies in the container's padding, outside the text.
-      if (look.ringDp > 0f) continue
+      if (look.ringDp > 0f) return@test
       val palette = style.palette(darkTheme = true)
       val filled = lerp(style.wearBackground()!!.base, look.color, look.alpha)
       assertTrue(contrast(palette.primaryText, filled) >= 4.5f, "${style.id} primary text")
@@ -42,8 +39,7 @@ class HaWearBackgroundTest {
     }
   }
 
-  @Test
-  fun levelsAreBatteriesHumidityAndPercentages() {
+  test("levels are batteries humidity and percentages") {
     assertEquals(
       HaMeasureKind.Battery,
       HaWearLevel.of("sensor.phone", "battery", "%", 40f)?.kind,
@@ -57,8 +53,7 @@ class HaWearBackgroundTest {
     assertNull(HaWearLevel.of("sensor.text", null, null, Float.NaN))
   }
 
-  @Test
-  fun kitsShowOnTheWatchAsThemselvesNotAsTheStyleTheyExtend() {
+  test("kits show on the watch as themselves not as the style they extend") {
     for (kit in HaUberTheme.kits) {
       val base = HaUberTheme.byId(kit.extends!!)
       // Classic keeps the watch's own surface (null); every other base is compared in black, so
@@ -78,9 +73,8 @@ class HaWearBackgroundTest {
     assertTrue(HaUberTheme.Aurora.wearLevelLook().sweep.size > 2)
   }
 
-  @Test
-  fun bespokeStylesKeepTheirFamilysContainer() {
-    for (style in HaUberTheme.bespoke) {
+  for (style in HaUberTheme.bespoke) {
+    test("bespoke styles keep their familys container: ${style.id}") {
       assertEquals(FamilyWearContainer.of(style.visuals), style.wearContainer(), style.id)
     }
   }

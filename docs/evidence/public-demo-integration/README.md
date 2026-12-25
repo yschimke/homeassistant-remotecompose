@@ -27,7 +27,7 @@ verifies that the dashboard remains interactive after the fetch failure.
 - `:app-ui:jvmTest`, `:rc-player-ui:jvmTest`: ten tests, including fake-mode
   isolation, outage recovery, request timeout, cancellation, HA timestamp decoding,
   repeated entity positions/privacy and rejection of unpopulated converter bindings.
-- `:design-server:test --tests '*DemoSiteTest'`: serving the demo, WASM MIME,
+- `:design-server:test --tests '*DemoSiteTest*'`: serving the demo, WASM MIME,
   missing assets and keeping unrelated routes separate.
 - Real WASM browser checks at phone and wall sizes: RC playback, inline design/theme
   changes, view navigation, no credentials or WebSockets, disabled native controls,

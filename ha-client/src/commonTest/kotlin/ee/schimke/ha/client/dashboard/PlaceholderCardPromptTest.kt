@@ -1,7 +1,7 @@
 package ee.schimke.ha.client.dashboard
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.EntityState
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -10,18 +10,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-class PlaceholderCardPromptTest {
-  private val brief =
-    PlaceholderCard(
-      "brief-1",
-      "Garden",
-      "Soil moisture trend",
-      listOf("sensor.soil"),
-      "Gauge: moisture -> value",
-    )
-
-  @Test
-  fun briefsRoundTripWithoutBecomingDashboardCards() {
+val PlaceholderCardPromptTest by testSuite {
+  test("briefs round trip without becoming dashboard cards") {
     assertEquals(
       brief,
       Json.decodeFromString<PlaceholderCard>(
@@ -37,8 +27,7 @@ class PlaceholderCardPromptTest {
     assertFailsWith<IllegalArgumentException> { brief.copy(entityIds = listOf("not an id")) }
   }
 
-  @Test
-  fun implementationHandoffCarriesBriefContextAndLiveBindingContract() {
+  test("implementation handoff carries brief context and live binding contract") {
     val dashboard =
       Json.parseToJsonElement(
         """{"views":[{"cards":[{"type":"custom:untouched","options":{"keep":true}}]}]}""",
@@ -68,8 +57,7 @@ class PlaceholderCardPromptTest {
     assertEquals(1, (dashboard["views"] as kotlinx.serialization.json.JsonArray).size)
   }
 
-  @Test
-  fun missingSourcesAreExplicitAndRequestedValuesSurviveTheEntityCap() {
+  test("missing sources are explicit and requested values survive the entity cap") {
     val states =
       (0..DashboardAgentPrompt.MAX_ENTITIES).map { EntityState("sensor.s$it", "$it") } +
         EntityState("sensor.zz_requested", "67")
@@ -84,3 +72,12 @@ class PlaceholderCardPromptTest {
     assertTrue("do not invent entities" in prompt)
   }
 }
+
+private val brief =
+  PlaceholderCard(
+    "brief-1",
+    "Garden",
+    "Soil moisture trend",
+    listOf("sensor.soil"),
+    "Gauge: moisture -> value",
+  )

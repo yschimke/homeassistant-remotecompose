@@ -1,15 +1,12 @@
 package ee.schimke.terrazzo.shared
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import kotlin.test.*
 import kotlinx.serialization.json.*
 
-class CardServiceActionTest {
-  private fun action(raw: String) =
-    cardServiceAction(Json.decodeFromString(CardConfig.serializer(), raw))
-
-  @Test
-  fun declaredServiceAndTargetArePreserved() {
+val CardServiceActionTest by testSuite {
+  test("declared service and target are preserved") {
     val request =
       assertNotNull(
         action(
@@ -24,8 +21,7 @@ class CardServiceActionTest {
     assertEquals(JsonPrimitive("script.check_radio"), script.data["entity_id"])
   }
 
-  @Test
-  fun unsupportedActionsDoNotTurnIntoServiceCalls() {
+  test("unsupported actions do not turn into service calls") {
     assertNull(action("""{"type":"button","entity":"script.x","tap_action":{"action":"none"}}"""))
     assertNull(
       action(
@@ -39,8 +35,7 @@ class CardServiceActionTest {
     )
   }
 
-  @Test
-  fun nativeTapConfigurationOverridesGenericTemplateDefaults() {
+  test("native tap configuration overrides generic template defaults") {
     val none =
       Json.decodeFromString(
         CardConfig.serializer(),
@@ -59,3 +54,6 @@ class CardServiceActionTest {
     assertEquals("light.room", demoMoreInfoEntity(info, toggle))
   }
 }
+
+private fun action(raw: String) =
+  cardServiceAction(Json.decodeFromString(CardConfig.serializer(), raw))
