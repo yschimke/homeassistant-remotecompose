@@ -94,12 +94,7 @@ internal fun liveViewCameras(card: CardConfig): Set<String> {
   fun visit(element: JsonElement) {
     when (element) {
       is JsonObject -> {
-        if (element.text("camera_view") == "live") {
-          // As Lovelace picks it: the camera named for the picture, else the card's own entity.
-          (element.text("camera_image") ?: element.text("entity"))
-            ?.takeIf { it.startsWith("camera.") }
-            ?.let(cameras::add)
-        }
+        liveCameraOf(element)?.let(cameras::add)
         element.values.forEach(::visit)
       }
       is JsonArray -> element.forEach(::visit)
@@ -109,6 +104,13 @@ internal fun liveViewCameras(card: CardConfig): Set<String> {
   visit(card.raw)
   // Only what the card is known to draw.
   return cameras intersect cameraEntities(card)
+}
+
+/** The camera the one card config [card] asks to show live, not those of cards inside it. */
+internal fun liveCameraOf(card: JsonObject): String? {
+  if (card.text("camera_view") != "live") return null
+  // As Lovelace picks it: the camera named for the picture, else the card's own entity.
+  return (card.text("camera_image") ?: card.text("entity"))?.takeIf { it.startsWith("camera.") }
 }
 
 private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull

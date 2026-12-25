@@ -14,10 +14,12 @@ import ee.schimke.terrazzo.core.session.ReconnectBackoff
 import ee.schimke.terrazzo.core.session.SessionConnectionStatus
 import ee.schimke.terrazzo.core.session.terrazzo
 import ee.schimke.terrazzo.terrazzoGraph
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -207,26 +209,56 @@ object LiveWidgetUpdates {
         Log.d(TAG, "Couldn't renew the widget lease", failure)
       }
     }
+    // Cameras that only stream as video: a frame for the widgets a visible change redraws, taken
+    // after it is drawn, as connecting to a camera takes seconds. Null asks for every widget's.
+    val frameAsks = Channel<Set<String>?>(Channel.UNLIMITED)
+    val framesPending = AtomicInteger(0)
+    fun askForFrames(changed: Set<String>?) {
+      // From here on, so a background window stays open for the frame it was woken to take.
+      framesPending.incrementAndGet()
+      frameAsks.trySend(changed)
+    }
+    // What the widgets last drew, to tell what the change behind a wake was.
+    val stored = if (reconnect) graph.offlineCache.latestSnapshot(session.baseUrl) else null
+    val frames = launch {
+      for (changed in frameAsks) {
+        try {
+          val cameras = WidgetCameraFrames.sample(context, session, changed)
+          if (cameras.isNotEmpty()) {
+            redraw(context, session.baseUrl, session.liveStates.filterNotNull().first(), cameras)
+          }
+        } finally {
+          framesPending.decrementAndGet()
+        }
+      }
+    }
     val renew = launch {
       session.connectionStatus
         .map { it == SessionConnectionStatus.Connected }
         .distinctUntilChanged()
         .collectLatest { connected ->
           if (!connected) return@collectLatest
+          // The app was just opened (or came back): the widgets' frames can catch up. A background
+          // window takes only those of what changed, below.
+          if (!reconnect) askForFrames(null)
           while (true) {
             lease()
             delay(RENEW_MS)
           }
         }
     }
+    var latest: Pair<HaSnapshot, Map<String, EntityState?>>? = null
     // A widget pinned, or live updates turned on or off, meanwhile is watched (or not) now, not at
     // the next renewal: the app may be gone by then.
     val pinned = launch {
       merge(graph.widgetStore.installed.drop(1), graph.wearSyncManager.watchWidgets.drop(1))
-        .collect { lease() }
+        .collect {
+          lease()
+          // One just pinned has no frame yet; the others' are too recent to be taken again.
+          askForFrames(null)
+        }
     }
     var drawn: Map<String, EntityState?>? = null
-    var latest: Pair<HaSnapshot, Map<String, EntityState?>>? = null
     var drawnAt = 0L
     var changedAt = clock()
     val follower = launch {
@@ -249,12 +281,24 @@ object LiveWidgetUpdates {
           }
           val changed = watched.keys.filter { before?.get(it) != watched[it] }.toSet()
           redraw(context, session.baseUrl, snapshot, changed.takeIf { before != null })
+          if (visible && session.connectionStatus.value == SessionConnectionStatus.Connected) {
+            when {
+              before != null -> askForFrames(changed)
+              stored != null ->
+                askForFrames(
+                  watched.keys
+                    .filter { WidgetEdges.isVisible(it, stored.states[it], watched[it]) }
+                    .toSet(),
+                )
+              reconnect -> askForFrames(null)
+            }
+          }
           drawn = watched
           drawnAt = clock()
         }
     }
     try {
-      while (!stop(drawn, clock() - changedAt)) delay(checkMs)
+      while (!stop(drawn, clock() - changedAt) || framesPending.get() > 0) delay(checkMs)
       follower.cancelAndJoin()
       // A quiet change still waiting for its redraw: draw it now, as no wake will come for it.
       latest
@@ -265,6 +309,7 @@ object LiveWidgetUpdates {
           redraw(context, session.baseUrl, snapshot, changed.takeIf { before != null })
         }
     } finally {
+      frames.cancel()
       reconnector?.cancel()
       renew.cancel()
       pinned.cancel()

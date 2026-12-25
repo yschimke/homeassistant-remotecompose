@@ -60,6 +60,15 @@ class WebRtcPlayerTest {
     playing.join()
   }
 
+  @Test
+  fun oneFrameIsTakenThenTheCameraIsLeft() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+    val frame =
+      withTimeout(30.seconds) { WebRtcPlayer(context).oneFrame(FakeCamera(context), "camera.door") }
+    assertEquals(320, frame.width)
+    assertTrue(Color.red(frame.getPixel(160, 120)) > 200)
+  }
+
   /** Home Assistant and the camera behind it, sending a plain red picture. */
   private class FakeCamera(context: android.content.Context) : CameraWebRtc {
     val offer = CompletableDeferred<String>()

@@ -1,6 +1,7 @@
 package ee.schimke.terrazzo.video
 
 import android.content.Context
+import android.graphics.Bitmap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import ee.schimke.ha.client.CameraWebRtc
@@ -91,6 +92,17 @@ class WebRtcPlayer(private val context: Context) {
         withContext(NonCancellable) { connection.dispose() }
       }
     }
+  }
+
+  /** Plays [entityId]'s stream only until its first frame, which is returned. Throws as [play]. */
+  suspend fun oneFrame(signals: CameraWebRtc, entityId: String): Bitmap = coroutineScope {
+    val frame = CompletableDeferred<Bitmap>()
+    val playing = launch {
+      play(signals, entityId) {
+        if (!frame.isCompleted) frame.complete(it.toBitmap(VideoPictures.MAX_DIMENSION_PX))
+      }
+    }
+    frame.await().also { playing.cancel() }
   }
 
   private suspend fun negotiate(

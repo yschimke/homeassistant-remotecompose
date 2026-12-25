@@ -300,7 +300,8 @@ internal object WidgetActionRunner {
     tokensMutex.withLock { tokens.remove(baseUrl) }
   }
 
-  private fun redraw(context: Context, widgetId: Int) {
+  /** Asks for widget [widgetId] to be drawn again from what is stored. */
+  internal fun redraw(context: Context, widgetId: Int) {
     context.sendBroadcast(
       Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).apply {
         component = ComponentName(context, TerrazzoWidgetProvider::class.java)

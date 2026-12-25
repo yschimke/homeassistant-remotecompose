@@ -31,6 +31,7 @@ import ee.schimke.terrazzo.core.network.LanConnectionPolicy
 import ee.schimke.terrazzo.core.network.LanConnectionPolicyInterceptor
 import ee.schimke.terrazzo.core.network.RemoteUrlInterceptor
 import ee.schimke.terrazzo.core.network.RemoteUrlStore
+import ee.schimke.terrazzo.video.CameraFrames
 import ee.schimke.terrazzo.video.VideoPictureInterceptor
 import ee.schimke.terrazzo.video.VideoPictures
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +73,11 @@ class HaImageStack(
 
   /** Pictures from the cameras playing as WebRTC video, served in place of their stills. */
   val videoPictures = VideoPictures()
+
+  /** The frames sampled from such cameras for the home-screen widgets. */
+  val cameraFrames: CameraFrames by lazy {
+    CameraFrames(context.applicationContext.noBackupFilesDir.resolve(CAMERA_FRAMES_DIR))
+  }
 
   @Volatile private var baseUrl: String? = null
   @Volatile private var accessToken: String? = null
@@ -199,7 +205,10 @@ class HaImageStack(
   suspend fun clearCaches() {
     clearMemoryCache()
     videoPictures.clear()
-    withContext(Dispatchers.IO) { diskCache.clear() }
+    withContext(Dispatchers.IO) {
+      cameraFrames.clear()
+      diskCache.clear()
+    }
   }
 
   /**
@@ -344,6 +353,7 @@ class HaImageStack(
 
   private companion object {
     private const val IMAGE_CACHE_DIR = "terrazzo/images"
+    private const val CAMERA_FRAMES_DIR = "terrazzo/camera-frames"
 
     /** Where builds before the move kept it, under cacheDir. */
     private const val LEGACY_IMAGE_CACHE_DIR = "ha_image_cache"
