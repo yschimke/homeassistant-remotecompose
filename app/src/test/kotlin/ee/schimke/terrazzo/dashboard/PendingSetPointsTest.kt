@@ -25,9 +25,13 @@ import kotlinx.serialization.json.double
 val PendingSetPointsTest by testSuite {
   testFixture {
     object {
+      val setPoints = PendingSetPoints()
+
       val sent = mutableListOf<Double>()
 
       val failures = mutableListOf<Throwable?>()
+
+      fun shown(snapshot: HaSnapshot) = target(setPoints.applyTo(snapshot))
 
       /** A press of a design's button: its action resolves on what the screen shows. */
       fun TestScope.press(
@@ -209,8 +213,6 @@ val PendingSetPointsTest by testSuite {
 
 private const val HALL = "climate.hall"
 
-private val setPoints = PendingSetPoints()
-
 private fun home(target: Double, step: Double = 0.5) =
   HaSnapshot(
     states =
@@ -229,8 +231,6 @@ private fun home(target: Double, step: Double = 0.5) =
           ),
       ),
   )
-
-private fun shown(snapshot: HaSnapshot) = target(setPoints.applyTo(snapshot))
 
 private fun target(snapshot: HaSnapshot) =
   (snapshot.states.getValue(HALL).attributes["temperature"] as JsonPrimitive).double

@@ -34,8 +34,8 @@ val ExactDesignKeyTest by testSuite {
     }
   } asContextForEach
     {
-      test("the key is the phone apps and carries no values") {
-        for ((card, snapshot) in cases) {
+      for ((card, snapshot) in cases) {
+        test("the key is the phone apps and carries no values: ${card.type}") {
           val key = assertNotNull(exactDesignKey(card, snapshot, "classic", dark = true), card.type)
           assertEquals(
             CardDesignTemplates.keyFor(card, snapshot, ThemeStyle.entries.first(), true),
@@ -64,8 +64,8 @@ val ExactDesignKeyTest by testSuite {
         )
       }
 
-      test("the servers design for the key binds from the host") {
-        for ((card, snapshot) in cases) {
+      for ((card, snapshot) in cases) {
+        test("the servers design for the key binds from the host: ${card.type}") {
           val key = assertNotNull(exactDesignKey(card, snapshot, "classic", dark = false))
           val bytes = CardDesignTemplates.capture(host, key).bytes
           assertTrue(canPlayWithCmp(bytes), "${card.type} plays in the web player")

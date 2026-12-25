@@ -19,6 +19,8 @@ val DemoHaServerTest by testSuite {
     object {
       var now = 1_800_000_000_000L
 
+      val router = DemoActionRouter()
+
       val server = DemoHaServer(clock = { now }, router = router, tickMillis = 20).start()
 
       fun stop() = server.stop()
@@ -124,5 +126,3 @@ val DemoHaServerTest by testSuite {
       }
     }
 }
-
-private val router = DemoActionRouter()
