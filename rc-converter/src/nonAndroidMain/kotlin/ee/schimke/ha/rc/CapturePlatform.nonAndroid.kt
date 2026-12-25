@@ -4,6 +4,7 @@ package ee.schimke.ha.rc
 
 import androidx.collection.MutableIntSet
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
 import ee.schimke.composeai.rccreation.common.CoreDocument
@@ -66,4 +67,9 @@ internal fun encodePng(bitmap: ImageBitmap): ByteArray? = runCatching {
 
 internal actual fun logWarning(tag: String, message: String, error: Throwable) {
   println("W/$tag: $message\n${error.stackTraceToString()}")
+}
+
+@Composable
+actual fun rememberCaptureHost(): CaptureHost = remember {
+  CommonCaptureHost(APP_CAPTURE_OPERATIONS)
 }

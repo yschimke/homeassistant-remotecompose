@@ -168,6 +168,8 @@ try:
                 page.screenshot(path=f'_wasm-test/adaptive-instance-before-{name}.png')
                 page.close(); continue
             expect(page.get_by_role('button', name='Design or fix this card')).to_have_count(0)
+            # SCH-13: a tile's inactive layouts export semantics too until it settles on one.
+            expect(page.get_by_role('button', name='Radio Connected', exact=True)).to_have_count(1)
             expect(page.get_by_role('button', name='Radio Connected', exact=True)).to_be_visible()
             expect(page.get_by_text('Hub: Connected', exact=True)).to_be_visible()
             expect(page.get_by_text(re.compile(r'\{\{|\{%'))).to_have_count(0)

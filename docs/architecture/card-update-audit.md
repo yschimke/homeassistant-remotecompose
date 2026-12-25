@@ -99,7 +99,8 @@ Found reading the code; none is confirmed by a test yet.
    glance, entities, button, picture-glance and picture-elements cards bake it without a
    signature. `is_on` stays true from heat to cool, so the accent may not follow the mode.
 2. **Clock date line.** On the direct path the date is baked (`ClockCardConverter`) with no
-   signature or tick, so it may be wrong after midnight, or after a DST change.
+   signature or tick, so it may be wrong after midnight, or after a DST change. The web and desktop
+   app re-encodes it then (`ConvertedCards.followsClock`).
 3. **Area's unitless stat** bakes `formatValueWithUnit(state, "°C")` under `<id>.state`, which the
    host's `formatState` push overwrites (the golden rule in live-card-updates.md).
 4. **Weather `designBindings`** writes `formatCondition` under `$slot.state`, which may disagree

@@ -20,7 +20,7 @@ import ee.schimke.ha.model.remoteComposeDesignId
 import ee.schimke.ha.model.remoteComposeDeviceId
 import ee.schimke.ha.model.remoteComposeInnerCard
 import ee.schimke.ha.model.remoteComposeTemplateUrl
-import ee.schimke.ha.rc.cards.defaultRegistry
+import ee.schimke.ha.rc.cardEntityIds
 import kotlinx.serialization.json.*
 
 @Composable
@@ -111,17 +111,7 @@ internal fun AuthenticatedCard(
           val domains =
             CardDesignSlots.slotEntries(leaf).orEmpty().map { it.entityId.substringBefore('.') }
           val nativeControls = domains.any {
-            it in
-              setOf(
-                "select",
-                "input_select",
-                "text",
-                "input_text",
-                "input_boolean",
-                "fan",
-                "light",
-                "switch",
-              )
+            it in EDITED_DOMAINS + setOf("input_boolean", "fan", "light", "switch")
           }
           val tap =
             ((leaf.raw["tap_action"] as? JsonObject)?.get("action") as? JsonPrimitive)
@@ -163,7 +153,23 @@ internal fun AuthenticatedCard(
               onSource = { AppCardUsage.record(leaf, leafStyle, it) },
               fallback = fallback,
             )
-          else {
+          else if (
+            !namesMissingEntity(leaf, leafSnapshot) &&
+              cardServiceAction(leaf) == null &&
+              drawsConverted(leaf)
+          ) {
+            drawnByApp()
+            // The same dispatch, confirmations included, as a design's actions.
+            ConvertedCard(
+              leaf,
+              leafSnapshot,
+              leafStyle,
+              dark,
+              onMoreInfo,
+              if (readOnly) null else writes::action,
+              fallback = fallback,
+            )
+          } else {
             drawnByApp()
             fallback()
           }
@@ -182,12 +188,34 @@ internal fun AuthenticatedCard(
 internal fun hasCustomCardDesign(card: CardConfig): Boolean =
   card.type.startsWith("custom:") && sharedConverters.get(card.type) != null
 
-private val sharedConverters by lazy { defaultRegistry() }
+/** A tile with `features:` rows, whose controls its converter draws and a card design doesn't. */
+internal fun hasTileFeatures(card: CardConfig): Boolean =
+  card.type == CardTypes.TILE && !(card.raw["features"] as? JsonArray).isNullOrEmpty()
+
+/**
+ * Whether [card], which no library design is asked for, is drawn by its converter. Not one with an
+ * input helper: the converter draws its value, and only the built-in card has an [EntityEditor].
+ */
+internal fun drawsConverted(card: CardConfig): Boolean =
+  (card.type in CONVERTED_CARD_TYPES || hasTileFeatures(card)) &&
+    cardEntityIds(card).none { it.substringBefore('.') in EDITED_DOMAINS }
 
 /** Whether [card] names an entity [snapshot]'s states lack, once states have arrived. */
 internal fun namesMissingEntity(card: CardConfig, snapshot: HaSnapshot): Boolean =
   snapshot.states.isNotEmpty() &&
     CardDesignSlots.slotEntries(card).orEmpty().any { it.entityId !in snapshot.states }
+
+/** Card types no library design is asked for here, drawn by their converters ([ConvertedCard]). */
+private val CONVERTED_CARD_TYPES =
+  setOf(
+    CardTypes.GLANCE,
+    CardTypes.LIGHT,
+    CardTypes.AREA,
+    CardTypes.CLOCK,
+    CardTypes.ENTITY_FILTER,
+    CardTypes.STATISTIC,
+    CardTypes.STATISTICS_GRAPH,
+  )
 
 /**
  * Built-in card types the panel asks the design library for. The data cards (history graph, map,

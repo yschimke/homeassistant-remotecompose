@@ -8,6 +8,9 @@ import androidx.compose.ui.unit.dp
 import ee.schimke.ha.model.EntityState
 import kotlinx.serialization.json.*
 
+/** The domains whose value an [EntityEditor] changes. */
+internal val EDITED_DOMAINS = setOf("select", "input_select", "text", "input_text")
+
 @Composable
 internal fun EntityEditor(
   entity: EntityState,

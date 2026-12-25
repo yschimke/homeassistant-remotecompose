@@ -206,14 +206,16 @@ under a newer snapshot must never draw the stale bake, frame by frame.
   are computed in-document ([card-component-system.md](card-component-system.md)). The
   `ha-cards/thermostat` builder component is path 1 as well, through the climate temperature
   floats; the `thermostat` *converter* still re-encodes (its accent follows `hvac_action`).
+- **Web and desktop** draw a card no library design covers with the same converters
+  (`ConvertedCard` over `ConvertedCards`), so both paths apply there too: a new signature
+  re-encodes in the page, anything else is a named binding on the shown document.
 - **Re-encode (path 2):** a tile with baked extras (`TileContent.bakes`: the climate /
   humidifier / valve default secondary line such as "Heat · 22.8 °C", any other configured
   `state_content`, the `hvac_action` badge, or `features:` whose stepped `set_temperature` payloads,
   selected mode and sliders' resting values are baked ([slider-controls.md](slider-controls.md)); its
-  line goes under `<id>.state_label`, never `<id>.state`; the web and desktop card has no converter
-  to re-encode with, so there a tile's `state_content` is path 1: it plays the plain tile's design,
-  keyed with the tile's own icon, and pushes the composed line as `<slot>.state`; a cover's
-  configured `state_content` is not played there yet),
+  line goes under `<id>.state_label`, never `<id>.state`; on web and desktop a tile's
+  `state_content` is path 1: it plays the plain tile's design, keyed with the tile's own icon, and
+  pushes the composed line as `<slot>.state`),
   sensor (its history sparkline; on the design path the samples are `SeriesDesign` slot bindings),
   alarm-panel (its button row is the configured ARM states while `disarmed` and DISARM in every
   other state, as in HA; the status variants still switch on `state_int`, and on the design path
