@@ -15,7 +15,10 @@ class LibraryCardFallbackTest {
   @Test
   fun missingDesignIsLabeledAndFallbackTracksSelectedStyle() = runComposeUiTest {
     var style by mutableStateOf("lcd")
-    val card = Json.decodeFromString<CardConfig>("""{"type":"gauge","entity":"sensor.battery"}""")
+    val card =
+      Json.decodeFromString<CardConfig>(
+        """{"type":"custom:no-converter","entity":"sensor.battery"}""",
+      )
     setContent {
       val scope = rememberCoroutineScope()
       val cache = remember { DashboardLoadCache<LibraryDesignKey, ByteArray?>(scope) { null } }

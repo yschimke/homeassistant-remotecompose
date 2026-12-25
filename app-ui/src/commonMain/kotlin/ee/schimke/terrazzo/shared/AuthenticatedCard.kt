@@ -20,7 +20,6 @@ import ee.schimke.ha.model.remoteComposeDesignId
 import ee.schimke.ha.model.remoteComposeDeviceId
 import ee.schimke.ha.model.remoteComposeInnerCard
 import ee.schimke.ha.model.remoteComposeTemplateUrl
-import ee.schimke.ha.rc.cards.defaultRegistry
 import kotlinx.serialization.json.*
 
 @Composable
@@ -163,7 +162,23 @@ internal fun AuthenticatedCard(
               onSource = { AppCardUsage.record(leaf, leafStyle, it) },
               fallback = fallback,
             )
-          else {
+          else if (
+            !namesMissingEntity(leaf, leafSnapshot) &&
+              cardServiceAction(leaf) == null &&
+              (leaf.type in CONVERTED_CARD_TYPES || hasTileFeatures(leaf))
+          ) {
+            drawnByApp()
+            // The same dispatch, confirmations included, as a design's actions.
+            ConvertedCard(
+              leaf,
+              leafSnapshot,
+              leafStyle,
+              dark,
+              onMoreInfo,
+              if (readOnly) null else writes::action,
+              fallback = fallback,
+            )
+          } else {
             drawnByApp()
             fallback()
           }
@@ -182,12 +197,26 @@ internal fun AuthenticatedCard(
 internal fun hasCustomCardDesign(card: CardConfig): Boolean =
   card.type.startsWith("custom:") && sharedConverters.get(card.type) != null
 
-private val sharedConverters by lazy { defaultRegistry() }
+/** A tile with `features:` rows, whose controls its converter draws and a card design doesn't. */
+internal fun hasTileFeatures(card: CardConfig): Boolean =
+  card.type == CardTypes.TILE && !(card.raw["features"] as? JsonArray).isNullOrEmpty()
 
 /** Whether [card] names an entity [snapshot]'s states lack, once states have arrived. */
 internal fun namesMissingEntity(card: CardConfig, snapshot: HaSnapshot): Boolean =
   snapshot.states.isNotEmpty() &&
     CardDesignSlots.slotEntries(card).orEmpty().any { it.entityId !in snapshot.states }
+
+/** Card types no library design is asked for here, drawn by their converters ([ConvertedCard]). */
+private val CONVERTED_CARD_TYPES =
+  setOf(
+    CardTypes.GLANCE,
+    CardTypes.LIGHT,
+    CardTypes.AREA,
+    CardTypes.CLOCK,
+    CardTypes.ENTITY_FILTER,
+    CardTypes.STATISTIC,
+    CardTypes.STATISTICS_GRAPH,
+  )
 
 /**
  * Built-in card types the panel asks the design library for. The data cards (history graph, map,

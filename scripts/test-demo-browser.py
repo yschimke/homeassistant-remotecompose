@@ -191,7 +191,8 @@ try:
             expect(page.get_by_text('Live · try the switches', exact=True)).to_be_visible(timeout=30000)
             expect(page.get_by_text('Fake data', exact=True)).to_have_count(0)
             expect(page.get_by_text('Live when available', exact=True)).to_have_count(0)
-            expect(page.get_by_text('21.5 °C')).to_be_visible()
+            # SCH-13: inactive RC layouts also export text.
+            expect(page.get_by_text('21.5 °C').filter(visible=True).first).to_be_visible()
             page.wait_for_load_state('networkidle')
             expect(page.get_by_role('switch')).to_have_count(2)
             switch = page.get_by_role('switch').first
@@ -217,7 +218,7 @@ try:
             click_control(details.get_by_role('button', name='Close', exact=True))
             expect(page.get_by_role('button', name='Close', exact=True)).to_have_count(0)
             # An entities-card row must open that row's entity, not its first sibling.
-            page.get_by_text('21.5 °C').click(button='right', force=True, delay=100)
+            click_control(page.get_by_role('button', name='Demo temperature 21.5 °C', exact=True).filter(visible=True).first)
             expect(details.get_by_text('sensor.demo_temperature', exact=True)).to_be_visible()
             expect(details.get_by_text('21.5 °C', exact=True)).to_be_visible()
             click_control(details.get_by_role('button', name='Close', exact=True))
@@ -315,7 +316,7 @@ try:
         page.route('https://ha.coo.ee/**', lambda route: route.abort())
         page.goto(f'http://127.0.0.1:{server.server_port}/demo/', wait_until='networkidle')
         expect(page.get_by_text('Live · try the switches', exact=True)).to_be_visible(timeout=30000)
-        expect(page.get_by_text('21.5 °C')).to_be_visible()
+        expect(page.get_by_text('21.5 °C').filter(visible=True).first).to_be_visible()
         switch = page.get_by_role('switch').first
         expect(switch).not_to_be_checked()
         click_control(switch)
@@ -399,11 +400,12 @@ try:
             # SCH-13: inactive RC layouts also export text; the active full dial is first.
             expect(page.get_by_text('21.5°C',exact=True).filter(visible=True).first).to_be_visible()
             expect(page.get_by_text('↑ 22°C',exact=True).filter(visible=True).first).to_be_visible()
-            # The fixture resolves only gauge/thermostat designs. The two other cards
-            # visible in the phone viewport deliberately return 404; the wall composes
-            # all six non-instrument cards. Each must disclose its built-in fallback.
+            # The fixture resolves only gauge/thermostat designs. The other cards in view
+            # deliberately return 404; the app draws those itself, so none discloses a fallback.
             # The instrument reading assertions above still require actual RC playback.
-            expect(page.get_by_text('Design unavailable · showing built-in card',exact=True)).to_have_count(2 if name == 'phone' else 6)
+            # Let every card finish loading: the notice check and the taps below need the final layout.
+            capture(page,f'_wasm-test/demo-console-{name}-drawn.png')
+            expect(page.get_by_text('Design unavailable · showing built-in card',exact=True)).to_have_count(0)
             expect(page.get_by_text(f'{Handler.target_temperature} °C target',exact=True)).to_be_visible()
             count=len(Handler.mutations)
             before=Handler.target_temperature
@@ -448,14 +450,17 @@ try:
             capture(page,f'_wasm-test/demo-console-{name}-controls.png')
             coffee=page.get_by_role('button').filter(has_text='Coffee machine')
             expect(coffee).to_be_in_viewport(ratio=1)
+            # A button card shows its state as colour (HA's show_state is off by default); the
+            # host's switch beneath it carries the state in words for assistive tech.
+            coffee_switch=page.get_by_role('switch',name='Demo coffee',exact=True).first
             count=len(Handler.mutations)
             previous=Handler.coffee
             click_control(coffee)
-            expect(coffee).to_contain_text('On' if previous == 'off' else 'Off')
+            expect(coffee_switch).to_be_checked(checked=previous == 'off')
             assert len(Handler.mutations) == count+1
             assert Handler.mutations[-1] == ('/demo-ha/api/services/switch/toggle',{'entity_id':'switch.demo_coffee'})
             click_control(coffee)
-            expect(coffee).to_contain_text('Off' if previous == 'off' else 'On')
+            expect(coffee_switch).to_be_checked(checked=previous != 'off')
             assert len(Handler.mutations) == count+2, 'One card press must dispatch exactly one action'
             if name == 'wall':
                 page.mouse.move(5,5)

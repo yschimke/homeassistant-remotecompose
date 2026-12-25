@@ -158,7 +158,7 @@ object CardDesignTemplates {
   private const val MAX_DELEGATION = 8
 
   /** A template's capture canvas: 400 × 800 dp at mdpi, whatever machine captures it. */
-  private val TEMPLATE_DISPLAY = RemoteCreationDisplayInfo(400, 800, 160)
+  internal val TEMPLATE_DISPLAY = RemoteCreationDisplayInfo(400, 800, 160)
 
   /**
    * Template playback for [card] with [bytes] from the design repository. Bindings and tap actions

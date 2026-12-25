@@ -157,7 +157,10 @@ internal fun LibraryCard(
     remember(card, designKey, cache) {
       mutableStateOf(cache.peek(designKey)?.takeIf { canBindWithCmp(it, bindings(it)) })
     }
-  var settled by remember(designKey, cache) { mutableStateOf(false) }
+  var settled by
+    remember(designKey, cache) {
+      mutableStateOf(drawsLibraryDesign && requireExactDesign && exact == null)
+    }
   val hasRelativeTime =
     CardDesignSlots.slotEntries(card).orEmpty().any {
       isRelativeTimeState(snapshot.states[it.entityId])
@@ -209,7 +212,10 @@ internal fun LibraryCard(
     }
   LaunchedEffect(designKey, cache) {
     try {
-      val loaded = cache.get(designKey)
+      // No key means no design draws this card, so there is nothing to ask the server for.
+      val loaded =
+        if (drawsLibraryDesign && requireExactDesign && exact == null) null
+        else cache.get(designKey)
       if (loaded != null && canBindWithCmp(loaded, bindings(loaded))) bytes = loaded
     } catch (e: CancellationException) {
       throw e
@@ -223,8 +229,7 @@ internal fun LibraryCard(
   val missReasons by LibraryDesignMisses.reasons.collectAsState()
   Column {
     if (current == null) {
-      Column {
-        DashboardCardTheme(style, dark) { key(tick) { fallback() } }
+      val notice: @Composable () -> Unit = {
         if (settled && showFallbackNotice)
           Text(
             designId?.let { missReasons[it] }?.let { "Design unavailable · $it" }
@@ -232,6 +237,26 @@ internal fun LibraryCard(
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
+      }
+      Column {
+        // As the Android app: a card no design draws is drawn by its converter. Only a design the
+        // card names is worth a notice then.
+        if (settled)
+          ConvertedCard(
+            card,
+            snapshot,
+            style,
+            dark,
+            onMoreInfo,
+            onAction,
+            onToggle = onToggle,
+            onUnavailable = { if (drawsLibraryDesign) notice() },
+            controls = { EntitySwitches(card, snapshot, onMoreInfo, onToggle) },
+          ) {
+            DashboardCardTheme(style, dark) { key(tick) { fallback() } }
+          }
+        else DashboardCardTheme(style, dark) { key(tick) { fallback() } }
+        if (!drawsLibraryDesign) notice()
       }
     } else {
       Column(
@@ -294,30 +319,7 @@ internal fun LibraryCard(
         // What the design has no part for: a thermostat's HVAC modes, a media player's volume.
         CardHostControls(card, snapshot, onAction, designed = true)
         // Accessible host controls also work with generic templates without action regions.
-        if (designId == null && templateUrl == null)
-          CardDesignSlots.slotEntries(card)
-            .orEmpty()
-            .map { it.entityId }
-            .distinct()
-            .forEach { id ->
-              val entity = snapshot.states[id]
-              if (id.substringBefore('.') in setOf("light", "switch")) {
-                val label =
-                  entity?.attributes?.get("friendly_name")?.jsonPrimitive?.contentOrNull ?: id
-                ListItem(
-                  modifier = Modifier.entityDetails(id, onMoreInfo),
-                  headlineContent = { Text(label) },
-                  trailingContent = {
-                    Switch(
-                      modifier = Modifier.semantics { contentDescription = label },
-                      checked = entity?.state == "on",
-                      enabled = onToggle != null && entity?.state in setOf("on", "off"),
-                      onCheckedChange = { onToggle?.invoke(id) },
-                    )
-                  },
-                )
-              }
-            }
+        if (drawsLibraryDesign) EntitySwitches(card, snapshot, onMoreInfo, onToggle)
       }
     }
     if (
@@ -458,8 +460,8 @@ internal fun templateBindings(card: CardConfig, snapshot: HaSnapshot): Map<Strin
  * `/api/cards/resolve` assumes for a request without one.
  *
  * A tile whose only extra config is what this host plays itself ([HOST_PLAYED_TILE_KEYS]) is asked
- * for as the plain tile: the phone's converter bakes those, but this host has no converter to fall
- * back to, and the anonymous resolve would answer with a tile that has another glyph.
+ * for as the plain tile: the phone's converter bakes those, and the plain design saves drawing it
+ * here ([ConvertedCard]).
  */
 internal fun exactDesignKey(
   card: CardConfig,
@@ -553,6 +555,39 @@ internal fun exactTemplateBindings(
   bytes: ByteArray,
 ): Map<String, RcNamedValue> = exactTemplatePlayback(card, snapshot, bytes).namedBindings(snapshot)
 
+/**
+ * A switch beneath a drawn card for each light and switch on it, which assistive tech can reach.
+ */
+@Composable
+private fun EntitySwitches(
+  card: CardConfig,
+  snapshot: HaSnapshot,
+  onMoreInfo: ((String) -> Unit)?,
+  onToggle: ((String) -> Unit)?,
+) {
+  CardDesignSlots.slotEntries(card)
+    .orEmpty()
+    .map { it.entityId }
+    .distinct()
+    .filter { it.substringBefore('.') in setOf("light", "switch") }
+    .forEach { id ->
+      val entity = snapshot.states[id]
+      val label = entity?.attributes?.get("friendly_name")?.jsonPrimitive?.contentOrNull ?: id
+      ListItem(
+        modifier = Modifier.entityDetails(id, onMoreInfo),
+        headlineContent = { Text(label) },
+        trailingContent = {
+          Switch(
+            modifier = Modifier.semantics { contentDescription = label },
+            checked = entity?.state == "on",
+            enabled = onToggle != null && entity?.state in setOf("on", "off"),
+            onCheckedChange = { onToggle?.invoke(id) },
+          )
+        },
+      )
+    }
+}
+
 /** [bytes] played for [card], as the phone app plays them (`CardDesignTemplates.playback`). */
 internal fun exactTemplatePlayback(
   card: CardConfig,
@@ -580,7 +615,7 @@ internal fun libraryEntityAction(
 internal fun cardActionPayload(call: HaAction): String =
   Json.encodeToString(HaAction.serializer(), call)
 
-private fun CardSnapshotBindings.toNamedValues(): Map<String, RcNamedValue> = buildMap {
+internal fun CardSnapshotBindings.toNamedValues(): Map<String, RcNamedValue> = buildMap {
   strings.forEach { (k, v) -> put(k, RcNamedValue.Text(v)) }
   booleans.forEach { (k, v) -> put(k, RcNamedValue.Integer(if (v) 1 else 0)) }
   ints.forEach { (k, v) -> put(k, RcNamedValue.Integer(v)) }

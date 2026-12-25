@@ -6,6 +6,7 @@ import android.content.Context
 import android.util.Log
 import androidx.compose.remote.core.CoreDocument
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 import ee.schimke.composeai.rccreation.compose.capture.RemoteCreationDisplayInfo
 import ee.schimke.composeai.rccreation.compose.capture.RemoteDensity
 import ee.schimke.composeai.rccreation.compose.layout.RemoteComposable
@@ -31,3 +32,5 @@ internal actual suspend fun captureTemplateDocument(
 internal actual fun logWarning(tag: String, message: String, error: Throwable) {
   Log.w(tag, message, error)
 }
+
+@Composable actual fun rememberCaptureHost(): CaptureHost = LocalContext.current

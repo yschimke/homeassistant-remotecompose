@@ -1,0 +1,176 @@
+package ee.schimke.terrazzo.shared
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.dp
+import ee.schimke.ha.model.CardConfig
+import ee.schimke.ha.model.EntityState
+import ee.schimke.ha.model.HaSnapshot
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+
+/** Cards no design draws, drawn by their converters as the Android app does ([ConvertedCard]). */
+@OptIn(ExperimentalTestApi::class)
+class ConvertedCardTest {
+  private fun card(json: String) = Json.decodeFromString<CardConfig>(json)
+
+  private fun state(id: String, state: String, attributes: String) =
+    id to EntityState(id, state, Json.parseToJsonElement(attributes).jsonObject)
+
+  private fun home(action: String = "idle", temperature: Double = 22.2) =
+    HaSnapshot(
+      mapOf(
+        state(
+          "climate.downstairs",
+          "heat",
+          """{"friendly_name":"Downstairs","hvac_action":"$action",
+            "current_temperature":$temperature,"temperature":20.9}""",
+        ),
+        state("lock.front", "locked", """{"friendly_name":"Front door"}"""),
+        state("vacuum.robot", "docked", """{"friendly_name":"Robot"}"""),
+        state("light.lamp", "on", """{"friendly_name":"Lamp"}"""),
+      ),
+      temperatureUnit = "°C",
+    )
+
+  private val climate =
+    card(
+      """{"type":"tile","entity":"climate.downstairs",
+        "state_content":["hvac_action","current_temperature"],"tap_action":{"action":"more-info"}}""",
+    )
+
+  private fun ComposeUiTest.waitForText(text: String) =
+    waitUntil(timeoutMillis = 10_000) {
+      onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+    }
+
+  @Test
+  fun aCardWithNoDesignIsConvertedWithoutAskingTheServerAndFollowsItsEntity() = runComposeUiTest {
+    var snapshot by mutableStateOf(home())
+    val asked = mutableListOf<LibraryDesignKey>()
+    val opened = mutableListOf<String>()
+    setContent {
+      val scope = rememberCoroutineScope()
+      val cache = remember {
+        DashboardLoadCache<LibraryDesignKey, ByteArray?>(scope) {
+          asked += it
+          null
+        }
+      }
+      MaterialTheme {
+        LibraryCard(
+          climate,
+          snapshot,
+          "classic",
+          false,
+          onMoreInfo = { opened += it },
+          requireExactDesign = true,
+          designCache = cache,
+        ) {
+          Text("built-in")
+        }
+      }
+    }
+    waitForText("Idle · 22.2 °C")
+    onNodeWithText("built-in").assertDoesNotExist()
+    onNodeWithText("Design unavailable", substring = true).assertDoesNotExist()
+    runOnIdle { snapshot = home("heating", 21.5) }
+    waitForText("Heating · 21.5 °C")
+    onNodeWithText("Heating · 21.5 °C").performClick()
+    waitForIdle()
+    assertEquals(listOf("climate.downstairs"), opened.distinct())
+    assertTrue(asked.isEmpty(), "no design draws it, so none is asked for: $asked")
+  }
+
+  @Test
+  fun otherCardsWithNoDesignAreConvertedToo() = runComposeUiTest {
+    val cards =
+      listOf(
+        """{"type":"tile","entity":"lock.front"}""",
+        """{"type":"tile","entity":"vacuum.robot"}""",
+        """{"type":"glance","entities":["light.lamp"]}""",
+        """{"type":"light","entity":"light.lamp"}""",
+      )
+    val failures = mutableListOf<String>()
+    setContent {
+      MaterialTheme {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          for (json in cards) ConvertedCard(
+            card(json),
+            home(),
+            "classic",
+            false,
+            onMoreInfo = null,
+            onAction = null,
+            onUnavailable = { failures += json },
+          ) {
+            Text("loading")
+          }
+        }
+      }
+    }
+    waitUntil(timeoutMillis = 10_000) {
+      onAllNodesWithText("loading").fetchSemanticsNodes().isEmpty()
+    }
+    assertEquals(emptyList(), failures)
+  }
+
+  @Test
+  fun aCardDrawnBeforeItsStatesArriveTakesTheEntitysName() = runComposeUiTest {
+    var snapshot by mutableStateOf(HaSnapshot())
+    setContent {
+      MaterialTheme {
+        ConvertedCard(
+          card("""{"type":"tile","entity":"vacuum.robot"}"""),
+          snapshot,
+          "classic",
+          false,
+          onMoreInfo = null,
+          onAction = null,
+        ) {
+          Text("loading")
+        }
+      }
+    }
+    waitForText("vacuum.robot")
+    runOnIdle { snapshot = home() }
+    waitForText("Robot")
+  }
+
+  @Test
+  fun aCardWithNoConverterKeepsItsFallback() = runComposeUiTest {
+    setContent {
+      MaterialTheme {
+        ConvertedCard(
+          card("""{"type":"custom:unknown-card"}"""),
+          home(),
+          "classic",
+          false,
+          onMoreInfo = null,
+          onAction = null,
+          onUnavailable = { Text("unavailable") },
+        ) {
+          Text("built-in")
+        }
+      }
+    }
+    onNodeWithText("built-in").assertExists()
+    onNodeWithText("unavailable").assertExists()
+  }
+}

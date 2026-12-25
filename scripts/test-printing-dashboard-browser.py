@@ -151,7 +151,7 @@ try:
                     headers={'Access-Control-Allow-Origin': '*'})
             page.route('https://ha.coo.ee/api/cards/resolve', resolve)
             def generate(route):
-                # Asked for by key (generation properties only): no design, so the built-in card.
+                # Asked for by key (generation properties only): no design, so the app's own converter.
                 body = route.request.post_data
                 assert 'fixture-token' not in body and 'p2s' not in body and 'states' not in body, body
                 resolutions.append(json.loads(body))
@@ -222,10 +222,10 @@ try:
             expect(page.get_by_text('Print is complete', exact=True)).to_have_count(0)
             update('sensor.p2s_fixture_print_progress', '62')
             expect(page.get_by_role('button', name='Progress 62 %', exact=True)).to_have_count(1)
-            expect(page.get_by_text('Progress: 62 %', exact=True)).to_have_count(1)
+            expect(page.get_by_text('62 %', exact=True)).to_have_count(1)
             update('sensor.p2s_fixture_current_layer', '129')
             expect(page.get_by_role('button', name='Current layer 129', exact=True)).to_have_count(1)
-            expect(page.get_by_text('Current layer: 129', exact=True)).to_have_count(1)
+            expect(page.get_by_text('Layer 129 / 128', exact=True)).to_have_count(1)
             def painted_color(rgb):
                 picture = Image.open(io.BytesIO(page.screenshot())).convert('RGB')
                 pixels = picture.get_flattened_data() if hasattr(picture, 'get_flattened_data') else picture.getdata()
@@ -278,21 +278,14 @@ try:
                 choose_card_style(page, 'Classic', 'Lcd')
                 page.wait_for_timeout(700)
                 page.screenshot(path='_wasm-test/printing-after-lcd-phone.png')
-                assert painted_color((185, 195, 162)) > 1000, 'LCD fallback cards must use LCD chrome'
-                # Check the value's painted lower half, where the old unavailable overlay hid it.
-                for label in ('Start Unavailable', 'ETA Unknown'):
-                    card_box = page.get_by_role('button', name=label, exact=True).bounding_box()
-                    assert card_box and card_box['y'] >= 0 and card_box['y'] + card_box['height'] < height - 60
-                    value_box = {**card_box, 'y': card_box['y'] + card_box['height'] / 2, 'height': card_box['height'] / 2}
-                    value = Image.open(io.BytesIO(page.screenshot(clip=value_box))).convert('RGB')
-                    pixels = value.get_flattened_data() if hasattr(value, 'get_flattened_data') else value.getdata()
-                    ink = sum(1 for pixel in pixels if all(abs(a-b) < 4 for a, b in zip(pixel, (28, 36, 22))))
-                    assert ink > 20, label + ' must paint full-contrast value text rather than a faded overlay'
+                assert painted_color((185, 195, 162)) > 1000, 'LCD converted cards must use LCD chrome'
+                # An unavailable entity gets the style's own unavailable treatment, as in the Android app.
+                expect(page.get_by_text('----', exact=True)).to_have_count(2)
                 light_states('lcd')
                 for previous, style, rgb in [('Lcd', 'Console', (47, 74, 87)), ('Console', 'Braun', (248, 246, 240))]:
                     choose_card_style(page, previous, style)
                     page.wait_for_timeout(500)
-                    assert painted_color(rgb) > 1000, style + ' fallback cards must use their selected palette'
+                    assert painted_color(rgb) > 1000, style + ' converted cards must use their selected palette'
                     light_states(style.lower())
                     page.screenshot(path=f'_wasm-test/printing-after-{style.lower()}-phone.png')
                 expect(page.get_by_role('switch')).to_have_count(2)
