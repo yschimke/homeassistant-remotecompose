@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalTestApi::class)
+
 package ee.schimke.terrazzo.shared
 
 import androidx.compose.foundation.layout.Box
@@ -14,12 +16,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardChatReply
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.components.HaAction
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
@@ -27,45 +29,11 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** Where the open chat sits: the whole of a phone, docked or floating on a wider screen. */
-@OptIn(ExperimentalTestApi::class)
-class ChatLayoutTest {
-  private val agent = DashboardAgent(enabled = true, name = "Ollama", chat = true, assist = true)
-
-  private fun ComposeUiTest.showChat(state: DashboardChatState, startDocked: Boolean = true) =
-    showChat(startDocked) { state }
-
-  private fun ComposeUiTest.showChat(
-    startDocked: Boolean = true,
-    rememberState: @Composable () -> DashboardChatState,
-  ) {
-    setContent {
-      val state = rememberState()
-      var docked by remember { mutableStateOf(startDocked) }
-      DashboardWithChat(
-        state,
-        docked,
-        content = { modifier -> Box(modifier.testTag("dashboard")) { Text("Lights") } },
-      ) { modifier, inPane, canDock ->
-        DashboardChat(
-          agent,
-          state,
-          screen = { ChatScreen() },
-          onDraft = {},
-          modifier = modifier,
-          docked = inPane,
-          onDockedChange = if (canDock) ({ docked = it }) else null,
-        )
-      }
-    }
-  }
-
-  private fun chat() = DashboardChatState { _, _, _, _, _ -> DashboardChatReply("ok") }
-
-  @Test
-  fun onAWideScreenTheChatDocksBesideTheDashboardWhichNarrows() =
+val ChatLayoutTest by testSuite {
+  test("on a wide screen the chat docks beside the dashboard which narrows") {
     @Suppress("DEPRECATION")
     runDesktopComposeUiTest(width = 1400, height = 900) {
-      showChat(chat())
+      showChatChatLayout(chat())
       val full = onNodeWithTag("dashboard").getBoundsInRoot()
       onNodeWithText("Ask Ollama").performClick()
       // Docked: a full-height pane on the right, the dashboard beside it, not under it.
@@ -87,25 +55,25 @@ class ChatLayoutTest {
         "the floating chat is tall: $close to $message",
       )
     }
+  }
 
-  @Test
-  fun whatThePersonTypedStaysWhenTheChatMoves() =
+  test("what the person typed stays when the chat moves") {
     @Suppress("DEPRECATION")
     runDesktopComposeUiTest(width = 1400, height = 900) {
-      showChat(chat())
+      showChatChatLayout(chat())
       onNodeWithText("Ask Ollama").performClick()
       onNodeWithText("Message").performTextInput("Turn on the")
       onNodeWithContentDescription("Float the chat").performClick()
       onNodeWithText("Turn on the").assertExists()
     }
+  }
 
-  @Test
-  fun aReplyOnItsWayStillArrivesWhenTheChatMovesOrCloses() =
+  test("a reply on its way still arrives when the chat moves or closes") {
     @Suppress("DEPRECATION")
     runDesktopComposeUiTest(width = 1400, height = 900) {
       val reply = CompletableDeferred<DashboardChatReply>()
       lateinit var state: DashboardChatState
-      showChat {
+      showChatChatLayout {
         rememberDashboardChat("connection", "home") { _, _, _, _, _, _ -> reply.await() }
           .also { state = it }
       }
@@ -121,9 +89,9 @@ class ChatLayoutTest {
       onNodeWithText("Ask Ollama").performClick()
       onNodeWithText("The hall is on.").assertExists()
     }
+  }
 
-  @Test
-  fun aTurnedPhoneKeepsTheChatOpenAndTheWordsTyped() =
+  test("a turned phone keeps the chat open and the words typed") {
     @Suppress("DEPRECATION")
     runDesktopComposeUiTest(width = 400, height = 800) {
       // StateRestorationTester isn't on desktop: the activity's saved state, by hand.
@@ -155,9 +123,9 @@ class ChatLayoutTest {
       assertTrue(state.open)
       assertEquals("Turn on the", state.typed)
     }
+  }
 
-  @Test
-  fun aHiddenChatHoldsNoPane() =
+  test("a hidden chat holds no pane") {
     @Suppress("DEPRECATION")
     runDesktopComposeUiTest(width = 1400, height = 900) {
       val state = chat().apply { open = true }
@@ -181,12 +149,12 @@ class ChatLayoutTest {
       assertTrue(full.right > docked.right, "the dashboard widens: $full vs $docked")
       assertEquals(onRoot().getBoundsInRoot().right, full.right)
     }
+  }
 
-  @Test
-  fun onAPhoneTheChatIsTheScreenAndCannotDock() =
+  test("on a phone the chat is the screen and cannot dock") {
     @Suppress("DEPRECATION")
     runDesktopComposeUiTest(width = 400, height = 800) {
-      showChat(chat())
+      showChatChatLayout(chat())
       onNodeWithText("Ask Ollama").performClick()
       val root = onRoot().getBoundsInRoot()
       val close = onNodeWithContentDescription("Close the chat").getBoundsInRoot()
@@ -197,60 +165,61 @@ class ChatLayoutTest {
       onNodeWithContentDescription("Dock the chat").assertDoesNotExist()
       onNodeWithContentDescription("Float the chat").assertDoesNotExist()
     }
-
-  @Test
-  fun aWebOrDesktopChatCardAsksBeforeOpeningTheGarageAndRunsTheRest() = runComposeUiTest {
-    val ran = mutableListOf<String>()
-    val connection =
-      AppConnection(
-        ee.schimke.ha.client.HaConfig("http://127.0.0.1:9", ""),
-        hostedAction = { payload ->
-          ran += payload
-          true
-        },
-      )
-    val snapshot =
-      HaSnapshot(
-        states =
-          mapOf(
-            "cover.garage" to
-              EntityState(
-                "cover.garage",
-                "closed",
-                JsonObject(
-                  mapOf(
-                    "friendly_name" to JsonPrimitive("Garage door"),
-                    "device_class" to JsonPrimitive("garage"),
-                  ),
-                ),
-              ),
-            "light.kitchen" to EntityState("light.kitchen", "off"),
-          ),
-      )
-    lateinit var cards: ChatCards
-    setContent {
-      cards = rememberChatCards(connection, snapshot)
-      cards.Prompts()
-    }
-    // A light runs as a dashboard tap does.
-    runOnIdle { cards.tap(togglePayload("light.kitchen")) }
-    waitUntil { ran.size == 1 }
-    assertTrue("light.kitchen" in ran.single())
-    // The garage door waits on the person: nothing ran until they say Run.
-    runOnIdle { cards.tap(togglePayload("cover.garage")) }
-    onNodeWithText("Run this on Garage door?").assertExists()
-    assertEquals(1, ran.size)
-    onNodeWithText("Cancel").performClick()
-    onNodeWithText("Run this on Garage door?").assertDoesNotExist()
-    assertEquals(1, ran.size)
-    runOnIdle { cards.tap(togglePayload("cover.garage")) }
-    onNodeWithText(HIGH_RISK_RUN).performClick()
-    waitUntil { ran.size == 2 }
-    assertTrue("cover.garage" in ran.last())
   }
 
-  @Test
-  fun lockAndAlarmCardsOnlyShow() {
+  test("a web or desktop chat card asks before opening the garage and runs the rest") {
+    runComposeUiTest {
+      val ran = mutableListOf<String>()
+      val connection =
+        AppConnection(
+          ee.schimke.ha.client.HaConfig("http://127.0.0.1:9", ""),
+          hostedAction = { payload ->
+            ran += payload
+            true
+          },
+        )
+      val snapshot =
+        HaSnapshot(
+          states =
+            mapOf(
+              "cover.garage" to
+                EntityState(
+                  "cover.garage",
+                  "closed",
+                  JsonObject(
+                    mapOf(
+                      "friendly_name" to JsonPrimitive("Garage door"),
+                      "device_class" to JsonPrimitive("garage"),
+                    ),
+                  ),
+                ),
+              "light.kitchen" to EntityState("light.kitchen", "off"),
+            ),
+        )
+      lateinit var cards: ChatCards
+      setContent {
+        cards = rememberChatCards(connection, snapshot)
+        cards.Prompts()
+      }
+      // A light runs as a dashboard tap does.
+      runOnIdle { cards.tap(togglePayload("light.kitchen")) }
+      waitUntil { ran.size == 1 }
+      assertTrue("light.kitchen" in ran.single())
+      // The garage door waits on the person: nothing ran until they say Run.
+      runOnIdle { cards.tap(togglePayload("cover.garage")) }
+      onNodeWithText("Run this on Garage door?").assertExists()
+      assertEquals(1, ran.size)
+      onNodeWithText("Cancel").performClick()
+      onNodeWithText("Run this on Garage door?").assertDoesNotExist()
+      assertEquals(1, ran.size)
+      runOnIdle { cards.tap(togglePayload("cover.garage")) }
+      onNodeWithText(HIGH_RISK_RUN).performClick()
+      waitUntil { ran.size == 2 }
+      assertTrue("cover.garage" in ran.last())
+    }
+  }
+
+  test("lock and alarm cards only show") {
     assertTrue(chatSlotsReadOnly(listOf("lock.front_door")))
     assertTrue(chatSlotsReadOnly(listOf("light.hall", "alarm_control_panel.home")))
     assertTrue(!chatSlotsReadOnly(listOf("light.hall", "cover.garage")))
@@ -260,3 +229,37 @@ class ChatLayoutTest {
     )
   }
 }
+
+private val agent = DashboardAgent(enabled = true, name = "Ollama", chat = true, assist = true)
+
+private fun ComposeUiTest.showChatChatLayout(
+  state: DashboardChatState,
+  startDocked: Boolean = true,
+) = showChatChatLayout(startDocked) { state }
+
+private fun ComposeUiTest.showChatChatLayout(
+  startDocked: Boolean = true,
+  rememberState: @Composable () -> DashboardChatState,
+) {
+  setContent {
+    val state = rememberState()
+    var docked by remember { mutableStateOf(startDocked) }
+    DashboardWithChat(
+      state,
+      docked,
+      content = { modifier -> Box(modifier.testTag("dashboard")) { Text("Lights") } },
+    ) { modifier, inPane, canDock ->
+      DashboardChat(
+        agent,
+        state,
+        screen = { ChatScreen() },
+        onDraft = {},
+        modifier = modifier,
+        docked = inPane,
+        onDockedChange = if (canDock) ({ docked = it }) else null,
+      )
+    }
+  }
+}
+
+private fun chat() = DashboardChatState { _, _, _, _, _ -> DashboardChatReply("ok") }

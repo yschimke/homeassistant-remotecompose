@@ -5,16 +5,15 @@ import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 
 /**
  * The generator bakes cards on a plain JVM, where no Compose scene has started. Card code may still
  * draw an [ImageBitmap] there, as it does in the app and previews (#1464).
  */
-class JvmComposeGraphicsTest {
-  @Test
-  fun cardCodeCanDrawAnImageBitmapBeforeAnySceneStarts() {
+val JvmComposeGraphicsTest by testSuite {
+  test("card code can draw an image bitmap before any scene starts") {
     JvmComposeGraphics.ensureRegistered()
     JvmComposeGraphics.ensureRegistered() // Once per process, however often it's asked.
     val tile = ImageBitmap(7, 7)

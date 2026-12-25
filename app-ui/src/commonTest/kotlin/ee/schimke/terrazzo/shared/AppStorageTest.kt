@@ -1,12 +1,11 @@
 package ee.schimke.terrazzo.shared
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-class AppStorageTest {
-  @Test
-  fun localStoragePreservesExistingValuesAndWritesThrough() {
+val AppStorageTest by testSuite {
+  test("local storage preserves existing values and writes through") {
     val values = mutableMapOf("terrazzo.usage.sharing" to "true")
     val storage =
       LocalAppStorage(values::get, { key, value -> values[key] = value }, { values.remove(it) })
@@ -18,8 +17,7 @@ class AppStorageTest {
     assertNull(storage.get("terrazzo.usage.ledger"))
   }
 
-  @Test
-  fun deniedBrowserStorageDoesNotBreakTheApp() {
+  test("denied browser storage does not break the app") {
     val storage =
       LocalAppStorage({ error("denied") }, { _, _ -> error("denied") }, { error("denied") })
     assertNull(storage.get("key"))

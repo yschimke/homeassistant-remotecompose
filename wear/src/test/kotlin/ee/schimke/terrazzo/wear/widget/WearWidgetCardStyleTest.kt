@@ -1,17 +1,15 @@
 package ee.schimke.terrazzo.wear.widget
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 
-class WearWidgetCardStyleTest {
-  @Test
-  fun explicitPhoneStyleWinsOverTheWatchStyle() {
+val WearWidgetCardStyleTest by testSuite {
+  test("explicit phone style wins over the watch style") {
     assertEquals("lcd", wearWidgetCardStyle("lcd", "braun").id)
     assertEquals("classic", wearWidgetCardStyle("classic", "console").id)
   }
 
-  @Test
-  fun absentClearedAndUnknownOverridesFollowTheWatchStyle() {
+  test("absent cleared and unknown overrides follow the watch style") {
     for (override in listOf(null, "", "future-style")) {
       assertEquals("braun", wearWidgetCardStyle(override, "braun").id)
     }

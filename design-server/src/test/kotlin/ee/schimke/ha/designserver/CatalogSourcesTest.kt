@@ -1,7 +1,7 @@
 package ee.schimke.ha.designserver
 
+import de.infix.testBalloon.framework.core.testSuite
 import java.io.File
-import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
@@ -9,9 +9,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-class CatalogSourcesTest {
-  @Test
-  fun everyServedBuilderCatalogHasAPublishedSource() {
+val CatalogSourcesTest by testSuite {
+  test("every served builder catalog has a published source") {
     val config =
       Json.parseToJsonElement(File(System.getProperty("designServer.catalogs")).readText())
         .jsonObject

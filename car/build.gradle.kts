@@ -1,6 +1,7 @@
 plugins {
   id("harc.base-conventions")
   alias(libs.plugins.android.library)
+  alias(libs.plugins.testballoon)
   alias(libs.plugins.metro)
 }
 

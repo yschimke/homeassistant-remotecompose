@@ -1,9 +1,9 @@
 package ee.schimke.ha.design
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.design.CardEntityActions.ServiceCall
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlinx.serialization.json.JsonObject
@@ -14,28 +14,8 @@ import kotlinx.serialization.json.JsonPrimitive
  * domain's service only. `embed/test/entity-actions.test.mjs` holds the browser card's port to the
  * same cases.
  */
-class CardEntityActionsTest {
-  private fun snapshot(
-    entityId: String,
-    state: String = "closed",
-    unitSystem: String? = null,
-    vararg attributes: Pair<String, Number>,
-  ) =
-    HaSnapshot(
-      states =
-        mapOf(
-          entityId to
-            EntityState(
-              entityId,
-              state,
-              JsonObject(attributes.associate { (k, v) -> k to JsonPrimitive(v) }),
-            ),
-        ),
-      temperatureUnit = unitSystem,
-    )
-
-  @Test
-  fun aGarageDoorsButtonsEachSendTheirOwnService() {
+val CardEntityActionsTest by testSuite {
+  test("a garage doors buttons each send their own service") {
     val door = snapshot("cover.garage", "closed", null, "supported_features" to 15)
     for (service in listOf("open_cover", "stop_cover", "close_cover")) {
       assertEquals(
@@ -45,8 +25,7 @@ class CardEntityActionsTest {
     }
   }
 
-  @Test
-  fun aCoverThatCantStopSendsNoStop() {
+  test("a cover that cant stop sends no stop") {
     // supported_features 3: open and close, no stop (bit 8).
     val gate = snapshot("cover.gate", "open", null, "supported_features" to 3)
     assertNull(CardEntityActions.resolve("cover.gate", "stop_cover", gate))
@@ -61,8 +40,7 @@ class CardEntityActionsTest {
     )
   }
 
-  @Test
-  fun onlyTheEntitysOwnDomainsActions() {
+  test("only the entitys own domains actions") {
     assertNull(CardEntityActions.resolve("lock.front", "unlock", snapshot("lock.front")))
     assertNull(CardEntityActions.resolve("light.kitchen", "open_cover", snapshot("light.kitchen")))
     assertNull(CardEntityActions.resolve("cover.garage", "set_cover_position", null))
@@ -72,8 +50,7 @@ class CardEntityActionsTest {
     )
   }
 
-  @Test
-  fun aThermostatStepsItsSetPointWithinItsRange() {
+  test("a thermostat steps its set point within its range") {
     val celsius =
       snapshot(
         "climate.hall",
@@ -115,3 +92,22 @@ class CardEntityActionsTest {
     )
   }
 }
+
+private fun snapshot(
+  entityId: String,
+  state: String = "closed",
+  unitSystem: String? = null,
+  vararg attributes: Pair<String, Number>,
+) =
+  HaSnapshot(
+    states =
+      mapOf(
+        entityId to
+          EntityState(
+            entityId,
+            state,
+            JsonObject(attributes.associate { (k, v) -> k to JsonPrimitive(v) }),
+          ),
+      ),
+    temperatureUnit = unitSystem,
+  )

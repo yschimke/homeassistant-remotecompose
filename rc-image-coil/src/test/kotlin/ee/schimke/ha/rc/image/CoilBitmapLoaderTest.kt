@@ -11,7 +11,7 @@ import coil3.memory.MemoryCache
 import coil3.request.Disposable
 import coil3.request.ImageRequest
 import coil3.request.ImageResult
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -22,10 +22,8 @@ import kotlin.test.assertTrue
  * RemoteCompose player's decode thread without ever blocking; if a future refactor reintroduces
  * `executeBlocking` / `runBlocking` / `withContext`, this test should fail.
  */
-class CoilBitmapLoaderTest {
-
-  @Test
-  fun memoryHitReturnsBytesSynchronouslyFromCallingThread() {
+val CoilBitmapLoaderTest by testSuite {
+  test("memory hit returns bytes synchronously from calling thread") {
     val name = "https://example.test/icon.png"
     val cachedImage = StubImage()
     val cache = RecordingMemoryCache(initial = mapOf(MemoryCache.Key(name) to cachedImage))
@@ -57,8 +55,7 @@ class CoilBitmapLoaderTest {
     assertTrue(warmUpCalls.isEmpty(), "warm-up should not run on a hit")
   }
 
-  @Test
-  fun memoryMissReturnsEmptyAndEnqueuesWarmUpWithSameKey() {
+  test("memory miss returns empty and enqueues warm up with same key") {
     val name = "https://example.test/missing.png"
     val cache = RecordingMemoryCache(initial = emptyMap())
     val loader = StubImageLoader(memCache = cache)
@@ -81,8 +78,7 @@ class CoilBitmapLoaderTest {
     assertEquals(listOf(name to MemoryCache.Key(name)), warmUpCalls)
   }
 
-  @Test
-  fun nonBitmapCachedImageFallsThroughToWarmUp() {
+  test("non bitmap cached image falls through to warm up") {
     // Coil can hold non-Bitmap Images (e.g. ColorImage). The default
     // encodeImage returns null for those; the loader should treat that
     // like a miss rather than crashing.
@@ -105,8 +101,7 @@ class CoilBitmapLoaderTest {
     assertEquals(1, warmUpCalls.size)
   }
 
-  @Test
-  fun customKeyAlignsLookupAndWarmUp() {
+  test("custom key aligns lookup and warm up") {
     val name = "logo"
     val customKey = MemoryCache.Key("scoped:$name")
     val cache = RecordingMemoryCache(initial = emptyMap())
@@ -129,8 +124,7 @@ class CoilBitmapLoaderTest {
     assertEquals(listOf(customKey), warmUpKeys)
   }
 
-  @Test
-  fun relativeNameResolvesAgainstBaseUrlForLookupAndWarmUp() {
+  test("relative name resolves against base url for lookup and warm up") {
     // Home Assistant's `entity_picture` is path-only —
     // `/api/camera_proxy/...?token=...`. Coil's HttpUriFetcher
     // can't resolve a path-only URI; without resolution the
@@ -157,8 +151,7 @@ class CoilBitmapLoaderTest {
     assertEquals(listOf(absolute to MemoryCache.Key(absolute)), warmUpCalls)
   }
 
-  @Test
-  fun absoluteAndSchemedNamesPassThroughEvenWithBaseUrl() {
+  test("absolute and schemed names pass through even with base url") {
     // Anything that isn't a relative server path is forwarded
     // unchanged: HTTPS, content://, file://, android.resource://,
     // and untyped non-slash names (e.g. registry-style "logo").
@@ -195,8 +188,7 @@ class CoilBitmapLoaderTest {
     )
   }
 
-  @Test
-  fun trailingSlashOnBaseUrlIsTrimmedSoResolutionHasOneSeparator() {
+  test("trailing slash on base url is trimmed so resolution has one separator") {
     val cache = RecordingMemoryCache(initial = emptyMap())
     val loader = StubImageLoader(memCache = cache)
     val warmUpNames = mutableListOf<String>()
@@ -218,8 +210,7 @@ class CoilBitmapLoaderTest {
     assertEquals(listOf("https://ha.example.test/api/image_proxy/foo"), warmUpNames)
   }
 
-  @Test
-  fun nullBaseUrlLeavesRelativeNameUntouched() {
+  test("null base url leaves relative name untouched") {
     // Back-compat path: when no baseUrl is wired (preview / tests
     // that haven't been updated), relative names still flow
     // through. The fetch will fail like before — this just

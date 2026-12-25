@@ -1,33 +1,18 @@
 package ee.schimke.ha.rc.components
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 
 /** How a tile's features fill the rows below its name: see [tileFeatureRows]. */
-class TileFeatureRowsTest {
-  private val stepper =
-    HaTileFeature.NumberButtons("22.0 °C", HaAction.None, HaAction.None, "Target")
-
-  private fun modes(label: String) =
-    HaTileFeature.ModeSelect(
-      listOf(HaTileModeOption(label, null, selected = true, action = HaAction.None)),
-      showIcons = false,
-    )
-
-  private val heat = modes("Heat")
-  private val fan = modes("Fan")
-  private val preset = modes("Eco")
-
-  @Test
-  fun atTheBottomEveryFeatureHasItsOwnRow() {
+val TileFeatureRowsTest by testSuite {
+  test("at the bottom every feature has its own row") {
     assertEquals(
       listOf(listOf(stepper), listOf(heat)),
       tileFeatureRows(listOf(stepper, heat), HaTileFeaturePosition.Bottom),
     )
   }
 
-  @Test
-  fun inlineTheRestShareRowsTwoAtATime() {
+  test("inline the rest share rows two at a time") {
     // The first is beside the name.
     assertEquals(
       listOf(listOf(fan, preset)),
@@ -36,8 +21,7 @@ class TileFeatureRowsTest {
     assertEquals(emptyList(), tileFeatureRows(listOf(heat), HaTileFeaturePosition.Inline))
   }
 
-  @Test
-  fun inlineAStepperKeepsARowToItself() {
+  test("inline a stepper keeps a row to itself") {
     assertEquals(
       listOf(listOf(stepper), listOf(fan, preset)),
       tileFeatureRows(listOf(heat, fan, stepper, preset), HaTileFeaturePosition.Inline),
@@ -48,3 +32,17 @@ class TileFeatureRowsTest {
     )
   }
 }
+
+private val stepper = HaTileFeature.NumberButtons("22.0 °C", HaAction.None, HaAction.None, "Target")
+
+private fun modes(label: String) =
+  HaTileFeature.ModeSelect(
+    listOf(HaTileModeOption(label, null, selected = true, action = HaAction.None)),
+    showIcons = false,
+  )
+
+private val heat = modes("Heat")
+
+private val fan = modes("Fan")
+
+private val preset = modes("Eco")

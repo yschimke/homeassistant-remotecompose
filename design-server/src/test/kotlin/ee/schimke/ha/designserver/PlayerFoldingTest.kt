@@ -1,5 +1,6 @@
 package ee.schimke.ha.designserver
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.composeai.rcplayer.edit.RcPlayerFeature
 import ee.schimke.composeai.rcplayer.protocol.RcCoreText
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
@@ -13,7 +14,6 @@ import ee.schimke.ha.designserver.PlayerFolding.Display
 import ee.schimke.ha.designserver.PlayerFolding.Player
 import ee.schimke.ha.designserver.PlayerFolding.Profile
 import java.io.File
-import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -22,16 +22,8 @@ import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
-class PlayerFoldingTest {
-  /** A `RemoteDensity.Host` heading card: its title's padding reads a variable over density. */
-  private val heading =
-    checkNotNull(javaClass.getResource("/player-folding/heading.rc")).readBytes()
-
-  private fun operations(bytes: ByteArray) =
-    RcDocumentCodec.decode(bytes, RcWireLimits()).operations
-
-  @Test
-  fun kobentoKeepsCoreTextAndGetsLiteralPaddings() {
+val PlayerFoldingTest by testSuite {
+  test("kobento keeps core text and gets literal paddings") {
     val folded = assertNotNull(PlayerFolding.fold(heading, Player(), bound = setOf("card.title")))
     val before = operations(heading)
     val after = operations(folded.bytes)
@@ -52,8 +44,7 @@ class PlayerFoldingTest {
     System.getenv("PLAYER_FOLDING_OUT")?.let { File(it).writeBytes(folded.bytes) }
   }
 
-  @Test
-  fun aPlayerWithoutCoreTextGetsTextLayoutWithItsColour() {
+  test("a player without core text gets text layout with its colour") {
     val player =
       Player(
         profile = Profile.KOBENTO_MCU.without(listOf("op:CORE_TEXT")),
@@ -67,8 +58,7 @@ class PlayerFoldingTest {
     assertEquals(0xFF1D1B20.toInt(), text.color)
   }
 
-  @Test
-  fun aWholeScreenPlayerGetsItsSizeAsTheCanvas() {
+  test("a whole screen player gets its size as the canvas") {
     val player = Player(Display(width = 800, height = 480))
     val folded = assertNotNull(PlayerFolding.fold(heading, player, bound = setOf("card.title")))
     val header = RcDocumentCodec.decode(folded.bytes, RcWireLimits()).header
@@ -77,11 +67,7 @@ class PlayerFoldingTest {
     System.getenv("PLAYER_FOLDING_SIZED_OUT")?.let { File(it).writeBytes(folded.bytes) }
   }
 
-  private fun player(json: String) =
-    PlayerFolding.parsePlayer(Json.parseToJsonElement(json).jsonObject)
-
-  @Test
-  fun aPlayerIsADisplayAndAProfile() {
+  test("a player is a display and a profile") {
     assertEquals(
       Player(Display(1f, 1.3f, 800, 480), Profile.KOBENTO_MCU),
       player(
@@ -122,8 +108,7 @@ class PlayerFoldingTest {
     )
   }
 
-  @Test
-  fun aProfileItCantReadIsAnError() {
+  testSuite("a profile it cant read is an error") {
     for (bad in
       listOf(
         """{"profile": "nokia"}""",
@@ -134,20 +119,20 @@ class PlayerFoldingTest {
         """{"profile": {"without": "op:CORE_TEXT"}}""",
         """{"width": 800}""",
       )) {
-      assertFailsWith<IllegalArgumentException>(bad) { player(bad) }
+      test(bad) {
+        assertFailsWith<IllegalArgumentException>(bad) { player(bad) }
+      }
     }
   }
 
-  @Test
-  fun servesTheFoldedBlobBySha() {
+  test("serves the folded blob by sha") {
     val folded = assertNotNull(PlayerFolding.forPlayer("heading", heading, Player()))
     assertContentEquals(folded.bytes, PlayerFolding.blob(folded.sha256))
     // Once per design and player.
     assertTrue(PlayerFolding.forPlayer("heading", heading, Player()) === folded)
   }
 
-  @Test
-  fun aDesignStillResolvedKeepsItsBlob() {
+  test("a design still resolved keeps its blob") {
     // One design resolved again and again while many others are folded: its blob must still be
     // there to fetch, however long ago a player last downloaded it.
     val hot = Player(Display(width = 800, height = 480))
@@ -161,3 +146,12 @@ class PlayerFoldingTest {
     assertContentEquals(first.bytes, PlayerFolding.blob(first.sha256))
   }
 }
+
+/** A `RemoteDensity.Host` heading card: its title's padding reads a variable over density. */
+private val heading =
+  checkNotNull(object {}.javaClass.getResource("/player-folding/heading.rc")).readBytes()
+
+private fun operations(bytes: ByteArray) = RcDocumentCodec.decode(bytes, RcWireLimits()).operations
+
+private fun player(json: String) =
+  PlayerFolding.parsePlayer(Json.parseToJsonElement(json).jsonObject)

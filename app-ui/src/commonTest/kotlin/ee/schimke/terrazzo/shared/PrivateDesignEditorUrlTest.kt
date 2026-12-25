@@ -1,12 +1,11 @@
 package ee.schimke.terrazzo.shared
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-class PrivateDesignEditorUrlTest {
-  @Test
-  fun opensOnlyTheOneTimeLinkOnTheSignedInHome() {
+val PrivateDesignEditorUrlTest by testSuite {
+  test("opens only the one time link on the signed in home") {
     assertEquals(
       "https://home.example/api/terrazzo/designs-open/abc_123-X",
       privateDesignEditorUrl("https://home.example/", "/api/terrazzo/designs-open/abc_123-X"),

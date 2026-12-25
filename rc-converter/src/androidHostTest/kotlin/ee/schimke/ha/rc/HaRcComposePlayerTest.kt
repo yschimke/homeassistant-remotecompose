@@ -1,5 +1,6 @@
 package ee.schimke.ha.rc
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.composeai.rcplayer.protocol.RcBitmapData
 import ee.schimke.composeai.rcplayer.protocol.RcNamedVariable
 import ee.schimke.composeai.rcplayer.runtime.RcHostActionValue
@@ -8,17 +9,14 @@ import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Host-contract adapters between the card hosts and the CMP `RcComposePlayer`. */
-class HaRcComposePlayerTest {
-
-  @Test
-  fun liveBindingsBecomeNamedValuesOnTheIntChannelForBooleans() {
+val HaRcComposePlayerTest by testSuite {
+  test("live bindings become named values on the int channel for booleans") {
     val values = mutableMapOf<String, RcNamedValue>()
     val pushed = HashMap<String, Any?>()
     val snapshot =
@@ -43,8 +41,7 @@ class HaRcComposePlayerTest {
     assertTrue(values["light.kitchen.state"] is RcNamedValue.Text)
   }
 
-  @Test
-  fun unchangedBindingsAreNotRewritten() {
+  test("unchanged bindings are not rewritten") {
     var writes = 0
     val writer =
       object : BindingWriter {
@@ -69,8 +66,7 @@ class HaRcComposePlayerTest {
     assertEquals(first, writes)
   }
 
-  @Test
-  fun onlyDeclaredNamesWithAMatchingTypeReachThePlayer() {
+  test("only declared names with a matching type reach the player") {
     val declared =
       mapOf(
         "USER:light.kitchen.is_on" to RcNamedVariable.INT_TYPE,
@@ -84,16 +80,14 @@ class HaRcComposePlayerTest {
     assertFalse(declared.accepts("light.kitchen.state", RcNamedValue.Integer(1)))
   }
 
-  @Test
-  fun hostActionPayloadsUnwrapToPlainValues() {
+  test("host action payloads unwrap to plain values") {
     assertEquals("{}", RcHostActionValue.TextValue("{}").toHostPayload())
     assertEquals(3, RcHostActionValue.IntegerValue(3).toHostPayload())
     assertEquals(1.5f, RcHostActionValue.FloatValue(1.5f).toHostPayload())
     assertNull(RcHostActionValue.None.toHostPayload())
   }
 
-  @Test
-  fun externalImagesExposeTheirUrlAndInlineImagesDoNot() {
+  test("external images expose their url and inline images do not") {
     val url = "https://ha.local/api/camera_proxy/camera.door"
     val external =
       RcBitmapData(1, 64, 64, RcBitmapData.TYPE_PNG, RcBitmapData.ENCODING_URL, url.toByteArray())
@@ -103,8 +97,7 @@ class HaRcComposePlayerTest {
     assertNull(inline.externalImageName())
   }
 
-  @Test
-  fun frozenClockPinsThePlayerTimeSource() {
+  test("frozen clock pins the player time source") {
     val now = ZonedDateTime.of(2026, 5, 5, 10, 8, 30, 0, ZoneId.of("Europe/London"))
     val source = FixedHaClock(now).asRcTimeSource()
     assertEquals(now.toInstant().toEpochMilli(), source.currentTimeMillis())

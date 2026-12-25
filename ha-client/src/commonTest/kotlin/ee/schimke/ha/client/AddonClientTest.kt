@@ -1,5 +1,6 @@
 package ee.schimke.ha.client
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardKey
 import ee.schimke.ha.model.CardSize
 import ee.schimke.ha.model.ClientProfile
@@ -10,7 +11,6 @@ import io.ktor.client.engine.mock.respondOk
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteReadChannel
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -18,42 +18,32 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.test.runTest
 
 /**
  * `AddonClient` is the only piece of the chain that does I/O, so its failure-mode contract is what
  * the rest of the runtime relies on. The tests focus on the boundary: probe says yes/no, byte fetch
  * says yes/null. Everything above the client just composes those answers.
  */
-class AddonClientTest {
-
-  private val card =
-    CardKey(dashboardUrlPath = "lovelace", viewPath = "home", cardIndex = 0, type = "tile")
-  private val size = CardSize(widthPx = 320, heightPx = 160, densityDpi = 320)
-
-  @Test
-  fun health_returnsTrue_on200() = runTest {
+val AddonClientTest by testSuite {
+  test("health returns true on200") {
     val engine = MockEngine { respondOk("ok") }
     val client = AddonClient("http://addon", engine = engine)
     assertTrue(client.health())
   }
 
-  @Test
-  fun health_returnsFalse_on503() = runTest {
+  test("health returns false on503") {
     val engine = MockEngine { respondError(HttpStatusCode.ServiceUnavailable) }
     val client = AddonClient("http://addon", engine = engine)
     assertFalse(client.health())
   }
 
-  @Test
-  fun health_returnsFalse_onIOException() = runTest {
+  test("health returns false on IO exception") {
     val engine = MockEngine { throw RuntimeException("network down") }
     val client = AddonClient("http://addon", engine = engine)
     assertFalse(client.health())
   }
 
-  @Test
-  fun fetchCardBytes_returnsBytes_on200() = runTest {
+  test("fetch card bytes returns bytes on200") {
     val payload = ByteArray(8) { it.toByte() }
     val engine = MockEngine { request ->
       // Verify the URL the client builds — width / height / density
@@ -78,29 +68,25 @@ class AddonClientTest {
     assertEquals(160, bytes.heightPx)
   }
 
-  @Test
-  fun fetchCardBytes_returnsNull_on501() = runTest {
+  test("fetch card bytes returns null on501") {
     val engine = MockEngine { respondError(HttpStatusCode.NotImplemented) }
     val client = AddonClient("http://addon", engine = engine)
     assertNull(client.fetchCardBytes(card, size, ClientProfile.Phone))
   }
 
-  @Test
-  fun fetchCardBytes_returnsNull_on404() = runTest {
+  test("fetch card bytes returns null on404") {
     val engine = MockEngine { respondError(HttpStatusCode.NotFound) }
     val client = AddonClient("http://addon", engine = engine)
     assertNull(client.fetchCardBytes(card, size, ClientProfile.Phone))
   }
 
-  @Test
-  fun fetchCardBytes_returnsNull_onNetworkError() = runTest {
+  test("fetch card bytes returns null on network error") {
     val engine = MockEngine { throw RuntimeException("dns") }
     val client = AddonClient("http://addon", engine = engine)
     assertNull(client.fetchCardBytes(card, size, ClientProfile.Phone))
   }
 
-  @Test
-  fun fetchCardBytes_sendsBearerToken_whenConfigured() = runTest {
+  test("fetch card bytes sends bearer token when configured") {
     var sawAuth: String? = null
     val engine = MockEngine { request ->
       sawAuth = request.headers["Authorization"]
@@ -111,8 +97,7 @@ class AddonClientTest {
     assertEquals("Bearer secret", sawAuth)
   }
 
-  @Test
-  fun cardKeyIsOneEncodedPathSegmentWithoutAFragment() = runTest {
+  test("card key is one encoded path segment without a fragment") {
     val key = CardKey("lovelace/test", "view#1", cardIndex = 0, type = "tile")
     val engine = MockEngine { request ->
       assertEquals("", request.url.fragment)
@@ -128,8 +113,7 @@ class AddonClientTest {
     }
   }
 
-  @Test
-  fun cancellationDoesNotBecomeAFallbackCardOrFailedHealthProbe() = runTest {
+  test("cancellation does not become a fallback card or failed health probe") {
     val engine = MockEngine { throw CancellationException("cancelled fetch") }
     val client = AddonClient("http://addon", engine = engine)
     try {
@@ -142,8 +126,7 @@ class AddonClientTest {
     }
   }
 
-  @Test
-  fun info_readsCapabilitiesAndIgnoresOnesItDoesNotKnow() = runTest {
+  test("info reads capabilities and ignores ones it does not know") {
     val engine = MockEngine { request ->
       assertEquals("/v1/info", request.url.encodedPath)
       respond(
@@ -162,8 +145,7 @@ class AddonClientTest {
     }
   }
 
-  @Test
-  fun info_isNullForAnAddonOlderThanTheEndpoint() = runTest {
+  test("info is null for an addon older than the endpoint") {
     val client =
       AddonClient("http://addon", engine = MockEngine { respondError(HttpStatusCode.NotFound) })
     try {
@@ -173,3 +155,8 @@ class AddonClientTest {
     }
   }
 }
+
+private val card =
+  CardKey(dashboardUrlPath = "lovelace", viewPath = "home", cardIndex = 0, type = "tile")
+
+private val size = CardSize(widthPx = 320, heightPx = 160, densityDpi = 320)

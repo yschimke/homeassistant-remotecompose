@@ -1,13 +1,13 @@
 package ee.schimke.terrazzo.shared
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.*
 import java.io.File
 import kotlin.test.*
 import kotlinx.serialization.json.*
 
-class PublishedInstrumentTemplateTest {
-  @Test
-  fun consoleInstrumentsOnlyPlayWithCompleteHostOwnedBindings() {
+val PublishedInstrumentTemplateTest by testSuite {
+  test("console instruments only play with complete host owned bindings") {
     val root =
       generateSequence(File(".").canonicalFile) { it.parentFile }
         .first { File(it, "settings.gradle.kts").exists() }
@@ -58,8 +58,7 @@ class PublishedInstrumentTemplateTest {
     }
   }
 
-  @Test
-  fun tileFixturesBindFromTheConverter() {
+  test("tile fixtures bind from the converter") {
     // The demo browser test serves these for the lamp's key; the web app binds them by key.
     val root =
       generateSequence(File(".").canonicalFile) { it.parentFile }

@@ -1,7 +1,7 @@
 package ee.schimke.ha.rc.components
 
+import de.infix.testBalloon.framework.core.testSuite
 import java.io.File
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -9,9 +9,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-class HaControlSlotsTest {
-  @Test
-  fun aSlotTakesOnlyItsKindOfRenderer() {
+val HaControlSlotsTest by testSuite {
+  test("a slot takes only its kind of renderer") {
     assertFailsWith<IllegalArgumentException> {
       HaComponentSlots.None.with(HaComponentSlot.Switch, GrammarRenderers.Arc)
     }
@@ -29,8 +28,7 @@ class HaControlSlotsTest {
     }
   }
 
-  @Test
-  fun onlyFamiliesWithTheirOwnControlsNameThem() {
+  test("only families with their own controls name them") {
     // Every other bespoke family draws the token switch and keys with no mount: unchanged.
     for (family in
       listOf(
@@ -54,8 +52,7 @@ class HaControlSlotsTest {
     assertSame(FamilyControls.IkeaKey, familyKey(HaVisualFamily.Ikea))
   }
 
-  @Test
-  fun kitsDrawTheSharedControlsUnlessTheyPickOne() {
+  test("kits draw the shared controls unless they pick one") {
     for (kit in HaUberTheme.kits) {
       // Rugged Digital's keys are its complication windows; every other kit's are the grammar's.
       assertSame(
@@ -85,8 +82,7 @@ class HaControlSlotsTest {
     }
   }
 
-  @Test
-  fun dialTransportAndChipFamiliesAreTheOnesThatHadTheirOwn() {
+  test("dial transport and chip families are the ones that had their own") {
     // Families with no dial body, transport key or chip of their own take the standard / token
     // one: unchanged, since those are the code they used to fall through to.
     for (family in
@@ -125,8 +121,7 @@ class HaControlSlotsTest {
     assertFalse(TokenIconChip.pressable)
   }
 
-  @Test
-  fun familiesWithNothingOfTheirOwnDrawTheGrammar() {
+  test("families with nothing of their own draw the grammar") {
     // Classic is the grammar's default; Home Assistant and Expressive keep only their novel parts.
     val classic = FamilyVisuals.of(HaVisualFamily.Classic)
     assertSame(GrammarRenderers.Arc, classic.arc)
@@ -176,8 +171,7 @@ class HaControlSlotsTest {
     assertEquals(HaDialRingKind.Family, nixie.dialRing)
   }
 
-  @Test
-  fun cardsAskByRoleNotFamily() {
+  test("cards ask by role not family") {
     // No card names a style family: every card file (RemoteHa*) and the card chrome ask the active
     // theme's slots and layouts. Families are named only in the registries — the theme
     // definitions, the family tables (HaControls, HaLayouts, FamilyVisuals, the Wear container) and
@@ -198,8 +192,7 @@ class HaControlSlotsTest {
     assertTrue(dir.listFiles()!!.none { it.readText().contains("consoleKeyChrome") })
   }
 
-  @Test
-  fun everySlotTakesOneKindAndKitsFillAllButLayouts() {
+  test("every slot takes one kind and kits fill all but layouts") {
     // Every slot but Layouts has a shared drawing in the grammar set; Layouts is inherited.
     assertEquals(
       HaComponentSlot.entries.toSet() - HaComponentSlot.Layouts,
@@ -207,8 +200,7 @@ class HaControlSlotsTest {
     )
   }
 
-  @Test
-  fun everyAcceptedSegmentCountLeavesCellsOfPositiveWidth() {
+  test("every accepted segment count leaves cells of positive width") {
     for (n in 2..48) {
       val cell = (1f - segmentGapShare(n) * (n - 1)) / n
       assertTrue(cell > 0f, "$n segments")

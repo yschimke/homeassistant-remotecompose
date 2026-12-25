@@ -1,15 +1,13 @@
 package ee.schimke.ha.design
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-class DesignPropertiesTest {
-
-  @Test
-  fun shapeIsCanonicalWhateverTheBuildOrder() {
+val DesignPropertiesTest by testSuite {
+  test("shape is canonical whatever the build order") {
     val a = DesignProperties.build {
       string("domain", "sensor")
       string("device_class", "temperature")
@@ -25,8 +23,7 @@ class DesignPropertiesTest {
     assertEquals(a.shape, b.shape)
   }
 
-  @Test
-  fun parseRoundTrips() {
+  test("parse round trips") {
     val properties = DesignProperties.build {
       string("domain", "light")
       string("icon", "mdi:lamp")
@@ -35,8 +32,7 @@ class DesignPropertiesTest {
     assertEquals("mdi:lamp", DesignProperties.parse(properties.shape)["icon"])
   }
 
-  @Test
-  fun nullValuesAreLeftOut() {
+  test("null values are left out") {
     val properties = DesignProperties.build {
       string("domain", "switch")
       string("device_class", null)
@@ -44,14 +40,12 @@ class DesignPropertiesTest {
     assertEquals("domain=switch", properties.shape)
   }
 
-  @Test
-  fun separatorsAreRejected() {
+  test("separators are rejected") {
     assertFailsWith<IllegalArgumentException> { DesignProperties.build { string("icon", "a;b") } }
     assertFailsWith<IllegalArgumentException> { DesignProperties.build { string("a=b", "x") } }
   }
 
-  @Test
-  fun aPropertyPublishedAsAnyAcceptsEveryValueOfIt() {
+  test("a property published as any accepts every value of it") {
     val door = DesignProperties.parse("device_class=garage;domain=cover;state_icon=garage")
     val published = door.anyExcept(setOf("domain", "device_class"))
     assertEquals("device_class=garage;domain=cover;state_icon=*", published.shape)
@@ -74,8 +68,7 @@ class DesignPropertiesTest {
     )
   }
 
-  @Test
-  fun aKeyAcceptsACardKeyOfAnotherVariantAndAWildcardShape() {
+  test("a key accepts a card key of another variant and a wildcard shape") {
     val card =
       DesignKey(
         cardType = "tile",

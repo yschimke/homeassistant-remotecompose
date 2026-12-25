@@ -1,6 +1,7 @@
 package ee.schimke.ha.rc.cards
 
 import androidx.compose.ui.graphics.Color
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
@@ -10,7 +11,6 @@ import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.HaTileFeature
 import ee.schimke.ha.rc.components.HaTileFeaturePosition
 import ee.schimke.ha.rc.icons.HaIconMap
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -31,75 +31,16 @@ import kotlinx.serialization.json.putJsonArray
  * badge, `color:` and the `features:` rows with the service calls they fire. Values are the Climate
  * demo dashboard's (`dashboards/climate`).
  */
-class TileContentTest {
-
-  private val tile = TileCardConverter()
-
-  private fun climate(
-    id: String = "climate.kids_room",
-    state: String = "heat",
-    action: String? = "heating",
-    current: Double? = 21.8,
-    target: Double? = 22.0,
-    vararg extra: Pair<String, JsonElement>,
-  ) =
-    EntityState(
-      id,
-      state,
-      JsonObject(
-        buildMap {
-          put("hvac_modes", JsonArray(listOf(JsonPrimitive("heat"), JsonPrimitive("off"))))
-          put("min_temp", JsonPrimitive(10))
-          put("max_temp", JsonPrimitive(32))
-          current?.let { put("current_temperature", JsonPrimitive(it)) }
-          target?.let { put("temperature", JsonPrimitive(it)) }
-          action?.let { put("hvac_action", JsonPrimitive(it)) }
-          put("preset_modes", JsonArray(listOf(JsonPrimitive("none"), JsonPrimitive("eco"))))
-          put("preset_mode", JsonPrimitive("none"))
-          put("supported_features", JsonPrimitive(401))
-          putAll(extra)
-        },
-      ),
-    )
-
-  private fun card(
-    entity: String = "climate.kids_room",
-    block: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = {},
-  ) =
-    CardConfig(
-      type = "tile",
-      raw =
-        buildJsonObject {
-          put("type", "tile")
-          put("entity", entity)
-          block()
-        },
-    )
-
-  /** The demo's climate tile: `target-temperature` and a dropdown `climate-hvac-modes`. */
-  private fun demoCard(entity: String = "climate.kids_room") =
-    card(entity) {
-      put("name", "Kitchen")
-      putJsonArray("features") {
-        addJsonObject { put("type", "target-temperature") }
-        addJsonObject {
-          put("type", "climate-hvac-modes")
-          put("style", "dropdown")
-        }
-      }
-    }
+val TileContentTest by testSuite {
 
   // --- state_content ----------------------------------------------------------------------------
-
-  @Test
-  fun aClimateTileDefaultsToModeAndCurrentTemperature() {
+  test("a climate tile defaults to mode and current temperature") {
     val content = assertNotNull(TileContent.stateContent(card(), "climate.kids_room"))
     assertEquals(listOf("state", "current_temperature"), content)
     assertEquals("Heat · 21.8 °C", TileContent.secondaryText(content, climate()))
   }
 
-  @Test
-  fun stateContentTakesAStringOrAList() {
+  test("state content takes a string or a list") {
     val list = card {
       putJsonArray("state_content") {
         add("hvac_action")
@@ -119,14 +60,12 @@ class TileContentTest {
     )
   }
 
-  @Test
-  fun aPlainStateStaysTheBinding() {
+  test("a plain state stays the binding") {
     assertNull(TileContent.stateContent(card("light.kitchen"), "light.kitchen"))
     assertNull(TileContent.stateContent(card { put("state_content", "state") }, "climate.x"))
   }
 
-  @Test
-  fun missingPartsAreSkippedAndNoneFallsBackToTheState() {
+  test("missing parts are skipped and none falls back to the state") {
     val off = climate(state = "off", action = "off", current = null, target = null)
     assertEquals("Off", TileContent.secondaryText(listOf("state", "current_temperature"), off))
     assertEquals("Off", TileContent.secondaryText(listOf("current_temperature"), off))
@@ -140,8 +79,7 @@ class TileContentTest {
     assertEquals("Closed", TileContent.secondaryText(listOf("state", "current_position"), cover))
   }
 
-  @Test
-  fun unavailableReadsUnavailable() {
+  test("unavailable reads unavailable") {
     val gone = EntityState("climate.kids_room", "unavailable")
     assertEquals(
       "Unavailable",
@@ -151,9 +89,7 @@ class TileContentTest {
   }
 
   // --- hvac_action badge ------------------------------------------------------------------------
-
-  @Test
-  fun theBadgeFollowsHvacAction() {
+  test("the badge follows hvac action") {
     val heating = assertNotNull(TileContent.badge(climate(action = "heating")))
     // The frontend's CLIMATE_HVAC_ACTION_ICONS, as MDI glyphs.
     assertEquals(HaIconMap.mdi("fire"), heating.icon)
@@ -175,9 +111,7 @@ class TileContentTest {
   }
 
   // --- color -----------------------------------------------------------------------------------
-
-  @Test
-  fun namedColoursAreHasPalette() {
+  test("named colours are has palette") {
     assertEquals(Color(0xFF2196F3), HaNamedColor.resolve("blue"))
     assertEquals(Color(0xFF4CAF50), HaNamedColor.resolve("green"))
     assertEquals(Color(0xFFF44336), HaNamedColor.resolve("red"))
@@ -223,8 +157,7 @@ class TileContentTest {
     }
   }
 
-  @Test
-  fun aColouredSensorTileKeepsTheBindingPathAndKeysItsColour() {
+  test("a coloured sensor tile keeps the binding path and keys its colour") {
     val snapshot = HaSnapshot(states = mapOf("sensor.req_ok" to EntityState("sensor.req_ok", "12")))
     assertNull(tile.dataSignature(card("sensor.req_ok") { put("color", "green") }, snapshot))
     // The colour is baked as the active accent, so it is a design property the template carries.
@@ -236,9 +169,7 @@ class TileContentTest {
   }
 
   // --- features --------------------------------------------------------------------------------
-
-  @Test
-  fun theDemoFeaturesParse() {
+  test("the demo features parse") {
     val features = TileContent.features(demoCard(), climate())
     assertEquals(2, features.size)
     val target = assertIs<HaTileFeature.NumberButtons>(features[0])
@@ -256,8 +187,7 @@ class TileContentTest {
     assertEquals(false, modes.showIcons)
   }
 
-  @Test
-  fun targetTemperatureStepsBySetTemperature() {
+  test("target temperature steps by set temperature") {
     val target = assertNotNull(TileContent.targetTemperature(climate(target = 22.0)))
     assertEquals(setTemperature(21.5), target.decrement)
     assertEquals(setTemperature(22.5), target.increment)
@@ -273,8 +203,7 @@ class TileContentTest {
     assertEquals(setTemperature(22.0), stepped.increment)
   }
 
-  @Test
-  fun targetTemperatureStopsAtTheRange() {
+  test("target temperature stops at the range") {
     val top = assertNotNull(TileContent.targetTemperature(climate(target = 32.0)))
     assertEquals(HaAction.None, top.increment)
     assertEquals(setTemperature(31.5), top.decrement)
@@ -282,8 +211,7 @@ class TileContentTest {
     assertEquals(setTemperature(10.0), nearBottom.decrement, "a step past min clamps to min")
   }
 
-  @Test
-  fun fahrenheitStepsByOneDegree() {
+  test("fahrenheit steps by one degree") {
     val f =
       assertNotNull(
         TileContent.targetTemperature(
@@ -302,8 +230,7 @@ class TileContentTest {
     assertEquals(setTemperature(71.0), f.increment)
   }
 
-  @Test
-  fun aFahrenheitInstanceWritesClimateTemperaturesInFahrenheit() {
+  test("a fahrenheit instance writes climate temperatures in fahrenheit") {
     // A climate entity carries no unit: HA's unit system (get_config) decides it.
     val content = listOf("state", "current_temperature")
     assertEquals(
@@ -324,16 +251,14 @@ class TileContentTest {
     assertEquals(setTemperature(71.0), f.increment)
   }
 
-  @Test
-  fun aThermostatWithNoSetPointDrawsDisabled() {
+  test("a thermostat with no set point draws disabled") {
     val off = assertNotNull(TileContent.targetTemperature(climate(state = "off", target = null)))
     assertEquals("—", off.valueLabel)
     assertEquals(HaAction.None, off.increment)
     assertEquals(HaAction.None, off.decrement)
   }
 
-  @Test
-  fun hvacModesCallSetHvacMode() {
+  test("hvac modes call set hvac mode") {
     val modes = assertNotNull(TileContent.hvacModes(climate(), JsonObject(emptyMap())))
     assertEquals(true, modes.showIcons, "HA's hvac modes default to the icons style")
     assertEquals(
@@ -362,8 +287,7 @@ class TileContentTest {
     assertEquals(listOf("Heat", "Off"), narrowed.options.map { it.label })
   }
 
-  @Test
-  fun anUnavailableEntitysControlsFireNothing() {
+  test("an unavailable entitys controls fire nothing") {
     val gone = climate(state = "unavailable", action = null)
     val features = TileContent.features(demoCard(), gone)
     val target = assertIs<HaTileFeature.NumberButtons>(features[0])
@@ -372,8 +296,7 @@ class TileContentTest {
     assertEquals(setOf<HaAction>(HaAction.None), modes.options.map { it.action }.toSet())
   }
 
-  @Test
-  fun presetModesCallSetPresetMode() {
+  test("preset modes call set preset mode") {
     val card = card {
       putJsonArray("features") { addJsonObject { put("type", "climate-preset-modes") } }
     }
@@ -390,8 +313,7 @@ class TileContentTest {
     )
   }
 
-  @Test
-  fun unsupportedOrInapplicableFeaturesAreIgnored() {
+  test("unsupported or inapplicable features are ignored") {
     val card = card {
       putJsonArray("features") {
         addJsonObject { put("type", "light-brightness") }
@@ -404,9 +326,7 @@ class TileContentTest {
   }
 
   // --- sizing and the update path --------------------------------------------------------------
-
-  @Test
-  fun featureRowsGrowTheNaturalHeight() {
+  test("feature rows grow the natural height") {
     val snapshot = HaSnapshot(states = mapOf("climate.kids_room" to climate()))
     assertEquals(56, tile.naturalHeightDp(card(), snapshot))
     // HA: a 42dp control under a 12dp gap per row.
@@ -419,8 +339,7 @@ class TileContentTest {
     assertEquals(56 + 54, tile.naturalHeightDp(inline, snapshot))
   }
 
-  @Test
-  fun bakedTilesReEncodeAndPlainTilesBind() {
+  test("baked tiles re encode and plain tiles bind") {
     val snapshot =
       HaSnapshot(states = mapOf("climate.kids_room" to climate(), "light.kitchen" to lightOn()))
     assertNotNull(tile.dataSignature(demoCard(), snapshot))
@@ -428,14 +347,70 @@ class TileContentTest {
     assertNull(tile.dataSignature(card("light.kitchen"), snapshot))
     assertNull(tile.designProperties(demoCard(), snapshot))
   }
-
-  private fun lightOn() = EntityState("light.kitchen", "on")
-
-  private fun setTemperature(value: Double) =
-    HaAction.CallService(
-      domain = "climate",
-      service = "set_temperature",
-      entityId = "climate.kids_room",
-      serviceData = JsonObject(mapOf("temperature" to JsonPrimitive(value))),
-    )
 }
+
+private val tile = TileCardConverter()
+
+private fun climate(
+  id: String = "climate.kids_room",
+  state: String = "heat",
+  action: String? = "heating",
+  current: Double? = 21.8,
+  target: Double? = 22.0,
+  vararg extra: Pair<String, JsonElement>,
+) =
+  EntityState(
+    id,
+    state,
+    JsonObject(
+      buildMap {
+        put("hvac_modes", JsonArray(listOf(JsonPrimitive("heat"), JsonPrimitive("off"))))
+        put("min_temp", JsonPrimitive(10))
+        put("max_temp", JsonPrimitive(32))
+        current?.let { put("current_temperature", JsonPrimitive(it)) }
+        target?.let { put("temperature", JsonPrimitive(it)) }
+        action?.let { put("hvac_action", JsonPrimitive(it)) }
+        put("preset_modes", JsonArray(listOf(JsonPrimitive("none"), JsonPrimitive("eco"))))
+        put("preset_mode", JsonPrimitive("none"))
+        put("supported_features", JsonPrimitive(401))
+        putAll(extra)
+      },
+    ),
+  )
+
+private fun card(
+  entity: String = "climate.kids_room",
+  block: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = {},
+) =
+  CardConfig(
+    type = "tile",
+    raw =
+      buildJsonObject {
+        put("type", "tile")
+        put("entity", entity)
+        block()
+      },
+  )
+
+/** The demo's climate tile: `target-temperature` and a dropdown `climate-hvac-modes`. */
+private fun demoCard(entity: String = "climate.kids_room") =
+  card(entity) {
+    put("name", "Kitchen")
+    putJsonArray("features") {
+      addJsonObject { put("type", "target-temperature") }
+      addJsonObject {
+        put("type", "climate-hvac-modes")
+        put("style", "dropdown")
+      }
+    }
+  }
+
+private fun lightOn() = EntityState("light.kitchen", "on")
+
+private fun setTemperature(value: Double) =
+  HaAction.CallService(
+    domain = "climate",
+    service = "set_temperature",
+    entityId = "climate.kids_room",
+    serviceData = JsonObject(mapOf("temperature" to JsonPrimitive(value))),
+  )

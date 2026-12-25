@@ -1,7 +1,7 @@
 package ee.schimke.terrazzo.dashboard
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.add
@@ -11,16 +11,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
-class CardEntitiesTest {
-
-  private fun card(build: JsonObjectBuilder.() -> Unit): CardConfig {
-    val raw = buildJsonObject(build)
-    val type = raw["type"]?.jsonPrimitive?.content ?: "unknown"
-    return CardConfig(type = type, raw = raw)
-  }
-
-  @Test
-  fun extractsSingleEntity() {
+val CardEntitiesTest by testSuite {
+  test("extracts single entity") {
     val c = card {
       put("type", "tile")
       put("entity", "sensor.living_room_temperature")
@@ -28,8 +20,7 @@ class CardEntitiesTest {
     assertEquals(listOf("sensor.living_room_temperature"), c.historyEntityIds())
   }
 
-  @Test
-  fun extractsEntitiesArrayBothForms() {
+  test("extracts entities array both forms") {
     val c = card {
       put("type", "entities")
       putJsonArray("entities") {
@@ -40,8 +31,7 @@ class CardEntitiesTest {
     assertEquals(listOf("light.kitchen", "switch.fan"), c.historyEntityIds())
   }
 
-  @Test
-  fun dedupesAndDropsNonEntityStrings() {
+  test("dedupes and drops non entity strings") {
     val c = card {
       put("type", "entities")
       put("entity", "sensor.power")
@@ -54,8 +44,7 @@ class CardEntitiesTest {
     assertEquals(listOf("sensor.power", "climate.bedroom"), c.historyEntityIds())
   }
 
-  @Test
-  fun emptyWhenNoEntityReference() {
+  test("empty when no entity reference") {
     val c = card {
       put("type", "markdown")
       put("content", "# notes")
@@ -63,8 +52,7 @@ class CardEntitiesTest {
     assertEquals(emptyList(), c.historyEntityIds())
   }
 
-  @Test
-  fun titlePrefersTitleThenEntity() {
+  test("title prefers title then entity") {
     assertEquals(
       "Boiler",
       card {
@@ -85,8 +73,7 @@ class CardEntitiesTest {
     assertEquals("markdown", card { put("type", "markdown") }.historyTitle())
   }
 
-  @Test
-  fun markdownTitleIsItsFirstHeading() {
+  test("markdown title is its first heading") {
     assertEquals(
       "🖨️ P2s",
       card {
@@ -105,8 +92,7 @@ class CardEntitiesTest {
     )
   }
 
-  @Test
-  fun anUntitledGridIsNamedByItsCards() {
+  test("an untitled grid is named by its cards") {
     val grid = card {
       put("type", "grid")
       putJsonArray("cards") {
@@ -142,8 +128,7 @@ class CardEntitiesTest {
     assertEquals("grid", card { put("type", "grid") }.historyTitle())
   }
 
-  @Test
-  fun unwrapsRemoteComposeCardForHistoryAndTitle() {
+  test("unwraps remote compose card for history and title") {
     val wrapped = card {
       put("type", "custom:remote-compose-card")
       put("design_id", "user:garage-door-yschimke-2")
@@ -159,4 +144,10 @@ class CardEntitiesTest {
     assertEquals(listOf("cover.garage_door_garage_door_2"), wrapped.historyEntityIds())
     assertEquals("Garage Door", wrapped.historyTitle())
   }
+}
+
+private fun card(build: JsonObjectBuilder.() -> Unit): CardConfig {
+  val raw = buildJsonObject(build)
+  val type = raw["type"]?.jsonPrimitive?.content ?: "unknown"
+  return CardConfig(type = type, raw = raw)
 }

@@ -20,6 +20,7 @@
 plugins {
   id("harc.base-conventions")
   alias(libs.plugins.kotlin.multiplatform)
+  alias(libs.plugins.testballoon)
   alias(libs.plugins.android.kmp.library)
   alias(libs.plugins.compose.multiplatform)
   alias(libs.plugins.compose.compiler)

@@ -1,11 +1,11 @@
 package ee.schimke.ha.rc
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.rc.components.ActionConfirmation
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.HaEntityAction
 import ee.schimke.ha.rc.components.encodeHaEntityAction
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlinx.serialization.json.JsonArray
@@ -17,31 +17,23 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
-class HaActionParserTest {
+val HaActionParserTest by testSuite {
+  test("null config is none") { assertEquals(HaAction.None, parseHaAction(null, "light.kitchen")) }
 
-  @Test
-  fun nullConfigIsNone() {
-    assertEquals(HaAction.None, parseHaAction(null, "light.kitchen"))
-  }
-
-  @Test
-  fun missingActionKeyIsNone() {
+  test("missing action key is none") {
     assertEquals(HaAction.None, parseHaAction(buildJsonObject { put("entity", "light.x") }, null))
   }
 
-  @Test
-  fun toggleFallsBackToDefaultEntity() {
+  test("toggle falls back to default entity") {
     val cfg = buildJsonObject { put("action", "toggle") }
     assertEquals(HaAction.Toggle("light.kitchen"), parseHaAction(cfg, "light.kitchen"))
   }
 
-  @Test
-  fun toggleWithoutAnyEntityIsNone() {
+  test("toggle without any entity is none") {
     assertEquals(HaAction.None, parseHaAction(buildJsonObject { put("action", "toggle") }, null))
   }
 
-  @Test
-  fun explicitEntityWinsOverDefault() {
+  test("explicit entity wins over default") {
     val cfg = buildJsonObject {
       put("action", "more-info")
       put("entity", "sensor.explicit")
@@ -49,8 +41,7 @@ class HaActionParserTest {
     assertEquals(HaAction.MoreInfo("sensor.explicit"), parseHaAction(cfg, "sensor.default"))
   }
 
-  @Test
-  fun aConfirmationRidesOnTheAction() {
+  test("a confirmation rides on the action") {
     fun tap(confirmation: kotlinx.serialization.json.JsonElement) = buildJsonObject {
       put("action", "toggle")
       put("confirmation", confirmation)
@@ -69,8 +60,7 @@ class HaActionParserTest {
     )
   }
 
-  @Test
-  fun aDesignsOwnControlsAskTheCardsConfirmation() {
+  test("a designs own controls ask the cards confirmation") {
     val card =
       CardConfig(
         "tile",
@@ -97,8 +87,7 @@ class HaActionParserTest {
     )
   }
 
-  @Test
-  fun navigateRequiresPath() {
+  test("navigate requires path") {
     val ok = buildJsonObject {
       put("action", "navigate")
       put("navigation_path", "/lovelace/0")
@@ -107,8 +96,7 @@ class HaActionParserTest {
     assertEquals(HaAction.None, parseHaAction(buildJsonObject { put("action", "navigate") }, null))
   }
 
-  @Test
-  fun urlRequiresPath() {
+  test("url requires path") {
     val ok = buildJsonObject {
       put("action", "url")
       put("url_path", "https://example.test")
@@ -117,8 +105,7 @@ class HaActionParserTest {
     assertEquals(HaAction.None, parseHaAction(buildJsonObject { put("action", "url") }, null))
   }
 
-  @Test
-  fun callServiceReadsTargetEntityAndData() {
+  test("call service reads target entity and data") {
     val cfg = buildJsonObject {
       put("action", "call-service")
       put("service", "light.turn_on")
@@ -132,8 +119,7 @@ class HaActionParserTest {
     assertEquals(JsonPrimitive(128), action.serviceData["brightness"])
   }
 
-  @Test
-  fun performActionAliasUsesServiceDataFallbacks() {
+  test("perform action alias uses service data fallbacks") {
     // `perform-action` is HA's newer name for `call-service`; entity and
     // data fall back to the legacy `service_data` block when `target`/`data`
     // are absent.
@@ -148,8 +134,7 @@ class HaActionParserTest {
     assertEquals("switch.fan", action.entityId)
   }
 
-  @Test
-  fun callServiceWithASingleEntityListTargetsThatEntity() {
+  test("call service with a single entity list targets that entity") {
     val cfg = buildJsonObject {
       put("action", "perform-action")
       put("perform_action", "light.turn_on")
@@ -159,8 +144,7 @@ class HaActionParserTest {
     assertEquals("light.den", action.entityId)
   }
 
-  @Test
-  fun callServiceWithSeveralEntitiesCarriesThemInServiceData() {
+  test("call service with several entities carries them in service data") {
     // A list used to throw from .jsonPrimitive and drop the whole card.
     val cfg = buildJsonObject {
       put("action", "perform-action")
@@ -185,8 +169,7 @@ class HaActionParserTest {
     assertEquals(JsonPrimitive(2), action.serviceData["transition"])
   }
 
-  @Test
-  fun callServiceWithAnAreaTargetDoesNotFallBackToTheCardEntity() {
+  test("call service with an area target does not fall back to the card entity") {
     val cfg = buildJsonObject {
       put("action", "perform-action")
       put("perform_action", "light.turn_on")
@@ -197,8 +180,7 @@ class HaActionParserTest {
     assertEquals(JsonPrimitive("kitchen"), action.serviceData["area_id"])
   }
 
-  @Test
-  fun callServiceWithLegacyServiceDataEntityListKeepsIt() {
+  test("call service with legacy service data entity list keeps it") {
     val cfg = buildJsonObject {
       put("action", "call-service")
       put("service", "switch.turn_on")
@@ -214,8 +196,7 @@ class HaActionParserTest {
     assertEquals(2, (action.serviceData["entity_id"] as JsonArray).size)
   }
 
-  @Test
-  fun callServiceWithoutDomainQualifiedServiceIsNone() {
+  test("call service without domain qualified service is none") {
     val cfg = buildJsonObject {
       put("action", "call-service")
       put("service", "toggle") // missing "<domain>." prefix
@@ -223,8 +204,7 @@ class HaActionParserTest {
     assertEquals(HaAction.None, parseHaAction(cfg, "light.x"))
   }
 
-  @Test
-  fun explicitNoneAndUnknownActionsAreNone() {
+  test("explicit none and unknown actions are none") {
     assertEquals(HaAction.None, parseHaAction(buildJsonObject { put("action", "none") }, "light.x"))
     assertEquals(
       HaAction.None,
@@ -232,8 +212,7 @@ class HaActionParserTest {
     )
   }
 
-  @Test
-  fun defaultTapActionTogglesHaToggleDomains() {
+  test("default tap action toggles ha toggle domains") {
     // home-assistant/frontend src/common/const.ts DOMAINS_TOGGLE.
     listOf(
         "fan.a",
@@ -248,8 +227,7 @@ class HaActionParserTest {
       .forEach { id -> assertEquals(HaAction.Toggle(id), defaultTapActionFor(id)) }
   }
 
-  @Test
-  fun defaultTapActionNeverActuatesCoversLocksOrMediaPlayers() {
+  test("default tap action never actuates covers locks or media players") {
     // A tap on a garage door or a lock opens more-info in HA; it must not open or unlock it.
     listOf("cover.garage_door", "lock.front_door", "media_player.tv", "climate.hall").forEach { id
       ->
@@ -257,28 +235,27 @@ class HaActionParserTest {
     }
   }
 
-  @Test
-  fun defaultTapActionShowsMoreInfoForOtherDomains() {
+  test("default tap action shows more info for other domains") {
     assertEquals(HaAction.MoreInfo("sensor.temp"), defaultTapActionFor("sensor.temp"))
     assertEquals(HaAction.None, defaultTapActionFor(null))
   }
 
-  @Test
-  fun toggleCardsToggleOnlyHaToggleDomains() {
+  testSuite("toggle cards toggle only ha toggle domains") {
     for (type in listOf("button", "tile", "picture-glance", "entity", "glance", "gauge")) {
-      assertEquals(
-        HaAction.Toggle("light.kitchen"),
-        defaultTapActionFor(CardConfig(type), "light.kitchen"),
-      )
-      assertEquals(
-        HaAction.MoreInfo("cover.garage_door"),
-        defaultTapActionFor(CardConfig(type), "cover.garage_door"),
-      )
+      test(type) {
+        assertEquals(
+          HaAction.Toggle("light.kitchen"),
+          defaultTapActionFor(CardConfig(type), "light.kitchen"),
+        )
+        assertEquals(
+          HaAction.MoreInfo("cover.garage_door"),
+          defaultTapActionFor(CardConfig(type), "cover.garage_door"),
+        )
+      }
     }
   }
 
-  @Test
-  fun pictureGlanceForceDialogOpensMoreInfo() {
+  test("picture glance force dialog opens more info") {
     val card =
       CardConfig(
         "picture-glance",

@@ -194,3 +194,31 @@ for (plugin in listOf("com.android.application", "com.android.library")) {
     runOnJUnitPlatform(Regex("test\\w+UnitTest"), "testRuntimeOnly")
   }
 }
+
+// A module that applies the TestBalloon plugin writes its tests as suites, beside any JUnit classes it
+// has (the Robolectric ones). Android's unit tests run it through JUnit 4, so they need the vintage
+// engine: without it the suites are silently skipped. Device tests are here because the compiler
+// plugin runs on them too, and stops the build if it can't find the framework.
+pluginManager.withPlugin("de.infix.testBalloon") {
+  val libs = extensions.getByType<VersionCatalogsExtension>().named("libs")
+  val androidApp =
+    pluginManager.hasPlugin("com.android.application") ||
+      pluginManager.hasPlugin("com.android.library")
+  val unitTest = if (androidApp) "test" else "androidHostTest"
+  fun add(configuration: String, library: String) {
+    dependencies.add(configuration, libs.findLibrary(library).get())
+  }
+  configurations.configureEach {
+    when (name) {
+      "testImplementation",
+      "commonTestImplementation" -> add(name, "testballoon-framework-core")
+      // AGP warns about these dependencies in a module without device tests.
+      "androidTestImplementation" ->
+        if (file("src/androidTest").isDirectory) add(name, "testballoon-framework-core")
+    }
+    when (name) {
+      "${unitTest}Implementation" -> add(name, "junit")
+      "${unitTest}RuntimeOnly" -> add(name, "junit-vintage-engine")
+    }
+  }
+}

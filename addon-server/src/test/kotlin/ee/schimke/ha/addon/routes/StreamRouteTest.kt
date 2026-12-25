@@ -1,11 +1,11 @@
 package ee.schimke.ha.addon.routes
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.addon.bridge.registryDisplayPrecisions
 import ee.schimke.ha.design.DeviceInfo
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.cardSnapshotBindings
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -13,9 +13,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
-class StreamRouteTest {
-  @Test
-  fun stateBindingsKeepUnitsOnLiveUpdates() {
+val StreamRouteTest by testSuite {
+  test("state bindings keep units on live updates") {
     val before =
       EntityState(
         "sensor.temp",
@@ -32,8 +31,7 @@ class StreamRouteTest {
     assertEquals("23.125", update["sensor.temp.numeric_state"]?.jsonPrimitive?.content)
   }
 
-  @Test
-  fun stateBindingsUseTheRegistryPrecisionTheAppAuthorsWith() {
+  test("state bindings use the registry precision the app authors with") {
     // What the app bakes and pushes: formatState(entity, snapshot), dp from the registry.
     val entity =
       EntityState("sensor.temp", "21.46", buildJsonObject { put("unit_of_measurement", "°C") })
@@ -57,8 +55,7 @@ class StreamRouteTest {
     assertEquals(app, addon["sensor.temp.state"]?.jsonPrimitive?.content)
   }
 
-  @Test
-  fun stateBindingsCarryAvailability() {
+  test("state bindings carry availability") {
     val light = EntityState("light.kitchen", "unavailable")
     val unavailable = buildJsonObject { putStateBindings(light) }
     val back = buildJsonObject { putStateBindings(light.copy(state = "off")) }

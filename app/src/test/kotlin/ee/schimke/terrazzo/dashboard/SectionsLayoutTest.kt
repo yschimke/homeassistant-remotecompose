@@ -1,5 +1,6 @@
 package ee.schimke.terrazzo.dashboard
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.Dashboard
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.SectionCardFlow
@@ -7,7 +8,6 @@ import ee.schimke.ha.model.SectionsGrid
 import ee.schimke.ha.rc.cards.defaultRegistry
 import ee.schimke.ha.rc.sectionFlowItems
 import ee.schimke.terrazzo.core.session.DemoData
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -20,26 +20,8 @@ import kotlinx.serialization.json.jsonPrimitive
  * `OfflineCache` use `Dashboard.serializer()`) and the demo session's hand-written walker — into
  * [buildDashboardLayout] and HA's sections grid, at the widths the dashboard screen runs at.
  */
-class SectionsLayoutTest {
-
-  private val json = Json {
-    ignoreUnknownKeys = true
-    isLenient = true
-  }
-
-  private fun decodeBundled(slug: String): Dashboard {
-    val text =
-      DemoData::class
-        .java
-        .getResourceAsStream("/dashboards/$slug/lovelace_config.json")
-        ?.bufferedReader()
-        ?.use { it.readText() }
-    assertNotNull(text, "missing bundled lovelace_config.json for $slug")
-    return json.decodeFromString(Dashboard.serializer(), text)
-  }
-
-  @Test
-  fun liveDecoder_readsHeaderAndSectionSpans() {
+val SectionsLayoutTest by testSuite {
+  test("live decoder reads header and section spans") {
     val overview = decodeBundled("3d_printing").views.first()
 
     val header = assertNotNull(overview.header?.card, "3D printing overview header card")
@@ -54,27 +36,27 @@ class SectionsLayoutTest {
     assertEquals(listOf(2, 2), overview.sections.map { it.columnSpan })
   }
 
-  @Test
-  fun demoSession_andLiveDecoder_agreeOnSectionsLayoutFields() {
+  testSuite("demo session and live decoder agree on sections layout fields") {
     for (summary in DemoData.dashboards) {
-      val demo = DemoData.dashboard(summary.urlPath)
-      val slug = summary.urlPath?.replace('-', '_') ?: "security"
-      val live = decodeBundled(slug)
-      assertEquals(live.views.size, demo.views.size, slug)
-      live.views.zip(demo.views).forEachIndexed { i, (l, d) ->
-        assertEquals(l.header, d.header, "$slug view $i header")
-        assertEquals(l.maxColumns, d.maxColumns, "$slug view $i max_columns")
-        assertEquals(
-          l.sections.map { it.columnSpan to it.rowSpan },
-          d.sections.map { it.columnSpan to it.rowSpan },
-          "$slug view $i spans",
-        )
+      test(summary.urlPath ?: "the default dashboard") {
+        val demo = DemoData.dashboard(summary.urlPath)
+        val slug = summary.urlPath?.replace('-', '_') ?: "security"
+        val live = decodeBundled(slug)
+        assertEquals(live.views.size, demo.views.size, slug)
+        live.views.zip(demo.views).forEachIndexed { i, (l, d) ->
+          assertEquals(l.header, d.header, "$slug view $i header")
+          assertEquals(l.maxColumns, d.maxColumns, "$slug view $i max_columns")
+          assertEquals(
+            l.sections.map { it.columnSpan to it.rowSpan },
+            d.sections.map { it.columnSpan to it.rowSpan },
+            "$slug view $i spans",
+          )
+        }
       }
     }
   }
 
-  @Test
-  fun dashboardLayout_carriesHeaderAndSpans() {
+  test("dashboard layout carries header and spans") {
     val layout = buildDashboardLayout(DemoData.dashboard("3d-printing"))
     val overview = layout.views.first()
     assertEquals("markdown", overview.header?.card?.type)
@@ -84,8 +66,7 @@ class SectionsLayoutTest {
     assertEquals(null, layout.views.last().header)
   }
 
-  @Test
-  fun phoneLandscape_isOneHaColumn() {
+  test("phone landscape is one ha column") {
     // Screen_DashboardView_PhoneLandscapeMedium: a 732 dp window. HA pads the view by its 32 dp
     // column gap either side, so (732 - 64 + 32) / (320 + 32) = 1.99 → one column, 500 dp wide.
     val security = buildDashboardLayout(DemoData.dashboard(null)).views.single()
@@ -98,8 +79,7 @@ class SectionsLayoutTest {
     assertEquals(24f, grid.rowGapDp)
   }
 
-  @Test
-  fun phonePortrait_usesHaNarrowGap() {
+  test("phone portrait uses ha narrow gap") {
     val security = buildDashboardLayout(DemoData.dashboard(null)).views.single()
     val grid = security.sectionsGrid(411f)
     assertEquals(1, grid.columnCount)
@@ -107,8 +87,7 @@ class SectionsLayoutTest {
     assertEquals(8f, grid.horizontalPaddingDp)
   }
 
-  @Test
-  fun tablet_columnSpanIsHonoured() {
+  test("tablet column span is honoured") {
     val tabletWidth = 1280f
     val cap = SectionsGrid.readableMaxWidthDp(1280f)
 
@@ -133,8 +112,7 @@ class SectionsLayoutTest {
     assertEquals(listOf(0 to 0, 0 to 1), spanOneGrid.placements.map { it.row to it.column })
   }
 
-  @Test
-  fun sectionCards_flowByTheirOwnSizesInHaOrder() {
+  test("section cards flow by their own sizes in ha order") {
     // Design principle 9: every demo section keeps HA's card order, headings stand alone, and a
     // card that shares a row gets at least its design's minimum, on a phone section (360 dp less
     // gutters) and a tablet one alike. The demo boards author `columns: full` on most cards; that
@@ -167,4 +145,20 @@ class SectionsLayoutTest {
       }
     }
   }
+}
+
+private val json = Json {
+  ignoreUnknownKeys = true
+  isLenient = true
+}
+
+private fun decodeBundled(slug: String): Dashboard {
+  val text =
+    DemoData::class
+      .java
+      .getResourceAsStream("/dashboards/$slug/lovelace_config.json")
+      ?.bufferedReader()
+      ?.use { it.readText() }
+  assertNotNull(text, "missing bundled lovelace_config.json for $slug")
+  return json.decodeFromString(Dashboard.serializer(), text)
 }

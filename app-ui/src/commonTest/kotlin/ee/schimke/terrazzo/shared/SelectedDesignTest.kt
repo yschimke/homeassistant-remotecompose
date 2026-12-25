@@ -1,5 +1,6 @@
 package ee.schimke.terrazzo.shared
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.design.DesignEntry
 import ee.schimke.ha.design.DesignKey
 import ee.schimke.ha.design.DesignManifest
@@ -13,21 +14,18 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.headersOf
-import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
-import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-class SelectedDesignTest {
-  @Test
-  fun selectedDesignCanUseSingleEntityCustomCardWithoutChangingItsBindings() {
+val SelectedDesignTest by testSuite {
+  test("selected design can use single entity custom card without changing its bindings") {
     val raw =
       Json.parseToJsonElement(
         """{"type":"custom:enhanced-shutter-card","entities":[{"entity":"cover.garage","top_offset_pct":13}]}""",
@@ -60,8 +58,7 @@ class SelectedDesignTest {
     assertNull(selectedDesignKey(many, snapshot, "classic", false))
   }
 
-  @Test
-  fun selectedPrivateDesignUsesHomeTokenAndChecksTheBlob() = runTest {
+  test("selected private design uses home token and checks the blob") {
     val bytes = byteArrayOf(1, 2, 3)
     val sha = Sha256.hex(bytes)
     val key =

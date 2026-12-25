@@ -1,26 +1,22 @@
 package ee.schimke.ha.model
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 
-class CardKeyTest {
-
-  @Test
-  fun nullPathsFallBackToDefaultMarker() {
+val CardKeyTest by testSuite {
+  test("null paths fall back to default marker") {
     val key = CardKey(dashboardUrlPath = null, viewPath = null, cardIndex = 0, type = "tile")
     assertEquals("_default/_default/0#tile", key.toCacheKey())
   }
 
-  @Test
-  fun fullPathWithoutSectionOmitsSectionSegment() {
+  test("full path without section omits section segment") {
     val key =
       CardKey(dashboardUrlPath = "lovelace", viewPath = "home", cardIndex = 2, type = "entities")
     assertEquals("lovelace/home/2#entities", key.toCacheKey())
   }
 
-  @Test
-  fun sectionIndexAddsPrefixedSegment() {
+  test("section index adds prefixed segment") {
     val key =
       CardKey(
         dashboardUrlPath = "lovelace",
@@ -32,15 +28,13 @@ class CardKeyTest {
     assertEquals("lovelace/home/s1/3#button", key.toCacheKey())
   }
 
-  @Test
-  fun reorderingCardsChangesTheKey() {
+  test("reordering cards changes the key") {
     val base = CardKey("lovelace", "home", sectionIndex = 0, cardIndex = 0, type = "tile")
     val moved = base.copy(cardIndex = 1)
     assertNotEquals(base.toCacheKey(), moved.toCacheKey())
   }
 
-  @Test
-  fun sectionZeroIsDistinctFromNoSection() {
+  test("section zero is distinct from no section") {
     val noSection = CardKey("lovelace", "home", sectionIndex = null, cardIndex = 0, type = "tile")
     val sectionZero = CardKey("lovelace", "home", sectionIndex = 0, cardIndex = 0, type = "tile")
     assertNotEquals(noSection.toCacheKey(), sectionZero.toCacheKey())

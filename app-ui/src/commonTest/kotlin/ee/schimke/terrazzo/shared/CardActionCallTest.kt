@@ -1,23 +1,25 @@
 package ee.schimke.terrazzo.shared
 
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.*
 import kotlinx.serialization.json.*
 
-class CardActionCallTest {
-  @Test
-  fun toggleSendsHomeAssistantToggleLikeAndroid() {
+val CardActionCallTest by testSuite {
+  testSuite("toggle sends home assistant toggle like android") {
     for (type in listOf("Toggle", "ee.schimke.ha.rc.components.HaAction.Toggle")) {
-      for (entity in listOf("light.kitchen", "switch.coffee", "input_boolean.guest", "fan.attic")) {
-        assertEquals(
-          CardActionCall("homeassistant", "toggle", entity),
-          cardActionCall("""{"type":"$type","entityId":"$entity"}"""),
-        )
+      test(type) {
+        for (entity in
+          listOf("light.kitchen", "switch.coffee", "input_boolean.guest", "fan.attic")) {
+          assertEquals(
+            CardActionCall("homeassistant", "toggle", entity),
+            cardActionCall("""{"type":"$type","entityId":"$entity"}"""),
+          )
+        }
       }
     }
   }
 
-  @Test
-  fun callServiceKeepsDeclaredDomainServiceAndData() {
+  test("call service keeps declared domain service and data") {
     assertEquals(
       CardActionCall(
         "light",
@@ -31,8 +33,7 @@ class CardActionCallTest {
     )
   }
 
-  @Test
-  fun noneIsNoCallAndUnknownActionsFail() {
+  test("none is no call and unknown actions fail") {
     assertNull(cardActionCall("""{"type":"None"}"""))
     assertFailsWith<IllegalStateException> { cardActionCall("""{"type":"Navigate","path":"/x"}""") }
     assertFailsWith<IllegalArgumentException> { cardActionCall("""{"type":"Toggle"}""") }

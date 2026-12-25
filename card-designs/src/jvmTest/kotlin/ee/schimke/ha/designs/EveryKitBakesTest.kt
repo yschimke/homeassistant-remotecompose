@@ -1,7 +1,7 @@
 package ee.schimke.ha.designs
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.rc.CommonCaptureHost
-import kotlin.test.Test
 import kotlin.test.assertTrue
 
 /**
@@ -10,9 +10,8 @@ import kotlin.test.assertTrue
  * be drawn here (#1464: an `ImageBitmap` with no Compose graphics registered) fails this PR's unit
  * tests rather than only the "Library and server" job.
  */
-class EveryKitBakesTest {
-  @Test
-  fun everyCardStyleCapturesEveryCardTypeOnAPlainJvm() {
+val EveryKitBakesTest by testSuite {
+  test("every card style captures every card type on a plain jvm") {
     JvmComposeGraphics.ensureRegistered()
     // One key per card type, style and mode: what differs between kits, without every shape.
     val keys =

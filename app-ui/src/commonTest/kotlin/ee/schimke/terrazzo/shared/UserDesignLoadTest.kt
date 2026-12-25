@@ -1,5 +1,6 @@
 package ee.schimke.terrazzo.shared
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.design.DesignEntry
 import ee.schimke.ha.design.DesignKey
 import ee.schimke.ha.design.DesignManifest
@@ -11,7 +12,6 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
-import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -19,7 +19,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
-import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
@@ -28,49 +27,8 @@ import kotlinx.serialization.json.JsonObject
  * /api/my/designs`) loads it from the person's design server account with their design token, as
  * the phone's skin install does, and says why when it can't.
  */
-class UserDesignLoadTest {
-  private val id = "user:garage-door-test"
-  private val bytes = byteArrayOf(4, 5, 6)
-  private val sha = Sha256.hex(bytes)
-  private val key =
-    DesignKey(
-      cardType = "tile",
-      surface = DesignSurface.MobileApp,
-      rcApiLevel = 8,
-      shape = "device_class=garage;domain=cover;state_icon=garage",
-      theme = "baked:Material3:light",
-    )
-  private val selected =
-    LibraryDesignKey(JsonObject(emptyMap()), "classic", false, exact = key, designId = id)
-
-  private fun manifest(vararg designs: DesignEntry) =
-    DesignManifest(
-      serial = 1,
-      generatedAtEpochMs = 1,
-      expiresAtEpochMs = Clock.System.now().toEpochMilliseconds() + 60_000,
-      designs = designs.toList(),
-    )
-
-  /** A fake design server: its manifest lists the private design only for the right token. */
-  private fun server(requests: MutableList<String>, blob: ByteArray = bytes) =
-    HttpClient(
-      MockEngine { request ->
-        assertEquals("designs.example", request.url.host)
-        val auth = request.headers[HttpHeaders.Authorization]
-        requests += "${request.url.encodedPath} ${auth ?: "anonymous"}"
-        if (request.url.encodedPath.endsWith("manifest.json")) {
-          val private = DesignEntry(key, sha, bytes.size, 1, designId = id)
-          val served = if (auth == "Bearer device-token") manifest(private) else manifest()
-          respond(
-            Json.encodeToString(DesignManifest.serializer(), served),
-            headers = headersOf(HttpHeaders.ContentType, "application/json"),
-          )
-        } else respond(blob)
-      },
-    )
-
-  @Test
-  fun signedInPersonsPrivateDesignLoadsWithTheirTokenAndIsHashChecked() = runTest {
+val UserDesignLoadTest by testSuite {
+  test("signed in persons private design loads with their token and is hash checked") {
     val requests = mutableListOf<String>()
     assertContentEquals(
       bytes,
@@ -95,16 +53,14 @@ class UserDesignLoadTest {
     )
   }
 
-  @Test
-  fun thePublicLibraryNeverStandsInForAPrivateDesign() = runTest {
+  test("the public library never stands in for a private design") {
     LibraryDesignMisses.available(id)
     // No request at all: the public resolve would answer with the card's ordinary template.
     assertNull(loadLibraryDesign(selected, "https://designs.example"))
     assertTrue("is private" in LibraryDesignMisses.reasons.value[id].orEmpty())
   }
 
-  @Test
-  fun signedOutCardFallsBackAndSaysToSignIn() = runTest {
+  test("signed out card falls back and says to sign in") {
     val requests = mutableListOf<String>()
     assertNull(loadUserDesign(selected, "https://designs.example", null, server(requests)))
     assertEquals(listOf("/designs/v1/manifest.json anonymous"), requests)
@@ -117,8 +73,7 @@ class UserDesignLoadTest {
     assertTrue("isn't published to or shared" in LibraryDesignMisses.reasons.value[id].orEmpty())
   }
 
-  @Test
-  fun missReasonsNameTheCause() {
+  test("miss reasons name the cause") {
     val ok = ee.schimke.ha.client.design.RefreshResult.Updated
     val failed = ee.schimke.ha.client.design.RefreshResult.Failed
     assertNull(userDesignMiss(id, signedIn = true, ok, listed = true, found = true))
@@ -129,71 +84,7 @@ class UserDesignLoadTest {
     assertFalse(isUserDesignId(null))
   }
 
-  private val sharedId = "user:shared-by-someone"
-  private val sharedBytes = byteArrayOf(7, 8, 9)
-  private val sharedSha = Sha256.hex(sharedBytes)
-  private val sharedCard = selected.copy(designId = sharedId)
-
-  /**
-   * ha.coo.ee as anyone signed out sees it (its anonymous manifest lists the designs their authors
-   * shared: [sharedId]), and a fake Home Assistant with the Terrazzo integration, whose
-   * `/api/terrazzo/account-designs` answers the linked account's designs for its own token only;
-   * [linked] and [rejected] are its `status`.
-   */
-  private fun home(
-    requests: MutableList<String>,
-    linked: Boolean = true,
-    rejected: Boolean = false,
-    integration: Boolean = true,
-  ) =
-    HttpClient(
-      MockEngine { request ->
-        val auth = request.headers[HttpHeaders.Authorization]
-        val path = request.url.encodedPath
-        requests += "$path ${auth ?: "anonymous"}"
-        if (request.url.host == "ha.coo.ee") {
-          assertNull(auth, "nothing of the client's goes to the design server")
-          return@MockEngine when (path) {
-            "/designs/v1/manifest.json" ->
-              respond(
-                Json.encodeToString(
-                  DesignManifest.serializer(),
-                  manifest(DesignEntry(key, sharedSha, sharedBytes.size, 1, designId = sharedId)),
-                ),
-                headers = headersOf(HttpHeaders.ContentType, "application/json"),
-              )
-            "/designs/v1/blobs/$sharedSha.rc" -> respond(sharedBytes)
-            else -> respond("", HttpStatusCode.NotFound)
-          }
-        }
-        assertEquals("ha.example", request.url.host)
-        when {
-          !integration -> respond("404: Not Found", HttpStatusCode.NotFound)
-          auth != "Bearer ha-token" -> respond("", HttpStatusCode.Unauthorized)
-          path == "/api/terrazzo/account-designs/status" ->
-            respond(
-              """{"linked": $linked, "rejected": $rejected, "server": "https://ha.coo.ee"}""",
-              headers = headersOf(HttpHeaders.ContentType, "application/json"),
-            )
-          !linked || rejected -> respond("""{"code": "not_linked"}""", HttpStatusCode.Conflict)
-          path == "/api/terrazzo/account-designs/manifest.json" ->
-            respond(
-              Json.encodeToString(
-                DesignManifest.serializer(),
-                manifest(DesignEntry(key, sha, bytes.size, 1, designId = id)),
-              ),
-              headers = headersOf(HttpHeaders.ContentType, "application/json"),
-            )
-          path == "/api/terrazzo/account-designs/blobs/$sha.rc" -> respond(bytes)
-          else -> respond("", HttpStatusCode.NotFound)
-        }
-      },
-    )
-
-  private val ha = HomeAccountDesigns("https://ha.example/") { "ha-token" }
-
-  @Test
-  fun withoutADesignTokenTheLinkedAccountsDesignComesThroughHomeAssistant() = runTest {
+  test("without a design token the linked accounts design comes through home assistant") {
     val requests = mutableListOf<String>()
     assertContentEquals(
       bytes,
@@ -223,8 +114,7 @@ class UserDesignLoadTest {
     )
   }
 
-  @Test
-  fun aClientsOwnDesignTokenStillGoesToItsDesignServer() = runTest {
+  test("a clients own design token still goes to its design server") {
     val requests = mutableListOf<String>()
     assertContentEquals(
       bytes,
@@ -239,8 +129,7 @@ class UserDesignLoadTest {
     assertTrue(requests.all { it.startsWith("/designs/v1/") }, requests.toString())
   }
 
-  @Test
-  fun anotherDesignServerIsNeverStoodInForByHomeAssistant() = runTest {
+  test("another design server is never stood in for by home assistant") {
     // Home Assistant links ha.coo.ee only: for another server, signed out reads as signed out.
     val requests = mutableListOf<String>()
     assertNull(
@@ -249,8 +138,7 @@ class UserDesignLoadTest {
     assertEquals(listOf("/designs/v1/manifest.json anonymous"), requests)
   }
 
-  @Test
-  fun homeAssistantWithoutALinkSaysToSignInOnThePhone() = runTest {
+  test("home assistant without a link says to sign in on the phone") {
     val requests = mutableListOf<String>()
     assertFailsWith<HomeAccountUnavailable> {
       loadUserDesign(selected, "", null, home(requests, linked = false), home = ha)
@@ -267,8 +155,7 @@ class UserDesignLoadTest {
     assertTrue("Terrazzo app on your phone to link this Home Assistant" in reason, reason)
   }
 
-  @Test
-  fun aRefusedLinkAndAnOldIntegrationSaySo() = runTest {
+  test("a refused link and an old integration say so") {
     assertFailsWith<HomeAccountUnavailable> {
       loadUserDesign(selected, "", null, home(mutableListOf(), rejected = true), home = ha)
     }
@@ -279,8 +166,7 @@ class UserDesignLoadTest {
     assertTrue("update the Terrazzo integration" in LibraryDesignMisses.reasons.value[id].orEmpty())
   }
 
-  @Test
-  fun homeAccountMissReasons() {
+  test("home account miss reasons") {
     assertNull(homeAccountMiss(id, HomeAccountState.Linked, listed = true, found = true))
     assertTrue(
       "isn't published to or shared" in
@@ -292,8 +178,7 @@ class UserDesignLoadTest {
     assertTrue("card's shape" in homeAccountMiss(id, HomeAccountState.Linked, true, false)!!)
   }
 
-  @Test
-  fun aMissBeforeLinkingIsNotKeptByTheDashboardsLoadCache() = runTest {
+  test("a miss before linking is not kept by the dashboards load cache") {
     var linked = false
     val cache =
       DashboardLoadCache<LibraryDesignKey, ByteArray?>(this) { key ->
@@ -305,8 +190,7 @@ class UserDesignLoadTest {
     assertContentEquals(bytes, cache.get(selected))
   }
 
-  @Test
-  fun aSharedDesignStillDrawsFromTheDesignServerWithoutHomeAssistant() = runTest {
+  test("a shared design still draws from the design server without home assistant") {
     // Shared by its author: the anonymous manifest lists it, linked or not, so the proxy is never
     // asked, and a Home Assistant without a link doesn't stop it drawing.
     for (linked in listOf(true, false)) {
@@ -328,3 +212,113 @@ class UserDesignLoadTest {
     )
   }
 }
+
+private val id = "user:garage-door-test"
+
+private val bytes = byteArrayOf(4, 5, 6)
+
+private val sha = Sha256.hex(bytes)
+
+private val key =
+  DesignKey(
+    cardType = "tile",
+    surface = DesignSurface.MobileApp,
+    rcApiLevel = 8,
+    shape = "device_class=garage;domain=cover;state_icon=garage",
+    theme = "baked:Material3:light",
+  )
+
+private val selected =
+  LibraryDesignKey(JsonObject(emptyMap()), "classic", false, exact = key, designId = id)
+
+private fun manifest(vararg designs: DesignEntry) =
+  DesignManifest(
+    serial = 1,
+    generatedAtEpochMs = 1,
+    expiresAtEpochMs = Clock.System.now().toEpochMilliseconds() + 60_000,
+    designs = designs.toList(),
+  )
+
+/** A fake design server: its manifest lists the private design only for the right token. */
+private fun server(requests: MutableList<String>, blob: ByteArray = bytes) =
+  HttpClient(
+    MockEngine { request ->
+      assertEquals("designs.example", request.url.host)
+      val auth = request.headers[HttpHeaders.Authorization]
+      requests += "${request.url.encodedPath} ${auth ?: "anonymous"}"
+      if (request.url.encodedPath.endsWith("manifest.json")) {
+        val private = DesignEntry(key, sha, bytes.size, 1, designId = id)
+        val served = if (auth == "Bearer device-token") manifest(private) else manifest()
+        respond(
+          Json.encodeToString(DesignManifest.serializer(), served),
+          headers = headersOf(HttpHeaders.ContentType, "application/json"),
+        )
+      } else respond(blob)
+    },
+  )
+
+private val sharedId = "user:shared-by-someone"
+
+private val sharedBytes = byteArrayOf(7, 8, 9)
+
+private val sharedSha = Sha256.hex(sharedBytes)
+
+private val sharedCard = selected.copy(designId = sharedId)
+
+/**
+ * ha.coo.ee as anyone signed out sees it (its anonymous manifest lists the designs their authors
+ * shared: [sharedId]), and a fake Home Assistant with the Terrazzo integration, whose
+ * `/api/terrazzo/account-designs` answers the linked account's designs for its own token only;
+ * [linked] and [rejected] are its `status`.
+ */
+private fun home(
+  requests: MutableList<String>,
+  linked: Boolean = true,
+  rejected: Boolean = false,
+  integration: Boolean = true,
+) =
+  HttpClient(
+    MockEngine { request ->
+      val auth = request.headers[HttpHeaders.Authorization]
+      val path = request.url.encodedPath
+      requests += "$path ${auth ?: "anonymous"}"
+      if (request.url.host == "ha.coo.ee") {
+        assertNull(auth, "nothing of the client's goes to the design server")
+        return@MockEngine when (path) {
+          "/designs/v1/manifest.json" ->
+            respond(
+              Json.encodeToString(
+                DesignManifest.serializer(),
+                manifest(DesignEntry(key, sharedSha, sharedBytes.size, 1, designId = sharedId)),
+              ),
+              headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+          "/designs/v1/blobs/$sharedSha.rc" -> respond(sharedBytes)
+          else -> respond("", HttpStatusCode.NotFound)
+        }
+      }
+      assertEquals("ha.example", request.url.host)
+      when {
+        !integration -> respond("404: Not Found", HttpStatusCode.NotFound)
+        auth != "Bearer ha-token" -> respond("", HttpStatusCode.Unauthorized)
+        path == "/api/terrazzo/account-designs/status" ->
+          respond(
+            """{"linked": $linked, "rejected": $rejected, "server": "https://ha.coo.ee"}""",
+            headers = headersOf(HttpHeaders.ContentType, "application/json"),
+          )
+        !linked || rejected -> respond("""{"code": "not_linked"}""", HttpStatusCode.Conflict)
+        path == "/api/terrazzo/account-designs/manifest.json" ->
+          respond(
+            Json.encodeToString(
+              DesignManifest.serializer(),
+              manifest(DesignEntry(key, sha, bytes.size, 1, designId = id)),
+            ),
+            headers = headersOf(HttpHeaders.ContentType, "application/json"),
+          )
+        path == "/api/terrazzo/account-designs/blobs/$sha.rc" -> respond(bytes)
+        else -> respond("", HttpStatusCode.NotFound)
+      }
+    },
+  )
+
+private val ha = HomeAccountDesigns("https://ha.example/") { "ha-token" }

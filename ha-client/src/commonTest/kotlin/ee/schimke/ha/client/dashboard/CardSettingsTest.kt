@@ -1,6 +1,6 @@
 package ee.schimke.ha.client.dashboard
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -9,11 +9,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
-class CardSettingsTest {
-  private fun card(json: String): JsonObject = Json.parseToJsonElement(json).jsonObject
-
-  @Test
-  fun eachTypeHasTheFormItsSettingsNeed() {
+val CardSettingsTest by testSuite {
+  test("each type has the form its settings need") {
     val tile = CardSettings.fields(card("""{"type":"tile","entity":"light.desk"}"""))
     assertEquals(
       listOf("entity", "name", "icon", "vertical", "hide_state", "tap_action"),
@@ -27,16 +24,14 @@ class CardSettingsTest {
     assertTrue(CardSettings.fields(card("""{"type":"custom:mushroom-card"}""")).isEmpty())
   }
 
-  @Test
-  fun textIsSetAndBlankRemovesTheKey() {
+  test("text is set and blank removes the key") {
     val tile = card("""{"type":"tile","entity":"light.desk"}""")
     val named = CardSettings.withText(tile, "name", "Desk")
     assertEquals("Desk", CardSettings.text(named, "name"))
     assertEquals(tile, CardSettings.withText(named, "name", "  "))
   }
 
-  @Test
-  fun numbersStayWholeAndRefuseText() {
+  test("numbers stay whole and refuse text") {
     val gauge = card("""{"type":"gauge","entity":"sensor.soil"}""")
     val max = CardSettings.withNumber(gauge, "max", " 100 ")
     assertEquals("""{"type":"gauge","entity":"sensor.soil","max":100}""", max.toString())
@@ -48,8 +43,7 @@ class CardSettingsTest {
     assertTrue(CardSettings.isNumber(""))
   }
 
-  @Test
-  fun aToggleAtItsDefaultLeavesNoKey() {
+  test("a toggle at its default leaves no key") {
     val button = card("""{"type":"button","entity":"switch.pump"}""")
     val field =
       CardSettings.fields(button).filterIsInstance<CardField.Toggle>().first {
@@ -61,8 +55,7 @@ class CardSettingsTest {
     assertEquals(button, CardSettings.withToggle(shown, field, false))
   }
 
-  @Test
-  fun entityRowsKeepTheirOwnSettings() {
+  test("entity rows keep their own settings") {
     val entities =
       card("""{"type":"entities","entities":["sensor.a",{"entity":"sensor.b","name":"B"}]}""")
     assertEquals(listOf("sensor.a", "sensor.b"), CardSettings.entityIds(entities))
@@ -78,8 +71,7 @@ class CardSettingsTest {
     assertFailsWith<IllegalArgumentException> { CardSettings.withEntityRemoved(moved, 5) }
   }
 
-  @Test
-  fun aTapActionWithMoreSettingsKeepsThemUntilChanged() {
+  test("a tap action with more settings keeps them until changed") {
     val tile =
       card(
         """{"type":"tile","entity":"light.desk",
@@ -94,11 +86,12 @@ class CardSettingsTest {
     assertEquals("", CardSettings.tapAction(CardSettings.withTapAction(toggles, "")))
   }
 
-  @Test
-  fun aChoiceOffersAValueSetElsewhere() {
+  test("a choice offers a value set elsewhere") {
     val clock = card("""{"type":"clock","clock_size":"huge"}""")
     val size = CardSettings.fields(clock).filterIsInstance<CardField.Choice>().first()
     assertEquals("huge", CardSettings.choices(clock, size).last().first)
     assertEquals(4, CardSettings.choices(clock, size).size)
   }
 }
+
+private fun card(json: String): JsonObject = Json.parseToJsonElement(json).jsonObject

@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.composeai.rccreation.compose.capture.RemoteCreationDisplayInfo
 import ee.schimke.composeai.rccreation.compose.capture.captureCommonRemoteDocument
 import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
@@ -42,7 +43,6 @@ import ee.schimke.ha.rc.components.currentRemoteHaTheme
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -69,177 +69,22 @@ import org.jetbrains.skia.Image
  * `docs/evidence/remote-json-recipes/native`. Both are played by the Compose Multiplatform player
  * and compared pixel by pixel (docs/REMOTE_JSON_RECIPES.md records the numbers).
  */
-class RemoteJsonRecipeProofTest {
-  private val evidence = File("../docs/evidence/remote-json-recipes")
-
-  /** Where the renders of a run land, for the evidence directory. */
-  private val out = File("build/remote-json-recipes")
-
-  private val recipes: RemoteJsonRecipeBook =
-    RemoteJsonRecipeBook.of(
-      Json.parseToJsonElement(File("ui-builder.policy.json").readText()).jsonObject,
-    )
-
-  private fun export(document: UiBuilderDocument): RemoteDocumentJsonExporter.Result =
-    RemoteDocumentJsonExporter.export(document, recipes)
-
-  private fun compile(document: UiBuilderDocument): ByteArray {
-    val result = export(document)
-    assertTrue(result is RemoteDocumentJsonExporter.Result.Emitted, "$result")
-    return RemoteComposeJson.compile(result.source)
-  }
-
-  /** [content] as the catalog's own component writes it, at the fixtures' canvas and [density]. */
-  private fun capture(
-    density: Int = 1,
-    content: @Composable @RemoteComposable () -> Unit,
-  ): ByteArray = runBlocking {
-    captureCommonRemoteDocument(
-      creationDisplayInfo =
-        RemoteCreationDisplayInfo(
-          FIXTURE_WIDTH_DP * density,
-          FIXTURE_HEIGHT_DP * density,
-          160 * density,
-        ),
-      content = content,
-    )
-  }
-
-  private fun operations(document: ByteArray): List<JsonObject> = buildList {
-    fun walk(value: JsonElement) {
-      when (value) {
-        is JsonObject -> {
-          if ("type" in value) add(value)
-          value.values.forEach(::walk)
-        }
-        is JsonArray -> value.forEach(::walk)
-        else -> Unit
-      }
-    }
-    walk(RemoteComposeJson.dumpToJsonObject(document)["operations"]!!)
-  }
-
-  private fun List<JsonObject>.ofType(type: String) = filter {
-    it["type"]?.jsonPrimitive?.contentOrNull == type
-  }
-
-  /** Each text's size, weight, family, alignment and flags, in document order. */
-  private fun texts(document: ByteArray) =
-    operations(document).ofType("CORE_TEXT").map { text ->
-      listOf("fontSize", "fontWeight", "fontStyle", "fontFamilyId", "textAlign", "flags").map {
-        text[it].toString()
-      }
-    }
-
-  /**
-   * Each text's style properties as the player decodes them: size, weight, colour, line count and
-   * overflow, which the document dump does not all show.
-   */
-  private fun textStyles(document: ByteArray) =
-    RcDocumentCodec.decode(document, RcWireLimits()).operations.filterIsInstance<RcCoreText>().map {
-      it.properties
-    }
-
-  /** Each layout's padding, in document order. */
-  private fun paddings(document: ByteArray) =
-    operations(document).ofType("PaddingModifierOperation").map { padding ->
-      listOf("left", "top", "right", "bottom").map { padding[it].toString() }
-    }
-
-  /** The state names a document declares, without their domain. */
-  private fun names(document: ByteArray) =
-    operations(document).ofType("NamedVariable").map {
-      it["varName"]!!.jsonPrimitive.content.substringAfter(':')
-    }
-
-  private fun play(
-    document: ByteArray,
-    values: Map<String, RcNamedValue> = emptyMap(),
-    density: Int = 1,
-  ): Bitmap {
-    val image =
-      ImageComposeScene(
-          FIXTURE_WIDTH_DP * density,
-          FIXTURE_HEIGHT_DP * density,
-          Density(density.toFloat()),
-        ) {
-          Box(Modifier.width(FIXTURE_WIDTH_DP.dp)) {
-            RcComposePlayer(
-              document,
-              namedValues = mutableStateMapOf<String, RcNamedValue>().apply { putAll(values) },
-            )
-          }
-        }
-        .use { scene ->
-          scene.render()
-          scene.render(2_000_000_000L)
-        }
-    return Bitmap.makeFromImage(image)
-  }
-
-  /** How many pixels differ by more than 8/255 in any channel. */
-  private fun differing(a: Bitmap, b: Bitmap): Int {
-    assertEquals(a.width to a.height, b.width to b.height)
-    var count = 0
-    for (y in 0 until a.height) for (x in 0 until a.width) {
-      val p = a.getColor(x, y)
-      val q = b.getColor(x, y)
-      val channels =
-        listOf(Color::getA, Color::getR, Color::getG, Color::getB).map { abs(it(p) - it(q)) }
-      if (channels.max() > 8) count++
-    }
-    return count
-  }
-
-  /**
-   * Native above, recipe below, on a dark ground, as `build/remote-json-recipes/<name>.png`, beside
-   * both documents (`<name>.native.rc`, `<name>.recipe.rc`).
-   */
-  private fun record(name: String, native: Bitmap, recipe: Bitmap) {
-    val stacked = Bitmap().apply { allocN32Pixels(native.width, native.height * 2) }
-    val canvas = org.jetbrains.skia.Canvas(stacked)
-    // Dark, as a dashboard card's ground: RemoteText's default ink is white.
-    canvas.clear(Color.makeRGB(0x1C, 0x1C, 0x1C))
-    canvas.drawImage(Image.makeFromBitmap(native), 0f, 0f)
-    canvas.drawImage(Image.makeFromBitmap(recipe), 0f, native.height.toFloat())
-    out.mkdirs()
-    File(out, "$name.png")
-      .writeBytes(Image.makeFromBitmap(stacked).encodeToData(EncodedImageFormat.PNG)!!.bytes)
-  }
-
-  private fun assertSamePixels(
-    name: String,
-    native: ByteArray,
-    recipe: ByteArray,
-    values: Map<String, RcNamedValue> = emptyMap(),
-    tolerance: Int = 0,
-    density: Int = 1,
-  ) {
-    val a = play(native, values, density)
-    val b = play(recipe, values, density)
-    record(name, a, b)
-    File(out, "$name.native.rc").writeBytes(native)
-    File(out, "$name.recipe.rc").writeBytes(recipe)
-    val count = differing(a, b)
-    println("$name: $count of ${a.width * a.height} pixels differ")
-    assertTrue(count <= tolerance, "$name: $count pixels differ")
-  }
+val RemoteJsonRecipeProofTest by testSuite {
 
   // ── ha-cards/status-chip ──────────────────────────────────────────────────────────────────────
-
-  @Test
-  fun `the status chip writes what HaCardStatusChip writes`() {
+  testSuite("the status chip writes what HaCardStatusChip writes") {
     for (on in listOf(true, false)) {
-      val native = capture { HaCardStatusChip("Playing", isOn = on) }
-      val recipe = compile(statusChipFixture("Playing", isOn = on))
-      assertEquals(texts(native), texts(recipe), "isOn = $on")
-      assertEquals(paddings(native), paddings(recipe), "isOn = $on")
-      assertSamePixels("status-chip-${if (on) "on" else "off"}", native, recipe)
+      test("on $on") {
+        val native = capture { HaCardStatusChip("Playing", isOn = on) }
+        val recipe = compile(statusChipFixture("Playing", isOn = on))
+        assertEquals(texts(native), texts(recipe), "isOn = $on")
+        assertEquals(paddings(native), paddings(recipe), "isOn = $on")
+        assertSamePixels("status-chip-${if (on) "on" else "off"}", native, recipe)
+      }
     }
   }
 
-  @Test
-  fun `a bound status chip follows the states the entity's chip binds`() {
+  test("a bound status chip follows the states the entity's chip binds") {
     val native = capture {
       HaCardStatusChip("Playing", entityId = FIXTURE_ENTITY, isOn = true)
     }
@@ -264,36 +109,30 @@ class RemoteJsonRecipeProofTest {
     }
   }
 
-  @Test
-  fun `the status chip scales with the document's density`() {
+  test("the status chip scales with the document's density") {
     val native = capture(density = 2) { HaCardStatusChip("Playing", isOn = true) }
     val recipe = compile(statusChipFixture("Playing", isOn = true, density = 2))
     assertEquals(paddings(native), paddings(recipe))
     assertEquals(texts(native), texts(recipe))
   }
 
-  // ── ha-cards/remote-text ─────────────────────────────────────────────────────────────────────
-
-  /** A Remote Material 3 `RemoteText` capture (Android only) from the evidence directory. */
-  private fun native(name: String) = File(evidence, "native/$name.rc").readBytes()
-
-  @Test
-  fun `the text writes what RemoteText writes`() {
+  testSuite("the text writes what RemoteText writes") {
     for ((name, fixture) in
       listOf(
         "text-default" to remoteTextFixture("Sonos Era 100"),
         "text-maxlines" to remoteTextFixture("Sonos Era 100", maxLines = 1),
       )) {
-      val native = native(name)
-      val recipe = compile(fixture)
-      assertEquals(texts(native), texts(recipe), name)
-      assertEquals(textStyles(native), textStyles(recipe), name)
-      assertSamePixels(name, native, recipe)
+      test(name) {
+        val native = native(name)
+        val recipe = compile(fixture)
+        assertEquals(texts(native), texts(recipe), name)
+        assertEquals(textStyles(native), textStyles(recipe), name)
+        assertSamePixels(name, native, recipe)
+      }
     }
   }
 
-  @Test
-  fun `a styled text writes what RemoteText writes`() {
+  testSuite("a styled text writes what RemoteText writes") {
     for ((name, fixture) in
       listOf(
         "text-styled" to
@@ -314,18 +153,18 @@ class RemoteJsonRecipeProofTest {
             "fontWeight" to literal("string", "medium"),
           ),
       )) {
-      val native = native(name)
-      val recipe = compile(fixture)
-      assertEquals(texts(native), texts(recipe), name)
-      assertEquals(textStyles(native), textStyles(recipe), name)
-      assertSamePixels(name, native, recipe)
+      test(name) {
+        val native = native(name)
+        val recipe = compile(fixture)
+        assertEquals(texts(native), texts(recipe), name)
+        assertEquals(textStyles(native), textStyles(recipe), name)
+        assertSamePixels(name, native, recipe)
+      }
     }
   }
 
   // ── ha-cards/status-chip, by entity and colour ────────────────────────────────────────────────
-
-  @Test
-  fun `a status chip bound by entityId writes what HaCardStatusChip(entityId) writes`() {
+  test("a status chip bound by entityId writes what HaCardStatusChip(entityId) writes") {
     val native = capture {
       HaCardStatusChip(
         "Playing",
@@ -362,8 +201,7 @@ class RemoteJsonRecipeProofTest {
     }
   }
 
-  @Test
-  fun `a status chip with no isOn is off, as HaCardStatusChip's default`() {
+  test("a status chip with no isOn is off, as HaCardStatusChip's default") {
     val native = capture { HaCardStatusChip("Off") }
     val recipe =
       compile(componentFixture("ha-cards/status-chip", "status" to literal("string", "Off")))
@@ -371,25 +209,24 @@ class RemoteJsonRecipeProofTest {
   }
 
   // ── ha-cards/icon ────────────────────────────────────────────────────────────────────────────
-
-  @Test
-  fun `every icon key draws HaCardIcon's glyph`() {
+  testSuite("every icon key draws HaCardIcon's glyph") {
     for (key in HaCardIcons.keys + "unknown-key") {
-      val native = capture { HaCardIcon(key, color = ComposeColor(0xFF38BDF8).rc) }
-      val recipe =
-        compile(
-          componentFixture(
-            "ha-cards/icon",
-            "icon" to literal("string", key),
-            "color" to literal("string", "#FF38BDF8"),
-          ),
-        )
-      assertSamePixels("icon-$key", native, recipe)
+      test(key) {
+        val native = capture { HaCardIcon(key, color = ComposeColor(0xFF38BDF8).rc) }
+        val recipe =
+          compile(
+            componentFixture(
+              "ha-cards/icon",
+              "icon" to literal("string", key),
+              "color" to literal("string", "#FF38BDF8"),
+            ),
+          )
+        assertSamePixels("icon-$key", native, recipe)
+      }
     }
   }
 
-  @Test
-  fun `an icon's size and default tint follow HaCardIcon`() {
+  test("an icon's size and default tint follow HaCardIcon") {
     for ((name, size) in
       listOf("icon-size-int" to literal("int", 40), "icon-size-float" to literal("float", 40.0))) {
       val native = capture { HaCardIcon("media", sizeDp = 40) }
@@ -405,12 +242,7 @@ class RemoteJsonRecipeProofTest {
     assertSamePixels("icon-density-2", native, recipe, density = 2)
   }
 
-  // ── ha-cards/bar-meter ───────────────────────────────────────────────────────────────────────
-
-  private val barModifiers = listOf(sized("fillMaxWidth"), sized("height", "heightDp" to 8))
-
-  @Test
-  fun `a bar meter draws HaCardBarMeter's track and value`() {
+  test("a bar meter draws HaCardBarMeter's track and value") {
     val cases =
       listOf(
         Triple(
@@ -529,8 +361,7 @@ class RemoteJsonRecipeProofTest {
     for ((name, native, fixture) in cases) assertSamePixels(name, native, compile(fixture))
   }
 
-  @Test
-  fun `a bar meter bound by entityId follows the entity's numeric state`() {
+  test("a bar meter bound by entityId follows the entity's numeric state") {
     val entity = "input_number.kitchen_speaker_volume"
     val native = capture {
       HaCardBarMeter(45f, RemoteModifier.fillMaxWidth().height(8.rdp), entityId = entity)
@@ -584,18 +415,7 @@ class RemoteJsonRecipeProofTest {
     )
   }
 
-  // ── ha-cards/button ──────────────────────────────────────────────────────────────────────────
-
-  /** The host actions a document's taps send: each payload text that names an entity. */
-  private fun hostPayloads(document: ByteArray) =
-    operations(document)
-      .ofType("TextData")
-      .mapNotNull { it["text"]?.jsonPrimitive?.contentOrNull }
-      .filter { "entityId" in it }
-      .sorted()
-
-  @Test
-  fun `a button writes what HaCardButton writes`() {
+  test("a button writes what HaCardButton writes") {
     val cases =
       listOf(
         Triple(
@@ -671,8 +491,7 @@ class RemoteJsonRecipeProofTest {
     }
   }
 
-  @Test
-  fun `a toggle button follows the entity's on and available states`() {
+  test("a toggle button follows the entity's on and available states") {
     val native = capture {
       HaCardButton("Lamp", entityId = "light.lamp", toggleable = true, isOn = false)
     }
@@ -705,9 +524,7 @@ class RemoteJsonRecipeProofTest {
   }
 
   // ── A real design ─────────────────────────────────────────────────────────────────────────────
-
-  @Test
-  fun `a real design exports, compiles and plays`() {
+  test("a real design exports, compiles and plays") {
     val result = export(sonosDesign())
     assertTrue(result is RemoteDocumentJsonExporter.Result.Emitted, "$result")
     val document = RemoteComposeJson.compile(result.source)
@@ -752,26 +569,7 @@ class RemoteJsonRecipeProofTest {
       )) assertTrue(name in names(document), "$name: ${names(document)}")
   }
 
-  // ── Cards, surfaces and readings ──────────────────────────────────────────────────────────────
-
-  private fun s(value: String) = literal("string", value)
-
-  private fun proves(
-    name: String,
-    native: ByteArray,
-    fixture: UiBuilderDocument,
-    tolerance: Int = 0,
-    values: Map<String, RcNamedValue> = emptyMap(),
-    sameTexts: Boolean = true,
-  ) {
-    val recipe = compile(fixture)
-    assertEquals(hostPayloads(native), hostPayloads(recipe), name)
-    if (sameTexts) assertEquals(texts(native), texts(recipe), name)
-    assertSamePixels(name, native, recipe, values, tolerance)
-  }
-
-  @Test
-  fun `a heading writes what HaCardHeading writes`() {
+  test("a heading writes what HaCardHeading writes") {
     proves(
       "heading-title",
       capture { HaCardHeading("Climate") },
@@ -788,8 +586,7 @@ class RemoteJsonRecipeProofTest {
     )
   }
 
-  @Test
-  fun `surfaces and sections hold their content as the catalog's components do`() {
+  test("surfaces and sections hold their content as the catalog's components do") {
     val heading = cardNode("h", "ha-cards/heading", "title" to s("Climate"))
     proves(
       "card-surface",
@@ -810,8 +607,7 @@ class RemoteJsonRecipeProofTest {
     )
   }
 
-  @Test
-  fun `a dashboard card holding one whole card is that card, and a surface turns its chrome off`() {
+  test("a dashboard card holding one whole card is that card, and a surface turns its chrome off") {
     val tile = cardNode("t", "ha-cards/tile", "name" to s("Kitchen"), "state" to s("On"))
     proves(
       "dashboard-card-tile",
@@ -846,8 +642,7 @@ class RemoteJsonRecipeProofTest {
     )
   }
 
-  @Test
-  fun `a metric writes what HaCardMetric writes`() {
+  test("a metric writes what HaCardMetric writes") {
     proves(
       "metric-plain",
       capture { HaCardMetric("Living room", "21.5", unit = "°C") },
@@ -873,8 +668,7 @@ class RemoteJsonRecipeProofTest {
     )
   }
 
-  @Test
-  fun `a tile writes what HaCardTile writes`() {
+  test("a tile writes what HaCardTile writes") {
     proves(
       "tile-plain",
       capture { HaCardTile("Kitchen", "On") },
@@ -898,8 +692,7 @@ class RemoteJsonRecipeProofTest {
     )
   }
 
-  @Test
-  fun `an entity row writes what HaCardEntityRow writes`() {
+  test("an entity row writes what HaCardEntityRow writes") {
     proves(
       "entity-row-plain",
       capture { HaCardEntityRow("Temperature", "21.5 °C", icon = "sensor") },
@@ -939,8 +732,7 @@ class RemoteJsonRecipeProofTest {
     }
   }
 
-  @Test
-  fun `a gauge writes what HaCardGauge writes`() {
+  test("a gauge writes what HaCardGauge writes") {
     proves(
       "gauge-plain",
       capture { HaCardGauge("Humidity", 46f, unit = "%") },
@@ -980,8 +772,7 @@ class RemoteJsonRecipeProofTest {
     )
   }
 
-  @Test
-  fun `a thermometer writes what HaCardThermometer writes`() {
+  test("a thermometer writes what HaCardThermometer writes") {
     for (value in listOf(21.5f, 5f, 28f)) {
       proves(
         "thermometer-$value",
@@ -1030,41 +821,6 @@ class RemoteJsonRecipeProofTest {
     )
   }
 
-  // ── Theme colours ─────────────────────────────────────────────────────────────────────────────
-
-  /** What `remoteJson.colors` declares [token] as: its named colour and `#AARRGGBB` value. */
-  private fun declaredColour(token: String): Pair<String, String>? =
-    recipes.colors[token]?.let { it.name to it.value }
-
-  /**
-   * Each background [document] draws, in order: the named colour it reads (domain dropped) and that
-   * colour's value, or null and the literal it writes.
-   */
-  private fun backgrounds(document: ByteArray): List<Pair<String?, String>> {
-    val operations = RcDocumentCodec.decode(document, RcWireLimits()).operations
-    val constants = operations.filterIsInstance<RcColorConstant>().associateBy { it.id }
-    val names =
-      operations
-        .filterIsInstance<RcNamedVariable>()
-        .filter { it.type == RcNamedVariable.COLOR_TYPE }
-        .associate { it.id to it.name.substringAfter(':') }
-    fun hex(argb: Int) = "#%08X".format(argb)
-    return operations.filterIsInstance<RcBackgroundModifier>().map { background ->
-      if (background.usesColorId)
-        names[background.colorId] to hex(constants.getValue(background.colorId).argb)
-      else {
-        fun channel(word: RcFloatWord) = (word.value * 255f).roundToInt()
-        null to
-          hex(
-            (channel(background.alpha) shl 24) or
-              (channel(background.red) shl 16) or
-              (channel(background.green) shl 8) or
-              channel(background.blue),
-          )
-      }
-    }
-  }
-
   /**
    * The colour picker's theme roles (`PropertyValueKinds.CANVAS_COLOR_TOKENS`, the list UI
    * Builder's editor suggests for every colour) as Remote Material 3 writes them: the named
@@ -1073,8 +829,7 @@ class RemoteJsonRecipeProofTest {
    * Kotlin export writes `RemoteMaterialTheme.colorScheme.<role>`, so a Wear host re-themes both
    * alike.
    */
-  @Test
-  fun `every theme role the colour picker offers is the named colour Remote Material 3 writes`() {
+  test("every theme role the colour picker offers is the named colour Remote Material 3 writes") {
     val native =
       backgrounds(File(evidence, "native/theme-colors.rc").readBytes()).associate {
         requireNotNull(it.first) to it.second
@@ -1106,8 +861,7 @@ class RemoteJsonRecipeProofTest {
    * read it in its default theme, against the JSON export of a `layout/box` whose background names
    * it.
    */
-  @Test
-  fun `every card theme role a design names draws what the catalog's components draw`() {
+  test("every card theme role a design names draws what the catalog's components draw") {
     val roles: Map<String, @Composable () -> RemoteColor> =
       mapOf(
         "accent" to { currentRemoteHaTheme().placeholderAccent },
@@ -1147,8 +901,7 @@ class RemoteJsonRecipeProofTest {
     }
   }
 
-  @Test
-  fun `the catalog declares recipes for exactly these components`() {
+  test("the catalog declares recipes for exactly these components") {
     assertEquals(
       setOf(
         "ha-cards/bar-meter",
@@ -1169,6 +922,233 @@ class RemoteJsonRecipeProofTest {
       ),
       recipes.recipes.keys,
     )
+  }
+}
+
+private val evidence = File("../docs/evidence/remote-json-recipes")
+
+/** Where the renders of a run land, for the evidence directory. */
+private val out = File("build/remote-json-recipes")
+
+private val recipes: RemoteJsonRecipeBook =
+  RemoteJsonRecipeBook.of(
+    Json.parseToJsonElement(File("ui-builder.policy.json").readText()).jsonObject,
+  )
+
+private fun export(document: UiBuilderDocument): RemoteDocumentJsonExporter.Result =
+  RemoteDocumentJsonExporter.export(document, recipes)
+
+private fun compile(document: UiBuilderDocument): ByteArray {
+  val result = export(document)
+  assertTrue(result is RemoteDocumentJsonExporter.Result.Emitted, "$result")
+  return RemoteComposeJson.compile(result.source)
+}
+
+/** [content] as the catalog's own component writes it, at the fixtures' canvas and [density]. */
+private fun capture(
+  density: Int = 1,
+  content: @Composable @RemoteComposable () -> Unit,
+): ByteArray = runBlocking {
+  captureCommonRemoteDocument(
+    creationDisplayInfo =
+      RemoteCreationDisplayInfo(
+        FIXTURE_WIDTH_DP * density,
+        FIXTURE_HEIGHT_DP * density,
+        160 * density,
+      ),
+    content = content,
+  )
+}
+
+private fun operations(document: ByteArray): List<JsonObject> = buildList {
+  fun walk(value: JsonElement) {
+    when (value) {
+      is JsonObject -> {
+        if ("type" in value) add(value)
+        value.values.forEach(::walk)
+      }
+      is JsonArray -> value.forEach(::walk)
+      else -> Unit
+    }
+  }
+  walk(RemoteComposeJson.dumpToJsonObject(document)["operations"]!!)
+}
+
+private fun List<JsonObject>.ofType(type: String) = filter {
+  it["type"]?.jsonPrimitive?.contentOrNull == type
+}
+
+/** Each text's size, weight, family, alignment and flags, in document order. */
+private fun texts(document: ByteArray) =
+  operations(document).ofType("CORE_TEXT").map { text ->
+    listOf("fontSize", "fontWeight", "fontStyle", "fontFamilyId", "textAlign", "flags").map {
+      text[it].toString()
+    }
+  }
+
+/**
+ * Each text's style properties as the player decodes them: size, weight, colour, line count and
+ * overflow, which the document dump does not all show.
+ */
+private fun textStyles(document: ByteArray) =
+  RcDocumentCodec.decode(document, RcWireLimits()).operations.filterIsInstance<RcCoreText>().map {
+    it.properties
+  }
+
+/** Each layout's padding, in document order. */
+private fun paddings(document: ByteArray) =
+  operations(document).ofType("PaddingModifierOperation").map { padding ->
+    listOf("left", "top", "right", "bottom").map { padding[it].toString() }
+  }
+
+/** The state names a document declares, without their domain. */
+private fun names(document: ByteArray) =
+  operations(document).ofType("NamedVariable").map {
+    it["varName"]!!.jsonPrimitive.content.substringAfter(':')
+  }
+
+private fun play(
+  document: ByteArray,
+  values: Map<String, RcNamedValue> = emptyMap(),
+  density: Int = 1,
+): Bitmap {
+  val image =
+    ImageComposeScene(
+        FIXTURE_WIDTH_DP * density,
+        FIXTURE_HEIGHT_DP * density,
+        Density(density.toFloat()),
+      ) {
+        Box(Modifier.width(FIXTURE_WIDTH_DP.dp)) {
+          RcComposePlayer(
+            document,
+            namedValues = mutableStateMapOf<String, RcNamedValue>().apply { putAll(values) },
+          )
+        }
+      }
+      .use { scene ->
+        scene.render()
+        scene.render(2_000_000_000L)
+      }
+  return Bitmap.makeFromImage(image)
+}
+
+/** How many pixels differ by more than 8/255 in any channel. */
+private fun differing(a: Bitmap, b: Bitmap): Int {
+  assertEquals(a.width to a.height, b.width to b.height)
+  var count = 0
+  for (y in 0 until a.height) for (x in 0 until a.width) {
+    val p = a.getColor(x, y)
+    val q = b.getColor(x, y)
+    val channels =
+      listOf(Color::getA, Color::getR, Color::getG, Color::getB).map { abs(it(p) - it(q)) }
+    if (channels.max() > 8) count++
+  }
+  return count
+}
+
+/**
+ * Native above, recipe below, on a dark ground, as `build/remote-json-recipes/<name>.png`, beside
+ * both documents (`<name>.native.rc`, `<name>.recipe.rc`).
+ */
+private fun record(name: String, native: Bitmap, recipe: Bitmap) {
+  val stacked = Bitmap().apply { allocN32Pixels(native.width, native.height * 2) }
+  val canvas = org.jetbrains.skia.Canvas(stacked)
+  // Dark, as a dashboard card's ground: RemoteText's default ink is white.
+  canvas.clear(Color.makeRGB(0x1C, 0x1C, 0x1C))
+  canvas.drawImage(Image.makeFromBitmap(native), 0f, 0f)
+  canvas.drawImage(Image.makeFromBitmap(recipe), 0f, native.height.toFloat())
+  out.mkdirs()
+  File(out, "$name.png")
+    .writeBytes(Image.makeFromBitmap(stacked).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+}
+
+private fun assertSamePixels(
+  name: String,
+  native: ByteArray,
+  recipe: ByteArray,
+  values: Map<String, RcNamedValue> = emptyMap(),
+  tolerance: Int = 0,
+  density: Int = 1,
+) {
+  val a = play(native, values, density)
+  val b = play(recipe, values, density)
+  record(name, a, b)
+  File(out, "$name.native.rc").writeBytes(native)
+  File(out, "$name.recipe.rc").writeBytes(recipe)
+  val count = differing(a, b)
+  println("$name: $count of ${a.width * a.height} pixels differ")
+  assertTrue(count <= tolerance, "$name: $count pixels differ")
+}
+
+// ── ha-cards/remote-text ─────────────────────────────────────────────────────────────────────
+
+/** A Remote Material 3 `RemoteText` capture (Android only) from the evidence directory. */
+private fun native(name: String) = File(evidence, "native/$name.rc").readBytes()
+
+// ── ha-cards/bar-meter ───────────────────────────────────────────────────────────────────────
+
+private val barModifiers = listOf(sized("fillMaxWidth"), sized("height", "heightDp" to 8))
+
+// ── ha-cards/button ──────────────────────────────────────────────────────────────────────────
+
+/** The host actions a document's taps send: each payload text that names an entity. */
+private fun hostPayloads(document: ByteArray) =
+  operations(document)
+    .ofType("TextData")
+    .mapNotNull { it["text"]?.jsonPrimitive?.contentOrNull }
+    .filter { "entityId" in it }
+    .sorted()
+
+// ── Cards, surfaces and readings ──────────────────────────────────────────────────────────────
+
+private fun s(value: String) = literal("string", value)
+
+private fun proves(
+  name: String,
+  native: ByteArray,
+  fixture: UiBuilderDocument,
+  tolerance: Int = 0,
+  values: Map<String, RcNamedValue> = emptyMap(),
+  sameTexts: Boolean = true,
+) {
+  val recipe = compile(fixture)
+  assertEquals(hostPayloads(native), hostPayloads(recipe), name)
+  if (sameTexts) assertEquals(texts(native), texts(recipe), name)
+  assertSamePixels(name, native, recipe, values, tolerance)
+}
+
+// ── Theme colours ─────────────────────────────────────────────────────────────────────────────
+
+/** What `remoteJson.colors` declares [token] as: its named colour and `#AARRGGBB` value. */
+private fun declaredColour(token: String): Pair<String, String>? =
+  recipes.colors[token]?.let { it.name to it.value }
+
+/**
+ * Each background [document] draws, in order: the named colour it reads (domain dropped) and that
+ * colour's value, or null and the literal it writes.
+ */
+private fun backgrounds(document: ByteArray): List<Pair<String?, String>> {
+  val operations = RcDocumentCodec.decode(document, RcWireLimits()).operations
+  val constants = operations.filterIsInstance<RcColorConstant>().associateBy { it.id }
+  val names =
+    operations
+      .filterIsInstance<RcNamedVariable>()
+      .filter { it.type == RcNamedVariable.COLOR_TYPE }
+      .associate { it.id to it.name.substringAfter(':') }
+  fun hex(argb: Int) = "#%08X".format(argb)
+  return operations.filterIsInstance<RcBackgroundModifier>().map { background ->
+    if (background.usesColorId)
+      names[background.colorId] to hex(constants.getValue(background.colorId).argb)
+    else {
+      fun channel(word: RcFloatWord) = (word.value * 255f).roundToInt()
+      null to
+        hex(
+          (channel(background.alpha) shl 24) or
+            (channel(background.red) shl 16) or
+            (channel(background.green) shl 8) or
+            channel(background.blue),
+        )
+    }
   }
 }
 

@@ -1,5 +1,6 @@
 package ee.schimke.terrazzo.desktop
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.terrazzo.shared.CardAgentSessions
 import ee.schimke.terrazzo.shared.SavedCardAgentSession
 import io.ktor.client.HttpClient
@@ -17,47 +18,8 @@ import kotlin.test.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 
-class DesktopHomeAssistantAuthTest {
-  private class MemoryStore : DesktopCredentialStore {
-    var value: DesktopSavedSignIn? = null
-    var failWrite = false
-    var failClear = false
-
-    override fun read() = value
-
-    override fun write(signIn: DesktopSavedSignIn) {
-      check(!failWrite)
-      value = signIn
-    }
-
-    override fun clear() {
-      check(!failClear)
-      value = null
-    }
-  }
-
-  private fun token(access: String = "access", refresh: String? = "refresh") =
-    """{"access_token":"$access","expires_in":60${refresh?.let { ",\"refresh_token\":\"$it\"" }.orEmpty()}}"""
-
-  private fun callback(uri: String, method: String = "GET"): Int =
-    java.net.http.HttpClient.newHttpClient()
-      .send(
-        HttpRequest.newBuilder(URI(uri))
-          .method(method, HttpRequest.BodyPublishers.noBody())
-          .build(),
-        HttpResponse.BodyHandlers.discarding(),
-      )
-      .statusCode()
-
-  private fun authorize(uri: URI) {
-    val params = Url(uri.toString()).parameters
-    assertEquals("S256", params["code_challenge_method"])
-    assertEquals(DESKTOP_CLIENT_ID, params["client_id"])
-    assertEquals(200, callback("${params["redirect_uri"]}?state=${params["state"]}&code=approved"))
-  }
-
-  @Test
-  fun browserExchangeRefreshRestoreAndSignOut() =
+val DesktopHomeAssistantAuthTest by testSuite {
+  test("browser exchange refresh restore and sign out") {
     runBlocking<Unit> {
       val store = MemoryStore()
       var clock = 0L
@@ -134,9 +96,9 @@ class DesktopHomeAssistantAuthTest {
         auth.close()
       }
     }
+  }
 
-  @Test
-  fun forgedMalformedAndUnrelatedCallbacksDoNotConsumeSignIn() =
+  test("forged malformed and unrelated callbacks do not consume sign in") {
     runBlocking<Unit> {
       DesktopOAuthCallback(0).use { pending ->
         assertEquals(400, callback("${pending.redirectUri}?state=wrong&code=attacker"))
@@ -152,9 +114,9 @@ class DesktopHomeAssistantAuthTest {
         assertEquals(400, callback("${pending.redirectUri}?state=${pending.state}&code=replayed"))
       }
     }
+  }
 
-  @Test
-  fun denialDoesNotExchangeCode() =
+  test("denial does not exchange code") {
     runBlocking<Unit> {
       val http = HttpClient(MockEngine { error("No token request after denial") })
       val auth =
@@ -174,9 +136,9 @@ class DesktopHomeAssistantAuthTest {
         auth.close()
       }
     }
+  }
 
-  @Test
-  fun timeoutAndCancellationReleaseLoopbackListener() =
+  test("timeout and cancellation release loopback listener") {
     runBlocking<Unit> {
       val pending = CompletableDeferred<DesktopOAuthCallback>()
       val http = HttpClient(MockEngine { error("No token request") })
@@ -206,9 +168,9 @@ class DesktopHomeAssistantAuthTest {
         auth.close()
       }
     }
+  }
 
-  @Test
-  fun rejectedRefreshClearsSavedSessionButNetworkFailureKeepsIt() =
+  test("rejected refresh clears saved session but network failure keeps it") {
     runBlocking<Unit> {
       val store = MemoryStore().apply { value = DesktopSavedSignIn("https://ha.test", "refresh") }
       var status = HttpStatusCode.ServiceUnavailable
@@ -228,9 +190,9 @@ class DesktopHomeAssistantAuthTest {
         auth.close()
       }
     }
+  }
 
-  @Test
-  fun everyEndOfASignInReportsItsServerSoItsCacheIsForgotten() =
+  test("every end of a sign in reports its server so its cache is forgotten") {
     runBlocking<Unit> {
       // Refused at start: no session is ever published, and the server is still reported.
       val signedOut = mutableListOf<String>()
@@ -269,9 +231,9 @@ class DesktopHomeAssistantAuthTest {
         signedIn.close()
       }
     }
+  }
 
-  @Test
-  fun credentialWriteFailureDoesNotPublishSessionAndDeletionCanBeRetried() =
+  test("credential write failure does not publish session and deletion can be retried") {
     runBlocking<Unit> {
       val store = MemoryStore().apply { failWrite = true }
       val http = HttpClient(MockEngine { respond(token()) })
@@ -292,9 +254,9 @@ class DesktopHomeAssistantAuthTest {
         auth.close()
       }
     }
+  }
 
-  @Test
-  fun activeSessionPersistsRotationAndReturnsToSignInOnlyOnRejectedRefresh() =
+  test("active session persists rotation and returns to sign in only on rejected refresh") {
     runBlocking<Unit> {
       val store = MemoryStore().apply { value = DesktopSavedSignIn("https://ha.test", "refresh") }
       var clock = 0L
@@ -323,9 +285,9 @@ class DesktopHomeAssistantAuthTest {
         auth.close()
       }
     }
+  }
 
-  @Test
-  fun rejectedRefreshForgetsCardCapabilitiesBeforeReturningToSignIn() =
+  test("rejected refresh forgets card capabilities before returning to sign in") {
     runBlocking<Unit> {
       val keys = listOf("https://ha.test:card-a", "https://ha.test:card-b")
       val capabilities =
@@ -382,9 +344,9 @@ class DesktopHomeAssistantAuthTest {
         }
       }
     }
+  }
 
-  @Test
-  fun gatewayErrorsPreserveCredentialsAndAllowRecoveryDuringRestoreAndRefresh() =
+  test("gateway errors preserve credentials and allow recovery during restore and refresh") {
     runBlocking<Unit> {
       for (active in listOf(false, true)) {
         for (status in
@@ -453,9 +415,9 @@ class DesktopHomeAssistantAuthTest {
         }
       }
     }
+  }
 
-  @Test
-  fun confirmedOAuthRejectionsRemoveSavedCredentials() =
+  test("confirmed o auth rejections remove saved credentials") {
     runBlocking<Unit> {
       for ((status, error) in
         listOf(
@@ -477,9 +439,9 @@ class DesktopHomeAssistantAuthTest {
         }
       }
     }
+  }
 
-  @Test
-  fun signOutStillRemovesLocalCredentialsWhenHomeAssistantIsOffline() =
+  test("sign out still removes local credentials when home assistant is offline") {
     runBlocking<Unit> {
       val store = MemoryStore().apply { value = DesktopSavedSignIn("https://ha.test", "refresh") }
       var offline = false
@@ -508,9 +470,9 @@ class DesktopHomeAssistantAuthTest {
         auth.close()
       }
     }
+  }
 
-  @Test
-  fun malformedTokenResponsesNeverCreateASavedSession() =
+  test("malformed token responses never create a saved session") {
     runBlocking<Unit> {
       val store = MemoryStore()
       var body = ""
@@ -532,9 +494,9 @@ class DesktopHomeAssistantAuthTest {
         auth.close()
       }
     }
+  }
 
-  @Test
-  fun invalidServerNeverOpensBrowserOrSendsTokens() =
+  test("invalid server never opens browser or sends tokens") {
     runBlocking<Unit> {
       val store = MemoryStore()
       val http = HttpClient(MockEngine { error("No network for invalid URL") })
@@ -550,4 +512,41 @@ class DesktopHomeAssistantAuthTest {
         auth.close()
       }
     }
+  }
+}
+
+private class MemoryStore : DesktopCredentialStore {
+  var value: DesktopSavedSignIn? = null
+  var failWrite = false
+  var failClear = false
+
+  override fun read() = value
+
+  override fun write(signIn: DesktopSavedSignIn) {
+    check(!failWrite)
+    value = signIn
+  }
+
+  override fun clear() {
+    check(!failClear)
+    value = null
+  }
+}
+
+private fun token(access: String = "access", refresh: String? = "refresh") =
+  """{"access_token":"$access","expires_in":60${refresh?.let { ",\"refresh_token\":\"$it\"" }.orEmpty()}}"""
+
+private fun callback(uri: String, method: String = "GET"): Int =
+  java.net.http.HttpClient.newHttpClient()
+    .send(
+      HttpRequest.newBuilder(URI(uri)).method(method, HttpRequest.BodyPublishers.noBody()).build(),
+      HttpResponse.BodyHandlers.discarding(),
+    )
+    .statusCode()
+
+private fun authorize(uri: URI) {
+  val params = Url(uri.toString()).parameters
+  assertEquals("S256", params["code_challenge_method"])
+  assertEquals(DESKTOP_CLIENT_ID, params["client_id"])
+  assertEquals(200, callback("${params["redirect_uri"]}?state=${params["state"]}&code=approved"))
 }

@@ -76,6 +76,16 @@
   identity you read from a local `git log` is yours, not the author's. Every
   such finding on this repository has been false. Attribution is enforced by
   the gates above; leave it out of reviews entirely.
+- Write tests with TestBalloon, asserting with `kotlin.test`:
+  `val FooTest by testSuite { test("what it does") { … } }`, in a module that applies
+  `alias(libs.plugins.testballoon)`.
+  - Loop around `test`, not inside one, so each case is a test of its own.
+  - State a test changes goes in a fixture, new for each test:
+    `testFixture { object { … } }.closeWith { … }.asContextForEach { … }`. A file-level value is set up
+    while tests are discovered, where a failure stops the whole module.
+  - Robolectric tests, and those with a JUnit 4 rule (Compose's on Android), stay JUnit classes: see
+    `harc.base-conventions`.
+  - Filters need a trailing wildcard: `--tests '*FooTest*'`.
 - Keep PR titles in conventional-commits form
   (`feat:`, `fix:`, `chore:`, `build:`, `ci:`, `docs:`, …); enforced
   by `.github/workflows/pr-title.yml` and consumed by release-please.

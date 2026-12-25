@@ -1,29 +1,11 @@
 package ee.schimke.ha.client.dashboard
 
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.*
 import kotlinx.serialization.json.*
 
-class DashboardDraftTest {
-  private val config =
-    Json.parseToJsonElement(
-        """
-        {"title":"Home","custom_top":1,"views":[{"title":"Main","type":"sections","x":true,
-          "sections":[
-            {"type":"grid","keep":"me","cards":[
-              {"type":"heading","heading":"Lights"},
-              {"type":"tile","entity":"light.a","custom":{"deep":[1]}},
-              {"type":"tile","entity":"light.b","layout_options":{"grid_columns":2}}
-            ]},
-            {"type":"grid","cards":[]}
-          ]}]}
-        """,
-      )
-      .jsonObject
-
-  private fun entityOf(card: JsonObject?) = card?.get("entity")?.jsonPrimitive?.content
-
-  @Test
-  fun reorderOnlyPermutesExistingCards() {
+val DashboardDraftTest by testSuite {
+  test("reorder only permutes existing cards") {
     val order = listOf(1, 3, 2)
     val moved = DashboardDraft.reorderCards(config, 0, 0, order)
     assertEquals(
@@ -36,8 +18,7 @@ class DashboardDraftTest {
     }
   }
 
-  @Test
-  fun orderPromptOnlyExportsKnownCategoriesAndAcceptsAPermutation() {
+  test("order prompt only exports known categories and accepts a permutation") {
     val cards =
       listOf("sensor.door", "light.private", "sensor.inside", "private.secret").map {
         buildJsonObject {
@@ -57,8 +38,7 @@ class DashboardDraftTest {
     }
   }
 
-  @Test
-  fun newDashboardIsOneSectionsViewWithOneSection() {
+  test("new dashboard is one sections view with one section") {
     val created = DashboardDraft.newDashboard("Garden")
     assertEquals("Garden", created["title"]!!.jsonPrimitive.content)
     assertTrue(DashboardDraft.isSections(created, 0))
@@ -67,8 +47,7 @@ class DashboardDraftTest {
     assertTrue((created["views"] as JsonArray).all { it is JsonObject })
   }
 
-  @Test
-  fun addCardAppendsAndKeepsUnknownFields() {
+  test("add card appends and keeps unknown fields") {
     val (updated, at) = DashboardDraft.addCard(config, 0, 0, DashboardDraft.cardFor("sensor.temp"))
     assertEquals(CardAddress(0, 0, 3), at)
     assertEquals("sensor.temp", entityOf(DashboardDraft.card(updated, at)))
@@ -86,8 +65,7 @@ class DashboardDraftTest {
     )
   }
 
-  @Test
-  fun removeAndMoveCards() {
+  test("remove and move cards") {
     val removed = DashboardDraft.removeCard(config, CardAddress(0, 0, 1))
     assertEquals(listOf(null, "light.b"), DashboardDraft.cards(removed, 0, 0).map(::entityOf))
 
@@ -103,16 +81,14 @@ class DashboardDraftTest {
     assertEquals(CardAddress(0, 0, 2), stays)
   }
 
-  @Test
-  fun moveCardToAnotherSection() {
+  test("move card to another section") {
     val (updated, at) = DashboardDraft.moveCardToSection(config, CardAddress(0, 0, 1), 1)
     assertEquals(CardAddress(0, 1, 0), at)
     assertEquals("light.a", entityOf(DashboardDraft.card(updated, at)))
     assertEquals(2, DashboardDraft.cards(updated, 0, 0).size)
   }
 
-  @Test
-  fun resizeWritesGridOptionsAndDropsLegacyLayoutOptions() {
+  test("resize writes grid options and drops legacy layout options") {
     val at = CardAddress(0, 0, 2)
     // Legacy grid_columns 2 × 3 reads as 6 columns.
     assertEquals(6, DashboardDraft.size(DashboardDraft.card(config, at)!!).columns)
@@ -140,8 +116,7 @@ class DashboardDraftTest {
     )
   }
 
-  @Test
-  fun resizeClampsToTheCardTypesLimits() {
+  test("resize clamps to the card types limits") {
     // A tile is at least 3 columns wide in HA.
     val at = CardAddress(0, 0, 1)
     val min = DashboardDraft.size(DashboardDraft.card(config, at)!!).minColumns
@@ -149,8 +124,7 @@ class DashboardDraftTest {
     assertEquals(min, DashboardDraft.size(DashboardDraft.card(updated, at)!!).columns)
   }
 
-  @Test
-  fun columnStepsWalkQuarters() {
+  test("column steps walk quarters") {
     assertEquals(9, DashboardDraft.stepColumns(6, 1))
     assertEquals(3, DashboardDraft.stepColumns(6, -1))
     assertEquals(12, DashboardDraft.stepColumns(12, 1))
@@ -158,8 +132,7 @@ class DashboardDraftTest {
     assertEquals(6, DashboardDraft.stepColumns(4, 1))
   }
 
-  @Test
-  fun sectionsAddRemoveAndMove() {
+  test("sections add remove and move") {
     val added = DashboardDraft.addSection(config, 0, "Climate")
     val sections = DashboardDraft.sections(added, 0)
     assertEquals(3, sections.size)
@@ -173,8 +146,7 @@ class DashboardDraftTest {
     assertEquals(DashboardDraft.sections(config, 0), DashboardDraft.sections(removed, 0))
   }
 
-  @Test
-  fun viewsAddWithUniquePathsAndKeepAtLeastOne() {
+  test("views add with unique paths and keep at least one") {
     val one = DashboardDraft.addView(config, "Garden")
     val two = DashboardDraft.addView(one, "Garden")
     assertEquals(
@@ -185,8 +157,7 @@ class DashboardDraftTest {
     assertFailsWith<IllegalArgumentException> { DashboardDraft.removeView(config, 0) }
   }
 
-  @Test
-  fun masonryViewsEditTheirOwnCards() {
+  test("masonry views edit their own cards") {
     val masonry =
       Json.parseToJsonElement("""{"views":[{"cards":[{"type":"entities","entities":[]}]}]}""")
         .jsonObject
@@ -197,8 +168,7 @@ class DashboardDraftTest {
     assertFailsWith<IllegalArgumentException> { DashboardDraft.addSection(masonry, 0, "No") }
   }
 
-  @Test
-  fun cardsForEntitiesSuitTheirDomain() {
+  test("cards for entities suit their domain") {
     assertEquals(
       "thermostat",
       DashboardDraft.cardFor("climate.hall")["type"]!!.jsonPrimitive.content,
@@ -208,15 +178,13 @@ class DashboardDraftTest {
     assertNull(graph["entity"])
   }
 
-  @Test
-  fun urlPathsHaveAHyphenAndAreUnique() {
+  test("url paths have a hyphen and are unique") {
     assertEquals("dashboard-garden", DashboardDraft.urlPathFor("Garden", emptySet()))
     assertEquals("back-yard", DashboardDraft.urlPathFor("Back Yard!", emptySet()))
     assertEquals("back-yard-2", DashboardDraft.urlPathFor("Back yard", setOf("back-yard")))
   }
 
-  @Test
-  fun badAddressesAreRefused() {
+  test("bad addresses are refused") {
     assertFailsWith<IllegalArgumentException> {
       DashboardDraft.removeCard(config, CardAddress(0, 0, 9))
     }
@@ -226,8 +194,7 @@ class DashboardDraftTest {
     assertNull(DashboardDraft.card(config, CardAddress(0, 5, 0)))
   }
 
-  @Test
-  fun changingACardsEntityKeepsTheRestOfItsConfig() {
+  test("changing a cards entity keeps the rest of its config") {
     val tile =
       Json.parseToJsonElement(
           """{"type":"tile","entity":"light.a","name":"Desk","grid_options":{"columns":6},
@@ -250,8 +217,7 @@ class DashboardDraftTest {
     assertEquals(JsonPrimitive("T"), listChanged["title"])
   }
 
-  @Test
-  fun aOneEntityCardSwapsTemplateKeepingSharedSettings() {
+  test("a one entity card swaps template keeping shared settings") {
     val tile =
       Json.parseToJsonElement(
           """{"type":"tile","entity":"sensor.t","name":"Hall","grid_options":{"columns":6},
@@ -279,8 +245,7 @@ class DashboardDraftTest {
     assertEquals(JsonPrimitive("sensor.t"), DashboardDraft.withType(graph, "tile")["entity"])
   }
 
-  @Test
-  fun cardsWithSeveralEntitiesOrNoneHaveNoTemplates() {
+  test("cards with several entities or none have no templates") {
     val list =
       Json.parseToJsonElement("""{"type":"entities","entities":["light.a","light.b"]}""").jsonObject
     assertEquals(emptyList(), DashboardDraft.templateChoices(list))
@@ -288,8 +253,7 @@ class DashboardDraftTest {
     assertFailsWith<IllegalArgumentException> { DashboardDraft.withType(list, "tile") }
   }
 
-  @Test
-  fun aCalendarSwappedAwayAndBackListsItsEntity() {
+  test("a calendar swapped away and back lists its entity") {
     val calendar =
       Json.parseToJsonElement("""{"type":"calendar","entities":["calendar.home"]}""").jsonObject
     assertTrue("tile" in DashboardDraft.templateChoices(calendar))
@@ -299,8 +263,7 @@ class DashboardDraftTest {
     assertNull(back["entity"])
   }
 
-  @Test
-  fun aLegacySizeMovesToGridOptionsOnASwap() {
+  test("a legacy size moves to grid options on a swap") {
     val tile =
       Json.parseToJsonElement(
           """{"type":"tile","entity":"sensor.t","layout_options":{"grid_columns":2,"grid_rows":3}}""",
@@ -316,8 +279,7 @@ class DashboardDraftTest {
     assertEquals(3, size.rows)
   }
 
-  @Test
-  fun renamingAViewKeepsItsPathAndCards() {
+  test("renaming a view keeps its path and cards") {
     val withView = DashboardDraft.addView(config, "Garden")
     val last = DashboardDraft.views(withView).lastIndex
     val renamed = DashboardDraft.renameView(withView, last, "  Back garden ")
@@ -328,3 +290,21 @@ class DashboardDraftTest {
     assertFailsWith<IllegalArgumentException> { DashboardDraft.renameView(renamed, last, " ") }
   }
 }
+
+private val config =
+  Json.parseToJsonElement(
+      """
+        {"title":"Home","custom_top":1,"views":[{"title":"Main","type":"sections","x":true,
+          "sections":[
+            {"type":"grid","keep":"me","cards":[
+              {"type":"heading","heading":"Lights"},
+              {"type":"tile","entity":"light.a","custom":{"deep":[1]}},
+              {"type":"tile","entity":"light.b","layout_options":{"grid_columns":2}}
+            ]},
+            {"type":"grid","cards":[]}
+          ]}]}
+        """,
+    )
+    .jsonObject
+
+private fun entityOf(card: JsonObject?) = card?.get("entity")?.jsonPrimitive?.content

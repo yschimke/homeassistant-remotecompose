@@ -1,5 +1,6 @@
 package ee.schimke.terrazzo.wearsync
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.design.CardDesignOverride
 import ee.schimke.ha.design.CardDesignOverrides
 import ee.schimke.ha.design.DesignKey
@@ -20,7 +21,6 @@ import ee.schimke.terrazzo.wearsync.proto.WearSlotDesign
 import ee.schimke.terrazzo.wearsync.proto.WearSlotDesigns
 import ee.schimke.terrazzo.wearsync.proto.decodeProto
 import ee.schimke.terrazzo.wearsync.proto.encodeProto
-import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -29,48 +29,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** Which Wear widget design each pinned card is sent: the card's own design's, per container. */
-class WearCardDesignPickerTest {
-  private val card =
-    (Json.parseToJsonElement("""{"type":"tile","entity":"light.kitchen"}""") as JsonObject).let {
-      CardConfig(type = "tile", raw = it)
-    }
-  private val snapshot =
-    HaSnapshot(
-      states =
-        mapOf(
-          "light.kitchen" to
-            EntityState(
-              "light.kitchen",
-              "on",
-              JsonObject(mapOf("friendly_name" to JsonPrimitive("Kitchen"))),
-            ),
-        ),
-    )
-  private val choice =
-    CardDesignChoice(
-      serverUrl = "https://designs.example",
-      style = ThemeStyle.TerrazzoHome,
-      cardStyle = HaUberTheme.Classic,
-      variant = "neon",
-    )
-
-  /** The card's dark design key on the phone: what its Wear designs are made from. */
-  private val key =
-    requireNotNull(
-      CardDesignTemplates.keyFor(
-        card,
-        snapshot,
-        choice.style,
-        dark = true,
-        cardStyle = choice.cardStyle,
-      ),
-    )
-
-  private fun designs(byKey: Map<DesignKey, ByteArray>, choice: CardDesignChoice = this.choice) =
-    CardDesigns(byKey = byKey, variant = choice.variant, loadedFor = choice)
-
-  @Test
-  fun eachContainerGetsTheWearDesignOfTheCardsVariantThenDefault() {
+val WearCardDesignPickerTest by testSuite {
+  test("each container gets the wear design of the cards variant then default") {
     val small = byteArrayOf(1, 2)
     val large = byteArrayOf(3, 4)
     val picked =
@@ -97,8 +57,7 @@ class WearCardDesignPickerTest {
     assertContentEquals(small, picked[0].second)
   }
 
-  @Test
-  fun anInstalledSelectedPhoneOnlyDesignWinsOverGenericWearDesigns() {
+  test("an installed selected phone only design wins over generic wear designs") {
     val selected = byteArrayOf(42)
     val id = "installed-skin"
     val overrides =
@@ -121,8 +80,7 @@ class WearCardDesignPickerTest {
     picked.forEach { assertContentEquals(selected, it.second) }
   }
 
-  @Test
-  fun missingSelectedCustomDesignDoesNotSendGenericAnchor() {
+  test("missing selected custom design does not send generic anchor") {
     val raw =
       Json.parseToJsonElement(
         """{"type":"custom:enhanced-shutter-card","entities":[{"entity":"cover.garage","top_offset_pct":13}]}""",
@@ -151,8 +109,7 @@ class WearCardDesignPickerTest {
     assertTrue(wearCardDesigns(listOf("garage" to custom), states, loaded).isEmpty())
   }
 
-  @Test
-  fun selectedSingleEntityCustomCardSendsItsChosenWearDesign() {
+  test("selected single entity custom card sends its chosen wear design") {
     val raw =
       Json.parseToJsonElement(
         """{"type":"custom:enhanced-shutter-card","entities":[{"entity":"cover.garage","top_offset_pct":13}]}""",
@@ -203,8 +160,7 @@ class WearCardDesignPickerTest {
     assertContentEquals(large, picked[1].second)
   }
 
-  @Test
-  fun aCardsOwnVariantOverrideWins() {
+  test("a cards own variant override wins") {
     val garage = byteArrayOf(5)
     val overrides =
       CardDesignOverrides(
@@ -225,8 +181,7 @@ class WearCardDesignPickerTest {
     assertEquals(listOf(Sha256.hex(garage)), picked.map { it.first.sha256 })
   }
 
-  @Test
-  fun noDesignsAreSentBeforeLoadingButLargeInstalledDesignsAreNotDropped() {
+  test("no designs are sent before loading but large installed designs are not dropped") {
     assertTrue(wearCardDesigns(listOf("pin1" to card), snapshot, CardDesigns()).isEmpty())
     val huge = ByteArray(ee.schimke.terrazzo.wearsync.proto.INLINE_PROTO_LIMIT + 1)
     val picked =
@@ -239,15 +194,13 @@ class WearCardDesignPickerTest {
     assertContentEquals(huge, picked.single().second)
   }
 
-  @Test
-  fun theIndexRoundTripsTheWire() {
+  test("the index round trips the wire") {
     val index =
       WearSlotDesigns(listOf(WearSlotDesign("pin1", DesignKey.WEAR_LARGE, "ab")), updatedAtMs = 7)
     assertEquals(index, decodeProto<WearSlotDesigns>(encodeProto(index)))
   }
 
-  @Test
-  fun everyPinnedCardIsSentItsWearDesignsWithNoWidgetSlots() {
+  test("every pinned card is sent its wear designs with no widget slots") {
     // Two pinned cards and a pinned section: no slot assigns any of them, and the watch may place
     // any as a widget.
     val tileJson = """{"type":"tile","entity":"light.kitchen"}"""
@@ -319,3 +272,44 @@ class WearCardDesignPickerTest {
     )
   }
 }
+
+private val card =
+  (Json.parseToJsonElement("""{"type":"tile","entity":"light.kitchen"}""") as JsonObject).let {
+    CardConfig(type = "tile", raw = it)
+  }
+
+private val snapshot =
+  HaSnapshot(
+    states =
+      mapOf(
+        "light.kitchen" to
+          EntityState(
+            "light.kitchen",
+            "on",
+            JsonObject(mapOf("friendly_name" to JsonPrimitive("Kitchen"))),
+          ),
+      ),
+  )
+
+private val choice =
+  CardDesignChoice(
+    serverUrl = "https://designs.example",
+    style = ThemeStyle.TerrazzoHome,
+    cardStyle = HaUberTheme.Classic,
+    variant = "neon",
+  )
+
+/** The card's dark design key on the phone: what its Wear designs are made from. */
+private val key =
+  requireNotNull(
+    CardDesignTemplates.keyFor(
+      card,
+      snapshot,
+      choice.style,
+      dark = true,
+      cardStyle = choice.cardStyle,
+    ),
+  )
+
+private fun designs(byKey: Map<DesignKey, ByteArray>, forChoice: CardDesignChoice = choice) =
+  CardDesigns(byKey = byKey, variant = forChoice.variant, loadedFor = forChoice)

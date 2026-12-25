@@ -1,13 +1,12 @@
 package ee.schimke.terrazzo.tv.chat
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.terrazzo.shared.AgentSetupStep
-import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 
-class SetupWordsTest {
-  @Test
-  fun eachStepSaysWhereToFinishIt() {
+val SetupWordsTest by testSuite {
+  test("each step says where to finish it") {
     assertContains(setupWords(AgentSetupStep.Integration(update = true)).first, "Update")
     assertContains(setupWords(AgentSetupStep.Integration(update = false)).first, "Add")
     assertEquals("Ask an administrator", setupWords(AgentSetupStep.AskAdministrator).first)

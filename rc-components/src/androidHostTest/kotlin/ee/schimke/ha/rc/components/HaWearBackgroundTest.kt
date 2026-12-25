@@ -2,14 +2,13 @@ package ee.schimke.ha.rc.components
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class HaWearBackgroundTest {
-  @Test
-  fun everyStyleButClassicBringsItsOwnContainer() {
+val HaWearBackgroundTest by testSuite {
+  test("every style but classic brings its own container") {
     for (style in HaUberTheme.all) {
       val background = style.wearBackground()
       if (style == HaUberTheme.Classic) assertNull(background)
@@ -17,14 +16,12 @@ class HaWearBackgroundTest {
     }
   }
 
-  @Test
-  fun everyStyleLooksDifferentOnTheWatch() {
+  test("every style looks different on the watch") {
     val looks = HaUberTheme.all.map { it.wearBackground() to it.wearLevelLook() }
     assertEquals(HaUberTheme.all.size, looks.toSet().size)
   }
 
-  @Test
-  fun aFillLevelKeepsItsStylesTextReadable() {
+  test("a fill level keeps its styles text readable") {
     for (style in HaUberTheme.all) {
       val look = style.wearLevelLook()
       // A ring lies in the container's padding, outside the text.
@@ -42,8 +39,7 @@ class HaWearBackgroundTest {
     }
   }
 
-  @Test
-  fun levelsAreBatteriesHumidityAndPercentages() {
+  test("levels are batteries humidity and percentages") {
     assertEquals(
       HaMeasureKind.Battery,
       HaWearLevel.of("sensor.phone", "battery", "%", 40f)?.kind,
@@ -57,8 +53,7 @@ class HaWearBackgroundTest {
     assertNull(HaWearLevel.of("sensor.text", null, null, Float.NaN))
   }
 
-  @Test
-  fun kitsShowOnTheWatchAsThemselvesNotAsTheStyleTheyExtend() {
+  test("kits show on the watch as themselves not as the style they extend") {
     for (kit in HaUberTheme.kits) {
       val base = HaUberTheme.byId(kit.extends!!)
       // Classic keeps the watch's own surface (null); every other base is compared in black, so
@@ -78,8 +73,7 @@ class HaWearBackgroundTest {
     assertTrue(HaUberTheme.Aurora.wearLevelLook().sweep.size > 2)
   }
 
-  @Test
-  fun bespokeStylesKeepTheirFamilysContainer() {
+  test("bespoke styles keep their familys container") {
     for (style in HaUberTheme.bespoke) {
       assertEquals(FamilyWearContainer.of(style.visuals), style.wearContainer(), style.id)
     }

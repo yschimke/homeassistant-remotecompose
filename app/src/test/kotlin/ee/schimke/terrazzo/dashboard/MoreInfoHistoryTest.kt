@@ -1,25 +1,16 @@
 package ee.schimke.terrazzo.dashboard
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HistoryPoint
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-class MoreInfoHistoryTest {
-
-  private fun at(minute: Long) = Instant.fromEpochMilliseconds(minute * 60_000L)
-
-  private fun point(minute: Long, state: String) = HistoryPoint(at(minute), state)
-
-  private fun state(minute: Long, value: String) =
-    EntityState(entityId = "switch.boiler", state = value, lastUpdated = at(minute))
-
-  @Test
-  fun everyPushedStateStaysOnTheChart() {
+val MoreInfoHistoryTest by testSuite {
+  test("every pushed state stays on the chart") {
     val fetched = listOf(point(0, "off"))
     // off → on → off while the sheet is open: the on run must survive the second change.
     val history =
@@ -33,22 +24,19 @@ class MoreInfoHistoryTest {
     )
   }
 
-  @Test
-  fun aStateNoNewerThanTheHistoryAddsNothing() {
+  test("a state no newer than the history adds nothing") {
     val fetched = listOf(point(0, "off"), point(10, "on"))
 
     assertEquals(fetched, withLiveTail(fetched, state(10, "on")))
     assertEquals(fetched, withLiveTail(fetched, state(5, "on")))
   }
 
-  @Test
-  fun anEmptyHistoryStaysEmpty() {
+  test("an empty history stays empty") {
     // An entity the recorder excludes, last updated long before the window: no timeline from it.
     assertEquals(emptyList(), withLiveTail(emptyList(), state(-30 * 24 * 60, "on")))
   }
 
-  @Test
-  fun aValueThatNeverChangedIsHeldToNow() {
+  test("a value that never changed is held to now") {
     val points = listOf(point(0, "21"))
     val end = at(60).toEpochMilliseconds()
 
@@ -58,8 +46,7 @@ class MoreInfoHistoryTest {
     assertTrue(isNumeric(points, series))
   }
 
-  @Test
-  fun aLineBreaksWhereItsValueIsMissing() {
+  test("a line breaks where its value is missing") {
     val line = listOf(0L to 19f, 10L to null, 20L to null, 30L to 18f, 40L to 18.5f)
 
     assertEquals(
@@ -68,8 +55,7 @@ class MoreInfoHistoryTest {
     )
   }
 
-  @Test
-  fun aPushedThermostatReadingJoinsTheChart() {
+  test("a pushed thermostat reading joins the chart") {
     val attributes = buildJsonObject {
       put("current_temperature", 20.5)
       put("friendly_name", "Hall")
@@ -81,3 +67,10 @@ class MoreInfoHistoryTest {
     assertEquals(buildJsonObject { put("current_temperature", 20.5) }, last.attributes)
   }
 }
+
+private fun at(minute: Long) = Instant.fromEpochMilliseconds(minute * 60_000L)
+
+private fun point(minute: Long, state: String) = HistoryPoint(at(minute), state)
+
+private fun state(minute: Long, value: String) =
+  EntityState(entityId = "switch.boiler", state = value, lastUpdated = at(minute))

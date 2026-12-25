@@ -1,16 +1,12 @@
 package ee.schimke.terrazzo.shared
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.*
 import kotlin.test.*
 import kotlinx.serialization.json.*
 
-class ConversationTest {
-  private val id = "binary_sensor.meshcore_radio_ch_0_messages"
-
-  private fun card(raw: String) = Json.decodeFromString(CardConfig.serializer(), raw)
-
-  @Test
-  fun messageSensorsBecomeChatsButActivityAndMixedLogsDoNot() {
+val ConversationTest by testSuite {
+  test("message sensors become chats but activity and mixed logs do not") {
     assertEquals(id, conversationEntity(card("""{"type":"tile","entity":"$id"}""")))
     assertEquals(id, conversationEntity(card("""{"type":"logbook","entities":["$id"]}""")))
     assertNull(
@@ -21,8 +17,7 @@ class ConversationTest {
     assertNull(conversationEntity(card("""{"type":"logbook","entities":["$id","light.room"]}""")))
   }
 
-  @Test
-  fun historyExcludesStateChangesOtherConversationsAndMalformedRows() {
+  test("history excludes state changes other conversations and malformed rows") {
     val rows =
       Json.parseToJsonElement(
           """[
@@ -41,8 +36,7 @@ class ConversationTest {
     assertTrue(conversationMessages(JsonArray(emptyList()), id).isEmpty())
   }
 
-  @Test
-  fun repliesUseOnlyExplicitRecipientsAndPreserveUnicodeByteLimits() {
+  test("replies use only explicit recipients and preserve unicode byte limits") {
     val channel = EntityState(id, "Active", buildJsonObject { put("channel_index", "2") })
     val request = assertNotNull(conversationSend(channel, "companion-one", "Hello"))
     assertEquals("send_channel_message", request.service)
@@ -56,3 +50,7 @@ class ConversationTest {
     assertEquals("send_message", conversationSend(direct, null, "Hello")?.service)
   }
 }
+
+private val id = "binary_sensor.meshcore_radio_ch_0_messages"
+
+private fun card(raw: String) = Json.decodeFromString(CardConfig.serializer(), raw)

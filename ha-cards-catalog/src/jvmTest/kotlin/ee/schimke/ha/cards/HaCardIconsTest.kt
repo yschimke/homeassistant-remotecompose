@@ -1,7 +1,7 @@
 package ee.schimke.ha.cards
 
+import de.infix.testBalloon.framework.core.testSuite
 import java.io.File
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
@@ -14,13 +14,8 @@ import kotlinx.serialization.json.jsonPrimitive
  * Holds `ui-builder.policy.json` to the module: every icon property offers exactly [HaCardIcons]'
  * keys, and every HA component the policy names a record for is a function this module declares.
  */
-class HaCardIconsTest {
-  private val policy = Json.parseToJsonElement(File("ui-builder.policy.json").readText()).jsonObject
-
-  private val components = policy["components"]!!.jsonObject
-
-  @Test
-  fun iconPropertiesOfferExactlyTheDrawnKeys() {
+val HaCardIconsTest by testSuite {
+  test("icon properties offer exactly the drawn keys") {
     val iconProperties =
       components.values
         .flatMap { (it.jsonObject["propertyCapabilities"] as? JsonArray).orEmpty() }
@@ -39,8 +34,7 @@ class HaCardIconsTest {
     }
   }
 
-  @Test
-  fun everyHaRecordIsDeclaredHere() {
+  test("every ha record is declared here") {
     val records =
       (components.values + policy["builtins"]!!.jsonObject.values)
         .mapNotNull {
@@ -56,3 +50,7 @@ class HaCardIconsTest {
     }
   }
 }
+
+private val policy = Json.parseToJsonElement(File("ui-builder.policy.json").readText()).jsonObject
+
+private val components = policy["components"]!!.jsonObject

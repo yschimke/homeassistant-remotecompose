@@ -1,11 +1,11 @@
 package ee.schimke.ha.client.design
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.design.DesignEntry
 import ee.schimke.ha.design.DesignKey
 import ee.schimke.ha.design.DesignSurface
 import ee.schimke.ha.design.DeviceInfo
 import ee.schimke.ha.design.DeviceMatch
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -14,23 +14,8 @@ import kotlin.test.assertNull
  * A design chosen by id draws a card whose shape its key accepts: a device pack published with
  * `state_icon=*` keeps drawing a garage door as it opens, closes and moves.
  */
-class ChosenDesignWildcardTest {
-  private fun key(icon: String, variant: String = DesignKey.DEFAULT_VARIANT) =
-    DesignKey(
-      cardType = "tile",
-      variant = variant,
-      surface = DesignSurface.MobileApp,
-      rcApiLevel = 8,
-      shape = "device_class=garage;domain=cover;state_icon=$icon",
-      theme = "baked:Material3:light",
-    )
-
-  private val garage = DeviceMatch(deviceClass = "garage")
-  private val door = DeviceInfo(deviceClass = "garage")
-  private val pack = key("*", variant = "pack-garage")
-
-  @Test
-  fun findDrawsTheChosenPackInEveryDoorState() {
+val ChosenDesignWildcardTest by testSuite {
+  test("find draws the chosen pack in every door state") {
     val byId =
       DesignsById(mapOf("pack:garage" to listOf(DesignedBlob(pack, garage, byteArrayOf(1)))))
     for (icon in listOf("garage", "garage-open", "arrow-up-box", "arrow-down-box")) {
@@ -39,8 +24,7 @@ class ChosenDesignWildcardTest {
     }
   }
 
-  @Test
-  fun aPersonsDesignDrawsEveryDoorStateWhicheverItWasPublishedIn() {
+  test("a persons design draws every door state whichever it was published in") {
     val closed = DesignedBlob(key("garage"), garage, byteArrayOf(1))
     val open = DesignedBlob(key("garage-open"), garage, byteArrayOf(2))
     val one = DesignsById(mapOf("user:door" to listOf(closed)))
@@ -57,8 +41,7 @@ class ChosenDesignWildcardTest {
     assertNull(library.find("library:tile", key("garage-open"), door))
   }
 
-  @Test
-  fun thePickerOffersThePackInEveryDoorState() {
+  test("the picker offers the pack in every door state") {
     val entry =
       DesignEntry(
         key = pack,
@@ -77,3 +60,19 @@ class ChosenDesignWildcardTest {
     }
   }
 }
+
+private fun key(icon: String, variant: String = DesignKey.DEFAULT_VARIANT) =
+  DesignKey(
+    cardType = "tile",
+    variant = variant,
+    surface = DesignSurface.MobileApp,
+    rcApiLevel = 8,
+    shape = "device_class=garage;domain=cover;state_icon=$icon",
+    theme = "baked:Material3:light",
+  )
+
+private val garage = DeviceMatch(deviceClass = "garage")
+
+private val door = DeviceInfo(deviceClass = "garage")
+
+private val pack = key("*", variant = "pack-garage")

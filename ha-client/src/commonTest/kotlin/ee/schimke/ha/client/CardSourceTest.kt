@@ -1,5 +1,6 @@
 package ee.schimke.ha.client
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardBytes
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardGenerator
@@ -9,10 +10,8 @@ import ee.schimke.ha.model.CardSize
 import ee.schimke.ha.model.CardSource
 import ee.schimke.ha.model.ClientProfile
 import ee.schimke.ha.model.HaSnapshot
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -27,16 +26,8 @@ import kotlinx.serialization.json.JsonObject
  * Priority is honoured by sorting at construction time, not at every render — a fake with a low
  * number must execute before one with a high number regardless of insertion order.
  */
-class CardSourceTest {
-
-  private val key =
-    CardKey(dashboardUrlPath = "lovelace", viewPath = "home", cardIndex = 0, type = "tile")
-  private val card = CardConfig(type = "tile", raw = JsonObject(emptyMap()))
-  private val snapshot = HaSnapshot()
-  private val size = CardSize(widthPx = 320, heightPx = 160)
-
-  @Test
-  fun render_picksLowestPriorityThatProduces() = runTest {
+val CardSourceTest by testSuite {
+  test("render picks lowest priority that produces") {
     val firstBytes = CardBytes(byteArrayOf(1), 320, 160)
     val secondBytes = CardBytes(byteArrayOf(2), 320, 160)
     val source =
@@ -52,8 +43,7 @@ class CardSourceTest {
     assertEquals(firstBytes, result.card)
   }
 
-  @Test
-  fun render_fallsThrough_whenHigherPriorityReturnsNull() = runTest {
+  test("render falls through when higher priority returns null") {
     val secondBytes = CardBytes(byteArrayOf(2), 320, 160)
     val source =
       CardSource(
@@ -67,8 +57,7 @@ class CardSourceTest {
     assertEquals("local", result.generator)
   }
 
-  @Test
-  fun render_skipsGeneratorsThatDontSupport() = runTest {
+  test("render skips generators that dont support") {
     val callRecord = mutableListOf<String>()
     val notSupporting =
       object : CardGenerator {
@@ -98,8 +87,7 @@ class CardSourceTest {
     assertEquals(listOf("local"), callRecord)
   }
 
-  @Test
-  fun render_returnsUnsupported_whenNoGeneratorProduces() = runTest {
+  test("render returns unsupported when no generator produces") {
     val source =
       CardSource(
         listOf(
@@ -112,15 +100,13 @@ class CardSourceTest {
     assertEquals("tile", result.cardType)
   }
 
-  @Test
-  fun render_returnsUnsupported_whenChainEmpty() = runTest {
+  test("render returns unsupported when chain empty") {
     val source = CardSource(emptyList())
     val result = source.render(key, card, snapshot, size, ClientProfile.Phone)
     assertIs<CardRender.Unsupported>(result)
   }
 
-  @Test
-  fun generators_areSortedByPriorityAtConstruction() {
+  test("generators are sorted by priority at construction") {
     val source =
       CardSource(
         listOf(
@@ -131,28 +117,37 @@ class CardSourceTest {
       )
     assertEquals(listOf("a", "b", "c"), source.generators.map { it.name })
   }
-
-  private fun fake(
-    name: String,
-    priority: Int,
-    result: CardBytes?,
-    onGenerate: () -> Unit = {},
-  ): CardGenerator =
-    object : CardGenerator {
-      override val name: String = name
-      override val priority: Int = priority
-
-      override fun supports(card: CardConfig, profile: ClientProfile): Boolean = true
-
-      override suspend fun generate(
-        key: CardKey,
-        card: CardConfig,
-        snapshot: HaSnapshot,
-        size: CardSize,
-        profile: ClientProfile,
-      ): CardBytes? {
-        onGenerate()
-        return result
-      }
-    }
 }
+
+private val key =
+  CardKey(dashboardUrlPath = "lovelace", viewPath = "home", cardIndex = 0, type = "tile")
+
+private val card = CardConfig(type = "tile", raw = JsonObject(emptyMap()))
+
+private val snapshot = HaSnapshot()
+
+private val size = CardSize(widthPx = 320, heightPx = 160)
+
+private fun fake(
+  name: String,
+  priority: Int,
+  result: CardBytes?,
+  onGenerate: () -> Unit = {},
+): CardGenerator =
+  object : CardGenerator {
+    override val name: String = name
+    override val priority: Int = priority
+
+    override fun supports(card: CardConfig, profile: ClientProfile): Boolean = true
+
+    override suspend fun generate(
+      key: CardKey,
+      card: CardConfig,
+      snapshot: HaSnapshot,
+      size: CardSize,
+      profile: ClientProfile,
+    ): CardBytes? {
+      onGenerate()
+      return result
+    }
+  }

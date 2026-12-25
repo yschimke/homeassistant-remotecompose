@@ -1,10 +1,10 @@
 package ee.schimke.terrazzo.shared
 
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.*
 
-class ConnectionFormTest {
-  @Test
-  fun requiresHttpsWithoutEmbeddedCredentials() {
+val ConnectionFormTest by testSuite {
+  test("requires https without embedded credentials") {
     assertTrue(validServerUrl("https://home.example.com"))
     assertTrue(validServerUrl("https://192.168.1.5:8123"))
     listOf(

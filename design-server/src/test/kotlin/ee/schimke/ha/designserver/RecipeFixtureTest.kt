@@ -1,12 +1,12 @@
 package ee.schimke.ha.designserver
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
 import ee.schimke.composeai.rcplayer.protocol.RcNamedVariable
 import ee.schimke.composeai.rcplayer.protocol.RcTextData
 import ee.schimke.composeai.rcplayer.protocol.RcWireLimits
 import ee.schimke.ha.design.CardBindingRecipe
 import ee.schimke.ha.design.CardBindingRecipes
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.serialization.json.Json
 
@@ -16,10 +16,10 @@ import kotlinx.serialization.json.Json
  * that test exercises what a freshly captured template would; recapture it after changing
  * [CardBindingRecipes.GAUGE].
  */
-class RecipeFixtureTest {
-  @Test
-  fun gaugeFixtureCarriesTheCurrentRecipe() {
-    val bytes = checkNotNull(javaClass.getResourceAsStream("/gauge-unit.rc")).use { it.readBytes() }
+val RecipeFixtureTest by testSuite {
+  test("gauge fixture carries the current recipe") {
+    val bytes =
+      checkNotNull(object {}.javaClass.getResourceAsStream("/gauge-unit.rc")).use { it.readBytes() }
     val operations = RcDocumentCodec.decode(bytes, RcWireLimits()).operations
     val variable =
       operations.filterIsInstance<RcNamedVariable>().single {

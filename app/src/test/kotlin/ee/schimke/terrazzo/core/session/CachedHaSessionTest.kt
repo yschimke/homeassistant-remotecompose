@@ -1,5 +1,6 @@
 package ee.schimke.terrazzo.core.session
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.client.DashboardSummary
 import ee.schimke.ha.client.cache.OfflineCacheStorage
 import ee.schimke.ha.model.Dashboard
@@ -7,14 +8,12 @@ import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.View
 import java.nio.file.Files
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.test.runTest
 
 /**
  * The contract under test:
@@ -23,20 +22,8 @@ import kotlinx.coroutines.test.runTest
  * - First-ever fetch with no cache propagates the failure so [DashboardListState] can show an error
  *   screen.
  */
-class CachedHaSessionTest {
-
-  private fun storage(): OfflineCacheStorage =
-    OfflineCacheStorage(Files.createTempDirectory("cached-session-test").toFile())
-
-  private val baseUrl = "http://homeassistant.local:8123"
-
-  private val sampleSummary = listOf(DashboardSummary(urlPath = null, title = "Home"))
-  private val sampleDashboard = Dashboard(title = "Home", views = listOf(View(title = "Main")))
-  private val sampleSnapshot =
-    HaSnapshot(states = mapOf("sw.x" to EntityState(entityId = "sw.x", state = "on")))
-
-  @Test
-  fun listDashboards_persists_then_falls_back_on_failure() = runTest {
+val CachedHaSessionTest by testSuite {
+  test("list dashboards persists then falls back on failure") {
     val cache = storage()
     var failNext = false
     val delegate =
@@ -55,8 +42,7 @@ class CachedHaSessionTest {
     assertEquals(sampleSummary, session.listDashboards())
   }
 
-  @Test
-  fun loadDashboard_keeps_cached_devices_and_unit_when_a_live_read_lacks_them() = runTest {
+  test("load dashboard keeps cached devices and unit when a live read lacks them") {
     val cache = storage()
     val devices = mapOf("sw.x" to ee.schimke.ha.design.DeviceInfo(manufacturer = "Acme"))
     val full = sampleSnapshot.copy(devices = devices, temperatureUnit = "°F")
@@ -76,8 +62,7 @@ class CachedHaSessionTest {
     assertEquals(full, cache.snapshot(baseUrl, null))
   }
 
-  @Test
-  fun fetchHistory_persists_then_falls_back_on_failure() = runTest {
+  test("fetch history persists then falls back on failure") {
     val cache = storage()
     val points =
       mapOf(
@@ -101,8 +86,7 @@ class CachedHaSessionTest {
     assertFailsWith<IllegalStateException> { session.fetchHistory(listOf("sensor.t"), 48) }
   }
 
-  @Test
-  fun aCacheOnlySessionDrawsTheCachedHistory() = runTest {
+  test("a cache only session draws the cached history") {
     val cache = storage()
     val points =
       mapOf(
@@ -118,16 +102,14 @@ class CachedHaSessionTest {
     )
   }
 
-  @Test
-  fun listDashboards_propagates_failure_when_cache_is_empty() = runTest {
+  test("list dashboards propagates failure when cache is empty") {
     val cache = storage()
     val delegate = FakeSession(baseUrl = baseUrl, listProvider = { error("offline") })
     val session = CachedHaSession(delegate, cache)
     assertFailsWith<IllegalStateException> { session.listDashboards() }
   }
 
-  @Test
-  fun loadDashboard_persists_then_falls_back_on_failure() = runTest {
+  test("load dashboard persists then falls back on failure") {
     val cache = storage()
     var failNext = false
     val delegate =
@@ -151,36 +133,33 @@ class CachedHaSessionTest {
     assertEquals(sampleSnapshot, s2)
   }
 
-  @Test
-  fun namedDashboardRefresh_updates_widget_snapshot_but_failed_fetch_keeps_last_success() =
-    runTest {
-      val cache = storage()
-      var fresh = sampleSnapshot
-      var failNext = false
-      val session =
-        CachedHaSession(
-          FakeSession(
-            baseUrl = baseUrl,
-            loadProvider = {
-              if (failNext) error("offline")
-              sampleDashboard to fresh
-            },
-          ),
-          cache,
-        )
-      session.loadDashboard("printer-dashboard")
-      assertNull(cache.snapshot(baseUrl, null))
-      assertEquals(sampleSnapshot, cache.latestSnapshot(baseUrl))
-      fresh = HaSnapshot(states = mapOf("sw.x" to EntityState("sw.x", "off")))
-      session.loadDashboard("printer-dashboard")
-      assertEquals(fresh, cache.latestSnapshot(baseUrl))
-      failNext = true
-      session.loadDashboard("printer-dashboard")
-      assertEquals(fresh, cache.latestSnapshot(baseUrl))
-    }
+  test("named dashboard refresh updates widget snapshot but failed fetch keeps last success") {
+    val cache = storage()
+    var fresh = sampleSnapshot
+    var failNext = false
+    val session =
+      CachedHaSession(
+        FakeSession(
+          baseUrl = baseUrl,
+          loadProvider = {
+            if (failNext) error("offline")
+            sampleDashboard to fresh
+          },
+        ),
+        cache,
+      )
+    session.loadDashboard("printer-dashboard")
+    assertNull(cache.snapshot(baseUrl, null))
+    assertEquals(sampleSnapshot, cache.latestSnapshot(baseUrl))
+    fresh = HaSnapshot(states = mapOf("sw.x" to EntityState("sw.x", "off")))
+    session.loadDashboard("printer-dashboard")
+    assertEquals(fresh, cache.latestSnapshot(baseUrl))
+    failNext = true
+    session.loadDashboard("printer-dashboard")
+    assertEquals(fresh, cache.latestSnapshot(baseUrl))
+  }
 
-  @Test
-  fun snapshotFetchedAt_is_null_when_live_and_the_fetch_time_when_served_from_cache() = runTest {
+  test("snapshot fetched at is null when live and the fetch time when served from cache") {
     val cache = storage()
     var failNext = false
     val session =
@@ -212,8 +191,7 @@ class CachedHaSessionTest {
     assertNull(session.snapshotFetchedAtMs(null))
   }
 
-  @Test
-  fun snapshotFetchedAt_after_a_cold_start_fallback_is_the_cache_write_time() = runTest {
+  test("snapshot fetched at after a cold start fallback is the cache write time") {
     val cache = storage()
     cache.putDashboard(baseUrl, null, sampleDashboard)
     cache.putSnapshot(baseUrl, null, sampleSnapshot)
@@ -224,8 +202,7 @@ class CachedHaSessionTest {
     assertEquals(written, session.snapshotFetchedAtMs(null))
   }
 
-  @Test
-  fun loadDashboard_falls_back_to_empty_snapshot_when_only_dashboard_was_cached() = runTest {
+  test("load dashboard falls back to empty snapshot when only dashboard was cached") {
     val cache = storage()
     // Pre-seed only the dashboard, not the snapshot — simulates the
     // edge case where the snapshot file got corrupted / wiped.
@@ -241,8 +218,7 @@ class CachedHaSessionTest {
     assertTrue(s.states.isEmpty())
   }
 
-  @Test
-  fun loadSnapshot_reads_no_dashboard_and_falls_back_to_the_cached_states() = runTest {
+  test("load snapshot reads no dashboard and falls back to the cached states") {
     val cache = storage()
     var failNext = false
     val delegate =
@@ -262,8 +238,7 @@ class CachedHaSessionTest {
     assertTrue(session.snapshotFetchedAtMs(null) != null, "served from the cache, and dated")
   }
 
-  @Test
-  fun connect_marks_lastInstance_even_on_failure() = runTest {
+  test("connect marks last instance even on failure") {
     val cache = storage()
     val session =
       CachedHaSession(
@@ -274,6 +249,18 @@ class CachedHaSessionTest {
     assertEquals(baseUrl, cache.lastInstance())
   }
 }
+
+private fun storage(): OfflineCacheStorage =
+  OfflineCacheStorage(Files.createTempDirectory("cached-session-test").toFile())
+
+private val baseUrl = "http://homeassistant.local:8123"
+
+private val sampleSummary = listOf(DashboardSummary(urlPath = null, title = "Home"))
+
+private val sampleDashboard = Dashboard(title = "Home", views = listOf(View(title = "Main")))
+
+private val sampleSnapshot =
+  HaSnapshot(states = mapOf("sw.x" to EntityState(entityId = "sw.x", state = "on")))
 
 private class FakeSession(
   override val baseUrl: String,

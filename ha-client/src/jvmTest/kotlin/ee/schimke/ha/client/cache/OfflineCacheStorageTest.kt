@@ -1,5 +1,6 @@
 package ee.schimke.ha.client.cache
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.client.DashboardSummary
 import ee.schimke.ha.design.DeviceInfo
 import ee.schimke.ha.model.CardConfig
@@ -8,7 +9,6 @@ import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.View
 import java.nio.file.Files
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -20,16 +20,8 @@ import kotlinx.serialization.json.JsonPrimitive
  * entries return null without throwing (so the UI can treat absence as "no cache yet" instead of an
  * error).
  */
-class OfflineCacheStorageTest {
-
-  private val instance = "http://homeassistant.local:8123"
-  private val instance2 = "https://other.example/"
-
-  private fun cache(): OfflineCacheStorage =
-    OfflineCacheStorage(Files.createTempDirectory("offline-cache-test").toFile())
-
-  @Test
-  fun lastInstance_round_trips() {
+val OfflineCacheStorageTest by testSuite {
+  test("last instance round trips") {
     val c = cache()
     assertNull(c.lastInstance())
     c.setLastInstance(instance)
@@ -38,8 +30,7 @@ class OfflineCacheStorageTest {
     assertNull(c.lastInstance())
   }
 
-  @Test
-  fun dashboards_round_trip_per_instance() {
+  test("dashboards round trip per instance") {
     val c = cache()
     val list =
       listOf(
@@ -52,8 +43,7 @@ class OfflineCacheStorageTest {
     assertNull(c.dashboards(instance2))
   }
 
-  @Test
-  fun dashboard_and_snapshot_round_trip_per_url_path() {
+  test("dashboard and snapshot round trip per url path") {
     val c = cache()
     val home =
       Dashboard(
@@ -86,24 +76,21 @@ class OfflineCacheStorageTest {
     assertNull(c.dashboard(instance, "office"))
   }
 
-  @Test
-  fun dashboard_with_slash_in_url_path_does_not_collide_with_filesystem() {
+  test("dashboard with slash in url path does not collide with filesystem") {
     val c = cache()
     val nested = Dashboard(title = "Nested")
     c.putDashboard(instance, "lovelace/main", nested)
     assertEquals(nested, c.dashboard(instance, "lovelace/main"))
   }
 
-  @Test
-  fun missing_entries_return_null_not_throw() {
+  test("missing entries return null not throw") {
     val c = cache()
     assertNull(c.dashboards(instance))
     assertNull(c.dashboard(instance, "absent"))
     assertNull(c.snapshot(instance, "absent"))
   }
 
-  @Test
-  fun clearInstance_wipes_payloads_and_pointer() {
+  test("clear instance wipes payloads and pointer") {
     val c = cache()
     c.setLastInstance(instance)
     c.putDashboards(instance, listOf(DashboardSummary(null, "Home")))
@@ -118,8 +105,7 @@ class OfflineCacheStorageTest {
     assertNull(c.snapshot(instance, null))
   }
 
-  @Test
-  fun clearInstance_only_clears_pointer_when_it_matches() {
+  test("clear instance only clears pointer when it matches") {
     val c = cache()
     c.setLastInstance(instance2)
     c.putDashboards(instance, listOf(DashboardSummary(null, "Home")))
@@ -131,8 +117,7 @@ class OfflineCacheStorageTest {
     assertEquals(instance2, c.lastInstance())
   }
 
-  @Test
-  fun snapshot_preserves_entity_attributes_through_round_trip() {
+  test("snapshot preserves entity attributes through round trip") {
     val c = cache()
     val snap =
       HaSnapshot(
@@ -163,8 +148,7 @@ class OfflineCacheStorageTest {
     )
   }
 
-  @Test
-  fun latestSnapshot_tracks_named_dashboard_refreshes_per_instance_and_survives_restart() {
+  test("latest snapshot tracks named dashboard refreshes per instance and survives restart") {
     val root = Files.createTempDirectory("latest-snapshot-test").toFile()
     val c = OfflineCacheStorage(root)
     val id = "sensor.p2s_print_status"
@@ -191,8 +175,7 @@ class OfflineCacheStorageTest {
     assertEquals(HaSnapshot(), c.latestSnapshot(instance2))
   }
 
-  @Test
-  fun latestSnapshot_recovers_legacy_named_dashboard_cache_and_skips_corrupt_payloads() {
+  test("latest snapshot recovers legacy named dashboard cache and skips corrupt payloads") {
     val root = Files.createTempDirectory("legacy-snapshot-test").toFile()
     val c = OfflineCacheStorage(root)
     val id = "sensor.p2s_print_status"
@@ -210,3 +193,10 @@ class OfflineCacheStorageTest {
     assertEquals(old, c.latestSnapshot(instance))
   }
 }
+
+private val instance = "http://homeassistant.local:8123"
+
+private val instance2 = "https://other.example/"
+
+private fun cache(): OfflineCacheStorage =
+  OfflineCacheStorage(Files.createTempDirectory("offline-cache-test").toFile())

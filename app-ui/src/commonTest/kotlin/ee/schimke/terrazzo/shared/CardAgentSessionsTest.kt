@@ -1,12 +1,11 @@
 package ee.schimke.terrazzo.shared
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-class CardAgentSessionsTest {
-  @Test
-  fun sessionsAreScopedToCardAndHomeAndExpire() {
+val CardAgentSessionsTest by testSuite {
+  test("sessions are scoped to card and home and expire") {
     CardAgentSessions.clear()
     val session = SavedCardAgentSession("https://design.example", "owner", "make it", 1000)
     CardAgentSessions.put("home-a:card-a", session)
@@ -17,8 +16,7 @@ class CardAgentSessionsTest {
     assertNull(CardAgentSessions.get("home-a:card-a", 999))
   }
 
-  @Test
-  fun revocationAndSignOutRemoveSessions() {
+  test("revocation and sign out remove sessions") {
     CardAgentSessions.clear()
     val session = SavedCardAgentSession("https://design.example", "owner", "", Long.MAX_VALUE)
     CardAgentSessions.put("one", session)

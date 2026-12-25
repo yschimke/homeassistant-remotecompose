@@ -1,9 +1,9 @@
 package ee.schimke.ha.rc.cards
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlinx.serialization.json.Json
@@ -13,30 +13,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-class UnsupportedCardConverterTest {
-  private val snapshot =
-    HaSnapshot(
-      states =
-        listOf("light.kitchen", "sensor.temp", "cover.garage", "sun.sun").associateWith {
-          EntityState(it, "on")
-        },
-    )
-
-  private fun card(json: String): CardConfig {
-    val raw = Json.parseToJsonElement(json).jsonObject
-    return CardConfig(type = raw["type"]!!.jsonPrimitive.content, raw = raw)
-  }
-
-  private fun ids(generic: CardConfig): List<String> =
-    (generic.raw["entities"] as JsonArray).map {
-      when (it) {
-        is JsonPrimitive -> it.content
-        else -> (it as JsonObject)["entity"]!!.jsonPrimitive.content
-      }
-    }
-
-  @Test
-  fun aSingleEntityCustomCardKeepsItsNameOnTheRow() {
+val UnsupportedCardConverterTest by testSuite {
+  test("a single entity custom card keeps its name on the row") {
     val generic =
       genericCard(
         card("""{"type":"custom:mushroom-light-card","entity":"light.kitchen","name":"Kitchen"}"""),
@@ -48,8 +26,7 @@ class UnsupportedCardConverterTest {
     assertEquals("Kitchen", row["name"]!!.jsonPrimitive.content)
   }
 
-  @Test
-  fun nestedEntitiesAreCollectedInOrderWithoutDuplicates() {
+  test("nested entities are collected in order without duplicates") {
     val generic =
       genericCard(
         card(
@@ -69,8 +46,7 @@ class UnsupportedCardConverterTest {
     assertEquals("Lamp", lamp["name"]!!.jsonPrimitive.content)
   }
 
-  @Test
-  fun aNestedCardKeepsItsNameIconAndTap() {
+  test("a nested card keeps its name icon and tap") {
     val generic =
       genericCard(
         card(
@@ -88,8 +64,7 @@ class UnsupportedCardConverterTest {
     assertEquals("more-info", row["tap_action"]!!.jsonObject["action"]!!.jsonPrimitive.content)
   }
 
-  @Test
-  fun onlyTheStandardEntityFieldsCount() {
+  test("only the standard entity fields count") {
     // A host pushes live values only for `entity` / `entities` (cardEntityIds), so other
     // entity-shaped strings must not become rows that would never update.
     assertNull(
@@ -99,15 +74,34 @@ class UnsupportedCardConverterTest {
     )
   }
 
-  @Test
-  fun aCardWithoutEntitiesKeepsThePlaceholder() {
+  test("a card without entities keeps the placeholder") {
     assertNull(genericCard(card("""{"type":"custom:clock-weather-card","locale":"en"}""")))
     assertNull(genericCard(card("""{"type":"iframe","url":"https://example.com"}""")))
   }
 
-  @Test
-  fun theConverterDelegatesToTheGenericCard() {
+  test("the converter delegates to the generic card") {
     val custom = card("""{"type":"custom:mushroom-light-card","entity":"light.kitchen"}""")
     assertEquals("entities", UnsupportedCardConverter().designDelegate(custom, snapshot)?.type)
   }
 }
+
+private val snapshot =
+  HaSnapshot(
+    states =
+      listOf("light.kitchen", "sensor.temp", "cover.garage", "sun.sun").associateWith {
+        EntityState(it, "on")
+      },
+  )
+
+private fun card(json: String): CardConfig {
+  val raw = Json.parseToJsonElement(json).jsonObject
+  return CardConfig(type = raw["type"]!!.jsonPrimitive.content, raw = raw)
+}
+
+private fun ids(generic: CardConfig): List<String> =
+  (generic.raw["entities"] as JsonArray).map {
+    when (it) {
+      is JsonPrimitive -> it.content
+      else -> (it as JsonObject)["entity"]!!.jsonPrimitive.content
+    }
+  }

@@ -1,31 +1,13 @@
 package ee.schimke.terrazzo.shared
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.composeai.rcplayer.runtime.RcNamedValue
 import ee.schimke.ha.model.*
 import kotlin.test.*
 import kotlinx.serialization.json.*
 
-class InstrumentTemplateBindingsTest {
-  private fun card(type: String, id: String, extra: String = "") =
-    CardConfig(
-      type,
-      Json.parseToJsonElement("""{"type":"$type","entity":"$id"$extra}""").jsonObject,
-    )
-
-  private fun climate(attributes: String) =
-    HaSnapshot(
-      mapOf(
-        "climate.demo_thermostat" to
-          EntityState(
-            "climate.demo_thermostat",
-            "heat",
-            Json.parseToJsonElement(attributes).jsonObject,
-          ),
-      ),
-    )
-
-  @Test
-  fun gaugeUsesItsLiveRangeSeverityAndReading() {
+val InstrumentTemplateBindingsTest by testSuite {
+  test("gauge uses its live range severity and reading") {
     val card =
       card(
         "gauge",
@@ -54,8 +36,7 @@ class InstrumentTemplateBindingsTest {
     assertEquals(RcNamedValue.Text("Unavailable"), values("unavailable")["sensor.s0.state"])
   }
 
-  @Test
-  fun thermostatFollowsBothTemperaturesAndClearsRemovedTargets() {
+  test("thermostat follows both temperatures and clears removed targets") {
     val card = card("thermostat", "climate.demo_thermostat")
     val before =
       templateBindings(
@@ -84,8 +65,7 @@ class InstrumentTemplateBindingsTest {
     assertEquals(RcNamedValue.FloatValue(0f), missing["climate.s0.target_fraction"])
   }
 
-  @Test
-  fun thermostatLabelsUseTheInstancesUnitSystem() {
+  test("thermostat labels use the instances unit system") {
     val card = card("thermostat", "climate.demo_thermostat")
     val snapshot =
       climate("""{"current_temperature":68.5,"temperature":70,"min_temp":45,"max_temp":95}""")
@@ -98,8 +78,7 @@ class InstrumentTemplateBindingsTest {
     assertEquals(RcNamedValue.Text("↑ 70°F"), values["climate.s0.attributes.temperature_label"])
   }
 
-  @Test
-  fun thermostatActionsRebuildFromLiveTargetAndRejectUnrelatedPayloads() {
+  test("thermostat actions rebuild from live target and reject unrelated payloads") {
     val card = card("thermostat", "climate.demo_thermostat")
     val snapshot = climate("""{"temperature":23}""")
     fun payload(value: Double, entity: String = "climate.s0") =
@@ -112,8 +91,7 @@ class InstrumentTemplateBindingsTest {
     assertNull(demoThermostatTarget(card, climate("""{"temperature":28}"""), payload(20.5)))
   }
 
-  @Test
-  fun dashboardToggleConfigurationWorksWithGenericMoreInfoTemplates() {
+  test("dashboard toggle configuration works with generic more info templates") {
     val configured = card("button", "switch.demo_coffee", """, "tap_action":{"action":"toggle"}""")
     val payload = """{"type":"MoreInfo","entityId":"switch.s0"}"""
     assertEquals("switch.demo_coffee", demoToggleEntity(configured, payload))
@@ -121,3 +99,21 @@ class InstrumentTemplateBindingsTest {
     assertEquals("switch.demo_coffee", demoMoreInfoEntity(configured, payload))
   }
 }
+
+private fun card(type: String, id: String, extra: String = "") =
+  CardConfig(
+    type,
+    Json.parseToJsonElement("""{"type":"$type","entity":"$id"$extra}""").jsonObject,
+  )
+
+private fun climate(attributes: String) =
+  HaSnapshot(
+    mapOf(
+      "climate.demo_thermostat" to
+        EntityState(
+          "climate.demo_thermostat",
+          "heat",
+          Json.parseToJsonElement(attributes).jsonObject,
+        ),
+    ),
+  )

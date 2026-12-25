@@ -1,16 +1,14 @@
 package ee.schimke.terrazzo.image
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import okio.Buffer
 import okio.ByteString.Companion.decodeHex
 import okio.ByteString.Companion.toByteString
 
-class CameraStreamTest {
-
-  @Test
-  fun aCameraPictureStreamsFromTheProxyStream() {
+val CameraStreamTest by testSuite {
+  test("a camera picture streams from the proxy stream") {
     assertEquals(
       "https://ha.local/api/camera_proxy_stream/camera.yard?token=t",
       cameraStreamUrl("https://ha.local/api/camera_proxy/camera.yard?token=t&terrazzo_frame=d3"),
@@ -19,8 +17,7 @@ class CameraStreamTest {
     assertNull(cameraStreamUrl("demo://terrazzo/api/camera_proxy/camera.yard"))
   }
 
-  @Test
-  fun framesAreReadByContentLengthOrByTheirEndMarker() {
+  test("frames are read by content length or by their end marker") {
     val first = "ffd8010203ffd9".decodeHex()
     // A picture whose data holds an end marker: only its Content-Length says where it ends.
     val second = "ffd8ffd90405ffd9".decodeHex()

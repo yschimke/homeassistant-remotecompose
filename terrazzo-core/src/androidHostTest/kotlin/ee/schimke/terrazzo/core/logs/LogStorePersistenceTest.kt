@@ -1,11 +1,10 @@
 package ee.schimke.terrazzo.core.logs
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 
-class LogStorePersistenceTest {
-  @Test
-  fun aDesignOutcomeSurvivesARestart() {
+val LogStorePersistenceTest by testSuite {
+  test("a design outcome survives a restart") {
     val missed = LogEntry.Design(1_000, "user:garage-door", "user:garage-door isn't shared")
     val installed = LogEntry.Design(2_000, "pack:thermostat-controls-round")
 

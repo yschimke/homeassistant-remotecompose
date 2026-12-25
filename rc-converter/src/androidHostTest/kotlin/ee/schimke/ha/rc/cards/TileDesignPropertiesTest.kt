@@ -1,10 +1,10 @@
 package ee.schimke.ha.rc.cards
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -15,29 +15,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /** The tile's generation properties: what picks its card design template. */
-class TileDesignPropertiesTest {
-
-  private val tile = TileCardConverter()
-
-  private fun card(entity: String, vararg extra: Pair<String, String>) =
-    CardConfig(
-      type = "tile",
-      raw =
-        buildJsonObject {
-          put("type", "tile")
-          put("entity", entity)
-          for ((k, v) in extra) put(k, v)
-        },
-    )
-
-  private fun snapshotOf(vararg states: EntityState) =
-    HaSnapshot(states = states.associateBy { it.entityId })
-
-  private fun state(id: String, value: String = "on", vararg attrs: Pair<String, String>) =
-    EntityState(id, value, JsonObject(attrs.associate { (k, v) -> k to JsonPrimitive(v) }))
-
-  @Test
-  fun valuesNeverChangeTheProperties() {
+val TileDesignPropertiesTest by testSuite {
+  test("values never change the properties") {
     val snapshot =
       snapshotOf(
         state("light.kitchen", "on", "friendly_name" to "Kitchen"),
@@ -48,8 +27,7 @@ class TileDesignPropertiesTest {
     assertEquals(kitchen, tile.designProperties(card("light.hall", "name" to "Hall"), snapshot))
   }
 
-  @Test
-  fun propertiesCarryWhatChangesTheTilesLook() {
+  test("properties carry what changes the tiles look") {
     val snapshot =
       snapshotOf(
         state("binary_sensor.door", "off", "device_class" to "door"),
@@ -68,8 +46,7 @@ class TileDesignPropertiesTest {
     assertEquals("domain=switch", tile.designProperties(card("switch.fan"), snapshot)?.shape)
   }
 
-  @Test
-  fun unmodelledTilesHaveNoProperties() {
+  test("unmodelled tiles have no properties") {
     val snapshot = snapshotOf(state("light.kitchen"), state("climate.living", "heat"))
     assertNull(tile.designProperties(card("light.kitchen", "vertical" to "true"), snapshot))
     assertNull(tile.designProperties(card("climate.living"), snapshot))
@@ -77,8 +54,7 @@ class TileDesignPropertiesTest {
     assertNull(tile.designProperties(card("light.unknown"), snapshot))
   }
 
-  @Test
-  fun configIconIsAProperty() {
+  test("config icon is a property") {
     val snapshot = snapshotOf(state("light.kitchen"))
     assertEquals(
       "card_icon=mdi:lamp;domain=light",
@@ -89,8 +65,7 @@ class TileDesignPropertiesTest {
     assertEquals("mdi:lamp", input.card.raw["icon"]?.jsonPrimitive?.content)
   }
 
-  @Test
-  fun templateMapsPropertiesBackOntoASlotEntity() {
+  test("template maps properties back onto a slot entity") {
     val input =
       assertNotNull(
         tile.designTemplate(
@@ -112,8 +87,7 @@ class TileDesignPropertiesTest {
     )
   }
 
-  @Test
-  fun aMeteredSensorCarriesItsUnit_neverItsValue() {
+  test("a metered sensor carries its unit never its value") {
     val reading = arrayOf("device_class" to "temperature", "unit_of_measurement" to "°F")
     val warm = snapshotOf(state("sensor.porch", "71.6", *reading))
     val offline = snapshotOf(state("sensor.porch", "unavailable", *reading))
@@ -134,8 +108,7 @@ class TileDesignPropertiesTest {
     )
   }
 
-  @Test
-  fun theTemplateSlotCarriesTheUnit() {
+  test("the template slot carries the unit") {
     val properties = DesignProperties.parse("device_class=temperature;domain=sensor;unit=°F")
     val input = assertNotNull(tile.designTemplate(properties))
     val entity = assertNotNull(input.snapshot.states["sensor.s0"])
@@ -143,20 +116,25 @@ class TileDesignPropertiesTest {
     assertEquals(properties, tile.designProperties(input.card, input.snapshot))
   }
 
-  @Test
-  fun unavailableMeterReadsTheSameFromEitherPath() {
+  testSuite("unavailable meter reads the same from either path") {
     for (value in listOf("unavailable", "unknown", "21.5")) {
-      val sensor =
-        state("sensor.temp", value, "device_class" to "temperature", "unit_of_measurement" to "°C")
-      val snapshot = snapshotOf(sensor)
-      val pushed =
-        tile.designBindings(card("sensor.temp"), snapshot)?.floats?.get("sensor.s0.numeric_state")
-      assertEquals(pushed, tile.meterSeed(sensor), "state $value")
+      test(value) {
+        val sensor =
+          state(
+            "sensor.temp",
+            value,
+            "device_class" to "temperature",
+            "unit_of_measurement" to "°C",
+          )
+        val snapshot = snapshotOf(sensor)
+        val pushed =
+          tile.designBindings(card("sensor.temp"), snapshot)?.floats?.get("sensor.s0.numeric_state")
+        assertEquals(pushed, tile.meterSeed(sensor), "state $value")
+      }
     }
   }
 
-  @Test
-  fun aConfiguredColourIsAProperty() {
+  test("a configured colour is a property") {
     val snapshot = snapshotOf(state("binary_sensor.boiler", "on", "device_class" to "running"))
     val properties =
       assertNotNull(tile.designProperties(card("binary_sensor.boiler", "color" to "red"), snapshot))
@@ -166,8 +144,7 @@ class TileDesignPropertiesTest {
     assertEquals(properties, tile.designProperties(input.card, input.snapshot))
   }
 
-  @Test
-  fun aStateGlyphKeysTheTileAndRoundTrips() {
+  test("a state glyph keys the tile and round trips") {
     val up = snapshotOf(state("sun.sun", "above_horizon"))
     val down = snapshotOf(state("sun.sun", "below_horizon"))
     val day = assertNotNull(tile.designProperties(card("sun.sun"), up))
@@ -181,8 +158,7 @@ class TileDesignPropertiesTest {
     }
   }
 
-  @Test
-  fun aCardIconFixesTheStateGlyph() {
+  test("a card icon fixes the state glyph") {
     val snapshot = snapshotOf(state("sun.sun", "below_horizon"))
     assertEquals(
       "domain=sun;state_icon=white-balance-sunny",
@@ -190,8 +166,7 @@ class TileDesignPropertiesTest {
     )
   }
 
-  @Test
-  fun stateGlyphDomainsAreModelled() {
+  test("state glyph domains are modelled") {
     val snapshot =
       snapshotOf(
         state("person.yuri", "home"),
@@ -213,3 +188,22 @@ class TileDesignPropertiesTest {
     )
   }
 }
+
+private val tile = TileCardConverter()
+
+private fun card(entity: String, vararg extra: Pair<String, String>) =
+  CardConfig(
+    type = "tile",
+    raw =
+      buildJsonObject {
+        put("type", "tile")
+        put("entity", entity)
+        for ((k, v) in extra) put(k, v)
+      },
+  )
+
+private fun snapshotOf(vararg states: EntityState) =
+  HaSnapshot(states = states.associateBy { it.entityId })
+
+private fun state(id: String, value: String = "on", vararg attrs: Pair<String, String>) =
+  EntityState(id, value, JsonObject(attrs.associate { (k, v) -> k to JsonPrimitive(v) }))

@@ -1,23 +1,19 @@
 package ee.schimke.terrazzo.wearsync
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.design.HaSharedValues
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.terrazzo.wearsync.proto.LiveValues
 import ee.schimke.terrazzo.wearsync.proto.encodeProto
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** The watch is sent the values its cards read, not every entity Home Assistant has. */
-class WearValuesTest {
-  private fun entity(id: String, state: String = "on") =
-    EntityState(id, state, JsonObject(mapOf("friendly_name" to JsonPrimitive("Entity $id"))))
-
-  @Test
-  fun everyEntityACardNamesCountsWhereverItSits() {
+val WearValuesTest by testSuite {
+  test("every entity a card names counts wherever it sits") {
     val cards =
       listOf(
         """{"type":"tile","entity":"light.kitchen"}""",
@@ -36,22 +32,7 @@ class WearValuesTest {
     )
   }
 
-  /** Two printers' entities, and an unrelated sensor. */
-  private val printers =
-    HaSnapshot(
-      states =
-        listOf(
-            "sensor.p2s_sn2_print_status",
-            "sensor.p2s_sn2_print_progress",
-            "binary_sensor.p2s_sn2_online",
-            "sensor.a1_mini_print_status",
-            "sensor.outside_temp",
-          )
-          .associateWith { entity(it) },
-    )
-
-  @Test
-  fun aBambuCardGetsItsPrintersEntitiesWhetherOrNotItWasResolvedToAPrefix() {
+  test("a bambu card gets its printers entities whether or not it was resolved to a prefix") {
     val printerEntities =
       setOf(
         "sensor.p2s_sn2_print_status",
@@ -76,8 +57,7 @@ class WearValuesTest {
     )
   }
 
-  @Test
-  fun onlyTheCardsEntitiesAreSentSoALargeHomeStillFitsOneDataItem() {
+  test("only the cards entities are sent so a large home still fits one data item") {
     // A large home: thousands of entities, far more than one ~100 KB DataItem holds.
     val states =
       (0 until 5_000).associate { "sensor.entity_$it" to entity("sensor.entity_$it", "12.5") } +
@@ -97,8 +77,7 @@ class WearValuesTest {
     assertTrue(encodeProto(LiveValues(values = sent)).size < 1_000)
   }
 
-  @Test
-  fun sharedSunValuesTravelWithCardValuesWithoutOtherHomeData() {
+  test("shared sun values travel with card values without other home data") {
     val sun =
       EntityState(
         HaSharedValues.SUN,
@@ -123,3 +102,20 @@ class WearValuesTest {
     assertEquals(setOf("cover.garage"), wearValues(snapshot, setOf("cover.garage")).keys)
   }
 }
+
+private fun entity(id: String, state: String = "on") =
+  EntityState(id, state, JsonObject(mapOf("friendly_name" to JsonPrimitive("Entity $id"))))
+
+/** Two printers' entities, and an unrelated sensor. */
+private val printers =
+  HaSnapshot(
+    states =
+      listOf(
+          "sensor.p2s_sn2_print_status",
+          "sensor.p2s_sn2_print_progress",
+          "binary_sensor.p2s_sn2_online",
+          "sensor.a1_mini_print_status",
+          "sensor.outside_temp",
+        )
+        .associateWith { entity(it) },
+  )

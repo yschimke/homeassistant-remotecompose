@@ -1,8 +1,8 @@
 package ee.schimke.ha.design
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -12,23 +12,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-class HaSharedValuesTest {
-  private val sun =
-    EntityState(
-      "sun.sun",
-      "below_horizon",
-      buildJsonObject {
-        put("elevation", -12.5)
-        put("azimuth", 290.1)
-        put("rising", false)
-        put("next_rising", "2026-10-27T06:45:30.000000+00:00")
-        put("next_setting", "2026-10-27T16:36:00+00:00")
-        put("next_dusk", JsonPrimitive(null as String?))
-      },
-    )
-
-  @Test
-  fun sunValuesComeFromSunSun() {
+val HaSharedValuesTest by testSuite {
+  test("sun values come from sun sun") {
     val values = HaSharedValues.bindings(HaSnapshot(states = mapOf("sun.sun" to sun)), TimeZone.UTC)
     assertEquals("below_horizon", values.strings["HA:sun.sun.state"])
     assertEquals(true, values.booleans["HA:sun.sun.is_available"])
@@ -41,8 +26,7 @@ class HaSharedValuesTest {
     assertEquals(1440f, values.floats["HA:sun.sun.next_dusk.minute_of_day"])
   }
 
-  @Test
-  fun timesAreInTheGivenZone() {
+  test("times are in the given zone") {
     val values =
       HaSharedValues.bindings(
         HaSnapshot(states = mapOf("sun.sun" to sun)),
@@ -52,8 +36,7 @@ class HaSharedValuesTest {
     assertEquals(9 * 60 + 36f, values.floats["HA:sun.sun.next_setting.minute_of_day"])
   }
 
-  @Test
-  fun withoutTheSunADesignSeesDaytime() {
+  test("without the sun a design sees daytime") {
     for (snapshot in
       listOf(
         HaSnapshot(),
@@ -73,8 +56,7 @@ class HaSharedValuesTest {
     }
   }
 
-  @Test
-  fun eachValuesDaytimeIsOfItsKind() {
+  test("each values daytime is of its kind") {
     for (value in HaSharedValues.values) {
       val ok =
         when (value.kind) {
@@ -86,8 +68,7 @@ class HaSharedValuesTest {
     }
   }
 
-  @Test
-  fun kindsMatchWhatIsPushed() {
+  test("kinds match what is pushed") {
     val values = HaSharedValues.bindings(HaSnapshot(), TimeZone.UTC)
     for (value in HaSharedValues.values) {
       val pushed =
@@ -100,8 +81,7 @@ class HaSharedValuesTest {
     }
   }
 
-  @Test
-  fun sharedValuesHaveADomainOfTheirOwn() {
+  test("shared values have a domain of their own") {
     assertNotNull(HaSharedValues.valueOf("HA:sun.sun.elevation"))
     assertNull(HaSharedValues.valueOf("HA:lock.front_door.state"))
     assertTrue(HaSharedValues.isShared("HA:lock.front_door.state"))
@@ -110,3 +90,17 @@ class HaSharedValuesTest {
     assertTrue(HaSharedValues.values.all { it.name.startsWith("HA:") })
   }
 }
+
+private val sun =
+  EntityState(
+    "sun.sun",
+    "below_horizon",
+    buildJsonObject {
+      put("elevation", -12.5)
+      put("azimuth", 290.1)
+      put("rising", false)
+      put("next_rising", "2026-10-27T06:45:30.000000+00:00")
+      put("next_setting", "2026-10-27T16:36:00+00:00")
+      put("next_dusk", JsonPrimitive(null as String?))
+    },
+  )

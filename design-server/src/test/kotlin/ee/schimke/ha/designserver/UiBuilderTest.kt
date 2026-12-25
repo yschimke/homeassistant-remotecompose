@@ -1,5 +1,6 @@
 package ee.schimke.ha.designserver
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.client.design.DesignPublisher
 import ee.schimke.ha.design.BuiltDesign
 import ee.schimke.ha.design.DesignCatalog
@@ -31,7 +32,6 @@ import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import java.io.File
 import java.nio.file.Files
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -47,63 +47,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /** Card schemas, and seeding UI Builder designs from them through a fake UI Builder. */
-class UiBuilderTest {
-  private val template = javaClass.getResource("/tile-light.rc")!!.readBytes()
-  private val key =
-    DesignKey(
-      cardType = "tile",
-      surface = DesignSurface.MobileApp,
-      rcApiLevel = 8,
-      shape = "domain=light",
-      theme = "baked:Material3:light",
-    )
-
-  private val entitiesCard = buildJsonObject {
-    put("type", "entities")
-    put("title", "Living room")
-    put(
-      "entities",
-      Json.parseToJsonElement(
-        """["light.kitchen", {"entity": "sensor.temp", "name": "Temperature"}]""",
-      ),
-    )
-  }
-
-  private fun library(): File {
-    val dir = Files.createTempDirectory("designs").toFile()
-    val output =
-      DesignPublisher.publish(listOf(BuiltDesign(key, 1, template)), serial = 1, nowEpochMs = 1_000)
-    for ((path, bytes) in output.files) File(dir, path)
-      .also { it.parentFile.mkdirs() }
-      .writeBytes(bytes)
-    val entry =
-      DesignCatalogEntry(
-        id = DesignLibrary.idOf(key),
-        sha256 = output.manifest.designs.first().sha256,
-        key = key,
-        example =
-          DesignExample(
-            "fixture:tile",
-            buildJsonObject {
-              put("type", "tile")
-              put("entity", "light.kitchen")
-            },
-            mapOf(
-              "light.s0.name" to JsonPrimitive("Kitchen"),
-              "light.s0.state" to JsonPrimitive("On"),
-              "light.s0.is_on" to JsonPrimitive(true),
-            ),
-          ),
-      )
-    File(dir, DesignCatalog.PATH)
-      .writeText(
-        Json.encodeToString(DesignCatalog.serializer(), DesignCatalog(1, 1_000, listOf(entry))),
-      )
-    return dir
-  }
-
-  @Test
-  fun aCardsSchemaIsItsSlotsAndTheBindingsTheAppPushes() {
+val UiBuilderTest by testSuite {
+  test("a cards schema is its slots and the bindings the app pushes") {
     val schema =
       CardSchema.fromCard(
         entitiesCard,
@@ -123,8 +68,7 @@ class UiBuilderTest {
     assertEquals(BindingType.Float, bindings.getValue("sensor.s1.numeric_state").type)
   }
 
-  @Test
-  fun aDesignsSchemaIsItsTemplatesBindingsWithItsExampleValues() {
+  test("a designs schema is its templates bindings with its example values") {
     val library = DesignLibrary.load(library())
     val schema = CardSchema.fromDesign(library, library.designs.single())
     assertEquals(mapOf("domain" to "light"), schema.properties)
@@ -136,8 +80,7 @@ class UiBuilderTest {
     assertEquals(JsonPrimitive("Kitchen"), bindings.getValue("light.s0.name").example)
   }
 
-  @Test
-  fun theSeededDesignReadsEveryBindingThroughStateVariables() {
+  test("the seeded design reads every binding through state variables") {
     val schema = CardSchema.fromCard(entitiesCard)
     val document = UiBuilderSeed.document(schema, "card-entities-1", "entities")
     assertEquals(
@@ -187,8 +130,7 @@ class UiBuilderTest {
     )
   }
 
-  @Test
-  fun aSwitchWithNoStateTextHasNoLabel() {
+  test("a switch with no state text has no label") {
     // A template that binds `is_on` and `name` but no `state` text: never label with the boolean,
     // and don't repeat the name the row already shows.
     val schema =
@@ -207,85 +149,89 @@ class UiBuilderTest {
     assertEquals(0, nodes["switch0"]!!.jsonObject["slots"]!!.jsonObject["label"]!!.jsonArray.size)
   }
 
-  @Test
-  fun schemaApis() = testApplication {
-    application { designServer(LibraryHolder(library())) }
-    val id = DesignLibrary.idOf(key)
-    val design =
-      Json.parseToJsonElement(client.get("/api/designs/$id/schema").bodyAsText()).jsonObject
-    assertEquals("design:$id", design["source"]!!.jsonPrimitive.content)
+  test("schema apis") {
+    testApplication {
+      application { designServer(LibraryHolder(library())) }
+      val id = DesignLibrary.idOf(key)
+      val design =
+        Json.parseToJsonElement(client.get("/api/designs/$id/schema").bodyAsText()).jsonObject
+      assertEquals("design:$id", design["source"]!!.jsonPrimitive.content)
 
-    val card = client.post("/api/schema") { setBody(entitiesCard.toString()) }
-    assertEquals(HttpStatusCode.OK, card.status)
-    val cardSchema = Json.parseToJsonElement(card.bodyAsText()).jsonObject
-    assertEquals(2, cardSchema["slots"]!!.jsonArray.size)
-    // The values every home shares are part of the contract a client reads, default or not.
-    assertTrue(
-      cardSchema["shared"]!!.jsonArray.any {
-        it.jsonObject["name"]!!.jsonPrimitive.content == "HA:sun.sun.elevation"
-      },
-    )
-    assertTrue("shared" in design)
-    assertEquals(
-      HttpStatusCode.BadRequest,
-      client.post("/api/schema") { setBody("""{"no":"type"}""") }.status,
-    )
+      val card = client.post("/api/schema") { setBody(entitiesCard.toString()) }
+      assertEquals(HttpStatusCode.OK, card.status)
+      val cardSchema = Json.parseToJsonElement(card.bodyAsText()).jsonObject
+      assertEquals(2, cardSchema["slots"]!!.jsonArray.size)
+      // The values every home shares are part of the contract a client reads, default or not.
+      assertTrue(
+        cardSchema["shared"]!!.jsonArray.any {
+          it.jsonObject["name"]!!.jsonPrimitive.content == "HA:sun.sun.elevation"
+        },
+      )
+      assertTrue("shared" in design)
+      assertEquals(
+        HttpStatusCode.BadRequest,
+        client.post("/api/schema") { setBody("""{"no":"type"}""") }.status,
+      )
 
-    val page =
-      client
-        .submitForm("/schema", parameters { append("card", entitiesCard.toString()) })
-        .bodyAsText()
-    assertTrue("sensor.s1.name" in page)
-    assertTrue("Run the server with UI Builder" in page, "no UI Builder configured")
+      val page =
+        client
+          .submitForm("/schema", parameters { append("card", entitiesCard.toString()) })
+          .bodyAsText()
+      assertTrue("sensor.s1.name" in page)
+      assertTrue("Run the server with UI Builder" in page, "no UI Builder configured")
+    }
   }
 
-  @Test
-  fun aLibraryDesignHasAnEditableSourceInItsTheme() = testApplication {
-    application { designServer(LibraryHolder(library())) }
-    val id = DesignLibrary.idOf(key)
-    val response = client.get("/api/designs/$id/source.uid")
-    assertEquals(HttpStatusCode.OK, response.status)
-    assertEquals(
-      "attachment; filename=$id.uid",
-      response.headers[HttpHeaders.ContentDisposition],
-    )
-    val source = Json.parseToJsonElement(response.bodyAsText()).jsonObject
-    assertEquals("ha-cards", source["catalogPin"]!!.jsonObject["systemId"]!!.jsonPrimitive.content)
-    assertFalse("template" in source, "a design, not a starting template")
-    val nodes = source["nodes"]!!.jsonObject
-    fun JsonObject.child(slot: String) = this["slots"]!!.jsonObject[slot]!!.jsonArray.single()
-    fun JsonObject.under(slot: String) =
-      nodes.getValue(child(slot).jsonPrimitive.content).jsonObject
-    fun JsonObject.component() = this["componentId"]!!.jsonPrimitive.content
-    // A section root (no surface of its own) → a card template, so names and titles bind → the
-    // design's uber theme, around the surface too → the surface → the card, named by slot.
-    val root = nodes.getValue("root").jsonObject
-    assertEquals("ha-cards/dashboard-section", root.component())
-    val template = root.under("content")
-    assertEquals("ha-cards/card-template", template.component())
-    val themeNode = template.under("children")
-    assertEquals("ha-cards/uber-theme", themeNode.component())
-    val themeProps = themeNode["properties"]!!.jsonObject
-    assertEquals("classic", themeProps["theme"]!!.jsonObject["value"]!!.jsonPrimitive.content)
-    assertFalse(themeProps["dark"]!!.jsonObject["value"]!!.jsonPrimitive.boolean)
-    val surface = themeNode.under("children")
-    assertEquals("ha-cards/card-surface", surface.component())
-    val tile = surface.under("content")
-    assertEquals("ha-cards/tile", tile.component())
-    val props = tile["properties"]!!.jsonObject
-    assertEquals("light.s0", props["entityId"]!!.jsonObject["value"]!!.jsonPrimitive.content)
-    assertEquals("Kitchen", props["name"]!!.jsonObject["value"]!!.jsonPrimitive.content)
-    // Every binding the template has is a field to bind.
-    assertTrue("light.s0.is_on" in source["stateVariables"]!!.jsonObject)
-    assertTrue(
-      "/api/designs/$id/source.uid" in client.get("/api/designs/$id").bodyAsText(),
-      "the design's JSON links its source",
-    )
-    assertEquals(HttpStatusCode.NotFound, client.get("/api/designs/nope/source.uid").status)
+  test("a library design has an editable source in its theme") {
+    testApplication {
+      application { designServer(LibraryHolder(library())) }
+      val id = DesignLibrary.idOf(key)
+      val response = client.get("/api/designs/$id/source.uid")
+      assertEquals(HttpStatusCode.OK, response.status)
+      assertEquals(
+        "attachment; filename=$id.uid",
+        response.headers[HttpHeaders.ContentDisposition],
+      )
+      val source = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+      assertEquals(
+        "ha-cards",
+        source["catalogPin"]!!.jsonObject["systemId"]!!.jsonPrimitive.content,
+      )
+      assertFalse("template" in source, "a design, not a starting template")
+      val nodes = source["nodes"]!!.jsonObject
+      fun JsonObject.child(slot: String) = this["slots"]!!.jsonObject[slot]!!.jsonArray.single()
+      fun JsonObject.under(slot: String) =
+        nodes.getValue(child(slot).jsonPrimitive.content).jsonObject
+      fun JsonObject.component() = this["componentId"]!!.jsonPrimitive.content
+      // A section root (no surface of its own) → a card template, so names and titles bind → the
+      // design's uber theme, around the surface too → the surface → the card, named by slot.
+      val root = nodes.getValue("root").jsonObject
+      assertEquals("ha-cards/dashboard-section", root.component())
+      val template = root.under("content")
+      assertEquals("ha-cards/card-template", template.component())
+      val themeNode = template.under("children")
+      assertEquals("ha-cards/uber-theme", themeNode.component())
+      val themeProps = themeNode["properties"]!!.jsonObject
+      assertEquals("classic", themeProps["theme"]!!.jsonObject["value"]!!.jsonPrimitive.content)
+      assertFalse(themeProps["dark"]!!.jsonObject["value"]!!.jsonPrimitive.boolean)
+      val surface = themeNode.under("children")
+      assertEquals("ha-cards/card-surface", surface.component())
+      val tile = surface.under("content")
+      assertEquals("ha-cards/tile", tile.component())
+      val props = tile["properties"]!!.jsonObject
+      assertEquals("light.s0", props["entityId"]!!.jsonObject["value"]!!.jsonPrimitive.content)
+      assertEquals("Kitchen", props["name"]!!.jsonObject["value"]!!.jsonPrimitive.content)
+      // Every binding the template has is a field to bind.
+      assertTrue("light.s0.is_on" in source["stateVariables"]!!.jsonObject)
+      assertTrue(
+        "/api/designs/$id/source.uid" in client.get("/api/designs/$id").bodyAsText(),
+        "the design's JSON links its source",
+      )
+      assertEquals(HttpStatusCode.NotFound, client.get("/api/designs/nope/source.uid").status)
+    }
   }
 
-  @Test
-  fun aDesignsUberThemeComesFromItsKey() {
+  test("a designs uber theme comes from its key") {
     fun theme(value: String) = HaCardsSeed.uberThemeOf(key.copy(theme = value))
     assertEquals(HaCardsSeed.UberTheme("lcd", dark = true), theme("style:lcd:dark"))
     assertEquals(HaCardsSeed.UberTheme("braun", dark = false), theme("style:braun:light"))
@@ -293,109 +239,114 @@ class UiBuilderTest {
     assertEquals(null, theme("custom"))
   }
 
-  @Test
-  fun theLibraryPageLinksToUiBuilderWithoutTheToken() = testApplication {
-    // As the add-on runs it: UI_BUILDER_BROWSER_URL is empty, so the link is root-relative and the
-    // add-on's nginx prefixes it with the ingress path. The panel always opens /designs, so this
-    // link is the only way into UI Builder from Home Assistant.
-    val config = UiBuilderConfig(apiUrl = "http://uib", browserUrl = "", token = "secret")
-    val uiBuilder = UiBuilderIntegration(config, UiBuilderClient(config, createClient {}))
-    application { designServer(LibraryHolder(library()), uiBuilder) }
-    val page = client.get("/designs").bodyAsText()
-    assertTrue("<a href=\"/ui-builder/ha-cards/\">Open UI Builder</a>" in page, page)
-    assertFalse("secret" in page, "the operator token never reaches a browser")
+  test("the library page links to ui builder without the token") {
+    testApplication {
+      // As the add-on runs it: UI_BUILDER_BROWSER_URL is empty, so the link is root-relative and
+      // the
+      // add-on's nginx prefixes it with the ingress path. The panel always opens /designs, so this
+      // link is the only way into UI Builder from Home Assistant.
+      val config = UiBuilderConfig(apiUrl = "http://uib", browserUrl = "", token = "secret")
+      val uiBuilder = UiBuilderIntegration(config, UiBuilderClient(config, createClient {}))
+      application { designServer(LibraryHolder(library()), uiBuilder) }
+      val page = client.get("/designs").bodyAsText()
+      assertTrue("<a href=\"/ui-builder/ha-cards/\">Open UI Builder</a>" in page, page)
+      assertFalse("secret" in page, "the operator token never reaches a browser")
+    }
   }
 
-  @Test
-  fun theLibraryPageHasNoUiBuilderLinkWithoutUiBuilder() = testApplication {
-    application { designServer(LibraryHolder(library())) }
-    assertFalse("Open UI Builder" in client.get("/designs").bodyAsText())
+  test("the library page has no ui builder link without ui builder") {
+    testApplication {
+      application { designServer(LibraryHolder(library())) }
+      assertFalse("Open UI Builder" in client.get("/designs").bodyAsText())
+    }
   }
 
-  @Test
-  fun seedsAUiBuilderDesignForAnAuthorizedBrowser() = testApplication {
-    var created: JsonObject? = null
-    var precondition: String? = null
-    externalServices {
-      hosts("http://uib") {
-        routing {
-          put("/api/ui-builder/v1/designs/{id}") {
-            precondition = call.request.header(HttpHeaders.IfNoneMatch)
-            created = Json.parseToJsonElement(call.receiveText()).jsonObject
-            call.respondText("created", status = HttpStatusCode.Created)
+  test("seeds a ui builder design for an authorized browser") {
+    testApplication {
+      var created: JsonObject? = null
+      var precondition: String? = null
+      externalServices {
+        hosts("http://uib") {
+          routing {
+            put("/api/ui-builder/v1/designs/{id}") {
+              precondition = call.request.header(HttpHeaders.IfNoneMatch)
+              created = Json.parseToJsonElement(call.receiveText()).jsonObject
+              call.respondText("created", status = HttpStatusCode.Created)
+            }
+            studioCatalogFixture(token = "secret")
           }
-          studioCatalogFixture(token = "secret")
         }
       }
-    }
-    val config =
-      UiBuilderConfig(
-        apiUrl = "http://uib",
-        browserUrl = "https://builder.example",
-        token = "secret",
+      val config =
+        UiBuilderConfig(
+          apiUrl = "http://uib",
+          browserUrl = "https://builder.example",
+          token = "secret",
+        )
+      val uiBuilder = UiBuilderIntegration(config, UiBuilderClient(config, createClient {}))
+      application { designServer(LibraryHolder(library()), uiBuilder) }
+      val browser = createClient { followRedirects = false }
+      val id = DesignLibrary.idOf(key)
+
+      // Without the edit cookie: offered, not usable.
+      assertTrue("open the edit link" in browser.get("/designs/$id").bodyAsText())
+      assertEquals(
+        HttpStatusCode.Forbidden,
+        browser.submitForm(SEED_PATH, parameters { append("design", id) }).status,
       )
-    val uiBuilder = UiBuilderIntegration(config, UiBuilderClient(config, createClient {}))
-    application { designServer(LibraryHolder(library()), uiBuilder) }
-    val browser = createClient { followRedirects = false }
-    val id = DesignLibrary.idOf(key)
+      assertEquals(HttpStatusCode.Forbidden, browser.get("/edit?token=wrong").status)
 
-    // Without the edit cookie: offered, not usable.
-    assertTrue("open the edit link" in browser.get("/designs/$id").bodyAsText())
-    assertEquals(
-      HttpStatusCode.Forbidden,
-      browser.submitForm(SEED_PATH, parameters { append("design", id) }).status,
-    )
-    assertEquals(HttpStatusCode.Forbidden, browser.get("/edit?token=wrong").status)
+      val edit = browser.get("/edit?token=secret")
+      val cookie = assertNotNull(edit.headers[HttpHeaders.SetCookie]).substringBefore(';')
+      assertTrue(
+        "Fork in UI Builder" in
+          browser.get("/designs/$id") { header(HttpHeaders.Cookie, cookie) }.bodyAsText(),
+      )
 
-    val edit = browser.get("/edit?token=secret")
-    val cookie = assertNotNull(edit.headers[HttpHeaders.SetCookie]).substringBefore(';')
-    assertTrue(
-      "Fork in UI Builder" in
-        browser.get("/designs/$id") { header(HttpHeaders.Cookie, cookie) }.bodyAsText(),
-    )
+      val response =
+        browser.submitForm(SEED_PATH, parameters { append("design", id) }) {
+          header(HttpHeaders.Cookie, cookie)
+        }
+      assertEquals(HttpStatusCode.Found, response.status)
+      val document = assertNotNull(created)
+      val designId = document["id"]!!.jsonPrimitive.content
+      assertEquals(
+        "https://builder.example/ui-builder/$designId?token=secret",
+        response.headers[HttpHeaders.Location],
+      )
+      assertEquals("*", precondition, "creates, never replaces")
+      // A fork of the design's source, pinned to the served ha-cards catalog.
+      assertEquals(
+        "sha256:published",
+        document["catalogPin"]!!.jsonObject["catalogRevision"]!!.jsonPrimitive.content,
+      )
+      assertEquals(
+        "ha-cards/tile",
+        document["nodes"]!!.jsonObject["tile"]!!.jsonObject["componentId"]!!.jsonPrimitive.content,
+      )
+      val state = document["stateVariables"]!!.jsonObject
+      assertTrue(
+        state.getValue("light.s0.is_on").jsonObject["initialValue"]!!.jsonPrimitive.boolean,
+      )
+      assertEquals(
+        "Kitchen",
+        state.getValue("light.s0.name").jsonObject["initialValue"]!!.jsonPrimitive.content,
+      )
 
-    val response =
-      browser.submitForm(SEED_PATH, parameters { append("design", id) }) {
-        header(HttpHeaders.Cookie, cookie)
-      }
-    assertEquals(HttpStatusCode.Found, response.status)
-    val document = assertNotNull(created)
-    val designId = document["id"]!!.jsonPrimitive.content
-    assertEquals(
-      "https://builder.example/ui-builder/$designId?token=secret",
-      response.headers[HttpHeaders.Location],
-    )
-    assertEquals("*", precondition, "creates, never replaces")
-    // A fork of the design's source, pinned to the served ha-cards catalog.
-    assertEquals(
-      "sha256:published",
-      document["catalogPin"]!!.jsonObject["catalogRevision"]!!.jsonPrimitive.content,
-    )
-    assertEquals(
-      "ha-cards/tile",
-      document["nodes"]!!.jsonObject["tile"]!!.jsonObject["componentId"]!!.jsonPrimitive.content,
-    )
-    val state = document["stateVariables"]!!.jsonObject
-    assertTrue(state.getValue("light.s0.is_on").jsonObject["initialValue"]!!.jsonPrimitive.boolean)
-    assertEquals(
-      "Kitchen",
-      state.getValue("light.s0.name").jsonObject["initialValue"]!!.jsonPrimitive.content,
-    )
-
-    // From a card's JSON too.
-    val fromCard =
-      browser.submitForm(
-        SEED_PATH,
-        parameters { append("card", entitiesCard.toString()) },
-      ) {
-        header(HttpHeaders.Cookie, cookie)
-      }
-    assertEquals(HttpStatusCode.Found, fromCard.status)
-    assertTrue("sensor.s1.name" in created!!["stateVariables"]!!.jsonObject)
+      // From a card's JSON too.
+      val fromCard =
+        browser.submitForm(
+          SEED_PATH,
+          parameters { append("card", entitiesCard.toString()) },
+        ) {
+          header(HttpHeaders.Cookie, cookie)
+        }
+      assertEquals(HttpStatusCode.Found, fromCard.status)
+      assertTrue("sensor.s1.name" in created!!["stateVariables"]!!.jsonObject)
+    }
   }
 
-  @Test
-  fun aPastedCardTakesItsCardSpecificBindingsFromTheClosestTemplate() {
+  test("a pasted card takes its card specific bindings from the closest template") {
     val library = DesignLibrary.load(library())
     val tile = buildJsonObject {
       put("type", "tile")
@@ -423,8 +374,7 @@ class UiBuilderTest {
     assertTrue(other.bindings.none { it.name.startsWith("light.") })
   }
 
-  @Test
-  fun colourAndImageBindingsAreReportedNotDropped() {
+  test("colour and image bindings are reported not dropped") {
     val schema =
       CardSchema(
         cardType = "picture-entity",
@@ -443,8 +393,7 @@ class UiBuilderTest {
     )
   }
 
-  @Test
-  fun theBundledBuilderIsReachedWhereItIsBound() {
+  test("the bundled builder is reached where it is bound") {
     assertEquals("127.0.0.1", UiBuilderConfig.connectHost("0.0.0.0"))
     assertEquals("[::1]", UiBuilderConfig.connectHost("::"))
     assertEquals("10.0.0.5", UiBuilderConfig.connectHost("10.0.0.5"))
@@ -456,129 +405,130 @@ class UiBuilderTest {
     assertEquals("http://10.0.0.5:8724", config.apiUrl)
   }
 
-  @Test
-  fun aLoadedLibraryServesItsBlobsAfterTheDirectoryIsReplaced() {
+  test("a loaded library serves its blobs after the directory is replaced") {
     val dir = library()
     val loaded = DesignLibrary.load(dir)
     File(dir, "blobs").deleteRecursively()
     assertNotNull(loaded.blob(loaded.designs.single().entry.sha256))
   }
 
-  @Test
-  fun githubSignInSeedsADesignSharedWithItsDesigner() = testApplication {
-    var shared: Map<String, String>? = null
-    externalServices {
-      hosts("http://uib") {
-        routing {
-          put("/api/ui-builder/v1/designs/{id}") {
-            call.respondText("created", status = HttpStatusCode.Created)
+  test("github sign in seeds a design shared with its designer") {
+    testApplication {
+      var shared: Map<String, String>? = null
+      externalServices {
+        hosts("http://uib") {
+          routing {
+            put("/api/ui-builder/v1/designs/{id}") {
+              call.respondText("created", status = HttpStatusCode.Created)
+            }
+            studioCatalogFixture(token = "secret")
+            post("/ui-builder/{id}/access") {
+              assertEquals("secret", call.request.queryParameters["token"])
+              shared = call.receiveParameters().entries().associate { it.key to it.value.single() }
+              call.response.headers.append(HttpHeaders.Location, "/ui-builder/x/access")
+              call.respond(HttpStatusCode.SeeOther)
+            }
           }
-          studioCatalogFixture(token = "secret")
-          post("/ui-builder/{id}/access") {
-            assertEquals("secret", call.request.queryParameters["token"])
-            shared = call.receiveParameters().entries().associate { it.key to it.value.single() }
-            call.response.headers.append(HttpHeaders.Location, "/ui-builder/x/access")
-            call.respond(HttpStatusCode.SeeOther)
+        }
+        hosts("http://gh") {
+          routing {
+            post("/token") {
+              val form = call.receiveParameters()
+              assertEquals("the-code", form["code"])
+              assertEquals("client-secret", form["client_secret"])
+              call.respondText("""{"access_token":"gho_x"}""", ContentType.Application.Json)
+            }
+            get("/user") {
+              assertEquals("Bearer gho_x", call.request.headers[HttpHeaders.Authorization])
+              call.respondText("""{"login":"octocat"}""", ContentType.Application.Json)
+            }
           }
         }
       }
-      hosts("http://gh") {
-        routing {
-          post("/token") {
-            val form = call.receiveParameters()
-            assertEquals("the-code", form["code"])
-            assertEquals("client-secret", form["client_secret"])
-            call.respondText("""{"access_token":"gho_x"}""", ContentType.Application.Json)
-          }
-          get("/user") {
-            assertEquals("Bearer gho_x", call.request.headers[HttpHeaders.Authorization])
-            call.respondText("""{"login":"octocat"}""", ContentType.Application.Json)
-          }
+      val http = createClient { followRedirects = false }
+      val config =
+        UiBuilderConfig(
+          apiUrl = "http://uib",
+          browserUrl = "https://builder.example",
+          token = "secret",
+        )
+      val github =
+        GithubAuth(
+          clientId = "client-id",
+          clientSecret = "client-secret",
+          publicUrl = "https://ha.example",
+          sessionSecret = "session-secret",
+          http = http,
+          tokenUrl = "http://gh/token",
+          userUrl = "http://gh/user",
+        )
+      application {
+        designServer(
+          LibraryHolder(library()),
+          UiBuilderIntegration(config, UiBuilderClient(config, http)),
+          github,
+        )
+      }
+      val browser = createClient { followRedirects = false }
+      val id = DesignLibrary.idOf(key)
+
+      // Signed out: offered sign-in, refused editing, and no shared edit link.
+      assertTrue("Sign in with GitHub" in browser.get("/designs/$id").bodyAsText())
+      assertEquals(
+        HttpStatusCode.Forbidden,
+        browser.submitForm(SEED_PATH, parameters { append("design", id) }).status,
+      )
+      assertEquals(HttpStatusCode.NotFound, browser.get("/edit?token=secret").status)
+
+      // Sign in: GitHub's authorize page, back with the state this browser was given.
+      val start = browser.get(GithubAuth.START_PATH + "?return=/designs/$id")
+      val authorize = assertNotNull(start.headers[HttpHeaders.Location])
+      assertTrue(
+        authorize.startsWith("https://github.com/login/oauth/authorize?client_id=client-id"),
+      )
+      val state = authorize.substringAfter("state=").substringBefore('&')
+      val stateCookie = cookieOf(start)
+      // A callback this browser didn't start is refused.
+      assertEquals(
+        HttpStatusCode.BadRequest,
+        browser.get("${GithubAuth.CALLBACK_PATH}?code=the-code&state=$state").status,
+      )
+      val callback =
+        browser.get("${GithubAuth.CALLBACK_PATH}?code=the-code&state=$state") {
+          header(HttpHeaders.Cookie, stateCookie)
         }
-      }
+      assertEquals("/designs/$id", callback.headers[HttpHeaders.Location])
+      val session =
+        callback.headers
+          .getAll(HttpHeaders.SetCookie)!!
+          .first { it.startsWith("design-server-session=") }
+          .substringBefore(';')
+      assertTrue(
+        "as <b>octocat</b>" in
+          browser.get("/designs/$id") { header(HttpHeaders.Cookie, session) }.bodyAsText(),
+      )
+
+      // Seeded, then shared with the designer as an editor; the editor link carries no token.
+      val seeded =
+        browser.submitForm(SEED_PATH, parameters { append("design", id) }) {
+          header(HttpHeaders.Cookie, session)
+        }
+      assertEquals(HttpStatusCode.Found, seeded.status)
+      val location = assertNotNull(seeded.headers[HttpHeaders.Location])
+      assertTrue(location.startsWith("https://builder.example/ui-builder/card-tile-"), location)
+      assertFalse("token" in location)
+      assertEquals(mapOf("actorId" to "github:octocat", "role" to "editor"), shared)
+
+      // A tampered session is nobody.
+      val forged = session.dropLast(2) + "xx"
+      assertTrue(
+        "Sign in with GitHub" in
+          browser.get("/designs/$id") { header(HttpHeaders.Cookie, forged) }.bodyAsText(),
+      )
     }
-    val http = createClient { followRedirects = false }
-    val config =
-      UiBuilderConfig(
-        apiUrl = "http://uib",
-        browserUrl = "https://builder.example",
-        token = "secret",
-      )
-    val github =
-      GithubAuth(
-        clientId = "client-id",
-        clientSecret = "client-secret",
-        publicUrl = "https://ha.example",
-        sessionSecret = "session-secret",
-        http = http,
-        tokenUrl = "http://gh/token",
-        userUrl = "http://gh/user",
-      )
-    application {
-      designServer(
-        LibraryHolder(library()),
-        UiBuilderIntegration(config, UiBuilderClient(config, http)),
-        github,
-      )
-    }
-    val browser = createClient { followRedirects = false }
-    val id = DesignLibrary.idOf(key)
-
-    // Signed out: offered sign-in, refused editing, and no shared edit link.
-    assertTrue("Sign in with GitHub" in browser.get("/designs/$id").bodyAsText())
-    assertEquals(
-      HttpStatusCode.Forbidden,
-      browser.submitForm(SEED_PATH, parameters { append("design", id) }).status,
-    )
-    assertEquals(HttpStatusCode.NotFound, browser.get("/edit?token=secret").status)
-
-    // Sign in: GitHub's authorize page, back with the state this browser was given.
-    val start = browser.get(GithubAuth.START_PATH + "?return=/designs/$id")
-    val authorize = assertNotNull(start.headers[HttpHeaders.Location])
-    assertTrue(authorize.startsWith("https://github.com/login/oauth/authorize?client_id=client-id"))
-    val state = authorize.substringAfter("state=").substringBefore('&')
-    val stateCookie = cookieOf(start)
-    // A callback this browser didn't start is refused.
-    assertEquals(
-      HttpStatusCode.BadRequest,
-      browser.get("${GithubAuth.CALLBACK_PATH}?code=the-code&state=$state").status,
-    )
-    val callback =
-      browser.get("${GithubAuth.CALLBACK_PATH}?code=the-code&state=$state") {
-        header(HttpHeaders.Cookie, stateCookie)
-      }
-    assertEquals("/designs/$id", callback.headers[HttpHeaders.Location])
-    val session =
-      callback.headers
-        .getAll(HttpHeaders.SetCookie)!!
-        .first { it.startsWith("design-server-session=") }
-        .substringBefore(';')
-    assertTrue(
-      "as <b>octocat</b>" in
-        browser.get("/designs/$id") { header(HttpHeaders.Cookie, session) }.bodyAsText(),
-    )
-
-    // Seeded, then shared with the designer as an editor; the editor link carries no token.
-    val seeded =
-      browser.submitForm(SEED_PATH, parameters { append("design", id) }) {
-        header(HttpHeaders.Cookie, session)
-      }
-    assertEquals(HttpStatusCode.Found, seeded.status)
-    val location = assertNotNull(seeded.headers[HttpHeaders.Location])
-    assertTrue(location.startsWith("https://builder.example/ui-builder/card-tile-"), location)
-    assertFalse("token" in location)
-    assertEquals(mapOf("actorId" to "github:octocat", "role" to "editor"), shared)
-
-    // A tampered session is nobody.
-    val forged = session.dropLast(2) + "xx"
-    assertTrue(
-      "Sign in with GitHub" in
-        browser.get("/designs/$id") { header(HttpHeaders.Cookie, forged) }.bodyAsText(),
-    )
   }
 
-  @Test
-  fun theBundledBuilderSignsPeopleInWithGithubToo() {
+  test("the bundled builder signs people in with github too") {
     assertEquals(emptyList(), UiBuilderConfig.githubArgs(emptyMap()))
     val args =
       UiBuilderConfig.githubArgs(
@@ -597,8 +547,7 @@ class UiBuilderTest {
     assertEquals("private", args[args.indexOf("--ui-builder-default-visibility") + 1])
   }
 
-  @Test
-  fun theAddOnNamesItsEditorByARootRelativePath() {
+  test("the add on names its editor by a root relative path") {
     // design-server/addon/run.sh: nginx adds the ingress prefix, and the Terrazzo integration's
     // one-time link (design_route.py PAGE_PATHS) opens exactly these paths under the ingress root.
     val (config, _) =
@@ -614,8 +563,7 @@ class UiBuilderTest {
     assertEquals("/ui-builder/card-abc", config.designUrl("card-abc"))
   }
 
-  @Test
-  fun signInOnlyReturnsToAPathOnThisSite() {
+  test("sign in only returns to a path on this site") {
     assertEquals("/designs/x", GithubAuth.safeReturn("/designs/x"))
     assertEquals("/", GithubAuth.safeReturn("https://evil.example/"))
     assertEquals("/", GithubAuth.safeReturn("//evil.example/"))
@@ -625,59 +573,116 @@ class UiBuilderTest {
     assertEquals("/", GithubAuth.safeReturn("/\r\n/evil.example/"))
   }
 
-  @Test
-  fun uiBuilderUrlsEncodeTheirPartsForTheirPlaceInTheUrl() = testApplication {
-    // A design id that is not one path segment as written, and a token that is not one query value.
-    val designId = "my design/1+2"
-    val token = "s&t=1 +%"
-    val seen = mutableListOf<Pair<String, String?>>()
-    externalServices {
-      hosts("http://uib") {
-        routing {
-          put("/api/ui-builder/v1/designs/{id}") {
-            seen += "put ${call.parameters["id"]}" to call.request.queryParameters["token"]
-            call.respondText("created", status = HttpStatusCode.Created)
+  test("ui builder urls encode their parts for their place in the url") {
+    testApplication {
+      // A design id that is not one path segment as written, and a token that is not one query
+      // value.
+      val designId = "my design/1+2"
+      val token = "s&t=1 +%"
+      val seen = mutableListOf<Pair<String, String?>>()
+      externalServices {
+        hosts("http://uib") {
+          routing {
+            put("/api/ui-builder/v1/designs/{id}") {
+              seen += "put ${call.parameters["id"]}" to call.request.queryParameters["token"]
+              call.respondText("created", status = HttpStatusCode.Created)
+            }
+            get("/api/ui-builder/v1/designs/{id}/export.rc") {
+              seen += "export ${call.parameters["id"]}" to call.request.queryParameters["token"]
+              call.respondText("rc")
+            }
+            post("/ui-builder/{id}/access") {
+              seen += "share ${call.parameters["id"]}" to call.request.queryParameters["token"]
+              call.respondText("", status = HttpStatusCode.SeeOther)
+            }
+            studioCatalogFixture(token = token)
           }
-          get("/api/ui-builder/v1/designs/{id}/export.rc") {
-            seen += "export ${call.parameters["id"]}" to call.request.queryParameters["token"]
-            call.respondText("rc")
-          }
-          post("/ui-builder/{id}/access") {
-            seen += "share ${call.parameters["id"]}" to call.request.queryParameters["token"]
-            call.respondText("", status = HttpStatusCode.SeeOther)
-          }
-          studioCatalogFixture(token = token)
         }
       }
-    }
-    val config = UiBuilderConfig(apiUrl = "http://uib", browserUrl = "https://b.example", token)
-    val client = UiBuilderClient(config, createClient { followRedirects = false })
-    val document = buildJsonObject {
-      put("id", designId)
-      put("catalogPin", buildJsonObject { put("systemId", "ha-cards") })
-    }
+      val config = UiBuilderConfig(apiUrl = "http://uib", browserUrl = "https://b.example", token)
+      val client = UiBuilderClient(config, createClient { followRedirects = false })
+      val document = buildJsonObject {
+        put("id", designId)
+        put("catalogPin", buildJsonObject { put("systemId", "ha-cards") })
+      }
 
-    assertEquals(designId, client.create(document, resolveCatalog = true))
-    client.exportRc(designId).getOrThrow()
-    client.share(designId, "github:someone", editor = true)
-    assertEquals(
-      listOf("put", "export", "share").map<String, Pair<String, String?>> {
-        "$it $designId" to token
-      },
-      seen,
-    )
+      assertEquals(designId, client.create(document, resolveCatalog = true))
+      client.exportRc(designId).getOrThrow()
+      client.share(designId, "github:someone", editor = true)
+      assertEquals(
+        listOf("put", "export", "share").map<String, Pair<String, String?>> {
+          "$it $designId" to token
+        },
+        seen,
+      )
 
-    // Path segments percent-encode (a space is %20, not the form encoding's +); the query value
-    // escapes what would end it.
-    assertEquals("https://b.example/ui-builder/my%20design%2F1+2", config.designUrl(designId))
-    val editor = Url(config.editorUrl(designId))
-    assertEquals("/ui-builder/my%20design%2F1+2", editor.encodedPath)
-    assertEquals(token, editor.parameters["token"])
+      // Path segments percent-encode (a space is %20, not the form encoding's +); the query value
+      // escapes what would end it.
+      assertEquals("https://b.example/ui-builder/my%20design%2F1+2", config.designUrl(designId))
+      val editor = Url(config.editorUrl(designId))
+      assertEquals("/ui-builder/my%20design%2F1+2", editor.encodedPath)
+      assertEquals(token, editor.parameters["token"])
+    }
   }
-
-  private fun cookieOf(response: io.ktor.client.statement.HttpResponse): String =
-    assertNotNull(response.headers[HttpHeaders.SetCookie]).substringBefore(';')
-
-  private fun attrs(vararg pairs: Pair<String, String>) =
-    JsonObject(pairs.associate { (k, v) -> k to JsonPrimitive(v) })
 }
+
+private val template = object {}.javaClass.getResource("/tile-light.rc")!!.readBytes()
+
+private val key =
+  DesignKey(
+    cardType = "tile",
+    surface = DesignSurface.MobileApp,
+    rcApiLevel = 8,
+    shape = "domain=light",
+    theme = "baked:Material3:light",
+  )
+
+private val entitiesCard = buildJsonObject {
+  put("type", "entities")
+  put("title", "Living room")
+  put(
+    "entities",
+    Json.parseToJsonElement(
+      """["light.kitchen", {"entity": "sensor.temp", "name": "Temperature"}]""",
+    ),
+  )
+}
+
+private fun library(): File {
+  val dir = Files.createTempDirectory("designs").toFile()
+  val output =
+    DesignPublisher.publish(listOf(BuiltDesign(key, 1, template)), serial = 1, nowEpochMs = 1_000)
+  for ((path, bytes) in output.files) File(dir, path)
+    .also { it.parentFile.mkdirs() }
+    .writeBytes(bytes)
+  val entry =
+    DesignCatalogEntry(
+      id = DesignLibrary.idOf(key),
+      sha256 = output.manifest.designs.first().sha256,
+      key = key,
+      example =
+        DesignExample(
+          "fixture:tile",
+          buildJsonObject {
+            put("type", "tile")
+            put("entity", "light.kitchen")
+          },
+          mapOf(
+            "light.s0.name" to JsonPrimitive("Kitchen"),
+            "light.s0.state" to JsonPrimitive("On"),
+            "light.s0.is_on" to JsonPrimitive(true),
+          ),
+        ),
+    )
+  File(dir, DesignCatalog.PATH)
+    .writeText(
+      Json.encodeToString(DesignCatalog.serializer(), DesignCatalog(1, 1_000, listOf(entry))),
+    )
+  return dir
+}
+
+private fun cookieOf(response: io.ktor.client.statement.HttpResponse): String =
+  assertNotNull(response.headers[HttpHeaders.SetCookie]).substringBefore(';')
+
+private fun attrs(vararg pairs: Pair<String, String>) =
+  JsonObject(pairs.associate { (k, v) -> k to JsonPrimitive(v) })

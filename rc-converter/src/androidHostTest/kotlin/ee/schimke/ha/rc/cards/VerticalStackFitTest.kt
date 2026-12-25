@@ -1,17 +1,16 @@
 package ee.schimke.ha.rc.cards
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /** The heights a Wear-slot vertical stack fits its children by. */
-class VerticalStackFitTest {
-  @Test
-  fun aNestedContainerIsAsTallAsItsChildren() {
+val VerticalStackFitTest by testSuite {
+  test("a nested container is as tall as its children") {
     val registry = defaultRegistry()
     val entity = card("""{"type":"entity","entity":"sensor.a"}""")
     val one = stackChildHeightDp(entity, HaSnapshot(), registry)
@@ -30,8 +29,7 @@ class VerticalStackFitTest {
     assertEquals(one, stackChildHeightDp(row, HaSnapshot(), registry))
   }
 
-  @Test
-  fun aHiddenConditionalTakesNoRoom() {
+  test("a hidden conditional takes no room") {
     val registry = defaultRegistry()
     val one =
       stackChildHeightDp(card("""{"type":"entity","entity":"sensor.a"}"""), HaSnapshot(), registry)
@@ -44,9 +42,9 @@ class VerticalStackFitTest {
       )
     assertEquals(one, stackChildHeightDp(stack, HaSnapshot(), registry))
   }
+}
 
-  private fun card(json: String): CardConfig {
-    val obj = Json.parseToJsonElement(json).jsonObject
-    return CardConfig(obj["type"]!!.jsonPrimitive.content, obj)
-  }
+private fun card(json: String): CardConfig {
+  val obj = Json.parseToJsonElement(json).jsonObject
+  return CardConfig(obj["type"]!!.jsonPrimitive.content, obj)
 }

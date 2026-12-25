@@ -2,16 +2,15 @@
 
 package ee.schimke.terrazzo.shared
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.*
 import kotlin.test.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 
-class DemoDataSourceTest {
-  @Test
-  fun startsWithoutInventedDataAndReadsGateway() = runTest {
+val DemoDataSourceTest by testSuite {
+  test("starts without invented data and reads gateway") {
     val live = DemoData(Dashboard(), HaSnapshot())
     var reads = 0
     val frames = demoFrames {
@@ -25,47 +24,47 @@ class DemoDataSourceTest {
     assertEquals(1, reads)
   }
 
-  @Test
-  fun outageDropsLiveDataAndRecovers() = runTest {
-    var reads = 0
-    val live = DemoData(Dashboard(), HaSnapshot())
-    val frames = demoFrames {
-      if (++reads == 2) error("Gateway stale")
-      live
+  test("outage drops live data and recovers") {
+    testScope.run {
+      var reads = 0
+      val live = DemoData(Dashboard(), HaSnapshot())
+      val frames = demoFrames {
+        if (++reads == 2) error("Gateway stale")
+        live
+      }
+        .take(4)
+        .toList()
+      assertEquals(
+        listOf(
+          DemoDataStatus.CONNECTING,
+          DemoDataStatus.LIVE,
+          DemoDataStatus.UNAVAILABLE,
+          DemoDataStatus.LIVE,
+        ),
+        frames.map { it.status },
+      )
+      assertNull(frames[2].data)
+      assertEquals(live, frames[3].data)
+      assertEquals(20_000, testScheduler.currentTime)
     }
-      .take(4)
-      .toList()
-    assertEquals(
-      listOf(
-        DemoDataStatus.CONNECTING,
-        DemoDataStatus.LIVE,
-        DemoDataStatus.UNAVAILABLE,
-        DemoDataStatus.LIVE,
-      ),
-      frames.map { it.status },
-    )
-    assertNull(frames[2].data)
-    assertEquals(live, frames[3].data)
-    assertEquals(20_000, testScheduler.currentTime)
   }
 
-  @Test
-  fun hungRequestShowsUnavailableAfterFourSeconds() = runTest {
-    val frames = demoFrames { awaitCancellation() }.take(2).toList()
-    assertEquals(DemoDataStatus.UNAVAILABLE, frames.last().status)
-    assertNull(frames.last().data)
-    assertEquals(4_000, testScheduler.currentTime)
+  test("hung request shows unavailable after four seconds") {
+    testScope.run {
+      val frames = demoFrames { awaitCancellation() }.take(2).toList()
+      assertEquals(DemoDataStatus.UNAVAILABLE, frames.last().status)
+      assertNull(frames.last().data)
+      assertEquals(4_000, testScheduler.currentTime)
+    }
   }
 
-  @Test
-  fun hostCancellationPropagates() = runTest {
+  test("host cancellation propagates") {
     assertFailsWith<CancellationException> {
       demoFrames { throw CancellationException("Leaving demo") }.toList()
     }
   }
 
-  @Test
-  fun decodesPublicHaWireStatesIncludingLiveTimestamps() {
+  test("decodes public ha wire states including live timestamps") {
     val snapshot =
       decodeDemoStates(
         Json.parseToJsonElement(

@@ -1,6 +1,7 @@
 plugins {
   id("harc.base-conventions")
   alias(libs.plugins.kotlin.jvm)
+  alias(libs.plugins.testballoon)
 }
 
 // End-to-end tests that need real services: Docker (Home Assistant via Testcontainers) and a

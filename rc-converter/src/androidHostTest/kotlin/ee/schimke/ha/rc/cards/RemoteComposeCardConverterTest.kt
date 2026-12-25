@@ -1,5 +1,6 @@
 package ee.schimke.ha.rc.cards
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
@@ -8,45 +9,14 @@ import ee.schimke.ha.model.remoteComposeCardStyle
 import ee.schimke.ha.rc.CardDesignTemplates
 import ee.schimke.ha.rc.SystemHaClock
 import ee.schimke.ha.rc.components.ThemeStyle
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
-class RemoteComposeCardConverterTest {
-  private val snapshot =
-    HaSnapshot(
-      states =
-        mapOf(
-          "sensor.nozzle" to
-            EntityState(
-              "sensor.nozzle",
-              "220",
-              Json.parseToJsonElement(
-                  """{"device_class":"temperature","unit_of_measurement":"°C"}""",
-                )
-                .jsonObject,
-            ),
-          "binary_sensor.online" to EntityState("binary_sensor.online", "on"),
-        ),
-    )
-
-  private fun card(json: String): CardConfig {
-    val raw = Json.parseToJsonElement(json).jsonObject
-    return CardConfig(raw["type"].toString().trim('"'), raw)
-  }
-
-  private val inner = card("""{"type":"tile","entity":"sensor.nozzle","name":"Nozzle"}""")
-  private val wrapper =
-    card(
-      """{"type":"$REMOTE_COMPOSE_CARD_TYPE","card_style":"braun",
-         "card":{"type":"tile","entity":"sensor.nozzle","name":"Nozzle"}}""",
-    )
-
-  @Test
-  fun drawsAsItsInnerCardsDesign() {
+val RemoteComposeCardConverterTest by testSuite {
+  test("draws as its inner cards design") {
     assertEquals(inner, CardDesignTemplates.designCard(wrapper, snapshot))
     val key = CardDesignTemplates.keyFor(wrapper, snapshot, ThemeStyle.entries.first(), false)
     assertNotNull(key)
@@ -56,8 +26,7 @@ class RemoteComposeCardConverterTest {
     )
   }
 
-  @Test
-  fun bindsTheInnerCardsLiveValues() {
+  test("binds the inner cards live values") {
     val bytes = ByteArray(0)
     val design = CardDesignTemplates.designCard(wrapper, snapshot)
     assertEquals(
@@ -70,8 +39,7 @@ class RemoteComposeCardConverterTest {
     )
   }
 
-  @Test
-  fun aWrappedCoverTileBindsTheDoorAsSlotZero() {
+  test("a wrapped cover tile binds the door as slot zero") {
     // A garage design named on the wrapper reads the cover as `cover.s0`, as Card Studio seeds it.
     val garage =
       card(
@@ -91,20 +59,17 @@ class RemoteComposeCardConverterTest {
     assertEquals(false, isOn("closed"))
   }
 
-  @Test
-  fun namesItsCardStyle() {
+  test("names its card style") {
     assertEquals("braun", remoteComposeCardStyle(wrapper))
     assertNull(remoteComposeCardStyle(inner))
   }
 
-  @Test
-  fun withoutAnInnerCardItHasNoDesign() {
+  test("without an inner card it has no design") {
     val empty = card("""{"type":"$REMOTE_COMPOSE_CARD_TYPE"}""")
     assertNull(CardDesignTemplates.keyFor(empty, snapshot, ThemeStyle.entries.first(), false))
   }
 
-  @Test
-  fun aConditionalInsideTheWrapperStillReencodesWhenItFlips() {
+  test("a conditional inside the wrapper still reencodes when it flips") {
     val conditional =
       card(
         """{"type":"$REMOTE_COMPOSE_CARD_TYPE","card":{"type":"conditional",
@@ -120,3 +85,33 @@ class RemoteComposeCardConverterTest {
     assertEquals("0", cardVisibilitySignature(conditional, off))
   }
 }
+
+private val snapshot =
+  HaSnapshot(
+    states =
+      mapOf(
+        "sensor.nozzle" to
+          EntityState(
+            "sensor.nozzle",
+            "220",
+            Json.parseToJsonElement(
+                """{"device_class":"temperature","unit_of_measurement":"°C"}""",
+              )
+              .jsonObject,
+          ),
+        "binary_sensor.online" to EntityState("binary_sensor.online", "on"),
+      ),
+  )
+
+private fun card(json: String): CardConfig {
+  val raw = Json.parseToJsonElement(json).jsonObject
+  return CardConfig(raw["type"].toString().trim('"'), raw)
+}
+
+private val inner = card("""{"type":"tile","entity":"sensor.nozzle","name":"Nozzle"}""")
+
+private val wrapper =
+  card(
+    """{"type":"$REMOTE_COMPOSE_CARD_TYPE","card_style":"braun",
+         "card":{"type":"tile","entity":"sensor.nozzle","name":"Nozzle"}}""",
+  )

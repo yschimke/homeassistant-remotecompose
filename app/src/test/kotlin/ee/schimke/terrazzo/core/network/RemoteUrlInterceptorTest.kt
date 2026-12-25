@@ -1,14 +1,12 @@
 package ee.schimke.terrazzo.core.network
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.terrazzo.testing.FakeChain
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import okhttp3.Request
 
-class RemoteUrlInterceptorTest {
-
-  @Test
-  fun allow_passes_request_through_unchanged() {
+val RemoteUrlInterceptorTest by testSuite {
+  test("allow passes request through unchanged") {
     val interceptor =
       RemoteUrlInterceptor(
         check = { LanConnectionPolicy.Verdict.Allow },
@@ -23,8 +21,7 @@ class RemoteUrlInterceptorTest {
     assertEquals("http://homeassistant.local:8123/api", chain.lastUrl)
   }
 
-  @Test
-  fun deny_with_external_target_rewrites_scheme_host_and_port() {
+  test("deny with external target rewrites scheme host and port") {
     val target =
       RemoteUrlStore.ExternalTarget(scheme = "https", host = "abc.ui.nabu.casa", port = 443)
     val interceptor =
@@ -44,8 +41,7 @@ class RemoteUrlInterceptorTest {
     assertEquals("https://abc.ui.nabu.casa/api/x", chain.lastUrl)
   }
 
-  @Test
-  fun deny_without_external_target_passes_through_for_lan_gate_to_reject() {
+  test("deny without external target passes through for lan gate to reject") {
     // No public URL on file → leave the request as-is. The downstream
     // [LanConnectionPolicyInterceptor] is responsible for failing
     // closed; this interceptor only rewrites when it has a target.
@@ -63,8 +59,7 @@ class RemoteUrlInterceptorTest {
     assertEquals("http://homeassistant.local:8123/api/x", chain.lastUrl)
   }
 
-  @Test
-  fun rewrite_preserves_path_and_query() {
+  test("rewrite preserves path and query") {
     val target =
       RemoteUrlStore.ExternalTarget(scheme = "https", host = "remote.example", port = 8443)
     val interceptor =
@@ -81,8 +76,7 @@ class RemoteUrlInterceptorTest {
     assertEquals("https://remote.example:8443/api/states?domain=light", chain.lastUrl)
   }
 
-  @Test
-  fun a_lan_that_does_not_answer_on_other_wifi_goes_to_the_public_url() {
+  test("a lan that does not answer on other wifi goes to the public url") {
     val interceptor =
       RemoteUrlInterceptor(
         check = { LanConnectionPolicy.Verdict.Allow },
@@ -96,8 +90,7 @@ class RemoteUrlInterceptorTest {
     assertEquals("https://home.example.org/api/websocket", chain.lastUrl)
   }
 
-  @Test
-  fun public_and_loopback_hosts_are_never_checked() {
+  test("public and loopback hosts are never checked") {
     val interceptor =
       RemoteUrlInterceptor(
         check = { LanConnectionPolicy.Verdict.Allow },
@@ -111,8 +104,7 @@ class RemoteUrlInterceptorTest {
     }
   }
 
-  @Test
-  fun without_a_public_url_the_lan_is_not_checked() {
+  test("without a public url the lan is not checked") {
     val interceptor =
       RemoteUrlInterceptor(
         check = { LanConnectionPolicy.Verdict.Allow },
@@ -123,9 +115,7 @@ class RemoteUrlInterceptorTest {
     interceptor.intercept(chain)
     assertEquals("http://homeassistant:8123/api", chain.lastUrl)
   }
-
-  private companion object {
-    val HOME =
-      RemoteUrlStore.ExternalTarget(scheme = "https", host = "home.example.org", port = 443)
-  }
 }
+
+private val HOME =
+  RemoteUrlStore.ExternalTarget(scheme = "https", host = "home.example.org", port = 443)

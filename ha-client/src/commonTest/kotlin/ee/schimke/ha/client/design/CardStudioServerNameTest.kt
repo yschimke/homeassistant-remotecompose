@@ -1,21 +1,17 @@
 package ee.schimke.ha.client.design
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import kotlin.test.*
-import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonObject
 
 /** A design server's refusal names the server that answered, so the person knows which one. */
-class CardStudioServerNameTest {
-  private val card = CardConfig("tile", buildJsonObject {})
-  private val notFound = MockEngine { respond("private server detail", HttpStatusCode.NotFound) }
-
-  @Test
-  fun aRemovedAddOnsNotFoundNamesItsHomeAssistant() = runTest {
+val CardStudioServerNameTest by testSuite {
+  test("a removed add ons not found names its home assistant") {
     val client =
       CardStudioClient.throughHomeAssistant("http://homeassistant.local:8123/", { "t" }, notFound)
     val error = assertFailsWith<CardStudioException> { client.seed(card, HaSnapshot()) }
@@ -30,8 +26,7 @@ class CardStudioServerNameTest {
       .also { assertTrue("homeassistant.local:8123" in it.message!!, it.message) }
   }
 
-  @Test
-  fun aHostedServersRefusalsNameItsHostWithoutItsDefaultPort() = runTest {
+  test("a hosted servers refusals name its host without its default port") {
     val client = CardStudioClient("https://ha.coo.ee/designs/v1", notFound)
     val studio = assertFailsWith<CardStudioException> { client.seed(card, HaSnapshot()) }
     assertTrue("Card Studio isn't available at ha.coo.ee." in studio.message!!, studio.message)
@@ -41,8 +36,7 @@ class CardStudioServerNameTest {
     assertFalse("private server detail" in publish.message!!)
   }
 
-  @Test
-  fun otherFailuresNameTheServerAndOthersAreNotNotFound() = runTest {
+  test("other failures name the server and others are not not found") {
     val engine = MockEngine { respond("", HttpStatusCode.InternalServerError) }
     val error =
       assertFailsWith<CardStudioException> {
@@ -52,10 +46,13 @@ class CardStudioServerNameTest {
     assertFalse(isServerNotFound(error))
   }
 
-  @Test
-  fun labelsAreHostsWithAPortOnlyWhenItIsntTheSchemes() {
+  test("labels are hosts with a port only when it isnt the schemes") {
     assertEquals("ha.coo.ee", serverLabel("https://ha.coo.ee"))
     assertEquals("home.example", serverLabel("http://home.example/api/terrazzo/designs"))
     assertEquals("home.example:8123", serverLabel("http://home.example:8123/api/terrazzo/designs"))
   }
 }
+
+private val card = CardConfig("tile", buildJsonObject {})
+
+private val notFound = MockEngine { respond("private server detail", HttpStatusCode.NotFound) }

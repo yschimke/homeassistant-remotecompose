@@ -1,9 +1,9 @@
 package ee.schimke.ha.rc
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.design.DeviceInfo
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
@@ -19,38 +19,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 
 /** Table-driven cases for [formatState]: each reads the way Home Assistant's frontend shows it. */
-class HaStateFormatCasesTest {
-
-  private val now = Instant.parse("2026-04-20T15:22:53Z")
-
-  private fun entity(id: String, state: String, vararg attributes: Pair<String, Any>) =
-    EntityState(
-      id,
-      state,
-      buildJsonObject {
-        attributes.forEach { (k, v) ->
-          put(k, if (v is Number) JsonPrimitive(v) else JsonPrimitive(v.toString()))
-        }
-      },
-    )
-
-  private fun format(entity: EntityState?, precision: Int? = null) =
-    formatStateIn(entity, precision, now, TimeZone.UTC)
-
-  private fun assertCases(cases: List<Pair<EntityState, String>>) {
-    for ((entity, expected) in cases) {
-      assertEquals(
-        expected,
-        format(entity),
-        "${entity.entityId}=${entity.state} ${entity.attributes}",
-      )
-    }
-  }
+val HaStateFormatCasesTest by testSuite {
 
   // C1 ----------------------------------------------------------------------------------------
-
-  @Test
-  fun timestampsReadAsRelativeTime() {
+  test("timestamps read as relative time") {
     fun ago(d: Duration) = (now - d).toString()
     fun ahead(d: Duration) = (now + d).toString()
     val ts = "device_class" to "timestamp"
@@ -83,22 +55,19 @@ class HaStateFormatCasesTest {
     )
   }
 
-  @Test
-  fun aTimestampThatDoesNotParseIsShownAsGiven() {
+  test("a timestamp that does not parse is shown as given") {
     assertEquals("Soon", format(entity("sensor.x", "Soon", "device_class" to "timestamp")))
     assertEquals("Unknown", format(entity("event.doorbell", "unknown")))
   }
 
-  @Test
-  fun dateDeviceClassReadsAsADate() {
+  test("date device class reads as a date") {
     assertEquals(
       "20 Apr 2026",
       format(entity("sensor.bin_day", "2026-04-20", "device_class" to "date")),
     )
   }
 
-  @Test
-  fun relativeTimeStatesAreRecognisedForRefresh() {
+  test("relative time states are recognised for refresh") {
     assertTrue(isRelativeTimeState(entity("event.motion", "2026-04-20T12:22:53.298+00:00")))
     assertTrue(
       isRelativeTimeState(
@@ -110,8 +79,7 @@ class HaStateFormatCasesTest {
     assertFalse(isRelativeTimeState(null))
   }
 
-  @Test
-  fun relativeTimeFoldsIntoTheDataSignature() {
+  test("relative time folds into the data signature") {
     val id = "event.motion"
     val snapshot =
       HaSnapshot(states = mapOf(id to entity(id, Clock_now().minus(2.hours).toString())))
@@ -120,12 +88,8 @@ class HaStateFormatCasesTest {
     assertFalse(cardDataSignature(setOf("sensor.t"), plain).contains("~t"))
   }
 
-  @Suppress("FunctionName") private fun Clock_now() = kotlin.time.Clock.System.now()
-
   // B3 ----------------------------------------------------------------------------------------
-
-  @Test
-  fun binarySensorsUseTheirDeviceClassWords() {
+  test("binary sensors use their device class words") {
     val table =
       listOf(
         "problem" to ("Problem" to "OK"),
@@ -183,9 +147,7 @@ class HaStateFormatCasesTest {
   }
 
   // C2 ----------------------------------------------------------------------------------------
-
-  @Test
-  fun onlyEnumStatesAreHumanised() {
+  test("only enum states are humanised") {
     assertCases(
       listOf(
         entity("light.kitchen", "on") to "On",
@@ -206,8 +168,7 @@ class HaStateFormatCasesTest {
     )
   }
 
-  @Test
-  fun weatherConditionsUseHomeAssistantsLabels() {
+  test("weather conditions use home assistants labels") {
     assertCases(
       listOf(
         entity("weather.home", "partlycloudy") to "Partly cloudy",
@@ -220,18 +181,14 @@ class HaStateFormatCasesTest {
   }
 
   // C3 ----------------------------------------------------------------------------------------
-
-  @Test
-  fun unknownIsNotUnavailable() {
+  test("unknown is not unavailable") {
     assertEquals("Unknown", format(entity("sensor.x", "unknown")))
     assertEquals("Unavailable", format(entity("sensor.x", "unavailable")))
     assertEquals("Unavailable", format(null))
   }
 
   // C4 ----------------------------------------------------------------------------------------
-
-  @Test
-  fun precisionFollowsTheEntityThenTheDeviceClass() {
+  test("precision follows the entity then the device class") {
     assertCases(
       listOf(
         entity("sensor.t", "11.49", "unit_of_measurement" to "°C") to "11.5 °C",
@@ -275,8 +232,7 @@ class HaStateFormatCasesTest {
     )
   }
 
-  @Test
-  fun registryDisplayPrecisionWinsOverEverything() {
+  test("registry display precision wins over everything") {
     val e =
       entity("sensor.t", "11.49", "unit_of_measurement" to "°C", "suggested_display_precision" to 1)
     assertEquals("11.490 °C", format(e, precision = 3))
@@ -294,9 +250,7 @@ class HaStateFormatCasesTest {
   }
 
   // C5 ----------------------------------------------------------------------------------------
-
-  @Test
-  fun moneyReadsWithItsCurrencySymbol() {
+  test("money reads with its currency symbol") {
     assertCases(
       listOf(
         entity("sensor.rate", "0.25", "unit_of_measurement" to "GBP/kWh") to "£0.25/kWh",
@@ -325,9 +279,7 @@ class HaStateFormatCasesTest {
   }
 
   // C6 ----------------------------------------------------------------------------------------
-
-  @Test
-  fun unitsReadNaturally() {
+  test("units read naturally") {
     assertCases(
       listOf(
         entity(
@@ -381,8 +333,7 @@ class HaStateFormatCasesTest {
     )
   }
 
-  @Test
-  fun compassPointsCoverTheCircle() {
+  test("compass points cover the circle") {
     val cases =
       mapOf(
         0.0 to "N",
@@ -400,9 +351,7 @@ class HaStateFormatCasesTest {
   }
 
   // C7 ----------------------------------------------------------------------------------------
-
-  @Test
-  fun durationsReadAsHoursMinutesSeconds() {
+  test("durations read as hours minutes seconds") {
     val d = "device_class" to "duration"
     assertCases(
       listOf(
@@ -423,9 +372,7 @@ class HaStateFormatCasesTest {
   }
 
   // C8 ----------------------------------------------------------------------------------------
-
-  @Test
-  fun redactedValuesAreNeverInvented() {
+  test("redacted values are never invented") {
     assertCases(
       listOf(
         entity("sensor.cost", "0.xx", "unit_of_measurement" to "GBP") to NO_VALUE,
@@ -437,9 +384,7 @@ class HaStateFormatCasesTest {
   }
 
   // C11 ---------------------------------------------------------------------------------------
-
-  @Test
-  fun countUnitsAgreeWithTheirNumber() {
+  test("count units agree with their number") {
     assertCases(
       listOf(
         entity("sensor.stars", "1", "unit_of_measurement" to "stars") to "1 star",
@@ -458,9 +403,7 @@ class HaStateFormatCasesTest {
   }
 
   // Shared helpers ----------------------------------------------------------------------------
-
-  @Test
-  fun formatValueWithUnitUsesTheSameRules() {
+  test("format value with unit uses the same rules") {
     assertEquals("21.5 °C", formatValueWithUnit("21.46", "°C"))
     assertEquals("64 %", formatValueWithUnit("63.5", "%"))
     assertEquals("50°", formatValueWithUnit("50", "°"))
@@ -468,8 +411,7 @@ class HaStateFormatCasesTest {
     assertEquals("21.46 °C", formatValueWithUnit("21.46", "°C", displayPrecision = 2))
   }
 
-  @Test
-  fun formatDecimalRoundsHalfUpWithoutFloatSkew() {
+  test("format decimal rounds half up without float skew") {
     assertEquals("1.01", formatDecimal("1.005", 0, 2))
     assertEquals("0.3", formatDecimal("0.25", 0, 1))
     assertEquals("-0.3", formatDecimal("-0.25", 0, 1))
@@ -479,8 +421,7 @@ class HaStateFormatCasesTest {
     assertEquals("12", formatDecimal("1.2e1", 0, 2))
   }
 
-  @Test
-  fun sameStringForBakeAndPushAcrossEveryCase() {
+  test("same string for bake and push across every case") {
     val e = entity("event.motion", "2026-04-20T12:22:53.298+00:00")
     val snapshot = HaSnapshot(states = mapOf(e.entityId to e))
     assertEquals(
@@ -490,3 +431,31 @@ class HaStateFormatCasesTest {
     assertNotEquals("2026-04-20T12:22:53.298+00:00", formatState(e, snapshot))
   }
 }
+
+private val now = Instant.parse("2026-04-20T15:22:53Z")
+
+private fun entity(id: String, state: String, vararg attributes: Pair<String, Any>) =
+  EntityState(
+    id,
+    state,
+    buildJsonObject {
+      attributes.forEach { (k, v) ->
+        put(k, if (v is Number) JsonPrimitive(v) else JsonPrimitive(v.toString()))
+      }
+    },
+  )
+
+private fun format(entity: EntityState?, precision: Int? = null) =
+  formatStateIn(entity, precision, now, TimeZone.UTC)
+
+private fun assertCases(cases: List<Pair<EntityState, String>>) {
+  for ((entity, expected) in cases) {
+    assertEquals(
+      expected,
+      format(entity),
+      "${entity.entityId}=${entity.state} ${entity.attributes}",
+    )
+  }
+}
+
+@Suppress("FunctionName") private fun Clock_now() = kotlin.time.Clock.System.now()

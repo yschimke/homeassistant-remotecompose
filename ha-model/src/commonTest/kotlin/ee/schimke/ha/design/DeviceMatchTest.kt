@@ -1,30 +1,20 @@
 package ee.schimke.ha.design
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class DeviceMatchTest {
-  private val boiler =
-    DeviceInfo(
-      integration = "vaillant",
-      manufacturer = "Vaillant",
-      model = "ecoTEC plus 832",
-      translationKey = "flow_temperature",
-    )
-
-  @Test
-  fun everySetFieldMustMatchIgnoringCase() {
+val DeviceMatchTest by testSuite {
+  test("every set field must match ignoring case") {
     assertTrue(DeviceMatch(integration = "VAILLANT").matches(boiler))
     assertTrue(DeviceMatch(manufacturer = "vaillant", model = "ecoTEC plus 832").matches(boiler))
     assertFalse(DeviceMatch(integration = "vaillant", model = "aroTHERM").matches(boiler))
     assertFalse(DeviceMatch(manufacturer = "Vaillant").matches(DeviceInfo(integration = "mqtt")))
   }
 
-  @Test
-  fun aModelPatternTakesWildcards() {
+  test("a model pattern takes wildcards") {
     assertTrue(DeviceMatch(model = "ecoTEC*").matches(boiler))
     assertTrue(DeviceMatch(model = "*plus*").matches(boiler))
     assertFalse(DeviceMatch(model = "ecoTEC").matches(boiler))
@@ -32,13 +22,11 @@ class DeviceMatchTest {
     assertFalse(DeviceMatch(model = "ecoTEC.plus*").matches(boiler))
   }
 
-  @Test
-  fun anEmptyMatchMatchesNothing() {
+  test("an empty match matches nothing") {
     assertFalse(DeviceMatch().matches(boiler))
   }
 
-  @Test
-  fun theMostSpecificMatchWinsThenTheGenericDesign() {
+  test("the most specific match wins then the generic design") {
     val candidates =
       listOf<Pair<DeviceMatch?, String>>(
         null to "generic",
@@ -53,8 +41,7 @@ class DeviceMatchTest {
     assertNull(DeviceMatch.pick(candidates.drop(1), DeviceInfo(integration = "mqtt")))
   }
 
-  @Test
-  fun aModelDesignBeatsABrandDesignThatSetsMoreFields() {
+  test("a model design beats a brand design that sets more fields") {
     val candidates =
       listOf<Pair<DeviceMatch?, String>>(
         DeviceMatch(integration = "vaillant", manufacturer = "Vaillant") to "brand",
@@ -69,8 +56,7 @@ class DeviceMatchTest {
     )
   }
 
-  @Test
-  fun withinAScopeMoreFieldsRankHigher() {
+  test("within a scope more fields rank higher") {
     val brand = DeviceMatch(integration = "vaillant")
     val brandRole = DeviceMatch(integration = "vaillant", translationKey = "flow_temperature")
     assertTrue(brandRole.rank > brand.rank)
@@ -84,8 +70,7 @@ class DeviceMatchTest {
     assertNull(DeviceMatch(model = " ").scope)
   }
 
-  @Test
-  fun matchesThatDifferOnlyInCaseNormalizeToTheSameMatch() {
+  test("matches that differ only in case normalize to the same match") {
     assertEquals(
       DeviceMatch(manufacturer = "vaillant", model = "ecotec*"),
       DeviceMatch(manufacturer = " Vaillant ", model = "ecoTEC*", integration = " ").normalized(),
@@ -93,8 +78,7 @@ class DeviceMatchTest {
     assertEquals(0, DeviceMatch(integration = "  ").normalized().specificity)
   }
 
-  @Test
-  fun aClassDesignMatchesAnyDeviceOfThatClassBelowEveryOtherScope() {
+  test("a class design matches any device of that class below every other scope") {
     val garage = DeviceMatch(deviceClass = "garage")
     val opener =
       DeviceInfo(integration = "ratgdo", manufacturer = "Chamberlain", deviceClass = "Garage")
@@ -107,3 +91,11 @@ class DeviceMatchTest {
     assertEquals("garage", DeviceMatch(deviceClass = " Garage ").normalized().deviceClass)
   }
 }
+
+private val boiler =
+  DeviceInfo(
+    integration = "vaillant",
+    manufacturer = "Vaillant",
+    model = "ecoTEC plus 832",
+    translationKey = "flow_temperature",
+  )

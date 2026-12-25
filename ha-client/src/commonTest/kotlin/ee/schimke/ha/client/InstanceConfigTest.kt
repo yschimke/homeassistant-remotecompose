@@ -1,17 +1,13 @@
 package ee.schimke.ha.client
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
-class InstanceConfigTest {
-
-  private fun config(json: String) = instanceConfigOf(Json.parseToJsonElement(json).jsonObject)
-
-  @Test
-  fun readsTheUnitSystemsTemperatureUnit() {
+val InstanceConfigTest by testSuite {
+  test("reads the unit systems temperature unit") {
     val config =
       config(
         """
@@ -30,11 +26,7 @@ class InstanceConfigTest {
     assertEquals("https://example.ui.nabu.casa", config.externalUrl)
   }
 
-  private fun publicUrl(urls: String, configured: String? = null) =
-    publicUrlOf(Json.parseToJsonElement(urls).jsonObject, configured)
-
-  @Test
-  fun aCloudHomeWithNoConfiguredExternalUrlStillHasAPublicUrl() {
+  test("a cloud home with no configured external url still has a public url") {
     assertEquals(
       "https://home.example.org",
       publicUrl(
@@ -49,8 +41,7 @@ class InstanceConfigTest {
     )
   }
 
-  @Test
-  fun onlyAnHttpsAddressCountsAsPublic() {
+  test("only an https address counts as public") {
     val http = """{"external": "http://home.example.org:8123", "cloud": null}"""
     assertNull(publicUrl(http))
     assertEquals(
@@ -60,21 +51,23 @@ class InstanceConfigTest {
     assertNull(publicUrl("""{"internal": "https://192.168.1.5:8123", "external": null}"""))
   }
 
-  @Test
-  fun aServerWithoutNetworkUrlFallsBackToTheConfiguredExternalUrl() {
+  test("a server without network url falls back to the configured external url") {
     assertEquals("https://home.example.org", publicUrl("{}", "https://home.example.org"))
     assertNull(publicUrl("{}"))
   }
 
-  @Test
-  fun aConfigWithoutAUnitSystemHasNoTemperatureUnit() {
+  test("a config without a unit system has no temperature unit") {
     assertNull(config("""{"version": "2026.10.2"}""").temperatureUnit)
   }
 
-  @Test
-  fun readsTheLoadedComponents() {
+  test("reads the loaded components") {
     val config = config("""{"components": ["lovelace", "terrazzo", "sensor.template"]}""")
     assertEquals(setOf("lovelace", "terrazzo", "sensor.template"), config.components)
     assertEquals(emptySet(), config("""{"version": "2026.10.2"}""").components)
   }
 }
+
+private fun config(json: String) = instanceConfigOf(Json.parseToJsonElement(json).jsonObject)
+
+private fun publicUrl(urls: String, configured: String? = null) =
+  publicUrlOf(Json.parseToJsonElement(urls).jsonObject, configured)

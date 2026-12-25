@@ -1,9 +1,9 @@
 package ee.schimke.terrazzo.car
 
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.Dashboard
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -13,25 +13,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
 /** A dashboard as a car's tiles: what is on them, under which heading, and what a tap does. */
-class CarTilesTest {
-  private val json = Json { ignoreUnknownKeys = true }
-
-  private fun entity(id: String, state: String, attributes: String = "{}") =
-    EntityState(id, state, json.parseToJsonElement(attributes).jsonObject)
-
-  private fun home(vararg entities: EntityState) =
-    HaSnapshot(states = entities.associateBy { it.entityId })
-
-  private fun dashboard(config: String) = json.decodeFromString<Dashboard>(config)
-
-  private fun view(vararg cards: String) =
-    dashboard("""{"views":[{"sections":[{"cards":[${cards.joinToString(",")}]}]}]}""")
-
-  private fun control(entity: EntityState, config: String = "{}") =
-    carControl(entity, "It", json.parseToJsonElement(config) as JsonObject, home(entity))
-
-  @Test
-  fun headingsNameTheTilesBelowThemThroughNestedCards() {
+val CarTilesTest by testSuite {
+  test("headings name the tiles below them through nested cards") {
     val groups =
       carGroups(
         view(
@@ -55,8 +38,7 @@ class CarTilesTest {
     assertNull(groups[1].tiles[0].control)
   }
 
-  @Test
-  fun anEntityIsShownOnceAndPicturesChartsAndMissingOnesNot() {
+  test("an entity is shown once and pictures charts and missing ones not") {
     val groups =
       carGroups(
         view(
@@ -75,8 +57,7 @@ class CarTilesTest {
     assertEquals(listOf("switch.fan"), groups.flatMap { it.tiles }.map { it.entityId })
   }
 
-  @Test
-  fun aButtonSaysWhatItDoesRatherThanWhenItWasPressed() {
+  test("a button says what it does rather than when it was pressed") {
     val groups =
       carGroups(
         view("""{"type":"entities","entities":["button.vent","script.leave","scene.film"]}"""),
@@ -89,8 +70,7 @@ class CarTilesTest {
     assertEquals(listOf("Press", "On", "Run"), groups.single().tiles.map { it.value })
   }
 
-  @Test
-  fun conditionsAndVisibilityHold() {
+  test("conditions and visibility hold") {
     val condition = """[{"condition":"state","entity":"switch.away","state":"on"}]"""
     val config =
       view(
@@ -108,8 +88,7 @@ class CarTilesTest {
     assertEquals(listOf("light.a", "light.b"), shown("on"))
   }
 
-  @Test
-  fun aCardGivenADesignIsTheCardItWraps() {
+  test("a card given a design is the card it wraps") {
     val groups =
       carGroups(
         view(
@@ -120,8 +99,7 @@ class CarTilesTest {
     assertEquals("light.a", groups.single().tiles.single().entityId)
   }
 
-  @Test
-  fun viewsAreNamedOnlyWhenThereAreSeveral() {
+  test("views are named only when there are several") {
     val config =
       dashboard(
         """{"views":[{"title":"Up","cards":[{"type":"tile","entity":"light.a"}]},
@@ -135,8 +113,7 @@ class CarTilesTest {
     )
   }
 
-  @Test
-  fun aTapDoesWhatTheStateCallsFor() {
+  test("a tap does what the state calls for") {
     assertEquals("turn_off", control(entity("light.a", "on"))?.service)
     assertEquals("turn_on", control(entity("light.a", "off"))?.service)
     assertNull(control(entity("light.a", "on"))?.question)
@@ -150,8 +127,7 @@ class CarTilesTest {
     assertNull(control(entity("scene.film", "unknown"))?.question)
   }
 
-  @Test
-  fun whatOpensTheHouseOrHeatsItAsksFirst() {
+  test("what opens the house or heats it asks first") {
     val garage = """{"device_class":"garage","supported_features":3}"""
     assertEquals("Open It?", control(entity("cover.g", "closed", garage))?.question)
     assertEquals("Press It?", control(entity("button.half_open", "unknown"))?.question)
@@ -171,8 +147,7 @@ class CarTilesTest {
     )
   }
 
-  @Test
-  fun whatACarMayNotOrCannotDoIsOnlyShown() {
+  test("what a car may not or cannot do is only shown") {
     assertNull(control(entity("light.a", "unavailable")))
     assertNull(control(entity("lock.door", "locked", """{"code_format":"number"}""")))
     assertNull(control(entity("climate.hall", "heat", """{"supported_features":1}""")))
@@ -181,8 +156,7 @@ class CarTilesTest {
     assertNull(control(entity("light.a", "on"), """{"tap_action":{"action":"none"}}"""))
   }
 
-  @Test
-  fun aLongDashboardIsReadPageByPage() {
+  test("a long dashboard is read page by page") {
     fun tile(n: Int) = CarTile("light.$n", "$n", "On", "lightbulb", true)
     val groups = listOf(CarGroup("A", List(4, ::tile)), CarGroup("B", List(4) { tile(it + 4) }))
     fun names(page: Int) =
@@ -197,3 +171,19 @@ class CarTilesTest {
     assertEquals(emptyList(), names(5))
   }
 }
+
+private val json = Json { ignoreUnknownKeys = true }
+
+private fun entity(id: String, state: String, attributes: String = "{}") =
+  EntityState(id, state, json.parseToJsonElement(attributes).jsonObject)
+
+private fun home(vararg entities: EntityState) =
+  HaSnapshot(states = entities.associateBy { it.entityId })
+
+private fun dashboard(config: String) = json.decodeFromString<Dashboard>(config)
+
+private fun view(vararg cards: String) =
+  dashboard("""{"views":[{"sections":[{"cards":[${cards.joinToString(",")}]}]}]}""")
+
+private fun control(entity: EntityState, config: String = "{}") =
+  carControl(entity, "It", json.parseToJsonElement(config) as JsonObject, home(entity))
