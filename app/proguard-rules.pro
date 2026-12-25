@@ -54,3 +54,7 @@
 # for a debugger, so the missing classes are never reached.
 -dontwarn java.lang.management.ManagementFactory
 -dontwarn java.lang.management.RuntimeMXBean
+
+# WebRTC (video/): the native library calls into these classes by name, and the AAR ships no rules.
+-keep class org.webrtc.** { *; }
+-dontwarn org.webrtc.**

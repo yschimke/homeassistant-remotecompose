@@ -136,6 +136,9 @@ import ee.schimke.terrazzo.ui.LocalCardStyle
 import ee.schimke.terrazzo.ui.LocalIsDarkTheme
 import ee.schimke.terrazzo.ui.LocalThemeStyle
 import ee.schimke.terrazzo.ui.rememberLayoutConfig
+import ee.schimke.terrazzo.video.PlayIntoPictures
+import ee.schimke.terrazzo.video.liveViewCameras
+import ee.schimke.terrazzo.video.playingCameras
 import ee.schimke.terrazzo.widget.WidgetOpenRequests
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -472,6 +475,7 @@ fun DashboardViewScreen(
                   it.startsWith("camera.")
                 }
               },
+              playing = playingCameras(),
             ),
           baseUrl = session.baseUrl,
           dashboardUrlPath = urlPath ?: "",
@@ -2043,7 +2047,14 @@ private fun CardSlot(
     val cameras = remember(card) { cameraEntities(card) }
     if (cameras.isNotEmpty()) {
       val live by LiveCameras.live.collectAsStateWithLifecycle()
-      if (cameras.any { it in live }) LiveCameraDot(Modifier.align(Alignment.TopEnd))
+      val playing = playingCameras()
+      if (cameras.any { it in live || it in playing }) {
+        LiveCameraDot(Modifier.align(Alignment.TopEnd))
+      }
+      val liveView = remember(card) { liveViewCameras(card) }
+      PlayIntoPictures(
+        remember(cameras, liveView, live) { liveView + (cameras intersect live.keys) },
+      )
     }
     // A card that names a design but drew its plain look, to diagnostics (when they're on).
     if (template == null) {

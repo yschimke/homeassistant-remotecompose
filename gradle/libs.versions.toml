@@ -105,6 +105,9 @@ tapmoc = "0.5.0"
 
 # Image loading (BitmapLoader / RemoteCompose named-bitmap resolution)
 coil = "3.7.0"
+# WebRTC for Android (Google's library, built by webrtc-sdk; Google publishes none). Cameras that
+# stream no other way (Nest) play through it.
+webrtc = "150.7871.09"
 
 # Formatting
 ktfmt-gradle = "0.29.0"
@@ -358,6 +361,7 @@ kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.
 # `coil` artifact pulls in the singleton + Android decoders; apps
 # wanting HTTP add `coil-network-okhttp` themselves.
 coil = { module = "io.coil-kt.coil3:coil", version.ref = "coil" }
+webrtc = { module = "io.github.webrtc-sdk:android", version.ref = "webrtc" }
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 # Fake `ImageLoader` engine for previews + tests; never goes near
 # the network. Pair with `CoilBitmapLoader` so previews exercise the

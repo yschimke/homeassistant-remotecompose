@@ -16,6 +16,7 @@ import ee.schimke.terrazzo.dashboard.CardUsage
 import ee.schimke.terrazzo.dashboard.PlaceholderCardStore
 import ee.schimke.terrazzo.dashboard.SkinStore
 import ee.schimke.terrazzo.image.HaImageStack
+import ee.schimke.terrazzo.video.WebRtcPlayer
 import ee.schimke.terrazzo.wearsync.MobileSyncStatsStore
 import ee.schimke.terrazzo.wearsync.WearAppInstallHelper
 
@@ -39,6 +40,7 @@ interface AppGraph : TerrazzoGraph, MetroAppComponentProviders, ViewModelGraph {
   val homeChats: HomeChats
   val carHome: CarHome
   val workerFactory: MetroWorkerFactory
+  val webRtcPlayer: WebRtcPlayer
 }
 
 @DependencyGraph(scope = AppScope::class)

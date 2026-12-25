@@ -37,18 +37,24 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import ee.schimke.ha.model.EntityState
 import ee.schimke.terrazzo.LocalHaImageStack
+import ee.schimke.terrazzo.LocalTerrazzoGraph
 import ee.schimke.terrazzo.image.HaImageStack
 import ee.schimke.terrazzo.image.cameraStream
+import ee.schimke.terrazzo.video.LiveVideoView
+import ee.schimke.terrazzo.video.LocalLiveVideos
+import ee.schimke.terrazzo.video.VideoStatus
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
 /**
- * A camera's live view, leading its more-info sheet: Home Assistant's MJPEG stream while it plays,
- * else a fresh still every [STILL_INTERVAL_MS] (a demo camera, a stream that won't open), trying
- * the stream again every [STREAM_RETRY_MS]. It opens on the dashboard's own frame, already in the
- * image cache, so the sheet arrives showing a picture, and plays only while the screen is resumed.
+ * A camera's live view, leading its more-info sheet. A camera with a WebRTC stream plays that
+ * ([LocalLiveVideos]); until it does, or for one without, Home Assistant's MJPEG stream while it
+ * plays, else a fresh still every [STILL_INTERVAL_MS] (a demo camera, a stream that won't open),
+ * trying the stream again every [STREAM_RETRY_MS]. It opens on the dashboard's own frame, already
+ * in the image cache, so the sheet arrives showing a picture, and plays only while the screen is
+ * resumed.
  *
  * The stream is opened with the picture's token at the time and kept across Home Assistant's
  * five-minute token rotation; a reconnect takes the current one. Draws nothing without an image
@@ -66,8 +72,22 @@ internal fun LiveCameraFeed(entityId: String, state: EntityState?, modifier: Mod
   var streaming by remember(entityId) { mutableStateOf(false) }
   var tried by remember(entityId) { mutableStateOf(false) }
   val lifecycle = LocalLifecycleOwner.current.lifecycle
+  val videos = LocalLiveVideos.current
+  val video = remember(videos, entityId) { videos?.video(entityId) }
+  var status by remember(video) { mutableStateOf<VideoStatus>(VideoStatus.Connecting) }
+  LaunchedEffect(video, lifecycle) {
+    if (video == null) return@LaunchedEffect
+    lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { video.status.collect { status = it } }
+  }
+  val playing = status as? VideoStatus.Playing
+  // The stream stands in once the video is known not to come, and stops when it does.
+  val useStream = video == null || status is VideoStatus.Failed || status is VideoStatus.Unsupported
   LaunchedEffect(entityId, imageStack) {
     imageStack.still(currentPicture, fresh = false)?.let { frame = it }
+  }
+  LaunchedEffect(entityId, imageStack, useStream) {
+    streaming = false
+    if (!useStream) return@LaunchedEffect
     lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
       while (true) {
         try {
@@ -92,7 +112,10 @@ internal fun LiveCameraFeed(entityId: String, state: EntityState?, modifier: Mod
 
   val skin = currentScreenSkin()
   val shape = RoundedCornerShape(skin.controlCorner)
-  val ratio = frame?.let { it.width.toFloat() / it.height }?.takeIf { it > 0f } ?: (16f / 9f)
+  val ratio =
+    playing?.let { it.width.toFloat() / it.height }
+      ?: frame?.let { it.width.toFloat() / it.height }?.takeIf { it > 0f }
+      ?: (16f / 9f)
   Box(
     modifier
       .fillMaxWidth()
@@ -118,7 +141,19 @@ internal fun LiveCameraFeed(entityId: String, state: EntityState?, modifier: Mod
         )
       else -> CircularProgressIndicator(Modifier.align(Alignment.Center))
     }
-    if (current != null) FeedBadge(streaming, Modifier.align(Alignment.TopStart))
+    if (video != null && playing != null) {
+      LiveVideoView(
+        video,
+        LocalTerrazzoGraph.current.webRtcPlayer.eglContext,
+        Modifier.fillMaxSize().semantics { contentDescription = "Camera video" },
+      )
+    }
+    when {
+      playing != null -> FeedBadge(streaming = true, Modifier.align(Alignment.TopStart))
+      // The still under it may be only a placeholder, so say the video is on its way.
+      !useStream && current != null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+      current != null -> FeedBadge(streaming, Modifier.align(Alignment.TopStart))
+    }
   }
 }
 

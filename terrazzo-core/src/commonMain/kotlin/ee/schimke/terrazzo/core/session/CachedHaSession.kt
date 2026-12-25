@@ -223,6 +223,9 @@ class CachedHaSession(
 
   override fun pushNotifications(webhookId: String) = delegate.pushNotifications(webhookId)
 
+  override val cameraWebRtc
+    get() = delegate.cameraWebRtc
+
   override suspend fun fireEvent(eventType: String, eventData: JsonObject) =
     delegate.fireEvent(eventType, eventData)
 
