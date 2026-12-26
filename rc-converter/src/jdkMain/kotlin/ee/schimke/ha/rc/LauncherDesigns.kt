@@ -121,7 +121,7 @@ fun LauncherWidgetContent(
   /** Keep the card fonts, for a [LauncherFontFilter] to draw from bitmap fonts. */
   cardFonts: Boolean = false,
   controlLock: HaControlLockMode =
-    if (cardHasDragControls(card)) HaControlLockMode.Locked else HaControlLockMode.Off,
+    if (cardHasDragControls(card, snapshot)) HaControlLockMode.Locked else HaControlLockMode.Off,
   content: @Composable (RemoteModifier) -> Unit = { RenderChild(card, snapshot, it) },
 ) {
   CompositionLocalProvider(

@@ -75,9 +75,9 @@ val TileSliderFeaturesTest by testSuite {
         "step" to 0.5,
         "unit_of_measurement" to "°C",
       )
-    // HA's default style is buttons, which this feature doesn't draw.
-    assertNull(slider(number, "numeric-input"))
-    val spec = assertNotNull(slider(number, "numeric-input", "style" to "slider")).spec
+    // The slider is HA's default style.
+    val spec = assertNotNull(slider(number, "numeric-input")).spec
+    assertEquals(spec, slider(number, "numeric-input", "style" to "slider")?.spec)
     assertEquals(30, spec.action.maxTicks)
     assertEquals(13, spec.action.from)
     assertEquals(1, spec.decimals)

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,6 +24,7 @@ import ee.schimke.ha.model.HistoryPoint
 import ee.schimke.ha.model.View
 import ee.schimke.ha.model.displayName
 import ee.schimke.ha.model.temperatureUnitFor
+import ee.schimke.ha.rc.entityChoices
 import ee.schimke.ha.rc.formatState
 import ee.schimke.ha.rc.icons.HaIconMap
 import kotlin.math.roundToInt
@@ -66,6 +68,7 @@ internal fun DeviceDetailsDialog(
           else {
             DeviceState(entity, snapshot, onService)
             DeviceControls(entity, snapshot, onService, onAction)
+            DeviceChoices(entity, onService)
             DeviceHistory(entity, snapshot, client, cardStyle, dark)
             DeviceAttributes(entity)
           }
@@ -204,6 +207,47 @@ private fun DeviceControls(
           )
         }
       }
+  }
+}
+
+/** What the device is set to from a list of its own: a preset, a source, a fan speed. */
+@Composable
+private fun DeviceChoices(
+  entity: EntityState,
+  onService: (String, String, JsonObject) -> Unit,
+) {
+  // A select's one list is beside its state ([EntityEditor]).
+  if (entity.domain in EDITED_DOMAINS) return
+  entityChoices(entity).forEach { choice ->
+    var expanded by remember(entity.entityId, choice.feature) { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Text(choice.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+      Box {
+        OutlinedButton(
+          enabled = entity.state != "unavailable",
+          onClick = { expanded = true },
+        ) {
+          Text(choice.selected?.let(choice::textOf) ?: "Choose")
+          Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+        }
+        DropdownMenu(expanded, { expanded = false }) {
+          choice.options.forEach { option ->
+            DropdownMenuItem(
+              text = { Text(choice.textOf(option)) },
+              onClick = {
+                expanded = false
+                val call = choice.choose(option)
+                onService(
+                  call.domain,
+                  call.service,
+                  JsonObject(target(entity) + call.serviceData),
+                )
+              },
+            )
+          }
+        }
+      }
+    }
   }
 }
 

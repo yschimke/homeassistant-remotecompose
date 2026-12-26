@@ -152,7 +152,27 @@ sealed interface HaTileFeature {
    * tile never re-encodes for them (live-card-updates.md, path 1).
    */
   data class Commands(val commands: List<HaTileCommand>) : HaTileFeature
+
+  /**
+   * Command buttons resolved at capture (HA `lock-commands`, `vacuum-commands`,
+   * `media-player-playback`, …): like [Commands], but which there are and which can be tapped is
+   * baked, so the tile re-encodes when its entity changes.
+   */
+  data class Buttons(val buttons: List<HaTileButton>) : HaTileFeature
+
+  /**
+   * A mode selector with too many options for [ModeSelect]'s segments (a media player's sources):
+   * the current [value], or [label] without one, and [action] to open the place that has the list.
+   * HA drops a menu down here, which a document can't.
+   */
+  data class Menu(val label: String, val value: String?, val action: HaAction) : HaTileFeature
 }
+
+/**
+ * One button of a [HaTileFeature.Buttons]: its [icon], or its [label] when it has none.
+ * [HaAction.None] draws it disabled.
+ */
+data class HaTileButton(val label: String, val icon: ImageVector?, val action: HaAction)
 
 /**
  * One button of a [HaTileFeature.Commands]. [action] is the write it sends; [enabledNow] is

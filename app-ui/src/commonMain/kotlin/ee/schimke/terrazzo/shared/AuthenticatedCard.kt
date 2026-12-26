@@ -209,7 +209,14 @@ internal fun drawsConverted(card: CardConfig): Boolean =
  * The entities on [card] whose value an [EntityEditor] changes: no drawn card has a part for it.
  */
 internal fun editedEntityIds(card: CardConfig): List<String> =
-  cardEntityIds(card).distinct().filter { it.substringBefore('.') in EDITED_DOMAINS }
+  if (drawsItsOptions(card)) emptyList()
+  else cardEntityIds(card).distinct().filter { it.substringBefore('.') in EDITED_DOMAINS }
+
+/** A tile with HA's `select-options` feature: the choice is on the tile itself. */
+private fun drawsItsOptions(card: CardConfig): Boolean =
+  (card.raw["features"] as? JsonArray).orEmpty().any {
+    ((it as? JsonObject)?.get("type") as? JsonPrimitive)?.contentOrNull == "select-options"
+  }
 
 /** Whether [card] names an entity [snapshot]'s states lack, once states have arrived. */
 internal fun namesMissingEntity(card: CardConfig, snapshot: HaSnapshot): Boolean =

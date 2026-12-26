@@ -17,8 +17,10 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 val DeviceDetailsTest by testSuite {
   test("a lock's details offer the command it isn't in") {
@@ -43,6 +45,17 @@ val DeviceDetailsTest by testSuite {
       runOnIdle { assertEquals(listOf("light.turn_off"), called) }
       onNodeWithText("Show attributes").performClick()
       onNodeWithText("light.hall").assertExists()
+    }
+  }
+
+  test("a player's details list its sources and sound modes") {
+    runComposeUiTest {
+      val called = mutableListOf<String>()
+      show("media_player.den") { domain, service -> called += "$domain.$service" }
+      onNodeWithText("Sound mode").assertExists()
+      onNodeWithText("Radio").performClick()
+      onNodeWithText("PlayStation 5").performClick()
+      runOnIdle { assertEquals(listOf("media_player.select_source"), called) }
     }
   }
 
@@ -126,6 +139,24 @@ private val home =
             buildJsonObject {
               put("friendly_name", "Hall light")
               put("brightness", 128)
+            },
+          ),
+          EntityState(
+            "media_player.den",
+            "playing",
+            buildJsonObject {
+              put("friendly_name", "Den speaker")
+              put("supported_features", 2048 or 65536)
+              put("source", "Radio")
+              putJsonArray("source_list") {
+                add("Radio")
+                add("PlayStation 5")
+              }
+              put("sound_mode", "music")
+              putJsonArray("sound_mode_list") {
+                add("music")
+                add("night_mode")
+              }
             },
           ),
         )
