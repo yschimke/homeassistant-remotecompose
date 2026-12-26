@@ -140,7 +140,8 @@ private suspend fun captureOrNull(
         key,
         snapshot,
         sharedConverters,
-        PictureImageStrategy.Inline(pictures::get),
+        pictures = PictureImageStrategy.Inline(pictures::get),
+        hostEditsInputs = true,
       )
       .takeIf(::canPlayWithCmp)
       ?.also { ConvertedDocuments[key to pictures.keys] = it }

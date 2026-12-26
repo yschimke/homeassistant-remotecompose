@@ -108,6 +108,8 @@ object ConvertedCards {
     hostColors: Boolean = false,
     /** How the document carries its pictures. A player that can't fetch one needs them inline. */
     pictures: PictureImageStrategy = PictureImageStrategy.DefaultAppUrl,
+    /** For a player that can't edit in the card: input helpers are plain rows, edited by a tap. */
+    hostEditsInputs: Boolean = false,
   ): ByteArray {
     val cardStyle = HaUberTheme.byId(key.cardStyle)
     val palette = cardStyle.cardPalette(key.style, key.dark)
@@ -117,7 +119,7 @@ object ConvertedCards {
           ProvideCardStyle(cardStyle, palette, key.dark, hostColors) {
             CompositionLocalProvider(
               LocalPictureImageStrategy provides pictures,
-              LocalHostEditsInputs provides true,
+              LocalHostEditsInputs provides hostEditsInputs,
             ) {
               RenderChild(key.card, snapshot, RemoteModifier.fillMaxWidth())
             }
