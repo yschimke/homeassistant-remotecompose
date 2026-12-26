@@ -23,14 +23,16 @@ import androidx.credentials.exceptions.CreateCredentialException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.GetCredentialUnknownException
 import androidx.credentials.exceptions.NoCredentialException
+import de.infix.testBalloon.framework.core.TestConfig
+import de.infix.testBalloon.framework.core.testSuite
+import de.infix.testBalloon.integration.robolectric.RobolectricTestSuiteContent
+import de.infix.testBalloon.integration.robolectric.robolectric
+import de.infix.testBalloon.integration.robolectric.robolectricTestSuite
 import ee.schimke.terrazzo.core.auth.CredentialManagerRestoreKeyEscrow
 import ee.schimke.terrazzo.core.auth.RestoreKeyEscrow
-import java.io.File
 import java.util.Base64
 import java.util.concurrent.Executor
 import kotlin.random.Random
-import kotlin.test.BeforeTest
-import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -45,10 +47,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
-import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.annotation.Config
-import org.robolectric.junit.jupiter.RobolectricExtension
 
 /**
  * [CredentialManagerRestoreKeyEscrow]'s own requests and parsing: what [RestoreKeyEscrow.store]
@@ -60,110 +59,131 @@ import org.robolectric.junit.jupiter.RobolectricExtension
  * and rejects what the guide says it rejects. The simulator's zero-tap test covers the same path
  * through its Play services, end to end.
  */
-@ExtendWith(RobolectricExtension::class)
-@Config(sdk = [35], application = Application::class)
-class RestoreKeyEscrowRoundTripTest {
-  private val context: Context
-    get() = RuntimeEnvironment.getApplication()
-
-  private val authenticator = LargeBlobAuthenticator()
-
-  @BeforeTest
-  fun setUp() {
-    // This install's "key created" marker.
-    context.noBackupFilesDir.listFiles()?.forEach(File::delete)
-  }
-
-  private fun escrow() = CredentialManagerRestoreKeyEscrow(context, authenticator)
-
-  @Test
-  fun aWrittenBlobRoundTripsThroughRecover() = runTest {
-    // Every byte value, so the encoding meets `-`, `_` and a length that would need padding.
-    val payload = ByteArray(1001) { it.toByte() }
-
-    assertTrue(escrow().store(payload))
-    val recovered = escrow().recover()
-
-    assertIs<RestoreKeyEscrow.Recovery.Found>(recovered)
-    assertContentEquals(payload, recovered.payload)
-  }
-
-  @Test
-  fun theSignInPayloadRoundTrips() = runTest {
-    val payload =
-      """{"instances":{"https://ha.example:8123":{"token":"r3fr3sh+t0k/en==","clientId":"https://yschimke.github.io/"}}}"""
-        .toByteArray()
-
-    assertTrue(escrow().store(payload))
-
-    assertContentEquals(
-      payload,
-      assertIs<RestoreKeyEscrow.Recovery.Found>(escrow().recover()).payload,
-    )
-  }
-
-  @Test
-  fun aFullLargeBlobRoundTrips() = runTest {
-    val payload = Random(1595).nextBytes(RestoreKeyEscrow.MAX_PAYLOAD_BYTES)
-
-    assertTrue(escrow().store(payload))
-
-    assertContentEquals(
-      payload,
-      assertIs<RestoreKeyEscrow.Recovery.Found>(escrow().recover()).payload,
-    )
-  }
-
-  @Test
-  fun aLaterWriteReplacesTheBlobWithoutANewKey() = runTest {
-    val escrow = escrow()
-    assertTrue(escrow.store("first".toByteArray()))
-    assertTrue(escrow.store("second".toByteArray()))
-
-    assertEquals(1, authenticator.keysCreated)
-    assertEquals(
-      "second",
-      assertIs<RestoreKeyEscrow.Recovery.Found>(escrow().recover()).payload.decodeToString(),
-    )
-  }
-
-  @Test
-  fun theBlobIsSentAsUnpaddedBase64Url() = runTest {
-    // 0xFB 0xFF encodes to `-_8` in base64url, `+/8=` in padded standard base64.
-    assertTrue(escrow().store(byteArrayOf(0xFB.toByte(), 0xFF.toByte())))
-
-    assertEquals("-_8", authenticator.lastWrite)
-  }
-
-  @Test
-  fun afterClearNothingIsRecovered() = runTest {
-    assertTrue(escrow().store("signed in".toByteArray()))
-
-    assertTrue(escrow().clear())
-
-    assertEquals(RestoreKeyEscrow.Recovery.None, escrow().recover())
-  }
-
-  @Test
-  fun aProviderThatNeverAnswersTheClearDoesNotHangIt() = runTest {
-    // As Robolectric's framework provider does for the plain clear: the restore key is still
-    // deleted, and the clear returns.
-    authenticator.answersPlainClear = false
-    assertTrue(escrow().store("signed in".toByteArray()))
-
-    assertTrue(escrow().clear())
-
-    assertEquals(RestoreKeyEscrow.Recovery.None, escrow().recover())
-  }
-
-  @Test
-  fun withoutLargeBlobSupportNothingIsStored() = runTest {
-    authenticator.supportsLargeBlob = false
-
-    assertFalse(escrow().store("signed in".toByteArray()))
-    assertEquals(RestoreKeyEscrow.Recovery.None, escrow().recover())
-  }
+val RestoreKeyEscrowRoundTripTest by testSuite {
+  robolectricTestSuite<RestoreKeyEscrowRoundTripTestContent>(
+    "API 35",
+    testConfig =
+      TestConfig.robolectric {
+        sdk = 35
+        application = Application::class
+      },
+  )
 }
+
+internal class RestoreKeyEscrowRoundTripTestContent :
+  RobolectricTestSuiteContent({
+    testFixture {
+      object {
+        // This install's "key created" marker is a file, and each test has its own application.
+        val authenticator = LargeBlobAuthenticator()
+
+        fun escrow() = CredentialManagerRestoreKeyEscrow(context, authenticator)
+      }
+    } asContextForEach
+      {
+        test("a written blob round trips through recover") {
+          runTest {
+            // Every byte value, so the encoding meets `-`, `_` and a length that would need
+            // padding.
+            val payload = ByteArray(1001) { it.toByte() }
+
+            assertTrue(escrow().store(payload))
+            val recovered = escrow().recover()
+
+            assertIs<RestoreKeyEscrow.Recovery.Found>(recovered)
+            assertContentEquals(payload, recovered.payload)
+          }
+        }
+
+        test("the sign in payload round trips") {
+          runTest {
+            val payload =
+              """{"instances":{"https://ha.example:8123":{"token":"r3fr3sh+t0k/en==","clientId":"https://yschimke.github.io/"}}}"""
+                .toByteArray()
+
+            assertTrue(escrow().store(payload))
+
+            assertContentEquals(
+              payload,
+              assertIs<RestoreKeyEscrow.Recovery.Found>(escrow().recover()).payload,
+            )
+          }
+        }
+
+        test("a full large blob round trips") {
+          runTest {
+            val payload = Random(1595).nextBytes(RestoreKeyEscrow.MAX_PAYLOAD_BYTES)
+
+            assertTrue(escrow().store(payload))
+
+            assertContentEquals(
+              payload,
+              assertIs<RestoreKeyEscrow.Recovery.Found>(escrow().recover()).payload,
+            )
+          }
+        }
+
+        test("a later write replaces the blob without a new key") {
+          runTest {
+            val escrow = escrow()
+            assertTrue(escrow.store("first".toByteArray()))
+            assertTrue(escrow.store("second".toByteArray()))
+
+            assertEquals(1, authenticator.keysCreated)
+            assertEquals(
+              "second",
+              assertIs<RestoreKeyEscrow.Recovery.Found>(escrow().recover())
+                .payload
+                .decodeToString(),
+            )
+          }
+        }
+
+        test("the blob is sent as unpadded base64 url") {
+          runTest {
+            // 0xFB 0xFF encodes to `-_8` in base64url, `+/8=` in padded standard base64.
+            assertTrue(escrow().store(byteArrayOf(0xFB.toByte(), 0xFF.toByte())))
+
+            assertEquals("-_8", authenticator.lastWrite)
+          }
+        }
+
+        test("after clear nothing is recovered") {
+          runTest {
+            assertTrue(escrow().store("signed in".toByteArray()))
+
+            assertTrue(escrow().clear())
+
+            assertEquals(RestoreKeyEscrow.Recovery.None, escrow().recover())
+          }
+        }
+
+        test("a provider that never answers the clear does not hang it") {
+          runTest {
+            // As Robolectric's framework provider does for the plain clear: the restore key is
+            // still deleted, and the clear returns.
+            authenticator.answersPlainClear = false
+            assertTrue(escrow().store("signed in".toByteArray()))
+
+            assertTrue(escrow().clear())
+
+            assertEquals(RestoreKeyEscrow.Recovery.None, escrow().recover())
+          }
+        }
+
+        test("without large blob support nothing is stored") {
+          runTest {
+            authenticator.supportsLargeBlob = false
+
+            assertFalse(escrow().store("signed in".toByteArray()))
+            assertEquals(RestoreKeyEscrow.Recovery.None, escrow().recover())
+          }
+        }
+      }
+  })
+
+private val context: Context
+  get() = RuntimeEnvironment.getApplication()
 
 /**
  * One app's restore key, with `largeBlob` as the Restore Credentials guide documents it for Play

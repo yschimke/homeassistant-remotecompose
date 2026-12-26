@@ -84,8 +84,17 @@
   - State a test changes goes in a fixture, new for each test:
     `testFixture { object { … } }.closeWith { … }.asContextForEach { … }`. A file-level value is shared
     by the whole suite and set up while tests are discovered, where a failure stops the whole module.
-  - Robolectric tests, and those with a JUnit 4 rule (Compose's on Android), stay JUnit classes: see
-    `harc.base-conventions`.
+  - A Robolectric test is a `robolectricTestSuite<FooTestContent>("API 35", testConfig =
+    TestConfig.robolectric { sdk = 35 })` inside the suite, with its tests in
+    `class FooTestContent : RobolectricTestSuiteContent({ … })`. JUnit 4 rules (Compose's) go in a
+    fixture: `testFixture { object : JUnit4RulesContext() { val compose = rule(createComposeRule()) } }`.
+    The application is new for each test, so read it inside one. Don't read a file-level value while
+    registering tests, which would set the file's suites up again inside Robolectric's sandbox: put
+    it in an `object`. Don't use `testScope` in one, which fails there and in every later suite on
+    the same Android version: call `runTest`.
+  - TestBalloon runs all of a module's Android suites in one JVM, so `maxParallelForks` doesn't split
+    them. To run a slow check side by side, give each share a test task of its own, as `card-designs`
+    does (`CardDesignPart`).
   - Filters need a trailing wildcard: `--tests '*FooTest*'`.
 - Keep PR titles in conventional-commits form
   (`feat:`, `fix:`, `chore:`, `build:`, `ci:`, `docs:`, …); enforced

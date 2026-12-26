@@ -1,6 +1,7 @@
 plugins {
   id("harc.base-conventions")
   alias(libs.plugins.kotlin.jvm)
+  alias(libs.plugins.testballoon)
 }
 
 kotlin { jvmToolchain(21) }

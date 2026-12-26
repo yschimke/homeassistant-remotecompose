@@ -6,7 +6,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.wear.compose.foundation.AmbientMode
 import androidx.wear.compose.foundation.AmbientModeManager
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.TestConfig
+import de.infix.testBalloon.framework.core.testScope
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,25 +23,9 @@ import kotlinx.coroutines.test.runTest
  * While the watch is ambient, live values land once per ambient update: the changes between them
  * are held, the latest one shows on the next update, and leaving ambient shows it at once.
  */
-class WearAmbientTest {
-  /** The system's ambient state, as Wear Compose's manager reports it. */
-  private class FakeAmbient : AmbientModeManager {
-    var mode: AmbientMode by mutableStateOf(AmbientMode.Interactive)
-    private val ticks = MutableSharedFlow<Unit>()
-
-    override val currentAmbientMode: AmbientMode
-      get() = mode
-
-    override suspend fun withAmbientTick(block: () -> Unit) {
-      ticks.first()
-      block()
-    }
-
-    suspend fun tick() = ticks.emit(Unit)
-  }
-
-  @Test
-  fun valuesLandOnAmbientUpdates() =
+val WearAmbientTest by testSuite {
+  // runTest for its unconfined dispatcher, in place of TestBalloon's own test scope.
+  test("values land on ambient updates", testConfig = TestConfig.testScope(isEnabled = false)) {
     runTest(UnconfinedTestDispatcher()) {
       val ambient = FakeAmbient()
       fun enter(mode: AmbientMode) {
@@ -67,4 +53,21 @@ class WearAmbientTest {
       assertEquals(listOf(1, 2, 4, 5, 6), seen)
       job.cancel()
     }
+  }
+}
+
+/** The system's ambient state, as Wear Compose's manager reports it. */
+private class FakeAmbient : AmbientModeManager {
+  var mode: AmbientMode by mutableStateOf(AmbientMode.Interactive)
+  private val ticks = MutableSharedFlow<Unit>()
+
+  override val currentAmbientMode: AmbientMode
+    get() = mode
+
+  override suspend fun withAmbientTick(block: () -> Unit) {
+    ticks.first()
+    block()
+  }
+
+  suspend fun tick() = ticks.emit(Unit)
 }

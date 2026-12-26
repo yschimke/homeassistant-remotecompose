@@ -14,83 +14,106 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.core.app.ActivityOptionsCompat
+import de.infix.testBalloon.framework.core.JUnit4RulesContext
+import de.infix.testBalloon.framework.core.TestConfig
+import de.infix.testBalloon.framework.core.testSuite
+import de.infix.testBalloon.integration.robolectric.RobolectricTestSuiteContent
+import de.infix.testBalloon.integration.robolectric.robolectric
+import de.infix.testBalloon.integration.robolectric.robolectricTestSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import org.junit.Rule
-import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /**
  * Sign-in leaves the app for a Custom Tab; the system may recreate the Activity before the tab
  * returns. These tests replay that order against a registry we control: launch, the UI goes away
  * (its saved state kept), the result lands while nothing is registered, then the UI comes back.
  */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class)
-class KeyedLauncherTest {
-  @get:Rule val compose = createComposeRule()
+val KeyedLauncherTest by testSuite {
+  robolectricTestSuite<KeyedLauncherTestContent>(
+    "API 35",
+    testConfig =
+      TestConfig.robolectric {
+        sdk = 35
+        application = Application::class
+      },
+  )
+}
 
-  private val registry = RecordingRegistry()
-  private val received = mutableListOf<Pair<String, Int>>()
-  private var shown by mutableStateOf(true)
-  private var launch: ((String, Intent) -> Unit)? = null
+internal class KeyedLauncherTestContent :
+  RobolectricTestSuiteContent({
+    testFixture {
+      object : JUnit4RulesContext() {
+        val compose = rule(createComposeRule())
 
-  private fun showLauncher() {
-    val owner =
-      object : ActivityResultRegistryOwner {
-        override val activityResultRegistry: ActivityResultRegistry = registry
-      }
-    compose.setContent {
-      val savedState = rememberSaveableStateHolder()
-      CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
-        if (shown) {
-          savedState.SaveableStateProvider("login") {
-            launch = rememberKeyedLauncher { key, result -> received += key to result.resultCode }
+        val registry = RecordingRegistry()
+
+        val received = mutableListOf<Pair<String, Int>>()
+
+        var shown by mutableStateOf(true)
+
+        var launch: ((String, Intent) -> Unit)? = null
+
+        fun showLauncher() {
+          val owner =
+            object : ActivityResultRegistryOwner {
+              override val activityResultRegistry: ActivityResultRegistry = registry
+            }
+          compose.setContent {
+            val savedState = rememberSaveableStateHolder()
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
+              if (shown) {
+                savedState.SaveableStateProvider("login") {
+                  launch = rememberKeyedLauncher { key, result ->
+                    received += key to result.resultCode
+                  }
+                }
+              }
+            }
           }
         }
       }
-    }
-  }
+    } asContextForEach
+      {
+        test("result after recreation reaches the handler with its key") {
+          showLauncher()
+          compose.runOnIdle { launch!!("https://ha.example", Intent()) }
 
-  @Test
-  fun resultAfterRecreationReachesTheHandlerWithItsKey() {
-    showLauncher()
-    compose.runOnIdle { launch!!("https://ha.example", Intent()) }
+          compose.runOnIdle { shown = false }
+          compose.runOnIdle {
+            assertTrue(
+              registry.dispatchResult(registry.launched.single(), Activity.RESULT_OK, Intent()),
+            )
+          }
+          compose.runOnIdle { shown = true }
 
-    compose.runOnIdle { shown = false }
-    compose.runOnIdle {
-      assertTrue(registry.dispatchResult(registry.launched.single(), Activity.RESULT_OK, Intent()))
-    }
-    compose.runOnIdle { shown = true }
+          compose.runOnIdle {
+            assertEquals(listOf("https://ha.example" to Activity.RESULT_OK), received)
+          }
+        }
 
-    compose.runOnIdle { assertEquals(listOf("https://ha.example" to Activity.RESULT_OK), received) }
-  }
+        test("result without recreation is delivered once") {
+          showLauncher()
+          compose.runOnIdle { launch!!("https://ha.example", Intent()) }
+          compose.runOnIdle {
+            registry.dispatchResult(registry.launched.single(), Activity.RESULT_CANCELED, null)
+          }
 
-  @Test
-  fun resultWithoutRecreationIsDeliveredOnce() {
-    showLauncher()
-    compose.runOnIdle { launch!!("https://ha.example", Intent()) }
-    compose.runOnIdle {
-      registry.dispatchResult(registry.launched.single(), Activity.RESULT_CANCELED, null)
-    }
+          compose.runOnIdle {
+            assertEquals(listOf("https://ha.example" to Activity.RESULT_CANCELED), received)
+          }
+        }
+      }
+  })
 
-    compose.runOnIdle {
-      assertEquals(listOf("https://ha.example" to Activity.RESULT_CANCELED), received)
-    }
-  }
+private class RecordingRegistry : ActivityResultRegistry() {
+  val launched = mutableListOf<Int>()
 
-  private class RecordingRegistry : ActivityResultRegistry() {
-    val launched = mutableListOf<Int>()
-
-    override fun <I, O> onLaunch(
-      requestCode: Int,
-      contract: ActivityResultContract<I, O>,
-      input: I,
-      options: ActivityOptionsCompat?,
-    ) {
-      launched += requestCode
-    }
+  override fun <I, O> onLaunch(
+    requestCode: Int,
+    contract: ActivityResultContract<I, O>,
+    input: I,
+    options: ActivityOptionsCompat?,
+  ) {
+    launched += requestCode
   }
 }

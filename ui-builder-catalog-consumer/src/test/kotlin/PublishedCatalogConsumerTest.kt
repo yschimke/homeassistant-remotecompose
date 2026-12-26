@@ -1,3 +1,4 @@
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.composeai.discovery.ComponentRecordFile
 import ee.schimke.composeai.discovery.UiBuilderCatalogFile
 import ee.schimke.composeai.uibuilder.protocol.ExportCapabilitiesV1
@@ -9,9 +10,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 
 /** This consumer links only the public builder service, without app classes or adapters. */
-class PublishedCatalogConsumerTest {
-  @Test
-  fun `the delivered catalog composes all adapted records and declared structural helpers`() {
+val PublishedCatalogConsumerTest by testSuite {
+  test("the delivered catalog composes all adapted records and declared structural helpers") {
     val directory = Path.of(requireNotNull(System.getProperty("typedCatalogDirectory")))
     val records =
       Json.decodeFromString(
@@ -20,7 +20,10 @@ class PublishedCatalogConsumerTest {
       )
     for (record in records.components) {
       assertNull(
-        javaClass.classLoader.getResource(record.symbol.jvmOwner.replace('.', '/') + ".class"),
+        object {}
+          .javaClass
+          .classLoader
+          .getResource(record.symbol.jvmOwner.replace('.', '/') + ".class"),
       )
     }
     val text = Files.readString(directory.resolve("ui-builder.json"))

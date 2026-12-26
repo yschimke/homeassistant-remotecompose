@@ -17,6 +17,12 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
+import de.infix.testBalloon.framework.core.JUnit4RulesContext
+import de.infix.testBalloon.framework.core.TestConfig
+import de.infix.testBalloon.framework.core.testSuite
+import de.infix.testBalloon.integration.robolectric.RobolectricTestSuiteContent
+import de.infix.testBalloon.integration.robolectric.robolectric
+import de.infix.testBalloon.integration.robolectric.robolectricTestSuite
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
 import ee.schimke.ha.model.CardConfig
@@ -32,12 +38,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.Rule
-import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /**
  * A card about one unavailable entity shows it the way its uber theme does, the same for every card
@@ -45,202 +45,218 @@ import org.robolectric.annotation.GraphicsMode
  * "unavailable", the LCD's "----"). An available entity's card has no label. Each theme's sheet is
  * saved to `build/unavailable-frame/` for review.
  */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w800dp-h1400dp-mdpi")
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-class UnavailableFrameCaptureTest {
-
-  @get:Rule val compose = createComposeRule()
-
-  private fun entity(id: String, state: String, vararg attrs: Pair<String, String>) =
-    EntityState(id, state, JsonObject(attrs.associate { (k, v) -> k to JsonPrimitive(v) }))
-
-  private val snapshot =
-    HaSnapshot(
-      states =
-        listOf(
-            entity("light.porch", "unavailable", "friendly_name" to "Porch"),
-            entity(
-              "sensor.garage_temp",
-              "unavailable",
-              "friendly_name" to "Garage",
-              "unit_of_measurement" to "°C",
-            ),
-            entity("light.hall", "on", "friendly_name" to "Hall"),
-          )
-          .associateBy { it.entityId },
-    )
-
-  private fun card(type: String, entity: String) =
-    CardConfig(
-      type,
-      buildJsonObject {
-        put("type", type)
-        put("entity", entity)
+val UnavailableFrameCaptureTest by testSuite {
+  robolectricTestSuite<UnavailableFrameCaptureTestContent>(
+    "API 35",
+    testConfig =
+      TestConfig.robolectric {
+        sdk = 35
+        qualifiers = "w800dp-h1400dp-mdpi"
       },
-    )
+  )
+}
 
-  private val unavailableCards =
-    listOf(
-      card("tile", "light.porch"),
-      card("button", "light.porch"),
-      card("entity", "sensor.garage_temp"),
-      card("gauge", "sensor.garage_temp"),
-    )
+internal class UnavailableFrameCaptureTestContent :
+  RobolectricTestSuiteContent({
+    testFixture {
+      object : JUnit4RulesContext() {
+        val compose = rule(createComposeRule())
 
-  private fun renderSheet(theme: HaUberTheme, dark: Boolean, name: String) {
-    val registry = defaultRegistry()
-    val cards = unavailableCards + card("tile", "light.hall")
-    compose.setContent {
-      Column(
-        Modifier.background(if (dark) Color.Black else Color(0xFFEEEEEE))
-          .padding(8.dp)
-          .testTag("sheet"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        cards.chunked(3).forEach { row ->
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            row.forEach { c ->
-              Box(Modifier.width(240.dp)) {
-                CachedCardPreview(
-                  cacheKey = "unavailable-$name-${c.type}-${c.raw}",
-                  profile = androidXExperimentalWrap,
-                  card = c,
-                  snapshot = snapshot,
-                ) {
-                  ProvideCardRegistry(registry) {
-                    ProvideHaUberTheme(theme, dark) {
-                      RenderChild(c, snapshot, RemoteModifier.fillMaxWidth())
+        fun renderSheet(theme: HaUberTheme, dark: Boolean, name: String) {
+          val registry = defaultRegistry()
+          val cards = unavailableCards + card("tile", "light.hall")
+          compose.setContent {
+            Column(
+              Modifier.background(if (dark) Color.Black else Color(0xFFEEEEEE))
+                .padding(8.dp)
+                .testTag("sheet"),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              cards.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  row.forEach { c ->
+                    Box(Modifier.width(240.dp)) {
+                      CachedCardPreview(
+                        cacheKey = "unavailable-$name-${c.type}-${c.raw}",
+                        profile = androidXExperimentalWrap,
+                        card = c,
+                        snapshot = snapshot,
+                      ) {
+                        ProvideCardRegistry(registry) {
+                          ProvideHaUberTheme(theme, dark) {
+                            RenderChild(c, snapshot, RemoteModifier.fillMaxWidth())
+                          }
+                        }
+                      }
                     }
                   }
                 }
               }
             }
           }
-        }
-      }
-    }
-    compose.waitForIdle()
-    val image = compose.onNodeWithTag("sheet").captureToImage()
-    val dir = File("build/unavailable-frame").also { it.mkdirs() }
-    dir.resolve("$name.png").outputStream().use {
-      image.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
-    }
-  }
-
-  /**
-   * Classic's label is the word a card may also print as its state, so this counts at least one per
-   * unavailable card; the themes below, whose labels differ, count exactly.
-   */
-  @Test
-  fun classicLabelsEachUnavailableCard() {
-    renderSheet(HaUberTheme.Classic, dark = false, "classic")
-    val labels = compose.onAllNodesWithText("Unavailable").fetchSemanticsNodes().size
-    assertTrue(labels >= unavailableCards.size, "a label per unavailable card, was $labels")
-  }
-
-  @Test fun braunUsesItsOwnLabel() = assertLabel(HaUberTheme.Braun, "unavailable")
-
-  @Test fun lcdShowsDashes() = assertLabel(HaUberTheme.Lcd, "----")
-
-  private fun assertLabel(theme: HaUberTheme, label: String) {
-    renderSheet(theme, dark = false, theme.id)
-    assertEquals(
-      unavailableCards.size,
-      compose.onAllNodesWithText(label).fetchSemanticsNodes().size,
-      "one \"$label\" per unavailable card, none on the available tile",
-    )
-  }
-
-  /** A stack has no entity of its own, so each child shows its own entity's unavailability. */
-  @Test
-  fun aStacksUnavailableChildIsFramed() {
-    val stack =
-      CardConfig(
-        "vertical-stack",
-        buildJsonObject {
-          put("type", "vertical-stack")
-          put(
-            "cards",
-            kotlinx.serialization.json.JsonArray(
-              listOf(card("tile", "light.porch").raw, card("tile", "light.hall").raw),
-            ),
-          )
-        },
-      )
-    val registry = defaultRegistry()
-    compose.setContent {
-      Box(Modifier.width(240.dp)) {
-        CachedCardPreview(
-          cacheKey = "unavailable-stack",
-          profile = androidXExperimentalWrap,
-          card = stack,
-          snapshot = snapshot,
-        ) {
-          ProvideCardRegistry(registry) {
-            ProvideHaUberTheme(HaUberTheme.Lcd, false) {
-              RenderChild(stack, snapshot, RemoteModifier.fillMaxWidth())
-            }
+          compose.waitForIdle()
+          val image = compose.onNodeWithTag("sheet").captureToImage()
+          val dir = File("build/unavailable-frame").also { it.mkdirs() }
+          dir.resolve("$name.png").outputStream().use {
+            image.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
           }
         }
-      }
-    }
-    compose.waitForIdle()
-    assertEquals(1, compose.onAllNodesWithText("----").fetchSemanticsNodes().size)
-  }
 
-  /**
-   * Live fixed-size hosts (such as the TV kiosk) opt into `entityAvailability = true` on
-   * [ProvideCardSizeMode] so a card first captured while unavailable clears its stamp when the
-   * entity recovers over live bindings without re-encoding.
-   */
-  @Test
-  fun fixedCardWithLiveEntityAvailabilityClearsLabelWhenEntityRecovers() {
-    val registry = defaultRegistry()
-    val tile = card("tile", "light.porch")
-    val unavailableSnap =
-      HaSnapshot(
-        states =
-          mapOf("light.porch" to entity("light.porch", "unavailable", "friendly_name" to "Porch")),
-      )
-    val availableSnap =
-      HaSnapshot(
-        states = mapOf("light.porch" to entity("light.porch", "on", "friendly_name" to "Porch")),
-      )
-    val current = androidx.compose.runtime.mutableStateOf(unavailableSnap)
-    compose.setContent {
-      val snap = current.value
-      Box(Modifier.width(240.dp)) {
-        CachedCardPreview(
-          cacheKey = "fixed-live-availability",
-          profile = androidXExperimentalWrap,
-          card = tile,
-          snapshot = snap,
-          liveBindings = true,
-        ) {
-          ProvideCardRegistry(registry) {
-            ProvideHaUberTheme(HaUberTheme.Lcd, false) {
-              ProvideCardSizeMode(CardSizeMode.Fixed, entityAvailability = true) {
-                RenderChild(tile, snap, RemoteModifier.fillMaxWidth())
+        fun assertLabel(theme: HaUberTheme, label: String) {
+          renderSheet(theme, dark = false, theme.id)
+          assertEquals(
+            unavailableCards.size,
+            compose.onAllNodesWithText(label).fetchSemanticsNodes().size,
+            "one \"$label\" per unavailable card, none on the available tile",
+          )
+        }
+      }
+    } asContextForEach
+      {
+        /**
+         * Classic's label is the word a card may also print as its state, so this counts at least
+         * one per unavailable card; the themes below, whose labels differ, count exactly.
+         */
+        test("classic labels each unavailable card") {
+          renderSheet(HaUberTheme.Classic, dark = false, "classic")
+          val labels = compose.onAllNodesWithText("Unavailable").fetchSemanticsNodes().size
+          assertTrue(labels >= unavailableCards.size, "a label per unavailable card, was $labels")
+        }
+
+        test("braun uses its own label") { assertLabel(HaUberTheme.Braun, "unavailable") }
+
+        test("lcd shows dashes") { assertLabel(HaUberTheme.Lcd, "----") }
+
+        /**
+         * A stack has no entity of its own, so each child shows its own entity's unavailability.
+         */
+        test("a stacks unavailable child is framed") {
+          val stack =
+            CardConfig(
+              "vertical-stack",
+              buildJsonObject {
+                put("type", "vertical-stack")
+                put(
+                  "cards",
+                  kotlinx.serialization.json.JsonArray(
+                    listOf(card("tile", "light.porch").raw, card("tile", "light.hall").raw),
+                  ),
+                )
+              },
+            )
+          val registry = defaultRegistry()
+          compose.setContent {
+            Box(Modifier.width(240.dp)) {
+              CachedCardPreview(
+                cacheKey = "unavailable-stack",
+                profile = androidXExperimentalWrap,
+                card = stack,
+                snapshot = snapshot,
+              ) {
+                ProvideCardRegistry(registry) {
+                  ProvideHaUberTheme(HaUberTheme.Lcd, false) {
+                    RenderChild(stack, snapshot, RemoteModifier.fillMaxWidth())
+                  }
+                }
               }
             }
           }
+          compose.waitForIdle()
+          assertEquals(1, compose.onAllNodesWithText("----").fetchSemanticsNodes().size)
+        }
+
+        /**
+         * Live fixed-size hosts (such as the TV kiosk) opt into `entityAvailability = true` on
+         * [ProvideCardSizeMode] so a card first captured while unavailable clears its stamp when
+         * the entity recovers over live bindings without re-encoding.
+         */
+        test("fixed card with live entity availability clears label when entity recovers") {
+          val registry = defaultRegistry()
+          val tile = card("tile", "light.porch")
+          val unavailableSnap =
+            HaSnapshot(
+              states =
+                mapOf(
+                  "light.porch" to entity("light.porch", "unavailable", "friendly_name" to "Porch"),
+                ),
+            )
+          val availableSnap =
+            HaSnapshot(
+              states =
+                mapOf("light.porch" to entity("light.porch", "on", "friendly_name" to "Porch")),
+            )
+          val current = androidx.compose.runtime.mutableStateOf(unavailableSnap)
+          compose.setContent {
+            val snap = current.value
+            Box(Modifier.width(240.dp)) {
+              CachedCardPreview(
+                cacheKey = "fixed-live-availability",
+                profile = androidXExperimentalWrap,
+                card = tile,
+                snapshot = snap,
+                liveBindings = true,
+              ) {
+                ProvideCardRegistry(registry) {
+                  ProvideHaUberTheme(HaUberTheme.Lcd, false) {
+                    ProvideCardSizeMode(CardSizeMode.Fixed, entityAvailability = true) {
+                      RenderChild(tile, snap, RemoteModifier.fillMaxWidth())
+                    }
+                  }
+                }
+              }
+            }
+          }
+          compose.waitForIdle()
+          assertEquals(
+            1,
+            compose.onAllNodesWithText("----").fetchSemanticsNodes().size,
+            "unavailable entity shows the theme's unavailable stamp",
+          )
+
+          current.value = availableSnap
+          compose.waitForIdle()
+          assertEquals(
+            0,
+            compose.onAllNodesWithText("----").fetchSemanticsNodes().size,
+            "live availability update clears the unavailable stamp without re-encoding",
+          )
         }
       }
-    }
-    compose.waitForIdle()
-    assertEquals(
-      1,
-      compose.onAllNodesWithText("----").fetchSemanticsNodes().size,
-      "unavailable entity shows the theme's unavailable stamp",
-    )
+  })
 
-    current.value = availableSnap
-    compose.waitForIdle()
-    assertEquals(
-      0,
-      compose.onAllNodesWithText("----").fetchSemanticsNodes().size,
-      "live availability update clears the unavailable stamp without re-encoding",
-    )
-  }
+private fun entity(id: String, state: String, vararg attrs: Pair<String, String>) =
+  EntityState(id, state, JsonObject(attrs.associate { (k, v) -> k to JsonPrimitive(v) }))
+
+private val snapshot by lazy {
+  HaSnapshot(
+    states =
+      listOf(
+          entity("light.porch", "unavailable", "friendly_name" to "Porch"),
+          entity(
+            "sensor.garage_temp",
+            "unavailable",
+            "friendly_name" to "Garage",
+            "unit_of_measurement" to "°C",
+          ),
+          entity("light.hall", "on", "friendly_name" to "Hall"),
+        )
+        .associateBy { it.entityId },
+  )
 }
+
+private fun card(type: String, entity: String) =
+  CardConfig(
+    type,
+    buildJsonObject {
+      put("type", type)
+      put("entity", entity)
+    },
+  )
+
+private val unavailableCards =
+  listOf(
+    card("tile", "light.porch"),
+    card("button", "light.porch"),
+    card("entity", "sensor.garage_temp"),
+    card("gauge", "sensor.garage_temp"),
+  )
