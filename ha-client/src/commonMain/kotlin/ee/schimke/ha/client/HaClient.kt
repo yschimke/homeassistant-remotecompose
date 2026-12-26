@@ -349,27 +349,25 @@ class HaClient(
     }
       .getOrDefault(JsonArray(emptyList()))
       .mapNotNull { it as? JsonObject }
-      .associateBy { it["id"]?.jsonPrimitive?.contentOrNull }
+      .associateBy { it["id"]?.nullableString() }
     return entities
       .mapNotNull { it as? JsonObject }
       .mapNotNull { entity ->
-        val id = entity["ei"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-        val deviceId = entity["di"]?.jsonPrimitive?.contentOrNull
+        val id = entity["ei"]?.nullableString() ?: return@mapNotNull null
+        val deviceId = entity["di"]?.nullableString()
         val device = deviceId?.let { devices[it] }
         val info =
           DeviceInfo(
-            integration = entity["pl"]?.jsonPrimitive?.contentOrNull,
-            manufacturer = device?.get("manufacturer")?.jsonPrimitive?.contentOrNull,
-            model = device?.get("model")?.jsonPrimitive?.contentOrNull,
-            translationKey = entity["tk"]?.jsonPrimitive?.contentOrNull,
-            displayPrecision = entity["dp"]?.jsonPrimitive?.intOrNull,
+            integration = entity["pl"]?.nullableString(),
+            manufacturer = device?.get("manufacturer")?.nullableString(),
+            model = device?.get("model")?.nullableString(),
+            translationKey = entity["tk"]?.nullableString(),
+            displayPrecision = (entity["dp"] as? JsonPrimitive)?.intOrNull,
             deviceId = deviceId,
             // The entity's own area, else its device's: Home Assistant's frontend resolves it so.
-            areaId =
-              entity["ai"]?.jsonPrimitive?.contentOrNull
-                ?: device?.get("area_id")?.jsonPrimitive?.contentOrNull,
+            areaId = entity["ai"]?.nullableString() ?: device?.get("area_id")?.nullableString(),
             entityCategory = entityCategoryOf(entity["ec"]),
-            hidden = entity["hb"]?.jsonPrimitive?.booleanOrNull == true,
+            hidden = (entity["hb"] as? JsonPrimitive)?.booleanOrNull == true,
           )
         (id to info).takeIf { info != DeviceInfo() }
       }
@@ -384,12 +382,12 @@ class HaClient(
     runCommandArray("config/area_registry/list")
       .mapNotNull { element ->
         val area = element as? JsonObject ?: return@mapNotNull null
-        val id = area["area_id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+        val id = area["area_id"]?.nullableString() ?: return@mapNotNull null
         HaArea(
           id = id,
-          name = area["name"]?.jsonPrimitive?.contentOrNull ?: id,
-          floorId = area["floor_id"]?.jsonPrimitive?.contentOrNull,
-          icon = area["icon"]?.jsonPrimitive?.contentOrNull,
+          name = area["name"]?.nullableString() ?: id,
+          floorId = area["floor_id"]?.nullableString(),
+          icon = area["icon"]?.nullableString(),
           aliases =
             (area["aliases"] as? JsonArray).orEmpty().mapNotNull {
               (it as? JsonPrimitive)?.contentOrNull
@@ -427,26 +425,20 @@ class HaClient(
   /** Top-level Lovelace dashboards registered in `lovelace/dashboards`. */
   suspend fun listDashboards(): List<DashboardSummary> {
     val result = runCommandArray("lovelace/dashboards/list")
-    return result.map {
-      val obj = it.jsonObject
-      DashboardSummary(
-        urlPath = obj["url_path"]?.jsonPrimitive?.content,
-        title = obj["title"]?.jsonPrimitive?.content ?: "(untitled)",
-        icon = obj["icon"]?.jsonPrimitive?.content,
-      )
-    }
+    return result
+      .mapNotNull { it as? JsonObject }
+      .map { obj ->
+        DashboardSummary(
+          urlPath = obj["url_path"]?.nullableString(),
+          title = obj["title"]?.nullableString() ?: "(untitled)",
+          icon = obj["icon"]?.nullableString(),
+        )
+      }
   }
 
-  suspend fun fetchStates(): Map<String, EntityState> {
-    val arr = runCommandArray("get_states")
-    return arr
-      .associate { el ->
-        val obj = el.jsonObject
-        val id = obj["entity_id"]?.jsonPrimitive?.content ?: return@associate "" to placeholder()
-        id to json.decodeFromJsonElement(EntityState.serializer(), camelizeState(obj))
-      }
-      .filterKeys { it.isNotEmpty() }
-  }
+  /** Every entity's state. One that can't be read is left out, rather than losing all of them. */
+  suspend fun fetchStates(): Map<String, EntityState> =
+    runCommandArray("get_states").mapNotNull(::entityStateOf).associateBy { it.entityId }
 
   suspend fun snapshot(): HaSnapshot = HaSnapshot(states = fetchStates())
 
@@ -1121,15 +1113,16 @@ class HaClient(
    */
   suspend fun fetchPersistentNotifications(): List<HaNotification> {
     val arr = runCommandArray("persistent_notification/get")
-    return arr.map { el ->
-      val obj = el.jsonObject
-      HaNotification(
-        notificationId = obj["notification_id"]?.jsonPrimitive?.content ?: "",
-        title = obj["title"]?.nullableString(),
-        message = obj["message"]?.nullableString() ?: "",
-        createdAt = obj["created_at"]?.nullableString(),
-      )
-    }
+    return arr
+      .mapNotNull { it as? JsonObject }
+      .map { obj ->
+        HaNotification(
+          notificationId = obj["notification_id"]?.nullableString() ?: "",
+          title = obj["title"]?.nullableString(),
+          message = obj["message"]?.nullableString() ?: "",
+          createdAt = obj["created_at"]?.nullableString(),
+        )
+      }
   }
 
   /** Authenticated, entity-scoped conversation history; message text stays on the HA connection. */
@@ -1561,15 +1554,17 @@ class HaClient(
     try {
       for (frame in s.incoming) {
         val text = (frame as? Frame.Text)?.readText() ?: continue
-        val obj = json.parseToJsonElement(text).jsonObject
-        val id = obj["id"]?.jsonPrimitive?.intOrNullSafe() ?: continue
-        when (obj["type"]?.jsonPrimitive?.content) {
+        // A message of a shape this client doesn't know is not one for it: only text that is not
+        // JSON at all says the connection has gone wrong.
+        val obj = json.parseToJsonElement(text) as? JsonObject ?: continue
+        val id = (obj["id"] as? JsonPrimitive)?.intOrNullSafe() ?: continue
+        when (obj["type"]?.nullableString()) {
           // `subscribe_events` streams `type:"event"` frames sharing the
           // subscription's request id. Route them to the live flow; do
           // NOT touch [pending] (the ack already consumed that slot).
           "event" -> {
             val deliver = subscriptionsMutex.withLock { subscriptions[id]?.deliver }
-            deliver?.invoke(obj["event"]?.jsonObject ?: continue)
+            deliver?.invoke(obj["event"] as? JsonObject ?: continue)
           }
           // Everything else (result, pong, …) is a one-shot response.
           else -> pendingMutex.withLock { pending.remove(id) }?.deferred?.complete(obj)
@@ -1629,8 +1624,6 @@ class HaClient(
     val frame = s.incoming.receive() as? Frame.Text ?: error("expected text frame")
     return json.parseToJsonElement(frame.readText()).jsonObject
   }
-
-  private fun placeholder(): EntityState = EntityState(entityId = "", state = "")
 }
 
 /**
@@ -1715,8 +1708,8 @@ data class HaInstanceConfig(
 /** Read a `get_config` result (the same shape as REST `GET /api/config`). */
 internal fun instanceConfigOf(result: JsonObject): HaInstanceConfig =
   HaInstanceConfig(
-    version = result["version"]?.jsonPrimitive?.content,
-    locationName = result["location_name"]?.jsonPrimitive?.content,
+    version = result["version"]?.nullableString(),
+    locationName = result["location_name"]?.nullableString(),
     internalUrl = result["internal_url"]?.nullableString(),
     externalUrl = result["external_url"]?.nullableString(),
     timeZone = result["time_zone"]?.nullableString(),

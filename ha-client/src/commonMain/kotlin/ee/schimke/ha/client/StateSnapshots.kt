@@ -33,32 +33,27 @@ fun stateSnapshots(events: Flow<JsonObject>, initial: suspend () -> HaSnapshot):
     }
   }
 
-private val stateJson = Json { ignoreUnknownKeys = true }
+private val stateJson = Json {
+  ignoreUnknownKeys = true
+  isLenient = true
+}
 
 internal fun HaSnapshot.withStateEvent(event: JsonObject): HaSnapshot {
   val data = event["data"] as? JsonObject ?: return this
   val id = (data["entity_id"] as? JsonPrimitive)?.contentOrNull ?: return this
   if (!data.containsKey("new_state")) return this
   val raw = data["new_state"]
-  val next =
-    if (raw == JsonNull) null
-    else
-      raw?.let {
-        stateJson.decodeFromJsonElement<EntityState>(
-          buildJsonObject {
-            (it as JsonObject).forEach { (key, value) ->
-              put(
-                when (key) {
-                  "entity_id" -> "entityId"
-                  "last_changed" -> "lastChanged"
-                  "last_updated" -> "lastUpdated"
-                  else -> key
-                },
-                value,
-              )
-            }
-          },
-        )
-      }
+  // A state that can't be read is no news of this entity: it keeps the one it had.
+  val next = if (raw == JsonNull) null else raw?.let(::entityStateOf) ?: return this
   return copy(states = if (next == null) states - id else states + (id to next))
+}
+
+/** Home Assistant's own state object as an [EntityState], or null when it is not one. */
+internal fun entityStateOf(element: JsonElement): EntityState? {
+  val state = element as? JsonObject ?: return null
+  return try {
+    stateJson.decodeFromJsonElement<EntityState>(camelizeState(state))
+  } catch (_: IllegalArgumentException) {
+    null
+  }
 }

@@ -2,6 +2,7 @@ package ee.schimke.ha.model
 
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.KeepGeneratedSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -16,7 +17,6 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Resolved Lovelace dashboard config, matching the payload returned by the HA WebSocket command
@@ -26,8 +26,14 @@ import kotlinx.serialization.json.jsonPrimitive
  * frontend's TypeScript types carry an `[key: string]: any` escape hatch. We surface `extra:
  * JsonObject` on every config node so converters can read card-specific fields without us having to
  * model them up front.
+ *
+ * People write these configs by hand, and Home Assistant stores what they wrote, so decoding never
+ * fails a dashboard for one bad part of it: see [DashboardSerializer].
  */
-@Serializable data class Dashboard(val title: String? = null, val views: List<View> = emptyList())
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable(with = DashboardSerializer::class)
+@KeepGeneratedSerializer
+data class Dashboard(val title: String? = null, val views: List<View> = emptyList())
 
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -118,6 +124,9 @@ data class Section(
  * Lovelace serialises card fields directly on the card object (no `raw` wrapper), so a custom
  * serializer captures the entire JSON object as [raw] rather than letting kotlinx-serialization
  * look for a literal `raw` field that the wire format never emits.
+ *
+ * A card written without a `type` reads as one with an empty [type], which draws as an unsupported
+ * card and is written back without one.
  */
 @Serializable(with = CardConfigSerializer::class)
 data class CardConfig(val type: String, val raw: JsonObject = JsonObject(emptyMap()))
@@ -128,14 +137,14 @@ object CardConfigSerializer : KSerializer<CardConfig> {
   override fun deserialize(decoder: Decoder): CardConfig {
     val input = decoder as? JsonDecoder ?: error("CardConfig is JSON-only")
     val obj = input.decodeJsonElement().jsonObject
-    val type = obj["type"]?.jsonPrimitive?.content ?: error("Card config missing required 'type'")
+    val type = (obj["type"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
     return CardConfig(type = type, raw = obj)
   }
 
   override fun serialize(encoder: Encoder, value: CardConfig) {
     val output = encoder as? JsonEncoder ?: error("CardConfig is JSON-only")
     val obj =
-      if (value.raw["type"] == JsonPrimitive(value.type)) value.raw
+      if (value.type.isEmpty() || value.raw["type"] == JsonPrimitive(value.type)) value.raw
       else JsonObject(value.raw + ("type" to JsonPrimitive(value.type)))
     output.encodeJsonElement(obj)
   }
