@@ -33,9 +33,9 @@ val HaClientListItemsTest by testSuite {
         it.jsonObject.getValue("start").jsonPrimitive.content
       },
     )
-    // From 10:00 at home on the 26th: the all-day event and the swim start within a day and two.
+    // From 23:30 at home on the 26th: tomorrow's are not today's, however soon they start.
     assertEquals(
-      listOf("1", "2", "2"),
+      listOf("2", "2", "3"),
       answer.getValue("calendar.family").map {
         it.jsonObject.getValue("within_days").jsonPrimitive.content
       },
@@ -97,7 +97,7 @@ private fun fetch(
 
 private fun JsonObject.text(key: String) = this[key]?.jsonPrimitive?.content
 
-private val NOW = Instant.parse("2026-12-26T08:00:00Z")
+private val NOW = Instant.parse("2026-12-26T21:30:00Z")
 
 private const val ITEMS =
   """{"items":[{"summary":"Milk","status":"needs_action"},{"summary":"Tea","status":"completed"}]}"""

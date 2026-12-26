@@ -39,10 +39,8 @@ import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import io.ktor.websocket.send
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.math.ceil
 import kotlin.time.Clock
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
@@ -79,7 +77,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.daysUntil
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -1426,30 +1424,31 @@ class HaClient(
   }
 
   /**
-   * Calendar [events] with each timed `start` as [zone]'s wall time, soonest first, and the days
-   * from [now] each starts within.
+   * Calendar [events] with each timed `start` as [zone]'s wall time, soonest first, and the
+   * calendar days there from [now] each starts within: 1 for today.
    */
-  private fun eventsInZone(events: JsonArray, zone: TimeZone, now: Instant): JsonArray =
-    JsonArray(
+  private fun eventsInZone(events: JsonArray, zone: TimeZone, now: Instant): JsonArray {
+    val today = now.toLocalDateTime(zone).date
+    return JsonArray(
       events
         .filterIsInstance<JsonObject>()
         .map { event ->
           val start = (event["start"] as? JsonPrimitive)?.contentOrNull
           // An all-day event's start is a date, the same day in every zone.
-          val timed = start?.takeIf { 'T' in it }?.let { Instant.parseOrNull(it) }
-          val starts =
-            timed ?: start?.let { LocalDate.Formats.ISO.parseOrNull(it) }?.atStartOfDayIn(zone)
+          val timed =
+            start?.takeIf { 'T' in it }?.let { Instant.parseOrNull(it) }?.toLocalDateTime(zone)
+          val day = timed?.date ?: start?.let { LocalDate.Formats.ISO.parseOrNull(it) }
           JsonObject(
             buildMap {
               putAll(event)
-              if (timed != null) put("start", JsonPrimitive(timed.toLocalDateTime(zone).toString()))
-              if (starts != null)
-                put(EVENT_WITHIN_DAYS, JsonPrimitive(ceil((starts - now) / 1.days).toInt()))
+              if (timed != null) put("start", JsonPrimitive(timed.toString()))
+              if (day != null) put(EVENT_WITHIN_DAYS, JsonPrimitive(today.daysUntil(day) + 1))
             },
           )
         }
         .sortedBy { (it["start"] as? JsonPrimitive)?.contentOrNull.orEmpty() },
     )
+  }
 
   /**
    * Decode one compressed history entry. HA emits `s` for the state and a float epoch-seconds

@@ -100,9 +100,10 @@ fun listRequests(dashboard: Dashboard): ListRequests {
 }
 
 /**
- * The field a host adds to each calendar event it reads: the days from then the event starts
- * within, 0 or less once it has. A calendar is read once for all its cards, over the longest time
- * any of them shows, and each card lists the events of its own ([calendarDays]).
+ * The field a host adds to each calendar event it reads: the days at home, from that day, the event
+ * starts within: 1 on the day itself, 0 or less for one begun before it. A calendar is read once
+ * for all its cards, over the longest time any of them shows, and each card lists the events of its
+ * own ([calendarDays]).
  */
 const val EVENT_WITHIN_DAYS: String = "within_days"
 
