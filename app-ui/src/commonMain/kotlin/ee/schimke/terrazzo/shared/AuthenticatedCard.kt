@@ -89,7 +89,7 @@ internal fun AuthenticatedCard(
           val cameras = remember(leaf) { cardCameras(leaf) }
           EntityPictureCard(
             leaf,
-            rememberCameraFrames(leafSnapshot, cameras)
+            rememberCameraFrames(leafSnapshot, cameras, pictureCache)
               .states[(leaf.raw["entity"] as? JsonPrimitive)?.contentOrNull],
             pictureCache,
             onMoreInfo,
@@ -155,7 +155,7 @@ internal fun AuthenticatedCard(
             // The same dispatch, confirmations included, as a design's actions.
             ConvertedCard(
               leaf,
-              rememberCameraFrames(leafSnapshot, cameras),
+              rememberCameraFrames(leafSnapshot, cameras, pictureCache),
               leafStyle,
               dark,
               onMoreInfo,

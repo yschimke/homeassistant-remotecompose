@@ -43,6 +43,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlin.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
@@ -407,7 +408,7 @@ val ConvertedCardTest by testSuite {
           Box(Modifier.testTag("card")) {
             ConvertedCard(
               porch,
-              rememberCameraFrames(snapshot, cardCameras(porch)),
+              rememberCameraFrames(snapshot, cardCameras(porch), cache),
               "classic",
               false,
               onMoreInfo = null,
@@ -448,7 +449,7 @@ val ConvertedCardTest by testSuite {
             if (shown)
               ConvertedCard(
                 porch,
-                rememberCameraFrames(snapshot, cardCameras(porch)),
+                rememberCameraFrames(snapshot, cardCameras(porch), cache),
                 "classic",
                 false,
                 onMoreInfo = null,
@@ -467,6 +468,49 @@ val ConvertedCardTest by testSuite {
       shown = true
       waitUntil(timeoutMillis = 10_000) { centre("card") in setOf(Color.Red, Color.Blue) }
       assertEquals(Color.Blue, centre("card"))
+    }
+  }
+
+  test("a camera slower than its frames still shows them") {
+    runComposeUiTest {
+      val asked = mutableListOf<CompletableDeferred<ImageBitmap>>()
+      setContent {
+        val scope = rememberCoroutineScope()
+        val cache = remember {
+          DashboardLoadCache(scope) { _: EntityPictureKey ->
+            CompletableDeferred<ImageBitmap>().also { asked += it }.await()
+          }
+        }
+        MaterialTheme {
+          val porch =
+            card("""{"type":"picture-glance","camera_image":"camera.porch","entities":[]}""")
+          val snapshot =
+            HaSnapshot(
+              mapOf(state("camera.porch", "idle", """{"entity_picture":"/api/camera?token=c"}""")),
+            )
+          Box(Modifier.testTag("card").size(200.dp)) {
+            ConvertedCard(
+              porch,
+              rememberCameraFrames(snapshot, cardCameras(porch), cache),
+              "classic",
+              false,
+              onMoreInfo = null,
+              onAction = null,
+              pictureCache = cache,
+            ) {
+              Text("built-in")
+            }
+          }
+        }
+      }
+      waitUntil(timeoutMillis = 10_000) { asked.size == 1 }
+      mainClock.advanceTimeBy(CAMERA_FRAME_MS * 3)
+      waitForIdle()
+      assertEquals(1, asked.size)
+      asked.single().complete(picture(Color.Blue))
+      waitUntil(timeoutMillis = 10_000) { centre("card") == Color.Blue }
+      mainClock.advanceTimeBy(CAMERA_FRAME_MS * 2)
+      waitUntil(timeoutMillis = 10_000) { asked.size == 2 }
     }
   }
 

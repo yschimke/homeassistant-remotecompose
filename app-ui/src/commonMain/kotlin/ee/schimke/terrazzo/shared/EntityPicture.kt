@@ -24,6 +24,7 @@ import io.ktor.http.*
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 import org.jetbrains.compose.resources.decodeToImageBitmap
 
@@ -205,17 +206,36 @@ internal fun cardCameras(card: CardConfig): Set<String> =
       listOfNotNull((card.raw["entity"] as? JsonPrimitive)?.contentOrNull))
     .filterTo(mutableSetOf()) { it.startsWith("camera.") }
 
-/** [snapshot] with [cameras] moved on a frame every [CAMERA_FRAME_MS] while shown. */
+/** The longest a camera's next frame waits for the one before it. */
+private const val CAMERA_FRAME_WAIT_MS = 60_000L
+
+private const val CAMERA_FRAME_POLL_MS = 250L
+
+/**
+ * [snapshot] with [cameras] moved on a frame every [CAMERA_FRAME_MS] while shown. A frame still on
+ * its way from [cache] is waited for, and shown for as long, before the next is asked for: a camera
+ * that takes longer than that to answer would otherwise never have a frame shown.
+ */
 @Composable
-internal fun rememberCameraFrames(snapshot: HaSnapshot, cameras: Set<String>): HaSnapshot {
+internal fun rememberCameraFrames(
+  snapshot: HaSnapshot,
+  cameras: Set<String>,
+  cache: DashboardLoadCache<EntityPictureKey, ImageBitmap>?,
+): HaSnapshot {
   // Each tick is the wall-clock time, the first frame's too: a frame never reuses one an earlier
   // visit to this camera fetched, which the picture cache, outliving the card, would answer with
   // that visit's picture.
   var tick by remember { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
-  LaunchedEffect(cameras.isNotEmpty()) {
+  LaunchedEffect(cameras.isNotEmpty(), cache) {
     if (cameras.isEmpty()) return@LaunchedEffect
     while (true) {
       delay(CAMERA_FRAME_MS)
+      val shown = "$CAMERA_FRAME_PARAMETER$tick"
+      fun loading() = cache?.isLoading { it.path.endsWith(shown) } == true
+      if (loading()) {
+        withTimeoutOrNull(CAMERA_FRAME_WAIT_MS) { while (loading()) delay(CAMERA_FRAME_POLL_MS) }
+        delay(CAMERA_FRAME_MS)
+      }
       tick = Clock.System.now().toEpochMilliseconds()
     }
   }
