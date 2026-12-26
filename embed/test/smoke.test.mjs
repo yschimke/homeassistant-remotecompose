@@ -178,7 +178,8 @@ test('without a design, the card asks the design server for one', { skip }, asyn
     await page.waitForFunction(() => document.querySelector('ha-card')?.dataset.status === 'live');
     await page.waitForFunction(() => document.querySelector('ha-card').states['light.kitchen']);
     // Asked once, however often the element restarts while its attributes arrive.
-    assert.deepEqual(resolves, [{ card, cardStyle: 'lcd', dark: true }]);
+    // The home's own entity ids stay in the page: the server is asked about a stand-in.
+    assert.deepEqual(resolves, [{ card: { ...card, entity: 'light.s0' }, cardStyle: 'lcd', dark: true }]);
     // The card's own live name, not the resolver's example.
     assert.equal(await drawnText(page, 'light.s0.name'), 'Kitchen Light');
     assert.deepEqual(errors, []);
