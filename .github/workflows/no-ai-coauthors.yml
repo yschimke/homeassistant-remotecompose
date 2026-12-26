@@ -61,14 +61,28 @@ permissions:
   contents: read
   pull-requests: read
 
+# One job per event, so a pull request waits for one runner rather than three. A newer run on a pull
+# request replaces the older one; the scan reads the PR's current title and body, so whichever run
+# survives an edit judges the text that would be merged. Each push to main keeps its own run, because
+# each scans only the commits that push added.
+concurrency:
+  group: no-ai-agents-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  branch-name:
-    name: Reject AI agent branch names
-    if: github.event_name == 'pull_request'
+  co-authors:
+    name: Scan commits and PR body
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Check head branch
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Reject AI agent branch names
+        if: github.event_name == 'pull_request'
         env:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
@@ -82,18 +96,8 @@ jobs:
           fi
           echo "Branch name OK: $HEAD_REF"
 
-  co-authors:
-    name: Scan commits and PR body
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
       - name: Check for AI agent attribution
+        if: ${{ !cancelled() }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -175,6 +179,14 @@ jobs:
           MSG
             exit 1
           fi
+
+      # The detector is the only thing standing between an agent identity and the permanent history,
+      # and its failure mode is silent: a matcher that quietly stops matching still exits 0 and still
+      # prints "no agent attribution found". So its own tests run on every PR and every push, driving
+      # the real scripts and both hooks end to end.
+      - name: Run the agent-attribution self-test
+        if: ${{ !cancelled() }}
+        run: scripts/test-agent-attribution.sh
 
   drift:
     # Post-merge backstop. `co-authors` can only block a merge when it is a
@@ -267,19 +279,10 @@ jobs:
             exit 1
           fi
 
-  self-test:
-    # The detector is the only thing standing between an agent identity and the
-    # permanent history, and its failure mode is silent: a matcher that quietly
-    # stops matching still exits 0 and still prints "no agent attribution
-    # found". So it gets its own tests, run on every PR and every push, driving
-    # the real scripts and both hooks end to end.
-    name: Detector self-test
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-
+      # The detector is the only thing standing between an agent identity and the permanent history,
+      # and its failure mode is silent: a matcher that quietly stops matching still exits 0 and still
+      # prints "no agent attribution found". So its own tests run on every PR and every push, driving
+      # the real scripts and both hooks end to end.
       - name: Run the agent-attribution self-test
+        if: ${{ !cancelled() }}
         run: scripts/test-agent-attribution.sh
