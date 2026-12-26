@@ -269,6 +269,37 @@ internal class CardDesignTemplatesEndToEndTestContent :
       assertEquals(defaultTapActionFor("light.kitchen"), playback.tapAction)
     }
 
+    test("a tile's icon toggles and the rest of it opens details") {
+      val toggle = ee.schimke.ha.rc.components.HaAction.Toggle("light.s0")
+      val details = ee.schimke.ha.rc.components.HaAction.MoreInfo("light.s0")
+      val playback = CardDesignTemplates.playback(card, ByteArray(0))
+      assertEquals(
+        ee.schimke.ha.rc.components.HaAction.Toggle("light.kitchen"),
+        playback.resolveTap(toggle),
+      )
+      assertEquals(
+        ee.schimke.ha.rc.components.HaAction.MoreInfo("light.kitchen"),
+        playback.resolveTap(details),
+      )
+      // Its own tap_action is the whole tile's.
+      val configured =
+        CardConfig(
+          type = card.type,
+          raw =
+            buildJsonObject {
+              card.raw.forEach { (key, value) -> put(key, value) }
+              put("tap_action", buildJsonObject { put("action", "toggle") })
+            },
+        )
+      val whole = CardDesignTemplates.playback(configured, ByteArray(0))
+      for (tap in listOf(toggle, details)) {
+        assertEquals(
+          ee.schimke.ha.rc.components.HaAction.Toggle("light.kitchen"),
+          whole.resolveTap(tap),
+        )
+      }
+    }
+
     test("template default taps never actuate covers or locks") {
       fun tap(type: String, entity: String) =
         CardDesignTemplates.playback(

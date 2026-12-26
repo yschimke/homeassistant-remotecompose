@@ -185,7 +185,7 @@ object HomeAssistantDefaults {
       valueFraction = 0.55f,
       targetFraction = 0.6f,
       centerLabel = "21.5 °C",
-      supportingLabel = "↑ 22 °C",
+      supportingLabel = "Set to 22 °C",
       modeChip = HaModeChipUiData.Static("Heat"),
       accent = Orange,
       showSteppers = true,

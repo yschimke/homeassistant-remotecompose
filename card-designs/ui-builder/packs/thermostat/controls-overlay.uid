@@ -28,7 +28,7 @@
     "climate.s0.attributes.temperature_label": {
       "type": "text",
       "valueType": "string",
-      "initialValue": "↑ 21°C",
+      "initialValue": "Set to 21°C",
       "persistence": "host"
     },
     "climate.s0.attributes.hvac_action_label": {

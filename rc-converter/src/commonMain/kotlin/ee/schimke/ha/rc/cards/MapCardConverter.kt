@@ -40,6 +40,7 @@ import ee.schimke.ha.rc.components.cardText
 import ee.schimke.ha.rc.components.cardTitle
 import ee.schimke.ha.rc.components.currentRemoteHaTheme
 import ee.schimke.ha.rc.design.DesignedCardConverter
+import ee.schimke.ha.rc.formatState
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -53,11 +54,11 @@ import kotlinx.serialization.json.JsonPrimitive
  *
  * Reads `entities:` (string or `{ entity }`); falls back to the title heuristic from other cards.
  *
- * Each row is the entity's name over its position (`lat, lon`, or its state when it has no
- * coordinates), both single-line and ellipsised so a long name or position never squeezes the other
- * into a sliver. A position HA withholds — `<redacted>` coordinates — has no second line at all:
- * HA's own map shows nothing for an entity it can't place, and a literal `<redacted>, <redacted>`
- * reads as a bug.
+ * Each row is the entity's name over its place (a person's or tracker's state in words, else `lat,
+ * lon`, or its state when it has no coordinates), both single-line and ellipsised so a long name or
+ * position never squeezes the other into a sliver. A position HA withholds — `<redacted>`
+ * coordinates — has no second line at all: HA's own map shows nothing for an entity it can't place,
+ * and a literal `<redacted>, <redacted>` reads as a bug.
  */
 class MapCardConverter : DesignedCardConverter() {
   override val cardType: String = CardTypes.MAP
@@ -72,7 +73,7 @@ class MapCardConverter : DesignedCardConverter() {
     val title = if (card.raw["title"] != null) 28 else 0
     if (entities.isEmpty()) return title + 24 + 28
     // A name-only row is one body line; a row with a position adds a label line under it.
-    val rows = entities.sumOf { if (rowText(it, snapshot).second == null) 22 else 40 }
+    val rows = entities.sumOf { if (mapRowText(it, snapshot).second == null) 22 else 40 }
     return title + 24 + rows
   }
 
@@ -94,7 +95,7 @@ class MapCardConverter : DesignedCardConverter() {
       enum("count", ids.size)
       ids.forEachIndexed { i, id ->
         string("e$i.domain", CardDesignSlots.domainOf(id))
-        enum("e$i.where", if (rowText(id, snapshot).second == null) 0 else 1)
+        enum("e$i.where", if (mapRowText(id, snapshot).second == null) 0 else 1)
       }
     }
   }
@@ -134,7 +135,7 @@ class MapCardConverter : DesignedCardConverter() {
     CardSnapshotBindings(
       buildMap {
         entityIds(card).forEachIndexed { i, id ->
-          val (name, where) = rowText(id, snapshot)
+          val (name, where) = mapRowText(id, snapshot)
           put("card.row.$i.name", name)
           if (where != null) put("card.row.$i.where", where)
         }
@@ -199,7 +200,7 @@ class MapCardConverter : DesignedCardConverter() {
   @Composable
   private fun EntityRow(index: Int, entityId: String, snapshot: HaSnapshot, showDot: Boolean) {
     val theme = currentRemoteHaTheme()
-    val (name, where) = rowText(entityId, snapshot)
+    val (name, where) = mapRowText(entityId, snapshot)
 
     RemoteRow(
       modifier = RemoteModifier.fillMaxWidth(),
@@ -260,21 +261,31 @@ private const val MAP_TITLE_DP = 30
 /** What HA (and a redacted fixture) puts in a coordinate it withholds. */
 private const val REDACTED = "<redacted>"
 
+/** The domains whose state is where they are: `home`, `not_home` or a zone's name. */
+private val PLACED_DOMAINS = setOf("person", "device_tracker")
+
 /**
- * A row's name and position text for [entityId]. The position is `lat, lon`, or the entity's state
- * when it has no coordinates, or null when it has coordinates that aren't numbers — HA's
- * `<redacted>` — so the row shows no position rather than placeholder text.
+ * A row's name and place for [entityId]. A person's or tracker's place is its state in words
+ * ("Home", "Away", a zone's name), which says more than coordinates do without a map under them.
+ * Anything else, or a tracker whose state isn't known, shows `lat, lon`, or its state when it has
+ * no coordinates, or null when it has coordinates that aren't numbers — HA's `<redacted>` — so the
+ * row shows no place rather than placeholder text.
  */
-private fun rowText(entityId: String, snapshot: HaSnapshot): Pair<String, String?> {
+internal fun mapRowText(entityId: String, snapshot: HaSnapshot): Pair<String, String?> {
   val state = snapshot.states[entityId]
   val name = state?.attributes?.get("friendly_name")?.primitiveOrNull?.content ?: entityId
   val lat = state?.attributes?.get("latitude")?.primitiveOrNull?.content
   val lon = state?.attributes?.get("longitude")?.primitiveOrNull?.content
-  val coords =
+  val placed =
+    CardDesignSlots.domainOf(entityId) in PLACED_DOMAINS &&
+      state != null &&
+      state.state !in setOf("unknown", "unavailable", "")
+  val place =
     when {
+      placed -> formatState(state, snapshot)
       lat == null || lon == null -> state?.state ?: "—"
       lat.toDoubleOrNull() == null || lon.toDoubleOrNull() == null -> null
       else -> "$lat, $lon"
     }
-  return name to coords
+  return name to place
 }

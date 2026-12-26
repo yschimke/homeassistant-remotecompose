@@ -98,7 +98,7 @@ internal fun humidifierDial(card: CardConfig, snapshot: HaSnapshot): HaArcDialDa
   val targetFraction = target?.let { (it - min) / span }
 
   val centerLabel = (current ?: target)?.let { "${it.toInt()}%" } ?: "—"
-  val supportingLabel = target?.let { "↑ ${it.toInt()}%" }
+  val supportingLabel = target?.let { "Set to ${it.toInt()}%" }
 
   val (incAction, decAction) = stepperActions(entity?.entityId, target, 5f)
 

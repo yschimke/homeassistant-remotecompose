@@ -399,7 +399,7 @@ try:
             page.wait_for_load_state('networkidle')
             # SCH-13: inactive RC layouts also export text; the active full dial is first.
             expect(page.get_by_text('21.5°C',exact=True).filter(visible=True).first).to_be_visible()
-            expect(page.get_by_text('↑ 22°C',exact=True).filter(visible=True).first).to_be_visible()
+            expect(page.get_by_text('Set to 22°C',exact=True).filter(visible=True).first).to_be_visible()
             # The fixture resolves only gauge/thermostat designs. The other cards in view
             # deliberately return 404; the app draws those itself, so none discloses a fallback.
             # The instrument reading assertions above still require actual RC playback.
@@ -423,7 +423,7 @@ try:
             count += 2
             click_control(page.get_by_role('button',name='Warmer',exact=True))
             expect(page.get_by_text(f'{before+0.5} °C target',exact=True)).to_be_visible()
-            expect(page.get_by_text('↑ 22.5°C',exact=True).filter(visible=True).first).to_be_visible()
+            expect(page.get_by_text('Set to 22.5°C',exact=True).filter(visible=True).first).to_be_visible()
             assert len(Handler.mutations) == count+1
             assert Handler.mutations[-1] == ('/demo-ha/api/services/climate/set_temperature',
                                              {'entity_id':'climate.demo_thermostat','temperature':before+0.5})

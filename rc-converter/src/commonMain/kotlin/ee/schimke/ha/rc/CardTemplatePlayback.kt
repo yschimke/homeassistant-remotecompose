@@ -38,6 +38,12 @@ class CardTemplatePlayback(
     },
   /** The real entity of each slot, in slot order ([CardDesignSlots.slotEntities]). */
   val slotEntities: List<String> = emptyList(),
+  /**
+   * What a template's details tap ([HaAction.MoreInfo]) on the card's entity runs, for a card whose
+   * icon and body are two targets (a tile: the icon sends a toggle, which runs [slotTapActions]).
+   * Null for every other card, where any tap on the slot runs [slotTapActions].
+   */
+  val detailsTapAction: HaAction? = null,
 ) {
   /**
    * The service call an **entity action** the template sent ([CardEntityActions.NAME], payload
@@ -64,7 +70,11 @@ class CardTemplatePlayback(
       actionEntityId(templateAction)?.let(::slotIndexOf)
         ?: return slotAction(snapshot, NO_SLOT, templateAction)?.asking(NO_SLOT) ?: tapAction
     if (slot !in slotTapActions.indices) return tapAction
-    return slotAction(snapshot, slot, templateAction)?.asking(slot) ?: slotTapActions[slot]
+    slotAction(snapshot, slot, templateAction)?.let {
+      return it.asking(slot)
+    }
+    if (templateAction is HaAction.MoreInfo && detailsTapAction != null) return detailsTapAction
+    return slotTapActions[slot]
   }
 
   /** This write with [slot]'s confirmation, else the card's, unless it has its own. */

@@ -368,7 +368,7 @@ internal fun BoundThermostat(
       targetFraction = if (hasTarget) ((target - min) / span).coerceIn(0f, 1f) else null,
       centerLabel = "${current.reading()}$unit",
       centerLabelAttribute = "current_temperature_label",
-      supportingLabel = if (hasTarget) "↑ ${target.reading()}$unit" else null,
+      supportingLabel = if (hasTarget) "Set to ${target.reading()}$unit" else null,
       supportingLabelAttribute = null,
       modeChip = null,
       accent = climateAccent(mode),
@@ -384,7 +384,7 @@ internal fun BoundThermostat(
             currentPresent.select(currentLive.toDecimalRemoteString(1) + unitLive, "—".rs),
           supportingLabel =
             targetLive?.let {
-              targetPresent!!.select("↑ ".rs + it.toDecimalRemoteString(1) + unitLive, "".rs)
+              targetPresent!!.select("Set to ".rs + it.toDecimalRemoteString(1) + unitLive, "".rs)
             },
           modeLabel = LiveValues.state(entity, modeLabel),
           targetVisible = targetPresent,
