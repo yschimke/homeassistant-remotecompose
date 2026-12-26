@@ -469,6 +469,15 @@ try:
             assert len(Handler.mutations) == count+2, 'One card press must dispatch exactly one action'
             if name == 'wall':
                 page.mouse.move(5,5)
+                # The switch drawn in Live readings may still be moving after the last press, and
+                # would differ between the two pictures below.
+                before=page.screenshot()
+                for _ in range(20):
+                    page.wait_for_timeout(500)
+                    after=page.screenshot()
+                    if after == before: break
+                    before=after
+                else: raise AssertionError('The dashboard never came to rest')
                 pause=datetime.datetime.fromtimestamp((page.evaluate('Date.now()')+1000)/1000,
                                                       tz=datetime.timezone.utc)
                 page.clock.pause_at(pause)
