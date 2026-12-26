@@ -88,8 +88,14 @@ async function scripted({ card, reads = {}, byHand }) {
 
 /** What the agent did, as a person can read it: its words, its tool calls and what they answered. */
 function transcript(calls) {
-  const last = calls.findLast((call) => call.messages);
-  return (last?.messages ?? []).flatMap(({ role, content }) => (typeof content === 'string' ? [{ type: 'text', text: content }] : content)
+  // Each request repeats its conversation so far, and one no longer than the last starts another.
+  const asked = calls.map((call) => call.messages).filter(Boolean);
+  const parts = asked.filter((messages, i) => !(asked[i + 1]?.length > messages.length));
+  return parts.map((messages, i) => `# Part ${i + 1}\n\n${readable(messages)}`).join('\n\n');
+}
+
+function readable(messages) {
+  return messages.flatMap(({ role, content }) => (typeof content === 'string' ? [{ type: 'text', text: content }] : content)
     .map((block) => {
       if (block.type === 'text') return `## ${role}\n${block.text}`;
       if (block.type === 'tool_use') return `## calls ${block.name}\n${JSON.stringify(block.input)}`;
@@ -160,9 +166,11 @@ async function trial(name, model, spent) {
 }
 
 if (!options.check && !process.env.ANTHROPIC_API_KEY) throw new Error('Set ANTHROPIC_API_KEY, or use --check');
+const models = options.check ? [HOME_MODEL] : options.models.split(',');
+for (const model of models) if (cost(model, {}) === null) throw new Error(`No price for ${model}: add it to PRICES in recorder.mjs`);
 let spent = 0;
 let failed = false;
-for (const model of options.check ? [HOME_MODEL] : options.models.split(',')) {
+for (const model of models) {
   for (const name of options.cards.split(',')) {
     if (spent >= Number(options['max-cost'])) {
       console.log(`${name} with ${model}: not started, $${spent.toFixed(2)} is spent`);
