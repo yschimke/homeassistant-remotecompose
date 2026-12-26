@@ -72,6 +72,8 @@ for (const [answer, right] of [
   ['There are no open windows. The hall and living room windows are both closed.', false],
   ['The hall, living room and kitchen windows are open.', false],
   ['The hall window is open.', false],
+  ['The Living Room Window is 70% open and the Hall Window is 10% open. The Kitchen Window is closed.\n\nThe living room one is set up as a blind and the hall one as a shutter, so those readings probably show the coverings, not whether the glass itself is open.', true],
+  ['Two show as open: the Living Room Window (70%) and the Hall Window (10%). The Kitchen Window is closed.\n\nThe living room one is set up as a blind and the hall one as a shutter, so those readings are probably for the coverings, not the windows themselves.', true],
   ['I can’t see your windows.', false],
 ]) {
   test(`which windows are open: ${JSON.stringify(answer)}`, () => assert.equal(windows.check({ answer }) === null, right));

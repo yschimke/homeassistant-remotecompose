@@ -45,10 +45,14 @@ async function configure(home, { model, apis }) {
 }
 
 /** What Terrazzo's setup turns on for an agent with its tools; longer answers only where this Terrazzo offers them. */
-async function choose(home, agent_id, control) {
+async function choose(home, agent_id, control, stronger) {
   const { agents } = await home.ws({ type: 'terrazzo/agent/options' });
   const longer = agents.find((agent) => agent.agent_id === agent_id)?.short_answers;
-  await home.ws({ type: 'terrazzo/agent/choose', agent_id, control, ...(longer ? { longer_answers: true } : {}) });
+  await home.ws({ type: 'terrazzo/agent/choose', agent_id, control, ...(longer ? { longer_answers: true } : {}),
+    ...(stronger ? { stronger: true } : {}) });
+  if (stronger) {
+    await until('the bigger model', async () => (await home.ws({ type: 'terrazzo/agent/options' })).agents.some((agent) => agent.uses_stronger));
+  }
 }
 
 const converse = (agent_id) => async (home, say, talk) => {
@@ -95,14 +99,14 @@ const claudeCode = (model) => async (home, say, talk) => {
 };
 
 const TERRAZZO = 'terrazzo_dashboards';
-const inHome = (title, { apis, app = false } = {}) => ({
+const inHome = (title, { apis, app = false, stronger = false } = {}) => ({
   title,
   model: DEFAULT_MODEL,
   recorded: true,
   async prepare(home, model) {
     const agent = await addClaude(home);
     if (apis || model !== DEFAULT_MODEL) await configure(home, { apis, model: model === DEFAULT_MODEL ? null : model });
-    if (app || apis?.includes(TERRAZZO)) await choose(home, agent, app);
+    if (app || apis?.includes(TERRAZZO)) await choose(home, agent, app, stronger);
     return { agent };
   },
   ask: ({ agent }) => (app ? appChat : converse(agent)),
@@ -115,6 +119,8 @@ export const MODES = {
   'claude-terrazzo': inHome('Claude in Home Assistant, with Terrazzo’s tools ticked', { apis: ['assist', TERRAZZO] }),
   'claude-all': inHome('Claude in Home Assistant, with every AI tool ticked', { apis: ['assist', 'homeassistant', TERRAZZO] }),
   app: inHome('Claude in the Terrazzo app’s Home chat, set up from the app', { app: true }),
+  'app-upgrade': inHome('The same, passing harder requests to a bigger model', { app: true, stronger: true }),
+  'app-upgrade-all': inHome('The same, with every AI tool ticked', { apis: ['assist', 'homeassistant', TERRAZZO], app: true, stronger: true }),
   'claude-code': {
     title: 'Claude Code with Home Assistant’s MCP Server', model: 'claude-opus-5-6',
     async prepare(home) {

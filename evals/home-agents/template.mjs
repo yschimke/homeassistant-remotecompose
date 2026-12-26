@@ -102,6 +102,16 @@ export async function buildTemplate(dir, port, integration = path.join(repo, 'cu
       await home.call('input_number', 'set_value', { entity_id: 'input_number.greenhouse_probe', value });
       await new Promise((resolve) => setTimeout(resolve, 1500));
     }
+    // Home Assistant's history tool reads statistics, which it works out only every five minutes and
+    // each hour: give the greenhouse the day it would have by now.
+    const hour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+    await home.ws({ type: 'recorder/import_statistics',
+      metadata: { statistic_id: 'sensor.greenhouse_temperature', source: 'recorder', name: null, unit_of_measurement: '°C',
+        unit_class: 'temperature', mean_type: 1, has_sum: false },
+      stats: Array.from({ length: 30 }, (_, back) => {
+        const max = Math.round(10 * (31.4 - Math.min(17.2, 2.1 * Math.abs(back - 6)))) / 10;
+        return { start: new Date(hour - (back + 1) * 3_600_000).toISOString(), mean: max - 0.6, min: max - 1.2, max };
+      }) });
     await home.call('input_boolean', 'turn_on', { entity_id: 'input_boolean.back_door_contact' });
     await until('the porch light', async () => (await home.state('light.porch_light')).state === 'on');
     await home.call('input_boolean', 'turn_off', { entity_id: 'input_boolean.back_door_contact' });

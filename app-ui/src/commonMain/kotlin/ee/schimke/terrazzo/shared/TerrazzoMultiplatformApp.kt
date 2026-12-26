@@ -1213,6 +1213,16 @@ private fun DashboardShell(
                         docked = docked,
                         onDockedChange = if (canDock) ({ chatDocked = it }) else null,
                         haCard = chatCardRenderer,
+                        advice =
+                          AdviceHost(
+                            open = {
+                              uriHandler.openUri(connection.config.baseUrl.trimEnd('/') + it)
+                            },
+                            fix = {
+                              connection.client.terrazzoFixAgent(it)
+                              setupCheck++ // Reads the agent again.
+                            },
+                          ),
                         // Drafts in the thread too, to apply in the conversation. No Continue
                         // in Claude: the Claude app's link is the Android app's alone.
                         drafts =

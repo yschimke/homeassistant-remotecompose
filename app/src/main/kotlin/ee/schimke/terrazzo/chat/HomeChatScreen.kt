@@ -53,6 +53,7 @@ import ee.schimke.terrazzo.dashboard.ChatCardHost
 import ee.schimke.terrazzo.dashboard.rememberChatCardPrompts
 import ee.schimke.terrazzo.di.AppGraph
 import ee.schimke.terrazzo.image.HaImageStack
+import ee.schimke.terrazzo.shared.AdviceHost
 import ee.schimke.terrazzo.shared.AgentSetupGuide
 import ee.schimke.terrazzo.shared.AgentSetupStep
 import ee.schimke.terrazzo.shared.ChatMenuItem
@@ -148,9 +149,7 @@ internal fun HomeChatScreen(
           step,
           session.baseUrl,
           onOpen = { uris.openUri(it) },
-          onChoose = { agentId, control, longerAnswers ->
-            chats.choose(agentId, control, longerAnswers) { changingAgent = false }
-          },
+          onChoose = { chats.choose(it) { changingAgent = false } },
           onCheck = chats::check,
           modifier = Modifier.fillMaxSize(),
           busy = chats.choosing,
@@ -185,6 +184,7 @@ private fun Chat(
   onChangeAgent: () -> Unit,
 ) {
   val context = LocalContext.current
+  val uris = LocalUriHandler.current
   val graph = LocalTerrazzoGraph.current
   val snackbars = remember { SnackbarHostState() }
   val permanentWrite by
@@ -272,6 +272,10 @@ private fun Chat(
           },
       prompts = over?.prompts?.invoke(!readOnly) ?: HOME_CHAT_STARTERS,
       overDashboard = over != null,
+      advice =
+        remember(session, uris) {
+          AdviceHost(open = { uris.openUri(session.baseUrl.trimEnd('/') + it) }, fix = chats::fix)
+        },
     )
     SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter))
   }

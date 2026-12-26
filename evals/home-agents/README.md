@@ -15,6 +15,8 @@ Never point them at a real home: the agents under test switch what they find.
 | `claude-terrazzo` | The same, with Terrazzo's dashboard tools ticked in its options. |
 | `claude-all` | The same, with every AI tool ticked. |
 | `app` | The Home chat in the Terrazzo app, with Claude set up from the app. |
+| `app-upgrade` | The same, passing its harder requests to Claude Opus 5.6. Each result's `models` says which answered. |
+| `app-upgrade-all` | The same again, with every AI tool ticked. |
 | `claude-code` | Claude Code with Home Assistant's MCP Server and none of its own file or shell tools. |
 
 The Claude modes in Home Assistant use the model Home Assistant picks (Claude Haiku 5.5) and

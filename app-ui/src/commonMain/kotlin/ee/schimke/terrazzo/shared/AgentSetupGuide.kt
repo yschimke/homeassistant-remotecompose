@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import ee.schimke.ha.client.TerrazzoIntegration
+import ee.schimke.ha.client.dashboard.AgentChoice
 import ee.schimke.ha.client.dashboard.AgentOption
 import ee.schimke.ha.client.dashboard.DashboardAgent
 
@@ -135,7 +136,7 @@ fun AgentSetupGuide(
   step: AgentSetupStep,
   baseUrl: String,
   onOpen: (url: String) -> Unit,
-  onChoose: (agentId: String, control: Boolean, longerAnswers: Boolean) -> Unit,
+  onChoose: (AgentChoice) -> Unit,
   onCheck: () -> Unit,
   modifier: Modifier = Modifier,
   /** Home Assistant is being asked, or is setting the chosen agent up. */
@@ -280,7 +281,7 @@ private fun SetupProgress(step: AgentSetupStep) {
 private fun ChooseStep(
   agents: List<AgentOption>,
   busy: Boolean,
-  onChoose: (String, Boolean, Boolean) -> Unit,
+  onChoose: (AgentChoice) -> Unit,
   baseUrl: String,
   onOpen: (String) -> Unit,
   onBack: (() -> Unit)?,
@@ -292,6 +293,9 @@ private fun ChooseStep(
   var control by rememberSaveable { mutableStateOf(true) }
   var longerAnswers by rememberSaveable { mutableStateOf(true) }
   val agent = agents.firstOrNull { it.agentId == picked } ?: agents.first()
+  // On for a first setup; someone who changes the agent sees how it is now.
+  var stronger by
+    rememberSaveable(agent.agentId) { mutableStateOf(agent.usesStronger || !agent.chosen) }
   Heading(if (onBack == null) "Choose the agent" else "Change agent")
   Column {
     agents.forEach { option ->
@@ -335,14 +339,27 @@ private fun ChooseStep(
     ) {
       longerAnswers = it
     }
+  agent.stronger?.let { bigger ->
+    Choice(
+      stronger,
+      "Use $bigger for harder requests",
+      "${agent.name} is on a small model, which is quick and cheap but gives up sooner. It keeps " +
+        "everyday requests and passes on what it finds too hard. Those cost more.",
+    ) {
+      stronger = it
+    }
+  }
   Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     Button(
       enabled = !busy,
       onClick = {
         onChoose(
-          agent.agentId,
-          control && !agent.control,
-          longerAnswers && agent.shortAnswers,
+          AgentChoice(
+            agent.agentId,
+            control = control && !agent.control,
+            longerAnswers = longerAnswers && agent.shortAnswers,
+            stronger = agent.stronger?.let { stronger },
+          ),
         )
       },
     ) {

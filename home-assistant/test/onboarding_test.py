@@ -27,6 +27,30 @@ class ChosenApisTest(unittest.TestCase):
         self.assertEqual({'terrazzo_dashboards': True}, self.chosen(['homeassistant'], True))
 
 
+class StrongerModelTest(unittest.TestCase):
+    def test_a_small_model_has_a_bigger_one_on_its_own_service(self):
+        for integration, model, bigger in (
+            ('anthropic', None, 'claude-opus-5-6'),
+            ('anthropic', 'claude-haiku-5-5', 'claude-opus-5-6'),
+            ('anthropic', 'claude-sonnet-5-6', None),
+            ('openai_conversation', None, 'gpt-6.1-sol'),
+            ('openai_conversation', 'gpt-4o-mini', 'gpt-6.1-sol'),
+            ('openai_conversation', 'gpt-6.1-sol', None),
+            ('google_generative_ai_conversation', 'models/gemini-3.1-flash-lite', 'models/gemini-3.8-flash'),
+            ('google_generative_ai_conversation', 'models/gemini-3.8-flash', None),
+            ('ollama', 'qwen3', None),
+            ('open_router', None, None),
+        ):
+            with self.subTest(integration=integration, model=model):
+                found = onboarding.stronger_model(integration, {'chat_model': model} if model else {})
+                self.assertEqual(bigger, found and found[0])
+
+    def test_its_twin_keeps_the_instructions_and_tools(self):
+        before = {'recommended': True, 'llm_hass_api': ['assist', API], 'prompt': 'Hi'}
+        self.assertEqual({'recommended': False, 'llm_hass_api': ['assist', API], 'prompt': 'Hi', 'max_tokens': 16_000,
+                          'chat_model': 'claude-opus-5-6'}, onboarding.stronger_options('anthropic', before))
+
+
 class LongerAnswersTest(unittest.TestCase):
     def test_a_new_agent_starts_short_where_the_limit_is_known(self):
         new = {'recommended': True, 'llm_hass_api': ['assist'], 'prompt': 'Hi'}

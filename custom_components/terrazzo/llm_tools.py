@@ -104,7 +104,9 @@ API_PROMPT = "\n".join(
         "- Tool calls are limited per turn: call independent reads together, skip get_card_guide "
         "when these rules are enough, and submit_draft once you have what you need.",
         "- Use only entity ids from find_entities or home_overview. These tools see every entity "
-        "the person may read, not only those exposed to Assist.",
+        "the person may read, not only those exposed to Assist: when another tool doesn't show a "
+        "device, look for it with find_entities, and read its state, before you say the home has none "
+        "or that you can't tell.",
         "- These tools only edit dashboards: they never control devices or change automations.",
     ]
 )
