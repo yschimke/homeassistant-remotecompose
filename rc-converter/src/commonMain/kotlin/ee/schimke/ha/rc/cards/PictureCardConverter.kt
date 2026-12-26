@@ -17,8 +17,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * `picture` card — static image URL. RC has no media-image channel yet; renderer paints a
- * placeholder + caption.
+ * `picture` card — a static image.
  *
  * Its layout is its card design, `picture.uid` ([PictureDesignParts]): on a dashboard the image
  * keeps HA's `aspect_ratio`, and in a launcher or Wear cell it fills the cell edge to edge.
@@ -39,6 +38,8 @@ class PictureCardConverter : DesignedCardConverter() {
    * `card.image`, so only which of them it has is structure. Its tap is the card's own.
    */
   override fun designProperties(card: CardConfig, snapshot: HaSnapshot): DesignProperties? {
+    // A card with a picture draws it on the direct path: the design template has no picture slot.
+    if (card.raw["image"] != null) return null
     if (!setOf("type", "image", "name", "tap_action").containsAll(card.raw.keys)) return null
     return DesignProperties.build {
       enum("has_name", if (card.raw["name"] != null) 1 else 0)
@@ -100,6 +101,7 @@ class PictureCardConverter : DesignedCardConverter() {
       name = card.raw["name"]?.primitiveOrNull?.content,
       captionUrl = card.raw["image"]?.primitiveOrNull?.content,
       placeholderIcon = Icons.Filled.Image,
+      imageUrl = card.raw["image"]?.primitiveOrNull?.content,
       tapAction = parseHaAction(card.raw["tap_action"]?.objectOrNull, defaultEntityId = null),
     )
 }

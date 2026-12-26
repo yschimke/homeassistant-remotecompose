@@ -8,6 +8,7 @@ also a step in that session's chat ([TURN]).
 """
 import contextlib
 import contextvars
+import dataclasses
 import inspect
 
 import voluptuous as vol
@@ -20,7 +21,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import llm
 from homeassistant.helpers.chat_session import async_get_chat_session
 
-from . import assist_chat, edit_sessions, llm_tools
+from . import agent_help, assist_chat, edit_sessions, llm_tools
 from .mcp_view import HassHome
 
 # What home_overview lists: enough to plan a dashboard, bounded for a large home.
@@ -159,6 +160,16 @@ class _DashboardTool(llm.Tool):
         return llm_tools.tool_result(result, _TOOL_RESULT)
 
 
+class _HelpTool(_DashboardTool):
+    """`hand_over` or `explain_limit` (`agent_help.py`), answered by the running turn itself."""
+
+    async def async_call(self, hass, tool_input, llm_context):
+        turn = TURN.get()
+        if turn is None:
+            return llm_tools.tool_result({"error": "Only in Terrazzo's own chat"}, _TOOL_RESULT)
+        return llm_tools.tool_result(turn.helped(self.name, dict(tool_input.tool_args or {})), _TOOL_RESULT)
+
+
 class _LockedTool(llm.Tool):
     """Another integration's tool while the app's controls are locked: offered as usual, so the agent
     can say what it would do, but it only answers that they are locked."""
@@ -196,11 +207,65 @@ def _drop_thinking(log):
                 setattr(native, field, None)
 
 
+def _drop_another_agents_thinking(log, agent_id):
+    """Takes every reply's thinking, and what else its service keeps with it, out of [log] when some of
+    it is another agent's than [agent_id]: a model can't read another's, and Claude refuses its own
+    once what came before it changed. The words, tool calls and results stay."""
+    replies = [i for i, content in enumerate(log.content) if content.role == "assistant"]
+    if all(log.content[i].agent_id == agent_id or log.content[i].native is None for i in replies):
+        return
+    for i in replies:
+        log.content[i] = dataclasses.replace(log.content[i], native=None, thinking_content=None)
+
+
+class _Rounds:
+    """The rounds of tool calls of one turn, read from its chat [log]: the agent is told as it nears
+    Home Assistant's cap (`agent_help.round_note`), in its tools' results."""
+
+    def __init__(self, log):
+        self._log = log
+        self._start = len(log.content)
+
+    @property
+    def used(self):
+        return sum(
+            1 for content in self._log.content[self._start:]
+            if content.role == "assistant" and any(
+                not getattr(call, "external", False) for call in content.tool_calls or ()
+            )
+        )
+
+    def watch(self, api, answer_only):
+        """Has [api], the turn's tools, tell the agent; with [answer_only] they all refuse."""
+        call_tool = type(api).async_call_tool
+
+        async def async_call_tool(tool_input):
+            if answer_only:
+                return llm_tools.tool_result({"error": "No more tools: reply in words now."}, _TOOL_RESULT)
+            # The reply that asks for this call joins the log once all its calls are read.
+            asked = any(
+                call.id == tool_input.id
+                for content in self._log.content[self._start:]
+                for call in getattr(content, "tool_calls", None) or ()
+            )
+            note = agent_help.round_note(self.used + (0 if asked else 1))
+            result = await call_tool(api, tool_input)
+            data = getattr(result, "data", result)
+            if note and isinstance(data, dict):
+                data["terrazzo_rounds"] = note
+            return result
+
+        api.async_call_tool = async_call_tool
+
+
 @contextlib.contextmanager
-def turn_log(hass, conversation_id, context, locked=False):
-    """One turn in [conversation_id] (None starts one): yields the conversation id to run it with.
-    The agent gets its instructions and tools from the conversation's chat log, which is opened here
-    first, for two things.
+def turn_log(hass, conversation_id, context, agent_id, locked=False, answer_only=False):
+    """One turn of [agent_id] in [conversation_id] (None starts one): yields the conversation id to run
+    it with, and its [_Rounds]. The agent gets its instructions and tools from the conversation's chat
+    log, which is opened here first, for four things.
+
+    Its rounds of tool calls are counted. A conversation another agent had a part in loses its thinking
+    ([_drop_another_agents_thinking]).
 
     Terrazzo's part of the instructions says what is on screen now, so they differ from turn to turn.
     When Home Assistant writes them anew, the thinking tied to the old ones goes ([_drop_thinking]).
@@ -217,6 +282,8 @@ def turn_log(hass, conversation_id, context, locked=False):
         conversation.async_get_chat_log(hass, session) as log,
     ):
         provide = log.async_provide_llm_data
+        _drop_another_agents_thinking(log, agent_id)
+        rounds = _Rounds(log)
 
         async def provide_for_turn(*args, **kwargs):
             instructions = log.content[0]
@@ -226,15 +293,19 @@ def turn_log(hass, conversation_id, context, locked=False):
                 _drop_thinking(log)
             if locked and log.llm_api is not None:
                 log.llm_api.tools = [_held(tool) for tool in log.llm_api.tools]
+            if log.llm_api is not None:
+                rounds.watch(log.llm_api, answer_only)
 
         # The log keeps its tools for the next turn: neither turn may see the other's.
         if locked:
             log.llm_api = None
         log.async_provide_llm_data = provide_for_turn
         try:
-            yield session.conversation_id
+            yield session.conversation_id, rounds
         finally:
             del log.async_provide_llm_data
+            if log.llm_api is not None:
+                vars(log.llm_api).pop("async_call_tool", None)
             if locked:
                 log.llm_api = None
 
@@ -246,9 +317,15 @@ class TerrazzoDashboardsApi(llm.API):
         super().__init__(hass=hass, id=llm_tools.API_ID, name=llm_tools.API_NAME)
 
     async def async_get_api_instance(self, llm_context):
+        # Terrazzo's own chat also lets the agent pass a request on, and ask what would help it.
+        turn = TURN.get()
+        hands_over = getattr(turn, "stronger", None) is not None
+        helps = [] if turn is None else (
+            ([agent_help.HAND_OVER_SPEC] if hands_over else []) + [agent_help.EXPLAIN_LIMIT_SPEC]
+        )
         return llm.APIInstance(
             api=self,
-            api_prompt=llm_tools.API_PROMPT,
+            api_prompt=llm_tools.API_PROMPT + ("\n" + agent_help.tools_prompt(hands_over) if helps else ""),
             llm_context=llm_context,
             # Terrazzo's chat draws show_controls' cards; a turn anywhere else isn't offered it.
             tools=[
@@ -257,7 +334,8 @@ class TerrazzoDashboardsApi(llm.API):
                     with_controls=getattr(TURN.get(), "shows_controls", False),
                     with_ui=getattr(TURN.get(), "shows_ui", False),
                 )
-            ],
+            ]
+            + [_HelpTool(spec) for spec in helps],
         )
 
 

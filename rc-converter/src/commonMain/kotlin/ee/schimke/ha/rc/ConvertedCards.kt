@@ -3,6 +3,7 @@
 package ee.schimke.ha.rc
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
 import ee.schimke.ha.model.CardConfig
@@ -11,6 +12,9 @@ import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.cards.cardVisibilitySignature
 import ee.schimke.ha.rc.components.HaControlLockMode
 import ee.schimke.ha.rc.components.HaUberTheme
+import ee.schimke.ha.rc.components.LocalHostEditsInputs
+import ee.schimke.ha.rc.components.LocalPictureImageStrategy
+import ee.schimke.ha.rc.components.PictureImageStrategy
 import ee.schimke.ha.rc.components.ProvideCardStyle
 import ee.schimke.ha.rc.components.ProvideExpressionNames
 import ee.schimke.ha.rc.components.ProvideHaControlLockMode
@@ -107,6 +111,10 @@ object ConvertedCards {
     snapshot: HaSnapshot,
     registry: CardRegistry,
     hostColors: Boolean = false,
+    /** How the document carries its pictures. A player that can't fetch one needs them inline. */
+    pictures: PictureImageStrategy = PictureImageStrategy.DefaultAppUrl,
+    /** For a player that can't edit in the card: input helpers are plain rows, edited by a tap. */
+    hostEditsInputs: Boolean = false,
   ): ByteArray {
     val cardStyle = HaUberTheme.byId(key.cardStyle)
     val palette = cardStyle.cardPalette(key.style, key.dark)
@@ -114,8 +122,13 @@ object ConvertedCards {
       ProvideExpressionNames {
         ProvideCardRegistry(registry) {
           ProvideCardStyle(cardStyle, palette, key.dark, hostColors) {
-            ProvideHaControlLockMode(key.controlLock) {
-              RenderChild(key.card, snapshot, RemoteModifier.fillMaxWidth())
+            CompositionLocalProvider(
+              LocalPictureImageStrategy provides pictures,
+              LocalHostEditsInputs provides hostEditsInputs,
+            ) {
+              ProvideHaControlLockMode(key.controlLock) {
+                RenderChild(key.card, snapshot, RemoteModifier.fillMaxWidth())
+              }
             }
           }
         }

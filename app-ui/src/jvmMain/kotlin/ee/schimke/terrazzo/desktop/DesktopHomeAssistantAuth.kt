@@ -61,7 +61,7 @@ internal class DesktopHomeAssistantAuth(
     withContext(Dispatchers.IO) {
       mutex.withLock {
         val value = store.read() ?: return@withLock
-        check(validServerUrl(value.server) && value.refreshToken.isNotBlank())
+        check(validServerUrl(value.server, localHttp = true) && value.refreshToken.isNotBlank())
         saved = value
         try {
           refresh(value)
@@ -83,7 +83,7 @@ internal class DesktopHomeAssistantAuth(
 
   suspend fun signIn(server: String) =
     withContext(Dispatchers.IO) {
-      require(validServerUrl(server))
+      require(validServerUrl(server, localHttp = true))
       callbackFactory().use { callback ->
         val authorization =
           URLBuilder("$server/auth/authorize")

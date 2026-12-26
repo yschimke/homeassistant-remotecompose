@@ -1,6 +1,7 @@
 package ee.schimke.ha.client
 
 import de.infix.testBalloon.framework.core.testSuite
+import ee.schimke.ha.client.dashboard.AgentChoice
 import ee.schimke.ha.client.dashboard.AgentEditSession
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardChatLine
@@ -231,12 +232,15 @@ val HaClientAgentEditsTest by testSuite {
     ) { client ->
       assertEquals("Claude", client.terrazzoAgentOptions()?.single()?.name)
       assertEquals(true, client.terrazzoAgentOptions()?.single()?.shortAnswers)
-      client.terrazzoChooseAgent("conversation.claude", control = true)
-      client.terrazzoChooseAgent("conversation.claude", control = true, longerAnswers = true)
+      client.terrazzoChooseAgent(AgentChoice("conversation.claude", control = true))
+      client.terrazzoChooseAgent(
+        AgentChoice("conversation.claude", control = true, longerAnswers = true, stronger = true),
+      )
     }
     val (choose, longer) = commands.takeLast(2)
     // An older integration refuses keys it doesn't know.
-    assertTrue("longer_answers" !in choose)
+    assertTrue("longer_answers" !in choose && "stronger" !in choose)
+    assertEquals("true", longer.getValue("stronger").jsonPrimitive.content)
     assertEquals("true", longer.getValue("longer_answers").jsonPrimitive.content)
     assertEquals("terrazzo/agent/choose", choose.type)
     assertEquals("conversation.claude", choose.getValue("agent_id").jsonPrimitive.content)

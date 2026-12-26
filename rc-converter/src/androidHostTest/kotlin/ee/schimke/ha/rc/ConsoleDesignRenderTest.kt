@@ -506,7 +506,7 @@ internal class ConsoleDesignRenderTestContent :
               "service-keys" to
                 jsonCard(
                   "picture-elements",
-                  """{"type":"picture-elements","image":"/local/studio.jpg","elements":[{"type":"state-icon","entity":"switch.fan","style":{"left":"20%","top":"60%"}},{"type":"service-button","title":"All off","service":"light.turn_off"}]}""",
+                  """{"type":"picture-elements","elements":[{"type":"state-icon","entity":"switch.fan","style":{"left":"20%","top":"60%"}},{"type":"service-button","title":"All off","service":"light.turn_off"}]}""",
                 ),
               "spool-labels" to card("custom:ha-bambulab-ams-card", "entity_prefix" to "x1c"),
               "todo-keys" to card("todo-list", "entity" to "todo.shopping"),

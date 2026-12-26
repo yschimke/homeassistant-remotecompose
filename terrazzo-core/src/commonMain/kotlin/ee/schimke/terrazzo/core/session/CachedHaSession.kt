@@ -3,6 +3,7 @@ package ee.schimke.terrazzo.core.session
 import ee.schimke.ha.client.DashboardSummary
 import ee.schimke.ha.client.HaInstanceConfig
 import ee.schimke.ha.client.cache.OfflineCacheStore
+import ee.schimke.ha.client.dashboard.AgentChoice
 import ee.schimke.ha.client.dashboard.AgentEdits
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardChatLine
@@ -304,9 +305,13 @@ class CachedHaSession(
 
   override suspend fun agentOptions() = terrazzo?.agentOptions()
 
-  override suspend fun chooseAgent(agentId: String, control: Boolean, longerAnswers: Boolean) =
-    terrazzo?.chooseAgent(agentId, control, longerAnswers)
+  override suspend fun chooseAgent(choice: AgentChoice) =
+    terrazzo?.chooseAgent(choice)
       ?: throw UnsupportedOperationException("Choosing an agent needs the Terrazzo integration")
+
+  override suspend fun fixAgent(fix: String) =
+    terrazzo?.fixAgent(fix)
+      ?: throw UnsupportedOperationException("Changing the agent needs the Terrazzo integration")
 
   override suspend fun registerSilentPush(webhookId: String, fcmToken: String, relayUrl: String) =
     terrazzo?.registerSilentPush(webhookId, fcmToken, relayUrl)

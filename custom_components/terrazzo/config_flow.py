@@ -27,6 +27,7 @@ from .const import (
     CONF_DASHBOARD,
     CONF_MCP_ACCESS,
     CONF_MCP_USER,
+    CONF_STRONG_AGENT,
     DATA_APP_USER,
     DATA_USE_ADDON,
     DEFAULT_TITLE,
@@ -216,6 +217,15 @@ class TerrazzoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if not agents:
             return self.async_abort(reason="no_agents")
         by_id = {agent.entity_id: agent for agent in agents}
+        # The one that takes the chat's harder requests has whatever tools the chat's agent has.
+        strong = self._options.get(CONF_STRONG_AGENT)
+        listed = [
+            agent
+            for agent in agents
+            if not strong
+            or agent.subentry.subentry_id != strong
+            or agent.entity_id == self._options.get(CONF_AGENT)
+        ]
         # Home Assistant 2026.12 and later.
         has_home_tools = any(api.id == HOME_ASSISTANT_API for api in llm.async_get_apis(self.hass))
         if user_input is not None:
@@ -224,37 +234,47 @@ class TerrazzoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if edit_agent in by_id:
                 chosen.add(edit_agent)  # The chat's agent can't answer without the tools.
             longer = user_input.get("longer_answers", False)
-            for agent in agents:
+            for agent in listed:
                 on = agent.entity_id in chosen
                 changes = {API_ID: on}
                 if has_home_tools:
                     changes[HOME_ASSISTANT_API] = agent.entity_id in (user_input.get("home_tools") or ())
                 ai_agents.async_change(self.hass, agent, changes, longer_answers=on and longer)
+            if edit_agent != self._options.get(CONF_AGENT) or not user_input.get("harder_requests", False):
+                self._options[CONF_STRONG_AGENT] = ""
             self._options[CONF_AGENT] = edit_agent
+            # Read again: its tools just changed, and the helper gets the same.
+            agent = next((a for a in ai_agents.async_list(self.hass) if a.entity_id == edit_agent), None)
+            if agent is not None and agent.stronger and user_input.get("harder_requests", False):
+                self._options[CONF_STRONG_AGENT] = ai_agents.async_add_stronger(self.hass, agent)
+                ai_agents.async_match(self.hass, agent, self._options[CONF_STRONG_AGENT])
             return self._finish()
 
         current = self._options.get(CONF_AGENT) or ""
-        if not current and len(agents) == 1:
-            current = agents[0].entity_id
+        if not current and len(listed) == 1:
+            current = listed[0].entity_id
         pick = SelectSelector(
             SelectSelectorConfig(
-                options=[SelectOptionDict(value=a.entity_id, label=a.label) for a in agents],
+                options=[SelectOptionDict(value=a.entity_id, label=a.label) for a in listed],
                 multiple=True,
                 mode=SelectSelectorMode.LIST,
             )
         )
         fields = {
             vol.Optional(
-                "assistants", default=[agent.entity_id for agent in agents if agent.tools_on]
+                "assistants", default=[agent.entity_id for agent in listed if agent.tools_on]
             ): pick,
             vol.Optional(
                 CONF_AGENT, description={"suggested_value": current} if current else None
             ): ConversationAgentSelector(),
         }
-        if any(agent.short_answers for agent in agents):
+        if any(agent.short_answers for agent in listed):
             fields[vol.Optional("longer_answers", default=True)] = bool
+        if any(agent.stronger for agent in listed):
+            # On until someone has set a chat agent up and left it off.
+            fields[vol.Optional("harder_requests", default=bool(strong) or not self._options.get(CONF_AGENT))] = bool
         if has_home_tools:
-            on = [a.entity_id for a in agents if onboarding.has_api(a.apis, HOME_ASSISTANT_API)]
+            on = [a.entity_id for a in listed if onboarding.has_api(a.apis, HOME_ASSISTANT_API)]
             fields[vol.Optional("home_tools", default=on)] = pick
         return self.async_show_form(
             step_id="assistants",
@@ -290,6 +310,7 @@ class TerrazzoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 "token": token,
                 "command": f"claude mcp add --transport http terrazzo {url} "
                 f'--header "Authorization: Bearer {token}"',
+                "codex": f"codex mcp add terrazzo --url {url} --bearer-token-env-var TERRAZZO_TOKEN",
             }
 
         return await self._connect("connect_cli", user_input, details)
@@ -382,6 +403,8 @@ class TerrazzoOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, user_input=None):
         if user_input is not None:
             kept = {key: self._entry.options[key] for key in KEPT_OPTIONS if key in self._entry.options}
+            if user_input.get(CONF_AGENT) != self._entry.options.get(CONF_AGENT):
+                kept.pop(CONF_STRONG_AGENT, None)  # It was the other agent's helper.
             return self.async_create_entry(title="", data=clean_options({**kept, **user_input}))
         return self.async_show_form(
             step_id="init",

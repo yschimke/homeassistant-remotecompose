@@ -15,6 +15,7 @@ import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.HaStateColor
+import ee.schimke.ha.rc.LocalWidgetCaptureSizeDp
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.HaPictureElement
 import ee.schimke.ha.rc.components.HaPictureElementPosition
@@ -45,15 +46,17 @@ class PictureElementsCardConverter : DesignedCardConverter() {
   /** A picture's height follows its width: it keeps a grid column's width. */
   override fun gridKeepsColumnWidth(card: CardConfig, snapshot: HaSnapshot): Boolean = true
 
-  override fun naturalHeightDp(card: CardConfig, snapshot: HaSnapshot): Int = 180
+  override fun naturalHeightDp(card: CardConfig, snapshot: HaSnapshot): Int = 203
 
   /**
    * A picture-elements card renders from a card design. Per element: its type, its position (whole
-   * dp on the card's canvas) and, for entity elements, the entity's [EntityDesign] properties; a
+   * steps of the card's size) and, for entity elements, the entity's [EntityDesign] properties; a
    * state label's text, an icon's on/off and a button's label are bindings. Every template element
    * taps as `#el-<k>`, and playback runs element k's own configured tap.
    */
   override fun designProperties(card: CardConfig, snapshot: HaSnapshot): DesignProperties? {
+    // A card with a picture draws it on the direct path: the design template has no picture slot.
+    if (card.raw["image"] != null) return null
     if (!setOf("type", "image", "elements").containsAll(card.raw.keys)) return null
     val elements =
       (card.raw["elements"] as? JsonArray)?.map { it as? JsonObject ?: return null } ?: return null
@@ -78,7 +81,7 @@ class PictureElementsCardConverter : DesignedCardConverter() {
           else -> ok = false
         }
         string("k$k.type", if (type == "icon") "state-icon" else type)
-        parsePositionDp(el)?.let { (left, top) ->
+        parsePositionSteps(el)?.let { (left, top) ->
           enum("k$k.left", left)
           enum("k$k.top", top)
         }
@@ -125,8 +128,8 @@ class PictureElementsCardConverter : DesignedCardConverter() {
             put(
               "style",
               buildJsonObject {
-                put("left", percentFor(left, CANVAS_W_DP))
-                put("top", percentFor(top, CANVAS_H_DP))
+                put("left", percentFor(left, LEFT_STEPS))
+                put("top", percentFor(top, TOP_STEPS))
               },
             )
           }
@@ -191,9 +194,11 @@ class PictureElementsCardConverter : DesignedCardConverter() {
       HaPictureElementsData(
         captionUrl = image,
         placeholderIcon = Icons.Filled.Image,
+        imageUrl = image,
         elements = elements,
       ),
       modifier = modifier,
+      fillHeight = LocalWidgetCaptureSizeDp.current != null,
     )
   }
 }
@@ -202,7 +207,11 @@ private fun mapElement(obj: JsonObject, snapshot: HaSnapshot): HaPictureElement?
   val type = obj["type"]?.primitiveOrNull?.content ?: return null
   val entityId = obj["entity"]?.primitiveOrNull?.content
   val entity = entityId?.let { snapshot.states[it] }
-  val position = parsePositionFraction(obj)
+  // On the design's grid, so that a card drawn directly and one drawn from its design agree.
+  val position =
+    parsePositionSteps(obj)?.let { (left, top) ->
+      HaPictureElementPosition(left / LEFT_STEPS.toFloat(), top / TOP_STEPS.toFloat())
+    }
   return when (type) {
     "state-icon",
     "icon" -> {
@@ -244,20 +253,23 @@ private fun parseTap(obj: JsonObject, defaultEntity: String?): HaAction {
   return defaultTapActionFor(defaultEntity)
 }
 
-/** An element's position as whole dp on the card's canvas, as the component places it. */
-private fun parsePositionDp(obj: JsonObject): Pair<Int, Int>? {
+/**
+ * An element's position as whole steps across and down the card: a dp each on a card 360dp wide and
+ * 180dp high, finer than anyone places an element.
+ */
+private fun parsePositionSteps(obj: JsonObject): Pair<Int, Int>? {
   val position = parsePositionFraction(obj) ?: return null
-  return (position.leftFraction * CANVAS_W_DP).toInt().coerceAtLeast(0) to
-    (position.topFraction * CANVAS_H_DP).toInt().coerceAtLeast(0)
+  return (position.leftFraction * LEFT_STEPS).toInt().coerceAtLeast(0) to
+    (position.topFraction * TOP_STEPS).toInt().coerceAtLeast(0)
 }
 
-/** A CSS percentage that lands on [dp] of [canvas] dp, mid-pixel so rounding can't move it. */
-private fun percentFor(dp: Int, canvas: Int): String =
-  formatFixed(((dp + 0.5f) * 100f / canvas).toDouble(), 4) + "%"
+/** A CSS percentage that lands on [step] of [steps], mid-step so rounding can't move it. */
+private fun percentFor(step: Int, steps: Int): String =
+  formatFixed(((step + 0.5f) * 100f / steps).toDouble(), 4) + "%"
 
 private const val ELEMENT_TAP = "#el-"
-private const val CANVAS_W_DP = 360
-private const val CANVAS_H_DP = 180
+private const val LEFT_STEPS = 360
+private const val TOP_STEPS = 180
 
 private fun parsePositionFraction(obj: JsonObject): HaPictureElementPosition? {
   val style = obj["style"] as? JsonObject ?: return null

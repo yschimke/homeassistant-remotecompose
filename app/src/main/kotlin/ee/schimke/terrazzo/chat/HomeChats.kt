@@ -9,6 +9,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import ee.schimke.ha.client.TerrazzoIntegration
 import ee.schimke.ha.client.a2ui.A2uiSurface
+import ee.schimke.ha.client.dashboard.AgentChoice
 import ee.schimke.ha.client.dashboard.AgentOption
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardChatReply
@@ -224,21 +225,20 @@ class HomeChats(
   }
 
   /**
-   * Has Terrazzo's chats use [agentId], able to switch devices when [control] and to write longer
-   * replies when [longerAnswers]. Home Assistant reloads the agent with its new tools, so it is
-   * asked until the agent is back.
+   * Has Terrazzo's chats use [choice]. Home Assistant reloads the agent with its new tools, so it
+   * is asked until the agent is back.
    */
-  fun choose(agentId: String, control: Boolean, longerAnswers: Boolean, onChosen: () -> Unit) {
+  fun choose(choice: AgentChoice, onChosen: () -> Unit) {
     val terrazzo = session?.terrazzo ?: return
     if (choosing) return
     choosing = true
     setupProblem = null
     scope.launch {
       try {
-        terrazzo.chooseAgent(agentId, control, longerAnswers)
+        terrazzo.chooseAgent(choice)
         repeat(AGENT_RELOAD_TRIES) {
           readAgent()
-          if (agent.agentId == agentId && agent.chatAvailable) {
+          if (agent.agentId == choice.agentId && agent.chatAvailable) {
             onChosen()
             return@launch
           }
@@ -253,6 +253,13 @@ class HomeChats(
         choosing = false
       }
     }
+  }
+
+  /** Makes a change that would help the agent (`AgentAdvice.fix`). */
+  suspend fun fix(change: String) {
+    val terrazzo = session?.terrazzo ?: throw IllegalStateException("not connected")
+    agent = terrazzo.fixAgent(change)
+    options = terrazzo.agentOptions()
   }
 
   /**

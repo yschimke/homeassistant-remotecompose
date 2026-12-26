@@ -11,6 +11,7 @@ input_boolean:
 input_number:
   greenhouse_probe:
     name: Greenhouse probe
+    initial: 18.3
     min: -10
     max: 60
     step: 0.1

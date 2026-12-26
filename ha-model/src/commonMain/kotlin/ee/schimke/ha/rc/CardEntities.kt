@@ -1,6 +1,7 @@
 package ee.schimke.ha.rc
 
 import ee.schimke.ha.model.CardConfig
+import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaLiveBindings
 import ee.schimke.ha.model.HaSnapshot
 import kotlinx.datetime.TimeZone
@@ -201,6 +202,36 @@ fun cardPictureSignature(card: CardConfig, snapshot: HaSnapshot): String {
     "$id=${picture?.contentOrNull.orEmpty()}"
   }
 }
+
+/**
+ * The address of every picture [card] draws now: its picture entities' ([cardPictureEntityIds]),
+ * and the static `image:` of its picture cards. For a host that fetches them before it draws.
+ */
+fun cardPictureUrls(card: CardConfig, snapshot: HaSnapshot): Set<String> = buildSet {
+  for (id in cardPictureEntityIds(card)) {
+    val picture = snapshot.states[id]?.attributes?.get("entity_picture") as? JsonPrimitive
+    picture?.contentOrNull?.takeIf { it.isNotBlank() }?.let(::add)
+  }
+  fun visit(element: JsonElement) {
+    when (element) {
+      is JsonObject -> {
+        val type = (element["type"] as? JsonPrimitive)?.contentOrNull
+        if (type in STATIC_PICTURE_TYPES)
+          (element["image"] as? JsonPrimitive)
+            ?.contentOrNull
+            ?.takeIf { it.isNotBlank() }
+            ?.let(::add)
+        element.values.forEach(::visit)
+      }
+      is JsonArray -> element.forEach(::visit)
+      else -> {}
+    }
+  }
+  visit(card.raw)
+}
+
+private val STATIC_PICTURE_TYPES =
+  setOf(CardTypes.PICTURE, CardTypes.PICTURE_GLANCE, CardTypes.PICTURE_ELEMENTS)
 
 private fun collectPictureEntities(element: JsonElement, out: MutableSet<String>) {
   when (element) {

@@ -236,7 +236,7 @@ internal fun chatCardRenderer(
           it.startsWith("camera.")
         }
       }
-    val framed = rememberCameraFrames(snapshot(), cameras)
+    val framed = rememberCameraFrames(snapshot(), cameras, pictureCache)
     Box(modifier) {
       AuthenticatedCard(
         config,

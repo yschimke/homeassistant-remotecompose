@@ -190,8 +190,7 @@ private fun FittedEntityRow(
   big: Boolean = false,
 ) {
   val theme = haTheme()
-  val clickable =
-    data.tapAction.toRemoteAction()?.let { RemoteModifier.haClickable(it) } ?: RemoteModifier
+  val clickable = entityRowClickable(data)
   val expanded = fit == HaEntitiesFit.Expanded
   val nameSize =
     when {
@@ -291,8 +290,7 @@ fun entityLooks(rows: List<HaEntityRowData>): HaEntityLooks =
 private fun CommunityAccessory(data: HaEntityRowData, modifier: RemoteModifier) {
   val theme = haTheme()
   val look = entityLook(data.entityId, data.accent)
-  val clickable =
-    data.tapAction.toRemoteAction()?.let { RemoteModifier.haClickable(it) } ?: RemoteModifier
+  val clickable = entityRowClickable(data)
   RemoteColumn(
     modifier
       .then(clickable)

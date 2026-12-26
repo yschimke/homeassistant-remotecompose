@@ -131,6 +131,7 @@ async function trial({ mode, modeId, model, task, trial: n, template, token, pre
     if (mode.recorded) {
       const calls = recorder.calls;
       row.requests = calls.length;
+      row.models = [...new Set(calls.map((call) => call.model))];
       row.cost = calls.reduce((sum, call) => sum + (cost(call.model, call.usage ?? {}) ?? 0), 0);
       row.stops = calls.map((call) => call.stop ?? `error ${call.status}`);
       row.tools_offered = calls[0]?.tools.length ?? 0;

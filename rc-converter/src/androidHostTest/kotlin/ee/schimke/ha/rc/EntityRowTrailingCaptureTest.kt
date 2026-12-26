@@ -99,8 +99,19 @@ internal class EntityRowTrailingCaptureTestContent :
               "a row reads \"$text\"",
             )
           }
-          // The available light keeps its switch: no "On" text.
-          assertEquals(0, compose.onAllNodesWithText("On").fetchSemanticsNodes().size)
+          // The available light keeps its switch: its row says "On", and nothing in it draws that.
+          assertEquals(
+            1,
+            compose.onAllNodesWithText("On", useUnmergedTree = true).fetchSemanticsNodes().size,
+          )
+          assertEquals(
+            2,
+            compose
+              .onAllNodesWithText("Unavailable", useUnmergedTree = true)
+              .fetchSemanticsNodes()
+              .size,
+            "said by the row, and drawn in it",
+          )
         }
       }
   })

@@ -1,5 +1,6 @@
 package ee.schimke.ha.rc.components
 
+import androidx.compose.runtime.Composable
 import ee.schimke.composeai.rccreation.compose.action.RemoteAction
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteRole
@@ -7,6 +8,7 @@ import ee.schimke.composeai.rccreation.compose.modifier.clickable
 import ee.schimke.composeai.rccreation.compose.modifier.contentDescription
 import ee.schimke.composeai.rccreation.compose.modifier.role
 import ee.schimke.composeai.rccreation.compose.modifier.semantics
+import ee.schimke.composeai.rccreation.compose.modifier.text
 import ee.schimke.composeai.rccreation.compose.state.RemoteString
 
 /**
@@ -25,3 +27,19 @@ fun RemoteModifier.haClickable(action: RemoteAction, label: RemoteString? = null
     role = RemoteRole.Button
     if (label != null) contentDescription = label
   }
+
+/**
+ * The tap target of the row [data] draws. One that ends in a switch shows on or off by the knob
+ * alone, so the target says the entity's state in words, as the text of any other row does. Not
+ * [RemoteRole.Switch]: a document can't say whether a switch is on, and Compose for web then tells
+ * a screen reader that it is off.
+ */
+@Composable
+internal fun entityRowClickable(data: HaEntityRowData): RemoteModifier {
+  val action = data.tapAction.toRemoteAction() ?: return RemoteModifier
+  val drawsSwitch = data.toggle && data.accent.toggleable
+  return RemoteModifier.clickable(action).semantics {
+    role = RemoteRole.Button
+    if (drawsSwitch) text = data.state
+  }
+}

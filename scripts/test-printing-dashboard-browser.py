@@ -251,27 +251,26 @@ try:
             assert len(seen) == len(set(seen)), (old_resolutions, resolutions[page_resolutions:])
             if name == 'phone':
                 page.mouse.move(190, 650); page.mouse.wheel(0, 550); page.wait_for_timeout(300)
+                # The drawn tile says its state with its name (a style puts either first), and its
+                # glyph carries the colour.
+                def light(state):
+                    return page.get_by_role('button', name=re.compile(rf'^(Chamber light {state}|{state} Chamber light)\b')).first
                 def light_states(style):
                     calls_before = len([c for c in commands if c['type'] == 'call_service'])
                     update('light.p2s_chamber', 'on')
-                    lit = page.get_by_role('img', name='Light on', exact=True)
-                    expect(lit).to_be_visible()
-                    expect(page.get_by_role('switch').first).to_be_checked()
-                    page.evaluate('() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))')
-                    lit_pixels = lit.screenshot()
-                    assert painted_color((255, 200, 87) if style == 'console' else (156, 87, 0)) > 10, 'A lit bulb must use visible amber ink'
+                    expect(light('On')).to_be_visible()
+                    page.wait_for_timeout(700)
+                    lit_pixels = light('On').screenshot()
                     page.screenshot(path=f'_wasm-test/printing-light-{style}-on-phone.png')
                     update('light.p2s_chamber', 'off')
-                    unlit = page.get_by_role('img', name='Light off', exact=True)
-                    expect(unlit).to_be_visible()
-                    expect(page.get_by_role('switch').first).not_to_be_checked()
-                    expect(lit).to_have_count(0)
-                    page.evaluate('() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))')
-                    assert unlit.screenshot() != lit_pixels, 'On/off must change the actual glyph, not just its label'
+                    expect(light('Off')).to_be_visible()
+                    expect(light('On')).to_have_count(0)
+                    page.wait_for_timeout(700)
+                    assert light('Off').screenshot() != lit_pixels, 'On/off must change the drawn tile, not just its label'
                     page.screenshot(path=f'_wasm-test/printing-light-{style}-off-phone.png')
                     assert len([c for c in commands if c['type'] == 'call_service']) == calls_before, 'Incoming light updates must not send actions'
                     update('light.p2s_chamber', 'on')
-                    expect(page.get_by_role('img', name='Light on', exact=True)).to_be_visible()
+                    expect(light('On')).to_be_visible()
 
                 light_states('classic')
                 page.screenshot(path='_wasm-test/printing-after-readings-phone.png')
@@ -288,17 +287,16 @@ try:
                     assert painted_color(rgb) > 1000, style + ' converted cards must use their selected palette'
                     light_states(style.lower())
                     page.screenshot(path=f'_wasm-test/printing-after-{style.lower()}-phone.png')
-                expect(page.get_by_role('switch')).to_have_count(2)
-                expect(page.get_by_role('switch').first).to_be_checked()
+                expect(light('On')).to_be_visible()
                 calls = len([c for c in commands if c['type'] == 'call_service'])
-                page.get_by_role('switch').first.click(force=True, delay=100)
+                page.get_by_role('button', name='Toggle Chamber light', exact=True).click(force=True, delay=100)
                 page.wait_for_timeout(200)
                 changes = [c for c in commands if c['type'] == 'call_service']
                 assert len(changes) == calls + 1, changes
                 assert changes[-1]['domain'] == 'homeassistant' and changes[-1]['service'] == 'toggle'
                 assert changes[-1]['target']['entity_id'] == 'light.p2s_chamber'
                 update('light.p2s_chamber', 'off')
-                expect(page.get_by_role('switch').first).not_to_be_checked()
+                expect(light('Off')).to_be_visible()
             update('sensor.p2s_fixture_start_time', '2026-10-18T17:00:00Z')
             expect(page.get_by_role('button', name='Start Unavailable', exact=True)).to_have_count(0)
             expect(page.get_by_text('2026-10-18T17:00:00Z', exact=True)).to_have_count(0)

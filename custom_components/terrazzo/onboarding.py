@@ -96,6 +96,32 @@ def longer_answers(options):
     return {**options, "recommended": False, REPLY_LIMIT: LONG_REPLY}
 
 
+# Each AI integration's bigger model for the requests a small one finds hard: its id and its name.
+# Claude Opus is the one the evals ran (evals/home-agents); the others are their makers' counterparts.
+STRONGER_MODELS = {
+    "anthropic": ("claude-opus-5-6", "Claude Opus 5.6"),
+    "openai_conversation": ("gpt-6.1-sol", "GPT-6.1 Sol"),
+    "google_generative_ai_conversation": ("models/gemini-3.8-flash", "Gemini 3.8 Flash"),
+}
+# The small models, which each integration also starts with when the agent names none.
+SMALL_MODELS = re.compile(r"haiku|luna|-mini|nano|flash-lite|gpt-3|gpt-4|gemini-[12]\b")
+CHAT_MODEL = "chat_model"
+
+
+def stronger_model(integration, options):
+    """The bigger model of an agent's [integration] as `(id, name)`, while its [options] have it on a
+    small one; else None: it is big already, or runs on the person's own computer (Ollama), or its
+    service sells everyone's models (OpenRouter), so the choice is theirs."""
+    model = options.get(CHAT_MODEL)
+    return STRONGER_MODELS.get(integration) if not model or SMALL_MODELS.search(str(model)) else None
+
+
+def stronger_options(integration, options):
+    """An agent's [options] as its stronger twin has them: the bigger model, longer replies, and the
+    same instructions and tools."""
+    return {**longer_answers(options), CHAT_MODEL: STRONGER_MODELS[integration][0]}
+
+
 def _version(text):
     """`0.1.111` as (0, 1, 111); None for anything else (`dev`, a hash)."""
     parts = str(text or "").strip().lstrip("v").split(".")

@@ -29,6 +29,8 @@ data class DashboardChatReply(
    * (docs/architecture/assist-rich-ui.md). Empty from a Home Assistant whose Terrazzo predates it.
    */
   val ui: List<JsonObject> = emptyList(),
+  /** What would get the agent past what it couldn't do, if anything. */
+  val advice: AgentAdvice? = null,
 ) {
   /** [ui] applied: the surfaces to draw, in order. */
   val surfaces: List<A2uiSurface>
@@ -59,4 +61,5 @@ data class DashboardChatLine(
   val error: Boolean = false,
   val steps: List<DashboardChatStep> = emptyList(),
   val ui: List<A2uiSurface> = emptyList(),
+  val advice: AgentAdvice? = null,
 )

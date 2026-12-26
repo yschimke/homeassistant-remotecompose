@@ -5,6 +5,7 @@ package ee.schimke.terrazzo.shared
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -15,6 +16,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
@@ -42,6 +47,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlin.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonObject
@@ -337,18 +343,215 @@ val ConvertedCardTest by testSuite {
     assertNotEquals(key(zoned, "2026-03-29T00:59:00Z"), key(zoned, "2026-03-29T01:00:00Z"))
   }
 
-  test("a card with an input helper keeps its editor") {
-    fun glance(vararg ids: String) =
-      card("""{"type":"glance","entities":[${ids.joinToString { "\"$it\"" }}]}""")
-    assertTrue(drawsConverted(glance("light.lamp", "sensor.hall")))
-    for (id in listOf("select.mode", "input_select.scene", "text.note", "input_text.note")) {
-      assertFalse(drawsConverted(glance("light.lamp", id)), id)
-      assertFalse(
-        drawsConverted(
-          card("""{"type":"tile","entity":"$id","features":[{"type":"select-options"}]}"""),
-        ),
-        id,
-      )
+  test("an input helper on any card is one to edit beneath it") {
+    val edited = listOf("select.mode", "input_select.scene", "text.note", "input_text.note")
+    val ids = (listOf("light.lamp", "sensor.hall") + edited).joinToString { "\"$it\"" }
+    val glance = card("""{"type":"glance","entities":[$ids]}""")
+    assertTrue(drawsConverted(glance))
+    assertEquals(edited, editedEntityIds(glance))
+  }
+
+  test("this host draws its own text and layouts") {
+    for (type in listOf("markdown", "heading", "conditional", "grid", "vertical-stack")) {
+      assertFalse(drawsConverted(card("""{"type":"$type"}""")), type)
+    }
+  }
+
+  // A picture the player can't fetch travels in the document; one that fails leaves the card.
+  test("a picture card draws the picture Home Assistant stores") {
+    runComposeUiTest {
+      val asked = mutableListOf<String>()
+      setContent {
+        val scope = rememberCoroutineScope()
+        val cache = remember {
+          DashboardLoadCache(scope) { key: EntityPictureKey ->
+            asked += key.path
+            check(key.path == "/local/plan.png")
+            redPicture()
+          }
+        }
+        MaterialTheme {
+          Column {
+            for ((tag, image) in
+              listOf("drawn" to "/local/plan.png", "failed" to "/local/no.png")) {
+              Box(Modifier.testTag(tag)) {
+                ConvertedCard(
+                  card("""{"type":"picture","image":"$image"}"""),
+                  home(),
+                  "classic",
+                  false,
+                  onMoreInfo = null,
+                  onAction = null,
+                  pictureCache = cache,
+                ) {
+                  Text("built-in")
+                }
+              }
+            }
+          }
+        }
+      }
+      fun red(tag: String): Boolean {
+        val pixels = onNodeWithTag(tag).captureToImage().toPixelMap()
+        return pixels[pixels.width / 2, pixels.height / 2] == Color.Red
+      }
+      waitUntil(timeoutMillis = 10_000) {
+        onAllNodesWithText("built-in").fetchSemanticsNodes().isEmpty() && red("drawn")
+      }
+      assertFalse(red("failed"))
+      assertEquals(setOf("/local/plan.png", "/local/no.png"), asked.toSet())
+    }
+  }
+
+  test("a picture of one home is not drawn in another with the same address") {
+    for (color in listOf(Color.Red, Color.Blue)) runComposeUiTest {
+      setContent {
+        val scope = rememberCoroutineScope()
+        val cache = remember { DashboardLoadCache(scope) { _: EntityPictureKey -> picture(color) } }
+        MaterialTheme {
+          Box(Modifier.testTag("card")) {
+            ConvertedCard(
+              card("""{"type":"picture","image":"/local/home.png"}"""),
+              home(),
+              "classic",
+              false,
+              onMoreInfo = null,
+              onAction = null,
+              pictureCache = cache,
+            ) {
+              Text("built-in")
+            }
+          }
+        }
+      }
+      waitUntil(timeoutMillis = 10_000) { centre("card") == color }
+    }
+  }
+
+  test("a camera on a card moves on while its address stays the same") {
+    runComposeUiTest {
+      val asked = mutableListOf<String>()
+      setContent {
+        val scope = rememberCoroutineScope()
+        val cache = remember {
+          DashboardLoadCache(scope) { key: EntityPictureKey ->
+            asked += key.path
+            picture(if (asked.size == 1) Color.Red else Color.Blue)
+          }
+        }
+        MaterialTheme {
+          val porch =
+            card("""{"type":"picture-glance","camera_image":"camera.porch","entities":[]}""")
+          val snapshot =
+            HaSnapshot(
+              mapOf(state("camera.porch", "idle", """{"entity_picture":"/api/camera?token=a"}""")),
+            )
+          Box(Modifier.testTag("card")) {
+            ConvertedCard(
+              porch,
+              rememberCameraFrames(snapshot, cardCameras(porch), cache),
+              "classic",
+              false,
+              onMoreInfo = null,
+              onAction = null,
+              pictureCache = cache,
+            ) {
+              Text("built-in")
+            }
+          }
+        }
+      }
+      waitUntil(timeoutMillis = 10_000) { centre("card") == Color.Red }
+      mainClock.advanceTimeBy(CAMERA_FRAME_MS)
+      waitUntil(timeoutMillis = 10_000) { centre("card") == Color.Blue }
+      assertTrue(asked.all(::isCameraFrame), "$asked")
+    }
+  }
+
+  test("a camera scrolled back into view starts on a new frame") {
+    runComposeUiTest {
+      var visits = 0
+      var shown by mutableStateOf(true)
+      setContent {
+        val scope = rememberCoroutineScope()
+        val cache = remember {
+          DashboardLoadCache(scope) { _: EntityPictureKey ->
+            picture(if (visits == 0) Color.Red else Color.Blue)
+          }
+        }
+        MaterialTheme {
+          val porch =
+            card("""{"type":"picture-glance","camera_image":"camera.porch","entities":[]}""")
+          val snapshot =
+            HaSnapshot(
+              mapOf(state("camera.porch", "idle", """{"entity_picture":"/api/camera?token=b"}""")),
+            )
+          Box(Modifier.testTag("card").size(200.dp)) {
+            if (shown)
+              ConvertedCard(
+                porch,
+                rememberCameraFrames(snapshot, cardCameras(porch), cache),
+                "classic",
+                false,
+                onMoreInfo = null,
+                onAction = null,
+                pictureCache = cache,
+              ) {
+                Text("built-in")
+              }
+          }
+        }
+      }
+      waitUntil(timeoutMillis = 10_000) { centre("card") == Color.Red }
+      shown = false
+      waitUntil(timeoutMillis = 10_000) { centre("card") != Color.Red }
+      visits++
+      shown = true
+      waitUntil(timeoutMillis = 10_000) { centre("card") in setOf(Color.Red, Color.Blue) }
+      assertEquals(Color.Blue, centre("card"))
+    }
+  }
+
+  test("a camera slower than its frames still shows them") {
+    runComposeUiTest {
+      val asked = mutableListOf<CompletableDeferred<ImageBitmap>>()
+      setContent {
+        val scope = rememberCoroutineScope()
+        val cache = remember {
+          DashboardLoadCache(scope) { _: EntityPictureKey ->
+            CompletableDeferred<ImageBitmap>().also { asked += it }.await()
+          }
+        }
+        MaterialTheme {
+          val porch =
+            card("""{"type":"picture-glance","camera_image":"camera.porch","entities":[]}""")
+          val snapshot =
+            HaSnapshot(
+              mapOf(state("camera.porch", "idle", """{"entity_picture":"/api/camera?token=c"}""")),
+            )
+          Box(Modifier.testTag("card").size(200.dp)) {
+            ConvertedCard(
+              porch,
+              rememberCameraFrames(snapshot, cardCameras(porch), cache),
+              "classic",
+              false,
+              onMoreInfo = null,
+              onAction = null,
+              pictureCache = cache,
+            ) {
+              Text("built-in")
+            }
+          }
+        }
+      }
+      waitUntil(timeoutMillis = 10_000) { asked.size == 1 }
+      mainClock.advanceTimeBy(CAMERA_FRAME_MS * 3)
+      waitForIdle()
+      assertEquals(1, asked.size)
+      asked.single().complete(picture(Color.Blue))
+      waitUntil(timeoutMillis = 10_000) { centre("card") == Color.Blue }
+      mainClock.advanceTimeBy(CAMERA_FRAME_MS * 2)
+      waitUntil(timeoutMillis = 10_000) { asked.size == 2 }
     }
   }
 
@@ -461,6 +664,18 @@ private fun ComposeUiTest.dragSlider(share: Float) {
   }
   waitForIdle()
 }
+
+private fun ComposeUiTest.centre(tag: String): Color {
+  val pixels = onNodeWithTag(tag).captureToImage().toPixelMap()
+  return pixels[pixels.width / 2, pixels.height / 2]
+}
+
+private fun redPicture(): ImageBitmap = picture(Color.Red)
+
+private fun picture(fill: Color): ImageBitmap =
+  ImageBitmap(32, 18).also {
+    Canvas(it).drawRect(0f, 0f, 32f, 18f, Paint().apply { color = fill })
+  }
 
 private fun card(json: String) = Json.decodeFromString<CardConfig>(json)
 
