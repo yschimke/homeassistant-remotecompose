@@ -75,10 +75,13 @@ Glance widgets, Wear launcher tiles, ESP32 devices, etc.).
 
 ## Using the libraries
 
-`ha-model`, `ha-client`, the `rc-*` rendering modules, `rc-converter` and `room-ui` publish to Maven
+`ha-model`, `ha-client`, the `rc-*` rendering modules, `rc-converter`, `room-ui` and `ha-embed` publish to Maven
 Central as `ee.schimke.ha:<module>`, pinned together by `ee.schimke.ha:ha-bom`. What each is for,
 and what is not published yet, is in
 [docs/architecture/library-publishing.md](architecture/library-publishing.md).
+
+To show a person's Home Assistant cards in an app of your own, start with `ha-embed` and
+[its guide](embedding.md).
 
 ## Key library references
 
