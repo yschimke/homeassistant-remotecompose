@@ -297,10 +297,11 @@ def surface_of(name, result):
     return surface
 
 
-def reply(speech, response_type, conversation_id, session_id, drafted, steps, ui=()):
+def reply(speech, response_type, conversation_id, session_id, drafted, steps, ui=(), advice=None):
     """What `terrazzo/assist` answers: the agent's words (a stand-in when it only drafted or only
     showed cards), whether it failed, the conversation to carry on, the edit session its draft is
-    in, and [ui], the A2UI surfaces the app draws under the words."""
+    in, [ui], the A2UI surfaces the app draws under the words, and [advice], what would help the agent
+    past what stopped it (`agent_help.advice`)."""
     text = (speech or "").strip()
     if not text and drafted:
         text = "I've drafted that on the dashboard."
@@ -314,4 +315,5 @@ def reply(speech, response_type, conversation_id, session_id, drafted, steps, ui
         "drafted": bool(drafted),
         "steps": steps,
         "ui": list(ui),
+        "advice": advice,
     }

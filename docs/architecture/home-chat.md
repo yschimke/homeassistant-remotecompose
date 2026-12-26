@@ -99,9 +99,31 @@ each time the person comes back to it. It says which step of three this is:
    Terrazzo.
 3. **The agent**, and whether it may switch the devices shared with Assist
    (`terrazzo/agent/options`, `terrazzo/agent/choose`: administrators only). Choosing also turns
-   **Terrazzo dashboards** on for it, which the chat needs.
+   **Terrazzo dashboards** on for it, which the chat needs. An agent on a small model can pass its
+   harder requests to a bigger one, on by default at the first setup.
 
 Someone who isn't an administrator is told to ask one. The demo has no agent, and says so.
+
+## When the agent falls short
+
+Home Assistant's agents stop for reasons their replies don't explain. The integration
+(`agent_help.py`) knows them, and the chat acts on them:
+
+- **Ten rounds.** Home Assistant lets an agent use tools ten times in one message. Terrazzo tells it
+  how many are left with each tool's answer, has it do a big job in parts of eight, and goes on by
+  itself for up to three parts or 100 seconds.
+- **Too hard.** An agent on a small model may pass a request on (`hand_over`) to a second agent of
+  the same service on a bigger one: Claude, OpenAI or Gemini. Terrazzo adds that agent when an
+  administrator turns this on (`terrazzo/agent/choose` with `stronger`); it is one conversation, and
+  the next message starts with the small one again.
+- **What stopped it.** After a failure the model is asked once more, without tools, to say what went
+  wrong and what to try. The reply's `advice` carries the next step: a change Terrazzo can make
+  itself (`fix`, made by `terrazzo/agent/fix`, administrators only) or a Home Assistant page
+  (`path`). The app draws it as a button under the reply (`AdviceButton`).
+- **Before it fails.** `terrazzo/agent/info` has the same `advice` for an administrator whose agent
+  has short replies or a small model with nothing to pass on to; the empty chat shows it.
+
+An older integration sends no advice, and the app draws none.
 
 ## Not yet
 

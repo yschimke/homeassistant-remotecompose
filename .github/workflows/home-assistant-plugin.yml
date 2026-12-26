@@ -103,7 +103,7 @@ jobs:
           cp home-assistant/test/ui-lovelace.yaml home-assistant/test/second-dashboard.yaml home-assistant/test/wall-pictures.yaml build/ha-config/
           mkdir -p build/ha-config/www
           cp home-assistant/test/wall-test.png build/ha-config/www/
-          # ANTHROPIC_BASE_URL: the fake Claude installed-agent-thinking.test.mjs serves.
+          # ANTHROPIC_BASE_URL: the fake Claude of claude-fixture.mjs.
           docker run -d --name ha-plugin -p 127.0.0.1:8123:8123 -e ANTHROPIC_BASE_URL=http://172.17.0.1:8129 -v "$PWD/build/ha-config:/config" ghcr.io/home-assistant/home-assistant:stable
           ready=false
           for _ in $(seq 1 90); do
@@ -140,6 +140,8 @@ jobs:
           node --test home-assistant/test/installed-agent-ha.test.mjs
           # Home Assistant's Anthropic agent, against a fake Claude that checks its thinking blocks.
           node --test home-assistant/test/installed-agent-thinking.test.mjs
+          # And one that runs into each of an agent's limits.
+          node --test home-assistant/test/installed-agent-help.test.mjs
           node --test home-assistant/test/installed-push.test.mjs
           node --test home-assistant/test/installed-designs.test.mjs
           node --test home-assistant/test/installed-wall.test.mjs

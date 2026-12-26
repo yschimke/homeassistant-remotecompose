@@ -342,6 +342,8 @@ data class DashboardAgent(
   val assist: Boolean? = null,
   /** Whether the chat can be about the home, with no dashboard open (agent capability 4). */
   @SerialName("home_chat") val homeChat: Boolean = false,
+  /** What an administrator could put right before it gets in the agent's way; null for the rest. */
+  val advice: AgentAdvice? = null,
 ) {
   /** Whether the apps offer the dashboard chat on an open dashboard. */
   val chatAvailable: Boolean
@@ -392,6 +394,36 @@ data class AgentOption(
   val control: Boolean = false,
   /** Whether its replies are kept so short that a dashboard draft can be cut off. */
   @SerialName("short_answers") val shortAnswers: Boolean = false,
+  /**
+   * The bigger model its harder requests could go to, by name; null when it already uses one or
+   * Terrazzo knows none for its service.
+   */
+  val stronger: String? = null,
+  /** Whether its harder requests go to one. */
+  @SerialName("uses_stronger") val usesStronger: Boolean = false,
+)
+
+/** An [AgentOption] as the person picked it: [agentId], and what to turn on for it. */
+data class AgentChoice(
+  val agentId: String,
+  /** Let it switch devices, for one without [AgentOption.control]. */
+  val control: Boolean = false,
+  /** Let it write longer replies, for one with [AgentOption.shortAnswers]. */
+  val longerAnswers: Boolean = false,
+  /** Whether harder requests go to [AgentOption.stronger]; null leaves that as it is. */
+  val stronger: Boolean? = null,
+)
+
+/** What would get the agent past what stopped it, in words and as something to tap. */
+@Serializable
+data class AgentAdvice(
+  val text: String,
+  /** What the button says; null when this person can't do it, or there is nothing to tap. */
+  val label: String? = null,
+  /** A change Terrazzo makes itself ([ee.schimke.ha.client.HaClient.terrazzoFixAgent]). */
+  val fix: String? = null,
+  /** Else where on Home Assistant it is done, a path such as `/config/…`. */
+  val path: String? = null,
 )
 
 @Serializable internal data class AgentOptions(val agents: List<AgentOption> = emptyList())

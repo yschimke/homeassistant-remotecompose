@@ -42,6 +42,9 @@ MCP_FULL = "full"
 # sessions (dashboard_agent.py); empty while none does. It reaches the dashboards through the
 # "Terrazzo dashboards" LLM API (llm_api.py), which its own options must turn on.
 CONF_AGENT = "agent"
+# Option: the subentry id of the AI agent that takes the requests CONF_AGENT finds too hard, usually
+# the same service's bigger model, which Terrazzo added (`ai_agents.async_add_stronger`); or empty.
+CONF_STRONG_AGENT = "strong_agent"
 # The built-in agent's options before Home Assistant's agents answered sessions: the migration to
 # entry version 1.2 removes them, with the API key.
 LEGACY_AGENT_OPTIONS = ("agent_provider", "agent_api_key", "agent_model", "agent_base_url")
@@ -55,9 +58,10 @@ MCP_URL = "/api/terrazzo/mcp"
 MCP_METADATA_URL = f"/.well-known/oauth-protected-resource{MCP_URL}"
 
 
-AGENT_OPTIONS = (CONF_AGENT,)
+AGENT_OPTIONS = (CONF_AGENT, CONF_STRONG_AGENT)
 # What the options form doesn't show, so it keeps.
-KEPT_OPTIONS = (CONF_TITLE, CONF_TOP_LEVEL_DASHBOARDS, CONF_SIDEBAR_DASHBOARDS, CONF_DEFAULT_DASHBOARD)
+KEPT_OPTIONS = (CONF_TITLE, CONF_TOP_LEVEL_DASHBOARDS, CONF_SIDEBAR_DASHBOARDS, CONF_DEFAULT_DASHBOARD,
+                CONF_STRONG_AGENT)
 
 
 def _clean_dashboard_list(values):
@@ -101,4 +105,5 @@ def clean_options(values):
             else MCP_DRAFTS
         ),
         CONF_AGENT: (values.get(CONF_AGENT) or "").strip(),
+        CONF_STRONG_AGENT: (values.get(CONF_STRONG_AGENT) or "").strip(),
     }

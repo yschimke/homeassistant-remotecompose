@@ -16,12 +16,14 @@
           "assistants": "Agents that may draft dashboards",
           "agent": "Agent for Terrazzo's chat",
           "longer_answers": "Allow longer answers",
+          "harder_requests": "Pass the chat's harder requests to a bigger model",
           "home_tools": "Agents that may also use history, automations and logs"
         },
         "data_description": {
           "assistants": "Turns on the \"{api}\" AI tool in each one's own settings, keeping its other tools. Each acts as the person talking to it, with their permissions.",
           "agent": "Answers the chat in Terrazzo's apps, and gets the tool too. Leave empty for no chat.",
           "longer_answers": "AI agents start with a short limit, which can cut off a dashboard they are drafting. A longer answer costs more, when they write one. Applies to the agents ticked above, everywhere they are used.",
+          "harder_requests": "The chat's agent keeps answering everyday requests on its small model. Terrazzo adds a second agent to the same AI integration, on Claude Opus 5.6, GPT-6.1 Sol or Gemini 3.8 Flash, and hands it only what the first one finds too hard or fails at. Those requests cost more. Has no effect for an agent that already uses a bigger model, or for Ollama and OpenRouter.",
           "home_tools": "Turns on Home Assistant's own tools for administrators. The agent can then see and control every device, locks and alarms included, not only those shared with Assist, and can change settings. It also stops answering anyone who isn't an administrator, and voice speakers, so give this to an agent only you use."
         }
       },
@@ -38,7 +40,7 @@
         "description": "How does the app connect?",
         "menu_options": {
           "connect_app": "It signs in: Claude, ChatGPT and other apps",
-          "connect_cli": "It takes a command or a token: Claude Code and other tools"
+          "connect_cli": "It takes a command or a token: Claude Code, Codex and other tools"
         }
       },
       "connect_app": {
@@ -67,7 +69,7 @@
       },
       "connect_cli_done": {
         "title": "Now, in a terminal",
-        "description": "For Claude Code, paste this:\n\n```\n{command}\n```\n\nFor another tool, use the address `{url}` with this token:\n\n```\n{token}\n```\n\nThe token isn't shown again. Keep it to yourself: used outside Terrazzo, it can control devices, locks and alarms included, whatever you just chose. Making another one replaces it."
+        "description": "For Claude Code, paste this:\n\n```\n{command}\n```\n\nFor Codex, paste this, and have your shell set `TERRAZZO_TOKEN` to the token below whenever you start it:\n\n```\n{codex}\n```\n\nFor another tool, use the address `{url}` with this token:\n\n```\n{token}\n```\n\nThe token isn't shown again. Keep it to yourself: used outside Terrazzo, it can control devices, locks and alarms included, whatever you just chose. Making another one replaces it."
       }
     },
     "abort": {

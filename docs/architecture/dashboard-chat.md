@@ -72,6 +72,9 @@ app ◀── {speech, conversation_id, session_id, drafted, steps[], ui[]} ─�
 says whether the chosen agent has Assist's tools on (`null` when Terrazzo can't tell). With
 `assist: false` the chat offers dashboard changes only, and says how to turn Assist on.
 
+Agents that run out of rounds, room or ability are helped the same way in both chats: see
+[home-chat.md](home-chat.md#when-the-agent-falls-short).
+
 ### In the apps
 
 | Host | Where | A draft |
