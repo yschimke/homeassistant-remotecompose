@@ -132,7 +132,12 @@ def _describe(value):
         card = value.get("card")
         named = {**card, **value} if isinstance(card, dict) else value
         name = next((named[key] for key in _NAMES if isinstance(named.get(key), str)), None)
-        return " ".join(part for part in (str(value.get("type") or "an object"), name) if part)
+        kind = str(value.get("type") or "an object")
+        if name:
+            return f"{kind} {name}"
+        # A section or a stack is known by what is in it, usually its heading.
+        inside = next((value[key] for key in ("cards", "sections") if value.get(key) and isinstance(value[key], list)), None)
+        return f"{kind} that starts with {_describe(inside[0])}" if inside else kind
     if isinstance(value, list):
         return f"a list of {len(value)}"
     text = str(value)
