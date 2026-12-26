@@ -12,7 +12,6 @@ import ee.schimke.ha.client.dashboard.AgentOption
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardChatReply
 import ee.schimke.terrazzo.core.network.LanConnectionPolicy
-import ee.schimke.terrazzo.core.session.DemoHaSession
 import ee.schimke.terrazzo.core.session.HaSession
 import ee.schimke.terrazzo.core.session.OpenDashboard
 import ee.schimke.terrazzo.core.session.ReconnectBackoff
@@ -56,9 +55,6 @@ sealed interface TvStage {
 /** Where the agent chat stands. */
 sealed interface TvAgent {
   data object Asking : TvAgent
-
-  /** Demo mode has no Home Assistant, so no agent. */
-  data object Demo : TvAgent
 
   data class SetUp(val step: AgentSetupStep) : TvAgent
 
@@ -149,13 +145,6 @@ class TvHome(private val graph: TvGraph) {
   /** Opens [injected] instead of the stored home: a session signed in by a test. */
   fun use(injected: HaSession) = open(injected)
 
-  fun showDemo() {
-    scope.launch {
-      graph.prefs.setDemoMode(true)
-      open(graph.sessions.createDemo())
-    }
-  }
-
   /** Forgets this home, its sign-in and what the TV kept of it. */
   fun signOut(expired: Boolean = false) {
     val old = session
@@ -169,11 +158,9 @@ class TvHome(private val graph: TvGraph) {
     chat = newChat()
     stage = TvStage.SignedOut(expired)
     scope.launch {
-      graph.prefs.setDemoMode(false)
       graph.prefs.setLastDashboard(null)
       if (old == null) return@launch
       runCatching { old.close() }
-      if (old is DemoHaSession) return@launch
       withContext(Dispatchers.IO) {
         graph.tokens.clear(old.baseUrl)
         graph.cache.clearLastInstance()
@@ -194,7 +181,6 @@ class TvHome(private val graph: TvGraph) {
         graph.tokens.put(home, refresh)
         graph.cache.setLastInstance(home)
       }
-      graph.prefs.setDemoMode(false)
       withContext(Dispatchers.Main) { open(graph.sessions.create(home, tokens.accessToken)) }
     }
 
@@ -218,7 +204,6 @@ class TvHome(private val graph: TvGraph) {
   }
 
   private suspend fun resume() {
-    if (graph.prefs.demoModeNow()) return open(graph.sessions.createDemo())
     val home =
       withContext(Dispatchers.IO) {
         graph.cache.lastInstance()?.takeIf { graph.tokens.get(it) != null }
@@ -233,7 +218,7 @@ class TvHome(private val graph: TvGraph) {
     follower?.cancel()
     follower = null
     if (old != null && old !== session) scope.launch { runCatching { old.close() } }
-    agent = if (session is DemoHaSession) TvAgent.Demo else TvAgent.Asking
+    agent = TvAgent.Asking
     chat = newChat()
     dashboards = session.dashboardsNow() ?: graph.cache.dashboards(session.baseUrl) ?: emptyList()
     stage = TvStage.Home(session)
@@ -304,7 +289,6 @@ class TvHome(private val graph: TvGraph) {
   }
 
   private suspend fun readAgent(session: HaSession) {
-    if (session is DemoHaSession) return
     val terrazzo = session.terrazzo ?: return
     try {
       val integration = terrazzo.terrazzoIntegration()

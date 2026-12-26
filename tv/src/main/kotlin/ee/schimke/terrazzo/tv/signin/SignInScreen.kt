@@ -24,8 +24,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -33,7 +31,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ee.schimke.terrazzo.discovery.HaDiscovery
 import ee.schimke.terrazzo.discovery.HaInstance
 import ee.schimke.terrazzo.tv.home.TvHome
-import ee.schimke.terrazzo.tv.ui.TvButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -114,7 +111,6 @@ fun SignInScreen(home: TvHome, expired: Boolean) {
     expired = expired,
     noNetwork = page == Page.NoNetwork,
     found = found.firstOrNull()?.name,
-    onDemo = home::showDemo,
   )
 }
 
@@ -126,12 +122,9 @@ internal fun SignInContent(
   expired: Boolean,
   noNetwork: Boolean,
   found: String?,
-  onDemo: () -> Unit,
 ) {
   val colors = MaterialTheme.colorScheme
   val type = MaterialTheme.typography
-  val demo = remember { FocusRequester() }
-  LaunchedEffect(Unit) { runCatching { demo.requestFocus() } }
   Row(
     Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 36.dp),
     horizontalArrangement = Arrangement.spacedBy(56.dp),
@@ -160,12 +153,6 @@ internal fun SignInContent(
         PairingStage.Done -> Progress("Opening your home.")
         PairingStage.Waiting -> {}
       }
-      TvButton(
-        "Try the demo",
-        onDemo,
-        Modifier.focusRequester(demo),
-        icon = "mdi:play-circle-outline",
-      )
     }
     Column(
       Modifier.padding(end = 8.dp),

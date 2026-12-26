@@ -99,7 +99,6 @@ class AndroidImeScrollingTest {
   @Test
   fun discoveredInstancesDoNotStrandUrlOrBottomActionsBehindKeyboard() {
     var connected = false
-    var demoSelected = false
     compose.setContent {
       MaterialTheme {
         AndroidImeHost {
@@ -114,7 +113,6 @@ class AndroidImeScrollingTest {
             onHostChange = { host = it },
             onConnect = { connected = true },
             onInstancePicked = {},
-            onDemoSelected = { demoSelected = true },
           )
         }
       }
@@ -145,28 +143,30 @@ class AndroidImeScrollingTest {
     field.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
     showIme()
     waitForIme(true)
-    val demo = compose.onNodeWithText("Try the demo")
-    demo.performScrollTo().assertIsDisplayed()
+    connect.performScrollTo().assertIsDisplayed()
     captureWindowEvidence("discovery-bottom-ime")
-    val lastAction = compose.onNodeWithText("Use a shared demo server")
-    scrollToBottomAboveKeyboard(lastAction)
-    assertNoExtraBottomInset(lastAction)
-    clickAboveKeyboard(demo) { demoSelected }
+    scrollToBottomAboveKeyboard(connect)
+    assertNoExtraBottomInset(connect)
+    connected = false
+    clickAboveKeyboard(connect) { connected }
+    // As above: that tap may have taken the keyboard down.
+    field.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+    showIme()
     waitForIme(true)
 
     device.pressBack()
     waitForIme(false)
     field.performScrollTo().assertIsDisplayed()
     field.assertTextContains("http://homeassistant.local:8123")
-    demo.performScrollTo().assertIsDisplayed()
+    connect.performScrollTo().assertIsDisplayed()
     scrollFormToBottom()
-    assertNoExtraBottomInset(lastAction)
+    assertNoExtraBottomInset(connect)
     captureWindowEvidence("discovery-bottom-closed")
     // Opening a second time catches stale padding/scroll-range state after IME dismissal.
     field.performScrollTo().performClick()
     waitForIme(true)
-    demo.performScrollTo().assertIsDisplayed()
-    assertAboveKeyboard(demo)
+    connect.performScrollTo().assertIsDisplayed()
+    assertAboveKeyboard(connect)
   }
 
   @Test

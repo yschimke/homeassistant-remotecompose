@@ -243,11 +243,10 @@ private val INJECTED_TOKEN_LIFETIME = kotlin.time.Duration.parse("3650d")
  * Cold-start auto-resume, run once per [SessionHolder]. Top-level rather than an Activity member so
  * the coroutine, which outlives a rotation, doesn't hold on to the first Activity.
  *
- * The persisted demo-mode flag survives process restarts, so a user who opted into demo doesn't see
- * the login screen again on relaunch; it also re-arms the widget refresh chain in case the worker
- * queue was flushed (e.g. "Clear data" via system Settings). Otherwise a cache-only [initial]
- * session (from a prior login) is swapped for a live one that mints its access token from the
- * vault's refresh token when it connects.
+ * A test build's demo-mode flag survives process restarts; it also re-arms the widget refresh chain
+ * in case the worker queue was flushed. Otherwise a cache-only [initial] session (from a prior
+ * login) is swapped for a live one that mints its access token from the vault's refresh token when
+ * it connects.
  */
 private suspend fun resumeSession(
   graph: TerrazzoGraph,

@@ -87,3 +87,21 @@ test('public native HA login, dashboard, live updates and server-enforced read-o
     await api.dispose();
   }
 });
+
+// What Terrazzo's apps send: the browser's sign-in page posts the first two, the app the rest.
+test('a Terrazzo app signs in as the guest, refreshes, and reads but cannot control', { timeout: 60_000 }, async () => {
+  const api = await request.newContext();
+  const client_id = 'https://yschimke.github.io/homeassistant-remotecompose/terrazzo-auth/index.html';
+  const redirect_uri = 'rcha://auth-callback';
+  const json = async (response) => { assert.equal(response.status(), 200, response.url()); return response.json(); };
+  const flow = await json(await api.post(`${base}/auth/login_flow`, { data: { client_id, redirect_uri, handler: ['homeassistant', null] } }));
+  const signedIn = await json(await api.post(`${base}/auth/login_flow/${flow.flow_id}`, { data: { client_id, username: 'demo', password: 'demo' } }));
+  assert.equal(signedIn.type, 'create_entry');
+  const tokens = await json(await api.post(`${base}/auth/token`, { form: { client_id, redirect_uri, grant_type: 'authorization_code', code: signedIn.result } }));
+  const refreshed = await json(await api.post(`${base}/auth/token`, { form: { client_id, grant_type: 'refresh_token', refresh_token: tokens.refresh_token } }));
+  const headers = { Authorization: `Bearer ${refreshed.access_token}` };
+  const states = await json(await api.get(`${base}/api/states`, { headers }));
+  assert.ok(states.some((state) => state.entity_id === 'sensor.demo_temperature'));
+  assert.equal((await api.post(`${base}/api/services/switch/toggle`, { headers, data: {} })).status(), 403);
+  await api.dispose();
+});

@@ -41,6 +41,10 @@ READ_EVENTS = frozenset({'state_changed', 'core_config_updated', 'panels_updated
                          'service_registered', 'service_removed', 'entity_registry_updated',
                          'device_registry_updated', 'area_registry_updated', 'floor_registry_updated',
                          'repairs_issue_registry_updated'})
+# Terrazzo's apps sign in here as they do to any Home Assistant: who they say they are, and where the
+# sign-in returns to. Terrazzo's own page confirms the pair to a Home Assistant that can fetch it.
+APP_CLIENT = 'https://yschimke.github.io/homeassistant-remotecompose/terrazzo-auth/index.html'
+APP_REDIRECT = 'rcha://auth-callback'
 FLOW = re.compile(r'^/auth/login_flow/[a-f0-9]+$')
 STATIC = ('/frontend_latest/', '/frontend_es5/', '/static/')
 BRAND_IMAGE = re.compile(r'^/api/brands/integration/[a-z0-9_]+/(?:dark_)?(?:icon|logo)(?:@2x)?\.png$')
@@ -69,6 +73,23 @@ class NativeGateway:
         self.public_url = public_url.rstrip('/')
         self.sockets = set()
         self.session = None
+
+    def as_own_client(self, data):
+        """`data` with Terrazzo's app named as this site's own page, or None for any other client.
+
+        HA has no internet access here, so it can't look the app up as it otherwise would. The app's
+        one redirect is checked here instead, and HA issues the guest's tokens to this site."""
+        client = data.get('client_id')
+        if not isinstance(client, str):
+            return None
+        if client.rstrip('/') == self.public_url:
+            return data
+        if client != APP_CLIENT or data.get('redirect_uri', APP_REDIRECT) != APP_REDIRECT:
+            return None
+        own = {**data, 'client_id': self.public_url + '/'}
+        if 'redirect_uri' in data:
+            own['redirect_uri'] = self.public_url + '/'
+        return own
 
     async def lifecycle(self, app):
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as session:
@@ -129,7 +150,8 @@ class NativeGateway:
                 data = await request.json()
             except (ValueError, TypeError):
                 raise web.HTTPBadRequest() from None
-            if not isinstance(data, dict) or not isinstance(data.get('client_id'), str) or data['client_id'].rstrip('/') != self.public_url:
+            data = self.as_own_client(data) if isinstance(data, dict) else None
+            if data is None:
                 raise web.HTTPForbidden()
             if path == '/auth/login_flow':
                 if data.get('handler') != ['homeassistant', None]:
@@ -141,9 +163,10 @@ class NativeGateway:
                 raise web.HTTPForbidden(text='Use the public demo login')
             return await self.proxy(request, body=json.dumps(data).encode())
         if request.method == 'POST' and path == '/auth/token':
-            data = await request.post()
+            data = dict(await request.post())
             if any(not isinstance(value, str) for value in data.values()):
                 raise web.HTTPBadRequest()
+            data = self.as_own_client(data) or data
             if (data.get('action') != 'revoke' or data.get('client_id') is not None) and data.get('client_id', '').rstrip('/') != self.public_url:
                 raise web.HTTPForbidden()
             if data.get('grant_type') not in {'authorization_code', 'refresh_token'} and data.get('action') != 'revoke':

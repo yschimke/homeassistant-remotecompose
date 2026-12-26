@@ -63,8 +63,14 @@ uninstall and lose app data; this helper never uninstalls the user's app. The pu
 [v0.1.65 APK](https://github.com/yschimke/homeassistant-remotecompose/releases/tag/v0.1.65)
 is a fallback for testing that release, not evidence that the local source build passed.
 
-On Terrazzo's fresh welcome screen select **Demo mode**. On an existing install use its demo
-setting, and confirm it shows the bundled demo dashboards before any test call. Do not sign in
+Start a debug build on made-up data, and confirm it shows the bundled dashboards before any test
+call:
+
+```sh
+adb shell am start -S -n ee.schimke.harc/ee.schimke.terrazzo.MainActivity --ez terrazzo.test.demo_mode true
+```
+
+Do not sign in
 to a real Home Assistant for this suite. Then open **Settings → Assistants** and enable access.
 All five functions ship disabled; installing the testing agent does not enable them.
 

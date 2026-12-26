@@ -7,7 +7,7 @@ from aiohttp import web
 from aiohttp import FormData
 from aiohttp.test_utils import TestClient, TestServer
 
-from native_gateway import NativeGateway, command_allowed, create_app, ENTITIES, STATIC_MARKDOWN, literal_markdown
+from native_gateway import APP_CLIENT, APP_REDIRECT, NativeGateway, command_allowed, create_app, ENTITIES, STATIC_MARKDOWN, literal_markdown
 
 
 class MarkdownTests(unittest.TestCase):
@@ -24,12 +24,15 @@ class MarkdownTests(unittest.TestCase):
 class NativeTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.calls = []
+        self.bodies = []
 
         async def upstream(request):
             if request.path != '/api/websocket':
                 self.calls.append((request.method, request.path))
                 if request.path == '/auth/token':
                     return web.json_response(dict(await request.post()))
+                if request.path.startswith('/auth/login_flow'):
+                    self.bodies.append(await request.json())
                 return web.json_response({'path': request.path})
             ws = web.WebSocketResponse()
             await ws.prepare(request)
@@ -98,6 +101,31 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.client.post('/auth/login_flow', json={**data, **change})).status, 403)
         self.assertEqual((await self.client.post('/auth/login_flow/abc', json={
             'client_id': 'https://ha-demo.test/', 'username': 'demo-operator', 'password': 'wrong'})).status, 403)
+        self.assertEqual(self.calls, [])
+
+    async def test_terrazzo_app_signs_in_as_this_sites_own_page(self):
+        app = {'client_id': APP_CLIENT, 'handler': ['homeassistant', None], 'redirect_uri': APP_REDIRECT}
+        self.assertEqual((await self.client.post('/auth/login_flow', json=app)).status, 200)
+        self.assertEqual((await self.client.post('/auth/login_flow/abc', json={
+            'client_id': APP_CLIENT, 'username': 'demo', 'password': 'demo'})).status, 200)
+        own = {'client_id': 'https://ha-demo.test/'}
+        self.assertEqual(self.bodies[-2:], [
+            {**app, **own, 'redirect_uri': 'https://ha-demo.test/'}, {**own, 'username': 'demo', 'password': 'demo'}])
+        for fields in [{'grant_type': 'authorization_code', 'code': 'fixture-code', 'redirect_uri': APP_REDIRECT},
+                       {'grant_type': 'refresh_token', 'refresh_token': 'fixture-refresh-token'}]:
+            response = await self.client.post('/auth/token', data={**fields, 'client_id': APP_CLIENT})
+            self.assertEqual(response.status, 200)
+            self.assertEqual((await response.json())['client_id'], own['client_id'])
+
+    async def test_terrazzo_app_returns_only_to_itself_and_only_as_the_guest(self):
+        app = {'client_id': APP_CLIENT, 'handler': ['homeassistant', None], 'redirect_uri': APP_REDIRECT}
+        for change in [{'redirect_uri': 'https://other.test/'}, {'redirect_uri': 'rcha://auth-callback.evil'},
+                       {'redirect_uri': None}, {'client_id': APP_CLIENT + '/'}]:
+            self.assertEqual((await self.client.post('/auth/login_flow', json={**app, **change})).status, 403)
+        self.assertEqual((await self.client.post('/auth/login_flow/abc', json={
+            'client_id': APP_CLIENT, 'username': 'demo-operator', 'password': 'wrong'})).status, 403)
+        self.assertEqual((await self.client.post('/auth/token', data={
+            'client_id': 'https://other.test/', 'grant_type': 'refresh_token', 'refresh_token': 'x'})).status, 403)
         self.assertEqual(self.calls, [])
 
     async def test_websocket_rejects_non_guest_identity(self):

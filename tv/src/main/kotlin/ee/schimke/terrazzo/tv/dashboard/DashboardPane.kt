@@ -20,7 +20,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,14 +41,12 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.SectionsGridLayout
 import ee.schimke.ha.rc.CardRegistry
-import ee.schimke.ha.rc.LocalCardCaptureEpoch
 import ee.schimke.ha.rc.LocalRelativeTimeTick
 import ee.schimke.ha.rc.LovelaceSectionCardFlow
 import ee.schimke.ha.rc.LovelaceSectionsGrid
 import ee.schimke.ha.rc.cards.defaultRegistry
 import ee.schimke.ha.rc.rememberRelativeTimeTick
 import ee.schimke.ha.rc.sectionFlowItems
-import ee.schimke.terrazzo.core.session.DemoHaSession
 import ee.schimke.terrazzo.core.session.HaSession
 import ee.schimke.terrazzo.dashboard.DashboardLayout
 import ee.schimke.terrazzo.dashboard.ViewLayout
@@ -68,14 +65,11 @@ internal fun rememberLayout(board: LiveBoard): Pair<DashboardLayout, HaSnapshot>
   return remember(configured, snapshot) { configured.shown(snapshot) } to snapshot
 }
 
-/** What a card in [session] is drawn with: a clock for "3 min ago", and the demo's own changes. */
+/** What a card in [session] is drawn with: a clock for "3 min ago". */
 @Composable
-internal fun ProvideCardUpdates(session: HaSession, content: @Composable () -> Unit) {
-  val demo = (session as? DemoHaSession)?.actionRouter
-  val epoch by produceState(0L, demo) { demo?.epoch?.collect { value = it } }
+internal fun ProvideCardUpdates(content: @Composable () -> Unit) {
   CompositionLocalProvider(
     LocalRelativeTimeTick provides rememberRelativeTimeTick(),
-    LocalCardCaptureEpoch provides epoch,
     content = content,
   )
 }
@@ -200,7 +194,7 @@ internal fun ViewCards(
       onClick = onCard?.let { { it(card) } },
     )
   }
-  ProvideCardUpdates(session) {
+  ProvideCardUpdates {
     BoxWithConstraints(modifier) {
       val width = maxWidth
       val rows = remember(view, width) { sectionRows(view.sectionsGrid(width.value)) }

@@ -471,7 +471,7 @@ internal fun SettingsScreen(
             title = "Flash cards on data change",
             summary =
               "Briefly highlight a card whenever the entity state it renders " +
-                "changes. Handy with demo mode to see which cards are live. " +
+                "changes, to see which cards are live. " +
                 "Visual only — nothing about the rendered card changes.",
             checked = flashOnDataChange,
             onCheckedChange = { scope.launch { graph.preferencesStore.setFlashOnDataChange(it) } },

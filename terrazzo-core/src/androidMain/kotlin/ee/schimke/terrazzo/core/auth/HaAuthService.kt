@@ -233,10 +233,9 @@ class HaAuthService(context: Context, httpEngineFactory: HttpEngineFactory) {
 
   /**
    * Signs in to [baseUrl] with a Home Assistant username and password ([HaPasswordLogin]), with no
-   * browser: what the connect screen's live demo server ([DEMO_SERVER]) uses, whose gateway only
-   * lets its own frontend sign in. The tokens are issued to [passwordClientId], so they refresh
-   * only with that `client_id`: the caller records it ([TokenVault.putClientId]). Throws
-   * [InvalidCredentialsException] when HA refuses the username or password.
+   * browser: how a car, which has none, signs in. The tokens are issued to [passwordClientId], so
+   * they refresh only with that `client_id`: the caller records it ([TokenVault.putClientId]).
+   * Throws [InvalidCredentialsException] when HA refuses the username or password.
    */
   suspend fun passwordLogin(baseUrl: String, username: String, password: String): RefreshedTokens =
     parseTokenResponse(HaPasswordLogin.login(httpClient, baseUrl, username, password))
@@ -265,11 +264,6 @@ class HaAuthService(context: Context, httpEngineFactory: HttpEngineFactory) {
 
   companion object {
     private const val TAG = "HaAuthService"
-
-    /** The public demo Home Assistant: read-only, with a public guest login (`demo` / `demo`). */
-    const val DEMO_SERVER = "https://ha-demo.coo.ee"
-    const val DEMO_USERNAME = "demo"
-    const val DEMO_PASSWORD = "demo"
 
     /** The `client_id` a [passwordLogin] to [baseUrl] signs in as: the server's own frontend. */
     fun passwordClientId(baseUrl: String): String = HaPasswordLogin.clientId(baseUrl)
@@ -309,8 +303,8 @@ class HaAuthService(context: Context, httpEngineFactory: HttpEngineFactory) {
 
 /**
  * A browser sign-in can't start here: AppAuth could not list the device's browsers, or there is no
- * browser to open it in ([cause]). The caller reports it; the other ways in (the demos, a password
- * sign-in, an injected test token) still work.
+ * browser to open it in ([cause]). The caller reports it; the other ways in (a password sign-in, an
+ * injected test token) still work.
  */
 class BrowserSignInUnavailableException(cause: Throwable) :
   IllegalStateException("No browser can sign in on this device", cause)
