@@ -174,6 +174,7 @@ object Landing {
     homeAssistant()
 
     append("<footer>")
+    append("<a href=\"https://yschimke.github.io/homeassistant-remotecompose/guide/\">Guide</a>")
     append("<a href=\"$SOURCE_URL\">Source</a>")
     append("<a href=\"$SOURCE_URL/issues\">Feedback</a>")
     append(
