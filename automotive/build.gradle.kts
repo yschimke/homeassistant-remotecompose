@@ -1,4 +1,4 @@
-val automotiveVersionName = "1.10.0" // x-release-please-version
+val automotiveVersionName = "1.11.0" // x-release-please-version
 
 // The phone app's package id and version, in a version code lane of its own: `:app` ends in 0,
 // `:wear` in 2, this in 4.
