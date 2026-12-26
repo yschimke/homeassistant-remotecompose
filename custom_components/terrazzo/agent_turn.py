@@ -207,7 +207,7 @@ def extra_system_prompt(session, home_name, warm=False, house_notes=None):
         f"You are answering a dashboard edit session in the Terrazzo panel or app, for the person "
         f"you are chatting with in their home '{home_name}'. Its session_id is {session['id']}: "
         "read it with get_edit_session first (the dashboard as it stands, your latest draft and "
-        "the person's notes), then submit_draft the complete new config to that session_id. "
+        "the person's notes), then submit_draft your edits to that session_id. "
         "Don't start another edit session.",
         f"The session's request: {session.get('request') or '(none)'}",
         _scope(session),
