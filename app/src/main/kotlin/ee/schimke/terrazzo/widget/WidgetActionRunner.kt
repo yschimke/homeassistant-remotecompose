@@ -37,7 +37,8 @@ import kotlinx.serialization.json.JsonObject
  * widget's server, the call goes on that socket ([setAppSession]). Otherwise the stored refresh
  * token mints an access token (kept until it expires), and a short-lived session sends
  * `call_service` and closes. An on/off action shows on the widget at once (its cached state flipped
- * and the widget redrawn), and is put back if the call fails.
+ * and the widget redrawn), is put back if the call fails, and is then corrected to what Home
+ * Assistant reports ([WidgetStateWorker]).
  */
 internal object WidgetActionRunner {
 
@@ -110,20 +111,6 @@ internal object WidgetActionRunner {
         }
     if (shown) redraw(context, widgetId)
     val result = runCatching { withTimeout(CALL_TIMEOUT_MS) { call(graph, entry.baseUrl, action) } }
-    if (result.isSuccess) {
-      // A cover, lock, valve or alarm passes through a moving state (`closing` → `closed`), and any
-      // other non-on/off call only shows once Home Assistant reports it: keep following in the
-      // background when the app's own session isn't already connected.
-      val needsFollow = !shown || (entityId != null && WidgetEdges.movesDomain(entityId))
-      if (needsFollow && connectedAppSession(entry.baseUrl) == null) {
-        WidgetStateWorker.ensureFollowing(
-          context.applicationContext,
-          entry.baseUrl,
-          resetCooldown = true,
-        )
-      }
-      return
-    }
     result.exceptionOrNull()?.let { failure ->
       Log.w(TAG, "Widget $widgetId action on $entityId failed", failure)
       graph.logStore.recordLocalAction("Widget action failed", entityId)
@@ -139,6 +126,18 @@ internal object WidgetActionRunner {
       ) {
         redraw(context, widgetId)
       }
+    }
+    // What the widget shows now is a guess: the device may have been switched elsewhere since it
+    // was drawn (a toggle then does the opposite), a cover or lock passes through a moving state, a
+    // value only shows once Home Assistant reports it, and a call that failed may have run with
+    // only its reply lost (the app's socket closing as it leaves the screen). So follow the device
+    // for a moment, unless the app's own session is connected and does already.
+    if (connectedAppSession(entry.baseUrl) == null) {
+      WidgetStateWorker.ensureFollowing(
+        context.applicationContext,
+        entry.baseUrl,
+        resetCooldown = true,
+      )
     }
   }
 
