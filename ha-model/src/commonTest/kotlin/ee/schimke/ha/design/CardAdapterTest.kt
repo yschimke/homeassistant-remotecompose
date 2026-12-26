@@ -4,6 +4,7 @@ import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.design.adapter.AdaptedCard
 import ee.schimke.ha.design.adapter.AdaptedColor
 import ee.schimke.ha.design.adapter.AdaptedEntity
+import ee.schimke.ha.design.adapter.AdaptedLayer
 import ee.schimke.ha.design.adapter.AdaptedPoint
 import ee.schimke.ha.design.adapter.AdaptedShape
 import ee.schimke.ha.design.adapter.AdapterException
@@ -126,6 +127,22 @@ val CardAdapterTest by testSuite {
       )
     assertEquals(listOf("light.s0", "sensor.s1"), card.slotIds)
     assertEquals(listOf(1, 0), assertIs<AdaptedShape.Label>(card.shapes[1]).values)
+  }
+
+  test("a layer's report counts its items without saying what they are") {
+    val card =
+      adapt(
+        """{"each": [[0, 0], [10, 5], null, [40, 0]], "as": "p",
+          "marker": {"at": {"get": "p"}, "entity": "light.lamp"}}""",
+        """{"each": {"get": "card.missing"}, "label": {"at": [0, 0], "text": "x"}}""",
+      )
+    assertEquals(
+      listOf(
+        AdaptedLayer("draw[0].marker", items = 4, drawn = 3, outside = 1, live = 3),
+        AdaptedLayer("draw[1].label", items = null, drawn = 0, outside = 0, live = 0),
+      ),
+      card.layers,
+    )
   }
 
   test("a layer draws each item its condition keeps") {

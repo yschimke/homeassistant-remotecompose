@@ -93,6 +93,7 @@ private constructor(
             scope.number(scope.eval(expr, "left_out.$what"))?.toInt() ?: 0
           }
           .filterValues { it > 0 },
+      layers = scene.layers,
     )
   }
 

@@ -7,6 +7,21 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
+ * What a layer drew for one home, as counts only: an author who may not see the home's data still
+ * learns that an expression found nothing. [items] is null when `each` gave no list.
+ */
+data class AdaptedLayer(
+  /** Where it is in the adapter, and its shape: `draw[2].marker`. */
+  val path: String,
+  val items: Int?,
+  val drawn: Int,
+  /** How many of [drawn] start outside the canvas. */
+  val outside: Int,
+  /** How many of [drawn] follow an entity. */
+  val live: Int,
+)
+
+/**
  * A custom card as its [CardAdapter] draws it for one home: a flat list of [shapes] on a canvas
  * [width] wide (always [CANVAS_WIDTH]) and [height] tall, which the player scales to the card's
  * live width. Nothing here is a live value: a shape names the entity it follows by its position in
@@ -20,6 +35,8 @@ data class AdaptedCard(
   val shapes: List<AdaptedShape>,
   /** What the adapter chose not to draw, by its own words for it, with how many of each. */
   val leftOut: Map<String, Int> = emptyMap(),
+  /** What each layer came to, for the adapter's author to check it by. */
+  val layers: List<AdaptedLayer> = emptyList(),
 ) {
   val width: Float
     get() = CANVAS_WIDTH

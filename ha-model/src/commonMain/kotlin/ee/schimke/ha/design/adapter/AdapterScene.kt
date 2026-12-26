@@ -11,6 +11,7 @@ internal class AdapterScene(
   margin: JsonElement?,
 ) {
   val shapes = ArrayList<AdaptedShape>()
+  val layers = ArrayList<AdaptedLayer>()
   val height: Float
 
   /** The slots, by position. A slot has one tap, so an entity that needs both has two. */
@@ -42,14 +43,43 @@ internal class AdapterScene(
     get() = slots.keys.toList()
 
   fun draw(layer: CardAdapter.Layer) {
-    if (layer.each == null) {
-      drawItem(layer, null)
-      return
-    }
     // A home without this list has none of these to draw.
-    val items = scope.list(scope.eval(layer.each, "${layer.path}.each")) ?: return
-    for (item in items) drawItem(layer, item)
+    val items =
+      if (layer.each == null) listOf(null)
+      else scope.list(scope.eval(layer.each, "${layer.path}.each"))
+    val before = shapes.size
+    for (item in items.orEmpty()) drawItem(layer, item)
+    val drawn = shapes.subList(before, shapes.size)
+    layers +=
+      AdaptedLayer(
+        path = "${layer.path}.${layer.shape}",
+        items = items?.size,
+        drawn = drawn.size,
+        outside = drawn.count { !holds(it.start) },
+        live = drawn.count { it.isLive },
+      )
   }
+
+  private fun holds(point: AdaptedPoint) =
+    point.x in 0f..AdaptedCard.CANVAS_WIDTH && point.y in 0f..height
+
+  private val AdaptedShape.start: AdaptedPoint
+    get() =
+      when (this) {
+        is AdaptedShape.Polygon -> points.first()
+        is AdaptedShape.Line -> from
+        is AdaptedShape.Label -> at
+        is AdaptedShape.Marker -> at
+      }
+
+  private val AdaptedShape.isLive: Boolean
+    get() =
+      when (this) {
+        is AdaptedShape.Polygon -> fill is AdaptedColor.ByState || stroke is AdaptedColor.ByState
+        is AdaptedShape.Line -> color is AdaptedColor.ByState
+        is AdaptedShape.Label -> values.isNotEmpty()
+        is AdaptedShape.Marker -> slot != null
+      }
 
   private fun drawItem(layer: CardAdapter.Layer, item: Any?) =
     scope.with(layer.name, item, layer.lets) {
