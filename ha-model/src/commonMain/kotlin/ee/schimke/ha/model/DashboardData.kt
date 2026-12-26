@@ -99,6 +99,13 @@ fun listRequests(dashboard: Dashboard): ListRequests {
   return ListRequests(todo, calendars)
 }
 
+/**
+ * The field a host adds to each calendar event it reads: the days from then the event starts
+ * within, 0 or less once it has. A calendar is read once for all its cards, over the longest time
+ * any of them shows, and each card lists the events of its own ([calendarDays]).
+ */
+const val EVENT_WITHIN_DAYS: String = "within_days"
+
 /** The days ahead a calendar card lists, by its `initial_view`: a week unless it says. */
 fun calendarDays(raw: JsonObject): Int =
   when ((raw["initial_view"] as? JsonPrimitive)?.contentOrNull) {

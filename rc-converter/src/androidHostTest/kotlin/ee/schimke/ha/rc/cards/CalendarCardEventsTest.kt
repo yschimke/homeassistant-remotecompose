@@ -22,6 +22,26 @@ val CalendarCardEventsTest by testSuite {
     assertEquals("Next 7 days", data.rangeLabel)
   }
 
+  test("a card lists its own days of a calendar another card shows more of") {
+    val read =
+      snapshot.copy(
+        listItems =
+          mapOf(
+            "calendar.a" to
+              events(
+                """{"summary":"Swim","start":"2026-12-26T11:13","within_days":1}""",
+                """{"summary":"Work","start":"2026-12-28T09:00","within_days":3}""",
+                """{"summary":"Party","start":"2027-01-16T19:00","within_days":22}""",
+              ),
+          ),
+      )
+    fun shown(view: String) =
+      calendarData(card(""","initial_view":"$view""""), read).events.map { it.summary }
+    assertEquals(listOf("Swim"), shown("dayGridDay"))
+    assertEquals(listOf("Swim", "Work"), shown("listWeek"))
+    assertEquals(listOf("Swim", "Work", "Party"), shown("dayGridMonth"))
+  }
+
   test("a day view says today") {
     assertEquals(
       "Today",

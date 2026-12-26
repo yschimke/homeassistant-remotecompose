@@ -5,6 +5,7 @@ import ee.schimke.ha.design.CardDesignSlots
 import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
+import ee.schimke.ha.model.EVENT_WITHIN_DAYS
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.arrayOrNull
 import ee.schimke.ha.model.calendarDays
@@ -29,6 +30,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
@@ -59,7 +61,7 @@ class CalendarCardConverter : DesignedCardConverter() {
     if (!setOf("type", "title", "entities", "initial_view").containsAll(card.raw.keys)) return null
     val ids = entityIds(card)
     if (ids.isEmpty() || ids.any { it !in snapshot.states }) return null
-    val events = calendarEvents(ids, snapshot)
+    val events = calendarEvents(ids, calendarDays(card.raw), snapshot)
     return DesignProperties.build {
       enum(EntityDesign.COUNT, ids.size)
       ids.forEachIndexed { k, id -> enum("c$k.color", colorIndex(id, snapshot.states[id])) }
@@ -205,8 +207,9 @@ internal fun calendarData(card: CardConfig, snapshot: HaSnapshot): HaCalendarDat
         snapshot.states[it]?.attributes?.get("friendly_name")?.primitiveOrNull?.content
       }
       ?: "Calendar"
+  val days = calendarDays(card.raw)
   val events =
-    calendarEvents(ids, snapshot).map { (k, obj) ->
+    calendarEvents(ids, days, snapshot).map { (k, obj) ->
       val id = ids[k]
       HaCalendarEvent(
         whenLabel = formatStart(obj["start"]?.primitiveOrNull?.content ?: ""),
@@ -216,16 +219,20 @@ internal fun calendarData(card: CardConfig, snapshot: HaSnapshot): HaCalendarDat
     }
   return HaCalendarData(
     title = title,
-    rangeLabel = rangeLabel(calendarDays(card.raw)),
+    rangeLabel = rangeLabel(days),
     events = events,
   )
 }
 
 private fun rangeLabel(days: Int): String = if (days == 1) "Today" else "Next $days days"
 
-/** Each event shown, with the index of the calendar it comes from: soonest first, at most 8. */
+/**
+ * Each event shown, with the index of the calendar it comes from: those of the next [days], soonest
+ * first, at most 8.
+ */
 private fun calendarEvents(
   ids: List<String>,
+  days: Int,
   snapshot: HaSnapshot,
 ): List<Pair<Int, JsonObject>> =
   ids
@@ -233,6 +240,9 @@ private fun calendarEvents(
       snapshot.listItemsOf(id, "events").mapNotNull { el ->
         val obj = el as? JsonObject ?: return@mapNotNull null
         if (obj["summary"]?.primitiveOrNull?.content == null) return@mapNotNull null
+        // Another card may have asked for more of this calendar.
+        val within = obj[EVENT_WITHIN_DAYS]?.primitiveOrNull?.intOrNull
+        if (within != null && within > days) return@mapNotNull null
         k to obj
       }
     }

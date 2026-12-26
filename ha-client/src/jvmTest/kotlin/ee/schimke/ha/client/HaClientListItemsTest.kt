@@ -9,6 +9,7 @@ import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
 import kotlin.test.assertEquals
+import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -30,6 +31,13 @@ val HaClientListItemsTest by testSuite {
       listOf("2026-12-27", "2026-12-27T10:30", "2026-12-28T00:15"),
       answer.getValue("calendar.family").map {
         it.jsonObject.getValue("start").jsonPrimitive.content
+      },
+    )
+    // From 10:00 at home on the 26th: the all-day event and the swim start within a day and two.
+    assertEquals(
+      listOf("1", "2", "2"),
+      answer.getValue("calendar.family").map {
+        it.jsonObject.getValue("within_days").jsonPrimitive.content
       },
     )
     val events = asked.single { it.text("service") == "get_events" }
@@ -79,7 +87,7 @@ private fun fetch(
     val client = HaClient(HaConfig("http://localhost", "token"), createClient {}.engine)
     try {
       client.connect()
-      answer = client.fetchListItems(requests, TimeZone.of("Europe/Tallinn"))
+      answer = client.fetchListItems(requests, TimeZone.of("Europe/Tallinn"), NOW)
     } finally {
       client.close()
     }
@@ -88,6 +96,8 @@ private fun fetch(
 }
 
 private fun JsonObject.text(key: String) = this[key]?.jsonPrimitive?.content
+
+private val NOW = Instant.parse("2026-12-26T08:00:00Z")
 
 private const val ITEMS =
   """{"items":[{"summary":"Milk","status":"needs_action"},{"summary":"Tea","status":"completed"}]}"""
