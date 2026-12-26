@@ -1,0 +1,49 @@
+{
+  "id": "battery-check",
+  "schema": 1,
+  "version": "2026.12.26",
+  "title": "Battery Check",
+  "empty": "Nothing in your Home Assistant reports a battery yet.",
+  "groups": [
+    {
+      "title": "Change these soon",
+      "each": "entity",
+      "match": { "domain": "sensor", "device_class": "battery" },
+      "where": [{ "below": 21 }],
+      "sort": { "by": "state" },
+      "cards": [
+        {
+          "type": "gauge",
+          "entity": "{entity}",
+          "name": "{device}",
+          "min": 0,
+          "max": 100,
+          "severity": { "red": 0, "yellow": 10, "green": 50 }
+        }
+      ]
+    },
+    {
+      "each": "all",
+      "match": { "domain": "binary_sensor", "device_class": "battery" },
+      "where": [{ "state": ["on"] }],
+      "cards": [{ "type": "entities", "title": "Low", "entities": "{entities}" }]
+    },
+    {
+      "title": "Not answering",
+      "each": "all",
+      "match": { "domain": "sensor", "device_class": "battery" },
+      "where": [{ "state": ["unavailable", "unknown"] }],
+      "cards": [{ "type": "entities", "entities": "{entities}" }]
+    },
+    {
+      "title": "Fine for now",
+      "each": "entity",
+      "match": { "domain": "sensor", "device_class": "battery" },
+      "where": [{ "above": 20 }],
+      "sort": { "by": "state" },
+      "cards": [
+        { "type": "tile", "entity": "{entity}", "name": "{device}", "tap_action": { "action": "none" } }
+      ]
+    }
+  ]
+}

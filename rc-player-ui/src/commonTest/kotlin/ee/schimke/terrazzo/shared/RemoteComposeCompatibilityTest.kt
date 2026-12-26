@@ -10,6 +10,7 @@ val RemoteComposeCompatibilityTest by testSuite {
   test("inline bitmaps use cmp while external bitmaps retain the host loader") {
     assertTrue(canPlayWithCmp(bytes(RcBitmapData.ENCODING_INLINE)))
     assertFalse(canPlayWithCmp(bytes(1)))
+    assertTrue(canPlayWithCmp(bytes(1), hostPictures = true))
   }
 
   test("invalid documents do not enter the player") {

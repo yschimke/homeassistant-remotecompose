@@ -17,7 +17,8 @@ import ee.schimke.composeai.rcplayer.runtime.RcNamedValue
 import ee.schimke.composeai.rcplayer.runtime.RcPlayerEvent
 
 /** External images need a host resolver; keep that capability check at the player boundary. */
-fun canPlayWithCmp(bytes: ByteArray): Boolean = decodePlayableDocument(bytes).isSuccess
+fun canPlayWithCmp(bytes: ByteArray, hostPictures: Boolean = false): Boolean =
+  decodePlayableDocument(bytes, hostPictures).isSuccess
 
 /**
  * A values-free template is safe only when the host can populate every data declaration. `meta.*`
@@ -27,31 +28,49 @@ fun canPlayWithCmp(bytes: ByteArray): Boolean = decodePlayableDocument(bytes).is
  * them when it knows them, and the document's own value stands otherwise. So with `__cell.*`, the
  * size of a widget's cell (`HaCellSize`): a dashboard sets none, and the card measures its own.
  */
-fun canBindWithCmp(bytes: ByteArray, bindings: Map<String, RcNamedValue>): Boolean =
-  decodePlayableDocument(bytes).getOrNull()?.operations?.filterIsInstance<RcNamedVariable>()?.all {
-    val name = it.name.removePrefix("USER:")
-    it.type == RcNamedVariable.COLOR_TYPE ||
-      '.' !in name ||
-      name.startsWith("meta.") ||
-      name.startsWith("host.") ||
-      name.startsWith("__cell.") ||
-      acceptsBinding(it.type, bindings[name])
-  } == true
+fun canBindWithCmp(
+  bytes: ByteArray,
+  bindings: Map<String, RcNamedValue>,
+  hostPictures: Boolean = false,
+): Boolean =
+  decodePlayableDocument(bytes, hostPictures)
+    .getOrNull()
+    ?.operations
+    ?.filterIsInstance<RcNamedVariable>()
+    ?.all {
+      val name = it.name.removePrefix("USER:")
+      it.type == RcNamedVariable.COLOR_TYPE ||
+        '.' !in name ||
+        name.startsWith("meta.") ||
+        name.startsWith("host.") ||
+        name.startsWith("__cell.") ||
+        acceptsBinding(it.type, bindings[name])
+    } == true
 
 private fun acceptsBinding(type: Int?, value: RcNamedValue?): Boolean =
   when (value) {
     is RcNamedValue.Text -> type == RcNamedVariable.STRING_TYPE
     is RcNamedValue.Integer -> type == RcNamedVariable.INT_TYPE
     is RcNamedValue.FloatValue -> type == RcNamedVariable.FLOAT_TYPE
+    // A host's own palette, for a document that names its colours (`WearM3.onSurface`).
+    is RcNamedValue.Color -> type == RcNamedVariable.COLOR_TYPE
     else -> false
   }
 
-private fun decodePlayableDocument(bytes: ByteArray): Result<RcDocument> = runCatching {
+/**
+ * With [hostPictures] the host's `LocalRcImageLoader` fetches the pictures a document only names;
+ * without, such a document is refused, since its pictures would stay blank.
+ */
+private fun decodePlayableDocument(
+  bytes: ByteArray,
+  hostPictures: Boolean,
+): Result<RcDocument> = runCatching {
   RcDocumentCodec.decode(bytes).also { document ->
     check(
       document
         .composeSupportReport(
           availableCustomComponents = ee.schimke.composeai.rcplayer.protocol.RcInput.configs,
+          allowExternalImagePlaceholders = hostPictures,
         )
         .fullyRenderable,
     ) {
@@ -81,9 +100,10 @@ fun RemoteComposeCard(
   },
   inputEditing: Boolean = false,
   onInputSubmit: (String, Map<String, String>) -> Unit = { _, _ -> },
+  hostPictures: Boolean = false,
   onEvent: (RcPlayerEvent) -> Unit = {},
 ) {
-  val decoded = remember(bytes) { decodePlayableDocument(bytes) }
+  val decoded = remember(bytes, hostPictures) { decodePlayableDocument(bytes, hostPictures) }
   val declared =
     remember(decoded) {
       decoded

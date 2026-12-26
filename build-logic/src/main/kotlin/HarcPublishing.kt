@@ -23,6 +23,7 @@ object HarcPublishing {
       ":rc-components",
       ":rc-player-ui",
       ":rc-converter",
+      ":ha-embed",
       ":room-ui",
     )
 

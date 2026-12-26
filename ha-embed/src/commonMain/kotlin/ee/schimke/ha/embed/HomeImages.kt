@@ -1,0 +1,75 @@
+package ee.schimke.ha.embed
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.decodeToImageBitmap
+import ee.schimke.composeai.rcplayer.compose.RcImageLoader
+import ee.schimke.composeai.rcplayer.compose.rememberCoilRcImageLoader
+import ee.schimke.composeai.rcplayer.protocol.RcBitmapData
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpSend
+import io.ktor.client.plugins.plugin
+import io.ktor.http.HttpHeaders
+
+/**
+ * Loads the pictures cards name: a camera's, a printer's, an album's cover. A card gives a path in
+ * Home Assistant or a placeholder for one; [Home.picture] says where that is, and the home's own
+ * token goes to the home alone, never on to an address it redirects to.
+ */
+internal class HomeImages(private val home: Home, private val fetch: RcImageLoader) {
+  private val drawn = mutableMapOf<String, ImageBitmap>()
+
+  suspend fun load(bitmap: RcBitmapData, url: String): ImageBitmap? {
+    val picture = home.picture(url) ?: return null
+    val bytes = picture.bytes
+    return if (bytes != null) {
+      drawn[url] ?: bytes.decodeToImageBitmap().also { drawn[url] = it }
+    } else {
+      picture.url?.let { fetch.load(bitmap.at(it)) }
+    }
+  }
+
+  fun cached(url: String): ImageBitmap? = drawn[url]
+}
+
+/**
+ * One card's loader: [resolve] turns what the card's document names into a URL. A new one asks for
+ * the card's pictures again, and the last ones stay until those arrive.
+ */
+internal class CardImages(
+  private val images: HomeImages,
+  private val resolve: (String) -> String?,
+) : RcImageLoader {
+  override suspend fun load(bitmap: RcBitmapData): ImageBitmap? =
+    bitmap.name()?.let(resolve)?.let { images.load(bitmap, it) }
+
+  override fun cached(bitmap: RcBitmapData): ImageBitmap? =
+    bitmap.name()?.let(resolve)?.let(images::cached)
+
+  private fun RcBitmapData.name(): String? =
+    data.takeIf { encoding == RcBitmapData.ENCODING_URL }?.decodeToString()
+}
+
+private fun RcBitmapData.at(url: String): RcBitmapData =
+  copy(encoding = RcBitmapData.ENCODING_URL, data = url.encodeToByteArray())
+
+@Composable
+internal fun rememberHomeImages(home: Home): HomeImages {
+  val http =
+    remember(home) {
+      HttpClient { followRedirects = false }
+        .also { client ->
+          client.plugin(HttpSend).intercept { request ->
+            home.picture(request.url.buildString())?.bearer?.let {
+              request.headers[HttpHeaders.Authorization] = "Bearer $it"
+            }
+            execute(request)
+          }
+        }
+    }
+  DisposableEffect(http) { onDispose { http.close() } }
+  val fetch = rememberCoilRcImageLoader(http)
+  return remember(home, fetch) { HomeImages(home, fetch) }
+}

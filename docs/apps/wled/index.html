@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>WLED, a sample app for Home Assistant</title>
+  <!--
+    This page is the app's client_id: Home Assistant shows its address to the person signing in,
+    and sends the answer to the address below because this page names it. See docs/embedding.md.
+  -->
+  <link rel="redirect_uri" href="ee.schimke.ha.samples.wled://home-assistant" />
+  <style>
+    :root { color-scheme: light dark; }
+    body { font: 1rem/1.5 system-ui, sans-serif; max-width: 34rem; margin: 3rem auto; padding: 0 1rem; }
+  </style>
+</head>
+<body>
+  <h1>WLED</h1>
+  <p>
+    A sample app that controls the WLED lights in your Home Assistant. It is one of five that show how to build an app on the
+    <a href="https://github.com/yschimke/homeassistant-remotecompose/blob/main/docs/embedding.md">Home
+    Assistant cards library</a>.
+  </p>
+  <p>
+    If Home Assistant sent you here while signing in, go back to the app and try again. The app keeps
+    its sign-in on your device and talks to your Home Assistant directly. You can end it from your
+    profile in Home Assistant, under Security.
+  </p>
+</body>
+</html>
