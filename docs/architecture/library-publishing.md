@@ -28,6 +28,7 @@ dependencies {
 | `rc-components` | Android, JVM, Wasm, iOS | RC card components and themes, HA-model-free | RC creation, rc-players, materialkolor |
 | `rc-player-ui` | Android, JVM, Wasm, iOS | `RemoteComposeCard(bytes, bindings)` | rc-players Compose player |
 | `rc-converter` | Android, JVM, Wasm, iOS | `CardConverter`, `CardRegistry`, built-in converters, bundled designs, template capture/playback | ha-model, rc-components, rc-mdi-icons, rc-player-ui (no ha-client) |
+| `ha-embed` | Android, JVM, Wasm, iOS | A whole Home Assistant screen for an app: sign-in, a scoped live connection, card templates, `HomeView` and `HomeCards` ([guide](../embedding.md)) | ha-client, rc-converter, rc-player-ui, CMP Material 3 |
 | `room-ui` | Android, JVM, Wasm | Room state from a snapshot, and its UI | ha-model, CMP |
 | `ha-bom` | platform | Version constraints for all of the above | |
 

@@ -261,14 +261,14 @@ jobs:
             modules: wear
           - shard: core
             gate: gradle
-            tasks: "test :ha-client:jvmTest :app-ui:jvmTest :rc-player-ui:jvmTest -x :card-designs:test -x :card-designs:testAndroidHostTest -x :app:test -x :previews:test -x :wear:test -x :integration:test"
+            tasks: "test :ha-client:jvmTest :ha-embed:jvmTest :samples:shared:jvmTest :samples:android:compileWledDebugKotlin :app-ui:jvmTest :rc-player-ui:jvmTest -x :card-designs:test -x :card-designs:testAndroidHostTest -x :app:test -x :previews:test -x :wear:test -x :integration:test -x :samples:android:test"
           - shard: integration
             gate: integration
             tasks: ":integration:test"
             modules: integration
           - shard: kmp-compile
             gate: kmp
-            tasks: ":rc-player-ui:compileKotlinWasmJs :rc-player-ui:compileKotlinIosSimulatorArm64 :rc-components:compileKotlinWasmJs :rc-components:compileKotlinIosSimulatorArm64 :rc-converter:compileKotlinWasmJs :rc-converter:compileKotlinIosSimulatorArm64 :ha-cards-catalog:compileKotlinWasmJs :ha-cards-catalog:compileKotlinIosSimulatorArm64 checkHarcLibraryMetadata"
+            tasks: ":rc-player-ui:compileKotlinWasmJs :rc-player-ui:compileKotlinIosSimulatorArm64 :rc-components:compileKotlinWasmJs :rc-components:compileKotlinIosSimulatorArm64 :rc-converter:compileKotlinWasmJs :rc-converter:compileKotlinIosSimulatorArm64 :ha-cards-catalog:compileKotlinWasmJs :ha-cards-catalog:compileKotlinIosSimulatorArm64 :ha-embed:compileKotlinWasmJs :ha-embed:compileKotlinIosSimulatorArm64 checkHarcLibraryMetadata"
     env:
       RUN_SHARD: ${{ needs.changes.result != 'success' || needs.changes.outputs[matrix.gate] != 'false' }}
     steps:

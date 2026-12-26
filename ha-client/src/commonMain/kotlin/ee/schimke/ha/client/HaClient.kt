@@ -428,6 +428,39 @@ class HaClient(
     return DashboardSummary(urlPath = urlPath, title = title, icon = icon)
   }
 
+  /**
+   * What each device is called (the name its owner gave it, else its own), by device id. A user
+   * whose Home Assistant refuses the device registry gets none.
+   */
+  suspend fun fetchDeviceNames(): Map<String, String> =
+    try {
+      runCommandArray("config/device_registry/list")
+        .mapNotNull { it as? JsonObject }
+        .mapNotNull { device ->
+          val id = device["id"]?.nullableString() ?: return@mapNotNull null
+          val name = device["name_by_user"]?.nullableString() ?: device["name"]?.nullableString()
+          name?.takeIf { it.isNotBlank() }?.let { id to it }
+        }
+        .toMap()
+    } catch (_: HaCommandException) {
+      emptyMap()
+    }
+
+  /**
+   * The states of [entityIds] alone, and each change to them (`subscribe_entities`), in Home
+   * Assistant's compressed form: fold each event into a snapshot with [withEntityChanges]. The
+   * first event carries every one of them. Ends as [subscribeEvents] does not: cancelling the
+   * collection unsubscribes, and it fails when the socket goes.
+   *
+   * Home Assistant reads an empty list as every entity, so an empty [entityIds] is refused.
+   */
+  fun subscribeEntities(entityIds: Set<String>): Flow<JsonObject> {
+    require(entityIds.isNotEmpty()) { "name at least one entity" }
+    return subscription("subscribe_entities", lossless = true) {
+      put("entity_ids", buildJsonArray { entityIds.sorted().forEach { add(it) } })
+    }
+  }
+
   /** Top-level Lovelace dashboards registered in `lovelace/dashboards`. */
   suspend fun listDashboards(): List<DashboardSummary> {
     val result = runCommandArray("lovelace/dashboards/list")
