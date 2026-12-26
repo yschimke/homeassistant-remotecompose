@@ -57,6 +57,7 @@ from .const import (
     mcp_access,
 )
 from . import (
+    custom_card_builds,
     dashboard_agent,
     design_account,
     design_selections,
@@ -181,6 +182,10 @@ async def async_setup_entry(hass, entry):
     if "design_selections" not in state:
         state["design_selections"] = await design_selections.DesignSelections.async_load(hass)
         design_selections.async_register(hass)
+    # Designs the add-on builds for custom cards Terrazzo can't draw (custom_card_builds.py).
+    if not state.get("custom_cards"):
+        custom_card_builds.async_register(hass)
+        state["custom_cards"] = True
     # The linked card design account and the proxy for its private designs (design_account.py).
     if "design_account" not in state:
         state["design_account"] = await design_account.DesignAccount.async_load(hass)

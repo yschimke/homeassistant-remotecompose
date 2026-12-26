@@ -249,6 +249,8 @@ fun Application.designServer(
       userDesignRoutes(holder, userDesigns, uiBuilder, github, live)
       AppSignIn(github).routes(this)
     }
+    // Only on a home's own server: a card's config and its integration's data stay in the home.
+    if (github != null && github.isHomesOwn) customCardRoutes(github)
     get("/healthz") { call.respondText("ok") }
 
     // The client protocol, for the library every app syncs and for each channel's

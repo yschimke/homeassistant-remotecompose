@@ -13,7 +13,6 @@ import ee.schimke.ha.rc.components.HaAction
 import java.io.File
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Color
@@ -145,7 +144,7 @@ val HousePlanAdapterTest by testSuite {
 private val home = AdaptedHome.housePlan()
 
 private val adapted =
-  home.adapt(assertNotNull(AdaptedCardDesigner.checkedInAdapter("custom:houseplan-space-card")))
+  home.adapt(AdaptedCardDesigner.checkedIn.getValue("custom:houseplan-space-card").adapter)
 
 private val markers = adapted.shapes.filterIsInstance<AdaptedShape.Marker>()
 

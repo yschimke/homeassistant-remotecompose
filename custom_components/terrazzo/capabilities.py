@@ -27,6 +27,7 @@ WALL = "v1"  # the wall display API's path version (wall_api.API)
 # An administrator's, left out for everyone else.
 EDIT_APPLY = 1  # terrazzo/edit/{apply,undo}
 DESIGN_SERVER_OPEN = 1  # terrazzo/design_server/open
+CUSTOM_CARDS = 1  # terrazzo/custom_cards/build, only while the design add-on runs
 
 
 def reply(version, *, user_id, is_admin, design_server, mcp_user):
@@ -59,6 +60,8 @@ def reply(version, *, user_id, is_admin, design_server, mcp_user):
     if is_admin:
         capabilities["edit_apply"] = EDIT_APPLY
         capabilities["design_server_open"] = DESIGN_SERVER_OPEN
+        if started:
+            capabilities["custom_cards"] = CUSTOM_CARDS
     return {
         "protocol": PROTOCOL,
         "min_client": MIN_CLIENT,

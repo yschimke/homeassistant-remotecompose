@@ -702,7 +702,7 @@ class _CommandReply:
         pass
 
 
-async def _async_ha_command(hass, user, command):
+async def async_ha_command(hass, user, command):
     """Run Home Assistant's WebSocket command [command] (a message without its id) as [user]."""
     handlers = hass.data.get("websocket_api") or {}
     found = handlers.get(command["type"])
@@ -744,7 +744,7 @@ async def _async_apply_new(hass, user, edits, session, draft_id, person_request=
     }
     if scope.get("icon"):
         command["icon"] = scope["icon"]
-    await _async_ha_command(hass, user, command)
+    await async_ha_command(hass, user, command)
     dashboard = dashboard_for(hass, user, path)
     await dashboard.async_save(copy.deepcopy(config))
     edits.changed(edits.sessions.applied(session_id, draft_id, user.id, _now(), person_request))
@@ -760,7 +760,7 @@ async def _async_undo_new(hass, user, edits, session):
     dashboard_id = (getattr(dashboard, "config", None) or {}).get("id")
     if not dashboard_id:
         raise SessionError("Home Assistant doesn't say which dashboard to delete; delete it in Settings")
-    await _async_ha_command(hass, user, {"type": "lovelace/dashboards/delete", "dashboard_id": dashboard_id})
+    await async_ha_command(hass, user, {"type": "lovelace/dashboards/delete", "dashboard_id": dashboard_id})
     edits.changed(edits.sessions.undone(session["id"], _now()))
     return edits.sessions.get(session["id"], _now())
 

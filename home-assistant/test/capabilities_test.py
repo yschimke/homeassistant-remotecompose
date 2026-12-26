@@ -51,5 +51,11 @@ class ReplyTest(unittest.TestCase):
                          {'available': False, 'version': None})
 
 
+    def test_custom_cards_are_an_administrators_while_the_add_on_runs(self):
+        self.assertEqual(reply(is_admin=True, design_server=STARTED)['capabilities']['custom_cards'], 1)
+        self.assertNotIn('custom_cards', reply(is_admin=True)['capabilities'])
+        self.assertNotIn('custom_cards', reply(design_server=STARTED)['capabilities'])
+
+
 if __name__ == '__main__':
     unittest.main()
