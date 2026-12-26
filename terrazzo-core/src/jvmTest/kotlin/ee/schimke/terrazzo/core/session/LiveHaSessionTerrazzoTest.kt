@@ -165,7 +165,7 @@ val LiveHaSessionTerrazzoTest by testSuite {
         assertNull(session.registerSilentPush("hook", "fcm", "https://relay.test"))
         assertEquals(false, session.privateDesignServer())
         assertNull(session.sharedDesignSelections())
-        assertNull(session.customCard(CardConfig("custom:plan"), dark = false, held = null))
+        assertNull(session.customCard(CardConfig("custom:plan"), dark = false, held = null).design)
         assertEquals(listOf("terrazzo/info", "manifest/get"), sent.terrazzoLiveHaSessionTerrazzo())
       } finally {
         session.close()
@@ -197,7 +197,7 @@ val LiveHaSessionTerrazzoTest by testSuite {
         val terrazzo = assertNotNull(cached.terrazzo)
         assertEquals(mapOf("card-1" to "design-1"), terrazzo.sharedDesignSelections())
         terrazzo.setSharedDesignSelection("card-1", "design-2")
-        assertNull(terrazzo.customCard(CardConfig("custom:plan"), dark = false, held = null))
+        assertNull(terrazzo.customCard(CardConfig("custom:plan"), dark = false, held = null).design)
         assertEquals(
           listOf(
             "terrazzo/info",

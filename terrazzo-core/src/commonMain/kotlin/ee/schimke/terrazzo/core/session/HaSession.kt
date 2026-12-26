@@ -10,6 +10,7 @@ import ee.schimke.ha.client.HaInstanceConfig
 import ee.schimke.ha.client.HaPushNotification
 import ee.schimke.ha.client.TerrazzoCapabilities
 import ee.schimke.ha.client.TerrazzoIntegration
+import ee.schimke.ha.client.customcards.CustomCardAnswer
 import ee.schimke.ha.client.customcards.CustomCardDesign
 import ee.schimke.ha.client.dashboard.AgentChoice
 import ee.schimke.ha.client.dashboard.DashboardChatLine
@@ -851,7 +852,13 @@ class LiveHaSession(
   }
 
   override suspend fun customCard(card: CardConfig, dark: Boolean, held: CustomCardDesign?) =
-    if (offers { it.customCards } == true) client.terrazzoCustomCard(card, dark, held) else null
+    if (offers { it.customCards } == true) client.terrazzoCustomCard(card, dark, held)
+    else CustomCardAnswer(null)
+
+  override suspend fun writeCustomCard(card: CardConfig) = client.writeTerrazzoCustomCard(card)
+
+  override suspend fun customCardWriting(cardType: String) =
+    client.terrazzoCustomCardWriting(cardType)
 
   override suspend fun privateDesignLink(path: String): String? =
     // An administrator's: left out of terrazzo/info for everyone else.

@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
@@ -90,13 +91,54 @@ internal fun customCardDesignOf(answer: JsonObject, held: CustomCardDesign?): Cu
   return design
 }
 
+/**
+ * A home's answer about one custom card: its [design], or null when it has none, and whether it
+ * [canWrite] one, or another in place of one it wrote.
+ */
+data class CustomCardAnswer(val design: CustomCardDesign?, val canWrite: Boolean = false)
+
+internal fun customCardAnswerOf(answer: JsonObject, held: CustomCardDesign?) =
+  CustomCardAnswer(
+    customCardDesignOf(answer, held),
+    canWrite = (answer["can_write"] as? JsonPrimitive)?.contentOrNull == "true",
+  )
+
+/** The home's AI working out how to draw a type of custom card (`terrazzo/custom_cards/write`). */
+sealed interface CustomCardWriting {
+  /** It can be asked to. */
+  data object Possible : CustomCardWriting
+
+  /** It is at [step], in words for the person. */
+  data class Working(val step: String?) : CustomCardWriting
+
+  /** It gave up, or couldn't start: [reason] in words for the person, when the home gave one. */
+  data class Failed(val reason: String?) : CustomCardWriting
+}
+
+/** The answer of `write` and of `writing`. */
+internal fun customCardWritingOf(answer: JsonObject): CustomCardWriting {
+  fun text(key: String) = (answer[key] as? JsonPrimitive)?.contentOrNull
+  return when (text("state")) {
+    "writing" -> CustomCardWriting.Working(text("step"))
+    "failed" -> CustomCardWriting.Failed(text("error"))
+    // Never asked, or done: its design is the home's answer about the card.
+    else -> CustomCardWriting.Possible
+  }
+}
+
 /** What [CustomCards] asks of a home. */
 interface CustomCardHome {
   /** Whether the home can be asked now; it is asked again each time it can. */
   val connected: Flow<Boolean>
 
-  /** The home's design of [card], or null when it has none; [held] is the one already here. */
-  suspend fun design(card: CardConfig, dark: Boolean, held: CustomCardDesign?): CustomCardDesign?
+  /** The home's answer about [card]; [held] is its design already here. */
+  suspend fun design(card: CardConfig, dark: Boolean, held: CustomCardDesign?): CustomCardAnswer
+
+  /** Has the home's AI work out how to draw [card], which spends the AI provider's credit. */
+  suspend fun write(card: CardConfig): CustomCardWriting
+
+  /** How [write] goes for the cards of [cardType]. */
+  suspend fun writing(cardType: String): CustomCardWriting
 
   /** Records the person's choice of [designId] for the card with [fingerprint], null for none. */
   suspend fun choose(fingerprint: String, designId: String?)
@@ -140,10 +182,15 @@ class CustomCards(private val home: CustomCardHome, private val store: CustomCar
     val selections: Map<String, String>? = null,
     val designs: Map<String, CustomCardDesign> = emptyMap(),
     val kept: Map<String, CustomCardDesign?> = emptyMap(),
+    /** By card type; none for a type the home can't have drawn. */
+    val writing: Map<String, CustomCardWriting> = emptyMap(),
   )
 
   private val _state = MutableStateFlow(State())
   val state: StateFlow<State> = _state.asStateFlow()
+
+  /** Counts [write]s, for whoever follows a card to look again at once. */
+  private val writes = MutableStateFlow(0)
 
   /** A choice being saved and the choices being read don't overlap, so no read undoes one. */
   private val choices = Mutex()
@@ -197,7 +244,7 @@ class CustomCards(private val home: CustomCardHome, private val store: CustomCar
 
   /** Keeps [card]'s design as the home has it for as long as it is collected (a card on screen). */
   suspend fun follow(card: CardConfig, dark: Boolean) {
-    home.connected.distinctUntilChanged().collectLatest { connected ->
+    combine(home.connected, writes, ::Pair).distinctUntilChanged().collectLatest { (connected, _) ->
       while (connected) {
         val asked =
           try {
@@ -209,7 +256,8 @@ class CustomCards(private val home: CustomCardHome, private val store: CustomCar
             // It couldn't be asked, or build it, just now: what is shown stays.
             false
           }
-        delay(if (asked) CHECK_AGAIN else TRY_AGAIN)
+        val working = _state.value.writing[card.type] is CustomCardWriting.Working
+        delay(if (working) WATCH else if (asked) CHECK_AGAIN else TRY_AGAIN)
       }
     }
   }
@@ -218,13 +266,37 @@ class CustomCards(private val home: CustomCardHome, private val store: CustomCar
   suspend fun refresh(card: CardConfig, dark: Boolean) {
     val key = key(card, dark)
     val held = _state.value.run { designs[key] ?: kept[key] }
-    val design = home.design(card, dark, held)
+    // How the writing goes is read first, so that one that ends now has its design in the answer.
+    var writing = _state.value.writing[card.type]?.let { home.writing(card.type) }
+    val (design, canWrite) = home.design(card, dark, held)
+    if (canWrite && writing == null) writing = home.writing(card.type)
     // The one here may be approved by now, and then it outlives the one replacing it.
     keep(card, dark)
     _state.update {
-      it.copy(designs = if (design == null) it.designs - key else it.designs + (key to design))
+      it.copy(
+        designs = if (design == null) it.designs - key else it.designs + (key to design),
+        writing =
+          if (canWrite && writing != null) it.writing + (card.type to writing)
+          else it.writing - card.type,
+      )
     }
     keep(card, dark)
+  }
+
+  /**
+   * Has the home work out how to draw [card]. Its design, once there is one, is offered as any is.
+   */
+  suspend fun write(card: CardConfig) {
+    val writing =
+      try {
+        home.write(card)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        CustomCardWriting.Failed(null)
+      }
+    _state.update { it.copy(writing = it.writing + (card.type to writing)) }
+    if (writing is CustomCardWriting.Working) writes.update { it + 1 }
   }
 
   /** Approves [design] for [card] on all of the person's devices. */
@@ -298,5 +370,6 @@ class CustomCards(private val home: CustomCardHome, private val store: CustomCar
     /** The home's own data (a room renamed, a device moved) changes a design without a word. */
     val CHECK_AGAIN = 5.minutes
     val TRY_AGAIN = 30.seconds
+    val WATCH = 3.seconds
   }
 }

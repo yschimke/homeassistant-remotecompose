@@ -47,6 +47,7 @@ import ee.schimke.ha.client.HaConfig
 import ee.schimke.ha.client.TerrazzoIntegration
 import ee.schimke.ha.client.UnsupportedDashboardException
 import ee.schimke.ha.client.cache.OfflineCacheStore
+import ee.schimke.ha.client.customcards.CustomCardAnswer
 import ee.schimke.ha.client.customcards.CustomCardDesign
 import ee.schimke.ha.client.customcards.CustomCardHome
 import ee.schimke.ha.client.customcards.CustomCards
@@ -174,7 +175,12 @@ internal class AppConnection(
         override val connected = client.state.map { it == HaClient.ConnectionState.Ready }
 
         override suspend fun design(card: CardConfig, dark: Boolean, held: CustomCardDesign?) =
-          if (offersCustomCards()) client.terrazzoCustomCard(card, dark, held) else null
+          if (offersCustomCards()) client.terrazzoCustomCard(card, dark, held)
+          else CustomCardAnswer(null)
+
+        override suspend fun write(card: CardConfig) = client.writeTerrazzoCustomCard(card)
+
+        override suspend fun writing(cardType: String) = client.terrazzoCustomCardWriting(cardType)
 
         override suspend fun choose(fingerprint: String, designId: String?) =
           client.setTerrazzoDesignSelection(fingerprint, designId)

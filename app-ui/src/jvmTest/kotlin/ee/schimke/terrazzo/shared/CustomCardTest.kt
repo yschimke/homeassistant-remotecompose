@@ -4,8 +4,10 @@ package ee.schimke.terrazzo.shared
 
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
 import de.infix.testBalloon.framework.core.testSuite
@@ -103,6 +105,42 @@ val CustomCardTest by testSuite {
         open(home)
         awaitText("Hall")
         assertFalse(shows("Terrazzo can draw this card"))
+      }
+    }
+  }
+
+  test("the home's AI is asked for a design only after saying what that means") {
+    val build = "terrazzo/custom_cards/build"
+    val answers = answers(selections = "{}").toMutableMap()
+    val design = answers.getValue(build)
+    answers[build] = """{"available":false,"can_write":true}"""
+    answers["terrazzo/custom_cards/writing"] = """{"state":"idle"}"""
+    answers["terrazzo/custom_cards/write"] = """{"state":"writing","step":"Drawing it"}"""
+    FakeHomeAssistant(answers).use { home ->
+      runComposeUiTest {
+        open(home)
+        awaitText("Terrazzo can't draw this card yet")
+        onNode(hasText("Ask your AI")).performClick()
+        awaitText("uses your AI provider's credit")
+        assertFalse("terrazzo/custom_cards/write" in home.sent)
+
+        answers["terrazzo/custom_cards/writing"] = """{"state":"failed","error":"Out of credit."}"""
+        onNode(hasText("Ask your AI") and hasClickAction() and hasAnyAncestor(isDialog()))
+          .performClick()
+        awaitText("Out of credit.")
+        assertContains(home.sent, "terrazzo/custom_cards/write")
+
+        answers["terrazzo/custom_cards/writing"] = """{"state":"writing","step":"Drawing it"}"""
+        onNode(hasText("Try again")).performClick()
+        onNode(hasText("Ask your AI") and hasClickAction()).performClick()
+        awaitText("Working out how to draw this card. Drawing it")
+
+        answers["terrazzo/custom_cards/writing"] = """{"state":"done"}"""
+        answers[build] = design.replaceFirst("{", """{"can_write":true,""")
+        awaitText("Terrazzo can draw this card")
+        onNode(hasText("Preview")).performClick()
+        awaitText("check it against the real card")
+        awaitText("Draw it again")
       }
     }
   }

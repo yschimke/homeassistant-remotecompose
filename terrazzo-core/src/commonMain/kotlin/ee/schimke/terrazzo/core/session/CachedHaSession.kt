@@ -3,7 +3,9 @@ package ee.schimke.terrazzo.core.session
 import ee.schimke.ha.client.DashboardSummary
 import ee.schimke.ha.client.HaInstanceConfig
 import ee.schimke.ha.client.cache.OfflineCacheStore
+import ee.schimke.ha.client.customcards.CustomCardAnswer
 import ee.schimke.ha.client.customcards.CustomCardDesign
+import ee.schimke.ha.client.customcards.CustomCardWriting
 import ee.schimke.ha.client.dashboard.AgentChoice
 import ee.schimke.ha.client.dashboard.AgentEdits
 import ee.schimke.ha.client.dashboard.DashboardAgent
@@ -337,7 +339,13 @@ class CachedHaSession(
   override suspend fun designAccountLinked() = terrazzo?.designAccountLinked() == true
 
   override suspend fun customCard(card: CardConfig, dark: Boolean, held: CustomCardDesign?) =
-    terrazzo?.customCard(card, dark, held)
+    terrazzo?.customCard(card, dark, held) ?: CustomCardAnswer(null)
+
+  override suspend fun writeCustomCard(card: CardConfig): CustomCardWriting =
+    terrazzo?.writeCustomCard(card) ?: super.writeCustomCard(card)
+
+  override suspend fun customCardWriting(cardType: String): CustomCardWriting =
+    terrazzo?.customCardWriting(cardType) ?: super.customCardWriting(cardType)
 
   override suspend fun setSharedDesignSelection(card: String, designId: String?) {
     val live =
