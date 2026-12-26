@@ -339,7 +339,13 @@ class TileCardConverter : DesignedCardConverter() {
           TileContent.secondaryText(content, entity, snapshot.temperatureUnit),
         )
     // HA: a configured colour is the active colour; inactive stays the neutral look.
-    val stateAccent = HaStateColor.toggleAccentFor(entityId, entity)
+    val reading = sensorReading(entityId, entity, name, state)
+    val stateAccent =
+      HaStateColor.toggleAccentFor(entityId, entity).let {
+        if (reading?.kind == HaMeasureKind.Battery)
+          it.copy(activeAccent = HaStateColor.batteryAccent(reading.value))
+        else it
+      }
     val accent =
       HaNamedColor.resolve(card.raw["color"]?.primitiveOrNull?.content)?.let {
         stateAccent.copy(
@@ -358,7 +364,7 @@ class TileCardConverter : DesignedCardConverter() {
       badge = TileContent.badge(entity)?.let { HaTileBadge(it.icon, it.color, it.description) },
       features = TileContent.features(card, entity, snapshot.temperatureUnit),
       featuresPosition = TileContent.featuresPosition(card),
-      reading = sensorReading(entityId, entity, name, state),
+      reading = reading,
     )
   }
 
