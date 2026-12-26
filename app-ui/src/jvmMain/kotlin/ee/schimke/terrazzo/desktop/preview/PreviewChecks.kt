@@ -1,5 +1,6 @@
 package ee.schimke.terrazzo.desktop.preview
 
+import ee.schimke.ha.rc.components.HaLockBadgeReachDp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import org.jetbrains.skia.Bitmap
@@ -106,7 +107,7 @@ internal fun findingsOf(
       )
   }
 
-  val picture = PictureLayout.of(drawn.image, density)
+  val picture = PictureLayout.of(drawn.image, density, document.lockBadge)
   val gaps = picture.gaps.filter { (_, dp) -> dp > GAP_DP }
   val rows = (place as? PreviewPlace.Launcher)?.rows ?: 1
   when {
@@ -187,7 +188,8 @@ internal class PictureLayout(
     private const val INSET_DP = 3
     private const val CORNER_DP = 26
 
-    fun of(image: Image, density: Float): PictureLayout {
+    /** The layout of [image]. A [lockBadge] in its top end corner is no part of the content. */
+    fun of(image: Image, density: Float, lockBadge: Boolean = false): PictureLayout {
       val bitmap = Bitmap.makeFromImage(image)
       val bytes = checkNotNull(bitmap.readPixels())
       val w = image.width
@@ -227,6 +229,7 @@ internal class PictureLayout(
         abs((a shr 16 and 0xFF) - (surface shr 16 and 0xFF)) +
           abs((a shr 8 and 0xFF) - (surface shr 8 and 0xFF)) +
           abs((a and 0xFF) - (surface and 0xFF)) > DISTANCE
+      val badge = if (lockBadge) ((HaLockBadgeReachDp + 1) * density).roundToInt() else 0
       var top = h
       var bottom = -1
       var left = w
@@ -234,6 +237,7 @@ internal class PictureLayout(
       for (y in inset until h - inset) {
         val from = if (y < corner || y >= h - corner) corner else inset
         for (x in from until w - from) {
+          if (x >= w - badge && y < badge) continue
           if (!painted(x, y) || !far(colour(x, y))) continue
           if (y < top) top = y
           if (y > bottom) bottom = y

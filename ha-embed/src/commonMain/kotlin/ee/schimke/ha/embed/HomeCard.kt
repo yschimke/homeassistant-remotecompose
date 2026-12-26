@@ -43,6 +43,7 @@ import ee.schimke.ha.rc.cards.defaultRegistry
 import ee.schimke.ha.rc.components.HA_ACTION_NAME
 import ee.schimke.ha.rc.components.HA_ENTITY_ACTION_NAME
 import ee.schimke.ha.rc.components.HaAction
+import ee.schimke.ha.rc.components.HaControlLockMode
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.ThemeStyle
 import ee.schimke.ha.rc.decodeHaAction
@@ -278,8 +279,11 @@ private fun ConvertedCard(
   val capture = rememberCaptureHost()
   // A picture whose address changes with every frame stays one document this way.
   val still = remember(card, snapshot) { StablePictures.snapshot(card, snapshot) }
+  // A slider here only shows its value when the home's scope sends nothing.
+  val controlLock =
+    if (host.home.scope.readOnly) HaControlLockMode.ReadOnly else HaControlLockMode.Off
   val key =
-    remember(card, still, style, dark, tick) {
+    remember(card, still, style, dark, tick, controlLock) {
       ConvertedCards.key(
         card,
         still,
@@ -287,6 +291,7 @@ private fun ConvertedCard(
         dark,
         HaUberTheme.byId(style),
         converters,
+        controlLock = controlLock,
       )
     }
   // The last one stays until the next is drawn, so a card never blinks.

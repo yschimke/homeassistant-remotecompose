@@ -21,6 +21,7 @@ import ee.schimke.ha.rc.LauncherLook
 import ee.schimke.ha.rc.PlayerCaptureHost
 import ee.schimke.ha.rc.captureLauncherWidgetDocument
 import ee.schimke.ha.rc.captureSingleRemoteDocument
+import ee.schimke.ha.rc.cardHasDragControls
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.ThemeStyle
 import ee.schimke.ha.rc.components.terrazzoColorScheme
@@ -89,6 +90,8 @@ internal class WidgetDocument(
   val scale: Float = 1f,
   /** Why the design the card names isn't what is drawn, or why nothing is. */
   val refusal: String? = null,
+  /** Whether a lock badge is drawn over the card's top end corner ([cardHasDragControls]). */
+  val lockBadge: Boolean = false,
 )
 
 /** The design a card names, compiled; and why it can't be drawn, when it names one that can't. */
@@ -215,7 +218,12 @@ private fun launcherDocument(
           null
         }
         .bytes
-  return WidgetDocument(bytes, DrawnBy.App, refusal = refusal)
+  return WidgetDocument(
+    bytes,
+    DrawnBy.App,
+    refusal = refusal,
+    lockBadge = cardHasDragControls(leaf),
+  )
 }
 
 /** As the watch's `slotWidgetData`, for a card it has been sent. */

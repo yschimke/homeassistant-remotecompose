@@ -20,6 +20,7 @@ import ee.schimke.ha.rc.cardPictureUrls
 import ee.schimke.ha.rc.cards.defaultRegistry
 import ee.schimke.ha.rc.components.HA_ACTION_NAME
 import ee.schimke.ha.rc.components.HaAction
+import ee.schimke.ha.rc.components.HaControlLockMode
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.PictureImageStrategy
 import ee.schimke.ha.rc.components.ThemeStyle
@@ -38,7 +39,8 @@ internal val sharedConverters: CardRegistry by lazy { defaultRegistry() }
  * [fallback] stands in until the first document is ready, and for good ([onUnavailable]) when the
  * converter can't draw the card here: an unknown type, or one the player lacks a capability for.
  * Its taps are the card's own actions on its own entities, so they run through [onAction] as they
- * are. Without one, a toggle runs [onToggle] and nothing else but more-info runs.
+ * are. Without one, a toggle runs [onToggle], nothing else but more-info runs, and a slider only
+ * shows its value.
  */
 @Composable
 internal fun ConvertedCard(
@@ -74,8 +76,9 @@ internal fun ConvertedCard(
         value++
       }
     }
+  val controlLock = if (onAction == null) HaControlLockMode.ReadOnly else HaControlLockMode.Off
   val key =
-    remember(card, snapshot, style, dark, tick) {
+    remember(card, snapshot, style, dark, tick, controlLock) {
       ConvertedCards.key(
         card,
         snapshot,
@@ -83,6 +86,7 @@ internal fun ConvertedCard(
         dark,
         HaUberTheme.byId(style),
         sharedConverters,
+        controlLock = controlLock,
       )
     }
   val (pictures, arriving) = rememberCardPictures(card, snapshot, pictureCache)
@@ -123,6 +127,9 @@ internal fun ConvertedCard(
         is HaAction.Toggle ->
           if (onAction != null) onAction(cardActionPayload(action))
           else onToggle?.invoke(action.entityId)
+        // A slider's release, as the call it makes; a tap that moved nothing makes none.
+        is HaAction.SetValue ->
+          action.toCallService()?.let { onAction?.invoke(cardActionPayload(it)) }
         else -> onAction?.invoke(cardActionPayload(action))
       }
     }

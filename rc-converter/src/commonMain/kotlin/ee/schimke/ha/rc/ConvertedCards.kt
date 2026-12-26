@@ -10,12 +10,14 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.cards.cardVisibilitySignature
+import ee.schimke.ha.rc.components.HaControlLockMode
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.LocalHostEditsInputs
 import ee.schimke.ha.rc.components.LocalPictureImageStrategy
 import ee.schimke.ha.rc.components.PictureImageStrategy
 import ee.schimke.ha.rc.components.ProvideCardStyle
 import ee.schimke.ha.rc.components.ProvideExpressionNames
+import ee.schimke.ha.rc.components.ProvideHaControlLockMode
 import ee.schimke.ha.rc.components.ThemeStyle
 import ee.schimke.ha.rc.components.cardPalette
 import kotlinx.serialization.json.JsonPrimitive
@@ -33,7 +35,7 @@ object ConvertedCards {
   /**
    * What decides a converted card's document. Values a document binds aren't in it, so the document
    * lasts while only they change; [data] is the content the converter bakes ([cardDataSignature]),
-   * null when it bakes none.
+   * null when it bakes none. [controlLock] is how its controls take a touch.
    */
   data class Key(
     val card: CardConfig,
@@ -41,6 +43,7 @@ object ConvertedCards {
     val dark: Boolean,
     val cardStyle: String,
     val data: String?,
+    val controlLock: HaControlLockMode,
     private val entities: List<List<String?>>,
     private val icons: String?,
     private val visibility: String?,
@@ -70,6 +73,7 @@ object ConvertedCards {
     cardStyle: HaUberTheme,
     registry: CardRegistry,
     clock: HaClock = SystemHaClock,
+    controlLock: HaControlLockMode = HaControlLockMode.Off,
   ): Key =
     Key(
       card,
@@ -77,6 +81,7 @@ object ConvertedCards {
       dark,
       cardStyle.id,
       registry.cardDataSignature(card, snapshot),
+      controlLock,
       cardEntityIds(card).map { id ->
         val attributes = snapshot.states[id]?.attributes
         listOf(id, (attributes != null).toString()) +
@@ -121,7 +126,9 @@ object ConvertedCards {
               LocalPictureImageStrategy provides pictures,
               LocalHostEditsInputs provides hostEditsInputs,
             ) {
-              RenderChild(key.card, snapshot, RemoteModifier.fillMaxWidth())
+              ProvideHaControlLockMode(key.controlLock) {
+                RenderChild(key.card, snapshot, RemoteModifier.fillMaxWidth())
+              }
             }
           }
         }

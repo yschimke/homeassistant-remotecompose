@@ -69,7 +69,7 @@ data class HaSliderSpec(
  *
  * Under a [locked][HaControlLock] card the fill is muted grey (the card's badge shows the lock), a
  * drag doesn't move it, and a touch shows the card's unlock strip. Read-only (a Wear widget, or a
- * player with no drag: [touchControlsSupported]) it draws the value alone, in its usual colours.
+ * host that runs no actions) it draws the value alone, in its usual colours.
  *
  * The value is the one the card was drawn with: a slider card re-encodes when its entity changes (a
  * tile's features are baked, see `TileContent.bakes`), so a release that lands is drawn from the
@@ -87,8 +87,7 @@ fun RemoteHaSlider(
   val theme = haTheme()
   val action = spec.action
   val lock = haControlLock()
-  val interactive =
-    touchControlsSupported && spec.available && action.maxTicks > 0 && (lock?.canUnlock ?: true)
+  val interactive = spec.available && action.maxTicks > 0 && (lock?.canUnlock ?: true)
   val maxTicks = action.maxTicks.coerceAtLeast(1)
   val muted = theme.secondaryText.copy(alpha = theme.secondaryText.alpha * 0.45f.rf)
   val fill: RemoteColor =

@@ -18,7 +18,7 @@ draws it — the launcher's, the app's and the watch's — with no host round tr
 | Unlocking | — | The knob follows the finger. Released past halfway it eases to the end; short of that it eases back. |
 | Unlocked | Fill in the accent; drags. | Badge shows an open lock in the accent; the strip fades out. |
 | Dragging | Fill and bubble follow the finger, the bubble shows the value it will send. | — |
-| Read-only (Wear widget) | Value shown in the usual colours; no drag. | No badge. |
+| Read-only (a Wear widget; the app on desktop and the web, and an embedded home, when they run no actions) | Value shown in the usual colours; no drag. | No badge. |
 
 The drag is **relative**: the slider moves by how far the finger moves, never to where it lands.
 Touching a slider (or tapping it) changes nothing, so a brush can't jump a light to full; a
@@ -34,6 +34,7 @@ release where it rested is a tap, which no host runs.
 | Surface | Mode | Why |
 | --- | --- | --- |
 | Phone app dashboard | `Off` | The app has its own lock: the top bar's controls lock (below). |
+| Desktop and web app, `ha-embed` | `Off`; `ReadOnly` where the card runs no actions | The app's own read-only setting decides, so a slider doesn't move where nothing would be sent. |
 | Launcher widget | `Locked` for a card with a slider (`cardHasDragControls`), else `Off` | A slider makes the platform player claim every gesture that starts on the widget, so the card is unlocked on purpose with the same kind of gesture. A widget of taps alone keeps today's behaviour and leaves home-screen swipes to the launcher. A named design with a slider falls back to the built-in card, which locks ([launcher-widget-actions.md](launcher-widget-actions.md#named-designs-on-a-launcher-widget)). |
 | Wear app, card list | `Locked` for a card with a slider, else `Off` | Scrolling a watch list brushes the cards. A tile shows its compact form over the slider; the strip covers the slider while it is shown. |
 | Wear app, full-screen card | `Off` | Opened deliberately, to be used. |
@@ -97,18 +98,18 @@ Two more rules of the player shape the layout:
 4. **A gone component still takes the touches in its bounds.** The unlock strip is collapsed to
    0 dp as well as gone while hidden, so it never holds back the controls under it.
 
-The Compose Multiplatform fork (desktop, web) has no touch-expression writer: sliders draw
-read-only there and cards don't lock (`touchControlsSupported`).
+Every platform's captures write the touch expression, desktop, web and iOS included
+(`RemoteWriter.addTouchExpression` in rc-players' creation API).
 
 ### Players
 
 - **Launcher widget**: the platform `RemoteComposePlayer`, the same code as the AndroidX View
   player the tests drive.
-- **App and watch**: the Compose Multiplatform `RcComposePlayer`, like every other card
+- **App (phone, desktop, web) and watch**: the Compose Multiplatform `RcComposePlayer`, like every other card
   (`HaRcComposePlayer`). It moves a touch expression for drags inside the component it is written
   in, and runs that component's touch-up when its own expression took the drag (rc-players 2.21.0);
   `SliderComposePlaybackTest` drives the same card as `SliderPlaybackTest` through it, with the
-  fallback failing the test.
+  fallback failing the test, and `ConvertedCardTest` drags the desktop app's tiles.
 - **Scrolling**: a slider takes a drag only once it has moved past the touch slop along its axis,
   so a dashboard or the watch's list still scrolls vertically over a slider card. The launcher's
   View player claims a gesture from its first touch whenever a document has a touch expression;
@@ -121,6 +122,7 @@ read-only there and cards don't lock (`touchControlsSupported`).
 | Host | A `SetValue` release |
 | --- | --- |
 | App (`DashboardActionDispatcher`) | Unchanged → nothing. Else the service call, unless read-only mode drops it. |
+| Desktop and web app (`ConvertedCard`) | Unchanged → nothing. Else the service call, asked about first when the card has a `confirmation:`. |
 | Launcher widget (`WidgetActionReceiver`) | The value travels in the tap's RemoteCompose metadata; the static payload on the `PendingIntent` is the slider resting where it was drawn, so a platform that drops the metadata sends nothing. `trustedWidgetAction` accepts only the app's own slider with a different position inside its range. A high-risk one (a garage door's position) runs only while the app's controls are unlocked: the confirmation activity's immutable `PendingIntent` can't receive the dragged value. A locked control's `None` is honoured even over a design template's resolved action. A locked card's toggles and service calls are marked (`WidgetActionRegistry.lockedEntries`): they always go to the receiver, which refuses them when the platform forwarded no metadata (the static payload would run them while locked) and holds a high-risk one to lock mode, as for a slider. |
 | Wear app (`WearTapDispatcher` → phone `wearTapCall`) | Unchanged → nothing sent. The phone accepts only its own capture's slider moved within range; one drawn from a value the phone has since seen change is refused, not guessed. |
 
