@@ -731,13 +731,12 @@ private fun DashboardShell(
   var newDashboard by remember(connection) { mutableStateOf(false) }
   // The device the open dashboard shows details of: from its cards, or from the search.
   var detailsOf by remember(connection) { mutableStateOf<String?>(null) }
-  // The home chat, one for the window: it stays beside whichever dashboard is open. A Home
-  // Assistant
-  // whose Terrazzo predates it has the dashboard chat alone.
+  // The home chat, one for the window: it stays beside whichever dashboard is open. With a
+  // Terrazzo from before it in Home Assistant there is only the dashboard chat.
   val homeChat = rememberWindowHomeChat(connection.client)
   val homeChatAvailable = dashboardAgent.chatAvailable && dashboardAgent.homeChat
   // What the open dashboard shows, for the chats to tell the agent.
-  var shownView by remember(connection) { mutableStateOf<View?>(null) }
+  val shownView = remember(connection) { ShownView() }
   fun editing() =
     stack.lastOrNull() is DashboardEditDestination || stack.lastOrNull() is AgentEditDestination
   val navigationEnabled = !editing()
@@ -867,7 +866,9 @@ private fun DashboardShell(
     chatCards.Prompts()
     var homeChatDocked by rememberSaveable { mutableStateOf(true) }
     val onDashboard = currentDestination as? DashboardDestination
-    val over = onDashboard?.let { ChatOver(it.path, ChatScreen.of(shownView, snapshot)) }
+    val over = onDashboard?.let {
+      ChatOver(it.path, ChatScreen.of(shownView.on(it.path), snapshot))
+    }
     SideEffect { homeChat.over = { over } }
     val chatShown = homeChatAvailable && navigationEnabled
     val voice = rememberWindowVoice(homeChat, connection.client, chatAudio, chatShown)
@@ -1216,7 +1217,7 @@ private fun DashboardShell(
                             if (route.path == initialDashboardPath) initialViewPath else null,
                           onViewPathChanged =
                             if (route.path == initialDashboardPath) onViewPathChanged else null,
-                          onViewShown = { shownView = it },
+                          onViewShown = { shownView.show(route.path, it) },
                           detailsOf = detailsOf,
                           onDetailsOf = { detailsOf = it },
                         )
@@ -1248,7 +1249,7 @@ private fun DashboardShell(
                                 onSessionShown = { chat.showSession(it) },
                                 // The chat names what is on screen: the draft's view while it is
                                 // drawn.
-                                onViewShown = { shownView = it },
+                                onViewShown = { shownView.show(route.path, it) },
                                 current = showDashboard,
                               )
                             else showDashboard(Modifier.fillMaxSize())
@@ -1259,7 +1260,7 @@ private fun DashboardShell(
                           DashboardChat(
                             dashboardAgent,
                             chat,
-                            screen = { ChatScreen.of(shownView, snapshot) },
+                            screen = { ChatScreen.of(shownView.on(route.path), snapshot) },
                             onDraft = { chatDraft = it },
                             modifier = chatModifier,
                             docked = docked,

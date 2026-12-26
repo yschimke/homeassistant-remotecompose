@@ -54,11 +54,28 @@ import ee.schimke.ha.client.HaClient
 import ee.schimke.ha.client.a2ui.A2uiSurface
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardChatReply
+import ee.schimke.ha.model.View
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 
 /** The dashboard behind the home chat, as each message tells the agent. */
 internal class ChatOver(val urlPath: String?, val screen: ChatScreen)
+
+/**
+ * The view on screen and the dashboard it belongs to, so that while another dashboard loads, "these
+ * lights" can't mean the last one's.
+ */
+@Stable
+internal class ShownView {
+  private var shown by mutableStateOf<Pair<String?, View>?>(null)
+
+  fun show(urlPath: String?, view: View) {
+    shown = urlPath to view
+  }
+
+  /** The view open on the dashboard at [urlPath]; null until it shows one. */
+  fun on(urlPath: String?): View? = shown?.takeIf { it.first == urlPath }?.second
+}
 
 /**
  * The home chat on the web and desktop: the one chat of this window, which stays as the person

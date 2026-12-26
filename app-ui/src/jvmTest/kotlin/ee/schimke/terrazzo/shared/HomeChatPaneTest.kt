@@ -15,6 +15,7 @@ import androidx.compose.ui.test.*
 import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardChatReply
+import ee.schimke.ha.model.View
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
@@ -92,6 +93,14 @@ val HomeChatPaneTest by testSuite {
       waitForIdle()
       onNodeWithText("Can see this dashboard").assertDoesNotExist()
     }
+  }
+
+  test("a dashboard that is still loading has no view, not the last one's") {
+    val shown = ShownView()
+    val upstairs = View(title = "Upstairs")
+    shown.show(null, upstairs)
+    assertEquals(upstairs, shown.on(null))
+    assertEquals(null, shown.on("garden"))
   }
 
   test("out of sight it stops listening") {
