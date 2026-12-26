@@ -47,6 +47,16 @@ class EditSessionsTest(unittest.TestCase):
             with self.assertRaises(es.SessionError):
                 self.sessions.submit(self.session['id'], bad, '', exists, 'agent', 112)
 
+    def test_a_card_the_dashboard_already_had_for_a_missing_entity_does_not_stop_a_draft(self):
+        old = {'type': 'tile', 'entity': 'light.old_kettle'}
+        session = self.sessions.create('kitchen', '', {'views': [{'cards': [old]}]}, 'person', 100)
+        draft = {'views': [{'cards': [old, {'type': 'tile', 'entity': 'sensor.soil'}]}]}
+        self.sessions.submit(session['id'], draft, '', exists, 'agent', 110)
+        self.assertEqual(es.missing_entities(draft, exists), ['light.old_kettle'])
+        draft['views'][0]['cards'].append({'type': 'tile', 'entity': 'light.made_up'})
+        with self.assertRaisesRegex(es.SessionError, r"doesn't have: light\.made_up$"):
+            self.sessions.submit(session['id'], draft, '', exists, 'agent', 111)
+
     def test_referenced_entities_reads_entity_and_entities_at_any_depth(self):
         self.assertEqual(es.referenced_entities(DRAFT), {'sensor.soil', 'sensor.rain'})
 

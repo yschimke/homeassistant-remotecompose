@@ -101,6 +101,11 @@ test('the dashboard tools are an LLM API a conversation agent or the MCP Server 
     {type:'history-graph', entities:['input_boolean.wall_light']}]}]}]};
   const draft = await tool('submit_draft', {session_id:session.session_id, config, summary:'One switch'});
   assert.ok(draft.draft_id, JSON.stringify(draft));
+  // A small change to that draft, without writing it out again.
+  const edited = await tool('submit_draft', {session_id:session.session_id, summary:'Named it',
+    edits:[{op:'add', path:'/views/0/sections/0/cards/1/name', value:'Wall'}]});
+  assert.deepEqual(edited.changed, ['added "Wall" at /views/0/sections/0/cards/1/name'], JSON.stringify(edited));
+  config.views[0].sections[0].cards[1].name = 'Wall';
   // The draft's render crosses the MCP Server as JSON text: never image bytes, which it can't encode.
   const render = await tool('get_draft_render', {session_id:session.session_id});
   assert.ok(!('_png' in render), JSON.stringify(render).slice(0, 200));
@@ -112,7 +117,7 @@ test('the dashboard tools are an LLM API a conversation agent or the MCP Server 
   }
   // The draft with this home's own values: behind a link that needs no sign-in, or in the answer.
   const linked = await tool('get_preview_data', {session_id:session.session_id});
-  assert.deepEqual(linked.of, {draft_id:draft.draft_id});
+  assert.deepEqual(linked.of, {draft_id:edited.draft_id});
   const opened = await fetch(linked.link.replace(/^https?:\/\/[^/]+/, base));
   assert.equal(opened.status, 200, linked.link);
   assert.equal(opened.headers.get('cache-control'), 'no-store');

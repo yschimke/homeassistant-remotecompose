@@ -200,8 +200,15 @@ def _validate_remote_compose_cards(config):
     visit(config)
 
 
-def validate_draft(config, entity_exists):
-    """Refuse a draft that isn't a dashboard or names entities this home doesn't have."""
+def missing_entities(config, entity_exists):
+    """The entities [config] names that this home doesn't have, in order."""
+    return sorted(entity for entity in referenced_entities(config) if not entity_exists(entity))
+
+
+def validate_draft(config, entity_exists, baseline=None):
+    """Refuse a draft that isn't a dashboard or names entities this home doesn't have. One the
+    dashboard already named ([baseline]) is let through: its card was broken before this draft, and
+    refusing would stop every other change to that dashboard until someone removes it."""
     if not isinstance(config, dict):
         raise SessionError("A draft is a dashboard config: a JSON object with a views list")
     views = config.get("views")
@@ -210,7 +217,8 @@ def validate_draft(config, entity_exists):
     if len(json.dumps(config, default=str)) > MAX_DRAFT_BYTES:
         raise SessionError(f"A draft may be at most {MAX_DRAFT_BYTES // 1024} KB")
     _validate_remote_compose_cards(config)
-    unknown = sorted(entity for entity in referenced_entities(config) if not entity_exists(entity))
+    already = referenced_entities(baseline)
+    unknown = [entity for entity in missing_entities(config, entity_exists) if entity not in already]
     if unknown:
         shown = ", ".join(unknown[:_UNKNOWN_SHOWN])
         more = f" and {len(unknown) - _UNKNOWN_SHOWN} more" if len(unknown) > _UNKNOWN_SHOWN else ""
@@ -580,7 +588,7 @@ class EditSessions:
     def submit(self, session_id, config, summary, entity_exists, user_id, now, relay_id=None):
         """Add a draft to an open session; the newest [MAX_DRAFTS] are kept."""
         session = self._open(session_id, now)
-        validate_draft(config, entity_exists)
+        validate_draft(config, entity_exists, session["baseline"])
         check_in_scope(session.get("scope"), session["baseline"], config)
         summary = _text(summary, "The summary")
         if relay_id is not None:
@@ -1189,7 +1197,7 @@ def next_step(session, offered=None, user_id=None):
         )
     hello = "Say hello with send_message, then d" if messages else "D"
     return (
-        f"{hello}raft from dashboard and submit_draft the whole new config with this session_id; "
+        f"{hello}raft from dashboard and submit_draft your edits with this session_id; "
         "the person reviews it in the Terrazzo preview."
     )
 
@@ -1309,7 +1317,7 @@ def agent_prompt(session, mcp_url, home_name):
             "those notes first (its next says so).",
             "2. get_card_guide for the card types harc draws and how to size them; find_entities "
             "for the home's entities.",
-            "3. submit_draft with the complete new dashboard config and a one-line summary; "
+            "3. submit_draft with your edits (or the complete new config) and a one-line summary; "
             "set_status while you work and send_message to ask the person something.",
             "4. await_feedback in a loop (it waits up to 25 s), passing back its cursor: the "
             "person watches each draft in the app and comments, sometimes on one card. Act on "
