@@ -14,8 +14,7 @@ Assistant administrator.
 
 ## With the agent in Home Assistant
 
-1. Open the dashboard. On Android, choose **Edit with** your agent's name in the **⋮** menu. On a
-   computer or in the browser, open the chat in the corner.
+1. Open the dashboard and choose **Edit with** your agent's name in the **⋮** menu.
 2. Say what you want.
 3. Look at the draft. Choose **Ask for changes** to say what is wrong with it.
 4. Choose **Apply** to keep it. **Undo** puts the dashboard back.
