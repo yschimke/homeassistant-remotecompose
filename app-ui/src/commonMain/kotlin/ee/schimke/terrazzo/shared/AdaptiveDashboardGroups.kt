@@ -62,6 +62,46 @@ internal fun dashboardGroups(
 internal fun dashboardColumnCount(width: Float, maxColumns: Int?): Int =
   ((width + 16) / 360).toInt().coerceAtLeast(1).coerceAtMost((maxColumns ?: 4).coerceIn(1, 6))
 
+/** The columns Home Assistant divides a section into, and a card's `grid_options` counts. */
+internal const val SECTION_COLUMNS = 12
+
+/** Narrower than this and a card has no room for its name. */
+private const val MIN_CARD_SPAN = 4
+
+/** A section's card and how many of its [SECTION_COLUMNS] it takes. */
+internal data class PlacedCard(val key: CardKey, val card: CardConfig, val span: Int)
+
+/**
+ * [cards] in rows, as Home Assistant lays a section out: each takes the columns its `grid_options`
+ * asks for, or else half the section for a tile and all of it for any other card. Outside a section
+ * every card has its own row.
+ */
+internal fun sectionRows(cards: List<Pair<CardKey, CardConfig>>): List<List<PlacedCard>> =
+  buildList {
+    var row = mutableListOf<PlacedCard>()
+    cards.forEach { (key, card) ->
+      val placed =
+        PlacedCard(key, card, if (key.sectionIndex == null) SECTION_COLUMNS else span(card))
+      if (row.isNotEmpty() && row.sumOf { it.span } + placed.span > SECTION_COLUMNS) {
+        add(row)
+        row = mutableListOf()
+      }
+      row += placed
+    }
+    if (row.isNotEmpty()) add(row)
+  }
+
+private fun span(card: CardConfig): Int {
+  val asked =
+    ((card.raw["grid_options"] as? JsonObject)?.get("columns") as? JsonPrimitive)?.contentOrNull
+  return when {
+    asked == "full" -> SECTION_COLUMNS
+    asked?.toIntOrNull() != null -> asked.toInt().coerceIn(MIN_CARD_SPAN, SECTION_COLUMNS)
+    card.type == "tile" -> SECTION_COLUMNS / 2
+    else -> SECTION_COLUMNS
+  }
+}
+
 internal fun childCards(card: CardConfig): List<CardConfig> =
   (card.raw["cards"] as? JsonArray)
     ?.mapNotNull { raw ->

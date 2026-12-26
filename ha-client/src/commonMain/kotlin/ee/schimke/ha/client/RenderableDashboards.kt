@@ -27,7 +27,7 @@ internal suspend fun resolveRenderableDashboards(
   // rather than synthesising a Home entry that may be a non-Lovelace built-in page.
   val candidates =
     if (named.any { it.urlPath == null || it.urlPath == "lovelace" }) named
-    else listOf(DashboardSummary(null, "Overview (Lovelace)")) + named
+    else listOf(DashboardSummary(null, "Overview")) + named
   return candidates
     .distinctBy { it.urlPath }
     .filter { dashboard ->

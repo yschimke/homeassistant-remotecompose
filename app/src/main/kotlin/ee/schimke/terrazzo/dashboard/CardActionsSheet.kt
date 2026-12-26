@@ -46,7 +46,7 @@ import ee.schimke.ha.design.CardDesignOverrides
 import ee.schimke.ha.design.CardDesignScope
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
-import ee.schimke.ha.model.primitiveOrNull
+import ee.schimke.ha.model.displayName
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.formatState
 import ee.schimke.terrazzo.LocalTerrazzoGraph
@@ -58,7 +58,6 @@ import ee.schimke.terrazzo.ui.LocalCardStyle
 import ee.schimke.terrazzo.widget.WidgetSync
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
 
 /**
  * Everything a long-press on a dashboard card can do, in one place. The header says what the card
@@ -433,7 +432,7 @@ private fun CardConfig.withoutName(): CardConfig = copy(raw = JsonObject(raw - "
 private fun CardConfig.stateLabel(snapshot: HaSnapshot): String? {
   val entityId = historyEntityIds().firstOrNull() ?: return null
   val entity = snapshot.states[entityId] ?: return null
-  val name = entity.attributes["friendly_name"]?.primitiveOrNull?.contentOrNull ?: entityId
+  val name = entity.displayName
   val state = formatState(entity, snapshot)
   return if (name == historyTitle()) state else "$name · $state"
 }

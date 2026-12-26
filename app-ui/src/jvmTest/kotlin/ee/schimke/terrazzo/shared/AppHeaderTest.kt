@@ -97,9 +97,9 @@ val AppHeaderTest by testSuite {
       // Classic draws the chrome in Home Assistant's default page color, not Material's lavender.
       onNodeWithText("page:${0xFFFAFAFA.toInt()}").assertExists()
       onNodeWithContentDescription("Card style: Classic").performClick()
-      onNodeWithText("Lcd").performClick()
+      onNodeWithText("LCD").performClick()
       assertEquals("lcd", style)
-      onNodeWithContentDescription("Card style: Lcd").assertExists()
+      onNodeWithContentDescription("Card style: LCD").assertExists()
       // The chrome follows the card style: the LCD page sits between its card and outline greens.
       onNodeWithText("page:${0xFFFAFAFA.toInt()}").assertDoesNotExist()
     }
@@ -114,6 +114,8 @@ val AppHeaderTest by testSuite {
     FileAppStorage(file).set(CARD_STYLE_KEY, "retired")
     assertEquals("classic", storedCardStyle(FileAppStorage(file)))
     assertEquals("classic", storedCardStyle(null))
+    // The desktop app starts in Home Assistant's own look.
+    assertEquals("home-assistant", storedCardStyle(null, "home-assistant"))
   }
 
   test("less frequent dashboard actions are in more options") {
