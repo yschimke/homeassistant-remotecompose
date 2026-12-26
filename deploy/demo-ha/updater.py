@@ -21,6 +21,8 @@ SUMS = 'SHA256SUMS-home-assistant.txt'
 ARCHIVE = 'terrazzo.zip'
 CHECK_SECONDS = 60 * 60
 RETRY_SECONDS = 60
+START_POLLS = 100
+START_POLL_SECONDS = 3
 MAX_DOWNLOAD = 64 * 2**20
 MAX_UNPACKED = 256 * 2**20
 
@@ -74,8 +76,21 @@ class Updater:
         self.installed.write_text(digest)
         shutil.rmtree(old, ignore_errors=True)
 
+    async def wait_until_running(self, session, headers):
+        # Home Assistant answers before it has started, and then accepts a restart but ignores it.
+        for _ in range(START_POLLS):
+            try:
+                async with session.get(self.ha_url + '/api/config', headers=headers) as response:
+                    if response.status == 200 and (await response.json())['state'] == 'RUNNING':
+                        return
+            except aiohttp.ClientError:
+                pass
+            await asyncio.sleep(START_POLL_SECONDS)
+        raise RuntimeError('Home Assistant has not finished starting')
+
     async def restart_home_assistant(self, session):
         headers = {'Authorization': 'Bearer ' + self.token_file.read_text().strip()}
+        await self.wait_until_running(session, headers)
         try:
             async with session.post(self.ha_url + '/api/services/homeassistant/restart',
                                     json={}, headers=headers) as response:
