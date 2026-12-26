@@ -10,7 +10,7 @@ import { HOUSE, KITCHEN } from './template.mjs';
 const clone = (value) => structuredClone(value);
 const said = (answer, ...patterns) => patterns.find((pattern) => !pattern.test(answer));
 
-/** What an answer says of each window or door that matches [room], once each: 'open' or 'closed'. It
+/** What an answer first says of the window or door that matches [room]: 'open', 'closed' or null. It
  * is the word after the name in that sentence or line, or else the last one before, as over a list. */
 export function saidOf(answer, room) {
   const word = /\b(?:not|isn['’]t|aren['’]t)(?: (?:currently |now )?open)?\b|\b(?:closed|shut|open)\b/gi;
