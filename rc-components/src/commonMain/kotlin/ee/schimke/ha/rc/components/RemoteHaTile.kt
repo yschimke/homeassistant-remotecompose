@@ -84,14 +84,17 @@ fun RemoteHaTile(data: HaTileData, modifier: RemoteModifier = RemoteModifier) {
 @RemoteComposable
 private fun TileIconTarget(data: HaTileData, action: HaAction) {
   val layouts = haLayouts()
-  val atEnd = layouts.tile == HaTileComposition.Arranged && layouts.tileArrangement.identityAtEnd
+  val atEnd =
+    data.followsStyleRow &&
+      layouts.tile == HaTileComposition.Arranged &&
+      layouts.tileArrangement.identityAtEnd
   val name = entityName(data.entityId, data.name)
   val label = if (action is HaAction.Toggle) "Toggle ".rs + name else name + " icon".rs
   val tap = action.toRemoteAction() ?: return
   RemoteRow(RemoteModifier.fillMaxWidth()) {
     if (atEnd) RemoteBox(RemoteModifier.weight(1f.rf))
     RemoteBox(
-      RemoteModifier.size(tileIconTargetWidthDp().rdp, TileIconTargetHeightDp.rdp)
+      RemoteModifier.size(layouts.tileIconReachDp.rdp, TileIconTargetHeightDp.rdp)
         .haClickable(tap, label = label),
     )
   }
@@ -100,14 +103,16 @@ private fun TileIconTarget(data: HaTileData, action: HaAction) {
 /** A touch target's least height, and less than the tile's own, so it never makes a tile taller. */
 private const val TileIconTargetHeightDp = 48
 
-/** From the tile's edge past its icon: wider where a style draws a rail or a cap before it. */
-@Composable
-private fun tileIconTargetWidthDp(): Int =
-  when (visualFamily()) {
-    HaVisualFamily.Noctis,
-    HaVisualFamily.Lcars -> 72
-    else -> 56
-  }
+/** The feature beside the tile's name and state, or null when they are all under it. */
+private val HaTileData.inlineFeature: HaTileFeature?
+  get() = features.firstOrNull()?.takeIf { featuresPosition == HaTileFeaturePosition.Inline }
+
+/**
+ * Whether the row takes the card style's own composition. With a badge or a feature beside the name
+ * every style draws the standard row, its icon at the start.
+ */
+private val HaTileData.followsStyleRow: Boolean
+  get() = inlineFeature == null && badge == null
 
 /**
  * The tile's icon, name and state — and, with [HaTileFeaturePosition.Inline], its first feature
@@ -118,9 +123,8 @@ private fun tileIconTargetWidthDp(): Int =
 private fun TileInfoRow(data: HaTileData, look: HaEntityLook, renderChip: Boolean) {
   val theme = haTheme()
   val accent: RemoteColor = look.accent
-  val inline =
-    data.features.firstOrNull()?.takeIf { data.featuresPosition == HaTileFeaturePosition.Inline }
-  if (inline == null && data.badge == null) {
+  val inline = data.inlineFeature
+  if (data.followsStyleRow) {
     val layouts = haLayouts()
     val identity: @Composable () -> Unit = {
       TileIdentity(data, look, renderChip) { TileIcon(data, look, renderChip) }

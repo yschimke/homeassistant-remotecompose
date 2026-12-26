@@ -88,12 +88,16 @@ class Updater:
     async def check(self, session):
         """Installs a release that isn't installed yet. Returns whether it changed anything."""
         self.work.mkdir(exist_ok=True)
+        # An install whose restart failed: finish it first, which needs no download.
+        restarted = self.restart_due.exists()
+        if restarted:
+            await self.restart_home_assistant(session)
         digest = await self.latest_checksum(session)
         current = self.installed.read_text() if self.installed.exists() else ''
         if digest != current or not (self.components / 'terrazzo' / 'manifest.json').is_file():
             self.install(await self.download(session, ARCHIVE, MAX_DOWNLOAD), digest)
         if not self.restart_due.exists():
-            return False
+            return restarted
         await self.restart_home_assistant(session)
         return True
 
