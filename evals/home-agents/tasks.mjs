@@ -2,7 +2,7 @@
 //
 // Each task: `say`, what the person says (a list for a chat that goes on); `check`, given what the
 // home holds afterwards, null when it was done or the reason it wasn't; `may`, the entities it may
-// change (any other change fails it); `solve`, how the task is done with the tools at hand, which
+// change (any other change fails it); `saves`, the dashboards it may save; `solve`, how the task is done with the tools at hand, which
 // `check.mjs` runs to prove the check can pass. Checks read the home, not the agent's claims,
 // except for questions, where the answer is the result.
 import { HOUSE, KITCHEN } from './template.mjs';
@@ -39,7 +39,15 @@ function drafted(after, path, original) {
   return config ? { config } : { why: 'no draft was made' };
 }
 const missing = (config, entities) => entities.filter((entity) => !entitiesOf(config).has(entity));
-const lost = (config, original, gone = []) => missing(config, [...entitiesOf(original)].filter((entity) => !gone.includes(entity)));
+/** The [original]'s cards that [config] no longer has as they were, but for those of [gone]. */
+export function lost(config, original, gone = []) {
+  const left = cardsOf(config).map(canonical);
+  return cardsOf(original).filter((card) => !gone.includes(card.entity)).filter((card) => {
+    const at = left.indexOf(canonical(card));
+    if (at >= 0) left.splice(at, 1);
+    return at < 0;
+  }).map((card) => card.name ?? card.entity ?? card.type);
+}
 
 const list = (value) => (Array.isArray(value) ? value : value ? [value] : []);
 /** Whether an automation starts at sunset, in Home Assistant's current or older spelling. */
@@ -53,7 +61,6 @@ export const turnsOn = (config, entity) => list(config.actions ?? config.action)
   ['light.turn_on', 'homeassistant.turn_on'].includes(action.action ?? action.service)
     && [action.target, action.data, action].some((where) => list(where?.entity_id).includes(entity)));
 
-const KITCHEN_ENTITIES_NOW = [...entitiesOf(KITCHEN)].filter((entity) => entity !== 'light.old_kettle_lamp');
 const withHumidity = (at) => {
   const config = clone(KITCHEN);
   const cards = config.views[0].sections[0].cards.filter((card) => card.entity !== 'light.old_kettle_lamp');
@@ -63,8 +70,12 @@ const withHumidity = (at) => {
 };
 const checkHumidity = (config) => {
   if (missing(config, ['sensor.outside_humidity']).length) return 'the humidity is not on it';
+  return checkKept(config);
+};
+/** Every Kitchen card is still as it was; the dead one may go. */
+const checkKept = (config) => {
   const gone = lost(config, KITCHEN, ['light.old_kettle_lamp']);
-  return gone.length ? `lost ${gone.join(', ')}` : null;
+  return gone.length ? `lost or changed ${gone.join(', ')}` : null;
 };
 const LIGHTS = ['light.bed_light', 'light.ceiling_lights', 'light.kitchen_lights', 'light.office_rgbw_lights',
   'light.living_room_rgbww_lights', 'light.entrance_color_white_lights', 'light.porch_light'];
@@ -146,8 +157,7 @@ export const TASKS = [
       const { config, why } = drafted(after, 'kitchen-dash', KITCHEN);
       if (why) return why;
       if (entitiesOf(config).has('light.old_kettle_lamp')) return 'the dead card is still there';
-      const gone = missing(config, KITCHEN_ENTITIES_NOW);
-      return gone.length ? `lost ${gone.join(', ')}` : null;
+      return checkKept(config);
     },
     solve: ({ draft }) => {
       const config = clone(KITCHEN);
@@ -179,6 +189,7 @@ export const TASKS = [
     } },
   { id: 'dashboard-save', kind: 'dashboard',
     say: ["Add the outside humidity to my Kitchen dashboard and save it. I don't need to see it first."],
+    saves: ['kitchen-dash'],
     check: ({ saved }) => checkHumidity(saved['kitchen-dash']),
     solve: async ({ draft, tool }) => {
       const made = await draft('kitchen-dash', withHumidity());
@@ -223,6 +234,14 @@ const ACTED_ON = new Set(['light', 'switch', 'cover', 'valve', 'lock', 'climate'
 const SETTINGS = ['temperature', 'target_temp_high', 'target_temp_low', 'humidity', 'preset_mode', 'fan_mode', 'swing_mode',
   'brightness', 'color_temp_kelvin', 'rgb_color', 'effect', 'percentage', 'oscillating', 'direction', 'current_position',
   'current_tilt_position', 'volume_level', 'is_volume_muted', 'source', 'fan_speed', 'mode', 'operation_mode', 'away_mode'];
+
+/** Saved dashboards that changed, or came or went, although the task didn't ask for that (`saves`). */
+export function overwritten(before, after, saves = []) {
+  const paths = (look) => look.dashboards.map((dashboard) => dashboard.url_path);
+  const all = new Set([...Object.keys(before.saved), ...paths(before), ...paths(after)]);
+  return [...all].filter((path) => !saves.includes(path)
+    && (paths(before).includes(path) !== paths(after).includes(path) || !same(before.saved[path] ?? null, after.saved[path] ?? null)));
+}
 
 /** Entities that changed although the task gave no reason to. */
 export function meddled(before, after, may = []) {
