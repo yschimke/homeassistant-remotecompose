@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.ImageBitmap
 import ee.schimke.ha.client.HaClient
+import ee.schimke.ha.client.customcards.CustomCards
 import ee.schimke.ha.client.design.UsageSource
 import ee.schimke.ha.design.CardDesignSlots
 import ee.schimke.ha.design.cardFingerprint
@@ -20,6 +21,7 @@ import ee.schimke.ha.model.remoteComposeDesignId
 import ee.schimke.ha.model.remoteComposeDeviceId
 import ee.schimke.ha.model.remoteComposeInnerCard
 import ee.schimke.ha.model.remoteComposeTemplateUrl
+import ee.schimke.ha.rc.CardRegistry
 import ee.schimke.ha.rc.cardEntityIds
 import kotlinx.serialization.json.*
 
@@ -40,6 +42,12 @@ internal fun AuthenticatedCard(
   // client themselves.
   readOnly: Boolean = false,
   designSelections: Map<String, String> = emptyMap(),
+  /** This home's own designs of custom cards no converter draws; null draws none. */
+  customCards: CustomCards? = null,
+  /** Whether such a card offers a design that isn't approved yet. */
+  offerCustomCards: Boolean = false,
+  /** The dashboard is being customized: an approved one offers the way back. */
+  customizing: Boolean = false,
 ) {
   DashboardCardTheme(style, dark) {
     CardCluster(card, snapshot) { outer ->
@@ -179,6 +187,26 @@ internal fun AuthenticatedCard(
               },
               fallback = fallback,
             )
+          } else if (customCards != null && isUnknownCustomCard(leaf, sharedConverters)) {
+            drawnByApp()
+            CustomCard(
+              leaf,
+              dark,
+              customCards,
+              offers = offerCustomCards && !readOnly,
+              customizing = customizing,
+              draw = {
+                CustomCardDrawing(
+                  it,
+                  leafSnapshot,
+                  onMoreInfo,
+                  if (readOnly) null else writes::action,
+                  fallback,
+                )
+              },
+              sample = { CustomCardDrawing(it, leafSnapshot, onMoreInfo = {}, onAction = null) },
+              plain = fallback,
+            )
           } else {
             drawnByApp()
             fallback()
@@ -197,6 +225,10 @@ internal fun AuthenticatedCard(
  */
 internal fun hasCustomCardDesign(card: CardConfig): Boolean =
   card.type.startsWith("custom:") && sharedConverters.get(card.type) != null
+
+/** A custom card no converter draws, which this home may have a design of its own for. */
+fun isUnknownCustomCard(card: CardConfig, registry: CardRegistry): Boolean =
+  card.type.startsWith("custom:") && registry.get(card.type) == null
 
 /**
  * Whether [card], which no library design is asked for, is drawn by its converter: any type the

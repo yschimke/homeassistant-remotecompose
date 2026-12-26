@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.LayersClear
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Timer
@@ -88,6 +89,8 @@ fun CardActionsSheet(
   onMonitor: (() -> Unit)? = null,
   /** What [onOpenInStudio]'s action is called. */
   studioLabel: String = "Ask your agent",
+  /** For a custom card drawn with a design the person approved: stops drawing it so. */
+  onStopCustomDesign: (() -> Unit)? = null,
 ) {
   val context = LocalContext.current
   val graph = LocalTerrazzoGraph.current
@@ -175,6 +178,7 @@ fun CardActionsSheet(
         studioLabel = studioLabel,
         onMonitor = closeThen { onMonitor?.invoke() },
         onLiveCameraChange = { on -> LiveCameras.setLive(cameras, on) },
+        onStopCustomDesign = onStopCustomDesign?.let(::closeThen),
       )
     }
   }
@@ -217,6 +221,8 @@ fun CardActions(
   modifier: Modifier = Modifier,
   onLiveCameraChange: (Boolean) -> Unit = {},
   studioLabel: String = "Ask your agent",
+  /** Goes back to how a custom card looked before the person approved its design; null if none. */
+  onStopCustomDesign: (() -> Unit)? = null,
 ) {
   val skin = currentScreenSkin()
   // Scrolls so the last actions stay reachable in landscape, split screen or with large text.
@@ -322,6 +328,13 @@ fun CardActions(
         }
         if (onOpenInStudio != null) {
           SecondaryAction(Icons.Outlined.Brush, studioLabel, onOpenInStudio)
+        }
+        if (onStopCustomDesign != null) {
+          SecondaryAction(
+            Icons.Outlined.LayersClear,
+            "Stop using this card's design",
+            onStopCustomDesign,
+          )
         }
       }
     }

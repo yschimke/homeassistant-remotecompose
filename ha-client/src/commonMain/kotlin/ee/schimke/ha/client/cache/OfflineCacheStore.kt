@@ -1,6 +1,7 @@
 package ee.schimke.ha.client.cache
 
 import ee.schimke.ha.client.DashboardSummary
+import ee.schimke.ha.client.customcards.CustomCardStore
 import ee.schimke.ha.model.Dashboard
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.HistoryPoint
@@ -47,6 +48,9 @@ interface OfflineCacheStore {
     hours: Int,
     history: Map<String, List<HistoryPoint>>,
   )
+
+  /** Where the approved designs of this home's custom cards are kept; null keeps none. */
+  fun customCards(baseUrl: String): CustomCardStore? = null
 
   /**
    * Forgets everything kept for [baseUrl]. A host calls it when the user signs out, or their

@@ -3,11 +3,13 @@ package ee.schimke.terrazzo.core.session
 import ee.schimke.ha.client.DashboardSummary
 import ee.schimke.ha.client.HaInstanceConfig
 import ee.schimke.ha.client.cache.OfflineCacheStore
+import ee.schimke.ha.client.customcards.CustomCardDesign
 import ee.schimke.ha.client.dashboard.AgentChoice
 import ee.schimke.ha.client.dashboard.AgentEdits
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardChatLine
 import ee.schimke.ha.client.dashboard.StarterDashboard
+import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.Dashboard
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaNotification
@@ -334,7 +336,10 @@ class CachedHaSession(
 
   override suspend fun designAccountLinked() = terrazzo?.designAccountLinked() == true
 
-  override suspend fun setSharedDesignSelection(card: String, designId: String) {
+  override suspend fun customCard(card: CardConfig, dark: Boolean, held: CustomCardDesign?) =
+    terrazzo?.customCard(card, dark, held)
+
+  override suspend fun setSharedDesignSelection(card: String, designId: String?) {
     val live =
       terrazzo ?: throw UnsupportedOperationException("Shared card selections are unavailable")
     live.setSharedDesignSelection(card, designId)

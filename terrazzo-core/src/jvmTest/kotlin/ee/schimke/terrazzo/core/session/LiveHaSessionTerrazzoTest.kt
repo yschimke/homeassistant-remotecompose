@@ -4,6 +4,7 @@ import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.client.TerrazzoIntegration
 import ee.schimke.ha.client.cache.OfflineCacheStorage
 import ee.schimke.ha.client.dashboard.DashboardAgent
+import ee.schimke.ha.model.CardConfig
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
@@ -164,6 +165,7 @@ val LiveHaSessionTerrazzoTest by testSuite {
         assertNull(session.registerSilentPush("hook", "fcm", "https://relay.test"))
         assertEquals(false, session.privateDesignServer())
         assertNull(session.sharedDesignSelections())
+        assertNull(session.customCard(CardConfig("custom:plan"), dark = false, held = null))
         assertEquals(listOf("terrazzo/info", "manifest/get"), sent.terrazzoLiveHaSessionTerrazzo())
       } finally {
         session.close()
@@ -180,8 +182,9 @@ val LiveHaSessionTerrazzoTest by testSuite {
             ok(
               id,
               """{"protocol":1,"min_client":1,"version":"0.1.99","capabilities":
-              {"design_selections":1,"design_server":{"available":true}}}""",
+              {"design_selections":1,"design_server":{"available":true},"custom_cards":1}}""",
             )
+          "terrazzo/custom_cards/build" -> ok(id, """{"available":false}""")
           "terrazzo/design_selections/get" -> ok(id, """{"cards":{"card-1":"design-1"}}""")
           "terrazzo/design_selections/set" -> ok(id, "{}")
           else -> unknown(id)
@@ -194,11 +197,13 @@ val LiveHaSessionTerrazzoTest by testSuite {
         val terrazzo = assertNotNull(cached.terrazzo)
         assertEquals(mapOf("card-1" to "design-1"), terrazzo.sharedDesignSelections())
         terrazzo.setSharedDesignSelection("card-1", "design-2")
+        assertNull(terrazzo.customCard(CardConfig("custom:plan"), dark = false, held = null))
         assertEquals(
           listOf(
             "terrazzo/info",
             "terrazzo/design_selections/get",
             "terrazzo/design_selections/set",
+            "terrazzo/custom_cards/build",
           ),
           sent.terrazzoLiveHaSessionTerrazzo(),
         )

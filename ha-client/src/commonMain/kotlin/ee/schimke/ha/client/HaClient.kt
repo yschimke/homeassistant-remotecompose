@@ -1,5 +1,7 @@
 package ee.schimke.ha.client
 
+import ee.schimke.ha.client.customcards.CustomCardDesign
+import ee.schimke.ha.client.customcards.customCardDesignOf
 import ee.schimke.ha.client.dashboard.AgentChoice
 import ee.schimke.ha.client.dashboard.AgentEditSession
 import ee.schimke.ha.client.dashboard.AgentEdits
@@ -12,6 +14,7 @@ import ee.schimke.ha.client.dashboard.DashboardConflictException
 import ee.schimke.ha.client.dashboard.EditScope
 import ee.schimke.ha.client.dashboard.StartedAgentEdit
 import ee.schimke.ha.design.DeviceInfo
+import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardStatistics
 import ee.schimke.ha.model.Dashboard
 import ee.schimke.ha.model.EVENT_WITHIN_DAYS
@@ -741,6 +744,25 @@ class HaClient(
       put("design_id", designId)
     }
   }
+
+  /**
+   * The home's design of [card], a custom card no converter draws, from its Card Designs add-on
+   * (`terrazzo/custom_cards/build`): null when it draws no such card. The document of [held] isn't
+   * sent again. Administrators only, as the add-on is.
+   */
+  suspend fun terrazzoCustomCard(
+    card: CardConfig,
+    dark: Boolean,
+    held: CustomCardDesign? = null,
+  ): CustomCardDesign? =
+    customCardDesignOf(
+      runCommand("terrazzo/custom_cards/build") {
+        put("card", card.raw)
+        put("dark", dark)
+        held?.let { put("have", it.sha256) }
+      },
+      held,
+    )
 
   /**
    * A one-time link, on this Home Assistant, that signs a browser in to the design add-on and opens

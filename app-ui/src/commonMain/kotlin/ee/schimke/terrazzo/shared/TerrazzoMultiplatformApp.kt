@@ -47,6 +47,10 @@ import ee.schimke.ha.client.HaConfig
 import ee.schimke.ha.client.TerrazzoIntegration
 import ee.schimke.ha.client.UnsupportedDashboardException
 import ee.schimke.ha.client.cache.OfflineCacheStore
+import ee.schimke.ha.client.customcards.CustomCardDesign
+import ee.schimke.ha.client.customcards.CustomCardHome
+import ee.schimke.ha.client.customcards.CustomCards
+import ee.schimke.ha.client.customcards.isCustomCardDesignId
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardEditSession
 import ee.schimke.ha.client.dashboard.StarterDashboard
@@ -93,6 +97,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -161,6 +166,29 @@ internal class AppConnection(
 
   val pictures = EntityPictureClient(config, accessTokenProvider)
   val client = HaClient(config, accessTokenProvider = accessTokenProvider)
+
+  /** The home's own designs of custom cards ([CustomCards]). */
+  val customCards =
+    CustomCards(
+      object : CustomCardHome {
+        override val connected = client.state.map { it == HaClient.ConnectionState.Ready }
+
+        override suspend fun design(card: CardConfig, dark: Boolean, held: CustomCardDesign?) =
+          if (offersCustomCards()) client.terrazzoCustomCard(card, dark, held) else null
+
+        override suspend fun choose(fingerprint: String, designId: String?) =
+          client.setTerrazzoDesignSelection(fingerprint, designId)
+      },
+      offline?.customCards(config.baseUrl),
+    )
+
+  /** An integration too old for `terrazzo/info`, or none, offers nothing. */
+  private suspend fun offersCustomCards(): Boolean =
+    try {
+      client.terrazzoInfo().capabilities.customCards != null
+    } catch (_: HaCommandException) {
+      false
+    }
 
   suspend fun accessToken(): String = accessTokenProvider?.invoke() ?: config.accessToken
 
@@ -1473,7 +1501,8 @@ private fun rememberDraftPreview(
     produceState(emptyMap<String, String>(), connection, designs.privateServer) {
       if (designs.privateServer)
         try {
-          value = connection.client.terrazzoDesignSelections()
+          value =
+            connection.customCards.readSelections { connection.client.terrazzoDesignSelections() }
         } catch (e: CancellationException) {
           throw e
         } catch (_: Exception) {
@@ -1505,6 +1534,7 @@ private fun rememberDraftPreview(
         onService = { _, _, _ -> },
         readOnly = true,
         designSelections = selections,
+        customCards = connection.customCards,
       )
     }
   }
@@ -1748,7 +1778,10 @@ private fun LiveDashboard(
       while (true) {
         try {
           selectionLock.withLock {
-            val updated = connection.client.terrazzoDesignSelections()
+            val updated =
+              connection.customCards.readSelections {
+                connection.client.terrazzoDesignSelections()
+              }
             selectionProblem = null
             if (updated != selections) {
               selections = updated
@@ -1989,6 +2022,9 @@ private fun LiveDashboard(
                 cardStyle,
                 dark,
                 designSelections = selections.orEmpty(),
+                customCards = connection.customCards,
+                offerCustomCards = true,
+                customizing = customizing,
                 onMoreInfo = ::moreInfo,
                 onAction = ::dispatch,
                 onToggle = { entityId ->
@@ -2005,7 +2041,9 @@ private fun LiveDashboard(
               if (customizing) {
                 TextButton(onClick = { designCard = card }) { Text("Design or fix this card") }
                 val fingerprint = cardFingerprint(card)
-                if (fingerprint in selections.orEmpty()) {
+                // A home-made design of a custom card has its own way back ([CustomCard]).
+                val chosen = selections.orEmpty()[fingerprint]
+                if (chosen != null && !isCustomCardDesignId(chosen)) {
                   TextButton(
                     onClick = {
                       scope.launch {

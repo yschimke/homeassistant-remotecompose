@@ -1,6 +1,8 @@
 package ee.schimke.ha.client.cache
 
 import ee.schimke.ha.client.DashboardSummary
+import ee.schimke.ha.client.customcards.CustomCardDesign
+import ee.schimke.ha.client.customcards.CustomCardStore
 import ee.schimke.ha.model.Dashboard
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.HistoryPoint
@@ -159,6 +161,30 @@ open class OfflineCacheStorage(rootDir: File) : OfflineCacheStore {
       .forEach { it.delete() }
   }
 
+  /** The [MAX_CUSTOM_CARDS] approved last stay, so cards long gone don't pile up. */
+  override fun customCards(baseUrl: String): CustomCardStore =
+    object : CustomCardStore {
+      private val dir = File(instanceDir(baseUrl), "custom-cards")
+
+      private fun file(key: String) = File(dir, "${sha1(key)}.json")
+
+      override fun get(key: String): CustomCardDesign? =
+        readJson(file(key), CustomCardDesign.serializer())
+
+      override fun put(key: String, design: CustomCardDesign?) {
+        synchronized(this@OfflineCacheStorage) {
+          if (design == null) file(key).delete()
+          else writeJson(file(key), CustomCardDesign.serializer(), design)
+          dir
+            .listFiles()
+            .orEmpty()
+            .sortedByDescending { it.lastModified() }
+            .drop(MAX_CUSTOM_CARDS)
+            .forEach { it.delete() }
+        }
+      }
+    }
+
   /**
    * Wipe every cached payload for [baseUrl]. Called by sign-out so a subsequent user on the device
    * can't read the previous account's dashboard config off disk.
@@ -213,6 +239,9 @@ open class OfflineCacheStorage(rootDir: File) : OfflineCacheStore {
   companion object {
     /** History reads kept per instance: a few cards' worth of charts. */
     const val MAX_HISTORY_FILES: Int = 20
+
+    /** Custom cards' designs kept per instance, light and dark counted apart. */
+    const val MAX_CUSTOM_CARDS: Int = 64
 
     /** SHA-1 of the baseUrl as the directory name — keeps any URL-shaped filesystem. */
     fun instanceKey(baseUrl: String): String = sha1(baseUrl.trim().removeSuffix("/"))
