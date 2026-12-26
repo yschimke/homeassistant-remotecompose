@@ -1,11 +1,17 @@
 # Terrazzo desktop workspace evidence
 
-These 1364×1024 images come from the running Linux X11 JVM app. All dashboards, entities,
-readings and credentials are synthetic; no real Home Assistant instance was used.
+These images come from the running Linux X11 JVM app. All dashboards, entities, readings and
+credentials are synthetic; no real Home Assistant instance was used. The `before-` images are
+release 1.10.0 with the same made-up home.
 
-- `01-overview.png`: the dashboard sidebar and existing live card renderer.
-- `02-dashboard-menu.png`: switching to Upstairs and the native navigation shortcuts.
-- `03-edit-protection.png`: sidebar and native navigation disabled while editing.
+- `01-overview.png` (`before-overview.png`): the sidebar and a dashboard in the default card style.
+- `02-details.png` (`before-card-click.png`): what clicking a card shows.
+- `03-settings.png` (`before-settings.png`): Settings.
+- `04-dark.png`: the same dashboard while the system prefers dark.
+- `05-smallest-window.png`: the 800-wide window.
+
+The home in the pictures has more devices than `demo-server.py` below, which is enough to open the
+app and try it.
 
 ## Reproduce the fixture
 
@@ -44,7 +50,5 @@ Run `./gradlew -I /tmp/terrazzo-demo.init.gradle :app-ui:run`, open **Advanced o
 `https://localhost:18124` with the fixture token `desktop-demo-token`.
 The fixture accepts reads and subscriptions; dashboard writes are unsupported.
 
-Validation: JVM, Android shared, and Wasm shared compilation; three workspace and six existing
-header tests; manual Linux switching, Home/Settings/Edit shortcuts, navigation suppression while
-editing, command revocation after sign-out, and F11 bounds restoration. macOS menu/Dock behavior,
-Wayland, and real Home Assistant installations still need platform/integration verification.
+macOS menu/Dock behavior, Wayland, and real Home Assistant installations still need
+platform/integration verification.

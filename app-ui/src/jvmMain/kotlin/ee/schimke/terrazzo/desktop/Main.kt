@@ -2,15 +2,21 @@ package ee.schimke.terrazzo.desktop
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.painter.BitmapPainter
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyShortcut
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.res.loadImageBitmap
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.*
+import ee.schimke.ha.design.CachedFontFace
+import ee.schimke.ha.design.Sha256
 import ee.schimke.terrazzo.desktop.preview.PREVIEW_COMMAND
 import ee.schimke.terrazzo.desktop.preview.runDashboardPreview
 import ee.schimke.terrazzo.shared.DesktopAgentGrants
 import ee.schimke.terrazzo.shared.DesktopCommands
+import ee.schimke.terrazzo.shared.DesktopShortcuts
+import ee.schimke.terrazzo.shared.DesktopStyle
 import java.awt.Desktop
 import java.awt.Dimension
 import java.awt.Toolkit
@@ -61,6 +67,18 @@ fun main(args: Array<String>) {
       icon = icon,
       state = state,
       visible = visible,
+      onPreviewKeyEvent = { event ->
+        // macOS has these in its menu bar.
+        when (if (isMac) null else windowCommand(event)) {
+          null -> false
+          WindowCommand.Home -> true.also { commands.home() }
+          WindowCommand.Edit -> true.also { commands.edit() }
+          WindowCommand.Find -> true.also { commands.find() }
+          WindowCommand.Settings -> true.also { commands.settings() }
+          WindowCommand.FullScreen -> true.also { toggleFullscreen() }
+          WindowCommand.Quit -> true.also { exitApplication() }
+        }
+      },
     ) {
       DisposableEffect(window) {
         window.minimumSize = Dimension(800, 600)
@@ -83,55 +101,111 @@ fun main(args: Array<String>) {
             desktop.setQuitHandler(null)
         }
       }
-      MenuBar {
-        Menu("Dashboard", mnemonic = 'D') {
-          Item(
-            "Home",
-            enabled = commands.canNavigate,
-            shortcut = KeyShortcut(Key.One, ctrl = !isMac, meta = isMac),
-            onClick = commands::home,
-          )
-          Item(
-            "Edit dashboard",
-            enabled = commands.canEdit,
-            shortcut = KeyShortcut(Key.E, ctrl = !isMac, meta = isMac),
-            onClick = commands::edit,
-          )
-          Separator()
-          Item(
-            "Settings",
-            enabled = commands.canNavigate,
-            shortcut = KeyShortcut(Key.Comma, ctrl = !isMac, meta = isMac),
-            onClick = commands::settings,
-          )
-        }
-        Menu("Window", mnemonic = 'W') {
-          CheckboxItem(
-            "Full Screen",
-            checked = state.placement == WindowPlacement.Fullscreen,
-            shortcut =
-              if (isMac) KeyShortcut(Key.F, ctrl = true, meta = true) else KeyShortcut(Key.F11),
-            onCheckedChange = { toggleFullscreen() },
-          )
-          Item(
-            "Minimize",
-            shortcut = if (isMac) KeyShortcut(Key.M, meta = true) else null,
-            onClick = { state.isMinimized = true },
-          )
-          if (!isMac) {
+      if (isMac)
+        MenuBar {
+          Menu("Dashboard") {
+            Item(
+              "Home",
+              enabled = commands.canNavigate,
+              shortcut = KeyShortcut(Key.One, meta = true),
+              onClick = commands::home,
+            )
+            Item(
+              "Find a device",
+              enabled = commands.canFind,
+              shortcut = KeyShortcut(Key.K, meta = true),
+              onClick = commands::find,
+            )
+            Item(
+              "Edit dashboard",
+              enabled = commands.canEdit,
+              shortcut = KeyShortcut(Key.E, meta = true),
+              onClick = commands::edit,
+            )
             Separator()
-            Item("Quit", shortcut = KeyShortcut(Key.Q, ctrl = true), onClick = ::exitApplication)
+            Item(
+              "Settings",
+              enabled = commands.canNavigate,
+              shortcut = KeyShortcut(Key.Comma, meta = true),
+              onClick = commands::settings,
+            )
+          }
+          Menu("Window") {
+            CheckboxItem(
+              "Full Screen",
+              checked = state.placement == WindowPlacement.Fullscreen,
+              shortcut = KeyShortcut(Key.F, ctrl = true, meta = true),
+              onCheckedChange = { toggleFullscreen() },
+            )
+            Item(
+              "Minimize",
+              shortcut = KeyShortcut(Key.M, meta = true),
+              onClick = { state.isMinimized = true },
+            )
           }
         }
-      }
+      val dark = rememberSystemInDarkTheme()
+      val style =
+        remember(dark) { DesktopStyle(interFont, interFiles, dark, DesktopShortcuts(isMac)) }
       DesktopApp(
         desktopCommands = commands,
         isFullScreen = state.placement == WindowPlacement.Fullscreen,
         onToggleFullScreen = ::toggleFullscreen,
+        style = style,
       )
     }
   }
 }
+
+/** What a key press asks of the window on Linux and Windows, which have no menu bar. */
+internal enum class WindowCommand {
+  Home,
+  Edit,
+  Find,
+  Settings,
+  FullScreen,
+  Quit,
+}
+
+internal fun windowCommand(event: KeyEvent): WindowCommand? =
+  if (event.type != KeyEventType.KeyDown) null
+  else
+    windowCommand(
+      event.key,
+      ctrl = event.isCtrlPressed,
+      otherModifier = event.isAltPressed || event.isShiftPressed || event.isMetaPressed,
+    )
+
+internal fun windowCommand(key: Key, ctrl: Boolean, otherModifier: Boolean): WindowCommand? =
+  when {
+    otherModifier -> null
+    !ctrl -> WindowCommand.FullScreen.takeIf { key == Key.F11 }
+    else ->
+      when (key) {
+        Key.One -> WindowCommand.Home
+        Key.E -> WindowCommand.Edit
+        Key.K,
+        Key.F -> WindowCommand.Find
+        Key.Comma -> WindowCommand.Settings
+        Key.Q -> WindowCommand.Quit
+        else -> null
+      }
+  }
+
+/** Inter, shipped with the app so it looks the same whatever fonts the system has. */
+private val interFiles =
+  listOf("Inter-Regular" to 400, "Inter-Medium" to 500, "Inter-SemiBold" to 600).map {
+    (file, weight) ->
+    val bytes =
+      checkNotNull(
+          Thread.currentThread().contextClassLoader.getResourceAsStream("fonts/$file.otf"),
+        )
+        .use { it.readBytes() }
+    CachedFontFace("Inter", weight, italic = false, Sha256.hex(bytes), bytes)
+  }
+
+private val interFont =
+  FontFamily(interFiles.map { Font("terrazzo-${it.sha256}", it.bytes, FontWeight(it.weight)) })
 
 /**
  * AWT names every window's class after the main class (`ee-schimke-terrazzo-desktop-MainKt`), so

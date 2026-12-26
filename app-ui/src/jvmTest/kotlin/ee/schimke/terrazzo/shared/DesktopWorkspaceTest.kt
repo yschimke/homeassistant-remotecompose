@@ -38,6 +38,31 @@ val DesktopWorkspaceTest by testSuite {
     }
   }
 
+  test("sidebar names the home and says when it is reconnecting") {
+    runComposeUiTest {
+      var connected by mutableStateOf(true)
+      setContent {
+        MaterialTheme {
+          DesktopDashboardSidebar(
+            dashboards,
+            null,
+            true,
+            false,
+            true,
+            onDashboard = {},
+            onSettings = {},
+            homeName = "Demo home",
+            connected = connected,
+          )
+        }
+      }
+      onNodeWithText("Demo home").assertExists()
+      onNodeWithText("Connected").assertExists()
+      runOnIdle { connected = false }
+      onNodeWithText("Reconnecting…").assertExists()
+    }
+  }
+
   test("editing disables sidebar actions until editing finishes") {
     runComposeUiTest {
       var enabled by mutableStateOf(false)
@@ -71,20 +96,24 @@ val DesktopWorkspaceTest by testSuite {
     var calls = 0
     assertFalse(commands.canNavigate)
     assertFalse(commands.canEdit)
-    commands.bind({ calls++ }, { calls++ }, { calls++ })
+    commands.bind({ calls++ }, { calls++ }, { calls++ }, { calls++ })
+    assertTrue(commands.canFind)
     assertTrue(commands.canNavigate)
     assertTrue(commands.canEdit)
     commands.home()
     commands.settings()
     commands.edit()
-    assertEquals(3, calls)
+    commands.find()
+    assertEquals(4, calls)
     commands.clear()
     commands.home()
     commands.settings()
     commands.edit()
+    commands.find()
     assertFalse(commands.canNavigate)
     assertFalse(commands.canEdit)
-    assertEquals(3, calls)
+    assertFalse(commands.canFind)
+    assertEquals(4, calls)
   }
 }
 
