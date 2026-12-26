@@ -139,7 +139,9 @@ import ee.schimke.terrazzo.core.session.LatestWins
 import ee.schimke.terrazzo.core.session.SessionConnectionStatus
 import ee.schimke.terrazzo.core.session.liveDashboardSnapshots
 import ee.schimke.terrazzo.feedback.rememberInteractionFeedback
+import ee.schimke.terrazzo.shared.CustomCard
 import ee.schimke.terrazzo.shared.inThisWindow
+import ee.schimke.terrazzo.shared.isUnknownCustomCard
 import ee.schimke.terrazzo.ui.LayoutConfig
 import ee.schimke.terrazzo.ui.LocalCardStyle
 import ee.schimke.terrazzo.ui.LocalIsDarkTheme
@@ -444,6 +446,7 @@ fun DashboardViewScreen(
     LocalHaActionDispatcher provides actionDispatcher,
     ee.schimke.ha.rc.LocalHaInputEditing provides (!readOnly && session !is DemoHaSession),
     LocalCardCaptureEpoch provides demoEpoch,
+    LocalCustomCardOffers provides true,
     // Cards showing a relative time ("3 h ago") refresh on this tick, not only on new data.
     ee.schimke.ha.rc.LocalRelativeTimeTick provides ee.schimke.ha.rc.rememberRelativeTimeTick(),
   ) {
@@ -1926,8 +1929,63 @@ internal fun ChatControlCard(
   }
 }
 
+/**
+ * One card. A custom card no converter draws shows the design of it this home made, once the person
+ * approved it ([CustomCard]); a custom card inside a stack is drawn with its stack, so it doesn't.
+ */
 @Composable
 private fun CardSlot(
+  card: CardConfig,
+  snapshot: HaSnapshot,
+  registry: ee.schimke.ha.rc.CardRegistry,
+  baseUrl: String?,
+  imageLoader: ImageLoader,
+  onLongPress: (CardConfig) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val customCards = LocalCustomCards.current
+  if (customCards == null || !isUnknownCustomCard(card, registry)) {
+    ConvertedCardSlot(card, snapshot, registry, baseUrl, imageLoader, onLongPress, modifier)
+    return
+  }
+  val context = androidx.compose.ui.platform.LocalContext.current
+  val bitmapLoader =
+    remember(context, baseUrl, imageLoader) {
+      CoilBitmapLoader(context.applicationContext, imageLoader = imageLoader, baseUrl = baseUrl)
+    }
+  val plain: @Composable () -> Unit = {
+    ConvertedCardSlot(
+      card,
+      snapshot,
+      registry,
+      baseUrl,
+      imageLoader,
+      onLongPress,
+      Modifier.fillMaxWidth(),
+    )
+  }
+  CustomCard(
+    card,
+    LocalIsDarkTheme.current,
+    customCards,
+    offers = LocalCustomCardOffers.current,
+    modifier = modifier,
+    draw = { design ->
+      Box(
+        Modifier.fillMaxWidth()
+          .semantics(mergeDescendants = true) { contentDescription = "dashboard-card:${card.type}" }
+          .longPressBeforeChild { onLongPress(card) },
+      ) {
+        AdaptedCard(design, snapshot, bitmapLoader, plain)
+      }
+    },
+    sample = { AdaptedCardSample(it, snapshot, bitmapLoader) },
+    plain = plain,
+  )
+}
+
+@Composable
+private fun ConvertedCardSlot(
   card: CardConfig,
   snapshot: HaSnapshot,
   registry: ee.schimke.ha.rc.CardRegistry,

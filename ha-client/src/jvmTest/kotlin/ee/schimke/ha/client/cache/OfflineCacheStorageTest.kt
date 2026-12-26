@@ -2,6 +2,7 @@ package ee.schimke.ha.client.cache
 
 import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.client.DashboardSummary
+import ee.schimke.ha.client.customcards.CustomCardDesign
 import ee.schimke.ha.design.DeviceInfo
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.Dashboard
@@ -41,6 +42,39 @@ val OfflineCacheStorageTest by testSuite {
     assertEquals(list, c.dashboards(instance))
     // Different instance has its own slot, not shared.
     assertNull(c.dashboards(instance2))
+  }
+
+  test("a custom card's design round trips, is forgotten, and goes with the instance") {
+    val c = cache()
+    val design = customCardDesign("a")
+    c.customCards(instance).put("one", design)
+    c.customCards(instance).put("two", design)
+    assertEquals(design, c.customCards(instance).get("one"))
+    assertNull(c.customCards(instance2).get("one"))
+    c.customCards(instance).put("one", null)
+    assertNull(c.customCards(instance).get("one"))
+    c.clearInstance(instance)
+    assertNull(c.customCards(instance).get("two"))
+  }
+
+  test("only the custom cards still approved are kept") {
+    val store = cache().customCards(instance)
+    store.keepOnly(emptyMap())
+    for (key in listOf("withdrawn", "changed", "two")) store.put(key, customCardDesign("a"))
+    store.keepOnly(
+      mapOf("two" to "custom-card:a", "changed" to "custom-card:b", "three" to "custom-card:a"),
+    )
+    assertNull(store.get("withdrawn"))
+    assertNull(store.get("changed"))
+    assertNotNull(store.get("two"))
+  }
+
+  test("only so many custom cards' designs are kept") {
+    val root = Files.createTempDirectory("custom-cards").toFile()
+    val store = OfflineCacheStorage(root).customCards(instance)
+    repeat(OfflineCacheStorage.MAX_CUSTOM_CARDS + 5) { store.put("$it", customCardDesign("$it")) }
+    val kept = root.walk().count { it.isFile && it.parentFile.name == "custom-cards" }
+    assertEquals(OfflineCacheStorage.MAX_CUSTOM_CARDS, kept)
   }
 
   test("dashboard and snapshot round trip per url path") {
@@ -200,3 +234,12 @@ private val instance2 = "https://other.example/"
 
 private fun cache(): OfflineCacheStorage =
   OfflineCacheStorage(Files.createTempDirectory("offline-cache-test").toFile())
+
+private fun customCardDesign(name: String) =
+  CustomCardDesign(
+    id = "custom-card:$name",
+    sha256 = name,
+    playback = CardConfig("custom:plan", JsonObject(mapOf("type" to JsonPrimitive("custom:plan")))),
+    leftOut = mapOf("cameras" to 1),
+    design = "",
+  )

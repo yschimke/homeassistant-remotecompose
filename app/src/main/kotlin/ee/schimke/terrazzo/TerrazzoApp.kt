@@ -43,6 +43,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import ee.schimke.ha.client.a2ui.A2uiSurface
+import ee.schimke.ha.client.customcards.isCustomCardDesignId
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.StarterDashboard
 import ee.schimke.ha.design.cardFingerprint
@@ -72,6 +73,8 @@ import ee.schimke.terrazzo.dashboard.DashboardSelectionScreen
 import ee.schimke.terrazzo.dashboard.DashboardSwitcher
 import ee.schimke.terrazzo.dashboard.DashboardViewScreen
 import ee.schimke.terrazzo.dashboard.DraftLinkRequests
+import ee.schimke.terrazzo.dashboard.LocalCustomCards
+import ee.schimke.terrazzo.dashboard.ProvideCustomCards
 import ee.schimke.terrazzo.dashboard.SkinInstallWorker
 import ee.schimke.terrazzo.dashboard.Skins
 import ee.schimke.terrazzo.dashboard.StarterDashboardList
@@ -411,14 +414,16 @@ private fun AuthenticatedShell(
   TerrazzoNavigation(backStack, onBack = navigateBack) { destination ->
     when (destination) {
       AppScreen.Dashboards ->
-        DashboardsRoot(
-          session = session,
-          initialDashboard = initialDashboard,
-          onOpenSettings = { navigateTo(AppScreen.Settings) },
-          onOpenWidgets = { navigateTo(AppScreen.Widgets) },
-          onOpenRoom = { navigateTo(AppScreen.Room) },
-          onSignOut = onSignOut,
-        )
+        ProvideCustomCards(session) {
+          DashboardsRoot(
+            session = session,
+            initialDashboard = initialDashboard,
+            onOpenSettings = { navigateTo(AppScreen.Settings) },
+            onOpenWidgets = { navigateTo(AppScreen.Widgets) },
+            onOpenRoom = { navigateTo(AppScreen.Room) },
+            onSignOut = onSignOut,
+          )
+        }
       AppScreen.Settings -> {
         val wearReady by graph.wearSyncManager.wearableAvailable.collectAsStateWithLifecycle()
         SettingsScreen(
@@ -760,7 +765,8 @@ private fun DashboardsRoot(
       }
   }
   val sharedSelectionOwner = remember(session) { Any() }
-  LaunchedEffect(session) {
+  val customCards = LocalCustomCards.current
+  LaunchedEffect(session, customCards) {
     val selections = graph.cardDesignOverrideStore
     val owner = sharedSelectionOwner
     try {
@@ -772,7 +778,12 @@ private fun DashboardsRoot(
               try {
                 val terrazzo = session.terrazzo
                 if (terrazzo != null && terrazzo.privateDesignServer()) {
-                  terrazzo.sharedDesignSelections()?.let { selections.setShared(owner, it) }
+                  val chosen =
+                    if (customCards == null) terrazzo.sharedDesignSelections()
+                    else customCards.readSelections { terrazzo.sharedDesignSelections() }
+                  // A custom card's own design is no design server's to download.
+                  if (chosen != null)
+                    selections.setShared(owner, chosen.filterValues { !isCustomCardDesignId(it) })
                 } else selections.setShared(owner, emptyMap())
               } catch (e: CancellationException) {
                 throw e
@@ -1473,6 +1484,22 @@ private fun DashboardsRoot(
         if (session is DemoHaSession && graph.cardMonitor.isEnabled) {
           { graph.cardMonitor.start(card) }
         } else null,
+      onStopCustomDesign =
+        customCards
+          ?.takeIf { it.approves(card) }
+          ?.let { cards ->
+            {
+              scope.launch {
+                try {
+                  cards.withdraw(card)
+                } catch (e: CancellationException) {
+                  throw e
+                } catch (_: Exception) {
+                  snackbars.showSnackbar("Home Assistant couldn't save your choice. Try again.")
+                }
+              }
+            }
+          },
     )
   }
 

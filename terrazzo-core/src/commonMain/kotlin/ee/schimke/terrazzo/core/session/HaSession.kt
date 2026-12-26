@@ -10,6 +10,7 @@ import ee.schimke.ha.client.HaInstanceConfig
 import ee.schimke.ha.client.HaPushNotification
 import ee.schimke.ha.client.TerrazzoCapabilities
 import ee.schimke.ha.client.TerrazzoIntegration
+import ee.schimke.ha.client.customcards.CustomCardDesign
 import ee.schimke.ha.client.dashboard.AgentChoice
 import ee.schimke.ha.client.dashboard.DashboardChatLine
 import ee.schimke.ha.client.dashboard.StarterDashboard
@@ -19,6 +20,7 @@ import ee.schimke.ha.client.isDesignAccountServer
 import ee.schimke.ha.client.listRenderableDashboards
 import ee.schimke.ha.client.shouldLinkDesignAccount
 import ee.schimke.ha.client.stateSnapshots
+import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.Dashboard
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaNotification
@@ -844,9 +846,12 @@ class LiveHaSession(
         null
       }
 
-  override suspend fun setSharedDesignSelection(card: String, designId: String) {
+  override suspend fun setSharedDesignSelection(card: String, designId: String?) {
     client.setTerrazzoDesignSelection(card, designId)
   }
+
+  override suspend fun customCard(card: CardConfig, dark: Boolean, held: CustomCardDesign?) =
+    if (offers { it.customCards } == true) client.terrazzoCustomCard(card, dark, held) else null
 
   override suspend fun privateDesignLink(path: String): String? =
     // An administrator's: left out of terrazzo/info for everyone else.

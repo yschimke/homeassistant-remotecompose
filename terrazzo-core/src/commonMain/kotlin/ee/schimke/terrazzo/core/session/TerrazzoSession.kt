@@ -2,12 +2,14 @@ package ee.schimke.terrazzo.core.session
 
 import ee.schimke.ha.client.HaPushNotification
 import ee.schimke.ha.client.TerrazzoIntegration
+import ee.schimke.ha.client.customcards.CustomCardDesign
 import ee.schimke.ha.client.dashboard.AgentChoice
 import ee.schimke.ha.client.dashboard.AgentEdits
 import ee.schimke.ha.client.dashboard.AgentOption
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardChatLine
 import ee.schimke.ha.client.dashboard.DashboardChatReply
+import ee.schimke.ha.model.CardConfig
 
 /**
  * The Terrazzo integration's commands, for a session with a Home Assistant behind it that may have
@@ -153,9 +155,19 @@ interface TerrazzoSession {
   /** The current user's shared card selections, or null when the integration is too old. */
   suspend fun sharedDesignSelections(): Map<String, String>? = null
 
-  /** Select a private design for the signed-in user across their devices. */
-  suspend fun setSharedDesignSelection(card: String, designId: String): Unit =
+  /** Select a design for the signed-in user across their devices, or (null) none. */
+  suspend fun setSharedDesignSelection(card: String, designId: String?): Unit =
     throw UnsupportedOperationException("Shared card selections are unavailable")
+
+  /**
+   * This home's design of [card], a custom card no converter draws; null when it has none
+   * ([ee.schimke.ha.client.HaClient.terrazzoCustomCard]).
+   */
+  suspend fun customCard(
+    card: CardConfig,
+    dark: Boolean,
+    held: CustomCardDesign?,
+  ): CustomCardDesign? = null
 
   /**
    * A one-time link that opens the design server's page [path] in a browser, signed in through this

@@ -54,6 +54,8 @@ data class TerrazzoCapabilities(
   @SerialName("edit_apply") val editApply: Int? = null,
   /** `terrazzo/design_server/open`: an administrator's. */
   @SerialName("design_server_open") val designServerOpen: Int? = null,
+  /** `terrazzo/custom_cards/build`: an administrator's, while the design add-on runs. */
+  @SerialName("custom_cards") val customCards: Int? = null,
 )
 
 /**

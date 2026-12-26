@@ -13,11 +13,11 @@ card without an app release.
 | Adapter | JSON that says how to draw one card type. Written once per type, and holds nothing of any home | Format and evaluator built (`ha-model`, `design/adapter`) |
 | Builder | Ordinary code that combines an adapter with one card's config and its integration's data into a design | Runs in the Card Designs add-on; the integration asks it ([below](#building-one)) |
 | Agent | Reads a card's source and writes its adapter | Not built |
-| Approval | The person sees the design on the card and approves it before it is used | Not built: the integration answers the id to approve, and no app asks yet |
+| Approval | The person sees the design on the card and approves it before it is used | In the phone, desktop and web apps ([below](#approving-one)) |
 
 Only one adapter exists, written by hand: House Plan's `custom:houseplan-space-card`
 (`card-designs/src/jvmMain/resources/card-adapters/`). The add-on
-builds with it, but no app asks for a design yet.
+builds with it, and the apps offer the design on the card.
 
 ## What an adapter can't do
 
@@ -68,6 +68,28 @@ ha.coo.ee, so a card's config and its integration's data can't be sent there.
 
 Measured on a throwaway Home Assistant 2026.12 with House Plan and 10 placed devices: 0.8 seconds
 for the first design after the add-on starts, under 0.1 seconds for the next, 12 ms when unchanged.
+
+## Approving one
+
+The apps ask for a design of each custom card on screen that no converter draws, and again every
+five minutes, as the home's own data may have changed (`CustomCards`, in `ha-client`). The card
+looks as it always did, with "Terrazzo can draw this card" and **Preview** under it. The preview
+shows the design with live values, says what it leaves out, and its taps do nothing. **Use this
+design** records the approval in Home Assistant, for that person on all of their devices.
+
+![The offer, the preview and the approved card, in the phone app](images/card-adapters/approval.png)
+
+- An approved design is kept on the device, so it is drawn at the next start before Home Assistant
+  answers. Signing out deletes it.
+- When the adapter changes, the approved design stays and the new one is offered under it. A device
+  that never had the approved one shows the plain card with the offer.
+- To go back, long-press the card on the phone and choose "Stop using this card's design"; on the
+  desktop and web, choose "Stop using this design" while customizing the dashboard.
+- A design is played like a design server's: its document picks which of the card's own taps runs,
+  and those come from the home (`playback`), so a design can't act on anything else.
+
+Not covered: launcher widgets, the watch, the TV and iOS apps, and on the phone a custom card inside
+a stack or grid card. Those keep what they show today.
 
 ## The format
 
