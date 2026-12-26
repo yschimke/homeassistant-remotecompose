@@ -7,14 +7,14 @@ provider and key, by choosing "Terrazzo dashboards" beside or instead of Assist 
 Home Assistant's MCP Server can serve the same tools to an outside agent.
 
 The tools are the MCP server's (`mcp.py`), run by the same `mcp.call_tool` as the conversation's
-own user, plus `home_overview`. Only what fits a conversation turn: no
+own user, plus `home_overview`, `get_history` and `get_automations`. Only what fits a conversation turn: no
 switching (Assist does that, for exposed entities), and no long-polling (`await_feedback`,
 `await_request`): the person answers in the chat, not in a session's notes.
 """
 import secrets
 
 try:
-    from . import chat_basic_ui, chat_ui, mcp, preview_rules
+    from . import chat_basic_ui, chat_ui, home_past, mcp, preview_rules
 except ImportError:  # Loaded on its own by the tests, beside mcp.py and chat_ui.py.
     import importlib.util
     from pathlib import Path
@@ -29,6 +29,7 @@ except ImportError:  # Loaded on its own by the tests, beside mcp.py and chat_ui
     chat_ui = _load("chat_ui")
     chat_basic_ui = _load("chat_basic_ui")
     preview_rules = _load("preview_rules")
+    home_past = _load("home_past")
 
 API_ID = "terrazzo_dashboards"
 API_NAME = "Terrazzo dashboards"
@@ -107,14 +108,16 @@ API_PROMPT = "\n".join(
         "the person may read, not only those exposed to Assist: when another tool doesn't show a "
         "device, look for it with find_entities, and read its state, before you say the home has none "
         "or that you can't tell.",
-        "- These tools only edit dashboards: they never control devices or change automations.",
+        home_past.PROMPT,
+        "- These tools only read the home and edit dashboards: they never control devices or change automations.",
     ]
 )
 
 
-def tool_specs(with_controls=False, with_ui=False):
+def tool_specs(with_controls=False, with_ui=False, with_automations=False):
     """Each tool as `{name, description, inputSchema, annotations}`: the MCP server's, then
-    `home_overview`, then the UI tools the client said it draws (`a2uiClientCapabilities`):
+    `home_overview` and `get_history`, `get_automations` for an administrator ([with_automations]),
+    then the UI tools the client said it draws (`a2uiClientCapabilities`):
     [with_controls], `show_controls` (Terrazzo's card catalog, `chat_ui.py`), and [with_ui],
     `show_ui` (A2UI's basic catalog, `chat_basic_ui.py`). A client that declares neither (Home
     Assistant's Assist dialog, its MCP Server) is offered neither, and the model only talks."""
@@ -125,7 +128,8 @@ def tool_specs(with_controls=False, with_ui=False):
     ]
     return (
         specs
-        + [HOME_OVERVIEW]
+        + [HOME_OVERVIEW, home_past.HISTORY_SPEC]
+        + ([home_past.AUTOMATIONS_SPEC] if with_automations else [])
         + ([chat_ui.SPEC] if with_controls else [])
         + ([chat_basic_ui.SPEC] if with_ui else [])
     )
@@ -154,6 +158,10 @@ async def call(home, name, arguments):
     try:
         if name == "home_overview":
             return home.overview()
+        if name == home_past.GET_HISTORY:
+            return await home.past(arguments if isinstance(arguments, dict) else {})
+        if name == home_past.GET_AUTOMATIONS:
+            return home.automations(arguments if isinstance(arguments, dict) else {})
         if name == chat_ui.TOOL:
             return show_controls(home, arguments)
         if name == chat_basic_ui.TOOL:

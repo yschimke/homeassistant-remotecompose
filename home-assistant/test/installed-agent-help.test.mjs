@@ -116,6 +116,25 @@ test('what no tool can do ends with the next option', async () => {
   assert.deepEqual(reply.steps, []);
 });
 
+test('it can say what happened and what does it, from its own tools', async () => {
+  const post = (url, body) => fetch(`${base}/api/${url}`,
+    { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  // Automations listen only once Home Assistant has started.
+  await wait('Home Assistant has started', async () => (await ws.call({ type: 'get_config' })).state === 'RUNNING');
+  await post('services/input_boolean/turn_off', { entity_id: 'input_boolean.wall_light' });
+  await post('events/terrazzo_help_test', {}); // Runs configuration.yaml's "Light the wall".
+  await new Promise((resolve) => setTimeout(resolve, 7000)); // The recorder writes every 5 s.
+  const results = [];
+  await play('Why is the wall light on?', (request) => {
+    results.push(...blocks(request.messages.at(-1).content).filter((b) => b.type === 'tool_result').map((b) => JSON.stringify(b.content)));
+    return [{ tool: 'get_history', input: { entity_id: 'input_boolean.wall_light' } },
+      { tool: 'get_automations', input: { entity_id: 'input_boolean.wall_light' } }][rounds(request)] ?? { text: 'The automation did it.' };
+  });
+  assert.match(results[0], /because[^]*automation Light the wall \(automation\.light_the_wall\)/, results[0]);
+  assert.match(results[1], /Light the wall[^]*terrazzo_help_test/, results[1]);
+  assert.ok(!results[1].includes('very-secret'), results[1]);
+});
+
 test('harder requests go to the bigger model, in the same chat', async () => {
   assert.ok(!claude.seen.at(-1).offered.some((name) => name.endsWith('hand_over')), 'nothing to pass them to yet');
   const fixed = await ws.call({ type: 'terrazzo/agent/fix', fix: 'stronger_model' });

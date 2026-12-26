@@ -79,6 +79,8 @@ STATUS = {
     "find_entities": "Looking for entities",
     "get_entity_state": "Reading an entity",
     "home_overview": "Looking around the home",
+    "get_history": "Looking at what happened",
+    "get_automations": "Reading automations",
     "find_designs": "Looking for card designs",
     "publish_design": "Publishing a card design",
     "list_dashboards": "Reading dashboards",
@@ -291,6 +293,11 @@ def describe_step(name, arguments, result):
     elif name == "home_overview":
         areas = result.get("areas") or []
         output = f"{len(areas)} areas: " + ", ".join(a.get("area", "") for a in areas[:8])
+    elif name == "get_history":
+        output = f"{result.get('name', '')}, the last {result.get('hours', '')} hours"
+    elif name == "get_automations":
+        found = result.get("automations") or []
+        output = ", ".join(a.get("name", "") for a in found[:5]) or "No automation found"
     elif name == "find_designs":
         designs = result.get("designs") or []
         output = ", ".join(d.get("title", "") for d in designs[:3]) or "Nothing made for it"

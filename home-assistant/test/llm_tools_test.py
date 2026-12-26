@@ -48,7 +48,7 @@ class LlmToolsTest(unittest.TestCase):
     def test_offers_the_editing_tools_and_never_switching_or_long_polling(self):
         names = [spec['name'] for spec in llm_tools.tool_specs()]
         self.assertEqual(len(names), len(set(names)))
-        self.assertTrue(set(names) - {'home_overview'} <= mcp.TOOL_NAMES)
+        self.assertTrue(set(names) - {'home_overview', 'get_history'} <= mcp.TOOL_NAMES)
         for name in ('start_edit_session', 'submit_draft', 'find_designs', 'get_card_guide', 'home_overview',
                      'get_draft_render', 'get_preview_data', 'send_message', 'publish_design', 'apply_draft'):
             self.assertIn(name, names)

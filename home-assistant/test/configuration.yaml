@@ -4,6 +4,19 @@ terrazzo:
 input_boolean:
   wall_light:
     name: Wall light
+automation:
+  # What get_history and get_automations tell the agent (installed-agent-help.test.mjs).
+  - alias: Light the wall
+    triggers:
+      - trigger: event
+        event_type: terrazzo_help_test
+      - trigger: webhook
+        webhook_id: very-secret
+        local_only: true
+    actions:
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.wall_light
 lovelace:
   # Home Assistant 2026.12 removed `lovelace: mode`: YAML resources take `resource_mode`, and the
   # default dashboard is the `lovelace` entry under `dashboards`.

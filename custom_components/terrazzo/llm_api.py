@@ -21,7 +21,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import llm
 from homeassistant.helpers.chat_session import async_get_chat_session
 
-from . import agent_help, assist_chat, edit_sessions, llm_tools
+from . import agent_help, assist_chat, edit_sessions, home_past, llm_tools, past_reader
 from .mcp_view import HassHome
 
 # What home_overview lists: enough to plan a dashboard, bounded for a large home.
@@ -38,6 +38,23 @@ class DashboardHome(HassHome):
 
     # Only these tools are on this path, so the `next` hints name only them (no await_feedback).
     offered_tools = frozenset(llm_tools.MCP_TOOL_NAMES)
+
+    async def past(self, arguments):
+        """`get_history`, for an entity the person may read."""
+        entity_id = str(arguments.get("entity_id") or "").strip()
+        state = self._hass.states.get(entity_id) if self._can(entity_id, POLICY_READ) else None
+        if state is None:
+            return {"error": f"No entity {entity_id}; use find_entities"}
+        return await past_reader.async_history(
+            self._hass, self._user, state, home_past.hours_of(arguments), lambda one: self._can(one, POLICY_READ)
+        )
+
+    def automations(self, arguments):
+        """`get_automations`, for an administrator: they show how the whole home works."""
+        if not self._user.is_admin:
+            return {"error": "Only an administrator may see the home's automations"}
+        entity_id = str(arguments.get("entity_id") or "").strip() or None
+        return past_reader.automations(self._hass, entity_id, arguments.get("query"))
 
     def overview(self):
         """This home's areas with their entities, and entity counts per domain: what the person
@@ -323,9 +340,14 @@ class TerrazzoDashboardsApi(llm.API):
         helps = [] if turn is None else (
             ([agent_help.HAND_OVER_SPEC] if hands_over else []) + [agent_help.EXPLAIN_LIMIT_SPEC]
         )
+        context = llm_context.context
+        user = await self.hass.auth.async_get_user(context.user_id) if context and context.user_id else None
+        admin = user is not None and user.is_admin and "automation" in self.hass.config.components
         return llm.APIInstance(
             api=self,
-            api_prompt=llm_tools.API_PROMPT + ("\n" + agent_help.tools_prompt(hands_over) if helps else ""),
+            api_prompt=llm_tools.API_PROMPT
+            + ("\n" + home_past.AUTOMATIONS_PROMPT if admin else "")
+            + ("\n" + agent_help.tools_prompt(hands_over) if helps else ""),
             llm_context=llm_context,
             # Terrazzo's chat draws show_controls' cards; a turn anywhere else isn't offered it.
             tools=[
@@ -333,6 +355,7 @@ class TerrazzoDashboardsApi(llm.API):
                 for spec in llm_tools.tool_specs(
                     with_controls=getattr(TURN.get(), "shows_controls", False),
                     with_ui=getattr(TURN.get(), "shows_ui", False),
+                    with_automations=admin,
                 )
             ]
             + [_HelpTool(spec) for spec in helps],

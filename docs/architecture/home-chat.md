@@ -104,6 +104,19 @@ each time the person comes back to it. It says which step of three this is:
 
 Someone who isn't an administrator is told to ask one. The demo has no agent, and says so.
 
+## What the agent can look up
+
+Besides states, the agent has two tools of Terrazzo's own (`home_past.py`), which only read:
+
+- `get_history`: a number's lowest and highest value with when, or any other entity's changes, each
+  with what caused it as the logbook knows it. It covers what the person asking may read, and names
+  no cause they may not see.
+- `get_automations`: what each automation does, or the ones a device has a part in. Administrators
+  only, with webhook ids, tokens and passwords blanked.
+
+Home Assistant's own tools for these also let an agent control every device and refuse everyone who
+isn't an administrator, so the chat doesn't need them for this.
+
 ## When the agent falls short
 
 Home Assistant's agents stop for reasons their replies don't explain. The integration
