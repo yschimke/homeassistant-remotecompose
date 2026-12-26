@@ -53,6 +53,7 @@ import ee.schimke.ha.model.HistoryPoint
 import ee.schimke.ha.model.attributeHistory
 import ee.schimke.ha.model.heldAverage
 import ee.schimke.ha.model.historyAttributesOf
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.model.temperatureUnitFor
 import ee.schimke.ha.rc.HaStateColor
 import ee.schimke.ha.rc.components.HaAction
@@ -64,7 +65,6 @@ import kotlin.time.Instant
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * What a `more-info` tap opens on the dashboard: a half-height sheet led by the entity's icon, name
@@ -143,8 +143,8 @@ fun EntityMoreInfo(
   camera: CameraView? = null,
 ) {
   val attributes = state?.attributes.orEmpty()
-  val name = attributes["friendly_name"]?.jsonPrimitive?.contentOrNull ?: entityId
-  val unit = attributes["unit_of_measurement"]?.jsonPrimitive?.contentOrNull
+  val name = attributes["friendly_name"]?.primitiveOrNull?.contentOrNull ?: entityId
+  val unit = attributes["unit_of_measurement"]?.primitiveOrNull?.contentOrNull
   val skin = currentScreenSkin()
   val stateAccent =
     remember(state) { state?.let { HaStateColor.activeFor(it) } ?: HaStateColor.Neutral }

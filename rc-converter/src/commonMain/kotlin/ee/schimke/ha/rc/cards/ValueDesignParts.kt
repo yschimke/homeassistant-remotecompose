@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.HaIconIdentity
 import ee.schimke.ha.rc.components.RemoteHaIconChip
@@ -13,7 +14,6 @@ import ee.schimke.ha.rc.design.CardDesignComponent
 import ee.schimke.ha.rc.design.LocalCardInput
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * The parts the value cards' designs arrange (card-designs/ui-builder/designs/`gauge.uid` and
@@ -90,7 +90,7 @@ object ValueDesignParts {
       showName =
         HaIconIdentity.chipShowsName(
           card,
-          card.raw["entity"]?.jsonPrimitive?.content?.let { snapshot.states[it] },
+          card.raw["entity"]?.primitiveOrNull?.content?.let { snapshot.states[it] },
         ),
     )
   }

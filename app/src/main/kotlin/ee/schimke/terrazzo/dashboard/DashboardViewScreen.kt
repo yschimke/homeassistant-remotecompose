@@ -85,6 +85,8 @@ import ee.schimke.ha.model.SectionCardGrid
 import ee.schimke.ha.model.SectionsGrid
 import ee.schimke.ha.model.SectionsGridLayout
 import ee.schimke.ha.model.TemplateBindings
+import ee.schimke.ha.model.arrayOrNull
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CachedCardPreview
 import ee.schimke.ha.rc.CardDesignTemplates
 import ee.schimke.ha.rc.CardRebuilds
@@ -154,8 +156,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Renders every top-level card in a dashboard as an independent `.rc` document hosted in its own
@@ -1548,15 +1548,15 @@ private fun PinnableSectionHeading(
 internal fun CardConfig.toPinnedData(): PinnedCardData {
   val raw = this.raw
   val title =
-    raw["title"]?.jsonPrimitive?.contentOrNull
-      ?: raw["heading"]?.jsonPrimitive?.contentOrNull
-      ?: raw["name"]?.jsonPrimitive?.contentOrNull
+    raw["title"]?.primitiveOrNull?.contentOrNull
+      ?: raw["heading"]?.primitiveOrNull?.contentOrNull
+      ?: raw["name"]?.primitiveOrNull?.contentOrNull
       ?: this.type
   val primary =
-    raw["entity"]?.jsonPrimitive?.contentOrNull
-      ?: raw["entities"]?.jsonArray?.firstOrNull()?.let {
+    raw["entity"]?.primitiveOrNull?.contentOrNull
+      ?: raw["entities"]?.arrayOrNull?.firstOrNull()?.let {
         (it as? JsonPrimitive)?.contentOrNull
-          ?: (it as? JsonObject)?.get("entity")?.jsonPrimitive?.contentOrNull
+          ?: (it as? JsonObject)?.get("entity")?.primitiveOrNull?.contentOrNull
       }
       ?: ""
   return PinnedCardData(

@@ -11,6 +11,7 @@ import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.JinjaTemplate
 import ee.schimke.ha.model.TemplateBindings
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.components.HaMarkdownData
@@ -24,7 +25,6 @@ import ee.schimke.ha.rc.components.placeholderTitle
 import ee.schimke.ha.rc.components.titleSizeBucket
 import ee.schimke.ha.rc.design.DesignedCardConverter
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 class MarkdownCardConverter : DesignedCardConverter() {
@@ -66,7 +66,7 @@ class MarkdownCardConverter : DesignedCardConverter() {
     val blocks = renderedBlocks(card, snapshot) ?: return null
     if (blocks.any { it.hasInlineMarkup }) return null
     return DesignProperties.build {
-      card.raw["title"]?.jsonPrimitive?.content?.let { enum(TITLE_SIZE, titleSizeBucket(it)) }
+      card.raw["title"]?.primitiveOrNull?.content?.let { enum(TITLE_SIZE, titleSizeBucket(it)) }
       string(BLOCKS, blocks.joinToString(",") { signature(it) })
     }
   }
@@ -118,7 +118,7 @@ class MarkdownCardConverter : DesignedCardConverter() {
    * The content rendered on [snapshot] and parsed, as the client shows it; null if unrenderable.
    */
   private fun renderedBlocks(card: CardConfig, snapshot: HaSnapshot): List<MarkdownBlock>? {
-    val content = card.raw["content"]?.jsonPrimitive?.content ?: ""
+    val content = card.raw["content"]?.primitiveOrNull?.content ?: ""
     if (TemplateBindings.needsTemplateRender(content)) {
       return JinjaTemplate.render(content, snapshot)?.let { Markdown.parse(it) }
     }
@@ -156,8 +156,8 @@ class MarkdownCardConverter : DesignedCardConverter() {
    */
   @Composable
   internal fun markdownData(card: CardConfig, snapshot: HaSnapshot): HaMarkdownData {
-    val title = card.raw["title"]?.jsonPrimitive?.content
-    val content = card.raw["content"]?.jsonPrimitive?.content ?: ""
+    val title = card.raw["title"]?.primitiveOrNull?.content
+    val content = card.raw["content"]?.primitiveOrNull?.content ?: ""
 
     // Full Jinja templates (control flow, filters, state_attr, …)
     // can't be the simple per-expression binding, so evaluate them

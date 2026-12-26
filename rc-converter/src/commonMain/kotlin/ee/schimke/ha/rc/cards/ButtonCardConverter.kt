@@ -7,6 +7,8 @@ import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.objectOrNull
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardWidthClass
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.HaIconIdentity
@@ -22,8 +24,6 @@ import ee.schimke.ha.rc.icons.HaIconMap
 import ee.schimke.ha.rc.icons.withIcons
 import ee.schimke.ha.rc.parseHaAction
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
@@ -80,11 +80,11 @@ class ButtonCardConverter : DesignedCardConverter() {
 /** Build the [HaButtonData] payload from card config + live snapshot. */
 @Composable
 internal fun buttonData(card: CardConfig, snapshot: HaSnapshot): HaButtonData {
-  val entityId = card.raw["entity"]?.jsonPrimitive?.content
+  val entityId = card.raw["entity"]?.primitiveOrNull?.content
   val entity = entityId?.let { snapshot.states[it] }
   val name =
-    card.raw["name"]?.jsonPrimitive?.content
-      ?: entity?.attributes?.get("friendly_name")?.jsonPrimitive?.content
+    card.raw["name"]?.primitiveOrNull?.content
+      ?: entity?.attributes?.get("friendly_name")?.primitiveOrNull?.content
       ?: entityId
       ?: "Button"
   val showName = showName(card)
@@ -92,11 +92,11 @@ internal fun buttonData(card: CardConfig, snapshot: HaSnapshot): HaButtonData {
   // `<id>.state` binding (formatState), so it updates live (live-card-updates.md, path 1).
   val showIcon = card.flag("show_icon") ?: true
   val showState = card.flag("show_state") ?: false
-  val tapCfg = card.raw["tap_action"]?.jsonObject
+  val tapCfg = card.raw["tap_action"]?.objectOrNull
   val tapAction =
     if (tapCfg != null) parseHaAction(tapCfg, entityId) else defaultTapActionFor(entityId)
 
-  val icons = HaIconMap.entityIcons(card.raw["icon"]?.jsonPrimitive?.content, entity)
+  val icons = HaIconMap.entityIcons(card.raw["icon"]?.primitiveOrNull?.content, entity)
   return HaButtonData(
     entityId = entityId,
     name = name,

@@ -9,6 +9,8 @@ import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.arrayOrNull
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.BreakpointAxis
 import ee.schimke.ha.rc.CardConverter
 import ee.schimke.ha.rc.CardRegistry
@@ -41,8 +43,6 @@ import ee.schimke.ha.rc.components.RemoteHaVerticalStack
 import ee.schimke.ha.rc.design.DesignedCardConverter
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Layout-only cards. Each unrolls its `cards:` array through `RenderChild`, which dispatches to the
@@ -483,9 +483,9 @@ private fun RenderChildren(
 
 private fun childCards(card: CardConfig): List<CardConfig> =
   card.raw["cards"]
-    ?.jsonArray
+    ?.arrayOrNull
     ?.mapNotNull { it as? JsonObject }
     ?.mapNotNull { obj ->
-      val type = obj["type"]?.jsonPrimitive?.content ?: return@mapNotNull null
+      val type = obj["type"]?.primitiveOrNull?.content ?: return@mapNotNull null
       CardConfig(type = type, raw = obj)
     } ?: emptyList()

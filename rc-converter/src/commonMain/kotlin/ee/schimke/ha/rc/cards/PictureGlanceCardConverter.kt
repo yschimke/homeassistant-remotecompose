@@ -8,6 +8,7 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaLiveBindings
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.HaStateColor
@@ -21,7 +22,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
@@ -60,7 +60,7 @@ class PictureGlanceCardConverter : DesignedCardConverter() {
       enum(EntityDesign.COUNT, rows.size)
       rows.forEachIndexed { i, row ->
         val id =
-          (row as? JsonObject)?.get("entity")?.jsonPrimitive?.content
+          (row as? JsonObject)?.get("entity")?.primitiveOrNull?.content
             ?: (row as? JsonPrimitive)?.content
         with(EntityDesign) { if (!entity("e$i.", id, null, snapshot)) ok = false }
       }
@@ -92,7 +92,7 @@ class PictureGlanceCardConverter : DesignedCardConverter() {
         CardDesignSlots.slotEntities(card).orEmpty().forEachIndexed { i, id ->
           put(
             "${CardDesignSlots.slotId(CardDesignSlots.domainOf(id), i)}.name",
-            snapshot.states[id]?.attributes?.get("friendly_name")?.jsonPrimitive?.content ?: id,
+            snapshot.states[id]?.attributes?.get("friendly_name")?.primitiveOrNull?.content ?: id,
           )
         }
       },
@@ -103,22 +103,22 @@ class PictureGlanceCardConverter : DesignedCardConverter() {
 
   /** What [card] shows: its picture (`camera_image`, else `image`) over a strip of entity cells. */
   internal fun pictureGlanceData(card: CardConfig, snapshot: HaSnapshot): HaPictureGlanceData {
-    val image = card.raw["image"]?.jsonPrimitive?.content
-    val title = card.raw["title"]?.jsonPrimitive?.content
+    val image = card.raw["image"]?.primitiveOrNull?.content
+    val title = card.raw["title"]?.primitiveOrNull?.content
 
     val ids: List<String> =
       (card.raw["entities"] as? JsonArray)
         ?.mapNotNull { el ->
           when (el) {
-            is JsonObject -> el["entity"]?.jsonPrimitive?.content
-            else -> el.jsonPrimitive.content
+            is JsonObject -> el["entity"]?.primitiveOrNull?.content
+            else -> el.primitiveOrNull?.content
           }
         }
         .orEmpty()
 
     val cells = ids.map { id ->
       val entity = snapshot.states[id]
-      val name = entity?.attributes?.get("friendly_name")?.jsonPrimitive?.content ?: id
+      val name = entity?.attributes?.get("friendly_name")?.primitiveOrNull?.content ?: id
       val active = entity != null && HaLiveBindings.isOn(id, entity.state)
       val icons = HaIconMap.entityIcons(null, entity)
       HaPictureGlanceCell(
@@ -136,13 +136,13 @@ class PictureGlanceCardConverter : DesignedCardConverter() {
     }
 
     // HA draws `camera_image`'s picture when the card names one, else the static `image`.
-    val cameraId = card.raw["camera_image"]?.jsonPrimitive?.content?.takeIf { '.' in it }
+    val cameraId = card.raw["camera_image"]?.primitiveOrNull?.content?.takeIf { '.' in it }
     val cameraPicture =
       cameraId
         ?.let { snapshot.states[it] }
         ?.attributes
         ?.get("entity_picture")
-        ?.jsonPrimitive
+        ?.primitiveOrNull
         ?.content
     return HaPictureGlanceData(
       title = title,

@@ -7,6 +7,8 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.HistoryPoint
+import ee.schimke.ha.model.arrayOrNull
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.HaStateColor
@@ -26,8 +28,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
@@ -130,7 +130,7 @@ class HistoryGraphCardConverter : DesignedCardConverter() {
   /** What [card] shows: its title, range and a row per entity with its history. */
   @Composable
   internal fun historyData(card: CardConfig, snapshot: HaSnapshot): HaHistoryGraphData {
-    val title = card.raw["title"]?.jsonPrimitive?.content
+    val title = card.raw["title"]?.primitiveOrNull?.content
     val ids = entityIds(card)
 
     val names = historyRowNames(card, snapshot)
@@ -172,12 +172,12 @@ private fun entityIds(card: CardConfig): List<String> = entityRows(card).map { i
 
 /** Each `entities:` row as its entity id and its own `name:`, when it sets a plain string one. */
 private fun entityRows(card: CardConfig): List<Pair<String, String?>> {
-  val arr: JsonArray = card.raw["entities"]?.jsonArray ?: return emptyList()
+  val arr: JsonArray = card.raw["entities"]?.arrayOrNull ?: return emptyList()
   return arr.mapNotNull { el ->
     when (el) {
       is JsonPrimitive -> el.content to null
       is JsonObject ->
-        el["entity"]?.jsonPrimitive?.content?.let { id ->
+        el["entity"]?.primitiveOrNull?.content?.let { id ->
           id to (el["name"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         }
       else -> null
@@ -193,7 +193,7 @@ private fun entityRows(card: CardConfig): List<Pair<String, String?>> {
 internal fun historyRowNames(card: CardConfig, snapshot: HaSnapshot): List<String> =
   entityRows(card).map { (id, name) ->
     name
-      ?: snapshot.states[id]?.attributes?.get("friendly_name")?.jsonPrimitive?.contentOrNull
+      ?: snapshot.states[id]?.attributes?.get("friendly_name")?.primitiveOrNull?.contentOrNull
       ?: id
   }
 
@@ -202,7 +202,7 @@ private const val HAS_TITLE = "has_title"
 private const val DEFAULT_HOURS = 24.0
 
 private fun hoursToShow(card: CardConfig): Double =
-  card.raw["hours_to_show"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()?.takeIf { it > 0 }
+  card.raw["hours_to_show"]?.primitiveOrNull?.contentOrNull?.toDoubleOrNull()?.takeIf { it > 0 }
     ?: DEFAULT_HOURS
 
 /**

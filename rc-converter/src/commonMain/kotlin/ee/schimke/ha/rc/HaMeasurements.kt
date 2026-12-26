@@ -13,6 +13,7 @@ import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.HaMeasureKind
 import ee.schimke.ha.rc.components.HaPresentation
@@ -22,7 +23,6 @@ import ee.schimke.ha.rc.components.RemoteHaMeasurement
 import ee.schimke.ha.rc.components.haClickable
 import ee.schimke.ha.rc.components.toRemoteAction
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Layer 1 from Home Assistant state: the [HaReading] of [entityId], as every converter should build
@@ -43,7 +43,7 @@ fun haReading(
   kind: HaMeasureKind? = null,
   snapshot: HaSnapshot? = null,
 ): HaReading {
-  val attr = { key: String -> entity?.attributes?.get(key)?.jsonPrimitive?.contentOrNull }
+  val attr = { key: String -> entity?.attributes?.get(key)?.primitiveOrNull?.contentOrNull }
   val resolvedUnit = unit ?: attr("unit_of_measurement")
   val resolvedKind = kind ?: HaMeasureKind.of(attr("device_class"), resolvedUnit)
   val range = resolvedKind.defaultRange(resolvedUnit)

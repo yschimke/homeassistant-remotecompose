@@ -5,11 +5,11 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.components.CLASSIC_WEAR_SURFACE
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.wearBackground
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * The colour a widget container takes from its card's state: warm for heating, cool for cooling,
@@ -47,9 +47,9 @@ object ContainerTint {
   }
 
   fun colorFor(card: CardConfig?, snapshot: HaSnapshot, surface: Color = base): Color? {
-    val id = card?.raw?.get("entity")?.jsonPrimitive?.contentOrNull ?: return null
+    val id = card?.raw?.get("entity")?.primitiveOrNull?.contentOrNull ?: return null
     val entity = snapshot.states[id] ?: return null
-    fun attr(key: String) = entity.attributes[key]?.jsonPrimitive?.contentOrNull
+    fun attr(key: String) = entity.attributes[key]?.primitiveOrNull?.contentOrNull
     val accent =
       when (id.substringBefore('.')) {
         "climate" ->

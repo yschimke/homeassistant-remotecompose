@@ -25,6 +25,7 @@ import ee.schimke.ha.design.DesignSurface
 import ee.schimke.ha.design.HaSharedValues
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.HaTheme
 import ee.schimke.ha.rc.components.HaUberTheme
@@ -40,7 +41,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 /** Card design templates: build them (pipeline side) and key them (client side). */
 object CardDesignTemplates {
@@ -170,7 +170,7 @@ object CardDesignTemplates {
     registry: CardRegistry = defaultTemplateRegistry,
   ): CardTemplatePlayback {
     val converter = registry.converterFor(card.type)
-    val entityId = card.raw["entity"]?.jsonPrimitive?.contentOrNull
+    val entityId = card.raw["entity"]?.primitiveOrNull?.contentOrNull
     val rows = card.raw["entities"] as? JsonArray
     val slotTaps =
       if (rows != null) {

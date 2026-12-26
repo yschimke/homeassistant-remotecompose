@@ -9,10 +9,10 @@ import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxSize
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.components.LiveValues
 import ee.schimke.ha.rc.components.currentRemoteHaTheme
 import ee.schimke.ha.rc.formatState
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Tiny "chip" variant rendered by Fixed-mode card converters on narrow surfaces. Drops the icon +
@@ -24,7 +24,7 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 @Composable
 internal fun CompactStateChip(card: CardConfig, snapshot: HaSnapshot) {
-  val entityId = card.raw["entity"]?.jsonPrimitive?.content
+  val entityId = card.raw["entity"]?.primitiveOrNull?.content
   val entity = entityId?.let { snapshot.states[it] }
   val theme = currentRemoteHaTheme()
   RemoteBox(modifier = RemoteModifier.fillMaxSize()) {

@@ -6,13 +6,13 @@ import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.HaMediaControlData
 import ee.schimke.ha.rc.design.DesignedCardConverter
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * `media-control` card. Reads `media_title`, `media_artist`, position + duration from the entity.
@@ -31,7 +31,7 @@ class MediaControlCardConverter : DesignedCardConverter() {
   // media_position ticks every second and is excluded on purpose — the progress
   // bar is baked at capture and re-encoding each frame would be wasteful.
   override fun dataSignature(card: CardConfig, snapshot: HaSnapshot): String {
-    val id = card.raw["entity"]?.jsonPrimitive?.content ?: return ""
+    val id = card.raw["entity"]?.primitiveOrNull?.content ?: return ""
     val s = snapshot.states[id] ?: return "$id="
     val a = s.attributes
     return buildString {
@@ -53,7 +53,7 @@ class MediaControlCardConverter : DesignedCardConverter() {
    */
   override fun designProperties(card: CardConfig, snapshot: HaSnapshot): DesignProperties? {
     if (!setOf("type", "entity").containsAll(card.raw.keys)) return null
-    val entityId = card.raw["entity"]?.jsonPrimitive?.content ?: return null
+    val entityId = card.raw["entity"]?.primitiveOrNull?.content ?: return null
     if (CardDesignSlots.domainOf(entityId) != "media_player" || entityId !in snapshot.states)
       return null
     val data = mediaData(card, snapshot)
@@ -95,7 +95,7 @@ class MediaControlCardConverter : DesignedCardConverter() {
 
   override fun designBindings(card: CardConfig, snapshot: HaSnapshot): CardSnapshotBindings {
     val entityId =
-      card.raw["entity"]?.jsonPrimitive?.content
+      card.raw["entity"]?.primitiveOrNull?.content
         ?: return CardSnapshotBindings(emptyMap(), emptyMap(), emptyMap(), emptyMap())
     val slot = CardDesignSlots.slotId(CardDesignSlots.domainOf(entityId), 0)
     val data = mediaData(card, snapshot)
@@ -144,16 +144,16 @@ private fun formatHms(totalSeconds: Long): String {
 
 /** The player's data for [card] and [snapshot]: what it draws, and what a template binds. */
 internal fun mediaData(card: CardConfig, snapshot: HaSnapshot): HaMediaControlData {
-  val entityId = card.raw["entity"]?.jsonPrimitive?.content
+  val entityId = card.raw["entity"]?.primitiveOrNull?.content
   val entity = entityId?.let { snapshot.states[it] }
   val attrs = entity?.attributes ?: JsonObject(emptyMap())
-  val playerName = attrs["friendly_name"]?.jsonPrimitive?.content ?: entityId ?: "Player"
-  val title = attrs["media_title"]?.jsonPrimitive?.content ?: "Idle"
-  val artist = attrs["media_artist"]?.jsonPrimitive?.content
+  val playerName = attrs["friendly_name"]?.primitiveOrNull?.content ?: entityId ?: "Player"
+  val title = attrs["media_title"]?.primitiveOrNull?.content ?: "Idle"
+  val artist = attrs["media_artist"]?.primitiveOrNull?.content
   val state = entity?.state ?: "off"
   val isPlaying = state == "playing"
-  val pos = attrs["media_position"]?.jsonPrimitive?.content?.toFloatOrNull() ?: 0f
-  val dur = attrs["media_duration"]?.jsonPrimitive?.content?.toFloatOrNull() ?: 0f
+  val pos = attrs["media_position"]?.primitiveOrNull?.content?.toFloatOrNull() ?: 0f
+  val dur = attrs["media_duration"]?.primitiveOrNull?.content?.toFloatOrNull() ?: 0f
   val fraction = if (dur > 0f) (pos / dur).coerceIn(0f, 1f) else 0f
   val accent = Color(0xFF673AB7)
 

@@ -8,6 +8,8 @@ import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.objectOrNull
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.BreakpointAxis
 import ee.schimke.ha.rc.CardSizeMode
 import ee.schimke.ha.rc.DesignTemplateInput
@@ -43,8 +45,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * HA `entities` card — a titled list of entity rows. Each entry is either a bare `entity_id` or `{
@@ -99,7 +99,7 @@ class EntitiesCardConverter : DesignedCardConverter() {
    */
   @Composable
   internal fun WearList(card: CardConfig, snapshot: HaSnapshot, modifier: RemoteModifier) {
-    val title = card.raw["title"]?.jsonPrimitive?.content
+    val title = card.raw["title"]?.primitiveOrNull?.content
     val largeRows = if (title != null) WEAR_LARGE_ROWS else WEAR_LARGE_ROWS + 1
     val rows = rows(card, snapshot).take(maxOf(WEAR_SMALL_ROWS, largeRows))
     // Both tiers draw the same entities, so their live on/off looks are registered once, here,
@@ -148,7 +148,7 @@ class EntitiesCardConverter : DesignedCardConverter() {
    */
   @Composable
   internal fun LauncherList(card: CardConfig, snapshot: HaSnapshot, modifier: RemoteModifier) {
-    val title = card.raw["title"]?.jsonPrimitive?.content
+    val title = card.raw["title"]?.primitiveOrNull?.content
     val captureSize = LocalWidgetCaptureSizeDp.current
     val sizedAtCapture = captureSize != null
     val rowCount = entityRows(card).size
@@ -218,7 +218,7 @@ class EntitiesCardConverter : DesignedCardConverter() {
     forceTitle: Boolean = true,
     dense: Boolean = false,
   ) {
-    val title = if (forceTitle) card.raw["title"]?.jsonPrimitive?.content else null
+    val title = if (forceTitle) card.raw["title"]?.primitiveOrNull?.content else null
     val rows = rows(card, snapshot).take(maxRows)
     if (
       LocalCardSizeMode.current == CardSizeMode.Wrap &&
@@ -231,7 +231,7 @@ class EntitiesCardConverter : DesignedCardConverter() {
           val domain = id?.substringBefore('.')
           val options =
             (entity?.attributes?.get("options") as? kotlinx.serialization.json.JsonArray)
-              ?.map { it.jsonPrimitive.content }
+              ?.mapNotNull { it.primitiveOrNull?.content }
               .orEmpty()
           if (
             id != null &&
@@ -277,13 +277,13 @@ class EntitiesCardConverter : DesignedCardConverter() {
     entityRows(card).map { (eid, row, toggle) ->
       val entity = eid?.let { snapshot.states[it] }
       val name =
-        row?.get("name")?.jsonPrimitive?.content
-          ?: entity?.attributes?.get("friendly_name")?.jsonPrimitive?.content
+        row?.get("name")?.primitiveOrNull?.content
+          ?: entity?.attributes?.get("friendly_name")?.primitiveOrNull?.content
           ?: eid
           ?: "—"
-      val tapCfg = row?.get("tap_action")?.jsonObject
+      val tapCfg = row?.get("tap_action")?.objectOrNull
       val tapAction = if (tapCfg != null) parseHaAction(tapCfg, eid) else defaultTapActionFor(eid)
-      val icons = HaIconMap.entityIcons(row?.get("icon")?.jsonPrimitive?.content, entity)
+      val icons = HaIconMap.entityIcons(row?.get("icon")?.primitiveOrNull?.content, entity)
       HaEntityRowData(
         entityId = eid,
         name = name,
@@ -323,7 +323,7 @@ class EntitiesCardConverter : DesignedCardConverter() {
     private fun normalize(el: JsonElement): Pair<String?, JsonObject?> =
       when (el) {
         is JsonPrimitive -> el.content to null
-        is JsonObject -> (el["entity"]?.jsonPrimitive?.content) to el
+        is JsonObject -> (el["entity"]?.primitiveOrNull?.content) to el
         else -> null to null
       }
 

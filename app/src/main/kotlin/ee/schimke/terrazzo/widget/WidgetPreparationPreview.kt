@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.formatState
 import ee.schimke.terrazzo.dashboard.LauncherGrid
 import kotlin.coroutines.EmptyCoroutineContext
@@ -33,7 +34,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 internal typealias WidgetPreviewCapture =
   (android.content.Context, String, CardConfig, HaSnapshot, WidgetSizeDp) -> RemoteViews?
@@ -62,11 +62,11 @@ internal fun WidgetPreparationPreview(
   val capture = LocalWidgetPreviewCapture.current
   val focusManager = LocalFocusManager.current
   val keyboard = LocalSoftwareKeyboardController.current
-  val entityId = card.raw["entity"]?.jsonPrimitive?.contentOrNull
+  val entityId = card.raw["entity"]?.primitiveOrNull?.contentOrNull
   val entity = snapshot.states[entityId]
   val label =
-    card.raw["name"]?.jsonPrimitive?.contentOrNull
-      ?: entity?.attributes?.get("friendly_name")?.jsonPrimitive?.contentOrNull
+    card.raw["name"]?.primitiveOrNull?.contentOrNull
+      ?: entity?.attributes?.get("friendly_name")?.primitiveOrNull?.contentOrNull
       ?: "${card.type} widget"
   val stateLabel = entity?.let { formatState(it, snapshot) }.orEmpty()
   if (android.os.Build.VERSION.SDK_INT < WidgetInstaller.MIN_HOST_API) {

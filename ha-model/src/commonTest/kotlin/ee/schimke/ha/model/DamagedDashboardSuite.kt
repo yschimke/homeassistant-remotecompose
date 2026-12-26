@@ -2,6 +2,8 @@ package ee.schimke.ha.model
 
 import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -17,19 +19,30 @@ val DamagedDashboardSuite by testSuite {
   val config = Json.parseToJsonElement(CONFIG) as JsonObject
   val sound by lazy { decode(config) }
 
-  for (path in config.paths().filter { it.isNotEmpty() }) {
+  for (path in config.paths().filter { it.isNotEmpty() && it != listOf("views") }) {
     test(path.joinToString(" ")) {
       for (replacement in REPLACEMENTS) {
         val damaged = decode(config.replaced(path, replacement))
         val views = config.getValue("views") as JsonArray
-        if (path != listOf("views")) {
-          assertEquals(
-            views.size - if (path.size == 2 && replacement == null) 1 else 0,
-            damaged.views.size,
-          )
-          assertEquals(sound.views.last(), damaged.views.last(), "with $replacement")
-        }
+        assertEquals(
+          views.size - if (path.size == 2 && replacement == null) 1 else 0,
+          damaged.views.size,
+        )
+        assertEquals(sound.views.last(), damaged.views.last(), "with $replacement")
       }
+    }
+  }
+
+  test("no views, as a dashboard made by a strategy has, is a dashboard") {
+    for (text in listOf("""{"strategy":{"type":"map"}}""", """{"views":null}""")) {
+      assertEquals(emptyList(), decode(Json.parseToJsonElement(text)).views, text)
+    }
+  }
+
+  // Read as a dashboard with nothing on it, a draft like this would look fine to apply.
+  for (text in listOf("""{"views":7}""", """{"views":{}}""", "[]", "null")) {
+    test("$text is not a dashboard") {
+      assertFailsWith<SerializationException> { decode(Json.parseToJsonElement(text)) }
     }
   }
 

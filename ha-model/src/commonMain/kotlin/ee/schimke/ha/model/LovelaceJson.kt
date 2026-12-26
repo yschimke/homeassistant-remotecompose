@@ -6,7 +6,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.serializer
 
 /**
@@ -24,7 +23,7 @@ object LovelaceJson {
    */
   fun dashboard(text: String): Dashboard {
     val root = Json.parseToJsonElement(text).jsonObject
-    val title = root["title"]?.jsonPrimitive?.content
+    val title = root["title"]?.primitiveOrNull?.content
     val views = (root["views"] as? JsonArray)?.map { view(it.jsonObject) } ?: emptyList()
     return Dashboard(title = title, views = views)
   }
@@ -35,7 +34,7 @@ object LovelaceJson {
     return root.entries
       .mapNotNull { (id, el) ->
         val obj = el as? JsonObject ?: return@mapNotNull null
-        val state = obj["state"]?.jsonPrimitive?.content ?: return@mapNotNull null
+        val state = obj["state"]?.primitiveOrNull?.content ?: return@mapNotNull null
         val attrs = (obj["attributes"] as? JsonObject) ?: JsonObject(emptyMap())
         id to EntityState(entityId = id, state = state, attributes = attrs)
       }
@@ -51,19 +50,19 @@ object LovelaceJson {
     lenient.decodeFromString(serializer<Map<String, DeviceInfo>>(), text)
 
   private fun view(obj: JsonObject): View {
-    val title = obj["title"]?.jsonPrimitive?.content
-    val type = obj["type"]?.jsonPrimitive?.content
-    val maxColumns = obj["max_columns"]?.jsonPrimitive?.content?.toIntOrNull()
+    val title = obj["title"]?.primitiveOrNull?.content
+    val type = obj["type"]?.primitiveOrNull?.content
+    val maxColumns = obj["max_columns"]?.primitiveOrNull?.content?.toIntOrNull()
     val cards = (obj["cards"] as? JsonArray)?.mapNotNull { it.toCardConfig() } ?: emptyList()
     val sections =
       (obj["sections"] as? JsonArray)?.mapNotNull { el ->
         val s = el as? JsonObject ?: return@mapNotNull null
         Section(
-          type = s["type"]?.jsonPrimitive?.content,
-          title = s["title"]?.jsonPrimitive?.content,
+          type = s["type"]?.primitiveOrNull?.content,
+          title = s["title"]?.primitiveOrNull?.content,
           cards = (s["cards"] as? JsonArray)?.mapNotNull { e -> e.toCardConfig() } ?: emptyList(),
-          columnSpan = s["column_span"]?.jsonPrimitive?.content?.toIntOrNull(),
-          rowSpan = s["row_span"]?.jsonPrimitive?.content?.toIntOrNull(),
+          columnSpan = s["column_span"]?.primitiveOrNull?.content?.toIntOrNull(),
+          rowSpan = s["row_span"]?.primitiveOrNull?.content?.toIntOrNull(),
         )
       } ?: emptyList()
     return View(
@@ -71,7 +70,7 @@ object LovelaceJson {
       type = type,
       maxColumns = maxColumns,
       denseSectionPlacement =
-        obj["dense_section_placement"]?.jsonPrimitive?.content?.toBooleanStrictOrNull(),
+        obj["dense_section_placement"]?.primitiveOrNull?.content?.toBooleanStrictOrNull(),
       header = ViewHeader.fromJson(obj["header"]),
       cards = cards,
       sections = sections,
@@ -80,7 +79,7 @@ object LovelaceJson {
 
   private fun JsonElement.toCardConfig(): CardConfig? {
     val obj = this as? JsonObject ?: return null
-    val type = obj["type"]?.jsonPrimitive?.content ?: return null
+    val type = obj["type"]?.primitiveOrNull?.content ?: return null
     return CardConfig(type = type, raw = obj)
   }
 }

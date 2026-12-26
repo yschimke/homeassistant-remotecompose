@@ -8,7 +8,6 @@ import androidx.compose.ui.Modifier
 import ee.schimke.composeai.rcplayer.protocol.*
 import ee.schimke.composeai.rcplayer.runtime.RcInputDrafts
 import ee.schimke.ha.model.*
-import kotlinx.serialization.json.jsonPrimitive
 
 /** Authenticated common Android/desktop/Wasm host; the form itself is a portable RC document. */
 @Composable
@@ -45,7 +44,7 @@ internal fun MessageComposeCard(
       }
     }
   Column {
-    Text(card.raw["title"]?.jsonPrimitive?.content ?: "Send to a room")
+    Text(card.raw["title"]?.primitiveOrNull?.content ?: "Send to a room")
     document.getOrNull()?.let { bytes ->
       RemoteComposeCard(
         bytes,

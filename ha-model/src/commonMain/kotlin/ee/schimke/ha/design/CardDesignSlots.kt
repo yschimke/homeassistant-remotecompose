@@ -4,6 +4,7 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaLiveBindings
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.formatState
 import kotlinx.datetime.TimeZone
@@ -11,7 +12,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Slot machinery shared by every card design: slot names, the slot → entity map, and the bindings a
@@ -40,21 +40,21 @@ object CardDesignSlots {
    * Null when it binds none.
    */
   fun slotEntries(card: CardConfig): List<SlotEntry>? {
-    card.raw["entity"]?.jsonPrimitive?.contentOrNull?.let { id ->
-      return listOf(SlotEntry(id, card.raw["name"]?.jsonPrimitive?.contentOrNull))
+    card.raw["entity"]?.primitiveOrNull?.contentOrNull?.let { id ->
+      return listOf(SlotEntry(id, card.raw["name"]?.primitiveOrNull?.contentOrNull))
     }
     // A container (stack, grid) binds its children's entities, in order, as one slot sequence.
     (card.raw["cards"] as? JsonArray)?.let { children ->
       return children.flatMap { child ->
         val obj = child as? JsonObject ?: return@flatMap emptyList()
-        val type = obj["type"]?.jsonPrimitive?.contentOrNull ?: return@flatMap emptyList()
+        val type = obj["type"]?.primitiveOrNull?.contentOrNull ?: return@flatMap emptyList()
         slotEntries(CardConfig(type = type, raw = obj)).orEmpty()
       }
     }
     // Picture elements bind each element's entity, in order.
     (card.raw["elements"] as? JsonArray)?.let { elements ->
       return elements.mapNotNull { el ->
-        (el as? JsonObject)?.get("entity")?.jsonPrimitive?.contentOrNull?.let {
+        (el as? JsonObject)?.get("entity")?.primitiveOrNull?.contentOrNull?.let {
           SlotEntry(it, null)
         }
       }
@@ -64,8 +64,8 @@ object CardDesignSlots {
       when (row) {
         is JsonPrimitive -> row.contentOrNull?.let { SlotEntry(it, null) }
         is JsonObject ->
-          row["entity"]?.jsonPrimitive?.contentOrNull?.let {
-            SlotEntry(it, row["name"]?.jsonPrimitive?.contentOrNull)
+          row["entity"]?.primitiveOrNull?.contentOrNull?.let {
+            SlotEntry(it, row["name"]?.primitiveOrNull?.contentOrNull)
           }
         else -> null
       }
@@ -89,8 +89,8 @@ object CardDesignSlots {
 
   /** The card-level title a template binds as `card.title`: `heading:` or `title:`. */
   fun cardTitle(card: CardConfig): String? =
-    card.raw["heading"]?.jsonPrimitive?.contentOrNull
-      ?: card.raw["title"]?.jsonPrimitive?.contentOrNull
+    card.raw["heading"]?.primitiveOrNull?.contentOrNull
+      ?: card.raw["title"]?.primitiveOrNull?.contentOrNull
 
   /**
    * A placeholder entity for template capture: the given [attributes] (generation properties a
@@ -136,7 +136,7 @@ object CardDesignSlots {
       val state = snapshot.states[entityId]
       val name =
         entry.name
-          ?: state?.attributes?.get("friendly_name")?.jsonPrimitive?.contentOrNull
+          ?: state?.attributes?.get("friendly_name")?.primitiveOrNull?.contentOrNull
           ?: entityId
       strings["$slot.state"] = formatState(state, snapshot)
       strings["$slot.name"] = name
@@ -194,7 +194,7 @@ object CardDesignSlots {
       ?.get(entityId)
       ?.attributes
       ?.get(ENTITY_PICTURE)
-      ?.jsonPrimitive
+      ?.primitiveOrNull
       ?.contentOrNull
   }
 

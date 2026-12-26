@@ -6,6 +6,7 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.cardVisibilities
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardDesignTemplates
 import ee.schimke.ha.rc.CardRegistry
 import ee.schimke.ha.rc.CardSnapshotBindings
@@ -21,7 +22,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Card design support for container cards (vertical / horizontal stack, grid): a container's design
@@ -43,7 +43,7 @@ internal object CompositeDesign {
   fun children(card: CardConfig): List<CardConfig> =
     (card.raw["cards"] as? JsonArray).orEmpty().mapNotNull { child ->
       val obj = child as? JsonObject ?: return@mapNotNull null
-      val type = obj["type"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+      val type = obj["type"]?.primitiveOrNull?.contentOrNull ?: return@mapNotNull null
       CardConfig(type = type, raw = obj)
     }
 

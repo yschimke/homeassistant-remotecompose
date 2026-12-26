@@ -6,6 +6,9 @@ import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.arrayOrNull
+import ee.schimke.ha.model.objectOrNull
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardSizeMode
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.HaStateColor
@@ -25,9 +28,6 @@ import ee.schimke.ha.rc.parseHaAction
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * HA `glance` card — titled grid of compact entity cells. Each entry is either a bare `entity_id`
@@ -58,18 +58,18 @@ class GlanceCardConverter : DesignedCardConverter() {
   /** The cells [card] shows, one per entity it lists. */
   @Composable
   internal fun cellsOf(card: CardConfig, snapshot: HaSnapshot): List<HaGlanceCellData> {
-    val entries: List<JsonElement> = card.raw["entities"]?.jsonArray ?: emptyList()
+    val entries: List<JsonElement> = card.raw["entities"]?.arrayOrNull ?: emptyList()
     return entries.mapNotNull { el ->
       val (eid, row) = normalize(el)
       val entity = eid?.let { snapshot.states[it] }
       val name =
-        row?.get("name")?.jsonPrimitive?.content
-          ?: entity?.attributes?.get("friendly_name")?.jsonPrimitive?.content
+        row?.get("name")?.primitiveOrNull?.content
+          ?: entity?.attributes?.get("friendly_name")?.primitiveOrNull?.content
           ?: eid
           ?: "—"
-      val tapCfg = row?.get("tap_action")?.jsonObject
+      val tapCfg = row?.get("tap_action")?.objectOrNull
       val tapAction = if (tapCfg != null) parseHaAction(tapCfg, eid) else defaultTapActionFor(eid)
-      val icons = HaIconMap.entityIcons(row?.get("icon")?.jsonPrimitive?.content, entity)
+      val icons = HaIconMap.entityIcons(row?.get("icon")?.primitiveOrNull?.content, entity)
       HaGlanceCellData(
         entityId = eid,
         name = name,
@@ -90,7 +90,7 @@ class GlanceCardConverter : DesignedCardConverter() {
    */
   @Composable
   internal fun Grid(card: CardConfig, snapshot: HaSnapshot, modifier: RemoteModifier) {
-    val title = card.raw["title"]?.jsonPrimitive?.content
+    val title = card.raw["title"]?.primitiveOrNull?.content
     val cells = cellsOf(card, snapshot)
     val fillHeight = LocalCardSizeMode.current == CardSizeMode.Fixed
     val size = LocalWidgetCaptureSizeDp.current
@@ -175,7 +175,7 @@ class GlanceCardConverter : DesignedCardConverter() {
   private fun normalize(el: JsonElement): Pair<String?, JsonObject?> =
     when (el) {
       is JsonPrimitive -> el.content to null
-      is JsonObject -> (el["entity"]?.jsonPrimitive?.content) to el
+      is JsonObject -> (el["entity"]?.primitiveOrNull?.content) to el
       else -> null to null
     }
 }

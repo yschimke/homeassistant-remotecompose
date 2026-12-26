@@ -21,7 +21,9 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.Dashboard
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.arrayOrNull
 import ee.schimke.ha.model.cardVisibilities
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.model.visibilityExcludesUser
 import ee.schimke.ha.rc.cards.bambuEntityIds
 import ee.schimke.ha.rc.cards.defaultRegistry
@@ -92,7 +94,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -258,7 +259,7 @@ internal constructor(
     val request =
       runCatching { json.parseToJsonElement(event.data.decodeToString()).jsonObject }.getOrNull()
         ?: return
-    val id = request["id"]?.jsonPrimitive?.contentOrNull ?: return
+    val id = request["id"]?.primitiveOrNull?.contentOrNull ?: return
     if (id.length > 100) return
     inputMutex.lock()
     try {
@@ -273,7 +274,7 @@ internal constructor(
         while (handledInputRequests.size > 100) handledInputRequests.remove(
           handledInputRequests.first(),
         )
-        val raw = request["card"]?.jsonPrimitive?.contentOrNull
+        val raw = request["card"]?.primitiveOrNull?.contentOrNull
         val values =
           (request["values"] as? JsonObject)?.mapValues { it.value.jsonPrimitive.content }.orEmpty()
         val action =
@@ -349,7 +350,7 @@ internal constructor(
     val request =
       runCatching { json.parseToJsonElement(event.data.decodeToString()).jsonObject }.getOrNull()
         ?: return
-    val id = request["id"]?.jsonPrimitive?.contentOrNull ?: return
+    val id = request["id"]?.primitiveOrNull?.contentOrNull ?: return
     if (id.length > 100) return
     inputMutex.lock()
     try {
@@ -364,9 +365,9 @@ internal constructor(
         while (handledInputRequests.size > 100) handledInputRequests.remove(
           handledInputRequests.first(),
         )
-        val raw = request["card"]?.jsonPrimitive?.contentOrNull
+        val raw = request["card"]?.primitiveOrNull?.contentOrNull
         val tapped =
-          ee.schimke.ha.rc.decodeHaAction(request["action"]?.jsonPrimitive?.contentOrNull)
+          ee.schimke.ha.rc.decodeHaAction(request["action"]?.primitiveOrNull?.contentOrNull)
         // The phone's freshest states: an action that depends on one (a setpoint step) is the one
         // the card makes now.
         val snapshot =
@@ -1246,10 +1247,10 @@ internal fun EntityState.toEntityValue(
   val attrs = attributes
   return EntityValue(
     state = state,
-    friendlyName = attrs["friendly_name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-    unit = attrs["unit_of_measurement"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-    deviceClass = attrs["device_class"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-    entityPicture = attrs["entity_picture"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+    friendlyName = attrs["friendly_name"]?.primitiveOrNull?.contentOrNull.orEmpty(),
+    unit = attrs["unit_of_measurement"]?.primitiveOrNull?.contentOrNull.orEmpty(),
+    deviceClass = attrs["device_class"]?.primitiveOrNull?.contentOrNull.orEmpty(),
+    entityPicture = attrs["entity_picture"]?.primitiveOrNull?.contentOrNull.orEmpty(),
     displayPrecision = displayPrecisionOf(this, snapshot),
     attributes =
       (WEAR_EXTRA_ATTRIBUTES + sharedAttributes)
@@ -1275,7 +1276,7 @@ internal fun wearPictureUrls(cards: List<CardConfig>, snapshot: HaSnapshot): Map
     .distinct()
     .mapNotNull { entityId ->
       val url =
-        snapshot.states[entityId]?.attributes?.get("entity_picture")?.jsonPrimitive?.contentOrNull
+        snapshot.states[entityId]?.attributes?.get("entity_picture")?.primitiveOrNull?.contentOrNull
       url?.let { entityId to it }
     }
     .toMap()
@@ -1371,7 +1372,7 @@ private const val BAMBU_CARD_MARKER = "ha-bambulab"
 /** A card's `rawJson` as a [CardConfig], or null when it isn't a card. */
 internal fun String.toCardConfigOrNull(): CardConfig? = runCatching {
   val raw = json.parseToJsonElement(this) as JsonObject
-  val type = raw["type"]?.jsonPrimitive?.contentOrNull ?: return@runCatching null
+  val type = raw["type"]?.primitiveOrNull?.contentOrNull ?: return@runCatching null
   CardConfig(type = type, raw = raw)
 }
   .getOrNull()
@@ -1379,19 +1380,19 @@ internal fun String.toCardConfigOrNull(): CardConfig? = runCatching {
 private fun CardConfig.toSummary(states: Map<String, EntityState> = emptyMap()): CardSummary {
   val raw = this.raw
   val title =
-    raw["title"]?.jsonPrimitive?.contentOrNull
-      ?: raw["heading"]?.jsonPrimitive?.contentOrNull
-      ?: raw["name"]?.jsonPrimitive?.contentOrNull
+    raw["title"]?.primitiveOrNull?.contentOrNull
+      ?: raw["heading"]?.primitiveOrNull?.contentOrNull
+      ?: raw["name"]?.primitiveOrNull?.contentOrNull
       ?: this.type
   val primary =
-    raw["entity"]?.jsonPrimitive?.contentOrNull
-      ?: raw["entities"]?.jsonArray?.firstOrNull()?.let {
+    raw["entity"]?.primitiveOrNull?.contentOrNull
+      ?: raw["entities"]?.arrayOrNull?.firstOrNull()?.let {
         (it as? JsonPrimitive)?.contentOrNull
-          ?: (it as? JsonObject)?.get("entity")?.jsonPrimitive?.contentOrNull
+          ?: (it as? JsonObject)?.get("entity")?.primitiveOrNull?.contentOrNull
       }
       ?: ""
   val resolvedTitle =
-    states[primary]?.attributes?.get("friendly_name")?.jsonPrimitive?.contentOrNull ?: title
+    states[primary]?.attributes?.get("friendly_name")?.primitiveOrNull?.contentOrNull ?: title
   return CardSummary(
     type = this.type,
     title = resolvedTitle,

@@ -3,6 +3,7 @@ package ee.schimke.ha.model
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonTransformingSerializer
@@ -20,8 +21,10 @@ internal object DashboardSerializer :
   JsonTransformingSerializer<Dashboard>(Dashboard.generatedSerializer()) {
 
   override fun transformDeserialize(element: JsonElement): JsonElement {
-    // Not a config at all: that is the caller's failure to hear about.
+    // Not a dashboard at all: a failure the caller should hear of, not a dashboard with no views.
     val config = element as? JsonObject ?: return element
+    val views = config["views"]
+    if (views != null && views !is JsonNull && views !is JsonArray) return element
     return config.fields {
       when (it) {
         "title" -> ::text

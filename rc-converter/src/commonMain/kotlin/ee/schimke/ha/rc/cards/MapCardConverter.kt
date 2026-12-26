@@ -27,6 +27,8 @@ import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.arrayOrNull
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.LocalWidgetCaptureSizeDp
@@ -41,8 +43,6 @@ import ee.schimke.ha.rc.design.DesignedCardConverter
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * HA `map` card — list of entities with optional locations.
@@ -148,7 +148,7 @@ class MapCardConverter : DesignedCardConverter() {
   @Composable
   internal fun Draw(card: CardConfig, snapshot: HaSnapshot, modifier: RemoteModifier) {
     val theme = currentRemoteHaTheme()
-    val title = card.raw["title"]?.jsonPrimitive?.content
+    val title = card.raw["title"]?.primitiveOrNull?.content
     // A launcher widget shows the rows its height holds, and in one column gives the name the
     // width its dot and padding took.
     val cell = LocalWidgetCaptureSizeDp.current
@@ -240,11 +240,11 @@ class MapCardConverter : DesignedCardConverter() {
 }
 
 private fun entityIds(card: CardConfig): List<String> {
-  val arr: JsonArray = card.raw["entities"]?.jsonArray ?: return emptyList()
+  val arr: JsonArray = card.raw["entities"]?.arrayOrNull ?: return emptyList()
   return arr.mapNotNull { el ->
     when (el) {
       is JsonPrimitive -> el.content
-      is JsonObject -> el["entity"]?.jsonPrimitive?.content
+      is JsonObject -> el["entity"]?.primitiveOrNull?.content
       else -> null
     }
   }
@@ -267,9 +267,9 @@ private const val REDACTED = "<redacted>"
  */
 private fun rowText(entityId: String, snapshot: HaSnapshot): Pair<String, String?> {
   val state = snapshot.states[entityId]
-  val name = state?.attributes?.get("friendly_name")?.jsonPrimitive?.content ?: entityId
-  val lat = state?.attributes?.get("latitude")?.jsonPrimitive?.content
-  val lon = state?.attributes?.get("longitude")?.jsonPrimitive?.content
+  val name = state?.attributes?.get("friendly_name")?.primitiveOrNull?.content ?: entityId
+  val lat = state?.attributes?.get("latitude")?.primitiveOrNull?.content
+  val lon = state?.attributes?.get("longitude")?.primitiveOrNull?.content
   val coords =
     when {
       lat == null || lon == null -> state?.state ?: "—"

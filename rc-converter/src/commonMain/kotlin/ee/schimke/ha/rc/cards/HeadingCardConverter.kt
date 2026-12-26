@@ -5,6 +5,7 @@ import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.components.HaHeadingData
 import ee.schimke.ha.rc.components.HaHeadingStyle
@@ -13,7 +14,6 @@ import ee.schimke.ha.rc.design.DesignedCardConverter
 import ee.schimke.ha.rc.icons.HaIconMap
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
@@ -36,7 +36,7 @@ class HeadingCardConverter : DesignedCardConverter() {
     if (CardDesignSlots.cardTitle(card) == null) return null
     // The icon is the card's config, not a value: a heading with one is its own design. One MDI
     // doesn't have can't be drawn by a design, so that card converts on its own.
-    val raw = card.raw["icon"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+    val raw = card.raw["icon"]?.primitiveOrNull?.contentOrNull?.takeIf { it.isNotBlank() }
     val icon = raw?.let { HaIconMap.mdiName(it) ?: return null }
     return DesignProperties.build {
       string(HEADING_STYLE, styleOf(card).name.lowercase())
@@ -64,15 +64,15 @@ class HeadingCardConverter : DesignedCardConverter() {
   internal fun headingData(card: CardConfig): HaHeadingData =
     HaHeadingData(
       title =
-        card.raw["heading"]?.jsonPrimitive?.content
-          ?: card.raw["title"]?.jsonPrimitive?.content
+        card.raw["heading"]?.primitiveOrNull?.content
+          ?: card.raw["title"]?.primitiveOrNull?.content
           ?: "",
       style = styleOf(card),
-      icon = HaIconMap.mdi(card.raw["icon"]?.jsonPrimitive?.contentOrNull),
+      icon = HaIconMap.mdi(card.raw["icon"]?.primitiveOrNull?.contentOrNull),
     )
 
   private fun styleOf(card: CardConfig): HaHeadingStyle =
-    when (card.raw[HEADING_STYLE]?.jsonPrimitive?.content) {
+    when (card.raw[HEADING_STYLE]?.primitiveOrNull?.content) {
       "subtitle" -> HaHeadingStyle.Subtitle
       else -> HaHeadingStyle.Title
     }

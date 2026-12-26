@@ -12,6 +12,7 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.dp
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.formatState
 import ee.schimke.terrazzo.dashboard.longPressBeforeChild
 import kotlinx.serialization.json.*
@@ -89,7 +90,7 @@ internal fun EntityDetailsDialog(entityId: String, snapshot: HaSnapshot, onDismi
   AlertDialog(
     onDismissRequest = onDismiss,
     title = {
-      Text(entity?.attributes?.get("friendly_name")?.jsonPrimitive?.contentOrNull ?: entityId)
+      Text(entity?.attributes?.get("friendly_name")?.primitiveOrNull?.contentOrNull ?: entityId)
     },
     text = {
       Column(

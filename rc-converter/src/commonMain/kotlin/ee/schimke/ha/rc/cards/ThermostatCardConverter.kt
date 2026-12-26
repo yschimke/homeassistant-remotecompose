@@ -12,6 +12,7 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.model.temperatureUnitFor
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
@@ -35,7 +36,6 @@ import ee.schimke.ha.rc.components.SideDialSteppersDp
 import ee.schimke.ha.rc.components.immediateSwap
 import ee.schimke.ha.rc.design.DesignedCardConverter
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * `thermostat` card — climate entity as a 270° arc dial.
@@ -96,23 +96,23 @@ class ThermostatCardConverter : DesignedCardConverter() {
 
 /** The thermostat's dial for [card] and [snapshot]: what it draws, and what a template binds. */
 internal fun thermostatDial(card: CardConfig, snapshot: HaSnapshot): HaArcDialData {
-  val entityId = card.raw["entity"]?.jsonPrimitive?.content
+  val entityId = card.raw["entity"]?.primitiveOrNull?.content
   val entity = entityId?.let { snapshot.states[it] }
   val attrs = entity?.attributes ?: JsonObject(emptyMap())
   val name =
-    card.raw["name"]?.jsonPrimitive?.content
-      ?: attrs["friendly_name"]?.jsonPrimitive?.content
+    card.raw["name"]?.primitiveOrNull?.content
+      ?: attrs["friendly_name"]?.primitiveOrNull?.content
       ?: entityId
       ?: "Thermostat"
   // HA's unit: the entity's own, else the instance's unit system, else °C.
   val unit = snapshot.temperatureUnitFor(entity)
-  val current = attrs["current_temperature"]?.jsonPrimitive?.content?.toFloatOrNull()
-  val target = attrs["temperature"]?.jsonPrimitive?.content?.toFloatOrNull()
-  val min = attrs["min_temp"]?.jsonPrimitive?.content?.toFloatOrNull() ?: 7f
-  val max = attrs["max_temp"]?.jsonPrimitive?.content?.toFloatOrNull() ?: 35f
-  val step = attrs["target_temp_step"]?.jsonPrimitive?.content?.toFloatOrNull() ?: 0.5f
+  val current = attrs["current_temperature"]?.primitiveOrNull?.content?.toFloatOrNull()
+  val target = attrs["temperature"]?.primitiveOrNull?.content?.toFloatOrNull()
+  val min = attrs["min_temp"]?.primitiveOrNull?.content?.toFloatOrNull() ?: 7f
+  val max = attrs["max_temp"]?.primitiveOrNull?.content?.toFloatOrNull() ?: 35f
+  val step = attrs["target_temp_step"]?.primitiveOrNull?.content?.toFloatOrNull() ?: 0.5f
   val mode = entity?.state ?: "off"
-  val hvacAction = attrs["hvac_action"]?.jsonPrimitive?.content
+  val hvacAction = attrs["hvac_action"]?.primitiveOrNull?.content
   val modeChip =
     when (hvacAction) {
       "heating" -> "Heating"

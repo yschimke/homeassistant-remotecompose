@@ -1,13 +1,13 @@
 package ee.schimke.terrazzo.dashboard
 
 import ee.schimke.ha.model.CardConfig
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.model.remoteComposeInnerCard
 import ee.schimke.ha.rc.cardEntityIds
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Best-effort extraction of the Home Assistant entity ids a card refers to, used by the
@@ -25,12 +25,12 @@ import kotlinx.serialization.json.jsonPrimitive
 fun CardConfig.historyEntityIds(): List<String> {
   val target = remoteComposeInnerCard(this) ?: this
   val ids = LinkedHashSet<String>()
-  target.raw["entity"]?.jsonPrimitive?.contentOrNull?.let { if (it.isEntityId()) ids += it }
+  target.raw["entity"]?.primitiveOrNull?.contentOrNull?.let { if (it.isEntityId()) ids += it }
   (target.raw["entities"] as? JsonArray)?.forEach { entry ->
     when (entry) {
       is JsonPrimitive -> entry.contentOrNull?.let { if (it.isEntityId()) ids += it }
       is JsonObject ->
-        entry["entity"]?.jsonPrimitive?.contentOrNull?.let { if (it.isEntityId()) ids += it }
+        entry["entity"]?.primitiveOrNull?.contentOrNull?.let { if (it.isEntityId()) ids += it }
       else -> Unit
     }
   }
@@ -50,9 +50,9 @@ fun CardConfig.chartedEntityIds(): List<String> =
  * wrapped card's title, the entity id, a container's cards' names, or the raw card type.
  */
 fun CardConfig.historyTitle(): String =
-  raw["title"]?.jsonPrimitive?.contentOrNull
-    ?: raw["heading"]?.jsonPrimitive?.contentOrNull
-    ?: raw["name"]?.jsonPrimitive?.contentOrNull
+  raw["title"]?.primitiveOrNull?.contentOrNull
+    ?: raw["heading"]?.primitiveOrNull?.contentOrNull
+    ?: raw["name"]?.primitiveOrNull?.contentOrNull
     ?: markdownHeading()
     ?: remoteComposeInnerCard(this)?.historyTitle()
     ?: historyEntityIds().firstOrNull()
@@ -85,7 +85,7 @@ private fun CardConfig.childrenTitle(): String? {
  */
 private fun CardConfig.markdownHeading(): String? {
   if (type != "markdown") return null
-  val content = raw["content"]?.jsonPrimitive?.contentOrNull ?: return null
+  val content = raw["content"]?.primitiveOrNull?.contentOrNull ?: return null
   return content
     .lineSequence()
     .map { it.trim() }

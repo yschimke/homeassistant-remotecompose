@@ -6,6 +6,8 @@ import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.arrayOrNull
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.cardDataSignature
@@ -19,8 +21,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
@@ -134,11 +134,11 @@ internal fun calendarSummary(data: HaCalendarData): String =
   data.events.firstOrNull()?.let { "${it.whenLabel} · ${it.summary}" } ?: "No upcoming events"
 
 private fun entityIds(card: CardConfig): List<String> {
-  val arr: JsonArray = card.raw["entities"]?.jsonArray ?: return emptyList()
+  val arr: JsonArray = card.raw["entities"]?.arrayOrNull ?: return emptyList()
   return arr.mapNotNull { el ->
     when (el) {
       is JsonPrimitive -> el.content
-      is JsonObject -> el["entity"]?.jsonPrimitive?.content
+      is JsonObject -> el["entity"]?.primitiveOrNull?.content
       else -> null
     }
   }
@@ -172,7 +172,7 @@ private val CalendarPalette =
  * design template's placeholder `color_index`.
  */
 private fun colorIndex(entityId: String, entity: ee.schimke.ha.model.EntityState?): Int =
-  entity?.attributes?.get(COLOR_INDEX)?.jsonPrimitive?.content?.toIntOrNull()
+  entity?.attributes?.get(COLOR_INDEX)?.primitiveOrNull?.content?.toIntOrNull()
     ?: entityId.hashCode().let {
       ((it % CalendarPalette.size) + CalendarPalette.size) % CalendarPalette.size
     }
@@ -185,13 +185,13 @@ private fun calendarColor(entityId: String, entity: ee.schimke.ha.model.EntitySt
 internal fun calendarData(card: CardConfig, snapshot: HaSnapshot): HaCalendarData {
   val ids = entityIds(card)
   val title =
-    card.raw["title"]?.jsonPrimitive?.content
+    card.raw["title"]?.primitiveOrNull?.content
       ?: ids.firstOrNull()?.let {
-        snapshot.states[it]?.attributes?.get("friendly_name")?.jsonPrimitive?.content
+        snapshot.states[it]?.attributes?.get("friendly_name")?.primitiveOrNull?.content
       }
       ?: "Calendar"
   val initialDays =
-    card.raw["initial_view"]?.jsonPrimitive?.content?.let { view ->
+    card.raw["initial_view"]?.primitiveOrNull?.content?.let { view ->
       when (view) {
         "dayGridMonth" -> 28
         "dayGridDay" -> 1
@@ -203,8 +203,8 @@ internal fun calendarData(card: CardConfig, snapshot: HaSnapshot): HaCalendarDat
     calendarEvents(ids, snapshot).map { (k, obj) ->
       val id = ids[k]
       HaCalendarEvent(
-        whenLabel = formatStart(obj["start"]?.jsonPrimitive?.content ?: ""),
-        summary = obj["summary"]?.jsonPrimitive?.content.orEmpty(),
+        whenLabel = formatStart(obj["start"]?.primitiveOrNull?.content ?: ""),
+        summary = obj["summary"]?.primitiveOrNull?.content.orEmpty(),
         accent = calendarColor(id, snapshot.states[id]),
       )
     }
@@ -221,7 +221,7 @@ private fun calendarEvents(
       ((snapshot.states[id]?.attributes?.get("events") as? JsonArray) ?: JsonArray(emptyList()))
         .mapNotNull { el ->
           val obj = el as? JsonObject ?: return@mapNotNull null
-          if (obj["summary"]?.jsonPrimitive?.content == null) return@mapNotNull null
+          if (obj["summary"]?.primitiveOrNull?.content == null) return@mapNotNull null
           k to obj
         }
     }
