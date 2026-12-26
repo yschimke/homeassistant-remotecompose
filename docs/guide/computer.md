@@ -36,11 +36,11 @@ Home Assistant, or with Home Assistant Cloud.
 
 ## Use it
 
-- **Dashboards** are in the sidebar. **Ready-made dashboards** there offers new ones, filled in with
+- **Dashboards** are in the sidebar. **Add ready-made** there offers new ones, filled in with
   your own devices.
 - **Click a card** for the device's details: its controls and the last day.
 - **Find a device** opens any device by name or room, even one that is on no dashboard.
-- **Controls work at once.** The desktop app has no lock like the phone's.
+- **Controls work at once:** click a light's or switch's icon to switch it. The desktop app has no lock like the phone's.
 
 | | Windows and Linux | Mac |
 | --- | --- | --- |
