@@ -102,19 +102,24 @@ test('hosted WASM opens a supported dashboard directly, switches hidden dashboar
     await frame.getByText('Selected wall-panel', {exact:true}).waitFor({timeout:60_000});
     // A wall panel left idle goes back to its dashboard's first view, from another view or
     // another dashboard.
-    await page.goto('https://ha.test/terrazzo?return_after=1');
+    await page.goto('https://ha.test/terrazzo?return_after=5');
     await frame.getByText('Selected wall-panel', {exact:true}).waitFor({timeout:60_000});
+    // Five seconds: with one, a slow runner is taken home before the test sees where it was.
     // Views are filter chips above the cards, not tabs.
     await frame.getByText('Garden', {exact:true}).click({force:true});
-    await frame.getByText('Garden of wall-panel', {exact:true}).waitFor();
+    await frame.getByText('Garden of wall-panel', {exact:true}).waitFor().catch(async error => {
+      await page.screenshot({path:`${evidence}/dashboard-view-failure.png`});
+      console.error('Document:', await frame.locator('body').ariaSnapshot());
+      throw error;
+    });
     await page.mouse.click(600, 400);
-    await frame.getByText('Selected wall-panel', {exact:true}).waitFor({timeout:5_000});
+    await frame.getByText('Selected wall-panel', {exact:true}).waitFor({timeout:30_000});
     await page.screenshot({path:`${evidence}/dashboard-returned-home.png`});
     // The dashboard title is the switcher; it lists hidden dashboards too.
     await frame.getByRole('button', {name:/Switch dashboard/}).click({force:true});
     await frame.getByText('Hidden panel', {exact:true}).click({force:true});
     await frame.getByText('Selected hidden-panel', {exact:true}).waitFor();
-    await frame.getByText('Selected wall-panel', {exact:true}).waitFor({timeout:5_000});
+    await frame.getByText('Selected wall-panel', {exact:true}).waitFor({timeout:30_000});
     await page.goto('https://ha.test/terrazzo?dashboard=home');
     await frame.getByText(/This dashboard is unavailable or is not a Lovelace dashboard/).waitFor({timeout:60_000});
     await page.screenshot({path:`${evidence}/dashboard-unavailable.png`});
