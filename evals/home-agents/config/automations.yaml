@@ -1,0 +1,27 @@
+- id: '1700000000001'
+  alias: Welcome home
+  description: Lights the porch when someone comes in at the back
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.back_door
+      to: 'on'
+  actions:
+    - action: light.turn_on
+      target:
+        entity_id: light.porch_light
+  mode: single
+- id: '1700000000002'
+  alias: Night curtains
+  triggers:
+    - trigger: time
+      at: '23:55:00'
+  conditions:
+    - condition: state
+      entity_id: input_boolean.back_door_contact
+      state: 'on'
+      for: '05:00:00'
+  actions:
+    - action: cover.close_cover
+      target:
+        entity_id: cover.bedroom_curtains
+  mode: single
