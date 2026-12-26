@@ -184,6 +184,8 @@ internal class AppConnection(
  *   idle.
  * @param signInWithHomeAssistant starts the host's own Home Assistant sign-in (browser OAuth) for
  *   the entered server address. When null, only a long-lived access token is offered.
+ * @param localHttp whether an `http://` address on the home network can be signed in to, as well as
+ *   `https://`: not from a web page.
  * @param signInBusy disables connection controls while the host awaits browser sign-in.
  * @param signInError a host sign-in failure, shown even while advanced options are collapsed.
  * @param onCancelSignIn cancels the host's pending browser sign-in.
@@ -217,6 +219,7 @@ fun TerrazzoMultiplatformApp(
   hostedAction: ((String) -> Boolean)? = null,
   registerReturnHome: ((() -> Unit) -> Unit)? = null,
   signInWithHomeAssistant: ((String) -> Unit)? = null,
+  localHttp: Boolean = false,
   signInBusy: Boolean = false,
   signInError: String? = null,
   onCancelSignIn: (() -> Unit)? = null,
@@ -284,6 +287,7 @@ fun TerrazzoMultiplatformApp(
               },
             signingIn = signInBusy,
             cancelSignIn = onCancelSignIn,
+            localHttp = localHttp,
           ) { url, token ->
             scope.launch {
               busy = true
@@ -399,12 +403,14 @@ internal fun ConnectionScreen(
   signIn: ((String) -> Unit)?,
   signingIn: Boolean = false,
   cancelSignIn: (() -> Unit)? = null,
+  /** Whether this app can reach `http://` on the home network ([validServerUrl]). */
+  localHttp: Boolean = false,
   connect: (String, String) -> Unit,
 ) {
   val urlState = androidx.compose.foundation.text.input.rememberTextFieldState()
   // Credentials intentionally never enter saved state or browser localStorage.
   val tokenState = remember { androidx.compose.foundation.text.input.TextFieldState() }
-  val url = serverAddress(urlState.text.toString())
+  val url = serverAddress(urlState.text.toString(), localHttp)
   val token = tokenState.text.toString()
   var advanced by rememberSaveable { mutableStateOf(false) }
   Scaffold(topBar = { TopAppBar(title = { Text("Terrazzo") }) }) { padding ->
@@ -421,14 +427,15 @@ internal fun ConnectionScreen(
       OutlinedTextField(
         state = urlState,
         label = { Text("Home Assistant address") },
-        placeholder = { Text("https://home.example.com") },
-        // Said here, or an address from the home network only leaves the button dead.
+        placeholder = {
+          Text(if (localHttp) "http://homeassistant.local:8123" else "https://home.example.com")
+        },
+        // Said here, or an address that can't be used only leaves the button dead.
         supportingText = {
           Text(
-            if (url.startsWith("http://"))
-              "Needs a secure address, one that starts with https://. Home Assistant shows yours " +
-                "under Settings → System → Network."
-            else "The https address you open Home Assistant with in a browser.",
+            serverUrlProblem(url, localHttp)?.takeIf { url.substringAfter("://").isNotBlank() }
+              ?: if (localHttp) "The address you open Home Assistant with in a browser."
+              else "The https address you open Home Assistant with in a browser."
           )
         },
         lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine,
@@ -438,7 +445,7 @@ internal fun ConnectionScreen(
       if (signIn != null) {
         Button(
           onClick = { signIn(url.trimEnd('/')) },
-          enabled = !busy && validServerUrl(url),
+          enabled = !busy && validServerUrl(url, localHttp),
         ) {
           Text(if (signingIn) "Waiting for browser…" else "Sign in with Home Assistant")
         }
@@ -459,12 +466,13 @@ internal fun ConnectionScreen(
           modifier = Modifier.fillMaxWidth(),
         )
         Text(
-          "Create a long-lived access token in your Home Assistant profile. Use an HTTPS server address.",
+          "Create a long-lived access token in your Home Assistant profile." +
+            if (localHttp) "" else " Use an HTTPS server address.",
           style = MaterialTheme.typography.bodySmall,
         )
         Button(
           onClick = { connect(url, token.trim()) },
-          enabled = !busy && validServerUrl(url) && token.isNotBlank(),
+          enabled = !busy && validServerUrl(url, localHttp) && token.isNotBlank(),
         ) {
           Text(if (busy) "Connecting…" else "Connect")
         }
@@ -473,35 +481,6 @@ internal fun ConnectionScreen(
     }
   }
 }
-
-/** What [typed] means as a server address: `https`, unless it says otherwise. */
-internal fun serverAddress(typed: String): String {
-  val text = typed.trim()
-  return if (text.isEmpty() || "://" in text) text else "https://$text"
-}
-
-internal fun validServerUrl(value: String): Boolean = runCatching {
-  val trimmed = value.trim()
-  if (
-    !trimmed.startsWith("https://") ||
-      trimmed
-        .substringAfter("://")
-        .substringBefore('/')
-        .substringBefore('?')
-        .substringBefore('#')
-        .isBlank()
-  )
-    return@runCatching false
-  val url = io.ktor.http.Url(trimmed)
-  url.protocol == io.ktor.http.URLProtocol.HTTPS &&
-    url.host.isNotBlank() &&
-    url.user == null &&
-    url.password == null &&
-    url.fragment.isEmpty() &&
-    url.encodedQuery.isEmpty() &&
-    !value.any(Char::isWhitespace)
-}
-  .getOrDefault(false)
 
 @Composable
 private fun DashboardShell(

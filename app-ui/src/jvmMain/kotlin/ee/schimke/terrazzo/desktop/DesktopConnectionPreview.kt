@@ -9,6 +9,6 @@ import ee.schimke.terrazzo.shared.ConnectionScreen
 @Composable
 internal fun DesktopConnectionPreview() {
   AppChromeTheme("classic", dark = false, host = null) {
-    ConnectionScreen(busy = false, error = null, signIn = {}) { _, _ -> }
+    ConnectionScreen(busy = false, error = null, signIn = {}, localHttp = true) { _, _ -> }
   }
 }
