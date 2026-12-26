@@ -149,3 +149,29 @@ test('harder requests go to the bigger model, in the same chat', async () => {
   assert.equal(failed.speech, 'Drafted.');
   assert.deepEqual(claude.seen.filter((r) => r.wrong), []);
 });
+
+test('an agent set up with its bigger model in one go gives it the same tools', async () => {
+  const subentries = () => ws.call({ type: 'config_entries/subentries/list', entry_id: entryId });
+  for (const { subentry_id, title } of await subentries()) {
+    if (/harder requests/.test(title)) await ws.call({ type: 'config_entries/subentries/delete', entry_id: entryId, subentry_id });
+  }
+  const flows = '/api/config/config_entries/subentries/flow';
+  await wait('the new agent is made', async () => { // Deleting one restarts the integration, which ends a form.
+    const form = await call(flows, { handler: [entryId, 'conversation'] });
+    return form.flow_id && (await call(`${flows}/${form.flow_id}`, { name: 'Plain Claude', recommended: true })).type === 'create_entry';
+  });
+  const plain = await wait('the new agent appears', async () =>
+    (await ws.call({ type: 'terrazzo/agent/options' })).agents.find((a) => a.name === 'Plain Claude'));
+
+  await ws.call({ type: 'terrazzo/agent/choose', agent_id: plain.agent_id, control: true, longer_answers: true, stronger: true });
+  await wait('its bigger model is ready', async () => {
+    const now = await info();
+    return now.agent_id === plain.agent_id && (await ws.call({ type: 'terrazzo/agent/options' })).agents
+      .some((a) => a.agent_id === plain.agent_id && a.uses_stronger);
+  });
+  const { seen } = await play('Plan my whole home', (request) => (request.model === OPUS ? { text: 'Done.' }
+    : { tool: 'hand_over', input: { reason: 'Many rooms.' } }));
+  const [small, big] = [HAIKU, OPUS].map((model) => seen.find((r) => r.model === model).offered.filter((name) => !name.endsWith('hand_over')).sort());
+  assert.ok(small.some((name) => name.endsWith('submit_draft')), String(small));
+  assert.deepEqual(big, small);
+});
