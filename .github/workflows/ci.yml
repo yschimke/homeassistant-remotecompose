@@ -254,15 +254,18 @@ jobs:
           - shard: app
             gate: android
             tasks: ":app:test"
+            modules: app
           - shard: wear-previews
             gate: android
             tasks: ":wear:test :previews:test"
+            modules: wear
           - shard: core
             gate: gradle
             tasks: "test :ha-client:jvmTest :app-ui:jvmTest :rc-player-ui:jvmTest -x :card-designs:test -x :card-designs:testAndroidHostTest -x :app:test -x :previews:test -x :wear:test -x :integration:test"
           - shard: integration
             gate: integration
             tasks: ":integration:test"
+            modules: integration
           - shard: kmp-compile
             gate: kmp
             tasks: ":rc-player-ui:compileKotlinWasmJs :rc-player-ui:compileKotlinIosSimulatorArm64 :rc-components:compileKotlinWasmJs :rc-components:compileKotlinIosSimulatorArm64 :rc-converter:compileKotlinWasmJs :rc-converter:compileKotlinIosSimulatorArm64 :ha-cards-catalog:compileKotlinWasmJs :ha-cards-catalog:compileKotlinIosSimulatorArm64 checkHarcLibraryMetadata"
@@ -323,13 +326,14 @@ jobs:
         if: env.RUN_SHARD == 'true' && matrix.shard != 'kmp-compile'
         env:
           TESTED_ELSEWHERE: app,wear,previews,integration,card-designs,ui-builder-catalog,ui-builder-catalog-consumer,ui-builder-catalog-host,adaptive-uid-pilot,app-container-tests
+          TESTED_HERE: ${{ matrix.modules }}
           SHARD: ${{ matrix.shard }}
         run: |
           python3 scripts/test-assert-suites-ran.py
           if [ "$SHARD" = core ]; then
             python3 scripts/assert-suites-ran.py --all-modules-except "$TESTED_ELSEWHERE"
           else
-            python3 scripts/assert-suites-ran.py
+            python3 scripts/assert-suites-ran.py --require "$TESTED_HERE"
           fi
       - name: Upload test reports
         if: always() && env.RUN_SHARD == 'true' && matrix.shard != 'kmp-compile'
