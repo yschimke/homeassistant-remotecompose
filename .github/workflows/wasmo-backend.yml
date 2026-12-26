@@ -1,0 +1,68 @@
+name: Wasmo backend
+
+# Builds wasmo-backend/ against unmodified Wasmo, at the commit in wasmo-backend/wasmo-commit.txt.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - 'wasmo-backend/**'
+      - 'gradle/libs.versions.toml'
+      - 'gradle/wrapper/**'
+      - '.github/workflows/wasmo-backend.yml'
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wasmo-backend-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      # The version and password Wasmo's own tests use.
+      postgres:
+        image: postgres:18.1
+        env:
+          POSTGRES_PASSWORD: password
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    steps:
+      # Maven Central answers runners with HTTP 429 under load; Google's mirror doesn't.
+      - uses: yschimke/renovate-config/.github/actions/gradle-central-mirror@main # zizmor: ignore[unpinned-uses]
+        with:
+          coo-maven-url: ${{ vars.COO_MAVEN_URL }}
+          coo-maven-user: ${{ vars.COO_MAVEN_USER }}
+          coo-maven-token: ${{ secrets.COO_MAVEN_TOKEN }}
+      - uses: actions/checkout@v7.0.1
+      - id: wasmo
+        run: echo "commit=$(cat wasmo-backend/wasmo-commit.txt)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: wasmcomputercompany/wasmo
+          ref: ${{ steps.wasmo.outputs.commit }}
+          path: wasmo-upstream
+          persist-credentials: false
+      # Wasmo's Brevity plugin needs a JVM 25, and fetches the WASI interfaces with `wkg`.
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install wkg
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/bin/wkg" \
+            https://github.com/bytecodealliance/wasm-pkg-tools/releases/download/v0.16.3/wkg-x86_64-unknown-linux-gnu
+          echo "6ab856bc447325e3ced12708af76357f31f8d4222208e2ae27371233dcb3a5f1  $RUNNER_TEMP/bin/wkg" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/bin/wkg"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - uses: gradle/actions/setup-gradle@v6.4.1
+      # compileKotlinWasmWasi keeps the code free of Java, for when Wasmo can run apps' WebAssembly.
+      - run: >-
+          ./gradlew -p wasmo-backend -PwasmoDir="$GITHUB_WORKSPACE/wasmo-upstream"
+          ktfmtCheck jvmTest compileKotlinWasmWasi --continue --stacktrace

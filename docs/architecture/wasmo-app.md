@@ -45,8 +45,9 @@ the owner-only `www/` would answer with 404. Neither holds anything private. The
 worker: browsers no longer require one to install, and the app needs a live connection to Home
 Assistant anyway.
 
-There is no `app.wasm`. The optional [shared cloud-settings backend](wasmo-cloud-backend.md)
-uses JVM code in a fork-based Wasmo, enabled for a supported list of app install names. The web
+There is no `app.wasm`, because no Wasmo runs one yet. The optional [shared cloud-settings backend](wasmo-cloud-backend.md)
+is in [`wasmo-backend/`](../../wasmo-backend/README.md), written against Wasmo's own interfaces. A fork-based
+Wasmo compiles it into the server and enables it for the install named `terrazzo`. The web
 build probes `/api/wasmo/v1/capabilities`: an enabled backend stores usage settings per install;
 static deployments retain their browser storage. This staged integration is under review, with
 no deployment or cutover performed. The optional [private session stage](wasmo-cloud-backend.md#ha-session-amendment-current-implementation)
