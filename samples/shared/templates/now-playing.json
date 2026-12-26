@@ -18,7 +18,7 @@
           "show_name": false,
           "show_state": false,
           "aspect_ratio": "1:1",
-          "tap_action": { "action": "none" }
+          "tap_action": { "action": "more-info" }
         },
         { "type": "media-control", "entity": "{entity}" },
         {
@@ -27,7 +27,7 @@
           "name": "Volume",
           "icon": "mdi:volume-high",
           "hide_state": true,
-          "tap_action": { "action": "none" },
+          "tap_action": { "action": "more-info" },
           "features": [{ "type": "media-player-volume-slider" }]
         }
       ]
@@ -39,7 +39,7 @@
       "where": [{ "state": ["idle", "off", "standby", "on"] }],
       "sort": { "by": "name" },
       "limit": 12,
-      "cards": [{ "type": "tile", "entity": "{entity}", "tap_action": { "action": "none" } }]
+      "cards": [{ "type": "tile", "entity": "{entity}", "tap_action": { "action": "more-info" } }]
     }
   ]
 }

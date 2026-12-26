@@ -665,6 +665,7 @@ private fun DashboardsRoot(
   }
   val connectionStatus = rememberMobileConnectionStatus(session)
   val snackbars = remember { SnackbarHostState() }
+  val deviceAppOffer = ee.schimke.terrazzo.devices.rememberDeviceAppOffer()
   // Offers the watch app on a connected watch without it.
   val installOnWatch = wearInstallPrompts(snackbars)
   val lifecycleOwner = LocalLifecycleOwner.current
@@ -1289,7 +1290,9 @@ private fun DashboardsRoot(
                     onControl = { entity ->
                       if (recentControls.size >= 32) recentControls.removeFirst()
                       recentControls.addLast(entity)
+                      deviceAppOffer.used(entity, shown.snapshot)
                     },
+                    onDetails = { deviceAppOffer.used(it, shown.snapshot) },
                     session = session,
                     urlPath = openedValue,
                     readOnly = readOnly,
@@ -1340,6 +1343,9 @@ private fun DashboardsRoot(
                     },
                   )
                 }
+              deviceAppOffer.Card(
+                Modifier.align(Alignment.BottomCenter).padding(padding).padding(16.dp),
+              )
               // One set of prompts for every card in the chat: a newer tap's question replaces the
               // last.
               val chatPrompts =

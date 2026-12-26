@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The device apps' launcher names and colours (devices/DeviceApps.kt). -->
+<resources>
+    <color name="device_app_wled">#FF7A5CFF</color>
+    <string name="device_app_wled">WLED</string>
+    <color name="device_app_print_watch">#FFE8641B</color>
+    <string name="device_app_print_watch">Print Watch</string>
+    <color name="device_app_front_door">#FF1C8A7D</color>
+    <string name="device_app_front_door">Front Door</string>
+    <color name="device_app_now_playing">#FFD93A63</color>
+    <string name="device_app_now_playing">Now Playing</string>
+    <color name="device_app_battery_check">#FF35884A</color>
+    <string name="device_app_battery_check">Battery Check</string>
+</resources>

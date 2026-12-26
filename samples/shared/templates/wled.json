@@ -111,8 +111,18 @@
         {
           "type": "entities",
           "entities": [
-            { "entity": "{speed}", "name": "Speed", "icon": "mdi:speedometer" },
-            { "entity": "{intensity}", "name": "Intensity", "icon": "mdi:contrast-circle" },
+            {
+              "entity": "{speed}",
+              "name": "Speed",
+              "icon": "mdi:speedometer",
+              "tap_action": { "action": "more-info" }
+            },
+            {
+              "entity": "{intensity}",
+              "name": "Intensity",
+              "icon": "mdi:contrast-circle",
+              "tap_action": { "action": "more-info" }
+            },
             { "entity": "{nightlight}", "name": "Nightlight", "icon": "mdi:weather-night" }
           ]
         }

@@ -26,6 +26,7 @@ import ee.schimke.terrazzo.crash.CrashedDocuments
 import ee.schimke.terrazzo.dashboard.CardDesignPreload
 import ee.schimke.terrazzo.dashboard.CardDesignSync
 import ee.schimke.terrazzo.dashboard.CardFonts
+import ee.schimke.terrazzo.devices.DeviceApps
 import ee.schimke.terrazzo.di.AppGraph
 import ee.schimke.terrazzo.image.HaImageStack
 import kotlinx.coroutines.Dispatchers
@@ -242,6 +243,8 @@ class TerrazzoApplication :
           graph.preferencesStore.cardStyle.first().id,
           "ee.schimke.terrazzo",
         )
+        // Android forgets these when the app is restored to a new phone; the choice isn't.
+        DeviceApps.syncLaunchers(applicationContext, graph.preferencesStore)
       }
     }
     apply()

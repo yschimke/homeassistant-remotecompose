@@ -384,6 +384,112 @@
             </intent-filter>
         </activity>
 
+        <!--
+          The device apps (devices/DeviceApps.kt): one page each for one kind of device, in a task
+          of its own. Terrazzo opens the activity itself; the launcher entry is an alias, off until
+          the person asks for it.
+        -->
+        <activity
+            android:name=".devices.WledActivity"
+            android:exported="false"
+            android:icon="@mipmap/ic_launcher_app_wled"
+            android:label="@string/device_app_wled"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.devices.wled"
+            android:windowSoftInputMode="adjustResize" />
+        <activity-alias
+            android:name=".devices.launcher.Wled"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_app_wled"
+            android:label="@string/device_app_wled"
+            android:targetActivity=".devices.WledActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity
+            android:name=".devices.PrintWatchActivity"
+            android:exported="false"
+            android:icon="@mipmap/ic_launcher_app_print_watch"
+            android:label="@string/device_app_print_watch"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.devices.print_watch"
+            android:windowSoftInputMode="adjustResize" />
+        <activity-alias
+            android:name=".devices.launcher.PrintWatch"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_app_print_watch"
+            android:label="@string/device_app_print_watch"
+            android:targetActivity=".devices.PrintWatchActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity
+            android:name=".devices.FrontDoorActivity"
+            android:exported="false"
+            android:icon="@mipmap/ic_launcher_app_front_door"
+            android:label="@string/device_app_front_door"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.devices.front_door"
+            android:windowSoftInputMode="adjustResize" />
+        <activity-alias
+            android:name=".devices.launcher.FrontDoor"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_app_front_door"
+            android:label="@string/device_app_front_door"
+            android:targetActivity=".devices.FrontDoorActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity
+            android:name=".devices.NowPlayingActivity"
+            android:exported="false"
+            android:icon="@mipmap/ic_launcher_app_now_playing"
+            android:label="@string/device_app_now_playing"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.devices.now_playing"
+            android:windowSoftInputMode="adjustResize" />
+        <activity-alias
+            android:name=".devices.launcher.NowPlaying"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_app_now_playing"
+            android:label="@string/device_app_now_playing"
+            android:targetActivity=".devices.NowPlayingActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity
+            android:name=".devices.BatteryCheckActivity"
+            android:exported="false"
+            android:icon="@mipmap/ic_launcher_app_battery_check"
+            android:label="@string/device_app_battery_check"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.devices.battery_check"
+            android:windowSoftInputMode="adjustResize" />
+        <activity-alias
+            android:name=".devices.launcher.BatteryCheck"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_app_battery_check"
+            android:label="@string/device_app_battery_check"
+            android:targetActivity=".devices.BatteryCheckActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- The same chat inside its bubble. Android opens it, by the bubble's own intent. -->
         <activity
             android:name=".chat.ChatBubbleActivity"

@@ -140,7 +140,10 @@ enum class Each {
   @SerialName("all") All,
 }
 
-/** An entity by what it is; every field that is set has to fit. Text compares without case. */
+/**
+ * An entity by what it is; every field that is set has to fit. Text compares without case, and
+ * `!bambu_lab` fits anything but `bambu_lab`.
+ */
 @Serializable
 data class EntityMatch(
   val integration: String? = null,

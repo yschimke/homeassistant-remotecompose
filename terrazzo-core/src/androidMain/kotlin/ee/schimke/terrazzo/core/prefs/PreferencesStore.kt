@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -96,6 +97,9 @@ enum class WidgetCardFontsPref {
   OnDevice,
   Off,
 }
+
+/** Which device apps were offered to the person, each once, and when the last was answered. */
+data class DeviceAppOffers(val offered: Set<String>, val lastAtMs: Long)
 
 /**
  * Small app-level preferences. Demo-mode flag plus the theme choice (a design and its variant,
@@ -448,6 +452,36 @@ class PreferencesStore(private val context: Context) {
     context.store.edit { it[WEAR_PROMPTS_SHOWN_KEY] = it[WEAR_PROMPTS_SHOWN_KEY].orEmpty() + key }
   }
 
+  /** The device apps (WLED, Now Playing…) with a launcher icon of their own, by id. */
+  val deviceAppLaunchers: Flow<Set<String>>
+    get() = context.store.data.map { it[DEVICE_APP_LAUNCHERS_KEY].orEmpty() }
+
+  suspend fun setDeviceAppLauncher(id: String, on: Boolean) {
+    context.store.edit {
+      val now = it[DEVICE_APP_LAUNCHERS_KEY].orEmpty()
+      it[DEVICE_APP_LAUNCHERS_KEY] = if (on) now + id else now - id
+      // Chosen either way, so there is nothing left to offer.
+      it[DEVICE_APPS_OFFERED_KEY] = it[DEVICE_APPS_OFFERED_KEY].orEmpty() + id
+    }
+  }
+
+  /** The device apps already offered and answered, and when the last answer was. */
+  val deviceAppOffers: Flow<DeviceAppOffers>
+    get() =
+      context.store.data.map {
+        DeviceAppOffers(
+          it[DEVICE_APPS_OFFERED_KEY].orEmpty(),
+          it[DEVICE_APP_OFFERED_AT_KEY] ?: 0L,
+        )
+      }
+
+  suspend fun markDeviceAppOffered(id: String, nowMs: Long) {
+    context.store.edit {
+      it[DEVICE_APPS_OFFERED_KEY] = it[DEVICE_APPS_OFFERED_KEY].orEmpty() + id
+      it[DEVICE_APP_OFFERED_AT_KEY] = nowMs
+    }
+  }
+
   /**
    * Card design server (`docs/architecture/card-design-server.md`): the base URL that serves
    * `manifest.json` and `blobs/`. [DEFAULT_DESIGN_SERVER_URL] until the user sets one; an empty
@@ -610,6 +644,9 @@ class PreferencesStore(private val context: Context) {
     private val ACCOUNT_DESIGN_HOME_KEY = stringPreferencesKey("account_design_home")
     private val DESIGN_PREVIEW_CHANNEL_KEY = stringPreferencesKey("design_preview_channel")
     private val CARD_STUDIO_DEFAULTS_KEY = stringPreferencesKey("card_studio_defaults")
+    private val DEVICE_APP_LAUNCHERS_KEY = stringSetPreferencesKey("device_app_launchers")
+    private val DEVICE_APPS_OFFERED_KEY = stringSetPreferencesKey("device_apps_offered")
+    private val DEVICE_APP_OFFERED_AT_KEY = longPreferencesKey("device_app_offered_at")
     private val WEAR_PROMPTS_SHOWN_KEY = stringSetPreferencesKey("wear_prompts_shown")
 
     /** The public card design server, on by default. */

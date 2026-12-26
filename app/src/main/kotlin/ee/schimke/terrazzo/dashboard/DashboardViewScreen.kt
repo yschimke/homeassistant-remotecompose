@@ -225,6 +225,8 @@ fun DashboardViewScreen(
   unlockSnackbars: SnackbarHostState? = null,
   onUnlock: () -> Unit = {},
   onControl: (String) -> Unit = {},
+  /** An entity's details were opened. */
+  onDetails: (String) -> Unit = {},
   /** The dashboard and its states each time they change: what the dashboard chat names. */
   onShown: ((Dashboard, HaSnapshot) -> Unit)? = null,
 ) {
@@ -396,7 +398,9 @@ fun DashboardViewScreen(
       is WidgetOpenRequests.Target.ShowCard -> Unit
     }
     card?.let { pendingCard = CardTarget(it.card) }
-    WidgetOpenRequests.consume(target)
+    // Details stay asked for until they are closed: on a cold start this screen is made again once
+    // the live session takes over from the saved copy, and would forget them.
+    if (target !is WidgetOpenRequests.Target.MoreInfo) WidgetOpenRequests.consume(target)
   }
   val promptScope = rememberCoroutineScope()
   val unlockPrompts =
@@ -416,7 +420,10 @@ fun DashboardViewScreen(
       },
       onControl = onControl,
       onNavigate = navigate,
-      onMoreInfo = { moreInfoEntity = it },
+      onMoreInfo = {
+        moreInfoEntity = it
+        onDetails(it)
+      },
       onLocked = { action, replay ->
         val snapshot = (latestState.value as? DashboardState.Ready)?.snapshot
         unlockPrompts?.offer(lockedAction(action, snapshot, replay)) { onUnlockState.value() }
@@ -510,7 +517,10 @@ fun DashboardViewScreen(
       state = reported?.let(setPoints::applyTo)?.states?.get(entityId),
       loadHistory = { hours -> session.fetchHistory(listOf(entityId), hours)[entityId].orEmpty() },
       onOpenHistory = historyUrl?.let { url -> { openInBrowser(context, url) } },
-      onDismiss = { moreInfoEntity = null },
+      onDismiss = {
+        moreInfoEntity = null
+        (widgetOpen as? WidgetOpenRequests.Target.MoreInfo)?.let(WidgetOpenRequests::consume)
+      },
       readOnly = readOnly,
       onAction = actionDispatcher::dispatch,
       temperatureUnit = (state as? DashboardState.Ready)?.snapshot?.temperatureUnit,
