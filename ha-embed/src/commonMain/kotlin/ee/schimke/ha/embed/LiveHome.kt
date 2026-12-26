@@ -13,6 +13,7 @@ import ee.schimke.ha.model.Dashboard
 import ee.schimke.ha.rc.cardEntityIds
 import ee.schimke.ha.rc.components.HaAction
 import kotlin.concurrent.Volatile
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -49,6 +50,7 @@ class LiveHome(
   private val clients: (HaConfig, suspend () -> String) -> HaClient = { config, token ->
     HaClient(config, accessTokenProvider = token)
   },
+  private val selectionAge: Duration = 1.minutes,
 ) : Home {
   override val scope: HomeScope = app.scope
   private val current = MutableStateFlow(HomeState())
@@ -163,9 +165,14 @@ class LiveHome(
       .subscribeEvents("lovelace_updated")
       .onStart { emit(JsonObject(emptyMap())) }
       .collectLatest {
-        val designs = optional { client.terrazzoDesignSelections() }.orEmpty()
         val cards = optional { client.fetchDashboard(app.dashboardPath).appCards() }
-        current.update { it.copy(terrazzo = TerrazzoCustomisation(cards, designs)) }
+        var designs = emptyMap<String, String>()
+        // Choosing a design on another device sends no event, so they are asked for again.
+        while (true) {
+          designs = optional { client.terrazzoDesignSelections() } ?: designs
+          current.update { it.copy(terrazzo = TerrazzoCustomisation(cards, designs)) }
+          delay(selectionAge)
+        }
       }
   }
 

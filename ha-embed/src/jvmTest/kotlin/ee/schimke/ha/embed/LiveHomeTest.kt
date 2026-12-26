@@ -15,10 +15,12 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.WebSocketSession
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -38,22 +40,27 @@ private const val STATES =
 private class FakeHome(terrazzo: Boolean = false) : AutoCloseable {
   val sent = CopyOnWriteArrayList<JsonObject>()
   private val sessions = CopyOnWriteArrayList<WebSocketSession>()
-  private val answers =
-    mapOf(
-      "get_states" to STATES,
-      "get_config" to """{"components":[],"unit_system":{"temperature":"°C"}}""",
-      "auth/current_user" to """{"id":"me"}""",
-      "config/entity_registry/list_for_display" to
-        """{"entities":[{"ei":"light.strip","pl":"wled","di":"d1"},
+  val answers =
+    ConcurrentHashMap(
+      mapOf(
+        "get_states" to STATES,
+        "get_config" to """{"components":[],"unit_system":{"temperature":"°C"}}""",
+        "auth/current_user" to """{"id":"me"}""",
+        "config/entity_registry/list_for_display" to
+          """{"entities":[{"ei":"light.strip","pl":"wled","di":"d1"},
           {"ei":"light.lamp","pl":"hue","di":"d2"}]}""",
-      "config/device_registry/list" to """[{"id":"d1","name":"Shelf"},{"id":"d2","name":"Lamp"}]""",
-      "config/area_registry/list" to "[]",
-      "subscribe_events" to "null",
-      "subscribe_entities" to "null",
-      "call_service" to "{}",
-    ) +
-      if (!terrazzo) emptyMap()
-      else
+        "config/device_registry/list" to
+          """[{"id":"d1","name":"Shelf"},{"id":"d2","name":"Lamp"}]""",
+        "config/area_registry/list" to "[]",
+        "subscribe_events" to "null",
+        "subscribe_entities" to "null",
+        "call_service" to "{}",
+      ),
+    )
+
+  init {
+    if (terrazzo) {
+      answers +=
         mapOf(
           "terrazzo/info" to """{"version":"9.0.0","protocol":1,"min_client_protocol":1}""",
           "terrazzo/design_selections/get" to """{"cards":{}}""",
@@ -61,6 +68,8 @@ private class FakeHome(terrazzo: Boolean = false) : AutoCloseable {
             """{"views":[{"cards":[{"type":"tile","entity":"light.strip"},
               {"type":"tile","entity":"light.lamp"}]}]}""",
         )
+    }
+  }
 
   private val server =
     embeddedServer(CIO, port = 0, host = "127.0.0.1") {
@@ -138,7 +147,7 @@ private suspend fun withLiveHome(fake: FakeHome, block: suspend (LiveHome) -> Un
       )
     val signIn = HomeSignIn(identity, SaysYes, InMemorySecretStore(), http)
     signIn.signIn(fake.address())
-    val home = LiveHome(app, signIn)
+    val home = LiveHome(app, signIn, selectionAge = 50.milliseconds)
     val run = launch { home.run() }
     withTimeout(20.seconds) { block(home) }
     run.cancel()
@@ -199,6 +208,15 @@ val LiveHomeTest by testSuite {
     withLiveHome(FakeHome(terrazzo = true)) { home ->
       val cards = home.state.first { it.terrazzo?.cards != null }.terrazzo?.cards.orEmpty()
       assertEquals(listOf("tile", "tile"), cards.map { it.type })
+    }
+  }
+
+  test("a design chosen on another device is followed") {
+    val fake = FakeHome(terrazzo = true)
+    withLiveHome(fake) { home ->
+      home.state.first { it.terrazzo?.designs?.isEmpty() == true }
+      fake.answers["terrazzo/design_selections/get"] = """{"cards":{"card":"design"}}"""
+      home.state.first { it.terrazzo?.designs == mapOf("card" to "design") }
     }
   }
 

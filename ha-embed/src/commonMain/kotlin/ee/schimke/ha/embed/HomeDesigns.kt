@@ -85,11 +85,11 @@ internal class HomeDesigns(
     // A person's own design is private to them: read from their home each time, not kept here.
     val private = request.designId.isPrivate()
     val name = "design-" + Sha256.hex(request.toString().encodeToByteArray())
-    val saved = if (private) null else storage.read(name)?.takeIf(::canPlayWithCmp)
+    val saved = if (private) null else storage.read(name)?.takeIf(::playable)
     if (saved != null) emit(saved)
     val fetched =
       try {
-        downloads.withPermit { fetch(request, home) }?.takeIf(::canPlayWithCmp)
+        downloads.withPermit { fetch(request, home) }?.takeIf(::playable)
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -189,6 +189,9 @@ internal class HomeDesigns(
     private const val MAX_BYTES = 4 * 1024 * 1024
     private val SHA = Regex("[0-9a-f]{64}")
     private val json = Json { ignoreUnknownKeys = true }
+
+    /** Its pictures are the host's to fetch, as the card's own are. */
+    private fun playable(bytes: ByteArray) = canPlayWithCmp(bytes, hostPictures = true)
 
     private fun String?.isPrivate() = this != null && startsWith(DesignEntry.userDesignId(""))
 
