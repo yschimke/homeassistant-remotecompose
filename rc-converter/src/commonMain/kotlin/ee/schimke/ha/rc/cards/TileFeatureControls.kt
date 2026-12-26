@@ -372,9 +372,10 @@ internal object TileFeatureControls {
       "media_play_pause" -> {
         val either = MEDIA_PLAY or MEDIA_PAUSE
         when {
-          !playing -> button(either, "Play", "play", "media_play", active)
+          !playing ->
+            button(either, "Play", "play", "media_play", active && entity.supports(MEDIA_PLAY))
           entity.supports(MEDIA_PAUSE) -> button(either, "Pause", "pause", "media_pause", true)
-          else -> button(either, "Stop", "stop", "media_stop", true)
+          else -> button(either, "Stop", "stop", "media_stop", entity.supports(MEDIA_STOP))
         }
       }
       "media_stop" -> button(MEDIA_STOP, "Stop", "stop", "media_stop", hasMedia)

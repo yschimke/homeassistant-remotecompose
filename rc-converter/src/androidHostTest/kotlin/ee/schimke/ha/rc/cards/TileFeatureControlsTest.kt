@@ -365,6 +365,18 @@ private val cases by lazy {
       "Close:close_valve [Open:open_valve]",
     ),
     Case(
+      "a player that only plays can't be stopped",
+      """{"type":"media-player-playback","controls":["media_play_pause"]}""",
+      entity("media_player.a", "playing", """{"supported_features":16384}"""),
+      "Stop:-",
+    ),
+    Case(
+      "a player that only pauses can't be started",
+      """{"type":"media-player-playback","controls":["media_play_pause"]}""",
+      entity("media_player.a", "paused", """{"supported_features":1}"""),
+      "Play:-",
+    ),
+    Case(
       "a valve that only closes can't be opened",
       """{"type":"valve-open-close"}""",
       entity("valve.a", "open", """{"supported_features":2}"""),
