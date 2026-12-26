@@ -197,6 +197,22 @@ val CardAdapterTest by testSuite {
     assertEquals("b", assertIs<AdaptedShape.Label>(drawn.shapes.single()).text)
   }
 
+  test("a colour made of colours made of colours is refused") {
+    // Forty names, each choosing between the one before it twice: 2^40 colours if all are read.
+    val lets =
+      (1..40).joinToString(prefix = "\"c0\": \"active\", ") { i ->
+        """"c$i": ["when_on", "light.lamp", {"get": "c${i - 1}"}, {"get": "c${i - 1}"}]"""
+      }
+    val adapter =
+      layer("""{"line": {"from": [0, 0], "to": [1, 1], "color": {"get": "c40"}}}""")
+        .replace("\"draw\"", "\"let\": {$lets}, \"draw\"")
+    val parsed = CardAdapter.parse(parse(adapter))
+    assertEquals(
+      "has too many choices",
+      assertFailsWith<AdapterException> { parsed.adapt(CARD) }.problem,
+    )
+  }
+
   test("a card can't be drawn without room") {
     val adapter = CardAdapter.parse(parse(ADAPTER.replace("[[0, 0], [10, 5]]", "[[1, 1], [1, 1]]")))
     assertEquals("bounds", assertFailsWith<AdapterException> { adapter.adapt(CARD) }.path)

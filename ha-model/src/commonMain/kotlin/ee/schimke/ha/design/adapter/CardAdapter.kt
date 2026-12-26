@@ -110,6 +110,9 @@ private constructor(
      */
     const val ENTITIES: Int = 200
     const val TEXT: Int = 80
+
+    /** Entities' states one colour can choose by. */
+    const val COLOR_CHOICES: Int = 16
     /** A card at most this many times taller than it is wide, and no flatter than 1 in 10. */
     const val MAX_ASPECT: Double = 4.0
     const val MIN_ASPECT: Double = 0.1

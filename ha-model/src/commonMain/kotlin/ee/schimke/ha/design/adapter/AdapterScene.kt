@@ -77,7 +77,7 @@ internal class AdapterScene(
 
     fun point(name: String): AdaptedPoint? = place(value(name))
 
-    fun color(name: String): AdaptedColor? = value(name)?.let { color(it, path(name)) }
+    fun color(name: String): AdaptedColor? = value(name)?.let { Color(path(name)).read(it) }
   }
 
   /** The shape a layer draws for one item, or null when the home's data lacks what it needs. */
@@ -163,33 +163,45 @@ internal class AdapterScene(
     return slots.size.also { slots[entityId] = it }
   }
 
-  /**
-   * A colour: `#rrggbb` or `#rrggbbaa`, a theme role (`surface`), a role and its opacity
-   * (`["accent", 0.2]`), or by an entity's state (`["when_on", entity, on, off]`). A home's own
-   * colour that isn't one is left out, as it would be if the home had none.
-   */
-  private fun color(value: Any, path: String): AdaptedColor? =
-    when (value) {
-      is String ->
-        if (value.startsWith("#")) fixed(value) else ROLES[value]?.let { AdaptedColor.Theme(it) }
-      is List<*> ->
-        if (value.firstOrNull() == "when_on" && value.size == 4) {
-          val on = value[2]?.let { color(it, path) }
-          val off = value[3]?.let { color(it, path) }
-          val slot = (value[1] as? String)?.let { slot(it, path) }
-          if (slot == null || on == null || off == null) off
-          else AdaptedColor.ByState(slot, on, off)
-        } else {
-          val alpha = scope.number(value.getOrNull(1))?.coerceIn(0.0, 1.0)?.toFloat() ?: 1f
-          when (val color = (value.firstOrNull() as? String)?.let { color(it, path) }) {
-            is AdaptedColor.Theme -> color.copy(alpha = alpha)
-            is AdaptedColor.Fixed ->
-              AdaptedColor.Fixed((color.argb and 0xFFFFFF) or ((alpha * 255).toInt() shl 24))
-            else -> null
-          }
-        }
-      else -> null
+  /** Reads the one colour at [path], which may choose by only so many states. */
+  private inner class Color(private val path: String) {
+    private var choices = 0
+
+    /**
+     * A colour: `#rrggbb` or `#rrggbbaa`, a theme role (`surface`), a role and its opacity
+     * (`["accent", 0.2]`), or by an entity's state (`["when_on", entity, on, off]`). A home's own
+     * colour that isn't one is left out, as it would be if the home had none.
+     */
+    fun read(value: Any): AdaptedColor? =
+      when (value) {
+        is String ->
+          if (value.startsWith("#")) fixed(value) else ROLES[value]?.let { AdaptedColor.Theme(it) }
+        is List<*> ->
+          if (value.firstOrNull() == "when_on" && value.size == 4) byState(value) else faded(value)
+        else -> null
+      }
+
+    private fun byState(value: List<*>): AdaptedColor? {
+      // Counted before reading either side: both can be the same list, so a short adapter could
+      // otherwise double the colour at every level.
+      if (++choices > Limits.COLOR_CHOICES) throw AdapterException(path, "has too many choices")
+      val on = value[2]?.let(::read)
+      val off = value[3]?.let(::read)
+      val slot = (value[1] as? String)?.let { slot(it, path) }
+      return if (slot == null || on == null || off == null) off
+      else AdaptedColor.ByState(slot, on, off)
     }
+
+    private fun faded(value: List<*>): AdaptedColor? {
+      val alpha = scope.number(value.getOrNull(1))?.coerceIn(0.0, 1.0)?.toFloat() ?: 1f
+      return when (val color = (value.firstOrNull() as? String)?.let(::read)) {
+        is AdaptedColor.Theme -> color.copy(alpha = alpha)
+        is AdaptedColor.Fixed ->
+          AdaptedColor.Fixed((color.argb and 0xFFFFFF) or ((alpha * 255).toInt() shl 24))
+        else -> null
+      }
+    }
+  }
 
   private fun fixed(value: String): AdaptedColor? {
     val digits = value.drop(1)
