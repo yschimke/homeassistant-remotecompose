@@ -57,6 +57,16 @@ val OfflineCacheStorageTest by testSuite {
     assertNull(c.customCards(instance).get("two"))
   }
 
+  test("only the custom cards still approved are kept") {
+    val store = cache().customCards(instance)
+    store.keepOnly(emptySet())
+    store.put("one", customCardDesign("a"))
+    store.put("two", customCardDesign("a"))
+    store.keepOnly(setOf("two", "three"))
+    assertNull(store.get("one"))
+    assertNotNull(store.get("two"))
+  }
+
   test("only so many custom cards' designs are kept") {
     val root = Files.createTempDirectory("custom-cards").toFile()
     val store = OfflineCacheStorage(root).customCards(instance)

@@ -183,6 +183,13 @@ open class OfflineCacheStorage(rootDir: File) : OfflineCacheStore {
             .forEach { it.delete() }
         }
       }
+
+      override fun keepOnly(keys: Set<String>) {
+        val files = keys.mapTo(mutableSetOf()) { file(it).name }
+        synchronized(this@OfflineCacheStorage) {
+          dir.listFiles().orEmpty().filter { it.name !in files }.forEach { it.delete() }
+        }
+      }
     }
 
   /**

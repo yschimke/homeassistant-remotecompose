@@ -108,6 +108,9 @@ interface CustomCardStore {
 
   /** Keeps [design] under [key], or forgets the one there when null. */
   fun put(key: String, design: CustomCardDesign?)
+
+  /** Forgets every design but those under [keys]. */
+  fun keepOnly(keys: Set<String>)
 }
 
 /** What a dashboard shows for a custom card no converter draws. */
@@ -152,7 +155,10 @@ class CustomCards(private val home: CustomCardHome, private val store: CustomCar
   suspend fun <T : Map<String, String>?> readSelections(read: suspend () -> T): T =
     choices.withLock {
       val now = read()
-      if (now != null) _state.update { it.copy(selections = now) }
+      if (now != null) {
+        _state.update { it.copy(selections = now) }
+        forgetWithdrawn(now)
+      }
       now
     }
 
@@ -223,6 +229,8 @@ class CustomCards(private val home: CustomCardHome, private val store: CustomCar
   /** Approves [design] for [card] on all of the person's devices. */
   suspend fun approve(card: CardConfig, dark: Boolean, design: CustomCardDesign) {
     choose(card, design.id)
+    // The one approved is the one previewed, which another may have replaced here meanwhile.
+    retain(key(card, dark), design)
     keep(card, dark)
   }
 
@@ -255,14 +263,32 @@ class CustomCards(private val home: CustomCardHome, private val store: CustomCar
     // Until the choices are known, what was kept is still the best answer.
     if (current.selections == null) return
     val key = key(card, dark)
-    val approved = (view(current, card, dark) as? CustomCardView.Approved)?.design
-    if (key in current.kept && current.kept[key] == approved) return
+    retain(key, (view(current, card, dark) as? CustomCardView.Approved)?.design)
+  }
+
+  /**
+   * Forgets the designs whose approval was taken back or changed, on another device say, without
+   * waiting for their cards to be on screen: the next start may have no home to ask.
+   */
+  private fun forgetWithdrawn(selections: Map<String, String>) {
+    val approved = selections.filterValues(::isCustomCardDesignId)
+    val ids = approved.flatMap { (print, id) -> keys(print).map { it to id } }.toMap()
+    for ((key, design) in _state.value.kept) {
+      if (design != null && design.id != ids[key]) retain(key, null)
+    }
+    runCatching { store?.keepOnly(ids.keys) }
+  }
+
+  private fun retain(key: String, approved: CustomCardDesign?) {
+    val kept = _state.value.kept
+    if (key in kept && kept[key] == approved) return
     _state.update { it.copy(kept = it.kept + (key to approved)) }
     runCatching { store?.put(key, approved) }
   }
 
-  private fun key(card: CardConfig, dark: Boolean) =
-    cardFingerprint(card) + if (dark) "-dark" else "-light"
+  private fun key(card: CardConfig, dark: Boolean) = keys(cardFingerprint(card))[if (dark) 1 else 0]
+
+  private fun keys(fingerprint: String) = listOf("$fingerprint-light", "$fingerprint-dark")
 
   private companion object {
     /** The home's own data (a room renamed, a device moved) changes a design without a word. */

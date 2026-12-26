@@ -110,8 +110,31 @@ val CustomCardsTest by testSuite {
     cards.approve(card, dark = false, design("custom-card:a"))
     cards.readSelections { emptyMap() }
     assertIs<CustomCardView.Offered>(cards.shown())
-    cards.refresh(card, dark = false)
+    assertTrue(store.held.isEmpty(), "without waiting to be asked for again")
+  }
+
+  test("an approval withdrawn elsewhere forgets a card that isn't on screen") {
+    val store = FakeStore()
+    CustomCards(FakeHome(design("custom-card:a")), store)
+      .approve(card, dark = false, design("custom-card:a"))
+    val next = CustomCards(FakeHome(null), store)
+    next.readSelections { null }
+    assertEquals(1, store.held.size, "the home couldn't say")
+    next.readSelections { emptyMap() }
     assertTrue(store.held.isEmpty())
+  }
+
+  test("the design approved is the one previewed, though another came meanwhile") {
+    val store = FakeStore()
+    val cards = CustomCards(FakeHome(design("custom-card:b")), store)
+    cards.readSelections { emptyMap() }
+    cards.refresh(card, dark = false)
+    cards.approve(card, dark = false, design("custom-card:a"))
+    assertEquals(
+      CustomCardView.Approved(design("custom-card:a"), newer = design("custom-card:b")),
+      cards.shown(),
+    )
+    assertEquals(listOf(design("custom-card:a")), store.held.values.toList())
   }
 
   test("withdrawing goes back to the plain card and forgets the design") {
@@ -256,5 +279,9 @@ private class FakeStore : CustomCardStore {
 
   override fun put(key: String, design: CustomCardDesign?) {
     if (design == null) held -= key else held[key] = design
+  }
+
+  override fun keepOnly(keys: Set<String>) {
+    held.keys.retainAll(keys)
   }
 }
