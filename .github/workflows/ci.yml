@@ -377,6 +377,7 @@ jobs:
           .github/scripts/test-maven-publish-plan.sh
           python3 .github/scripts/test_maven_upload_size.py
           python3 .github/scripts/test_maven_central_release.py
+          python3 .github/scripts/test_maven_upload_report.py
           python3 .github/scripts/test_maven_bom_versions.py
 
   lint:

@@ -644,6 +644,7 @@ jobs:
           echo "publish_set=${publish_set}" >> "$GITHUB_OUTPUT"
           echo "publish set: ${publish_set:-<empty>}"
       - name: Publish to Maven Central
+        id: publish
         env:
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
@@ -691,6 +692,24 @@ jobs:
             echo "Published \`${projects}\` at $version (skipped libraries stay at their last version);"
             echo "import \`ee.schimke.ha:ha-bom:$version\`."
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Counted from the bundle the build sent, so Maven Central isn't asked. The comment on the
+      # release PR is `maven-upload-comment`'s, in release-please.yml, which holds none of these secrets.
+      - name: Report what was uploaded
+        id: upload-report
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          OUTCOME: ${{ steps.publish.outcome }}
+        run: python3 .github/scripts/maven-upload-report.py measure "$TAG_NAME" "$OUTCOME" > "$RUNNER_TEMP/maven-upload-report.json"
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ !cancelled() && steps.upload-report.outcome == 'success' }}
+        continue-on-error: true
+        with:
+          name: maven-upload-report
+          path: ${{ runner.temp }}/maven-upload-report.json
+          overwrite: true
+          retention-days: 7
 
   # The release goes public only when the Home Assistant packages, the desktop installers and the
   # Android/Apple assets are all attached. If any of them fails it stays a draft: re-run the failed
