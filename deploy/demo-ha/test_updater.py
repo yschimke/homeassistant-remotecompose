@@ -4,6 +4,7 @@ import io
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 
 import aiohttp
@@ -28,6 +29,7 @@ class UpdaterTests(unittest.IsolatedAsyncioTestCase):
         self.sums = None
         self.restarts = []
         self.restart_status = 200
+        self.states = []  # What Home Assistant answers before RUNNING.
 
         async def handle(request):
             if request.path == '/releases/SHA256SUMS-home-assistant.txt':
@@ -36,6 +38,8 @@ class UpdaterTests(unittest.IsolatedAsyncioTestCase):
                                     f'{hashlib.sha256(self.archive).hexdigest()}  terrazzo.zip\n')
             if request.path == '/releases/terrazzo.zip':
                 return web.Response(body=self.archive)
+            if request.path == '/api/config':
+                return web.json_response({'state': self.states.pop(0) if self.states else 'RUNNING'})
             self.restarts.append((request.path, request.headers['Authorization']))
             return web.Response(status=self.restart_status)
 
@@ -93,6 +97,21 @@ class UpdaterTests(unittest.IsolatedAsyncioTestCase):
         self.restart_status = 200
         self.assertTrue(await self.updater.check(self.session))
         self.assertEqual(len(self.restarts), 2)
+
+    async def test_waits_for_home_assistant_to_start_before_asking(self):
+        self.states = ['NOT_RUNNING', 'STARTING']
+        with mock.patch('updater.START_POLL_SECONDS', 0):
+            self.assertTrue(await self.updater.check(self.session))
+        self.assertEqual((self.states, len(self.restarts)), ([], 1))
+
+    async def test_keeps_the_restart_due_when_home_assistant_never_starts(self):
+        self.states = ['NOT_RUNNING'] * 2
+        with mock.patch('updater.START_POLL_SECONDS', 0), mock.patch('updater.START_POLLS', 2):
+            with self.assertRaises(RuntimeError):
+                await self.updater.check(self.session)
+        self.assertEqual(self.restarts, [])
+        self.assertTrue(await self.updater.check(self.session))
+        self.assertEqual(len(self.restarts), 1)
 
     async def test_finishes_a_restart_while_releases_cannot_be_reached(self):
         self.restart_status = 503
