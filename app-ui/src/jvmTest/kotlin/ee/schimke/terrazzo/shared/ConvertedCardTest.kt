@@ -204,18 +204,17 @@ val ConvertedCardTest by testSuite {
     assertNotEquals(key(zoned, "2026-03-29T00:59:00Z"), key(zoned, "2026-03-29T01:00:00Z"))
   }
 
-  test("a card with an input helper keeps its editor") {
-    fun glance(vararg ids: String) =
-      card("""{"type":"glance","entities":[${ids.joinToString { "\"$it\"" }}]}""")
-    assertTrue(drawsConverted(glance("light.lamp", "sensor.hall")))
-    for (id in listOf("select.mode", "input_select.scene", "text.note", "input_text.note")) {
-      assertFalse(drawsConverted(glance("light.lamp", id)), id)
-      assertFalse(
-        drawsConverted(
-          card("""{"type":"tile","entity":"$id","features":[{"type":"select-options"}]}"""),
-        ),
-        id,
-      )
+  test("an input helper on any card is one to edit beneath it") {
+    val edited = listOf("select.mode", "input_select.scene", "text.note", "input_text.note")
+    val ids = (listOf("light.lamp", "sensor.hall") + edited).joinToString { "\"$it\"" }
+    val glance = card("""{"type":"glance","entities":[$ids]}""")
+    assertTrue(drawsConverted(glance))
+    assertEquals(edited, editedEntityIds(glance))
+  }
+
+  test("this host draws its own text and layouts") {
+    for (type in listOf("markdown", "heading", "conditional", "grid", "vertical-stack")) {
+      assertFalse(drawsConverted(card("""{"type":"$type"}""")), type)
     }
   }
 

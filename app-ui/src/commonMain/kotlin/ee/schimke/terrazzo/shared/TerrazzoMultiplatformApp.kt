@@ -673,6 +673,16 @@ private fun DashboardShell(
     stack.clear()
     stack.add(route)
   }
+  // A view a card's link asked for, until its dashboard shows it.
+  var linkedView by remember(connection) { mutableStateOf<DashboardLink?>(null) }
+  fun openLink(payload: String): Boolean {
+    val dashboards = (list as? DashboardListState.Ready)?.dashboards ?: return false
+    val link = dashboardLink(payload, dashboards) ?: return false
+    linkedView = link
+    if (stack.lastOrNull() != DashboardDestination(link.dashboard))
+      select(DashboardDestination(link.dashboard))
+    return true
+  }
   val currentDestination = stack.lastOrNull()
   fun editing() =
     stack.lastOrNull() is DashboardEditDestination || stack.lastOrNull() is AgentEditDestination
@@ -1107,6 +1117,9 @@ private fun DashboardShell(
                       onViewPathChanged =
                         if (route.path == initialDashboardPath) onViewPathChanged else null,
                       onViewShown = { shownView = it },
+                      linkedView = linkedView?.takeIf { it.dashboard == route.path },
+                      onLinkedViewShown = { linkedView = null },
+                      onLink = ::openLink,
                     )
                   }
                   // Docked beside the dashboard where there is room, by default: the chat is a
@@ -1645,6 +1658,11 @@ private fun LiveDashboard(
   initialViewPath: String? = null,
   onViewPathChanged: ((String) -> Unit)? = null,
   onViewShown: ((View) -> Unit)? = null,
+  /** The view a card's link asked for here, and what to call once it is on screen. */
+  linkedView: DashboardLink? = null,
+  onLinkedViewShown: () -> Unit = {},
+  /** Follows a card's `navigate` payload to a dashboard of this app; false when it isn't one. */
+  onLink: ((String) -> Boolean)? = null,
 ) {
   val uriHandler = LocalUriHandler.current
   var designCard by remember(connection, path) { mutableStateOf<CardConfig?>(null) }
@@ -1728,6 +1746,8 @@ private fun LiveDashboard(
     }
   }
   fun dispatch(payload: String) {
+    // Inside Home Assistant its own frontend follows a card's link.
+    if (connection.hostedAction == null && onLink?.invoke(payload) == true) return
     scope.launch {
       try {
         dispatchDashboardPayload(connection, payload, uriHandler)
@@ -1863,6 +1883,8 @@ private fun LiveDashboard(
           Modifier.weight(1f),
           initialViewPath = initialViewPath,
           onViewPathChanged = onViewPathChanged,
+          linkedView = linkedView?.view,
+          onLinkedViewShown = onLinkedViewShown,
           onViewShown = onViewShown,
         ) { _, card ->
           Column {
@@ -2005,6 +2027,9 @@ fun DashboardContent(
   modifier: Modifier = Modifier,
   initialViewPath: String? = null,
   onViewPathChanged: ((String) -> Unit)? = null,
+  /** A view a card's link asks for: selected, then [onLinkedViewShown] lets the choice go. */
+  linkedView: String? = null,
+  onLinkedViewShown: () -> Unit = {},
   /** The view on screen, each time it changes: what the dashboard chat tells the agent. */
   onViewShown: ((View) -> Unit)? = null,
   /** Drawn above the first card, across every column, and scrolled away with them. */
@@ -2019,6 +2044,14 @@ fun DashboardContent(
     }
   LaunchedEffect(dashboard.views, initialViewPath) {
     resolveViewIndex(dashboard.views, initialViewPath)?.let { selectedView = it }
+  }
+  LaunchedEffect(dashboard.views, linkedView) {
+    if (linkedView == null) return@LaunchedEffect
+    resolveViewIndex(dashboard.views, linkedView)?.let {
+      selectedView = it
+      onViewPathChanged?.invoke(viewRouteSegment(dashboard.views, it))
+    }
+    onLinkedViewShown()
   }
   val index = selectedView.coerceIn(0, (dashboard.views.size - 1).coerceAtLeast(0))
   val view = dashboard.views.getOrNull(index)
