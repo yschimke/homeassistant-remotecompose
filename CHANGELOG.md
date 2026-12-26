@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.12.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.11.0...v1.12.0) (2026-12-26)
+
+
+### Features
+
+* have the home's AI draw custom cards Terrazzo doesn't know ([#2126](https://github.com/yschimke/homeassistant-remotecompose/issues/2126)) ([44f1ec1](https://github.com/yschimke/homeassistant-remotecompose/commit/44f1ec131828da3138235f6b5d8e5c7fbeecf5b3))
+* preview and use a home's own design of a custom card ([#2119](https://github.com/yschimke/homeassistant-remotecompose/issues/2119)) ([c3251ce](https://github.com/yschimke/homeassistant-remotecompose/commit/c3251ce793143da4ae01234c2b44a3c9d60f204a))
+
+
+### Bug Fixes
+
+* restart the demo server only once Home Assistant has started ([#2131](https://github.com/yschimke/homeassistant-remotecompose/issues/2131)) ([6062a46](https://github.com/yschimke/homeassistant-remotecompose/commit/6062a46951ad3b2b22d8ac305a04cc516c468892))
+
 ## [1.11.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.10.0...v1.11.0) (2026-12-26)
 
 
