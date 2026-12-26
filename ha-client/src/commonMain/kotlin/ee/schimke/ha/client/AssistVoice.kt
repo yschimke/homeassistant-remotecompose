@@ -19,6 +19,12 @@ data class AssistPipeline(
 
 /** What Home Assistant's speech-to-text says while it listens ([HaClient.transcribe]). */
 sealed interface Transcription {
+  /**
+   * The engine finds the end of speech itself, as Home Assistant Cloud's does: neither [Started]
+   * nor a timely [Ended] will come.
+   */
+  data object EndsItself : Transcription
+
   /** It heard someone begin to talk. */
   data object Started : Transcription
 

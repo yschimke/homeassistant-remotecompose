@@ -9,9 +9,11 @@ import ee.schimke.ha.client.HaClient
 import ee.schimke.ha.client.Transcription
 import kotlin.math.log10
 import kotlin.math.sqrt
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.onEach
@@ -73,9 +75,18 @@ internal class AssistSpeech(private val client: HaClient, private val audio: Cha
   private suspend fun hear(assistant: AssistPipeline): String? = coroutineScope {
     val began = CompletableDeferred<Unit>()
     val heard = CompletableDeferred<String?>()
+    var patience: Job? = null
+    fun giveUpAfter(time: Duration) {
+      patience?.cancel()
+      patience = launch {
+        if (withTimeoutOrNull(time) { began.await() } == null) heard.complete(null)
+      }
+    }
     val listening = launch {
       client.transcribe(assistant, audio.record().onEach { level = loudness(it) }).collect {
         when (it) {
+          // It never says that someone began, so silence can't be told from a long sentence.
+          Transcription.EndsItself -> giveUpAfter(LONGEST)
           Transcription.Started -> began.complete(Unit)
           Transcription.Ended -> {
             level = 0f
@@ -87,14 +98,12 @@ internal class AssistSpeech(private val client: HaClient, private val audio: Cha
       heard.complete(null)
     }
     // Home Assistant waits longer for a first word than a person expects to be listened to.
-    val patience = launch {
-      if (withTimeoutOrNull(PATIENCE) { began.await() } == null) heard.complete(null)
-    }
+    if (patience == null) giveUpAfter(PATIENCE)
     try {
       heard.await()
     } finally {
       listening.cancel()
-      patience.cancel()
+      patience?.cancel()
     }
   }
 
@@ -115,6 +124,7 @@ internal class AssistSpeech(private val client: HaClient, private val audio: Cha
 
   private companion object {
     val PATIENCE = 8.seconds
+    val LONGEST = 60.seconds
     const val VOICE_SETTINGS = "/config/voice-assistants/assistants"
   }
 }

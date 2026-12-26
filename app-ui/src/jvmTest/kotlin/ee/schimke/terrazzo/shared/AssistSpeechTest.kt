@@ -51,6 +51,13 @@ val AssistSpeechTest by testSuite {
     }
   }
 
+  test("an engine that finds the end itself isn't cut short") {
+    // Home Assistant Cloud: nothing says that someone began, and the words take a while.
+    talking(heard = "a long story", endsItself = true) { speech, _, _ ->
+      assertEquals("a long story", speech.listen {})
+    }
+  }
+
   test("words it can't make out are silence") {
     talking(heard = null) { speech, _, _ -> assertNull(speech.listen {}) }
   }
@@ -158,6 +165,7 @@ private fun talking(
   heard: String? = "",
   engine: String? = "stt.home",
   voice: String? = "tts.home",
+  endsItself: Boolean = false,
   check: suspend (AssistSpeech, HomeHeard, FakeAudio) -> Unit,
 ) = runBlocking {
   val home = HomeHeard()
@@ -187,8 +195,13 @@ private fun talking(
                 home.sound += frame.readBytes()
                 suspend fun event(type: String, data: String) =
                   say("""{"id":$run,"type":"event","event":{"type":"$type","data":$data}}""")
+                if (home.sound.size == 1)
+                  event(
+                    "stt-start",
+                    """{"audio_processing":{"requires_external_vad":${!endsItself}}}""",
+                  )
                 if (home.sound.size == 3) {
-                  event("stt-vad-start", """{"timestamp":300}""")
+                  if (endsItself) delay(9_000) else event("stt-vad-start", """{"timestamp":300}""")
                   event("stt-vad-end", """{"timestamp":900}""")
                   if (heard == null)
                     event("error", """{"code":"stt-no-text-recognized","message":"No text"}""")

@@ -869,14 +869,15 @@ private fun DashboardShell(
     val onDashboard = currentDestination as? DashboardDestination
     val over = onDashboard?.let { ChatOver(it.path, ChatScreen.of(shownView, snapshot)) }
     SideEffect { homeChat.over = { over } }
-    val voice = rememberWindowVoice(homeChat, connection.client, chatAudio)
+    val chatShown = homeChatAvailable && navigationEnabled
+    val voice = rememberWindowVoice(homeChat, connection.client, chatAudio, chatShown)
     DashboardWithChat(
       homeChat.state,
       homeChatDocked,
       Modifier.weight(1f).fillMaxHeight(),
-      shown = homeChatAvailable && navigationEnabled,
+      shown = chatShown,
       chat = { chatModifier, docked, canDock ->
-        if (homeChatAvailable && navigationEnabled)
+        if (chatShown)
           HomeChatPane(
             dashboardAgent,
             homeChat,

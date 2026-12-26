@@ -1039,6 +1039,12 @@ class HaClient(
               sending = launch { audio.collect { sendBinary(handler, it) } }
               true
             }
+            "stt-start" -> {
+              val processing = data?.get("audio_processing") as? JsonObject
+              if (processing?.get("requires_external_vad")?.nullableString() == "false")
+                emit(Transcription.EndsItself)
+              true
+            }
             "stt-vad-start" -> {
               emit(Transcription.Started)
               true

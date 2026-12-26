@@ -94,6 +94,37 @@ val HomeChatPaneTest by testSuite {
     }
   }
 
+  test("out of sight it stops listening") {
+    runComposeUiTest {
+      var visible by mutableStateOf(true)
+      var voice: VoiceConversation? = null
+      setContent {
+        val scope = rememberCoroutineScope()
+        voice =
+          androidx.compose.runtime.remember {
+            VoiceConversation(
+              scope,
+              object : SpeechEngine {
+                override suspend fun listen(onPartial: (String) -> Unit): String? =
+                  awaitCancellation()
+
+                override suspend fun speak(text: String) = Unit
+              },
+            ) {
+              null
+            }
+          }
+        QuietWhileHidden(voice, visible)
+      }
+      voice!!.talk()
+      waitForIdle()
+      assertEquals(VoicePhase.Listening, voice!!.phase)
+      visible = false
+      waitForIdle()
+      assertEquals(VoicePhase.Off, voice!!.phase)
+    }
+  }
+
   test("with no dashboard open it is about the home alone") {
     runDesktopComposeUiTest(width = 1300, height = 900) {
       val turns = mutableListOf<HomeTurn>()

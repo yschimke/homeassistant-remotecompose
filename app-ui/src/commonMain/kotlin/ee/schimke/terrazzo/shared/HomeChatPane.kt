@@ -245,15 +245,22 @@ internal fun rememberWindowVoice(
   chat: WindowHomeChat,
   client: HaClient,
   audio: ChatAudio?,
+  /** Whether the window has room for the chat now; it has none while a dashboard is edited. */
+  shown: Boolean,
 ): VoiceConversation? {
   val scope = rememberCoroutineScope()
   val voice =
     remember(chat, client, audio) {
       audio?.let { VoiceConversation(scope, AssistSpeech(client, it), chat::say) }
     }
-  // Out of sight, it neither listens nor talks.
-  LaunchedEffect(voice, chat.state.open) { if (!chat.state.open) voice?.stop() }
+  QuietWhileHidden(voice, visible = chat.state.open && shown)
   return voice
+}
+
+/** Out of sight, [voice] neither listens nor talks. */
+@Composable
+internal fun QuietWhileHidden(voice: VoiceConversation?, visible: Boolean) {
+  LaunchedEffect(voice, visible) { if (!visible) voice?.stop() }
 }
 
 /** The header's way in to the chat, and out of it; a dot says that a reply is waiting. */
