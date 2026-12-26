@@ -397,7 +397,7 @@ default). The card is square: `height` defaults to `size`.
 
 ### Reordering cards without an agent
 
-On Android, open **Edit dashboard** in the demo home or on your own dashboard. Choose **Improve card
+On Android, open **Edit dashboard** on your dashboard. Choose **Improve card
 order** above a group of two or more cards. A single heading at the start stays in place. Groups with
 internal headings are skipped.
 
@@ -411,7 +411,7 @@ internal headings are skipped.
   list before sharing it. If several cards have the same category, add a preference like
   “Put card 3 first.” Paste just the comma-separated numbers back into Terrazzo.
 - Choose **Preview order**. **Undo edit** restores your previous draft. **Save** writes the
-  dashboard if you have permission and controls are unlocked. Demo edits stay in the editor.
+  dashboard if you have permission and controls are unlocked.
 
 ### Handing a session to an outside agent
 

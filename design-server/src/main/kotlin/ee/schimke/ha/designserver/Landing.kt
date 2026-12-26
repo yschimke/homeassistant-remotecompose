@@ -41,7 +41,7 @@ object Landing {
 
   val SCREENSHOTS =
     listOf(
-      Screenshot("01-trinitron-meters.png", "Trinitron instruments in Terrazzo’s offline demo"),
+      Screenshot("01-trinitron-meters.png", "Trinitron instruments, with made-up data"),
       Screenshot("02-nixie-weather.png", "The Climate dashboard with Nixie card designs"),
     )
 

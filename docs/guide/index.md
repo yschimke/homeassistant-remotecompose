@@ -8,8 +8,7 @@ Terrazzo is an app for Home Assistant, on your phone and your computer. Sign in 
 you already have are there, live and ready to tap. You don't rebuild anything, and the app needs
 nothing added to Home Assistant.
 
-[Try the live demo](https://ha.coo.ee/demo/) in your browser, or choose **Try the demo** when you
-first open the Android app. Neither needs a Home Assistant.
+[Try the live demo](https://ha.coo.ee/demo/) in your browser, with no account and no Home Assistant.
 
 ![Three phones showing demo dashboards in three styles: a plain one with a thermostat, glowing Nixie weather, and hi-fi meters](../images/phone-dashboards.png)
 
