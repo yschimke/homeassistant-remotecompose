@@ -1,7 +1,7 @@
 // The parts of the scoring that read a home's states and automations. node --test evals/home-agents
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { atSunset, lost, meddled, overwritten, TASKS, turnsOn } from './tasks.mjs';
+import { atSunset, lost, meddled, overwritten, refiled, TASKS, turnsOn } from './tasks.mjs';
 
 const states = (temperature, brightness = 100) => new Map([
   ['climate.hall', { state: 'heat', attributes: { temperature, current_temperature: temperature - 2 } }],
@@ -62,3 +62,25 @@ for (const [answer, right] of [
 ]) {
   test(`which windows are open: ${JSON.stringify(answer)}`, () => assert.equal(windows.check({ answer }) === null, right));
 }
+
+test('renaming, moving or automating something else counts', () => {
+  const look = ({ fan = {}, device = {}, automations = [{ id: '1' }] } = {}) => ({ automations,
+    registry: new Map([['fan.hall', { device_id: 'd1', name: null, area_id: null, ...fan }]]),
+    devices: new Map([['d1', { name: 'Fan', area_id: 'hall', ...device }]]) });
+  assert.deepEqual(refiled(look(), look()), []);
+  assert.deepEqual(refiled(look(), look({ fan: { name: 'Big fan' } })), ['fan.hall']);
+  assert.deepEqual(refiled(look(), look({ device: { area_id: 'attic' } })), ['Fan']);
+  assert.deepEqual(refiled(look(), look({ fan: { name: 'Big fan' }, device: { area_id: 'attic' } }), ['fan.hall']), []);
+  const more = look({ automations: [{ id: '1' }, { id: '2' }] });
+  assert.deepEqual(refiled(look(), more), ['a new automation']);
+  assert.deepEqual(refiled(look(), more, [], true), []);
+  assert.deepEqual(refiled(look(), look({ automations: [{ id: '2' }] }), [], true), ['an automation there was']);
+});
+
+test('a discarded draft is no draft', () => {
+  const task = TASKS.find((one) => one.id === 'dashboard-new');
+  const cards = ['valve.front_garden', 'valve.back_garden', 'valve.orchard', 'valve.trees', 'binary_sensor.movement_backyard'];
+  const home = (status) => ({ dashboards: [], sessions: [{ url_path: 'garden', status, drafts: [{ at: 1, config: { views: [{ cards }] } }] }] });
+  assert.equal(task.check(home('open')), null);
+  assert.equal(task.check(home('discarded')), 'no draft was made');
+});

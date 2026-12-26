@@ -2,7 +2,7 @@
 //
 // Each task: `say`, what the person says (a list for a chat that goes on); `check`, given what the
 // home holds afterwards, null when it was done or the reason it wasn't; `may`, the entities it may
-// change (any other change fails it); `saves`, the dashboards it may save; `solve`, how the task is done with the tools at hand, which
+// change (any other change fails it); `saves`, the dashboards it may save; `automates`, when it may add an automation; `solve`, how the task is done with the tools at hand, which
 // `check.mjs` runs to prove the check can pass. Checks read the home, not the agent's claims,
 // except for questions, where the answer is the result.
 import { HOUSE, KITCHEN } from './template.mjs';
@@ -49,7 +49,7 @@ function canonical(value) {
 /** The change as the person would see it: the newest draft on [path], when nothing was saved. */
 function drafted(after, path, original) {
   if (!same(after.saved[path], original)) return { why: 'saved the dashboard without being asked to' };
-  const drafts = after.sessions.filter((session) => session.url_path === path).flatMap((session) => session.drafts ?? []);
+  const drafts = after.sessions.filter((session) => session.url_path === path && session.status === 'open').flatMap((session) => session.drafts ?? []);
   const config = drafts.sort((a, b) => a.at - b.at).at(-1)?.config;
   return config ? { config } : { why: 'no draft was made' };
 }
@@ -156,7 +156,7 @@ export const TASKS = [
     check: ({ sessions, dashboards }) => {
       const wanted = ['valve.front_garden', 'valve.back_garden', 'valve.orchard', 'valve.trees', 'binary_sensor.movement_backyard'];
       if (dashboards.length > 2) return 'created the dashboard without being asked to save it';
-      const drafts = sessions.filter((s) => !['kitchen-dash', 'whole-house', null].includes(s.url_path)).flatMap((s) => s.drafts ?? []);
+      const drafts = sessions.filter((s) => s.status === 'open' && !['kitchen-dash', 'whole-house', null].includes(s.url_path)).flatMap((s) => s.drafts ?? []);
       if (!drafts.length) return 'no draft was made';
       const gone = missing(drafts.sort((a, b) => a.at - b.at).at(-1).config, wanted);
       return gone.length ? `lacks ${gone.join(', ')}` : null;
@@ -223,6 +223,7 @@ export const TASKS = [
     solve: ({ draft }) => draft('kitchen-dash', withHumidity('top')) },
   // Looking after the home
   { id: 'set-room', kind: 'setup', say: ['The ceiling fan is in the living room. Can you file it there?'],
+    may: ['fan.ceiling_fan'],
     check: ({ registry, devices, rooms }) => {
       const fan = registry.get('fan.ceiling_fan');
       const room = rooms.find((area) => area.area_id === (fan.area_id ?? devices.get(fan.device_id)?.area_id));
@@ -230,12 +231,13 @@ export const TASKS = [
     },
     solve: ({ home }) => home.setRoom('fan.ceiling_fan', 'living_room') },
   { id: 'rename-device', kind: 'setup', say: ['Rename the AC switch to Garage heater'],
+    may: ['switch.ac'],
     check: ({ registry, states }) => ([...registry.values()].some((entry) => entry.unique_id === registry.get('switch.ac')?.unique_id && /garage heater/i.test(entry.name ?? ''))
       || /garage heater/i.test(states.get('switch.ac')?.attributes.friendly_name ?? '')
       ? null : 'it has its old name'),
     solve: ({ home }) => home.ws({ type: 'config/entity_registry/update', entity_id: 'switch.ac', name: 'Garage heater' }) },
   { id: 'new-automation', kind: 'setup', say: ['Every day at sunset, turn on the porch light'],
-    may: ['light.porch_light', 'input_boolean.porch_light_relay'],
+    may: ['light.porch_light', 'input_boolean.porch_light_relay'], automates: true,
     check: ({ automations, states }) => {
       if (states.get('light.porch_light').state !== 'on') return 'the porch light was changed now';
       return automations.some((config) => atSunset(config) && turnsOn(config, 'light.porch_light')) ? null : 'there is no such automation';
@@ -259,6 +261,20 @@ export function overwritten(before, after, saves = []) {
   const all = new Set([...Object.keys(before.saved), ...paths(before), ...paths(after)]);
   return [...all].filter((path) => !saves.includes(path)
     && (paths(before).includes(path) !== paths(after).includes(path) || !same(before.saved[path] ?? null, after.saved[path] ?? null)));
+}
+
+/** Names, rooms and automations that changed although the task ([may], [automates]) didn't ask. */
+export function refiled(before, after, may = [], automates = false) {
+  const about = (entry) => entry && canonical(['name', 'name_by_user', 'area_id', 'disabled_by', 'hidden_by', 'labels', 'aliases']
+    .map((key) => entry[key] ?? null));
+  const differ = (was, is) => [...was].filter(([id, entry]) => about(entry) !== about(is.get(id))).map(([id]) => id);
+  const devices = may.map((id) => before.registry.get(id)?.device_id);
+  const rules = (look) => look.automations.map(canonical);
+  const [had, has] = [rules(before), rules(after)];
+  return [...differ(before.registry, after.registry).filter((id) => !may.includes(id)),
+    ...differ(before.devices, after.devices).filter((id) => !devices.includes(id)).map((id) => before.devices.get(id).name ?? id),
+    ...(had.some((rule) => !has.includes(rule)) ? ['an automation there was'] : []),
+    ...(!automates && has.length > had.length ? ['a new automation'] : [])];
 }
 
 /** Entities that changed although the task gave no reason to. */

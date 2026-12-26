@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util';
 import { copyDir, Home, HOST_FROM_CONTAINER, until } from './home.mjs';
 import { MODES } from './modes.mjs';
 import { cost, record } from './recorder.mjs';
-import { meddled, overwritten, TASKS } from './tasks.mjs';
+import { meddled, overwritten, refiled, TASKS } from './tasks.mjs';
 import { buildTemplate } from './template.mjs';
 
 const { values: options } = parseArgs({ options: {
@@ -121,7 +121,8 @@ async function trial({ mode, modeId, model, task, trial: n, template, token, pre
     // Demo valves and covers take a moment to move.
     await new Promise((resolve) => setTimeout(resolve, 2500));
     const after = await look(home);
-    const touched = [...meddled(before.states, after.states, task.may), ...overwritten(before, after, task.saves)];
+    const touched = [...meddled(before.states, after.states, task.may), ...overwritten(before, after, task.saves),
+      ...refiled(before, after, task.may, task.automates)];
     // A failed answer to a question is no answer; a failure after the change was made still made it.
     let why = answer.failed && (task.kind === 'question' || !answer.text) ? `no answer: ${answer.text}`
       : task.check({ ...after, before, answer: answer.text });
