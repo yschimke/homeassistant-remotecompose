@@ -2126,7 +2126,7 @@ internal fun NativeCard(
         Text(
           (card.raw["name"] as? JsonPrimitive)?.contentOrNull
             ?: (card.raw["title"] as? JsonPrimitive)?.contentOrNull
-            ?: entity?.attributes?.get("friendly_name")?.jsonPrimitive?.contentOrNull
+            ?: entity?.attributes?.get("friendly_name")?.primitiveOrNull?.contentOrNull
             ?: entityId
             ?: if (card.type == "entities") "Status"
             else card.type.replace('-', ' ').replaceFirstChar { it.uppercaseChar() },
@@ -2156,7 +2156,7 @@ internal fun NativeCard(
             leadingContent =
               if (id.substringBefore('.') == "light") ({ LightStateIcon(value?.state) }) else null,
             headlineContent = {
-              Text(value?.attributes?.get("friendly_name")?.jsonPrimitive?.contentOrNull ?: id)
+              Text(value?.attributes?.get("friendly_name")?.primitiveOrNull?.contentOrNull ?: id)
             },
             supportingContent = {
               Text(if (value == null) "Entity not found" else formatState(value, snapshot))

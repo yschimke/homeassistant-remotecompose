@@ -8,6 +8,7 @@ import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.cardDataSignature
@@ -27,7 +28,6 @@ import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
@@ -77,7 +77,7 @@ class WeatherForecastCardConverter : DesignedCardConverter() {
         )
     if (!setOf("type", "entity", "name", "show_forecast", "forecast_type").containsAll(keys))
       return null
-    val entityId = card.raw["entity"]?.jsonPrimitive?.content ?: return null
+    val entityId = card.raw["entity"]?.primitiveOrNull?.content ?: return null
     val entity = snapshot.states[entityId] ?: return null
     if (CardDesignSlots.domainOf(entityId) != "weather") return null
     val attrs = entity.attributes
@@ -86,7 +86,10 @@ class WeatherForecastCardConverter : DesignedCardConverter() {
       string("icon", iconKey(entity.state))
       enum("days", days.size)
       days.forEachIndexed { i, day ->
-        string("d$i.icon", iconKey((day as? JsonObject)?.get("condition")?.jsonPrimitive?.content))
+        string(
+          "d$i.icon",
+          iconKey((day as? JsonObject)?.get("condition")?.primitiveOrNull?.content),
+        )
       }
       string("extras", extraKinds(attrs).joinToString(",").ifEmpty { "-" })
     }
@@ -132,7 +135,7 @@ class WeatherForecastCardConverter : DesignedCardConverter() {
   override fun designBindings(card: CardConfig, snapshot: HaSnapshot): CardSnapshotBindings {
     val data = weatherData(card, snapshot)
     val entityId =
-      card.raw["entity"]?.jsonPrimitive?.content
+      card.raw["entity"]?.primitiveOrNull?.content
         ?: return CardSnapshotBindings(emptyMap(), emptyMap(), emptyMap(), emptyMap())
     val slot = CardDesignSlots.slotId(CardDesignSlots.domainOf(entityId), 0)
     return CardSnapshotBindings(
@@ -163,7 +166,7 @@ class WeatherForecastCardConverter : DesignedCardConverter() {
 private fun weatherExtras(
   attrs: Map<String, kotlinx.serialization.json.JsonElement>,
 ): List<HaWeatherExtra> {
-  fun attr(key: String): String? = attrs[key]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+  fun attr(key: String): String? = attrs[key]?.primitiveOrNull?.content?.takeIf { it.isNotBlank() }
   val extras = mutableListOf<HaWeatherExtra>()
   attr("apparent_temperature")?.let {
     val unit = attr("temperature_unit") ?: "°"
@@ -239,30 +242,30 @@ private fun formatDayLabel(datetime: String?): String? {
 
 /** The card's data for [card] and [snapshot]: what it draws, and what a template binds. */
 internal fun weatherData(card: CardConfig, snapshot: HaSnapshot): HaWeatherForecastData {
-  val entityId = card.raw["entity"]?.jsonPrimitive?.content
+  val entityId = card.raw["entity"]?.primitiveOrNull?.content
   val entity = entityId?.let { snapshot.states[it] }
   val attrs = entity?.attributes ?: emptyMap<String, kotlinx.serialization.json.JsonElement>()
   val name =
-    card.raw["name"]?.jsonPrimitive?.content
-      ?: attrs["friendly_name"]?.jsonPrimitive?.content
+    card.raw["name"]?.primitiveOrNull?.content
+      ?: attrs["friendly_name"]?.primitiveOrNull?.content
       ?: entityId
       ?: "Weather"
   val condition = entity?.state ?: "unknown"
-  val tempUnit = attrs["temperature_unit"]?.jsonPrimitive?.content ?: "°"
-  val temp = attrs["temperature"]?.jsonPrimitive?.content
+  val tempUnit = attrs["temperature_unit"]?.primitiveOrNull?.content ?: "°"
+  val temp = attrs["temperature"]?.primitiveOrNull?.content
   val temperature = temp?.let { formatValueWithUnit(it, tempUnit) } ?: "—"
   val showForecast =
-    card.raw["show_forecast"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true
+    card.raw["show_forecast"]?.primitiveOrNull?.content?.toBooleanStrictOrNull() ?: true
 
   val forecast = forecastList(card, entityId, snapshot, attrs)
   val days =
     if (showForecast)
       forecast.take(5).mapNotNull { day ->
         val obj = day as? JsonObject ?: return@mapNotNull null
-        val cond = obj["condition"]?.jsonPrimitive?.content
-        val high = obj["temperature"]?.jsonPrimitive?.content
-        val low = obj["templow"]?.jsonPrimitive?.content
-        val dt = obj["datetime"]?.jsonPrimitive?.content
+        val cond = obj["condition"]?.primitiveOrNull?.content
+        val high = obj["temperature"]?.primitiveOrNull?.content
+        val low = obj["templow"]?.primitiveOrNull?.content
+        val dt = obj["datetime"]?.primitiveOrNull?.content
         HaWeatherDay(
           label = formatDayLabel(dt) ?: "",
           high = high?.let { formatValueWithUnit(it, tempUnit) } ?: "—",
@@ -297,7 +300,7 @@ private fun forecastDays(
   attrs: Map<String, kotlinx.serialization.json.JsonElement>,
 ): List<kotlinx.serialization.json.JsonElement> {
   val showForecast =
-    card.raw["show_forecast"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true
+    card.raw["show_forecast"]?.primitiveOrNull?.content?.toBooleanStrictOrNull() ?: true
   if (!showForecast) return emptyList()
   return forecastList(card, entityId, snapshot, attrs).take(5).filter { it is JsonObject }
 }
@@ -323,7 +326,7 @@ private fun forecastList(
 /** Which read-outs [weatherExtras] shows, by attribute. */
 private fun extraKinds(attrs: Map<String, kotlinx.serialization.json.JsonElement>): List<String> =
   listOf("apparent_temperature", "humidity", "wind_speed", "pressure", "uv_index").filter {
-    attrs[it]?.jsonPrimitive?.content?.isNotBlank() == true
+    attrs[it]?.primitiveOrNull?.content?.isNotBlank() == true
   }
 
 /** A condition's design key: conditions share a design only when they share a glyph. */

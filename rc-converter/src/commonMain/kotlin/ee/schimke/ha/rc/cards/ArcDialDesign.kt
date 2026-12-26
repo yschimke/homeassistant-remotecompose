@@ -4,6 +4,7 @@ import ee.schimke.ha.design.CardDesignSlots
 import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.components.HaAction
@@ -11,7 +12,6 @@ import ee.schimke.ha.rc.components.HaArcDialData
 import ee.schimke.ha.rc.components.HaModeChip
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
@@ -41,7 +41,7 @@ internal class DialCard(
 ) {
   fun properties(card: CardConfig, snapshot: HaSnapshot): DesignProperties? {
     if (!configKeys.containsAll(card.raw.keys)) return null
-    val entityId = card.raw["entity"]?.jsonPrimitive?.contentOrNull ?: return null
+    val entityId = card.raw["entity"]?.primitiveOrNull?.contentOrNull ?: return null
     if (CardDesignSlots.domainOf(entityId) != domain || entityId !in snapshot.states) return null
     val dial = data(card, snapshot)
     return DesignProperties.build {
@@ -68,7 +68,7 @@ internal class DialCard(
 
   fun bindings(card: CardConfig, snapshot: HaSnapshot): CardSnapshotBindings {
     val entityId =
-      card.raw["entity"]?.jsonPrimitive?.contentOrNull
+      card.raw["entity"]?.primitiveOrNull?.contentOrNull
         ?: return CardSnapshotBindings(emptyMap(), emptyMap(), emptyMap(), emptyMap())
     val slot = CardDesignSlots.slotId(CardDesignSlots.domainOf(entityId), 0)
     val dial = data(card, snapshot)

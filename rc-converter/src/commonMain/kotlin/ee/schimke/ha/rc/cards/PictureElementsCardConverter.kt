@@ -10,6 +10,8 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaLiveBindings
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.objectOrNull
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.HaStateColor
@@ -28,8 +30,6 @@ import ee.schimke.ha.rc.parseHaAction
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
@@ -62,13 +62,13 @@ class PictureElementsCardConverter : DesignedCardConverter() {
       enum("has_image", if (card.raw["image"] != null) 1 else 0)
       enum("count", elements.size)
       elements.forEachIndexed { k, el ->
-        val type = el["type"]?.jsonPrimitive?.content
-        val entityId = el["entity"]?.jsonPrimitive?.content
+        val type = el["type"]?.primitiveOrNull?.content
+        val entityId = el["entity"]?.primitiveOrNull?.content
         when (type) {
           "state-icon",
           "icon" ->
             with(EntityDesign) {
-              if (!entity("k$k.", entityId, el["icon"]?.jsonPrimitive?.content, snapshot))
+              if (!entity("k$k.", entityId, el["icon"]?.primitiveOrNull?.content, snapshot))
                 ok = false
             }
           "state-label" ->
@@ -148,11 +148,11 @@ class PictureElementsCardConverter : DesignedCardConverter() {
   override fun designBindings(card: CardConfig, snapshot: HaSnapshot): CardSnapshotBindings =
     CardSnapshotBindings(
       buildMap {
-        card.raw["image"]?.jsonPrimitive?.content?.let { put("card.image", it) }
+        card.raw["image"]?.primitiveOrNull?.content?.let { put("card.image", it) }
         (card.raw["elements"] as? JsonArray)?.forEachIndexed { k, el ->
           val obj = el as? JsonObject ?: return@forEachIndexed
-          if (obj["type"]?.jsonPrimitive?.content == "service-button") {
-            put("card.el.$k.label", obj["title"]?.jsonPrimitive?.content ?: "Action")
+          if (obj["type"]?.primitiveOrNull?.content == "service-button") {
+            put("card.el.$k.label", obj["title"]?.primitiveOrNull?.content ?: "Action")
           }
         }
       },
@@ -171,8 +171,8 @@ class PictureElementsCardConverter : DesignedCardConverter() {
     val path = (templateAction as? HaAction.Navigate)?.path ?: return null
     val k = path.removePrefix(ELEMENT_TAP).takeIf { it != path }?.toIntOrNull() ?: return null
     val el = (card.raw["elements"] as? JsonArray)?.getOrNull(k) as? JsonObject ?: return null
-    if (el["type"]?.jsonPrimitive?.content == "state-label") return null
-    return parseTap(el, el["entity"]?.jsonPrimitive?.content)
+    if (el["type"]?.primitiveOrNull?.content == "state-label") return null
+    return parseTap(el, el["entity"]?.primitiveOrNull?.content)
   }
 
   /**
@@ -181,7 +181,7 @@ class PictureElementsCardConverter : DesignedCardConverter() {
    */
   @Composable
   internal fun Draw(card: CardConfig, snapshot: HaSnapshot, modifier: RemoteModifier) {
-    val image = card.raw["image"]?.jsonPrimitive?.content
+    val image = card.raw["image"]?.primitiveOrNull?.content
     val arr = card.raw["elements"] as? JsonArray ?: JsonArray(emptyList())
     val elements = arr.mapNotNull { el ->
       val obj = el as? JsonObject ?: return@mapNotNull null
@@ -199,14 +199,14 @@ class PictureElementsCardConverter : DesignedCardConverter() {
 }
 
 private fun mapElement(obj: JsonObject, snapshot: HaSnapshot): HaPictureElement? {
-  val type = obj["type"]?.jsonPrimitive?.content ?: return null
-  val entityId = obj["entity"]?.jsonPrimitive?.content
+  val type = obj["type"]?.primitiveOrNull?.content ?: return null
+  val entityId = obj["entity"]?.primitiveOrNull?.content
   val entity = entityId?.let { snapshot.states[it] }
   val position = parsePositionFraction(obj)
   return when (type) {
     "state-icon",
     "icon" -> {
-      val icons = HaIconMap.entityIcons(obj["icon"]?.jsonPrimitive?.content, entity)
+      val icons = HaIconMap.entityIcons(obj["icon"]?.primitiveOrNull?.content, entity)
       HaPictureElement.StateIcon(
         entityId = entityId,
         icon = icons.icon,
@@ -226,7 +226,7 @@ private fun mapElement(obj: JsonObject, snapshot: HaSnapshot): HaPictureElement?
         position = position,
       )
     "service-button" -> {
-      val title = obj["title"]?.jsonPrimitive?.content ?: "Action"
+      val title = obj["title"]?.primitiveOrNull?.content ?: "Action"
       HaPictureElement.ServiceButton(
         label = title,
         accent = androidx.compose.ui.graphics.Color(0xFF1565C0),
@@ -239,7 +239,7 @@ private fun mapElement(obj: JsonObject, snapshot: HaSnapshot): HaPictureElement?
 }
 
 private fun parseTap(obj: JsonObject, defaultEntity: String?): HaAction {
-  val tapCfg = obj["tap_action"]?.jsonObject
+  val tapCfg = obj["tap_action"]?.objectOrNull
   if (tapCfg != null) return parseHaAction(tapCfg, defaultEntity)
   return defaultTapActionFor(defaultEntity)
 }
@@ -261,8 +261,8 @@ private const val CANVAS_H_DP = 180
 
 private fun parsePositionFraction(obj: JsonObject): HaPictureElementPosition? {
   val style = obj["style"] as? JsonObject ?: return null
-  val left = style["left"]?.jsonPrimitive?.content?.let(::parsePercent) ?: return null
-  val top = style["top"]?.jsonPrimitive?.content?.let(::parsePercent) ?: return null
+  val left = style["left"]?.primitiveOrNull?.content?.let(::parsePercent) ?: return null
+  val top = style["top"]?.primitiveOrNull?.content?.let(::parsePercent) ?: return null
   return HaPictureElementPosition(leftFraction = left, topFraction = top)
 }
 

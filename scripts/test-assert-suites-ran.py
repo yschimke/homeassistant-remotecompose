@@ -61,6 +61,16 @@ class AssertSuitesRanTest(unittest.TestCase):
         self.report("jvmTest", "a.b.BarTest")
         self.assertMissing("lib:jvmTest did not run a.b.FooTest")
 
+    def test_a_suite_reported_by_the_names_of_the_suites_in_it(self):
+        nested = SUITE.replace("testSuite {", 'testSuite {\n  testSuite("each $kind of it") {', 1)
+        self.assertNotEqual(nested, SUITE)
+        self.source("lib/src/commonTest/kotlin/FooTest.kt", nested)
+        self.report("jvmTest", "each of them")
+        self.assertMissing("lib:jvmTest did not run a.b.FooTest")
+        # TestBalloon writes the spaces as no-break ones.
+        self.report("jvmTest", "each odd kind of it[jvm]".replace(" ", "\N{NO-BREAK SPACE}"))
+        self.assertComplete()
+
     def test_android_lists_every_suite_under_one_class(self):
         self.source("lib/src/androidHostTest/kotlin/FooTest.kt", SUITE)
         self.report("testAndroidHostTest", BALLOON)
@@ -88,6 +98,13 @@ class AssertSuitesRanTest(unittest.TestCase):
         self.assertComplete()
         self.assertComplete("--all-modules-except", "other,lib")
         self.assertMissing("lib has unit tests, but no test task", "--all-modules-except", "other")
+
+    def test_a_required_module_that_nothing_ran(self):
+        self.source("lib/src/commonTest/kotlin/FooTest.kt", SUITE)
+        self.assertMissing("lib has unit tests, but no test task", "--require", "lib")
+        self.assertMissing("gone has no unit tests", "--require", "gone")
+        self.report("jvmTest", "a.b.FooTest")
+        self.assertComplete("--require", "lib")
 
 
 if __name__ == "__main__":

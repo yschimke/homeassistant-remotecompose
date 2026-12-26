@@ -5,6 +5,7 @@ import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.cardDataSignature
@@ -14,7 +15,6 @@ import ee.schimke.ha.rc.components.HaArcDialData
 import ee.schimke.ha.rc.components.HaModeChip
 import ee.schimke.ha.rc.design.DesignedCardConverter
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * `humidifier` card — humidifier entity as a 270° arc dial.
@@ -70,20 +70,20 @@ class HumidifierCardConverter : DesignedCardConverter() {
 
 /** The humidifier's dial for [card] and [snapshot]: what it draws, and what a template binds. */
 internal fun humidifierDial(card: CardConfig, snapshot: HaSnapshot): HaArcDialData {
-  val entityId = card.raw["entity"]?.jsonPrimitive?.content
+  val entityId = card.raw["entity"]?.primitiveOrNull?.content
   val entity = entityId?.let { snapshot.states[it] }
   val attrs = entity?.attributes ?: JsonObject(emptyMap())
   val name =
-    card.raw["name"]?.jsonPrimitive?.content
-      ?: attrs["friendly_name"]?.jsonPrimitive?.content
+    card.raw["name"]?.primitiveOrNull?.content
+      ?: attrs["friendly_name"]?.primitiveOrNull?.content
       ?: entityId
       ?: "Humidifier"
-  val current = attrs["current_humidity"]?.jsonPrimitive?.content?.toFloatOrNull()
-  val target = attrs["humidity"]?.jsonPrimitive?.content?.toFloatOrNull()
-  val min = attrs["min_humidity"]?.jsonPrimitive?.content?.toFloatOrNull() ?: 0f
-  val max = attrs["max_humidity"]?.jsonPrimitive?.content?.toFloatOrNull() ?: 100f
+  val current = attrs["current_humidity"]?.primitiveOrNull?.content?.toFloatOrNull()
+  val target = attrs["humidity"]?.primitiveOrNull?.content?.toFloatOrNull()
+  val min = attrs["min_humidity"]?.primitiveOrNull?.content?.toFloatOrNull() ?: 0f
+  val max = attrs["max_humidity"]?.primitiveOrNull?.content?.toFloatOrNull() ?: 100f
   val state = entity?.state ?: "off"
-  val action = attrs["action"]?.jsonPrimitive?.content
+  val action = attrs["action"]?.primitiveOrNull?.content
   val modeChip =
     when {
       state == "off" -> "Off"

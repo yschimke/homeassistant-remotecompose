@@ -6,14 +6,14 @@ import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.objectOrNull
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.components.HaPictureCardData
 import ee.schimke.ha.rc.design.DesignedCardConverter
 import ee.schimke.ha.rc.parseHaAction
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
@@ -86,8 +86,8 @@ class PictureCardConverter : DesignedCardConverter() {
   override fun designBindings(card: CardConfig, snapshot: HaSnapshot): CardSnapshotBindings =
     CardSnapshotBindings(
       buildMap {
-        card.raw["name"]?.jsonPrimitive?.content?.let { put("card.name", it) }
-        card.raw["image"]?.jsonPrimitive?.content?.let { put("card.image", it) }
+        card.raw["name"]?.primitiveOrNull?.content?.let { put("card.name", it) }
+        card.raw["image"]?.primitiveOrNull?.content?.let { put("card.image", it) }
       },
       emptyMap(),
       emptyMap(),
@@ -97,14 +97,14 @@ class PictureCardConverter : DesignedCardConverter() {
   /** What [card] shows: its image caption and name, with its own tap. */
   internal fun pictureData(card: CardConfig): HaPictureCardData =
     HaPictureCardData(
-      name = card.raw["name"]?.jsonPrimitive?.content,
-      captionUrl = card.raw["image"]?.jsonPrimitive?.content,
+      name = card.raw["name"]?.primitiveOrNull?.content,
+      captionUrl = card.raw["image"]?.primitiveOrNull?.content,
       placeholderIcon = Icons.Filled.Image,
-      tapAction = parseHaAction(card.raw["tap_action"]?.jsonObject, defaultEntityId = null),
+      tapAction = parseHaAction(card.raw["tap_action"]?.objectOrNull, defaultEntityId = null),
     )
 }
 
 private const val CARD_TAP = "#card"
 
 private fun cardTap(card: CardConfig): ee.schimke.ha.rc.components.HaAction =
-  parseHaAction(card.raw["tap_action"]?.jsonObject, defaultEntityId = null)
+  parseHaAction(card.raw["tap_action"]?.objectOrNull, defaultEntityId = null)

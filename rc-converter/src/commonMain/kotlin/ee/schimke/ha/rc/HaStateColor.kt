@@ -8,6 +8,7 @@ import ee.schimke.ha.model.ClimateMode
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaEntity
 import ee.schimke.ha.model.HaLiveBindings
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.model.toTyped
 import ee.schimke.ha.rc.components.HaHostColors
 import ee.schimke.ha.rc.components.HaToggleAccent
@@ -15,7 +16,6 @@ import ee.schimke.ha.rc.components.LocalHostThemeColors
 import ee.schimke.ha.rc.components.NeutralAccentAlpha
 import ee.schimke.ha.rc.components.currentHaUberTheme
 import ee.schimke.ha.rc.components.haNeutralAccent
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Approximation of HA's `stateColor(entity)` used by `hui-tile-card` (see
@@ -69,7 +69,7 @@ object HaStateColor {
 
   fun activeFor(entity: EntityState?): Color {
     val typed = entity?.toTyped() ?: return Unavailable
-    val deviceClass = entity.attributes["device_class"]?.jsonPrimitive?.content
+    val deviceClass = entity.attributes["device_class"]?.primitiveOrNull?.content
     return when (typed) {
       is HaEntity.Light -> Color(0xFFFFBE3E)
       is HaEntity.Switch,

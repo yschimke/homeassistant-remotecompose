@@ -29,6 +29,7 @@ import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.BreakpointAxis
 import ee.schimke.ha.rc.CardSizeMode
 import ee.schimke.ha.rc.CardSnapshotBindings
@@ -51,7 +52,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * One converter per HACS card from
@@ -87,7 +87,7 @@ open class BambuLabCardConverter(
     val printer = resolveBambuPrinter(card, snapshot)
     val ids =
       printer.prefix?.let(::printStatusEntityIds)
-        ?: setOfNotNull(card.raw["entity"]?.jsonPrimitive?.contentOrNull).takeUnless {
+        ?: setOfNotNull(card.raw["entity"]?.primitiveOrNull?.contentOrNull).takeUnless {
           printer.ambiguous
         }
         ?: emptySet()
@@ -104,7 +104,7 @@ open class BambuLabCardConverter(
     // A configured `entity:` (never `printer:`, which is a device id, not an entity).
     val entity =
       card.raw["entity"]
-        ?.jsonPrimitive
+        ?.primitiveOrNull
         ?.contentOrNull
         ?.let { snapshot.states[it] }
         .takeIf { prefix == null && !printer.ambiguous }
@@ -113,7 +113,7 @@ open class BambuLabCardConverter(
         printer.ambiguous -> "Choose a printer"
         prefix != null -> bambuPrinterName(prefix, snapshot)
         else ->
-          entity?.attributes?.get("friendly_name")?.jsonPrimitive?.contentOrNull
+          entity?.attributes?.get("friendly_name")?.primitiveOrNull?.contentOrNull
             ?: entity?.entityId
             ?: "Bambu Lab printer"
       }
@@ -293,7 +293,7 @@ class BambuLabSpoolCardConverter :
     val named = printer.deviceEntities.sorted().mapNotNull { spoolSlot(it, snapshot) }
     if (named.isNotEmpty()) return named.firstOrNull { it.active } ?: named.first()
     val slots = readSpoolSlots(prefix, snapshot, printer.amsIndex)
-    val pinnedSlot = card.raw["slot"]?.jsonPrimitive?.content?.toIntOrNull()
+    val pinnedSlot = card.raw["slot"]?.primitiveOrNull?.content?.toIntOrNull()
     return pinnedSlot?.let { idx -> slots.getOrNull(idx - 1) }
       ?: slots.firstOrNull { it.active }
       ?: slots.firstOrNull()
@@ -338,9 +338,10 @@ private fun readSpoolSlots(
  * `remain_enabled` is off. Unknown draws "—", never "-1 %".
  */
 internal fun bambuRemainPercent(attrs: Map<String, JsonElement>): Int? {
-  if (attrs["remain_enabled"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() == false) return null
+  if (attrs["remain_enabled"]?.primitiveOrNull?.content?.toBooleanStrictOrNull() == false)
+    return null
   return attrs["remain"]
-    ?.jsonPrimitive
+    ?.primitiveOrNull
     ?.content
     ?.toDoubleOrNull()
     ?.takeIf { it in 0.0..100.0 }
@@ -366,9 +367,9 @@ private fun spoolSlot(
   val entity = snapshot.states[entityId] ?: return null
   val attrs = entity.attributes
   val material = entity.state.takeUnless { it == "unknown" || it == "unavailable" } ?: "Empty"
-  val color = parseHexArgb(attrs["color"]?.jsonPrimitive?.content)
+  val color = parseHexArgb(attrs["color"]?.primitiveOrNull?.content)
   val remain = bambuRemainPercent(attrs)
-  val active = attrs["active"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() == true
+  val active = attrs["active"]?.primitiveOrNull?.content?.toBooleanStrictOrNull() == true
   return ee.schimke.ha.rc.components.HaBambuSpoolSlot(
     entityId = entity.entityId,
     slotLabel = label,
@@ -605,7 +606,7 @@ internal fun resolveBambuPrinter(card: CardConfig, snapshot: HaSnapshot): BambuP
     return candidates.filter { objectId.startsWith("${it}_") }.maxByOrNull { it.length }
   }
   card.raw["entity_prefix"]
-    ?.jsonPrimitive
+    ?.primitiveOrNull
     ?.contentOrNull
     ?.takeIf { it.isNotEmpty() }
     ?.let { prefix ->
@@ -620,7 +621,7 @@ internal fun resolveBambuPrinter(card: CardConfig, snapshot: HaSnapshot): BambuP
       return BambuPrinter(prefix, candidates, named)
     }
   for (key in DeviceKeys) {
-    val configured = card.raw[key]?.jsonPrimitive?.contentOrNull?.trim()
+    val configured = card.raw[key]?.primitiveOrNull?.contentOrNull?.trim()
     if (configured.isNullOrEmpty()) continue
     // `spool:` may be the spool's entity id.
     if (configured in snapshot.states) {
@@ -833,7 +834,7 @@ private val BedTargets = listOf("bed_target_temperature", "target_bed_temperatur
  */
 private fun remainingMinutes(entity: EntityState): Int? {
   val value = entity.state.toFloatOrNull()?.takeIf { it >= 0f } ?: return null
-  val unit = entity.attributes["unit_of_measurement"]?.jsonPrimitive?.contentOrNull
+  val unit = entity.attributes["unit_of_measurement"]?.primitiveOrNull?.contentOrNull
   val minutes =
     when (unit) {
       "h" -> value * 60f
@@ -894,7 +895,7 @@ internal fun buildPrintStatusData(
   val nozzleEntity = sensor("nozzle_temperature")
   val nozzle = nozzleEntity?.state?.toFloatOrNull()
   val nozzleUnit =
-    nozzleEntity?.attributes?.get("unit_of_measurement")?.jsonPrimitive?.content ?: "°C"
+    nozzleEntity?.attributes?.get("unit_of_measurement")?.primitiveOrNull?.content ?: "°C"
   val nozzleTarget = NozzleTargets.firstNotNullOfOrNull { sensor(it)?.state?.toFloatOrNull() }
   val nozzleLine = nozzle?.let {
     val tgt =
@@ -906,7 +907,7 @@ internal fun buildPrintStatusData(
 
   val bedEntity = sensor("bed_temperature")
   val bed = bedEntity?.state?.toFloatOrNull()
-  val bedUnit = bedEntity?.attributes?.get("unit_of_measurement")?.jsonPrimitive?.content ?: "°C"
+  val bedUnit = bedEntity?.attributes?.get("unit_of_measurement")?.primitiveOrNull?.content ?: "°C"
   val bedTarget = BedTargets.firstNotNullOfOrNull { sensor(it)?.state?.toFloatOrNull() }
   val bedLine = bed?.let {
     val tgt =
@@ -1013,7 +1014,7 @@ internal fun bambuPrinterName(prefix: String, snapshot: HaSnapshot): String {
       s["sensor.${prefix}_$suffix"]
         ?.attributes
         ?.get("friendly_name")
-        ?.jsonPrimitive
+        ?.primitiveOrNull
         ?.content
         ?.trim()
         ?.takeIf { it.endsWith(" $entityName", ignoreCase = true) }

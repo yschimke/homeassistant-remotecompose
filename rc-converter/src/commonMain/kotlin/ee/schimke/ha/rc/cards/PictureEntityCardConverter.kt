@@ -6,6 +6,8 @@ import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.objectOrNull
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.HaStateColor
 import ee.schimke.ha.rc.components.HaPictureEntityData
@@ -18,8 +20,6 @@ import ee.schimke.ha.rc.icons.withIcons
 import ee.schimke.ha.rc.parseHaAction
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
@@ -51,7 +51,7 @@ class PictureEntityCardConverter : DesignedCardConverter() {
    */
   override fun designProperties(card: CardConfig, snapshot: HaSnapshot): DesignProperties? {
     if (!TEMPLATE_CONFIG_KEYS.containsAll(card.raw.keys)) return null
-    val entityId = card.raw["entity"]?.jsonPrimitive?.contentOrNull ?: return null
+    val entityId = card.raw["entity"]?.primitiveOrNull?.contentOrNull ?: return null
     val entity = snapshot.states[entityId] ?: return null
     var ok = false
     val properties = DesignProperties.build {
@@ -60,7 +60,7 @@ class PictureEntityCardConverter : DesignedCardConverter() {
           entity(
             "",
             entityId,
-            card.raw["icon"]?.jsonPrimitive?.contentOrNull,
+            card.raw["icon"]?.primitiveOrNull?.contentOrNull,
             snapshot,
             PICTURE_DOMAINS,
           )
@@ -105,30 +105,30 @@ class PictureEntityCardConverter : DesignedCardConverter() {
   /** What [card] shows: its entity's picture, icon, name and state, and which strip lines show. */
   @Composable
   internal fun pictureEntityData(card: CardConfig, snapshot: HaSnapshot): HaPictureEntityData {
-    val entityId = card.raw["entity"]?.jsonPrimitive?.content
+    val entityId = card.raw["entity"]?.primitiveOrNull?.content
     val entity = entityId?.let { snapshot.states[it] }
     val name =
-      card.raw["name"]?.jsonPrimitive?.content
-        ?: entity?.attributes?.get("friendly_name")?.jsonPrimitive?.content
+      card.raw["name"]?.primitiveOrNull?.content
+        ?: entity?.attributes?.get("friendly_name")?.primitiveOrNull?.content
         ?: entityId
         ?: "(no entity)"
     val showName = flag(card, "show_name")
     val showState = flag(card, "show_state")
-    val tapCfg = card.raw["tap_action"]?.jsonObject
+    val tapCfg = card.raw["tap_action"]?.objectOrNull
     val tapAction =
       if (tapCfg != null) parseHaAction(tapCfg, entityId) else defaultTapActionFor(entityId)
 
-    val icons = HaIconMap.entityIcons(card.raw["icon"]?.jsonPrimitive?.content, entity)
+    val icons = HaIconMap.entityIcons(card.raw["icon"]?.primitiveOrNull?.content, entity)
     // HA draws `camera_image`'s picture when the card names one (a door sensor over the camera
     // watching the door), else the entity's own.
-    val cameraId = card.raw["camera_image"]?.jsonPrimitive?.contentOrNull?.takeIf { '.' in it }
+    val cameraId = card.raw["camera_image"]?.primitiveOrNull?.contentOrNull?.takeIf { '.' in it }
     val pictureEntityId = cameraId ?: entityId
     val imageUrl =
       pictureEntityId
         ?.let { snapshot.states[it] }
         ?.attributes
         ?.get("entity_picture")
-        ?.jsonPrimitive
+        ?.primitiveOrNull
         ?.content
     return HaPictureEntityData(
       entityId = entityId,
@@ -156,4 +156,4 @@ private const val SHOW_NAME = "show_name"
 private const val SHOW_STATE = "show_state"
 
 private fun flag(card: CardConfig, key: String): Boolean =
-  card.raw[key]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true
+  card.raw[key]?.primitiveOrNull?.content?.toBooleanStrictOrNull() ?: true

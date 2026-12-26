@@ -9,6 +9,7 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.HistoryPoint
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.cards.bambuEntityIds
 import ee.schimke.ha.rc.displayPrecisionOf
 import ee.schimke.ha.rc.sharedDesignDependencies
@@ -29,7 +30,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * The watch reading its cards' values from Home Assistant itself, when the phone has sent none
@@ -330,7 +330,7 @@ private val ENTITY_ID = Regex("""\b[a-z_][a-z0-9_]*\.[a-z0-9_]+\b""")
 
 private fun String.toCardConfigOrNull(): CardConfig? = runCatching {
   val raw = Json.parseToJsonElement(this) as JsonObject
-  val type = raw["type"]?.jsonPrimitive?.contentOrNull ?: return@runCatching null
+  val type = raw["type"]?.primitiveOrNull?.contentOrNull ?: return@runCatching null
   CardConfig(type = type, raw = raw)
 }
   .getOrNull()

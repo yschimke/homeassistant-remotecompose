@@ -20,6 +20,7 @@ import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.alarmStateIntFromRaw
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.LocalWidgetCaptureSizeDp
 import ee.schimke.ha.rc.RemoteMinSizeGate
@@ -42,7 +43,6 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
@@ -87,15 +87,17 @@ class AlarmPanelCardConverter : DesignedCardConverter() {
    */
   override fun designProperties(card: CardConfig, snapshot: HaSnapshot): DesignProperties? {
     if (!TEMPLATE_CONFIG_KEYS.containsAll(card.raw.keys)) return null
-    val entityId = card.raw["entity"]?.jsonPrimitive?.contentOrNull ?: return null
+    val entityId = card.raw["entity"]?.primitiveOrNull?.contentOrNull ?: return null
     if (CardDesignSlots.domainOf(entityId) != DOMAIN) return null
     val entity = snapshot.states[entityId] ?: return null
     val states = armStates(card)
     if (states.any { ',' in it || ';' in it }) return null
     // A launcher widget accumulates a known-length PIN in the document; that length is structure.
     val pinLength =
-      codeLengthFor(card, entity, alarmButtonServices(card, entity).first())?.takeIf { it in 1..9 }
-        ?: 0
+      alarmButtonServices(card, entity)
+        .firstOrNull()
+        ?.let { codeLengthFor(card, entity, it) }
+        ?.takeIf { it in 1..9 } ?: 0
     return DesignProperties.build {
       string(STATES, states.joinToString(","))
       enum(SHOW_KEYPAD, if (showKeypad(card)) 1 else 0)
@@ -138,7 +140,7 @@ class AlarmPanelCardConverter : DesignedCardConverter() {
     templateAction: HaAction,
   ): HaAction? {
     if (slot != 0) return null
-    val entityId = card.raw["entity"]?.jsonPrimitive?.contentOrNull ?: return null
+    val entityId = card.raw["entity"]?.primitiveOrNull?.contentOrNull ?: return null
     val entity = snapshot?.states?.get(entityId)
     val services = alarmButtonServices(card, entity)
     return when (templateAction) {
@@ -149,7 +151,8 @@ class AlarmPanelCardConverter : DesignedCardConverter() {
       // A PIN typed into a launcher widget: the digits arrive with the tap, the entity is ours.
       is HaAction.AlarmPin ->
         HaAction.AlarmPin(entityId, "").takeIf {
-          showKeypad(card) && (codeLengthFor(card, entity, services.first()) ?: 0) in 1..9
+          showKeypad(card) &&
+            (services.firstOrNull()?.let { codeLengthFor(card, entity, it) } ?: 0) in 1..9
         }
       is HaAction.AlarmKey ->
         templateAction.key
@@ -161,16 +164,16 @@ class AlarmPanelCardConverter : DesignedCardConverter() {
 
   /** What [card] shows: its status, its ARM buttons and whether it has a keypad. */
   internal fun alarmData(card: CardConfig, snapshot: HaSnapshot): HaAlarmPanelData {
-    val entityId = card.raw["entity"]?.jsonPrimitive?.content
+    val entityId = card.raw["entity"]?.primitiveOrNull?.content
     val entity = entityId?.let { snapshot.states[it] }
     val title =
-      card.raw["name"]?.jsonPrimitive?.content
-        ?: entity?.attributes?.get("friendly_name")?.jsonPrimitive?.content
+      card.raw["name"]?.primitiveOrNull?.content
+        ?: entity?.attributes?.get("friendly_name")?.primitiveOrNull?.content
         ?: entityId
         ?: "Alarm"
     val state = entity?.state ?: "unknown"
     val services = alarmButtonServices(card, entity)
-    val codeLength = codeLengthFor(card, entity, services.first())
+    val codeLength = services.firstOrNull()?.let { codeLengthFor(card, entity, it) }
     val actions =
       entityId
         ?.let { id ->
@@ -362,7 +365,7 @@ private fun actionLabel(service: String): String =
   else "ARM " + service.removePrefix("arm_").replace('_', ' ').uppercase()
 
 private fun showKeypad(card: CardConfig): Boolean =
-  card.raw["show_keypad"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true
+  card.raw["show_keypad"]?.primitiveOrNull?.content?.toBooleanStrictOrNull() ?: true
 
 /**
  * The code length the action for [service] carries: 0 when no code is needed (arming an entity that
@@ -379,9 +382,9 @@ private fun codeLengthFor(card: CardConfig, entity: EntityState?, service: Strin
         "code_format" !in attributes ||
         (attributes["code_format"] as? JsonPrimitive)?.contentOrNull != null
     } else {
-      entity?.attributes?.get("code_arm_required")?.jsonPrimitive?.booleanOrNull ?: true
+      entity?.attributes?.get("code_arm_required")?.primitiveOrNull?.booleanOrNull ?: true
     }
-  val configuredLen = card.raw["code_length"]?.jsonPrimitive?.intOrNull
+  val configuredLen = card.raw["code_length"]?.primitiveOrNull?.intOrNull
   return when {
     !codeRequired -> 0
     configuredLen != null && configuredLen > 0 -> configuredLen

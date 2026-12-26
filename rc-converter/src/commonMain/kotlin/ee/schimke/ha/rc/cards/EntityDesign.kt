@@ -5,6 +5,7 @@ import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.components.placeholderTitle
 import ee.schimke.ha.rc.components.titleSizeBucket
@@ -16,7 +17,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
@@ -232,5 +232,6 @@ internal object EntityDesign {
 
   private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
-  private fun EntityState.attr(key: String): String? = attributes[key]?.jsonPrimitive?.contentOrNull
+  private fun EntityState.attr(key: String): String? =
+    attributes[key]?.primitiveOrNull?.contentOrNull
 }

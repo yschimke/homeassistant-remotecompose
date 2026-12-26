@@ -3,13 +3,13 @@ package ee.schimke.terrazzo.widget
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.terrazzo.dashboard.historyEntityIds
 import ee.schimke.terrazzo.dashboard.historyTitle
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 /** One thing a long-press can put on the home screen, with the chip that offers it. */
 internal data class WidgetPart(val card: CardConfig, val label: String)
@@ -47,9 +47,9 @@ internal fun widgetParts(
 
 /** A chip label for [card]: its own name, else its entity's friendly name, else its title. */
 internal fun widgetPartLabel(card: CardConfig, snapshot: HaSnapshot): String =
-  card.raw["name"]?.jsonPrimitive?.contentOrNull
+  card.raw["name"]?.primitiveOrNull?.contentOrNull
     ?: card.historyEntityIds().firstOrNull()?.let { id ->
-      snapshot.states[id]?.attributes?.get("friendly_name")?.jsonPrimitive?.contentOrNull
+      snapshot.states[id]?.attributes?.get("friendly_name")?.primitiveOrNull?.contentOrNull
     }
     ?: card.historyTitle()
 
@@ -81,7 +81,7 @@ private fun CardConfig.childCards(): List<CardConfig> {
   val children =
     (raw["cards"] as? JsonArray).orEmpty().mapNotNull { child ->
       val obj = child as? JsonObject ?: return@mapNotNull null
-      val childType = obj["type"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+      val childType = obj["type"]?.primitiveOrNull?.contentOrNull ?: return@mapNotNull null
       CardConfig(type = childType, raw = obj)
     }
   return children.takeIf { it.size > 1 }.orEmpty()

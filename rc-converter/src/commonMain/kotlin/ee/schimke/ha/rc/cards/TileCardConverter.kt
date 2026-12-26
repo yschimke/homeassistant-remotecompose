@@ -17,6 +17,8 @@ import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaLiveBindings
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.objectOrNull
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.BreakpointAxis
 import ee.schimke.ha.rc.CardSizeMode
 import ee.schimke.ha.rc.CardSnapshotBindings
@@ -62,8 +64,6 @@ import ee.schimke.ha.rc.icons.withIcons
 import ee.schimke.ha.rc.parseHaAction
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
@@ -297,7 +297,7 @@ class TileCardConverter : DesignedCardConverter() {
     }
   }
 
-  private fun entityIdOf(card: CardConfig): String? = card.raw["entity"]?.jsonPrimitive?.content
+  private fun entityIdOf(card: CardConfig): String? = card.raw["entity"]?.primitiveOrNull?.content
 
   /** Whether the 1×1 icon chip keeps the name: the icon is generic ([HaIconIdentity]). */
   @Composable
@@ -316,14 +316,14 @@ class TileCardConverter : DesignedCardConverter() {
     val entityId = entityIdOf(card)
     val entity = entityId?.let { snapshot.states[it] }
     val name =
-      card.raw["name"]?.jsonPrimitive?.content
-        ?: entity?.attributes?.get("friendly_name")?.jsonPrimitive?.content
+      card.raw["name"]?.primitiveOrNull?.content
+        ?: entity?.attributes?.get("friendly_name")?.primitiveOrNull?.content
         ?: entityId
         ?: "(no entity)"
-    val tapCfg = card.raw["tap_action"]?.jsonObject
+    val tapCfg = card.raw["tap_action"]?.objectOrNull
     val tapAction =
       if (tapCfg != null) parseHaAction(tapCfg, entityId) else defaultTapActionFor(entityId)
-    val icons = HaIconMap.entityIcons(card.raw["icon"]?.jsonPrimitive?.content, entity)
+    val icons = HaIconMap.entityIcons(card.raw["icon"]?.primitiveOrNull?.content, entity)
 
     // A baked secondary line never goes under `<id>.state`, which the host pushes `formatState`
     // to (live-card-updates.md); such a tile re-encodes instead.
@@ -341,7 +341,7 @@ class TileCardConverter : DesignedCardConverter() {
     // HA: a configured colour is the active colour; inactive stays the neutral look.
     val stateAccent = HaStateColor.toggleAccentFor(entityId, entity)
     val accent =
-      HaNamedColor.resolve(card.raw["color"]?.jsonPrimitive?.content)?.let {
+      HaNamedColor.resolve(card.raw["color"]?.primitiveOrNull?.content)?.let {
         stateAccent.copy(
           activeAccent = HaHostColors.state(entityId, HaHostColors.ACTIVE, it),
           inactiveAccent = HaStateColor.inactiveAccentFor(entityId, null),
@@ -432,11 +432,11 @@ class TileCardConverter : DesignedCardConverter() {
    */
   private fun measureKind(entityId: String, entity: EntityState): HaMeasureKind? {
     if (!entityId.startsWith("sensor.")) return null
-    val deviceClass = entity.attributes["device_class"]?.jsonPrimitive?.contentOrNull
+    val deviceClass = entity.attributes["device_class"]?.primitiveOrNull?.contentOrNull
     if (deviceClass == "energy") return null
     return HaMeasureKind.of(deviceClass, entity.unit()).takeIf { it != HaMeasureKind.Generic }
   }
 
   private fun EntityState.unit(): String? =
-    attributes["unit_of_measurement"]?.jsonPrimitive?.contentOrNull
+    attributes["unit_of_measurement"]?.primitiveOrNull?.contentOrNull
 }

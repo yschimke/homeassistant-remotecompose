@@ -8,6 +8,8 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.objectOrNull
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardWidthClass
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.HaStateColor
@@ -27,8 +29,6 @@ import ee.schimke.ha.rc.haReading
 import ee.schimke.ha.rc.icons.HaIconMap
 import ee.schimke.ha.rc.icons.withIcons
 import ee.schimke.ha.rc.parseHaAction
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * HA `entity` card — single-entity compact row.
@@ -69,7 +69,7 @@ class EntityCardConverter : DesignedCardConverter() {
     scale: HaHeroScale,
     modifier: RemoteModifier,
   ) {
-    val entityId = card.raw["entity"]?.jsonPrimitive?.content
+    val entityId = card.raw["entity"]?.primitiveOrNull?.content
     val entity = entityId?.let { snapshot.states[it] }
     // The card's tap action (configured, or the entity's default), as the row's.
     val data = iconChipData(card, snapshot)
@@ -89,12 +89,12 @@ class EntityCardConverter : DesignedCardConverter() {
 
   @Composable
   internal fun FullRow(card: CardConfig, snapshot: HaSnapshot, modifier: RemoteModifier) {
-    val entityId = card.raw["entity"]?.jsonPrimitive?.content
+    val entityId = card.raw["entity"]?.primitiveOrNull?.content
     val entity = entityId?.let { snapshot.states[it] }
-    val tapCfg = card.raw["tap_action"]?.jsonObject
+    val tapCfg = card.raw["tap_action"]?.objectOrNull
     val tapAction =
       if (tapCfg != null) parseHaAction(tapCfg, entityId) else defaultTapActionFor(entityId)
-    val icons = HaIconMap.entityIcons(card.raw["icon"]?.jsonPrimitive?.content, entity)
+    val icons = HaIconMap.entityIcons(card.raw["icon"]?.primitiveOrNull?.content, entity)
     RemoteHaEntityRow(
       HaEntityRowData(
         entityId = entityId,
@@ -114,12 +114,12 @@ class EntityCardConverter : DesignedCardConverter() {
    */
   @Composable
   internal fun iconChipData(card: CardConfig, snapshot: HaSnapshot): HaTileData {
-    val entityId = card.raw["entity"]?.jsonPrimitive?.content
+    val entityId = card.raw["entity"]?.primitiveOrNull?.content
     val entity = entityId?.let { snapshot.states[it] }
-    val tapCfg = card.raw["tap_action"]?.jsonObject
+    val tapCfg = card.raw["tap_action"]?.objectOrNull
     val tapAction =
       if (tapCfg != null) parseHaAction(tapCfg, entityId) else defaultTapActionFor(entityId)
-    val icons = HaIconMap.entityIcons(card.raw["icon"]?.jsonPrimitive?.content, entity)
+    val icons = HaIconMap.entityIcons(card.raw["icon"]?.primitiveOrNull?.content, entity)
     return HaTileData(
       entityId = entityId,
       name = nameFor(card, entity, entityId),
@@ -134,8 +134,8 @@ class EntityCardConverter : DesignedCardConverter() {
     private val TEMPLATE_CONFIG_KEYS = setOf("type", "entity", "name", "icon")
 
     internal fun nameFor(card: CardConfig, entity: EntityState?, entityId: String?): String =
-      card.raw["name"]?.jsonPrimitive?.content
-        ?: entity?.attributes?.get("friendly_name")?.jsonPrimitive?.content
+      card.raw["name"]?.primitiveOrNull?.content
+        ?: entity?.attributes?.get("friendly_name")?.primitiveOrNull?.content
         ?: entityId
         ?: "(no entity)"
   }

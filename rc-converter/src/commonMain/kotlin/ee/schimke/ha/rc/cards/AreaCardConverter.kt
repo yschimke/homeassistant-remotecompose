@@ -16,6 +16,7 @@ import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaLiveBindings
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.components.HaAction
@@ -29,7 +30,6 @@ import ee.schimke.ha.rc.formatValueWithUnit
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
@@ -62,7 +62,7 @@ class AreaCardConverter : DesignedCardConverter() {
       rows.orEmpty().map { row ->
         when (row) {
           is kotlinx.serialization.json.JsonPrimitive -> row.content
-          is JsonObject -> row["entity"]?.jsonPrimitive?.content ?: return null
+          is JsonObject -> row["entity"]?.primitiveOrNull?.content ?: return null
           else -> return null
         }
       }
@@ -72,7 +72,7 @@ class AreaCardConverter : DesignedCardConverter() {
       enum(COUNT, ids.size)
       entities.forEachIndexed { i, entity ->
         string("e$i.domain", entity.entityId.substringBefore('.'))
-        string("e$i.device_class", entity.attributes["device_class"]?.jsonPrimitive?.content)
+        string("e$i.device_class", entity.attributes["device_class"]?.primitiveOrNull?.content)
       }
     }
   }
@@ -130,15 +130,15 @@ class AreaCardConverter : DesignedCardConverter() {
       explicitEntities?.mapNotNull {
         when (it) {
           is kotlinx.serialization.json.JsonPrimitive -> it.content
-          is JsonObject -> it["entity"]?.jsonPrimitive?.content
+          is JsonObject -> it["entity"]?.primitiveOrNull?.content
           else -> null
         }
       } ?: emptyList()
 
     val stats = entityIds.mapNotNull { id ->
       val entity = snapshot.states[id] ?: return@mapNotNull null
-      val deviceClass = entity.attributes["device_class"]?.jsonPrimitive?.content
-      val unit = entity.attributes["unit_of_measurement"]?.jsonPrimitive?.content
+      val deviceClass = entity.attributes["device_class"]?.primitiveOrNull?.content
+      val unit = entity.attributes["unit_of_measurement"]?.primitiveOrNull?.content
       when (deviceClass) {
         "temperature" ->
           HaAreaStat(
@@ -184,8 +184,8 @@ private val TEMPLATE_CONFIG_KEYS = setOf("type", "name", "area", "entities")
 private const val COUNT = "count"
 
 private fun nameOf(card: CardConfig): String =
-  card.raw["name"]?.jsonPrimitive?.content
-    ?: card.raw["area"]?.jsonPrimitive?.content?.replace('_', ' ')?.replaceFirstChar {
+  card.raw["name"]?.primitiveOrNull?.content
+    ?: card.raw["area"]?.primitiveOrNull?.content?.replace('_', ' ')?.replaceFirstChar {
       it.uppercaseChar()
     }
     ?: "Area"

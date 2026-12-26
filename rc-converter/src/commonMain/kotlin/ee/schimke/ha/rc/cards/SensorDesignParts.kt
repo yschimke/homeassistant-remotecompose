@@ -7,6 +7,7 @@ import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.modifier.padding
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.ha.design.DesignProperties
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardSizeMode
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.LocalCardSizeMode
@@ -22,7 +23,6 @@ import ee.schimke.ha.rc.design.CardDesignComponent
 import ee.schimke.ha.rc.design.LocalCardInput
 import ee.schimke.ha.rc.framedDesignTemplate
 import ee.schimke.ha.rc.haReading
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * The parts a sensor card's design arranges (card-designs/ui-builder/designs/sensor.uid): each
@@ -88,7 +88,7 @@ object SensorDesignParts {
   @Composable
   fun Reading(form: String, inset: String, live: Boolean, modifier: RemoteModifier) {
     val (card, snapshot) = input()
-    val id = card.raw["entity"]?.jsonPrimitive?.content
+    val id = card.raw["entity"]?.primitiveOrNull?.content
     val entity = id?.let { snapshot.states[it] }
     val name = converter.nameFor(card, snapshot)
     val reading =

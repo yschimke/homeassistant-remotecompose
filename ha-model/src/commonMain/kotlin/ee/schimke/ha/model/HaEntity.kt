@@ -1,7 +1,5 @@
 package ee.schimke.ha.model
 
-import kotlinx.serialization.json.jsonPrimitive
-
 /**
  * Typed, parsed representation of an HA entity.
  *
@@ -23,7 +21,7 @@ sealed interface HaEntity {
     get() = entityId.substringBefore('.')
 
   val deviceClass: String?
-    get() = raw.attributes["device_class"]?.jsonPrimitive?.content
+    get() = raw.attributes["device_class"]?.primitiveOrNull?.content
 
   /**
    * "Is this entity in an active / on-like state?" Null means the domain doesn't have a binary

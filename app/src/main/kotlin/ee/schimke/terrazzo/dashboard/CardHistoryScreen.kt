@@ -74,6 +74,7 @@ import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.HistoryPoint
 import ee.schimke.ha.model.attributeHistory
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.model.temperatureUnitFor
 import ee.schimke.ha.rc.HaStateColor
 import ee.schimke.terrazzo.core.session.DemoData
@@ -82,7 +83,6 @@ import ee.schimke.terrazzo.widget.LAUNCHER_CELL_HEIGHT_DP
 import ee.schimke.terrazzo.widget.LAUNCHER_CELL_WIDTH_DP
 import ee.schimke.terrazzo.widget.LauncherGridBounds
 import kotlin.time.Instant
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * A card's history, opened from its long-press actions. Three stacked regions:
@@ -566,10 +566,10 @@ private fun OpenInHomeAssistant(session: HaSession, entityIds: List<String>) {
 private val RANGE_OPTIONS: List<Pair<String, Int>> = listOf("24 h" to 24, "3 d" to 72, "7 d" to 168)
 
 private fun friendlyName(snapshot: HaSnapshot, entityId: String): String =
-  snapshot.states[entityId]?.attributes?.get("friendly_name")?.jsonPrimitive?.content ?: entityId
+  snapshot.states[entityId]?.attributes?.get("friendly_name")?.primitiveOrNull?.content ?: entityId
 
 private fun unitOf(snapshot: HaSnapshot, entityId: String): String? =
-  snapshot.states[entityId]?.attributes?.get("unit_of_measurement")?.jsonPrimitive?.content
+  snapshot.states[entityId]?.attributes?.get("unit_of_measurement")?.primitiveOrNull?.content
 
 /**
  * The time in the two longest states, and how often it changed: `Off 21 h · On 3 h · 4 changes`.

@@ -36,12 +36,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.terrazzo.LocalTerrazzoGraph
 import ee.schimke.terrazzo.core.widget.WidgetStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Puts a card on the launcher: its live widget preview first, sized on a launcher grid, then an
@@ -68,13 +68,13 @@ fun WidgetInstallSheet(
   // come from the snapshot the card was pressed against; they don't follow live refreshes.
   val parts = remember(card, sectionCards) { widgetParts(card, sectionCards, snapshot) }
   var chosen by remember(card) { mutableStateOf(card) }
-  val originalName = remember(chosen) { chosen.raw["name"]?.jsonPrimitive?.content ?: "" }
+  val originalName = remember(chosen) { chosen.raw["name"]?.primitiveOrNull?.content ?: "" }
   val nameState =
     remember(chosen) { androidx.compose.foundation.text.input.TextFieldState(originalName) }
   val name = nameState.text.toString()
   val editedCard =
     remember(chosen, name) {
-      if (name.isBlank() || name == (chosen.raw["name"]?.jsonPrimitive?.content ?: "")) chosen
+      if (name.isBlank() || name == (chosen.raw["name"]?.primitiveOrNull?.content ?: "")) chosen
       else
         chosen.copy(
           raw = kotlinx.serialization.json.JsonObject(chosen.raw + ("name" to JsonPrimitive(name))),

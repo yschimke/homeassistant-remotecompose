@@ -93,6 +93,8 @@ data class CardSchema(
       val config = remoteComposeInnerCard(outer) ?: outer
       val type = config.type
       val card = config.raw
+      // A dashboard draws around this, but a design made from it would be of a card with no entity.
+      require(card["entity"].let { it == null || it is JsonPrimitive }) { "entity is not text" }
       val values = CardDesignSlots.slotBindings(config, HaSnapshot(states = states))
       val bindings = buildList {
         values.strings.forEach { (k, v) ->

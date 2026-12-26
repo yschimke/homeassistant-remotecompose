@@ -7,6 +7,7 @@ import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.modifier.padding
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.ha.design.DesignProperties
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.BreakpointAxis
 import ee.schimke.ha.rc.CardSizeMode
 import ee.schimke.ha.rc.DesignTemplateInput
@@ -20,7 +21,6 @@ import ee.schimke.ha.rc.components.RemoteHaWideHero
 import ee.schimke.ha.rc.design.CardDesignComponent
 import ee.schimke.ha.rc.design.LocalCardInput
 import ee.schimke.ha.rc.framedDesignTemplate
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * The parts an entity card's design arranges (card-designs/ui-builder/designs/entity.uid): each
@@ -86,7 +86,7 @@ object EntityDesignParts {
   @Composable
   fun IconChip(modifier: RemoteModifier) {
     val (card, snapshot) = input()
-    val entity = card.raw["entity"]?.jsonPrimitive?.content?.let { snapshot.states[it] }
+    val entity = card.raw["entity"]?.primitiveOrNull?.content?.let { snapshot.states[it] }
     RemoteHaIconChip(
       converter.iconChipData(card, snapshot),
       modifier,

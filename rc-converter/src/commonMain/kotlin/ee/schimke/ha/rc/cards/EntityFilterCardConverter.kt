@@ -6,6 +6,7 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaLiveBindings
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardConverter
 import ee.schimke.ha.rc.CardRegistry
 import ee.schimke.ha.rc.cardDataSignature
@@ -15,7 +16,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * `entity-filter` card — filters the configured entity list against a `state_filter:` (each filter
@@ -81,7 +81,7 @@ internal fun filteredEntities(card: CardConfig, snapshot: HaSnapshot): List<Stri
     .mapNotNull { el ->
       when (el) {
         is JsonPrimitive -> el.content
-        is JsonObject -> el["entity"]?.jsonPrimitive?.content
+        is JsonObject -> el["entity"]?.primitiveOrNull?.content
         else -> null
       }
     }
@@ -95,8 +95,8 @@ private fun matches(state: String, filter: kotlinx.serialization.json.JsonElemen
   return when (filter) {
     is JsonPrimitive -> filter.content == state
     is JsonObject -> {
-      val value = filter["value"]?.jsonPrimitive?.content ?: return false
-      val op = filter["operator"]?.jsonPrimitive?.content ?: "=="
+      val value = filter["value"]?.primitiveOrNull?.content ?: return false
+      val op = filter["operator"]?.primitiveOrNull?.content ?: "=="
       when (op) {
         "==" -> state == value
         "!=" -> state != value
@@ -131,10 +131,10 @@ private fun matches(state: String, filter: kotlinx.serialization.json.JsonElemen
 private fun filteredCard(card: CardConfig, snapshot: HaSnapshot): CardConfig {
   val ids = filteredEntities(card, snapshot)
   val cardCfg = card.raw["card"] as? JsonObject
-  val requested = cardCfg?.get("type")?.jsonPrimitive?.content ?: "glance"
+  val requested = cardCfg?.get("type")?.primitiveOrNull?.content ?: "glance"
   // Only these render the filtered rows; anything else falls back to a glance, as Render does.
   val targetType = if (requested in setOf("glance", "entities", "tile")) requested else "glance"
-  val title = cardCfg?.get("title")?.jsonPrimitive?.content ?: "Entity filter"
+  val title = cardCfg?.get("title")?.primitiveOrNull?.content ?: "Entity filter"
   val mergedRaw = buildJsonObject {
     put("type", JsonPrimitive(targetType))
     put("title", JsonPrimitive(title))

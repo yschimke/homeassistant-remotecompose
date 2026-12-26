@@ -7,6 +7,7 @@ import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.cardVisible
 import ee.schimke.ha.model.lovelaceConditions
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.model.remoteComposeInnerCard
 import ee.schimke.ha.rc.CardConverter
 import ee.schimke.ha.rc.CardRegistry
@@ -15,7 +16,6 @@ import ee.schimke.ha.rc.cardHeightDp
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * HA `conditional` card — wraps another card and only renders it when every entry in `conditions:`
@@ -112,7 +112,7 @@ fun cardVisibilitySignature(card: CardConfig, snapshot: HaSnapshot): String? {
 
 private fun innerCard(card: CardConfig): CardConfig? {
   val obj = card.raw["card"] as? JsonObject ?: return null
-  val type = obj["type"]?.jsonPrimitive?.content ?: return null
+  val type = obj["type"]?.primitiveOrNull?.content ?: return null
   return CardConfig(type = type, raw = obj)
 }
 

@@ -5,6 +5,8 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaLiveBindings
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.arrayOrNull
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.components.HaLogbookData
@@ -17,8 +19,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
@@ -94,11 +94,11 @@ class LogbookCardConverter : DesignedCardConverter() {
 }
 
 private fun entityIds(card: CardConfig): List<String> {
-  val arr: JsonArray = card.raw["entities"]?.jsonArray ?: return emptyList()
+  val arr: JsonArray = card.raw["entities"]?.arrayOrNull ?: return emptyList()
   return arr.mapNotNull { el ->
     when (el) {
-      is JsonObject -> el["entity"]?.jsonPrimitive?.content
-      else -> el.jsonPrimitive.content
+      is JsonObject -> el["entity"]?.primitiveOrNull?.content
+      else -> el.primitiveOrNull?.content
     }
   }
 }
@@ -109,11 +109,11 @@ internal fun logbookData(
   snapshot: HaSnapshot,
   zone: TimeZone = TimeZone.UTC,
 ): HaLogbookData {
-  val title = card.raw["title"]?.jsonPrimitive?.content
+  val title = card.raw["title"]?.primitiveOrNull?.content
   val entries =
     entityIds(card).map { entityId ->
       val entity = snapshot.states[entityId]
-      val name = entity?.attributes?.get("friendly_name")?.jsonPrimitive?.content ?: entityId
+      val name = entity?.attributes?.get("friendly_name")?.primitiveOrNull?.content ?: entityId
       HaLogbookEntry(
         name = name,
         message = formatState(entity, snapshot),

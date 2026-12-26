@@ -13,6 +13,8 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.objectOrNull
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.BreakpointAxis
 import ee.schimke.ha.rc.CardSizeMode
 import ee.schimke.ha.rc.DesignTemplateInput
@@ -32,8 +34,6 @@ import ee.schimke.ha.rc.parseHaAction
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
@@ -76,7 +76,7 @@ class GaugeCardConverter : DesignedCardConverter() {
     val severity = card.raw["severity"]
     if (severity != null && (severity !is JsonObject || !SEVERITY_KEYS.containsAll(severity.keys)))
       return null
-    val entityId = card.raw["entity"]?.jsonPrimitive?.contentOrNull ?: return null
+    val entityId = card.raw["entity"]?.primitiveOrNull?.contentOrNull ?: return null
     val entity = snapshot.states[entityId] ?: return null
     return DesignProperties.build {
       // The domain names the slot (`input_number.s0`), so bindings reach the template.
@@ -172,17 +172,17 @@ class GaugeCardConverter : DesignedCardConverter() {
 /** Build the [HaGaugeData] payload from card config + live snapshot. */
 @Composable
 private fun gaugeData(card: CardConfig, snapshot: HaSnapshot): HaGaugeData {
-  val entityId = card.raw["entity"]?.jsonPrimitive?.content
+  val entityId = card.raw["entity"]?.primitiveOrNull?.content
   val entity = entityId?.let { snapshot.states[it] }
   val name =
-    card.raw["name"]?.jsonPrimitive?.content
-      ?: entity?.attributes?.get("friendly_name")?.jsonPrimitive?.content
+    card.raw["name"]?.primitiveOrNull?.content
+      ?: entity?.attributes?.get("friendly_name")?.primitiveOrNull?.content
       ?: entityId
       ?: "(no entity)"
   val unit = unitOf(card, entity)
   val (min, max) = rangeOf(card)
   val value = entity?.state?.toDoubleOrNull() ?: min
-  val tapCfg = card.raw["tap_action"]?.jsonObject
+  val tapCfg = card.raw["tap_action"]?.objectOrNull
   val tapAction =
     if (tapCfg != null) parseHaAction(tapCfg, entityId) else defaultTapActionFor(entityId)
   return HaGaugeData(
@@ -199,12 +199,12 @@ private fun gaugeData(card: CardConfig, snapshot: HaSnapshot): HaGaugeData {
 }
 
 private fun unitOf(card: CardConfig, entity: EntityState?): String? =
-  card.raw["unit"]?.jsonPrimitive?.content
-    ?: entity?.attributes?.get("unit_of_measurement")?.jsonPrimitive?.content
+  card.raw["unit"]?.primitiveOrNull?.content
+    ?: entity?.attributes?.get("unit_of_measurement")?.primitiveOrNull?.content
 
 private fun rangeOf(card: CardConfig): Pair<Double, Double> =
-  (card.raw["min"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0) to
-    (card.raw["max"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: 100.0)
+  (card.raw["min"]?.primitiveOrNull?.content?.toDoubleOrNull() ?: 0.0) to
+    (card.raw["max"]?.primitiveOrNull?.content?.toDoubleOrNull() ?: 100.0)
 
 /**
  * HA's severity config: a map of `green` / `yellow` / `red` to numeric thresholds. Which band is
@@ -212,6 +212,6 @@ private fun rangeOf(card: CardConfig): Pair<Double, Double> =
  */
 private fun bandsOf(card: CardConfig): HaGaugeBands {
   val cfg = card.raw["severity"] as? JsonObject ?: return HaGaugeBands()
-  fun threshold(key: String) = cfg[key]?.jsonPrimitive?.content?.toDoubleOrNull()
+  fun threshold(key: String) = cfg[key]?.primitiveOrNull?.content?.toDoubleOrNull()
   return HaGaugeBands(threshold("green"), threshold("yellow"), threshold("red"))
 }

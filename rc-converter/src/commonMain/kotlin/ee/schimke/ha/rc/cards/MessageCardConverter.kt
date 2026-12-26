@@ -7,7 +7,6 @@ import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.ha.model.*
 import ee.schimke.ha.rc.*
 import ee.schimke.ha.rc.components.*
-import kotlinx.serialization.json.jsonPrimitive
 
 /** Message form uses re-encode for choice lists and initial values; host drafts survive it. */
 class MessageCardConverter : CardConverter {
@@ -22,7 +21,7 @@ class MessageCardConverter : CardConverter {
   @Composable
   override fun Render(card: CardConfig, snapshot: HaSnapshot, modifier: RemoteModifier) {
     RemoteHaInputForm(
-      card.raw["title"]?.jsonPrimitive?.content ?: "Send to a room",
+      card.raw["title"]?.primitiveOrNull?.content ?: "Send to a room",
       LocalCardSizeMode.current == CardSizeMode.Fixed,
       modifier,
     ) {

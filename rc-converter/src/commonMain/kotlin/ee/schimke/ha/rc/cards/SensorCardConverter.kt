@@ -10,6 +10,7 @@ import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.HaIconIdentity
@@ -29,7 +30,6 @@ import ee.schimke.ha.rc.design.DesignedCardConverter
 import ee.schimke.ha.rc.formatState
 import ee.schimke.ha.rc.haReading
 import ee.schimke.ha.rc.icons.HaIconMap
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * `sensor` card — entity name + big value + a small inline sparkline of recent values. Pulls
@@ -68,7 +68,7 @@ class SensorCardConverter : DesignedCardConverter() {
    */
   override fun designProperties(card: CardConfig, snapshot: HaSnapshot): DesignProperties? =
     EntityDesign.single(card, snapshot, TEMPLATE_CONFIG_KEYS) {
-      val id = card.raw["entity"]?.jsonPrimitive?.content
+      val id = card.raw["entity"]?.primitiveOrNull?.content
       enum(SeriesDesign.HAS_DATA, if (id != null && SeriesDesign.hasData(snapshot, id)) 1 else 0)
     }
 
@@ -80,7 +80,7 @@ class SensorCardConverter : DesignedCardConverter() {
   }
 
   override fun designBindings(card: CardConfig, snapshot: HaSnapshot): CardSnapshotBindings {
-    val ids = listOfNotNull(card.raw["entity"]?.jsonPrimitive?.content)
+    val ids = listOfNotNull(card.raw["entity"]?.primitiveOrNull?.content)
     return CardSnapshotBindings(
       mapOf("card.range" to historyRangeLabel(card)),
       emptyMap(),
@@ -97,7 +97,7 @@ class SensorCardConverter : DesignedCardConverter() {
    */
   @Composable
   internal fun IdentityTier(card: CardConfig, snapshot: HaSnapshot) {
-    val entityId = card.raw["entity"]?.jsonPrimitive?.content
+    val entityId = card.raw["entity"]?.primitiveOrNull?.content
     val reading =
       haReading(
         entityId,
@@ -133,7 +133,7 @@ class SensorCardConverter : DesignedCardConverter() {
   }
 
   internal fun sensorData(card: CardConfig, snapshot: HaSnapshot): HaSensorCardData {
-    val entityId = card.raw["entity"]?.jsonPrimitive?.content
+    val entityId = card.raw["entity"]?.primitiveOrNull?.content
     val entity = entityId?.let { snapshot.states[it] }
     val history = entityId?.let { snapshot.history[it].orEmpty() } ?: emptyList()
     return HaSensorCardData(
@@ -152,28 +152,28 @@ class SensorCardConverter : DesignedCardConverter() {
    */
   @Composable
   private fun iconChipData(card: CardConfig, snapshot: HaSnapshot): HaTileData {
-    val entityId = card.raw["entity"]?.jsonPrimitive?.content
+    val entityId = card.raw["entity"]?.primitiveOrNull?.content
     val entity = entityId?.let { snapshot.states[it] }
     val accent = HaStateColor.activeFor(entity).rc
     return HaTileData(
       entityId = entityId,
       name = nameFor(card, snapshot),
       state = LiveValues.state(entityId, formatState(entity, snapshot)),
-      icon = HaIconMap.resolve(card.raw["icon"]?.jsonPrimitive?.content, entity),
+      icon = HaIconMap.resolve(card.raw["icon"]?.primitiveOrNull?.content, entity),
       accent = HaToggleAccent(activeAccent = accent, inactiveAccent = accent, toggleable = false),
     )
   }
 
   internal fun hasHistory(card: CardConfig, snapshot: HaSnapshot): Boolean {
-    val id = card.raw["entity"]?.jsonPrimitive?.content ?: return false
+    val id = card.raw["entity"]?.primitiveOrNull?.content ?: return false
     return snapshot.history[id].orEmpty().count { it.state.toFloatOrNull() != null } >= 2
   }
 
   internal fun nameFor(card: CardConfig, snapshot: HaSnapshot): String {
-    val entityId = card.raw["entity"]?.jsonPrimitive?.content
+    val entityId = card.raw["entity"]?.primitiveOrNull?.content
     val entity = entityId?.let { snapshot.states[it] }
-    return card.raw["name"]?.jsonPrimitive?.content
-      ?: entity?.attributes?.get("friendly_name")?.jsonPrimitive?.content
+    return card.raw["name"]?.primitiveOrNull?.content
+      ?: entity?.attributes?.get("friendly_name")?.primitiveOrNull?.content
       ?: entityId
       ?: "Sensor"
   }

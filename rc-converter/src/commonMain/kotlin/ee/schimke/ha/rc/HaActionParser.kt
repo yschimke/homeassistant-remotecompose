@@ -1,6 +1,7 @@
 package ee.schimke.ha.rc
 
 import ee.schimke.ha.model.CardConfig
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.components.ActionConfirmation
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.withConfirmation
@@ -9,7 +10,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Parse HA's Lovelace `tap_action:` / `hold_action:` object into a typed [HaAction]. Schema
@@ -38,23 +38,24 @@ fun parseActionConfirmation(cfg: JsonObject?): ActionConfirmation? =
 
 private fun parseUnconfirmedAction(cfg: JsonObject?, defaultEntityId: String?): HaAction {
   if (cfg == null) return HaAction.None
-  val action = cfg["action"]?.jsonPrimitive?.content ?: return HaAction.None
+  val action = cfg["action"]?.primitiveOrNull?.content ?: return HaAction.None
   return when (action) {
     "toggle" ->
       HaAction.Toggle(
-        cfg["entity"]?.jsonPrimitive?.content ?: defaultEntityId ?: return HaAction.None,
+        cfg["entity"]?.primitiveOrNull?.content ?: defaultEntityId ?: return HaAction.None,
       )
     "more-info" ->
       HaAction.MoreInfo(
-        cfg["entity"]?.jsonPrimitive?.content ?: defaultEntityId ?: return HaAction.None,
+        cfg["entity"]?.primitiveOrNull?.content ?: defaultEntityId ?: return HaAction.None,
       )
     "navigate" ->
-      cfg["navigation_path"]?.jsonPrimitive?.content?.let { HaAction.Navigate(it) } ?: HaAction.None
-    "url" -> cfg["url_path"]?.jsonPrimitive?.content?.let { HaAction.Url(it) } ?: HaAction.None
+      cfg["navigation_path"]?.primitiveOrNull?.content?.let { HaAction.Navigate(it) }
+        ?: HaAction.None
+    "url" -> cfg["url_path"]?.primitiveOrNull?.content?.let { HaAction.Url(it) } ?: HaAction.None
     "call-service",
     "perform-action" -> {
       val svc =
-        (cfg["service"] ?: cfg["perform_action"])?.jsonPrimitive?.content ?: return HaAction.None
+        (cfg["service"] ?: cfg["perform_action"])?.primitiveOrNull?.content ?: return HaAction.None
       val (domain, service) =
         svc.split('.', limit = 2).takeIf { it.size == 2 } ?: return HaAction.None
       val target = cfg["target"] as? JsonObject

@@ -5,6 +5,7 @@ import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.HaClock
@@ -19,7 +20,6 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.offsetAt
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
@@ -42,7 +42,7 @@ class ClockCardConverter : DesignedCardConverter() {
   override val cardType: String = CardTypes.CLOCK
 
   override fun naturalHeightDp(card: CardConfig, snapshot: HaSnapshot): Int {
-    val size = card.raw["clock_size"]?.jsonPrimitive?.content
+    val size = card.raw["clock_size"]?.primitiveOrNull?.content
     return when (size) {
       "large" -> 140
       "medium" -> 100
@@ -61,7 +61,7 @@ class ClockCardConverter : DesignedCardConverter() {
     return DesignProperties.build {
       enum(HAS_TITLE, if (card.raw["title"] != null) 1 else 0)
       enum(SECONDS, if (showSeconds(card)) 1 else 0)
-      enum(H24, if (card.raw["time_format"]?.jsonPrimitive?.content != "12") 1 else 0)
+      enum(H24, if (card.raw["time_format"]?.primitiveOrNull?.content != "12") 1 else 0)
       enum(LARGE, if (isLarge(card)) 1 else 0)
       enum(ZONED, if (zoneOf(card) != null) 1 else 0)
       enum(DATE, if (showsDate(card)) 1 else 0)
@@ -115,10 +115,10 @@ class ClockCardConverter : DesignedCardConverter() {
    */
   @Composable
   internal fun clockData(card: CardConfig): HaClockData {
-    val title = card.raw["title"]?.jsonPrimitive?.content
+    val title = card.raw["title"]?.primitiveOrNull?.content
     val tz = zoneOf(card)
     val showSeconds = showSeconds(card)
-    val timeFmt = card.raw["time_format"]?.jsonPrimitive?.content
+    val timeFmt = card.raw["time_format"]?.primitiveOrNull?.content
 
     val clock = LocalHaClock.current
     val use24Hour = timeFmt != "12"
@@ -165,16 +165,18 @@ private const val ZONED = "zoned"
 private const val DATE = "date"
 
 private fun zoneOf(card: CardConfig): TimeZone? =
-  card.raw["time_zone"]?.jsonPrimitive?.content?.let { runCatching { TimeZone.of(it) }.getOrNull() }
+  card.raw["time_zone"]?.primitiveOrNull?.content?.let {
+    runCatching { TimeZone.of(it) }.getOrNull()
+  }
 
 private fun showSeconds(card: CardConfig): Boolean =
-  card.raw["show_seconds"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false
+  card.raw["show_seconds"]?.primitiveOrNull?.content?.toBooleanStrictOrNull() ?: false
 
 private fun isLarge(card: CardConfig): Boolean =
-  card.raw["clock_size"]?.jsonPrimitive?.content.let { it == "large" || it == "medium" }
+  card.raw["clock_size"]?.primitiveOrNull?.content.let { it == "large" || it == "medium" }
 
 private fun showsDate(card: CardConfig): Boolean =
-  (card.raw["display"]?.jsonPrimitive?.content ?: "primary") == "primary"
+  (card.raw["display"]?.primitiveOrNull?.content ?: "primary") == "primary"
 
 private fun dateLabel(tz: TimeZone?, clock: HaClock): String =
   formatDateTime(clockNow(tz, clock), "EEE d MMM", english = false)

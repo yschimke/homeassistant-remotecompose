@@ -5,6 +5,7 @@ import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.cardDataSignature
@@ -22,7 +23,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
@@ -67,7 +67,7 @@ class TodoListCardConverter : DesignedCardConverter() {
    */
   override fun designProperties(card: CardConfig, snapshot: HaSnapshot): DesignProperties? {
     if (!setOf("type", "entity", "title").containsAll(card.raw.keys)) return null
-    val entityId = card.raw["entity"]?.jsonPrimitive?.content ?: return null
+    val entityId = card.raw["entity"]?.primitiveOrNull?.content ?: return null
     if (CardDesignSlots.domainOf(entityId) != "todo" || entityId !in snapshot.states) return null
     val data = todoData(card, snapshot)
     return DesignProperties.build {
@@ -186,11 +186,11 @@ private fun updateItemAction(
 
 /** The list's data for [card] and [snapshot]: what it draws, and what a template binds. */
 internal fun todoData(card: CardConfig, snapshot: HaSnapshot): HaTodoListData {
-  val entityId = card.raw["entity"]?.jsonPrimitive?.content
+  val entityId = card.raw["entity"]?.primitiveOrNull?.content
   val entity = entityId?.let { snapshot.states[it] }
   val title =
-    card.raw["title"]?.jsonPrimitive?.content
-      ?: entity?.attributes?.get("friendly_name")?.jsonPrimitive?.content
+    card.raw["title"]?.primitiveOrNull?.content
+      ?: entity?.attributes?.get("friendly_name")?.primitiveOrNull?.content
       ?: entityId
       ?: "To-do list"
 
@@ -199,8 +199,8 @@ internal fun todoData(card: CardConfig, snapshot: HaSnapshot): HaTodoListData {
   val completed = mutableListOf<HaTodoItem>()
   items.forEach { el ->
     val obj = el as? JsonObject ?: return@forEach
-    val summary = obj["summary"]?.jsonPrimitive?.content ?: return@forEach
-    val status = obj["status"]?.jsonPrimitive?.content
+    val summary = obj["summary"]?.primitiveOrNull?.content ?: return@forEach
+    val status = obj["status"]?.primitiveOrNull?.content
     val isCompleted = status == "completed"
     val tap = updateItemAction(entityId, summary, isCompleted)
     val item = HaTodoItem(summary = summary, tapAction = tap)

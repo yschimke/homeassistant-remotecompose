@@ -33,6 +33,7 @@ import ee.schimke.ha.design.cardDevice
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardDesignTemplates
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.CardTemplatePlayback
@@ -328,7 +329,7 @@ internal fun LibraryCard(
     }
     if (
       card.type == "thermostat" &&
-        card.raw["entity"]?.jsonPrimitive?.contentOrNull == "climate.demo_thermostat"
+        card.raw["entity"]?.primitiveOrNull?.contentOrNull == "climate.demo_thermostat"
     ) {
       val attrs = snapshot.states["climate.demo_thermostat"]?.attributes
       val target = (attrs?.get("temperature") as? JsonPrimitive)?.doubleOrNull
@@ -425,7 +426,7 @@ internal fun shapeHint(card: CardConfig, snapshot: HaSnapshot): JsonObject {
   val state = snapshot.states[entry.entityId] ?: return EMPTY_SHAPE_HINT
   val domain = CardDesignSlots.domainOf(entry.entityId)
   fun attr(name: String) =
-    state.attributes[name]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+    state.attributes[name]?.primitiveOrNull?.contentOrNull?.takeIf { it.isNotBlank() }
   return buildJsonObject {
     // device_class only changes a sensor's / binary_sensor's icon and colour; other domains ignore
     // it, so the converter leaves it out of their shape (see EntityDesign.DEVICE_CLASS_DOMAINS).
@@ -576,7 +577,7 @@ private fun EntitySwitches(
     .filter { it.substringBefore('.') in setOf("light", "switch") }
     .forEach { id ->
       val entity = snapshot.states[id]
-      val label = entity?.attributes?.get("friendly_name")?.jsonPrimitive?.contentOrNull ?: id
+      val label = entity?.attributes?.get("friendly_name")?.primitiveOrNull?.contentOrNull ?: id
       ListItem(
         modifier = Modifier.entityDetails(id, onMoreInfo),
         headlineContent = { Text(label) },
@@ -655,7 +656,7 @@ internal fun demoThermostatTarget(
 ): Double? {
   if (
     card.type != "thermostat" ||
-      card.raw["entity"]?.jsonPrimitive?.contentOrNull != "climate.demo_thermostat"
+      card.raw["entity"]?.primitiveOrNull?.contentOrNull != "climate.demo_thermostat"
   )
     return null
   val action =

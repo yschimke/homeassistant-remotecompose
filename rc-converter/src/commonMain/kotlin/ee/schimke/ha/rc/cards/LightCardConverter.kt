@@ -7,6 +7,7 @@ import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.cardDataSignature
@@ -16,7 +17,6 @@ import ee.schimke.ha.rc.components.HaArcDialData
 import ee.schimke.ha.rc.components.HaModeChip
 import ee.schimke.ha.rc.design.DesignedCardConverter
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * `light` card — brightness ring around a bulb icon.
@@ -69,7 +69,7 @@ class LightCardConverter : DesignedCardConverter() {
         templateAction.service in setOf("turn_on", "turn_off") &&
         templateAction.serviceData.isEmpty()
     ) {
-      val id = card.raw["entity"]?.jsonPrimitive?.content ?: return null
+      val id = card.raw["entity"]?.primitiveOrNull?.content ?: return null
       return templateAction.copy(entityId = id)
     }
     return dial.action(card, snapshot, templateAction)
@@ -85,7 +85,7 @@ class LightCardConverter : DesignedCardConverter() {
       },
       data = ::lightDial,
       structure = { card, snapshot, _ ->
-        val id = card.raw["entity"]?.jsonPrimitive?.content
+        val id = card.raw["entity"]?.primitiveOrNull?.content
         mapOf("on" to if (id != null && snapshot.states[id]?.state == "on") 1 else 0)
       },
     )
@@ -93,16 +93,16 @@ class LightCardConverter : DesignedCardConverter() {
 
 /** The light's dial for [card] and [snapshot]: what it draws, and what a template binds. */
 internal fun lightDial(card: CardConfig, snapshot: HaSnapshot): HaArcDialData {
-  val entityId = card.raw["entity"]?.jsonPrimitive?.content
+  val entityId = card.raw["entity"]?.primitiveOrNull?.content
   val entity = entityId?.let { snapshot.states[it] }
   val attrs = entity?.attributes ?: JsonObject(emptyMap())
   val name =
-    card.raw["name"]?.jsonPrimitive?.content
-      ?: attrs["friendly_name"]?.jsonPrimitive?.content
+    card.raw["name"]?.primitiveOrNull?.content
+      ?: attrs["friendly_name"]?.primitiveOrNull?.content
       ?: entityId
       ?: "Light"
   val isOn = entity?.state == "on"
-  val brightness = attrs["brightness"]?.jsonPrimitive?.content?.toFloatOrNull()
+  val brightness = attrs["brightness"]?.primitiveOrNull?.content?.toFloatOrNull()
   val fraction = if (isOn) (brightness ?: 255f) / 255f else 0f
   val accent = if (isOn) Color(0xFFFFBE3E) else Color(0xFFB0B0B0)
   val centerLabel = if (isOn) "${(fraction * 100f).toInt()}%" else "Off"

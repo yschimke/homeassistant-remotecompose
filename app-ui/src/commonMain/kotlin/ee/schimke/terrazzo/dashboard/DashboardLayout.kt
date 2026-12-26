@@ -7,13 +7,13 @@ import ee.schimke.ha.model.SectionSpan
 import ee.schimke.ha.model.SectionsGrid
 import ee.schimke.ha.model.SectionsGridLayout
 import ee.schimke.ha.model.ViewHeader
+import ee.schimke.ha.model.arrayOrNull
+import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.model.visibilityShows
 import ee.schimke.ha.rc.CardWidthClass
 import ee.schimke.terrazzo.shared.visibleDashboardCard
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Structured projection of a Lovelace [Dashboard] that preserves the pieces the renderer needs to
@@ -182,15 +182,15 @@ val SectionLayout.namesItself: Boolean
 
 private fun CardConfig.canActAsSectionHeader(): Boolean {
   if (type !in SECTION_HEADER_CARD_TYPES) return false
-  val entity = raw["entity"]?.jsonPrimitive?.contentOrNull
-  val entities = raw["entities"]?.jsonArray?.isNotEmpty() == true
+  val entity = raw["entity"]?.primitiveOrNull?.contentOrNull
+  val entities = raw["entities"]?.arrayOrNull?.isNotEmpty() == true
   return entity.isNullOrBlank() && !entities && headingLikeTitle().isNotBlank()
 }
 
 private fun CardConfig.headingLikeTitle(): String =
-  raw["title"]?.jsonPrimitive?.contentOrNull
-    ?: raw["heading"]?.jsonPrimitive?.contentOrNull
-    ?: raw["name"]?.jsonPrimitive?.contentOrNull
+  raw["title"]?.primitiveOrNull?.contentOrNull
+    ?: raw["heading"]?.primitiveOrNull?.contentOrNull
+    ?: raw["name"]?.primitiveOrNull?.contentOrNull
     ?: type
 
 /**
