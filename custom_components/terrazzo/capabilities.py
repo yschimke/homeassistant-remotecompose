@@ -27,7 +27,7 @@ WALL = "v1"  # the wall display API's path version (wall_api.API)
 # An administrator's, left out for everyone else.
 EDIT_APPLY = 1  # terrazzo/edit/{apply,undo}
 DESIGN_SERVER_OPEN = 1  # terrazzo/design_server/open
-CUSTOM_CARDS = 1  # terrazzo/custom_cards/build, only while the design add-on runs
+CUSTOM_CARDS = 2  # terrazzo/custom_cards/build, only while the design add-on runs (2: write, writing, forget)
 
 
 def reply(version, *, user_id, is_admin, design_server, mcp_user):
