@@ -86,10 +86,12 @@ internal fun ConvertedCard(
       )
     }
   val (pictures, arriving) = rememberCardPictures(card, snapshot, pictureCache)
+  val documentKey =
+    ConvertedDocumentKey(key, pictures.keys, pictureCache?.owner.takeIf { pictures.isNotEmpty() })
   // The last document keeps drawing while the next is captured, so a card never blinks.
   var shown by
     remember(card, style, dark) {
-      mutableStateOf(ConvertedDocuments[key to pictures.keys]?.let { key to it })
+      mutableStateOf(ConvertedDocuments[documentKey]?.let { key to it })
     }
   var failed by remember(card, style, dark) { mutableStateOf(false) }
   val current by rememberUpdatedState(snapshot)
@@ -97,7 +99,7 @@ internal fun ConvertedCard(
     // A camera's next frame: the last one stays up until it is here.
     if (arriving && shown != null) return@LaunchedEffect
     val bytes =
-      ConvertedDocuments[key to pictures.keys] ?: captureOrNull(host, key, current, pictures)
+      ConvertedDocuments[documentKey] ?: captureOrNull(host, documentKey, current, pictures)
     if (bytes != null) shown = key to bytes
     failed = bytes == null
   }
@@ -130,25 +132,25 @@ internal fun ConvertedCard(
 
 private suspend fun captureOrNull(
   host: CaptureHost,
-  key: ConvertedCards.Key,
+  key: ConvertedDocumentKey,
   snapshot: HaSnapshot,
   pictures: Map<String, ImageBitmap>,
 ): ByteArray? =
   try {
     ConvertedCards.capture(
         host,
-        key,
+        key.card,
         snapshot,
         sharedConverters,
         pictures = PictureImageStrategy.Inline(pictures::get),
         hostEditsInputs = true,
       )
       .takeIf(::canPlayWithCmp)
-      ?.also { ConvertedDocuments[key to pictures.keys] = it }
+      ?.also { ConvertedDocuments[key] = it }
   } catch (e: CancellationException) {
     throw e
   } catch (e: Throwable) {
-    println("Terrazzo: couldn't draw a ${key.card.type} card · $e")
+    println("Terrazzo: couldn't draw a ${key.card.card.type} card · $e")
     null
   }
 
@@ -166,13 +168,21 @@ private fun rememberCardPictures(
     remember(card, snapshot, cache) {
       if (cache == null) emptySet() else cardPictureUrls(card, snapshot)
     }
-  var loaded by remember(card) { mutableStateOf(emptyMap<String, ImageBitmap?>()) }
+  var loaded by
+    remember(card, cache) {
+      // What this dashboard has already: a card scrolled back into view has its picture at once.
+      val ready = urls.mapNotNull { url ->
+        cache?.peek(EntityPictureKey(url, ""))?.let { url to it.within(CARD_PICTURE_MAX_PX) }
+      }
+      mutableStateOf<Map<String, ImageBitmap?>>(ready.toMap())
+    }
   LaunchedEffect(urls, cache) {
     // A camera's address changes with every token: the ones gone from the card go from here too.
     loaded = loaded.filterKeys { it in urls }
     for (url in urls - loaded.keys) launch {
       try {
         val picture = cache?.get(EntityPictureKey(url, "")) ?: return@launch
+        if (isCameraFrame(url)) cache.forget(EntityPictureKey(url, ""))
         loaded = loaded + (url to picture.within(CARD_PICTURE_MAX_PX))
       } catch (e: CancellationException) {
         throw e
@@ -209,8 +219,20 @@ private fun ImageBitmap.within(maxPx: Int): ImageBitmap {
   return scaled
 }
 
-/** A document, and the pictures it carries: it is captured again as they arrive. */
-private typealias ConvertedDocumentKey = Pair<ConvertedCards.Key, Set<String>>
+/**
+ * A document, and the pictures it carries: it is captured again as they arrive. The same address is
+ * another picture in another home, so one with pictures counts only for the [pictureCache] they
+ * came from.
+ */
+private data class ConvertedDocumentKey(
+  val card: ConvertedCards.Key,
+  val pictures: Set<String>,
+  val pictureCache: Any?,
+) {
+  /** Whether it can be drawn again: a camera's frame is shown once. */
+  val lasts: Boolean
+    get() = pictures.none(::isCameraFrame)
+}
 
 /** The latest documents, so a card scrolled back into view draws at once. UI thread only. */
 private object ConvertedDocuments {
@@ -220,6 +242,7 @@ private object ConvertedDocuments {
   operator fun get(key: ConvertedDocumentKey): ByteArray? = documents[key]
 
   operator fun set(key: ConvertedDocumentKey, bytes: ByteArray) {
+    if (!key.lasts) return
     documents.remove(key)
     documents[key] = bytes
     while (documents.size > CAPACITY) documents.remove(documents.keys.first())

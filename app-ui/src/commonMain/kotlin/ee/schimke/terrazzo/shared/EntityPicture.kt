@@ -15,6 +15,7 @@ import ee.schimke.ha.client.HaConfig
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.rc.cardPictureEntityIds
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.request.*
@@ -112,6 +113,7 @@ internal fun EntityPictureCard(
     else
       try {
         image = cache.get(key)
+        if (isCameraFrame(key.path)) cache.forget(key)
       } catch (e: CancellationException) {
         throw e
       } catch (_: Throwable) {
@@ -158,7 +160,7 @@ internal fun EntityPictureCard(
 
 internal fun decodeEntityPicture(bytes: ByteArray): ImageBitmap = bytes.decodeToImageBitmap()
 
-/** How often a camera the chat shows gets a fresh frame. */
+/** How often a camera on screen gets a fresh frame. */
 internal const val CAMERA_FRAME_MS: Long = 5_000L
 
 /**
@@ -176,18 +178,32 @@ internal fun withCameraFrame(snapshot: HaSnapshot, cameras: Set<String>, tick: L
       val picture =
         (entity.attributes["entity_picture"] as? JsonPrimitive)?.contentOrNull
           ?: return@mapValues entity
+      // Moved on already, by the chat this card is in.
+      if (isCameraFrame(picture)) return@mapValues entity
       changed = true
       val separator = if ('?' in picture) '&' else '?'
       entity.copy(
         attributes =
           JsonObject(
             entity.attributes +
-              ("entity_picture" to JsonPrimitive("$picture${separator}terrazzo_tick=$tick")),
+              ("entity_picture" to
+                JsonPrimitive("$picture${separator}$CAMERA_FRAME_PARAMETER$tick")),
           ),
       )
     }
   return if (changed) snapshot.copy(states = states) else snapshot
 }
+
+private const val CAMERA_FRAME_PARAMETER = "terrazzo_tick="
+
+/** Whether [path] is one frame of a camera ([withCameraFrame]), which is never asked for again. */
+internal fun isCameraFrame(path: String): Boolean = CAMERA_FRAME_PARAMETER in path
+
+/** The cameras whose picture [card] draws. */
+internal fun cardCameras(card: CardConfig): Set<String> =
+  (cardPictureEntityIds(card) +
+      listOfNotNull((card.raw["entity"] as? JsonPrimitive)?.contentOrNull))
+    .filterTo(mutableSetOf()) { it.startsWith("camera.") }
 
 /** [snapshot] with [cameras] moved on a frame every [CAMERA_FRAME_MS] while shown. */
 @Composable

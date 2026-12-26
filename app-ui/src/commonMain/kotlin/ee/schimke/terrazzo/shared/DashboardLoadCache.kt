@@ -13,6 +13,9 @@ internal class DashboardLoadCache<K, V>(
   private val capacity: Int = 64,
   private val load: suspend (K) -> V,
 ) {
+  /** Tells this cache's values from another's: of another home, or of another visit. */
+  val owner: Any = Any()
+
   private val mutex = Mutex()
   private val entries = LinkedHashMap<K, Deferred<Result<V>>>()
 
@@ -21,6 +24,11 @@ internal class DashboardLoadCache<K, V>(
   @OptIn(ExperimentalCoroutinesApi::class)
   fun peek(key: K): V? =
     entries[key]?.takeIf { it.isCompleted && !it.isCancelled }?.getCompleted()?.getOrNull()
+
+  /** Lets go of a value nobody asks for again, so it takes no other's place. */
+  suspend fun forget(key: K) {
+    mutex.withLock { entries.remove(key) }
+  }
 
   suspend fun get(key: K): V {
     val entry = mutex.withLock {

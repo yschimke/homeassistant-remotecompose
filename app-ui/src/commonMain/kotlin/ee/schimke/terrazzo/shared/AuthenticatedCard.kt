@@ -86,9 +86,11 @@ internal fun AuthenticatedCard(
           ConversationCard(leaf, conversation, leafSnapshot, client, onMoreInfo, readOnly)
         } else if (isEntityPictureCard(leaf)) {
           drawnByApp()
+          val cameras = remember(leaf) { cardCameras(leaf) }
           EntityPictureCard(
             leaf,
-            leafSnapshot.states[(leaf.raw["entity"] as? JsonPrimitive)?.contentOrNull],
+            rememberCameraFrames(leafSnapshot, cameras)
+              .states[(leaf.raw["entity"] as? JsonPrimitive)?.contentOrNull],
             pictureCache,
             onMoreInfo,
           )
@@ -149,10 +151,11 @@ internal fun AuthenticatedCard(
             )
           else if (!namesMissingEntity(leaf, leafSnapshot) && drawsConverted(leaf)) {
             drawnByApp()
+            val cameras = remember(leaf) { cardCameras(leaf) }
             // The same dispatch, confirmations included, as a design's actions.
             ConvertedCard(
               leaf,
-              leafSnapshot,
+              rememberCameraFrames(leafSnapshot, cameras),
               leafStyle,
               dark,
               onMoreInfo,

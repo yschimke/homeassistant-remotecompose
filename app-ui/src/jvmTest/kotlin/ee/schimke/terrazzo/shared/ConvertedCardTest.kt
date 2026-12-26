@@ -274,6 +274,72 @@ val ConvertedCardTest by testSuite {
     }
   }
 
+  test("a picture of one home is not drawn in another with the same address") {
+    for (color in listOf(Color.Red, Color.Blue)) runComposeUiTest {
+      setContent {
+        val scope = rememberCoroutineScope()
+        val cache = remember { DashboardLoadCache(scope) { _: EntityPictureKey -> picture(color) } }
+        MaterialTheme {
+          Box(Modifier.testTag("card")) {
+            ConvertedCard(
+              card("""{"type":"picture","image":"/local/home.png"}"""),
+              home(),
+              "classic",
+              false,
+              onMoreInfo = null,
+              onAction = null,
+              pictureCache = cache,
+            ) {
+              Text("built-in")
+            }
+          }
+        }
+      }
+      waitUntil(timeoutMillis = 10_000) { centre("card") == color }
+    }
+  }
+
+  test("a camera on a card moves on while its address stays the same") {
+    runComposeUiTest {
+      val asked = mutableListOf<String>()
+      setContent {
+        val scope = rememberCoroutineScope()
+        val cache = remember {
+          DashboardLoadCache(scope) { key: EntityPictureKey ->
+            asked += key.path
+            picture(if (asked.size == 1) Color.Red else Color.Blue)
+          }
+        }
+        MaterialTheme {
+          val porch =
+            card("""{"type":"picture-glance","camera_image":"camera.porch","entities":[]}""")
+          val snapshot =
+            HaSnapshot(
+              mapOf(state("camera.porch", "idle", """{"entity_picture":"/api/camera?token=a"}""")),
+            )
+          Box(Modifier.testTag("card")) {
+            ConvertedCard(
+              porch,
+              rememberCameraFrames(snapshot, cardCameras(porch)),
+              "classic",
+              false,
+              onMoreInfo = null,
+              onAction = null,
+              pictureCache = cache,
+            ) {
+              Text("built-in")
+            }
+          }
+        }
+      }
+      waitUntil(timeoutMillis = 10_000) { centre("card") == Color.Red }
+      mainClock.advanceTimeBy(CAMERA_FRAME_MS)
+      waitUntil(timeoutMillis = 10_000) { centre("card") == Color.Blue }
+      assertEquals("/api/camera?token=a", asked.first())
+      assertTrue(asked.drop(1).all(::isCameraFrame), "$asked")
+    }
+  }
+
   test("a card with no converter keeps its fallback") {
     runComposeUiTest {
       setContent {
@@ -297,9 +363,16 @@ val ConvertedCardTest by testSuite {
   }
 }
 
-private fun redPicture(): ImageBitmap =
+private fun ComposeUiTest.centre(tag: String): Color {
+  val pixels = onNodeWithTag(tag).captureToImage().toPixelMap()
+  return pixels[pixels.width / 2, pixels.height / 2]
+}
+
+private fun redPicture(): ImageBitmap = picture(Color.Red)
+
+private fun picture(fill: Color): ImageBitmap =
   ImageBitmap(32, 18).also {
-    Canvas(it).drawRect(0f, 0f, 32f, 18f, Paint().apply { color = Color.Red })
+    Canvas(it).drawRect(0f, 0f, 32f, 18f, Paint().apply { color = fill })
   }
 
 private fun card(json: String) = Json.decodeFromString<CardConfig>(json)
