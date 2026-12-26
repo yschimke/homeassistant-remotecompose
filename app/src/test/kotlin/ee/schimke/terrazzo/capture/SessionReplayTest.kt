@@ -391,6 +391,24 @@ internal class SessionReplayTestContent :
           dir.deleteRecursively()
         }
 
+        // UI Minimalist draws a plain tile's icon at the end, but first beside an inline feature.
+        for ((inline, iconX) in listOf(false to DASHBOARD_W - 30f, true to 30f)) {
+          val tile = if (inline) "a tile with an inline slider" else "a plain tile"
+          test("a touch on the icon of $tile switches it and one on its name opens it") {
+            val dir = createTempDirectory("tile").toFile()
+            val session = lampSession(context, dir, inline, listOf(iconX, DASHBOARD_W * 0.3f))
+            val (icon, name) =
+              SessionReplay(context, compose, session)
+                .run(listOf(ReplayRow.Rebuilt))
+                .single()
+                .taps
+                .map { it.now }
+            assertEquals(listOf<HaAction>(HaAction.Toggle(LAMP)), icon)
+            assertEquals(listOf<HaAction>(HaAction.MoreInfo(LAMP)), name)
+            dir.deleteRecursively()
+          }
+        }
+
         test("a graph is rebuilt with its history") {
           val sensor = "sensor.porch"
           val graph =
@@ -671,4 +689,48 @@ private fun garageSession(
     }
   }
   return CaptureArchive.read(zip)
+}
+
+private const val LAMP = "light.lamp"
+
+/** A light's tile in UI Minimalist, touched at each of [touches], in dp from its left. */
+private fun lampSession(
+  context: android.content.Context,
+  dir: File,
+  inline: Boolean,
+  touches: List<Float>,
+): CaptureArchive {
+  val features =
+    if (inline) ""","features_position":"inline","features":[{"type":"light-brightness"}]""" else ""
+  val config = """{"type":"tile","entity":"$LAMP"$features}"""
+  val attributes =
+    """{"friendly_name":"Lamp","brightness":120,"supported_color_modes":["brightness"]}"""
+  val home =
+    HaSnapshot(
+      states =
+        mapOf(LAMP to EntityState(LAMP, "on", Json.parseToJsonElement(attributes).jsonObject)),
+    )
+  var now = 0L
+  val recorder = SessionRecorder(dir.resolve("work"), CaptureManifest(), nowMs = { now })
+  recorder.states(home)
+  recorder.card(
+    slot = "lamp",
+    surface = CaptureSurfaces.DASHBOARD,
+    card = CardConfig("tile", Json.parseToJsonElement(config).jsonObject),
+    entities = listOf(LAMP),
+    snapshot = home,
+    document = byteArrayOf(0),
+    source = CaptureSources.CONVERTER,
+    look =
+      CardLook(
+        widthDp = DASHBOARD_W,
+        densityDpi = context.resources.displayMetrics.densityDpi,
+        cardStyle = "minimalist",
+      ),
+  )
+  for (x in touches) {
+    now += 2_000
+    recorder.touch("lamp", CaptureEvent.Touch.TAP, x, 28f)
+  }
+  return CaptureArchive.read(recorder.finish(dir.resolve("tile.hacapture.zip")))
 }

@@ -45,7 +45,7 @@
       "type": "string",
       "default": "—",
       "maxLength": 16,
-      "description": "The set point formatted with its unit and an arrow (`↑ 21°C`), or `—` when it has none."
+      "description": "The set point formatted with its unit (`Set to 21°C`), or `—` when it has none."
     },
     "climate.s0.current_humidity": {
       "type": "float",
@@ -254,7 +254,7 @@
       "climate.s0.current_temperature": 19.5,
       "climate.s0.target_temperature": 21,
       "climate.s0.attributes.current_temperature_label": "19.5°C",
-      "climate.s0.attributes.temperature_label": "↑ 21°C",
+      "climate.s0.attributes.temperature_label": "Set to 21°C",
       "climate.s0.attributes.hvac_action_label": "Heating",
       "climate.s0.hvac_action_code": 3
     },

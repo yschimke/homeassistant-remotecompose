@@ -161,6 +161,54 @@ val ConvertedCardTest by testSuite {
     }
   }
 
+  // UI Minimalist draws a plain tile's icon at the end, but not beside a feature on the same row.
+  for ((config, atEnd) in
+    listOf(
+      """{"type":"tile","entity":"light.lamp"}""" to true,
+      """{"type":"tile","entity":"light.lamp","features_position":"inline",
+          "features":[{"type":"light-brightness"}]}""" to
+        false,
+    )) {
+    test("the icon's tap follows the icon ${if (atEnd) "to the end" else "beside a feature"}") {
+      runComposeUiTest {
+        val snapshot =
+          HaSnapshot(
+            mapOf(
+              state(
+                "light.lamp",
+                "on",
+                """{"friendly_name":"Lamp","brightness":120,
+                "supported_color_modes":["brightness"]}""",
+              ),
+            ),
+          )
+        setContent {
+          MaterialTheme {
+            ConvertedCard(
+              card(config),
+              snapshot,
+              "minimalist",
+              false,
+              onMoreInfo = null,
+              onAction = null,
+              onUnavailable = {},
+              controls = {},
+            ) {
+              Text("built-in")
+            }
+          }
+        }
+        waitUntil(timeoutMillis = 10_000) {
+          onAllNodesWithText("built-in").fetchSemanticsNodes().isEmpty()
+        }
+        waitForIdle()
+        val icon = onNodeWithContentDescription("Toggle Lamp").fetchSemanticsNode().boundsInRoot
+        val name = onNodeWithText("Lamp").fetchSemanticsNode().boundsInRoot
+        assertEquals(atEnd, icon.left > name.left, "icon target $icon, name $name")
+      }
+    }
+  }
+
   // The mode chips and volume buttons the drawn card has no part for stay beneath it.
   test("a converted card keeps the controls its drawing lacks") {
     runComposeUiTest {
