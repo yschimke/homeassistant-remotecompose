@@ -19,9 +19,13 @@ permissions:
 # Closing or merging a pull request starts a run in the same group with every job skipped. It takes
 # no runner, and it cancels the checks still running. The group uses the pull request's number
 # because a merged one's `closed` event carries main's ref.
+#
+# On main a run that has begun is left to finish: when each merge cancelled the one before, a busy
+# day went by with no finished run. GitHub keeps one waiting run per group, so of the commits that
+# land meanwhile only the newest is checked next.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref != 'refs/heads/main' }}
 
 env:
   # setup-gradle names its Gradle User Home cache entries with this prefix. Change the value to
