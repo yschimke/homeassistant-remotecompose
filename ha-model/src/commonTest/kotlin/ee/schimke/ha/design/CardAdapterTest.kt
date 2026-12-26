@@ -88,6 +88,15 @@ val CardAdapterTest by testSuite {
           AdaptedColor.Theme(AdaptedColor.Role.Active),
           AdaptedColor.Theme(AdaptedColor.Role.Muted),
         ),
+      """["below", "sensor.air", 20, "alert", "muted"]""" to
+        AdaptedColor.ByReading(
+          0,
+          20f,
+          AdaptedColor.Theme(AdaptedColor.Role.Alert),
+          AdaptedColor.Theme(AdaptedColor.Role.Muted),
+        ),
+      """["below", "sensor.air", null, "alert", "muted"]""" to
+        AdaptedColor.Theme(AdaptedColor.Role.Muted),
       """["when_on", null, "active", "muted"]""" to AdaptedColor.Theme(AdaptedColor.Role.Muted),
       "\"url(https://example.com)\"" to AdaptedColor.Theme(AdaptedColor.Role.Line),
     )) {
@@ -95,6 +104,41 @@ val CardAdapterTest by testSuite {
       val card = adapt("""{"line": {"from": [0, 0], "to": [1, 1], "color": $color}}""")
       assertEquals(expected, assertIs<AdaptedShape.Line>(card.shapes.single()).color)
     }
+  }
+
+  test("a bar follows its entity between its ends") {
+    val card =
+      adapt("""{"bar": {"from": [0, 1], "to": [10, 1], "width": 1, "entity": "sensor.air"}}""")
+    assertEquals(
+      AdaptedShape.Bar(
+        from = AdaptedPoint(0f, 100f),
+        to = AdaptedPoint(1000f, 100f),
+        width = 100f,
+        slot = 0,
+        min = 0f,
+        max = 100f,
+        color = AdaptedColor.Theme(AdaptedColor.Role.Accent),
+        track = null,
+      ),
+      card.shapes.single(),
+    )
+  }
+
+  for ((what, fields) in
+    mapOf(
+      "without an entity" to """"entity": {"get": "card.missing"}""",
+      "with its ends the wrong way round" to """"entity": "sensor.air", "min": 5, "max": 1""",
+    )) test("a bar $what isn't drawn") {
+    assertTrue(adapt("""{"bar": {"from": [0, 1], "to": [10, 1], $fields}}""").shapes.isEmpty())
+  }
+
+  for ((align, room) in mapOf("start" to 800f, "end" to 200f, "center" to 1000f)) test(
+    "a label aligned to its $align has the room up to the edge",
+  ) {
+    val card = adapt("""{"label": {"at": [2, 1], "text": "x", "align": "$align"}}""")
+    val label = assertIs<AdaptedShape.Label>(card.shapes.single())
+    assertEquals(align, label.align.name.lowercase())
+    assertEquals(room, label.maxWidth)
   }
 
   for ((entity, toggles) in
@@ -127,6 +171,18 @@ val CardAdapterTest by testSuite {
       )
     assertEquals(listOf("light.s0", "sensor.s1"), card.slotIds)
     assertEquals(listOf(1, 0), assertIs<AdaptedShape.Label>(card.shapes[1]).values)
+  }
+
+  test("a list's items know their row") {
+    val card =
+      adapt(
+        """{"each": ["a", "b"], "let": {"y": {"mul": [{"get": "index"}, 2]}},
+          "label": {"at": [0, {"get": "y"}], "text": {"get": "item"}}}""",
+      )
+    assertEquals(
+      listOf("a" to 0f, "b" to 200f),
+      card.shapes.map { assertIs<AdaptedShape.Label>(it).run { text to at.y } },
+    )
   }
 
   test("a layer's report counts its items without saying what they are") {

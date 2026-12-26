@@ -16,6 +16,7 @@ import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.CardConverter
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.components.HaAction
+import ee.schimke.ha.rc.components.HaSceneAlign
 import ee.schimke.ha.rc.components.HaSceneColor
 import ee.schimke.ha.rc.components.HaSceneData
 import ee.schimke.ha.rc.components.HaScenePoint
@@ -88,6 +89,17 @@ class AdaptedCardConverter(private val adapted: AdaptedCard) : CardConverter {
           extended = shape.extended,
           color = color(shape.color),
         )
+      is AdaptedShape.Bar ->
+        HaSceneShape.Bar(
+          from = point(shape.from),
+          to = point(shape.to),
+          width = shape.width,
+          entityId = adapted.slotIds[shape.slot],
+          min = shape.min,
+          max = shape.max,
+          color = color(shape.color),
+          track = shape.track?.let(::color),
+        )
       is AdaptedShape.Label ->
         HaSceneShape.Label(
           at = point(shape.at),
@@ -95,6 +107,13 @@ class AdaptedCardConverter(private val adapted: AdaptedCard) : CardConverter {
           text = shape.text,
           entityIds = shape.values.map(adapted.slotIds::get),
           color = color(shape.color),
+          align =
+            when (shape.align) {
+              AdaptedShape.Label.Align.Start -> HaSceneAlign.Start
+              AdaptedShape.Label.Align.Center -> HaSceneAlign.Center
+              AdaptedShape.Label.Align.End -> HaSceneAlign.End
+            },
+          large = shape.large,
         )
       is AdaptedShape.Marker ->
         HaSceneShape.Marker(
@@ -122,6 +141,13 @@ class AdaptedCardConverter(private val adapted: AdaptedCard) : CardConverter {
       is AdaptedColor.Fixed -> HaSceneColor.Fixed(Color(color.argb))
       is AdaptedColor.ByState ->
         HaSceneColor.ByState(adapted.slotIds[color.slot], color(color.on), color(color.off))
+      is AdaptedColor.ByReading ->
+        HaSceneColor.ByReading(
+          adapted.slotIds[color.slot],
+          color.limit,
+          below = color(color.below),
+          otherwise = color(color.otherwise),
+        )
     }
 
   private fun role(role: AdaptedColor.Role): HaSceneRole =

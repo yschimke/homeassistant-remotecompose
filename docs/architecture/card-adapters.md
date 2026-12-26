@@ -12,16 +12,16 @@ card without an app release.
 | --- | --- | --- |
 | Adapter | JSON that says how to draw one card type. Written once per type, and holds nothing of any home | Format and evaluator built (`ha-model`, `design/adapter`) |
 | Builder | Ordinary code that combines an adapter with one card's config and its integration's data into a design | Runs in the Card Designs add-on; the integration asks it ([below](#building-one)) |
-| Agent | Reads a card's source and writes its adapter | Not built |
+| Agent | Reads a card's source and writes its adapter | The home's own AI, run by the integration ([below](#having-one-written)). Not yet tried with a real model |
 | Approval | The person sees the design on the card and approves it before it is used | In the phone, desktop and web apps ([below](#approving-one)) |
 
-Only one adapter exists, written by hand: House Plan's `custom:houseplan-space-card`
-(`card-designs/src/jvmMain/resources/card-adapters/`). The add-on
-builds with it, and the apps offer the design on the card.
+One adapter ships with the add-on, written by hand: House Plan's `custom:houseplan-space-card`
+(`card-designs/src/jvmMain/resources/card-adapters/`). For any other card an administrator can ask
+the home's AI to write one, which that home keeps for itself.
 
 ## What an adapter can't do
 
-Its author will be an agent that has read a stranger's source, so it is treated as untrusted:
+Its author may be an agent that has read a stranger's source, so it is treated as untrusted:
 
 - It is data. It has no URL, script, template or service call in it, and a field or expression the
   evaluator doesn't know refuses the whole adapter.
@@ -38,13 +38,57 @@ A design does hold what was drawn: the outline of the rooms, and the names of ro
 holds no entity id. The list of entities behind the slots (`AdaptedCard.playbackCard`) and the
 design both stay in the home.
 
+## Having one written
+
+Under a custom card that can't be drawn, the apps offer **Ask your AI** to an administrator whose
+Home Assistant has an AI Task and the Card Designs add-on. They first say what it means: the AI reads
+the card's code and the shape of its data, takes a few minutes, and spends the provider's credit.
+
+![The offer, its explanation, the work under way and the design to approve, in the phone app](images/card-adapters/ask-your-ai.png)
+
+`terrazzo/custom_cards/write` starts it, `writing` tells how it goes, and `forget` deletes what it
+wrote (`card_writer_runs.py`). It is a Home Assistant AI Task, on the preferred AI Task entity, with
+seven tools of its own and no others:
+
+| Tool | What it gives |
+| --- | --- |
+| `search_source`, `read_source` | The card's JavaScript from this home's own files (`www`, HACS, or a custom integration), in pieces: House Plan's is 9.6 MB |
+| `get_data_shape` | Runs a read command of the card's own integration and answers its shape |
+| `edit_adapter`, `get_adapter` | Changes the adapter by path, and tells what each layer came to in the add-on's check |
+| `finish`, `give_up` | End the work |
+
+What the agent is given of the home is a **shape**: names and types, such as
+`{"rooms": {"list of": {"name": "text", "area": "text: an area id"}}}`. A key appears only when the
+card's own source has the word; any other is `<key>`. After an edit it also sees counts from the real
+data: how many items a layer has, how many it drew, and how many entities of each domain it follows.
+It never sees a value, a state, a name or an entity id.
+
+The source is a stranger's text, so what it could make the agent do is limited to a bad picture:
+
+- The agent has no tool that acts, sends or approves anything. An AI whose settings let it search the
+  web or run code by itself is refused.
+- A read command must be the card's own: a `get`, `list`, `read` or `info` command of a custom
+  integration set up in the home, which the card's source names.
+- The adapter is only data ([above](#what-an-adapter-cant-do)), and its design still needs each
+  person's approval. The preview says to check it against the real card.
+
+A run has 60 tool calls and 20 minutes. One that a reply limit cuts off is started again with what it
+has written, up to four times in all. The adapter is kept in Home Assistant's storage
+(`terrazzo.card_adapters`), one for each card type. One that ships with the add-on goes before it.
+**Draw it again** in the preview replaces it, and an approved design stays until the new one is
+approved.
+
+One adapter serves every card of its type. If it can't draw another card of that type, that card
+offers **Ask your AI** again, and the new adapter replaces the old one for both.
+
 ## Building one
 
 An app sends `terrazzo/custom_cards/build` with the card's config (`dark` for the dark design,
 `have` with the hash it already holds). The integration (`custom_card_builds.py`) then:
 
 1. asks the add-on which card types it has an adapter for, and what each reads
-   (`GET /api/custom-cards/adapters`, asked again after five minutes);
+   (`GET /api/custom-cards/adapters`, asked again after five minutes), else looks for one written in
+   this home, which it sends along;
 2. checks each read itself: a `get`, `list`, `read` or `info` command of the adapter's own
    integration, which must be set up in this home;
 3. runs them as the person who asked, and lists the entities and devices they may see: names, areas,
@@ -59,11 +103,12 @@ The `design_id` is `custom-card:` and the adapter's hash. Approving a design is 
 the card (`terrazzo/design_selections/set`), so moving a wall in House Plan updates an approved
 design, while a changed adapter is a new design to approve.
 
-The answer is `available: false` for a card with no adapter, and without the add-on or with one that
+The answer is `available: false` for a card with no adapter (`can_write` then says whether the home's
+AI could write one), and without the add-on or with one that
 is too old. A design that can't be built is an error that says why. Either way the card keeps what it
 shows today. Only administrators can build, as only they can use the add-on.
 
-The add-on's two routes exist only on a home's own design server (`TRUSTED_USER_HEADER`), never on
+The add-on's three routes (`check` is `build` for the agent: counts, and no design) exist only on a home's own design server (`TRUSTED_USER_HEADER`), never on
 ha.coo.ee, so a card's config and its integration's data can't be sent there.
 
 Measured on a throwaway Home Assistant 2026.12 with House Plan and 10 placed devices: 0.8 seconds
@@ -117,18 +162,21 @@ a stack or grid card. Those keep what they show today.
 Lengths are in the card's own units. `source` may name where the adapter was read from, and
 `left_out` counts what is not drawn, for the person who approves it.
 
-A layer in `draw` has one shape, and may have `each` with `as`, its own `let`, and `when`:
+A layer in `draw` has one shape, and may have `each` with `as`, its own `let`, and `when`. Inside
+`each`, `index` is the item's place in the list, from 0:
 
 | Shape | Fields |
 | --- | --- |
 | `polygon` | `points`, `fill`, `stroke`, `width` |
 | `line` | `from`, `to`, `width`, `color`, `extend` (past its ends by half its width, to fill a corner) |
-| `label` | `at`, `max_width`, `text`, `values` (up to three entities, each shown as its live state), `color` |
+| `bar` | `from`, `to`, `width`, `entity`, `min`, `max` (0 and 100 without), `color`, `track`: as full as the entity's live number |
+| `label` | `at`, `align` (`start`, `center`, `end`), `max_width`, `size` (`large` for a list's rows), `text`, `values` (up to three entities, each shown as its live state), `color` |
 | `marker` | `at`, `icon`, `name`, `entity`, `shows_state`, `tap`, `on`, `off` |
 
 A colour is `"#rrggbb"`, `"#rrggbbaa"`, a role of the card's theme (`surface`, `text`, `muted`,
 `line`, `accent`, `active`, `alert`), a role with an opacity (`["line", 0.4]`), or by an entity's
-state: `["when_on", <entity>, <on>, <off>]`, with at most 16 of these in one colour.
+state, `["when_on", <entity>, <on>, <off>]`, or its number,
+`["below", <entity>, <number>, <below it>, <otherwise>]`, with at most 16 of these in one colour.
 
 An expression is a literal, a list of expressions, or an object with one of these. One that lacks
 what it needs gives null, and a shape without its place is not drawn.
@@ -180,6 +228,17 @@ drawing. A phone was not measured.
 | 150 | 165 kB | 265 ms | 16 ms |
 
 A card that follows more than 200 entities is refused, and keeps its fallback.
+
+## A simple card
+
+[Battery State Card](https://github.com/maxwroc/battery-state-card) lists batteries from its config
+alone. An adapter for it was written by hand through the agent's own tools, to see that they and the
+format are enough: rows with a name, the live value, and a bar that turns yellow and red as it
+empties.
+
+![Its entities as Terrazzo listed them, and the design](images/card-adapters/battery-state-card.png)
+
+Left out: sorting by level, as an adapter is never told a value, and groups that fold.
 
 ## Checking an adapter
 

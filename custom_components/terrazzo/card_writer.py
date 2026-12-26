@@ -419,23 +419,28 @@ An adapter is JSON:
 `v`, `card`, `bounds` and `draw` are needed. Leave `integration` and `reads` out for a card that needs
 only its config. `bounds` sets the card's proportions (height at most 4 times its width); everything is
 scaled to fit it, so use any units: the card's own for a map, or for a list a canvas of your own, such
-as 100 wide with 14 for each row.
+as 100 wide with 16 for each row.
 
 A `let` sees only the ones before it.
 
-A layer has one shape, and may have "each" (a list) with "as" (its item's name), "let" and "when":
+A layer has one shape, and may have "each" (a list) with "as" (its item's name; `index` is its place
+in the list, from 0), "let" and "when":
 - "polygon": points, fill, stroke, width
 - "line": from, to, width, color, extend (true fills corners where lines meet)
-- "label": at (its centre), max_width, text, values (up to 3 entity ids, each shown as its live state with
-  its unit), color
+- "bar": from, to, width, entity, min, max (0 and 100 without), color, track: filled from `from` by the
+  entity's live number
+- "label": at, align ("start", "center" or "end": the part of the text at that point; it is centred
+  there from top to bottom), max_width, size ("large" for a list's rows; else a small caption), text,
+  values (up to 3 entity ids, each shown as its live state with its unit), color
 - "marker": at, icon ("mdi:…"), name, entity, shows_state (true draws the live state instead of the
   icon), tap ("toggle" for a light or switch; anything else opens details), on, off (colours). It is
   drawn about as large as the space to its neighbours allows.
 Every field is an expression. A shape without its place is not drawn.
 
 A colour is "#rrggbb", "#rrggbbaa", a role of the theme ("surface","text","muted","line","accent",
-"active","alert"), ["line",0.4] for a role with an opacity, or ["when_on",<entity id>,<on>,<off>],
-which follows the entity live. Prefer roles: the card is used in light and dark.
+"active","alert"), ["line",0.4] for a role with an opacity, or a choice that follows an
+entity live: ["when_on",<entity id>,<on>,<off>] or ["below",<entity id>,<number>,<below it>,<else>].
+Prefer roles: the card is used in light and dark.
 
 An expression is a literal, a list of expressions, or an object with ONE of these keys. Missing data
 gives null, never an error. There is no way to compute with a live state: an entity id only binds it.
@@ -451,9 +456,9 @@ gives null, never an error. There is no way to compute with a live state: an ent
 - {"entities":{"device":e,"area":e,"domains":["light"],"device_class":e}} ids of the home's entities
 - {"entity":[id,field]} domain, device_class, name, icon, device, area, category;
   {"device":[id,field]} name, model, area
-There is no index of an item in a list. For rows, map over fixed row numbers and use `at`:
-{"each":[0,1,2,3,4,5,6,7],"as":"n","let":{"row":{"at":[{"get":"card.entities"},{"get":"n"}]}},"when":{"get":"row"},…}
-and take the bounds from {"len":…}."""
+For a list of rows, 100 wide with 16 for each:
+{"each":{"get":"rows"},"as":"row","let":{"y":{"mul":[{"get":"index"},16]}},"label":…}
+with "bounds": [[0,0],[100,{"mul":[{"len":{"get":"rows"}},16]}]]."""
 
 
 def instructions(card_type, source, card_shape, integrations=()):

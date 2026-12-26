@@ -35,7 +35,8 @@ import kotlinx.serialization.json.intOrNull
  *   "polygon": { "points": …, "fill": …, "stroke": …, "width": … } }
  * ```
  *
- * with `polygon`, `line`, `label` or `marker`.
+ * where `index` is the item's place in the list, from 0, with `polygon`, `line`, `bar`, `label` or
+ * `marker`.
  */
 class CardAdapter
 private constructor(
@@ -122,12 +123,13 @@ private constructor(
   companion object {
     const val VERSION: Int = 1
 
-    private val SHAPES = setOf("polygon", "line", "label", "marker")
+    private val SHAPES = setOf("polygon", "line", "bar", "label", "marker")
     private val FIELDS =
       mapOf(
         "polygon" to setOf("points", "fill", "stroke", "width"),
         "line" to setOf("from", "to", "width", "extend", "color"),
-        "label" to setOf("at", "max_width", "text", "values", "color"),
+        "bar" to setOf("from", "to", "width", "entity", "min", "max", "color", "track"),
+        "label" to setOf("at", "align", "max_width", "size", "text", "values", "color"),
         "marker" to setOf("at", "icon", "name", "entity", "shows_state", "tap", "on", "off"),
       )
     private val NAME = Regex("[a-z][a-z0-9_]{0,31}")
