@@ -11,6 +11,8 @@ import ee.schimke.ha.client.HaPushNotification
 import ee.schimke.ha.client.TerrazzoCapabilities
 import ee.schimke.ha.client.TerrazzoIntegration
 import ee.schimke.ha.client.dashboard.DashboardChatLine
+import ee.schimke.ha.client.dashboard.StarterDashboard
+import ee.schimke.ha.client.dashboard.addStarterDashboard
 import ee.schimke.ha.client.detectTerrazzo
 import ee.schimke.ha.client.isDesignAccountServer
 import ee.schimke.ha.client.listRenderableDashboards
@@ -190,6 +192,14 @@ interface HaSession {
     expected: JsonObject,
     config: JsonObject,
   ): Unit =
+    throw UnsupportedOperationException("This session can't save dashboards to Home Assistant.")
+
+  /**
+   * Add [starter] to Home Assistant as a dashboard of its own and return its URL path. Home
+   * Assistant refuses anyone who isn't an administrator; sessions that can't write to it refuse
+   * everyone.
+   */
+  suspend fun addStarterDashboard(starter: StarterDashboard): String =
     throw UnsupportedOperationException("This session can't save dashboards to Home Assistant.")
 
   /**
@@ -681,6 +691,9 @@ class LiveHaSession(
 
   override suspend fun fetchDashboardConfig(urlPath: String?): JsonObject =
     client.fetchDashboardConfig(urlPath)
+
+  override suspend fun addStarterDashboard(starter: StarterDashboard): String =
+    client.addStarterDashboard(starter)
 
   override suspend fun replaceDashboardConfig(urlPath: String?, config: JsonObject): JsonObject =
     client.replaceDashboardConfig(config, urlPath)

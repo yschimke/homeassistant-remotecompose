@@ -226,6 +226,12 @@ class HaAuthService(context: Context, httpEngineFactory: HttpEngineFactory) {
   }
 
   /**
+   * Whether Home Assistant answers at [baseUrl], before a browser is sent there: throws
+   * [HomeNotFoundException], worded for the person, when nothing does or something else does.
+   */
+  suspend fun checkHome(baseUrl: String) = HomeCheck.check(httpClient, baseUrl)
+
+  /**
    * Signs in to [baseUrl] with a Home Assistant username and password ([HaPasswordLogin]), with no
    * browser: what the connect screen's live demo server ([DEMO_SERVER]) uses, whose gateway only
    * lets its own frontend sign in. The tokens are issued to [passwordClientId], so they refresh

@@ -4,15 +4,22 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import ee.schimke.ha.client.a2ui.A2uiSurface
 import ee.schimke.ha.client.dashboard.DashboardAgent
+import ee.schimke.ha.client.dashboard.StarterDashboard
 import ee.schimke.ha.design.cardFingerprint
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
@@ -67,12 +75,16 @@ import ee.schimke.terrazzo.dashboard.DashboardViewScreen
 import ee.schimke.terrazzo.dashboard.DraftLinkRequests
 import ee.schimke.terrazzo.dashboard.SkinInstallWorker
 import ee.schimke.terrazzo.dashboard.Skins
+import ee.schimke.terrazzo.dashboard.StarterDashboardList
+import ee.schimke.terrazzo.dashboard.StarterDashboardPreview
+import ee.schimke.terrazzo.dashboard.StarterDashboardsState
 import ee.schimke.terrazzo.dashboard.StudioCardPreview
 import ee.schimke.terrazzo.dashboard.TopBarOverflowMenu
 import ee.schimke.terrazzo.dashboard.preferredDashboardPath
 import ee.schimke.terrazzo.dashboard.rememberDashboardBackStack
 import ee.schimke.terrazzo.dashboard.rememberDashboardListState
 import ee.schimke.terrazzo.dashboard.rememberSelectedDashboardListState
+import ee.schimke.terrazzo.dashboard.rememberStarterDashboards
 import ee.schimke.terrazzo.dashboard.rememberStudioDesignKey
 import ee.schimke.terrazzo.discovery.DiscoveryScreen
 import ee.schimke.terrazzo.discovery.displayHost
@@ -102,6 +114,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import net.openid.appauth.AuthorizationException
 
 /**
  * Root composable. Two phases:
@@ -261,6 +274,7 @@ fun TerrazzoApp(sessionHolder: SessionHolder, initialDashboard: String? = null) 
       onError = { lastError = it },
     )
   val connectionPolicy = graph.lanConnectionPolicy
+  var connecting by remember { mutableStateOf<Job?>(null) }
   var liveDemoSigningIn by remember { mutableStateOf(false) }
   // A live-demo sign-in in flight: choosing another way in cancels it, so it can't replace that
   // session when it finishes.
@@ -277,11 +291,29 @@ fun TerrazzoApp(sessionHolder: SessionHolder, initialDashboard: String? = null) 
         onInstancePicked = { baseUrl ->
           cancelLiveDemo()
           when (val verdict = connectionPolicy.check(baseUrl)) {
-            LanConnectionPolicy.Verdict.Allow -> login.start(baseUrl)
+            LanConnectionPolicy.Verdict.Allow -> {
+              lastError = null
+              connecting?.cancel()
+              // Looked at first: a browser opened on a wrong address shows its own error page, with
+              // no way back to this one but Close.
+              connecting = scope.launch {
+                try {
+                  graph.authService.checkHome(baseUrl)
+                  login.start(baseUrl)
+                } catch (e: CancellationException) {
+                  throw e
+                } catch (e: Exception) {
+                  lastError = e
+                } finally {
+                  connecting = null
+                }
+              }
+            }
             is LanConnectionPolicy.Verdict.Deny -> lastError = IllegalStateException(verdict.reason)
           }
         },
         onDemoSelected = {
+          connecting?.cancel()
           cancelLiveDemo()
           signedIn(null)
           scope.launch { graph.preferencesStore.setDemoMode(true) }
@@ -321,6 +353,7 @@ fun TerrazzoApp(sessionHolder: SessionHolder, initialDashboard: String? = null) 
         },
         liveDemoSigningIn = liveDemoSigningIn,
         reauthBaseUrl = sessionHolder.reauthBaseUrl,
+        connecting = connecting != null,
         error = lastError,
       )
     else ->
@@ -341,23 +374,17 @@ private fun UnauthenticatedScreen(
   onLiveDemo: (username: String, password: String) -> Unit,
   liveDemoSigningIn: Boolean,
   reauthBaseUrl: String?,
+  connecting: Boolean,
   error: Throwable?,
 ) {
-  val snackbars = remember { SnackbarHostState() }
-  LaunchedEffect(error) {
-    val message = error?.message ?: error?.javaClass?.simpleName
-    if (!message.isNullOrBlank()) {
-      snackbars.showSnackbar("Login failed: $message")
-    }
-  }
-
   DiscoveryScreen(
     onInstancePicked = onInstancePicked,
     onDemoSelected = onDemoSelected,
     onLiveDemo = onLiveDemo,
     liveDemoSigningIn = liveDemoSigningIn,
     reauthBaseUrl = reauthBaseUrl,
-    snackbarHost = { SnackbarHost(hostState = snackbars) },
+    connecting = connecting,
+    problem = error?.let(::signInProblem),
   )
 }
 
@@ -894,6 +921,25 @@ private fun DashboardsRoot(
         controlsLocked = locked,
       ) ?: throw IllegalStateException("The dashboard chat needs the Terrazzo integration")
     }
+  // Ready-made dashboards: offered from the switcher, and in place of the dashboard for a home that
+  // has none the app can draw, as every new Home Assistant is.
+  val live = session !is DemoHaSession
+  // One just added, while the list that will hold it is read again.
+  var added by rememberSaveable { mutableStateOf<String?>(null) }
+  val firstRun =
+    live && dashboards is DashboardListState.Ready && readyDashboards.isEmpty() && added == null
+  val starters: @Composable () -> StarterDashboardsState = {
+    rememberStarterDashboards(session to connectionStatus) { session.loadSnapshot() }
+  }
+  val addStarter: suspend (StarterDashboard) -> String = { starter ->
+    val urlPath = session.addStarterDashboard(starter)
+    // A home with chosen dashboards shows only those: this is one too.
+    graph.preferencesStore.selectedDashboardUrlsNow()?.let {
+      graph.preferencesStore.setSelectedDashboardUrls(it + urlPath)
+    }
+    graph.preferencesStore.setLastViewedDashboard(urlPath)
+    urlPath
+  }
   var newDashboardOpen by remember { mutableStateOf(false) }
   // The top bar's "Ask <agent>": the home chat over this dashboard, told what is on it.
   var asking by rememberSaveable { mutableStateOf(false) }
@@ -988,6 +1034,53 @@ private fun DashboardsRoot(
           onBack = { screens.close(screen) },
         )
       }
+      DashboardScreen.Starters ->
+        Scaffold(
+          topBar = {
+            TopAppBar(
+              title = { Text("Ready-made dashboards") },
+              navigationIcon = {
+                IconButton(onClick = { screens.close(screen) }) {
+                  Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+              },
+            )
+          },
+        ) { padding ->
+          StarterDashboardList(
+            starters(),
+            onOpen = { screens.open(DashboardScreen.Starter(it)) },
+            contentPadding = padding,
+          )
+        }
+      is DashboardScreen.Starter -> {
+        val state = starters()
+        val starter =
+          (state as? StarterDashboardsState.Ready)?.starters?.find { it.kind == screen.kind }
+        if (state is StarterDashboardsState.Ready && starter != null)
+          StarterDashboardPreview(
+            starter,
+            state.snapshot,
+            add = addStarter,
+            onAdded = { urlPath ->
+              added = urlPath
+              startupResolved = true
+              opened = urlPath
+              openedView = null
+              dashboardListRefresh++
+              screens.backToDashboard()
+            },
+            onBack = { screens.close(screen) },
+          ) { dashboard, snapshot, padding ->
+            ee.schimke.terrazzo.dashboard.DashboardPreview(session, dashboard, snapshot, padding)
+          }
+        else
+          StarterDashboardList(
+            state,
+            onOpen = {},
+            contentPadding = WindowInsets.safeDrawing.asPaddingValues(),
+          )
+      }
       DashboardScreen.Editor ->
         DashboardEditorScreen(
           recentControls = recentControls.toList(),
@@ -1081,21 +1174,25 @@ private fun DashboardsRoot(
             topBar = {
               DashboardTopBar(
                 title = {
-                  DashboardSwitcher(
-                    dashboards = readyDashboards,
-                    currentUrlPath = openedValue,
-                    onSwitch = { newPath ->
-                      startupResolved = true
-                      opened = newPath
-                      openedView = null
-                      scope.launch { graph.preferencesStore.setLastViewedDashboard(newPath) }
-                    },
-                    // New dashboards sit with the dashboards, built with the agent.
-                    onNewDashboard =
-                      if (dashboardAgent.enabled && phoneAgentEdits != null)
-                        ({ newDashboardOpen = true })
-                      else null,
-                  )
+                  if (firstRun) Text("Terrazzo")
+                  else
+                    DashboardSwitcher(
+                      dashboards = readyDashboards,
+                      currentUrlPath = openedValue,
+                      onSwitch = { newPath ->
+                        startupResolved = true
+                        opened = newPath
+                        openedView = null
+                        scope.launch { graph.preferencesStore.setLastViewedDashboard(newPath) }
+                      },
+                      // New dashboards sit with the dashboards, built with the agent.
+                      onNewDashboard =
+                        if (dashboardAgent.enabled && phoneAgentEdits != null)
+                          ({ newDashboardOpen = true })
+                        else null,
+                      onReadyMade =
+                        if (live) ({ screens.open(DashboardScreen.Starters) }) else null,
+                    )
                 },
                 notifications = notifications,
                 onDismissNotification = { n ->
@@ -1123,7 +1220,8 @@ private fun DashboardsRoot(
                     onSignOut = onSignOut,
                     signOutLabel = if (session is DemoHaSession) "Exit demo" else "Sign out",
                     onInstallOnWatch = installOnWatch,
-                    onEditDashboard = { screens.open(DashboardScreen.Editor) },
+                    onEditDashboard =
+                      if (firstRun) null else ({ screens.open(DashboardScreen.Editor) }),
                     // Changing this dashboard with the agent: its chat, or where there is none its
                     // sessions.
                     onChatWithAgent =
@@ -1175,58 +1273,70 @@ private fun DashboardsRoot(
             // collapse/expand forces recreation. Re-seeding from the
             // offline cache makes the new dashboard paint immediately.
             Box(Modifier.fillMaxSize()) {
-              key(openedValue, dashboardSaves) {
-                DashboardViewScreen(
-                  onControl = { entity ->
-                    if (recentControls.size >= 32) recentControls.removeFirst()
-                    recentControls.addLast(entity)
-                  },
-                  session = session,
-                  urlPath = openedValue,
-                  readOnly = readOnly,
-                  connectionPending = connectionStatus == ConnectionStatus.Connecting,
-                  // A tap dropped by the lock says so where it was made, with Unlock right there.
-                  unlockSnackbars = snackbars,
-                  onUnlock = { graph.sessionWriteMode.set(true) },
-                  // Long-press opens the card's actions, handed the live
-                  // snapshot the card was pressed against so a fork or the
-                  // history preview matches the dashboard frame.
-                  onCardLongPress = { card, snapshot, section ->
-                    actionsTarget = card to snapshot
-                    actionsSection = section
-                  },
+              if (firstRun)
+                StarterDashboardList(
+                  starters(),
+                  onOpen = { screens.open(DashboardScreen.Starter(it)) },
+                  firstRun = true,
                   contentPadding = padding,
-                  initialViewPath = openedView,
-                  // A card's navigation to another dashboard the user can open switches to it.
-                  onOpenDashboard = { urlPath, viewPath ->
-                    val known = readyDashboards.any { it.urlPath == urlPath }
-                    if (known) {
-                      opened = urlPath
-                      openedView = viewPath
-                      scope.launch { graph.preferencesStore.setLastViewedDashboard(urlPath) }
-                    }
-                    known
-                  },
-                  // Once shown, the view isn't asked for again when the screen is recreated.
-                  onInitialViewShown = { openedView = null },
-                  canPlanCards = agentConnected,
-                  onAskAgentAboutSection =
-                    // Home Assistant's own conversation agent answers this one.
-                    if (phoneAgentEdits != null && dashboardAgent.enabled)
-                      ({ view, section, title ->
-                        screens.open(
-                          DashboardScreen.AgentSessions(
-                            ee.schimke.ha.client.dashboard.EditScope.section(view, section, title),
-                          ),
-                        )
-                      })
-                    else null,
-                  onShown = { dashboard, snapshot ->
-                    shown.dashboard = dashboard
-                    shown.snapshot = snapshot
-                  },
                 )
-              }
+              else
+                key(openedValue, dashboardSaves) {
+                  DashboardViewScreen(
+                    onControl = { entity ->
+                      if (recentControls.size >= 32) recentControls.removeFirst()
+                      recentControls.addLast(entity)
+                    },
+                    session = session,
+                    urlPath = openedValue,
+                    readOnly = readOnly,
+                    connectionPending = connectionStatus == ConnectionStatus.Connecting,
+                    // A tap dropped by the lock says so where it was made, with Unlock right there.
+                    unlockSnackbars = snackbars,
+                    onUnlock = { graph.sessionWriteMode.set(true) },
+                    // Long-press opens the card's actions, handed the live
+                    // snapshot the card was pressed against so a fork or the
+                    // history preview matches the dashboard frame.
+                    onCardLongPress = { card, snapshot, section ->
+                      actionsTarget = card to snapshot
+                      actionsSection = section
+                    },
+                    contentPadding = padding,
+                    initialViewPath = openedView,
+                    // A card's navigation to another dashboard the user can open switches to it.
+                    onOpenDashboard = { urlPath, viewPath ->
+                      val known = readyDashboards.any { it.urlPath == urlPath }
+                      if (known) {
+                        opened = urlPath
+                        openedView = viewPath
+                        scope.launch { graph.preferencesStore.setLastViewedDashboard(urlPath) }
+                      }
+                      known
+                    },
+                    // Once shown, the view isn't asked for again when the screen is recreated.
+                    onInitialViewShown = { openedView = null },
+                    canPlanCards = agentConnected,
+                    onAskAgentAboutSection =
+                      // Home Assistant's own conversation agent answers this one.
+                      if (phoneAgentEdits != null && dashboardAgent.enabled)
+                        ({ view, section, title ->
+                          screens.open(
+                            DashboardScreen.AgentSessions(
+                              ee.schimke.ha.client.dashboard.EditScope.section(
+                                view,
+                                section,
+                                title,
+                              ),
+                            ),
+                          )
+                        })
+                      else null,
+                    onShown = { dashboard, snapshot ->
+                      shown.dashboard = dashboard
+                      shown.snapshot = snapshot
+                    },
+                  )
+                }
               // One set of prompts for every card in the chat: a newer tap's question replaces the
               // last.
               val chatPrompts =
@@ -1430,6 +1540,14 @@ private fun DashboardsRoot(
 }
 
 /** Home Assistant refused the stored refresh token; shown on the sign-in screen. */
+/** What to say about a sign-in that didn't work; null for one the person left themselves. */
+internal fun signInProblem(error: Throwable): String? =
+  when {
+    error == AuthorizationException.GeneralErrors.USER_CANCELED_AUTH_FLOW -> null
+    error is AuthorizationException -> "Home Assistant didn't finish the sign-in. Try again."
+    else -> error.message?.takeIf { it.isNotBlank() } ?: "Couldn't sign in. Try again."
+  }
+
 private class SignedOutException :
   IllegalStateException("Home Assistant signed this device out. Sign in again.")
 

@@ -44,8 +44,8 @@ def launch(log: Path, browser: str = BROWSER) -> Simulator:
 
 
 def connect(sim: Simulator, url: str) -> None:
-    """Types [url] into the sign-in screen's URL field, which starts filled in, and taps Connect."""
-    sim.tap("Base URL")
+    """Types [url] into the sign-in screen's address field, which may be filled in, and taps Connect."""
+    sim.tap("Home Assistant address")
     sim.cmd("key", key="A", meta="ctrl")
     sim.cmd("key", key=KEYCODE_DEL)
     sim.type_text(url)

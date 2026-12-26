@@ -18,7 +18,7 @@ val ConnectionScreenTest by testSuite {
       }
       onNodeWithText("Long-lived access token").assertDoesNotExist()
       onNodeWithText("Sign in with Home Assistant").assertIsNotEnabled()
-      onNodeWithText("Home Assistant URL").performTextInput("https://ha.test/")
+      onNodeWithText("Home Assistant address").performTextInput("https://ha.test/")
       onNodeWithText("Sign in with Home Assistant").performClick()
       assertEquals("https://ha.test", server)
       onNodeWithText("Advanced options").performClick()

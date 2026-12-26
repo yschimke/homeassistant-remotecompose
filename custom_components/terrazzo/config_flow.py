@@ -1,15 +1,14 @@
 """Set Terrazzo up from Settings → Devices & services; YAML is imported into the same entry.
 
-A first setup walks through three steps: the panel (`user`), the private Card Designs add-on
-(`designs`, only under a Supervisor and while the add-on isn't running) and the AI assistants that may
-edit dashboards (`assistants`). **Reconfigure** on the entry runs the last two again.
+A first setup asks nothing: Terrazzo works as it is. **Reconfigure** on the entry holds the extras, each
+on its own: Home Assistant's AI agents (`assistants`), an AI app outside it (`connect`) and the private
+Card Designs add-on (`install_addon`, only under a Supervisor and while the add-on isn't running).
 """
 import asyncio
 
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
-from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.selector import (
     ConversationAgentSelector,
     SelectOptionDict,
@@ -18,7 +17,7 @@ from homeassistant.helpers.selector import (
     SelectSelectorMode,
 )
 
-from . import ai_agents, design_server, onboarding
+from . import ai_agents, app_connection, design_server, onboarding
 from .llm_tools import API_ID, API_NAME
 
 from .const import (
@@ -26,6 +25,7 @@ from .const import (
     CONF_DASHBOARD,
     CONF_MCP_ACCESS,
     CONF_MCP_USER,
+    DATA_APP_USER,
     DATA_USE_ADDON,
     DEFAULT_TITLE,
     DOMAIN,
@@ -33,7 +33,6 @@ from .const import (
     MCP_DRAFTS,
     MCP_FULL,
     MCP_OFF,
-    MCP_URL,
     clean_options,
     mcp_access,
 )
@@ -73,6 +72,18 @@ async def _mcp_user_options(hass):
     )
 
 
+def _access_selector(mode=SelectSelectorMode.LIST):
+    return SelectSelector(
+        SelectSelectorConfig(
+            options=[
+                SelectOptionDict(value=MCP_DRAFTS, label="Dashboard drafts only"),
+                SelectOptionDict(value=MCP_FULL, label="Dashboard editing and device control"),
+            ],
+            mode=mode,
+        )
+    )
+
+
 def _mcp_fields(fields, options, users):
     current = options.get(CONF_MCP_USER) or MCP_OFF
     if current not in {option["value"] for option in users}:
@@ -81,20 +92,12 @@ def _mcp_fields(fields, options, users):
         SelectSelectorConfig(options=users, mode=SelectSelectorMode.DROPDOWN)
     )
     access = mcp_access(options) if current != MCP_OFF else MCP_DRAFTS
-    fields[vol.Optional(CONF_MCP_ACCESS, default=access)] = SelectSelector(
-        SelectSelectorConfig(
-            options=[
-                SelectOptionDict(value=MCP_DRAFTS, label="Dashboard drafts only"),
-                SelectOptionDict(value=MCP_FULL, label="Dashboard editing and device control"),
-            ],
-            mode=SelectSelectorMode.DROPDOWN,
-        )
-    )
+    fields[vol.Optional(CONF_MCP_ACCESS, default=access)] = _access_selector(SelectSelectorMode.DROPDOWN)
 
 
-def _schema(hass, options, mcp_users=None):
-    """The optional first dashboard of `/terrazzo`. The options form adds the MCP server's user
-    ([mcp_users]) and conversation agent."""
+def _schema(hass, options, mcp_users):
+    """The options form: the optional first dashboard of `/terrazzo`, the MCP server's user (one of
+    [mcp_users]) and the conversation agent."""
     dashboard = options.get(CONF_DASHBOARD) or ""
     fields = {
         vol.Optional(
@@ -107,30 +110,14 @@ def _schema(hass, options, mcp_users=None):
             )
         ),
     }
-    if mcp_users is not None:
-        _mcp_fields(fields, options, mcp_users)
-        agent = options.get(CONF_AGENT) or ""
-        # The conversation agent that answers edit sessions: any of Home Assistant's, with the
-        # "Terrazzo dashboards" API on in its own options (dashboard_agent.py). Empty for none.
-        fields[vol.Optional(CONF_AGENT, description={"suggested_value": agent} if agent else None)] = (
-            ConversationAgentSelector()
-        )
-    return vol.Schema(fields)
-
-
-def _mcp_hint(hass):
-    """Where an AI app outside Home Assistant connects (Terrazzo's own MCP server, MCP_URL), for
-    the assistants step's description."""
-    try:
-        base = get_url(hass, prefer_external=True, allow_internal=True)
-    except NoURLAvailableError:
-        base = "https://YOUR-HOME-ASSISTANT"
-    url = f"{base}{MCP_URL}"
-    return (
-        f"AI apps outside Home Assistant (Claude, ChatGPT, Claude Code, …) connect to **{url}** "
-        "using the selected user's Home Assistant sign-in. Start with a dedicated non-admin "
-        "user and dashboard drafts only. Reconnect the app after changing permissions."
+    _mcp_fields(fields, options, mcp_users)
+    agent = options.get(CONF_AGENT) or ""
+    # The conversation agent that answers edit sessions: any of Home Assistant's, with the
+    # "Terrazzo dashboards" API on in its own options (dashboard_agent.py). Empty for none.
+    fields[vol.Optional(CONF_AGENT, description={"suggested_value": agent} if agent else None)] = (
+        ConversationAgentSelector()
     )
+    return vol.Schema(fields)
 
 
 class TerrazzoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -147,30 +134,38 @@ class TerrazzoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._install_error = None
         # Whether Terrazzo keeps the add-on up to date: it installed it here, or found it running.
         self._use_addon = False
+        self._app_user = None
+        self._connected = None
 
     async def async_step_user(self, user_input=None):
         if self._async_current_entries():
             return self.async_abort(reason="single_instance_allowed")
+        # Under a Supervisor the add-on may be here already, from an earlier setup.
+        self._use_addon = (await self._addon_state()) == "started"
         if user_input is not None:
-            self._options = clean_options(user_input)
-            return await self.async_step_designs()
-        return self.async_show_form(step_id="user", data_schema=_schema(self.hass, {}))
+            return self._finish()
+        return self.async_show_form(step_id="user", data_schema=vol.Schema({}))
 
     async def async_step_reconfigure(self, user_input=None):
-        """The add-on and assistant steps again, for an entry that exists."""
-        self._options = dict(self._get_reconfigure_entry().options)
-        return await self.async_step_designs()
-
-    async def async_step_designs(self, user_input=None):
-        """Offer the private Card Designs add-on, only where a Supervisor can run it and it isn't
-        running already. Without it the app's designs come from ha.coo.ee."""
+        """The extras, one at a time, for an entry that exists."""
+        entry = self._get_reconfigure_entry()
+        self._options = dict(entry.options)
+        self._app_user = entry.data.get(DATA_APP_USER)
+        extras = ["assistants", "connect"]
         if design_server.can_install(self.hass):
-            found = await design_server.async_find(self.hass, fresh=True)
+            state = await self._addon_state()
             # A stopped add-on is managed only once this flow starts it (install_addon).
-            self._use_addon = found is not None and found.get("state") == "started"
-            if found is None or found.get("state") != "started":
-                return self.async_show_menu(step_id="designs", menu_options=["install_addon", "assistants"])
-        return await self.async_step_assistants()
+            self._use_addon = state == "started"
+            if state != "started":
+                extras.append("install_addon")
+        return self.async_show_menu(step_id="reconfigure", menu_options=extras)
+
+    async def _addon_state(self):
+        """The Card Designs add-on's state; None where it isn't installed or can't be."""
+        if not design_server.can_install(self.hass):
+            return None
+        found = await design_server.async_find(self.hass, fresh=True)
+        return found.get("state") if found is not None else None
 
     async def async_step_install_addon(self, user_input=None):
         """Adds the repository, installs and starts the add-on, with Home Assistant's progress
@@ -192,12 +187,15 @@ class TerrazzoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if self._install_error:
             return self.async_show_progress_done(next_step_id="addon_failed")
         self._use_addon = True
-        return self.async_show_progress_done(next_step_id="assistants")
+        return self.async_show_progress_done(next_step_id="addon_ready")
+
+    async def async_step_addon_ready(self, user_input=None):
+        return self._finish()
 
     async def async_step_addon_failed(self, user_input=None):
-        """Says why the add-on didn't install; continuing carries on with ha.coo.ee's designs."""
+        """Says why the add-on didn't install; designs keep coming from ha.coo.ee."""
         if user_input is not None:
-            return await self.async_step_assistants()
+            return self.async_abort(reason="addon_not_installed")
         return self.async_show_form(
             step_id="addon_failed",
             data_schema=vol.Schema({}),
@@ -209,9 +207,11 @@ class TerrazzoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_assistants(self, user_input=None):
         """Which of the AI agents Home Assistant has may edit dashboards (their own "Terrazzo
-        dashboards" AI tool, ticked here instead of in each agent's options), which one answers
-        the panel's dashboard chat, and where AI apps outside Home Assistant connect."""
+        dashboards" AI tool, ticked here instead of in each agent's options), and which one answers
+        the panel's dashboard chat."""
         agents = ai_agents.async_list(self.hass)
+        if not agents:
+            return self.async_abort(reason="no_agents")
         by_id = {agent.entity_id: agent for agent in agents}
         if user_input is not None:
             chosen = set(user_input.get("assistants") or ())
@@ -223,43 +223,118 @@ class TerrazzoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 if on != agent.tools_on:
                     ai_agents.async_set_apis(self.hass, agent, {API_ID: on})
             self._options[CONF_AGENT] = edit_agent
-            self._options[CONF_MCP_USER] = user_input.get(CONF_MCP_USER) or MCP_OFF
-            self._options[CONF_MCP_ACCESS] = user_input.get(CONF_MCP_ACCESS, MCP_DRAFTS)
             return self._finish()
 
-        fields = {}
-        if agents:
-            fields[vol.Optional(
+        current = self._options.get(CONF_AGENT) or ""
+        if not current and len(agents) == 1:
+            current = agents[0].entity_id
+        fields = {
+            vol.Optional(
                 "assistants", default=[agent.entity_id for agent in agents if agent.tools_on]
-            )] = SelectSelector(
+            ): SelectSelector(
                 SelectSelectorConfig(
                     options=[SelectOptionDict(value=a.entity_id, label=a.label) for a in agents],
                     multiple=True,
                     mode=SelectSelectorMode.LIST,
                 )
-            )
-        current = self._options.get(CONF_AGENT) or ""
-        if not current and len(agents) == 1:
-            current = agents[0].entity_id
-        fields[vol.Optional(CONF_AGENT, description={"suggested_value": current} if current else None)] = (
-            ConversationAgentSelector()
-        )
-        _mcp_fields(fields, self._options, await _mcp_user_options(self.hass))
+            ),
+            vol.Optional(
+                CONF_AGENT, description={"suggested_value": current} if current else None
+            ): ConversationAgentSelector(),
+        }
         return self.async_show_form(
             step_id="assistants",
             data_schema=vol.Schema(fields),
-            description_placeholders={
-                "api": API_NAME,
-                "agents": (
-                    "Tick the AI agents that may read and draft your dashboards."
-                    if agents
-                    else "You have no AI agents yet. Add an AI integration (Anthropic, OpenAI, "
-                    "Google Gemini, Ollama, …) under Settings → Devices & services, then open this "
-                    "step again with Reconfigure."
-                ),
-                "mcp": _mcp_hint(self.hass),
-            },
+            description_placeholders={"api": API_NAME},
         )
+
+    async def async_step_connect(self, user_input=None):
+        """An AI app outside Home Assistant: one that signs in, or a command line tool."""
+        return self.async_show_menu(step_id="connect", menu_options=["connect_app", "connect_cli"])
+
+    async def async_step_connect_app(self, user_input=None):
+        """An app that asks for an address and then signs in to Home Assistant (Claude, ChatGPT). It
+        connects from its maker's servers, so the home needs a public address."""
+        url = app_connection.public_url(self.hass)
+        if url is None:
+            return self.async_abort(reason="no_public_url")
+
+        async def details(user):
+            username, password = await app_connection.async_sign_in(self.hass, user)
+            return {"url": url, "username": username, "password": password}
+
+        return await self._connect("connect_app", user_input, details)
+
+    async def async_step_connect_cli(self, user_input=None):
+        """A tool on the person's own computer that takes an address and a token (Claude Code)."""
+
+        async def details(user):
+            token = await app_connection.async_token(self.hass, user)
+            url = app_connection.nearest_url(self.hass)
+            return {
+                "url": url,
+                "token": token,
+                "command": f"claude mcp add --transport http terrazzo {url} "
+                f'--header "Authorization: Bearer {token}"',
+            }
+
+        return await self._connect("connect_cli", user_input, details)
+
+    async def _connect(self, step_id, user_input, details):
+        """Asks what the app may do, then makes what it signs in with (`details`) and shows it, once.
+        Nothing is made or changed before that first answer."""
+        if user_input is None:
+            made = await app_connection.async_find(self.hass, self._app_user)
+            current = self._options.get(CONF_MCP_USER)
+            access = mcp_access(self._options) if made and current == made.id else MCP_DRAFTS
+            return self.async_show_form(
+                step_id=step_id,
+                data_schema=vol.Schema(
+                    {vol.Required(CONF_MCP_ACCESS, default=access): _access_selector()}
+                ),
+                description_placeholders={"note": await self._replaced_note(made)},
+                last_step=False,
+            )
+        user = await app_connection.async_ensure_user(self.hass, self._app_user)
+        self._app_user = user.id
+        self._options[CONF_MCP_USER] = user.id
+        self._options[CONF_MCP_ACCESS] = user_input[CONF_MCP_ACCESS]
+        self._connected = await details(user)
+        # Saved now, so that what is shown works while it is still on the screen.
+        self.hass.config_entries.async_update_entry(
+            self._get_reconfigure_entry(),
+            options=clean_options(self._options),
+            data={**self._get_reconfigure_entry().data, DATA_APP_USER: user.id},
+        )
+        return self._show_connected(f"{step_id}_done")
+
+    async def _replaced_note(self, made):
+        """What continuing takes away: Terrazzo serves one user, so apps connected as another one
+        picked in the options stop working."""
+        current = self._options.get(CONF_MCP_USER)
+        if not current or (made is not None and current == made.id):
+            return ""
+        user = await self.hass.auth.async_get_user(current)
+        if user is None:
+            return ""
+        return (
+            f"AI apps connect as **{user.name}** today. They use the new user from now on, so connect "
+            "them again after this."
+        )
+
+    def _show_connected(self, step_id):
+        return self.async_show_form(
+            step_id=step_id,
+            data_schema=vol.Schema({}),
+            description_placeholders=self._connected,
+            last_step=True,
+        )
+
+    async def async_step_connect_app_done(self, user_input=None):
+        return self.async_abort(reason="app_connected")
+
+    async def async_step_connect_cli_done(self, user_input=None):
+        return self.async_abort(reason="app_connected")
 
     def _finish(self):
         options = clean_options(self._options)
