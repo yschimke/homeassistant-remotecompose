@@ -139,6 +139,7 @@ async function trial(name, model, spent) {
       over = spent + total() > Number(options['max-cost']);
       if (over) break;
     }
+    await recorder.finish();
     const kept = await until('the adapter to be stored', async () => JSON.parse(
       await fs.readFile(path.join(config, '.storage/terrazzo.card_adapters'), 'utf8')).data[card.card.type], { tries: status.state === 'done' ? 20 : 1 })
       .catch(() => null);

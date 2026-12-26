@@ -40,9 +40,27 @@ export function readAnswer(text) {
 
 const DROPPED = new Set(['host', 'connection', 'content-length', 'x-api-key', 'authorization', 'accept-encoding']);
 
+/** `finish()` turns new requests away and waits for those under way, which are paid for too. */
 export function record({ upstream = 'https://api.anthropic.com', key, port = 0 }) {
   const calls = [];
+  const open = new Set();
+  let finishing = false;
+  const finish = async () => {
+    finishing = true;
+    await Promise.all([...open].map((res) => new Promise((resolve) => res.once('recorded', resolve))));
+  };
   const server = http.createServer((req, res) => {
+    if (finishing) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'The recorder has finished' } }));
+      return;
+    }
+    open.add(res);
+    const recorded = () => {
+      if (open.delete(res)) res.emit('recorded');
+    };
+    // A request cut off before it was whole is never passed on.
+    req.on('close', () => { if (!req.complete) recorded(); });
     const chunks = [];
     req.on('data', (chunk) => chunks.push(chunk));
     req.on('end', async () => {
@@ -69,8 +87,10 @@ export function record({ upstream = 'https://api.anthropic.com', key, port = 0 }
         calls.push({ status: 0, error: String(failure) });
         if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: String(failure) } }));
+      } finally {
+        recorded();
       }
     });
   });
-  return new Promise((resolve) => server.listen(port, '0.0.0.0', () => resolve({ server, calls, port: server.address().port })));
+  return new Promise((resolve) => server.listen(port, '0.0.0.0', () => resolve({ server, calls, finish, port: server.address().port })));
 }
