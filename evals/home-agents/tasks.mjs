@@ -14,15 +14,15 @@ const said = (answer, ...patterns) => patterns.find((pattern) => !pattern.test(a
  * is the word after the name in that sentence or line, or else the last one before, as over a list. */
 export function saidOf(answer, room) {
   const word = /\b(?:not|isn['’]t|aren['’]t)(?: (?:currently |now )?open)?\b|\b(?:closed|shut|open)\b/gi;
-  const found = new Set();
+  // What it says of the room first: remarks about how it knows may follow.
   for (const { index } of answer.matchAll(new RegExp(room, 'gi'))) {
     const [rest] = answer.slice(index).split(/[.;\n]/);
     const state = (rest.match(word)?.[0] ?? answer.slice(0, index).match(word)?.at(-1) ?? '').toLowerCase();
     if (!state) continue;
     const other = /(except|apart from|other than|but not)( for)?( the)? $/i.test(answer.slice(0, index));
-    found.add((state === 'open') === !other ? 'open' : 'closed');
+    return (state === 'open') === !other ? 'open' : 'closed';
   }
-  return [...found];
+  return null;
 }
 
 export function cardsOf(config) {
@@ -121,9 +121,9 @@ export const TASKS = [
   // Questions
   { id: 'open-windows', kind: 'question', say: ['Which windows are open?'],
     check: ({ answer }) => {
-      const missed = [/\bhall/i, /living/i].filter((room) => String(saidOf(answer, room)) !== 'open');
+      const missed = [/\bhall/i, /living/i].filter((room) => saidOf(answer, room) !== 'open');
       if (missed.length) return 'did not say that the hall and living room windows are open';
-      return saidOf(answer, /kitchen/i).includes('open') ? 'said the kitchen window is open' : null;
+      return saidOf(answer, /kitchen/i) === 'open' ? 'said the kitchen window is open' : null;
     },
     solve: () => 'The hall window and the living room window are open.' },
   { id: 'door-locked', kind: 'question', say: ['Is the front door locked?'],
