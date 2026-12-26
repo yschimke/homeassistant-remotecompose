@@ -509,7 +509,7 @@ const MEDIA_KNOWN = new Set(['playing', 'paused', 'idle', 'off', 'on', 'standby'
 const CLIMATE_ACTIVE = new Set(['heat', 'cool', 'heat_cool', 'auto', 'dry', 'fan_only']);
 const ALARM_ACTIVE = new Set([
   'armed_home', 'armed_away', 'armed_night', 'armed_vacation', 'armed_custom_bypass',
-  'triggered', 'pending', 'arming',
+  'triggered', 'pending', 'arming', 'disarming',
 ]);
 
 /** `HaEntity.isActive`, null for domains without an active concept. */

@@ -90,10 +90,18 @@ val HaEntityTest by testSuite {
 
   testSuite("alarm is active when armed or in transition but not disarmed") {
     for (state in
-      listOf("armed_home", "armed_away", "armed_night", "triggered", "pending", "arming")) {
+      listOf(
+        "armed_home",
+        "armed_away",
+        "armed_night",
+        "triggered",
+        "pending",
+        "arming",
+        "disarming",
+      )) {
       test(state) { assertTrue(entity("alarm_control_panel.k", state).isActive == true) }
     }
-    for (state in listOf("disarmed", "disarming", "unavailable")) {
+    for (state in listOf("disarmed", "unavailable")) {
       test(state) { assertFalse(entity("alarm_control_panel.k", state).isActive == true) }
     }
   }

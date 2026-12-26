@@ -6,14 +6,20 @@ import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rf
+import ee.schimke.composeai.rccreation.compose.state.ri
+import ee.schimke.ha.model.AlarmState
+import ee.schimke.ha.model.AlarmStateInt
 import ee.schimke.ha.model.ClimateMode
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaEntity
 import ee.schimke.ha.model.HaLiveBindings
+import ee.schimke.ha.model.alarmStateIntFromRaw
+import ee.schimke.ha.model.intKey
 import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.model.toTyped
 import ee.schimke.ha.rc.components.HaHostColors
 import ee.schimke.ha.rc.components.HaToggleAccent
+import ee.schimke.ha.rc.components.LiveValues
 import ee.schimke.ha.rc.components.LocalHostThemeColors
 import ee.schimke.ha.rc.components.NeutralAccentAlpha
 import ee.schimke.ha.rc.components.currentHaUberTheme
@@ -30,7 +36,8 @@ import ee.schimke.ha.rc.components.haNeutralAccent
  * An entity is in one of three looks, and they never share a colour:
  * - **active** (on, open, home, locked, …) — the domain / device-class colour from [activeFor]. A
  *   binary sensor whose device class means trouble when on (`problem`, `smoke`, `moisture`, …) is
- *   the alert red; `connectivity` is green; `motion` / `occupancy` and the rest are amber.
+ *   the alert red; `connectivity` is green; `motion` / `occupancy` and the rest are amber. An alarm
+ *   has three: green once armed, orange while arming, disarming or pending, red when triggered.
  * - **inactive** (off, closed, away, and any state the domain doesn't model as on, such as a binary
  *   sensor reporting `stale`) — [inactiveFor]: null, meaning the theme's neutral accent
  *   ([haNeutralAccent]). Only a lock has an inactive colour of its own (unlocked = alert red).
@@ -59,6 +66,12 @@ object HaStateColor {
   /** Connected / home / safe. */
   val Green = Color(0xFF4CAF50)
 
+  /** HA's `--orange-color`: under way, or running low. */
+  private val Orange = Color(0xFFFF9800)
+
+  /** HA's `--red-color`, for the states its theme colours with it by name. */
+  private val Red = Color(0xFFF44336)
+
   fun resolve(entity: EntityState?): Color {
     if (entity == null || !HaLiveBindings.isAvailable(entity.state)) return Unavailable
     val typed = entity.toTyped()
@@ -83,7 +96,7 @@ object HaStateColor {
       is HaEntity.Lock -> Color(0xFF43A047) // locked = green (safe)
       is HaEntity.MediaPlayer -> Color(0xFF673AB7)
       is HaEntity.Climate -> climateColor(typed.mode)
-      is HaEntity.AlarmControlPanel -> Color(0xFFC62828)
+      is HaEntity.AlarmControlPanel -> alarmColor(typed.state.intKey())
       is HaEntity.Vacuum -> Color(0xFF00695C)
       is HaEntity.Sensor -> sensorByDeviceClass(deviceClass) ?: Color(0xFF546E7A)
       is HaEntity.BinarySensor -> binarySensorOn(deviceClass)
@@ -120,9 +133,12 @@ object HaStateColor {
     entity: EntityState?,
     toggleable: Boolean = entity?.toTyped()?.isActive != null,
   ): HaToggleAccent {
-    val isActive = entity?.toTyped()?.isActive
+    val typed = entity?.toTyped()
+    val isActive = typed?.isActive
     return HaToggleAccent(
-      activeAccent = HaHostColors.state(entityId, HaHostColors.ACTIVE, activeFor(entity)),
+      activeAccent =
+        if (typed is HaEntity.AlarmControlPanel) alarmAccent(entityId, typed.state)
+        else HaHostColors.state(entityId, HaHostColors.ACTIVE, activeFor(entity)),
       inactiveAccent = inactiveAccentFor(entityId, inactiveFor(entity)),
       initiallyOn = isActive ?: false,
       toggleable = toggleable,
@@ -130,6 +146,49 @@ object HaStateColor {
         if (entity == null) entityId == null else HaLiveBindings.isAvailable(entity.state),
     )
   }
+
+  /** An alarm's colour in the state with wire key [key] ([AlarmStateInt]), after HA's theme. */
+  private fun alarmColor(key: Int): Color =
+    when (key) {
+      AlarmStateInt.Triggered -> Red
+      AlarmStateInt.Arming,
+      AlarmStateInt.Disarming,
+      AlarmStateInt.Pending -> Orange
+      else -> Green // armed, whichever way
+    }
+
+  /**
+   * HA's colour for an alarm that isn't disarmed, picked in the document from the live state: green
+   * once armed, orange on the way there or back, red when triggered.
+   */
+  @Composable
+  private fun alarmAccent(entityId: String?, state: AlarmState): RemoteColor {
+    val key = LiveValues.intState(entityId, state.intKey())
+    @Composable
+    fun color(name: String): RemoteColor =
+      HaHostColors.variable(
+        "state-alarm_control_panel-$name-color",
+        alarmColor(alarmStateIntFromRaw(name)),
+      )
+    var accent = color("armed_away")
+    for (name in ALARM_STATES) {
+      accent = key.isEqualTo(alarmStateIntFromRaw(name).ri).select(color(name), accent)
+    }
+    return accent
+  }
+
+  /** The alarm states with a colour of their own in HA's theme, besides `armed_away`. */
+  private val ALARM_STATES =
+    listOf(
+      "armed_home",
+      "armed_night",
+      "armed_vacation",
+      "armed_custom_bypass",
+      "arming",
+      "disarming",
+      "pending",
+      "triggered",
+    )
 
   /**
    * HA's colour for a battery at [level] percent, worked out in the document so it follows the live
@@ -144,8 +203,8 @@ object HaStateColor {
         level
           .isGreaterThan(20f.rf)
           .select(
-            HaHostColors.variable("state-sensor-battery-medium-color", Color(0xFFFF9800)),
-            HaHostColors.variable("state-sensor-battery-low-color", Color(0xFFF44336)),
+            HaHostColors.variable("state-sensor-battery-medium-color", Orange),
+            HaHostColors.variable("state-sensor-battery-low-color", Red),
           ),
       )
 

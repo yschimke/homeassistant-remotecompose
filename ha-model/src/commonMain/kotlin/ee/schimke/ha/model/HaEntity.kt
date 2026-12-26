@@ -98,7 +98,8 @@ sealed interface HaEntity {
         state.isArmed ||
           state is AlarmState.Triggered ||
           state is AlarmState.Pending ||
-          state is AlarmState.Arming
+          state is AlarmState.Arming ||
+          state is AlarmState.Disarming
   }
 
   data class Vacuum(override val raw: EntityState, val state: VacuumState) : HaEntity {
