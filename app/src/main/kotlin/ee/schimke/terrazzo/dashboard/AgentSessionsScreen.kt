@@ -10,6 +10,7 @@ import ee.schimke.ha.client.dashboard.AgentEditSession
 import ee.schimke.ha.client.dashboard.AgentEdits
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.EditScope
+import ee.schimke.ha.model.Dashboard
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.terrazzo.core.session.HaSession
 import ee.schimke.terrazzo.core.session.liveDashboardSnapshots
@@ -54,8 +55,8 @@ internal fun AgentSessionsScreen(
   // Cards in a draft are live: they keep up with Home Assistant as the dashboard does.
   val snapshot by
     rememberLiveSnapshot(session, urlPath, initial = null) {
-      runCatching { session.loadDashboard(urlPath).second }
-        .recoverCatching { session.loadSnapshot() }
+      runCatching<Pair<Dashboard?, HaSnapshot>> { session.loadDashboard(urlPath) }
+        .recoverCatching { null to session.loadSnapshot() }
         .getOrThrow()
     }
   AgentEditScreen(
@@ -90,7 +91,8 @@ internal fun PhoneDraftInbox(
   onOpen: (AgentEditSession) -> Unit,
   onBack: () -> Unit,
 ) {
-  val snapshot by rememberLiveSnapshot(session, null, initial = shown) { session.loadSnapshot() }
+  val snapshot by
+    rememberLiveSnapshot(session, null, initial = shown) { null to session.loadSnapshot() }
   DraftInboxScreen(inbox, snapshot, onOpen, onBack) { _, card ->
     DashboardCardPreview(session, card, snapshot)
   }
@@ -98,28 +100,29 @@ internal fun PhoneDraftInbox(
 
 /**
  * The home's states for cards outside a saved dashboard: [initial] until [load] answers, then kept
- * up to date as the dashboard's are, by its subscription or, where
- * [HaSession.refreshIntervalMillis] asks for it, by loading again.
+ * up to date as the dashboard's are (the lists of the dashboard it answers with too), by its
+ * subscription or, where [HaSession.refreshIntervalMillis] asks for it, by loading again.
  */
 @Composable
 internal fun rememberLiveSnapshot(
   session: HaSession,
   key: Any?,
   initial: HaSnapshot?,
-  load: suspend () -> HaSnapshot,
+  load: suspend () -> Pair<Dashboard?, HaSnapshot>,
 ): State<HaSnapshot> {
   val snapshot = remember(session, key) { mutableStateOf(initial ?: HaSnapshot()) }
   LaunchedEffect(session, key) {
-    val loaded = runCatching { load() }.getOrNull() ?: initial ?: return@LaunchedEffect
+    val (dashboard, loaded) =
+      runCatching { load() }.getOrNull() ?: initial?.let { null to it } ?: return@LaunchedEffect
     snapshot.value = loaded
     val interval = session.refreshIntervalMillis
     if (interval != null) {
       while (true) {
         delay(interval)
-        runCatching { load() }.onSuccess { snapshot.value = it }
+        runCatching { load() }.onSuccess { snapshot.value = it.second }
       }
     }
-    session.liveDashboardSnapshots(loaded).collect { snapshot.value = it }
+    session.liveDashboardSnapshots(loaded, dashboard).collect { snapshot.value = it }
   }
   return snapshot
 }

@@ -60,9 +60,11 @@ class LiveBoard(
 
   suspend fun follow() = coroutineScope {
     launch {
-      snapshotFlow { loaded }
+      snapshotFlow { loaded?.let { it to dashboard } }
         .filterNotNull()
-        .collectLatest { from -> session.liveDashboardSnapshots(from).collect { snapshot = it } }
+        .collectLatest { (from, board) ->
+          session.liveDashboardSnapshots(from, board).collect { snapshot = it }
+        }
     }
     while (true) {
       session.connectionStatus.first { it == SessionConnectionStatus.Connected }

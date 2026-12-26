@@ -1439,9 +1439,12 @@ private fun rememberDraftPreview(
     }
   return remember(designCache, pictureCache, cardStyle, dark, selections) {
     { card, snapshot ->
+      // A draft's own data: the saved dashboard may have no weather card to have asked for.
+      val alone = remember(card) { Dashboard(views = listOf(View(cards = listOf(card)))) }
+      val data = rememberDashboardData(connection.client, alone) { snapshot.states }
       AuthenticatedCard(
         card,
-        snapshot,
+        remember(snapshot, data) { withDashboardData(snapshot, data) },
         connection.client,
         designCache,
         pictureCache,

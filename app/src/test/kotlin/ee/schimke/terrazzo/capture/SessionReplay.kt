@@ -240,6 +240,7 @@ internal class SessionReplay(
           statistics = data.statistics,
           cardStatistics = data.cardStatistics,
           forecasts = data.forecasts,
+          listItems = data.listItems,
           temperatureUnit = data.temperatureUnit,
         )
       }
