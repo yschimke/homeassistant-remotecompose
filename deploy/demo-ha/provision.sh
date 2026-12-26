@@ -15,10 +15,12 @@ compose=(docker compose --project-directory "$demo_dir" --file "$demo_dir/compos
 docker compose version >/dev/null
 docker info >/dev/null
 "${compose[@]}" config --quiet
-"${compose[@]}" --profile setup --profile verify build gateway bootstrap verify
+"${compose[@]}" --profile setup --profile verify build gateway bootstrap verify updater
 "${compose[@]}" up -d --force-recreate homeassistant
 "${compose[@]}" --profile setup run --rm bootstrap
-"${compose[@]}" up -d gateway
+# Install the latest Terrazzo now, so that a failure shows here; the service then keeps it updated.
+"${compose[@]}" run --rm updater python updater.py --once
+"${compose[@]}" up -d gateway updater
 "${compose[@]}" --profile verify run --rm verify
 
 echo 'Backend provisioned; isolated-edge reads, rejected writes and live updates verified.'

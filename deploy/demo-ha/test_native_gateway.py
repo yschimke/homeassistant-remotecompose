@@ -48,6 +48,8 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
                 self.calls.append(message)
                 result = {'id': 'readonly-id' if token == 'guest-fixture' else 'owner-id',
                           'is_admin': token == 'operator-fixture'} if message['type'] == 'auth/current_user' else {}
+                if message['type'] == 'terrazzo/info':
+                    result = {'version': '1.0.0', 'capabilities': {'design_selections': 1, 'edit': 2, 'agent': 4}}
                 await ws.send_json({'id': message['id'], 'type': 'result', 'success': True, 'result': result})
                 if message['type'] == 'subscribe_entities':
                     await ws.send_json([{'id': message['id'], 'type': 'event', 'event': {'a': {}}}])
@@ -127,6 +129,21 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.post('/auth/token', data={
             'client_id': 'https://other.test/', 'grant_type': 'refresh_token', 'refresh_token': 'x'})).status, 403)
         self.assertEqual(self.calls, [])
+
+    async def test_terrazzo_is_read_only_and_says_so(self):
+        for path in ['/terrazzo', '/terrazzo-static/terrazzo-panel.js']:
+            self.assertEqual((await self.client.get(path)).status, 200)
+        for path in ['/api/terrazzo/mcp', '/api/terrazzo/preview-data', '/api/terrazzo/wall/v1', '/terrazzo-static/../api/states']:
+            self.assertIn((await self.client.get(path)).status, {401, 404})
+            self.assertIn((await self.client.post(path)).status, {403, 404})
+        ws, _ = await self.connect()
+        await ws.send_json({'id': 1, 'type': 'terrazzo/info'})
+        self.assertEqual((await ws.receive_json())['result'], {'version': '1.0.0', 'capabilities': {'design_selections': 1}})
+        for number, kind in enumerate(['terrazzo/assist', 'terrazzo/edit/start', 'terrazzo/push/register',
+                                       'terrazzo/design_selections/set'], 2):
+            await ws.send_json({'id': number, 'type': kind})
+            self.assertEqual((await ws.receive_json())['error']['code'], 'read_only')
+        await ws.close()
 
     async def test_websocket_rejects_non_guest_identity(self):
         for token in ['operator-fixture', 'bad-fixture']:
