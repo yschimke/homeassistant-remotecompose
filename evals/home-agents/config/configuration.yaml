@@ -1,0 +1,41 @@
+# The home the evals run in: Home Assistant's demo devices, plus a few that have a past.
+default_config:
+demo:
+terrazzo:
+automation: !include automations.yaml
+input_boolean:
+  porch_light_relay:
+    name: Porch light relay
+  back_door_contact:
+    name: Back door contact
+input_number:
+  greenhouse_probe:
+    name: Greenhouse probe
+    min: -10
+    max: 60
+    step: 0.1
+template:
+  - light:
+      - name: Porch light
+        unique_id: porch_light
+        state: '{{ is_state("input_boolean.porch_light_relay", "on") }}'
+        turn_on:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.porch_light_relay
+        turn_off:
+          action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.porch_light_relay
+  - binary_sensor:
+      - name: Back door
+        unique_id: back_door
+        device_class: door
+        state: '{{ is_state("input_boolean.back_door_contact", "on") }}'
+  - sensor:
+      - name: Greenhouse temperature
+        unique_id: greenhouse_temperature
+        device_class: temperature
+        unit_of_measurement: °C
+        state_class: measurement
+        state: '{{ states("input_number.greenhouse_probe") }}'
