@@ -4,13 +4,18 @@ import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.cardVisible
 import ee.schimke.ha.rc.cardDataSignature
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 
 val EntityFilterCardConverterTest by testSuite {
   testFixture {
@@ -70,6 +75,52 @@ val EntityFilterCardConverterTest by testSuite {
         assertEquals(listOf("valve.garden"), filteredEntities(regexCard("^open$"), snapshot))
       }
 
+      test("conditions are about each entity in turn") {
+        val filtered = filter("""{"conditions":[{"condition":"state","state":["on","locked"]}]}""")
+        assertEquals(listOf("light.kitchen", "lock.front"), filteredEntities(filtered, snapshot))
+      }
+
+      test("a nested or numeric condition is about the entity too") {
+        val filtered =
+          filter(
+            """{"conditions":[{"condition":"or","conditions":[
+              {"condition":"numeric_state","above":20},{"condition":"state","state":"unlocked"}]}]}""",
+          )
+        assertEquals(listOf("lock.back", "sensor.temp"), filteredEntities(filtered, snapshot))
+      }
+
+      test("a condition on another entity applies to all") {
+        val filtered =
+          filter(
+            """{"conditions":[{"condition":"state","entity":"lock.back","state":"locked"}]}""",
+          )
+        assertEquals(emptyList(), filteredEntities(filtered, snapshot))
+      }
+
+      test("an entity's own filter stands in for the card's, and its name is kept") {
+        val filtered =
+          filter(
+            """{"state_filter":["on"],"entities":["light.kitchen",
+              {"entity":"light.hall","name":"Hall","state_filter":["off"]}]}""",
+          )
+        assertEquals(listOf("light.kitchen", "light.hall"), filteredEntities(filtered, snapshot))
+        val shown = EntityFilterCardConverter().designDelegate(filtered, snapshot)
+        assertEquals(
+          Json.parseToJsonElement(
+            """{"type":"entities","entities":["light.kitchen",
+              {"entity":"light.hall","name":"Hall","state_filter":["off"]}]}""",
+          ),
+          shown.raw,
+        )
+      }
+
+      test("show empty false hides the card while nothing matches") {
+        val filtered = filter("""{"state_filter":["jammed"],"show_empty":false}""")
+        assertFalse(cardVisible(filtered, snapshot))
+        assertTrue(cardVisible(filtered, withState("lock.front", "jammed")))
+        assertTrue(cardVisible(filter("""{"state_filter":["jammed"]}"""), snapshot))
+      }
+
       test("an entity starting or stopping to match re encodes the card") {
         val base = assertNotNull(registry.cardDataSignature(card(), snapshot))
         // light.hall turning on joins the filtered glance: the captured document must be rebuilt.
@@ -118,6 +169,9 @@ private fun card(stateFilter: List<String>? = null) =
         },
       ),
   )
+
+private fun filter(config: String) =
+  CardConfig("entity-filter", JsonObject(card().raw + Json.parseToJsonElement(config).jsonObject))
 
 private fun regexCard(pattern: String): CardConfig {
   val filter =

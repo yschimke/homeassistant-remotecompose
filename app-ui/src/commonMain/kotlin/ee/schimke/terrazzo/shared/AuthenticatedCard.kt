@@ -86,9 +86,11 @@ internal fun AuthenticatedCard(
           ConversationCard(leaf, conversation, leafSnapshot, client, onMoreInfo, readOnly)
         } else if (isEntityPictureCard(leaf)) {
           drawnByApp()
+          val cameras = remember(leaf) { cardCameras(leaf) }
           EntityPictureCard(
             leaf,
-            leafSnapshot.states[(leaf.raw["entity"] as? JsonPrimitive)?.contentOrNull],
+            rememberCameraFrames(leafSnapshot, cameras, pictureCache)
+              .states[(leaf.raw["entity"] as? JsonPrimitive)?.contentOrNull],
             pictureCache,
             onMoreInfo,
           )
@@ -106,20 +108,14 @@ internal fun AuthenticatedCard(
                 toggle = if (readOnly) onToggle else writes::toggle,
               )
           }
-          // Input helpers and declared actions keep their native controls instead of a generic
-          // template, unless the card explicitly names a device design or template URL.
-          val domains =
-            CardDesignSlots.slotEntries(leaf).orEmpty().map { it.entityId.substringBefore('.') }
-          val nativeControls = domains.any {
-            it in EDITED_DOMAINS + setOf("input_boolean", "fan", "light", "switch")
-          }
+          val editors = remember(leaf) { editedEntityIds(leaf) }
           val tap =
             ((leaf.raw["tap_action"] as? JsonObject)?.get("action") as? JsonPrimitive)
               ?.contentOrNull
           if (
             hasExplicitDesign ||
               ((leaf.type in DESIGNED_CARD_TYPES || hasCustomCardDesign(leaf)) &&
-                !nativeControls &&
+                editors.isEmpty() &&
                 // An entity Home Assistant no longer has: the built-in card says so, with no
                 // lookup.
                 !namesMissingEntity(leaf, leafSnapshot) &&
@@ -153,20 +149,34 @@ internal fun AuthenticatedCard(
               onSource = { AppCardUsage.record(leaf, leafStyle, it) },
               fallback = fallback,
             )
-          else if (
-            !namesMissingEntity(leaf, leafSnapshot) &&
-              cardServiceAction(leaf) == null &&
-              drawsConverted(leaf)
-          ) {
+          else if (!namesMissingEntity(leaf, leafSnapshot) && drawsConverted(leaf)) {
             drawnByApp()
+            val cameras = remember(leaf) { cardCameras(leaf) }
             // The same dispatch, confirmations included, as a design's actions.
             ConvertedCard(
               leaf,
-              leafSnapshot,
+              rememberCameraFrames(leafSnapshot, cameras, pictureCache),
               leafStyle,
               dark,
               onMoreInfo,
               if (readOnly) null else writes::action,
+              pictureCache = pictureCache,
+              controls = {
+                // What the drawn card has no part for.
+                CardHostControls(
+                  leaf,
+                  leafSnapshot,
+                  if (readOnly) null else writes::action,
+                  designed = true,
+                )
+                UndrawnServiceButton(leaf, enabled = !readOnly, onService = writes::service)
+                EntityEditors(
+                  editors,
+                  leafSnapshot,
+                  enabled = !readOnly,
+                  onService = if (readOnly) onService else writes::service,
+                )
+              },
               fallback = fallback,
             )
           } else {
@@ -188,33 +198,36 @@ internal fun AuthenticatedCard(
 internal fun hasCustomCardDesign(card: CardConfig): Boolean =
   card.type.startsWith("custom:") && sharedConverters.get(card.type) != null
 
-/** A tile with `features:` rows, whose controls its converter draws and a card design doesn't. */
-internal fun hasTileFeatures(card: CardConfig): Boolean =
-  card.type == CardTypes.TILE && !(card.raw["features"] as? JsonArray).isNullOrEmpty()
-
 /**
- * Whether [card], which no library design is asked for, is drawn by its converter. Not one with an
- * input helper: the converter draws its value, and only the built-in card has an [EntityEditor].
+ * Whether [card], which no library design is asked for, is drawn by its converter: any type the
+ * converters know, whatever its taps, except the few this host draws itself.
  */
 internal fun drawsConverted(card: CardConfig): Boolean =
-  (card.type in CONVERTED_CARD_TYPES || hasTileFeatures(card)) &&
-    cardEntityIds(card).none { it.substringBefore('.') in EDITED_DOMAINS }
+  card.type !in HOST_DRAWN_CARD_TYPES && sharedConverters.get(card.type) != null
+
+/**
+ * The entities on [card] whose value an [EntityEditor] changes: no drawn card has a part for it.
+ */
+internal fun editedEntityIds(card: CardConfig): List<String> =
+  cardEntityIds(card).distinct().filter { it.substringBefore('.') in EDITED_DOMAINS }
 
 /** Whether [card] names an entity [snapshot]'s states lack, once states have arrived. */
 internal fun namesMissingEntity(card: CardConfig, snapshot: HaSnapshot): Boolean =
   snapshot.states.isNotEmpty() &&
     CardDesignSlots.slotEntries(card).orEmpty().any { it.entityId !in snapshot.states }
 
-/** Card types no library design is asked for here, drawn by their converters ([ConvertedCard]). */
-private val CONVERTED_CARD_TYPES =
+/**
+ * Card types this host draws with its own widgets: text it can select and link, layouts whose
+ * children are cards of their own ([CardCluster]), and a condition it can't evaluate.
+ */
+private val HOST_DRAWN_CARD_TYPES =
   setOf(
-    CardTypes.GLANCE,
-    CardTypes.LIGHT,
-    CardTypes.AREA,
-    CardTypes.CLOCK,
-    CardTypes.ENTITY_FILTER,
-    CardTypes.STATISTIC,
-    CardTypes.STATISTICS_GRAPH,
+    CardTypes.MARKDOWN,
+    CardTypes.HEADING,
+    CardTypes.CONDITIONAL,
+    CardTypes.GRID,
+    CardTypes.HORIZONTAL_STACK,
+    CardTypes.VERTICAL_STACK,
   )
 
 /**

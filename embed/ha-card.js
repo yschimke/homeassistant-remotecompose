@@ -2340,14 +2340,18 @@ async function fetchTemplate(library, design, designKey) {
  * The library design that draws [card], asked of the design server's resolver
  * (`POST /api/cards/resolve`, at [resolveUrl]): its sha256. Only the design is taken: the card's
  * slot values come live from [slotBindings], and the answer's other values are the library
- * example's, not this card's, so a template's own placeholders are left to show instead.
+ * example's, not this card's, so a template's own placeholders are left to show instead. [states]
+ * holds the card's entities', for the shape they give it; what is sent is [anonymousRequest].
  */
-export async function resolveDesign(resolveUrl, card, { cardStyle = 'classic', dark = false, designId = null } = {}, fetchImpl = fetch) {
+export async function resolveDesign(resolveUrl, card, { cardStyle = 'classic', dark = false, designId = null, states = {} } = {}, fetchImpl = fetch) {
+  // A watch face is a published design's id: there is nothing of the person's in it.
+  // A chosen design (`design-id`) is asked for by id: never the device facts it was matched on.
+  const request = card.type === WATCH_FACE_TYPE ? { card } : anonymousRequest(card, designId ? {} : states);
   // An element restarts as its attributes arrive: ask once per card, style and mode. A failure
   // is forgotten, so a later start asks again.
-  const key = JSON.stringify([String(resolveUrl), card, cardStyle, dark, designId]);
+  const key = JSON.stringify([String(resolveUrl), request, cardStyle, dark, designId]);
   if (!resolved.has(key)) {
-    const pending = askResolver(resolveUrl, card, cardStyle, dark, designId, fetchImpl);
+    const pending = askResolver(resolveUrl, request, cardStyle, dark, designId, fetchImpl);
     resolved.set(key, pending);
     pending.catch(() => resolved.delete(key));
   }
@@ -2356,13 +2360,65 @@ export async function resolveDesign(resolveUrl, card, { cardStyle = 'classic', d
 
 const resolved = new Map();
 
-async function askResolver(resolveUrl, card, cardStyle, dark, designId, fetchImpl) {
+/** A published Wear OS face, asked for by its own id. */
+const WATCH_FACE_TYPE = 'watchface';
+/** Config a template doesn't show: the card's own taps run here, from the card's own config. */
+const HOST_RUN_KEYS = /(^|_)(tap|hold)_action$/;
+/** Config strings that say what a card looks like, and nothing about whose it is. */
+const LOOK_KEYS = new Set(['type', 'icon', 'color', 'unit', 'theme']);
+/** The attributes a converter shapes a card on. */
+const SHAPE_ATTRIBUTES = ['device_class', 'unit_of_measurement', 'icon'];
+
+/**
+ * What the design server needs to know to pick [card]'s design, and no more: the card with its
+ * entities as slot names (`light.s0`) and its words as placeholders, and, for the entities in
+ * [states], a stand-in state with only the attributes that shape a card. Names, readings, paths
+ * and actions stay here. Without every entity's state it holds none: the server then picks the
+ * closest design rather than the card's exact one.
+ */
+export function anonymousRequest(card, states = {}) {
+  const slots = [];
+  const slot = (entityId) => {
+    slots.push(entityId);
+    return slotId(domainOf(entityId), slots.length - 1);
+  };
+  const value = (key, v) => {
+    if (typeof v === 'string') return LOOK_KEYS.has(key) ? v : 'text';
+    if (Array.isArray(v)) return v.map((item) => value(key, item));
+    return isObject(v) ? object(v) : v;
+  };
+  const row = (item) => (typeof item === 'string' ? slot(item) : value('', item));
+  function object(source) {
+    const out = {};
+    for (const [key, v] of Object.entries(source)) {
+      if (HOST_RUN_KEYS.test(key)) continue;
+      if (key === 'entity' && typeof v === 'string') out[key] = slot(v);
+      else out[key] = key === 'entities' && Array.isArray(v) ? v.map(row) : value(key, v);
+    }
+    return out;
+  }
+  const request = { card: object(card) };
+  if (slots.length > 0 && slots.every((id) => states[id])) {
+    request.states = Object.fromEntries(slots.map((id, i) => {
+      const attributes = {};
+      for (const name of SHAPE_ATTRIBUTES) {
+        const attribute = content(states[id].attributes?.[name]);
+        if (attribute !== null) attributes[name] = attribute;
+      }
+      const entity = slotId(domainOf(id), i);
+      const state = 'unit_of_measurement' in attributes ? '0' : 'off';
+      return [entity, { entity_id: entity, state, attributes }];
+    }));
+  }
+  return request;
+}
+
+async function askResolver(resolveUrl, request, cardStyle, dark, designId, fetchImpl) {
   const response = await fetchImpl(resolveUrl, {
     method: 'POST',
     // A simple request: no CORS preflight.
     headers: { 'Content-Type': 'text/plain' },
-    // A chosen design (`design-id`) is sent by id only: never the device facts it was matched on.
-    body: JSON.stringify(designId ? { card, cardStyle, dark, designId } : { card, cardStyle, dark }),
+    body: JSON.stringify({ ...request, cardStyle, dark, ...(designId ? { designId } : {}) }),
   });
   if (!response.ok) {
     const reason = (await response.text()).trim();
@@ -2766,6 +2822,7 @@ export class HaCardElement extends BaseElement {
           cardStyle: this.getAttribute('card-style') ?? 'classic',
           dark,
           designId: this.getAttribute('design-id'),
+          states: this.states,
         };
         hosted = await this.hostDesign(card, choice);
         if (!current()) return;
@@ -2780,6 +2837,10 @@ export class HaCardElement extends BaseElement {
           if (!current()) return;
           if (resolved.substituted && this.hasAttribute('require-design')) {
             throw new Error(`the design library doesn't have ${choice.designId} for this card`);
+          }
+          // The closest design is another card's: its icon, or a part this card doesn't have.
+          if (!choice.designId && !resolved.exact && card.type !== WATCH_FACE_TYPE && this.hasAttribute('require-design')) {
+            throw new Error('the design library has no design for exactly this card');
           }
           design = resolved.sha256;
         }

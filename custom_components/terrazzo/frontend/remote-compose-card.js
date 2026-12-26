@@ -9,6 +9,11 @@ const DOCUMENTATION_URL =
   'https://github.com/yschimke/homeassistant-remotecompose/blob/main/docs/HOME_ASSISTANT.md#add-a-remote-compose-lovelace-card';
 /** The Home Assistant cards this card draws with live bindings, and the visual editor offers. */
 export const BOUND_CARD_TYPES = ['tile', 'button', 'entity', 'gauge'];
+/**
+ * The domains whose icon says nothing of the state but on or off, which a design switches itself.
+ * Any other's (a cover's, a lock's) changes with it, and a design has the one it was made with.
+ */
+const STEADY_ICON_DOMAINS = ['light', 'switch', 'sensor', 'binary_sensor'];
 /** `HaUberTheme` ids, as the visual editor offers them. */
 const CARD_STYLES = [
   ['home-assistant', 'Home Assistant'], ['classic', 'Classic'], ['expressive', 'Material 3 Expressive'],
@@ -468,15 +473,28 @@ export class RemoteComposeCard extends HaCardElement {
   static drawable(config) {
     // A thermostat only with a design (`pack:thermostat-…`): the library's own needs converter
     // bindings this host doesn't push.
-    const type = config.card.type;
-    return [WATCH_FACE_CARD_TYPE, MESSAGE_CARD_TYPE, ...BOUND_CARD_TYPES].includes(type)
-      || config.design_id != null || config.design != null || config.template_url != null;
+    if (config.design_id != null || config.design != null || config.template_url != null) return true;
+    const { type, entity, features } = config.card;
+    if ([WATCH_FACE_CARD_TYPE, MESSAGE_CARD_TYPE].includes(type)) return true;
+    // The library's tile has no part for `features:`, and they are the card's controls.
+    if (!BOUND_CARD_TYPES.includes(type) || (Array.isArray(features) && features.length > 0)) return false;
+    return type === 'gauge' || STEADY_ICON_DOMAINS.includes(String(entity ?? '').split('.')[0]);
   }
   async start() {
     this.awaitsHass = false;
-    if (!this.config || RemoteComposeCard.drawable(this.config)) return super.start();
+    if (!this.config || RemoteComposeCard.drawable(this.config)) {
+      // The library picks a design by what the entity is, which only Home Assistant knows.
+      if (this.config && !this._hass && !this.usesOwnDesign()) { this.awaitsHass = true; this.stop(); return; }
+      return super.start();
+    }
     this.stop();
     await this.showOwnCard();
+  }
+  /** Whether the config names what draws the card, so that no design has to be looked up for it. */
+  usesOwnDesign() {
+    const { card, design_id: id, design, template_url: url } = this.config;
+    return id != null || design != null || url != null
+      || [WATCH_FACE_CARD_TYPE, MESSAGE_CARD_TYPE].includes(card.type);
   }
   async hostDesign(card, choice) {
     this.homeProblems = [];

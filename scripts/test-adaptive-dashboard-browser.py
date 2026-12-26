@@ -244,7 +244,7 @@ try:
                 page.get_by_role('button', name='Save', exact=True).click(force=True, delay=100)
                 page.wait_for_timeout(150)
                 assert [c for c in commands if c['type'] == 'call_service'][-1]['service_data'] == {'entity_id': 'text.meshcore_message', 'value': 'Message from helper'}
-                page.get_by_role('button', name='Run action', exact=True).click(force=True, delay=100)
+                page.get_by_role('button', name='Send configured message', exact=True).click(force=True, delay=100)
                 page.wait_for_timeout(150)
                 action = [c for c in commands if c['type'] == 'call_service'][-1]
                 assert action['domain'] == 'meshcore' and action['service'] == 'send_ui_message' and action['service_data'] == {'entry_id': 'fixture-companion'}, action

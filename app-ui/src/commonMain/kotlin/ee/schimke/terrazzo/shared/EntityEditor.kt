@@ -3,13 +3,39 @@ package ee.schimke.terrazzo.shared
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import ee.schimke.ha.model.EntityState
+import ee.schimke.ha.model.HaSnapshot
 import kotlinx.serialization.json.*
 
 /** The domains whose value an [EntityEditor] changes. */
 internal val EDITED_DOMAINS = setOf("select", "input_select", "text", "input_text")
+
+/** A row for each of [ids], naming it, with the [EntityEditor] that changes it. */
+@Composable
+internal fun EntityEditors(
+  ids: List<String>,
+  snapshot: HaSnapshot,
+  enabled: Boolean,
+  onService: (String, String, JsonObject) -> Unit,
+) {
+  ids.forEach { id ->
+    val entity = snapshot.states[id] ?: return@forEach
+    Row(
+      Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        (entity.attributes["friendly_name"] as? JsonPrimitive)?.contentOrNull ?: id,
+        Modifier.weight(1f),
+        style = MaterialTheme.typography.bodyMedium,
+      )
+      EntityEditor(entity, enabled, onService)
+    }
+  }
+}
 
 @Composable
 internal fun EntityEditor(

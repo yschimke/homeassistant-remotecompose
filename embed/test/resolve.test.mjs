@@ -1,7 +1,7 @@
 // Picking a card's design through the design server's resolver. Run: node --test embed/test/*.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveDesign, servesDesign } from '../ha-card.js';
+import { anonymousRequest, resolveDesign, servesDesign } from '../ha-card.js';
 
 const SHA = 'a'.repeat(64);
 const card = { type: 'gauge', entity: 'sensor.temp', name: 'Temperature' };
@@ -32,7 +32,27 @@ test('the resolver picks the design', async () => {
   assert.equal(seen[0].init.method, 'POST');
   // A simple request, so a page on any origin needs no preflight.
   assert.equal(seen[0].init.headers['Content-Type'], 'text/plain');
-  assert.deepEqual(JSON.parse(seen[0].init.body), { card, cardStyle: 'lcd', dark: true });
+  assert.deepEqual(JSON.parse(seen[0].init.body),
+    { card: { type: 'gauge', entity: 'sensor.s0', name: 'text' }, cardStyle: 'lcd', dark: true });
+});
+
+test('the request says what the card looks like and not whose it is', () => {
+  const states = {
+    'sensor.anna_bedroom': { state: '21.4', attributes: { device_class: 'temperature', unit_of_measurement: '°C', friendly_name: 'Anna' } },
+    'light.anna_lamp': { state: 'on', attributes: { icon: 'mdi:lamp', brightness: 12, entity_picture: '/api/x?token=y' } },
+  };
+  const tile = { type: 'tile', entity: 'sensor.anna_bedroom', name: 'Anna', icon: 'mdi:bed', vertical: true, tap_action: { action: 'navigate', navigation_path: '/anna' } };
+  assert.deepEqual(anonymousRequest(tile, states), {
+    card: { type: 'tile', entity: 'sensor.s0', name: 'text', icon: 'mdi:bed', vertical: true },
+    states: { 'sensor.s0': { entity_id: 'sensor.s0', state: '0', attributes: { device_class: 'temperature', unit_of_measurement: '°C' } } },
+  });
+  const list = { type: 'entities', title: 'Anna', entities: ['light.anna_lamp', { entity: 'sensor.anna_bedroom', name: 'Room' }] };
+  const asked = anonymousRequest(list, states);
+  assert.deepEqual(asked.card.entities, ['light.s0', { entity: 'sensor.s1', name: 'text' }]);
+  assert.deepEqual(asked.states['light.s0'], { entity_id: 'light.s0', state: 'off', attributes: { icon: 'mdi:lamp' } });
+  assert.ok(!/anna|21\.4|token/i.test(JSON.stringify(asked)));
+  // The card's exact design needs every entity's state: none is sent when one is missing.
+  assert.equal('states' in anonymousRequest(list, { 'light.anna_lamp': states['light.anna_lamp'] }), false);
 });
 
 test('the answer is cached; a failure is not', async () => {
@@ -70,12 +90,13 @@ test('a chosen design goes to the resolver by id, and is its own cache entry', a
   await resolveDesign('https://chosen.test/r', printer, { designId: 'user:printer' }, ok);
   await resolveDesign('https://chosen.test/r', printer, { designId: 'user:printer' }, ok);
   assert.equal(seen.length, 2);
-  assert.deepEqual(JSON.parse(seen[0].init.body), { card: printer, cardStyle: 'classic', dark: false });
-  assert.deepEqual(JSON.parse(seen[1].init.body), { card: printer, cardStyle: 'classic', dark: false, designId: 'user:printer' });
+  const asked = { type: 'tile', entity: 'light.s0' };
+  assert.deepEqual(JSON.parse(seen[0].init.body), { card: asked, cardStyle: 'classic', dark: false });
+  assert.deepEqual(JSON.parse(seen[1].init.body), { card: asked, cardStyle: 'classic', dark: false, designId: 'user:printer' });
 });
 
 test('an answer that is not the chosen design says so', async () => {
-  const ask = (designId, variant) => resolveDesign('https://chosen.test/r', { ...card, name: `${designId} ${variant}` },
+  const ask = (designId, variant) => resolveDesign(`https://chosen.test/${variant}`, card,
     { designId }, fakeFetch(200, { sha256: SHA, key: { variant } }));
   assert.equal((await ask('user:door', 'default')).substituted, true);
   assert.equal((await ask('user:door', 'mine-7ac3e8ce1ed2')).substituted, undefined);

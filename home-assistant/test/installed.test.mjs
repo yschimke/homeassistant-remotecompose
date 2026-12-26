@@ -12,6 +12,17 @@ mkdirSync(evidence, { recursive: true });
 const template = readFileSync(`${root}design-server/src/test/resources/tile-light.rc`);
 const sha = createHash('sha256').update(template).digest('hex');
 
+/** Waits for exactly one match: a card being drawn briefly has several copies of its text in the page. */
+async function waitForOne(locator, timeout = 60_000) {
+  const end = Date.now() + timeout;
+  for (let settled = 0, count = 0; settled < 3; ) {
+    count = await locator.count();
+    settled = count === 1 ? settled + 1 : 0;
+    if (!settled && Date.now() > end) throw new Error(`${locator} has ${count} matches instead of one`);
+    await locator.page().waitForTimeout(250);
+  }
+}
+
 test('installed HA /terrazzo and Lovelace custom card render and act as the signed-in user', {timeout: 180_000}, async () => {
   const api = await request.newContext({baseURL:base});
   const user = await api.post('/api/onboarding/users', {data:{client_id:`${base}/`, name:'Test panel user', username:'panel', password:'fixture-only-password', language:'en'}});
@@ -45,9 +56,10 @@ test('installed HA /terrazzo and Lovelace custom card render and act as the sign
     });
     await page.goto(`${base}/terrazzo`);
     const panel = page.frameLocator('terrazzo-panel iframe');
-    const toggle = panel.getByRole('switch');
+    // The entities card's row: its state, then its name.
+    const toggle = panel.getByRole('button', {name:/^(On|Off) Wall light$/});
     try {
-      await toggle.waitFor({timeout:90_000});
+      await waitForOne(toggle, 90_000);
     } catch (error) {
       await page.screenshot({path:`${evidence}/installed-panel-failure.png`});
       // Synthetic fixture only. Never dump hass/auth objects, storage or request headers.
@@ -58,7 +70,7 @@ test('installed HA /terrazzo and Lovelace custom card render and act as the sign
       console.error('Installed panel diagnostics:', JSON.stringify({errors,frames}));
       throw error;
     }
-    assert.equal(await toggle.isChecked(), false);
+    await panel.getByRole('button', {name:'Off Wall light', exact:true}).waitFor();
     await page.screenshot({path:`${evidence}/dashboard-before.png`});
     await toggle.click({force:true});
     await page.waitForFunction(async () => {
@@ -69,7 +81,7 @@ test('installed HA /terrazzo and Lovelace custom card render and act as the sign
     await page.screenshot({path:`${evidence}/dashboard-after.png`});
     // With no explicit dashboard, start directly; the title menu still includes hidden dashboards.
     await page.goto(`${base}/terrazzo?dashboard=`);
-    await toggle.waitFor({timeout:60_000});
+    await waitForOne(toggle);
     assert.equal(await panel.getByText('Choose a Lovelace dashboard.', {exact:true}).count(), 0);
     await panel.getByRole('button', {name:/Switch dashboard/}).click({force:true});
     await panel.getByText('Second panel', {exact:true}).click({force:true});
@@ -162,8 +174,8 @@ test('installed HA /terrazzo and Lovelace custom card render and act as the sign
     })), {tokens:readOnlyTokens,base});
     const limited = await limitedContext.newPage();
     await limited.goto(`${base}/terrazzo`);
-    const limitedToggle = limited.frameLocator('terrazzo-panel iframe').getByRole('switch');
-    await limitedToggle.waitFor({timeout:60_000});
+    const limitedToggle = limited.frameLocator('terrazzo-panel iframe').getByRole('button', {name:/^(On|Off) Wall light$/});
+    await waitForOne(limitedToggle);
     await limitedToggle.click({force:true});
     await limited.frameLocator('terrazzo-panel iframe').getByText('The action could not be completed.', {exact:true}).waitFor();
     const state = await api.get('/api/states/input_boolean.wall_light', {headers});

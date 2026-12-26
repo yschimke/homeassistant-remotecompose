@@ -356,7 +356,6 @@ object LibraryFixtures {
       fixture(
         "picture",
         card("picture") {
-          put("image", "/local/garden.jpg")
           put("name", "Garden")
         },
         emptyList(),
@@ -540,7 +539,6 @@ object LibraryFixtures {
       fixture(
         "picture-elements",
         card("picture-elements") {
-          put("image", "/local/floorplan.png")
           putJsonArray("elements") {
             addJsonObject {
               put("type", "state-icon")

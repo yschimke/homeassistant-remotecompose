@@ -1,5 +1,7 @@
 package ee.schimke.terrazzo.shared
 
+import ee.schimke.ha.client.DashboardSummary
+import ee.schimke.ha.model.LovelacePath
 import kotlinx.serialization.json.*
 
 /** A Home Assistant `call_service` command decoded from a card's `HaAction` payload. */
@@ -39,6 +41,24 @@ internal fun cardActionCall(payload: String): CardActionCall? {
     "None" -> null
     else -> error("This action is not supported on this platform yet.")
   }
+}
+
+/** A dashboard to show in this app, and the view on it a card's link names ("" is the first). */
+internal class DashboardLink(val dashboard: String?, val view: String)
+
+/**
+ * Where a card's `navigate` [payload] leads among [dashboards], or null for another action and for
+ * a page that isn't one of them (`/history`): the host opens that in Home Assistant.
+ */
+internal fun dashboardLink(payload: String, dashboards: List<DashboardSummary>): DashboardLink? {
+  val obj = runCatching { Json.parseToJsonElement(payload).jsonObject }.getOrNull() ?: return null
+  if (obj["type"]?.jsonPrimitive?.content?.substringAfterLast('.') != "Navigate") return null
+  val path = obj["path"]?.jsonPrimitive?.contentOrNull?.trim() ?: return null
+  val target = LovelacePath.parse(path) ?: return null
+  val dashboard =
+    dashboards.firstOrNull { target.isIn(it.urlPath) || it.urlPath == target.dashboard }
+      ?: return null
+  return DashboardLink(dashboard.urlPath, target.view.orEmpty())
 }
 
 /**

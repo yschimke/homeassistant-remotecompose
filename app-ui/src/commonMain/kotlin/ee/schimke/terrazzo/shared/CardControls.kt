@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -304,6 +305,27 @@ internal fun CardHostControls(
           }
         }
     }
+  }
+}
+
+/** Cards Home Assistant gives a `tap_action` that their drawn form has no tap for. */
+private val TAPLESS_DRAWN_TYPES =
+  setOf(CardTypes.WEATHER_FORECAST, CardTypes.HEADING, CardTypes.MARKDOWN, CardTypes.AREA)
+
+/** The service [card]'s own tap runs, where the drawn card doesn't take that tap. */
+internal fun undrawnServiceAction(card: CardConfig): CardServiceAction? =
+  if (card.type in TAPLESS_DRAWN_TYPES) cardServiceAction(card) else null
+
+/** The button for [undrawnServiceAction], as the built-in card has it. */
+@Composable
+internal fun UndrawnServiceButton(
+  card: CardConfig,
+  enabled: Boolean,
+  onService: (String, String, JsonObject) -> Unit,
+) {
+  val action = undrawnServiceAction(card) ?: return
+  Button(enabled = enabled, onClick = { onService(action.domain, action.service, action.data) }) {
+    Text("Run action")
   }
 }
 

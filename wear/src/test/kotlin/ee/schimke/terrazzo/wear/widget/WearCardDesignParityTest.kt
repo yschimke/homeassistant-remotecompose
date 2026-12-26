@@ -592,7 +592,8 @@ internal class WearCardDesignParityTestContent :
               """{"type":"alarm-panel","entity":"alarm_control_panel.home","states":["arm_home"]}""",
               """{"type":"map","entities":["device_tracker.phone"]}""",
               """{"type":"map","title":"Family","entities":["device_tracker.phone"]}""",
-              """{"type":"picture-elements","image":"https://example.com/a.jpg","elements":[{"type":"state-icon","entity":"light.porch","style":{"top":"50%","left":"50%"}}]}""",
+              // With an `image` a card has no template: it draws its picture itself.
+              """{"type":"picture-elements","elements":[{"type":"state-icon","entity":"light.porch","style":{"top":"50%","left":"50%"}}]}""",
             ),
           )
         }
@@ -641,7 +642,8 @@ internal class WearCardDesignParityTestContent :
                   "switch.fan" to EntityState("switch.fan", "off"),
                 ),
             )
-          // Each picture card with and without its optional lines, as SlotWidget keys them.
+          // Each picture card with and without its optional lines, as SlotWidget keys them. A
+          // `picture` with an `image` has no template: it draws the picture itself.
           assertWearParity(
             "picture designs",
             listOf(
@@ -651,8 +653,8 @@ internal class WearCardDesignParityTestContent :
             ),
             snapshot,
             listOf(
-              """{"type":"picture","image":"https://example.com/a.jpg","name":"Garden"}""",
-              """{"type":"picture","image":"https://example.com/a.jpg"}""",
+              """{"type":"picture","name":"Garden"}""",
+              """{"type":"picture"}""",
               """{"type":"picture-entity","entity":"camera.front_door"}""",
               """{"type":"picture-entity","entity":"light.porch","show_state":false}""",
               """{"type":"picture-glance","title":"Garden","entities":["light.porch","switch.fan"]}""",
