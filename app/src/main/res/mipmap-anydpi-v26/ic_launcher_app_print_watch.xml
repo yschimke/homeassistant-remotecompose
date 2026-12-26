@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Print Watch device app's icon (devices/DeviceApps.kt), in the app's own colour. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/device_app_print_watch" />
+    <foreground android:drawable="@drawable/ic_launcher_app_print_watch_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_app_print_watch_foreground" />
+</adaptive-icon>

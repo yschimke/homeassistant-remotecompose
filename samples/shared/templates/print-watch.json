@@ -10,7 +10,7 @@
       "match": { "integration": "bambu_lab", "translation_key": "print_progress" },
       "entities": {
         "progress": { "translation_key": "print_progress" },
-        "picture": { "domain": "image", "optional": true },
+        "picture": { "domain": "image", "translation_key": "cover_image", "optional": true },
         "stage": { "translation_key": "stage", "optional": true },
         "job": { "translation_key": "subtask_name", "optional": true }
       },
@@ -20,7 +20,7 @@
           "entity": "{picture}",
           "name": "{job.state}",
           "show_state": false,
-          "tap_action": { "action": "none" }
+          "tap_action": { "action": "more-info" }
         },
         { "type": "custom:ha-bambulab-print_status-card", "printer": "{device.id}" },
         { "type": "custom:ha-bambulab-print_control-card", "printer": "{device.id}" }

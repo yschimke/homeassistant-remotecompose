@@ -111,6 +111,21 @@ val HomePlanTest by testSuite {
     assertEquals(listOf(json("""{"type":"clock"}""")), plan.cards())
   }
 
+  for (state in listOf("unknown", "unavailable")) {
+    test("a card that names a state is left out while that is $state") {
+      val door = testHome.states.getValue("lock.front")
+      val plan =
+        plan(
+          """{"each":"entity","match":{"domain":"lock"},"cards":[
+            {"type":"markdown","content":"{entity.state}"},{"type":"clock"}]}""",
+          testHome.copy(
+            states = testHome.states + (door.entityId to door.copy(state = state)),
+          ),
+        )
+      assertEquals(listOf(json("""{"type":"clock"}""")), plan.cards())
+    }
+  }
+
   test("Jinja in a card stays as it is") {
     val plan =
       plan(
@@ -124,7 +139,16 @@ val HomePlanTest by testSuite {
   }
 
   for ((pattern, found) in
-    mapOf("ESP32" to 1, "esp*" to 2, "*8266" to 1, "E*P*2" to 1, "ESP" to 0, "*x*" to 0)) {
+    mapOf(
+      "ESP32" to 1,
+      "esp*" to 2,
+      "*8266" to 1,
+      "E*P*2" to 1,
+      "ESP" to 0,
+      "*x*" to 0,
+      "!ESP32" to 1,
+      "!esp*" to 0,
+    )) {
     test("model $pattern fits $found strips") {
       val plan =
         plan(

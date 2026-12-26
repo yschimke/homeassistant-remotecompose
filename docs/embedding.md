@@ -82,13 +82,13 @@ A template is JSON: groups of cards, repeated for each device or entity found.
 
 - `each` is `device`, `entity` or `all`.
 - `match` says which entities count: `integration`, `domain`, `device_class`, `translation_key` and
-  so on. `*` stands for any text.
+  so on. `*` stands for any text, and `!bambu_lab` for anything but `bambu_lab`.
 - `entities` gives names to a device's entities. A device without one is left out unless that one is
   `optional`; then only the cards that name it are.
 - `where` tests the state now (`{"below": 21}`), `sort` orders, and `limit` cuts the list.
 - `cards` are ordinary Home Assistant card configs. `{light}` is the entity, `{light.name}`,
   `{light.state}` and `{light.some_attribute}` are what it says, and `{device}` and `{area}` are
-  their names.
+  their names. A card that names a state is left out while that is `unknown` or `unavailable`.
 - `"require": "{entity.entity_picture}"` on a card leaves it out while there is no such thing.
 
 To change the template without a new version of the app, put it on a site of yours and set
