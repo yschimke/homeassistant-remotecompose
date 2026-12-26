@@ -315,6 +315,22 @@ jobs:
         run: compose-preview show --module previews --json > /dev/null
       - if: env.RUN_SHARD == 'true'
         run: ./gradlew ${{ matrix.tasks }} --stacktrace
+      # Gradle stays green when it finds no tests, or only some of them: see the script's header. The
+      # core shard runs `test` in every module, so it also answers for modules that no job tests. The
+      # ones it leaves out are tested by the other shards, card-designs.yml, typed-catalog.yml,
+      # adaptive-uid-pilot.yml and app-restore-emulator.yml.
+      - name: Check that every test suite ran
+        if: env.RUN_SHARD == 'true' && matrix.shard != 'kmp-compile'
+        env:
+          TESTED_ELSEWHERE: app,wear,previews,integration,card-designs,ui-builder-catalog,ui-builder-catalog-consumer,ui-builder-catalog-host,adaptive-uid-pilot,app-container-tests
+          SHARD: ${{ matrix.shard }}
+        run: |
+          python3 scripts/test-assert-suites-ran.py
+          if [ "$SHARD" = core ]; then
+            python3 scripts/assert-suites-ran.py --all-modules-except "$TESTED_ELSEWHERE"
+          else
+            python3 scripts/assert-suites-ran.py
+          fi
       - name: Upload test reports
         if: always() && env.RUN_SHARD == 'true' && matrix.shard != 'kmp-compile'
         uses: actions/upload-artifact@v7.0.2
