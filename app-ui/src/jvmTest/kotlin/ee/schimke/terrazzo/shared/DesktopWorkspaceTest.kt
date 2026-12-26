@@ -80,7 +80,7 @@ val DesktopWorkspaceTest by testSuite {
           )
         }
       }
-      onNodeWithText("Ready-made dashboards").performClick()
+      onNodeWithText("Add ready-made").performClick()
       runOnIdle { assertEquals(1, opened) }
     }
   }
