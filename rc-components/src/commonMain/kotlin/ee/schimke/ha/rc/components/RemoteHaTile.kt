@@ -94,7 +94,7 @@ private fun TileIconTarget(data: HaTileData, action: HaAction) {
   RemoteRow(RemoteModifier.fillMaxWidth()) {
     if (atEnd) RemoteBox(RemoteModifier.weight(1f.rf))
     RemoteBox(
-      RemoteModifier.size(tileIconTargetWidthDp().rdp, TileIconTargetHeightDp.rdp)
+      RemoteModifier.size(layouts.tileIconReachDp.rdp, TileIconTargetHeightDp.rdp)
         .haClickable(tap, label = label),
     )
   }
@@ -102,15 +102,6 @@ private fun TileIconTarget(data: HaTileData, action: HaAction) {
 
 /** A touch target's least height, and less than the tile's own, so it never makes a tile taller. */
 private const val TileIconTargetHeightDp = 48
-
-/** From the tile's edge past its icon: wider where a style draws a rail or a cap before it. */
-@Composable
-private fun tileIconTargetWidthDp(): Int =
-  when (visualFamily()) {
-    HaVisualFamily.Noctis,
-    HaVisualFamily.Lcars -> 72
-    else -> 56
-  }
 
 /** The feature beside the tile's name and state, or null when they are all under it. */
 private val HaTileData.inlineFeature: HaTileFeature?
