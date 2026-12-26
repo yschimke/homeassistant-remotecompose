@@ -74,7 +74,7 @@ A layer in `draw` has one shape, and may have `each` with `as`, its own `let`, a
 
 A colour is `"#rrggbb"`, `"#rrggbbaa"`, a role of the card's theme (`surface`, `text`, `muted`,
 `line`, `accent`, `active`, `alert`), a role with an opacity (`["line", 0.4]`), or by an entity's
-state: `["when_on", <entity>, <on>, <off>]`, at most 16 states deep or wide in one colour.
+state: `["when_on", <entity>, <on>, <off>]`, with at most 16 of these in one colour.
 
 An expression is a literal, a list of expressions, or an object with one of these. One that lacks
 what it needs gives null, and a shape without its place is not drawn.

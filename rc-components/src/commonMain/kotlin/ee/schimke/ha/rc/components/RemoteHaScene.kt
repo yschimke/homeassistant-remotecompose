@@ -109,16 +109,18 @@ enum class HaSceneRole {
 }
 
 /**
- * [data] as a card. Outlines and lines are one canvas in the scene's own units under a scale to the
- * live width, so their coordinates stay plain numbers. Labels and markers are laid out over it
- * ([Placed]) at a fixed dp size, so they are as readable on a narrow card as on a wide one, and
- * each is there for a screen reader and for a tap.
+ * [data] as a card, its shapes painted in order. Outlines and lines are a canvas in the scene's own
+ * units under a scale to the live width, so their coordinates stay plain numbers. Labels and
+ * markers are laid out over it ([Placed]) at a fixed dp size, so they are as readable on a narrow
+ * card as on a wide one, and each is there for a screen reader and for a tap.
  */
 @Composable
 @RemoteComposable
 fun RemoteHaScene(data: HaSceneData, modifier: RemoteModifier = RemoteModifier) {
   val theme = haTheme()
-  val canvasShapes = data.shapes.filter { it is HaSceneShape.Polygon || it is HaSceneShape.Line }
+  val markers = data.shapes.filterIsInstance<HaSceneShape.Marker>()
+  val targets = markerTargets(markers.map { it.at }, data.width)
+  val markerDp = markerSize(targets)
   val palette = ScenePalette(theme)
   RemoteColumn(
     modifier =
@@ -141,29 +143,64 @@ fun RemoteHaScene(data: HaSceneData, modifier: RemoteModifier = RemoteModifier) 
     }
     RemoteAspectRatioBox(data.width / data.height) {
       RemoteBox(modifier = RemoteModifier.fillMaxSize()) {
-        val inks = canvasShapes.map { palette.inks(it) }
-        RemoteCanvas(modifier = RemoteModifier.fillMaxSize()) {
-          val origin = RemoteOffset(0f.rf, 0f.rf)
-          scale(width / data.width.rf, origin) {
-            canvasShapes.forEachIndexed { i, shape -> drawShape(shape, inks[i]) }
-          }
-        }
-        val markers = data.shapes.filterIsInstance<HaSceneShape.Marker>()
-        val targets = markerTargets(markers.map { it.at }, data.width)
-        val markerDp = markerSize(targets)
-        Quadrants(data, markers.map { it.at }) { i, box ->
-          Placed(data, markers[i].at, box) {
-            SceneMarker(markers[i], palette, markerDp, targets[i])
-          }
-        }
-        val labels = data.shapes.filterIsInstance<HaSceneShape.Label>()
-        Quadrants(data, labels.map { it.at }) { i, box ->
-          val label = labels[i]
-          Placed(data, label.at, box) { shareOfBox ->
-            SceneLabel(label, palette, shareOfBox)
+        var markersBefore = 0
+        sceneRuns(data.shapes).forEach { run ->
+          when (run.first()) {
+            is HaSceneShape.Polygon,
+            is HaSceneShape.Line -> SceneCanvas(data, run, palette)
+            is HaSceneShape.Marker -> {
+              val first = markersBefore
+              markersBefore += run.size
+              Quadrants(data, run.indices.map { markers[first + it].at }) { i, box ->
+                Placed(data, markers[first + i].at, box) {
+                  SceneMarker(markers[first + i], palette, markerDp, targets[first + i])
+                }
+              }
+            }
+            is HaSceneShape.Label -> {
+              val labels = run.filterIsInstance<HaSceneShape.Label>()
+              Quadrants(data, labels.map { it.at }) { i, box ->
+                Placed(data, labels[i].at, box) { shareOfBox ->
+                  SceneLabel(labels[i], palette, shareOfBox)
+                }
+              }
+            }
           }
         }
       }
+    }
+  }
+}
+
+/**
+ * [shapes] in their order, split wherever the kind of thing that draws them changes: outlines and
+ * lines share a canvas, so a scene that draws them all first needs only one.
+ */
+private fun sceneRuns(shapes: List<HaSceneShape>): List<List<HaSceneShape>> {
+  fun kind(shape: HaSceneShape) =
+    when (shape) {
+      is HaSceneShape.Polygon,
+      is HaSceneShape.Line -> 0
+      is HaSceneShape.Marker -> 1
+      is HaSceneShape.Label -> 2
+    }
+  val runs = ArrayList<MutableList<HaSceneShape>>()
+  for (shape in shapes) {
+    val run = runs.lastOrNull()
+    if (run != null && kind(run.first()) == kind(shape)) run += shape
+    else runs += mutableListOf(shape)
+  }
+  return runs
+}
+
+@Composable
+@RemoteComposable
+private fun SceneCanvas(data: HaSceneData, shapes: List<HaSceneShape>, palette: ScenePalette) {
+  val inks = shapes.map { palette.inks(it) }
+  RemoteCanvas(modifier = RemoteModifier.fillMaxSize()) {
+    val origin = RemoteOffset(0f.rf, 0f.rf)
+    scale(width / data.width.rf, origin) {
+      shapes.forEachIndexed { i, shape -> drawShape(shape, inks[i]) }
     }
   }
 }
