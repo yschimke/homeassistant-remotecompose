@@ -5,22 +5,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SuggestionChip
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,6 +25,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -75,10 +70,25 @@ fun HomeChatPanel(
   /** What to offer to ask, a tap each. */
   prompts: List<String> = HOME_CHAT_STARTERS,
   overDashboard: Boolean = false,
+  /** The host's own buttons at the end of the header: closing or moving the chat. */
+  actions: @Composable RowScope.() -> Unit = {},
+  /** Puts the cursor in the message box as the chat opens, where there is a real keyboard. */
+  focused: Boolean = false,
+  /** Opens a page of Home Assistant, by its path, that puts a [voice] problem right. */
+  onOpenSettings: ((path: String) -> Unit)? = null,
 ) {
   val panelScope = rememberCoroutineScope()
   val scope = state.scope ?: panelScope
   val talking = voice != null && voice.phase != VoicePhase.Off
+  val composer = remember { FocusRequester() }
+  // Typing instead of talking: the message box takes the cursor once it is back.
+  var typing by remember { mutableStateOf(focused) }
+  LaunchedEffect(typing, talking) {
+    if (typing && !talking) {
+      composer.requestFocus()
+      typing = false
+    }
+  }
   fun send(text: String) {
     if (canSend) scope.launch { state.send(text, ChatScreen(), onDraft = {}) }
   }
@@ -96,6 +106,7 @@ fun HomeChatPanel(
       if (state.lines.isNotEmpty()) ResetButton(agent.displayName, onReset)
       lock?.let { ControlsLockToggle(it.unlocked, it.onUnlockedChange) }
       ChatMenu(menu)
+      actions()
     }
     note?.let {
       Text(
@@ -113,19 +124,36 @@ fun HomeChatPanel(
         ::send,
         Modifier.weight(1f),
       )
-    else Thread(state, haCard, scope, onOpenDraft, Modifier.weight(1f))
-    if (voice != null && talking) VoiceBar(voice, onTalk)
+    else
+      Thread(
+        state,
+        haCard,
+        scope,
+        onOpenDraft,
+        canSend,
+        showWorking = !talking,
+        Modifier.weight(1f),
+      )
+    if (voice != null && talking)
+      VoicePanel(
+        voice,
+        onTalk,
+        onType = {
+          typing = true
+          voice.stop()
+        },
+      )
     else {
-      voice?.problem?.let {
-        Text(
-          it,
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.error,
-        )
-      }
+      voice?.let { VoiceNote(it, onOpenSettings) }
       if (overDashboard && state.lines.isNotEmpty() && state.typed.isEmpty())
         PromptRow(prompts, canSend && !state.busy, ::send)
-      ChatComposer(state, ::send, canSend = canSend, onTalk = onTalk.takeIf { voice != null })
+      ChatComposer(
+        state,
+        ::send,
+        Modifier.focusRequester(composer),
+        canSend = canSend,
+        onTalk = onTalk.takeIf { voice != null },
+      )
     }
   }
 }
@@ -154,6 +182,7 @@ internal fun Starters(
     modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
+    Text("How can I help?", style = MaterialTheme.typography.titleLarge)
     Text(
       hint,
       style = MaterialTheme.typography.bodyMedium,
@@ -187,16 +216,22 @@ private fun Thread(
   haCard: ChatCardRenderer,
   scope: CoroutineScope,
   onOpenDraft: ((String) -> Unit)?,
+  canSend: Boolean,
+  /** False while the voice panel says that the agent is at work. */
+  showWorking: Boolean,
   modifier: Modifier,
 ) {
   val listState = rememberLazyListState()
-  val count = state.lines.size + if (state.busy) 1 else 0
+  val working = state.busy && showWorking
+  val count = state.lines.size + if (working) 1 else 0
   // The newest is read from its start: a reply's cards can be taller than a half-height window.
-  LaunchedEffect(count, state.busy) { if (count > 0) listState.animateScrollToItem(count - 1) }
+  LaunchedEffect(state.lines.size, working) {
+    if (count > 0) listState.animateScrollToItem(count - 1)
+  }
   LazyColumn(
     modifier.fillMaxWidth(),
     state = listState,
-    verticalArrangement = Arrangement.spacedBy(8.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     items(state.lines.size, key = { "line-$it" }) { i ->
       val line = state.lines[i]
@@ -207,43 +242,30 @@ private fun Thread(
         val draft = state.sessionId
         if (onOpenDraft != null && draft != null && i == state.lines.lastIndex && !line.fromPerson)
           TextButton(onClick = { onOpenDraft(draft) }) { Text("Review the dashboard draft") }
+        if (i == state.lines.lastIndex && state.failedMessage != null)
+          TryAgain(canSend) { scope.launch { state.retry(ChatScreen(), onDraft = {}) } }
       }
     }
-    if (state.busy) item(key = "progress") { StepChips(emptyList(), "Thinking…") }
+    if (working) item(key = "progress") { ChatWorking(since = state.askedAt) }
   }
 }
 
-/** The voice chat in place of the composer: what it is doing, the words heard, and Stop. */
+/** Why the last conversation ended by itself, above the message box it left. */
 @Composable
-private fun VoiceBar(voice: VoiceConversation, onTalk: () -> Unit) {
-  Surface(
-    color = MaterialTheme.colorScheme.secondaryContainer,
-    shape = MaterialTheme.shapes.large,
-    modifier = Modifier.fillMaxWidth(),
-  ) {
-    Row(
-      Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      Text(
-        when (voice.phase) {
-          VoicePhase.Listening -> voice.heard.ifBlank { "Listening…" }
-          VoicePhase.Thinking -> "Thinking…"
-          VoicePhase.Speaking -> "Speaking. Tap the mic to interrupt."
-          VoicePhase.Off -> ""
-        },
-        style = MaterialTheme.typography.bodyLarge,
-        modifier = Modifier.weight(1f),
-      )
-      if (voice.phase == VoicePhase.Speaking)
-        IconButton(onClick = onTalk) {
-          Icon(Icons.Filled.Mic, contentDescription = "Interrupt and talk")
-        }
-      FilledIconButton(onClick = voice::stop) {
-        Icon(Icons.Filled.Stop, contentDescription = "Stop talking")
-      }
-    }
+private fun VoiceNote(voice: VoiceConversation, onOpenSettings: ((String) -> Unit)?) {
+  val problem = voice.problem
+  if (problem == null && !voice.heardNothing) return
+  Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+    Text(
+      problem ?: "I didn't hear anything. Tap the mic to try again.",
+      style = MaterialTheme.typography.bodyMedium,
+      color =
+        if (problem != null) MaterialTheme.colorScheme.error
+        else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    val settings = voice.problemSettings
+    if (settings != null && onOpenSettings != null)
+      TextButton(onClick = { onOpenSettings(settings) }) { Text("Open voice settings") }
   }
 }
 

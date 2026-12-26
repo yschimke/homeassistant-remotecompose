@@ -123,6 +123,7 @@ private fun ShortcutList(shortcuts: DesktopShortcuts) {
     Text("Keyboard shortcuts", style = MaterialTheme.typography.titleMedium)
     listOf(
         "Find a device" to shortcuts.find,
+        "Open or close the chat" to shortcuts.chat,
         "First dashboard" to shortcuts.home,
         "Edit dashboard" to shortcuts.edit,
         "Settings" to shortcuts.settings,

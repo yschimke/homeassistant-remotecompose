@@ -40,12 +40,15 @@ Home Assistant, or with Home Assistant Cloud.
   your own devices.
 - **Click a card** for the device's details: its controls and the last day.
 - **Find a device** opens any device by name or room, even one that is on no dashboard.
+- **Ask** opens a chat with [your home's agent](ask.md) beside the dashboard, once Home Assistant has
+  one.
 - **Controls work at once:** click a light's or switch's icon to switch it. The desktop
   app has no lock like the phone's.
 
 | | Windows and Linux | Mac |
 | --- | --- | --- |
 | Find a device | Ctrl+K | Command+K |
+| Open or close the chat | Ctrl+J | Command+J |
 | First dashboard | Ctrl+1 | Command+1 |
 | Edit dashboard | Ctrl+E | Command+E |
 | Settings | Ctrl+, | Command+, |

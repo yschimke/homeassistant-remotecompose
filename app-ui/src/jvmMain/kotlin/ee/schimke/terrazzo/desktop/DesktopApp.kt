@@ -64,6 +64,7 @@ internal fun DesktopApp(
     TerrazzoMultiplatformApp(
       desktopCommands = desktopCommands,
       desktopStyle = style,
+      chatAudio = DesktopAudio,
       offlineCache = desktopOfflineCache,
       isFullScreen = isFullScreen,
       onToggleFullScreen = onToggleFullScreen,

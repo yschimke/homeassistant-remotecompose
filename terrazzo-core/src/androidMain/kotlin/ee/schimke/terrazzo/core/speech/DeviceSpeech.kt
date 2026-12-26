@@ -34,9 +34,13 @@ class DeviceSpeech(private val context: Context) : AutoCloseable {
 
   /**
    * What the person says, or null when they say nothing. [request] adds to what the recognizer is
-   * asked: a car's microphone in place of the device's.
+   * asked: a car's microphone in place of the device's. [onLevel] hears how loud they are, 0 to 1.
    */
-  suspend fun listen(request: Intent.() -> Unit = {}, onPartial: (String) -> Unit = {}): String? {
+  suspend fun listen(
+    request: Intent.() -> Unit = {},
+    onLevel: (Float) -> Unit = {},
+    onPartial: (String) -> Unit = {},
+  ): String? {
     val recognizer =
       if (onDevice(context)) SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
       else SpeechRecognizer.createSpeechRecognizer(context)
@@ -66,7 +70,8 @@ class DeviceSpeech(private val context: Context) : AutoCloseable {
 
             override fun onBeginningOfSpeech() = Unit
 
-            override fun onRmsChanged(rmsdB: Float) = Unit
+            // Android gives no range; its recognizers go from about -2 in quiet to 10.
+            override fun onRmsChanged(rmsdB: Float) = onLevel(((rmsdB + 2) / 12).coerceIn(0f, 1f))
 
             override fun onBufferReceived(buffer: ByteArray?) = Unit
 

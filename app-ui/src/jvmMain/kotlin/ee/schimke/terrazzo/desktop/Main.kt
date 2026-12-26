@@ -74,6 +74,7 @@ fun main(args: Array<String>) {
           WindowCommand.Home -> true.also { commands.home() }
           WindowCommand.Edit -> true.also { commands.edit() }
           WindowCommand.Find -> true.also { commands.find() }
+          WindowCommand.Chat -> true.also { commands.chat() }
           WindowCommand.Settings -> true.also { commands.settings() }
           WindowCommand.FullScreen -> true.also { toggleFullscreen() }
           WindowCommand.Quit -> true.also { exitApplication() }
@@ -115,6 +116,12 @@ fun main(args: Array<String>) {
               enabled = commands.canFind,
               shortcut = KeyShortcut(Key.K, meta = true),
               onClick = commands::find,
+            )
+            Item(
+              "Chat with your home",
+              enabled = commands.canChat,
+              shortcut = KeyShortcut(Key.J, meta = true),
+              onClick = commands::chat,
             )
             Item(
               "Edit dashboard",
@@ -162,6 +169,7 @@ internal enum class WindowCommand {
   Home,
   Edit,
   Find,
+  Chat,
   Settings,
   FullScreen,
   Quit,
@@ -186,6 +194,7 @@ internal fun windowCommand(key: Key, ctrl: Boolean, otherModifier: Boolean): Win
         Key.E -> WindowCommand.Edit
         Key.K,
         Key.F -> WindowCommand.Find
+        Key.J -> WindowCommand.Chat
         Key.Comma -> WindowCommand.Settings
         Key.Q -> WindowCommand.Quit
         else -> null

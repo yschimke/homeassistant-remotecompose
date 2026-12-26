@@ -28,6 +28,7 @@ class DesktopStyle(
 class DesktopShortcuts(mac: Boolean) {
   private val prefix = if (mac) "⌘" else "Ctrl+"
   val find = "${prefix}K"
+  val chat = "${prefix}J"
   val home = "${prefix}1"
   val edit = "${prefix}E"
   val settings = "$prefix,"

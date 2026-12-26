@@ -31,7 +31,17 @@ import ee.schimke.ha.room.HaArea
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocketSession
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
 import io.ktor.client.request.url
+import io.ktor.client.statement.bodyAsBytes
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.contentType
+import io.ktor.http.isSuccess
 import io.ktor.websocket.CloseReason
 import io.ktor.websocket.DefaultWebSocketSession
 import io.ktor.websocket.Frame
@@ -64,11 +74,13 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -984,6 +996,128 @@ class HaClient(
       put("control", control)
       if (longerAnswers) put("longer_answers", true)
     }
+  }
+
+  /**
+   * The voice assistant this Home Assistant prefers, whose engines can hear and speak for the chat;
+   * null when it has no voice assistants.
+   */
+  suspend fun assistPipeline(): AssistPipeline? =
+    try {
+      json.decodeFromJsonElement(
+        AssistPipeline.serializer(),
+        runCommand("assist_pipeline/pipeline/get"),
+      )
+    } catch (e: HaCommandException) {
+      if (e.code == "unknown_command" || e.code == "not_found") null else throw e
+    }
+
+  /**
+   * [pipeline]'s speech-to-text on [audio]: chunks of 16 kHz, 16-bit, mono PCM, collected only
+   * while Home Assistant listens. Home Assistant tells when the person stops talking. The flow ends
+   * after [Transcription.Heard]; cancelling it stops the run. Fails with [HaCommandException] when
+   * the engine does.
+   */
+  fun transcribe(pipeline: AssistPipeline, audio: Flow<ByteArray>): Flow<Transcription> =
+    channelFlow {
+      var sending: Job? = null
+      subscription("assist_pipeline/run", lossless = true) {
+          put("start_stage", "stt")
+          put("end_stage", "stt")
+          put("pipeline", pipeline.id)
+          put("input", buildJsonObject { put("sample_rate", 16_000) })
+        }
+        .transformWhile { event ->
+          val data = event["data"] as? JsonObject
+          when (event["type"]?.nullableString()) {
+            "run-start" -> {
+              val handler =
+                ((data?.get("runner_data") as? JsonObject)?.get("stt_binary_handler_id")
+                    as? JsonPrimitive)
+                  ?.intOrNullSafe()
+                  ?: throw HaCommandException("assist_pipeline/run", null, "no audio handler")
+              sending = launch { audio.collect { sendBinary(handler, it) } }
+              true
+            }
+            "stt-vad-start" -> {
+              emit(Transcription.Started)
+              true
+            }
+            "stt-vad-end" -> {
+              sending?.cancel()
+              emit(Transcription.Ended)
+              true
+            }
+            "stt-end" -> {
+              val text = (data?.get("stt_output") as? JsonObject)?.get("text")?.nullableString()
+              emit(Transcription.Heard(text?.trim()?.takeIf { it.isNotEmpty() }))
+              false
+            }
+            "error" -> {
+              val code = data?.get("code")?.nullableString()
+              if (code != "stt-no-text-recognized")
+                throw HaCommandException(
+                  "assist_pipeline/run",
+                  code,
+                  data?.get("message")?.nullableString() ?: "unknown",
+                )
+              emit(Transcription.Heard(null))
+              false
+            }
+            // Ended without words: nothing more will come.
+            "run-end" -> {
+              emit(Transcription.Heard(null))
+              false
+            }
+            else -> true
+          }
+        }
+        .collect { send(it) }
+      sending?.cancel()
+    }
+
+  /** A binary message to [handler], the id Home Assistant gave the command that reads it. */
+  private suspend fun sendBinary(handler: Int, bytes: ByteArray) {
+    sessionMutex.withLock {
+      val live = session ?: throw CommandNotSentException("Not connected (audio)")
+      live.send(byteArrayOf(handler.toByte()) + bytes)
+    }
+  }
+
+  /** [text] in [pipeline]'s voice, as a WAV file; null when the assistant has no voice. */
+  suspend fun speech(pipeline: AssistPipeline, text: String): ByteArray? {
+    val engine = pipeline.textToSpeech ?: return null
+    val base = config.endpointUrl.trimEnd('/')
+    val request = buildJsonObject {
+      put("engine_id", engine)
+      put("message", text)
+      pipeline.voiceLanguage?.let { put("language", it) }
+      put(
+        "options",
+        buildJsonObject {
+          put("preferred_format", "wav")
+          pipeline.voice?.let { put("voice", it) }
+        },
+      )
+    }
+    val token = accessTokenProvider?.invoke() ?: config.accessToken
+    val made =
+      httpClient.post("$base/api/tts_get_url") {
+        header(HttpHeaders.Authorization, "Bearer $token")
+        contentType(ContentType.Application.Json)
+        setBody(request.toString())
+      }
+    val answer =
+      if (made.status.isSuccess()) json.parseToJsonElement(made.bodyAsText()) as? JsonObject
+      else null
+    // The path on the address this client uses: Home Assistant's own `url` may be another one.
+    val path =
+      answer?.get("path")?.nullableString()?.takeIf { it.startsWith("/") }
+        ?: throw HaCommandException("tts_get_url", made.status.value.toString(), "no speech")
+    val spoken = httpClient.get(base + path)
+    if (!spoken.status.isSuccess())
+      throw HaCommandException("tts_proxy", spoken.status.value.toString(), "no speech")
+    return spoken.bodyAsBytes()
   }
 
   /** Put an externally prepared draft into an HA edit session as this signed-in user. */

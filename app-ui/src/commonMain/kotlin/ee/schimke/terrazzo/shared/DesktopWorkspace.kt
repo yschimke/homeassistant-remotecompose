@@ -35,10 +35,14 @@ class DesktopCommands {
   var canFind by mutableStateOf(false)
     private set
 
+  var canChat by mutableStateOf(false)
+    private set
+
   private var homeAction: (() -> Unit)? = null
   private var settingsAction: (() -> Unit)? = null
   private var editAction: (() -> Unit)? = null
   private var findAction: (() -> Unit)? = null
+  private var chatAction: (() -> Unit)? = null
 
   fun home() {
     homeAction?.invoke()
@@ -56,11 +60,17 @@ class DesktopCommands {
     findAction?.invoke()
   }
 
+  /** Opens the home chat, or closes it. */
+  fun chat() {
+    chatAction?.invoke()
+  }
+
   internal fun bind(
     home: (() -> Unit)?,
     settings: (() -> Unit)?,
     edit: (() -> Unit)?,
     find: (() -> Unit)? = null,
+    chat: (() -> Unit)? = null,
   ) {
     homeAction = home
     settingsAction = settings
@@ -69,6 +79,8 @@ class DesktopCommands {
     canNavigate = home != null
     canEdit = edit != null
     canFind = find != null
+    chatAction = chat
+    canChat = chat != null
   }
 
   internal fun clear() = bind(null, null, null)

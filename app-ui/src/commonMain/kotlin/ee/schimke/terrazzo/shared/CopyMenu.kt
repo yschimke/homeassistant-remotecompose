@@ -15,6 +15,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -22,7 +25,10 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 
-/** A chat message whose menu, on a long press, copies [text]: its words as they read, unstyled. */
+/**
+ * A chat message whose menu, on a long press or a right click, copies [text]: its words as they
+ * read, unstyled.
+ */
 @Composable
 internal fun CopyMenu(
   text: String,
@@ -41,6 +47,18 @@ internal fun CopyMenu(
             open = true
           },
         )
+      }
+      .pointerInput(Unit) {
+        awaitPointerEventScope {
+          while (true) {
+            // Before the message, whose selected text has a menu of its own.
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
+              event.changes.forEach { it.consume() }
+              open = true
+            }
+          }
+        }
       }
       .semantics {
         onLongClick("Message options") {
