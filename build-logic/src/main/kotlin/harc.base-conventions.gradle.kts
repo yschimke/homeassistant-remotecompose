@@ -161,6 +161,7 @@ abstract class BouncyCastleAlignmentRule : ComponentMetadataRule {
 
 dependencies { components.all(BouncyCastleAlignmentRule::class.java) }
 
+// test-only: begin
 // Unit tests run on JUnit 6: a Kotlin/JVM module's `test`, a multiplatform module's `jvmTest` and
 // `testAndroidHostTest`, and an Android module's `test<Variant>UnitTest`. Matched by name, because the
 // compose-preview plugin adds render tasks of the same type with a classpath of their own.
@@ -193,7 +194,9 @@ for (plugin in listOf("com.android.application", "com.android.library")) {
     runOnJUnitPlatform(Regex("test\\w+UnitTest"), "testRuntimeOnly")
   }
 }
+// test-only: end
 
+// test-only: begin
 // A module that applies the TestBalloon plugin writes its tests as suites, beside any JUnit classes it
 // has. Android's unit tests run it through JUnit 4, so they need the vintage
 // engine: without it the suites are silently skipped. Device tests are here because the compiler
@@ -223,3 +226,4 @@ pluginManager.withPlugin("de.infix.testBalloon") {
     }
   }
 }
+// test-only: end

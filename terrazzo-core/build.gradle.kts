@@ -131,6 +131,10 @@ kotlin {
   }
 }
 
+// CI runs `./gradlew test` across modules; a multiplatform module has no `test` of its own, so
+// without this no job runs these tests.
+tasks.register("test") { dependsOn("jvmTest", "testAndroidHostTest") }
+
 tapmoc {
   java(libs.versions.java.get().toInt())
   kotlin(libs.versions.kotlin.get())

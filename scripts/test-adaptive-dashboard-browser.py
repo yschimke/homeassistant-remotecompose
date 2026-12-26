@@ -70,6 +70,17 @@ def choose_card_style(page, current, style):
     expect(page.get_by_role('button', name='Back', exact=True)).to_have_count(0)
 
 
+def expect_settled(locator):
+    """One visible match that stays the only one: a tile exports each layout it tries (SCH-13)."""
+    seen, stable = [], 0
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        seen.append(locator.count())
+        stable = stable + 1 if seen[-1] == 1 and locator.first.is_visible() else 0
+        if stable == 5: return
+        locator.page.wait_for_timeout(100)
+    raise AssertionError(f'{locator} did not settle on one visible match: {seen}')
+
 def settled_capture(page, path):
     previous, stable = None, 0
     deadline = time.monotonic() + 5
@@ -168,9 +179,7 @@ try:
                 page.screenshot(path=f'_wasm-test/adaptive-instance-before-{name}.png')
                 page.close(); continue
             expect(page.get_by_role('button', name='Design or fix this card')).to_have_count(0)
-            # SCH-13: a tile's inactive layouts export semantics too until it settles on one.
-            expect(page.get_by_role('button', name='Radio Connected', exact=True)).to_have_count(1)
-            expect(page.get_by_role('button', name='Radio Connected', exact=True)).to_be_visible()
+            expect_settled(page.get_by_role('button', name='Radio Connected', exact=True))
             expect(page.get_by_text('Hub: Connected', exact=True)).to_be_visible()
             expect(page.get_by_text(re.compile(r'\{\{|\{%'))).to_have_count(0)
             if name == 'wall':

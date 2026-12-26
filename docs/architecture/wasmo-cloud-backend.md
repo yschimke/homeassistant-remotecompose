@@ -6,6 +6,13 @@
 > written. Wasmo is already running; this session has not deployed or activated these changes.
 > See [wasmo-app.md](wasmo-app.md).
 
+## Implementation amendment: Terrazzo's own backend
+
+Since December 2026 Terrazzo's part of the server, settings and the Home Assistant sign-in, is in this
+repository: [`wasmo-backend/`](../../wasmo-backend/README.md). The Wasmo fork compiles it from a pinned commit
+for the install named `terrazzo`. The API and the saved data are unchanged. The shared service described
+next still serves the other apps.
+
 ## Implementation amendment: shared services
 
 The server is also intended for other yschimke apps. Shared settings services live in
