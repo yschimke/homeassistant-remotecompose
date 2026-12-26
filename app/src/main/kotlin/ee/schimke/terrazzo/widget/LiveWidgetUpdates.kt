@@ -376,9 +376,6 @@ object WidgetEdges {
       "alarm_control_panel" to setOf("arming", "disarming", "pending"),
     )
 
-  /** Whether [entityId]'s domain passes through moving states (`cover`, `valve`, `lock`, …). */
-  fun movesDomain(entityId: String): Boolean = entityId.substringBefore('.') in MOVING
-
   /** Whether [entity] is passing through a state it only holds while it moves. */
   fun isMoving(entity: EntityState?): Boolean =
     entity != null && entity.state in MOVING[entity.entityId.substringBefore('.')].orEmpty()
