@@ -7,6 +7,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.navigation3.runtime.NavKey
 import ee.schimke.ha.client.dashboard.EditScope
+import ee.schimke.ha.client.dashboard.StarterDashboard
 import ee.schimke.ha.design.cardFingerprint
 import ee.schimke.ha.model.CardConfig
 import kotlinx.serialization.Serializable
@@ -52,6 +53,12 @@ internal sealed interface DashboardScreen : NavKey {
 
   /** Every dashboard's waiting drafts. A draft opened from it goes back to it. */
   @Serializable data object Drafts : DashboardScreen
+
+  /** The ready-made dashboards this home has the devices for. */
+  @Serializable data object Starters : DashboardScreen
+
+  /** One of them, drawn with the home's values, to add to Home Assistant. */
+  @Serializable data class Starter(val kind: StarterDashboard.Kind) : DashboardScreen
 
   /** An agent's link to a draft, while its session is looked up. */
   @Serializable data class DraftLink(val sessionId: String) : DashboardScreen

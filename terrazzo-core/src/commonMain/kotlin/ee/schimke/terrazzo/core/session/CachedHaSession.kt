@@ -6,6 +6,7 @@ import ee.schimke.ha.client.cache.OfflineCacheStore
 import ee.schimke.ha.client.dashboard.AgentEdits
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardChatLine
+import ee.schimke.ha.client.dashboard.StarterDashboard
 import ee.schimke.ha.model.Dashboard
 import ee.schimke.ha.model.HaNotification
 import ee.schimke.ha.model.HaSnapshot
@@ -178,6 +179,9 @@ class CachedHaSession(
 
   override suspend fun fetchDashboardConfig(urlPath: String?): JsonObject? =
     delegate.fetchDashboardConfig(urlPath)
+
+  override suspend fun addStarterDashboard(starter: StarterDashboard): String =
+    delegate.addStarterDashboard(starter)
 
   override suspend fun replaceDashboardConfig(urlPath: String?, config: JsonObject): JsonObject =
     delegate.replaceDashboardConfig(urlPath, config)

@@ -269,8 +269,8 @@ fun DashboardViewScreen(
         // with no stack trace, so reports like "Software caused
         // connection abort" arrived with nothing to debug from.
         Log.w(TAG, "loadDashboard($urlPath) failed", t)
-        if (state is DashboardState.Loading) {
-          state = DashboardState.Error(t.message ?: t::class.simpleName ?: "error")
+        if (state !is DashboardState.Ready) {
+          state = DashboardState.Error(loadProblem(t))
         }
       }
     }
@@ -452,7 +452,7 @@ fun DashboardViewScreen(
             .consumeWindowInsets(contentPadding)
             .padding(24.dp),
         ) {
-          Text("Failed: ${s.message}", style = MaterialTheme.typography.bodyMedium)
+          Text(s.message, style = MaterialTheme.typography.bodyMedium)
           ReportDrawn()
         }
       is DashboardState.Ready -> {
@@ -554,6 +554,17 @@ private fun dashboardPictureUrls(dashboard: Dashboard, snapshot: HaSnapshot): Li
 
 /** How long pushed states settle before the dashboard's cached snapshot is rewritten. */
 private const val LIVE_SNAPSHOT_SAVE_DEBOUNCE_MS = 5_000L
+
+/** Why a dashboard couldn't be opened, for the person rather than the log. */
+internal fun loadProblem(t: Throwable): String =
+  when {
+    t is ee.schimke.ha.client.UnsupportedDashboardException ||
+      (t as? ee.schimke.ha.client.HaCommandException)?.code == "config_not_found" ->
+      "This dashboard is put together by Home Assistant's web page, so it can't be opened here. " +
+        "Choose another from the title."
+    t is ee.schimke.ha.client.HaCommandException -> "Home Assistant said: ${t.reason}"
+    else -> "Couldn't reach Home Assistant. It opens as soon as it's back."
+  }
 
 private sealed interface DashboardState {
   data object Loading : DashboardState

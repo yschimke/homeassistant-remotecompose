@@ -145,11 +145,12 @@ class AndroidImeScrollingTest {
     field.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
     showIme()
     waitForIme(true)
-    val demo = compose.onNodeWithText("Offline demo · sample data on this phone")
+    val demo = compose.onNodeWithText("Try the demo")
     demo.performScrollTo().assertIsDisplayed()
     captureWindowEvidence("discovery-bottom-ime")
-    scrollToBottomAboveKeyboard(demo)
-    assertNoExtraBottomInset(demo)
+    val lastAction = compose.onNodeWithText("Use a shared demo server")
+    scrollToBottomAboveKeyboard(lastAction)
+    assertNoExtraBottomInset(lastAction)
     clickAboveKeyboard(demo) { demoSelected }
     waitForIme(true)
 
@@ -159,7 +160,7 @@ class AndroidImeScrollingTest {
     field.assertTextContains("http://homeassistant.local:8123")
     demo.performScrollTo().assertIsDisplayed()
     scrollFormToBottom()
-    assertNoExtraBottomInset(demo)
+    assertNoExtraBottomInset(lastAction)
     captureWindowEvidence("discovery-bottom-closed")
     // Opening a second time catches stale padding/scroll-range state after IME dismissal.
     field.performScrollTo().performClick()

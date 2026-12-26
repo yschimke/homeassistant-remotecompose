@@ -18,6 +18,7 @@ import de.infix.testBalloon.integration.robolectric.RobolectricTestSuiteContent
 import de.infix.testBalloon.integration.robolectric.robolectric
 import de.infix.testBalloon.integration.robolectric.robolectricTestSuite
 import ee.schimke.ha.client.dashboard.EditScope
+import ee.schimke.ha.client.dashboard.StarterDashboard
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.terrazzo.dashboard.DashboardScreen.AgentSessions
 import ee.schimke.terrazzo.dashboard.DashboardScreen.CardHistory
@@ -26,6 +27,8 @@ import ee.schimke.terrazzo.dashboard.DashboardScreen.Dashboard
 import ee.schimke.terrazzo.dashboard.DashboardScreen.DraftLink
 import ee.schimke.terrazzo.dashboard.DashboardScreen.Drafts
 import ee.schimke.terrazzo.dashboard.DashboardScreen.Editor
+import ee.schimke.terrazzo.dashboard.DashboardScreen.Starter
+import ee.schimke.terrazzo.dashboard.DashboardScreen.Starters
 import ee.schimke.terrazzo.shared.TerrazzoNavigation
 import kotlin.test.assertEquals
 import kotlinx.coroutines.runBlocking
@@ -92,6 +95,8 @@ internal class DashboardScreensTestContent :
               Drafts,
               AgentSessions(EditScope.section(1, 2, "Garage"), "home", "s1"),
               DraftLink("s2"),
+              Starters,
+              Starter(StarterDashboard.Kind.Lights),
             )
           compose.runOnIdle { runBlocking { list.scrollToItem(40) } }
           compose.runOnIdle { open.forEach(screens::open) }
