@@ -336,7 +336,7 @@ class Run:
             if name == card_writer.EDIT:
                 return await self._async_edit(arguments)
             if name == card_writer.FINISH:
-                return self._finish(arguments)
+                return await self._async_finish(arguments)
         return {"error": f"No tool {name}"}
 
     async def _async_data(self, arguments):
@@ -353,7 +353,7 @@ class Run:
             "reads": {**self.adapter.get("reads", {}), str(name): read},
         }
         answers = await self._async_answers(adapter)
-        self.adapter, self.answers = adapter, answers
+        self.adapter, self.answers, self._check = adapter, answers, None
         return {"reads": name, "shape": card_writer.shape_text(answers[name], self._known)}
 
     async def _async_answers(self, adapter):
@@ -393,7 +393,8 @@ class Run:
         if adapter.get("card") != self.card_type:
             raise card_writer.BadEdit(f"card stays {self.card_type}")
         answers = await self._async_answers(adapter)
-        self.adapter, self.answers = adapter, answers
+        # What the last one drew says nothing about this one.
+        self.adapter, self.answers, self._check = adapter, answers, None
         # Half an adapter is expected on the way: no check to fail yet.
         if "bounds" not in adapter or not adapter.get("draw"):
             return {"ok": True, "still_needed": [k for k in ("bounds", "draw") if not adapter.get(k)]}
@@ -415,9 +416,11 @@ class Run:
             return {"problem": f"the add-on couldn't draw it ({status})"}
         return json.loads(text)
 
-    def _finish(self, arguments):
+    async def _async_finish(self, arguments):
+        if self._check is None and "bounds" in self.adapter and self.adapter.get("draw"):
+            self._check = await self._async_check()
         if not card_writer.draws(self._check or {}):
-            return {"error": "Your adapter doesn't draw anything yet. Fix it, or give_up."}
+            return {"error": "Your adapter doesn't draw anything as it stands. Fix it with edit_adapter, or give_up."}
         self.summary = _line(arguments.get("summary")) or "A simple picture of the card."
         return {"ok": True}
 

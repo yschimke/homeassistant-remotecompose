@@ -268,7 +268,10 @@ private class ScenePalette(private val theme: RemoteHaTheme) {
         SceneInks(
           color(shape.color),
           shape.track?.let { color(it) },
-          normalizedFraction(reading(shape.entityId, shape.min), shape.min.rf, shape.max.rf),
+          animateRemoteFloat(
+            normalizedFraction(reading(shape.entityId, shape.min), shape.min.rf, shape.max.rf),
+            haMotion().spatial,
+          ),
         )
       is HaSceneShape.Label -> SceneInks(color(shape.color), null)
       is HaSceneShape.Marker -> SceneInks(color(shape.on), color(shape.off))
