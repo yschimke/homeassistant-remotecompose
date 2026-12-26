@@ -5,6 +5,7 @@ package ee.schimke.terrazzo.shared
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -421,8 +422,51 @@ val ConvertedCardTest by testSuite {
       waitUntil(timeoutMillis = 10_000) { centre("card") == Color.Red }
       mainClock.advanceTimeBy(CAMERA_FRAME_MS)
       waitUntil(timeoutMillis = 10_000) { centre("card") == Color.Blue }
-      assertEquals("/api/camera?token=a", asked.first())
-      assertTrue(asked.drop(1).all(::isCameraFrame), "$asked")
+      assertTrue(asked.all(::isCameraFrame), "$asked")
+    }
+  }
+
+  test("a camera scrolled back into view starts on a new frame") {
+    runComposeUiTest {
+      var visits = 0
+      var shown by mutableStateOf(true)
+      setContent {
+        val scope = rememberCoroutineScope()
+        val cache = remember {
+          DashboardLoadCache(scope) { _: EntityPictureKey ->
+            picture(if (visits == 0) Color.Red else Color.Blue)
+          }
+        }
+        MaterialTheme {
+          val porch =
+            card("""{"type":"picture-glance","camera_image":"camera.porch","entities":[]}""")
+          val snapshot =
+            HaSnapshot(
+              mapOf(state("camera.porch", "idle", """{"entity_picture":"/api/camera?token=b"}""")),
+            )
+          Box(Modifier.testTag("card").size(200.dp)) {
+            if (shown)
+              ConvertedCard(
+                porch,
+                rememberCameraFrames(snapshot, cardCameras(porch)),
+                "classic",
+                false,
+                onMoreInfo = null,
+                onAction = null,
+                pictureCache = cache,
+              ) {
+                Text("built-in")
+              }
+          }
+        }
+      }
+      waitUntil(timeoutMillis = 10_000) { centre("card") == Color.Red }
+      shown = false
+      waitUntil(timeoutMillis = 10_000) { centre("card") != Color.Red }
+      visits++
+      shown = true
+      waitUntil(timeoutMillis = 10_000) { centre("card") in setOf(Color.Red, Color.Blue) }
+      assertEquals(Color.Blue, centre("card"))
     }
   }
 

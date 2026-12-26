@@ -208,10 +208,10 @@ internal fun cardCameras(card: CardConfig): Set<String> =
 /** [snapshot] with [cameras] moved on a frame every [CAMERA_FRAME_MS] while shown. */
 @Composable
 internal fun rememberCameraFrames(snapshot: HaSnapshot, cameras: Set<String>): HaSnapshot {
-  // Each tick is the wall-clock time, 0 before the first: a frame never reuses one an earlier visit
-  // to this camera fetched, which the picture cache, outliving the card, would answer with that
-  // visit's picture.
-  var tick by remember { mutableLongStateOf(0L) }
+  // Each tick is the wall-clock time, the first frame's too: a frame never reuses one an earlier
+  // visit to this camera fetched, which the picture cache, outliving the card, would answer with
+  // that visit's picture.
+  var tick by remember { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
   LaunchedEffect(cameras.isNotEmpty()) {
     if (cameras.isEmpty()) return@LaunchedEffect
     while (true) {
