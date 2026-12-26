@@ -1,0 +1,86 @@
+name: Home agent evals
+
+# The evals run by hand only: the Claude modes spend API credit. See evals/home-agents/README.md.
+on:
+  workflow_dispatch:
+    inputs:
+      modes:
+        description: 'Which agents, separated by commas'
+        type: string
+        default: 'assist,claude,claude-terrazzo,claude-all,app,claude-code'
+      model:
+        description: 'The same Claude model for all of them; empty for each one''s own'
+        type: string
+        default: ''
+      tasks:
+        description: 'Only these tasks; empty for all'
+        type: string
+        default: ''
+      trials:
+        description: 'How often to ask each'
+        type: string
+        default: '1'
+      max-cost:
+        description: 'Stop starting trials after this many dollars'
+        type: string
+        default: '20'
+  pull_request:
+    paths:
+      - 'evals/home-agents/**'
+      - '.github/workflows/home-agent-evals.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: home-agent-evals-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Check the eval tasks
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '22'
+      - run: node --test evals/home-agents/tasks.test.mjs
+      - run: node evals/home-agents/run.mjs --check --jobs 4
+
+  evals:
+    name: Run the evals
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '22'
+      - run: npm install -g @anthropic-ai/claude-code@2.1.358
+      - name: Run
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MODES: ${{ inputs.modes }}
+          MODEL: ${{ inputs.model }}
+          TASKS: ${{ inputs.tasks }}
+          TRIALS: ${{ inputs.trials }}
+          MAX_COST: ${{ inputs.max-cost }}
+        run: |
+          node evals/home-agents/run.mjs --modes "$MODES" --trials "$TRIALS" --max-cost "$MAX_COST" --jobs 3 \
+            ${MODEL:+--model "$MODEL"} ${TASKS:+--tasks "$TASKS"}
+      - name: Summary
+        if: always()
+        run: node evals/home-agents/report.mjs >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: home-agent-evals
+          path: build/home-agents/
