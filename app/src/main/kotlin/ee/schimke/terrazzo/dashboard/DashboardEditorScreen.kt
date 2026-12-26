@@ -151,9 +151,9 @@ fun DashboardEditorScreen(
   }
   // Cards in the editor are live: they keep up with Home Assistant as the dashboard does.
   LaunchedEffect(session, urlPath) {
-    val loaded =
-      runCatching { session.loadDashboard(urlPath).second }
-        .recoverCatching { session.loadSnapshot() }
+    val (dashboard, loaded) =
+      runCatching<Pair<Dashboard?, HaSnapshot>> { session.loadDashboard(urlPath) }
+        .recoverCatching { null to session.loadSnapshot() }
         .getOrNull() ?: return@LaunchedEffect
     snapshot = loaded
     val interval = session.refreshIntervalMillis
@@ -163,7 +163,7 @@ fun DashboardEditorScreen(
         runCatching { session.loadDashboard(urlPath).second }.onSuccess { snapshot = it }
       }
     }
-    session.liveDashboardSnapshots(loaded).collect { snapshot = it }
+    session.liveDashboardSnapshots(loaded, dashboard).collect { snapshot = it }
   }
 
   val agentEdits =

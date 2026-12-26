@@ -6,15 +6,19 @@ import ee.schimke.ha.client.cache.OfflineCacheStore
 import ee.schimke.ha.client.dashboard.AgentEdits
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardChatLine
+import ee.schimke.ha.client.dashboard.StarterDashboard
 import ee.schimke.ha.model.Dashboard
+import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaNotification
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.ListRequests
 import kotlin.time.Clock
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -103,6 +107,14 @@ class CachedHaSession(
     }
   }
 
+  override suspend fun loadCardData(
+    dashboard: Dashboard,
+    states: Map<String, EntityState>,
+  ): HaSnapshot = delegate.loadCardData(dashboard, states)
+
+  override suspend fun loadListItems(requests: ListRequests): Map<String, JsonArray> =
+    delegate.loadListItems(requests)
+
   /**
    * The states alone, as the default dashboard's snapshot is cached (the same states): live, else
    * the cached copy, which [snapshotFetchedAtMs] with a null url path then dates.
@@ -178,6 +190,9 @@ class CachedHaSession(
 
   override suspend fun fetchDashboardConfig(urlPath: String?): JsonObject? =
     delegate.fetchDashboardConfig(urlPath)
+
+  override suspend fun addStarterDashboard(starter: StarterDashboard): String =
+    delegate.addStarterDashboard(starter)
 
   override suspend fun replaceDashboardConfig(urlPath: String?, config: JsonObject): JsonObject =
     delegate.replaceDashboardConfig(urlPath, config)
@@ -287,8 +302,8 @@ class CachedHaSession(
 
   override suspend fun agentOptions() = terrazzo?.agentOptions()
 
-  override suspend fun chooseAgent(agentId: String, control: Boolean) =
-    terrazzo?.chooseAgent(agentId, control)
+  override suspend fun chooseAgent(agentId: String, control: Boolean, longerAnswers: Boolean) =
+    terrazzo?.chooseAgent(agentId, control, longerAnswers)
       ?: throw UnsupportedOperationException("Choosing an agent needs the Terrazzo integration")
 
   override suspend fun registerSilentPush(webhookId: String, fcmToken: String, relayUrl: String) =

@@ -2,51 +2,88 @@
   "config": {
     "step": {
       "user": {
-        "title": "Terrazzo",
-        "description": "Draws Remote Compose cards on your dashboards, and lets AI assistants draft changes to them. A **Drafts** item appears in the sidebar for administrators while a draft waits. A wall panel can open any dashboard full screen at /terrazzo; it signs in as whoever opens it.",
-        "data": {
-          "dashboard": "Dashboard to open first at /terrazzo"
-        },
-        "data_description": {
-          "dashboard": "For wall panels and bookmarks. Leave empty to start on the dashboard picker. Any dashboard can be bookmarked as /terrazzo?dashboard= followed by its URL path."
-        }
-      },
-      "designs": {
-        "title": "Card designs",
-        "description": "Terrazzo's cards are drawn from card designs. By default they come from ha.coo.ee, and nothing about your home is sent there.\n\nThe **Terrazzo Card Designs** add-on keeps them on this Home Assistant instead, and adds UI Builder for making your own. It installs from this project's add-on repository and runs on this machine.",
-        "menu_options": {
-          "install_addon": "Install the Card Designs add-on",
-          "assistants": "Not now: use ha.coo.ee's designs"
-        }
+        "title": "Add Terrazzo",
+        "description": "Terrazzo draws your dashboards in its own apps and at /terrazzo, and adds its cards to the ones you have. There is nothing to choose now.\n\nAI assistants and other extras can be added later: open Terrazzo here and choose **Reconfigure**."
       },
       "addon_failed": {
         "title": "The add-on didn't install",
-        "description": "Terrazzo couldn't install the Card Designs add-on: {error}.\n\nTerrazzo works without it, using ha.coo.ee's designs. To try again later, choose **Reconfigure** on the Terrazzo integration, or add {repository} under Settings → Add-ons → Add-on store → Repositories and install **Terrazzo Card Designs** yourself."
+        "description": "Terrazzo couldn't install the Card Designs add-on: {error}.\n\nTerrazzo works without it, using ha.coo.ee's designs. To try again, choose **Reconfigure** on the Terrazzo integration, or add {repository} under Settings → Add-ons → Add-on store → Repositories and install **Terrazzo Card Designs** yourself."
       },
       "assistants": {
-        "title": "AI assistants",
-        "description": "Your AI assistants can build and edit dashboards with Terrazzo. {agents}\n\n{mcp}",
+        "title": "Home Assistant's AI agents",
+        "description": "Tick the ones that may read your dashboards and draft changes to them. A draft changes nothing until someone applies it.",
         "data": {
-          "assistants": "Assistants that may edit dashboards",
-          "agent": "Assistant for the dashboard chat",
-          "mcp_user": "User for AI apps outside Home Assistant",
-          "mcp_access": "External assistant permissions"
+          "assistants": "Agents that may draft dashboards",
+          "agent": "Agent for Terrazzo's chat",
+          "longer_answers": "Allow longer answers",
+          "home_tools": "Agents that may also use history, automations and logs"
         },
         "data_description": {
-          "assistants": "Turns on the \"{api}\" AI tool in each one's own settings, keeping its other tools. Each assistant acts as the person talking to it, with their permissions, and a draft is only applied when someone applies it.",
-          "agent": "Answers the chat in the Terrazzo panel and apps. It gets the tools too. Leave empty for no chat.",
-          "mcp_user": "Off, or the one Home Assistant user an AI app may act as through Terrazzo's MCP server, with that user's permissions on this instance only. Choose a dedicated user to limit what it reaches. Locks and alarm panels stay read-only.",
-          "mcp_access": "Drafts only lets the app read permitted entities and dashboards and submit drafts for review. Full editing also allows immediate device control, publishing designs and applying reviewed drafts within the user's permissions. This limits only Terrazzo’s MCP endpoint. A Home Assistant token may grant wider access."
+          "assistants": "Turns on the \"{api}\" AI tool in each one's own settings, keeping its other tools. Each acts as the person talking to it, with their permissions.",
+          "agent": "Answers the chat in Terrazzo's apps, and gets the tool too. Leave empty for no chat.",
+          "longer_answers": "AI agents start with a short limit, which can cut off a dashboard they are drafting. A longer answer costs more, when they write one. Applies to the agents ticked above, everywhere they are used.",
+          "home_tools": "Turns on Home Assistant's own tools for administrators. The agent can then see and control every device, locks and alarms included, not only those shared with Assist, and can change settings. It also stops answering anyone who isn't an administrator, and voice speakers, so give this to an agent only you use."
         }
+      },
+      "reconfigure": {
+        "title": "Add to Terrazzo",
+        "menu_options": {
+          "assistants": "Let Home Assistant's AI agents edit dashboards",
+          "connect": "Connect Claude, ChatGPT or another AI app",
+          "install_addon": "Keep card designs on this Home Assistant (add-on)"
+        }
+      },
+      "connect": {
+        "title": "Connect an AI app",
+        "description": "How does the app connect?",
+        "menu_options": {
+          "connect_app": "It signs in: Claude, ChatGPT and other apps",
+          "connect_cli": "It takes a command or a token: Claude Code and other tools"
+        }
+      },
+      "connect_app": {
+        "title": "Connect an app that signs in",
+        "description": "Terrazzo makes a Home Assistant user for the app, which isn't an administrator, and shows you what to enter.\n\n{note}",
+        "data": {
+          "mcp_access": "What it may do"
+        },
+        "data_description": {
+          "mcp_access": "With drafts only it reads your home and dashboards, and you apply its changes yourself. With device control it can also switch things right away. Locks and alarms can't be switched either way. These limits hold in Terrazzo's own server only: the sign-in it makes is an ordinary Home Assistant user, which can control devices."
+        }
+      },
+      "connect_cli": {
+        "title": "Connect a command line tool",
+        "description": "Terrazzo makes a Home Assistant user for the tool, which isn't an administrator, and gives you a command to paste.\n\n{note}",
+        "data": {
+          "mcp_access": "What it may do"
+        },
+        "data_description": {
+          "mcp_access": "With drafts only it reads your home and dashboards, and you apply its changes yourself. With device control it can also switch things right away. Locks and alarms can't be switched either way. These limits hold in Terrazzo's own server only: the sign-in it makes is an ordinary Home Assistant user, which can control devices."
+        }
+      },
+      "connect_app_done": {
+        "title": "Now, in the app",
+        "description": "1. Add a custom connector with this address:\n\n   `{url}`\n\n2. When it opens Home Assistant, sign in as this user, not as yourself:\n\n   Username: `{username}`\n\n   Password: `{password}`\n\nIf Home Assistant opens as you, sign out there first or use a private window. Give these only to an app you trust: they open Home Assistant itself, where the user can control devices, locks and alarms included, whatever you just chose. The password isn't shown again. Connecting another app this way makes a new one, and apps already connected keep working."
+      },
+      "connect_cli_done": {
+        "title": "Now, in a terminal",
+        "description": "For Claude Code, paste this:\n\n```\n{command}\n```\n\nFor another tool, use the address `{url}` with this token:\n\n```\n{token}\n```\n\nThe token isn't shown again. Keep it to yourself: used outside Terrazzo, it can control devices, locks and alarms included, whatever you just chose. Making another one replaces it."
       }
     },
     "abort": {
-      "single_instance_allowed": "Terrazzo is already set up. Use Configure to change it.",
+      "single_instance_allowed": "Terrazzo is already set up. Use Reconfigure to add to it.",
       "already_configured": "Terrazzo is already set up.",
-      "reconfigure_successful": "Terrazzo's designs and assistants are set up."
+      "reconfigure_successful": "Done. Terrazzo is up to date with your choice.",
+      "addon_not_installed": "Card designs still come from ha.coo.ee.",
+      "no_agents": "Home Assistant has no AI agents yet. Add one first under Settings → Devices & services, such as Anthropic, OpenAI, Google Gemini or Ollama, then come back here.",
+      "no_public_url": "Claude and ChatGPT connect over the internet, and this Home Assistant has no public https address. Set one up under Settings → System → Network, or with Home Assistant Cloud, then come back. A tool on your own computer, such as Claude Code, can connect without one.",
+      "app_connected": "Done. If the app doesn't connect, choose Reconfigure again for new details."
     },
     "progress": {
       "install_addon": "Installing the Terrazzo Card Designs add-on. Home Assistant downloads it first, which can take a few minutes."
+    },
+    "create_entry": {
+      "default": "Terrazzo is ready. Open it at [/terrazzo](/terrazzo), or sign in from the phone app with this Home Assistant's address."
     }
   },
   "options": {

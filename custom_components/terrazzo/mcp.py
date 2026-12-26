@@ -9,6 +9,18 @@ import hashlib
 import json
 import re
 
+try:
+    from . import config_patch
+except ImportError:  # Loaded on its own by the tests, beside config_patch.py.
+    import importlib.util
+    from pathlib import Path
+
+    _spec = importlib.util.spec_from_file_location(
+        "terrazzo_config_patch", Path(__file__).with_name("config_patch.py")
+    )
+    config_patch = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(config_patch)
+
 # A tool result's PNG bytes under this key become MCP image content.
 IMAGE = "_png"
 
@@ -314,9 +326,10 @@ EDIT_TOOLS = [
         "name": "submit_draft",
         "title": "Submit a dashboard draft",
         "description": (
-            "Submits the complete new dashboard config to an edit session, with a one-line summary "
-            "of the change. A person previews it with live cards and applies it, or asks you to "
-            "(apply_draft if available); it isn't saved by this call. Every entity it names must exist in this home. A session whose scope is "
+            "Submits a changed dashboard to an edit session, with a one-line summary of the change. "
+            "To change an existing dashboard pass edits, which name only what changes; pass config, "
+            "the whole dashboard, for a new one or a redesign. A person previews it with live cards and applies it, or asks you to "
+            "(apply_draft if available); it isn't saved by this call. Every entity it adds must exist in this home. A session whose scope is "
             "a section (get_edit_session's scope) takes changes to that section only. Without a "
             "session_id it first opens one, as start_edit_session would (url_path with the "
             "revision get_dashboard gave, or new_dashboard_title, and request), and returns its "
@@ -347,14 +360,35 @@ EDIT_TOOLS = [
                     "type": "string",
                     "description": "Without a session_id: what the user asked for.",
                 },
+                "edits": {
+                    "type": "array",
+                    "description": "What to change, as JSON Patch operations made in order: "
+                    '{"op": "add", "path": "/views/0/sections/1/cards/-", "value": {<card>}}, '
+                    '{"op": "replace", "path": "/views/0/cards/2/name", "value": "Porch"}, '
+                    '{"op": "remove", "path": "/views/0/cards/3"}, '
+                    '{"op": "move", "from": "/views/1", "path": "/views/0"}. Positions count from '
+                    "0 and shift as earlier edits add or remove; adding to a list inserts before "
+                    "that position, or last at -. They apply to the session's latest draft, or to "
+                    "the dashboard when there is none; without a session_id, to the config "
+                    "get_dashboard returned. The result's changed says what each one did.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "op": {"type": "string", "enum": ["add", "replace", "remove", "move"]},
+                            "path": {"type": "string"},
+                            "from": {"type": "string"},
+                            "value": {},
+                        },
+                        "required": ["op", "path"],
+                    },
+                },
                 "config": {
                     "type": "object",
-                    "description": "The whole dashboard config: an object with a views list, "
-                    "keeping every view, section and card the user didn't ask to change.",
+                    "description": "Instead of edits: the whole dashboard config, an object with a "
+                    "views list, keeping every view, section and card the user didn't ask to change.",
                 },
                 "summary": {"type": "string", "description": "One line: what changed."},
             },
-            "required": ["config"],
             "additionalProperties": False,
         },
         "annotations": {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False},
@@ -1043,7 +1077,7 @@ async def _with_design_warnings(home, config, result):
             warnings.append(warning)
     if not warnings:
         return result
-    result = {**result, "warnings": warnings}
+    result = {**result, "warnings": [*(result.get("warnings") or []), *warnings]}
     unpublished = [
         d["design_id"] for d in mine or [] if d["design_id"] in design_ids and not d["published"]
     ]
@@ -1916,6 +1950,15 @@ async def _start(home, arguments):
     return await home.start_edit_session(url_path or None, _optional_text(arguments, "request"))
 
 
+def _patched(config, patch):
+    """[config] with submit_draft's edits made, and what they did for its result (`changed`)."""
+    try:
+        config, changed = config_patch.apply(config, patch)
+    except config_patch.PatchError as failure:
+        raise ToolError(str(failure)) from failure
+    return config, {"changed": changed}
+
+
 async def _closed_message(home, closed):
     """The refusal for a draft sent to an applied or discarded session, with how to go on: a draft
     without session_id opens a new session, given the dashboard's url_path and revision now."""
@@ -2066,16 +2109,23 @@ async def call_tool(home, name, arguments):
     if name == "set_status":
         return home.set_status(_session_id(arguments), _optional_text(arguments, "status"))
     if name == "submit_draft":
-        config = arguments.get("config")
-        if not isinstance(config, dict):
+        config, patch = arguments.get("config"), arguments.get("edits")
+        if (config is None) == (patch is None):
+            raise ToolError("Pass edits (what to change) or config (the whole dashboard), one of them")
+        if patch is None and not isinstance(config, dict):
             raise ToolError("config must be the dashboard config object")
+        changed = {}
         summary_text = _optional_text(arguments, "summary")
         if arguments.get("session_id") is not None:
+            session_id = _session_id(arguments)
+            if patch is not None:
+                session = await home.edit_session(session_id)
+                config, changed = _patched(session.get("latest_draft") or session["dashboard"], patch)
             try:
-                result = await home.submit_draft(_session_id(arguments), config, summary_text)
+                result = await home.submit_draft(session_id, config, summary_text)
             except SessionClosed as closed:
                 raise ToolError(await _closed_message(home, closed)) from closed
-            return await _with_design_warnings(home, config, result)
+            return await _with_design_warnings(home, config, {**result, **changed})
         request = _optional_text(arguments, "request").strip() or summary_text
         new_dashboard = bool(_optional_text(arguments, "new_dashboard_title").strip())
         revision = _optional_text(arguments, "revision")
@@ -2094,10 +2144,14 @@ async def call_tool(home, name, arguments):
                 "that session_id"
             )
         try:
+            if patch is not None:
+                config, changed = _patched(started["dashboard"], patch)
             result = await home.submit_draft(session_id, config, summary_text)
         except ToolError as failure:
             raise ToolError(f"{failure} (edit session {session_id} is open: pass it as session_id next time)") from failure
-        return await _with_design_warnings(home, config, {**result, "session_id": session_id})
+        return await _with_design_warnings(
+            home, config, {**result, **changed, "session_id": session_id}
+        )
     if name == "get_dashboard":
         url_path = arguments.get("url_path")
         if url_path is not None and not isinstance(url_path, str):

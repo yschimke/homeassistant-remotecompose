@@ -108,9 +108,9 @@ try:
         expect(page.get_by_role('textbox', name='Long-lived access token', exact=True)).to_have_count(0)
         page.get_by_role('button', name='Advanced options', exact=True).dispatch_event('click')
         expect(page.get_by_role('button', name='Connect', exact=True)).to_be_disabled()
-        for label, text in [('Home Assistant URL', 'https://ha.example.test'),
+        for label, text in [('Home Assistant address', 'https://ha.example.test'),
                             ('Long-lived access token', 'browser-test-token')]:
-            page.get_by_role('textbox', name=label, exact=True).click(force=True)
+            page.get_by_role('textbox', name=label).click(force=True)
             # Let the canvas focus change reach Compose before inserting text.
             page.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
             page.keyboard.insert_text(text)

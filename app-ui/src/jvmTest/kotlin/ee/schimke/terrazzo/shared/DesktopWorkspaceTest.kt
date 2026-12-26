@@ -63,6 +63,28 @@ val DesktopWorkspaceTest by testSuite {
     }
   }
 
+  test("sidebar opens the ready-made dashboards") {
+    runComposeUiTest {
+      var opened = 0
+      setContent {
+        MaterialTheme {
+          DesktopDashboardSidebar(
+            dashboards,
+            null,
+            true,
+            false,
+            true,
+            onDashboard = {},
+            onSettings = {},
+            onReadyMade = { opened++ },
+          )
+        }
+      }
+      onNodeWithText("Ready-made dashboards").performClick()
+      runOnIdle { assertEquals(1, opened) }
+    }
+  }
+
   test("sidebar names the home and says when it is reconnecting") {
     runComposeUiTest {
       var connected by mutableStateOf(true)

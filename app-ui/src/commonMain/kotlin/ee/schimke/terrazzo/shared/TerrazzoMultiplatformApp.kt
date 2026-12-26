@@ -49,6 +49,9 @@ import ee.schimke.ha.client.UnsupportedDashboardException
 import ee.schimke.ha.client.cache.OfflineCacheStore
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardEditSession
+import ee.schimke.ha.client.dashboard.StarterDashboard
+import ee.schimke.ha.client.dashboard.addStarterDashboard
+import ee.schimke.ha.client.dashboard.starterSnapshot
 import ee.schimke.ha.client.dashboard.toCardConfig
 import ee.schimke.ha.client.design.studioCard
 import ee.schimke.ha.client.detectTerrazzo
@@ -72,8 +75,12 @@ import ee.schimke.terrazzo.dashboard.EditorScope
 import ee.schimke.terrazzo.dashboard.NewDashboardChooser
 import ee.schimke.terrazzo.dashboard.NewDashboardSessions
 import ee.schimke.terrazzo.dashboard.OpenDraftLink
+import ee.schimke.terrazzo.dashboard.StarterDashboardList
+import ee.schimke.terrazzo.dashboard.StarterDashboardPreview
+import ee.schimke.terrazzo.dashboard.StarterDashboardsState
 import ee.schimke.terrazzo.dashboard.preferredDashboardPath
 import ee.schimke.terrazzo.dashboard.rememberDraftInbox
+import ee.schimke.terrazzo.dashboard.rememberStarterDashboards
 import io.github.timoptr.mdiicons.Mdi
 import io.github.timoptr.mdiicons.generated.Fullscreen
 import io.github.timoptr.mdiicons.generated.FullscreenExit
@@ -93,6 +100,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 
 private data object DashboardsDestination : NavKey
+
+/** The ready-made dashboards ([StarterDashboardList]): the start of a home that has none. */
+private data object StartersDestination : NavKey
+
+/** One of them, looked at before it is added ([StarterDashboardPreview]). */
+private data class StarterDestination(val kind: StarterDashboard.Kind) : NavKey
 
 private data object SettingsDestination : NavKey
 
@@ -406,7 +419,7 @@ internal fun ConnectionScreen(
   val urlState = androidx.compose.foundation.text.input.rememberTextFieldState()
   // Credentials intentionally never enter saved state or browser localStorage.
   val tokenState = remember { androidx.compose.foundation.text.input.TextFieldState() }
-  val url = urlState.text.toString()
+  val url = serverAddress(urlState.text.toString())
   val token = tokenState.text.toString()
   var advanced by rememberSaveable { mutableStateOf(false) }
   Scaffold(topBar = { TopAppBar(title = { Text("Terrazzo") }) }) { padding ->
@@ -422,15 +435,24 @@ internal fun ConnectionScreen(
       Text("Connect to Home Assistant", style = MaterialTheme.typography.headlineMedium)
       OutlinedTextField(
         state = urlState,
-        label = { Text("Home Assistant URL") },
+        label = { Text("Home Assistant address") },
         placeholder = { Text("https://home.example.com") },
+        // Said here, or an address from the home network only leaves the button dead.
+        supportingText = {
+          Text(
+            if (url.startsWith("http://"))
+              "Needs a secure address, one that starts with https://. Home Assistant shows yours " +
+                "under Settings → System → Network."
+            else "The https address you open Home Assistant with in a browser.",
+          )
+        },
         lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine,
         enabled = !busy,
         modifier = Modifier.fillMaxWidth(),
       )
       if (signIn != null) {
         Button(
-          onClick = { signIn(url.trim().trimEnd('/')) },
+          onClick = { signIn(url.trimEnd('/')) },
           enabled = !busy && validServerUrl(url),
         ) {
           Text(if (signingIn) "Waiting for browser…" else "Sign in with Home Assistant")
@@ -456,7 +478,7 @@ internal fun ConnectionScreen(
           style = MaterialTheme.typography.bodySmall,
         )
         Button(
-          onClick = { connect(url.trim(), token.trim()) },
+          onClick = { connect(url, token.trim()) },
           enabled = !busy && validServerUrl(url) && token.isNotBlank(),
         ) {
           Text(if (busy) "Connecting…" else "Connect")
@@ -465,6 +487,12 @@ internal fun ConnectionScreen(
       ReportFeedbackButton()
     }
   }
+}
+
+/** What [typed] means as a server address: `https`, unless it says otherwise. */
+internal fun serverAddress(typed: String): String {
+  val text = typed.trim()
+  return if (text.isEmpty() || "://" in text) text else "https://$text"
 }
 
 internal fun validServerUrl(value: String): Boolean = runCatching {
@@ -536,10 +564,15 @@ private fun DashboardShell(
   LaunchedEffect(list) {
     val ready = list as? DashboardListState.Ready ?: return@LaunchedEffect
     if (!startupResolved) {
-      val route = DashboardDestination(preferredDashboardPath(ready.dashboards, null))
+      // A new Home Assistant has no dashboard of its own saved: start on the ready-made ones. Not
+      // settled yet, so that a dashboard made meanwhile in Home Assistant opens once it is listed.
+      val none = ready.dashboards.isEmpty()
+      val route =
+        if (none) StartersDestination
+        else DashboardDestination(preferredDashboardPath(ready.dashboards, null))
+      if (stack.firstOrNull() == home && stack.first() != DraftInboxDestination) stack[0] = route
       home = route
-      if (stack.firstOrNull() == DashboardDestination(null)) stack[0] = route
-      startupResolved = true
+      startupResolved = !none
     }
   }
   // Bumped to drop every screen's saved state (selected view, scroll) when returning home.
@@ -751,6 +784,13 @@ private fun DashboardShell(
       (list as? DashboardListState.Ready)?.dashboards.orEmpty(),
       refreshKey = currentDestination,
     )
+  // Read once and shared by the list and the preview opened from it, only while one is shown.
+  val starters =
+    if (stack.any { it is StartersDestination || it is StarterDestination })
+      rememberStarterDashboards(connection to (connectionError == null)) {
+        connection.client.starterSnapshot()
+      }
+    else null
   // Settings and full screen sit in each screen's header; the dashboard title switches dashboards.
   val headerActions: @Composable RowScope.() -> Unit = {
     DraftInboxButton(draftInbox) {
@@ -782,6 +822,10 @@ private fun DashboardShell(
         },
         homeName = homeName,
         connected = connectionError == null,
+        onReadyMade = {
+          if (!editing() && stack.lastOrNull() != StartersDestination)
+            stack.add(StartersDestination)
+        },
         onNewDashboard = if (dashboardAgent.enabled) ({ newDashboard = true }) else null,
       )
     }
@@ -859,6 +903,68 @@ private fun DashboardShell(
                     )
                   }
                 }
+              }
+            }
+            entry<StartersDestination> {
+              HiddenWhileLeaving {
+                val first = stack.firstOrNull() == StartersDestination
+                Scaffold(
+                  topBar = {
+                    TopAppBar(
+                      title = { Text(if (first) "Terrazzo" else "Ready-made dashboards") },
+                      navigationIcon = {
+                        if (!first)
+                          IconButton(onClick = { stack.removeLastOrNull() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                          }
+                        else
+                          onOpenHostMenu?.let { openMenu ->
+                            IconButton(onClick = openMenu) {
+                              Icon(Icons.Filled.Menu, contentDescription = "Open menu")
+                            }
+                          }
+                      },
+                      actions = headerActions,
+                    )
+                  },
+                ) { padding ->
+                  StarterDashboardList(
+                    starters ?: StarterDashboardsState.Loading,
+                    onOpen = { stack.add(StarterDestination(it)) },
+                    firstRun = first,
+                    contentPadding = padding,
+                  )
+                }
+              }
+            }
+            entry<StarterDestination> { route ->
+              HiddenWhileLeaving {
+                val preview = rememberDraftPreview(connection, designs, cardStyle, dark)
+                val ready = starters as? StarterDashboardsState.Ready
+                val starter = ready?.starters?.find { it.kind == route.kind }
+                if (starter != null)
+                  StarterDashboardPreview(
+                    starter,
+                    ready.snapshot,
+                    add = { connection.client.addStarterDashboard(it) },
+                    onAdded = { path ->
+                      // The first one is home from now on.
+                      if (home == StartersDestination) home = DashboardDestination(path)
+                      startupResolved = true
+                      dashboardListGeneration++
+                      select(DashboardDestination(path))
+                    },
+                    onBack = { if (stack.size > 1) stack.removeLastOrNull() },
+                  ) { dashboard, home, padding ->
+                    DashboardContent(
+                      dashboard,
+                      path = null,
+                      home,
+                      Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+                    ) { _, card ->
+                      preview(card, home)
+                    }
+                  }
               }
             }
             entry<SettingsDestination> {
@@ -956,6 +1062,7 @@ private fun DashboardShell(
                             onSwitch = { target -> select(DashboardDestination(target)) },
                             onNewDashboard =
                               if (dashboardAgent.enabled) ({ newDashboard = true }) else null,
+                            onReadyMade = { stack.add(StartersDestination) },
                           )
                       },
                       actions = {
@@ -1379,9 +1486,12 @@ private fun rememberDraftPreview(
     }
   return remember(designCache, pictureCache, cardStyle, dark, selections) {
     { card, snapshot ->
+      // A draft's own data: the saved dashboard may have no weather card to have asked for.
+      val alone = remember(card) { Dashboard(views = listOf(View(cards = listOf(card)))) }
+      val data = rememberDashboardData(connection.client, alone) { snapshot.states }
       AuthenticatedCard(
         card,
-        snapshot,
+        remember(snapshot, data) { withDashboardData(snapshot, data) },
         connection.client,
         designCache,
         pictureCache,

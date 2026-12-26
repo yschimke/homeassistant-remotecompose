@@ -92,19 +92,23 @@ object ConvertedCards {
   fun bindings(key: Key, snapshot: HaSnapshot): CardSnapshotBindings =
     cardSnapshotBindings(if (key.data == null) cardEntityIds(key.card) else emptySet(), snapshot)
 
-  /** [key]'s document, captured from [snapshot] at the player's density. */
+  /**
+   * [key]'s document, captured from [snapshot] at the player's density. With [hostColors] its
+   * palette is written as named colours ([ProvideCardStyle]), for a player that has its own.
+   */
   suspend fun capture(
     host: CaptureHost,
     key: Key,
     snapshot: HaSnapshot,
     registry: CardRegistry,
+    hostColors: Boolean = false,
   ): ByteArray {
     val cardStyle = HaUberTheme.byId(key.cardStyle)
     val palette = cardStyle.cardPalette(key.style, key.dark)
     return captureTemplateDocument(host, CardDesignTemplates.TEMPLATE_DISPLAY) {
       ProvideExpressionNames {
         ProvideCardRegistry(registry) {
-          ProvideCardStyle(cardStyle, palette, key.dark) {
+          ProvideCardStyle(cardStyle, palette, key.dark, hostColors) {
             RenderChild(key.card, snapshot, RemoteModifier.fillMaxWidth())
           }
         }

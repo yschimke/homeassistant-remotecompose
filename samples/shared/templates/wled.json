@@ -1,0 +1,122 @@
+{
+  "id": "wled",
+  "schema": 1,
+  "version": "2026.12.26",
+  "title": "WLED",
+  "empty": "No WLED lights in your Home Assistant yet. Add the WLED integration there, and they show up here by themselves.",
+  "groups": [
+    {
+      "each": "device",
+      "match": { "integration": "wled", "domain": "light" },
+      "sort": { "by": "name" },
+      "entities": {
+        "light": { "domain": "light" },
+        "preset": { "translation_key": "preset", "optional": true },
+        "palette": { "translation_key": "*color_palette", "optional": true },
+        "speed": { "translation_key": "*speed", "optional": true },
+        "intensity": { "translation_key": "*intensity", "optional": true },
+        "nightlight": { "translation_key": "nightlight", "optional": true }
+      },
+      "cards": [
+        {
+          "type": "tile",
+          "entity": "{light}",
+          "name": "{device}",
+          "icon": "mdi:led-strip-variant",
+          "tap_action": { "action": "toggle" },
+          "features": [{ "type": "light-brightness" }]
+        },
+        {
+          "type": "grid",
+          "columns": 4,
+          "square": false,
+          "cards": [
+            {
+              "type": "button",
+              "name": "White",
+              "icon": "mdi:lightbulb",
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "light.turn_on",
+                "target": { "entity_id": "{light}" },
+                "data": { "effect": "Solid", "rgb_color": [255, 214, 170] }
+              }
+            },
+            {
+              "type": "button",
+              "name": "Candle",
+              "icon": "mdi:candle",
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "light.turn_on",
+                "target": { "entity_id": "{light}" },
+                "data": { "effect": "Candle Multi" }
+              }
+            },
+            {
+              "type": "button",
+              "name": "Twinkle",
+              "icon": "mdi:creation",
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "light.turn_on",
+                "target": { "entity_id": "{light}" },
+                "data": { "effect": "Fairytwinkle" }
+              }
+            },
+            {
+              "type": "button",
+              "name": "Rainbow",
+              "icon": "mdi:looks",
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "light.turn_on",
+                "target": { "entity_id": "{light}" },
+                "data": { "effect": "Rainbow" }
+              }
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "columns": 2,
+          "square": false,
+          "cards": [
+            {
+              "type": "tile",
+              "entity": "{preset}",
+              "name": "Preset",
+              "icon": "mdi:playlist-star",
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "select.select_next",
+                "target": { "entity_id": "{preset}" },
+                "data": { "cycle": true }
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "{palette}",
+              "name": "Colours",
+              "icon": "mdi:palette",
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "select.select_next",
+                "target": { "entity_id": "{palette}" },
+                "data": { "cycle": true }
+              }
+            }
+          ]
+        },
+        {
+          "type": "entities",
+          "entities": [
+            { "entity": "{speed}", "name": "Speed", "icon": "mdi:speedometer" },
+            { "entity": "{intensity}", "name": "Intensity", "icon": "mdi:contrast-circle" },
+            { "entity": "{nightlight}", "name": "Nightlight", "icon": "mdi:weather-night" }
+          ]
+        }
+      ]
+    }
+  ]
+}

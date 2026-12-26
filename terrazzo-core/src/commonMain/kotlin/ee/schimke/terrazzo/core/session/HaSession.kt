@@ -11,19 +11,25 @@ import ee.schimke.ha.client.HaPushNotification
 import ee.schimke.ha.client.TerrazzoCapabilities
 import ee.schimke.ha.client.TerrazzoIntegration
 import ee.schimke.ha.client.dashboard.DashboardChatLine
+import ee.schimke.ha.client.dashboard.StarterDashboard
+import ee.schimke.ha.client.dashboard.addStarterDashboard
 import ee.schimke.ha.client.detectTerrazzo
 import ee.schimke.ha.client.isDesignAccountServer
 import ee.schimke.ha.client.listRenderableDashboards
 import ee.schimke.ha.client.shouldLinkDesignAccount
 import ee.schimke.ha.client.stateSnapshots
 import ee.schimke.ha.model.Dashboard
+import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaNotification
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.HistoryPoint
+import ee.schimke.ha.model.ListRequests
 import ee.schimke.ha.model.forecastRequests
 import ee.schimke.ha.model.forecastsByEntity
 import ee.schimke.ha.model.historyWindows
+import ee.schimke.ha.model.listRequests
 import ee.schimke.ha.model.statisticsRequests
+import ee.schimke.ha.model.withCardData
 import ee.schimke.ha.room.HaArea
 import ee.schimke.terrazzo.core.capture.CaptureTap
 import ee.schimke.terrazzo.core.capture.tappedCall
@@ -54,6 +60,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -141,6 +148,19 @@ interface HaSession {
   suspend fun loadDashboard(urlPath: String?): Pair<Dashboard, HaSnapshot>
 
   /**
+   * What [dashboard]'s data cards draw besides entity states, as [loadDashboard] loads it for a
+   * saved one: for a draft, or a card on its own. Only that data ([HaSnapshot.withCardData] adds it
+   * to the states in hand, [states]); empty when there is none or it can't be read.
+   */
+  suspend fun loadCardData(
+    dashboard: Dashboard,
+    states: Map<String, EntityState> = emptyMap(),
+  ): HaSnapshot = HaSnapshot()
+
+  /** What is on [requests]' lists now ([HaSnapshot.listItems]); a list that can't be read isn't. */
+  suspend fun loadListItems(requests: ListRequests): Map<String, JsonArray> = emptyMap()
+
+  /**
    * [listDashboards] when it needs no round trip (demo mode's built-in boards), so the first
    * composition shows them; null for a session that must ask Home Assistant.
    */
@@ -190,6 +210,14 @@ interface HaSession {
     expected: JsonObject,
     config: JsonObject,
   ): Unit =
+    throw UnsupportedOperationException("This session can't save dashboards to Home Assistant.")
+
+  /**
+   * Add [starter] to Home Assistant as a dashboard of its own and return its URL path. Home
+   * Assistant refuses anyone who isn't an administrator; sessions that can't write to it refuse
+   * everyone.
+   */
+  suspend fun addStarterDashboard(starter: StarterDashboard): String =
     throw UnsupportedOperationException("This session can't save dashboards to Home Assistant.")
 
   /**
@@ -500,19 +528,25 @@ class LiveHaSession(
             temperatureUnit = unit.await(),
             userId = user.await(),
           )
-      dashboard to withDataCardData(dashboard, snapshot)
+      dashboard to snapshot.withCardData(loadCardData(dashboard, snapshot.states))
     }
 
   /**
-   * [snapshot] with the history [dashboard]'s history graphs plot, the long-term statistics its
-   * statistics cards draw and the forecasts its weather cards show. Bounded and best effort:
-   * without them those cards draw their empty states, and the next load asks again.
+   * The history [dashboard]'s history graphs plot, the long-term statistics its statistics cards
+   * draw, the forecasts its weather cards show and what is on its to-do lists and calendars.
+   * Bounded and best effort: without them those cards draw their empty states, and the next load
+   * asks again.
    */
-  private suspend fun withDataCardData(dashboard: Dashboard, snapshot: HaSnapshot): HaSnapshot {
+  override suspend fun loadCardData(
+    dashboard: Dashboard,
+    states: Map<String, EntityState>,
+  ): HaSnapshot {
+    val lists = listRequests(dashboard)
     val windows = historyWindows(dashboard)
     val forecasts = forecastRequests(dashboard)
     val statistics = statisticsRequests(dashboard)
-    if (windows.isEmpty() && forecasts.isEmpty() && statistics.isEmpty()) return snapshot
+    if (windows.isEmpty() && forecasts.isEmpty() && statistics.isEmpty() && lists.isEmpty())
+      return HaSnapshot()
     val loaded =
       withTimeoutOrNull(DATA_CARD_WAIT) {
         val now = Clock.System.now()
@@ -528,14 +562,18 @@ class LiveHaSession(
             .onFailure { if (it is CancellationException) throw it }
             .getOrDefault(emptyMap())
         }
-        snapshot.copy(
-          history = snapshot.history + history,
-          forecasts = snapshot.forecasts + forecastsByEntity(byType),
-          cardStatistics = client.fetchCardStatistics(statistics, snapshot.states, now),
+        HaSnapshot(
+          history = history,
+          forecasts = forecastsByEntity(byType),
+          listItems = client.fetchListItems(lists),
+          cardStatistics = client.fetchCardStatistics(statistics, states, now),
         )
       }
-    return loaded ?: snapshot
+    return loaded ?: HaSnapshot()
   }
+
+  override suspend fun loadListItems(requests: ListRequests): Map<String, JsonArray> =
+    client.fetchListItems(requests)
 
   override suspend fun loadSnapshot(): HaSnapshot = coroutineScope {
     val unit = async { temperatureUnit() }
@@ -670,8 +708,8 @@ class LiveHaSession(
 
   override suspend fun agentOptions() = client.terrazzoAgentOptions()
 
-  override suspend fun chooseAgent(agentId: String, control: Boolean) =
-    client.terrazzoChooseAgent(agentId, control)
+  override suspend fun chooseAgent(agentId: String, control: Boolean, longerAnswers: Boolean) =
+    client.terrazzoChooseAgent(agentId, control, longerAnswers)
 
   override suspend fun createLongLivedToken(clientName: String, lifespanDays: Int): String =
     client.createLongLivedAccessToken(clientName, lifespanDays)
@@ -681,6 +719,9 @@ class LiveHaSession(
 
   override suspend fun fetchDashboardConfig(urlPath: String?): JsonObject =
     client.fetchDashboardConfig(urlPath)
+
+  override suspend fun addStarterDashboard(starter: StarterDashboard): String =
+    client.addStarterDashboard(starter)
 
   override suspend fun replaceDashboardConfig(urlPath: String?, config: JsonObject): JsonObject =
     client.replaceDashboardConfig(config, urlPath)

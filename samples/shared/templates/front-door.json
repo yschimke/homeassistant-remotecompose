@@ -1,0 +1,69 @@
+{
+  "id": "front-door",
+  "schema": 1,
+  "version": "2026.12.26",
+  "title": "Front Door",
+  "empty": "No door camera, doorbell or lock in your Home Assistant yet.",
+  "groups": [
+    {
+      "each": "entity",
+      "match": { "domain": "camera" },
+      "where": [{ "not": ["unavailable"] }],
+      "sort": { "by": "name" },
+      "limit": 4,
+      "cards": [
+        {
+          "type": "picture-entity",
+          "entity": "{entity}",
+          "show_state": false,
+          "tap_action": { "action": "none" }
+        }
+      ]
+    },
+    {
+      "each": "entity",
+      "match": { "domain": "lock" },
+      "sort": { "by": "name" },
+      "cards": [
+        {
+          "type": "tile",
+          "entity": "{entity}",
+          "tap_action": { "action": "none" }
+        },
+        {
+          "type": "grid",
+          "columns": 2,
+          "square": false,
+          "cards": [
+            {
+              "type": "button",
+              "name": "Unlock",
+              "icon": "mdi:lock-open-variant",
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "lock.unlock",
+                "target": { "entity_id": "{entity}" }
+              }
+            },
+            {
+              "type": "button",
+              "name": "Lock",
+              "icon": "mdi:lock",
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "lock.lock",
+                "target": { "entity_id": "{entity}" }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "At the door",
+      "each": "all",
+      "match": { "domain": "binary_sensor" },
+      "cards": [{ "type": "entities", "entities": "{entities}" }]
+    }
+  ]
+}

@@ -536,6 +536,7 @@ def ws_options(hass, connection, msg):
                     "model": _agent_model(hass, agent.entity_id),
                     "chosen": agent.entity_id == chosen,
                     "control": bool((assist_chat.apis_on(agent.apis) or {}).get("assist")),
+                    "short_answers": agent.short_answers,
                 }
                 for agent, name in zip(agents, names)
             ]
@@ -549,20 +550,22 @@ def ws_options(hass, connection, msg):
         vol.Required("agent_id"): str,
         # Also turn on Home Assistant's device control for it, when it has none.
         vol.Optional("control", default=False): bool,
+        # Also let it write longer replies, when its options say `short_answers`.
+        vol.Optional("longer_answers", default=False): bool,
     }
 )
 @websocket_api.require_admin
 @callback
 def ws_choose(hass, connection, msg):
     """Makes one of `terrazzo/agent/options` the agent Terrazzo's chats use, as Terrazzo's own setup
-    form does: its dashboard tools on, and device control when asked for. The AI integration may
+    form does: its dashboard tools on, and device control and longer replies when asked for. The AI integration may
     reload the agent, so a client reads `terrazzo/agent/info` until it is there."""
     agent = next((a for a in ai_agents.async_list(hass) if a.entity_id == msg["agent_id"]), None)
     entry = next(iter(hass.config_entries.async_loaded_entries(DOMAIN)), None)
     if agent is None or entry is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "That agent isn't there any more")
         return
-    ai_agents.async_set_apis(
+    ai_agents.async_change(
         hass,
         agent,
         onboarding.chosen_apis(
@@ -572,6 +575,7 @@ def ws_choose(hass, connection, msg):
             control_api=assist_chat.ASSIST_API,
             control_apis=assist_chat.CONTROL_APIS,
         ),
+        longer_answers=msg["longer_answers"],
     )
     hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_AGENT: agent.entity_id})
     connection.send_result(msg["id"])

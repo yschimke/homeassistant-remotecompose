@@ -177,7 +177,7 @@ def _started(session):
     result = edits.edit_sessions.summary(session)
     result["dashboard"] = session["baseline"]
     result["next"] = (
-        "Draft from dashboard (its current config) and submit_draft the whole new config with "
+        "Draft from dashboard (its current config) and submit_draft your edits to it with "
         "this session_id; no need to read it again."
     )
     return result
@@ -393,9 +393,11 @@ class HassHome:
             raise mcp.SessionClosed(str(failure), failure.url_path) from failure
         except edits.SessionError as failure:
             raise mcp.ToolError(str(failure)) from failure
+        warnings = edits.missing_entity_warnings(self._hass, self._user, config)
         return {
             "draft_id": draft["id"],
             "status": "submitted",
+            **({"warnings": warnings} if warnings else {}),
             **edits.edit_sessions.draft_links(self._base_url, session_id),
             "next": edits.edit_sessions.draft_submitted_next(self.offered_tools),
         }

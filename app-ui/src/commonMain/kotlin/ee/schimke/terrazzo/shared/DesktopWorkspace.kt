@@ -90,6 +90,8 @@ internal fun DesktopDashboardSidebar(
   onSettings: () -> Unit,
   homeName: String? = null,
   connected: Boolean = true,
+  /** Opens the ready-made dashboards; null without them. */
+  onReadyMade: (() -> Unit)? = null,
   /** Starts a dashboard with the home's agent; null without one. */
   onNewDashboard: (() -> Unit)? = null,
 ) {
@@ -147,6 +149,14 @@ internal fun DesktopDashboardSidebar(
                 )
               }
           }
+          if (onReadyMade != null)
+            SidebarItem(
+              label = "Ready-made dashboards",
+              icon = Icons.Default.Add,
+              selected = false,
+              enabled = enabled,
+              onClick = onReadyMade,
+            )
           if (onNewDashboard != null)
             SidebarItem(
               label = "New dashboard",

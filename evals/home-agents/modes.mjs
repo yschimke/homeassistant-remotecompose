@@ -44,6 +44,13 @@ async function configure(home, { model, apis }) {
   if (step.reason !== 'reconfigure_successful') throw new Error(JSON.stringify(step).slice(0, 600));
 }
 
+/** What Terrazzo's setup turns on for an agent with its tools; longer answers only where this Terrazzo offers them. */
+async function choose(home, agent_id, control) {
+  const { agents } = await home.ws({ type: 'terrazzo/agent/options' });
+  const longer = agents.find((agent) => agent.agent_id === agent_id)?.short_answers;
+  await home.ws({ type: 'terrazzo/agent/choose', agent_id, control, ...(longer ? { longer_answers: true } : {}) });
+}
+
 const converse = (agent_id) => async (home, say, talk) => {
   const answer = await home.ws({ type: 'conversation/process', text: say, agent_id, language: 'en',
     ...(talk.conversation_id ? { conversation_id: talk.conversation_id } : {}) }, 300_000);
@@ -94,8 +101,8 @@ const inHome = (title, { apis, app = false } = {}) => ({
   recorded: true,
   async prepare(home, model) {
     const agent = await addClaude(home);
-    if (app) await home.ws({ type: 'terrazzo/agent/choose', agent_id: agent, control: true });
     if (apis || model !== DEFAULT_MODEL) await configure(home, { apis, model: model === DEFAULT_MODEL ? null : model });
+    if (app || apis?.includes(TERRAZZO)) await choose(home, agent, app);
     return { agent };
   },
   ask: ({ agent }) => (app ? appChat : converse(agent)),

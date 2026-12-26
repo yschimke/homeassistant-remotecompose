@@ -12,7 +12,8 @@ import kotlinx.serialization.json.intOrNull
 /*
  * What a dashboard's data cards need beyond entity states, which a host loads into the snapshot it
  * draws: the recorder history its history graphs plot ([HaSnapshot.history]) and the forecasts its
- * weather cards show ([HaSnapshot.forecasts], each entity's forecast lists by type). Its statistics
+ * weather cards show ([HaSnapshot.forecasts], each entity's forecast lists by type) and what is on
+ * the lists its to-do and calendar cards show ([HaSnapshot.listItems]). Its statistics
  * cards' long-term statistics are in `CardStatistics.kt`.
  */
 
@@ -61,6 +62,81 @@ fun forecastsByEntity(byType: Map<String, Map<String, JsonArray>>): Map<String, 
   }
   return entities.mapValues { (_, lists) -> JsonObject(lists) }
 }
+
+/**
+ * The lists a dashboard shows: its [todo] lists, and its [calendars] with the days shown of each.
+ */
+data class ListRequests(
+  val todo: Set<String> = emptySet(),
+  val calendars: Map<String, Int> = emptyMap(),
+) {
+  val entityIds: Set<String>
+    get() = todo + calendars.keys
+
+  fun isEmpty(): Boolean = todo.isEmpty() && calendars.isEmpty()
+}
+
+/** The to-do lists and calendars [dashboard]'s cards show. */
+fun listRequests(dashboard: Dashboard): ListRequests {
+  val todo = mutableSetOf<String>()
+  val calendars = mutableMapOf<String, Int>()
+  dashboard.forEachCardConfig { raw ->
+    when (raw.type()) {
+      CardTypes.TODO_LIST ->
+        (raw["entity"] as? JsonPrimitive)
+          ?.contentOrNull
+          ?.takeIf { it.startsWith("todo.") }
+          ?.let(todo::add)
+      CardTypes.CALENDAR -> {
+        val days = calendarDays(raw)
+        raw
+          .entityIds()
+          .filter { it.startsWith("calendar.") }
+          .forEach { calendars[it] = maxOf(calendars[it] ?: 0, days) }
+      }
+    }
+  }
+  return ListRequests(todo, calendars)
+}
+
+/**
+ * The field a host adds to each calendar event it reads: the days at home, from that day, the event
+ * starts within: 1 on the day itself, 0 or less for one begun before it. A calendar is read once
+ * for all its cards, over the longest time any of them shows, and each card lists the events of its
+ * own ([calendarDays]).
+ */
+const val EVENT_WITHIN_DAYS: String = "within_days"
+
+/** The days ahead a calendar card lists, by its `initial_view`: a week unless it says. */
+fun calendarDays(raw: JsonObject): Int =
+  when ((raw["initial_view"] as? JsonPrimitive)?.contentOrNull) {
+    "dayGridMonth" -> 28
+    "dayGridDay" -> 1
+    else -> 7
+  }
+
+/**
+ * What is on the list [entityId]: the items or events a host read ([HaSnapshot.listItems]), else
+ * those in the entity's own [attribute], where a few integrations put them.
+ */
+fun HaSnapshot.listItemsOf(entityId: String, attribute: String): JsonArray =
+  listItems[entityId]
+    ?: states[entityId]?.attributes?.get(attribute) as? JsonArray
+    ?: JsonArray(emptyList())
+
+/**
+ * This snapshot with everything of [data]'s that isn't an entity's state: the history, statistics,
+ * forecasts and list items a host loaded for the cards it draws with these states.
+ */
+fun HaSnapshot.withCardData(data: HaSnapshot): HaSnapshot =
+  copy(
+      history = history + data.history,
+      statistics = statistics + data.statistics,
+      forecasts = forecasts + data.forecasts,
+      listItems = listItems + data.listItems,
+      cardStatistics = cardStatistics + data.cardStatistics,
+    )
+    .withLiveHistoryTail()
 
 /**
  * This snapshot with each history series ending at its entity's current state: between fetches a

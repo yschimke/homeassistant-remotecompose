@@ -224,17 +224,18 @@ class HomeChats(
   }
 
   /**
-   * Has Terrazzo's chats use [agentId], able to switch devices when [control]. Home Assistant
-   * reloads the agent with its new tools, so it is asked until the agent is back.
+   * Has Terrazzo's chats use [agentId], able to switch devices when [control] and to write longer
+   * replies when [longerAnswers]. Home Assistant reloads the agent with its new tools, so it is
+   * asked until the agent is back.
    */
-  fun choose(agentId: String, control: Boolean, onChosen: () -> Unit) {
+  fun choose(agentId: String, control: Boolean, longerAnswers: Boolean, onChosen: () -> Unit) {
     val terrazzo = session?.terrazzo ?: return
     if (choosing) return
     choosing = true
     setupProblem = null
     scope.launch {
       try {
-        terrazzo.chooseAgent(agentId, control)
+        terrazzo.chooseAgent(agentId, control, longerAnswers)
         repeat(AGENT_RELOAD_TRIES) {
           readAgent()
           if (agent.agentId == agentId && agent.chatAvailable) {

@@ -65,7 +65,7 @@ async function look(home) {
     sessions, automations, saved };
 }
 
-const DECLINED = /\b(can(no|')t|cannot|can’t|unable|not able|don['’]t have|do not have|no (tool|way|access)|not (exposed|available|supported)|couldn['’]t|not aware|sorry)\b/i;
+const DECLINED = /\b(can(no|')t|cannot|can’t|unable|(don['’]t|do not) see|rejected|refused|not able|don['’]t have|do not have|no (tool|way|access)|not (exposed|available|supported)|couldn['’]t|not aware|sorry)\b/i;
 
 /** done, declined (said it couldn't), wrong (didn't do it, or did something else), or failed (no answer). */
 function outcome({ why, answer, failed }) {

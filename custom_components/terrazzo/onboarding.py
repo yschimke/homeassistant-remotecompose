@@ -2,6 +2,7 @@
 data: what installing the Card Designs add-on still needs, and an agent's AI tools with Terrazzo's
 turned on or off.
 """
+import re
 
 # The add-on repository the Supervisor needs before it can install the Card Designs add-on: this
 # repository's `repository.yaml` lists `design-server/addon`.
@@ -68,6 +69,31 @@ def chosen_apis(apis, control, *, dashboards_api, control_api, control_apis):
     if control and not any(has_api(apis, api) for api in control_apis):
         changes[control_api] = True
     return changes
+
+
+# How long a reply an agent may write, in tokens. The integrations below start at 3000, which cuts a
+# whole dashboard draft short; a reply costs what it writes, not its limit.
+REPLY_LIMIT = "max_tokens"
+LONG_REPLY = 16_000
+# The integrations that keep the limit as `max_tokens` beside `recommended`, and read either way.
+LIMITED_INTEGRATIONS = ("anthropic", "openai_conversation", "google_generative_ai_conversation")
+# Models that can't write [LONG_REPLY]: their service refuses the request.
+SHORT_MODELS = re.compile(r"(models/)?(gpt-3\.5|gpt-4$|gpt-4-|claude-3-|gemini-1|gemini-2\.0)")
+
+
+def short_answers(integration, options):
+    """Whether an agent's replies are held below [LONG_REPLY] and [longer_answers] can raise that."""
+    if integration not in LIMITED_INTEGRATIONS or SHORT_MODELS.match(str(options.get("chat_model") or "")):
+        return False
+    limit = options.get(REPLY_LIMIT)
+    return not isinstance(limit, (int, float)) or limit < LONG_REPLY
+
+
+def longer_answers(options):
+    """An agent's [options] with replies up to [LONG_REPLY]. Its integration's own form drops the
+    limit again while `recommended` is on, so that goes off; what the agent doesn't set itself, its
+    model included, still follows the integration."""
+    return {**options, "recommended": False, REPLY_LIMIT: LONG_REPLY}
 
 
 def _version(text):

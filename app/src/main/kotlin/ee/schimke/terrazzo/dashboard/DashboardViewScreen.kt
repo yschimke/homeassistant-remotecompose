@@ -52,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -85,8 +86,11 @@ import ee.schimke.ha.model.SectionCardGrid
 import ee.schimke.ha.model.SectionsGrid
 import ee.schimke.ha.model.SectionsGridLayout
 import ee.schimke.ha.model.TemplateBindings
+import ee.schimke.ha.model.View
 import ee.schimke.ha.model.arrayOrNull
+import ee.schimke.ha.model.listRequests
 import ee.schimke.ha.model.primitiveOrNull
+import ee.schimke.ha.model.withCardData
 import ee.schimke.ha.rc.CachedCardPreview
 import ee.schimke.ha.rc.CardDesignTemplates
 import ee.schimke.ha.rc.CardRebuilds
@@ -142,6 +146,7 @@ import ee.schimke.terrazzo.video.PlayIntoPictures
 import ee.schimke.terrazzo.video.liveViewCameras
 import ee.schimke.terrazzo.video.playingCameras
 import ee.schimke.terrazzo.widget.WidgetOpenRequests
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -269,8 +274,8 @@ fun DashboardViewScreen(
         // with no stack trace, so reports like "Software caused
         // connection abort" arrived with nothing to debug from.
         Log.w(TAG, "loadDashboard($urlPath) failed", t)
-        if (state is DashboardState.Loading) {
-          state = DashboardState.Error(t.message ?: t::class.simpleName ?: "error")
+        if (state !is DashboardState.Ready) {
+          state = DashboardState.Error(loadProblem(t))
         }
       }
     }
@@ -308,7 +313,7 @@ fun DashboardViewScreen(
       val ready = state as? DashboardState.Ready ?: return@collectLatest
       // Pictures of cards not yet on screen, onto disk for the next offline start.
       imageStack?.prewarm(dashboardPictureUrls(ready.dashboard, ready.snapshot))
-      session.liveDashboardSnapshots(ready.snapshot).collect { snapshot ->
+      session.liveDashboardSnapshots(ready.snapshot, ready.dashboard).collect { snapshot ->
         // A pushed state is the newest there is: it supersedes any load still in flight.
         loads.begin()
         state = DashboardState.Ready(ready.dashboard, snapshot)
@@ -452,7 +457,7 @@ fun DashboardViewScreen(
             .consumeWindowInsets(contentPadding)
             .padding(24.dp),
         ) {
-          Text("Failed: ${s.message}", style = MaterialTheme.typography.bodyMedium)
+          Text(s.message, style = MaterialTheme.typography.bodyMedium)
           ReportDrawn()
         }
       is DashboardState.Ready -> {
@@ -554,6 +559,17 @@ private fun dashboardPictureUrls(dashboard: Dashboard, snapshot: HaSnapshot): Li
 
 /** How long pushed states settle before the dashboard's cached snapshot is rewritten. */
 private const val LIVE_SNAPSHOT_SAVE_DEBOUNCE_MS = 5_000L
+
+/** Why a dashboard couldn't be opened, for the person rather than the log. */
+internal fun loadProblem(t: Throwable): String =
+  when {
+    t is ee.schimke.ha.client.UnsupportedDashboardException ||
+      (t as? ee.schimke.ha.client.HaCommandException)?.code == "config_not_found" ->
+      "This dashboard is put together by Home Assistant's web page, so it can't be opened here. " +
+        "Choose another from the title."
+    t is ee.schimke.ha.client.HaCommandException -> "Home Assistant said: ${t.reason}"
+    else -> "Couldn't reach Home Assistant. It opens as soon as it's back."
+  }
 
 private sealed interface DashboardState {
   data object Loading : DashboardState
@@ -1779,6 +1795,8 @@ internal fun StudioCardPreview(session: HaSession, card: CardConfig, snapshot: H
  */
 @Composable
 internal fun DashboardCardPreview(session: HaSession, card: CardConfig, snapshot: HaSnapshot) {
+  val alone = remember(card) { Dashboard(views = listOf(View(cards = listOf(card)))) }
+  val shown = rememberWithCardData(session, alone, snapshot)
   val overrides by
     LocalTerrazzoGraph.current.cardDesignOverrideStore.overrides.collectAsStateWithLifecycle()
   val designs = rememberPreloadedCardDesigns() ?: CardDesigns()
@@ -1786,9 +1804,38 @@ internal fun DashboardCardPreview(session: HaSession, card: CardConfig, snapshot
     LocalCardDesigns provides designs,
     LocalCardDesignOverrides provides overrides,
   ) {
-    StudioCardPreview(session, card, snapshot)
+    StudioCardPreview(session, card, shown)
   }
 }
+
+/**
+ * [snapshot] with what [dashboard]'s own cards draw besides states ([HaSession.loadCardData]): a
+ * draft's weather card has a forecast the saved dashboard never asked for. It is read again when a
+ * list on the dashboard changes, and every [CARD_DATA_REFRESH].
+ */
+@Composable
+internal fun rememberWithCardData(
+  session: HaSession,
+  dashboard: Dashboard,
+  snapshot: HaSnapshot,
+): HaSnapshot {
+  val states by rememberUpdatedState(snapshot.states)
+  // Statistics are shown in their entities' units, so they wait for the states.
+  val ready = snapshot.states.isNotEmpty()
+  // A list's entity changes state with what is on it; the rest changes without one.
+  val lists = remember(dashboard) { listRequests(dashboard).entityIds }
+  val data by
+    produceState(HaSnapshot(), session, dashboard, ready, lists.map { snapshot.states[it] }) {
+      while (ready) {
+        // Data that can't be read again stays as it was.
+        value = value.withCardData(session.loadCardData(dashboard, states))
+        delay(CARD_DATA_REFRESH)
+      }
+    }
+  return remember(snapshot, data) { snapshot.withCardData(data) }
+}
+
+private val CARD_DATA_REFRESH = 5.minutes
 
 /**
  * [dashboard] as [DashboardViewScreen] would show it, for a draft that isn't saved: the same
@@ -1801,6 +1848,7 @@ internal fun DashboardPreview(
   snapshot: HaSnapshot,
   contentPadding: PaddingValues,
 ) {
+  val shown = rememberWithCardData(session, dashboard, snapshot)
   CompositionLocalProvider(
     LocalHaActionDispatcher provides ee.schimke.ha.rc.NoOpHaActionDispatcher,
     ee.schimke.ha.rc.LocalHaInputEditing provides false,
@@ -1809,7 +1857,7 @@ internal fun DashboardPreview(
     DashboardList(
       dashboard = dashboard,
       placeholderSession = session,
-      states = snapshot,
+      states = shown,
       baseUrl = session.baseUrl,
       dashboardUrlPath = "",
       onCardLongPress = { _, _, _ -> },

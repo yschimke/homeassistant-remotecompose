@@ -53,7 +53,7 @@ test('hosted WASM opens a supported dashboard directly, switches hidden dashboar
           'lovelace/dashboards/list':named,
           get_states:[], subscribe_events:null, unsubscribe_events:null,
           'config/entity_registry/list_for_display':{entity_categories:{},entities:[]},
-          'config/device_registry/list':[],
+          'config/device_registry/list':[], 'config/area_registry/list':[],
           'terrazzo/design_server':{available:false},
           get_config:{unit_system:{temperature:'°C',length:'km',mass:'kg',volume:'L'}},
           'auth/current_user':{id:'person',name:'Person',is_admin:true},
@@ -126,7 +126,9 @@ test('hosted WASM opens a supported dashboard directly, switches hidden dashboar
     await frame.getByText(/This dashboard needs Home Assistant's frontend/).waitFor({timeout:60_000});
     named = [];
     await page.goto('https://ha.test/terrazzo?dashboard=');
-    await frame.getByText(/This dashboard is unavailable or is not a Lovelace dashboard/).waitFor({timeout:60_000});
+    // A home with no dashboard of its own starts on the ready-made ones.
+    await frame.getByText('Pick your first dashboard', {exact:true}).waitFor({timeout:60_000});
+    await page.screenshot({path:`${evidence}/dashboard-none.png`});
     assert.equal(await frame.getByRole('button', {name:/Switch dashboard/}).count(), 0);
     assert.ok(requested.includes(null) && requested.includes('hidden-panel'));
     assert.deepEqual(errors, []);

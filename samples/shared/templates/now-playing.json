@@ -1,0 +1,45 @@
+{
+  "id": "now-playing",
+  "schema": 1,
+  "version": "2026.12.26",
+  "title": "Now Playing",
+  "empty": "No speakers or players in your Home Assistant yet.",
+  "groups": [
+    {
+      "each": "entity",
+      "match": { "domain": "media_player" },
+      "where": [{ "state": ["playing", "paused", "buffering"] }],
+      "sort": { "by": "name" },
+      "cards": [
+        {
+          "require": "{entity.entity_picture}",
+          "type": "picture-entity",
+          "entity": "{entity}",
+          "show_name": false,
+          "show_state": false,
+          "aspect_ratio": "1:1",
+          "tap_action": { "action": "none" }
+        },
+        { "type": "media-control", "entity": "{entity}" },
+        {
+          "type": "tile",
+          "entity": "{entity}",
+          "name": "Volume",
+          "icon": "mdi:volume-high",
+          "hide_state": true,
+          "tap_action": { "action": "none" },
+          "features": [{ "type": "media-player-volume-slider" }]
+        }
+      ]
+    },
+    {
+      "title": "Quiet",
+      "each": "entity",
+      "match": { "domain": "media_player" },
+      "where": [{ "state": ["idle", "off", "standby", "on"] }],
+      "sort": { "by": "name" },
+      "limit": 12,
+      "cards": [{ "type": "tile", "entity": "{entity}", "tap_action": { "action": "none" } }]
+    }
+  ]
+}

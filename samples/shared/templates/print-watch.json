@@ -1,0 +1,36 @@
+{
+  "id": "print-watch",
+  "schema": 1,
+  "version": "2026.12.26",
+  "title": "Print Watch",
+  "empty": "No Bambu Lab printer in your Home Assistant yet. Add the Bambu Lab integration there, and it shows up here by itself.",
+  "groups": [
+    {
+      "each": "device",
+      "match": { "integration": "bambu_lab", "translation_key": "print_progress" },
+      "entities": {
+        "progress": { "translation_key": "print_progress" },
+        "picture": { "domain": "image", "optional": true },
+        "stage": { "translation_key": "stage", "optional": true },
+        "job": { "translation_key": "subtask_name", "optional": true }
+      },
+      "cards": [
+        {
+          "type": "picture-entity",
+          "entity": "{picture}",
+          "name": "{job.state}",
+          "show_state": false,
+          "tap_action": { "action": "none" }
+        },
+        { "type": "custom:ha-bambulab-print_status-card", "printer": "{device.id}" },
+        { "type": "custom:ha-bambulab-print_control-card", "printer": "{device.id}" }
+      ]
+    },
+    {
+      "title": "Filament",
+      "each": "device",
+      "match": { "integration": "bambu_lab", "model": "AMS*" },
+      "cards": [{ "type": "custom:ha-bambulab-ams-card", "ams": "{device.id}" }]
+    }
+  ]
+}

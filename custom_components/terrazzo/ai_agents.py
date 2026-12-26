@@ -31,6 +31,11 @@ class AiAgent:
     def tools_on(self):
         return onboarding.has_api(self.apis, API_ID)
 
+    @property
+    def short_answers(self):
+        """Whether its replies are kept short, and [async_change] can let them be longer."""
+        return onboarding.short_answers(self.entry.domain, self.subentry.data)
+
 
 def async_list(hass):
     """Every AI integration's conversation agent: the `conversation` subentries that have an agent
@@ -53,17 +58,20 @@ def async_list(hass):
     return sorted(found, key=lambda agent: agent.label.casefold())
 
 
-def async_set_apis(hass, agent, changes):
+def async_change(hass, agent, changes, longer_answers=False):
     """Turns each API in [changes] (`{api_id: on}`) on or off in [agent]'s own options, keeping its
-    others. The AI integration reloads the agent itself, once; nothing is written when nothing
+    others, and with [longer_answers] raises a short limit on its replies. The AI integration reloads the agent itself, once; nothing is written when nothing
     changes."""
     apis = before = onboarding.api_list(agent.apis)
     for api_id, on in changes.items():
         if onboarding.has_api(apis, api_id) != on:
             apis = onboarding.apis_with(apis, api_id, on)
-    if apis == before:
+    longer = longer_answers and agent.short_answers
+    if apis == before and not longer:
         return
     data = {key: value for key, value in agent.subentry.data.items() if key != LLM_HASS_API}
     if apis:
         data[LLM_HASS_API] = apis
+    if longer:
+        data = onboarding.longer_answers(data)
     hass.config_entries.async_update_subentry(agent.entry, agent.subentry, data=data)

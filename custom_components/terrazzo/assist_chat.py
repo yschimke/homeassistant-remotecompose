@@ -184,7 +184,7 @@ def home_prompt(home_name, session_id=None, shows_controls=False, shows_ui=False
     parts.append(
         ("" if screen else "No dashboard is open. ")
         + "Don't bring up editing dashboards; only when the person asks to change one, "
-        "use Terrazzo's dashboard tools: get_dashboard, then submit_draft the complete new config "
+        "use Terrazzo's dashboard tools: get_dashboard, then submit_draft your edits "
         "with the revision it returned. Nothing is saved until they apply the draft, which waits "
         "in the app's Drafts."
         + (f" The url_path of the one they have open is {_path(screen.get('url_path'))}." if screen else "")
@@ -240,8 +240,8 @@ def screen_prompt(home_name, dashboard_title, url_path, view_title=None, on_scre
         )
     else:
         parts.append(
-            "To change this dashboard, get_dashboard with that url_path, then submit_draft the "
-            "complete new config without a session_id, with the revision get_dashboard returned: "
+            "To change this dashboard, get_dashboard with that url_path, then submit_draft "
+            "your edits without a session_id, with the revision get_dashboard returned: "
             "that opens the edit session. Change another dashboard only when the person names it."
         )
     if on_screen:

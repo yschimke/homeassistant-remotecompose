@@ -91,10 +91,10 @@ interface TerrazzoSession {
   suspend fun agentOptions(): List<AgentOption>? = null
 
   /**
-   * Makes [agentId] the agent the chats use, able to switch devices when [control]
-   * ([ee.schimke.ha.client.HaClient.terrazzoChooseAgent]).
+   * Makes [agentId] the agent the chats use, able to switch devices when [control] and to write
+   * longer replies when [longerAnswers] ([ee.schimke.ha.client.HaClient.terrazzoChooseAgent]).
    */
-  suspend fun chooseAgent(agentId: String, control: Boolean): Unit =
+  suspend fun chooseAgent(agentId: String, control: Boolean, longerAnswers: Boolean): Unit =
     throw UnsupportedOperationException("Choosing an agent needs the Terrazzo integration")
 
   /**

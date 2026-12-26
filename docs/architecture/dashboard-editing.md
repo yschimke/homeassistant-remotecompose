@@ -27,7 +27,7 @@ integrations, not just dashboards. So the plan gives no caller a token it doesn'
 | Caller | Signs in with | Can save dashboards |
 | --- | --- | --- |
 | Phone app | Its own HA OAuth refresh token (`TokenVault`) | If the user is an admin; its own editor also needs write mode on, applying a draft doesn't |
-| Web panel (`/terrazzo`) | The signed-in user's HA frontend session ([HOME_ASSISTANT.md](../HOME_ASSISTANT.md#authorization-and-lifecycle)) | If the user is an admin |
+| Web panel (`/terrazzo`) | The signed-in user's HA frontend session ([home-assistant-reference.md](../home-assistant-reference.md#authorization-and-lifecycle)) | If the user is an admin |
 | Agent | The integration's MCP endpoint, as its pinned user ([assistant-access.md](assistant-access.md)): HA's own OAuth for connector apps, a long-lived token of that user for command-line agents | Never: drafts only |
 
 Home Assistant refuses `lovelace/config/save` and `lovelace/dashboards/create` from
@@ -414,6 +414,15 @@ the one the person views drafts with needs `person_request` even for a draft the
      turn on it; a note the person leaves later still gets one. In the dashboard agent's own
      turn, a `submit_draft` naming no session or dashboard goes to that turn's session
      (`llm_tools.for_turn`).
+   - `submit_draft` takes `edits` in place of `config`: JSON Patch operations (`config_patch.py`:
+     add, replace, remove and move), made in order on the session's latest draft, else on the
+     dashboard, all or none. Home Assistant's own conversation agents cap a reply at about 3,000
+     tokens, less than a large dashboard takes to write out. The result's `changed` says in words
+     what each edit touched, since a position counted wrong otherwise passes unnoticed. The stored
+     draft is always the whole config, so previews, scope checks and apply see no difference.
+   - A draft is refused for an entity this home doesn't have only when it adds it. One the
+     session's starting dashboard already named is let through with a warning: refusing would block
+     every other change until someone removed that card.
    - `find_designs` (MCP server and the built-in assistant): harc's card designs made for an
      entity's device or kind, best fit first, each with the card config that draws it (a
      `custom:remote-compose-card` wrapping a Home Assistant card, with its `design_id`). The

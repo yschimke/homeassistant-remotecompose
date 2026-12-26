@@ -3,6 +3,7 @@ package ee.schimke.ha.model
 import kotlin.time.Instant
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -21,6 +22,12 @@ data class HaSnapshot(
   val history: Map<String, List<HistoryPoint>> = emptyMap(),
   val statistics: Map<String, List<StatisticPoint>> = emptyMap(),
   val forecasts: Map<String, JsonObject> = emptyMap(),
+  /**
+   * What is on each list by entity id, as `todo.get_items` and `calendar.get_events` answer: a
+   * to-do list's items, a calendar's upcoming events. Home Assistant doesn't put them in the
+   * entity's attributes ([listItemsOf] reads those too). An entity without an entry wasn't read.
+   */
+  val listItems: Map<String, JsonArray> = emptyMap(),
   /**
    * The recorder's answer to each statistics card's own question, by [StatisticsRequest.key]
    * ([statisticsFor]).
