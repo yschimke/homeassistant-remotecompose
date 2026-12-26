@@ -35,7 +35,7 @@ Android 16.
 The desktop app keeps your dashboards in a sidebar, in a window of its own or full screen. It signs
 in through your browser and remembers you.
 
-![The desktop app showing a demo home: a thermostat, power, solar and battery](https://raw.githubusercontent.com/yschimke/homeassistant-remotecompose/main/docs/images/desktop-dashboard.png)
+![The desktop app showing a made-up home: dashboards in the sidebar, then weather, lights, a lock and a thermostat](https://raw.githubusercontent.com/yschimke/homeassistant-remotecompose/main/docs/images/desktop-dashboard.png)
 
 ### Ask your home
 
