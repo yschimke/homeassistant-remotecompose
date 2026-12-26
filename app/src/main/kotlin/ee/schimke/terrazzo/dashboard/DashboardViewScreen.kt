@@ -88,6 +88,7 @@ import ee.schimke.ha.model.SectionsGridLayout
 import ee.schimke.ha.model.TemplateBindings
 import ee.schimke.ha.model.View
 import ee.schimke.ha.model.arrayOrNull
+import ee.schimke.ha.model.listRequests
 import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.model.withCardData
 import ee.schimke.ha.rc.CachedCardPreview
@@ -145,6 +146,7 @@ import ee.schimke.terrazzo.video.PlayIntoPictures
 import ee.schimke.terrazzo.video.liveViewCameras
 import ee.schimke.terrazzo.video.playingCameras
 import ee.schimke.terrazzo.widget.WidgetOpenRequests
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -1797,10 +1799,11 @@ internal fun DashboardCardPreview(session: HaSession, card: CardConfig, snapshot
 
 /**
  * [snapshot] with what [dashboard]'s own cards draw besides states ([HaSession.loadCardData]): a
- * draft's weather card has a forecast the saved dashboard never asked for.
+ * draft's weather card has a forecast the saved dashboard never asked for. It is read again when a
+ * list on the dashboard changes, and every [CARD_DATA_REFRESH].
  */
 @Composable
-private fun rememberWithCardData(
+internal fun rememberWithCardData(
   session: HaSession,
   dashboard: Dashboard,
   snapshot: HaSnapshot,
@@ -1808,12 +1811,20 @@ private fun rememberWithCardData(
   val states by rememberUpdatedState(snapshot.states)
   // Statistics are shown in their entities' units, so they wait for the states.
   val ready = snapshot.states.isNotEmpty()
+  // A list's entity changes state with what is on it; the rest changes without one.
+  val lists = remember(dashboard) { listRequests(dashboard).entityIds }
   val data by
-    produceState(HaSnapshot(), session, dashboard, ready) {
-      if (ready) value = session.loadCardData(dashboard, states)
+    produceState(HaSnapshot(), session, dashboard, ready, lists.map { snapshot.states[it] }) {
+      while (ready) {
+        // Data that can't be read again stays as it was.
+        value = value.withCardData(session.loadCardData(dashboard, states))
+        delay(CARD_DATA_REFRESH)
+      }
     }
   return remember(snapshot, data) { snapshot.withCardData(data) }
 }
+
+private val CARD_DATA_REFRESH = 5.minutes
 
 /**
  * [dashboard] as [DashboardViewScreen] would show it, for a draft that isn't saved: the same
