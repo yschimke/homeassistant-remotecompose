@@ -132,7 +132,7 @@ sealed interface CustomCardView {
  * devices ([readSelections]).
  */
 class CustomCards(private val home: CustomCardHome, private val store: CustomCardStore? = null) {
-  /** [designs] are from this home now; [kept] were approved in an earlier run. */
+  /** [designs] are from this home now; [kept] are the approved ones, of this run or an earlier. */
   data class State(
     val selections: Map<String, String>? = null,
     val designs: Map<String, CustomCardDesign> = emptyMap(),
@@ -211,6 +211,9 @@ class CustomCards(private val home: CustomCardHome, private val store: CustomCar
     val key = key(card, dark)
     val held = _state.value.run { designs[key] ?: kept[key] }
     val design = home.design(card, dark, held)
+    // The one here may have come before the choices did: approved, it outlives the one replacing
+    // it.
+    keep(card, dark)
     _state.update {
       it.copy(designs = if (design == null) it.designs - key else it.designs + (key to design))
     }
@@ -244,17 +247,18 @@ class CustomCards(private val home: CustomCardHome, private val store: CustomCar
     }
   }
 
-  /** Makes the store hold what [card] is approved to show, and nothing else. */
+  /**
+   * Makes what is kept, here and in any store, what [card] is approved to show and nothing else.
+   */
   private fun keep(card: CardConfig, dark: Boolean) {
     val current = _state.value
     // Until the choices are known, what was kept is still the best answer.
     if (current.selections == null) return
-    val store = store ?: return
     val key = key(card, dark)
     val approved = (view(current, card, dark) as? CustomCardView.Approved)?.design
     if (key in current.kept && current.kept[key] == approved) return
     _state.update { it.copy(kept = it.kept + (key to approved)) }
-    runCatching { store.put(key, approved) }
+    runCatching { store?.put(key, approved) }
   }
 
   private fun key(card: CardConfig, dark: Boolean) =

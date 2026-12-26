@@ -45,11 +45,27 @@ val CustomCardsTest by testSuite {
     assertEquals(CustomCardView.Approved(design("custom-card:a", "two")), cards.shown())
   }
 
-  test("another adapter's design waits for approval beside the approved one") {
+  for ((what, store) in
+    mapOf("" to { FakeStore() }, " where nothing can be stored" to { null })) test(
+    "another adapter's design waits for approval beside the approved one$what",
+  ) {
     val home = FakeHome(design("custom-card:a"))
-    val cards = CustomCards(home, FakeStore())
+    val cards = CustomCards(home, store())
     cards.readSelections { mapOf(cardFingerprint(card) to "custom-card:a") }
     cards.refresh(card, dark = false)
+    home.answer = design("custom-card:b")
+    cards.refresh(card, dark = false)
+    assertEquals(
+      CustomCardView.Approved(design("custom-card:a"), newer = design("custom-card:b")),
+      cards.shown(),
+    )
+  }
+
+  test("a design that came before the choices did is kept when another replaces it") {
+    val home = FakeHome(design("custom-card:a"))
+    val cards = CustomCards(home, FakeStore())
+    cards.refresh(card, dark = false)
+    cards.readSelections { mapOf(cardFingerprint(card) to "custom-card:a") }
     home.answer = design("custom-card:b")
     cards.refresh(card, dark = false)
     assertEquals(
