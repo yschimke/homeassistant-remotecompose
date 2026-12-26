@@ -102,9 +102,9 @@ def is_numeric(rows, unit):
     )
 
 
-def course(rows, unit, when):
+def course(rows, unit, when, start=None):
     """A number's `[(time, state)]`, oldest first, as its extremes and at most [MAX_POINTS] points;
-    [when] writes a time."""
+    [when] writes a time. A row at [start] is the value it had then, not a change."""
     known = [(at, number(state)) for at, state in rows if number(state) is not None]
     low = min(known, key=lambda row: row[1])
     high = max(known, key=lambda row: row[1])
@@ -117,7 +117,7 @@ def course(rows, unit, when):
         "highest": {"value": high[1], "at": when(high[0])},
         "latest": {"value": known[-1][1], "at": when(known[-1][0])},
         "recorded_since": when(known[0][0]),
-        "changes": len(known),
+        "changes": sum(start is None or at > start for at, _ in known),
         "points": [[when(at), value] for at, value in points],
     }
 
@@ -155,9 +155,15 @@ def changes(rows, when, can_read, user_id):
     return {"changes": listed[:MAX_CHANGES], **({"more": len(listed) - MAX_CHANGES} if len(listed) > MAX_CHANGES else {})}
 
 
-def plain_changes(rows, when):
-    """`[(time, state)]`, oldest first, as its newest changes with no causes: where there is no logbook."""
-    kept = [row for i, row in enumerate(rows) if i == 0 or row[1] != rows[i - 1][1]]
+def plain_changes(rows, when, start):
+    """`[(time, state)]`, oldest first, as its newest changes with no causes: where the logbook has
+    none. The recorder puts the state an entity already had at [start], which is no change."""
+    kept = [row for i, row in enumerate(rows) if row[0] > start and (i == 0 or row[1] != rows[i - 1][1])]
+    if not kept:
+        return {
+            "changes": [],
+            "note": f"It didn't change in that time, only before it. A call can go back {MAX_HOURS} hours at most.",
+        }
     return changes([{"when": at, "state": state} for at, state in kept], when, lambda _: False, None)
 
 

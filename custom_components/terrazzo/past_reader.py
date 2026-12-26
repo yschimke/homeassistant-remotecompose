@@ -49,11 +49,11 @@ async def async_history(hass, user, entity, hours, can_read):
     if not rows:
         return {**about, "changes": [], "note": "Nothing was recorded for it in that time."}
     if home_past.is_numeric(rows, unit):
-        return {**about, **home_past.course(rows, unit, _when)}
+        return {**about, **home_past.course(rows, unit, _when, start)}
     logged = await _logbook(hass, recorder, entity.entity_id, start, end)
     if logged:
         return {**about, **home_past.changes(logged, _when, can_read, user.id)}
-    return {**about, **home_past.plain_changes(rows, _when)}
+    return {**about, **home_past.plain_changes(rows, _when, start)}
 
 
 async def _logbook(hass, recorder, entity_id, start, end):

@@ -47,10 +47,18 @@ class HomePastTest(unittest.TestCase):
         self.assertEqual(home_past.cause({'context_user_id': 'them'}, everything, 'me'), 'another person')
 
     def test_long_histories_are_cut_and_say_so(self):
-        found = home_past.plain_changes([(n, 'on' if n % 2 else 'off') for n in range(50)], str)
+        found = home_past.plain_changes([(n, 'on' if n % 2 else 'off') for n in range(50)], str, -1)
         self.assertEqual(len(found['changes']), home_past.MAX_CHANGES)
         self.assertEqual(found['more'], 50 - home_past.MAX_CHANGES)
         self.assertEqual(found['changes'][0], {'at': '49', 'state': 'on'})
+
+    def test_the_state_it_had_at_the_start_is_no_change(self):
+        found = home_past.plain_changes([(10, 'off')], str, 10)
+        self.assertEqual(found['changes'], [])
+        self.assertIn("didn't change", found['note'])
+        found = home_past.plain_changes([(10, 'off'), (12, 'off'), (15, 'on')], str, 10)
+        self.assertEqual(found['changes'], [{'at': '15', 'state': 'on'}])
+        self.assertEqual(home_past.course([(10, '20'), (12, '21')], '°C', str, 10)['changes'], 1)
 
     def test_automations_come_whole_while_few_and_without_secrets(self):
         one = {'entity_id': 'automation.a', 'name': 'A', 'config': {
