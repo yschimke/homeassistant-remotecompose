@@ -67,6 +67,8 @@ kotlin {
       implementation(npm("@js-joda/core", "3.2.0"))
     }
     jvmMain.dependencies {
+      // DemoHaServer: the desktop demo's Home Assistant, on loopback.
+      implementation(project(":terrazzo-core"))
       implementation(libs.desktop.keyring)
       implementation(libs.kotlinx.serialization.json)
       implementation(libs.compose.multiplatform.ui.tooling.preview)

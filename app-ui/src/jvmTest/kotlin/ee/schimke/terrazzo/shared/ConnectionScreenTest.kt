@@ -51,4 +51,22 @@ val ConnectionScreenTest by testSuite {
       onNodeWithText("Advanced options").assertDoesNotExist()
     }
   }
+
+  test("the demo is offered only where the host has one") {
+    runComposeUiTest {
+      var opened = false
+      setContent {
+        ConnectionScreen(false, null, {}, onDemo = { opened = true }) { _, _ -> }
+      }
+      onNodeWithText("Try the demo").performScrollTo().performClick()
+      assertEquals(true, opened)
+    }
+  }
+
+  test("without a demo none is offered") {
+    runComposeUiTest {
+      setContent { ConnectionScreen(false, null, {}) { _, _ -> } }
+      onNodeWithText("Try the demo").assertDoesNotExist()
+    }
+  }
 }

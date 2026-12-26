@@ -10,14 +10,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import ee.schimke.ha.client.HaConfig
 import ee.schimke.ha.client.cache.OfflineCacheStorage
+import ee.schimke.terrazzo.core.session.DemoHaServer
 import ee.schimke.terrazzo.shared.DesktopCommands
 import ee.schimke.terrazzo.shared.TerrazzoMultiplatformApp
 import java.io.File
 import java.net.BindException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun DesktopApp(
@@ -34,7 +37,15 @@ internal fun DesktopApp(
   var signingIn by remember { mutableStateOf(false) }
   var error by remember { mutableStateOf<String?>(null) }
   var signInJob by remember { mutableStateOf<Job?>(null) }
-  DisposableEffect(auth) { onDispose { auth.close() } }
+  // The made-up home, served from this process while it is open.
+  var demo by remember { mutableStateOf<DemoHaServer?>(null) }
+  var openingDemo by remember { mutableStateOf(false) }
+  DisposableEffect(auth) {
+    onDispose {
+      auth.close()
+      demo?.stop()
+    }
+  }
   LaunchedEffect(auth) {
     try {
       auth.restore()
@@ -58,14 +69,36 @@ internal fun DesktopApp(
     return
   }
   // A new OAuth session replaces the login form; sign-out or expiry returns to a fresh form.
-  key(session) {
+  key(session, demo) {
     TerrazzoMultiplatformApp(
       desktopCommands = desktopCommands,
-      offlineCache = desktopOfflineCache,
+      offlineCache = desktopOfflineCache.takeIf { demo == null },
       isFullScreen = isFullScreen,
       onToggleFullScreen = onToggleFullScreen,
-      hostedConfig = session?.let { HaConfig(it.server, "") },
-      hostedAccessToken = session?.let { { auth.currentAccessToken() } },
+      hostedConfig = demo?.let { HaConfig(it.url, "") } ?: session?.let { HaConfig(it.server, "") },
+      hostedAccessToken =
+        demo?.let { { it.mintToken() } } ?: session?.let { { auth.currentAccessToken() } },
+      demo = demo != null,
+      onDemo = {
+        if (!openingDemo) {
+          openingDemo = true
+          error = null
+          scope.launch {
+            try {
+              demo =
+                withContext(Dispatchers.IO) {
+                  DemoHaServer(images = DesktopDemoImages::image).start()
+                }
+            } catch (e: CancellationException) {
+              throw e
+            } catch (_: Exception) {
+              error = "Could not open the demo. Try again."
+            } finally {
+              openingDemo = false
+            }
+          }
+        }
+      },
       signInWithHomeAssistant = { server ->
         if (!signingIn && !restoring) {
           signingIn = true
@@ -95,9 +128,19 @@ internal fun DesktopApp(
       signInBusy = signingIn,
       signInError = error,
       onCancelSignIn = if (signingIn) ({ signInJob?.cancel() }) else null,
-      onSignOut = { if (session != null) auth.signOut() },
+      onSignOut = {
+        val home = demo
+        if (home != null) {
+          demo = null
+          withContext(Dispatchers.IO) { home.stop() }
+        } else if (session != null) auth.signOut()
+      },
       signInStorageLabel =
-        session?.let { "Your Home Assistant sign-in is saved in this device's credential store." },
+        if (demo != null) "This home is made up. What you switch here changes nothing real."
+        else
+          session?.let {
+            "Your Home Assistant sign-in is saved in this device's credential store."
+          },
     )
   }
 }

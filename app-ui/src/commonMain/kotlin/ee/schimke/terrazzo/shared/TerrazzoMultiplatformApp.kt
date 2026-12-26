@@ -230,6 +230,10 @@ fun TerrazzoMultiplatformApp(
   desktopCommands: DesktopCommands? = null,
   offlineCache: OfflineCacheStore? = null,
   designToken: (suspend () -> String)? = null,
+  /** Opens the host's made-up home, where it has one; offered under the sign-in. */
+  onDemo: (() -> Unit)? = null,
+  /** [hostedConfig] is that home: it is left rather than signed out of, and saves no dashboards. */
+  demo: Boolean = false,
 ) {
   val dark = hostTheme?.dark ?: isSystemInDarkTheme()
   // App-wide, so the chrome and every dashboard share one look. Chosen in Settings and kept across
@@ -284,6 +288,7 @@ fun TerrazzoMultiplatformApp(
               },
             signingIn = signInBusy,
             cancelSignIn = onCancelSignIn,
+            onDemo = onDemo,
           ) { url, token ->
             scope.launch {
               busy = true
@@ -337,6 +342,7 @@ fun TerrazzoMultiplatformApp(
               onOpenHostMenu = onOpenHostMenu,
               registerReturnHome = registerReturnHome,
               designToken = designToken,
+              demo = demo,
               signInRemembered = active.hosted && onSignOut != null,
               onSignOut = {
                 if (!signingOut) {
@@ -399,6 +405,7 @@ internal fun ConnectionScreen(
   signIn: ((String) -> Unit)?,
   signingIn: Boolean = false,
   cancelSignIn: (() -> Unit)? = null,
+  onDemo: (() -> Unit)? = null,
   connect: (String, String) -> Unit,
 ) {
   val urlState = androidx.compose.foundation.text.input.rememberTextFieldState()
@@ -469,6 +476,16 @@ internal fun ConnectionScreen(
           Text(if (busy) "Connecting…" else "Connect")
         }
       }
+      if (onDemo != null) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text("No Home Assistant yet?", style = MaterialTheme.typography.labelLarge)
+          OutlinedButton(onClick = onDemo, enabled = !busy) { Text("Try the demo") }
+          Text(
+            "A made-up home on this computer. Nothing to set up.",
+            style = MaterialTheme.typography.bodySmall,
+          )
+        }
+      }
       ReportFeedbackButton()
     }
   }
@@ -516,6 +533,7 @@ private fun DashboardShell(
   registerReturnHome: ((() -> Unit) -> Unit)?,
   designToken: (suspend () -> String)? = null,
   signInRemembered: Boolean,
+  demo: Boolean = false,
   onSignOut: () -> Unit,
   cardStyle: String,
   onCardStyle: (String) -> Unit,
@@ -930,7 +948,10 @@ private fun DashboardShell(
                       .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                   ) {
-                    Text(connection.config.baseUrl, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                      if (demo) "Demo home" else connection.config.baseUrl,
+                      style = MaterialTheme.typography.titleMedium,
+                    )
                     TerrazzoIntegrationStatus(integration)
                     CardStyleSetting(cardStyle, onCardStyle)
                     Text(
@@ -953,7 +974,7 @@ private fun DashboardShell(
                     )
                     CardUsageSetting(designServer)
                     ReportFeedbackButton()
-                    Button(onClick = onSignOut) { Text("Sign out") }
+                    Button(onClick = onSignOut) { Text(if (demo) "Exit demo" else "Sign out") }
                   }
                 }
               }
@@ -1019,7 +1040,7 @@ private fun DashboardShell(
                           onSwitch = { target -> select(DashboardDestination(target)) },
                           onNewDashboard =
                             if (dashboardAgent.enabled) ({ newDashboard = true }) else null,
-                          onReadyMade = { stack.add(StartersDestination) },
+                          onReadyMade = if (demo) null else ({ stack.add(StartersDestination) }),
                         )
                       },
                       actions = {
