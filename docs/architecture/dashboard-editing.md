@@ -27,7 +27,7 @@ integrations, not just dashboards. So the plan gives no caller a token it doesn'
 | Caller | Signs in with | Can save dashboards |
 | --- | --- | --- |
 | Phone app | Its own HA OAuth refresh token (`TokenVault`) | If the user is an admin; its own editor also needs write mode on, applying a draft doesn't |
-| Web panel (`/terrazzo`) | The signed-in user's HA frontend session ([HOME_ASSISTANT.md](../HOME_ASSISTANT.md#authorization-and-lifecycle)) | If the user is an admin |
+| Web panel (`/terrazzo`) | The signed-in user's HA frontend session ([home-assistant-reference.md](../home-assistant-reference.md#authorization-and-lifecycle)) | If the user is an admin |
 | Agent | The integration's MCP endpoint, as its pinned user ([assistant-access.md](assistant-access.md)): HA's own OAuth for connector apps, a long-lived token of that user for command-line agents | Never: drafts only |
 
 Home Assistant refuses `lovelace/config/save` and `lovelace/dashboards/create` from

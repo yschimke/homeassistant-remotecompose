@@ -1,7 +1,7 @@
 # Live agent sessions
 
 > **Dashboard sessions live in Home Assistant.** Its conversation agent and external clients
-> using Terrazzo MCP can both work on them ([setup](../HOME_ASSISTANT.md#dashboard-editing-setup)).
+> using Terrazzo MCP can both work on them ([setup](../home-assistant-reference.md#dashboard-editing)).
 > The editor also offers a local card-order trial without a server session.
 > What follows still
 > describes Card Studio's card sessions, which move to Home Assistant next

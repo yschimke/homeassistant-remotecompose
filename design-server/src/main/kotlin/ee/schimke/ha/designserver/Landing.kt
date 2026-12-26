@@ -225,8 +225,8 @@ object Landing {
     )
     append(
       "<li><h3>Install and set it up</h3><p>Select <b>Install</b> on <b>Terrazzo Remote " +
-        "Compose</b>. Its setup opens straight away, no restart needed: if you like, pick the " +
-        "dashboard it opens first. <b>Configure</b> changes that later. If you closed it, " +
+        "Compose</b>. Its setup opens straight away: press <b>Submit</b>, with nothing to choose " +
+        "and no restart. If you closed it, " +
         "<a href=\"$ADD_INTEGRATION_URL\">add Terrazzo to Home Assistant</a> from " +
         "<b>Settings → Devices &amp; services</b>.</p></li>",
     )

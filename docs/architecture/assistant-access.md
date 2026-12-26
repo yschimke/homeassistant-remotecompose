@@ -50,7 +50,7 @@ stages have actually run and the remaining build/device blockers.
 
 ## MCP server (Home Assistant integration)
 
-User-facing setup is in [`docs/HOME_ASSISTANT.md`](../HOME_ASSISTANT.md#mcp-server-for-ai-assistants).
+User-facing setup is in [`docs/home-assistant-reference.md`](../home-assistant-reference.md#mcp-server-for-ai-assistants).
 
 - `mcp.py` holds the protocol (stateless Streamable HTTP: one JSON-RPC message per POST, JSON
   responses, no sessions or server-sent events) and the tools, with no Home Assistant imports, so

@@ -3,7 +3,7 @@
 Terrazzo has no AI provider of its own. Every agent turn runs on the conversation agent the
 person already set up in Home Assistant: OpenAI, Google Gemini, Anthropic, Ollama, OpenRouter, or
 whatever else, with its own model and key. Terrazzo picks one in the integration's options
-(**Dashboard agent**, [HOME_ASSISTANT.md](../HOME_ASSISTANT.md#dashboard-agent)) and adds two
+(**Dashboard agent**, [home-assistant-reference.md](../home-assistant-reference.md#dashboard-agent)) and adds two
 things to it:
 
 - **"Terrazzo dashboards"**, an LLM API with the dashboard tools (`llm_tools.py`, `llm_api.py`).
