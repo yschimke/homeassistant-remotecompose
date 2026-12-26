@@ -1,0 +1,821 @@
+{
+ "card": {
+  "type": "custom:houseplan-space-card",
+  "space": "ground"
+ },
+ "reads": {
+  "plan": {
+   "rev": 1,
+   "config": {
+    "model_version": 1,
+    "settings": {},
+    "markers": [
+     {
+      "id": "m_ceiling",
+      "binding": "device:dev_ceiling",
+      "space": "ground",
+      "tap_action": "toggle"
+     },
+     {
+      "id": "m_floor",
+      "binding": "entity:light.floor_lamp",
+      "space": "ground",
+      "icon": "mdi:floor-lamp",
+      "tap_action": "toggle"
+     },
+     {
+      "id": "m_tv",
+      "binding": "device:dev_tv",
+      "space": "ground"
+     },
+     {
+      "id": "m_plug",
+      "binding": "device:dev_plug",
+      "space": "ground",
+      "tap_action": "toggle"
+     },
+     {
+      "id": "m_boiler",
+      "binding": "virtual",
+      "space": "ground",
+      "name": "Boiler",
+      "icon": "mdi:water-boiler"
+     },
+     {
+      "id": "m_spots",
+      "binding": "entity:light.kitchen_spots",
+      "space": "ground",
+      "tap_action": "toggle"
+     },
+     {
+      "id": "m_fridge",
+      "binding": "entity:sensor.fridge_temperature",
+      "space": "ground",
+      "display": "value"
+     },
+     {
+      "id": "m_lock",
+      "binding": "device:dev_lock",
+      "space": "ground",
+      "tap_action": "toggle"
+     },
+     {
+      "id": "m_blind",
+      "binding": "device:dev_blind",
+      "space": "ground",
+      "tap_action": "toggle"
+     },
+     {
+      "id": "m_motion",
+      "binding": "device:dev_motion",
+      "space": "ground"
+     },
+     {
+      "id": "m_hidden",
+      "binding": "entity:light.floor_lamp",
+      "space": "ground",
+      "hidden": true
+     },
+     {
+      "id": "m_unplaced",
+      "binding": "entity:switch.kitchen_socket",
+      "space": "ground"
+     },
+     {
+      "id": "m_upstairs",
+      "binding": "virtual",
+      "space": "upper"
+     }
+    ],
+    "spaces": [
+     {
+      "id": "ground",
+      "title": "Ground floor",
+      "cell_cm": 1,
+      "coordinate_version": 1,
+      "rooms": [
+       {
+        "id": "room_living",
+        "name": "Living room",
+        "area": "area_living",
+        "poly": [
+         [
+          0.0,
+          0.0
+         ],
+         [
+          2.166667,
+          0.0
+         ],
+         [
+          2.166667,
+          1.75
+         ],
+         [
+          0.0,
+          1.75
+         ]
+        ]
+       },
+       {
+        "id": "room_kitchen",
+        "name": "Kitchen",
+        "area": "area_kitchen",
+        "poly": [
+         [
+          2.166667,
+          0.0
+         ],
+         [
+          3.75,
+          0.0
+         ],
+         [
+          3.75,
+          1.25
+         ],
+         [
+          2.166667,
+          1.25
+         ]
+        ]
+       },
+       {
+        "id": "room_hall",
+        "name": "Hall",
+        "area": "area_hall",
+        "x": 2.166667,
+        "y": 1.25,
+        "w": 1.583333,
+        "h": 0.75
+       },
+       {
+        "id": "room_bed",
+        "name": "Bedroom",
+        "area": "area_bed",
+        "poly": [
+         [
+          0.0,
+          1.75
+         ],
+         [
+          2.166667,
+          1.75
+         ],
+         [
+          2.166667,
+          3.166667
+         ],
+         [
+          0.0,
+          3.166667
+         ]
+        ],
+        "settings": {
+         "temp_source": "sensor.bedroom_climate_temperature"
+        }
+       },
+       {
+        "id": "room_bath",
+        "name": "Bathroom",
+        "area": "area_bath",
+        "poly": [
+         [
+          2.166667,
+          2.0
+         ],
+         [
+          3.75,
+          2.0
+         ],
+         [
+          3.75,
+          3.166667
+         ],
+         [
+          2.166667,
+          3.166667
+         ]
+        ]
+       }
+      ],
+      "wall_segments": [
+       {
+        "id": "wall_1",
+        "a": [
+         0.0,
+         0.0
+        ],
+        "b": [
+         3.75,
+         0.0
+        ],
+        "cm": 24
+       },
+       {
+        "id": "wall_2",
+        "a": [
+         3.75,
+         0.0
+        ],
+        "b": [
+         3.75,
+         3.166667
+        ],
+        "cm": 24
+       },
+       {
+        "id": "wall_3",
+        "a": [
+         3.75,
+         3.166667
+        ],
+        "b": [
+         0.0,
+         3.166667
+        ],
+        "cm": 24
+       },
+       {
+        "id": "wall_4",
+        "a": [
+         0.0,
+         3.166667
+        ],
+        "b": [
+         0.0,
+         0.0
+        ],
+        "cm": 24
+       },
+       {
+        "id": "wall_5",
+        "a": [
+         2.166667,
+         0.0
+        ],
+        "b": [
+         2.166667,
+         3.166667
+        ],
+        "cm": 12
+       },
+       {
+        "id": "wall_6",
+        "a": [
+         0.0,
+         1.75
+        ],
+        "b": [
+         2.166667,
+         1.75
+        ],
+        "cm": 12
+       },
+       {
+        "id": "wall_7",
+        "a": [
+         2.166667,
+         1.25
+        ],
+        "b": [
+         3.75,
+         1.25
+        ],
+        "cm": 12
+       },
+       {
+        "id": "wall_8",
+        "a": [
+         2.166667,
+         2.0
+        ],
+        "b": [
+         3.75,
+         2.0
+        ],
+        "cm": 12
+       },
+       {
+        "id": "wall_9",
+        "a": [
+         0.833333,
+         0.0
+        ],
+        "b": [
+         0.833333,
+         0.041667
+        ],
+        "cm": 0
+       }
+      ],
+      "partitions": [
+       {
+        "id": "p1",
+        "a": [
+         2.916667,
+         2.0
+        ],
+        "b": [
+         2.916667,
+         2.5
+        ],
+        "cm": 8
+       }
+      ],
+      "wall_columns": [
+       {
+        "id": "c1",
+        "shape": "square",
+        "center": [
+         1.583333,
+         0.875
+        ],
+        "cm": 30
+       }
+      ],
+      "openings": [
+       {
+        "id": "front",
+        "type": "door",
+        "x": 3.75,
+        "y": 1.625,
+        "angle": 90,
+        "length": 0.375,
+        "contact": "binary_sensor.front_door_contact",
+        "lock": "lock.front_door"
+       },
+       {
+        "id": "w1",
+        "type": "window",
+        "x": 0.75,
+        "y": 0.0,
+        "angle": 0,
+        "length": 0.666667,
+        "contact": "binary_sensor.living_window_contact"
+       },
+       {
+        "id": "w2",
+        "type": "window",
+        "x": 2.958333,
+        "y": 0.0,
+        "angle": 0,
+        "length": 0.5
+       },
+       {
+        "id": "w3",
+        "type": "window",
+        "x": 0.0,
+        "y": 2.458333,
+        "angle": 90,
+        "length": 0.583333
+       },
+       {
+        "id": "d1",
+        "type": "door",
+        "x": 2.166667,
+        "y": 1.5,
+        "angle": 90,
+        "length": 0.333333
+       },
+       {
+        "id": "d2",
+        "type": "door",
+        "x": 1.75,
+        "y": 1.75,
+        "angle": 0,
+        "length": 0.333333
+       },
+       {
+        "id": "d3",
+        "type": "door",
+        "x": 2.583333,
+        "y": 2.0,
+        "angle": 0,
+        "length": 0.291667,
+        "contact": "binary_sensor.bathroom_door_contact"
+       }
+      ],
+      "decor": [
+       {
+        "id": "sofa",
+        "kind": "rect"
+       }
+      ],
+      "settings": {
+       "show_names": true
+      }
+     },
+     {
+      "id": "upper",
+      "title": "Upper floor",
+      "cell_cm": 1,
+      "rooms": [
+       {
+        "id": "room_living",
+        "name": "Living room",
+        "area": "area_living",
+        "poly": [
+         [
+          0.0,
+          0.0
+         ],
+         [
+          2.166667,
+          0.0
+         ],
+         [
+          2.166667,
+          1.75
+         ],
+         [
+          0.0,
+          1.75
+         ]
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "placed": {
+   "rev": 1,
+   "layout": {
+    "m_ceiling": {
+     "s": "ground",
+     "x": 1.083333,
+     "y": 0.625
+    },
+    "m_floor": {
+     "s": "ground",
+     "x": 0.291667,
+     "y": 1.416667
+    },
+    "m_tv": {
+     "s": "ground",
+     "x": 0.25,
+     "y": 0.5
+    },
+    "m_plug": {
+     "s": "ground",
+     "x": 3.541667,
+     "y": 0.25
+    },
+    "m_boiler": {
+     "s": "ground",
+     "x": 3.541667,
+     "y": 1.0
+    },
+    "m_spots": {
+     "s": "ground",
+     "x": 2.666667,
+     "y": 0.375
+    },
+    "m_fridge": {
+     "s": "ground",
+     "x": 3.208333,
+     "y": 0.791667
+    },
+    "m_lock": {
+     "s": "ground",
+     "x": 3.541667,
+     "y": 1.833333
+    },
+    "dev_climate": {
+     "s": "ground",
+     "x": 0.333333,
+     "y": 2.916667
+    },
+    "m_blind": {
+     "s": "ground",
+     "x": 0.166667,
+     "y": 2.166667
+    },
+    "m_motion": {
+     "s": "ground",
+     "x": 3.541667,
+     "y": 2.916667
+    },
+    "m_hidden": {
+     "s": "ground",
+     "x": 1.25,
+     "y": 1.25
+    },
+    "rl_room_living": {
+     "s": "ground",
+     "x": 1.083333,
+     "y": 1.208333
+    },
+    "m_upstairs": {
+     "s": "upper",
+     "x": 1,
+     "y": 1
+    }
+   }
+  }
+ },
+ "devices": [
+  {
+   "id": "dev_ceiling",
+   "name": "Living room ceiling lamp",
+   "model": "Bulb",
+   "area_id": null
+  },
+  {
+   "id": "dev_tv",
+   "name": "Television",
+   "model": "TV",
+   "area_id": null
+  },
+  {
+   "id": "dev_plug",
+   "name": "Kitchen socket",
+   "model": "Smart plug",
+   "area_id": null
+  },
+  {
+   "id": "dev_lock",
+   "name": "Front door lock",
+   "model": "Lock",
+   "area_id": null
+  },
+  {
+   "id": "dev_climate",
+   "name": "Bedroom climate sensor",
+   "model": "TH1",
+   "area_id": null
+  },
+  {
+   "id": "dev_blind",
+   "name": "Bedroom blind",
+   "model": "Shade",
+   "area_id": null
+  },
+  {
+   "id": "dev_motion",
+   "name": "Bathroom motion",
+   "model": "PIR",
+   "area_id": null
+  }
+ ],
+ "entities": [
+  {
+   "entity_id": "light.living_ceiling",
+   "name": "Living room ceiling",
+   "device_id": "dev_ceiling",
+   "area_id": "area_living"
+  },
+  {
+   "entity_id": "sensor.living_ceiling_rssi",
+   "name": "Signal",
+   "device_id": "dev_ceiling",
+   "area_id": "area_living",
+   "entity_category": "diagnostic"
+  },
+  {
+   "entity_id": "light.floor_lamp",
+   "name": "Floor lamp",
+   "area_id": "area_living"
+  },
+  {
+   "entity_id": "media_player.tv",
+   "name": "Television",
+   "device_id": "dev_tv",
+   "area_id": "area_living"
+  },
+  {
+   "entity_id": "sensor.living_temperature",
+   "name": "Living room temperature",
+   "area_id": "area_living",
+   "device_class": "temperature"
+  },
+  {
+   "entity_id": "sensor.living_humidity",
+   "name": "Living room humidity",
+   "area_id": "area_living",
+   "device_class": "humidity"
+  },
+  {
+   "entity_id": "switch.kitchen_socket",
+   "name": "Kitchen socket",
+   "device_id": "dev_plug",
+   "area_id": "area_kitchen"
+  },
+  {
+   "entity_id": "light.kitchen_spots",
+   "name": "Kitchen spots",
+   "area_id": "area_kitchen"
+  },
+  {
+   "entity_id": "sensor.fridge_temperature",
+   "name": "Fridge",
+   "area_id": "area_kitchen",
+   "device_class": "temperature"
+  },
+  {
+   "entity_id": "sensor.kitchen_temperature",
+   "name": "Kitchen temperature",
+   "area_id": "area_kitchen",
+   "device_class": "temperature"
+  },
+  {
+   "entity_id": "lock.front_door",
+   "name": "Front door",
+   "device_id": "dev_lock",
+   "area_id": "area_hall"
+  },
+  {
+   "entity_id": "binary_sensor.front_door_contact",
+   "name": "Front door contact",
+   "area_id": "area_hall",
+   "device_class": "door"
+  },
+  {
+   "entity_id": "binary_sensor.living_window_contact",
+   "name": "Living room window",
+   "area_id": "area_living",
+   "device_class": "window"
+  },
+  {
+   "entity_id": "binary_sensor.bathroom_door_contact",
+   "name": "Bathroom door",
+   "area_id": "area_bath",
+   "device_class": "door"
+  },
+  {
+   "entity_id": "sensor.bedroom_climate_temperature",
+   "name": "Bedroom temperature",
+   "device_id": "dev_climate",
+   "area_id": "area_bed",
+   "device_class": "temperature"
+  },
+  {
+   "entity_id": "sensor.bedroom_climate_battery",
+   "name": "Battery",
+   "device_id": "dev_climate",
+   "area_id": "area_bed",
+   "device_class": "battery",
+   "entity_category": "diagnostic"
+  },
+  {
+   "entity_id": "cover.bedroom_blind",
+   "name": "Bedroom blind",
+   "device_id": "dev_blind",
+   "area_id": "area_bed",
+   "device_class": "shade"
+  },
+  {
+   "entity_id": "binary_sensor.bathroom_motion",
+   "name": "Bathroom motion",
+   "device_id": "dev_motion",
+   "area_id": "area_bath",
+   "device_class": "motion"
+  }
+ ],
+ "states": [
+  {
+   "entity_id": "light.living_ceiling",
+   "state": "on",
+   "attributes": {
+    "friendly_name": "Living room ceiling"
+   }
+  },
+  {
+   "entity_id": "sensor.living_ceiling_rssi",
+   "state": "-60",
+   "attributes": {
+    "friendly_name": "Signal"
+   }
+  },
+  {
+   "entity_id": "light.floor_lamp",
+   "state": "off",
+   "attributes": {
+    "friendly_name": "Floor lamp"
+   }
+  },
+  {
+   "entity_id": "media_player.tv",
+   "state": "playing",
+   "attributes": {
+    "friendly_name": "Television"
+   }
+  },
+  {
+   "entity_id": "sensor.living_temperature",
+   "state": "21.4",
+   "attributes": {
+    "friendly_name": "Living room temperature",
+    "device_class": "temperature",
+    "unit_of_measurement": "°C"
+   }
+  },
+  {
+   "entity_id": "sensor.living_humidity",
+   "state": "43",
+   "attributes": {
+    "friendly_name": "Living room humidity",
+    "device_class": "humidity",
+    "unit_of_measurement": "%"
+   }
+  },
+  {
+   "entity_id": "switch.kitchen_socket",
+   "state": "on",
+   "attributes": {
+    "friendly_name": "Kitchen socket"
+   }
+  },
+  {
+   "entity_id": "light.kitchen_spots",
+   "state": "unavailable",
+   "attributes": {
+    "friendly_name": "Kitchen spots"
+   }
+  },
+  {
+   "entity_id": "sensor.fridge_temperature",
+   "state": "4.1",
+   "attributes": {
+    "friendly_name": "Fridge",
+    "device_class": "temperature",
+    "unit_of_measurement": "°C"
+   }
+  },
+  {
+   "entity_id": "sensor.kitchen_temperature",
+   "state": "22.0",
+   "attributes": {
+    "friendly_name": "Kitchen temperature",
+    "device_class": "temperature",
+    "unit_of_measurement": "°C"
+   }
+  },
+  {
+   "entity_id": "lock.front_door",
+   "state": "locked",
+   "attributes": {
+    "friendly_name": "Front door"
+   }
+  },
+  {
+   "entity_id": "binary_sensor.front_door_contact",
+   "state": "off",
+   "attributes": {
+    "friendly_name": "Front door contact",
+    "device_class": "door"
+   }
+  },
+  {
+   "entity_id": "binary_sensor.living_window_contact",
+   "state": "on",
+   "attributes": {
+    "friendly_name": "Living room window",
+    "device_class": "window"
+   }
+  },
+  {
+   "entity_id": "binary_sensor.bathroom_door_contact",
+   "state": "off",
+   "attributes": {
+    "friendly_name": "Bathroom door",
+    "device_class": "door"
+   }
+  },
+  {
+   "entity_id": "sensor.bedroom_climate_temperature",
+   "state": "19.0",
+   "attributes": {
+    "friendly_name": "Bedroom temperature",
+    "device_class": "temperature",
+    "unit_of_measurement": "°C"
+   }
+  },
+  {
+   "entity_id": "sensor.bedroom_climate_battery",
+   "state": "80",
+   "attributes": {
+    "friendly_name": "Battery",
+    "device_class": "battery",
+    "unit_of_measurement": "%"
+   }
+  },
+  {
+   "entity_id": "cover.bedroom_blind",
+   "state": "open",
+   "attributes": {
+    "friendly_name": "Bedroom blind",
+    "device_class": "shade"
+   }
+  },
+  {
+   "entity_id": "binary_sensor.bathroom_motion",
+   "state": "on",
+   "attributes": {
+    "friendly_name": "Bathroom motion",
+    "device_class": "motion"
+   }
+  }
+ ]
+}

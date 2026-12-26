@@ -1,0 +1,451 @@
+{
+  "v": 1,
+  "card": "custom:houseplan-space-card",
+  "integration": "houseplan",
+  "source": "https://github.com/Matysh/houseplan-card/tree/cb39c237a036846d9192210667f457b2f1540356",
+  "reads": {
+    "plan": { "command": "houseplan/config/get" },
+    "placed": { "command": "houseplan/layout/get" }
+  },
+  "let": {
+    "space": {
+      "find": {
+        "in": { "get": "plan.config.spaces" },
+        "as": "candidate",
+        "where": { "eq": [{ "get": "candidate.id" }, { "get": "card.space" }] }
+      }
+    },
+    "markers": {
+      "index": {
+        "in": { "get": "plan.config.markers" },
+        "as": "marker",
+        "by": { "get": "marker.id" }
+      }
+    },
+    "cm": { "div": [1, { "mul": [240, { "first": [{ "get": "space.cell_cm" }, 5] }] }] },
+    "rooms": {
+      "map": {
+        "in": { "get": "space.rooms" },
+        "as": "room",
+        "to": {
+          "first": [
+            { "get": "room.poly" },
+            [
+              [{ "get": "room.x" }, { "get": "room.y" }],
+              [{ "add": [{ "get": "room.x" }, { "get": "room.w" }] }, { "get": "room.y" }],
+              [
+                { "add": [{ "get": "room.x" }, { "get": "room.w" }] },
+                { "add": [{ "get": "room.y" }, { "get": "room.h" }] }
+              ],
+              [{ "get": "room.x" }, { "add": [{ "get": "room.y" }, { "get": "room.h" }] }]
+            ]
+          ]
+        }
+      }
+    },
+    "here": {
+      "filter": {
+        "in": { "entries": { "get": "placed.layout" } },
+        "as": "spot",
+        "where": {
+          "and": [
+            { "eq": [{ "get": "spot.value.s" }, { "get": "space.id" }] },
+            { "not": { "after": [{ "get": "spot.key" }, "rl_"] } },
+            { "not": { "at": [{ "get": "markers" }, { "get": "spot.key" }, "hidden"] } },
+            { "not": { "at": [{ "get": "markers" }, { "get": "spot.key" }, "removed"] } }
+          ]
+        }
+      }
+    }
+  },
+  "title": { "first": [{ "get": "card.title" }, { "get": "space.title" }] },
+  "bounds": {
+    "flat": [
+      { "flat": { "get": "rooms" } },
+      { "map": { "in": { "get": "space.wall_segments" }, "as": "wall", "to": { "get": "wall.a" } } },
+      { "map": { "in": { "get": "space.wall_segments" }, "as": "wall", "to": { "get": "wall.b" } } },
+      { "map": { "in": { "get": "here" }, "as": "spot", "to": { "get": "spot.value" } } }
+    ]
+  },
+  "margin": 0.12,
+  "draw": [
+    {
+      "each": { "get": "rooms" },
+      "as": "outline",
+      "polygon": {
+        "points": { "get": "outline" },
+        "fill": ["line", 0.45],
+        "stroke": ["line", 0.9],
+        "width": { "mul": [6, { "get": "cm" }] }
+      }
+    },
+    {
+      "each": {
+        "flat": [
+          { "first": [{ "get": "space.wall_segments" }, []] },
+          { "first": [{ "get": "space.partitions" }, []] }
+        ]
+      },
+      "as": "wall",
+      "when": { "get": "wall.cm" },
+      "line": {
+        "from": { "get": "wall.a" },
+        "to": { "get": "wall.b" },
+        "width": { "mul": [{ "get": "wall.cm" }, { "get": "cm" }] },
+        "extend": true,
+        "color": "muted"
+      }
+    },
+    {
+      "each": { "get": "space.wall_columns" },
+      "as": "column",
+      "let": {
+        "half": { "mul": [0.5, { "get": "column.cm" }, { "get": "cm" }] },
+        "x": { "get": "column.center.0" },
+        "y": { "get": "column.center.1" }
+      },
+      "line": {
+        "from": [{ "sub": [{ "get": "x" }, { "get": "half" }] }, { "get": "y" }],
+        "to": [{ "add": [{ "get": "x" }, { "get": "half" }] }, { "get": "y" }],
+        "width": { "mul": [2, { "get": "half" }] },
+        "color": "muted"
+      }
+    },
+    {
+      "each": { "get": "space.openings" },
+      "as": "opening",
+      "let": {
+        "dx": {
+          "mul": [0.5, { "get": "opening.length" }, { "cos": { "first": [{ "get": "opening.angle" }, 0] } }]
+        },
+        "dy": {
+          "mul": [0.5, { "get": "opening.length" }, { "sin": { "first": [{ "get": "opening.angle" }, 0] } }]
+        },
+        "resting": { "if": [{ "eq": [{ "get": "opening.type" }, "window"] }, "#7fb8e0", "surface"] }
+      },
+      "line": {
+        "from": [
+          { "sub": [{ "get": "opening.x" }, { "get": "dx" }] },
+          { "sub": [{ "get": "opening.y" }, { "get": "dy" }] }
+        ],
+        "to": [
+          { "add": [{ "get": "opening.x" }, { "get": "dx" }] },
+          { "add": [{ "get": "opening.y" }, { "get": "dy" }] }
+        ],
+        "width": { "mul": [18, { "get": "cm" }] },
+        "color": {
+          "if": [
+            { "get": "opening.contact" },
+            {
+              "if": [
+                { "get": "opening.invert" },
+                ["when_on", { "get": "opening.contact" }, { "get": "resting" }, "alert"],
+                ["when_on", { "get": "opening.contact" }, "alert", { "get": "resting" }]
+              ]
+            },
+            { "get": "resting" }
+          ]
+        }
+      }
+    },
+    {
+      "each": { "get": "here" },
+      "as": "spot",
+      "let": {
+        "marker": { "at": [{ "get": "markers" }, { "get": "spot.key" }] },
+        "device": {
+          "if": [
+            { "get": "marker" },
+            { "after": [{ "get": "marker.binding" }, "device:"] },
+            { "get": "spot.key" }
+          ]
+        },
+        "entity": {
+          "first": [
+            { "get": "marker.state_source.entity_id" },
+            { "after": [{ "get": "marker.binding" }, "entity:"] },
+            {
+              "at": [
+                {
+                  "entities": {
+                    "device": { "get": "device" },
+                    "domains": [
+                      "light", "switch", "cover", "valve", "lock", "climate", "fan",
+                      "media_player", "camera", "vacuum", "humidifier", "water_heater",
+                      "alarm_control_panel", "sensor", "binary_sensor", "event", "button",
+                      "number", "select", "update"
+                    ]
+                  }
+                },
+                0
+              ]
+            }
+          ]
+        },
+        "name": {
+          "first": [
+            { "get": "marker.name" },
+            { "device": [{ "get": "device" }, "name"] },
+            { "entity": [{ "get": "entity" }, "name"] }
+          ]
+        }
+      },
+      "when": { "or": [{ "get": "marker" }, { "get": "entity" }] },
+      "marker": {
+        "at": { "get": "spot.value" },
+        "name": { "get": "name" },
+        "entity": {
+          "if": [
+            { "eq": [{ "get": "marker.display" }, "value"] },
+            { "first": [{ "get": "marker.value_source.entity_id" }, { "get": "entity" }] },
+            { "get": "entity" }
+          ]
+        },
+        "shows_state": { "eq": [{ "get": "marker.display" }, "value"] },
+        "tap": { "get": "marker.tap_action" },
+        "icon": {
+          "first": [
+            { "get": "marker.icon" },
+            { "if": [{ "eq": [{ "entity": [{ "get": "entity" }, "domain"] }, "lock"] }, "mdi:lock", null] },
+            {
+              "match": {
+                "text": {
+                  "concat": [
+                    { "first": [{ "get": "name" }, ""] },
+                    " ",
+                    {
+                      "first": [
+                        { "get": "marker.model" },
+                        { "device": [{ "get": "device" }, "model"] },
+                        ""
+                      ]
+                    }
+                  ]
+                },
+                "cases": [
+                  [["протечк", "leak", "water sensor"], "mdi:water-alert"],
+                  [["клапан", "valve"], "mdi:pipe-valve"],
+                  [["дым", "smoke"], "mdi:smoke-detector"],
+                  [["термоголов", "trv", "radiator"], "mdi:radiator"],
+                  [["чайник", "kettle", "термопот"], "mdi:kettle"],
+                  [["сауна", "sauna", "harvia", "парная", "парилк"], "mdi:hot-tub"],
+                  [["температ", "temperature", "thermometer", "climate sensor"], "mdi:thermometer"],
+                  [["qingping", "air monitor", "молекул", "air quality"], "mdi:air-filter"],
+                  [["штор", "curtain", "blind", "shade"], "mdi:roller-shade"],
+                  [["розетк", "plug", "socket", "outlet"], "mdi:power-socket-de"],
+                  [["выключат", "switch"], "mdi:light-switch"],
+                  [
+                    ["лампа", "лампочк", "bulb", "gx53", "светильник", "rgb", "lamp", "light strip"],
+                    "mdi:lightbulb"
+                  ],
+                  [["камер", "camera"], "mdi:cctv"],
+                  [["замок", "ttlock", "lock", "sn609", "sn9161"], "mdi:lock"],
+                  [["ворота", "garage", "gate"], "mdi:garage-variant"],
+                  [["калитк", "door", "открыт", "contact"], "mdi:door"],
+                  [["счётчик", "счетчик", "kws", "meter"], "mdi:meter-electric"],
+                  [["вводный автомат", "breaker", "wifimcbn"], "mdi:electric-switch"],
+                  [["myheat", "котёл", "котел", "boiler", "отоплен", "heating"], "mdi:water-boiler"],
+                  [["холодильник", "fridge"], "mdi:fridge"],
+                  [["стиральн", "washer", "washing"], "mdi:washing-machine"],
+                  [["сушилк", "dryer"], "mdi:tumble-dryer"],
+                  [["пылесос", "vacuum", "dreame", "roborock"], "mdi:robot-vacuum"],
+                  [["soundbar"], "mdi:soundbar"],
+                  [["колонк", "станц", "speaker", "яндекс", "yandex", "алиса", "alice"], "mdi:speaker"],
+                  [["tv", "телевизор", "television"], "mdi:television"],
+                  [["keenetic", "роутер", "router", "mesh", "access point"], "mdi:router-wireless"],
+                  [["ибп", "ups", "kirpich"], "mdi:battery-charging-high"],
+                  [["slzb", "координат", "zigbee", "coordinator"], "mdi:zigbee"],
+                  [["motion", "движен", "presence", "присутств"], "mdi:motion-sensor"],
+                  [["humidity", "влажн"], "mdi:water-percent"]
+                ]
+              }
+            },
+            {
+              "match": {
+                "text": { "entity": [{ "get": "entity" }, "device_class"] },
+                "cases": [
+                  [["temperature"], "mdi:thermometer"],
+                  [["humidity"], "mdi:water-percent"],
+                  [["motion", "occupancy", "presence"], "mdi:motion-sensor"],
+                  [["garage"], "mdi:garage-variant"],
+                  [["door"], "mdi:door"],
+                  [["window"], "mdi:window-closed"],
+                  [["smoke"], "mdi:smoke-detector"],
+                  [["moisture"], "mdi:water-alert"],
+                  [["gas"], "mdi:gas-cylinder"],
+                  [["power", "energy"], "mdi:meter-electric"],
+                  [["illuminance"], "mdi:brightness-5"],
+                  [["battery"], "mdi:battery"]
+                ]
+              }
+            },
+            { "entity": [{ "get": "entity" }, "icon"] },
+            "mdi:chip"
+          ]
+        }
+      }
+    },
+    {
+      "each": { "get": "space.rooms" },
+      "as": "room",
+      "let": {
+        "box": {
+          "box": {
+            "first": [
+              { "get": "room.poly" },
+              [
+                [{ "get": "room.x" }, { "get": "room.y" }],
+                [
+                  { "add": [{ "get": "room.x" }, { "get": "room.w" }] },
+                  { "add": [{ "get": "room.y" }, { "get": "room.h" }] }
+                ]
+              ]
+            ]
+          }
+        },
+        "saved": { "at": [{ "get": "placed.layout" }, { "concat": ["rl_", { "get": "room.id" }] }] },
+        "air": {
+          "filter": {
+            "in": { "entities": { "area": { "get": "room.area" }, "domains": ["sensor"] } },
+            "as": "sensor",
+            "where": {
+              "and": [
+                { "not": { "entity": [{ "get": "sensor" }, "category"] } },
+                {
+                  "first": [
+                    {
+                      "match": {
+                        "text": { "get": "sensor" },
+                        "cases": [
+                          [
+                            [
+                              "water", "voda", "coolant", "flow_temp", "flowtemp", "return_temp", "returntemp",
+                              "target", "setpoint", "chip", "cpu", "processor", "board", "core_temp",
+                              "device_temp", "batter", "akkum", "freezer", "fridge", "oven", "kettle", "boiler"
+                            ],
+                            false
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "match": {
+                        "text": {
+                          "concat": [
+                            {
+                              "first": [
+                                { "device": [{ "entity": [{ "get": "sensor" }, "device"] }, "name"] },
+                                { "entity": [{ "get": "sensor" }, "name"] },
+                                ""
+                              ]
+                            },
+                            " ",
+                            {
+                              "first": [
+                                { "device": [{ "entity": [{ "get": "sensor" }, "device"] }, "model"] },
+                                ""
+                              ]
+                            }
+                          ]
+                        },
+                        "cases": [
+                          [
+                            ["протечк", "leak", "water sensor", "клапан", "valve", "дым", "smoke", "термоголов", "trv", "radiator", "чайник", "kettle", "термопот", "сауна", "sauna", "harvia", "парная", "парилк"],
+                            false
+                          ],
+                          [
+                            ["температ", "temperature", "thermometer", "climate sensor", "qingping", "air monitor", "молекул", "air quality"],
+                            true
+                          ],
+                          [
+                            ["штор", "curtain", "blind", "shade", "розетк", "plug", "socket", "outlet", "выключат", "switch", "лампа", "лампочк", "bulb", "gx53", "светильник", "rgb", "lamp", "light strip", "камер", "camera", "замок", "ttlock", "lock", "sn609", "sn9161", "ворота", "garage", "gate", "калитк", "door", "открыт", "contact", "счётчик", "счетчик", "kws", "meter", "вводный автомат", "breaker", "wifimcbn", "myheat", "котёл", "котел", "boiler", "отоплен", "heating", "холодильник", "fridge", "стиральн", "washer", "washing", "сушилк", "dryer", "пылесос", "vacuum", "dreame", "roborock", "soundbar", "колонк", "станц", "speaker", "яндекс", "yandex", "алиса", "alice", "tv", "телевизор", "television", "keenetic", "роутер", "router", "mesh", "access point", "ибп", "ups", "kirpich", "slzb", "координат", "zigbee", "coordinator", "motion", "движен", "presence", "присутств"],
+                            false
+                          ]
+                        ]
+                      }
+                    },
+                    true
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "temperatures": {
+          "filter": {
+            "in": { "get": "air" },
+            "as": "sensor",
+            "where": { "eq": [{ "entity": [{ "get": "sensor" }, "device_class"] }, "temperature"] }
+          }
+        },
+        "humidities": {
+          "filter": {
+            "in": { "get": "air" },
+            "as": "sensor",
+            "where": { "eq": [{ "entity": [{ "get": "sensor" }, "device_class"] }, "humidity"] }
+          }
+        }
+      },
+      "label": {
+        "at": {
+          "if": [
+            { "eq": [{ "get": "saved.s" }, { "get": "space.id" }] },
+            { "get": "saved" },
+            [{ "get": "box.cx" }, { "get": "box.cy" }]
+          ]
+        },
+        "max_width": { "get": "box.w" },
+        "text": { "if": [{ "eq": [{ "get": "space.settings.show_names" }, false] }, null, { "get": "room.name" }] },
+        "values": [
+          {
+            "first": [
+              { "after": [{ "get": "room.settings.temp_source" }, "entity:"] },
+              { "get": "room.settings.temp_source" },
+              {
+                "if": [
+                  { "eq": [{ "len": { "get": "temperatures" } }, 1] },
+                  { "get": "temperatures.0" },
+                  null
+                ]
+              }
+            ]
+          },
+          {
+            "first": [
+              { "after": [{ "get": "room.settings.hum_source" }, "entity:"] },
+              { "get": "room.settings.hum_source" },
+              {
+                "if": [
+                  { "eq": [{ "len": { "get": "humidities" } }, 1] },
+                  { "get": "humidities.0" },
+                  null
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "left_out": {
+    "devices with no saved place": {
+      "len": {
+        "filter": {
+          "in": { "get": "plan.config.markers" },
+          "as": "marker",
+          "where": {
+            "and": [
+              { "eq": [{ "get": "marker.space" }, { "get": "space.id" }] },
+              { "not": { "get": "marker.hidden" } },
+              { "not": { "get": "marker.removed" } },
+              { "not": { "at": [{ "get": "placed.layout" }, { "get": "marker.id" }] } }
+            ]
+          }
+        }
+      }
+    },
+    "decorations": { "len": { "get": "space.decor" } },
+    "stairs": { "len": { "get": "space.stairs" } },
+    "light strips": { "len": { "get": "space.led_strips" } }
+  }
+}
