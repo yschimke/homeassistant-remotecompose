@@ -12,7 +12,7 @@ card without an app release.
 | --- | --- | --- |
 | Adapter | JSON that says how to draw one card type. Written once per type, and holds nothing of any home | Format and evaluator built (`ha-model`, `design/adapter`) |
 | Builder | Ordinary code that combines an adapter with one card's config and its integration's data into a design | Runs in the Card Designs add-on; the integration asks it ([below](#building-one)) |
-| Agent | Reads a card's source and writes its adapter | The home's own AI, run by the integration ([below](#having-one-written)). Not yet tried with a real model |
+| Agent | Reads a card's source and writes its adapter | The home's own AI, run by the integration ([below](#having-one-written)). Not yet tried with a real model: [the evals](../../evals/card-adapters/README.md) are for that |
 | Approval | The person sees the design on the card and approves it before it is used | In the phone, desktop and web apps ([below](#approving-one)) |
 
 One adapter ships with the add-on, written by hand: House Plan's `custom:houseplan-space-card`

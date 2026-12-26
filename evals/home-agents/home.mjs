@@ -32,8 +32,9 @@ export class Home {
     Object.assign(this, { name, port, dir, base: `http://127.0.0.1:${port}`, token: null, next: 1, pending: new Map() });
   }
 
-  async start({ anthropicBaseUrl } = {}) {
-    const env = anthropicBaseUrl ? ['-e', `ANTHROPIC_BASE_URL=${anthropicBaseUrl}`] : [];
+  async start({ anthropicBaseUrl, variables = {} } = {}) {
+    const env = Object.entries({ ...(anthropicBaseUrl ? { ANTHROPIC_BASE_URL: anthropicBaseUrl } : {}), ...variables })
+      .flatMap(([name, value]) => ['-e', `${name}=${value}`]);
     await run('docker', ['run', '-d', '--name', this.name, '-p', `127.0.0.1:${this.port}:8123`, ...env,
       '-v', `${this.dir}:/config`, IMAGE]);
     await until('Home Assistant to answer', async () => (await fetch(`${this.base}/manifest.json`)).ok);
