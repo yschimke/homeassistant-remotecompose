@@ -94,6 +94,17 @@ class UpdaterTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.updater.check(self.session))
         self.assertEqual(len(self.restarts), 2)
 
+    async def test_finishes_a_restart_while_releases_cannot_be_reached(self):
+        self.restart_status = 503
+        with self.assertRaises(aiohttp.ClientResponseError):
+            await self.updater.check(self.session)
+        self.restart_status = 200
+        self.sums = 'an outage page'
+        with self.assertRaises(RuntimeError):
+            await self.updater.check(self.session)
+        self.assertEqual(len(self.restarts), 2)
+        self.assertFalse(self.updater.restart_due.exists())
+
 
 if __name__ == '__main__':
     unittest.main()
