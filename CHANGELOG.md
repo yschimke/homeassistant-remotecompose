@@ -1,5 +1,41 @@
 # Changelog
 
+## [1.11.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.10.0...v1.11.0) (2026-12-26)
+
+
+### Features
+
+* build custom cards' designs in the Card Designs add-on ([#2117](https://github.com/yschimke/homeassistant-remotecompose/issues/2117)) ([f750538](https://github.com/yschimke/homeassistant-remotecompose/commit/f7505384cb2dfe1b8fe1a052e7d3a631a4f13e59))
+* draw custom cards from data-only adapters, House Plan first ([#2115](https://github.com/yschimke/homeassistant-remotecompose/issues/2115)) ([6b78a73](https://github.com/yschimke/homeassistant-remotecompose/commit/6b78a73a42d9f79992df3f6280a5d67a058f4158))
+* draw the missing Home Assistant tile controls ([#2120](https://github.com/yschimke/homeassistant-remotecompose/issues/2120)) ([847d416](https://github.com/yschimke/homeassistant-remotecompose/commit/847d416e73c5d0c40881bd4e5b386ffdf72057f9))
+* guide the chat's agent past its limits ([#2111](https://github.com/yschimke/homeassistant-remotecompose/issues/2111)) ([5971414](https://github.com/yschimke/homeassistant-remotecompose/commit/5971414f6d1efc7928b5fa5ae6200a522f036831))
+* install Terrazzo on the demo server and keep it updated ([#2107](https://github.com/yschimke/homeassistant-remotecompose/issues/2107)) ([bb6bf04](https://github.com/yschimke/homeassistant-remotecompose/commit/bb6bf048542749c6c0f9c769533a6199cd419a8d))
+* let agents send small edits to a dashboard ([#2094](https://github.com/yschimke/homeassistant-remotecompose/issues/2094)) ([8c9f762](https://github.com/yschimke/homeassistant-remotecompose/commit/8c9f76202481766ca45f11118ce687bd5f878aac))
+* let other apps show Home Assistant cards with ha-embed ([#2096](https://github.com/yschimke/homeassistant-remotecompose/issues/2096)) ([23eb7d3](https://github.com/yschimke/homeassistant-remotecompose/commit/23eb7d3254c64c381c7d862a2ce523a16ab69b19))
+* let Terrazzo's agent say what happened and what runs by itself ([#2116](https://github.com/yschimke/homeassistant-remotecompose/issues/2116)) ([5caa182](https://github.com/yschimke/homeassistant-remotecompose/commit/5caa182a9672b09f1c12b95f059415b05c5b5b87))
+* let Terrazzo's setup lift an AI agent's limits ([#2099](https://github.com/yschimke/homeassistant-remotecompose/issues/2099)) ([f6b974b](https://github.com/yschimke/homeassistant-remotecompose/commit/f6b974b27cee38b359139cb21f57cd2a3e818a37))
+* make first-time setup work without an agent or the integration ([#2095](https://github.com/yschimke/homeassistant-remotecompose/issues/2095)) ([adca3bc](https://github.com/yschimke/homeassistant-remotecompose/commit/adca3bc546f7cd9241e14abc06e0462080f4e1ed))
+* match Home Assistant tile taps and tidy headings, thermostat, map and battery cards ([#2106](https://github.com/yschimke/homeassistant-remotecompose/issues/2106)) ([a787f32](https://github.com/yschimke/homeassistant-remotecompose/commit/a787f32c138f9ff2c0c9b53873d672e925de763e))
+* offer one-page apps for WLED, printers, doors, music and batteries ([#2103](https://github.com/yschimke/homeassistant-remotecompose/issues/2103)) ([a0b733b](https://github.com/yschimke/homeassistant-remotecompose/commit/a0b733bdff2cacf855765293fa4d6e0c837e40d9))
+* redesign the desktop window and show device details in the app ([#2091](https://github.com/yschimke/homeassistant-remotecompose/issues/2091)) ([e911340](https://github.com/yschimke/homeassistant-remotecompose/commit/e911340d8ad90127199969036bee99fc849ddaec))
+* remove the demos from the app, and let its sign-in reach the demo server ([#2105](https://github.com/yschimke/homeassistant-remotecompose/issues/2105)) ([2ad6c38](https://github.com/yschimke/homeassistant-remotecompose/commit/2ad6c383a2956b5039101aa6554096c558fde8dc))
+* talk or type to your home beside the dashboard, on desktop and phone ([#2114](https://github.com/yschimke/homeassistant-remotecompose/issues/2114)) ([4178856](https://github.com/yschimke/homeassistant-remotecompose/commit/41788568fa662e46c4f2b317907b9685df617d5f))
+* **web:** draw cards with no design from their converters ([#2080](https://github.com/yschimke/homeassistant-remotecompose/issues/2080)) ([5ec0db8](https://github.com/yschimke/homeassistant-remotecompose/commit/5ec0db8386990ef8374c95ba01e9b7bb0749b2b0))
+* **web:** keep Terrazzo's Wasmo server code in this repository ([#2084](https://github.com/yschimke/homeassistant-remotecompose/issues/2084)) ([5467045](https://github.com/yschimke/homeassistant-remotecompose/commit/54670457159d9280d8be38fb677212340a2b7aab))
+
+
+### Bug Fixes
+
+* colour an alarm by its state as Home Assistant does ([#2121](https://github.com/yschimke/homeassistant-remotecompose/issues/2121)) ([1307464](https://github.com/yschimke/homeassistant-remotecompose/commit/1307464d00c5d635bda6712f8a502c5b5324ec59))
+* disable tile playback the media player doesn't support ([#2123](https://github.com/yschimke/homeassistant-remotecompose/issues/2123)) ([288ace4](https://github.com/yschimke/homeassistant-remotecompose/commit/288ace4d31ce8c234fa6941b59eebeb16e53f4b0))
+* draw around a dashboard value of an unexpected kind ([#2088](https://github.com/yschimke/homeassistant-remotecompose/issues/2088)) ([077a9cc](https://github.com/yschimke/homeassistant-remotecompose/commit/077a9cc3d38b966fa3d0345d0025708682465437))
+* finish the demo server's Terrazzo restart while GitHub is unreachable ([#2110](https://github.com/yschimke/homeassistant-remotecompose/issues/2110)) ([9c4e933](https://github.com/yschimke/homeassistant-remotecompose/commit/9c4e9332d2dd02c435fa015602fc703b6c5bd4fd))
+* keep a tile's icon tap on its icon beside an inline feature ([#2108](https://github.com/yschimke/homeassistant-remotecompose/issues/2108)) ([039f5ca](https://github.com/yschimke/homeassistant-remotecompose/commit/039f5ca71e43ce8fb8cb52ec8b29382cabe4bdb8))
+* let tile sliders drag on desktop and the web ([#2113](https://github.com/yschimke/homeassistant-remotecompose/issues/2113)) ([84720ae](https://github.com/yschimke/homeassistant-remotecompose/commit/84720aed273d690cdca5c5f6d74534bb948e5aee))
+* show what is on to-do lists and calendars, and a draft's forecast ([#2093](https://github.com/yschimke/homeassistant-remotecompose/issues/2093)) ([f5c7a5e](https://github.com/yschimke/homeassistant-remotecompose/commit/f5c7a5e695748c0235f03d9f58765ec7a34129dc))
+* sign in over http on desktop, and draw cards the same on phone, desktop and web ([#2102](https://github.com/yschimke/homeassistant-remotecompose/issues/2102)) ([3f000b9](https://github.com/yschimke/homeassistant-remotecompose/commit/3f000b94cb756899503a3eb62fdbe06796cc845c))
+* **widget:** show the device's own state after a tap ([#2112](https://github.com/yschimke/homeassistant-remotecompose/issues/2112)) ([2b9deaf](https://github.com/yschimke/homeassistant-remotecompose/commit/2b9deafebba85d44eae44086eed11074968d9a37))
+
 ## [1.10.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.9.0...v1.10.0) (2026-12-25)
 
 
