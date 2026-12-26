@@ -211,11 +211,10 @@ internal object TileContent {
   }
 
   /**
-   * The tile's `features:` this renderer supports for [entity], in config order. Feature types that
-   * don't apply to the entity, or that a document can't do (a dropdown that opens), are left out; a
-   * dropdown mode select draws as buttons, since a document can't open a menu. Sliders
-   * (`light-brightness`, `cover-position`, `media-player-volume-slider`, a slider-style
-   * `numeric-input`) drag in the document and send their value on release ([sliderFeature]).
+   * The tile's `features:` this renderer supports for [entity], in config order; those that don't
+   * apply to the entity are left out. Sliders (`light-brightness`, `cover-position`, …) drag in the
+   * document and send their value on release ([sliderFeature]). The features not special to a
+   * thermostat or a cover are in [TileFeatureControls].
    */
   fun features(
     card: CardConfig,
@@ -230,15 +229,14 @@ internal object TileContent {
       when (obj.string("type")) {
         "target-temperature" -> targetTemperature(entity, unitSystem)
         "climate-hvac-modes" -> hvacModes(entity, obj)
-        "climate-preset-modes" -> modeSelect(entity, obj, ClimatePresetModes, defaultIcons = false)
-        "climate-fan-modes" -> modeSelect(entity, obj, ClimateFanModes, defaultIcons = false)
-        "climate-swing-modes" -> modeSelect(entity, obj, ClimateSwingModes, defaultIcons = false)
         "light-brightness",
         "cover-position",
         "media-player-volume-slider",
-        "numeric-input" -> sliderFeature(entity, obj)
+        "numeric-input" ->
+          if (obj.string("style") == "buttons") numericStepper(entity)
+          else sliderFeature(entity, obj)
         "cover-open-close" -> if (includeLive) coverOpenClose(entity) else null
-        else -> null
+        else -> TileFeatureControls.feature(obj.string("type"), entity, obj)
       }
     }
   }
@@ -324,8 +322,7 @@ internal object TileContent {
   /**
    * A slider feature for [entity] (HA `hui-*-card-feature` with `ha-control-slider`), or null when
    * the entity can't take it: a light without brightness, a cover without `set_position`, a media
-   * player without `volume_set`, or a `numeric-input` that isn't the slider style or isn't on an
-   * `input_number` / `number`.
+   * player without `volume_set`, or a `numeric-input` that isn't on an `input_number` / `number`.
    *
    * Each moves in whole steps from its minimum ([HaAction.SetValue]); the value it rests at is the
    * entity's now, baked: the tile re-encodes on a data change ([bakes]).
@@ -339,28 +336,16 @@ internal object TileContent {
       label: String,
       value: Double,
       scale: Double = 1.0,
-    ): HaTileFeature.Slider {
-      val ticks = kotlin.math.round(value).toInt().coerceIn(0, 100)
-      return HaTileFeature.Slider(
-        ee.schimke.ha.rc.components.HaSliderSpec(
-          HaAction.SetValue(
-            domain = domain,
-            service = service,
-            entityId = entity.entityId,
-            field = field,
-            min = 0.0,
-            step = 1.0,
-            maxTicks = 100,
-            from = ticks,
-            ticks = ticks,
-            scale = scale,
-          ),
-          label = label,
-          unit = "%",
-          available = available,
-        ),
+    ) =
+      TileFeatureControls.slider(
+        entity,
+        service,
+        field,
+        label,
+        value,
+        scale = scale,
+        available = available,
       )
-    }
     val features = entity.number("supported_features")?.toInt() ?: 0
     return when (config.string("type")) {
       "light-brightness" -> {
@@ -393,54 +378,52 @@ internal object TileContent {
           scale = 0.01,
         )
       }
-      "numeric-input" -> numericSlider(entity, config, domain, available)
+      "numeric-input" -> numericSlider(entity, domain, available)
       else -> null
     }
   }
 
   /**
-   * HA's `numeric-input` feature in its slider style, over an `input_number` / `number`'s own `min`
-   * … `max` in its `step`s. The buttons style (HA's default) isn't drawn: [targetTemperature] is
-   * the stepper this renderer has.
+   * HA's `numeric-input` feature in its slider style (its default), over an `input_number` /
+   * `number`'s own `min` … `max` in its `step`s.
    */
   private fun numericSlider(
     entity: EntityState,
-    config: JsonObject,
     domain: String,
     available: Boolean,
   ): HaTileFeature.Slider? {
     if (domain != "input_number" && domain != "number") return null
-    if (config.string("style") != "slider") return null
-    val min = entity.number("min") ?: return null
-    val max = entity.number("max") ?: return null
     val step = entity.number("step")?.takeIf { it > 0 } ?: 1.0
-    // Whole steps that stay within `max`: a range that isn't a multiple of the step stops short of
-    // it rather than overshoot (min 0, max 11, step 4 reaches 8). The hair absorbs float error in
-    // a range that is a multiple (0.1 steps up to 1.0).
-    val maxTicks = kotlin.math.floor((max - min) / step + 1e-9).toInt()
-    // Past a few thousand steps a pixel moves more than one: still settable, not by the step.
-    if (maxTicks !in 1..100_000) return null
-    val value = entity.state.toDoubleOrNull() ?: min
-    val ticks = kotlin.math.round((value - min) / step).toInt().coerceIn(0, maxTicks)
-    return HaTileFeature.Slider(
-      ee.schimke.ha.rc.components.HaSliderSpec(
-        HaAction.SetValue(
-          domain = domain,
-          service = "set_value",
-          entityId = entity.entityId,
-          field = "value",
-          min = min,
-          step = step,
-          maxTicks = maxTicks,
-          from = ticks,
-          ticks = ticks,
-        ),
-        // The tile already names the entity: the track shows the value alone.
-        label = "",
-        unit = (entity.attributes["unit_of_measurement"] as? JsonPrimitive)?.contentOrNull ?: "",
-        decimals = decimalPlaces(step),
-        available = available && entity.state.toDoubleOrNull() != null,
-      ),
+    return TileFeatureControls.slider(
+      entity,
+      service = "set_value",
+      field = "value",
+      // The tile already names the entity: the track shows the value alone.
+      label = "",
+      value = entity.state.toDoubleOrNull(),
+      min = entity.number("min") ?: return null,
+      max = entity.number("max") ?: return null,
+      step = step,
+      unit = entity.string("unit_of_measurement").orEmpty(),
+      decimals = TileFeatureControls.places(step),
+      available = available && entity.state.toDoubleOrNull() != null,
+    )
+  }
+
+  /** HA's `numeric-input` feature in its `buttons` style: − value +. */
+  private fun numericStepper(entity: EntityState): HaTileFeature.NumberButtons? {
+    val domain = domainOf(entity.entityId)
+    if (domain != "input_number" && domain != "number") return null
+    return TileFeatureControls.stepper(
+      entity,
+      service = "set_value",
+      field = "value",
+      label = "Value",
+      value = entity.state.toDoubleOrNull(),
+      min = entity.number("min") ?: return null,
+      max = entity.number("max") ?: return null,
+      step = entity.number("step")?.takeIf { it > 0 } ?: 1.0,
+      unit = entity.string("unit_of_measurement").orEmpty(),
     )
   }
 
@@ -561,23 +544,6 @@ internal object TileContent {
 
   // --- mode selects ---------------------------------------------------------------------------
 
-  /**
-   * A climate mode attribute a mode-select feature sets (HA `hui-mode-select-card-feature-base`).
-   */
-  private data class ModeSpec(
-    val attribute: String,
-    val modesAttribute: String,
-    /** The feature config key that narrows and orders the modes. */
-    val configKey: String,
-    val service: String,
-  )
-
-  private val ClimatePresetModes =
-    ModeSpec("preset_mode", "preset_modes", "preset_modes", "set_preset_mode")
-  private val ClimateFanModes = ModeSpec("fan_mode", "fan_modes", "fan_modes", "set_fan_mode")
-  private val ClimateSwingModes =
-    ModeSpec("swing_mode", "swing_modes", "swing_modes", "set_swing_mode")
-
   /** HA's `HVAC_MODES` order; the feature lists the entity's modes in its reverse (off first). */
   private val HVAC_MODES = listOf("auto", "heat_cool", "heat", "cool", "dry", "fan_only", "off")
 
@@ -670,37 +636,6 @@ internal object TileContent {
     return HaTileFeature.ModeSelect(options, showIcons = showIcons(config, defaultIcons = true))
   }
 
-  private fun modeSelect(
-    entity: EntityState,
-    config: JsonObject,
-    spec: ModeSpec,
-    defaultIcons: Boolean,
-  ): HaTileFeature.ModeSelect? {
-    if (domainOf(entity.entityId) != "climate") return null
-    val modes =
-      filterModes(entity.stringList(spec.modesAttribute), config.stringListOrNull(spec.configKey))
-    if (modes.isEmpty()) return null
-    val available = HaLiveBindings.isAvailable(entity.state)
-    val current = entity.string(spec.attribute)
-    val options = modes.map { mode ->
-      HaTileModeOption(
-        label = humanize(mode),
-        icon = null,
-        selected = current == mode,
-        action =
-          if (!available) HaAction.None
-          else
-            HaAction.CallService(
-              domain = "climate",
-              service = spec.service,
-              entityId = entity.entityId,
-              serviceData = JsonObject(mapOf(spec.attribute to JsonPrimitive(mode))),
-            ),
-      )
-    }
-    return HaTileFeature.ModeSelect(options, showIcons = showIcons(config, defaultIcons))
-  }
-
   /**
    * HA's `filterModes`: the configured modes the entity supports, in the configured order, else
    * every supported mode.
@@ -736,17 +671,18 @@ internal object TileContent {
     )
 
   /** `fan_only` → `Fan only`: HA's untranslated fallback, as [formatState] does for states. */
-  private fun humanize(raw: String): String =
+  internal fun humanize(raw: String): String =
     raw.replace('_', ' ').replaceFirstChar { it.uppercaseChar() }
 
-  private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+  internal fun JsonObject.string(key: String): String? =
+    (this[key] as? JsonPrimitive)?.contentOrNull
 
-  private fun JsonObject.stringListOrNull(key: String): List<String>? =
+  internal fun JsonObject.stringListOrNull(key: String): List<String>? =
     (this[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
 
-  private fun EntityState.string(key: String): String? = attributes.string(key)
+  internal fun EntityState.string(key: String): String? = attributes.string(key)
 
-  private fun EntityState.number(key: String): Double? {
+  internal fun EntityState.number(key: String): Double? {
     val p = attributes[key] as? JsonPrimitive ?: return null
     return p.doubleOrNull ?: p.longOrNull?.toDouble()
   }

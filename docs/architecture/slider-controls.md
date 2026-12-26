@@ -128,14 +128,18 @@ Every platform's captures write the touch expression, desktop, web and iOS inclu
 
 ## Cards with sliders today
 
-Tile `features:` (HA `hui-*-card-feature`), in `TileContent.sliderFeature`:
+Tile `features:` (HA `hui-*-card-feature`), in `TileContent.sliderFeature` and `TileFeatureControls`:
 
 | Feature | Entities | Sends |
 | --- | --- | --- |
 | `light-brightness` | a light with a brightness mode (not `onoff` only) | `light.turn_on` `brightness_pct` 0–100 (an off light rests at 0) |
 | `cover-position` | a cover with `set_position` (feature 4) | `cover.set_cover_position` `position` 0–100 |
 | `media-player-volume-slider` | a media player with `volume_set` (feature 4) | `media_player.volume_set` `volume_level` 0–1 |
-| `numeric-input`, `style: slider` | `input_number`, `number` | `<domain>.set_value` `value`, in the entity's `step`s from `min`, never past `max` |
+| `numeric-input` (unless `style: buttons`) | `input_number`, `number` | `<domain>.set_value` `value`, in the entity's `step`s from `min`, never past `max` |
+| `fan-speed` with more than 6 speeds, or `style: slider` | a fan with `set_speed` (feature 1) | `fan.set_percentage` `percentage`, in `percentage_step`s |
+| `target-humidity` (unless `style: buttons`) | a humidifier, or a climate with a target humidity | `set_humidity` `humidity` |
+| `light-color-temp` | a light with the `color_temp` mode | `light.turn_on` `color_temp_kelvin` |
+| `cover-tilt-position`, `valve-position` | a cover or valve that takes a position | `set_cover_tilt_position`, `set_valve_position` |
 
 A slider's resting value is baked: a tile with features re-encodes on a data change
 ([live-card-updates.md](live-card-updates.md), path 2), so a release that lands is drawn from Home
@@ -152,5 +156,4 @@ Assistant's new state.
 - **The unlock lasts until the card is redrawn.** A widget redraws when its entity changes, so on a
   live widget a successful release usually relocks it. Holding the unlock for a while needs the
   host to remember it per widget.
-- **More sliders**: `fan-speed`, a light's colour temperature, a climate target as a slider, and the
-  entities card's `input_number` row.
+- **More sliders**: a climate target as a slider, and the entities card's `input_number` row.

@@ -38,11 +38,13 @@ import ee.schimke.ha.rc.components.haThemeFor
 import java.io.File
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
@@ -70,7 +72,7 @@ internal class TileFeaturesCaptureTestContent :
 
         val registry = defaultRegistry()
 
-        fun documentText(card: CardConfig): String = runBlocking {
+        fun documentText(card: CardConfig, states: HaSnapshot = snapshot): String = runBlocking {
           val doc =
             captureCardDocument(
               context = org.robolectric.RuntimeEnvironment.getApplication(),
@@ -78,23 +80,18 @@ internal class TileFeaturesCaptureTestContent :
               heightPx = 400,
               registry = registry,
               card = card,
-              snapshot = snapshot,
+              snapshot = states,
               forceRefresh = true,
             )
           String(doc.bytes, Charsets.UTF_8)
         }
 
-        fun renderAll(dark: Boolean) {
-          val suffix = if (dark) "dark" else "light"
-          val cards =
-            listOf(
-              "kitchen-heating-$suffix" to climateTile("climate.kids_room", "Kitchen"),
-              "upstairs-idle-$suffix" to climateTile("climate.upstairs", "Upstairs"),
-              "kitchen-inline-$suffix" to
-                climateTile("climate.kids_room", "Kitchen", position = "inline"),
-              "status-blue-$suffix" to colouredTile,
-              "garage-inline-$suffix" to garageTile,
-            )
+        /** Draws [cards] in one column and saves each; the colours each drew, by name. */
+        fun render(
+          cards: List<Pair<String, CardConfig>>,
+          snapshot: HaSnapshot,
+          dark: Boolean,
+        ): Map<String, Set<Color>> {
           val theme = haThemeFor(ThemeStyle.TerrazzoHome, dark)
           compose.setContent {
             Column(Modifier.background(if (dark) Color.Black else Color.White).padding(8.dp)) {
@@ -117,7 +114,21 @@ internal class TileFeaturesCaptureTestContent :
             }
           }
           compose.waitForIdle()
-          val colours = cards.associate { (name, _) -> name to capture(name) }
+          return cards.associate { (name, _) -> name to capture(name) }
+        }
+
+        fun renderAll(dark: Boolean) {
+          val suffix = if (dark) "dark" else "light"
+          val cards =
+            listOf(
+              "kitchen-heating-$suffix" to climateTile("climate.kids_room", "Kitchen"),
+              "upstairs-idle-$suffix" to climateTile("climate.upstairs", "Upstairs"),
+              "kitchen-inline-$suffix" to
+                climateTile("climate.kids_room", "Kitchen", position = "inline"),
+              "status-blue-$suffix" to colouredTile,
+              "garage-inline-$suffix" to garageTile,
+            )
+          val colours = render(cards, snapshot, dark)
           assertTrue(colours.getValue("kitchen-heating-$suffix").size > 2, "the tile draws content")
           // The configured blue (#2196F3) tints the icon chip.
           assertTrue(
@@ -213,6 +224,24 @@ internal class TileFeaturesCaptureTestContent :
         test("renders climate tiles light") { renderAll(dark = false) }
 
         test("renders climate tiles dark") { renderAll(dark = true) }
+
+        for (dark in listOf(false, true)) {
+          test("renders the other domains' controls ${if (dark) "dark" else "light"}") {
+            val suffix = if (dark) "dark" else "light"
+            val colours =
+              render(controlTiles.map { (name, card) -> "$name-$suffix" to card }, controls, dark)
+            for ((name, drawn) in colours) assertTrue(drawn.size > 2, "$name draws content")
+          }
+        }
+
+        test("the controls carry their labels and actions") {
+          val text = documentText(controlTiles.getValue("lock"), controls)
+          for (part in listOf("Front door, Lock (unavailable)", "Front door, Unlock", "unlock")) {
+            assertTrue(part in text, part)
+          }
+          val source = documentText(controlTiles.getValue("source"), controls)
+          assertTrue("Living room, Source, Radio" in source, "the menu says what it chooses")
+        }
 
         /**
          * As a launcher widget the features sit behind one size gate: the roomy branch carries
@@ -340,5 +369,94 @@ private val colouredTile by lazy {
         put("icon", "mdi:chip")
         put("color", "blue")
       },
+  )
+}
+
+private fun state(id: String, state: String, attributes: String) =
+  EntityState(id, state, Json.parseToJsonElement(attributes).jsonObject)
+
+/** One device of each kind whose tile has controls of its own. */
+private val controls by lazy {
+  HaSnapshot(
+    states =
+      listOf(
+          state(
+            "fan.bedroom",
+            "on",
+            """{"friendly_name":"Bedroom fan","percentage":66,"percentage_step":33.333333333333336,
+              "supported_features":1}""",
+          ),
+          state("lock.front", "locked", """{"friendly_name":"Front door"}"""),
+          state(
+            "media_player.living",
+            "playing",
+            """{"friendly_name":"Living room","volume_level":0.4,"source":"Radio",
+              "source_list":["Radio","TV","Aux","Phono","Bluetooth"],"supported_features":154557}""",
+          ),
+          state(
+            "vacuum.robot",
+            "docked",
+            """{"friendly_name":"Robot vacuum","supported_features":12316}""",
+          ),
+          state(
+            "alarm_control_panel.home",
+            "armed_home",
+            """{"friendly_name":"House alarm","supported_features":7}""",
+          ),
+          state(
+            "humidifier.bedroom",
+            "on",
+            """{"friendly_name":"Humidifier","humidity":54,"min_humidity":30,"max_humidity":80}""",
+          ),
+          state(
+            "input_number.delay",
+            "15",
+            """{"friendly_name":"Hall light delay","min":0,"max":60,"step":5,
+              "unit_of_measurement":"min"}""",
+          ),
+          state(
+            "light.desk",
+            "on",
+            """{"friendly_name":"Desk lamp","supported_color_modes":["color_temp"],
+              "color_temp_kelvin":3400,"min_color_temp_kelvin":2000,
+              "max_color_temp_kelvin":6535}""",
+          ),
+          state("button.bell", "unknown", """{"friendly_name":"Doorbell"}"""),
+        )
+        .associateBy { it.entityId },
+  )
+}
+
+private fun controlTile(entity: String, vararg features: String) =
+  CardConfig(
+    "tile",
+    Json.parseToJsonElement(
+        """{"type":"tile","entity":"$entity","features":[${features.joinToString(",")}]}""",
+      )
+      .jsonObject,
+  )
+
+private val controlTiles by lazy {
+  mapOf(
+    "fan" to controlTile("fan.bedroom", """{"type":"fan-speed"}"""),
+    "lock" to controlTile("lock.front", """{"type":"lock-commands"}"""),
+    "media" to
+      controlTile(
+        "media_player.living",
+        """{"type":"media-player-playback"}""",
+        """{"type":"media-player-volume-buttons"}""",
+      ),
+    "source" to controlTile("media_player.living", """{"type":"media-player-source"}"""),
+    "vacuum" to controlTile("vacuum.robot", """{"type":"vacuum-commands"}"""),
+    "alarm" to controlTile("alarm_control_panel.home", """{"type":"alarm-modes"}"""),
+    "humidifier" to
+      controlTile(
+        "humidifier.bedroom",
+        """{"type":"humidifier-toggle"}""",
+        """{"type":"target-humidity"}""",
+      ),
+    "number" to controlTile("input_number.delay", """{"type":"numeric-input","style":"buttons"}"""),
+    "colour-temperature" to controlTile("light.desk", """{"type":"light-color-temp"}"""),
+    "button" to controlTile("button.bell", """{"type":"button","action_name":"Ring"}"""),
   )
 }

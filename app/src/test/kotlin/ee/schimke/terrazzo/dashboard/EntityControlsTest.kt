@@ -117,6 +117,23 @@ val EntityControlsTest by testSuite {
     assertEquals(HaAction.CallService("media_player", "turn_on", "media_player.tv"), power.turnOn)
   }
 
+  test("the lists a tile's menu opens the sheet for are there once each") {
+    val player =
+      entity(
+        "media_player.den",
+        "on",
+        "supported_features" to JsonPrimitive(2048 or 65536),
+        "source_list" to strings("Radio", "TV"),
+        "sound_mode" to JsonPrimitive("music"),
+        "sound_mode_list" to strings("music", "movie"),
+      )
+    val choices =
+      entityControls("media_player.den", player).filterIsInstance<EntityControl.Choice>()
+    assertEquals(listOf("Source", "Sound mode"), choices.map { it.label })
+    assertEquals("music", choices[1].selected)
+    assertEquals(JsonPrimitive("movie"), choices[1].choose("movie").data("sound_mode"))
+  }
+
   test("a large number is sent whole") {
     val number =
       entity(

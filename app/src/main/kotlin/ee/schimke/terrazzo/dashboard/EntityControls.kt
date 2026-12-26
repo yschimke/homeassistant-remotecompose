@@ -3,6 +3,7 @@ package ee.schimke.terrazzo.dashboard
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.temperatureUnitFor
 import ee.schimke.ha.rc.components.HaAction
+import ee.schimke.ha.rc.entityChoices
 import kotlin.math.round
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonArray
@@ -101,6 +102,21 @@ fun entityControls(
   temperatureUnit: String? = null,
 ): List<EntityControl> {
   if (state == null || state.state == "unavailable") return emptyList()
+  val controls = domainControls(entityId, state, temperatureUnit)
+  // The lists a tile's menu opens this sheet for (a sound mode, a swing), where the domain has no
+  // control of its own for them.
+  val shown = controls.filterIsInstance<EntityControl.Choice>().map { it.label }
+  return controls +
+    entityChoices(state)
+      .filter { it.label !in shown }
+      .map { EntityControl.Choice(it.label, it.options, it.selected, it::choose) }
+}
+
+private fun domainControls(
+  entityId: String,
+  state: EntityState,
+  temperatureUnit: String?,
+): List<EntityControl> {
   val domain = entityId.substringBefore('.')
   val attrs = state.attributes
   fun call(service: String, data: Map<String, JsonElement> = emptyMap(), on: String = domain) =

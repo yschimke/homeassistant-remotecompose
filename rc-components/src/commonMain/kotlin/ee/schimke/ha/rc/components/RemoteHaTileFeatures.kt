@@ -4,6 +4,7 @@ package ee.schimke.ha.rc.components
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -175,6 +176,8 @@ internal fun TileFeature(
     is HaTileFeature.ModeSelect -> ModeSelect(feature, accent, heightDp, subject)
     is HaTileFeature.Slider -> RemoteHaSlider(feature.spec, accent, heightDp, subject)
     is HaTileFeature.Commands -> Commands(feature, heightDp, subject)
+    is HaTileFeature.Buttons -> Buttons(feature, heightDp, subject)
+    is HaTileFeature.Menu -> Menu(feature, heightDp, subject)
   }
 }
 
@@ -369,6 +372,97 @@ private fun Commands(feature: HaTileFeature.Commands, heightDp: Int, subject: St
       }
     }
   }
+}
+
+/** [HaTileFeature.Buttons]: [Commands]' look, with each button's tap and ink known at capture. */
+@Composable
+private fun Buttons(feature: HaTileFeature.Buttons, heightDp: Int, subject: String) {
+  val theme = haTheme()
+  val faded = theme.secondaryText.copy(alpha = theme.secondaryText.alpha * 0.45f.rf)
+  RemoteRow(
+    modifier =
+      RemoteModifier.fillMaxWidth()
+        .height(heightDp.rdp)
+        .clip(haControlShape(FeatureCornerDp))
+        .background(featureTrack()),
+    verticalAlignment = RemoteAlignment.CenterVertically,
+  ) {
+    feature.buttons.forEach { button ->
+      val click = button.action.toRemoteAction()?.let { RemoteModifier.haClickable(it) }
+      val ink = if (click != null) theme.primaryText else faded
+      val label =
+        spoken(subject, if (click != null) button.label else "${button.label} (unavailable)")
+      RemoteBox(
+        modifier =
+          RemoteModifier.weight(1f.rf)
+            .then(click ?: RemoteModifier)
+            .height(heightDp.rdp)
+            .then(haKeyChrome(ink)),
+        contentAlignment = RemoteAlignment.Center,
+      ) {
+        val icon = button.icon
+        if (icon != null) {
+          RemoteBasicIcon(
+            imageVector = icon.toRemoteImageVector(),
+            contentDescription = label.rs,
+            modifier = RemoteModifier.size(20.rdp),
+            tint = ink,
+          )
+        } else {
+          FeatureLabel(button.label, label, ink)
+        }
+      }
+    }
+  }
+}
+
+/** HA's `ha-control-select-menu`: the current option with a chevron, on the feature track. */
+@Composable
+private fun Menu(feature: HaTileFeature.Menu, heightDp: Int, subject: String) {
+  val theme = haTheme()
+  val click = feature.action.toRemoteAction()?.let { RemoteModifier.haClickable(it) }
+  RemoteRow(
+    modifier =
+      RemoteModifier.fillMaxWidth()
+        .then(click ?: RemoteModifier)
+        .height(heightDp.rdp)
+        .clip(haControlShape(FeatureCornerDp))
+        .background(featureTrack())
+        .padding(horizontal = FeatureCornerDp.rdp),
+    verticalAlignment = RemoteAlignment.CenterVertically,
+  ) {
+    val value = feature.value
+    RemoteBox(modifier = RemoteModifier.weight(1f.rf)) {
+      FeatureLabel(
+        value ?: feature.label,
+        spoken(subject, listOfNotNull(feature.label, value).joinToString(", ")),
+        if (value != null && click != null) theme.primaryText else theme.secondaryText,
+      )
+    }
+    if (click != null) {
+      RemoteBasicIcon(
+        imageVector = Icons.Filled.KeyboardArrowDown.toRemoteImageVector(),
+        contentDescription = null,
+        modifier = RemoteModifier.size(20.rdp),
+        tint = theme.secondaryText,
+      )
+    }
+  }
+}
+
+/** One line of a control's own text, read out as [description]. */
+@Composable
+private fun FeatureLabel(text: String, description: String, color: RemoteColor) {
+  RemoteText(
+    text = text.rs,
+    modifier = RemoteModifier.semantics { contentDescription = description.rs },
+    color = color,
+    fontSize = HaType.Label,
+    fontWeight = RemoteFontWeight.Medium,
+    style = haTextStyle(),
+    maxLines = 1,
+    overflow = RemoteTextOverflow.Ellipsis,
+  )
 }
 
 /**
