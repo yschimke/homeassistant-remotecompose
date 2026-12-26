@@ -139,7 +139,7 @@ def click_control(switch):
     switch.scroll_into_view_if_needed()
     switch.click(force=True, delay=100)
 
-def capture(page, path):
+def settled(page, what):
     # Compose draws on canvas; wait for text and menu animations to finish.
     previous, unchanged = None, 0
     deadline = time.monotonic() + 5
@@ -147,11 +147,20 @@ def capture(page, path):
         current = page.screenshot()
         unchanged = unchanged + 1 if current == previous else 0
         if unchanged == 3:
-            Path(path).write_bytes(current)
-            return
+            return current
         previous = current
         page.wait_for_timeout(100)
-    raise AssertionError(f'Canvas did not settle before capturing {path}')
+    raise AssertionError(f'Canvas did not settle before {what}')
+
+def capture(page, path):
+    Path(path).write_bytes(settled(page, f'capturing {path}'))
+
+def choose_card_style(page, current, style):
+    page.get_by_role('button', name=f'Card style: {current}', exact=True).click(force=True, delay=100)
+    # The menu slides open: a press sent before it stops lands on another style, or on none.
+    settled(page, f'choosing {style}')
+    page.get_by_text(style, exact=True).click(force=True, delay=100)
+    expect(page.get_by_role('button', name=f'Card style: {style}', exact=True)).to_be_visible()
 
 
 server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
@@ -253,12 +262,9 @@ try:
                 target_errors.append((name, style, options))
             heading = page.get_by_text('Live comfort', exact=True).bounding_box()
             assert heading and heading['y'] < 350, heading
-            page.get_by_role('button', name='Card style: Classic').click(force=True, delay=100)
-            page.get_by_text('Braun', exact=True).click(force=True, delay=100)
+            choose_card_style(page, 'Classic', 'Braun')
             expect(page.get_by_text('Console', exact=True)).not_to_be_attached()
-            expect(page.get_by_role('button', name='Card style: Braun')).to_be_visible()
-            page.get_by_role('button', name='Card style: Braun').click(force=True, delay=100)
-            page.get_by_text('LCD', exact=True).click(force=True, delay=100)
+            choose_card_style(page, 'Braun', 'LCD')
             expect(page.get_by_text('Console', exact=True)).not_to_be_attached()
             page.get_by_role('button', name='Card style: LCD').click(force=True, delay=100)
             capture(page, f'_wasm-test/demo-{name}-styles.png')
@@ -394,8 +400,7 @@ try:
             page.clock.install(time=datetime.datetime(2026,10,17,12,2,tzinfo=datetime.timezone.utc))
             page.goto(f'http://127.0.0.1:{server.server_port}/demo/',wait_until='networkidle')
             expect(page.get_by_text('Live · try the switches',exact=True)).to_be_visible(timeout=30000)
-            page.get_by_role('button',name='Card style: Classic').click(force=True,delay=100)
-            page.get_by_text('Console',exact=True).click(force=True,delay=100)
+            choose_card_style(page,'Classic','Console')
             page.wait_for_load_state('networkidle')
             # SCH-13: inactive RC layouts also export text; the active full dial is first.
             expect(page.get_by_text('21.5°C',exact=True).filter(visible=True).first).to_be_visible()
