@@ -284,7 +284,35 @@ def reads(adapter):
     return commands
 
 
-def told(check):
+_DOUBTS = {
+    "Thick": "are THICKER than a fifth of the card: width is in the units of bounds",
+    "NotAnEntity": "have an entity that ISN'T AN ENTITY ID, so they follow nothing",
+    "NotAColor": "have a colour that ISN'T A COLOUR, so it is left out",
+    "TitleAgain": "repeat the TITLE, which is already drawn above",
+}
+
+
+def unread(config, adapter, words):
+    """The fields of a card's [config], as its source's [words] name them, that [adapter] never
+    mentions. Some don't matter, but a missed one is a setting of the person's that is ignored."""
+    held = []
+
+    def walk(value):
+        if isinstance(value, dict):
+            for name, inner in value.items():
+                if name in words and name not in held:
+                    held.append(name)
+                walk(inner)
+        elif isinstance(value, list):
+            for inner in value:
+                walk(inner)
+
+    walk({name: value for name, value in config.items() if name != "type"})
+    mentioned = set(_WORD.findall(adapter))
+    return [name for name in held if name not in mentioned]
+
+
+def told(check, unused=()):
     """The add-on's check of an adapter, as the agent reads it."""
     if check.get("problem"):
         return {"ok": False, "problem": check["problem"]}
@@ -297,6 +325,9 @@ def told(check):
             words += f", {layer['live']} follow an entity"
         if layer.get("outside"):
             words += f", {layer['outside']} OUTSIDE the bounds"
+        for doubt, count in (layer.get("doubts") or {}).items():
+            if doubt in _DOUBTS:
+                words += f", {count} {_DOUBTS[doubt]}"
         layers.append(words)
     return {
         "ok": True,
@@ -305,6 +336,9 @@ def told(check):
         "has_title": bool(check.get("titled")),
         "height_for_width": round(check.get("height") or 0, 2),
         "left_out": check.get("left_out") or {},
+        # Its own paths, so nothing of the home's. A `first` may well have some.
+        **({"config_not_used": list(unused)[:40]} if unused else {}),
+        **({"paths_that_found_nothing": check["never_found"][:40]} if check.get("never_found") else {}),
     }
 
 
@@ -419,7 +453,8 @@ An adapter is JSON:
 `v`, `card`, `bounds` and `draw` are needed. Leave `integration` and `reads` out for a card that needs
 only its config. `bounds` sets the card's proportions (height at most 4 times its width); everything is
 scaled to fit it, so use any units: the card's own for a map, or for a list a canvas of your own, such
-as 100 wide with 16 for each row.
+as 100 wide with 16 for each row. Widths are in the same units: in a map 4 wide, a wall is about 0.05.
+`title` is drawn above the bounds, so don't draw it again.
 
 A `let` sees only the ones before it.
 
@@ -478,7 +513,10 @@ Work with the tools only, and call independent ones together:
 1. Find in the source how the card draws: what it reads from its config and its integration, and what
    matters most on it. The source is usually minified: search for config names, `callWS`, `render`.
 2. Write the adapter with edit_adapter, a layer or two at a time, and read what it reports. A layer with
-   items but none drawn has a wrong path or a missing place; one with no list has a wrong `each`.
+   items but none drawn has a wrong path or a missing place; one with no list has a wrong `each`. You
+   can't see the picture, so follow up what the report doubts, paths that found nothing, config that
+   isn't used though it changes what the card shows, and markers or values that don't follow an entity
+   though the card shows a device there.
 3. Check each value's meaning in the source, not only that something is drawn: which entities the card
    counts, its units, which way is up.
 4. finish. Count what you leave out in `left_out`, in plain words. Keep to about {MAX_CALLS} calls.

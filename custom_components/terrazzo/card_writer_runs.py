@@ -399,7 +399,8 @@ class Run:
         if "bounds" not in adapter or not adapter.get("draw"):
             return {"ok": True, "still_needed": [k for k in ("bounds", "draw") if not adapter.get(k)]}
         self._check = await self._async_check()
-        return card_writer.told(self._check)
+        text = card_writer.adapter_text(adapter)
+        return card_writer.told(self._check, card_writer.unread(self._card, text, self._source.words))
 
     async def _async_check(self):
         entities, devices = self._home(self._hass, self._user)

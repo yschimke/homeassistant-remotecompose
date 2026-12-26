@@ -30,7 +30,8 @@ async function addClaude(home, model) {
   const step = await home.rest(flow, { handler: 'anthropic' });
   const added = await home.rest(`${flow}/${step.flow_id}`, { api_key: 'sk-ant-recorder-adds-it' });
   if (added.type !== 'create_entry') throw new Error(JSON.stringify(added).slice(0, 600));
-  const task = async () => (await home.states()).keys().find((id) => id.startsWith('ai_task.'));
+  const task = async () => [...(await home.states()).values()]
+    .find(({ entity_id, state }) => entity_id.startsWith('ai_task.') && state !== 'unavailable');
   await until("Claude's AI Task", task);
   if (model === HOME_MODEL) return;
   const [entry] = await home.ws({ type: 'config_entries/get', domain: 'anthropic' });
@@ -43,6 +44,8 @@ async function addClaude(home, model) {
   form = await home.rest(`${base}/${form.flow_id}`, { ...suggested, recommended: false, chat_model: model });
   while (form.type === 'form' && !Object.keys(form.errors ?? {}).length) form = await home.rest(`${base}/${form.flow_id}`, {});
   if (form.reason !== 'reconfigure_successful') throw new Error(JSON.stringify(form).slice(0, 600));
+  // The change reloads Claude a moment later.
+  await new Promise((resolve) => setTimeout(resolve, 3000));
   await until("Claude's AI Task again", task);
 }
 
@@ -63,8 +66,10 @@ async function scripted({ card, reads = {}, byHand }) {
     for await (const chunk of req) chunks.push(chunk);
     if (req.url.startsWith('/v1/models')) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ data: [{ type: 'model', id: HOME_MODEL, display_name: 'Scripted', created_at: '2026-01-01T00:00:00Z',
-        lifecycle: 'active', max_tokens: 128000, max_input_tokens: 1000000, capabilities: null }], has_more: false, first_id: null, last_id: null }));
+      const model = { type: 'model', id: decodeURIComponent(req.url.split(/[/?]/)[3] || HOME_MODEL), display_name: 'Scripted',
+        created_at: '2026-01-01T00:00:00Z', lifecycle: 'active', max_tokens: 128000, max_input_tokens: 1000000, capabilities: null };
+      return res.end(JSON.stringify(/^\/v1\/models\/./.test(req.url) ? model
+        : { data: [model], has_more: false, first_id: null, last_id: null }));
     }
     const request = JSON.parse(Buffer.concat(chunks));
     const [name, input] = calls.shift() ?? [];
@@ -167,7 +172,7 @@ async function trial(name, model, spent) {
 }
 
 if (!options.check && !process.env.ANTHROPIC_API_KEY) throw new Error('Set ANTHROPIC_API_KEY, or use --check');
-const models = options.check ? [HOME_MODEL] : options.models.split(',');
+const models = options.models.split(',');
 for (const model of models) if (cost(model, {}) === null) throw new Error(`No price for ${model}: add it to PRICES in recorder.mjs`);
 let spent = 0;
 let failed = false;

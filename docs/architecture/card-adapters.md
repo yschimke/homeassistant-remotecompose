@@ -63,6 +63,10 @@ card's own source has the word; any other is `<key>`. After an edit it also sees
 data: how many items a layer has, how many it drew, and how many entities of each domain it follows.
 It never sees a value, a state, a name or an entity id.
 
+It can't see the picture either, so the check also doubts what a person would notice at once: lines too
+thick for the card, an entity or a colour that isn't one, the title drawn twice, the card's settings
+the adapter never reads, and its own paths that found nothing. Without this, a real AI drew House Plan as a black box and said it was done.
+
 The source is a stranger's text, so what it could make the agent do is limited to a bad picture:
 
 - The agent has no tool that acts, sends or approves anything. An AI whose settings let it search the

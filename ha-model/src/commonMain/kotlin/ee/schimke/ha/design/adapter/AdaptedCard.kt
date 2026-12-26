@@ -19,7 +19,24 @@ data class AdaptedLayer(
   val outside: Int,
   /** How many of [drawn] follow an entity. */
   val live: Int,
-)
+  /** What is likely wrong with some of its items, and with how many. */
+  val doubts: Map<Doubt, Int> = emptyMap(),
+) {
+  /** Something an author who saw the picture would notice. */
+  enum class Doubt {
+    /** A line or bar thicker than a fifth of the card, as when a width isn't in `bounds`' units. */
+    Thick,
+
+    /** An entity was given that isn't an entity's id. */
+    NotAnEntity,
+
+    /** A colour was given that isn't one. */
+    NotAColor,
+
+    /** A label says what the card's title already does. */
+    TitleAgain,
+  }
+}
 
 /**
  * A custom card as its [CardAdapter] draws it for one home: a flat list of [shapes] on a canvas
@@ -37,6 +54,8 @@ data class AdaptedCard(
   val leftOut: Map<String, Int> = emptyMap(),
   /** What each layer came to, for the adapter's author to check it by. */
   val layers: List<AdaptedLayer> = emptyList(),
+  /** The adapter's own paths that found nothing, wherever they were looked up. */
+  val neverFound: List<String> = emptyList(),
 ) {
   val width: Float
     get() = CANVAS_WIDTH

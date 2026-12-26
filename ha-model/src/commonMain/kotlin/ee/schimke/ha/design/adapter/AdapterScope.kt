@@ -25,6 +25,11 @@ internal class AdapterScope(
   // The data is converted once, here: an expression only ever points into it.
   private val variables: MutableMap<String, Any?> =
     variables.mapValuesTo(HashMap()) { value(it.value) }
+  /** The paths `get` looked up, and whether each has found anything yet. */
+  private val found = LinkedHashMap<String, Boolean>()
+  val neverFound: List<String>
+    get() = found.filterValues { !it }.keys.toList()
+
   private var steps = 0
   private var depth = 0
 
@@ -129,7 +134,9 @@ internal class AdapterScope(
 
   private fun lookUp(path: String): Any? {
     val parts = path.split('.')
-    return parts.drop(1).fold(variables[parts.first()], ::member)
+    return parts.drop(1).fold(variables[parts.first()], ::member).also {
+      if (found[path] != true) found[path] = it != null
+    }
   }
 
   /** [container]'s field, or its item, that [key] names. */
