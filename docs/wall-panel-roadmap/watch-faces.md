@@ -1,7 +1,7 @@
 # Watch faces on the panel
 
 How a published Wear OS watch face (a `watchface` card, [HOME_ASSISTANT.md → Watch
-faces](../HOME_ASSISTANT.md#watch-faces)) plays on the ESP32-S3 panel, and what it takes to keep
+faces](../home-assistant-reference.md#watch-faces)) plays on the ESP32-S3 panel, and what it takes to keep
 its frame rate workable. Read [hardware.md](hardware.md) and [rendering-design.md](rendering-design.md)
 first: this doc applies their budgets to a document that, unlike a card, changes on its own.
 

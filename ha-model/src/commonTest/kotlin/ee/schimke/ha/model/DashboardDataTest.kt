@@ -43,6 +43,39 @@ val DashboardDataTest by testSuite {
     )
   }
 
+  test("every to-do list and calendar with the days its card shows") {
+    assertEquals(
+      ListRequests(
+        todo = setOf("todo.shopping"),
+        calendars = mapOf("calendar.family" to 28, "calendar.work" to 7),
+      ),
+      listRequests(
+        json.decodeFromString<Dashboard>(
+          """
+          {"views":[{"cards":[
+            {"type":"todo-list","entity":"todo.shopping"},
+            {"type":"calendar","entities":["calendar.family",{"entity":"calendar.work"}]},
+            {"type":"custom:remote-compose-card","card":{"type":"calendar","initial_view":"dayGridMonth","entities":["calendar.family"]}},
+            {"type":"todo-list"},
+            {"type":"tile","entity":"todo.other"}
+          ]}]}
+          """,
+        ),
+      ),
+    )
+  }
+
+  test("a list read by the host wins over the entitys own attribute") {
+    fun items(name: String) = JsonArray(listOf(JsonPrimitive(name)))
+    val entity =
+      EntityState("todo.shopping", "1", attributes = JsonObject(mapOf("items" to items("old"))))
+    val states = HaSnapshot(states = mapOf("todo.shopping" to entity))
+    assertEquals(items("old"), states.listItemsOf("todo.shopping", "items"))
+    val read = states.withCardData(HaSnapshot(listItems = mapOf("todo.shopping" to items("new"))))
+    assertEquals(items("new"), read.listItemsOf("todo.shopping", "items"))
+    assertEquals(JsonArray(emptyList()), read.listItemsOf("todo.gone", "items"))
+  }
+
   test("a series ends at the live state") {
     val fetched = listOf(HistoryPoint(Instant.fromEpochSeconds(100), "20"))
     val live = EntityState("sensor.temp", "21.5", lastUpdated = Instant.fromEpochSeconds(200))

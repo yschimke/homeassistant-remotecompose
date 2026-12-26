@@ -75,10 +75,13 @@ Glance widgets, Wear launcher tiles, ESP32 devices, etc.).
 
 ## Using the libraries
 
-`ha-model`, `ha-client`, the `rc-*` rendering modules, `rc-converter` and `room-ui` publish to Maven
+`ha-model`, `ha-client`, the `rc-*` rendering modules, `rc-converter`, `room-ui` and `ha-embed` publish to Maven
 Central as `ee.schimke.ha:<module>`, pinned together by `ee.schimke.ha:ha-bom`. What each is for,
 and what is not published yet, is in
 [docs/architecture/library-publishing.md](architecture/library-publishing.md).
+
+To show a person's Home Assistant cards in an app of your own, start with `ha-embed` and
+[its guide](embedding.md).
 
 ## Key library references
 
@@ -191,3 +194,77 @@ Local build: `./gradlew :app-ui:wasmJsBrowserDistribution`. Serve `app-ui/build/
 Use an HTTPS Home Assistant URL and a long-lived access token from your profile. The browser connects over WSS, authenticates, loads your dashboards, and subscribes to state changes. Tokens remain in memory for the current session. Browser access requires a reachable Home Assistant endpoint with a valid TLS certificate. Supported entity, entities, tile and markdown cards use shared Compose UI; specialized Android card converters are not yet available on Wasm.
 
 Browser checks: `python -m pip install playwright==1.62.0`, `python -m playwright install chromium`, then `python scripts/test-wasm-browser.py app-ui/build/dist/wasmJs/productionExecutable`. Set `CHROMIUM_PATH` to use an existing Chromium installation.
+
+## Home Assistant integration: build and verify
+
+```sh
+./gradlew :app-ui:wasmJsBrowserDistribution :design-server:embedResources
+python3 scripts/package-home-assistant.py
+python3 -m unittest discover -s home-assistant/test -p '*_test.py'
+npm install --no-save --prefix embed playwright@1.56.1
+npx --prefix embed playwright install chromium
+node --test home-assistant/test/card-config.test.mjs home-assistant/test/frontend.test.mjs
+```
+
+The focused browser suite loads real RC bytes and the TS player with HA's native
+`ha-card` tag already registered, asserts a canvas tap's service call, compares
+pixels before/after a live update, clears a removed entity, surfaces authorization
+failure, and exercises the panel token refresh/cleanup. Before/after captures are
+in [the evidence folder](evidence/home-assistant-plugin/README.md).
+
+CI builds the production WASM distribution, packages it, installs it into a fresh
+real Home Assistant Container, onboards a synthetic user and verifies both the
+`/terrazzo` WASM dashboard and the native Lovelace custom card, including actions.
+It uploads the installable ZIP and browser screenshots. The integration's reference
+configuration is in `home-assistant/test/`. Longer Kotlin builds run in GitHub CI.
+
+This runtime keeps the host boundary from the
+[dashboard editor work](https://github.com/yschimke/homeassistant-remotecompose/pull/834)
+and the [UI Builder Lovelace plan](https://github.com/yschimke/compose-ui-builder/pull/898):
+HA owns configuration, entities and authorization; renderers consume its documents.
+It adds no second dashboard storage or editor implementation.
+
+API references: [HA custom panels](https://developers.home-assistant.io/docs/frontend/custom-ui/creating-custom-panels/),
+[HA custom cards](https://contributors.home-assistant.io/frontend/custom-ui/card/).
+
+## Home Assistant integration: publishing
+
+The integration uses the repository's release version. Release Please updates
+`custom_components/terrazzo/manifest.json` together with the application version.
+After the release PR is reviewed and merged, Release Please creates the tag and a
+**draft** GitHub release and calls `release-build.yml`. Its Home Assistant job calls the
+same `home-assistant-plugin.yml` checks used for PRs, at that exact tag. It:
+
+1. Rejects a tag that does not match the source integration version.
+2. Builds both renderers, verifies both ZIP layouts and checksums, and runs the
+   frontend and installed-Home-Assistant browser checks using the Marketplace ZIP.
+3. Uploads the tested `terrazzo.zip`, `terrazzo-home-assistant.zip`, and
+   `SHA256SUMS-home-assistant.txt` to that existing GitHub release only after all
+   plugin checks pass. Screenshots remain in the separate
+   `home-assistant-plugin-evidence` workflow artifact.
+
+`release-build.yml` publishes the draft (its **Publish the GitHub release** job)
+only after the Home Assistant packages, the desktop installers and the
+Android/Apple assets are all attached, and checks the Marketplace files are there
+first. Until then the Marketplace, `releases/latest` and update entities keep
+offering the previous release, so no one is offered a version without its
+`terrazzo.zip`. If an asset job fails, the release stays a draft: re-run the failed
+jobs, and the publish job runs after them.
+
+PRs and main builds never publish plugin assets. A build-only manual run can
+check any ref; for a tagged build enter its tag. To recover missing publication,
+run **Home Assistant plugin** manually, select the release tag, and explicitly
+check **publish**. It requires an existing stable `vX.Y.Z` tag and GitHub release,
+rebuilds/tests that tag, and does not overwrite existing release assets. A release
+still in draft after that is published with `gh release edit vX.Y.Z --draft=false`,
+or by re-running the release workflow's failed jobs. Investigate
+partial uploads before retrying; never replace an already distributed package
+with different bytes under the same version. A bare tag push gets a draft release
+created for it, published the same way.
+
+Check the Home Assistant job before announcing availability; the release goes
+public on its own once every asset job has passed. The site at `ha.coo.ee` shows the short install steps and links to
+[the guide](HOME_ASSISTANT.md); deploying the updated site is a separate operation.
+`marketplace-validate.yml` runs hassfest and the HACS action, the checks the
+Marketplace catalog asks for. Catalog inclusion (a pull request to `hacs/default`)
+is optional and is not performed by this workflow.

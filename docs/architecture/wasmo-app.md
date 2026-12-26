@@ -92,7 +92,7 @@ Requirements:
   origin (`https://<name>-<computer>.<wasmo host>`, which changes with the install name) in Home
   Assistant's allowed CORS origins. Cards render without it; only those pictures are missing. With
   the Terrazzo integration installed, the app asks for it when it connects and an admin approves it
-  under **Settings → Repairs** ([Web installs on another site](../HOME_ASSISTANT.md#web-installs-on-another-site)).
+  under **Settings → Repairs** ([Web installs on another site](../home-assistant-reference.md#web-installs-on-another-site)).
   Home Assistant 2026.10 and later keep this list in their HTTP settings store and ignore
   `http: cors_allowed_origins` in YAML.
 

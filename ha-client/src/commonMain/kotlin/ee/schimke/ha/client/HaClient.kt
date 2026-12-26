@@ -13,10 +13,12 @@ import ee.schimke.ha.client.dashboard.StartedAgentEdit
 import ee.schimke.ha.design.DeviceInfo
 import ee.schimke.ha.model.CardStatistics
 import ee.schimke.ha.model.Dashboard
+import ee.schimke.ha.model.EVENT_WITHIN_DAYS
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaNotification
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.HistoryPoint
+import ee.schimke.ha.model.ListRequests
 import ee.schimke.ha.model.StatisticInfo
 import ee.schimke.ha.model.StatisticPoint
 import ee.schimke.ha.model.StatisticsRequest
@@ -73,11 +75,15 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.daysUntil
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.booleanOrNull
@@ -1365,6 +1371,90 @@ class HaClient(
         ((value as? JsonObject)?.get("forecast") as? JsonArray)?.let { put(id, it) }
       }
     }
+  }
+
+  /**
+   * What is on each of [requests]' lists, by entity id: `todo.get_items` for the to-do lists
+   * (completed items too) and `calendar.get_events` for the calendars, from now over the days each
+   * shows, soonest first. Events with a time carry the home's own ([zone], by default the one Home
+   * Assistant is set to), and in [EVENT_WITHIN_DAYS] how far ahead they start. A list that can't be
+   * read is left out and never holds back the others.
+   */
+  suspend fun fetchListItems(
+    requests: ListRequests,
+    zone: TimeZone? = null,
+    now: Instant = Clock.System.now(),
+  ): Map<String, JsonArray> {
+    suspend fun answers(
+      domain: String,
+      service: String,
+      ids: Collection<String>,
+      list: String,
+      data: JsonObjectBuilder.() -> Unit = {},
+    ): Map<String, JsonArray> {
+      if (ids.isEmpty()) return emptyMap()
+      val result = attempt {
+        runCommand("call_service") {
+          put("domain", domain)
+          put("service", service)
+          put("service_data", buildJsonObject(data))
+          put(
+            "target",
+            buildJsonObject { put("entity_id", buildJsonArray { ids.forEach { add(it) } }) },
+          )
+          put("return_response", true)
+        }
+      }
+      val response = result?.get("response") as? JsonObject ?: return emptyMap()
+      return buildMap {
+        for ((id, value) in response) {
+          ((value as? JsonObject)?.get(list) as? JsonArray)?.let { put(id, it) }
+        }
+      }
+    }
+    val items = answers("todo", "get_items", requests.todo, "items")
+    if (requests.calendars.isEmpty()) return items
+    val home =
+      zone
+        ?: attempt { fetchConfig().timeZone?.let { TimeZone.of(it) } }
+        ?: TimeZone.currentSystemDefault()
+    val events = buildMap {
+      requests.calendars.entries.groupBy({ it.value }, { it.key }).forEach { (days, ids) ->
+        val found =
+          answers("calendar", "get_events", ids, "events") {
+            put("duration", buildJsonObject { put("days", days) })
+          }
+        for ((id, list) in found) put(id, eventsInZone(list, home, now))
+      }
+    }
+    return items + events
+  }
+
+  /**
+   * Calendar [events] with each timed `start` as [zone]'s wall time, soonest first, and the
+   * calendar days there from [now] each starts within: 1 for today.
+   */
+  private fun eventsInZone(events: JsonArray, zone: TimeZone, now: Instant): JsonArray {
+    val today = now.toLocalDateTime(zone).date
+    return JsonArray(
+      events
+        .filterIsInstance<JsonObject>()
+        .map { event ->
+          val start = (event["start"] as? JsonPrimitive)?.contentOrNull
+          // An all-day event's start is a date, the same day in every zone.
+          val timed =
+            start?.takeIf { 'T' in it }?.let { Instant.parseOrNull(it) }?.toLocalDateTime(zone)
+          val day = timed?.date ?: start?.let { LocalDate.Formats.ISO.parseOrNull(it) }
+          JsonObject(
+            buildMap {
+              putAll(event)
+              if (timed != null) put("start", JsonPrimitive(timed.toString()))
+              if (day != null) put(EVENT_WITHIN_DAYS, JsonPrimitive(today.daysUntil(day) + 1))
+            },
+          )
+        }
+        .sortedBy { (it["start"] as? JsonPrimitive)?.contentOrNull.orEmpty() },
+    )
   }
 
   /**

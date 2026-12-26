@@ -42,7 +42,7 @@ Classes:
 | | stage label | new binding | a Bambu `state_int` mapping. |
 | | tray remaining % and colour | new binding | an attribute float, and a colour parsed from a hex attribute. |
 | | which trays and lines exist | structure | device discovery. |
-| Calendar | event rows | structure | a variable list from the `events` attribute. |
+| Calendar | event rows | structure | a variable list from `HaSnapshot.listItems`, which the host reads with `calendar.get_events`. |
 | To-do list | item rows; item summary inside `update_item` taps | structure | a variable list. `designAction` covers the template path. |
 | Map | "where" | new binding | latitude and longitude floats, or a host `location_label`. Whether a row has a location is shape. |
 | Weather forecast | current temperature, humidity, wind | new binding | weather attribute floats. |

@@ -258,6 +258,7 @@ class SessionRecorder(
         history = snapshot.history.filterKeys { it in ids },
         statistics = snapshot.statistics.filterKeys { it in ids },
         forecasts = snapshot.forecasts.filterKeys { it in ids },
+        listItems = snapshot.listItems.filterKeys { it in ids },
         // A statistic without an entity (`opower:electricity`) is no state of this home's.
         cardStatistics =
           snapshot.cardStatistics.filterValues { answer ->

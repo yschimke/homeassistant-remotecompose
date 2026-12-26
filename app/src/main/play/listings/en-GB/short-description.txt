@@ -1,1 +1,1 @@
-Home Assistant dashboards on your phone, tablet and Wear OS watch.
+Your Home Assistant dashboards on your phone, home screen and watch.

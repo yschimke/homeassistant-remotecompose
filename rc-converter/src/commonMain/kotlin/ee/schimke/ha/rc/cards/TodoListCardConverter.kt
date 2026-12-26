@@ -5,6 +5,7 @@ import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.listItemsOf
 import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
@@ -18,7 +19,6 @@ import ee.schimke.ha.rc.components.todoRemainingCaption
 import ee.schimke.ha.rc.components.todoRemainingCount
 import ee.schimke.ha.rc.components.todoRemainingLabel
 import ee.schimke.ha.rc.design.DesignedCardConverter
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
@@ -26,11 +26,11 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * `todo-list` card. HA carries todo items in the entity's `items` attribute (each item: {summary,
- * status: needs_action | completed}). Tapping a row fires `todo.update_item` with the entity id,
- * the item's summary as the lookup key, and the *flipped* status. Players without a service-call
- * channel will leave the row visually unchanged after a tap (no in-document optimistic flip yet —
- * would need a MutableRemoteString per item, follow-up).
+ * `todo-list` card. Its items ({summary, status: needs_action | completed}) are the snapshot's
+ * [HaSnapshot.listItems], which the host reads with `todo.get_items`. Tapping a row fires
+ * `todo.update_item` with the entity id, the item's summary as the lookup key, and the *flipped*
+ * status. Players without a service-call channel will leave the row visually unchanged after a tap
+ * (no in-document optimistic flip yet — would need a MutableRemoteString per item, follow-up).
  *
  * Its layout is its card design, `todo-list.uid` ([BulkDesignParts]): the full card on a dashboard;
  * in a launcher cell its identity below 180 dp wide and the full card above; in a Wear slot its
@@ -194,7 +194,7 @@ internal fun todoData(card: CardConfig, snapshot: HaSnapshot): HaTodoListData {
       ?: entityId
       ?: "To-do list"
 
-  val items = entity?.attributes?.get("items") as? JsonArray ?: JsonArray(emptyList())
+  val items = entityId?.let { snapshot.listItemsOf(it, "items") }.orEmpty()
   val active = mutableListOf<HaTodoItem>()
   val completed = mutableListOf<HaTodoItem>()
   items.forEach { el ->
