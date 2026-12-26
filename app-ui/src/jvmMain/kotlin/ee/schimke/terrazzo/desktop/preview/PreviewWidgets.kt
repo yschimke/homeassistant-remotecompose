@@ -222,7 +222,7 @@ private fun launcherDocument(
     bytes,
     DrawnBy.App,
     refusal = refusal,
-    lockBadge = cardHasDragControls(leaf),
+    lockBadge = cardHasDragControls(leaf, snapshot),
   )
 }
 

@@ -4,6 +4,7 @@ import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.rc.cardHasDragControls
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.HaTileFeature
 import kotlin.test.assertEquals
@@ -21,6 +22,30 @@ import kotlinx.serialization.json.jsonObject
 val TileFeatureControlsTest by testSuite {
   for (case in cases) {
     test(case.name) { assertEquals(case.expected, describe(feature(case.feature, case.entity))) }
+  }
+
+  // A launcher widget and the watch's list lock a card by this, so it must agree with the drawing.
+  for (case in cases.filter { it.expected != null }) {
+    test("a drag card or not: ${case.name}") {
+      val tile = card(case.entity.entityId, case.feature)
+      assertEquals(
+        feature(case.feature, case.entity) is HaTileFeature.Slider,
+        cardHasDragControls(tile, HaSnapshot(states = mapOf(case.entity.entityId to case.entity))),
+      )
+    }
+  }
+
+  test("a fan that isn't in the snapshot counts as a drag card") {
+    assertEquals(true, cardHasDragControls(card("fan.a", """{"type":"fan-speed"}""")))
+  }
+
+  test("an update asks whether to back up when the feature says so") {
+    val update = entity("update.a", "on", """{"in_progress":false,"supported_features":9}""")
+    val shown = feature("""{"type":"update-actions","backup":"ask"}""", update)
+    val install = assertIs<HaTileFeature.Buttons>(shown).buttons.last().action
+    val call = assertIs<HaAction.CallService>(install)
+    assertEquals("Back up, then install?", call.confirmation?.question)
+    assertEquals(json("""{"backup":true}"""), call.serviceData)
   }
 
   test("a tile with one of them is drawn again when its entity changes") {
@@ -338,6 +363,12 @@ private val cases by lazy {
       """{"type":"valve-open-close"}""",
       entity("valve.a", "open", """{"supported_features":3}"""),
       "Close:close_valve [Open:open_valve]",
+    ),
+    Case(
+      "a valve that only closes can't be opened",
+      """{"type":"valve-open-close"}""",
+      entity("valve.a", "open", """{"supported_features":2}"""),
+      "Close:close_valve [Open:-]",
     ),
     Case(
       "a valve has a position",

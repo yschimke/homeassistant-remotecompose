@@ -283,7 +283,7 @@ private fun WearRemoteCardContent(
               // In a list a card with a slider is brushed by every scroll: its controls start
               // locked. Full screen, it was opened to be used.
               controlLock =
-                if (!fullScreen && cardHasDragControls(card)) HaControlLockMode.Locked
+                if (!fullScreen && cardHasDragControls(card, snapshot)) HaControlLockMode.Locked
                 else HaControlLockMode.Off,
             )
           }

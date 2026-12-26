@@ -17,7 +17,11 @@ frontend's `hui-*-card-feature` of the same name. `TileContent.features` maps th
 | `cover-open-close`, `cover-tilt`, `lock-commands`, `lock-open-door`, `vacuum-commands`, `lawn-mower-commands`, `media-player-playback`, `counter-actions`, `timer-actions`, `update-actions`, `button` | buttons, disabled where the state gives them nothing to do |
 
 All but `cover-open-close` are baked: the tile re-encodes when its entity changes
-([live-card-updates.md](live-card-updates.md), path 2).
+([live-card-updates.md](live-card-updates.md), path 2). Moving their selected and disabled states to
+named bindings is an open row of [card-update-audit.md](card-update-audit.md).
+
+A new feature drawn as a slider goes in `DragControls.kt` too, so launcher widgets and the watch's
+list lock its card.
 
 ## Limits
 
@@ -30,7 +34,8 @@ All but `cover-open-close` are baked: the tile re-encodes when its entity change
   it. Home Assistant then uses the entity's default code, or refuses the command if it has none.
   The alarm panel card has a keypad.
 - `lock-open-door` asks through the host's confirmation, not with a second tap on the button.
-- `update-actions` with `backup: ask` opens the details instead of installing.
+- `update-actions` with `backup: ask` asks "Back up, then install?". Home Assistant's dialog can also
+  install without a backup.
 - `show_mute_button` on the volume features is ignored; `media-player-playback` has `volume_mute`.
 - Not drawn: `area-controls`, `light-color`, `date-set`, `time-set`, `timer-presets`, the favourite
   positions and colours, the graphs and gauges (`bar-gauge`, `trend-graph`, `timer-progress`, the

@@ -76,16 +76,10 @@ internal object TileFeatureControls {
 
   private fun fanSpeed(entity: EntityState, config: JsonObject): HaTileFeature? {
     if (!entity.isIn("fan") || !entity.supports(FAN_SET_SPEED)) return null
-    val step = entity.number("percentage_step")?.takeIf { it > 0 } ?: 1.0
-    val count = (100 / step).roundToInt() + 1
+    val step = entity.fanStep
+    val count = entity.fanSpeedCount
     val percentage = if (entity.isActive) entity.number("percentage") ?: 0.0 else 0.0
-    val buttons =
-      when (config.string("style")) {
-        "buttons" -> count <= FAN_DISCRETE_SPEEDS
-        "slider" -> count < 3
-        else -> count <= FAN_BUTTON_SPEEDS
-      }
-    if (!buttons) {
+    if (fanSpeedIsSlider(entity, config)) {
       return slider(entity, "set_percentage", "percentage", "Speed", percentage, 0.0, 100.0, step)
     }
     val current = (percentage / step).roundToInt()
@@ -100,6 +94,23 @@ internal object TileFeatureControls {
       }
     return HaTileFeature.ModeSelect(options, showIcons = true)
   }
+
+  /**
+   * Whether `fan-speed` draws a slider: HA's choice from the speeds the fan has and the `style`.
+   */
+  internal fun fanSpeedIsSlider(entity: EntityState, config: JsonObject): Boolean =
+    when (config.string("style")) {
+      "buttons" -> entity.fanSpeedCount > FAN_DISCRETE_SPEEDS
+      "slider" -> entity.fanSpeedCount >= 3
+      else -> entity.fanSpeedCount > FAN_BUTTON_SPEEDS
+    }
+
+  private val EntityState.fanStep: Double
+    get() = number("percentage_step")?.takeIf { it > 0 } ?: 1.0
+
+  /** The fan's speeds, off included. */
+  private val EntityState.fanSpeedCount: Int
+    get() = (100 / fanStep).roundToInt() + 1
 
   /** HA's names and glyphs for a fan of [count] speeds; a numbered speed shows its number. */
   private fun fanSpeedNames(count: Int): List<Pair<String, String?>> =
@@ -571,8 +582,8 @@ internal object TileFeatureControls {
 
   private fun valveOpenClose(entity: EntityState): HaTileFeature? {
     if (!entity.isIn("valve") || !entity.supports(VALVE_OPEN or VALVE_CLOSE)) return null
-    val close = entity.button("Close", "valve-closed", "close_valve")
-    val open = entity.button("Open", "valve-open", "open_valve")
+    val close = entity.button("Close", "valve-closed", "close_valve", entity.supports(VALVE_CLOSE))
+    val open = entity.button("Open", "valve-open", "open_valve", entity.supports(VALVE_OPEN))
     if (entity.isAssumed || entity.state == "unknown") {
       return buttons(
         close.takeIf { entity.supports(VALVE_CLOSE) },
@@ -653,8 +664,8 @@ internal object TileFeatureControls {
     val progress = entity.string("in_progress")
     val installing = progress != null && progress != "false"
     val available = entity.state == "on"
-    val asksForBackup = entity.supports(UPDATE_BACKUP) && config.string("backup") == "ask"
-    val backup = entity.supports(UPDATE_BACKUP) && config.string("backup") == "yes"
+    val asks = entity.supports(UPDATE_BACKUP) && config.string("backup") == "ask"
+    val backup = asks || entity.supports(UPDATE_BACKUP) && config.string("backup") == "yes"
     val install =
       entity.button(
         "Install",
@@ -663,11 +674,14 @@ internal object TileFeatureControls {
         (available || skipped) && !installing,
         if (backup) mapOf("backup" to JsonPrimitive(true)) else emptyMap(),
       )
+    val action = install.action
     return buttons(
       entity.button("Skip", "cancel", "skip", available && !skipped && !installing),
-      // HA asks whether to back up first: the entity's details have that question.
-      if (asksForBackup && install.action != HaAction.None)
-        install.copy(action = HaAction.MoreInfo(entity.entityId))
+      // HA's dialog can also install without a backup; a confirmation has one answer, the safe one.
+      if (asks && action is HaAction.CallService)
+        install.copy(
+          action = action.copy(confirmation = ActionConfirmation("Back up, then install?")),
+        )
       else install,
     )
   }

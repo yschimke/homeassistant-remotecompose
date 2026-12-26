@@ -231,7 +231,7 @@ internal object TileContent {
         "climate-hvac-modes" -> hvacModes(entity, obj)
         "light-brightness",
         "cover-position",
-        "media-player-volume-slider",
+        "media-player-volume-slider" -> sliderFeature(entity, obj)
         "numeric-input" ->
           if (obj.string("style") == "buttons") numericStepper(entity)
           else sliderFeature(entity, obj)
