@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -24,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -48,6 +51,7 @@ import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.ThemeStyle
 import ee.schimke.ha.rc.components.cardPalette
 import ee.schimke.ha.rc.components.terrazzoColorScheme
+import ee.schimke.ha.rc.icons.HaIconMap
 import ee.schimke.ha.rc.sectionFlowItems
 import ee.schimke.terrazzo.dashboard.SectionLayout
 import ee.schimke.terrazzo.dashboard.ViewLayout
@@ -172,6 +176,7 @@ private fun StackedSection(
       SectionHeading(
         heading.title,
         Modifier.onPlaced { at -> titled?.let { scene.onCardPlaced(it, at) } },
+        icon = heading.icon,
         collapsible = true,
       )
       SectionCards(heading.visibleCards, scene)
@@ -193,7 +198,7 @@ private fun SectionSurface(
   ) {
     Column(
       Modifier.padding(horizontal = 8.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       content()
     }
@@ -205,16 +210,31 @@ private fun SectionSurface(
 private fun SectionHeading(
   title: String,
   modifier: Modifier = Modifier,
+  icon: String? = null,
   collapsible: Boolean = false,
 ) {
   Row(
-    modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
+    // The phone's row is as tall as its 48 dp pin button.
+    modifier.fillMaxWidth().padding(top = 4.dp).heightIn(min = 48.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
+    remember(icon) { HaIconMap.mdi(icon) }
+      ?.let {
+        Icon(
+          it,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.padding(end = 8.dp).size(20.dp),
+        )
+      }
     Text(
       title,
       Modifier.weight(1f),
-      style = MaterialTheme.typography.titleMedium.copy(fontFamily = PreviewTypefaces.default),
+      style =
+        MaterialTheme.typography.titleLarge.copy(
+          fontFamily = PreviewTypefaces.default,
+          fontWeight = FontWeight.Medium,
+        ),
       color = MaterialTheme.colorScheme.onSurface,
     )
     if (collapsible)
