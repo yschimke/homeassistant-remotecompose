@@ -129,7 +129,7 @@ internal fun thermostatDial(card: CardConfig, snapshot: HaSnapshot): HaArcDialDa
 
   val centerLabel =
     current?.let { "${formatTemp(it)}$unit" } ?: target?.let { "${formatTemp(it)}$unit" } ?: "—"
-  val supportingLabel = target?.let { t -> "↑ ${formatTemp(t)}$unit" }
+  val supportingLabel = target?.let { t -> "Set to ${formatTemp(t)}$unit" }
 
   val (incAction, decAction) =
     stepperActions(entity, target, step) ?: (HaAction.None to HaAction.None)

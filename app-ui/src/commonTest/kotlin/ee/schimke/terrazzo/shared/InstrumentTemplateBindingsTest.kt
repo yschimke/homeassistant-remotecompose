@@ -56,7 +56,7 @@ val InstrumentTemplateBindingsTest by testSuite {
       RcNamedValue.Text("21.5°C"),
       before["climate.s0.attributes.current_temperature_label"],
     )
-    assertEquals(RcNamedValue.Text("↑ 23°C"), after["climate.s0.attributes.temperature_label"])
+    assertEquals(RcNamedValue.Text("Set to 23°C"), after["climate.s0.attributes.temperature_label"])
     assertEquals(RcNamedValue.Text("Idle"), after["climate.s0.attributes.hvac_action_label"])
     assertNotEquals(before["climate.s0.value_fraction"], after["climate.s0.value_fraction"])
     assertNotEquals(before["climate.s0.target_fraction"], after["climate.s0.target_fraction"])
@@ -75,7 +75,10 @@ val InstrumentTemplateBindingsTest by testSuite {
       RcNamedValue.Text("68.5°F"),
       values["climate.s0.attributes.current_temperature_label"],
     )
-    assertEquals(RcNamedValue.Text("↑ 70°F"), values["climate.s0.attributes.temperature_label"])
+    assertEquals(
+      RcNamedValue.Text("Set to 70°F"),
+      values["climate.s0.attributes.temperature_label"],
+    )
   }
 
   test("thermostat actions rebuild from live target and reject unrelated payloads") {

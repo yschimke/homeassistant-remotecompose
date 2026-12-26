@@ -46,8 +46,8 @@ val HaCardUiModelsTest by testSuite {
         centerIcon = Icons.Filled.Thermostat,
       )
     assertNull(base.toRemote().supportingLabelAttribute)
-    val withSupporting = base.copy(supportingLabel = "↑ 22 °C").toRemote()
-    assertEquals("↑ 22 °C", withSupporting.supportingLabel)
+    val withSupporting = base.copy(supportingLabel = "Set to 22 °C").toRemote()
+    assertEquals("Set to 22 °C", withSupporting.supportingLabel)
     assertEquals("supporting_label", withSupporting.supportingLabelAttribute)
   }
 

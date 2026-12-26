@@ -542,7 +542,7 @@ data class HaArcDialData(
    * `brightness_pct`). Wrapper binds `<entityId>.attributes.<this>`.
    */
   val centerLabelAttribute: String,
-  /** Smaller secondary readout under the centre label (e.g. "↑ 22 °C"). */
+  /** Smaller secondary readout under the centre label (e.g. "Set to 22 °C"). */
   val supportingLabel: String?,
   val supportingLabelAttribute: String?,
   val modeChip: HaModeChip?,

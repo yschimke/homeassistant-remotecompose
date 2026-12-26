@@ -48,7 +48,7 @@ val ClimateRecipeTest by testSuite {
       mapOf(
         "climate.s0.unit" to "°F",
         "climate.s0.attributes.current_temperature_label" to "68.5°F",
-        "climate.s0.attributes.temperature_label" to "↑ 70°F",
+        "climate.s0.attributes.temperature_label" to "Set to 70°F",
         "climate.s0.attributes.hvac_action_label" to "Heating",
         "climate.s0.hvac_action" to "heating",
         "climate.s0.hvac_mode" to "heat",
@@ -137,8 +137,8 @@ val ClimateRecipeTest by testSuite {
     assertEquals("21°F", with(listOf(21.0, "°F")))
     assertEquals(null, with(listOf(null, "°C")))
     val concat = CardBindingRecipe.FUNCTIONS.getValue("concat")
-    assertEquals("↑ 21", concat(listOf("↑ ", 21.0)))
-    assertEquals(null, concat(listOf("↑ ", null)))
+    assertEquals("Set to 21", concat(listOf("Set to ", 21.0)))
+    assertEquals(null, concat(listOf("Set to ", null)))
     assertEquals("Idle", CardBindingRecipe.hvacLabel("idle", "heat"))
     assertEquals("Fan only", CardBindingRecipe.hvacLabel(null, "fan_only"))
     assertEquals(null, CardBindingRecipe.hvacLabel(null, ""))

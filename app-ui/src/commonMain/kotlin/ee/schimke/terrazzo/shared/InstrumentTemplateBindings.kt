@@ -70,7 +70,7 @@ internal fun instrumentTemplateBindings(
         )
         text(
           "$slot.attributes.temperature_label",
-          target?.let { "↑ ${numberLabel(it)}$unit" } ?: "—",
+          target?.let { "Set to ${numberLabel(it)}$unit" } ?: "—",
         )
         val mode = entity?.state ?: "off"
         val action = attributes.text("hvac_action")
