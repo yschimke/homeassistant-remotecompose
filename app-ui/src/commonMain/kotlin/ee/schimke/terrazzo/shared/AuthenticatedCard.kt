@@ -169,6 +169,7 @@ internal fun AuthenticatedCard(
                   if (readOnly) null else writes::action,
                   designed = true,
                 )
+                UndrawnServiceButton(leaf, enabled = !readOnly, onService = writes::service)
                 EntityEditors(
                   editors,
                   leafSnapshot,
