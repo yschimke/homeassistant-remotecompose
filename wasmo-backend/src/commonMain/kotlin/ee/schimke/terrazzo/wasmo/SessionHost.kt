@@ -21,14 +21,22 @@ interface SessionHost {
   val vault: Vault
 }
 
-/** Authenticated encryption with keys that the app never sees. */
+/**
+ * Authenticated encryption with keys that the app never sees.
+ *
+ * Wasmo plans a
+ * [secrets vault](https://github.com/wasmcomputercompany/wasmo/blob/main/docs/platform/plans/secrets_vault.md),
+ * a key-value store with authenticated encryption, but has published no interface for it. These
+ * calls suspend like the rest of Wasmo's, so an adapter can later keep the value there and use its
+ * key as the sealed text, without a change to the app.
+ */
 interface Vault {
   /** Encrypts [value] so that only [open] with the same [context] can read it. */
-  fun seal(context: String, value: String): String
+  suspend fun seal(context: String, value: String): String
 
   /** Reads what [seal] returned, or throws if it was altered or sealed for another context. */
-  fun open(context: String, sealed: String): String
+  suspend fun open(context: String, sealed: String): String
 
   /** False once the host has moved to a newer key, when [sealed] should be sealed again. */
-  fun isCurrent(sealed: String): Boolean
+  suspend fun isCurrent(sealed: String): Boolean
 }

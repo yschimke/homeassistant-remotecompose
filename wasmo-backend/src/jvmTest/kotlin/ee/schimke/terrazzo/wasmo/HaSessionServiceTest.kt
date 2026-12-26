@@ -112,15 +112,15 @@ private suspend fun TestScope.fixture(block: suspend (Fixture) -> Unit) {
 
 /** Hides the text and ties it to its context, which is all these tests need of a vault. */
 private object FakeVault : Vault {
-  override fun seal(context: String, value: String) = "$context\n$value".encodeUtf8().hex()
+  override suspend fun seal(context: String, value: String) = "$context\n$value".encodeUtf8().hex()
 
-  override fun open(context: String, sealed: String): String {
+  override suspend fun open(context: String, sealed: String): String {
     val (owner, value) = sealed.decodeHex().utf8().split('\n', limit = 2)
     require(owner == context)
     return value
   }
 
-  override fun isCurrent(sealed: String) = true
+  override suspend fun isCurrent(sealed: String) = true
 }
 
 val HaSessionServiceTest by testSuite {

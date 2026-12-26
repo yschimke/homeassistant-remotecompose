@@ -172,7 +172,7 @@ internal class HaSessionService(
       .single { Stored(get(0)!!.bool, get(1)!!.string, get(2)?.string, get(3)!!.string) }
   }
 
-  private fun Stored.open(): JsonObject? = sealed?.let {
+  private suspend fun Stored.open(): JsonObject? = sealed?.let {
     try {
       Json.parseToJsonElement(vault.open(context, it)).jsonObject
     } catch (_: Exception) {
