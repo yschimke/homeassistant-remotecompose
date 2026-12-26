@@ -44,7 +44,7 @@
           "mcp_access": "What it may do"
         },
         "data_description": {
-          "mcp_access": "With drafts only it reads your home and dashboards, and you apply its changes yourself. With device control it can also switch things right away. Locks and alarms can't be switched either way."
+          "mcp_access": "With drafts only it reads your home and dashboards, and you apply its changes yourself. With device control it can also switch things right away. Locks and alarms can't be switched either way. These limits hold in Terrazzo's own server only: the sign-in it makes is an ordinary Home Assistant user, which can control devices."
         }
       },
       "connect_cli": {
@@ -54,16 +54,16 @@
           "mcp_access": "What it may do"
         },
         "data_description": {
-          "mcp_access": "With drafts only it reads your home and dashboards, and you apply its changes yourself. With device control it can also switch things right away. Locks and alarms can't be switched either way."
+          "mcp_access": "With drafts only it reads your home and dashboards, and you apply its changes yourself. With device control it can also switch things right away. Locks and alarms can't be switched either way. These limits hold in Terrazzo's own server only: the sign-in it makes is an ordinary Home Assistant user, which can control devices."
         }
       },
       "connect_app_done": {
         "title": "Now, in the app",
-        "description": "1. Add a custom connector with this address:\n\n   `{url}`\n\n2. When it opens Home Assistant, sign in as this user, not as yourself:\n\n   Username: `{username}`\n\n   Password: `{password}`\n\nIf Home Assistant opens as you, sign out there first or use a private window. The password isn't shown again. Connecting another app this way makes a new one, and apps already connected keep working."
+        "description": "1. Add a custom connector with this address:\n\n   `{url}`\n\n2. When it opens Home Assistant, sign in as this user, not as yourself:\n\n   Username: `{username}`\n\n   Password: `{password}`\n\nIf Home Assistant opens as you, sign out there first or use a private window. Give these only to an app you trust: they open Home Assistant itself, where the user can control devices, locks and alarms included, whatever you just chose. The password isn't shown again. Connecting another app this way makes a new one, and apps already connected keep working."
       },
       "connect_cli_done": {
         "title": "Now, in a terminal",
-        "description": "For Claude Code, paste this:\n\n```\n{command}\n```\n\nFor another tool, use the address `{url}` with this token:\n\n```\n{token}\n```\n\nThe token isn't shown again, and lets anyone who has it do what you just allowed. Making another one replaces it."
+        "description": "For Claude Code, paste this:\n\n```\n{command}\n```\n\nFor another tool, use the address `{url}` with this token:\n\n```\n{token}\n```\n\nThe token isn't shown again. Keep it to yourself: used outside Terrazzo, it can control devices, locks and alarms included, whatever you just chose. Making another one replaces it."
       }
     },
     "abort": {
