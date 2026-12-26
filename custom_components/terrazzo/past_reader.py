@@ -3,7 +3,7 @@ logbook for what caused a change, and the automations as the editor has them."""
 import logging
 from datetime import datetime, timedelta
 
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from . import home_past
@@ -73,6 +73,30 @@ async def _logbook(hass, recorder, entity_id, start, end):
     return [row for row in rows if row.get("entity_id") == entity_id]
 
 
+def _automations_of(hass, automation, entity_id):
+    """The automations that name [entity_id], or its device, room, floor or a label on any of them."""
+    found = set(automation.automations_with_entity(hass, entity_id))
+    entry = er.async_get(hass).async_get(entity_id)
+    if entry is None:
+        return found
+    device = dr.async_get(hass).async_get(entry.device_id) if entry.device_id else None
+    # An entity is in its device's room unless it has one of its own.
+    area_id = entry.area_id or (device.area_id if device is not None else None)
+    area = ar.async_get(hass).async_get_area(area_id) if area_id else None
+    labels = set(entry.labels)
+    if device is not None:
+        found.update(automation.automations_with_device(hass, device.id))
+        labels |= device.labels
+    if area is not None:
+        found.update(automation.automations_with_area(hass, area.id))
+        labels |= area.labels
+        if area.floor_id:
+            found.update(automation.automations_with_floor(hass, area.floor_id))
+    for label in labels:
+        found.update(automation.automations_with_label(hass, label))
+    return found
+
+
 def automations(hass, entity_id=None, query=None):
     """`get_automations`, for an administrator."""
     from homeassistant.components import automation
@@ -83,12 +107,7 @@ def automations(hass, entity_id=None, query=None):
     if entity_id is not None and entity_id.startswith("automation."):
         wanted = {entity_id} & wanted
     elif entity_id is not None:
-        wanted = set(automation.automations_with_entity(hass, entity_id))
-        entry = er.async_get(hass).async_get(entity_id)
-        if entry is not None and entry.device_id:
-            wanted |= set(automation.automations_with_device(hass, entry.device_id))
-        if entry is not None and entry.area_id:
-            wanted |= set(automation.automations_with_area(hass, entry.area_id))
+        wanted = _automations_of(hass, automation, entity_id)
     found = []
     for one in sorted(wanted & set(entities)):
         state = hass.states.get(one)

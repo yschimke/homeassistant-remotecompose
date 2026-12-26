@@ -17,6 +17,25 @@ automation:
       - action: input_boolean.turn_on
         target:
           entity_id: input_boolean.wall_light
+  # The test makes this room, floor and label, and puts the chat agent's device there.
+  - alias: Clear the help room
+    triggers: []
+    actions:
+      - action: homeassistant.turn_off
+        target:
+          area_id: help_room
+  - alias: Clear the help floor
+    triggers: []
+    actions:
+      - action: homeassistant.turn_off
+        target:
+          floor_id: help_floor
+  - alias: Clear the help label
+    triggers: []
+    actions:
+      - action: homeassistant.turn_off
+        target:
+          label_id: help_label
 lovelace:
   # Home Assistant 2026.12 removed `lovelace: mode`: YAML resources take `resource_mode`, and the
   # default dashboard is the `lovelace` entry under `dashboards`.

@@ -135,6 +135,25 @@ test('it can say what happened and what does it, from its own tools', async () =
   assert.ok(!results[1].includes('very-secret'), results[1]);
 });
 
+test("it finds the automations for a device's room, floor and label", async () => {
+  const floor = await ws.call({ type: 'config/floor_registry/create', name: 'Help floor' });
+  const label = await ws.call({ type: 'config/label_registry/create', name: 'Help label' });
+  const room = await ws.call({ type: 'config/area_registry/create', name: 'Help room', floor_id: floor.floor_id, labels: [label.label_id] });
+  assert.deepEqual([floor.floor_id, label.label_id, room.area_id], ['help_floor', 'help_label', 'help_room'], 'as in configuration.yaml');
+  // The room is the device's: its entity has none of its own.
+  const entry = await ws.call({ type: 'config/entity_registry/get', entity_id: agentId });
+  assert.equal(entry.area_id, null);
+  await ws.call({ type: 'config/device_registry/update', device_id: entry.device_id, area_id: room.area_id });
+  let result;
+  await play('What runs in the help room?', (request) => {
+    if (!rounds(request)) return { tool: 'get_automations', input: { entity_id: agentId } };
+    result = JSON.stringify(blocks(request.messages.at(-1).content).filter((b) => b.type === 'tool_result'));
+    return { text: 'Three of them.' };
+  });
+  for (const name of ['Clear the help room', 'Clear the help floor', 'Clear the help label']) assert.ok(result.includes(name), result);
+  assert.ok(!result.includes('Light the wall'), result);
+});
+
 test('harder requests go to the bigger model, in the same chat', async () => {
   assert.ok(!claude.seen.at(-1).offered.some((name) => name.endsWith('hand_over')), 'nothing to pass them to yet');
   const fixed = await ws.call({ type: 'terrazzo/agent/fix', fix: 'stronger_model' });
