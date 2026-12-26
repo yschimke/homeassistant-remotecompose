@@ -2,7 +2,8 @@
 
 A quick way to talk to the home, without opening a dashboard first. It is the same agent as the
 [dashboard chat](dashboard-chat.md): the conversation agent the person set up in Home Assistant,
-with its own model and key. Android phones and tablets only for now.
+with its own model and key. On phones, tablets, the desktop and the web; what follows is about Android
+until [On the desktop and the web](#on-the-desktop-and-the-web).
 
 | Way in | What opens |
 | --- | --- |
@@ -79,14 +80,42 @@ for a draft or session waiting for the person.
 ## Voice
 
 The mic button starts a conversation (`VoiceConversation`): listen, ask, read the reply aloud,
-listen again, until **Stop** or a silence. Leaving the window stops it; a question already sent
+listen again, until **Stop talking** or a silence. A panel (`VoicePanel`) takes the message box's
+place: a disc that swells with the person's voice, turns while the agent thinks and beats while it
+speaks, where a tap interrupts. The keyboard button goes back to typing. When nothing at all was
+heard, the chat says so rather than closing quietly. Leaving the window stops it; a question already sent
 still gets its reply in the thread. Speech is the phone's own (`DeviceSpeech`): Android's on-device
 recognizer where there is one, else the phone's speech service, and its text-to-speech voice. So it
 works with nothing to set up.
 
-Home Assistant's own speech engines (an Assist pipeline's STT and TTS) could be offered as a choice.
-The pipeline can't run the turn itself, as it has no place for the prompt or the A2UI reply, so they
-would sit on each side of `terrazzo/assist`.
+A computer has no recognizer every system shares, so the desktop app uses Home Assistant's own
+speech engines (`AssistSpeech`): the preferred Assist pipeline's speech-to-text
+(`assist_pipeline/run`, from `stt` to `stt`, with the microphone as 16 kHz audio over the WebSocket)
+and its voice (`tts_get_url`). The pipeline can't run the turn itself, as it has no place for the
+prompt or the A2UI reply, so they sit on each side of `terrazzo/assist`. With no speech-to-text the
+chat says so and links to Home Assistant's voice settings; with no voice, replies are only shown.
+
+## Waiting and failing
+
+A turn may take up to three minutes. The line under the question says "Thinking…", then "Still
+working on it…", then that the chat can be closed (`ChatWorking`). The message box stays open for
+the next question. A failed reply offers **Try again**, which asks the same thing once more.
+
+## On the desktop and the web
+
+![The chat beside a dashboard on the desktop, listening](images/home-chat-desktop.png)
+
+**Ask {agent}** in the header, or Ctrl+J (⌘J), opens the chat (`HomeChatPane`). In a window of 900 dp
+or more it docks beside the dashboard, or floats over it; in a narrower one it covers the dashboard.
+There is one chat for the window (`WindowHomeChat`), so it stays as the person moves between
+dashboards, and it is told which one is open. A reply that lands while it is closed marks the button.
+Enter sends and Shift+Enter starts a line; Escape stops talking,
+then closes it.
+
+It isn't kept when the app closes. The desktop has no controls lock, so the agent there can switch
+what it is allowed to. The dashboard chat is **Edit with {agent}** in the ⋮ menu, as on the phone, and
+opening one closes the other. With an integration from before `home_chat`, the corner button is still
+there and this one isn't.
 
 ## Guided setup
 
@@ -141,7 +170,8 @@ An older integration sends no advice, and the app draws none.
 ## Not yet
 
 - Replies arrive whole, not word by word.
-- The web, desktop and iOS apps have the dashboard chat only, opened by its corner button.
+- iOS has no home chat, and the web has no microphone.
+- The guided setup is only on Android.
 - With the app in the background Android may pause it, and a reply then shows when it is next open.
 
 ## The controls lock
@@ -162,6 +192,7 @@ can't be told, so while locked the phone doesn't ask its agent and says why (`re
 
 | What | Where |
 | --- | --- |
+| The pane, its keys, and speech through Home Assistant | `HomeChatPaneTest`, `AssistSpeechTest`, `WindowCommandTest` (`app-ui`) |
 | Setup steps, the voice loop, the panel, the prompts | `AgentSetupStepTest`, `VoiceConversationTest`, `HomeChatTest` (`app-ui`) |
 | The commands | `HaClientAgentEditsTest` (`ha-client`) |
 | The bubble's notification, the phone's recognizer, the kept chat | `ChatBubbleTest`, `ChatSpeechTest`, `HomeChatStoreTest` (`app`) |

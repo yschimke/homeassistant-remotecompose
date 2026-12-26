@@ -1,7 +1,7 @@
 // CI-only, after installed-edits.test.mjs: the dashboard chat, end to end in a real HA container
 // with the real panel. Home Assistant's own conversation agent (its Ollama integration, against a
 // fake Ollama server this test serves, with Assist and "Terrazzo dashboards" on) is Terrazzo's
-// dashboard agent. The person opens a dashboard, asks the agent from its corner, sees the draft
+// dashboard agent. The person opens a dashboard, asks the agent from its menu, sees the draft
 // drawn in place with their cards, and applies it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -109,11 +109,13 @@ test('Dashboard chat: the person asks from the dashboard, sees the draft in plac
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
 
-    // The person opens the dashboard; the chat sits in its corner.
+    // The person opens the dashboard; the chat about changing it is in its menu.
     await page.goto(`${base}/terrazzo?dashboard=live-fixture`);
     const panel = page.frameLocator('terrazzo-panel iframe');
     await panel.getByText('Lights', {exact:true}).first().waitFor({timeout:90_000});
-    await panel.getByText('Ask Live agent', {exact:true}).click({force:true, timeout:60_000});
+    await panel.getByRole('button', {name:'Ask Live agent', exact:true}).waitFor({timeout:60_000});
+    await panel.getByRole('button', {name:'More options', exact:true}).click({force:true});
+    await panel.getByText('Edit with Live agent', {exact:true}).click({force:true});
     await panel.getByText('Ask Live agent to switch what you see here, or to change this dashboard.', {exact:true}).waitFor();
     // Compose draws on a canvas: focus the field through its accessibility node, then type keys.
     await panel.getByRole('textbox', {name:'Message'}).click({force:true});

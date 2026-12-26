@@ -206,6 +206,8 @@ internal class AppConnection(
  *   says to sign in.
  * @param desktopStyle the desktop app's font and the system's light or dark; null on every other
  *   host, which keeps Material's type and touch-sized targets.
+ * @param chatAudio the computer's microphone and speakers, for talking in the home chat; null
+ *   leaves it typed.
  */
 @Composable
 fun TerrazzoMultiplatformApp(
@@ -236,6 +238,7 @@ fun TerrazzoMultiplatformApp(
   offlineCache: OfflineCacheStore? = null,
   designToken: (suspend () -> String)? = null,
   desktopStyle: DesktopStyle? = null,
+  chatAudio: ChatAudio? = null,
 ) {
   val dark = hostTheme?.dark ?: desktopStyle?.darkTheme ?: isSystemInDarkTheme()
   // App-wide, so the chrome and every dashboard share one look. Chosen in Settings and kept across
@@ -392,6 +395,7 @@ fun TerrazzoMultiplatformApp(
               onToggleFullScreen = onToggleFullScreen,
               settingsStorageLabel = settingsStorageLabel,
               signInStorageLabel = signInStorageLabel,
+              chatAudio = chatAudio,
               desktopCommands = desktopCommands,
             )
           }
@@ -519,6 +523,7 @@ private fun DashboardShell(
   settingsStorageLabel: String?,
   signInStorageLabel: String?,
   desktopCommands: DesktopCommands?,
+  chatAudio: ChatAudio? = null,
 ) {
   var list by remember {
     mutableStateOf(
@@ -715,6 +720,12 @@ private fun DashboardShell(
   var newDashboard by remember(connection) { mutableStateOf(false) }
   // The device the open dashboard shows details of: from its cards, or from the search.
   var detailsOf by remember(connection) { mutableStateOf<String?>(null) }
+  // The home chat, one for the window: it stays beside whichever dashboard is open. With a
+  // Terrazzo from before it in Home Assistant there is only the dashboard chat.
+  val homeChat = rememberWindowHomeChat(connection.client)
+  val homeChatAvailable = dashboardAgent.chatAvailable && dashboardAgent.homeChat
+  // What the open dashboard shows, for the chats to tell the agent.
+  val shownView = remember(connection) { ShownView() }
   fun editing() =
     stack.lastOrNull() is DashboardEditDestination || stack.lastOrNull() is AgentEditDestination
   val navigationEnabled = !editing()
@@ -748,6 +759,7 @@ private fun DashboardShell(
           })
         else null,
       find = if (currentDestination is DashboardDestination) ({ findingDevice = true }) else null,
+      chat = if (homeChatAvailable && navigationEnabled) homeChat::toggle else null,
     )
   }
   val currentOnViewPathChanged by rememberUpdatedState(onViewPathChanged)
@@ -781,18 +793,26 @@ private fun DashboardShell(
       }
     else null
   // Settings and full screen sit in each screen's header; the dashboard title switches dashboards.
-  val headerActions: @Composable RowScope.() -> Unit = {
-    DraftInboxButton(draftInbox) {
-      if (stack.lastOrNull() != DraftInboxDestination) stack.add(DraftInboxDestination)
+  val draftsAction =
+    @Composable {
+      DraftInboxButton(draftInbox) {
+        if (stack.lastOrNull() != DraftInboxDestination) stack.add(DraftInboxDestination)
+      }
     }
-    HeaderActions(
-      // The desktop's sidebar has Settings.
-      onSettings =
-        if (desktopCommands != null) null
-        else ({ if (stack.lastOrNull() != SettingsDestination) stack.add(SettingsDestination) }),
-      isFullScreen = isFullScreen,
-      onToggleFullScreen = onToggleFullScreen,
-    )
+  val appActions =
+    @Composable {
+      HeaderActions(
+        // The desktop's sidebar has Settings.
+        onSettings =
+          if (desktopCommands != null) null
+          else ({ if (stack.lastOrNull() != SettingsDestination) stack.add(SettingsDestination) }),
+        isFullScreen = isFullScreen,
+        onToggleFullScreen = onToggleFullScreen,
+      )
+    }
+  val headerActions: @Composable RowScope.() -> Unit = {
+    draftsAction()
+    appActions()
   }
   Row(Modifier.fillMaxSize()) {
     if (desktopCommands != null) {
@@ -837,493 +857,566 @@ private fun DashboardShell(
         },
         onDismiss = { findingDevice = false },
       )
-    key(homeVisit) {
-      val motionScheme = MaterialTheme.motionScheme
-      NavDisplay(
-        modifier = Modifier.weight(1f).fillMaxHeight(),
-        backStack = stack,
-        onBack = { if (stack.size > 1) stack.removeLastOrNull() },
-        transitionSpec = {
-          androidx.compose.animation.fadeIn(motionScheme.fastEffectsSpec()) togetherWith
-            androidx.compose.animation.fadeOut(motionScheme.fastEffectsSpec())
+    // The agent's cards: drawn as the dashboard draws them, live.
+    val chatCards = rememberChatCards(connection, snapshot)
+    val chatCardRenderer = rememberChatCardRenderer(connection, chatCards, designs, cardStyle, dark)
+    chatCards.Prompts()
+    var homeChatDocked by rememberSaveable { mutableStateOf(true) }
+    val onDashboard = currentDestination as? DashboardDestination
+    val over = onDashboard?.let {
+      ChatOver(it.path, ChatScreen.of(shownView.on(it.path), snapshot))
+    }
+    SideEffect { homeChat.over = { over } }
+    // Acts on what the agent says would help it, for either chat.
+    val adviceHost =
+      AdviceHost(
+        open = { uriHandler.openUri(connection.config.baseUrl.trimEnd('/') + it) },
+        fix = {
+          connection.client.terrazzoFixAgent(it)
+          setupCheck++ // Reads the agent again.
         },
-        popTransitionSpec = {
-          androidx.compose.animation.fadeIn(motionScheme.fastEffectsSpec()) togetherWith
-            androidx.compose.animation.fadeOut(motionScheme.fastEffectsSpec())
-        },
-        predictivePopTransitionSpec = {
-          androidx.compose.animation.fadeIn(motionScheme.fastEffectsSpec()) togetherWith
-            androidx.compose.animation.fadeOut(motionScheme.fastEffectsSpec())
-        },
-        entryProvider =
-          entryProvider {
-            entry<DashboardsDestination> {
-              HiddenWhileLeaving {
-                Scaffold(
-                  topBar = {
-                    TopAppBar(
-                      title = { Text("Dashboards") },
-                      navigationIcon = {
-                        onOpenHostMenu?.let { openMenu ->
-                          IconButton(onClick = openMenu) {
-                            Icon(Icons.Filled.Menu, contentDescription = "Open menu")
-                          }
-                        }
-                      },
-                      actions = headerActions,
-                    )
-                  },
-                ) { padding ->
-                  Box(Modifier.padding(padding).consumeWindowInsets(padding)) {
-                    DashboardPickerScreen(
-                      list,
-                      onDashboardPicked = { target -> stack.add(DashboardDestination(target)) },
-                      header =
-                        if (dashboardAgent.enabled)
-                          ({
-                            NewDashboardSessions(
-                              connection.client.agentEdits,
-                              dashboardAgent,
-                              onOpen = { stack.add(AgentEditDestination(it.urlPath, it.id)) },
-                              modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                            )
-                          })
-                        else null,
-                    )
-                  }
-                }
-              }
-            }
-            entry<StartersDestination> {
-              HiddenWhileLeaving {
-                val first = stack.firstOrNull() == StartersDestination
-                Scaffold(
-                  topBar = {
-                    TopAppBar(
-                      title = { Text(if (first) "Terrazzo" else "Ready-made dashboards") },
-                      navigationIcon = {
-                        if (!first)
-                          IconButton(onClick = { stack.removeLastOrNull() }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                          }
-                        else
-                          onOpenHostMenu?.let { openMenu ->
-                            IconButton(onClick = openMenu) {
-                              Icon(Icons.Filled.Menu, contentDescription = "Open menu")
+      )
+    val chatShown = homeChatAvailable && navigationEnabled
+    val voice = rememberWindowVoice(homeChat, connection.client, chatAudio, chatShown)
+    DashboardWithChat(
+      homeChat.state,
+      homeChatDocked,
+      Modifier.weight(1f).fillMaxHeight(),
+      shown = chatShown,
+      chat = { chatModifier, docked, canDock ->
+        if (chatShown)
+          HomeChatPane(
+            dashboardAgent,
+            homeChat,
+            chatCardRenderer,
+            chatModifier,
+            docked,
+            onDockedChange = if (canDock) ({ homeChatDocked = it }) else null,
+            prompts =
+              over?.screen?.entityIds?.let { ids ->
+                quickPrompts(ids.mapNotNull { snapshot.states[it] }, unlocked = true)
+              },
+            connected = connectionError == null,
+            voice = voice,
+            advice = adviceHost,
+            onOpenDraft = { stack.add(DraftLinkDestination(it)) },
+            onOpenSettings = { uriHandler.openUri(connection.config.baseUrl.trimEnd('/') + it) },
+          )
+      },
+      content = { screenModifier ->
+        key(homeVisit) {
+          val motionScheme = MaterialTheme.motionScheme
+          NavDisplay(
+            modifier = screenModifier,
+            backStack = stack,
+            onBack = { if (stack.size > 1) stack.removeLastOrNull() },
+            transitionSpec = {
+              androidx.compose.animation.fadeIn(motionScheme.fastEffectsSpec()) togetherWith
+                androidx.compose.animation.fadeOut(motionScheme.fastEffectsSpec())
+            },
+            popTransitionSpec = {
+              androidx.compose.animation.fadeIn(motionScheme.fastEffectsSpec()) togetherWith
+                androidx.compose.animation.fadeOut(motionScheme.fastEffectsSpec())
+            },
+            predictivePopTransitionSpec = {
+              androidx.compose.animation.fadeIn(motionScheme.fastEffectsSpec()) togetherWith
+                androidx.compose.animation.fadeOut(motionScheme.fastEffectsSpec())
+            },
+            entryProvider =
+              entryProvider {
+                entry<DashboardsDestination> {
+                  HiddenWhileLeaving {
+                    Scaffold(
+                      topBar = {
+                        TopAppBar(
+                          title = { Text("Dashboards") },
+                          navigationIcon = {
+                            onOpenHostMenu?.let { openMenu ->
+                              IconButton(onClick = openMenu) {
+                                Icon(Icons.Filled.Menu, contentDescription = "Open menu")
+                              }
                             }
-                          }
+                          },
+                          actions = headerActions,
+                        )
                       },
-                      actions = headerActions,
-                    )
-                  },
-                ) { padding ->
-                  StarterDashboardList(
-                    starters ?: StarterDashboardsState.Loading,
-                    onOpen = { stack.add(StarterDestination(it)) },
-                    firstRun = first,
-                    contentPadding = padding,
-                  )
-                }
-              }
-            }
-            entry<StarterDestination> { route ->
-              HiddenWhileLeaving {
-                val preview = rememberDraftPreview(connection, designs, cardStyle, dark)
-                val ready = starters as? StarterDashboardsState.Ready
-                val starter = ready?.starters?.find { it.kind == route.kind }
-                if (starter != null)
-                  StarterDashboardPreview(
-                    starter,
-                    ready.snapshot,
-                    add = { connection.client.addStarterDashboard(it) },
-                    onAdded = { path ->
-                      // The first one is home from now on.
-                      if (home == StartersDestination) home = DashboardDestination(path)
-                      startupResolved = true
-                      dashboardListGeneration++
-                      select(DashboardDestination(path))
-                    },
-                    onBack = { if (stack.size > 1) stack.removeLastOrNull() },
-                  ) { dashboard, home, padding ->
-                    DashboardContent(
-                      dashboard,
-                      path = null,
-                      home,
-                      Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
-                    ) { _, card ->
-                      preview(card, home)
+                    ) { padding ->
+                      Box(Modifier.padding(padding).consumeWindowInsets(padding)) {
+                        DashboardPickerScreen(
+                          list,
+                          onDashboardPicked = { target -> stack.add(DashboardDestination(target)) },
+                          header =
+                            if (dashboardAgent.enabled)
+                              ({
+                                NewDashboardSessions(
+                                  connection.client.agentEdits,
+                                  dashboardAgent,
+                                  onOpen = { stack.add(AgentEditDestination(it.urlPath, it.id)) },
+                                  modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                                )
+                              })
+                            else null,
+                        )
+                      }
                     }
                   }
-              }
-            }
-            entry<SettingsDestination> {
-              HiddenWhileLeaving {
-                Scaffold(
-                  topBar = {
-                    TopAppBar(
-                      title = { Text("Settings") },
-                      navigationIcon = {
-                        if (stack.size > 1)
-                          IconButton(onClick = { stack.removeLastOrNull() }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                          }
-                      },
-                    )
-                  },
-                ) { padding ->
-                  SettingsPage(
-                    homeName = homeName,
-                    address = connection.config.baseUrl,
-                    integration = integration,
-                    signInNote =
-                      signInStorageLabel
-                        ?: if (signInRemembered)
-                          "This browser remembers your Home Assistant sign-in until you sign out."
-                        else "Access tokens are kept only for this session.",
-                    onSignOut = onSignOut,
-                    cardStyle = cardStyle,
-                    onCardStyle = onCardStyle,
-                    settingsStorageLabel = settingsStorageLabel,
-                    designServer = designServer,
-                    onDesignServer = { designServer = it },
-                    modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
-                  )
                 }
-              }
-            }
-            entry<DashboardDestination> { route ->
-              HiddenWhileLeaving {
-                var customizing by rememberSaveable(route.path) { mutableStateOf(false) }
-                var setupOpen by remember { mutableStateOf(false) }
-                if (setupOpen) {
-                  val capabilities =
-                    (integration as? TerrazzoIntegration.Installed)?.info?.capabilities
-                  val base = connection.config.baseUrl.trimEnd('/')
-                  @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
-                  DashboardAgentSetup(
-                    agent = dashboardAgent,
-                    mcpEnabled = capabilities?.mcp?.enabled,
-                    admin = capabilities?.editApply != null,
-                    endpoint = "$base/api/terrazzo/mcp",
-                    onConfigure = {
-                      uriHandler.openUri("$base/config/integrations/integration/terrazzo")
-                    },
-                    onProvider = {
-                      val settings =
-                        dashboardAgent.setupUrl(base)?.takeIf { dashboardAgent.setup == "tools" }
-                      uriHandler.openUri(settings ?: "$base/config/integrations")
-                    },
-                    onCopy = { clipboard.setText(AnnotatedString(it)) },
-                    onCheck = { setupCheck++ },
-                    checking = checking,
-                    failed = checkFailed,
-                    onStart = {
-                      setupOpen = false
-                      stack.add(AgentEditDestination(route.path))
-                    },
-                    onDismiss = { setupOpen = false },
-                  )
-                }
-                Scaffold(
-                  topBar = {
-                    TopAppBar(
-                      navigationIcon = {
-                        onOpenHostMenu?.let { openMenu ->
-                          IconButton(onClick = openMenu) {
-                            Icon(Icons.Filled.Menu, contentDescription = "Open menu")
-                          }
-                        }
-                      },
-                      title = {
-                        if (desktopCommands != null)
-                          Text(
-                            (list as? DashboardListState.Ready)
-                              ?.dashboards
-                              ?.firstOrNull { it.urlPath == route.path }
-                              ?.title ?: "Dashboard",
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                          )
-                        else
-                          DashboardSwitcher(
-                            (list as? DashboardListState.Ready)?.dashboards.orEmpty(),
-                            route.path,
-                            onSwitch = { target -> select(DashboardDestination(target)) },
-                            onNewDashboard =
-                              if (dashboardAgent.enabled) ({ newDashboard = true }) else null,
-                            onReadyMade = { stack.add(StartersDestination) },
-                          )
-                      },
-                      actions = {
-                        // Icons only, so a phone-width header keeps room for the dashboard
-                        // switcher.
-                        // Leaving customize mode stays one tap away.
-                        if (customizing)
-                          TextButton(onClick = { customizing = false }) { Text("Done customizing") }
-                        if (desktopCommands != null)
-                          FindDeviceButton(onClick = { findingDevice = true })
-                        DashboardMoreMenu(
-                          onEdit = { stack.add(DashboardEditDestination(route.path)) },
-                          // An external MCP agent can submit drafts even without HA chat.
-                          onAskAgent =
-                            if (editSessions && !(dashboardAgent.chatAvailable && !customizing))
-                              ({ stack.add(AgentEditDestination(route.path)) })
-                            else null,
-                          askAgentLabel =
-                            if (dashboardAgent.enabled) CHAT_WITH_AGENT else "Agent sessions",
-                          onCustomize = if (customizing) null else ({ customizing = true }),
-                          onSetUpAgent = if (editSessions) ({ setupOpen = true }) else null,
-                          setUpAgentLabel = "Set up dashboard editing",
+                entry<StartersDestination> {
+                  HiddenWhileLeaving {
+                    val first = stack.firstOrNull() == StartersDestination
+                    Scaffold(
+                      topBar = {
+                        TopAppBar(
+                          title = { Text(if (first) "Terrazzo" else "Ready-made dashboards") },
+                          navigationIcon = {
+                            if (!first)
+                              IconButton(onClick = { stack.removeLastOrNull() }) {
+                                Icon(
+                                  Icons.AutoMirrored.Filled.ArrowBack,
+                                  contentDescription = "Back",
+                                )
+                              }
+                            else
+                              onOpenHostMenu?.let { openMenu ->
+                                IconButton(onClick = openMenu) {
+                                  Icon(Icons.Filled.Menu, contentDescription = "Open menu")
+                                }
+                              }
+                          },
+                          actions = headerActions,
                         )
-                        headerActions()
                       },
-                    )
-                  },
-                ) { padding ->
-                  val dashboardModifier =
-                    Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
-                  // The dashboard chat: Home Assistant's agent, told which view is on screen.
-                  var shownView by remember(route.path) { mutableStateOf<View?>(null) }
-                  val chat =
-                    rememberDashboardChat(connection.client, route.path) {
-                      text,
-                      urlPath,
-                      view,
-                      entityIds,
-                      conversationId,
-                      sessionId ->
-                      // Web and desktop draw Terrazzo's cards (ChatCards, their taps checked) and
-                      // A2UI's basic components.
-                      connection.client.terrazzoAssist(
+                    ) { padding ->
+                      StarterDashboardList(
+                        starters ?: StarterDashboardsState.Loading,
+                        onOpen = { stack.add(StarterDestination(it)) },
+                        firstRun = first,
+                        contentPadding = padding,
+                      )
+                    }
+                  }
+                }
+                entry<StarterDestination> { route ->
+                  HiddenWhileLeaving {
+                    val preview = rememberDraftPreview(connection, designs, cardStyle, dark)
+                    val ready = starters as? StarterDashboardsState.Ready
+                    val starter = ready?.starters?.find { it.kind == route.kind }
+                    if (starter != null)
+                      StarterDashboardPreview(
+                        starter,
+                        ready.snapshot,
+                        add = { connection.client.addStarterDashboard(it) },
+                        onAdded = { path ->
+                          // The first one is home from now on.
+                          if (home == StartersDestination) home = DashboardDestination(path)
+                          startupResolved = true
+                          dashboardListGeneration++
+                          select(DashboardDestination(path))
+                        },
+                        onBack = { if (stack.size > 1) stack.removeLastOrNull() },
+                      ) { dashboard, home, padding ->
+                        DashboardContent(
+                          dashboard,
+                          path = null,
+                          home,
+                          Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+                        ) { _, card ->
+                          preview(card, home)
+                        }
+                      }
+                  }
+                }
+                entry<SettingsDestination> {
+                  HiddenWhileLeaving {
+                    Scaffold(
+                      topBar = {
+                        TopAppBar(
+                          title = { Text("Settings") },
+                          navigationIcon = {
+                            if (stack.size > 1)
+                              IconButton(onClick = { stack.removeLastOrNull() }) {
+                                Icon(
+                                  Icons.AutoMirrored.Filled.ArrowBack,
+                                  contentDescription = "Back",
+                                )
+                              }
+                          },
+                        )
+                      },
+                    ) { padding ->
+                      SettingsPage(
+                        homeName = homeName,
+                        address = connection.config.baseUrl,
+                        integration = integration,
+                        signInNote =
+                          signInStorageLabel
+                            ?: if (signInRemembered)
+                              "This browser remembers your Home Assistant sign-in until you sign out."
+                            else "Access tokens are kept only for this session.",
+                        onSignOut = onSignOut,
+                        cardStyle = cardStyle,
+                        onCardStyle = onCardStyle,
+                        settingsStorageLabel = settingsStorageLabel,
+                        designServer = designServer,
+                        onDesignServer = { designServer = it },
+                        modifier =
+                          Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+                      )
+                    }
+                  }
+                }
+                entry<DashboardDestination> { route ->
+                  HiddenWhileLeaving {
+                    var customizing by rememberSaveable(route.path) { mutableStateOf(false) }
+                    var setupOpen by remember { mutableStateOf(false) }
+                    // The dashboard chat: Home Assistant's agent, told which view is on screen.
+                    val chat =
+                      rememberDashboardChat(connection.client, route.path) {
                         text,
                         urlPath,
                         view,
                         entityIds,
                         conversationId,
-                        sessionId,
-                        listOf(
-                          ee.schimke.ha.client.a2ui.A2uiSurface.HA_CATALOG_ID,
-                          ee.schimke.ha.client.a2ui.A2uiSurface.BASIC_CATALOG_ID,
-                        ),
-                      )
-                    }
-                  // The agent's cards: drawn as the dashboard draws them, live.
-                  val chatCards = rememberChatCards(connection, snapshot)
-                  val chatScope = rememberCoroutineScope()
-                  val chatCardRenderer =
-                    remember(
-                      connection,
-                      chatCards,
-                      designServer,
-                      privateDesignServer,
-                      cardStyle,
-                      dark,
-                    ) {
-                      chatCardRenderer(
-                        chatCards,
-                        connection,
-                        snapshot = { chatCards.snapshotNow() },
-                        designCache =
-                          DashboardLoadCache(
-                            chatScope,
-                            load =
-                              dashboardDesignLoader(
-                                connection,
-                                designServer,
-                                privateDesignServer,
-                                designToken,
-                              ),
+                        sessionId ->
+                        // Web and desktop draw Terrazzo's cards (ChatCards, their taps checked) and
+                        // A2UI's basic components.
+                        connection.client.terrazzoAssist(
+                          text,
+                          urlPath,
+                          view,
+                          entityIds,
+                          conversationId,
+                          sessionId,
+                          listOf(
+                            ee.schimke.ha.client.a2ui.A2uiSurface.HA_CATALOG_ID,
+                            ee.schimke.ha.client.a2ui.A2uiSurface.BASIC_CATALOG_ID,
                           ),
-                        pictureCache =
-                          DashboardLoadCache(chatScope, capacity = 12) { key: EntityPictureKey ->
-                            decodeEntityPicture(connection.pictures.load(key))
-                          },
-                        cardStyle = cardStyle,
-                        dark = dark,
-                      )
-                    }
-                  var chatDraft by remember(route.path) { mutableStateOf<String?>(null) }
-                  val showDashboard: @Composable (Modifier) -> Unit = { shown ->
-                    LiveDashboard(
-                      connection,
-                      route.path,
-                      snapshot,
-                      connectionError,
-                      shown,
-                      designServer,
-                      cardStyle,
-                      dark,
-                      customizing,
-                      dashboardRefreshGeneration,
-                      privateDesignServer,
-                      designToken = designToken,
-                      initialViewPath =
-                        if (route.path == initialDashboardPath) initialViewPath else null,
-                      onViewPathChanged =
-                        if (route.path == initialDashboardPath) onViewPathChanged else null,
-                      onViewShown = { shownView = it },
-                      linkedView = linkedView?.takeIf { it.dashboard == route.path },
-                      onLinkedViewShown = { linkedView = null },
-                      onLink = ::openLink,
-                      detailsOf = detailsOf,
-                      onDetailsOf = { detailsOf = it },
-                    )
-                  }
-                  // Docked beside the dashboard where there is room, by default: the chat is a
-                  // place to work in, not a little window over it.
-                  var chatDocked by rememberSaveable { mutableStateOf(true) }
-                  DashboardWithChat(
-                    chat,
-                    chatDocked,
-                    dashboardModifier,
-                    shown = dashboardAgent.chatAvailable && !customizing,
-                    content = { contentModifier ->
-                      Box(contentModifier) {
-                        if (editSessions && !customizing)
-                          DashboardDraftEntry(
-                            connection,
-                            route.path,
-                            snapshot,
-                            designs,
-                            cardStyle,
-                            dark,
-                            Modifier.fillMaxSize(),
-                            onOpenSession = { id ->
-                              stack.add(AgentEditDestination(route.path, id))
-                            },
-                            onApplied = { dashboardRefreshGeneration++ },
-                            focusSessionId = chatDraft,
-                            onSessionShown = { chat.showSession(it) },
-                            // The chat names what is on screen: the draft's view while it is drawn.
-                            onViewShown = { shownView = it },
-                            current = showDashboard,
-                          )
-                        else showDashboard(Modifier.fillMaxSize())
+                        )
                       }
-                    },
-                  ) { chatModifier, docked, canDock ->
-                    chatCards.Prompts()
-                    if (dashboardAgent.chatAvailable && !customizing)
-                      DashboardChat(
-                        dashboardAgent,
-                        chat,
-                        screen = { ChatScreen.of(shownView, snapshot) },
-                        onDraft = { chatDraft = it },
-                        modifier = chatModifier,
-                        docked = docked,
-                        onDockedChange = if (canDock) ({ chatDocked = it }) else null,
-                        haCard = chatCardRenderer,
-                        advice =
-                          AdviceHost(
-                            open = {
-                              uriHandler.openUri(connection.config.baseUrl.trimEnd('/') + it)
-                            },
-                            fix = {
-                              connection.client.terrazzoFixAgent(it)
-                              setupCheck++ // Reads the agent again.
-                            },
-                          ),
-                        // Drafts in the thread too, to apply in the conversation. No Continue
-                        // in Claude: the Claude app's link is the Android app's alone.
-                        drafts =
-                          rememberChatDraftHost(
-                            connection,
-                            designs,
-                            cardStyle,
-                            dark,
-                            snapshot,
-                            onApplied = { dashboardRefreshGeneration++ },
-                            onOpenSession = { id ->
-                              stack.add(AgentEditDestination(route.path, id))
-                            },
-                          ),
-                        snapshot = snapshot,
-                        onOpenSessions =
-                          if (editSessions) ({ stack.add(AgentEditDestination(route.path)) })
-                          else null,
-                        resume =
-                          rememberChatResume(
-                            if (editSessions) connection.client.agentEdits else null,
-                            route.path,
-                          ),
-                        onResume = { stack.add(AgentEditDestination(route.path, it.sessionId)) },
+                    // The two chats share the room beside the dashboard.
+                    LaunchedEffect(homeChat.state.open) {
+                      if (homeChat.state.open) chat.open = false
+                    }
+                    if (setupOpen) {
+                      val capabilities =
+                        (integration as? TerrazzoIntegration.Installed)?.info?.capabilities
+                      val base = connection.config.baseUrl.trimEnd('/')
+                      @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
+                      DashboardAgentSetup(
+                        agent = dashboardAgent,
+                        mcpEnabled = capabilities?.mcp?.enabled,
+                        admin = capabilities?.editApply != null,
+                        endpoint = "$base/api/terrazzo/mcp",
+                        onConfigure = {
+                          uriHandler.openUri("$base/config/integrations/integration/terrazzo")
+                        },
+                        onProvider = {
+                          val settings =
+                            dashboardAgent.setupUrl(base)?.takeIf {
+                              dashboardAgent.setup == "tools"
+                            }
+                          uriHandler.openUri(settings ?: "$base/config/integrations")
+                        },
+                        onCopy = { clipboard.setText(AnnotatedString(it)) },
+                        onCheck = { setupCheck++ },
+                        checking = checking,
+                        failed = checkFailed,
+                        onStart = {
+                          setupOpen = false
+                          stack.add(AgentEditDestination(route.path))
+                        },
+                        onDismiss = { setupOpen = false },
                       )
+                    }
+                    Scaffold(
+                      topBar = {
+                        TopAppBar(
+                          navigationIcon = {
+                            onOpenHostMenu?.let { openMenu ->
+                              IconButton(onClick = openMenu) {
+                                Icon(Icons.Filled.Menu, contentDescription = "Open menu")
+                              }
+                            }
+                          },
+                          title = {
+                            if (desktopCommands != null)
+                              Text(
+                                (list as? DashboardListState.Ready)
+                                  ?.dashboards
+                                  ?.firstOrNull { it.urlPath == route.path }
+                                  ?.title ?: "Dashboard",
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                              )
+                            else
+                              DashboardSwitcher(
+                                (list as? DashboardListState.Ready)?.dashboards.orEmpty(),
+                                route.path,
+                                onSwitch = { target -> select(DashboardDestination(target)) },
+                                onNewDashboard =
+                                  if (dashboardAgent.enabled) ({ newDashboard = true }) else null,
+                                onReadyMade = { stack.add(StartersDestination) },
+                              )
+                          },
+                          actions = {
+                            // First: it appears once drafts are read, and would push the buttons
+                            // before it from under a finger.
+                            draftsAction()
+                            // Icons only, so a phone-width header keeps room for the dashboard
+                            // switcher.
+                            // Leaving customize mode stays one tap away.
+                            if (customizing)
+                              TextButton(onClick = { customizing = false }) {
+                                Text("Done customizing")
+                              }
+                            if (desktopCommands != null)
+                              FindDeviceButton(onClick = { findingDevice = true })
+                            if (homeChatAvailable) AskAgentButton(dashboardAgent, homeChat)
+                            DashboardMoreMenu(
+                              onEdit = { stack.add(DashboardEditDestination(route.path)) },
+                              // An external MCP agent can submit drafts even without HA chat.
+                              onAskAgent =
+                                when {
+                                  // The header's button is about the home; this chat is about
+                                  // changing
+                                  // this dashboard. One pane at a time.
+                                  homeChatAvailable && !customizing -> ({
+                                      homeChat.state.open = false
+                                      chat.open = true
+                                    })
+                                  editSessions && !(dashboardAgent.chatAvailable && !customizing) ->
+                                    ({
+                                      stack.add(AgentEditDestination(route.path))
+                                    })
+                                  else -> null
+                                },
+                              askAgentLabel =
+                                when {
+                                  homeChatAvailable && !customizing ->
+                                    "Edit with ${dashboardAgent.name?.takeIf { it.isNotBlank() } ?: "your agent"}"
+                                  dashboardAgent.enabled -> CHAT_WITH_AGENT
+                                  else -> "Agent sessions"
+                                },
+                              onCustomize = if (customizing) null else ({ customizing = true }),
+                              onSetUpAgent = if (editSessions) ({ setupOpen = true }) else null,
+                              setUpAgentLabel = "Set up dashboard editing",
+                            )
+                            appActions()
+                          },
+                        )
+                      },
+                    ) { padding ->
+                      val dashboardModifier =
+                        Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
+                      var chatDraft by remember(route.path) { mutableStateOf<String?>(null) }
+                      val showDashboard: @Composable (Modifier) -> Unit = { shown ->
+                        LiveDashboard(
+                          connection,
+                          route.path,
+                          snapshot,
+                          connectionError,
+                          shown,
+                          designServer,
+                          cardStyle,
+                          dark,
+                          customizing,
+                          dashboardRefreshGeneration,
+                          privateDesignServer,
+                          designToken = designToken,
+                          initialViewPath =
+                            if (route.path == initialDashboardPath) initialViewPath else null,
+                          onViewPathChanged =
+                            if (route.path == initialDashboardPath) onViewPathChanged else null,
+                          onViewShown = { shownView.show(route.path, it) },
+                          linkedView = linkedView?.takeIf { it.dashboard == route.path },
+                          onLinkedViewShown = { linkedView = null },
+                          onLink = ::openLink,
+                          detailsOf = detailsOf,
+                          onDetailsOf = { detailsOf = it },
+                        )
+                      }
+                      // Docked beside the dashboard where there is room, by default: the chat is a
+                      // place to work in, not a little window over it.
+                      var chatDocked by rememberSaveable { mutableStateOf(true) }
+                      DashboardWithChat(
+                        chat,
+                        chatDocked,
+                        dashboardModifier,
+                        shown = dashboardAgent.chatAvailable && !customizing,
+                        content = { contentModifier ->
+                          Box(contentModifier) {
+                            if (editSessions && !customizing)
+                              DashboardDraftEntry(
+                                connection,
+                                route.path,
+                                snapshot,
+                                designs,
+                                cardStyle,
+                                dark,
+                                Modifier.fillMaxSize(),
+                                onOpenSession = { id ->
+                                  stack.add(AgentEditDestination(route.path, id))
+                                },
+                                onApplied = { dashboardRefreshGeneration++ },
+                                focusSessionId = chatDraft,
+                                onSessionShown = { chat.showSession(it) },
+                                // The chat names what is on screen: the draft's view while it is
+                                // drawn.
+                                onViewShown = { shownView.show(route.path, it) },
+                                current = showDashboard,
+                              )
+                            else showDashboard(Modifier.fillMaxSize())
+                          }
+                        },
+                      ) { chatModifier, docked, canDock ->
+                        if (dashboardAgent.chatAvailable && !customizing)
+                          DashboardChat(
+                            dashboardAgent,
+                            chat,
+                            screen = { ChatScreen.of(shownView.on(route.path), snapshot) },
+                            onDraft = { chatDraft = it },
+                            modifier = chatModifier,
+                            docked = docked,
+                            onDockedChange = if (canDock) ({ chatDocked = it }) else null,
+                            haCard = chatCardRenderer,
+                            advice = adviceHost,
+                            // Drafts in the thread too, to apply in the conversation. No Continue
+                            // in Claude: the Claude app's link is the Android app's alone.
+                            drafts =
+                              rememberChatDraftHost(
+                                connection,
+                                designs,
+                                cardStyle,
+                                dark,
+                                snapshot,
+                                onApplied = { dashboardRefreshGeneration++ },
+                                onOpenSession = { id ->
+                                  stack.add(AgentEditDestination(route.path, id))
+                                },
+                              ),
+                            snapshot = snapshot,
+                            onOpenSessions =
+                              if (editSessions) ({ stack.add(AgentEditDestination(route.path)) })
+                              else null,
+                            resume =
+                              rememberChatResume(
+                                if (editSessions) connection.client.agentEdits else null,
+                                route.path,
+                              ),
+                            onResume = {
+                              stack.add(AgentEditDestination(route.path, it.sessionId))
+                            },
+                            askButton = !homeChatAvailable,
+                          )
+                      }
+                    }
                   }
                 }
-              }
-            }
-            entry<DashboardEditDestination> { route ->
-              DashboardEditEntry(
-                connection,
-                route.path,
-                title =
-                  (list as? DashboardListState.Ready)
-                    ?.dashboards
-                    ?.firstOrNull { it.urlPath == route.path }
-                    ?.title,
-                snapshot = snapshot,
-                designs = designs,
-                cardStyle = cardStyle,
-                dark = dark,
-                onBack = { if (stack.size > 1) stack.removeLastOrNull() },
-              )
-            }
-            entry<DraftInboxDestination> {
-              val preview = rememberDraftPreview(connection, designs, cardStyle, dark)
-              val opened = stack.firstOrNull() == DraftInboxDestination
-              if (draftInbox != null)
-                DraftInboxScreen(
-                  draftInbox,
-                  snapshot,
-                  onOpen = { stack.add(AgentEditDestination(it.urlPath, it.id)) },
-                  onBack = if (opened) null else ({ stack.removeLastOrNull() }),
-                  onOpenHostMenu = onOpenHostMenu.takeIf { opened },
-                ) { _, card ->
-                  preview(card, snapshot)
+                entry<DashboardEditDestination> { route ->
+                  DashboardEditEntry(
+                    connection,
+                    route.path,
+                    title =
+                      (list as? DashboardListState.Ready)
+                        ?.dashboards
+                        ?.firstOrNull { it.urlPath == route.path }
+                        ?.title,
+                    snapshot = snapshot,
+                    designs = designs,
+                    cardStyle = cardStyle,
+                    dark = dark,
+                    onBack = { if (stack.size > 1) stack.removeLastOrNull() },
+                  )
                 }
-              // Opened on, it is here before the connection that lists the drafts.
-              else
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                  CircularProgressIndicator()
+                entry<DraftInboxDestination> {
+                  val preview = rememberDraftPreview(connection, designs, cardStyle, dark)
+                  val opened = stack.firstOrNull() == DraftInboxDestination
+                  if (draftInbox != null)
+                    DraftInboxScreen(
+                      draftInbox,
+                      snapshot,
+                      onOpen = { stack.add(AgentEditDestination(it.urlPath, it.id)) },
+                      onBack = if (opened) null else ({ stack.removeLastOrNull() }),
+                      onOpenHostMenu = onOpenHostMenu.takeIf { opened },
+                    ) { _, card ->
+                      preview(card, snapshot)
+                    }
+                  // Opened on, it is here before the connection that lists the drafts.
+                  else
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                      CircularProgressIndicator()
+                    }
                 }
-            }
-            entry<DraftLinkDestination> { route ->
-              OpenDraftLink(
-                connection.client.agentEdits,
-                route.sessionId,
-                onFound = {
-                  stack.remove(route)
-                  stack.add(AgentEditDestination(it.urlPath, it.id))
-                },
-                onBack = { if (stack.size > 1) stack.removeLastOrNull() },
-              )
-            }
-            entry<AgentEditDestination> { route ->
-              AgentEditEntry(
-                connection,
-                route.path,
-                title =
-                  (list as? DashboardListState.Ready)
-                    ?.dashboards
-                    ?.firstOrNull { it.urlPath == route.path }
-                    ?.title,
-                snapshot = snapshot,
-                designs = designs,
-                cardStyle = cardStyle,
-                dark = dark,
-                dashboardAgent = dashboardAgent,
-                sessionId = route.sessionId,
-                onApplied = {
-                  dashboardRefreshGeneration++
-                  // A new dashboard is in the list once it's created.
-                  dashboardListGeneration++
-                },
-                onBack = { if (stack.size > 1) stack.removeLastOrNull() },
-              )
-            }
-          },
-      )
-    }
+                entry<DraftLinkDestination> { route ->
+                  OpenDraftLink(
+                    connection.client.agentEdits,
+                    route.sessionId,
+                    onFound = {
+                      stack.remove(route)
+                      stack.add(AgentEditDestination(it.urlPath, it.id))
+                    },
+                    onBack = { if (stack.size > 1) stack.removeLastOrNull() },
+                  )
+                }
+                entry<AgentEditDestination> { route ->
+                  AgentEditEntry(
+                    connection,
+                    route.path,
+                    title =
+                      (list as? DashboardListState.Ready)
+                        ?.dashboards
+                        ?.firstOrNull { it.urlPath == route.path }
+                        ?.title,
+                    snapshot = snapshot,
+                    designs = designs,
+                    cardStyle = cardStyle,
+                    dark = dark,
+                    dashboardAgent = dashboardAgent,
+                    sessionId = route.sessionId,
+                    onApplied = {
+                      dashboardRefreshGeneration++
+                      // A new dashboard is in the list once it's created.
+                      dashboardListGeneration++
+                    },
+                    onBack = { if (stack.size > 1) stack.removeLastOrNull() },
+                  )
+                }
+              },
+          )
+        }
+      },
+    )
+  }
+}
+
+/** The renderer of the agent's cards, with caches of its own that last as long as the window. */
+@Composable
+private fun rememberChatCardRenderer(
+  connection: AppConnection,
+  cards: ChatCards,
+  designs: DesignSources,
+  cardStyle: String,
+  dark: Boolean,
+): ChatCardRenderer {
+  val scope = rememberCoroutineScope()
+  return remember(connection, cards, designs, cardStyle, dark) {
+    chatCardRenderer(
+      cards,
+      connection,
+      snapshot = { cards.snapshotNow() },
+      designCache =
+        DashboardLoadCache(
+          scope,
+          load =
+            dashboardDesignLoader(connection, designs.server, designs.privateServer, designs.token),
+        ),
+      pictureCache =
+        DashboardLoadCache(scope, capacity = 12) { key: EntityPictureKey ->
+          decodeEntityPicture(connection.pictures.load(key))
+        },
+      cardStyle = cardStyle,
+      dark = dark,
+    )
   }
 }
 

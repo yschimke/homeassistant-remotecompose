@@ -11,6 +11,7 @@ val WindowCommandTest by testSuite {
       Key.E to WindowCommand.Edit,
       Key.K to WindowCommand.Find,
       Key.F to WindowCommand.Find,
+      Key.J to WindowCommand.Chat,
       Key.Comma to WindowCommand.Settings,
       Key.Q to WindowCommand.Quit,
     )

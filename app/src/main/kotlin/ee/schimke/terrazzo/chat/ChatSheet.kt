@@ -35,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -55,7 +57,12 @@ internal fun ChatSheet(onClosed: () -> Unit, content: @Composable ChatSheetScope
   val scope = rememberCoroutineScope()
   // The part of the window the sheet covers, 0 while away.
   val shown = remember { Animatable(0f) }
-  var expanded by rememberSaveable { mutableStateOf(false) }
+  // Half of a phone on its side has no room for a reply above the message box.
+  val short =
+    with(LocalDensity.current) {
+      LocalWindowInfo.current.containerSize.height.toDp() < SHORT_WINDOW
+    }
+  var expanded by rememberSaveable { mutableStateOf(short) }
   var closing by remember { mutableStateOf(false) }
   fun settle(full: Boolean) {
     expanded = full
@@ -130,6 +137,7 @@ internal fun ChatSheet(onClosed: () -> Unit, content: @Composable ChatSheetScope
   }
 }
 
+private val SHORT_WINDOW = 480.dp
 private const val HALF = 0.55f
 private const val FULL = 1f
 private const val SCRIM_ALPHA = 0.32f

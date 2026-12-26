@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -30,6 +32,7 @@ import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +66,8 @@ import ee.schimke.ha.model.View
 import ee.schimke.ha.rc.cardEntityIds
 import ee.schimke.terrazzo.dashboard.agentEditFailure
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -118,6 +123,10 @@ class DashboardChatState(
   var scope: CoroutineScope? = null
 
   var busy by mutableStateOf(false)
+    private set
+
+  /** When the running turn was sent, for how long to say it has taken; null while none runs. */
+  var askedAt: TimeMark? by mutableStateOf(null)
     private set
 
   var conversationId: String? = null
@@ -270,6 +279,7 @@ class DashboardChatState(
   fun startNew() {
     generation++
     busy = false
+    askedAt = null
     lines.clear()
     conversationId = null
     sessionId = null
@@ -280,6 +290,24 @@ class DashboardChatState(
     surfaceInputs.clear()
     draftProblems.clear()
     turnSince = null
+  }
+
+  /** What to say again when the newest reply is a failure: the message it answered. */
+  val failedMessage: String?
+    get() =
+      if (busy || lines.lastOrNull()?.error != true) null
+      else lines.getOrNull(lines.lastIndex - 1)?.takeIf { it.fromPerson }?.text
+
+  /** Sends [failedMessage] again, in place of the attempt that failed. */
+  suspend fun retry(screen: ChatScreen, onDraft: (String) -> Unit) {
+    val again = failedMessage ?: return
+    // Draft cards keep their place in the thread: they stand after a number of lines.
+    lines.removeAt(lines.lastIndex)
+    lines.removeAt(lines.lastIndex)
+    draftCards.forEachIndexed { i, card ->
+      if (card.afterLine > lines.size) draftCards[i] = card.copy(afterLine = lines.size)
+    }
+    send(again, screen, onDraft)
   }
 
   /** Puts back [said], the thread as it was kept, when nothing has been said since. */
@@ -335,6 +363,7 @@ class DashboardChatState(
     lines += DashboardChatLine(fromPerson = true, text = said)
     val turnLines = lines.size
     busy = true
+    askedAt = TimeSource.Monotonic.markNow()
     turnSince = sessionId?.let { sessions[it] }?.latestSeq() ?: 0L
     try {
       val reply = ask(said, screen.viewTitle, screen.entityIds, conversationId, sessionId)
@@ -388,6 +417,7 @@ class DashboardChatState(
             draftCards[i] = card.copy(afterLine = lines.size)
         }
         busy = false
+        askedAt = null
         turnSince = null
       }
     }
@@ -801,17 +831,21 @@ private fun ChatPanel(
           items(thread.size, key = { thread[it].key }) { i ->
             when (val item = thread[i]) {
               is ChatThreadItem.Line ->
-                ChatLine(
-                  item.line,
-                  haCard,
-                  state.surfaceInputs,
-                  onAdvice =
-                    advice?.let { host ->
-                      { taken -> scope.launch { state.take(taken, host, item.line) } }
-                    },
-                  fixing = state.fixing,
-                ) { event ->
-                  scope.launch { state.send(eventMessage(event), screen(), onDraft) }
+                Column {
+                  ChatLine(
+                    item.line,
+                    haCard,
+                    state.surfaceInputs,
+                    onAdvice =
+                      advice?.let { host ->
+                        { taken -> scope.launch { state.take(taken, host, item.line) } }
+                      },
+                    fixing = state.fixing,
+                  ) { event ->
+                    scope.launch { state.send(eventMessage(event), screen(), onDraft) }
+                  }
+                  if (item.index == state.lines.lastIndex && state.failedMessage != null)
+                    TryAgain { scope.launch { state.retry(screen(), onDraft) } }
                 }
               is ChatThreadItem.Draft ->
                 drafts?.let { host ->
@@ -830,7 +864,11 @@ private fun ChatPanel(
                     onUndo = { scope.launch { if (state.undo(item.card)) host.onApplied() } },
                   )
                 }
-              is ChatThreadItem.Progress -> StepChips(item.steps, item.status)
+              is ChatThreadItem.Progress ->
+                Column {
+                  StepChips(item.steps)
+                  ChatWorking(item.status, state.askedAt)
+                }
               is ChatThreadItem.Suggestions ->
                 SuggestedReplies(
                   item.status,
@@ -904,7 +942,7 @@ internal fun chatThread(state: DashboardChatState, showSuggestions: Boolean): Li
       .forEach { add(ChatThreadItem.Draft(it)) }
     if (state.busy) {
       val session = state.sessionId?.let { state.sessions[it] }
-      val status = session?.agent?.status?.takeIf { it.isNotBlank() } ?: "Thinking…"
+      val status = session?.agent?.status?.takeIf { it.isNotBlank() }
       add(ChatThreadItem.Progress(state.turnSteps.map { it.asChatStep() }, status))
       return@buildList
     }
@@ -990,42 +1028,60 @@ internal fun AdviceButton(
   }
 }
 
+/** Under a reply that failed. */
+@Composable
+internal fun TryAgain(enabled: Boolean = true, onRetry: () -> Unit) {
+  TextButton(onClick = onRetry, enabled = enabled) { Text("Try again") }
+}
+
+/**
+ * What was said: the person's words in a bubble on the right, the agent's as plain text across the
+ * thread, which is where its cards go too. A failure stands on the error colour.
+ */
 @Composable
 private fun ChatBubble(line: DashboardChatLine) {
   val colors = MaterialTheme.colorScheme
-  Row(
-    Modifier.fillMaxWidth(),
-    horizontalArrangement = if (line.fromPerson) Arrangement.End else Arrangement.Start,
-  ) {
-    // A bubble takes the panel's width less a margin on the other side, up to a readable line.
-    if (line.fromPerson) Spacer(Modifier.width(48.dp))
-    // The agent writes a little markdown: bold, lists, inline code and links.
-    val link = colors.primary
-    val code = colors.surfaceContainerHigh
-    val text =
-      remember(line.text, line.fromPerson, link, code) {
-        if (line.fromPerson) AnnotatedString(line.text) else chatMarkdown(line.text, link, code)
-      }
-    CopyMenu(text.text, Modifier.weight(1f, fill = false).widthIn(max = 560.dp)) {
-      Surface(
-        color =
-          when {
-            line.error -> colors.errorContainer
-            line.fromPerson -> colors.primaryContainer
-            else -> colors.surfaceContainerHighest
-          },
-        shape = MaterialTheme.shapes.medium,
-      ) {
-        Text(
-          text,
-          style = MaterialTheme.typography.bodyMedium,
-          modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-        )
-      }
+  // The agent writes a little markdown: bold, lists, inline code and links.
+  val link = colors.primary
+  val code = colors.surfaceContainerHigh
+  val text =
+    remember(line.text, line.fromPerson, link, code) {
+      if (line.fromPerson) AnnotatedString(line.text) else chatMarkdown(line.text, link, code)
     }
-    if (!line.fromPerson) Spacer(Modifier.width(48.dp))
+  // A mouse selects text; a finger's long press is the message's menu.
+  val pointer = LocalDesktopStyle.current != null
+  val words: @Composable (Modifier) -> Unit = { modifier ->
+    val said =
+      @Composable { Text(text, style = MaterialTheme.typography.bodyLarge, modifier = modifier) }
+    if (pointer) SelectionContainer { said() } else said()
+  }
+  when {
+    line.fromPerson ->
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        // A bubble takes the panel's width less a margin on the other side.
+        Spacer(Modifier.width(48.dp))
+        CopyMenu(text.text, Modifier.weight(1f, fill = false).widthIn(max = 560.dp)) {
+          Surface(color = colors.primaryContainer, shape = PersonBubble) {
+            words(Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+          }
+        }
+      }
+    line.error ->
+      CopyMenu(text.text) {
+        Surface(color = colors.errorContainer, shape = MaterialTheme.shapes.medium) {
+          words(Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+        }
+      }
+    // Up to a readable line, however wide the chat.
+    else ->
+      CopyMenu(text.text, Modifier.widthIn(max = 640.dp)) {
+        words(Modifier.padding(vertical = 4.dp))
+      }
   }
 }
+
+/** Its corner points at who said it. */
+private val PersonBubble = RoundedCornerShape(20.dp, 20.dp, 4.dp, 20.dp)
 
 /**
  * A [DashboardChatState] for the dashboard [urlPath], kept while it is open; [key] is what asks

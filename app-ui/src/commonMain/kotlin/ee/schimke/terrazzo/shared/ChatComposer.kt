@@ -16,9 +16,9 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,6 +27,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
@@ -36,9 +44,9 @@ import androidx.compose.ui.unit.dp
 
 /**
  * The message field at the foot of every chat, holding [state]'s unsent words. Send is on the
- * keyboard and in the field; while it is empty the field offers [onTalk] instead, where the host
- * has a microphone. It stays editable while a reply is on its way, so the next message can be
- * written meanwhile.
+ * keyboard and in the field, and Enter on a real keyboard, where Shift+Enter starts a new line;
+ * while it is empty the field offers [onTalk] instead, where the host has a microphone. It stays
+ * editable while a reply is on its way, so the next message can be written meanwhile.
  */
 @Composable
 internal fun ChatComposer(
@@ -49,6 +57,8 @@ internal fun ChatComposer(
   onTalk: (() -> Unit)? = null,
 ) {
   val focus = LocalFocusManager.current
+  val field = remember { FocusRequester() }
+  val desktop = LocalDesktopStyle.current != null
   val keyboardShown = WindowInsets.ime.getBottom(LocalDensity.current) > 0
   fun submit() {
     val said = state.typed
@@ -56,13 +66,25 @@ internal fun ChatComposer(
     state.typed = ""
     // An on-screen keyboard covers the room the reply needs; a real one keeps typing.
     if (keyboardShown) focus.clearFocus()
+    // Clicking Send took the cursor out of the field.
+    else if (desktop) field.requestFocus()
     onSend(said)
   }
   OutlinedTextField(
     state.typed,
     { state.typed = it },
     placeholder = { Text("Message") },
-    modifier = modifier.fillMaxWidth().semantics { contentDescription = "Message" },
+    modifier =
+      modifier
+        .focusRequester(field)
+        .fillMaxWidth()
+        .onPreviewKeyEvent { event ->
+          val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
+          if (!enter || event.isShiftPressed) return@onPreviewKeyEvent false
+          if (event.type == KeyEventType.KeyDown) submit()
+          true
+        }
+        .semantics { contentDescription = "Message" },
     shape = RoundedCornerShape(28.dp),
     maxLines = 4,
     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -79,20 +101,18 @@ internal fun ChatComposer(
           }
         else -> {
           val ready = canSend && state.typed.isNotBlank()
-          IconButton(enabled = ready, onClick = ::submit) {
-            Icon(
-              Icons.AutoMirrored.Filled.Send,
-              contentDescription = "Send",
-              tint =
-                if (ready) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-            )
-          }
+          if (ready)
+            FilledIconButton(onClick = ::submit, modifier = Modifier.padding(4.dp)) { SendIcon() }
+          else IconButton(enabled = false, onClick = {}) { SendIcon() }
         }
       }
     },
   )
 }
+
+@Composable
+private fun SendIcon() =
+  Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", Modifier.size(20.dp))
 
 /** One entry of a chat's ⋮ menu. */
 data class ChatMenuItem(val label: String, val onClick: () -> Unit)

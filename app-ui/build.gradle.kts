@@ -256,6 +256,15 @@ compose.desktop {
       macOS {
         bundleID = "ee.schimke.terrazzo.desktop"
         iconFile.set(project.file("icons/terrazzo.icns"))
+        // macOS asks the person with these words, and refuses the microphone without them.
+        infoPlist {
+          extraKeysRawXml =
+            """
+            <key>NSMicrophoneUsageDescription</key>
+            <string>Terrazzo listens when you talk to your home in the chat.</string>
+            """
+              .trimIndent()
+        }
       }
       windows {
         iconFile.set(project.file("icons/terrazzo.ico"))

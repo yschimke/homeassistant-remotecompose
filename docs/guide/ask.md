@@ -28,7 +28,9 @@ any subscription you have. The key stays in Home Assistant; Terrazzo never sees 
 | Over a dashboard, on Android | Tap the chat button at the top. "Here" and "these" mean what is on screen |
 | From anywhere, on Android | Open **Home chat**. It opens over your home screen |
 | Out loud, on Android | Tap the microphone. It listens, answers aloud, then listens again |
-| On a computer or in the browser | Open the chat in the corner of a dashboard |
+| On a computer | Choose **Ask** at the top, or press Ctrl+J (Command+J on a Mac). It opens beside the dashboard and stays as you move between them |
+| Out loud, on a computer | Tap the microphone. Your Home Assistant turns speech into words, so it needs a [voice assistant](https://www.home-assistant.io/voice_control/) with speech-to-text |
+| In the browser | Choose **Ask** at the top. Typing only |
 
 Some questions to try:
 
@@ -41,7 +43,11 @@ Some questions to try:
 
 It can look back up to 10 days. Only an administrator can ask about automations.
 
-The chat remembers what you said. Choose **Reset** to start over.
+The chat remembers what you said. Choose **Reset** to start over. On a computer it also starts
+over when you close the app.
+
+A reply can take a minute. You can close the chat while you wait: the reply will be there when you
+open it again. If one fails, choose **Try again**.
 
 ## Switching things
 
