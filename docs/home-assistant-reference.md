@@ -15,7 +15,8 @@ Extras are under **Settings → Devices & services → Terrazzo → Reconfigure*
 
 - **Let Home Assistant's AI agents edit dashboards.** Tick the agents that may draft, and pick the
   one that answers Terrazzo's chat. Terrazzo turns on the **Terrazzo dashboards** AI tool in each
-  ticked agent's own settings and keeps its other tools; unticking one turns it off again.
+  ticked agent's own settings and keeps its other tools; unticking one turns it off again. The same
+  screen raises the agents' [answer limit and tools](HOME_ASSISTANT.md#an-agent-in-home-assistant).
 - **Connect Claude, ChatGPT or another AI app.** See
   [connecting a client](#mcp-server-for-ai-assistants).
 - **Keep card designs on this Home Assistant (add-on)**, on Home Assistant OS and Supervised only.
@@ -396,7 +397,7 @@ default). The card is square: `height` defaults to `size`.
 
 ### Reordering cards without an agent
 
-On Android, open **Edit dashboard** in the demo home or on your own dashboard. Choose **Improve card
+On Android, open **Edit dashboard** on your dashboard. Choose **Improve card
 order** above a group of two or more cards. A single heading at the start stays in place. Groups with
 internal headings are skipped.
 
@@ -410,7 +411,7 @@ internal headings are skipped.
   list before sharing it. If several cards have the same category, add a preference like
   “Put card 3 first.” Paste just the comma-separated numbers back into Terrazzo.
 - Choose **Preview order**. **Undo edit** restores your previous draft. **Save** writes the
-  dashboard if you have permission and controls are unlocked. Demo edits stay in the editor.
+  dashboard if you have permission and controls are unlocked.
 
 ### Handing a session to an outside agent
 

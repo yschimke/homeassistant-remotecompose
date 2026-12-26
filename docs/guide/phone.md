@@ -14,8 +14,6 @@ You need Android 15 or newer, and a Home Assistant.
 
 Your dashboard opens with live values.
 
-No Home Assistant yet? Tap **Try the demo** for a made-up home that stays on your phone.
-
 ## If you have no dashboard of your own
 
 Home Assistant's automatic Overview can't be opened here. Terrazzo offers ready-made dashboards

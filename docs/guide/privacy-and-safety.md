@@ -34,7 +34,10 @@ app's controls are locked.
 | Agent | It can | It can't |
 | --- | --- | --- |
 | In Home Assistant, as you set it up | Read everything the person asking may see, and draft dashboards. Switch devices you share with Assist, if you allow it | Switch anything from your phone while its controls are locked |
+| In Home Assistant, with history, automations and logs turned on for it | Control every device, locks and alarms included, and change settings | Answer anyone who isn't an administrator |
 | An AI app you connect, through Terrazzo | Read your home and draft dashboards. Switch devices if you allow it | Switch locks or alarms |
+
+Keep the second kind for an agent that only you use.
 
 **The sign-in you give an AI app can do more than that outside Terrazzo.** It is an ordinary Home
 Assistant user, so whoever holds its password or token can control your devices, locks and alarms
