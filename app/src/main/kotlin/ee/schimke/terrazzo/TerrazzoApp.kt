@@ -106,6 +106,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -305,7 +306,8 @@ fun TerrazzoApp(sessionHolder: SessionHolder, initialDashboard: String? = null) 
                 } catch (e: Exception) {
                   lastError = e
                 } finally {
-                  connecting = null
+                  // Cancelled for another address, this ends after that one's check took its place.
+                  if (connecting == currentCoroutineContext()[Job]) connecting = null
                 }
               }
             }
