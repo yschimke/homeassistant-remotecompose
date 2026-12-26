@@ -52,6 +52,14 @@ internal class CardImages(
     data.takeIf { encoding == RcBitmapData.ENCODING_URL }?.decodeToString()
 }
 
+/**
+ * A camera's picture as an address of its own for each [frame], since its address only changes when
+ * Home Assistant renews its token, every few minutes, and a kept picture would be shown until then.
+ */
+internal fun String.atFrame(frame: Long): String =
+  if (frame == 0L || !startsWith("/api/camera_proxy/")) this
+  else "$this${if ('?' in this) '&' else '?'}frame=$frame"
+
 private fun RcBitmapData.at(url: String): RcBitmapData =
   copy(encoding = RcBitmapData.ENCODING_URL, data = url.encodeToByteArray())
 

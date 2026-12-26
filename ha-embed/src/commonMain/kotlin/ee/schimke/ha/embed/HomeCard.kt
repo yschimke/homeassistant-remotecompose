@@ -51,6 +51,7 @@ import ee.schimke.ha.rc.rememberCaptureHost
 import ee.schimke.terrazzo.shared.RemoteComposeCard
 import ee.schimke.terrazzo.shared.canBindWithCmp
 import ee.schimke.terrazzo.shared.canPlayWithCmp
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
@@ -363,14 +364,18 @@ private fun WithPictures(
   val pictures = ids.map { snapshot.states[it]?.attribute("entity_picture") }
   val camera = ids.any { it.startsWith("camera.") }
   val frame by
-    produceState(0, camera, host.home) {
+    produceState(0L, camera, host.home) {
       while (camera) {
         delay(CAMERA_FRAME)
-        value++
+        // The time, so that a card shown again later doesn't ask for a frame already kept.
+        value = Clock.System.now().toEpochMilliseconds()
       }
     }
   val current by rememberUpdatedState(resolve)
-  val loader = remember(host.images, pictures, frame) { CardImages(host.images) { current(it) } }
+  val loader =
+    remember(host.images, pictures, frame) {
+      CardImages(host.images) { name -> current(name)?.atFrame(frame) }
+    }
   CompositionLocalProvider(LocalRcImageLoader provides loader, content = content)
 }
 

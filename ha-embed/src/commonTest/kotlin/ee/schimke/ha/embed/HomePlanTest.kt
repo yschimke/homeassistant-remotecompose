@@ -62,6 +62,12 @@ val HomePlanTest by testSuite {
     )
   }
 
+  test("a template with a limit below 0 is refused") {
+    assertFailsWith<TemplateException> {
+      AppTemplate.parse("""{"id":"a","groups":[{"limit":-1,"cards":[{"type":"clock"}]}]}""", "a")
+    }
+  }
+
   test("entities under a limit, lowest first") {
     val plan =
       plan(

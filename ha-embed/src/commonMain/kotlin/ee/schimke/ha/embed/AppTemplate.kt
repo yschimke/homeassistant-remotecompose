@@ -105,6 +105,7 @@ data class TemplateGroup(
   internal fun check(index: Int) {
     val where = "group ${index + 1}"
     if (cards.isEmpty()) throw TemplateException("$where has no cards")
+    if (limit != null && limit < 0) throw TemplateException("$where has a limit below 0")
     if (each != Each.Device && entities.isNotEmpty()) {
       throw TemplateException("$where: only a group for each device names entities")
     }
