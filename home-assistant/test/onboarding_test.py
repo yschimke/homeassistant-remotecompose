@@ -27,6 +27,37 @@ class ChosenApisTest(unittest.TestCase):
         self.assertEqual({'terrazzo_dashboards': True}, self.chosen(['homeassistant'], True))
 
 
+class LongerAnswersTest(unittest.TestCase):
+    def test_a_new_agent_starts_short_where_the_limit_is_known(self):
+        new = {'recommended': True, 'llm_hass_api': ['assist'], 'prompt': 'Hi'}
+        for integration in ('anthropic', 'openai_conversation', 'google_generative_ai_conversation'):
+            self.assertTrue(onboarding.short_answers(integration, new), integration)
+        for integration in ('ollama', 'open_router'):
+            self.assertFalse(onboarding.short_answers(integration, new), integration)
+
+    def test_a_long_limit_is_never_lowered(self):
+        for limit, short in ((3000, True), (15_999, True), (16_000, False), (64_000.0, False)):
+            self.assertEqual(short, onboarding.short_answers('anthropic', {'max_tokens': limit}), limit)
+
+    def test_a_model_that_cannot_write_so_much_is_left_alone(self):
+        for integration, model, short in (
+            ('openai_conversation', 'gpt-4', False),
+            ('openai_conversation', 'gpt-4-turbo', False),
+            ('openai_conversation', 'gpt-4o-mini', True),
+            ('anthropic', 'claude-3-haiku-20240307', False),
+            ('anthropic', 'claude-haiku-5-5', True),
+            ('google_generative_ai_conversation', 'models/gemini-2.0-flash', False),
+            ('google_generative_ai_conversation', 'models/gemini-2.5-flash', True),
+        ):
+            self.assertEqual(short, onboarding.short_answers(integration, {'chat_model': model}), model)
+
+    def test_only_the_limit_changes_and_the_integration_still_picks_the_model(self):
+        before = {'recommended': True, 'llm_hass_api': ['assist'], 'prompt': 'Hi'}
+        self.assertEqual({**before, 'recommended': False, 'max_tokens': 16_000}, onboarding.longer_answers(before))
+        self.assertTrue(before['recommended'])
+        self.assertFalse(onboarding.short_answers('anthropic', onboarding.longer_answers(before)))
+
+
 class RepositoryTest(unittest.TestCase):
     def test_added_once_whatever_its_spelling(self):
         self.assertTrue(onboarding.needs_repository([]))

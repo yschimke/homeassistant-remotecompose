@@ -930,13 +930,20 @@ class HaClient(
 
   /**
    * Makes [agentId] the agent Terrazzo's chats use (`terrazzo/agent/choose`), with Home Assistant's
-   * device control turned on for it when [control] and it has none. Home Assistant may reload the
-   * agent, so [terrazzoDashboardAgent] can take a moment to name it.
+   * device control turned on for it when [control] and it has none, and longer replies allowed when
+   * [longerAnswers] (only for one with [AgentOption.shortAnswers]: an older integration refuses
+   * it). Home Assistant may reload the agent, so [terrazzoDashboardAgent] can take a moment to name
+   * it.
    */
-  suspend fun terrazzoChooseAgent(agentId: String, control: Boolean) {
+  suspend fun terrazzoChooseAgent(
+    agentId: String,
+    control: Boolean,
+    longerAnswers: Boolean = false,
+  ) {
     awaitCommand("terrazzo/agent/choose") {
       put("agent_id", agentId)
       put("control", control)
+      if (longerAnswers) put("longer_answers", true)
     }
   }
 

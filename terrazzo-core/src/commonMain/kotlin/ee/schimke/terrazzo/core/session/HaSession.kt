@@ -680,8 +680,8 @@ class LiveHaSession(
 
   override suspend fun agentOptions() = client.terrazzoAgentOptions()
 
-  override suspend fun chooseAgent(agentId: String, control: Boolean) =
-    client.terrazzoChooseAgent(agentId, control)
+  override suspend fun chooseAgent(agentId: String, control: Boolean, longerAnswers: Boolean) =
+    client.terrazzoChooseAgent(agentId, control, longerAnswers)
 
   override suspend fun createLongLivedToken(clientName: String, lifespanDays: Int): String =
     client.createLongLivedAccessToken(clientName, lifespanDays)

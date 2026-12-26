@@ -14,11 +14,15 @@
         "description": "Tick the ones that may read your dashboards and draft changes to them. A draft changes nothing until someone applies it.",
         "data": {
           "assistants": "Agents that may draft dashboards",
-          "agent": "Agent for Terrazzo's chat"
+          "agent": "Agent for Terrazzo's chat",
+          "longer_answers": "Allow longer answers",
+          "home_tools": "Agents that may also use history, automations and logs"
         },
         "data_description": {
           "assistants": "Turns on the \"{api}\" AI tool in each one's own settings, keeping its other tools. Each acts as the person talking to it, with their permissions.",
-          "agent": "Answers the chat in Terrazzo's apps, and gets the tool too. Leave empty for no chat."
+          "agent": "Answers the chat in Terrazzo's apps, and gets the tool too. Leave empty for no chat.",
+          "longer_answers": "AI agents start with a short limit, which can cut off a dashboard they are drafting. A longer answer costs more, when they write one. Applies to the agents ticked above, everywhere they are used.",
+          "home_tools": "Turns on Home Assistant's own tools for administrators. The agent can then see and control every device, locks and alarms included, not only those shared with Assist, and can change settings. It also stops answering anyone who isn't an administrator, and voice speakers, so give this to an agent only you use."
         }
       },
       "reconfigure": {
