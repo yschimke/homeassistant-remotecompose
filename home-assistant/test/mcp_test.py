@@ -254,7 +254,47 @@ class McpProtocolTest(unittest.TestCase):
         self.assertTrue(failed['isError'])
         self.assertIn('s1', failed['content'][0]['text'])  # Retry in the session it opened.
         schema = next(t for t in mcp.TOOLS if t['name'] == 'submit_draft')['inputSchema']
-        self.assertEqual(schema['required'], ['config'])
+        self.assertNotIn('required', schema)  # edits or config, one of them.
+
+    def test_submit_draft_takes_edits_in_place_of_the_whole_config(self):
+        home = FakeHome()
+        dashboard = {'views': [{'cards': [{'type': 'tile', 'entity': 'light.kitchen'}]}]}
+        latest = {'views': [{'cards': [{'type': 'tile', 'entity': 'cover.side_gate'}]}]}
+        rename = [{'op': 'add', 'path': '/views/0/cards/0/name', 'value': 'Side'}]
+        session = {'session_id': 's1', 'dashboard': dashboard, 'latest_draft': None}
+
+        async def edit_session(session_id):
+            return session
+        home.edit_session = edit_session
+        result = call(home, 'submit_draft', {'session_id': 's1', 'edits': rename, 'summary': 'Named'})
+        self.assertEqual(result['structuredContent']['changed'], ['added "Side" at /views/0/cards/0/name'])
+        self.assertEqual(home.submitted[1]['views'][0]['cards'], [{'type': 'tile', 'entity': 'light.kitchen', 'name': 'Side'}])
+        # A session with a draft goes on from it, not from the dashboard.
+        session['latest_draft'] = latest
+        call(home, 'submit_draft', {'session_id': 's1', 'edits': rename})
+        self.assertEqual(home.submitted[1]['views'][0]['cards'], [{'type': 'tile', 'entity': 'cover.side_gate', 'name': 'Side'}])
+
+        async def start(url_path, request):
+            return {'session_id': 's3', 'dashboard': dashboard}
+        home.start_edit_session = start
+        revision = mcp.dashboard_revision(dashboard)
+        opened = call(home, 'submit_draft', {'edits': rename, 'revision': revision})['structuredContent']
+        self.assertEqual((opened['session_id'], home.submitted[0]), ('s3', 's3'))
+        self.assertEqual(home.submitted[1]['views'][0]['cards'][0]['name'], 'Side')
+
+        home.submitted = None
+        wrong = [{'op': 'remove', 'path': '/views/0/cards/7'}]
+        for arguments, reason in (
+            ({'session_id': 's1', 'edits': wrong}, '1 item, counted from 0'),
+            ({'edits': wrong, 'revision': revision}, 'edit session s3 is open'),
+            ({'session_id': 's1', 'edits': rename, 'config': dashboard}, 'one of them'),
+            ({'session_id': 's1'}, 'one of them'),
+        ):
+            with self.subTest(reason):
+                refused = call(home, 'submit_draft', arguments)
+                self.assertTrue(refused['isError'])
+                self.assertIn(reason, refused['content'][0]['text'])
+        self.assertIsNone(home.submitted)
 
     def test_find_designs_lists_device_designs_then_class_designs_as_ready_cards(self):
         result = call(FakeHome(), 'find_designs', {'entity_id': 'cover.garage_door'})['structuredContent']
@@ -312,13 +352,13 @@ class McpProtocolTest(unittest.TestCase):
         self.assertIn('thermostat', mcp.DESIGN_CARD_TYPES)
         self.assertNotIn('thermostat', mcp.PUBLISH_CARD_TYPES)
 
-    def test_every_argument_is_a_plain_value_or_the_config_object(self):
+    def test_every_argument_is_a_plain_value_or_a_draft(self):
         # A property's own schema, never a nested input schema: an agent would send an object.
+        draft = {'config': 'object', 'edits': 'array'}
         for tool in mcp.TOOLS:
             for name, prop in tool['inputSchema'].get('properties', {}).items():
-                expected = 'object' if name == 'config' else prop['type']
-                self.assertIn(prop['type'], ('string', 'integer', 'number', 'boolean') if name != 'config' else ('object',), f"{tool['name']}.{name}")
-                self.assertEqual(prop['type'], expected)
+                kinds = (draft[name],) if name in draft else ('string', 'integer', 'number', 'boolean')
+                self.assertIn(prop['type'], kinds, f"{tool['name']}.{name}")
         designs = next(t for t in mcp.TOOLS if t['name'] == 'find_designs')
         self.assertEqual(designs['inputSchema']['properties']['entity_id']['type'], 'string')
 

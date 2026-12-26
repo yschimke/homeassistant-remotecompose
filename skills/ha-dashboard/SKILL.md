@@ -71,15 +71,18 @@ session in the phone app or the panel.
    this with me": the person may already have commented on the preview before you joined, so act on
    those notes first (`next` says when there are some); otherwise say hello with `send_message`
    and follow their comments. A `section`
-   scope (`view`, `section`) means change only `views[view].sections[section]`; still submit the
-   complete dashboard, and the integration refuses a draft that changes anything else.
+   scope (`view`, `section`) means change only `views[view].sections[section]`: the integration
+   refuses a draft that changes anything else.
 2. `get_card_guide` for the card types harc draws and how to size them; `find_entities` for the
    home's entities (search by name, area words or domain); `find_designs` for harc's card designs
    made for an entity's device or kind (a garage door drawn as the door itself), each with the
    card config that draws it.
-3. `submit_draft` with the **complete** new dashboard config and a one-line `summary`. The
-   integration refuses a config without a `views` list or one naming entities the home doesn't
-   have, and says which. Then, in this order: show the person a picture of the draft in your chat
+3. `submit_draft` with a one-line `summary` and either `edits`, JSON Patch operations naming only
+   what changes in the latest draft (or the dashboard, before there is one), or `config`, the
+   **complete** dashboard, for a new one or a redesign. The result's `changed` says what each edit
+   touched: check it was the card you meant. The integration refuses a config without a `views`
+   list or one adding entities the home doesn't have, and says which; cards the dashboard already
+   had for such entities come back in `warnings`. Then, in this order: show the person a picture of the draft in your chat
    (step 4's `get_preview_data`), and give them `preview_url`, which opens it full screen in the
    Terrazzo app on their phone, and `browser_url`, which opens it in their home's Terrazzo panel.
 4. The person watches the session in harc or the Terrazzo panel and sees each draft at once.

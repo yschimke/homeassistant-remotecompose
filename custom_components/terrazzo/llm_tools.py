@@ -74,8 +74,9 @@ API_PROMPT = "\n".join(
     [
         "You can edit this home's Lovelace dashboards with Terrazzo's dashboard tools.",
         "- To change a dashboard, start_edit_session (it returns the dashboard's config; or "
-        "get_edit_session for one already open), then submit_draft the complete new config with a "
-        "one-line summary. When you already have the config (get_dashboard), submit_draft without "
+        "get_edit_session for one already open), then submit_draft with edits (JSON Patch "
+        "operations naming only what changes, so a large dashboard needn't be written out again) "
+        "and a one-line summary. When you already have the config (get_dashboard), submit_draft without "
         "a session_id, with that read's revision, opens the session and drafts in one call. A draft "
         "isn't saved: the person reviews each draft in the Terrazzo panel or app, drawn with their "
         "own cards and live states, and applies it themselves. In your own chat, show them a "
@@ -94,7 +95,7 @@ API_PROMPT = "\n".join(
         "add-on (your_designs), each with whether it is published. publish_design publishes one "
         "privately for the card it is drawn on, so it draws without the person publishing it; it "
         "never shares a design or saves a dashboard.",
-        "- A draft is the whole config with a views list, e.g. "
+        "- For a new dashboard or a redesign, submit_draft the whole config with a views list, e.g. "
         '{"views": [{"title": "Home", "path": "home", "type": "sections", "sections": '
         '[{"type": "grid", "cards": [<cards>]}]}]}. A design card is '
         '{"type": "custom:remote-compose-card", "card": {"type": "tile", "entity": "<entity id>"}, '

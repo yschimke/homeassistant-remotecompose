@@ -43,6 +43,9 @@ export class Home {
     this.socket?.close();
     await run('docker', ['stop', '-t', '20', this.name]).catch(() => {});
     await run('docker', ['rm', '-f', this.name]).catch(() => {});
+    // The container wrote its files as root, which only root could copy or delete.
+    const [user, group] = [process.getuid(), process.getgid()];
+    if (user !== 0) await run('docker', ['run', '--rm', '--entrypoint', 'chown', '-v', `${this.dir}:/config`, IMAGE, '-R', `${user}:${group}`, '/config']);
   }
 
   async logs() {
@@ -152,7 +155,7 @@ export class Home {
   }
 }
 
-/** Copies the template home, whose files the container wrote as root. */
+/** Copies a stopped home. */
 export async function copyDir(from, to) {
   await fs.mkdir(path.dirname(to), { recursive: true });
   await run('cp', ['-a', from, to]);
