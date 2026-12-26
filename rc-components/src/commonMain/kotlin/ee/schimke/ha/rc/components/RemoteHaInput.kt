@@ -3,6 +3,7 @@
 package ee.schimke.ha.rc.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import ee.schimke.composeai.rccreation.compose.capture.LocalRemoteComposeCreationState
 import ee.schimke.composeai.rccreation.compose.layout.RemoteCustomComponent
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
@@ -13,6 +14,12 @@ import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rs
 import ee.schimke.composeai.rcplayer.protocol.RcInput
 import ee.schimke.composeai.rcplayer.protocol.RcOpcodes
+
+/**
+ * Whether the host puts its own editor beside the card for each input helper on it, as the desktop
+ * and web apps do: the card then shows a helper as any other row.
+ */
+val LocalHostEditsInputs = staticCompositionLocalOf { false }
 
 /** The same read id and TEXT_RETURN target; editing goes through the document's text table. */
 @Composable

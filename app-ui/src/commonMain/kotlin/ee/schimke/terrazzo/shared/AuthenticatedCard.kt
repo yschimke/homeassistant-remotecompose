@@ -157,6 +157,7 @@ internal fun AuthenticatedCard(
               dark,
               onMoreInfo,
               if (readOnly) null else writes::action,
+              pictureCache = pictureCache,
               controls = {
                 // What the drawn card has no part for.
                 CardHostControls(

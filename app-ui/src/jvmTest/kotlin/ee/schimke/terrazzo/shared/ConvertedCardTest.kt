@@ -3,6 +3,7 @@
 package ee.schimke.terrazzo.shared
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -11,10 +12,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
@@ -218,6 +228,52 @@ val ConvertedCardTest by testSuite {
     }
   }
 
+  // A picture the player can't fetch travels in the document; one that fails leaves the card.
+  test("a picture card draws the picture Home Assistant stores") {
+    runComposeUiTest {
+      val asked = mutableListOf<String>()
+      setContent {
+        val scope = rememberCoroutineScope()
+        val cache = remember {
+          DashboardLoadCache(scope) { key: EntityPictureKey ->
+            asked += key.path
+            check(key.path == "/local/plan.png")
+            redPicture()
+          }
+        }
+        MaterialTheme {
+          Column {
+            for ((tag, image) in
+              listOf("drawn" to "/local/plan.png", "failed" to "/local/no.png")) {
+              Box(Modifier.testTag(tag)) {
+                ConvertedCard(
+                  card("""{"type":"picture","image":"$image"}"""),
+                  home(),
+                  "classic",
+                  false,
+                  onMoreInfo = null,
+                  onAction = null,
+                  pictureCache = cache,
+                ) {
+                  Text("built-in")
+                }
+              }
+            }
+          }
+        }
+      }
+      fun red(tag: String): Boolean {
+        val pixels = onNodeWithTag(tag).captureToImage().toPixelMap()
+        return pixels[pixels.width / 2, pixels.height / 2] == Color.Red
+      }
+      waitUntil(timeoutMillis = 10_000) {
+        onAllNodesWithText("built-in").fetchSemanticsNodes().isEmpty() && red("drawn")
+      }
+      assertFalse(red("failed"))
+      assertEquals(setOf("/local/plan.png", "/local/no.png"), asked.toSet())
+    }
+  }
+
   test("a card with no converter keeps its fallback") {
     runComposeUiTest {
       setContent {
@@ -240,6 +296,11 @@ val ConvertedCardTest by testSuite {
     }
   }
 }
+
+private fun redPicture(): ImageBitmap =
+  ImageBitmap(32, 18).also {
+    Canvas(it).drawRect(0f, 0f, 32f, 18f, Paint().apply { color = Color.Red })
+  }
 
 private fun card(json: String) = Json.decodeFromString<CardConfig>(json)
 

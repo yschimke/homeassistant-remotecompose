@@ -953,10 +953,7 @@ internal class CardDesignParityTestContent :
         test("picture") {
           assertParity(
             "picture",
-            card("picture") {
-              put("image", "/local/garden.jpg")
-              put("name", "Garden")
-            },
+            card("picture") { put("name", "Garden") },
             emptyList(),
             dark = false,
           )
@@ -1264,7 +1261,6 @@ internal class CardDesignParityTestContent :
           assertParity(
             "picture-elements",
             card("picture-elements") {
-              put("image", "/local/floorplan.png")
               putJsonArray("elements") {
                 addJsonObject {
                   put("type", "state-icon")
