@@ -32,6 +32,16 @@ as this site's own. It accepts only Terrazzo's client id returning to `rcha://au
 app sees the dashboard live, and every attempt to control a device is refused. A deployment from
 before this change answers the app's sign-in with 403.
 
+**Terrazzo is installed too**, and stays on its latest release. Home Assistant has no internet
+access, so its Marketplace can't do that. [`updater.py`](updater.py), a service of its own, checks
+the latest release every hour, compares `terrazzo.zip` with the release's checksums, unpacks it into
+the `custom_components` volume and restarts Home Assistant (about 20 seconds without the demo). It
+is the only service with a way out to the internet, nothing can connect to it, and a release that
+doesn't match or can't be fetched leaves the installed one running. `provision.sh` installs the
+first one. `docker compose logs updater`, run in this directory, says what it did. The guest can
+open Terrazzo's page and read its designs. Chat, drafts, notifications and the MCP server are
+refused, and `terrazzo/info` doesn't offer them.
+
 First provision the backend as described below. Then run from this persistent deployment bundle:
 
 ```sh
@@ -269,7 +279,8 @@ would install cloud-backed integrations. The facade does not depend on those ste
 Rotate the token privately before its expiry and recreate the gateway; never send it to the frontend.
 
 HA has no host port, host network, host devices, Docker socket, discovery, recorder or external
-network route. Both Compose networks are internal. Neither HA nor the facade publishes host ports:
+network route. Its `private` network and `edge` are internal; only the updater is also on `updates`,
+which reaches the internet. Neither HA nor the facade publishes host ports:
 Docker internal networks do not provide the host-port reachability a loopback probe would need.
 The private network contains HA + facade; edge contains facade + Caddy and the optional verifier.
 The verifier has no private network or credentials and probes the same facade address as Caddy. The public

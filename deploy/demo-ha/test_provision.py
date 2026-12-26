@@ -44,10 +44,11 @@ class ProvisionTests(unittest.TestCase):
         self.assertEqual(commands[:2], [['compose', 'version'], ['info']])
         self.assertEqual(commands[2:], [prefix + command for command in [
             ['config', '--quiet'],
-            ['--profile', 'setup', '--profile', 'verify', 'build', 'gateway', 'bootstrap', 'verify'],
+            ['--profile', 'setup', '--profile', 'verify', 'build', 'gateway', 'bootstrap', 'verify', 'updater'],
             ['up', '-d', '--force-recreate', 'homeassistant'],
             ['--profile', 'setup', 'run', '--rm', 'bootstrap'],
-            ['up', '-d', 'gateway'],
+            ['run', '--rm', 'updater', 'python', 'updater.py', '--once'],
+            ['up', '-d', 'gateway', 'updater'],
             ['--profile', 'verify', 'run', '--rm', 'verify'],
         ]])
         self.assertIn('Public rollout is not verified', result.stdout)

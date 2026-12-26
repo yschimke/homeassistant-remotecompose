@@ -88,6 +88,27 @@ test('public native HA login, dashboard, live updates and server-enforced read-o
   }
 });
 
+test('Terrazzo is installed from its latest release and opens for the guest', { timeout: 120_000 }, async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: 1 });
+  try {
+    await page.goto(`${base}/lovelace/home`);
+    await page.getByLabel('Username', { exact: true }).fill('demo');
+    await page.getByLabel('Password', { exact: true }).fill('demo');
+    await page.getByRole('button', { name: 'Log in', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('home-assistant')?.hass?.states?.['sensor.demo_temperature'], null, { timeout: 60_000 });
+    const info = await page.evaluate(() => document.querySelector('home-assistant').hass.callWS({ type: 'terrazzo/info' }));
+    assert.match(info.version, /^\d+\.\d+\.\d+$/);
+    assert.deepEqual(Object.keys(info.capabilities).sort(), ['design_selections', 'design_server']);
+    await page.goto(`${base}/terrazzo`);
+    await page.locator('terrazzo-panel').waitFor({ state: 'attached', timeout: 60_000 });
+    await page.waitForTimeout(15_000);
+    await page.screenshot({ path: `${evidence}/terrazzo.png` });
+  } finally {
+    await browser.close();
+  }
+});
+
 // What Terrazzo's apps send: the browser's sign-in page posts the first two, the app the rest.
 test('a Terrazzo app signs in as the guest, refreshes, and reads but cannot control', { timeout: 60_000 }, async () => {
   const api = await request.newContext();

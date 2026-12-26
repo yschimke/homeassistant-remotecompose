@@ -21,6 +21,10 @@ lovelace:
       title: Demo Home
       icon: mdi:home
 
+# Terrazzo's integration, which updater.py installs and keeps on the latest release. Until the first
+# install, HA logs that it is missing and runs without it.
+terrazzo:
+
 # Private state holders give a fresh installation deterministic off states.
 # The gateway never exposes these helpers or their services.
 input_boolean:
