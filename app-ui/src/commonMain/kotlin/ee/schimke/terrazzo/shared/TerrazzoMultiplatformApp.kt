@@ -793,18 +793,26 @@ private fun DashboardShell(
       }
     else null
   // Settings and full screen sit in each screen's header; the dashboard title switches dashboards.
-  val headerActions: @Composable RowScope.() -> Unit = {
-    DraftInboxButton(draftInbox) {
-      if (stack.lastOrNull() != DraftInboxDestination) stack.add(DraftInboxDestination)
+  val draftsAction =
+    @Composable {
+      DraftInboxButton(draftInbox) {
+        if (stack.lastOrNull() != DraftInboxDestination) stack.add(DraftInboxDestination)
+      }
     }
-    HeaderActions(
-      // The desktop's sidebar has Settings.
-      onSettings =
-        if (desktopCommands != null) null
-        else ({ if (stack.lastOrNull() != SettingsDestination) stack.add(SettingsDestination) }),
-      isFullScreen = isFullScreen,
-      onToggleFullScreen = onToggleFullScreen,
-    )
+  val appActions =
+    @Composable {
+      HeaderActions(
+        // The desktop's sidebar has Settings.
+        onSettings =
+          if (desktopCommands != null) null
+          else ({ if (stack.lastOrNull() != SettingsDestination) stack.add(SettingsDestination) }),
+        isFullScreen = isFullScreen,
+        onToggleFullScreen = onToggleFullScreen,
+      )
+    }
+  val headerActions: @Composable RowScope.() -> Unit = {
+    draftsAction()
+    appActions()
   }
   Row(Modifier.fillMaxSize()) {
     if (desktopCommands != null) {
@@ -1151,6 +1159,9 @@ private fun DashboardShell(
                               )
                           },
                           actions = {
+                            // First: it appears once drafts are read, and would push the buttons
+                            // before it from under a finger.
+                            draftsAction()
                             // Icons only, so a phone-width header keeps room for the dashboard
                             // switcher.
                             // Leaving customize mode stays one tap away.
@@ -1190,7 +1201,7 @@ private fun DashboardShell(
                               onSetUpAgent = if (editSessions) ({ setupOpen = true }) else null,
                               setUpAgentLabel = "Set up dashboard editing",
                             )
-                            headerActions()
+                            appActions()
                           },
                         )
                       },
