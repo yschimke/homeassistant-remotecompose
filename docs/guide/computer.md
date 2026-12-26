@@ -26,13 +26,13 @@ same way.
 
 ## Sign in
 
-1. Enter your Home Assistant's `https` address.
+1. Enter the address you open Home Assistant with in a browser, such as `homeassistant.local:8123`.
 2. Choose **Sign in with Home Assistant**. Your browser opens; sign in there and come back.
 
 The app remembers you, using your computer's own password store.
 
-If your Home Assistant has no `https` address, set one up under **Settings → System → Network** in
-Home Assistant, or with Home Assistant Cloud.
+An address on your home network works only while you are at home. Away from it, the app needs an
+address that starts with `https`. Home Assistant Cloud gives you one.
 
 ## Use it
 

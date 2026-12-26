@@ -44,11 +44,14 @@ This is the one you talk to inside Terrazzo.
 1. If you have no AI in Home Assistant yet, go to **Settings → Devices & services → Add
    integration** and add Anthropic (Claude), OpenAI, Google Gemini or Ollama. Most need a key from
    the provider, who may charge for use. Ollama runs a model on your own computer.
+   With Claude, keep the model Home Assistant starts you on, Claude Haiku 5.5.
 2. Open **Terrazzo** in **Settings → Devices & services**, and choose **Reconfigure → Let Home
    Assistant's AI agents edit dashboards**.
 3. Tick your agent, and choose it as the agent for Terrazzo's chat.
 4. Leave **Allow longer answers** on, if you see it. Without it, a long dashboard draft can be cut off.
    A longer answer costs a little more.
+5. If you like, turn on **Pass the chat's harder requests to a bigger model**. Your agent keeps the
+   everyday requests, and only the hard ones cost more.
 
 On an Android phone, **Home chat** walks you through the same steps.
 
@@ -69,7 +72,8 @@ household shares. It is for an agent that only you, an administrator, use. With 
 2. Say how the app connects:
    - **It signs in**, for Claude, ChatGPT and other apps. Your Home Assistant needs a public `https`
      address for this.
-   - **It takes a command or a token**, for Claude Code and other tools on your computer.
+   - **It takes a command or a token**, for Claude Code, Codex and other tools on your
+     computer.
 3. Choose what it may do. With **drafts only**, it can read your home and suggest changes, and you
    apply them yourself.
 4. Copy what the last screen shows into the app. The password or token isn't shown again.

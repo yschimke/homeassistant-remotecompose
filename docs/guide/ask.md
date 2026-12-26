@@ -35,6 +35,11 @@ Some questions to try:
 - "Is everything here closed?"
 - "Which lights are on?"
 - "Is anything low on battery?"
+- "How cold did the bedroom get last night?"
+- "Why did the hall light come on?"
+- "Which automations use the front door?"
+
+It can look back up to 10 days. Only an administrator can ask about automations.
 
 The chat remembers what you said. Choose **Reset** to start over.
 
@@ -44,12 +49,17 @@ The agent can read everything the person asking may see in Home Assistant. To le
 too, turn on **Let it switch devices** when you choose the agent.
 
 It then switches without asking first, but only the devices you share with Home Assistant's Assist.
-Share only what you are happy for it to use. On your phone,
-the lock at the top of the chat stops it: while it is closed, the agent can look but can't switch
-anything.
+Share only what you are happy for it to use. On your phone, the lock at the top of the chat stops it:
+while it is closed, the agent can look but can't switch anything.
 
 An agent can be wrong. For something that matters, such as a locked door, look at the card rather than
 the words.
+
+## What it can't do
+
+No agent can create an automation. Yours also can't rename a device or move it to another room, unless
+you gave it [Home Assistant's own tools](../HOME_ASSISTANT.md#an-agent-in-home-assistant). Do those in
+Home Assistant.
 
 ## Next
 
