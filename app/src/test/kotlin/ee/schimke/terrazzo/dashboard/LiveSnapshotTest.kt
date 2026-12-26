@@ -43,7 +43,9 @@ internal class LiveSnapshotTestContent :
           val session = LiveSession()
           compose.setContent {
             val snapshot by
-              rememberLiveSnapshot(session, null, initial = door("unknown")) { door("locked") }
+              rememberLiveSnapshot(session, null, initial = door("unknown")) {
+                null to door("locked")
+              }
             Text("door ${snapshot.states["lock.door"]?.state}")
           }
           compose.waitForIdle()
