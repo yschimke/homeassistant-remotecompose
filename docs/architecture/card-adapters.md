@@ -11,12 +11,13 @@ card without an app release.
 | Part | What it does | Status |
 | --- | --- | --- |
 | Adapter | JSON that says how to draw one card type. Written once per type, and holds nothing of any home | Format and evaluator built (`ha-model`, `design/adapter`) |
-| Builder | Ordinary code that combines an adapter with one card's config and its integration's data into a design | `AdaptedCardDesigner` builds one; running it in the Card Designs add-on is not built |
+| Builder | Ordinary code that combines an adapter with one card's config and its integration's data into a design | Runs in the Card Designs add-on; the integration asks it ([below](#building-one)) |
 | Agent | Reads a card's source and writes its adapter | Not built |
-| Approval | The person sees a draft and approves it before it is used | Not built |
+| Approval | The person sees the design on the card and approves it before it is used | Not built: the integration answers the id to approve, and no app asks yet |
 
 Only one adapter exists, written by hand: House Plan's `custom:houseplan-space-card`
-(`card-designs/src/jvmMain/resources/card-adapters/`). Nothing in an app or the add-on uses it yet.
+(`card-designs/src/jvmMain/resources/card-adapters/`). The add-on
+builds with it, but no app asks for a design yet.
 
 ## What an adapter can't do
 
@@ -36,6 +37,37 @@ Its author will be an agent that has read a stranger's source, so it is treated 
 A design does hold what was drawn: the outline of the rooms, and the names of rooms and devices. It
 holds no entity id. The list of entities behind the slots (`AdaptedCard.playbackCard`) and the
 design both stay in the home.
+
+## Building one
+
+An app sends `terrazzo/custom_cards/build` with the card's config (`dark` for the dark design,
+`have` with the hash it already holds). The integration (`custom_card_builds.py`) then:
+
+1. asks the add-on which card types it has an adapter for, and what each reads
+   (`GET /api/custom-cards/adapters`, asked again after five minutes);
+2. checks each read itself: a `get`, `list`, `read` or `info` command of the adapter's own
+   integration, which must be set up in this home;
+3. runs them as the person who asked, and lists the entities and devices they may see: names, areas,
+   device classes and icons, never a state;
+4. sends all that to the add-on (`POST /api/custom-cards/build`), which builds the design and keeps
+   nothing;
+5. answers the design, the card to play it as (`playback`: which entity each slot follows), what it
+   leaves out, and a `design_id`. The last 16 designs are kept in memory, so the same card with the
+   same data isn't built twice.
+
+The `design_id` is `custom-card:` and the adapter's hash. Approving a design is choosing that id for
+the card (`terrazzo/design_selections/set`), so moving a wall in House Plan updates an approved
+design, while a changed adapter is a new design to approve.
+
+The answer is `available: false` for a card with no adapter, and without the add-on or with one that
+is too old. A design that can't be built is an error that says why. Either way the card keeps what it
+shows today. Only administrators can build, as only they can use the add-on.
+
+The add-on's two routes exist only on a home's own design server (`TRUSTED_USER_HEADER`), never on
+ha.coo.ee, so a card's config and its integration's data can't be sent there.
+
+Measured on a throwaway Home Assistant 2026.12 with House Plan and 10 placed devices: 0.8 seconds
+for the first design after the add-on starts, under 0.1 seconds for the next, 12 ms when unchanged.
 
 ## The format
 

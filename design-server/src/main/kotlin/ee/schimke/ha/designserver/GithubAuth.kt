@@ -109,6 +109,10 @@ class GithubAuth(
 
   private val secure = (signIn as? SignIn.OAuthApp)?.publicUrl?.startsWith("https://") == true
 
+  /** Whether this is one home's own server, reached only through its Home Assistant. */
+  val isHomesOwn: Boolean
+    get() = signIn is SignIn.Proxy
+
   /** The signed-in GitHub login of this browser, or null. */
   suspend fun login(call: ApplicationCall): String? =
     when (signIn) {

@@ -16,7 +16,7 @@ DESIGNS_URL = "/api/terrazzo/designs"
 # The design server's app API: the library, resolving a card's design, Card Studio's drafts and the
 # person's own designs. Never UI Builder and never a page: those are for a browser, through the
 # admin-only ingress panel.
-APP_PATHS = ("designs/v1/", "api/cards/resolve", "api/studio/", "api/my/")
+APP_PATHS = ("designs/v1/", "api/cards/resolve", "api/custom-cards/", "api/studio/", "api/my/")
 
 # Where a one-time link (`terrazzo/design_server/open`) signs a browser in to the add-on's ingress.
 OPEN_URL = "/api/terrazzo/designs-open"
@@ -56,7 +56,7 @@ def app_path(path):
 # Endpoints that create/mutate designs, mint device tokens, or drive Card Studio require a Home
 # Assistant administrator (matching the add-on's `panel_admin: true`). Read-only library fetches
 # (`designs/v1/`) and card resolution (`POST api/cards/resolve`) stay available to signed-in users.
-ADMIN_PATHS = ("api/studio/", "api/my/")
+ADMIN_PATHS = ("api/custom-cards/", "api/studio/", "api/my/")
 
 
 def requires_admin(path, method="GET"):
