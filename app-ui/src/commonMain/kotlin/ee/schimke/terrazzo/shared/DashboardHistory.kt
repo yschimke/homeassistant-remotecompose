@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import ee.schimke.ha.client.HaClient
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardStatistics
@@ -12,10 +13,12 @@ import ee.schimke.ha.model.Dashboard
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.HistoryPoint
+import ee.schimke.ha.model.ListRequests
 import ee.schimke.ha.model.forCardHistoryWindow
 import ee.schimke.ha.model.forecastRequests
 import ee.schimke.ha.model.forecastsByEntity
 import ee.schimke.ha.model.historyWindows
+import ee.schimke.ha.model.listRequests
 import ee.schimke.ha.model.statisticsRequests
 import ee.schimke.ha.model.withLiveHistoryTail
 import kotlin.time.Clock
@@ -25,6 +28,9 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -38,19 +44,22 @@ private val DATA_REFRESH = 5.minutes
 /** How long the first fetch may hold the dashboard back before it shows without its data. */
 private val FIRST_DATA_WAIT = 5.seconds
 
-/** The history, statistics and forecasts a dashboard's data cards draw, as last fetched. */
+/** What a dashboard's data cards draw besides states, as last fetched. */
 internal data class DashboardData(
   val history: Map<String, List<HistoryPoint>> = emptyMap(),
   val forecasts: Map<String, JsonObject> = emptyMap(),
   val statistics: Map<String, CardStatistics> = emptyMap(),
+  val listItems: Map<String, JsonArray> = emptyMap(),
 )
 
 /**
  * The recorder history [dashboard]'s history graphs plot, the long-term statistics its statistics
- * cards draw and the forecasts its weather cards show, fetched with [client] and again every
- * [DATA_REFRESH]. Null until the first fetch answers, fails or takes longer than [FIRST_DATA_WAIT],
- * so the dashboard can show those cards with data on their first frame; empty for a dashboard
- * without them. [states] gives the states in hand, for the unit each entity is shown in.
+ * cards draw, the forecasts its weather cards show and what is on its to-do lists and calendars,
+ * fetched with [client] and again every [DATA_REFRESH]; the lists also when their entity changes,
+ * as an item is ticked off. Null until the first fetch answers, fails or takes longer than
+ * [FIRST_DATA_WAIT], so the dashboard can show those cards with data on their first frame; empty
+ * for a dashboard without them. [states] gives the states in hand, for the unit each entity is
+ * shown in.
  */
 @Composable
 internal fun rememberDashboardData(
@@ -62,12 +71,13 @@ internal fun rememberDashboardData(
     remember(dashboard) {
       dashboard?.let { Triple(historyWindows(it), forecastRequests(it), statisticsRequests(it)) }
     }
+  val lists = remember(dashboard) { dashboard?.let(::listRequests) ?: ListRequests() }
   val latestStates by rememberUpdatedState(states)
   val data by
-    produceState<DashboardData?>(null, client, requests) {
+    produceState<DashboardData?>(null, client, requests, lists) {
       value = null
       val (windows, forecasts, statistics) = requests ?: return@produceState
-      if (windows.isEmpty() && forecasts.isEmpty() && statistics.isEmpty()) {
+      if (windows.isEmpty() && forecasts.isEmpty() && statistics.isEmpty() && lists.isEmpty()) {
         value = DashboardData()
         return@produceState
       }
@@ -94,8 +104,18 @@ internal fun rememberDashboardData(
         val answers =
           previous?.statistics.orEmpty() +
             attempt { client.fetchCardStatistics(statistics, latestStates(), now) }.orEmpty()
-        return DashboardData(history, forecastsByEntity(byType), answers)
+        val items = previous?.listItems.orEmpty() + client.fetchListItems(lists)
+        return DashboardData(history, forecastsByEntity(byType), answers, items)
       }
+      if (!lists.isEmpty())
+        launch {
+          snapshotFlow { lists.entityIds.map { latestStates()[it] } }
+            .drop(1)
+            .collectLatest {
+              val items = client.fetchListItems(lists)
+              value = value?.let { it.copy(listItems = it.listItems + items) }
+            }
+        }
       var first = true
       while (true) {
         val previous = value
@@ -117,6 +137,7 @@ internal fun withDashboardData(snapshot: HaSnapshot, data: DashboardData?): HaSn
       .copy(
         history = snapshot.history + data.history,
         forecasts = snapshot.forecasts + data.forecasts,
+        listItems = snapshot.listItems + data.listItems,
         cardStatistics = snapshot.cardStatistics + data.statistics,
       )
       .withLiveHistoryTail()

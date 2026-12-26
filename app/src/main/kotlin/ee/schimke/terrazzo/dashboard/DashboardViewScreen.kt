@@ -52,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -85,8 +86,10 @@ import ee.schimke.ha.model.SectionCardGrid
 import ee.schimke.ha.model.SectionsGrid
 import ee.schimke.ha.model.SectionsGridLayout
 import ee.schimke.ha.model.TemplateBindings
+import ee.schimke.ha.model.View
 import ee.schimke.ha.model.arrayOrNull
 import ee.schimke.ha.model.primitiveOrNull
+import ee.schimke.ha.model.withCardData
 import ee.schimke.ha.rc.CachedCardPreview
 import ee.schimke.ha.rc.CardDesignTemplates
 import ee.schimke.ha.rc.CardRebuilds
@@ -308,7 +311,7 @@ fun DashboardViewScreen(
       val ready = state as? DashboardState.Ready ?: return@collectLatest
       // Pictures of cards not yet on screen, onto disk for the next offline start.
       imageStack?.prewarm(dashboardPictureUrls(ready.dashboard, ready.snapshot))
-      session.liveDashboardSnapshots(ready.snapshot).collect { snapshot ->
+      session.liveDashboardSnapshots(ready.snapshot, ready.dashboard).collect { snapshot ->
         // A pushed state is the newest there is: it supersedes any load still in flight.
         loads.begin()
         state = DashboardState.Ready(ready.dashboard, snapshot)
@@ -1779,6 +1782,8 @@ internal fun StudioCardPreview(session: HaSession, card: CardConfig, snapshot: H
  */
 @Composable
 internal fun DashboardCardPreview(session: HaSession, card: CardConfig, snapshot: HaSnapshot) {
+  val alone = remember(card) { Dashboard(views = listOf(View(cards = listOf(card)))) }
+  val shown = rememberWithCardData(session, alone, snapshot)
   val overrides by
     LocalTerrazzoGraph.current.cardDesignOverrideStore.overrides.collectAsStateWithLifecycle()
   val designs = rememberPreloadedCardDesigns() ?: CardDesigns()
@@ -1786,8 +1791,28 @@ internal fun DashboardCardPreview(session: HaSession, card: CardConfig, snapshot
     LocalCardDesigns provides designs,
     LocalCardDesignOverrides provides overrides,
   ) {
-    StudioCardPreview(session, card, snapshot)
+    StudioCardPreview(session, card, shown)
   }
+}
+
+/**
+ * [snapshot] with what [dashboard]'s own cards draw besides states ([HaSession.loadCardData]): a
+ * draft's weather card has a forecast the saved dashboard never asked for.
+ */
+@Composable
+private fun rememberWithCardData(
+  session: HaSession,
+  dashboard: Dashboard,
+  snapshot: HaSnapshot,
+): HaSnapshot {
+  val states by rememberUpdatedState(snapshot.states)
+  // Statistics are shown in their entities' units, so they wait for the states.
+  val ready = snapshot.states.isNotEmpty()
+  val data by
+    produceState(HaSnapshot(), session, dashboard, ready) {
+      if (ready) value = session.loadCardData(dashboard, states)
+    }
+  return remember(snapshot, data) { snapshot.withCardData(data) }
 }
 
 /**
@@ -1801,6 +1826,7 @@ internal fun DashboardPreview(
   snapshot: HaSnapshot,
   contentPadding: PaddingValues,
 ) {
+  val shown = rememberWithCardData(session, dashboard, snapshot)
   CompositionLocalProvider(
     LocalHaActionDispatcher provides ee.schimke.ha.rc.NoOpHaActionDispatcher,
     ee.schimke.ha.rc.LocalHaInputEditing provides false,
@@ -1809,7 +1835,7 @@ internal fun DashboardPreview(
     DashboardList(
       dashboard = dashboard,
       placeholderSession = session,
-      states = snapshot,
+      states = shown,
       baseUrl = session.baseUrl,
       dashboardUrlPath = "",
       onCardLongPress = { _, _, _ -> },

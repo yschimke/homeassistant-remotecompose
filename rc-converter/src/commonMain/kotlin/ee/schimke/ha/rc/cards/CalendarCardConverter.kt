@@ -7,6 +7,8 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.arrayOrNull
+import ee.schimke.ha.model.calendarDays
+import ee.schimke.ha.model.listItemsOf
 import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
@@ -15,6 +17,12 @@ import ee.schimke.ha.rc.cardEntityIds
 import ee.schimke.ha.rc.components.HaCalendarData
 import ee.schimke.ha.rc.components.HaCalendarEvent
 import ee.schimke.ha.rc.design.DesignedCardConverter
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.format
+import kotlinx.datetime.format.DayOfWeekNames
+import kotlinx.datetime.format.MonthNames
+import kotlinx.datetime.format.Padding
+import kotlinx.datetime.format.char
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -25,11 +33,8 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
 /**
- * `calendar` card. HA carries event data via the calendar API rather than entity attributes; the
- * converter checks each calendar entity's `events` attribute (some integrations expose it) and
- * otherwise falls back to a "no upcoming events" stub. Hosts that hydrate events at capture time
- * can extend [HaSnapshot] later; the model accepts any pre-built event list so adapters can plug
- * in.
+ * `calendar` card. Its events are the snapshot's [HaSnapshot.listItems], which the host reads with
+ * `calendar.get_events`; soonest first across the card's calendars.
  *
  * Its layout is its card design, `calendar.uid` ([BulkDesignParts]): the full card on a dashboard;
  * in a launcher cell its identity below 180 dp wide and the full card above; in a Wear slot its
@@ -46,9 +51,9 @@ class CalendarCardConverter : DesignedCardConverter() {
   override fun naturalHeightDp(card: CardConfig, snapshot: HaSnapshot): Int = 220
 
   /**
-   * A calendar renders from a card design: per event (at most eight, in calendar order), which
-   * calendar it belongs to; per calendar, its dot colour. Titles, the range label and each event's
-   * time and summary are bindings (`card.title`, `card.range`, `card.row.<i>.*`).
+   * A calendar renders from a card design: per event (at most eight, soonest first), which calendar
+   * it belongs to; per calendar, its dot colour. Titles, the range label and each event's time and
+   * summary are bindings (`card.title`, `card.range`, `card.row.<i>.*`).
    */
   override fun designProperties(card: CardConfig, snapshot: HaSnapshot): DesignProperties? {
     if (!setOf("type", "title", "entities", "initial_view").containsAll(card.raw.keys)) return null
@@ -78,7 +83,8 @@ class CalendarCardConverter : DesignedCardConverter() {
               .forEach { (i, _) ->
                 addJsonObject {
                   put("summary", "Event $i")
-                  put("start", "2000-01-01T00:00:00")
+                  // In the order the card lists them, all shown as the same placeholder time.
+                  put("start", "2000-01-01T00:00:0$i")
                 }
               }
           }
@@ -145,16 +151,25 @@ private fun entityIds(card: CardConfig): List<String> {
 }
 
 /**
- * Best-effort: take the date portion of an ISO datetime, optionally appending the HH:mm if present.
- * Robust to the all-day form which emits just the date.
+ * An event's start as `Sat 26 Dec 11:13`, or the day alone for an all-day event, whose start is
+ * just the date.
  */
 private fun formatStart(start: String): String {
   if (start.isBlank()) return ""
-  val datePart = start.substringBefore('T')
+  val date = start.substringBefore('T')
+  val datePart = runCatching { LocalDate.parse(date) }.getOrNull()?.format(EventDay) ?: date
   val timePart = start.substringAfter('T', "").substringBefore(':')
   val minuteOf = if (start.contains(':')) start.substringAfter(':', "").take(2) else ""
   return if (timePart.isNotEmpty() && minuteOf.isNotEmpty()) "$datePart $timePart:$minuteOf"
   else datePart
+}
+
+private val EventDay = LocalDate.Format {
+  dayOfWeek(DayOfWeekNames.ENGLISH_ABBREVIATED)
+  char(' ')
+  day(Padding.NONE)
+  char(' ')
+  monthName(MonthNames.ENGLISH_ABBREVIATED)
 }
 
 private val CalendarPalette =
@@ -190,15 +205,6 @@ internal fun calendarData(card: CardConfig, snapshot: HaSnapshot): HaCalendarDat
         snapshot.states[it]?.attributes?.get("friendly_name")?.primitiveOrNull?.content
       }
       ?: "Calendar"
-  val initialDays =
-    card.raw["initial_view"]?.primitiveOrNull?.content?.let { view ->
-      when (view) {
-        "dayGridMonth" -> 28
-        "dayGridDay" -> 1
-        else -> 7
-      }
-    } ?: 7
-
   val events =
     calendarEvents(ids, snapshot).map { (k, obj) ->
       val id = ids[k]
@@ -208,23 +214,29 @@ internal fun calendarData(card: CardConfig, snapshot: HaSnapshot): HaCalendarDat
         accent = calendarColor(id, snapshot.states[id]),
       )
     }
-  return HaCalendarData(title = title, rangeLabel = "Next ${initialDays} days", events = events)
+  return HaCalendarData(
+    title = title,
+    rangeLabel = rangeLabel(calendarDays(card.raw)),
+    events = events,
+  )
 }
 
-/** Each event shown, with the index of the calendar it comes from: calendar order, at most 8. */
+private fun rangeLabel(days: Int): String = if (days == 1) "Today" else "Next $days days"
+
+/** Each event shown, with the index of the calendar it comes from: soonest first, at most 8. */
 private fun calendarEvents(
   ids: List<String>,
   snapshot: HaSnapshot,
 ): List<Pair<Int, JsonObject>> =
   ids
     .flatMapIndexed { k, id ->
-      ((snapshot.states[id]?.attributes?.get("events") as? JsonArray) ?: JsonArray(emptyList()))
-        .mapNotNull { el ->
-          val obj = el as? JsonObject ?: return@mapNotNull null
-          if (obj["summary"]?.primitiveOrNull?.content == null) return@mapNotNull null
-          k to obj
-        }
+      snapshot.listItemsOf(id, "events").mapNotNull { el ->
+        val obj = el as? JsonObject ?: return@mapNotNull null
+        if (obj["summary"]?.primitiveOrNull?.content == null) return@mapNotNull null
+        k to obj
+      }
     }
+    .sortedBy { (_, event) -> event["start"]?.primitiveOrNull?.content.orEmpty() }
     .take(8)
 
 /** Placeholder attribute a design template's calendar carries for its dot colour. */
