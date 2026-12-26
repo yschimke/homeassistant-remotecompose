@@ -65,6 +65,18 @@ val DeviceDetailsTest by testSuite {
     )
   }
 
+  test("recent changes end at the live state, before history is fetched again") {
+    val fetched =
+      DashboardData(history = mapOf("lock.front" to listOf(HistoryPoint(start, "locked"))))
+    val lock = home.states.getValue("lock.front")
+    val unlocked = lock.copy(state = "unlocked", lastUpdated = start + 1.hours)
+    val live = withDashboardData(home.copy(states = mapOf("lock.front" to unlocked)), fetched)
+    assertEquals(
+      listOf("unlocked", "locked"),
+      recentChanges(live.history.getValue("lock.front")).map { it.state },
+    )
+  }
+
   mapOf(
       20.seconds to "just now",
       5.minutes to "5 min ago",

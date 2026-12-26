@@ -690,6 +690,7 @@ private fun DashboardShell(
     }
   }
   var findingDevice by remember(connection) { mutableStateOf(false) }
+  var newDashboard by remember(connection) { mutableStateOf(false) }
   // The device the open dashboard shows details of: from its cards, or from the search.
   var detailsOf by remember(connection) { mutableStateOf<String?>(null) }
   fun editing() =
@@ -781,8 +782,19 @@ private fun DashboardShell(
         },
         homeName = homeName,
         connected = connectionError == null,
+        onNewDashboard = if (dashboardAgent.enabled) ({ newDashboard = true }) else null,
       )
     }
+    if (newDashboard)
+      NewDashboardChooser(
+        connection.client.agentEdits,
+        dashboardAgent,
+        onDismiss = { newDashboard = false },
+        onOpen = {
+          newDashboard = false
+          stack.add(AgentEditDestination(it.urlPath, it.id))
+        },
+      )
     if (findingDevice && currentDestination is DashboardDestination)
       DeviceSearchDialog(
         snapshot,
@@ -917,17 +929,6 @@ private fun DashboardShell(
                     onDismiss = { setupOpen = false },
                   )
                 }
-                var newDashboard by remember { mutableStateOf(false) }
-                if (newDashboard)
-                  NewDashboardChooser(
-                    connection.client.agentEdits,
-                    dashboardAgent,
-                    onDismiss = { newDashboard = false },
-                    onOpen = {
-                      newDashboard = false
-                      stack.add(AgentEditDestination(it.urlPath, it.id))
-                    },
-                  )
                 Scaffold(
                   topBar = {
                     TopAppBar(

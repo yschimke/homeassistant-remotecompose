@@ -6,6 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
@@ -89,6 +90,8 @@ internal fun DesktopDashboardSidebar(
   onSettings: () -> Unit,
   homeName: String? = null,
   connected: Boolean = true,
+  /** Starts a dashboard with the home's agent; null without one. */
+  onNewDashboard: (() -> Unit)? = null,
 ) {
   Row {
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -144,6 +147,14 @@ internal fun DesktopDashboardSidebar(
                 )
               }
           }
+          if (onNewDashboard != null)
+            SidebarItem(
+              label = "New dashboard",
+              icon = Icons.Default.Add,
+              selected = false,
+              enabled = enabled,
+              onClick = onNewDashboard,
+            )
         }
         if (!enabled) SidebarNote("Finish editing to switch dashboards")
         SidebarItem(

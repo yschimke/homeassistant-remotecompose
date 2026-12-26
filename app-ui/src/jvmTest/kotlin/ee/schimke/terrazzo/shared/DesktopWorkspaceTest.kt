@@ -38,6 +38,31 @@ val DesktopWorkspaceTest by testSuite {
     }
   }
 
+  test("sidebar starts a new dashboard only with an agent") {
+    runComposeUiTest {
+      var agent by mutableStateOf(false)
+      var started = 0
+      setContent {
+        MaterialTheme {
+          DesktopDashboardSidebar(
+            dashboards,
+            null,
+            true,
+            false,
+            true,
+            onDashboard = {},
+            onSettings = {},
+            onNewDashboard = if (agent) ({ started++ }) else null,
+          )
+        }
+      }
+      onNodeWithText("New dashboard").assertDoesNotExist()
+      runOnIdle { agent = true }
+      onNodeWithText("New dashboard").performClick()
+      runOnIdle { assertEquals(1, started) }
+    }
+  }
+
   test("sidebar names the home and says when it is reconnecting") {
     runComposeUiTest {
       var connected by mutableStateOf(true)

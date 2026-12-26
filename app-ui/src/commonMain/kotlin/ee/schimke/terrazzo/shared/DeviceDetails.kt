@@ -281,15 +281,14 @@ private fun DeviceHistory(
   val data = rememberDashboardData(client, dashboard) { snapshot.states }
   if (data == null) LinearProgressIndicator(Modifier.fillMaxWidth())
   else {
-    val points = data.history[entity.entityId].orEmpty()
+    // Ends at the state on screen, so what is done here shows without waiting for a refresh.
+    val live = remember(snapshot, data) { withDashboardData(snapshot, data) }
+    val points = live.history[entity.entityId].orEmpty()
     if (points.count { it.state.toDoubleOrNull() != null } < 2) {
       RecentChanges(entity, snapshot, points)
       return
     }
-    val drawn =
-      remember(card, snapshot, data) {
-        withCardHistoryWindow(card, withDashboardData(snapshot, data))
-      }
+    val drawn = remember(card, live) { withCardHistoryWindow(card, live) }
     DashboardCardTheme(cardStyle, dark) {
       ConvertedCard(card, drawn, cardStyle, dark, onMoreInfo = null, onAction = null) {}
     }
