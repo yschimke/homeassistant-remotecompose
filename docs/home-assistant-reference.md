@@ -601,7 +601,9 @@ isn't offered ([screen-share.md](architecture/screen-share.md)).
 **Connecting a client.** **Reconfigure → Connect Claude, ChatGPT or another AI app** makes a Home
 Assistant user for the client, which isn't an administrator, and shows what to enter, once: an
 address, username and password for an app that signs in, or a command and token for a command line
-tool. Connecting a command line tool again replaces its token.
+tool. Connecting a command line tool again replaces its token. What the client may do, and the limit
+on locks and alarms, hold only in Terrazzo's MCP server: the user is an ordinary Home Assistant user,
+so its password or token used elsewhere can control devices, locks and alarms included.
 
 A cloud assistant connects from its provider's servers, so Home Assistant must be reachable over
 HTTPS from the internet (Nabu Casa, or your own TLS and reverse proxy). Local agents can use the LAN

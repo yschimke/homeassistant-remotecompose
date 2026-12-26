@@ -66,8 +66,12 @@ To let the agent switch things as well, turn on **Assist** in the agent's own se
    apply them yourself.
 4. Copy what the last screen shows into the app. The password or token isn't shown again.
 
-Terrazzo makes a separate Home Assistant user for the app, which isn't an administrator. Locks and
-alarms can't be switched either way.
+Through Terrazzo, the app keeps to what you chose, and can never switch locks or alarms.
+
+**Only give these details to an app you trust.** They belong to a new Home Assistant user. It isn't
+an administrator, but anyone who has its password or token can use it outside Terrazzo, and there it
+can control your devices, locks and alarms included. To cut an app off, delete its user under
+**Settings → People → Users**.
 
 ### Try it
 
