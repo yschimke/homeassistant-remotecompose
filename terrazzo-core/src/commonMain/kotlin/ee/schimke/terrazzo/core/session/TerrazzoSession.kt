@@ -2,7 +2,9 @@ package ee.schimke.terrazzo.core.session
 
 import ee.schimke.ha.client.HaPushNotification
 import ee.schimke.ha.client.TerrazzoIntegration
+import ee.schimke.ha.client.customcards.CustomCardAnswer
 import ee.schimke.ha.client.customcards.CustomCardDesign
+import ee.schimke.ha.client.customcards.CustomCardWriting
 import ee.schimke.ha.client.dashboard.AgentChoice
 import ee.schimke.ha.client.dashboard.AgentEdits
 import ee.schimke.ha.client.dashboard.AgentOption
@@ -160,14 +162,21 @@ interface TerrazzoSession {
     throw UnsupportedOperationException("Shared card selections are unavailable")
 
   /**
-   * This home's design of [card], a custom card no converter draws; null when it has none
+   * This home's design of [card], a custom card no converter draws, if it has one
    * ([ee.schimke.ha.client.HaClient.terrazzoCustomCard]).
    */
   suspend fun customCard(
     card: CardConfig,
     dark: Boolean,
     held: CustomCardDesign?,
-  ): CustomCardDesign? = null
+  ): CustomCardAnswer = CustomCardAnswer(null)
+
+  /** Has the home's AI work out how to draw [card], where [customCard] says it can. */
+  suspend fun writeCustomCard(card: CardConfig): CustomCardWriting =
+    throw UnsupportedOperationException("Custom cards can't be drawn here")
+
+  /** How [writeCustomCard] goes for a card of [cardType]. */
+  suspend fun customCardWriting(cardType: String): CustomCardWriting = CustomCardWriting.Possible
 
   /**
    * A one-time link that opens the design server's page [path] in a browser, signed in through this

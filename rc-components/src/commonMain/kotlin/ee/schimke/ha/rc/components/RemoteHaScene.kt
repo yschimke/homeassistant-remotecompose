@@ -27,11 +27,13 @@ import ee.schimke.composeai.rccreation.compose.path.RemotePath
 import ee.schimke.composeai.rccreation.compose.shapes.RemoteCircleShape
 import ee.schimke.composeai.rccreation.compose.shapes.RemoteRoundedCornerShape
 import ee.schimke.composeai.rccreation.compose.state.RemoteColor
+import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
 import ee.schimke.composeai.rccreation.compose.state.RemoteStrokeCap
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
 import ee.schimke.composeai.rccreation.compose.state.rs
+import ee.schimke.composeai.rccreation.compose.state.selectIfLt
 import ee.schimke.composeai.rccreation.compose.text.RemoteFontWeight
 import ee.schimke.composeai.rccreation.compose.text.RemoteTextOverflow
 import ee.schimke.composeai.rccreation.foundation.icon.RemoteBasicIcon
@@ -67,14 +69,37 @@ sealed interface HaSceneShape {
     val color: HaSceneColor,
   ) : HaSceneShape
 
-  /** [text] centred on [at], over the live state of each of [entityIds]. */
+  /** A bar as full as [entityId]'s reading is between [min] and [max], over its [track]. */
+  data class Bar(
+    val from: HaScenePoint,
+    val to: HaScenePoint,
+    val width: Float,
+    val entityId: String,
+    val min: Float,
+    val max: Float,
+    val color: HaSceneColor,
+    val track: HaSceneColor?,
+  ) : HaSceneShape
+
+  /** [text] at [at], over the live state of each of [entityIds]. */
   data class Label(
     val at: HaScenePoint,
     val maxWidth: Float,
     val text: String?,
     val entityIds: List<String>,
     val color: HaSceneColor,
-  ) : HaSceneShape
+    val align: HaSceneAlign = HaSceneAlign.Center,
+    val large: Boolean = false,
+  ) : HaSceneShape {
+    /** The middle of the room it has. */
+    internal val middle: HaScenePoint
+      get() =
+        when (align) {
+          HaSceneAlign.Start -> at.copy(x = at.x + maxWidth / 2)
+          HaSceneAlign.Center -> at
+          HaSceneAlign.End -> at.copy(x = at.x - maxWidth / 2)
+        }
+  }
 
   /** An entity's or a plain thing's place: its [icon], or its state as text if [showsState]. */
   data class Marker(
@@ -96,6 +121,21 @@ sealed interface HaSceneColor {
 
   data class ByState(val entityId: String, val on: HaSceneColor, val off: HaSceneColor) :
     HaSceneColor
+
+  /** [below] while [entityId]'s reading is under [limit], else [otherwise]. */
+  data class ByReading(
+    val entityId: String,
+    val limit: Float,
+    val below: HaSceneColor,
+    val otherwise: HaSceneColor,
+  ) : HaSceneColor
+}
+
+/** Which part of a label is at its point, across. */
+enum class HaSceneAlign(internal val horizontal: RemoteAlignment.Horizontal) {
+  Start(RemoteAlignment.Start),
+  Center(RemoteAlignment.CenterHorizontally),
+  End(RemoteAlignment.End),
 }
 
 enum class HaSceneRole {
@@ -147,6 +187,7 @@ fun RemoteHaScene(data: HaSceneData, modifier: RemoteModifier = RemoteModifier) 
         sceneRuns(data.shapes).forEach { run ->
           when (run.first()) {
             is HaSceneShape.Polygon,
+            is HaSceneShape.Bar,
             is HaSceneShape.Line -> SceneCanvas(data, run, palette)
             is HaSceneShape.Marker -> {
               val first = markersBefore
@@ -159,8 +200,8 @@ fun RemoteHaScene(data: HaSceneData, modifier: RemoteModifier = RemoteModifier) 
             }
             is HaSceneShape.Label -> {
               val labels = run.filterIsInstance<HaSceneShape.Label>()
-              Quadrants(data, labels.map { it.at }) { i, box ->
-                Placed(data, labels[i].at, box) { shareOfBox ->
+              Quadrants(data, labels.map { it.middle }) { i, box ->
+                Placed(data, labels[i].middle, box) { shareOfBox ->
                   SceneLabel(labels[i], palette, shareOfBox)
                 }
               }
@@ -180,6 +221,7 @@ private fun sceneRuns(shapes: List<HaSceneShape>): List<List<HaSceneShape>> {
   fun kind(shape: HaSceneShape) =
     when (shape) {
       is HaSceneShape.Polygon,
+      is HaSceneShape.Bar,
       is HaSceneShape.Line -> 0
       is HaSceneShape.Marker -> 1
       is HaSceneShape.Label -> 2
@@ -205,8 +247,15 @@ private fun SceneCanvas(data: HaSceneData, shapes: List<HaSceneShape>, palette: 
   }
 }
 
-/** A shape's fill or line colour, and its outline's: read while composing, drawn with after. */
-private class SceneInks(val main: RemoteColor?, val stroke: RemoteColor?)
+/**
+ * A shape's fill or line colour, its outline's or track's, and how full a bar is: read while
+ * composing, drawn with after.
+ */
+private class SceneInks(
+  val main: RemoteColor?,
+  val stroke: RemoteColor?,
+  val filled: RemoteFloat? = null,
+)
 
 private class ScenePalette(private val theme: RemoteHaTheme) {
   @Composable
@@ -215,6 +264,15 @@ private class ScenePalette(private val theme: RemoteHaTheme) {
       is HaSceneShape.Polygon ->
         SceneInks(shape.fill?.let { color(it) }, shape.stroke?.let { color(it) })
       is HaSceneShape.Line -> SceneInks(color(shape.color), null)
+      is HaSceneShape.Bar ->
+        SceneInks(
+          color(shape.color),
+          shape.track?.let { color(it) },
+          animateRemoteFloat(
+            normalizedFraction(reading(shape.entityId, shape.min), shape.min.rf, shape.max.rf),
+            haMotion().spatial,
+          ),
+        )
       is HaSceneShape.Label -> SceneInks(color(shape.color), null)
       is HaSceneShape.Marker -> SceneInks(color(shape.on), color(shape.off))
     }
@@ -232,6 +290,17 @@ private class ScenePalette(private val theme: RemoteHaTheme) {
         val off = color(color.off)
         LiveValues.isOn(color.entityId, false)?.select(on, off) ?: off
       }
+      is HaSceneColor.ByReading -> {
+        val limit = color.limit.rf
+        val under = selectIfLt(reading(color.entityId, color.limit), limit, 1f.rf, 0f.rf)
+        under.isEqualTo(1f.rf).select(color(color.below), color(color.otherwise))
+      }
+    }
+
+  /** [entityId]'s reading, or [missing] while it has none. */
+  private fun reading(entityId: String, missing: Float): RemoteFloat =
+    LiveValues.numericState(entityId, missing).let {
+      LiveValues.isAvailable(entityId, true)?.select(it, missing.rf) ?: it
     }
 
   @Composable
@@ -266,6 +335,26 @@ private fun RemoteDrawScope.drawShape(shape: HaSceneShape, inks: SceneInks) {
         RemoteOffset(shape.from.x.rf, shape.from.y.rf),
         RemoteOffset(shape.to.x.rf, shape.to.y.rf),
       )
+    is HaSceneShape.Bar -> {
+      val (from, to) = shape
+      val start = RemoteOffset(from.x.rf, from.y.rf)
+      inks.stroke?.let {
+        drawLine(
+          strokePaint(shape.width, it, round = false),
+          start,
+          RemoteOffset(to.x.rf, to.y.rf),
+        )
+      }
+      val filled = inks.filled!!
+      drawLine(
+        strokePaint(shape.width, inks.main!!, round = false),
+        start,
+        RemoteOffset(
+          from.x.rf + filled * (to.x - from.x).rf,
+          from.y.rf + filled * (to.y - from.y).rf,
+        ),
+      )
+    }
     is HaSceneShape.Label,
     is HaSceneShape.Marker -> Unit
   }
@@ -333,7 +422,7 @@ private fun SceneLabel(label: HaSceneShape.Label, palette: ScenePalette, availab
   val color = palette.color(label.color)
   RemoteColumn(
     modifier = RemoteModifier.fillMaxWidth((label.maxWidth / available).coerceIn(MinShare, 1f)),
-    horizontalAlignment = RemoteAlignment.CenterHorizontally,
+    horizontalAlignment = label.align.horizontal,
   ) {
     // Over whatever the text crosses: a wall, a marker.
     val backing = palette.color(HaSceneColor.Role(HaSceneRole.Surface, LabelBackingAlpha))
@@ -343,7 +432,7 @@ private fun SceneLabel(label: HaSceneShape.Label, palette: ScenePalette, availab
       RemoteText(
         text = line,
         color = color,
-        fontSize = HaType.Micro,
+        fontSize = if (label.large) HaType.Body else HaType.Micro,
         fontWeight =
           if (i == 0 && label.text != null) RemoteFontWeight.Medium else RemoteFontWeight.Normal,
         style = haTextStyle(),

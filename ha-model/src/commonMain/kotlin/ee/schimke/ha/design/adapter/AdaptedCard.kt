@@ -7,6 +7,21 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
+ * What a layer drew for one home, as counts only: an author who may not see the home's data still
+ * learns that an expression found nothing. [items] is null when `each` gave no list.
+ */
+data class AdaptedLayer(
+  /** Where it is in the adapter, and its shape: `draw[2].marker`. */
+  val path: String,
+  val items: Int?,
+  val drawn: Int,
+  /** How many of [drawn] start outside the canvas. */
+  val outside: Int,
+  /** How many of [drawn] follow an entity. */
+  val live: Int,
+)
+
+/**
  * A custom card as its [CardAdapter] draws it for one home: a flat list of [shapes] on a canvas
  * [width] wide (always [CANVAS_WIDTH]) and [height] tall, which the player scales to the card's
  * live width. Nothing here is a live value: a shape names the entity it follows by its position in
@@ -20,6 +35,8 @@ data class AdaptedCard(
   val shapes: List<AdaptedShape>,
   /** What the adapter chose not to draw, by its own words for it, with how many of each. */
   val leftOut: Map<String, Int> = emptyMap(),
+  /** What each layer came to, for the adapter's author to check it by. */
+  val layers: List<AdaptedLayer> = emptyList(),
 ) {
   val width: Float
     get() = CANVAS_WIDTH
@@ -98,7 +115,22 @@ sealed interface AdaptedShape {
     val color: AdaptedColor,
   ) : AdaptedShape
 
-  /** Text centred on [at], over the live state of each of [values]. */
+  /**
+   * A bar from [from] towards [to], as full as the reading of the entity in [slot] is between [min]
+   * and [max], over a [track] of its whole length. Empty while there is no reading.
+   */
+  data class Bar(
+    val from: AdaptedPoint,
+    val to: AdaptedPoint,
+    val width: Float,
+    val slot: Int,
+    val min: Float,
+    val max: Float,
+    val color: AdaptedColor,
+    val track: AdaptedColor?,
+  ) : AdaptedShape
+
+  /** Text at [at], over the live state of each of [values]. */
   data class Label(
     val at: AdaptedPoint,
     /** The widest it may be, in canvas units; longer text is cut short. */
@@ -106,7 +138,17 @@ sealed interface AdaptedShape {
     val text: String?,
     val values: List<Int>,
     val color: AdaptedColor,
-  ) : AdaptedShape
+    val align: Align = Align.Center,
+    /** As large as a list's rows, rather than a small caption. */
+    val large: Boolean = false,
+  ) : AdaptedShape {
+    /** Which part of the text is at its point; it is always centred on it from top to bottom. */
+    enum class Align {
+      Start,
+      Center,
+      End,
+    }
+  }
 
   /**
    * An entity's or a plain thing's place: its [icon], or its live state as text when [showsState].
@@ -133,6 +175,14 @@ sealed interface AdaptedColor {
 
   /** [on] while the entity in [slot] is on, else [off]. */
   data class ByState(val slot: Int, val on: AdaptedColor, val off: AdaptedColor) : AdaptedColor
+
+  /** [below] while the reading of the entity in [slot] is under [limit], else [otherwise]. */
+  data class ByReading(
+    val slot: Int,
+    val limit: Float,
+    val below: AdaptedColor,
+    val otherwise: AdaptedColor,
+  ) : AdaptedColor
 
   enum class Role {
     Surface,

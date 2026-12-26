@@ -52,6 +52,10 @@ internal fun ProvideCustomCards(session: HaSession, content: @Composable () -> U
             override suspend fun design(card: CardConfig, dark: Boolean, held: CustomCardDesign?) =
               home.customCard(card, dark, held)
 
+            override suspend fun write(card: CardConfig) = home.writeCustomCard(card)
+
+            override suspend fun writing(cardType: String) = home.customCardWriting(cardType)
+
             override suspend fun choose(fingerprint: String, designId: String?) =
               home.setSharedDesignSelection(fingerprint, designId)
           },

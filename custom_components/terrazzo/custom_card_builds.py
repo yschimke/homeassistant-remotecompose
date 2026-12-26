@@ -17,7 +17,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.json import json_bytes
 
-from . import addon_designs, custom_cards, design_server, edits
+from . import addon_designs, card_writer_runs, custom_cards, design_server, edits
 from .const import DOMAIN
 from .edit_sessions import SessionError
 
@@ -37,34 +37,44 @@ ADAPTERS_FOR = 300
 @websocket_api.async_response
 async def ws_build(hass, connection, msg):
     """The design for `card`, or `available: false` when the add-on is missing, too old, or draws no
-    such card. An administrator's, as the add-on is."""
+    such card. `can_write` says whether `write` could have one made, or another in place of one
+    written here (card_writer_runs.py), and `why_not` why it couldn't. An administrator's, as the
+    add-on is."""
     try:
-        built = await _async_build(hass, connection.user, msg["card"], msg["dark"])
+        built, reviewed = await _async_build(hass, connection.user, msg["card"], msg["dark"])
     except addon_designs.NoAddon:
-        built = None
+        connection.send_result(msg["id"], {"available": False})
+        return
     except (addon_designs.Refused, custom_cards.Unreadable, SessionError, TimeoutError) as failure:
         connection.send_error(msg["id"], "build_failed", str(failure) or "Timed out")
         return
-    connection.send_result(
-        msg["id"],
-        {"available": False} if built is None else custom_cards.answer(built, msg.get("have")),
-    )
+    answer = custom_cards.answer(built, msg.get("have")) if built else {"available": False}
+    if not reviewed:
+        why_not = card_writer_runs.can_write(hass)
+        answer |= {"can_write": True} if why_not is None else {"can_write": False, "why_not": why_not}
+    connection.send_result(msg["id"], answer)
 
 
 async def _async_build(hass, user, card, dark):
+    """The add-on's answer for [card], or None, and whether its adapter is one that ships with it."""
     state = hass.data[DOMAIN]
-    entry = custom_cards.adapter_for(await _async_adapters(hass, user), card)
+    # One that ships with the add-on was reviewed, so it goes before one written here.
+    shipped = custom_cards.adapter_for(await _async_adapters(hass, user), card)
+    entry = shipped or state["card_adapters"].entry(card)
     if entry is None:
-        return None
+        return None, False
+    reviewed = shipped is not None
     commands = custom_cards.commands(entry)
     if commands and entry["integration"] not in hass.config.components:
-        return None
+        return None, reviewed
     answers = {}
     for name, command in commands.items():
         answers[name] = await edits.async_ha_command(hass, user, command)
-    entities, devices = _home(hass, user)
+    entities, devices = home(hass, user)
     # Through Home Assistant's own encoder: an integration's answer may hold dates and the like.
-    body = json.loads(json_bytes(custom_cards.request(card, answers, entities, devices, dark)))
+    body = json.loads(json_bytes(custom_cards.request(
+        card, answers, entities, devices, dark, entry.get("text")
+    )))
     builds = state.setdefault("custom_card_builds", custom_cards.Builds())
     key = custom_cards.digest(entry, body)
     built = builds.get(key)
@@ -74,10 +84,13 @@ async def _async_build(hass, user, card, dark):
         )
         if status != 200:
             _LOGGER.warning("The card design add-on refused a %s: %s", card.get("type"), text[:300])
+            if not reviewed:
+                # Written here for another card of its type, or before the home changed.
+                return None, reviewed
             raise addon_designs.Refused(text[:300], status)
         built = json.loads(text)
         builds.put(key, built)
-    return built
+    return built, reviewed
 
 
 async def _async_adapters(hass, user):
@@ -93,7 +106,7 @@ async def _async_adapters(hass, user):
 
 
 @callback
-def _home(hass, user):
+def home(hass, user):
     """The devices and entities [user] may see: what they are, never a state or a reading."""
     registry = er.async_get(hass)
     devices = dr.async_get(hass)

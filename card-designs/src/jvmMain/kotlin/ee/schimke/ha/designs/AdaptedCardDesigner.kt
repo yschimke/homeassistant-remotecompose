@@ -4,6 +4,7 @@ import ee.schimke.ha.design.DesignKey
 import ee.schimke.ha.design.DesignSurface
 import ee.schimke.ha.design.Sha256
 import ee.schimke.ha.design.adapter.AdaptedCard
+import ee.schimke.ha.design.adapter.AdapterException
 import ee.schimke.ha.design.adapter.CardAdapter
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.CardDesignTemplates
@@ -15,8 +16,24 @@ import ee.schimke.ha.rc.components.ThemeStyle
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
-/** An adapter that ships with the builder; [sha256], of its file, says which version of it. */
-class CheckedInAdapter(val sha256: String, val adapter: CardAdapter)
+/**
+ * An adapter with the hash of its file, which says which version of it a person approves. Most are
+ * a home's own ([of]); [AdaptedCardDesigner.checkedIn] ship with the builder.
+ */
+class VersionedAdapter(val sha256: String, val adapter: CardAdapter) {
+  companion object {
+    /** The adapter in [bytes]. Throws [AdapterException] when it isn't one. */
+    fun of(bytes: ByteArray): VersionedAdapter {
+      val json =
+        try {
+          Json.parseToJsonElement(bytes.decodeToString()).jsonObject
+        } catch (_: IllegalArgumentException) {
+          throw AdapterException("the adapter", "isn't a JSON object")
+        }
+      return VersionedAdapter(Sha256.hex(bytes), CardAdapter.parse(json))
+    }
+  }
+}
 
 /** Builds the design of an [AdaptedCard]: ordinary code, with no AI and nothing fetched. */
 object AdaptedCardDesigner {
@@ -48,14 +65,10 @@ object AdaptedCardDesigner {
   }
 
   /** The adapters checked in, by the card type each draws. */
-  val checkedIn: Map<String, CheckedInAdapter> by lazy {
+  val checkedIn: Map<String, VersionedAdapter> by lazy {
     CHECKED_IN.map { file ->
         val stream = requireNotNull(javaClass.getResourceAsStream("/card-adapters/$file")) { file }
-        val bytes = stream.use { it.readBytes() }
-        CheckedInAdapter(
-          sha256 = Sha256.hex(bytes),
-          adapter = CardAdapter.parse(Json.parseToJsonElement(bytes.decodeToString()).jsonObject),
-        )
+        VersionedAdapter.of(stream.use { it.readBytes() })
       }
       .associateBy { it.adapter.cardType }
   }

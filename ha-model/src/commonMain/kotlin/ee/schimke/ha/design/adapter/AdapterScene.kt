@@ -11,6 +11,7 @@ internal class AdapterScene(
   margin: JsonElement?,
 ) {
   val shapes = ArrayList<AdaptedShape>()
+  val layers = ArrayList<AdaptedLayer>()
   val height: Float
 
   /** The slots, by position. A slot has one tap, so an entity that needs both has two. */
@@ -42,14 +43,50 @@ internal class AdapterScene(
     get() = slots.keys.toList()
 
   fun draw(layer: CardAdapter.Layer) {
-    if (layer.each == null) {
-      drawItem(layer, null)
-      return
-    }
     // A home without this list has none of these to draw.
-    val items = scope.list(scope.eval(layer.each, "${layer.path}.each")) ?: return
-    for (item in items) drawItem(layer, item)
+    val items =
+      if (layer.each == null) listOf(null)
+      else scope.list(scope.eval(layer.each, "${layer.path}.each"))
+    val before = shapes.size
+    items.orEmpty().forEachIndexed { i, item ->
+      scope.with("index", i.toDouble()) { drawItem(layer, item) }
+    }
+    val drawn = shapes.subList(before, shapes.size)
+    layers +=
+      AdaptedLayer(
+        path = "${layer.path}.${layer.shape}",
+        items = items?.size,
+        drawn = drawn.size,
+        outside = drawn.count { !holds(it.start) },
+        live = drawn.count { it.isLive },
+      )
   }
+
+  private fun holds(point: AdaptedPoint) =
+    point.x in 0f..AdaptedCard.CANVAS_WIDTH && point.y in 0f..height
+
+  private val AdaptedShape.start: AdaptedPoint
+    get() =
+      when (this) {
+        is AdaptedShape.Polygon -> points.first()
+        is AdaptedShape.Line -> from
+        is AdaptedShape.Bar -> from
+        is AdaptedShape.Label -> at
+        is AdaptedShape.Marker -> at
+      }
+
+  private val AdaptedShape.isLive: Boolean
+    get() =
+      when (this) {
+        is AdaptedShape.Polygon -> fill.isLive || stroke.isLive
+        is AdaptedShape.Line -> color.isLive
+        is AdaptedShape.Bar -> true
+        is AdaptedShape.Label -> values.isNotEmpty()
+        is AdaptedShape.Marker -> slot != null
+      }
+
+  private val AdaptedColor?.isLive: Boolean
+    get() = this is AdaptedColor.ByState || this is AdaptedColor.ByReading
 
   private fun drawItem(layer: CardAdapter.Layer, item: Any?) =
     scope.with(layer.name, item, layer.lets) {
@@ -107,8 +144,17 @@ internal class AdapterScene(
             )
           }
         }
+      "bar" -> bar(fields)
       "label" ->
         fields.point("at")?.let { at ->
+          val align = ALIGNMENTS[fields.value("align")] ?: AdaptedShape.Label.Align.Center
+          // Up to the edge its text runs towards.
+          val room =
+            when (align) {
+              AdaptedShape.Label.Align.Start -> AdaptedCard.CANVAS_WIDTH - at.x
+              AdaptedShape.Label.Align.Center -> AdaptedCard.CANVAS_WIDTH
+              AdaptedShape.Label.Align.End -> at.x
+            }
           val text = fields.text("text")?.take(Limits.TEXT)
           val values =
             scope.list(fields.value("values")).orEmpty().filterIsInstance<String>().mapNotNull {
@@ -116,15 +162,36 @@ internal class AdapterScene(
             }
           AdaptedShape.Label(
               at = at,
-              maxWidth = fields.length("max_width") ?: AdaptedCard.CANVAS_WIDTH,
+              maxWidth = fields.length("max_width") ?: room.coerceAtLeast(0f),
               text = text,
               values = values.take(MAX_LABEL_VALUES),
               color = fields.color("color") ?: AdaptedColor.Theme(AdaptedColor.Role.Text),
+              align = align,
+              large = fields.value("size") == "large",
             )
             .takeIf { text != null || values.isNotEmpty() }
         }
       else -> fields.point("at")?.let { marker(it, fields) }
     }
+
+  private fun bar(fields: Fields): AdaptedShape? {
+    val from = fields.point("from") ?: return null
+    val to = fields.point("to") ?: return null
+    val entity = fields.value("entity") as? String ?: return null
+    val min = scope.number(fields.value("min")) ?: 0.0
+    val max = scope.number(fields.value("max")) ?: 100.0
+    if (max <= min) return null
+    return AdaptedShape.Bar(
+      from = from,
+      to = to,
+      width = fields.length("width") ?: DEFAULT_STROKE,
+      slot = slot(entity, fields.path("entity")) ?: return null,
+      min = min.toFloat(),
+      max = max.toFloat(),
+      color = fields.color("color") ?: AdaptedColor.Theme(AdaptedColor.Role.Accent),
+      track = fields.color("track"),
+    )
+  }
 
   private fun marker(at: AdaptedPoint, fields: Fields): AdaptedShape.Marker {
     val entityId = fields.value("entity") as? String
@@ -174,22 +241,43 @@ internal class AdapterScene(
 
     /**
      * A colour: `#rrggbb` or `#rrggbbaa`, a theme role (`surface`), a role and its opacity
-     * (`["accent", 0.2]`), or by an entity's state (`["when_on", entity, on, off]`). A home's own
-     * colour that isn't one is left out, as it would be if the home had none.
+     * (`["accent", 0.2]`), by an entity's state (`["when_on", entity, on, off]`) or by its reading
+     * (`["below", entity, limit, below, otherwise]`). A home's own colour that isn't one is left
+     * out, as it would be if the home had none.
      */
     fun read(value: Any): AdaptedColor? =
       when (value) {
         is String ->
           if (value.startsWith("#")) fixed(value) else ROLES[value]?.let { AdaptedColor.Theme(it) }
         is List<*> ->
-          if (value.firstOrNull() == "when_on" && value.size == 4) byState(value) else faded(value)
+          when {
+            value.firstOrNull() == "when_on" && value.size == 4 -> byState(value)
+            value.firstOrNull() == "below" && value.size == 5 -> byReading(value)
+            else -> faded(value)
+          }
         else -> null
       }
 
-    private fun byState(value: List<*>): AdaptedColor? {
-      // Counted before reading either side: both can be the same list, so a short adapter could
-      // otherwise double the colour at every level.
+    /**
+     * Counted before reading either side: both can be the same list, so a short adapter could
+     * otherwise double the colour at every level.
+     */
+    private fun choose() {
       if (++choices > Limits.COLOR_CHOICES) throw AdapterException(path, "has too many choices")
+    }
+
+    private fun byReading(value: List<*>): AdaptedColor? {
+      choose()
+      val below = value[3]?.let(::read)
+      val otherwise = value[4]?.let(::read)
+      val limit = scope.number(value[2])
+      val slot = (value[1] as? String)?.let { slot(it, path) }
+      return if (slot == null || limit == null || below == null || otherwise == null) otherwise
+      else AdaptedColor.ByReading(slot, limit.toFloat(), below, otherwise)
+    }
+
+    private fun byState(value: List<*>): AdaptedColor? {
+      choose()
       val on = value[2]?.let(::read)
       val off = value[3]?.let(::read)
       val slot = (value[1] as? String)?.let { slot(it, path) }
@@ -225,6 +313,7 @@ internal class AdapterScene(
     val TOGGLED = setOf("light", "switch")
     val ICON = Regex("mdi:[a-z0-9-]{1,64}")
     val ENTITY_ID = Regex("[a-z0-9_]{1,64}\\.[a-z0-9_]{1,200}")
+    val ALIGNMENTS = AdaptedShape.Label.Align.entries.associateBy { it.name.lowercase() }
     val ROLES = AdaptedColor.Role.entries.associateBy { it.name.lowercase() }
   }
 }

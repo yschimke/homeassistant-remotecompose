@@ -65,9 +65,15 @@ def commands(entry):
     return reads
 
 
-def request(card, answers, entities, devices, dark):
-    """What the add-on builds a design from."""
+def adapter_version(text):
+    """The version of an adapter written in this home, as the add-on works it out too."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def request(card, answers, entities, devices, dark, adapter=None):
+    """What the add-on builds a design from. [adapter] is the text of one written in this home."""
     return {
+        **({} if adapter is None else {"adapter": adapter}),
         "card": card,
         "reads": answers,
         "entities": entities,

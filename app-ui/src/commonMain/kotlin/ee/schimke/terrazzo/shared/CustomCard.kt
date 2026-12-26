@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -32,6 +33,7 @@ import ee.schimke.composeai.rcplayer.runtime.RcHostActionValue
 import ee.schimke.composeai.rcplayer.runtime.RcPlayerEvent
 import ee.schimke.ha.client.customcards.CustomCardDesign
 import ee.schimke.ha.client.customcards.CustomCardView
+import ee.schimke.ha.client.customcards.CustomCardWriting
 import ee.schimke.ha.client.customcards.CustomCards
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
@@ -75,13 +77,46 @@ fun CustomCard(
       is CustomCardView.Offered -> view.design
       is CustomCardView.Approved -> view.newer
     }
+  val writing = state.writing[card.type]
   var previewing by remember(card) { mutableStateOf<CustomCardDesign?>(null) }
+  var asking by remember(card) { mutableStateOf(false) }
   Column(modifier) {
     if (view is CustomCardView.Approved) draw(view.design) else plain()
-    if (offers && offered != null)
-      CustomCardOffer(newer = view is CustomCardView.Approved) { previewing = offered }
+    if (offers)
+      when {
+        writing is CustomCardWriting.Working ->
+          CustomCardNote(
+            listOfNotNull("Working out how to draw this card", writing.step).joinToString(". "),
+          )
+        offered != null ->
+          CustomCardNote(
+            if (view is CustomCardView.Approved) "There's a new design for this card"
+            else "Terrazzo can draw this card",
+            "Preview",
+          ) {
+            previewing = offered
+          }
+        view is CustomCardView.Plain && writing is CustomCardWriting.Failed ->
+          CustomCardNote(
+            writing.reason ?: "Home Assistant couldn't start on this card.",
+            "Try again",
+          ) {
+            asking = true
+          }
+        view is CustomCardView.Plain && writing != null ->
+          CustomCardNote("Terrazzo can't draw this card yet", "Ask your AI") { asking = true }
+      }
     if (customizing && view is CustomCardView.Approved) CustomCardWithdraw { cards.withdraw(card) }
   }
+  val scope = rememberCoroutineScope()
+  if (asking)
+    CustomCardAsk(
+      onAsk = {
+        asking = false
+        scope.launch { cards.write(card) }
+      },
+      onDismiss = { asking = false },
+    )
   previewing?.let { design ->
     CustomCardPreview(
       design,
@@ -90,27 +125,55 @@ fun CustomCard(
         previewing = null
       },
       onDismiss = { previewing = null },
+      onAgain =
+        writing?.let {
+          {
+            previewing = null
+            asking = true
+          }
+        },
     ) {
       sample(design)
     }
   }
 }
 
-/** Under the card as it is: that Terrazzo can draw it, or draw it another way ([newer]). */
+/** A line under the card about how it is drawn, with an [action] to take. */
 @Composable
-private fun CustomCardOffer(newer: Boolean, onPreview: () -> Unit) {
+private fun CustomCardNote(text: String, action: String? = null, onAction: () -> Unit = {}) {
   FlowRow(
     Modifier.fillMaxWidth().padding(horizontal = 12.dp),
     horizontalArrangement = Arrangement.SpaceBetween,
     itemVerticalAlignment = Alignment.CenterVertically,
   ) {
     Text(
-      if (newer) "There's a new design for this card" else "Terrazzo can draw this card",
+      text,
+      if (action == null) Modifier.padding(vertical = 14.dp) else Modifier,
       style = MaterialTheme.typography.bodyMedium,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    TextButton(onClick = onPreview) { Text("Preview") }
+    if (action != null) TextButton(onClick = onAction) { Text(action) }
   }
+}
+
+/** What asking the home's AI for a design means, before it is asked. */
+@Composable
+private fun CustomCardAsk(onAsk: () -> Unit, onDismiss: () -> Unit) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Ask your AI to draw this card?") },
+    text = {
+      Text(
+        "The AI set up in Home Assistant reads this card's code and finds out what kind of data " +
+          "it uses. It isn't told your devices' names or values. It takes a few minutes and " +
+          "uses your AI provider's credit.\n\n" +
+          "Your dashboard stays as it is until you have seen the design and chosen to use it.",
+        Modifier.verticalScroll(rememberScrollState()),
+      )
+    },
+    confirmButton = { Button(onClick = onAsk) { Text("Ask your AI") } },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("Not now") } },
+  )
 }
 
 @Composable
@@ -140,6 +203,7 @@ private fun CustomCardPreview(
   design: CustomCardDesign,
   onUse: suspend () -> Unit,
   onDismiss: () -> Unit,
+  onAgain: (() -> Unit)?,
   sample: @Composable () -> Unit,
 ) {
   Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
@@ -147,7 +211,7 @@ private fun CustomCardPreview(
       Modifier.padding(16.dp).widthIn(max = 560.dp).fillMaxWidth(),
       shape = MaterialTheme.shapes.extraLarge,
     ) {
-      CustomCardPreviewContent(design, onUse, onDismiss, sample)
+      CustomCardPreviewContent(design, onUse, onDismiss, onAgain, sample)
     }
   }
 }
@@ -158,6 +222,8 @@ fun CustomCardPreviewContent(
   design: CustomCardDesign,
   onUse: suspend () -> Unit,
   onDismiss: () -> Unit,
+  /** Has the home's AI draw it anew; null for a design that isn't the AI's. */
+  onAgain: (() -> Unit)? = null,
   sample: @Composable () -> Unit,
 ) {
   val scope = rememberCoroutineScope()
@@ -174,8 +240,11 @@ fun CustomCardPreviewContent(
         style = MaterialTheme.typography.headlineSmall,
       )
       Text(
-        "Your Home Assistant made it from the card's own data. It shows live values here, " +
-          "but taps do nothing until you use it.",
+        (if (onAgain == null) "Your Home Assistant made it from the card's own data. "
+        else
+          "Your AI worked it out from the card's code, so check it against the real card before " +
+            "you rely on it. ") +
+          "It shows live values here, but taps do nothing until you use it.",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -200,6 +269,7 @@ fun CustomCardPreviewContent(
       Modifier.fillMaxWidth().padding(horizontal = 24.dp),
       horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
     ) {
+      if (onAgain != null) TextButton(onClick = onAgain) { Text("Draw it again") }
       TextButton(onClick = onDismiss) { Text("Not now") }
       Button(
         enabled = !saving,

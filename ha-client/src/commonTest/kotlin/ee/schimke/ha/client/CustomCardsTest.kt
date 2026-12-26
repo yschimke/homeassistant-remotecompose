@@ -1,12 +1,15 @@
 package ee.schimke.ha.client
 
 import de.infix.testBalloon.framework.core.testSuite
+import ee.schimke.ha.client.customcards.CustomCardAnswer
 import ee.schimke.ha.client.customcards.CustomCardDesign
 import ee.schimke.ha.client.customcards.CustomCardHome
 import ee.schimke.ha.client.customcards.CustomCardStore
 import ee.schimke.ha.client.customcards.CustomCardView
+import ee.schimke.ha.client.customcards.CustomCardWriting
 import ee.schimke.ha.client.customcards.CustomCards
 import ee.schimke.ha.client.customcards.customCardDesignOf
+import ee.schimke.ha.client.customcards.customCardWritingOf
 import ee.schimke.ha.design.Sha256
 import ee.schimke.ha.design.cardFingerprint
 import ee.schimke.ha.model.CardConfig
@@ -237,6 +240,49 @@ val CustomCardsTest by testSuite {
     }
   }
 
+  test("a card the home's AI can draw is offered to it, and its design once it has one") {
+    testScope.run {
+      val home = FakeHome(null).apply { canWrite = true }
+      val cards = CustomCards(home)
+      cards.readSelections { emptyMap() }
+      val following = launch { cards.follow(card, dark = false) }
+      runCurrent()
+      assertEquals(CustomCardWriting.Possible, cards.state.value.writing[card.type])
+
+      cards.write(card)
+      assertIs<CustomCardWriting.Working>(cards.state.value.writing[card.type])
+      home.writing = CustomCardWriting.Possible
+      home.answer = design("custom-card:a")
+      testScheduler.advanceTimeBy(4_000)
+      runCurrent()
+      assertIs<CustomCardView.Offered>(cards.shown())
+      following.cancel()
+    }
+  }
+
+  test("a home that can't have a card drawn says nothing of it") {
+    val cards = CustomCards(FakeHome(null))
+    cards.refresh(card, dark = false)
+    assertTrue(cards.state.value.writing.isEmpty())
+  }
+
+  test("a home that refuses to start is told as a failure") {
+    val cards = CustomCards(FakeHome(null, refuses = true))
+    cards.write(card)
+    assertEquals(CustomCardWriting.Failed(null), cards.state.value.writing[card.type])
+  }
+
+  for ((answer, expected) in
+    mapOf(
+      """{"state":"idle"}""" to CustomCardWriting.Possible,
+      """{"state":"writing","step":"Drawing it"}""" to CustomCardWriting.Working("Drawing it"),
+      """{"state":"done","summary":"A plan"}""" to CustomCardWriting.Possible,
+      """{"state":"failed","error":"No code"}""" to CustomCardWriting.Failed("No code"),
+      """{"state":7}""" to CustomCardWriting.Possible,
+    )) test("the home's $answer reads as $expected") {
+    assertEquals(expected, customCardWritingOf(Json.parseToJsonElement(answer).jsonObject))
+  }
+
   test("an answer reads as a design") {
     assertEquals(
       design("custom-card:a").copy(leftOut = mapOf("cameras" to 2)),
@@ -304,10 +350,19 @@ private class FakeHome(var answer: CustomCardDesign?, val refuses: Boolean = fal
   override val connected = MutableStateFlow(true)
   var asked = 0
 
+  var canWrite = false
+  var writing: CustomCardWriting = CustomCardWriting.Possible
+
   override suspend fun design(card: CardConfig, dark: Boolean, held: CustomCardDesign?) =
-    answer.also {
-      asked++
-    }
+    CustomCardAnswer(answer, canWrite).also { asked++ }
+
+  override suspend fun write(card: CardConfig): CustomCardWriting {
+    check(!refuses) { "refused" }
+    writing = CustomCardWriting.Working("Drawing it")
+    return writing
+  }
+
+  override suspend fun writing(cardType: String) = writing
 
   override suspend fun choose(fingerprint: String, designId: String?) {
     check(!refuses) { "refused" }

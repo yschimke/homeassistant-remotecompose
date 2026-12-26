@@ -2,6 +2,7 @@
   "domain": "terrazzo",
   "name": "Terrazzo Remote Compose",
   "after_dependencies": [
+    "ai_task",
     "logbook",
     "lovelace",
     "recorder"

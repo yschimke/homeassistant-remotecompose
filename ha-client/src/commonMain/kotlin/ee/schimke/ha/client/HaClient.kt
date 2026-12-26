@@ -1,7 +1,10 @@
 package ee.schimke.ha.client
 
+import ee.schimke.ha.client.customcards.CustomCardAnswer
 import ee.schimke.ha.client.customcards.CustomCardDesign
-import ee.schimke.ha.client.customcards.customCardDesignOf
+import ee.schimke.ha.client.customcards.CustomCardWriting
+import ee.schimke.ha.client.customcards.customCardAnswerOf
+import ee.schimke.ha.client.customcards.customCardWritingOf
 import ee.schimke.ha.client.dashboard.AgentChoice
 import ee.schimke.ha.client.dashboard.AgentEditSession
 import ee.schimke.ha.client.dashboard.AgentEdits
@@ -759,15 +762,15 @@ class HaClient(
 
   /**
    * The home's design of [card], a custom card no converter draws, from its Card Designs add-on
-   * (`terrazzo/custom_cards/build`): null when it draws no such card. The document of [held] isn't
-   * sent again. Administrators only, as the add-on is.
+   * (`terrazzo/custom_cards/build`), if it draws such a card. The document of [held] isn't sent
+   * again. Administrators only, as the add-on is.
    */
   suspend fun terrazzoCustomCard(
     card: CardConfig,
     dark: Boolean,
     held: CustomCardDesign? = null,
-  ): CustomCardDesign? =
-    customCardDesignOf(
+  ): CustomCardAnswer =
+    customCardAnswerOf(
       runCommand("terrazzo/custom_cards/build") {
         put("card", card.raw)
         put("dark", dark)
@@ -775,6 +778,18 @@ class HaClient(
       },
       held,
     )
+
+  /**
+   * Has the home's own AI work out how to draw [card] (`terrazzo/custom_cards/write`), from its
+   * code and the shape of its data. It takes minutes and spends the AI provider's credit; the
+   * design is then [terrazzoCustomCard]'s.
+   */
+  suspend fun writeTerrazzoCustomCard(card: CardConfig): CustomCardWriting =
+    customCardWritingOf(runCommand("terrazzo/custom_cards/write") { put("card", card.raw) })
+
+  /** How the last [writeTerrazzoCustomCard] goes for a card of [cardType]. */
+  suspend fun terrazzoCustomCardWriting(cardType: String): CustomCardWriting =
+    customCardWritingOf(runCommand("terrazzo/custom_cards/writing") { put("card_type", cardType) })
 
   /**
    * A one-time link, on this Home Assistant, that signs a browser in to the design add-on and opens

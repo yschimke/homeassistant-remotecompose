@@ -1,10 +1,11 @@
 package ee.schimke.ha.designserver
 
+import ee.schimke.ha.design.CardDesignSlots
 import ee.schimke.ha.design.Sha256
 import ee.schimke.ha.design.adapter.AdapterException
 import ee.schimke.ha.design.adapter.AdapterHome
 import ee.schimke.ha.designs.AdaptedCardDesigner
-import ee.schimke.ha.designs.CheckedInAdapter
+import ee.schimke.ha.designs.VersionedAdapter
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.request.receiveText
@@ -45,6 +46,8 @@ data class CustomCardRequest(
   val entities: List<Entity> = emptyList(),
   val devices: List<Device> = emptyList(),
   val dark: Boolean = false,
+  /** The home's own adapter for this card, as its text, instead of one that ships here. */
+  val adapter: String? = null,
 ) {
   @Serializable
   data class Entity(
@@ -96,6 +99,29 @@ data class CustomCardDesign(
   @SerialName("left_out") val leftOut: Map<String, Int>,
 )
 
+/** What an adapter came to for one card: counts and places in the adapter, nothing of the home. */
+@Serializable
+data class CustomCardCheck(
+  /** What is wrong and where, or null when it draws. */
+  val problem: String? = null,
+  val layers: List<Layer> = emptyList(),
+  /** The entities it follows, counted by domain. */
+  val entities: Map<String, Int> = emptyMap(),
+  val titled: Boolean = false,
+  /** The card's height for each unit of its width. */
+  val height: Float = 0f,
+  @SerialName("left_out") val leftOut: Map<String, Int> = emptyMap(),
+) {
+  @Serializable
+  data class Layer(
+    val path: String,
+    val items: Int?,
+    val drawn: Int,
+    val outside: Int,
+    val live: Int,
+  )
+}
+
 /**
  * Designs of custom cards no converter knows, built from this home's data with a card adapter
  * (docs/architecture/card-adapters.md). Nothing asked here is kept: the design goes back to Home
@@ -128,21 +154,15 @@ internal fun Route.customCardRoutes(github: GithubAuth) {
   post("/api/custom-cards/build") {
     if (github.user(call) == null) return@post call.respondText("sign in first", status = Unsigned)
     val request =
-      try {
-        json.decodeFromString(CustomCardRequest.serializer(), call.receiveText())
-      } catch (e: SerializationException) {
-        return@post call.respondText("not a custom card", status = HttpStatusCode.BadRequest)
-      }
-    val type = (request.card["type"] as? JsonPrimitive)?.contentOrNull
-    val checkedIn =
-      AdaptedCardDesigner.checkedIn[type]
-        ?: return@post call.respondText(
-          "no adapter draws this card",
-          status = HttpStatusCode.NotFound,
-        )
+      customCard(call.receiveText())
+        ?: return@post call.respondText("not a custom card", status = HttpStatusCode.BadRequest)
     val built =
       try {
-        withContext(builds) { build(checkedIn, request) }
+        withContext(builds) { adapterFor(request)?.let { build(it, request) } }
+          ?: return@post call.respondText(
+            "no adapter draws this card",
+            status = HttpStatusCode.NotFound,
+          )
       } catch (e: AdapterException) {
         // Where in the adapter, never the home's data.
         return@post call.respondText(
@@ -155,9 +175,59 @@ internal fun Route.customCardRoutes(github: GithubAuth) {
       ContentType.Application.Json,
     )
   }
+
+  post("/api/custom-cards/check") {
+    if (github.user(call) == null) return@post call.respondText("sign in first", status = Unsigned)
+    val request =
+      customCard(call.receiveText())?.takeIf { it.adapter != null }
+        ?: return@post call.respondText("not an adapter", status = HttpStatusCode.BadRequest)
+    val checked =
+      try {
+        withContext(builds) { check(adapterFor(request)!!, request) }
+      } catch (e: AdapterException) {
+        CustomCardCheck(problem = e.message)
+      }
+    call.respondText(
+      json.encodeToString(CustomCardCheck.serializer(), checked),
+      ContentType.Application.Json,
+    )
+  }
 }
 
-private fun build(checkedIn: CheckedInAdapter, request: CustomCardRequest): CustomCardDesign {
+private fun customCard(text: String): CustomCardRequest? =
+  try {
+    json.decodeFromString(CustomCardRequest.serializer(), text)
+  } catch (_: SerializationException) {
+    null
+  }
+
+/** The home's own adapter for the card, else the one that ships here, or null without either. */
+private fun adapterFor(request: CustomCardRequest): VersionedAdapter? {
+  val type = (request.card["type"] as? JsonPrimitive)?.contentOrNull
+  val own = request.adapter ?: return AdaptedCardDesigner.checkedIn[type]
+  if (own.length > MAX_ADAPTER) throw AdapterException("the adapter", "is too long")
+  return VersionedAdapter.of(own.encodeToByteArray()).also {
+    if (it.adapter.cardType != type) throw AdapterException("card", "isn't $type")
+  }
+}
+
+/** Builds the card's design as [build] does and tells only what it came to. */
+private fun check(adapter: VersionedAdapter, request: CustomCardRequest): CustomCardCheck {
+  val adapted = adapter.adapter.adapt(request.card, request.reads, request.home())
+  AdaptedCardDesigner.build(adapted, dark = request.dark)
+  return CustomCardCheck(
+    layers =
+      adapted.layers.map {
+        CustomCardCheck.Layer(it.path, it.items, it.drawn, it.outside, it.live)
+      },
+    entities = adapted.entities.groupingBy { CardDesignSlots.domainOf(it.entityId) }.eachCount(),
+    titled = adapted.title != null,
+    height = adapted.height / adapted.width,
+    leftOut = adapted.leftOut,
+  )
+}
+
+private fun build(checkedIn: VersionedAdapter, request: CustomCardRequest): CustomCardDesign {
   val adapted = checkedIn.adapter.adapt(request.card, request.reads, request.home())
   val bytes = AdaptedCardDesigner.build(adapted, dark = request.dark)
   return CustomCardDesign(
@@ -168,6 +238,9 @@ private fun build(checkedIn: CheckedInAdapter, request: CustomCardRequest): Cust
     leftOut = adapted.leftOut,
   )
 }
+
+/** Many times the longest adapter written so far, 18 kB. */
+private const val MAX_ADAPTER = 200_000
 
 private val Unsigned = HttpStatusCode.Unauthorized
 

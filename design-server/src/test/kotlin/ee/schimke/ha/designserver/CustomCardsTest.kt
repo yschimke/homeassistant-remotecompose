@@ -19,6 +19,8 @@ import kotlin.io.encoding.Base64
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** Building a custom card's design in the home's own design server. */
 val CustomCardsTest by testSuite {
@@ -48,6 +50,58 @@ val CustomCardsTest by testSuite {
       assertTrue(RcDocumentCodec.decode(bytes, RcWireLimits()).operations.isNotEmpty())
       assertTrue("light.sofa" !in bytes.decodeToString())
       assertTrue("light.sofa" in built.playback.toString())
+    }
+  }
+
+  test("a home's own adapter draws a card this server has none for") {
+    onHomesServer { client ->
+      val answer =
+        client.post("/api/custom-cards/build") {
+          header(USER, "yuri")
+          setBody(own(OWN))
+        }
+      val built = Json.decodeFromString(CustomCardDesign.serializer(), answer.bodyAsText())
+      assertEquals(Sha256.hex(OWN.encodeToByteArray()), built.adapter)
+      assertTrue("light.hall" in built.playback.toString())
+    }
+  }
+
+  test("checking an adapter counts what it draws and says nothing of the home") {
+    onHomesServer { client ->
+      val answer =
+        client.post("/api/custom-cards/check") {
+          header(USER, "yuri")
+          setBody(own(OWN))
+        }
+      val text = answer.bodyAsText()
+      val checked = Json.decodeFromString(CustomCardCheck.serializer(), text)
+      assertEquals(
+        listOf(
+          CustomCardCheck.Layer("draw[0].marker", items = 2, drawn = 1, outside = 0, live = 1),
+        ),
+        checked.layers,
+      )
+      assertEquals(mapOf("light" to 1), checked.entities)
+      assertTrue("hall" !in text.lowercase(), text)
+    }
+  }
+
+  for ((what, adapter, problem) in
+    listOf(
+      Triple("isn't JSON", "{", "the adapter isn't a JSON object"),
+      Triple("draws another card", OWN.replace("custom:rows", "custom:cols"), "card isn't"),
+      Triple("has an unknown field", OWN.replace("\"at\"", "\"url\""), "draw[0].marker.url"),
+    )) {
+    test("an adapter that $what is told so") {
+      onHomesServer { client ->
+        val answer =
+          client.post("/api/custom-cards/check") {
+            header(USER, "yuri")
+            setBody(own(adapter))
+          }
+        val checked = Json.decodeFromString(CustomCardCheck.serializer(), answer.bodyAsText())
+        assertTrue(checked.problem.orEmpty().startsWith(problem), checked.problem)
+      }
     }
   }
 
@@ -89,6 +143,24 @@ val CustomCardsTest by testSuite {
 private const val USER = "X-Remote-User-Name"
 private const val TYPE = "custom:houseplan-space-card"
 private val Unauthorized = HttpStatusCode.Unauthorized
+
+/** An adapter no server ships: a dot for each row that has a place. */
+private const val OWN =
+  """{"v": 1, "card": "custom:rows", "bounds": [[0, 0], [10, 5]], "draw": [
+    {"each": {"get": "card.rows"}, "as": "row",
+     "marker": {"at": {"get": "row.at"}, "entity": {"get": "row.entity"}}}]}"""
+
+private fun own(adapter: String): String = buildJsonObject {
+  put("adapter", adapter)
+  put(
+    "card",
+    Json.parseToJsonElement(
+      """{"type": "custom:rows", "rows": [
+            {"at": [1, 1], "entity": "light.hall"}, {"entity": "light.attic"}]}""",
+    ),
+  )
+}
+  .toString()
 
 /** One room with a lamp in it, as House Plan answers it. */
 private val PLAN =
