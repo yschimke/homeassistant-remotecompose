@@ -15,7 +15,8 @@ Extras are under **Settings → Devices & services → Terrazzo → Reconfigure*
 
 - **Let Home Assistant's AI agents edit dashboards.** Tick the agents that may draft, and pick the
   one that answers Terrazzo's chat. Terrazzo turns on the **Terrazzo dashboards** AI tool in each
-  ticked agent's own settings and keeps its other tools; unticking one turns it off again.
+  ticked agent's own settings and keeps its other tools; unticking one turns it off again. The same
+  screen raises the agents' [answer limit and tools](HOME_ASSISTANT.md#an-agent-in-home-assistant).
 - **Connect Claude, ChatGPT or another AI app.** See
   [connecting a client](#mcp-server-for-ai-assistants).
 - **Keep card designs on this Home Assistant (add-on)**, on Home Assistant OS and Supervised only.

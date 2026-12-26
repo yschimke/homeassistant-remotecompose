@@ -47,10 +47,18 @@ This is the one you talk to inside Terrazzo.
 2. Open **Terrazzo** in **Settings → Devices & services**, and choose **Reconfigure → Let Home
    Assistant's AI agents edit dashboards**.
 3. Tick your agent, and choose it as the agent for Terrazzo's chat.
+4. Leave **Allow longer answers** on, if you see it. Without it, a long dashboard draft can be cut off.
+   A longer answer costs a little more.
 
 On an Android phone, **Home chat** walks you through the same steps.
 
 To let the agent switch things as well, turn on **Assist** in the agent's own settings.
+
+**Agents that may also use history, automations and logs** is off, and best left off for an agent the
+household shares. It is for an agent that only you, an administrator, use. With it on, the agent:
+
+- can see and control every device, locks and alarms included, and change settings;
+- stops answering anyone who isn't an administrator, and voice speakers.
 
 ![The chat over a demo dashboard: suggested questions, then a reply with live cards](images/ask-your-home.png)
 
