@@ -44,8 +44,10 @@ values**. The client fills those bindings from its own HA connection.
 - Executing remote code. A design is an RC document played by the
   existing player. It can only reach actions the client passes in for
   its slots (see [Actions](#actions)).
-- Converting arbitrary custom cards. Card types with no converter stay
-  `Unsupported`.
+- Converting arbitrary custom cards here. A card type with no converter
+  stays `Unsupported` on this server, which never sees a card's config or
+  a home's data. A home can build its own design for one, in the Card
+  Designs add-on: [card-adapters.md](card-adapters.md).
 
 ## Spike status
 
