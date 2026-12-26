@@ -28,6 +28,9 @@
 # Dependency and watch scans read code, not comments: a `project(":…")` or `rootProject.file(…)`
 # named in prose is not an input. Tested by `test-maven-publish-plan.sh`.
 #
+# BUILD-ONLY CHANGES ARE NOT INPUTS. The Gradle wrapper and `build-logic/settings.gradle.kts` choose
+# what runs the build, not what goes in an artifact.
+#
 # TEST WIRING IN SHARED BUILD FILES IS NOT AN INPUT. What a build file has between
 # `// test-only: begin` and `// test-only: end` chooses how tests run, so changing it publishes
 # nothing, and neither does bumping a catalog entry a shared file names only there. Moving to JUnit 6
@@ -242,6 +245,8 @@ SIBLING_GROUP = "ee.schimke.ha"
 
 SHARED = re.compile(r"^(build-logic/|gradle/|gradlew|settings\.gradle\.kts$|build\.gradle\.kts$)")
 NOT_SHARED = re.compile(r"^build-logic/src/(test|testFixtures|functionalTest|integrationTest)/")
+# What runs the build rather than what is built. See "BUILD-ONLY CHANGES" in the header.
+BUILD_ONLY = re.compile(r"^(gradle/wrapper/|gradlew(\.bat)?$|build-logic/settings\.gradle\.kts$)")
 SHARED_KOTLIN = re.compile(r"^(build-logic/.*\.kts?|settings\.gradle\.kts|build\.gradle\.kts)$")
 CATALOG = "gradle/libs.versions.toml"
 
@@ -553,6 +558,9 @@ def shared_verdict(tag, files):
             continue
         if NOT_SHARED.match(f):
             print(f"  {tag}: {f} is test-only; not a shared input", file=sys.stderr)
+            continue
+        if BUILD_ONLY.match(f):
+            print(f"  {tag}: {f} is build-only; not a shared input", file=sys.stderr)
             continue
         if f in VERIFICATION_ONLY:
             print(f"  {tag}: {f} is verification-only; not a shared input", file=sys.stderr)

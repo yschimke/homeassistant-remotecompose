@@ -373,7 +373,9 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - run: .github/scripts/test-maven-publish-plan.sh
+      - run: |
+          .github/scripts/test-maven-publish-plan.sh
+          python3 .github/scripts/test_maven_upload_size.py
 
   lint:
     name: Android lint
