@@ -95,17 +95,17 @@ class LanConnectionPolicy(context: Context) {
   }
 
   fun check(baseUrl: String): Verdict {
-    val uri = runCatching { URI(baseUrl.trim()) }.getOrNull() ?: return Verdict.Deny("Invalid URL")
+    val uri = runCatching { URI(baseUrl.trim()) }.getOrNull() ?: return Verdict.Deny(NOT_AN_ADDRESS)
     val scheme = uri.scheme?.lowercase()
-    val host = uri.host ?: return Verdict.Deny("URL is missing a host")
+    val host = uri.host ?: return Verdict.Deny(NOT_AN_ADDRESS)
 
     if (scheme == "https") return Verdict.Allow
-    if (scheme != "http") return Verdict.Deny("Only http and https are supported")
+    if (scheme != "http") return Verdict.Deny(NOT_AN_ADDRESS)
 
     if (!isLanHost(host)) {
       return Verdict.Deny(
-        "Plaintext HTTP is only permitted to a local-network address. " +
-          "Use HTTPS, or enter a LAN hostname / private IP.",
+        "Outside your home network the address has to start with https://, so nobody on the " +
+          "way can read what is sent.",
       )
     }
 
@@ -117,10 +117,9 @@ class LanConnectionPolicy(context: Context) {
       Transport.WifiOrEthernet -> Verdict.Allow
       Transport.Cellular ->
         Verdict.Deny(
-          "Refusing plaintext HTTP to a local-network address over cellular. " +
-            "Connect to the home Wi-Fi network and try again.",
+          "This address only works at home. Connect to your home Wi-Fi and try again.",
         )
-      Transport.None -> Verdict.Deny("No network available")
+      Transport.None -> Verdict.Deny("This phone is offline.")
     }
   }
 
@@ -137,6 +136,9 @@ class LanConnectionPolicy(context: Context) {
   }
 
   companion object {
+    private const val NOT_AN_ADDRESS =
+      "That isn\'t an address. It looks like homeassistant.local:8123."
+
     // Suffixes commonly used for LAN-scoped names. `.local` is mDNS
     // (RFC6762); `.home.arpa` is RFC8375; the others are de-facto
     // defaults shipped by consumer routers (Fritz!Box, UniFi, OpenWrt,

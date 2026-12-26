@@ -63,6 +63,38 @@ val LiveConnectionTest by testSuite {
     }
   }
 
+  test("a home with no dashboards starts on the ready-made ones, and adds the one chosen") {
+    runComposeUiTest {
+      val home =
+        mapOf(
+          "get_states" to """[{"entity_id":"light.desk","state":"on","attributes":{}}]""",
+          "lovelace/dashboards/create" to """{"id":"my_lights"}""",
+          "lovelace/config/save" to "null",
+        )
+      FakeHomeAssistant(home, errors = mapOf("lovelace/config" to "config_not_found")).use { ha ->
+        setContent {
+          TerrazzoMultiplatformApp(
+            hostedConfig = HaConfig(ha.baseUrl, ""),
+            hostedAccessToken = { "t" },
+          )
+        }
+        waitUntil(timeoutMillis = 10_000) {
+          onAllNodes(hasText("Lights")).fetchSemanticsNodes().isNotEmpty()
+        }
+        // Only what this home has devices for.
+        assertEquals(0, onAllNodes(hasText("Climate")).fetchSemanticsNodes().size)
+        onNode(hasText("Lights")).performClick()
+        waitUntil(timeoutMillis = 10_000) {
+          onAllNodes(hasText("Add to Home Assistant")).fetchSemanticsNodes().isNotEmpty()
+        }
+        // Looking saves nothing.
+        check("lovelace/dashboards/create" !in ha.sent) { ha.sent.toString() }
+        onNode(hasText("Add to Home Assistant")).performClick()
+        waitUntil(timeoutMillis = 10_000) { "lovelace/config/save" in ha.sent }
+      }
+    }
+  }
+
   test("settings offers to install a missing integration") {
     runComposeUiTest {
       // Core answers manifest/get for an integration that isn't there with not_found.

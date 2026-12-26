@@ -7,7 +7,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import ee.schimke.ha.client.DashboardSummary
 import ee.schimke.terrazzo.LocalTerrazzoGraph
 import ee.schimke.terrazzo.core.prefs.PreferencesStore
 import ee.schimke.terrazzo.core.session.HaSession
@@ -43,7 +42,7 @@ fun rememberDashboardListState(session: HaSession, refresh: Int = 0): State<Dash
     remember(session) {
       val seed =
         (session.dashboardsNow() ?: cache.dashboards(session.baseUrl))?.let {
-          DashboardListState.Ready(it.ifNotEmptyOrHomeFallback())
+          DashboardListState.Ready(it)
         } ?: DashboardListState.Loading
       mutableStateOf<DashboardListState>(seed)
     }
@@ -52,7 +51,7 @@ fun rememberDashboardListState(session: HaSession, refresh: Int = 0): State<Dash
     try {
       session.connect()
       val list = session.listDashboards()
-      state.value = DashboardListState.Ready(list.ifNotEmptyOrHomeFallback())
+      state.value = DashboardListState.Ready(list)
     } catch (it: Throwable) {
       currentCoroutineContext().ensureActive()
       // Only flip to Error if we have nothing to show. A cached
@@ -107,8 +106,4 @@ internal fun applyDashboardSelection(
   // raw list so they're not stuck staring at a blank picker — they
   // can re-run selection from Settings.
   return if (filtered.isEmpty()) raw else DashboardListState.Ready(filtered)
-}
-
-private fun List<DashboardSummary>.ifNotEmptyOrHomeFallback(): List<DashboardSummary> = ifEmpty {
-  listOf(DashboardSummary(urlPath = null, title = "Home"))
 }

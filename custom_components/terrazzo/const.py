@@ -48,6 +48,8 @@ LEGACY_AGENT_OPTIONS = ("agent_provider", "agent_api_key", "agent_model", "agent
 # Entry data: True once setup installed or found the Card Designs add-on, so Terrazzo keeps it at
 # least as new as itself (design_server.async_ensure_updated), as Z-Wave JS and Matter do theirs.
 DATA_USE_ADDON = "use_addon"
+# The id of the user made for AI apps outside Home Assistant (app_connection.py).
+DATA_APP_USER = "app_user"
 MCP_URL = "/api/terrazzo/mcp"
 # RFC 9728's well-known location for MCP_URL's protected-resource metadata.
 MCP_METADATA_URL = f"/.well-known/oauth-protected-resource{MCP_URL}"

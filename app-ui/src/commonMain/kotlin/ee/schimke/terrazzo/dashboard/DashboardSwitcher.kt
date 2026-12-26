@@ -38,6 +38,9 @@ import ee.schimke.ha.client.DashboardSummary
  * agent), and keeps the chevron even with one dashboard: making a dashboard is about dashboards, so
  * it sits with them rather than in the overflow menu.
  *
+ * [onReadyMade], likewise, offers the ready-made dashboards ([StarterDashboardList]), which need no
+ * agent.
+ *
  * Settings / widgets / sign-out live behind a separate overflow menu in the top-bar's actions slot
  * ([TopBarOverflowMenu]) so the dashboards dropdown stays focused on dashboards.
  */
@@ -48,13 +51,14 @@ fun DashboardSwitcher(
   onSwitch: (urlPath: String?) -> Unit,
   modifier: Modifier = Modifier,
   onNewDashboard: (() -> Unit)? = null,
+  onReadyMade: (() -> Unit)? = null,
 ) {
   val current = dashboards.firstOrNull { it.urlPath == currentUrlPath }
   val title = current?.title ?: "Dashboard"
   // Keep an escape route when the current dashboard is missing and only one alternative remains.
   val canSwitch = dashboards.any { it.urlPath != currentUrlPath }
 
-  if (!canSwitch && onNewDashboard == null) {
+  if (!canSwitch && onNewDashboard == null && onReadyMade == null) {
     Text(
       text = title,
       style = MaterialTheme.typography.titleLarge,
@@ -113,8 +117,18 @@ fun DashboardSwitcher(
           },
         )
       }
+      if (dashboards.isNotEmpty() && (onNewDashboard != null || onReadyMade != null))
+        HorizontalDivider()
+      if (onReadyMade != null)
+        DropdownMenuItem(
+          text = { Text("Add a ready-made dashboard") },
+          leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
+          onClick = {
+            expanded = false
+            onReadyMade()
+          },
+        )
       if (onNewDashboard != null) {
-        if (dashboards.isNotEmpty()) HorizontalDivider()
         DropdownMenuItem(
           text = { Text("New dashboard") },
           leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
