@@ -1,0 +1,11 @@
+{
+  "ha-bom": [2, 6324],
+  "ha-client": [33, 5439451],
+  "ha-model": [33, 5240760],
+  "rc-components": [36, 11880378],
+  "rc-converter": [36, 9593099],
+  "rc-material3-motion": [36, 513013],
+  "rc-mdi-icons": [36, 169710],
+  "rc-player-ui": [33, 364554],
+  "room-ui": [16, 294944]
+}
