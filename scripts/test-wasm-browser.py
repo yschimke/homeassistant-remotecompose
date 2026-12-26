@@ -68,6 +68,7 @@ def route_socket(socket):
                    'auth/current_user': {'id': 'fixture-user', 'name': 'Fixture'},
                    'get_config': {'unit_system': {'temperature': '°C', 'length': 'km', 'mass': 'kg', 'volume': 'L'}},
                    'subscribe_events': None, 'unsubscribe_events': None, 'call_service': {},
+                   'history/history_during_period': {},
                    'config/entity_registry/list_for_display': {'entity_categories': {}, 'entities': [
                        {'ei': 'switch.lamp', 'pl': 'demo', 'di': 'lamp-device'}]},
                    'config/device_registry/list': [{'id': 'lamp-device', 'manufacturer': 'Demo', 'model': 'Lamp'}]}
@@ -126,12 +127,21 @@ try:
         expect(toggle).not_to_be_checked()
         page.context.route('https://ha.example.test/lovelace**', lambda route: route.fulfill(
             content_type='text/html', body='<p>Home Assistant entity details fixture</p>'))
+        # A right click opens the device's details in the app, which link to Home Assistant's own.
+        toggle.click(button='right', force=True, delay=100)
+        open_in_home_assistant = page.get_by_role('button', name='Open in Home Assistant', exact=True)
+        expect(open_in_home_assistant).to_be_visible()
+        wait_for_compose_frame(page)
         with page.expect_popup() as opened:
-            toggle.click(button='right', force=True, delay=100)
+            open_in_home_assistant.click(force=True)
         details = opened.value
         expect(details).to_have_url('https://ha.example.test/lovelace?more-info-entity-id=switch.lamp')
         assert not [command for command in commands if command['type'] == 'call_service']
         details.close()
+        page.bring_to_front()
+        page.get_by_role('button', name='Close', exact=True).dispatch_event('click')
+        expect(open_in_home_assistant).not_to_be_visible()
+        wait_for_compose_frame(page)
         toggle.click(force=True)
         # Wait for the first call on a deadline (slow runners), then give a duplicate time to land.
         deadline = time.monotonic() + 15
