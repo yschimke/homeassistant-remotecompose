@@ -135,7 +135,7 @@ fun AgentSetupGuide(
   step: AgentSetupStep,
   baseUrl: String,
   onOpen: (url: String) -> Unit,
-  onChoose: (agentId: String, control: Boolean) -> Unit,
+  onChoose: (agentId: String, control: Boolean, longerAnswers: Boolean) -> Unit,
   onCheck: () -> Unit,
   modifier: Modifier = Modifier,
   /** Home Assistant is being asked, or is setting the chosen agent up. */
@@ -280,7 +280,7 @@ private fun SetupProgress(step: AgentSetupStep) {
 private fun ChooseStep(
   agents: List<AgentOption>,
   busy: Boolean,
-  onChoose: (String, Boolean) -> Unit,
+  onChoose: (String, Boolean, Boolean) -> Unit,
   baseUrl: String,
   onOpen: (String) -> Unit,
   onBack: (() -> Unit)?,
@@ -290,6 +290,7 @@ private fun ChooseStep(
       mutableStateOf((agents.firstOrNull { it.chosen } ?: agents.first()).agentId)
     }
   var control by rememberSaveable { mutableStateOf(true) }
+  var longerAnswers by rememberSaveable { mutableStateOf(true) }
   val agent = agents.firstOrNull { it.agentId == picked } ?: agents.first()
   Heading(if (onBack == null) "Choose the agent" else "Change agent")
   Column {
@@ -317,32 +318,62 @@ private fun ChooseStep(
   }
   if (agent.control) Body("${agent.name} can already switch devices.")
   else
-    Row(
-      Modifier.fillMaxWidth()
-        .toggleable(control, role = Role.Switch) { control = it }
-        .padding(vertical = 8.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    Choice(
+      control,
+      "Let it switch devices",
+      "Only the devices you share with Assist, at once and without asking. This applies " +
+        "everywhere this agent is used.",
     ) {
-      Column(Modifier.weight(1f)) {
-        Text("Let it switch devices", style = MaterialTheme.typography.bodyLarge)
-        Text(
-          "Only the devices you share with Assist, at once and without asking. This applies " +
-            "everywhere this agent is used.",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-      Switch(control, onCheckedChange = null)
+      control = it
+    }
+  if (agent.shortAnswers)
+    Choice(
+      longerAnswers,
+      "Allow longer answers",
+      "Its limit is short and can cut off a dashboard it is drafting. Longer answers cost more. " +
+        "This applies everywhere this agent is used.",
+    ) {
+      longerAnswers = it
     }
   Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    Button(enabled = !busy, onClick = { onChoose(agent.agentId, control && !agent.control) }) {
+    Button(
+      enabled = !busy,
+      onClick = {
+        onChoose(
+          agent.agentId,
+          control && !agent.control,
+          longerAnswers && agent.shortAnswers,
+        )
+      },
+    ) {
       Text("Use ${agent.name}")
     }
     onBack?.let { TextButton(onClick = it) { Text("Cancel") } }
   }
   LinkButton("Choose the devices shared with Assist") {
     onOpen("${baseUrl.trimEnd('/')}/config/voice-assistants/expose")
+  }
+}
+
+/** A switch with what turning it on does. */
+@Composable
+private fun Choice(on: Boolean, title: String, detail: String, onChange: (Boolean) -> Unit) {
+  Row(
+    Modifier.fillMaxWidth()
+      .toggleable(on, role = Role.Switch, onValueChange = onChange)
+      .padding(vertical = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    Column(Modifier.weight(1f)) {
+      Text(title, style = MaterialTheme.typography.bodyLarge)
+      Text(
+        detail,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+    Switch(on, onCheckedChange = null)
   }
 }
 

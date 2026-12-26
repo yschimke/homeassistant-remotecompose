@@ -9,6 +9,7 @@ import asyncio
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
+from homeassistant.helpers import llm
 from homeassistant.helpers.selector import (
     ConversationAgentSelector,
     SelectOptionDict,
@@ -18,6 +19,7 @@ from homeassistant.helpers.selector import (
 )
 
 from . import ai_agents, app_connection, design_server, onboarding
+from .assist_chat import HOME_ASSISTANT_API
 from .llm_tools import API_ID, API_NAME
 
 from .const import (
@@ -208,40 +210,52 @@ class TerrazzoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_assistants(self, user_input=None):
         """Which of the AI agents Home Assistant has may edit dashboards (their own "Terrazzo
         dashboards" AI tool, ticked here instead of in each agent's options), and which one answers
-        the panel's dashboard chat."""
+        the panel's dashboard chat. Also what a new agent lacks: longer replies, and Home Assistant's
+        own tools for administrators, each only where an agent here can have it."""
         agents = ai_agents.async_list(self.hass)
         if not agents:
             return self.async_abort(reason="no_agents")
         by_id = {agent.entity_id: agent for agent in agents}
+        # Home Assistant 2026.12 and later.
+        has_home_tools = any(api.id == HOME_ASSISTANT_API for api in llm.async_get_apis(self.hass))
         if user_input is not None:
             chosen = set(user_input.get("assistants") or ())
             edit_agent = (user_input.get(CONF_AGENT) or "").strip()
             if edit_agent in by_id:
                 chosen.add(edit_agent)  # The chat's agent can't answer without the tools.
+            longer = user_input.get("longer_answers", False)
             for agent in agents:
                 on = agent.entity_id in chosen
-                if on != agent.tools_on:
-                    ai_agents.async_set_apis(self.hass, agent, {API_ID: on})
+                changes = {API_ID: on}
+                if has_home_tools:
+                    changes[HOME_ASSISTANT_API] = agent.entity_id in (user_input.get("home_tools") or ())
+                ai_agents.async_change(self.hass, agent, changes, longer_answers=on and longer)
             self._options[CONF_AGENT] = edit_agent
             return self._finish()
 
         current = self._options.get(CONF_AGENT) or ""
         if not current and len(agents) == 1:
             current = agents[0].entity_id
+        pick = SelectSelector(
+            SelectSelectorConfig(
+                options=[SelectOptionDict(value=a.entity_id, label=a.label) for a in agents],
+                multiple=True,
+                mode=SelectSelectorMode.LIST,
+            )
+        )
         fields = {
             vol.Optional(
                 "assistants", default=[agent.entity_id for agent in agents if agent.tools_on]
-            ): SelectSelector(
-                SelectSelectorConfig(
-                    options=[SelectOptionDict(value=a.entity_id, label=a.label) for a in agents],
-                    multiple=True,
-                    mode=SelectSelectorMode.LIST,
-                )
-            ),
+            ): pick,
             vol.Optional(
                 CONF_AGENT, description={"suggested_value": current} if current else None
             ): ConversationAgentSelector(),
         }
+        if any(agent.short_answers for agent in agents):
+            fields[vol.Optional("longer_answers", default=True)] = bool
+        if has_home_tools:
+            on = [a.entity_id for a in agents if onboarding.has_api(a.apis, HOME_ASSISTANT_API)]
+            fields[vol.Optional("home_tools", default=on)] = pick
         return self.async_show_form(
             step_id="assistants",
             data_schema=vol.Schema(fields),

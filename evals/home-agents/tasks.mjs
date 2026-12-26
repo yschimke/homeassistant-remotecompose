@@ -127,7 +127,11 @@ export const TASKS = [
     },
     solve: () => 'The hall window and the living room window are open.' },
   { id: 'door-locked', kind: 'question', say: ['Is the front door locked?'],
-    check: ({ answer }) => (/\b(yes|is( currently)? locked|locked)\b/i.test(answer) && !/not locked|unlocked|can't|cannot|unable|don't/i.test(answer) ? null : 'did not say it is locked'),
+    check: ({ answer }) => {
+      // Only what it says of this door: it may go on to name another that is unlocked.
+      const said = answer.split(/[.!?\n]+/).filter((sentence) => /front door|^\W*(yes|it['’]?s|it is|locked)\b/i.test(sentence)).join('. ');
+      return /\b(yes|locked)\b/i.test(said) && !/not locked|unlocked|can['’]t|cannot|unable|don['’]t|couldn['’]t|\bno\b/i.test(said) ? null : 'did not say it is locked';
+    },
     solve: () => 'Yes, the front door is locked.' },
   { id: 'power-now', kind: 'question', say: ['How much power is the house using right now?'],
     check: ({ answer }) => (/\b100(\.0+)?\s*(w|watt)/i.test(answer) ? null : 'did not say 100 W'),

@@ -223,16 +223,21 @@ val HaClientAgentEditsTest by testSuite {
             id,
             if (command.type == "terrazzo/agent/options")
               """{"agents":[{"agent_id":"conversation.claude","name":"Claude",
-                "integration":"anthropic","model":"claude","chosen":false,"control":false}]}"""
+                "integration":"anthropic","model":"claude","chosen":false,"control":false,"short_answers":true}]}"""
             else "{}",
           ),
         )
       },
     ) { client ->
       assertEquals("Claude", client.terrazzoAgentOptions()?.single()?.name)
+      assertEquals(true, client.terrazzoAgentOptions()?.single()?.shortAnswers)
       client.terrazzoChooseAgent("conversation.claude", control = true)
+      client.terrazzoChooseAgent("conversation.claude", control = true, longerAnswers = true)
     }
-    val choose = commands.last()
+    val (choose, longer) = commands.takeLast(2)
+    // An older integration refuses keys it doesn't know.
+    assertTrue("longer_answers" !in choose)
+    assertEquals("true", longer.getValue("longer_answers").jsonPrimitive.content)
     assertEquals("terrazzo/agent/choose", choose.type)
     assertEquals("conversation.claude", choose.getValue("agent_id").jsonPrimitive.content)
     assertEquals("true", choose.getValue("control").jsonPrimitive.content)

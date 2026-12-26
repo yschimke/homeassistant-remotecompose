@@ -390,6 +390,8 @@ data class AgentOption(
   val chosen: Boolean = false,
   /** Whether it can already switch devices. */
   val control: Boolean = false,
+  /** Whether its replies are kept so short that a dashboard draft can be cut off. */
+  @SerialName("short_answers") val shortAnswers: Boolean = false,
 )
 
 @Serializable internal data class AgentOptions(val agents: List<AgentOption> = emptyList())

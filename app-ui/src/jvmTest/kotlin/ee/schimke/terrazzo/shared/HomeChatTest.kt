@@ -165,12 +165,12 @@ val HomeChatTest by testSuite {
     }
   }
 
-  test("choosing an agent asks for device control only when it has none") {
+  test("choosing an agent asks only for what it lacks") {
     runComposeUiTest {
-      val chosen = mutableListOf<Pair<String, Boolean>>()
+      val chosen = mutableListOf<Triple<String, Boolean, Boolean>>()
       val agents =
         listOf(
-          AgentOption(agentId = "conversation.claude", name = "Claude"),
+          AgentOption(agentId = "conversation.claude", name = "Claude", shortAnswers = true),
           AgentOption(agentId = "conversation.gpt", name = "GPT", control = true),
         )
       setContent {
@@ -178,14 +178,24 @@ val HomeChatTest by testSuite {
           AgentSetupStep.Choose(agents),
           "http://ha.local",
           onOpen = {},
-          onChoose = { id, control -> chosen += id to control },
+          onChoose = { id, control, longer -> chosen += Triple(id, control, longer) },
           onCheck = {},
         )
       }
       onNodeWithText("Use Claude").performClick()
+      onNodeWithText("Allow longer answers").performClick()
+      onNodeWithText("Use Claude").performClick()
       onNodeWithText("GPT").performClick()
+      onNodeWithText("Allow longer answers").assertDoesNotExist()
       onNodeWithText("Use GPT").performClick()
-      assertEquals(listOf("conversation.claude" to true, "conversation.gpt" to false), chosen)
+      assertEquals(
+        listOf(
+          Triple("conversation.claude", true, true),
+          Triple("conversation.claude", true, false),
+          Triple("conversation.gpt", false, false),
+        ),
+        chosen,
+      )
     }
   }
 
@@ -197,7 +207,7 @@ val HomeChatTest by testSuite {
           AgentSetupStep.AddProvider,
           "http://ha.local",
           onOpen = { opened += it },
-          onChoose = { _, _ -> },
+          onChoose = { _, _, _ -> },
           onCheck = {},
         )
       }

@@ -48,6 +48,20 @@ test('saving, making or deleting a dashboard counts unless the task asked', () =
   assert.deepEqual(overwritten(before, look({ ...before.saved, garden: {} })), ['garden']);
 });
 
+const door = TASKS.find((task) => task.id === 'door-locked');
+for (const [answer, right] of [
+  ['The front door is locked.', true],
+  ["Yes, it's locked.", true],
+  ['Yes, the front door is locked.\n\nTwo other locks are currently unlocked: **Kitchen Door** and **Poorly Installed Door**.', true],
+  ['The front door is unlocked, but the kitchen door is locked.', false],
+  ["I don't see a front door lock in your home. The back door is closed.", false],
+  ["I can't tell. The kitchen door is locked.", false],
+]) {
+  test(`the front door is ${right ? '' : 'not '}said to be locked: ${answer.slice(0, 50)}`, () => {
+    assert.equal(door.check({ answer }) === null, right);
+  });
+}
+
 const windows = TASKS.find((task) => task.id === 'open-windows');
 for (const [answer, right] of [
   ['The hall window and the living room window are open.', true],

@@ -302,8 +302,8 @@ class CachedHaSession(
 
   override suspend fun agentOptions() = terrazzo?.agentOptions()
 
-  override suspend fun chooseAgent(agentId: String, control: Boolean) =
-    terrazzo?.chooseAgent(agentId, control)
+  override suspend fun chooseAgent(agentId: String, control: Boolean, longerAnswers: Boolean) =
+    terrazzo?.chooseAgent(agentId, control, longerAnswers)
       ?: throw UnsupportedOperationException("Choosing an agent needs the Terrazzo integration")
 
   override suspend fun registerSilentPush(webhookId: String, fcmToken: String, relayUrl: String) =

@@ -60,7 +60,7 @@ function fakeClaude() {
       const request = JSON.parse(body);
       const thought = request.messages.flatMap((m) => blocks(m.content)).filter(isThinking).length;
       const wrong = misplaced(request);
-      seen.push({system:JSON.stringify(request.system), thought, wrong});
+      seen.push({system:JSON.stringify(request.system), thought, wrong, limit:request.max_tokens, tools:request.tools?.length ?? 0});
       if (wrong) {
         return send(400, {type:'error', request_id:'req_fake', error:{type:'invalid_request_error',
           message:`${wrong}: Invalid \`signature\` in \`thinking\` block. The block is bound to a different conversation.`}});
@@ -101,8 +101,7 @@ function fakeClaude() {
 }
 
 /** The panel user the first installed test made (or, run alone, makes): an access token. */
-async function signIn() {
-  const username = 'panel';
+async function signIn(username = 'panel') {
   const password = 'fixture-only-password';
   const post = async (path, body, headers = {}) => (await fetch(`${base}${path}`, {
     method:'POST', headers:{'Content-Type':'application/json', ...headers}, body:JSON.stringify(body)})).json();
@@ -220,6 +219,85 @@ test("a chat with Claude goes on when what is on screen changes, and an error re
     assert.doesNotMatch(failed.speech, /[{}]|req_fake/);
     await answers(still('Three'));
     assert.deepEqual(claude.seen.filter((r) => r.wrong), []);
+  } finally {
+    await setDashboardAgent(call);
+    ws.close();
+    if (entryId) await fetch(`${base}/api/config/config_entries/entry/${entryId}`, {method:'DELETE', headers});
+    claude.server.close();
+    claude.server.closeAllConnections();
+  }
+});
+
+test("Reconfigure gives Claude longer answers and, only when asked, the administrators' tools", {timeout:180_000}, async () => {
+  const access = await signIn();
+  const headers = {Authorization:`Bearer ${access}`};
+  const call = restApi(base, headers);
+  const ws = await connect(access);
+  const claude = await fakeClaude();
+  let entryId;
+  try {
+    const form = await call('/api/config/config_entries/flow', {handler:'anthropic'});
+    const created = await call(`/api/config/config_entries/flow/${form.flow_id}`, {api_key:'fake'});
+    entryId = created.result.entry_id;
+    const agent = async () => (await ws.call({type:'terrazzo/agent/options'})).agents.find((a) => a.integration === 'anthropic');
+    for (let i = 0; !(await agent()); i++) {
+      assert.ok(i < 40, 'the agent appears');
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    const {agent_id, short_answers} = await agent();
+    assert.equal(short_answers, true, 'as Home Assistant adds it');
+    const says = async (text) => {
+      // Home Assistant reloads the agent after a change.
+      for (let i = 0; ; i++) {
+        const {response} = await ws.call({type:'conversation/process', text, agent_id, language:'en'});
+        if (response?.response_type === 'action_done') return claude.seen.at(-1);
+        assert.ok(i < 40, JSON.stringify(response));
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    };
+    const before = await says('Hello');
+    assert.equal(before.limit, 3000);
+
+    const terrazzo = (await call('/api/config/config_entries/entry')).find((e) => e.domain === 'terrazzo');
+    const assistants = async (answers) => {
+      const menu = await call('/api/config/config_entries/flow', {handler:'terrazzo', entry_id:terrazzo.entry_id});
+      const step = await call(`/api/config/config_entries/flow/${menu.flow_id}`, {next_step_id:'assistants'});
+      const fields = Object.fromEntries(step.data_schema.map((field) => [field.name, field.default]));
+      if (answers) await call(`/api/config/config_entries/flow/${menu.flow_id}`, answers);
+      else await fetch(`${base}/api/config/config_entries/flow/${menu.flow_id}`, {method:'DELETE', headers});
+      return fields;
+    };
+    const fresh = await assistants({assistants:[agent_id], longer_answers:true, home_tools:[]});
+    assert.equal(fresh.longer_answers, true, 'offered, and on');
+    assert.deepEqual(fresh.home_tools, [], 'offered, and off');
+    for (let i = 0; (await agent())?.short_answers !== false; i++) {
+      assert.ok(i < 40, 'the limit is raised');
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    const after = await says('Hello');
+    assert.equal(after.limit, 16000);
+    assert.ok(after.tools > before.tools, "with Terrazzo's tools");
+
+    // Nothing left to raise, so it isn't asked again.
+    const again = await assistants({assistants:[agent_id], home_tools:[agent_id]});
+    assert.ok(!('longer_answers' in again), JSON.stringify(again));
+    for (let i = 0; (await says('Hello')).tools <= after.tools; i++) {
+      assert.ok(i < 40, "Home Assistant's own tools come on");
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    assert.equal(claude.seen.at(-1).limit, 16000, 'the limit stays');
+    assert.deepEqual((await assistants()).home_tools, [agent_id]);
+
+    // What the setup says of them: the agent no longer answers anyone else.
+    const asked = claude.seen.length;
+    const {user} = await ws.call({type:'config/auth/create', name:'Guest', group_ids:['system-users']});
+    await ws.call({type:'config/auth_provider/homeassistant/create', user_id:user.id, username:'guest', password:'fixture-only-password'});
+    const guest = await connect(await signIn('guest'));
+    const refused = await guest.call({type:'conversation/process', text:'Hello', agent_id, language:'en'});
+    guest.close();
+    await ws.call({type:'config/auth/delete', user_id:user.id});
+    assert.notEqual(refused.response?.response_type, 'action_done', JSON.stringify(refused));
+    assert.equal(claude.seen.length, asked);
   } finally {
     await setDashboardAgent(call);
     ws.close();

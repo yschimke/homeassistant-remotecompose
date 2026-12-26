@@ -148,8 +148,8 @@ internal fun HomeChatScreen(
           step,
           session.baseUrl,
           onOpen = { uris.openUri(it) },
-          onChoose = { agentId, control ->
-            chats.choose(agentId, control) { changingAgent = false }
+          onChoose = { agentId, control, longerAnswers ->
+            chats.choose(agentId, control, longerAnswers) { changingAgent = false }
           },
           onCheck = chats::check,
           modifier = Modifier.fillMaxSize(),
