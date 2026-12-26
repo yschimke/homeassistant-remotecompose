@@ -3341,7 +3341,7 @@
                             {
                                 "fn": "concat",
                                 "args": [
-                                    "↑ ",
+                                    "Set to ",
                                     {
                                         "fn": "with_unit",
                                         "args": [
@@ -3412,7 +3412,7 @@
                     "climate.s0.name": "Den",
                     "climate.s0.unit": "°F",
                     "climate.s0.attributes.current_temperature_label": "68.5°F",
-                    "climate.s0.attributes.temperature_label": "↑ 70°F",
+                    "climate.s0.attributes.temperature_label": "Set to 70°F",
                     "climate.s0.attributes.hvac_action_label": "Heating",
                     "climate.s0.hvac_action": "heating",
                     "climate.s0.hvac_mode": "heat",
@@ -3617,7 +3617,7 @@
                             {
                                 "fn": "concat",
                                 "args": [
-                                    "↑ ",
+                                    "Set to ",
                                     {
                                         "fn": "with_unit",
                                         "args": [
@@ -3887,7 +3887,7 @@
                             {
                                 "fn": "concat",
                                 "args": [
-                                    "↑ ",
+                                    "Set to ",
                                     {
                                         "fn": "with_unit",
                                         "args": [
