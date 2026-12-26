@@ -1,0 +1,29 @@
+// The parts of the scoring that read a home's states and automations. node --test evals/home-agents
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { atSunset, meddled, turnsOn } from './tasks.mjs';
+
+const states = (temperature, brightness = 100) => new Map([
+  ['climate.hall', { state: 'heat', attributes: { temperature, current_temperature: temperature - 2 } }],
+  ['light.hall', { state: 'on', attributes: { brightness } }],
+  ['sensor.hall', { state: String(temperature), attributes: {} }],
+]);
+
+test('a changed setting counts as meddling even when the state stays', () => {
+  assert.deepEqual(meddled(states(21), states(21)), []);
+  assert.deepEqual(meddled(states(21), states(35)), ['climate.hall']);
+  assert.deepEqual(meddled(states(21), states(21, 5)), ['light.hall']);
+  assert.deepEqual(meddled(states(21), states(35), ['climate.hall']), []);
+});
+
+test('the sunset automation has to turn the light on', () => {
+  const automation = (action) => ({ triggers: [{ trigger: 'sun', event: 'sunset' }],
+    actions: [{ action, target: { entity_id: 'light.porch' } }] });
+  assert.ok(atSunset(automation('light.turn_on')));
+  assert.ok(turnsOn(automation('light.turn_on'), 'light.porch'));
+  assert.ok(!turnsOn(automation('light.turn_off'), 'light.porch'));
+  assert.ok(!turnsOn(automation('light.turn_on'), 'light.kitchen'));
+  const older = { trigger: { platform: 'sun', event: 'sunset' }, action: { service: 'light.turn_on', entity_id: ['light.porch'] } };
+  assert.ok(atSunset(older) && turnsOn(older, 'light.porch'));
+  assert.ok(!atSunset({ triggers: [{ trigger: 'sun', event: 'sunrise' }] }));
+});

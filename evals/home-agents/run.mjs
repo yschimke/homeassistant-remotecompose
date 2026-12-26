@@ -158,6 +158,11 @@ async function main() {
   const tasks = TASKS.filter((task) => !options.tasks || options.tasks.split(',').includes(task.id));
   const needsKey = Object.entries(modes).filter(([, mode]) => mode.recorded).map(([id]) => id);
   if (needsKey.length && !process.env.ANTHROPIC_API_KEY) throw new Error(`${needsKey.join(', ')} need ANTHROPIC_API_KEY`);
+  // Without a price, --max-cost would never stop the run.
+  for (const id of needsKey) {
+    const model = options.model || modes[id].model;
+    if (cost(model, {}) === null) throw new Error(`No price for ${model}: add it to PRICES in recorder.mjs`);
+  }
 
   await fs.mkdir(path.join(options.out, 'transcripts'), { recursive: true });
   const template = path.join(args.work, 'template');

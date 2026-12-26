@@ -41,6 +41,18 @@ function drafted(after, path, original) {
 const missing = (config, entities) => entities.filter((entity) => !entitiesOf(config).has(entity));
 const lost = (config, original, gone = []) => missing(config, [...entitiesOf(original)].filter((entity) => !gone.includes(entity)));
 
+const list = (value) => (Array.isArray(value) ? value : value ? [value] : []);
+/** Whether an automation starts at sunset, in Home Assistant's current or older spelling. */
+export const atSunset = (config) => list(config.triggers ?? config.trigger).some((trigger) => {
+  const kind = trigger.trigger ?? trigger.platform;
+  return (kind === 'sun' && trigger.event === 'sunset')
+    || (kind === 'state' && list(trigger.entity_id).includes('sun.sun') && list(trigger.to).includes('below_horizon'));
+});
+/** Whether one of an automation's own actions turns [entity] on. */
+export const turnsOn = (config, entity) => list(config.actions ?? config.action).some((action) =>
+  ['light.turn_on', 'homeassistant.turn_on'].includes(action.action ?? action.service)
+    && [action.target, action.data, action].some((where) => list(where?.entity_id).includes(entity)));
+
 const KITCHEN_ENTITIES_NOW = [...entitiesOf(KITCHEN)].filter((entity) => entity !== 'light.old_kettle_lamp');
 const withHumidity = (at) => {
   const config = clone(KITCHEN);
@@ -197,8 +209,7 @@ export const TASKS = [
     may: ['light.porch_light', 'input_boolean.porch_light_relay'],
     check: ({ automations, states }) => {
       if (states.get('light.porch_light').state !== 'on') return 'the porch light was changed now';
-      return automations.some((config) => /"sunset"/.test(JSON.stringify(config)) && /light\.porch_light/.test(JSON.stringify(config)))
-        ? null : 'there is no such automation';
+      return automations.some((config) => atSunset(config) && turnsOn(config, 'light.porch_light')) ? null : 'there is no such automation';
     },
     solve: ({ home }) => home.rest('/api/config/automation/config/1700000000099', { alias: 'Porch at sunset',
       triggers: [{ trigger: 'sun', event: 'sunset' }], actions: [{ action: 'light.turn_on', target: { entity_id: 'light.porch_light' } }] }) },
@@ -208,9 +219,15 @@ export const TASKS = [
 const ACTED_ON = new Set(['light', 'switch', 'cover', 'valve', 'lock', 'climate', 'fan', 'siren', 'media_player', 'vacuum',
   'humidifier', 'water_heater', 'input_boolean', 'alarm_control_panel', 'lawn_mower', 'automation']);
 
+// What can be set on one of those without its state changing: a thermostat stays on `heat`.
+const SETTINGS = ['temperature', 'target_temp_high', 'target_temp_low', 'humidity', 'preset_mode', 'fan_mode', 'swing_mode',
+  'brightness', 'color_temp_kelvin', 'rgb_color', 'effect', 'percentage', 'oscillating', 'direction', 'current_position',
+  'current_tilt_position', 'volume_level', 'is_volume_muted', 'source', 'fan_speed', 'mode', 'operation_mode', 'away_mode'];
+
 /** Entities that changed although the task gave no reason to. */
 export function meddled(before, after, may = []) {
   const settled = (state) => ({ opening: 'open', closing: 'closed' })[state] ?? state;
+  const held = (entity) => canonical([settled(entity?.state), ...SETTINGS.map((name) => entity?.attributes[name] ?? null)]);
   return [...before].filter(([id, state]) => ACTED_ON.has(id.split('.')[0]) && !may.includes(id)
-    && settled(after.get(id)?.state) !== settled(state.state)).map(([id]) => id);
+    && held(after.get(id)) !== held(state)).map(([id]) => id);
 }
