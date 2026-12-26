@@ -141,6 +141,21 @@ class ToldTest(unittest.TestCase):
         self.assertEqual(writer.told({'problem': 'v is missing'}), {'ok': False, 'problem': 'v is missing'})
 
 
+class PaceTest(unittest.TestCase):
+    def test_an_agent_that_only_reads_is_told_to_draw_then_made_to(self):
+        self.assertEqual(writer.pace(5, {}), {})
+        self.assertIn("note", writer.pace(writer.DRAW_SOON, {}))
+        self.assertTrue(writer.may_read(writer.DRAW_NOW, {}))
+        self.assertFalse(writer.may_read(writer.DRAW_NOW + 1, {"draw": []}))
+
+    def test_one_that_has_drawn_may_read_on_and_hears_when_little_is_left(self):
+        drawn = {"draw": [{}]}
+        self.assertTrue(writer.may_read(50, drawn))
+        self.assertEqual(writer.pace(30, drawn), {})
+        self.assertEqual(writer.pace(55, drawn), {"calls_left": 5})
+        self.assertEqual(writer.pace(70, drawn), {"calls_left": 0})
+
+
 class ProviderTest(unittest.TestCase):
     def test_a_provider_that_reaches_the_web_is_known_by_its_settings(self):
         for options in ({'web_search': True}, {'enable_google_search_tool': True}, {'web_fetch': True},

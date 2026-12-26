@@ -302,6 +302,11 @@ class Run:
         self.calls += 1
         if self.calls > card_writer.MAX_CALLS and name not in (card_writer.FINISH, card_writer.GIVE_UP):
             return {"error": "No more calls: finish if your adapter draws the card, else give_up."}
+        if name in (card_writer.SEARCH, card_writer.READ) and not card_writer.may_read(self.calls, self.adapter):
+            return {
+                "error": "Draw a layer with edit_adapter before you read more.",
+                **card_writer.pace(self.calls, self.adapter),
+            }
         self.step = STEPS.get(name, self.step)
         try:
             result = await self._async_call(name, arguments)
@@ -314,8 +319,7 @@ class Run:
         except addon_designs.NoAddon:
             self._gave_up = NO_ADDON
             result = {"error": "Stop now: this can't be done here. Reply with one word."}
-        left = card_writer.MAX_CALLS - self.calls
-        return {**result, "calls_left": left} if left <= 10 else result
+        return {**result, **card_writer.pace(self.calls, self.adapter)}
 
     async def _async_call(self, name, arguments):
         if name == card_writer.SEARCH:

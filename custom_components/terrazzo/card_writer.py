@@ -368,6 +368,10 @@ def reaches_out(options):
 
 # Calls of tools in one run; past it only `finish` works. Its provider's own bill is the reason.
 MAX_CALLS = 60
+# Calls without a layer drawn before it is told to draw, and before it may read no more until it has.
+# A careful model otherwise reads a large source until its calls run out.
+DRAW_SOON = 20
+DRAW_NOW = 32
 
 SEARCH = "search_source"
 READ = "read_source"
@@ -442,7 +446,20 @@ TOOLS = (
 
 CARRY_ON = """\
 You started on this and were cut off. Your adapter is kept: read it with get_adapter, then carry on from
-there and finish."""
+there and finish. What you read is gone, so read again only what you need for the next layer."""
+
+
+def may_read(calls, adapter):
+    """Whether the agent may read more of the source on call number [calls]."""
+    return calls <= DRAW_NOW or bool(adapter.get("draw"))
+
+
+def pace(calls, adapter):
+    """What an answer adds, after [calls], to keep the agent from running out before it has drawn."""
+    left = max(0, MAX_CALLS - calls)
+    if calls >= DRAW_SOON and not adapter.get("draw"):
+        return {"calls_left": left, "note": "Nothing is drawn yet. Draw a first layer now, then refine it."}
+    return {"calls_left": left} if left <= 15 else {}
 
 FORMAT = """\
 An adapter is JSON:
@@ -468,13 +485,18 @@ in the list, from 0), "let" and "when":
   there from top to bottom), max_width, size ("large" for a list's rows; else a small caption), text,
   values (up to 3 entity ids, each shown as its live state with its unit), color
 - "marker": at, icon ("mdi:…"), name, entity, shows_state (true draws the live state instead of the
-  icon), tap ("toggle" for a light or switch; anything else opens details), on, off (colours). It is
+  icon: for a sensor's reading, not for what is only on or off, whose colour tells it), tap ("toggle"
+  for a light or switch; anything else opens details), on, off (colours). Without an icon of the
+  card's own, give one by what the entity is, such as a "match" on its domain or device_class. It is
   drawn about as large as the space to its neighbours allows.
 Every field is an expression. A shape without its place is not drawn.
 
 A colour is "#rrggbb", "#rrggbbaa", a role of the theme ("surface","text","muted","line","accent",
 "active","alert"), ["line",0.4] for a role with an opacity, or a choice that follows an
 entity live: ["when_on",<entity id>,<on>,<off>] or ["below",<entity id>,<number>,<below it>,<else>].
+<on>, <off>, <below it> and <else> can be choices too, which is how a card's list of limits is drawn;
+one whose number is null gives its <else>:
+["below",id,{"get":"row.limits.0.to"},{"get":"row.limits.0.color"},["below",id,{"get":"row.limits.1.to"},…]].
 Prefer roles: the card is used in light and dark.
 
 An expression is a literal, a list of expressions, or an object with ONE of these keys. Missing data
@@ -493,7 +515,8 @@ gives null, never an error. There is no way to compute with a live state: an ent
   {"device":[id,field]} name, model, area
 For a list of rows, 100 wide with 16 for each:
 {"each":{"get":"rows"},"as":"row","let":{"y":{"mul":[{"get":"index"},16]}},"label":…}
-with "bounds": [[0,0],[100,{"mul":[{"len":{"get":"rows"}},16]}]]."""
+with "bounds": [[0,0],[100,{"mul":[{"len":{"get":"rows"}},16]}]].
+Keep what shares a row apart: a label takes up to its max_width, so a bar beside it ends before that."""
 
 
 def instructions(card_type, source, card_shape, integrations=()):
@@ -512,7 +535,10 @@ it as a simple, live picture in an app that can't run the card's own code.
 Work with the tools only, and call independent ones together:
 1. Find in the source how the card draws: what it reads from its config and its integration, and what
    matters most on it. The source is usually minified: search for config names, `callWS`, `render`.
-2. Write the adapter with edit_adapter, a layer or two at a time, and read what it reports. A layer with
+   Read enough for a first layer, not all of it.
+2. Draw early: write the adapter with edit_adapter, a layer or two at a time, and read what it reports.
+   Then look up the next thing the card draws, until each list it draws has its layer: on a map also
+   the doors and windows, and a room's readings. A layer with
    items but none drawn has a wrong path or a missing place; one with no list has a wrong `each`. You
    can't see the picture, so follow up what the report doubts, paths that found nothing, config that
    isn't used though it changes what the card shows, and markers or values that don't follow an entity
