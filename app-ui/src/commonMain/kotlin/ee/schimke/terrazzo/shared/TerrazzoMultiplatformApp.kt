@@ -435,7 +435,7 @@ internal fun ConnectionScreen(
           Text(
             serverUrlProblem(url, localHttp)?.takeIf { url.substringAfter("://").isNotBlank() }
               ?: if (localHttp) "The address you open Home Assistant with in a browser."
-              else "The https address you open Home Assistant with in a browser."
+              else "The https address you open Home Assistant with in a browser.",
           )
         },
         lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine,
