@@ -431,12 +431,15 @@ val ConvertedCardTest by testSuite {
   test("a camera on a card moves on while its address stays the same") {
     runComposeUiTest {
       val asked = mutableListOf<String>()
+      // The picture changes once the first is seen: waiting moves the clock too, so a slow machine
+      // can be frames ahead by the time the card is drawn.
+      var now = Color.Red
       setContent {
         val scope = rememberCoroutineScope()
         val cache = remember {
           DashboardLoadCache(scope) { key: EntityPictureKey ->
             asked += key.path
-            picture(if (asked.size == 1) Color.Red else Color.Blue)
+            picture(now)
           }
         }
         MaterialTheme {
@@ -462,6 +465,7 @@ val ConvertedCardTest by testSuite {
         }
       }
       waitUntil(timeoutMillis = 10_000) { centre("card") == Color.Red }
+      now = Color.Blue
       mainClock.advanceTimeBy(CAMERA_FRAME_MS)
       waitUntil(timeoutMillis = 10_000) { centre("card") == Color.Blue }
       assertTrue(asked.all(::isCameraFrame), "$asked")
