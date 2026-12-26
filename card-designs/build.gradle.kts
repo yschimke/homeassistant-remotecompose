@@ -18,7 +18,7 @@ plugins {
 //   (`checkCardDesignParity`).
 // JvmLibraryAndroidPlaybackTest plays a sample of the published library in the app's own player:
 // `./gradlew :card-designs:generateCardDesigns` then
-// `./gradlew :card-designs:testAndroidHostTest --tests '*JvmLibraryAndroidPlaybackTest'`.
+// `./gradlew :card-designs:testAndroidHostTest --tests '*JvmLibraryAndroidPlaybackTest*'`.
 // See docs/architecture/card-design-server.md.
 kotlin {
   jvmToolchain(libs.versions.java.get().toInt())
@@ -70,13 +70,10 @@ kotlin {
       implementation(libs.remote.creation.core)
       implementation(libs.remote.creation)
       implementation(libs.compose.ui.test.junit4)
-      // Compose's test rules are JUnit 4.
-      runtimeOnly(libs.junit.vintage.engine)
       implementation(libs.compose.ui.test.manifest)
       implementation(libs.kotlin.test)
-      implementation(libs.kotlin.test.junit5)
       implementation(libs.robolectric)
-      implementation(libs.robolectric.junit.platform)
+      implementation(libs.testballoon.integration.robolectric)
     }
   }
 }
@@ -110,9 +107,26 @@ val androidLibraryRequested: Boolean =
     name.substringAfterLast(':') in setOf("generateCardDesignsAndroid", "checkCardDesignParity")
   }
 
+// The parity checks are some 17,000 captures, so four test tasks take a share each and run side by
+// side, a JVM and a 2g heap each: TestBalloon runs a module's Android suites as one JUnit class,
+// which `maxParallelForks` can't split. CardDesignPart reads what a task is for.
+val parityShards = 4
+val parityTests =
+  List(parityShards) { shard ->
+    tasks.register<Test>("testAndroidHostTestParity$shard") {
+      group = "verification"
+      description = "Checks a share of the card designs against their converters, on Android."
+      val hostTest = tasks.named<Test>("testAndroidHostTest").get()
+      testClassesDirs = hostTest.testClassesDirs
+      classpath = hostTest.classpath
+      useJUnitPlatform()
+      systemProperty("cardDesigns.part", "parity-$shard")
+    }
+  }
+
 tasks
   .withType<Test>()
-  .matching { it.name == "testAndroidHostTest" }
+  .matching { it.name.startsWith("testAndroidHostTest") }
   .configureEach {
     inputs.files(robolectricSdk)
     // The published sticker-sheet selection is part of the preview discovery contract.
@@ -124,22 +138,21 @@ tasks
       "robolectric.dependency.dir",
       layout.buildDirectory.dir("robolectric-sdk").get().asFile.absolutePath,
     )
+    maxHeapSize = "2g"
+    systemProperty("cardDesigns.parityShards", parityShards)
+  }
+
+tasks
+  .withType<Test>()
+  .matching { it.name == "testAndroidHostTest" }
+  .configureEach {
+    systemProperty("cardDesigns.part", if (androidLibraryRequested) "library" else "checks")
     systemProperty("cardDesignsAndroidOut", cardDesignsAndroidOut.absolutePath)
     outputs.dir(cardDesignsAndroidOut)
     // The published library JvmLibraryAndroidPlaybackTest plays, when it has been generated.
     systemProperty("cardDesignsJvmDir", cardDesignsOut.absolutePath)
     inputs.files(fileTree(cardDesignsOut) { include("manifest.json") }).optional()
     mustRunAfter("generateCardDesigns")
-    maxHeapSize = "2g"
-    if (androidLibraryRequested) {
-      // The generator swaps its whole output directory in, so nothing runs beside it.
-      filter.includeTestsMatching("*.GenerateCardDesignLibrary")
-    } else {
-      filter.excludeTestsMatching("*.GenerateCardDesignLibrary")
-      // The parity checks are split into shard classes (CardDesignKeyParityShard) to run side by
-      // side, a JVM and a 2g heap each.
-      maxParallelForks = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
-    }
   }
 
 tasks.register("generateCardDesignsAndroid") {
@@ -230,4 +243,4 @@ tasks
 // CI runs `./gradlew test` across modules; a multiplatform module has no `test` of its own, so
 // without this the library's tests (and its generation) would silently stop running there: the
 // Android host tests and the JVM ones (UiBuilderDesignCompilerTest, RemoteJsonThemeColoursTest).
-tasks.register("test") { dependsOn("testAndroidHostTest", "jvmTest") }
+tasks.register("test") { dependsOn("testAndroidHostTest", parityTests, "jvmTest") }

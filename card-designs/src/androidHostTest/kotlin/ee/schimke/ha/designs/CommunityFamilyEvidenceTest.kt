@@ -3,7 +3,7 @@ package ee.schimke.ha.designs
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -13,36 +13,139 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
+import de.infix.testBalloon.framework.core.JUnit4RulesContext
+import de.infix.testBalloon.framework.core.TestConfig
+import de.infix.testBalloon.framework.core.testSuite
+import de.infix.testBalloon.integration.robolectric.RobolectricTestSuiteContent
+import de.infix.testBalloon.integration.robolectric.robolectric
+import de.infix.testBalloon.integration.robolectric.robolectricTestSuite
 import ee.schimke.ha.previews.*
 import ee.schimke.ha.rc.components.HaUberTheme
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.*
-import org.junit.Rule
-import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /**
  * Size-bounded render of every published family page, independent of CLI device/filter handling.
  */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w500dp-h1000dp-mdpi")
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-class CommunityFamilyEvidenceTest {
-  @get:Rule val compose = createComposeRule()
+val CommunityFamilyEvidenceTest by
+  testSuite(testConfig = CardDesignPart.checks) {
+    robolectricTestSuite<CommunityFamilyEvidenceTestContent>(
+      "API 35",
+      testConfig =
+        TestConfig.robolectric {
+          sdk = 35
+          qualifiers = "w500dp-h1000dp-mdpi"
+        },
+    )
+  }
 
-  private data class Page(
-    val name: String,
-    val width: Int,
-    val height: Int,
-    val content: @Composable () -> Unit,
-  )
+internal class CommunityFamilyEvidenceTestContent :
+  RobolectricTestSuiteContent({
+    testFixture {
+      object : JUnit4RulesContext() {
+        val compose = rule(createComposeRule())
+      }
+    } asContextForEach
+      {
+        test("every community preview is in the published sticker sheet once") {
+          val naming =
+            Regex("Community(?:Dials|Cards|Compact|Light|Media)?_[A-Za-z]+(?:_(?:Light|Dark))?")
+          val expected =
+            Class.forName("ee.schimke.ha.previews.CommunityFamilyPreviewsKt")
+              .declaredMethods
+              .map { it.name }
+              .filter { naming.matches(it) }
+              .toSet()
+          assertEquals(70, expected.size)
+          val spec = Json.parseToJsonElement(File("../catalog.spec.json").readText()).jsonObject
+          val selected =
+            spec
+              .getValue("groups")
+              .jsonArray
+              .flatMap { it.jsonObject.getValue("components").jsonArray }
+              .map { it.jsonObject }
+              .filter { it.getValue("preview").jsonPrimitive.content in expected }
+          assertEquals(
+            expected,
+            selected.map { it.getValue("preview").jsonPrimitive.content }.toSet(),
+          )
+          assertEquals(expected.size, selected.size, "publish each preview once")
+          assertEquals(
+            expected.size,
+            selected.map { it.getValue("componentId").jsonPrimitive.content }.toSet().size,
+          )
+        }
 
-  private val pages =
+        for (page in CommunityPages.all) test("${page.name} renders within the image limit") {
+          compose.setContent {
+            Box(Modifier.size(page.width.dp, page.height.dp).clipToBounds().testTag("page")) {
+              page.content()
+            }
+          }
+          val output =
+            File(requireNotNull(System.getProperty("cardDesignsAndroidOut")), "community-renders")
+          output.mkdirs()
+          val image = compose.onNodeWithTag("page").captureToImage().asAndroidBitmap()
+          assertTrue(image.width <= 1800 && image.height <= 1800, page.name)
+          if (page.name == "Community_Cupertino_Light_render") {
+            // Control Centre is a filled slider module, not the previous shared central arc layout.
+            val surface = HaUberTheme.Cupertino.palette(false).cardBackground.toArgb()
+            var sliderPixels = 0
+            for (y in 100 until 120) for (x in 300 until 320) {
+              if (image.getPixel(x, y) != surface) sliderPixels++
+            }
+            assertTrue(sliderPixels > 300, "Apple-inspired module must have its vertical slider")
+          }
+          if (page.name == "CommunityCards_Aeon_render") {
+            // The fixture's early-day solar samples are zero. Empty framed columns must stay empty,
+            // rather than forming a solid marquee-colour block across the night-time samples.
+            val accent = HaUberTheme.Aeon.palette(false).linkText.toArgb()
+            var filled = 0
+            for (y in 324 until 338) for (x in 50 until 200) {
+              if (image.getPixel(x, y) == accent) filled++
+            }
+            assertTrue(
+              filled < 150 * 14 / 2,
+              "zero solar samples must not become a solid block: $filled",
+            )
+          }
+          if (page.name == "CommunityDials_Arctic_render") {
+            // Keep the control's horizon out of the central numeric readout window.
+            val surface = HaUberTheme.Arctic.palette(false).cardBackground.toArgb()
+            for (y in 132..133) {
+              val row = (120 until 240).map { x -> image.getPixel(x, y) }.filter { it != surface }
+              val longestColour = row.groupingBy { it }.eachCount().values.maxOrNull() ?: 0
+              assertTrue(
+                longestColour < 60,
+                "a horizon must not strike through the control reading",
+              )
+            }
+          }
+          // A surface alone is not a successful card capture. Require visible content variation.
+          val colors = HashSet<Int>()
+          for (y in 0 until image.height step 3) for (x in 0 until image.width step 3) {
+            colors.add(image.getPixel(x, y))
+          }
+          assertTrue(colors.size > 15, "${page.name} must contain rendered card content")
+          File(output, "${page.name}.png").outputStream().use {
+            image.compress(Bitmap.CompressFormat.PNG, 100, it)
+          }
+        }
+      }
+  })
+
+private class Page(
+  val name: String,
+  val width: Int,
+  val height: Int,
+  val content: @Composable () -> Unit,
+)
+
+/** Every published family page, at the size the sticker sheet gives it. */
+private object CommunityPages {
+  val all =
     listOf(
       Page("Community_Mushroom_Light_render", 360, 680) { Community_Mushroom_Light() },
       Page("Community_Mushroom_Dark_render", 360, 680) { Community_Mushroom_Dark() },
@@ -115,92 +218,4 @@ class CommunityFamilyEvidenceTest {
       Page("CommunityLight_Aeon_render", 360, 320) { CommunityLight_Aeon() },
       Page("CommunityMedia_Aeon_render", 381, 600) { CommunityMedia_Aeon() },
     )
-
-  @Test
-  fun everyCommunityPreviewIsInThePublishedStickerSheetOnce() {
-    val naming =
-      Regex("Community(?:Dials|Cards|Compact|Light|Media)?_[A-Za-z]+(?:_(?:Light|Dark))?")
-    val expected =
-      Class.forName("ee.schimke.ha.previews.CommunityFamilyPreviewsKt")
-        .declaredMethods
-        .map { it.name }
-        .filter { naming.matches(it) }
-        .toSet()
-    assertEquals(70, expected.size)
-    val spec = Json.parseToJsonElement(File("../catalog.spec.json").readText()).jsonObject
-    val selected =
-      spec
-        .getValue("groups")
-        .jsonArray
-        .flatMap { it.jsonObject.getValue("components").jsonArray }
-        .map { it.jsonObject }
-        .filter { it.getValue("preview").jsonPrimitive.content in expected }
-    assertEquals(expected, selected.map { it.getValue("preview").jsonPrimitive.content }.toSet())
-    assertEquals(expected.size, selected.size, "publish each preview once")
-    assertEquals(
-      expected.size,
-      selected.map { it.getValue("componentId").jsonPrimitive.content }.toSet().size,
-    )
-  }
-
-  @Test
-  fun everyFamilyPageRendersWithinTheImageLimit() {
-    var page by mutableStateOf(pages.first())
-    compose.setContent {
-      key(page.name) {
-        Box(Modifier.size(page.width.dp, page.height.dp).clipToBounds().testTag("page")) {
-          page.content()
-        }
-      }
-    }
-    val output =
-      File(requireNotNull(System.getProperty("cardDesignsAndroidOut")), "community-renders")
-    output.mkdirs()
-    for (next in pages) {
-      compose.runOnIdle { page = next }
-      compose.waitForIdle()
-      val image = compose.onNodeWithTag("page").captureToImage().asAndroidBitmap()
-      assertTrue(image.width <= 1800 && image.height <= 1800, next.name)
-      if (next.name == "Community_Cupertino_Light_render") {
-        // Control Centre is a filled slider module, not the previous shared central arc layout.
-        val surface = HaUberTheme.Cupertino.palette(false).cardBackground.toArgb()
-        var sliderPixels = 0
-        for (y in 100 until 120) for (x in 300 until 320) {
-          if (image.getPixel(x, y) != surface) sliderPixels++
-        }
-        assertTrue(sliderPixels > 300, "Apple-inspired module must have its vertical slider")
-      }
-      if (next.name == "CommunityCards_Aeon_render") {
-        // The fixture's early-day solar samples are zero. Empty framed columns must stay empty,
-        // rather than forming a solid marquee-colour block across the night-time samples.
-        val accent = HaUberTheme.Aeon.palette(false).linkText.toArgb()
-        var filled = 0
-        for (y in 324 until 338) for (x in 50 until 200) {
-          if (image.getPixel(x, y) == accent) filled++
-        }
-        assertTrue(
-          filled < 150 * 14 / 2,
-          "zero solar samples must not become a solid block: $filled",
-        )
-      }
-      if (next.name == "CommunityDials_Arctic_render") {
-        // Keep the control's horizon out of the central numeric readout window.
-        val surface = HaUberTheme.Arctic.palette(false).cardBackground.toArgb()
-        for (y in 132..133) {
-          val row = (120 until 240).map { x -> image.getPixel(x, y) }.filter { it != surface }
-          val longestColour = row.groupingBy { it }.eachCount().values.maxOrNull() ?: 0
-          assertTrue(longestColour < 60, "a horizon must not strike through the control reading")
-        }
-      }
-      // A surface alone is not a successful card capture. Require visible content variation.
-      val colors = HashSet<Int>()
-      for (y in 0 until image.height step 3) for (x in 0 until image.width step 3) {
-        colors.add(image.getPixel(x, y))
-      }
-      assertTrue(colors.size > 15, "${next.name} must contain rendered card content")
-      File(output, "${next.name}.png").outputStream().use {
-        image.compress(Bitmap.CompressFormat.PNG, 100, it)
-      }
-    }
-  }
 }

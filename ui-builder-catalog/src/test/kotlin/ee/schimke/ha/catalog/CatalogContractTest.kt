@@ -5,6 +5,7 @@ import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.ui.graphics.Color
+import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.composeai.discovery.*
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.ui.HaGaugeStyle
@@ -58,9 +59,8 @@ val ADAPTER_IDS =
     "grid",
   )
 
-class CatalogContractTest {
-  @Test
-  fun `fresh app metadata generates a portable explicitly selected catalog`() {
+val CatalogContractTest by testSuite {
+  test("fresh app metadata generates a portable explicitly selected catalog") {
     val records = discoverCatalogComponents()
     val adapters = HomeAssistantCatalog(records)
     adapters.definitions.forEach { definition ->
@@ -113,8 +113,7 @@ class CatalogContractTest {
     assertFailsWith<IllegalArgumentException> { pair.writeTo(destination) }
   }
 
-  @Test
-  fun `app adapter refuses stale discovery records`() {
+  test("app adapter refuses stale discovery records") {
     val records = discoverCatalogComponents()
     val catalog = HomeAssistantCatalog(records)
     val stale =
@@ -132,13 +131,8 @@ class CatalogContractTest {
 }
 
 /** Codec decoding: the real models, their unions, icons, colours, enums and refusals. */
-class CatalogCodecTest {
-  private val catalog = HomeAssistantCatalog(discoverCatalogComponents())
-
-  private fun parse(json: String) = Json.parseToJsonElement(json).jsonObject
-
-  @Test
-  fun `every adapted composable is a discovered Tier-2 card and every default round trips`() {
+val CatalogCodecTest by testSuite {
+  test("every adapted composable is a discovered Tier-2 card and every default round trips") {
     assertEquals(
       catalogCallables.keys,
       catalog.definitions.map { it.component.symbol.name }.toSet(),
@@ -150,8 +144,7 @@ class CatalogCodecTest {
     }
   }
 
-  @Test
-  fun `a tile is stored as the real HaTileUiData fields and decodes into the model`() {
+  test("a tile is stored as the real HaTileUiData fields and decodes into the model") {
     val stored =
       parse(
         """
@@ -180,8 +173,7 @@ class CatalogCodecTest {
     assertEquals("ee.schimke.ha.rc.ui.HaTileUiData", catalog.tile.data.codec.kotlinType)
   }
 
-  @Test
-  fun `icons are a closed Material key set and colours are hex only`() {
+  test("icons are a closed Material key set and colours are hex only") {
     assertEquals("filled/lightbulb", IconCodec.encode(Icons.Filled.Lightbulb).jsonPrimitive.content)
     assertTrue("filled/wbCloudy" in IconCodec.allowedValues.orEmpty())
     assertFailsWith<IllegalArgumentException> { IconCodec.decode(JsonPrimitive("filled/rocket")) }
@@ -196,8 +188,7 @@ class CatalogCodecTest {
     }
   }
 
-  @Test
-  fun `layout variants are enums of the real members`() {
+  test("layout variants are enums of the real members") {
     assertEquals(setOf("standard", "stacked", "wide"), GaugeStyleCodec.allowedValues)
     assertEquals(
       HaGaugeStyle.Wide,
@@ -209,8 +200,7 @@ class CatalogCodecTest {
     }
   }
 
-  @Test
-  fun `every HaAction case round trips and service data is JSON object text`() {
+  test("every HaAction case round trips and service data is JSON object text") {
     val actions =
       listOf(
         HaAction.None,
@@ -256,8 +246,7 @@ class CatalogCodecTest {
     }
   }
 
-  @Test
-  fun `sealed models are unions of their cases`() {
+  test("sealed models are unions of their cases") {
     val chips = listOf(HaModeChipUiData.Static("Heat"), HaModeChipUiData.Toggle(true, "On", "Off"))
     for (chip in chips) assertEquals(chip, ModeChipCodec.unwrap(ModeChipCodec.wrap(chip)))
     for (element in HomeAssistantDefaults.pictureElements.elements) {
@@ -272,8 +261,7 @@ class CatalogCodecTest {
     )
   }
 
-  @Test
-  fun `the real model's invariants refuse a malformed value`() {
+  test("the real model's invariants refuse a malformed value") {
     val panel = AlarmPanelCodec.wrap(HomeAssistantDefaults.alarmPanel)
     val fields = panel.getValue("fields").jsonObject
     val empty = JsonObject(fields + ("statuses" to parse("""{"type":"list","values":[]}""")))
@@ -287,8 +275,7 @@ class CatalogCodecTest {
     }
   }
 
-  @Test
-  fun `the published catalog offers the icon set and the action cases to an editor`() {
+  test("the published catalog offers the icon set and the action cases to an editor") {
     val json = Json { encodeDefaults = true }
     val published =
       json.encodeToString(
@@ -306,3 +293,7 @@ class CatalogCodecTest {
     }
   }
 }
+
+private val catalog = HomeAssistantCatalog(discoverCatalogComponents())
+
+private fun parse(json: String) = Json.parseToJsonElement(json).jsonObject

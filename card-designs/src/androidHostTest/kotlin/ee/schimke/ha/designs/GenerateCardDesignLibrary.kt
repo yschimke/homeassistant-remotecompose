@@ -14,6 +14,10 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
+import de.infix.testBalloon.framework.core.JUnit4RulesContext
+import de.infix.testBalloon.framework.core.testSuite
+import de.infix.testBalloon.integration.robolectric.RobolectricTestSuiteContent
+import de.infix.testBalloon.integration.robolectric.robolectricTestSuite
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.CachedCardPreview
@@ -21,13 +25,7 @@ import ee.schimke.ha.rc.CardTemplatePlayback
 import ee.schimke.ha.rc.androidXExperimentalWrap
 import java.io.ByteArrayOutputStream
 import java.io.File
-import org.junit.Rule
-import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /**
  * Generates the card design library ([CardDesignLibrary]) into `cardDesignsAndroidOut` (see
@@ -35,60 +33,73 @@ import org.robolectric.annotation.GraphicsMode
  * published library is the JVM's (`generateCardDesigns`); this one is what it is checked against
  * (`checkCardDesignParity`).
  */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "xhdpi")
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-class GenerateCardDesignLibrary {
-
-  @get:Rule val compose = createComposeRule()
-
-  @Test
-  fun generate() {
-    val target =
-      File(
-        requireNotNull(System.getProperty("cardDesignsAndroidOut")) { "no cardDesignsAndroidOut" },
-      )
-    val count = CardDesignLibrary.generate(target, RuntimeEnvironment.getApplication(), ::render)
-    println("card designs: $count designs in $target")
+val GenerateCardDesignLibrary by
+  testSuite(testConfig = CardDesignPart.library) {
+    robolectricTestSuite<GenerateCardDesignLibraryContent>(
+      "API 35",
+      testConfig = LibraryRobolectric,
+    )
   }
 
-  private class Render(
-    val template: CardTemplatePlayback,
-    val card: CardConfig?,
-    val snapshot: HaSnapshot?,
-  )
+internal class GenerateCardDesignLibraryContent :
+  RobolectricTestSuiteContent({
+    testFixture {
+      object : JUnit4RulesContext() {
+        val compose = rule(createComposeRule())
 
-  private var current by mutableStateOf<Render?>(null)
-  private var contentSet = false
+        var current by mutableStateOf<Render?>(null)
 
-  /** [playback] at card width, one fresh player per document. */
-  private fun render(
-    playback: CardTemplatePlayback,
-    card: CardConfig?,
-    snapshot: HaSnapshot?,
-  ): ByteArray {
-    if (!contentSet) {
-      compose.setContent {
-        val render = current ?: return@setContent
-        Box(Modifier.width(CardPreviewRenderer.CARD_WIDTH_DP.dp).testTag("card")) {
-          key(render) {
-            CachedCardPreview(
-              cacheKey = render,
-              profile = androidXExperimentalWrap,
-              card = render.card,
-              snapshot = render.snapshot,
-              template = render.template,
-            ) {}
+        var contentSet = false
+
+        /** [playback] at card width, one fresh player per document. */
+        fun render(
+          playback: CardTemplatePlayback,
+          card: CardConfig?,
+          snapshot: HaSnapshot?,
+        ): ByteArray {
+          if (!contentSet) {
+            compose.setContent {
+              val render = current ?: return@setContent
+              Box(Modifier.width(CardPreviewRenderer.CARD_WIDTH_DP.dp).testTag("card")) {
+                key(render) {
+                  CachedCardPreview(
+                    cacheKey = render,
+                    profile = androidXExperimentalWrap,
+                    card = render.card,
+                    snapshot = render.snapshot,
+                    template = render.template,
+                  ) {}
+                }
+              }
+            }
+            contentSet = true
           }
+          compose.runOnIdle { current = Render(playback, card, snapshot) }
+          compose.waitForIdle()
+          val image = compose.onNodeWithTag("card").captureToImage().asAndroidBitmap()
+          return ByteArrayOutputStream()
+            .also { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            .toByteArray()
         }
       }
-      contentSet = true
-    }
-    compose.runOnIdle { current = Render(playback, card, snapshot) }
-    compose.waitForIdle()
-    val image = compose.onNodeWithTag("card").captureToImage().asAndroidBitmap()
-    return ByteArrayOutputStream()
-      .also { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
-      .toByteArray()
-  }
-}
+    } asContextForEach
+      {
+        test("generate") {
+          val target =
+            File(
+              requireNotNull(System.getProperty("cardDesignsAndroidOut")) {
+                "no cardDesignsAndroidOut"
+              },
+            )
+          val count =
+            CardDesignLibrary.generate(target, RuntimeEnvironment.getApplication(), ::render)
+          println("card designs: $count designs in $target")
+        }
+      }
+  })
+
+private class Render(
+  val template: CardTemplatePlayback,
+  val card: CardConfig?,
+  val snapshot: HaSnapshot?,
+)

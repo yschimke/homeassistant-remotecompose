@@ -151,14 +151,12 @@ kotlin {
       implementation(libs.indriya)
       implementation(libs.ktor.client.mock)
       implementation(libs.robolectric)
-      implementation(libs.robolectric.junit.platform)
+      implementation(libs.testballoon.integration.robolectric)
       implementation(
         "com.google.android.apps.common.testing.accessibility.framework:accessibility-test-framework:4.1.1",
       )
       implementation(project.dependencies.platform(libs.compose.bom))
       implementation(libs.compose.ui.test.junit4)
-      // Compose's test rules are JUnit 4.
-      runtimeOnly(libs.junit.vintage.engine)
       implementation(libs.compose.ui.test.manifest)
     }
   }

@@ -13,6 +13,12 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
+import de.infix.testBalloon.framework.core.JUnit4RulesContext
+import de.infix.testBalloon.framework.core.TestConfig
+import de.infix.testBalloon.framework.core.testSuite
+import de.infix.testBalloon.integration.robolectric.RobolectricTestSuiteContent
+import de.infix.testBalloon.integration.robolectric.robolectric
+import de.infix.testBalloon.integration.robolectric.robolectricTestSuite
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
 import ee.schimke.ha.model.CardConfig
@@ -29,12 +35,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
-import org.junit.Rule
-import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /**
  * What an entities card row ends in, as HA's rows do: a sensor that can't be switched reads its
@@ -42,85 +42,101 @@ import org.robolectric.annotation.GraphicsMode
  * unavailable reads "Unavailable" in place of its switch. The render is saved to
  * `build/entity-row-captures/` for review.
  */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w420dp-h800dp-xhdpi")
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-class EntityRowTrailingCaptureTest {
+val EntityRowTrailingCaptureTest by testSuite {
+  robolectricTestSuite<EntityRowTrailingCaptureTestContent>(
+    "API 35",
+    testConfig =
+      TestConfig.robolectric {
+        sdk = 35
+        qualifiers = "w420dp-h800dp-xhdpi"
+      },
+  )
+}
 
-  @get:Rule val compose = createComposeRule()
+internal class EntityRowTrailingCaptureTestContent :
+  RobolectricTestSuiteContent({
+    testFixture {
+      object : JUnit4RulesContext() {
+        val compose = rule(createComposeRule())
 
-  private val registry = defaultRegistry()
+        val registry = defaultRegistry()
 
-  private fun entity(id: String, state: String, name: String, deviceClass: String? = null) =
-    EntityState(
-      id,
-      state,
-      JsonObject(
-        buildMap {
-          put("friendly_name", JsonPrimitive(name))
-          deviceClass?.let { put("device_class", JsonPrimitive(it)) }
-        },
-      ),
-    )
-
-  private val snapshot =
-    HaSnapshot(
-      states =
-        listOf(
-            entity("binary_sensor.front_door", "on", "Front door", "door"),
-            entity("binary_sensor.hall_motion", "on", "Hall motion", "motion"),
-            entity("light.porch", "unavailable", "Porch light"),
-            entity("light.hall", "on", "Hall light"),
-          )
-          .associateBy { it.entityId },
-    )
-
-  private val card =
-    CardConfig(
-      type = "entities",
-      raw =
-        buildJsonObject {
-          put("type", "entities")
-          putJsonArray("entities") { snapshot.states.keys.forEach { add(JsonPrimitive(it)) } }
-        },
-    )
-
-  @Test
-  fun sensorsReadTheirStateAndAnUnavailableSwitchSaysSo() {
-    val theme = haThemeFor(ThemeStyle.TerrazzoHome, false)
-    compose.setContent {
-      Box(Modifier.background(Color.White).width(360.dp).testTag("card")) {
-        CachedCardPreview(
-          cacheKey = "entity-rows",
-          profile = androidXExperimentalWrap,
-          card = card,
-          snapshot = snapshot,
-        ) {
-          ProvideCardRegistry(registry) {
-            ProvideHaTheme(theme) { RenderChild(card, snapshot, RemoteModifier.fillMaxWidth()) }
+        fun save(name: String) {
+          val image = compose.onNodeWithTag("card").captureToImage()
+          val dir = File("build/entity-row-captures").also { it.mkdirs() }
+          dir.resolve("$name.png").outputStream().use {
+            image.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
           }
         }
       }
-    }
-    compose.waitForIdle()
-    save("entity-rows")
+    } asContextForEach
+      {
+        test("sensors read their state and an unavailable switch says so") {
+          val theme = haThemeFor(ThemeStyle.TerrazzoHome, false)
+          compose.setContent {
+            Box(Modifier.background(Color.White).width(360.dp).testTag("card")) {
+              CachedCardPreview(
+                cacheKey = "entity-rows",
+                profile = androidXExperimentalWrap,
+                card = card,
+                snapshot = snapshot,
+              ) {
+                ProvideCardRegistry(registry) {
+                  ProvideHaTheme(theme) {
+                    RenderChild(card, snapshot, RemoteModifier.fillMaxWidth())
+                  }
+                }
+              }
+            }
+          }
+          compose.waitForIdle()
+          save("entity-rows")
 
-    for (text in listOf("Open", "Detected", "Unavailable")) {
-      assertEquals(
-        1,
-        compose.onAllNodesWithText(text).fetchSemanticsNodes().size,
-        "a row reads \"$text\"",
-      )
-    }
-    // The available light keeps its switch: no "On" text.
-    assertEquals(0, compose.onAllNodesWithText("On").fetchSemanticsNodes().size)
-  }
+          for (text in listOf("Open", "Detected", "Unavailable")) {
+            assertEquals(
+              1,
+              compose.onAllNodesWithText(text).fetchSemanticsNodes().size,
+              "a row reads \"$text\"",
+            )
+          }
+          // The available light keeps its switch: no "On" text.
+          assertEquals(0, compose.onAllNodesWithText("On").fetchSemanticsNodes().size)
+        }
+      }
+  })
 
-  private fun save(name: String) {
-    val image = compose.onNodeWithTag("card").captureToImage()
-    val dir = File("build/entity-row-captures").also { it.mkdirs() }
-    dir.resolve("$name.png").outputStream().use {
-      image.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
-    }
-  }
+private fun entity(id: String, state: String, name: String, deviceClass: String? = null) =
+  EntityState(
+    id,
+    state,
+    JsonObject(
+      buildMap {
+        put("friendly_name", JsonPrimitive(name))
+        deviceClass?.let { put("device_class", JsonPrimitive(it)) }
+      },
+    ),
+  )
+
+private val snapshot by lazy {
+  HaSnapshot(
+    states =
+      listOf(
+          entity("binary_sensor.front_door", "on", "Front door", "door"),
+          entity("binary_sensor.hall_motion", "on", "Hall motion", "motion"),
+          entity("light.porch", "unavailable", "Porch light"),
+          entity("light.hall", "on", "Hall light"),
+        )
+        .associateBy { it.entityId },
+  )
+}
+
+private val card by lazy {
+  CardConfig(
+    type = "entities",
+    raw =
+      buildJsonObject {
+        put("type", "entities")
+        putJsonArray("entities") { snapshot.states.keys.forEach { add(JsonPrimitive(it)) } }
+      },
+  )
 }

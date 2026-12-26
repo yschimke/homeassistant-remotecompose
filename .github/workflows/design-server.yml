@@ -83,7 +83,7 @@ jobs:
       - name: Play the library in the app's player
         # One key per card type and shape, across every theme: the JVM's bytes and the same key
         # captured on Android draw the same pixels in AndroidX's player (Robolectric).
-        run: ./gradlew :card-designs:testAndroidHostTest --tests '*JvmLibraryAndroidPlaybackTest' --stacktrace
+        run: ./gradlew :card-designs:testAndroidHostTest --tests '*JvmLibraryAndroidPlaybackTest*' --stacktrace
       - name: Publish the library to the design server
         id: publish
         # No image deploy needed: the server swaps the library in as it arrives. A push to main
