@@ -7,12 +7,12 @@ thousand tokens, which a large dashboard doesn't fit in. Nothing here is from Ho
 import copy
 
 MAX_EDITS = 100
+# No copy: repeated, it doubles a config until it fills Home Assistant's memory.
 _NEEDS = {
     "add": ("path", "value"),
     "replace": ("path", "value"),
     "remove": ("path",),
     "move": ("from", "path"),
-    "copy": ("from", "path"),
 }
 # What names a card, section or view in what the agent is told it changed.
 _NAMES = ("entity", "heading", "title", "name", "path")
@@ -59,9 +59,6 @@ def _apply(config, edit):
         return f"removed {_describe(parent.pop(key))} from {_pointer(path)}"
     source = _segments(edit["from"])
     parent, key = _existing(config, source)
-    if op == "copy":
-        value = copy.deepcopy(parent[key])
-        return f"copied {_describe(value)} from {_pointer(source)} to {_add(config, path, value)}"
     if path[: len(source)] == source and len(path) > len(source):
         raise PatchError(f"{_pointer(source)} can't move inside itself")
     value = parent.pop(key)

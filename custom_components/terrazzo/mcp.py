@@ -374,7 +374,7 @@ EDIT_TOOLS = [
                     "items": {
                         "type": "object",
                         "properties": {
-                            "op": {"type": "string", "enum": ["add", "replace", "remove", "move", "copy"]},
+                            "op": {"type": "string", "enum": ["add", "replace", "remove", "move"]},
                             "path": {"type": "string"},
                             "from": {"type": "string"},
                             "value": {},

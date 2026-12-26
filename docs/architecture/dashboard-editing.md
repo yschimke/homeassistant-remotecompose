@@ -415,7 +415,7 @@ the one the person views drafts with needs `person_request` even for a draft the
      turn, a `submit_draft` naming no session or dashboard goes to that turn's session
      (`llm_tools.for_turn`).
    - `submit_draft` takes `edits` in place of `config`: JSON Patch operations (`config_patch.py`:
-     add, replace, remove, move and copy), made in order on the session's latest draft, else on the
+     add, replace, remove and move), made in order on the session's latest draft, else on the
      dashboard, all or none. Home Assistant's own conversation agents cap a reply at about 3,000
      tokens, less than a large dashboard takes to write out. The result's `changed` says in words
      what each edit touched, since a position counted wrong otherwise passes unnoticed. The stored

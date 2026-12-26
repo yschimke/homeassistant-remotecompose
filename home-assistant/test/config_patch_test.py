@@ -38,9 +38,6 @@ class ConfigPatchTest(unittest.TestCase):
             ({'op': 'move', 'from': '/views/1', 'path': '/views/0'},
              lambda c: c['views'].reverse(),
              'moved an object Garden from /views/1 to /views/0'),
-            ({'op': 'copy', 'from': '/views/0/cards/0', 'path': '/views/1/cards/-'},
-             lambda c: c['views'][1]['cards'].append({'type': 'tile', 'entity': 'light.sink'}),
-             'copied tile light.sink from /views/0/cards/0 to /views/1/cards/1'),
         ]
         for edit, change, said in cases:
             with self.subTest(said):
@@ -68,6 +65,7 @@ class ConfigPatchTest(unittest.TestCase):
             ([{'op': 'remove', 'path': '/views/0/cards/0'}] * (patch.MAX_EDITS + 1), 'At most'),
             (['no'], 'op must be one of'),
             ([{'op': 'test', 'path': '/views', 'value': []}], 'op must be one of'),
+            ([{'op': 'copy', 'from': '/views', 'path': '/views/-'}], 'op must be one of'),
             ([{'op': 'add', 'path': '/views/-'}], 'add needs value'),
             ([{'op': 'move', 'path': '/views/0'}], 'move needs from'),
             ([{'op': 'remove', 'path': 'views/0'}], 'a path looks like'),
