@@ -11,7 +11,7 @@
 # release-please rewrites the body on every update and would erase it.
 #
 # It also says about how much that uploads (`maven-upload-size.py`), since Maven Central limits the
-# files and bytes a month.
+# files and bytes a month. The sizes come from `.github/maven-upload-sizes.json`, not the network.
 #
 # Informational only. A plan that cannot run (Central unreachable, a script error) is reported in
 # the comment and never fails the job: the release itself recomputes the plan and is unaffected.
@@ -85,12 +85,11 @@ reasons="$(grep -E 'shared build input|publishing every module|catalog entries c
 size=""
 echo '{}' > "${work}/size.json"
 if [[ "${status}" -eq 0 && "${count}" -gt 0 ]]; then
-  group="$(sed -n 's/^GROUP_PATH = "\(.*\)"$/\1/p' "${here}/maven-publish-plan.sh")"
-  if python3 "${here}/maven-upload-size.py" "${group}" "${modules[@]}" "${BOM}" > "${work}/size.new" 2> "${work}/size.err"; then
+  if python3 "${here}/maven-upload-size.py" "${modules[@]}" "${BOM}" > "${work}/size.new" 2> "${work}/size.err"; then
     mv "${work}/size.new" "${work}/size.json"
     size="$(jq -r 'def mb: . / 1e5 | round / 10 | if . < 0.1 then "under 0.1 MB" else "\(.) MB" end;
-      "Upload: about **\(.files) files, \(.bytes | mb)**, going by the last version of each on Maven Central."
-      + if .unknown == [] then "" else " Not counted, because they are new: \(.unknown | map("`\(.)`") | join(", "))." end' \
+      "Upload: about **\(.files) files, \(.bytes | mb)**, going by the sizes in `.github/maven-upload-sizes.json`."
+      + if .unknown == [] then "" else " Not counted, because they have no size there: \(.unknown | map("`\(.)`") | join(", "))." end' \
       "${work}/size.json")"
   else
     cat "${work}/size.err" >&2
