@@ -184,10 +184,13 @@ open class OfflineCacheStorage(rootDir: File) : OfflineCacheStore {
         }
       }
 
-      override fun keepOnly(keys: Set<String>) {
-        val files = keys.mapTo(mutableSetOf()) { file(it).name }
+      override fun keepOnly(ids: Map<String, String>) {
+        val byFile = ids.mapKeys { (key, _) -> file(key).name }
         synchronized(this@OfflineCacheStorage) {
-          dir.listFiles().orEmpty().filter { it.name !in files }.forEach { it.delete() }
+          for (file in dir.listFiles().orEmpty()) {
+            val id = byFile[file.name]
+            if (id == null || readJson(file, CustomCardDesign.serializer())?.id != id) file.delete()
+          }
         }
       }
     }

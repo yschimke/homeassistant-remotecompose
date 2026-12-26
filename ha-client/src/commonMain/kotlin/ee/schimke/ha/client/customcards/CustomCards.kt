@@ -109,8 +109,8 @@ interface CustomCardStore {
   /** Keeps [design] under [key], or forgets the one there when null. */
   fun put(key: String, design: CustomCardDesign?)
 
-  /** Forgets every design but those under [keys]. */
-  fun keepOnly(keys: Set<String>)
+  /** Forgets every design but those that [ids] name by their key. */
+  fun keepOnly(ids: Map<String, String>)
 }
 
 /** What a dashboard shows for a custom card no converter draws. */
@@ -156,8 +156,9 @@ class CustomCards(private val home: CustomCardHome, private val store: CustomCar
     choices.withLock {
       val now = read()
       if (now != null) {
+        val before = _state.value.selections
         _state.update { it.copy(selections = now) }
-        forgetWithdrawn(now)
+        if (now != before) reconcile(now)
       }
       now
     }
@@ -255,28 +256,30 @@ class CustomCards(private val home: CustomCardHome, private val store: CustomCar
     }
   }
 
-  /**
-   * Makes what is kept, here and in any store, what [card] is approved to show and nothing else.
-   */
+  /** Makes what is kept, here and in any store, what [card] is approved to show, or nothing. */
   private fun keep(card: CardConfig, dark: Boolean) {
-    val current = _state.value
     // Until the choices are known, what was kept is still the best answer.
-    if (current.selections == null) return
-    val key = key(card, dark)
-    retain(key, (view(current, card, dark) as? CustomCardView.Approved)?.design)
+    val selections = _state.value.selections ?: return
+    keep(key(card, dark), selections[cardFingerprint(card)])
+  }
+
+  private fun keep(key: String, chosen: String?) {
+    val state = _state.value
+    retain(key, listOf(state.designs[key], state.kept[key]).firstOrNull { it?.id == chosen })
   }
 
   /**
-   * Forgets the designs whose approval was taken back or changed, on another device say, without
-   * waiting for their cards to be on screen: the next start may have no home to ask.
+   * Keeps what [selections] approve and forgets the rest, cards not on screen included, as the next
+   * start may have no home to ask. An approval may have been changed on another device.
    */
-  private fun forgetWithdrawn(selections: Map<String, String>) {
-    val approved = selections.filterValues(::isCustomCardDesignId)
-    val ids = approved.flatMap { (print, id) -> keys(print).map { it to id } }.toMap()
-    for ((key, design) in _state.value.kept) {
-      if (design != null && design.id != ids[key]) retain(key, null)
-    }
-    runCatching { store?.keepOnly(ids.keys) }
+  private fun reconcile(selections: Map<String, String>) {
+    val ids =
+      selections
+        .filterValues(::isCustomCardDesignId)
+        .flatMap { (fingerprint, id) -> keys(fingerprint).map { it to id } }
+        .toMap()
+    for (key in _state.value.run { designs.keys + kept.keys }) keep(key, ids[key])
+    runCatching { store?.keepOnly(ids) }
   }
 
   private fun retain(key: String, approved: CustomCardDesign?) {

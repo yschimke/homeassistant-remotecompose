@@ -124,6 +124,24 @@ val CustomCardsTest by testSuite {
     assertTrue(store.held.isEmpty())
   }
 
+  test("a design that came before the choices did is stored once they approve it") {
+    val store = FakeStore()
+    val cards = CustomCards(FakeHome(design("custom-card:a")), store)
+    cards.refresh(card, dark = false)
+    assertTrue(store.held.isEmpty())
+    cards.readSelections { mapOf(cardFingerprint(card) to "custom-card:a") }
+    assertEquals(listOf(design("custom-card:a")), store.held.values.toList())
+  }
+
+  test("a design replaced elsewhere is forgotten for a card that isn't on screen") {
+    val store = FakeStore()
+    CustomCards(FakeHome(null), store).approve(card, dark = false, design("custom-card:a"))
+    CustomCards(FakeHome(null), store).readSelections {
+      mapOf(cardFingerprint(card) to "custom-card:b")
+    }
+    assertTrue(store.held.isEmpty())
+  }
+
   test("the design approved is the one previewed, though another came meanwhile") {
     val store = FakeStore()
     val cards = CustomCards(FakeHome(design("custom-card:b")), store)
@@ -281,7 +299,7 @@ private class FakeStore : CustomCardStore {
     if (design == null) held -= key else held[key] = design
   }
 
-  override fun keepOnly(keys: Set<String>) {
-    held.keys.retainAll(keys)
+  override fun keepOnly(ids: Map<String, String>) {
+    held.entries.retainAll { (key, design) -> ids[key] == design.id }
   }
 }

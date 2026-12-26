@@ -59,11 +59,13 @@ val OfflineCacheStorageTest by testSuite {
 
   test("only the custom cards still approved are kept") {
     val store = cache().customCards(instance)
-    store.keepOnly(emptySet())
-    store.put("one", customCardDesign("a"))
-    store.put("two", customCardDesign("a"))
-    store.keepOnly(setOf("two", "three"))
-    assertNull(store.get("one"))
+    store.keepOnly(emptyMap())
+    for (key in listOf("withdrawn", "changed", "two")) store.put(key, customCardDesign("a"))
+    store.keepOnly(
+      mapOf("two" to "custom-card:a", "changed" to "custom-card:b", "three" to "custom-card:a"),
+    )
+    assertNull(store.get("withdrawn"))
+    assertNull(store.get("changed"))
     assertNotNull(store.get("two"))
   }
 
