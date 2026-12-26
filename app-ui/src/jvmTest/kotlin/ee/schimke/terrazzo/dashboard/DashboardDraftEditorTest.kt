@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.v2.runComposeUiTest
 import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.client.dashboard.DashboardDraft
 import ee.schimke.ha.client.dashboard.DashboardEditSession

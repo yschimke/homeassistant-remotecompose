@@ -4,6 +4,7 @@ package ee.schimke.terrazzo.shared
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.v2.runComposeUiTest
 import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.client.HaClient
 import ee.schimke.ha.client.HaConfig

@@ -2,6 +2,7 @@ import com.ncorti.ktfmt.gradle.FormattingOptionsBean
 import com.ncorti.ktfmt.gradle.KtfmtExtension
 import com.ncorti.ktfmt.gradle.tasks.KtfmtCheckTask
 import com.ncorti.ktfmt.gradle.tasks.KtfmtFormatTask
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 // Shared ktfmt + dependency-hygiene conventions, applied per-project via
 // `plugins { id("harc.base-conventions") }`. This replaces the former root
@@ -162,6 +163,9 @@ abstract class BouncyCastleAlignmentRule : ComponentMetadataRule {
 dependencies { components.all(BouncyCastleAlignmentRule::class.java) }
 
 // test-only: begin
+// A failure prints its message and whole stack trace: CI keeps the log, not the HTML report.
+tasks.withType<Test>().configureEach { testLogging { exceptionFormat = TestExceptionFormat.FULL } }
+
 // Unit tests run on JUnit 6: a Kotlin/JVM module's `test`, a multiplatform module's `jvmTest` and
 // `testAndroidHostTest`, and an Android module's `test<Variant>UnitTest`. Matched by name, because the
 // compose-preview plugin adds render tasks of the same type with a classpath of their own.
