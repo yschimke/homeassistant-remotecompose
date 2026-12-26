@@ -1,0 +1,55 @@
+---
+title: Get started on your computer
+---
+
+# Get started on your computer
+
+The desktop app gives your dashboards a window of their own.
+
+![The desktop app showing a demo home: a thermostat, power, solar and battery](../images/desktop-dashboard.png)
+
+## Install it
+
+Download the file for your computer from the
+[latest release](https://github.com/yschimke/homeassistant-remotecompose/releases/latest).
+
+| Computer | File ending in |
+| --- | --- |
+| Windows | `windows-x64.msi` |
+| Mac with Apple silicon | `macos-arm64.dmg` |
+| Debian or Ubuntu | `linux-x64.deb` |
+| Arch Linux | [Install with pacman](../desktop-linux.md) |
+
+The installers aren't signed yet, so Windows and macOS warn before opening them. Only continue with a
+file you downloaded from that page. To update later, install the newer file the
+same way.
+
+## Sign in
+
+1. Enter your Home Assistant's `https` address.
+2. Choose **Sign in with Home Assistant**. Your browser opens; sign in there and come back.
+
+The app remembers you, using your computer's own password store.
+
+If your Home Assistant has no `https` address, set one up under **Settings → System → Network** in
+Home Assistant, or with Home Assistant Cloud.
+
+## Use it
+
+- **Dashboards** are in the sidebar.
+- **Click a card** for the device's details: its controls and the last day.
+- **Find a device** opens any device by name or room, even one that is on no dashboard.
+- **Controls work at once.** The desktop app has no lock like the phone's.
+
+| | Windows and Linux | Mac |
+| --- | --- | --- |
+| Find a device | Ctrl+K | Command+K |
+| First dashboard | Ctrl+1 | Command+1 |
+| Edit dashboard | Ctrl+E | Command+E |
+| Settings | Ctrl+, | Command+, |
+| Full screen | F11 | Control+Command+F |
+
+## Without installing anything
+
+With [the integration](../HOME_ASSISTANT.md), the same dashboards open in any browser at `/terrazzo`
+on your Home Assistant.

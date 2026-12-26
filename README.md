@@ -18,6 +18,8 @@ Assistant.
 The desktop installers aren't signed yet, so Windows and macOS warn before opening them. On Arch Linux,
 [install with pacman](https://github.com/yschimke/homeassistant-remotecompose/blob/main/docs/desktop-linux.md).
 
+New here? Read [the guide](https://yschimke.github.io/homeassistant-remotecompose/guide/).
+
 ## What you can do with it
 
 ### Keep your home on your home screen

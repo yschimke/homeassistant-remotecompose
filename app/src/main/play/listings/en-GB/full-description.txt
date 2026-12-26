@@ -1,32 +1,48 @@
-Terrazzo is a dashboard client for Home Assistant, on your phone, tablet
-and Wear OS watch. You configure your own Home Assistant URL and
-authenticate via IndieAuth / OAuth2; the app renders your existing
-dashboards using Jetpack RemoteCompose.
+Terrazzo is an app for Home Assistant. Sign in and the dashboards you
+already have are there, live and ready to tap. You don't rebuild
+anything, and the app needs nothing added to Home Assistant.
 
-On your phone and tablet:
-- Your existing Home Assistant dashboards, with live entity values
-- Light and dark themes
-- Choose which cards appear on your watch
+No Home Assistant yet? Try the demo: a made-up home on your phone.
 
-On your Wear OS watch:
+Your dashboards
+- Live values, and controls that start locked so a pocket can't switch
+  anything
+- Card styles, from plain Home Assistant to glowing Nixie tubes and
+  hi-fi meters
+- The history behind each card
+
+Your home screen
+- Put a light, a thermostat or a door on your home screen as a widget
+- The card rearranges itself to fit the size you give it
+- Widgets need Android 16
+
+Ask your home
+- Ask "Is everything here closed?", typed or out loud, and get an answer
+  with live cards
+- Describe a change to a dashboard, see it drawn with your own cards,
+  then apply it or undo it
+- Needs the free Terrazzo integration and an AI agent you set up in Home
+  Assistant. AI providers may charge for use
+
+Your Wear OS watch
 - Browse your dashboards and pinned cards with live values
-- Five configurable watch widgets and tiles, each in a small or large size
-- Keeps showing the last synced values while your watch is offline
+- Five configurable watch widgets and tiles
+- Set up Home Assistant on your phone first
 
-The watch app syncs from the paired phone app, so set up Home Assistant
-on your phone first.
-
-This is a single-developer hobby project; you can read all the source
-code at https://github.com/yschimke/homeassistant-remotecompose.
-
-Notes:
-- Your dashboards, entity states and sign-in tokens go only to the Home
-  Assistant server you configure.
+Privacy
+- Your dashboards, devices and sign-in go only to your own Home
+  Assistant.
 - To find and fix problems, the app sends crash reports and basic usage
   and performance data to the developer through Google Firebase.
 - Card designs download from the developer's design server. Sharing
   which designs you use is off unless you turn it on.
+- An AI agent, if you add one, sees what you ask and what it looks up to
+  answer.
 - No advertising.
 
+Terrazzo is a hobby project by one developer, and all of its code is
+public: https://github.com/yschimke/homeassistant-remotecompose
+
+Guide: https://yschimke.github.io/homeassistant-remotecompose/guide/
 Privacy policy: https://yschimke.github.io/homeassistant-remotecompose/privacy/
-Issues / feedback: https://github.com/yschimke/homeassistant-remotecompose/issues
+Problems and ideas: https://github.com/yschimke/homeassistant-remotecompose/issues
