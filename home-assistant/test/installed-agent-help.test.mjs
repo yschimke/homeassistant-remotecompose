@@ -174,4 +174,12 @@ test('an agent set up with its bigger model in one go gives it the same tools', 
   const [small, big] = [HAIKU, OPUS].map((model) => seen.find((r) => r.model === model).offered.filter((name) => !name.endsWith('hand_over')).sort());
   assert.ok(small.some((name) => name.endsWith('submit_draft')), String(small));
   assert.deepEqual(big, small);
+
+  // Terrazzo's own form keeps the bigger model with its agent, and drops it with another.
+  const helped = async () => (await ws.call({ type: 'terrazzo/agent/options' })).agents.some((a) => a.uses_stronger);
+  await setDashboardAgent(call, plain.agent_id);
+  assert.equal(await helped(), true);
+  await setDashboardAgent(call, agentId);
+  assert.equal((await info()).agent_id, agentId);
+  assert.equal(await helped(), false);
 });

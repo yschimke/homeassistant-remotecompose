@@ -403,6 +403,8 @@ class TerrazzoOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, user_input=None):
         if user_input is not None:
             kept = {key: self._entry.options[key] for key in KEPT_OPTIONS if key in self._entry.options}
+            if user_input.get(CONF_AGENT) != self._entry.options.get(CONF_AGENT):
+                kept.pop(CONF_STRONG_AGENT, None)  # It was the other agent's helper.
             return self.async_create_entry(title="", data=clean_options({**kept, **user_input}))
         return self.async_show_form(
             step_id="init",
