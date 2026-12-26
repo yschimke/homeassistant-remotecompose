@@ -7,6 +7,7 @@ services:
       - ha_config:/config
       - ./configuration.yaml:/config/configuration.yaml:ro
       - ./dashboard.json:/config/ui-lovelace.yaml:ro
+      - custom_components:/config/custom_components
     networks: [private]
     # No host ports, host networking, devices or Docker socket.
     mem_limit: 768m
@@ -35,6 +36,26 @@ services:
       interval: 15s
       timeout: 3s
       retries: 3
+  # Keeps Terrazzo on its latest release. The only service with a way out to the internet; nothing
+  # can connect to it, and it writes only the integration's volume. It restarts HA with the token.
+  updater:
+    build: .
+    restart: unless-stopped
+    user: "0:0"
+    environment:
+      HA_URL: http://homeassistant:8123
+    secrets: [ha_token]
+    volumes:
+      - custom_components:/custom_components
+    networks: [private, updates]
+    command: [python, updater.py]
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]  # The token belongs to the gateway's user, the volume to HA's.
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    cpus: 0.5
+    logging: *logging
   verify:
     build: .
     profiles: [verify]
@@ -60,8 +81,10 @@ networks:
     internal: true
   edge:
     internal: true
+  updates: {}
 volumes:
   ha_config:
+  custom_components:
 secrets:
   ha_token:
     file: ./private/ha_token

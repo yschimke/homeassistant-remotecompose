@@ -35,6 +35,7 @@ READ_COMMANDS = frozenset({
     'config/device_registry/list', 'config/area_registry/list', 'config/floor_registry/list',
     'config/label_registry/list', 'config_entries/get', 'person/list',
     'repairs/list_issues', 'recorder/info', 'brands/access_token',
+    'manifest/get', 'terrazzo/info', 'terrazzo/design_selections/get', 'terrazzo/design_server',
 })
 READ_EVENTS = frozenset({'state_changed', 'core_config_updated', 'panels_updated',
                          'themes_updated', 'lovelace_updated', 'component_loaded',
@@ -45,8 +46,10 @@ READ_EVENTS = frozenset({'state_changed', 'core_config_updated', 'panels_updated
 # sign-in returns to. Terrazzo's own page confirms the pair to a Home Assistant that can fetch it.
 APP_CLIENT = 'https://yschimke.github.io/homeassistant-remotecompose/terrazzo-auth/index.html'
 APP_REDIRECT = 'rcha://auth-callback'
+# What `terrazzo/info` may offer the guest; the rest (chat, drafts, notifications) would be refused.
+TERRAZZO_CAPABILITIES = frozenset({'design_selections', 'design_server'})
 FLOW = re.compile(r'^/auth/login_flow/[a-f0-9]+$')
-STATIC = ('/frontend_latest/', '/frontend_es5/', '/static/')
+STATIC = ('/frontend_latest/', '/frontend_es5/', '/static/', '/terrazzo-static/')
 BRAND_IMAGE = re.compile(r'^/api/brands/integration/[a-z0-9_]+/(?:dark_)?(?:icon|logo)(?:@2x)?\.png$')
 
 
@@ -62,6 +65,13 @@ def command_allowed(message):
     if kind == 'subscribe_events':
         return isinstance(message.get('event_type'), str) and message['event_type'] in READ_EVENTS
     return kind in READ_COMMANDS or kind in {'ping', 'subscribe_entities', 'unsubscribe_events', 'supported_features'}
+
+
+def only_guest_capabilities(info):
+    """Drops what this gateway refuses from a `terrazzo/info` answer, so clients don't offer it."""
+    capabilities = info.get('capabilities') if isinstance(info, dict) else None
+    if isinstance(capabilities, dict):
+        info['capabilities'] = {key: value for key, value in capabilities.items() if key in TERRAZZO_CAPABILITIES}
 
 
 class NativeGateway:
@@ -139,7 +149,7 @@ class NativeGateway:
                 return web.json_response({'status': 'ok', 'read_only': True, 'native_ui': True})
             if path == '/api/onboarding':
                 raise web.HTTPNotFound()  # Onboarding is never exposed publicly.
-            if path in {'/', '/lovelace', '/lovelace/home', '/lovelace/0', '/auth/authorize',
+            if path in {'/', '/lovelace', '/lovelace/home', '/lovelace/0', '/terrazzo', '/auth/authorize',
                         '/auth/providers', '/manifest.json', '/service_worker.js', '/robots.txt'} or path.startswith(STATIC) or BRAND_IMAGE.fullmatch(path):
                 return await self.proxy(request)
             if path in {'/api/', '/api/config', '/api/states'} or (path.startswith('/api/states/') and path[12:] in ENTITIES):
@@ -194,6 +204,7 @@ class NativeGateway:
                 await ws.send_json({'type': 'auth_invalid', 'message': 'Use the read-only demo login'})
                 return ws
             await ws.send_json({'type': 'auth_ok', 'ha_version': version})
+            info_requests = set()
 
             async def receive_upstream():
                 async for message in upstream:
@@ -204,6 +215,9 @@ class NativeGateway:
                     for item in payload if isinstance(payload, list) else [payload]:
                         if isinstance(item, dict) and type(item.get('id')) is int:
                             item['id'] -= 1
+                            if item['id'] in info_requests and item.get('type') == 'result':
+                                info_requests.discard(item['id'])
+                                only_guest_capabilities(item.get('result'))
                     await ws.send_json(payload)
                 await ws.close()
 
@@ -223,6 +237,8 @@ class NativeGateway:
                     await ws.send_json({'id': message['id'], 'type': 'result', 'success': False,
                                         'error': {'code': 'read_only', 'message': 'Demo is read-only'}})
                     continue
+                if message['type'] == 'terrazzo/info':
+                    info_requests.add(message['id'])
                 # The private identity check consumed ID 1 on this connection. Offset all client IDs.
                 message['id'] += 1
                 if message.get('type') == 'unsubscribe_events' and type(message.get('subscription')) is int:
