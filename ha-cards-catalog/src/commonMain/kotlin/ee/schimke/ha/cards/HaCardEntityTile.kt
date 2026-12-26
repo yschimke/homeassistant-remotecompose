@@ -54,7 +54,7 @@ fun HaCardEntityTile(
         },
       )
       ?: return
-  FramedCard(input.card, input.snapshot, modifier) {
+  FramedCard(input.card, input.snapshot, modifier, saysUnavailable = true) {
     converter.Render(input.card, input.snapshot, it)
   }
 }

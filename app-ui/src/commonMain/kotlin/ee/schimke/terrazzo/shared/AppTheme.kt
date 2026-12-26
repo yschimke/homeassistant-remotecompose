@@ -22,7 +22,13 @@ import kotlinx.serialization.json.jsonObject
 
 /** The card styles the live dashboard offers, by id and label. */
 internal val CARD_STYLES =
-  listOf("classic" to "Classic", "braun" to "Braun", "lcd" to "Lcd", "console" to "Console")
+  listOf(
+    "home-assistant" to "Home Assistant",
+    "classic" to "Classic",
+    "braun" to "Braun",
+    "lcd" to "LCD",
+    "console" to "Console",
+  )
 
 /**
  * The page's own theme when a host supplies one: Home Assistant's active theme in the panel. Colors
@@ -87,8 +93,8 @@ internal fun parseCssColor(value: String): Color? {
 }
 
 /**
- * The card style's palette: surface, text, secondary text and outline. Null for `classic`, which
- * draws in the page's own theme.
+ * The card style's palette: surface, text, secondary text and outline. Null for `classic` and
+ * `home-assistant`, which draw in the page's own theme.
  */
 internal fun cardStylePalette(style: String, dark: Boolean): List<Color>? =
   when (style) {
@@ -136,6 +142,7 @@ internal fun AppChromeTheme(
   style: String,
   dark: Boolean,
   host: HostTheme?,
+  desktop: DesktopStyle? = null,
   content: @Composable () -> Unit,
 ) {
   val palette = cardStylePalette(style, dark)
@@ -143,7 +150,9 @@ internal fun AppChromeTheme(
   val scheme =
     if (palette == null) {
       val base = if (dark) darkColorScheme() else lightColorScheme()
-      val primary = host?.primary ?: Color(0xFF03A9F4)
+      // Without a theme of its own to follow, Home Assistant's blue deep or light enough to read
+      // its label on, and to read as text.
+      val primary = host?.primary ?: if (dark) Color(0xFF4FC3F7) else Color(0xFF00749C)
       val page = host?.background ?: if (dark) Color(0xFF111111) else Color(0xFFFAFAFA)
       val card =
         host?.card?.takeIf { it.alpha > 0.5f } ?: if (dark) Color(0xFF1C1C1C) else Color.White
@@ -155,7 +164,7 @@ internal fun AppChromeTheme(
       val chrome =
         base.copy(
           primary = primary,
-          onPrimary = onColor(primary),
+          onPrimary = if (host?.primary == null && dark) Color(0xFF00222E) else onColor(primary),
           primaryContainer = lerp(card, primary, 0.2f),
           onPrimaryContainer = text,
           secondaryContainer = lerp(card, primary, 0.2f),
@@ -205,11 +214,14 @@ internal fun AppChromeTheme(
     }
   // Desktop and browser hosts use the critically-damped standard motion scheme so pointer-driven
   // menus and popups settle immediately without spring overshoot.
+  val typography = desktop?.let { desktopTypography(it.fontFamily) } ?: MaterialTheme.typography
   androidx.compose.material3.MaterialExpressiveTheme(
     colorScheme = scheme,
-    typography = cardStyleTypography(style, MaterialTheme.typography),
+    typography = cardStyleTypography(style, typography),
     motionScheme = androidx.compose.material3.MotionScheme.standard(),
   ) {
-    CompositionLocalProvider(LocalClassicCardScheme provides classicCards, content = content)
+    ProvideDesktopStyle(desktop) {
+      CompositionLocalProvider(LocalClassicCardScheme provides classicCards, content = content)
+    }
   }
 }

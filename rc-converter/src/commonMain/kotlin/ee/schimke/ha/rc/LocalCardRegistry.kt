@@ -9,6 +9,7 @@ import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaLiveBindings
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.REMOTE_COMPOSE_CARD_TYPE
+import ee.schimke.ha.rc.cards.TileContent
 import ee.schimke.ha.rc.components.LiveValues
 import ee.schimke.ha.rc.components.LocalEntityAvailability
 import ee.schimke.ha.rc.components.LocalRemoteAnimationsEnabled
@@ -54,8 +55,26 @@ fun RenderChild(card: CardConfig, snapshot: HaSnapshot, modifier: RemoteModifier
     converter.Render(card, snapshot, modifier)
     return
   }
-  FramedCard(card, snapshot, modifier) { converter.Render(card, snapshot, it) }
+  FramedCard(card, snapshot, modifier, saysUnavailable = printsState(card)) {
+    converter.Render(card, snapshot, it)
+  }
 }
+
+/**
+ * Whether [card]'s own text includes its entity's state, "Unavailable" when it is. Not on a
+ * launcher widget, whose smallest cells draw a card as its icon alone.
+ */
+@Composable
+internal fun printsState(card: CardConfig): Boolean =
+  if (LocalWidgetCaptureSizeDp.current != null) false
+  else
+    when (card.type) {
+      CardTypes.TILE ->
+        TileContent.stateContent(card, unavailableFrameEntity(card))?.contains("state") ?: true
+      CardTypes.ENTITY,
+      CardTypes.GAUGE -> true
+      else -> false
+    }
 
 private val WRAPPER_CARD_TYPES = setOf(CardTypes.CONDITIONAL, REMOTE_COMPOSE_CARD_TYPE)
 
@@ -63,7 +82,8 @@ private val WRAPPER_CARD_TYPES = setOf(CardTypes.CONDITIONAL, REMOTE_COMPOSE_CAR
  * [content] for a top-level [card], inside the unavailable frame of the one entity it is about: the
  * frame [RenderChild] gives every card type, for a card drawn by something other than its converter
  * (a card design authored in UI Builder). [content] gets the modifier to draw with. [fade] false
- * labels an unavailable entity without fading [content]: see [RemoteHaUnavailableFrame].
+ * labels an unavailable entity without fading [content], and [saysUnavailable] is for [content]
+ * that prints the entity's state: see [RemoteHaUnavailableFrame].
  */
 @Composable
 fun FramedCard(
@@ -71,6 +91,7 @@ fun FramedCard(
   snapshot: HaSnapshot,
   modifier: RemoteModifier = RemoteModifier,
   fade: Boolean = true,
+  saysUnavailable: Boolean = false,
   content: @Composable (RemoteModifier) -> Unit,
 ) {
   val entityId = if (LocalInsideCard.current) null else unavailableFrameEntity(card)
@@ -86,7 +107,13 @@ fun FramedCard(
   val isAvailable =
     if (LocalEntityAvailability.current) LiveValues.isAvailable(entityId, initiallyAvailable)
     else null
-  RemoteHaUnavailableFrame(isAvailable, initiallyAvailable, modifier, fade) { contentModifier ->
+  RemoteHaUnavailableFrame(
+    isAvailable,
+    initiallyAvailable,
+    modifier,
+    fade,
+    saysUnavailable,
+  ) { contentModifier ->
     CompositionLocalProvider(LocalInsideCard provides true) { content(contentModifier) }
   }
 }

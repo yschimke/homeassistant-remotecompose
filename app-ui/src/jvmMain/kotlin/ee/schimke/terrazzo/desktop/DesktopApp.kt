@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import ee.schimke.ha.client.HaConfig
 import ee.schimke.ha.client.cache.OfflineCacheStorage
 import ee.schimke.terrazzo.shared.DesktopCommands
+import ee.schimke.terrazzo.shared.DesktopStyle
 import ee.schimke.terrazzo.shared.TerrazzoMultiplatformApp
 import java.io.File
 import java.net.BindException
@@ -24,6 +25,7 @@ internal fun DesktopApp(
   desktopCommands: DesktopCommands? = null,
   isFullScreen: Boolean = false,
   onToggleFullScreen: (() -> Unit)? = null,
+  style: DesktopStyle? = null,
 ) {
   val auth = remember {
     DesktopHomeAssistantAuth(onSignedOut = { server -> desktopOfflineCache.clearInstance(server) })
@@ -61,6 +63,7 @@ internal fun DesktopApp(
   key(session) {
     TerrazzoMultiplatformApp(
       desktopCommands = desktopCommands,
+      desktopStyle = style,
       offlineCache = desktopOfflineCache,
       isFullScreen = isFullScreen,
       onToggleFullScreen = onToggleFullScreen,

@@ -187,7 +187,7 @@ try:
                     page.mouse.move(190, 650); page.mouse.wheel(0, 550); page.wait_for_timeout(300)
                     page.screenshot(path='_wasm-test/printing-before-readings-phone.png')
                     page.get_by_role('button', name='Card style: Classic', exact=True).click(force=True, delay=100)
-                    page.get_by_text('Lcd', exact=True).click(force=True, delay=100)
+                    page.get_by_text('LCD', exact=True).click(force=True, delay=100)
                     page.wait_for_timeout(700)
                     page.screenshot(path='_wasm-test/printing-before-lcd-phone.png')
                 page.close(); continue
@@ -275,14 +275,14 @@ try:
 
                 light_states('classic')
                 page.screenshot(path='_wasm-test/printing-after-readings-phone.png')
-                choose_card_style(page, 'Classic', 'Lcd')
+                choose_card_style(page, 'Classic', 'LCD')
                 page.wait_for_timeout(700)
                 page.screenshot(path='_wasm-test/printing-after-lcd-phone.png')
                 assert painted_color((185, 195, 162)) > 1000, 'LCD converted cards must use LCD chrome'
                 # An unavailable entity gets the style's own unavailable treatment, as in the Android app.
                 expect(page.get_by_text('----', exact=True)).to_have_count(2)
                 light_states('lcd')
-                for previous, style, rgb in [('Lcd', 'Console', (47, 74, 87)), ('Console', 'Braun', (248, 246, 240))]:
+                for previous, style, rgb in [('LCD', 'Console', (47, 74, 87)), ('Console', 'Braun', (248, 246, 240))]:
                     choose_card_style(page, previous, style)
                     page.wait_for_timeout(500)
                     assert painted_color(rgb) > 1000, style + ' converted cards must use their selected palette'

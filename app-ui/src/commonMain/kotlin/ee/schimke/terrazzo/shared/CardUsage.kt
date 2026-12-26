@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -163,7 +164,13 @@ internal fun CardUsageSetting(designServer: String) {
         modifier = Modifier.semantics { contentDescription = "Share anonymous card usage" },
       )
     }
-    TextButton(onClick = { uriHandler.openUri(PRIVACY_POLICY_URL) }) { Text("Privacy policy") }
+    TextButton(
+      onClick = { uriHandler.openUri(PRIVACY_POLICY_URL) },
+      // Its label lines up with the text above.
+      modifier = Modifier.offset(x = (-12).dp),
+    ) {
+      Text("Privacy policy")
+    }
   }
 }
 

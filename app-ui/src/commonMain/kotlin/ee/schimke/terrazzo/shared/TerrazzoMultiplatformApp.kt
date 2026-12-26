@@ -204,6 +204,8 @@ internal class AppConnection(
  *   a dashboard card that names one of their private `user:` designs (`design_id:`) is fetched with
  *   it ([loadUserDesign]). Null, or a blank token, draws such a card's fallback, and its notice
  *   says to sign in.
+ * @param desktopStyle the desktop app's font and the system's light or dark; null on every other
+ *   host, which keeps Material's type and touch-sized targets.
  */
 @Composable
 fun TerrazzoMultiplatformApp(
@@ -233,13 +235,20 @@ fun TerrazzoMultiplatformApp(
   desktopCommands: DesktopCommands? = null,
   offlineCache: OfflineCacheStore? = null,
   designToken: (suspend () -> String)? = null,
+  desktopStyle: DesktopStyle? = null,
 ) {
-  val dark = hostTheme?.dark ?: isSystemInDarkTheme()
+  val dark = hostTheme?.dark ?: desktopStyle?.darkTheme ?: isSystemInDarkTheme()
   // App-wide, so the chrome and every dashboard share one look. Chosen in Settings and kept across
   // launches, so a wall panel comes back in the style it was set to.
   val settings = remember { appSettings() }
-  var cardStyle by remember { mutableStateOf(storedCardStyle(settings)) }
-  AppChromeTheme(cardStyle, dark, hostTheme) {
+  var cardStyle by remember {
+    // Home Assistant's own look on the desktop, which every converter draws and which matches the
+    // app's built-in cards; Classic's converted cards are Material's lilac beside them.
+    mutableStateOf(
+      storedCardStyle(settings, if (desktopStyle != null) "home-assistant" else "classic"),
+    )
+  }
+  AppChromeTheme(cardStyle, dark, hostTheme, desktopStyle) {
     var connection by remember {
       mutableStateOf(
         hostedConfig?.let { AppConnection(it, hostedAccessToken, hostedAction, offlineCache) },
@@ -271,7 +280,13 @@ fun TerrazzoMultiplatformApp(
     val fontFaces by ee.schimke.ha.rc.HaFontLibrary.faces.collectAsState()
     androidx.compose.runtime.CompositionLocalProvider(
       LocalRcTypefaceLoader provides
-        remember(fontFaces) { ee.schimke.ha.rc.HaFontLibrary.loader(fontFaces) },
+        remember(fontFaces, desktopStyle) {
+          // A card that names no font takes the app's, so the two read as one page.
+          val own = desktopStyle?.cardFaces.orEmpty()
+          ee.schimke.ha.rc.HaFontLibrary.loader(
+            if (own.isEmpty()) fontFaces else mapOf(DEFAULT_CARD_FAMILY to own) + fontFaces,
+          )
+        },
     ) {
       Surface(Modifier.fillMaxSize()) {
         if (active == null) {
@@ -684,6 +699,22 @@ private fun DashboardShell(
     return true
   }
   val currentDestination = stack.lastOrNull()
+  // What the home calls itself, for the desktop's sidebar and Settings.
+  var homeName by remember(connection) { mutableStateOf<String?>(null) }
+  LaunchedEffect(connection) {
+    connection.client.state.first { it == HaClient.ConnectionState.Ready }
+    try {
+      homeName = connection.client.fetchConfig().locationName
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      // It is only a name: the sidebar says "Home".
+    }
+  }
+  var findingDevice by remember(connection) { mutableStateOf(false) }
+  var newDashboard by remember(connection) { mutableStateOf(false) }
+  // The device the open dashboard shows details of: from its cards, or from the search.
+  var detailsOf by remember(connection) { mutableStateOf<String?>(null) }
   fun editing() =
     stack.lastOrNull() is DashboardEditDestination || stack.lastOrNull() is AgentEditDestination
   val navigationEnabled = !editing()
@@ -716,6 +747,7 @@ private fun DashboardShell(
             }
           })
         else null,
+      find = if (currentDestination is DashboardDestination) ({ findingDevice = true }) else null,
     )
   }
   val currentOnViewPathChanged by rememberUpdatedState(onViewPathChanged)
@@ -754,9 +786,10 @@ private fun DashboardShell(
       if (stack.lastOrNull() != DraftInboxDestination) stack.add(DraftInboxDestination)
     }
     HeaderActions(
-      onSettings = {
-        if (stack.lastOrNull() != SettingsDestination) stack.add(SettingsDestination)
-      },
+      // The desktop's sidebar has Settings.
+      onSettings =
+        if (desktopCommands != null) null
+        else ({ if (stack.lastOrNull() != SettingsDestination) stack.add(SettingsDestination) }),
       isFullScreen = isFullScreen,
       onToggleFullScreen = onToggleFullScreen,
     )
@@ -776,8 +809,34 @@ private fun DashboardShell(
         onSettings = {
           if (!editing() && stack.lastOrNull() != SettingsDestination) select(SettingsDestination)
         },
+        homeName = homeName,
+        connected = connectionError == null,
+        onReadyMade = {
+          if (!editing() && stack.lastOrNull() != StartersDestination)
+            stack.add(StartersDestination)
+        },
+        onNewDashboard = if (dashboardAgent.enabled) ({ newDashboard = true }) else null,
       )
     }
+    if (newDashboard)
+      NewDashboardChooser(
+        connection.client.agentEdits,
+        dashboardAgent,
+        onDismiss = { newDashboard = false },
+        onOpen = {
+          newDashboard = false
+          stack.add(AgentEditDestination(it.urlPath, it.id))
+        },
+      )
+    if (findingDevice && currentDestination is DashboardDestination)
+      DeviceSearchDialog(
+        snapshot,
+        onOpen = {
+          findingDevice = false
+          detailsOf = it
+        },
+        onDismiss = { findingDevice = false },
+      )
     key(homeVisit) {
       val motionScheme = MaterialTheme.motionScheme
       NavDisplay(
@@ -912,38 +971,23 @@ private fun DashboardShell(
                     )
                   },
                 ) { padding ->
-                  Column(
-                    Modifier.padding(padding)
-                      .consumeWindowInsets(padding)
-                      .padding(24.dp)
-                      .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                  ) {
-                    Text(connection.config.baseUrl, style = MaterialTheme.typography.titleMedium)
-                    TerrazzoIntegrationStatus(integration)
-                    CardStyleSetting(cardStyle, onCardStyle)
-                    Text(
+                  SettingsPage(
+                    homeName = homeName,
+                    address = connection.config.baseUrl,
+                    integration = integration,
+                    signInNote =
                       signInStorageLabel
                         ?: if (signInRemembered)
                           "This browser remembers your Home Assistant sign-in until you sign out."
                         else "Access tokens are kept only for this session.",
-                    )
-                    OutlinedTextField(
-                      designServer,
-                      { designServer = it },
-                      label = { Text("Card design server") },
-                      singleLine = true,
-                    )
-                    settingsStorageLabel?.let { Text(it) }
-                    @Suppress("DEPRECATION") val settingsClipboard = LocalClipboardManager.current
-                    AgentConnection(
-                      designServer,
-                      onCopy = { settingsClipboard.setText(AnnotatedString(it)) },
-                    )
-                    CardUsageSetting(designServer)
-                    ReportFeedbackButton()
-                    Button(onClick = onSignOut) { Text("Sign out") }
-                  }
+                    onSignOut = onSignOut,
+                    cardStyle = cardStyle,
+                    onCardStyle = onCardStyle,
+                    settingsStorageLabel = settingsStorageLabel,
+                    designServer = designServer,
+                    onDesignServer = { designServer = it },
+                    modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+                  )
                 }
               }
             }
@@ -980,17 +1024,6 @@ private fun DashboardShell(
                     onDismiss = { setupOpen = false },
                   )
                 }
-                var newDashboard by remember { mutableStateOf(false) }
-                if (newDashboard)
-                  NewDashboardChooser(
-                    connection.client.agentEdits,
-                    dashboardAgent,
-                    onDismiss = { newDashboard = false },
-                    onOpen = {
-                      newDashboard = false
-                      stack.add(AgentEditDestination(it.urlPath, it.id))
-                    },
-                  )
                 Scaffold(
                   topBar = {
                     TopAppBar(
@@ -1002,14 +1035,24 @@ private fun DashboardShell(
                         }
                       },
                       title = {
-                        DashboardSwitcher(
-                          (list as? DashboardListState.Ready)?.dashboards.orEmpty(),
-                          route.path,
-                          onSwitch = { target -> select(DashboardDestination(target)) },
-                          onNewDashboard =
-                            if (dashboardAgent.enabled) ({ newDashboard = true }) else null,
-                          onReadyMade = { stack.add(StartersDestination) },
-                        )
+                        if (desktopCommands != null)
+                          Text(
+                            (list as? DashboardListState.Ready)
+                              ?.dashboards
+                              ?.firstOrNull { it.urlPath == route.path }
+                              ?.title ?: "Dashboard",
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                          )
+                        else
+                          DashboardSwitcher(
+                            (list as? DashboardListState.Ready)?.dashboards.orEmpty(),
+                            route.path,
+                            onSwitch = { target -> select(DashboardDestination(target)) },
+                            onNewDashboard =
+                              if (dashboardAgent.enabled) ({ newDashboard = true }) else null,
+                            onReadyMade = { stack.add(StartersDestination) },
+                          )
                       },
                       actions = {
                         // Icons only, so a phone-width header keeps room for the dashboard
@@ -1017,6 +1060,8 @@ private fun DashboardShell(
                         // Leaving customize mode stays one tap away.
                         if (customizing)
                           TextButton(onClick = { customizing = false }) { Text("Done customizing") }
+                        if (desktopCommands != null)
+                          FindDeviceButton(onClick = { findingDevice = true })
                         DashboardMoreMenu(
                           onEdit = { stack.add(DashboardEditDestination(route.path)) },
                           // An external MCP agent can submit drafts even without HA chat.
@@ -1120,6 +1165,8 @@ private fun DashboardShell(
                       linkedView = linkedView?.takeIf { it.dashboard == route.path },
                       onLinkedViewShown = { linkedView = null },
                       onLink = ::openLink,
+                      detailsOf = detailsOf,
+                      onDetailsOf = { detailsOf = it },
                     )
                   }
                   // Docked beside the dashboard where there is room, by default: the chat is a
@@ -1513,14 +1560,17 @@ private fun DashboardEditEntry(
   }
 }
 
-/** The header's Settings button, and full screen when the host offers it. */
+/** The header's Settings button and full screen, each when the host has it here. */
 @Composable
 internal fun HeaderActions(
-  onSettings: () -> Unit,
+  onSettings: (() -> Unit)?,
   isFullScreen: Boolean,
   onToggleFullScreen: (() -> Unit)?,
 ) {
-  IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
+  if (onSettings != null)
+    IconButton(onClick = onSettings) {
+      Icon(Icons.Default.Settings, contentDescription = "Settings")
+    }
   if (onToggleFullScreen != null)
     IconButton(onClick = onToggleFullScreen) {
       Icon(
@@ -1562,6 +1612,7 @@ internal fun DashboardMoreMenu(
       if (onEdit != null)
         DropdownMenuItem(
           text = { Text("Edit dashboard") },
+          trailingIcon = LocalDesktopStyle.current?.let { { Text(it.shortcuts.edit) } },
           onClick = {
             expanded = false
             onEdit()
@@ -1663,6 +1714,8 @@ private fun LiveDashboard(
   onLinkedViewShown: () -> Unit = {},
   /** Follows a card's `navigate` payload to a dashboard of this app; false when it isn't one. */
   onLink: ((String) -> Boolean)? = null,
+  detailsOf: String? = null,
+  onDetailsOf: (String?) -> Unit = {},
 ) {
   val uriHandler = LocalUriHandler.current
   var designCard by remember(connection, path) { mutableStateOf<CardConfig?>(null) }
@@ -1745,6 +1798,8 @@ private fun LiveDashboard(
       }
     }
   }
+  // An action that failed says so and goes, rather than staying above the dashboard.
+  val notices = remember { SnackbarHostState() }
   fun dispatch(payload: String) {
     // Inside Home Assistant its own frontend follows a card's link.
     if (connection.hostedAction == null && onLink?.invoke(payload) == true) return
@@ -1754,26 +1809,39 @@ private fun LiveDashboard(
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        error = "The action could not be completed."
+        notices.showSnackbar("The action could not be completed.")
       }
     }
   }
+  fun service(domain: String, service: String, data: JsonObject) =
+    dispatch(
+      buildJsonObject {
+        put("type", "ee.schimke.ha.rc.components.HaAction.CallService")
+        put("domain", domain)
+        put("service", service)
+        put("serviceData", data)
+      }
+        .toString(),
+    )
+  fun openInHomeAssistant(entityId: String) {
+    try {
+      uriHandler.openUri(
+        connection.config.baseUrl.trimEnd('/') +
+          "/lovelace?more-info-entity-id=" +
+          entityId.encodeURLParameter(),
+      )
+    } catch (_: Exception) {
+      scope.launch { notices.showSnackbar("Could not open Home Assistant in your browser.") }
+    }
+  }
+  /** The panel's own dialog inside Home Assistant; the app's anywhere else. */
   fun moreInfo(entityId: String) {
     val payload = buildJsonObject {
       put("type", "ee.schimke.ha.rc.components.HaAction.MoreInfo")
       put("entityId", entityId)
     }
       .toString()
-    try {
-      if (connection.hostedAction?.invoke(payload) != true)
-        uriHandler.openUri(
-          connection.config.baseUrl.trimEnd('/') +
-            "/lovelace?more-info-entity-id=" +
-            entityId.encodeURLParameter(),
-        )
-    } catch (_: Exception) {
-      error = "Could not open Home Assistant entity details."
-    }
+    if (connection.hostedAction?.invoke(payload) != true) onDetailsOf(entityId)
   }
   // History graphs, statistics and weather cards draw from the recorder and forecasts. The
   // dashboard
@@ -1868,85 +1936,91 @@ private fun LiveDashboard(
     return
   }
   val current = dashboard
-  Column(modifier) {
-    (error ?: connectionError)?.let {
-      Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
-    }
-    if (current == null || data == null) {
-      if (error == null) CircularProgressIndicator(Modifier.padding(24.dp))
-    } else
-      Column(Modifier.weight(1f)) {
-        DashboardContent(
-          current,
-          path,
-          shown,
-          Modifier.weight(1f),
-          initialViewPath = initialViewPath,
-          onViewPathChanged = onViewPathChanged,
-          linkedView = linkedView?.view,
-          onLinkedViewShown = onLinkedViewShown,
-          onViewShown = onViewShown,
-        ) { _, card ->
-          Column {
-            AuthenticatedCard(
-              card,
-              shown,
-              connection.client,
-              designCache,
-              pictureCache,
-              cardStyle,
-              dark,
-              designSelections = selections.orEmpty(),
-              onMoreInfo = ::moreInfo,
-              onAction = ::dispatch,
-              onToggle = { entityId ->
-                dispatch(
-                  buildJsonObject {
-                    put("type", "ee.schimke.ha.rc.components.HaAction.Toggle")
-                    put("entityId", entityId)
-                  }
-                    .toString(),
-                )
-              },
-              onService = { domain, service, data ->
-                dispatch(
-                  buildJsonObject {
-                    put("type", "ee.schimke.ha.rc.components.HaAction.CallService")
-                    put("domain", domain)
-                    put("service", service)
-                    put("serviceData", data)
-                  }
-                    .toString(),
-                )
-              },
-            )
-            if (customizing) {
-              TextButton(onClick = { designCard = card }) { Text("Design or fix this card") }
-              val fingerprint = cardFingerprint(card)
-              if (fingerprint in selections.orEmpty()) {
-                TextButton(
-                  onClick = {
-                    scope.launch {
-                      try {
-                        selectionLock.withLock {
-                          connection.client.setTerrazzoDesignSelection(fingerprint, null)
-                          selections = selections.orEmpty() - fingerprint
-                        }
-                      } catch (e: CancellationException) {
-                        throw e
-                      } catch (_: Exception) {
-                        error = "Could not restore this card's default design. Try again."
-                      }
+  detailsOf?.let { entityId ->
+    DeviceDetailsDialog(
+      entityId,
+      snapshot,
+      connection.client,
+      cardStyle,
+      dark,
+      onService = ::service,
+      onAction = ::dispatch,
+      onOpenInHomeAssistant = { openInHomeAssistant(entityId) },
+      onDismiss = { onDetailsOf(null) },
+    )
+  }
+  Box(modifier) {
+    Column(Modifier.fillMaxSize()) {
+      (error ?: connectionError)?.let {
+        Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
+      }
+      if (current == null || data == null) {
+        if (error == null) CircularProgressIndicator(Modifier.padding(24.dp))
+      } else
+        Column(Modifier.weight(1f)) {
+          DashboardContent(
+            current,
+            path,
+            shown,
+            Modifier.weight(1f),
+            initialViewPath = initialViewPath,
+            onViewPathChanged = onViewPathChanged,
+            linkedView = linkedView?.view,
+            onLinkedViewShown = onLinkedViewShown,
+            onViewShown = onViewShown,
+          ) { _, card ->
+            Column {
+              AuthenticatedCard(
+                card,
+                shown,
+                connection.client,
+                designCache,
+                pictureCache,
+                cardStyle,
+                dark,
+                designSelections = selections.orEmpty(),
+                onMoreInfo = ::moreInfo,
+                onAction = ::dispatch,
+                onToggle = { entityId ->
+                  dispatch(
+                    buildJsonObject {
+                      put("type", "ee.schimke.ha.rc.components.HaAction.Toggle")
+                      put("entityId", entityId)
                     }
-                  },
-                ) {
-                  Text("Use default design")
+                      .toString(),
+                  )
+                },
+                onService = ::service,
+              )
+              if (customizing) {
+                TextButton(onClick = { designCard = card }) { Text("Design or fix this card") }
+                val fingerprint = cardFingerprint(card)
+                if (fingerprint in selections.orEmpty()) {
+                  TextButton(
+                    onClick = {
+                      scope.launch {
+                        try {
+                          selectionLock.withLock {
+                            connection.client.setTerrazzoDesignSelection(fingerprint, null)
+                            selections = selections.orEmpty() - fingerprint
+                          }
+                        } catch (e: CancellationException) {
+                          throw e
+                        } catch (_: Exception) {
+                          error = "Could not restore this card's default design. Try again."
+                        }
+                      }
+                    },
+                  ) {
+                    Text("Use default design")
+                  }
                 }
               }
             }
           }
         }
-      }
+    }
+    SnackbarHost(notices, Modifier.align(Alignment.BottomCenter))
   }
 }
 
@@ -2148,8 +2222,8 @@ fun DashboardContent(
                     modifier = Modifier.padding(vertical = 4.dp),
                   )
                 }
-                visibleCards.forEach { (cardKey, card) ->
-                  key(cardKey.toCacheKey()) { renderCard(cardKey, card) }
+                sectionRows(visibleCards).forEach { row ->
+                  key(row.first().key.toCacheKey()) { SectionRow(row, renderCard) }
                 }
               }
             }
@@ -2157,6 +2231,27 @@ fun DashboardContent(
         }
       }
     }
+  }
+}
+
+/** Cards side by side in a section, each as wide as it asks; a short row leaves its end empty. */
+@Composable
+private fun SectionRow(
+  row: List<PlacedCard>,
+  renderCard: @Composable (CardKey, CardConfig) -> Unit,
+) {
+  if (row.size == 1 && row.single().span == SECTION_COLUMNS) {
+    renderCard(row.single().key, row.single().card)
+    return
+  }
+  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    row.forEach { placed ->
+      key(placed.key.toCacheKey()) {
+        Box(Modifier.weight(placed.span.toFloat())) { renderCard(placed.key, placed.card) }
+      }
+    }
+    val left = SECTION_COLUMNS - row.sumOf { it.span }
+    if (left > 0) Spacer(Modifier.weight(left.toFloat()))
   }
 }
 

@@ -2,8 +2,6 @@ Terrazzo is an app for Home Assistant. Sign in and the dashboards you
 already have are there, live and ready to tap. You don't rebuild
 anything, and the app needs nothing added to Home Assistant.
 
-No Home Assistant yet? Try the demo: a made-up home on your phone.
-
 Your dashboards
 - Live values, and controls that start locked so a pocket can't switch
   anything

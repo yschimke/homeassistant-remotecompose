@@ -14,6 +14,7 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.FramedCard
+import ee.schimke.ha.rc.printsState
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -120,7 +121,7 @@ private constructor(
     modifier: RemoteModifier = RemoteModifier,
   ) {
     CompositionLocalProvider(LocalCardInput provides DesignTemplateInput(card, snapshot)) {
-      FramedCard(card, snapshot, modifier) { Render(it) }
+      FramedCard(card, snapshot, modifier, saysUnavailable = printsState(card)) { Render(it) }
     }
   }
 
