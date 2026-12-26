@@ -142,6 +142,31 @@ val CustomCardsTest by testSuite {
     assertTrue(store.held.isEmpty())
   }
 
+  test("approving in dark replaces what light kept, in an earlier run too") {
+    val store = FakeStore()
+    CustomCards(FakeHome(null), store).approve(card, dark = false, design("custom-card:a"))
+    val next = CustomCards(FakeHome(design("custom-card:b")), store)
+    next.readSelections { mapOf(cardFingerprint(card) to "custom-card:a") }
+    next.approve(card, dark = true, design("custom-card:b"))
+    assertEquals(listOf(design("custom-card:b")), store.held.values.toList())
+  }
+
+  test("a choice made before the others are known leaves their cards as they were") {
+    val other = CardConfig("custom:other", buildJsonObject { put("type", "custom:other") })
+    val store = FakeStore()
+    CustomCards(FakeHome(null), store).run {
+      approve(card, dark = false, design("custom-card:a"))
+      approve(other, dark = false, design("custom-card:o"))
+    }
+    val next = CustomCards(FakeHome(null), store)
+    next.restore(card, dark = false)
+    next.restore(other, dark = false)
+    next.withdraw(card)
+    assertEquals(CustomCardView.Plain, next.shown())
+    assertTrue(next.approves(other))
+    assertEquals(listOf(design("custom-card:o")), store.held.values.toList())
+  }
+
   test("the design approved is the one previewed, though another came meanwhile") {
     val store = FakeStore()
     val cards = CustomCards(FakeHome(design("custom-card:b")), store)

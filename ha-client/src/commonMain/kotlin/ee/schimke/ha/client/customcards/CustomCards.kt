@@ -186,9 +186,10 @@ class CustomCards(private val home: CustomCardHome, private val store: CustomCar
     listOf(false, true).any { view(_state.value, card, it) is CustomCardView.Approved }
 
   /** Reads what an earlier run kept for [card], once, so that its first frame is drawn with it. */
-  fun restore(card: CardConfig, dark: Boolean) {
+  fun restore(card: CardConfig, dark: Boolean) = restore(key(card, dark))
+
+  private fun restore(key: String) {
     val store = store ?: return
-    val key = key(card, dark)
     if (key in _state.value.kept) return
     val kept = runCatching { store.get(key) }.getOrNull()
     _state.update { it.copy(kept = it.kept + (key to kept)) }
@@ -218,8 +219,7 @@ class CustomCards(private val home: CustomCardHome, private val store: CustomCar
     val key = key(card, dark)
     val held = _state.value.run { designs[key] ?: kept[key] }
     val design = home.design(card, dark, held)
-    // The one here may have come before the choices did: approved, it outlives the one replacing
-    // it.
+    // The one here may be approved by now, and then it outlives the one replacing it.
     keep(card, dark)
     _state.update {
       it.copy(designs = if (design == null) it.designs - key else it.designs + (key to design))
@@ -231,27 +231,28 @@ class CustomCards(private val home: CustomCardHome, private val store: CustomCar
   suspend fun approve(card: CardConfig, dark: Boolean, design: CustomCardDesign) {
     choose(card, design.id)
     // The one approved is the one previewed, which another may have replaced here meanwhile.
-    retain(key(card, dark), design)
-    keep(card, dark)
+    val key = key(card, dark)
+    if (_state.value.designs[key]?.id != design.id) retain(key, design)
   }
 
   /** Takes back the approval of [card]'s design. */
-  suspend fun withdraw(card: CardConfig) {
-    choose(card, null)
-    for (dark in listOf(false, true)) keep(card, dark)
-  }
+  suspend fun withdraw(card: CardConfig) = choose(card, null)
 
   private suspend fun choose(card: CardConfig, designId: String?) {
     val fingerprint = cardFingerprint(card)
     choices.withLock {
       home.choose(fingerprint, designId)
       _state.update {
-        val selections = it.selections.orEmpty()
         it.copy(
           selections =
-            if (designId == null) selections - fingerprint
-            else selections + (fingerprint to designId),
+            if (designId == null) it.selections?.minus(fingerprint)
+            else it.selections?.plus(fingerprint to designId),
         )
+      }
+      // Light and dark share the choice, whichever of them it was made in.
+      for (key in keys(fingerprint)) {
+        restore(key)
+        keep(key, designId)
       }
     }
   }
