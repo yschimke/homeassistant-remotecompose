@@ -60,6 +60,11 @@ class HomePastTest(unittest.TestCase):
         self.assertEqual(found['changes'], [{'at': '15', 'state': 'on'}])
         self.assertEqual(home_past.course([(10, '20'), (12, '21')], '°C', str, 10)['changes'], 1)
 
+    def test_an_attribute_that_changed_is_no_change_of_the_value(self):
+        course = home_past.course([(0, '20'), (5, '21')] + [(5, '21.0')] * 100 + [(9, '20')], '°C', str, 0)
+        self.assertEqual(course['changes'], 2)
+        self.assertEqual(course['points'], [['0', 20.0], ['5', 21.0], ['9', 20.0]])
+
     def test_automations_come_whole_while_few_and_without_secrets(self):
         one = {'entity_id': 'automation.a', 'name': 'A', 'config': {
             'triggers': [{'trigger': 'webhook', 'webhook_id': 'x1'}], 'actions': [{'data': {'api_token': 'x2', 'entity_id': 'light.a'}}]}}

@@ -106,6 +106,8 @@ def course(rows, unit, when, start=None):
     """A number's `[(time, state)]`, oldest first, as its extremes and at most [MAX_POINTS] points;
     [when] writes a time. A row at [start] is the value it had then, not a change."""
     known = [(at, number(state)) for at, state in rows if number(state) is not None]
+    # The recorder also has a row for each change of an attribute alone.
+    known = [row for i, row in enumerate(known) if i == 0 or row[1] != known[i - 1][1]]
     low = min(known, key=lambda row: row[1])
     high = max(known, key=lambda row: row[1])
     # Even steps through the changes, always with the last.
