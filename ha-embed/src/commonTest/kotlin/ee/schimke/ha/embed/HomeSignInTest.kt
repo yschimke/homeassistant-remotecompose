@@ -15,6 +15,9 @@ import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 
 private val app = AppIdentity("https://example.com/app/", "myapp://home-assistant")
 private val home = HomeAddress.parse("https://home.example.com")!!
@@ -29,10 +32,12 @@ private class Fake(var status: HttpStatusCode = HttpStatusCode.OK, var refusal: 
     "myapp://home-assistant?code=abc&state=${it.parameters["state"]}"
   }
   var late: String? = null
+  var beforeAnswer: suspend () -> Unit = {}
   val secrets = InMemorySecretStore()
   private val http =
     HttpClient(
       mockHome { request ->
+        beforeAnswer()
         asked += (request.body as FormDataContent).formData
         val body =
           refusal?.let { """{"error":"$it"}""" }
@@ -138,6 +143,18 @@ val HomeSignInTest by testSuite {
     signIn.signOut()
     assertEquals("revoke", fake.asked.last()["action"])
     assertNull(fake.signIn().apply { restore() }.account.value)
+  }
+
+  test("signing out reaches Home Assistant when the screen that asked has gone") {
+    val fake = Fake()
+    val signIn = fake.signIn().apply { signIn(home) }
+    val screen = launch(start = CoroutineStart.LAZY) { signIn.signOut() }
+    fake.beforeAnswer = {
+      screen.cancel()
+      yield()
+    }
+    screen.join()
+    assertEquals("revoke", fake.asked.last()["action"])
   }
 
   test("a home's public address is tried before its local one") {

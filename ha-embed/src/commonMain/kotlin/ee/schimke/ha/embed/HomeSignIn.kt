@@ -212,8 +212,15 @@ class HomeSignIn(
     }
   }
 
-  /** Signs out here, and in Home Assistant when it can be reached. */
-  suspend fun signOut() {
+  /**
+   * Signs out here, and in Home Assistant when it can be reached.
+   *
+   * Runs to its end even when cancelled: the screen that asked often goes as soon as the app is
+   * signed out here, before Home Assistant has answered.
+   */
+  suspend fun signOut() = withContext(NonCancellable) { signOutEverywhere() }
+
+  private suspend fun signOutEverywhere() {
     val account = mutex.withLock { current.value.also { forget() } } ?: return
     withTimeoutOrNull(REVOKE_TIMEOUT) {
       for (address in account.addresses) {

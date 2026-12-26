@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -122,8 +123,10 @@ class LiveHome(
 
   private suspend fun followEntities(client: HaClient) {
     // Subscribed to before the first look, so a device added in between isn't missed.
-    val changes = client.subscribeEvents("entity_registry_updated")
+    // A device's name and its area are not in the entity registry, so theirs are followed too.
+    val changes = REGISTRIES.map { client.subscribeEvents("${it}_registry_updated") }
     changes
+      .merge()
       .onStart { emit(JsonObject(emptyMap())) }
       .collectLatest { event ->
         // One new device is many entities, each an event.
@@ -248,6 +251,7 @@ class LiveHome(
     }
 
   private companion object {
+    val REGISTRIES = listOf("entity", "device", "area")
     val REGISTRY_SETTLES = 1_500.milliseconds
   }
 }

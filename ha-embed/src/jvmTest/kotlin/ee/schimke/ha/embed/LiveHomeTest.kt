@@ -105,6 +105,14 @@ private class FakeHome(terrazzo: Boolean = false) : AutoCloseable {
 
   fun commands(type: String) = sent.filter { it.text("type") == type }
 
+  /** Says that something in [registry] changed. */
+  suspend fun registryChanged(registry: String) {
+    val type = "${registry}_registry_updated"
+    val id = commands("subscribe_events").last { it.text("event_type") == type }.getValue("id")
+    val event = """{"event_type":"$type","data":{"action":"update"}}"""
+    sessions.last().send(Frame.Text("""{"id":$id,"type":"event","event":$event}"""))
+  }
+
   /** Sends [event] to whoever subscribed last to entities. */
   suspend fun entities(event: String) {
     val id = commands("subscribe_entities").last().getValue("id")
@@ -170,6 +178,26 @@ val LiveHomeTest by testSuite {
       )
       fake.entities("""{"c":{"light.strip":{"+":{"s":"off"}}}}""")
       home.state.first { it.snapshot.states["light.strip"]?.state == "off" }
+    }
+  }
+
+  test("a device's new name is followed") {
+    val fake = FakeHome()
+    withLiveHome(fake) { home ->
+      home.state.first { it.loaded }
+      fake.answers["config/device_registry/list"] = """[{"id":"d1","name":"Desk"}]"""
+      fake.registryChanged("device")
+      home.state.first { it.deviceNames == mapOf("d1" to "Desk") }
+    }
+  }
+
+  test("an area's new name is followed") {
+    val fake = FakeHome()
+    withLiveHome(fake) { home ->
+      home.state.first { it.loaded }
+      fake.answers["config/area_registry/list"] = """[{"area_id":"a1","name":"Study"}]"""
+      fake.registryChanged("area")
+      home.state.first { it.snapshot.areas.values.any { area -> area.name == "Study" } }
     }
   }
 
