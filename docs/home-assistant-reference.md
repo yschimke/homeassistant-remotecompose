@@ -298,9 +298,11 @@ photo, a remote's keys). `library` has to serve designs made since this was adde
 draws the default Home Assistant colours.
 
 The TS player and embed are packaged locally. The default design library is
-`https://ha.coo.ee/designs/v1/`; without `design`, its resolver receives the card
-configuration and style to select a template. It receives **no HA credentials or
-entity states**. To keep design requests local too, set `library` to your own
+`https://ha.coo.ee/designs/v1/`; without `design`, its resolver is asked for one
+by what the card looks like: its type, options, icon and style, and each entity's domain, device
+class, unit and icon. It receives **no HA credentials, entity ids, names, states or
+actions**. A card the library has no exact design for, or whose icon follows more than on and off (a
+cover, a lock), and a tile with `features`, is drawn by Home Assistant's own card. To keep design requests local too, set `library` to your own
 server and `design` to the SHA-256 of a compatible values-free template. That
 server needs CORS permission for the HA origin if it is on another origin.
 
