@@ -4,6 +4,8 @@ What can each way of asking an AI about your home actually do? These evals put t
 to each, in a throwaway Home Assistant with demo devices, and then look at the home to see what was
 done.
 
+[The results so far](results.md): with the same tools, a small model does about as much as a large one.
+
 Never point them at a real home: the agents under test switch what they find.
 
 ## Who is asked
