@@ -389,7 +389,7 @@ internal class WidgetMovingStateTestContent :
           }
         }
 
-        test("plain on off light toggle updates optimistically without enqueuing follow worker") {
+        test("a light switched elsewhere shows its own state after a tap, not the taps guess") {
           runBlocking(Dispatchers.Default) {
             val graph = context.terrazzoGraph()
             val lightCard =
@@ -401,21 +401,66 @@ internal class WidgetMovingStateTestContent :
               liveUpdates = false,
             )
             graph.offlineCache.putLatestStates(BASE_URL, snapshotOf("light.porch" to "off"))
-            WidgetActionRunner.newSessionFactory = { ControllableHaSession(baseUrl = BASE_URL) }
+            // Someone turned the light on since the widget was drawn, so the tap turns it off.
+            val session =
+              ControllableHaSession(
+                baseUrl = BASE_URL,
+                initialStates = snapshotOf("light.porch" to "off"),
+              )
+            WidgetActionRunner.newSessionFactory = { session }
+            fun shown() =
+              graph.offlineCache.latestSnapshot(BASE_URL)?.states?.get("light.porch")?.state
 
             WidgetActionRunner.run(context, widgetId = 12, action = HaAction.Toggle("light.porch"))
+
+            assertEquals("on", shown(), "the tap shows at once")
+            val work =
+              workManager.getWorkInfosForUniqueWork(WidgetStateWorker.workName(BASE_URL)).get()
+            assertEquals(WorkInfo.State.ENQUEUED, work.single().state)
+
+            WidgetStateWorker.settleMs = 60L
+            LiveWidgetUpdates.checkMs = 15L
+            LiveWidgetUpdates.visibleRedrawMs = 10L
+            shadowOf(app).clearBroadcastIntents()
+            TestListenableWorkerBuilder<WidgetStateWorker>(context)
+              .setWorkerFactory(app.graph.workerFactory)
+              .setInputData(workDataOf(WidgetStateWorker.KEY_BASE_URL to BASE_URL))
+              .build()
+              .doWork()
+
+            assertEquals("off", shown(), "what Home Assistant reports")
+            assertTrue(widgetBroadcastIds().any { 12 in it }, "the widget is drawn again")
+          }
+        }
+
+        test("a call that ran with its reply lost is followed too") {
+          runBlocking(Dispatchers.Default) {
+            val graph = context.terrazzoGraph()
+            graph.widgetStore.put(
+              widgetId = 13,
+              baseUrl = BASE_URL,
+              card =
+                CardConfig("tile", JsonObject(mapOf("entity" to JsonPrimitive("light.porch")))),
+              liveUpdates = false,
+            )
+            graph.offlineCache.putLatestStates(BASE_URL, snapshotOf("light.porch" to "on"))
+            WidgetActionRunner.newSessionFactory = {
+              ControllableHaSession(
+                baseUrl = BASE_URL,
+                onCallService = { _, _, _ -> error("disconnected") },
+              )
+            }
+
+            WidgetActionRunner.run(context, widgetId = 13, action = HaAction.Toggle("light.porch"))
 
             assertEquals(
               "on",
               graph.offlineCache.latestSnapshot(BASE_URL)?.states?.get("light.porch")?.state,
+              "the guess is put back",
             )
-            assertTrue(
-              workManager
-                .getWorkInfosForUniqueWork(WidgetStateWorker.workName(BASE_URL))
-                .get()
-                .isEmpty(),
-              "instant on/off toggles should not hold a background follow session open",
-            )
+            val work =
+              workManager.getWorkInfosForUniqueWork(WidgetStateWorker.workName(BASE_URL)).get()
+            assertEquals(WorkInfo.State.ENQUEUED, work.single().state)
           }
         }
 

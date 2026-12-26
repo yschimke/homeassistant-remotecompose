@@ -50,9 +50,13 @@ fun visibilityShows(visibility: JsonElement?, snapshot: HaSnapshot): Boolean =
 fun cardVisibilities(card: CardConfig): List<JsonElement> =
   listOfNotNull(card.raw["visibility"], remoteComposeInnerCard(card)?.raw?.get("visibility"))
 
-/** Whether [card]'s own `visibility:` shows it now ([cardVisibilities], [visibilityShows]). */
+/**
+ * Whether [card] shows now: its own `visibility:` ([cardVisibilities], [visibilityShows]), and an
+ * entity filter's `show_empty: false`.
+ */
 fun cardVisible(card: CardConfig, snapshot: HaSnapshot): Boolean =
-  cardVisibilities(card).all { visibilityShows(it, snapshot) }
+  cardVisibilities(card).all { visibilityShows(it, snapshot) } &&
+    !entityFilterHidden(card, snapshot)
 
 private fun lovelaceCondition(
   condition: JsonObject,

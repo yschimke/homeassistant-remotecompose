@@ -302,6 +302,7 @@ private fun ComposeUiTest.show(
           prompts = window.over?.let { listOf("What's on here?") },
           connected = true,
           voice = voice,
+          advice = null,
           onOpenDraft = {},
           onOpenSettings = {},
         )

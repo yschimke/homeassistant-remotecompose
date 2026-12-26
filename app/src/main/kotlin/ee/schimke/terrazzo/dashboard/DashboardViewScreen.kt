@@ -82,6 +82,7 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.Dashboard
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.JinjaTemplate
+import ee.schimke.ha.model.LovelacePath
 import ee.schimke.ha.model.SectionCardFlow
 import ee.schimke.ha.model.SectionCardGrid
 import ee.schimke.ha.model.SectionsGrid

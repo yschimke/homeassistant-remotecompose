@@ -7,12 +7,14 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -76,6 +78,8 @@ fun HomeChatPanel(
   focused: Boolean = false,
   /** Opens a page of Home Assistant, by its path, that puts a [voice] problem right. */
   onOpenSettings: ((path: String) -> Unit)? = null,
+  /** Acts on what the agent says would help it, where the host can. */
+  advice: AdviceHost? = null,
 ) {
   val panelScope = rememberCoroutineScope()
   val scope = state.scope ?: panelScope
@@ -123,13 +127,16 @@ fun HomeChatPanel(
         canSend,
         ::send,
         Modifier.weight(1f),
-      )
+      ) {
+        AdviceAhead(agent, state, advice, scope)
+      }
     else
       Thread(
         state,
         haCard,
         scope,
         onOpenDraft,
+        advice,
         canSend,
         showWorking = !talking,
         Modifier.weight(1f),
@@ -177,6 +184,8 @@ internal fun Starters(
   enabled: Boolean,
   onSend: (String) -> Unit,
   modifier: Modifier,
+  /** Between [hint] and [prompts]. */
+  notice: @Composable () -> Unit = {},
 ) {
   Column(
     modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -188,8 +197,26 @@ internal fun Starters(
       style = MaterialTheme.typography.bodyMedium,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    notice()
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       prompts.forEach { Prompt(it, enabled, onSend) }
+    }
+  }
+}
+
+/** What to put right with [agent] before it gets in the way, for an administrator to tap. */
+@Composable
+internal fun AdviceAhead(
+  agent: DashboardAgent,
+  state: DashboardChatState,
+  host: AdviceHost?,
+  scope: CoroutineScope,
+) {
+  val advice = agent.advice?.takeIf { host != null } ?: return
+  OutlinedCard(Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Text(advice.text, style = MaterialTheme.typography.bodyMedium)
+      AdviceButton(advice, { host?.let { scope.launch { state.take(advice, it) } } }, state.fixing)
     }
   }
 }
@@ -216,6 +243,7 @@ private fun Thread(
   haCard: ChatCardRenderer,
   scope: CoroutineScope,
   onOpenDraft: ((String) -> Unit)?,
+  advice: AdviceHost?,
   canSend: Boolean,
   /** False while the voice panel says that the agent is at work. */
   showWorking: Boolean,
@@ -236,7 +264,14 @@ private fun Thread(
     items(state.lines.size, key = { "line-$it" }) { i ->
       val line = state.lines[i]
       Column {
-        ChatLine(line, haCard, state.surfaceInputs) { event ->
+        ChatLine(
+          line,
+          haCard,
+          state.surfaceInputs,
+          onAdvice =
+            advice?.let { host -> { taken -> scope.launch { state.take(taken, host, line) } } },
+          fixing = state.fixing,
+        ) { event ->
           scope.launch { state.send(eventMessage(event), ChatScreen(), onDraft = {}) }
         }
         val draft = state.sessionId

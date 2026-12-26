@@ -27,6 +27,7 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import ee.schimke.ha.client.a2ui.A2uiEvent
+import ee.schimke.ha.client.dashboard.AgentAdvice
 import ee.schimke.ha.client.dashboard.AgentEditSession
 import ee.schimke.ha.client.dashboard.AgentEdits
 import ee.schimke.ha.client.dashboard.DashboardAgent
@@ -313,6 +315,41 @@ class DashboardChatState(
     if (lines.isEmpty()) lines += said
   }
 
+  /** An [AdviceHost.fix] is being made. */
+  var fixing by mutableStateOf(false)
+    private set
+
+  /**
+   * Takes [advice], from the reply [line] or, with none, from before anything was said: opens its
+   * page, or has Terrazzo make the change and says in the thread how that went.
+   */
+  suspend fun take(advice: AgentAdvice, host: AdviceHost, line: DashboardChatLine? = null) {
+    advice.path?.let(host.open)
+    val fix = advice.fix ?: return
+    if (fixing) return
+    fixing = true
+    val chat = generation
+    try {
+      host.fix(fix)
+      if (chat != generation || line == null) return
+      val at = lines.indexOf(line)
+      if (at >= 0) lines[at] = line.copy(advice = null)
+      lines += DashboardChatLine(fromPerson = false, text = "That's set up. Ask me again.")
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      if (chat == generation)
+        lines +=
+          DashboardChatLine(
+            fromPerson = false,
+            text = "Home Assistant couldn't change that: ${e.message ?: "try again"}",
+            error = true,
+          )
+    } finally {
+      fixing = false
+    }
+  }
+
   /**
    * Sends [text] about [screen]; the agent's reply joins [lines], and [onDraft] hears the session
    * its draft is in.
@@ -353,6 +390,7 @@ class DashboardChatState(
           error = reply.error,
           ui = reply.surfaces,
           steps = reply.steps,
+          advice = reply.advice,
         )
       drafted?.let { sessionChanged(it) }
       reply.sessionId?.let {
@@ -545,6 +583,8 @@ fun DashboardChat(
   onDockedChange: ((Boolean) -> Unit)? = null,
   /** The app's controls lock, where the host has one. */
   lock: ControlsLock? = null,
+  /** Acts on what the agent says would help it, where the host can. */
+  advice: AdviceHost? = null,
   /**
    * Whether the closed chat shows its "Ask" button. False for a host whose own bar opens an agent
    * chat and whose menu opens this one: only a session that needs the person ([resume]) is then
@@ -613,6 +653,7 @@ fun DashboardChat(
       ChatPlacement.Docked,
       onDockedChange,
       lock,
+      advice,
       modifier,
     )
   else
@@ -632,6 +673,7 @@ fun DashboardChat(
         placement,
         onDockedChange,
         lock,
+        advice,
         when (placement) {
           ChatPlacement.Sheet -> Modifier.fillMaxSize()
           else ->
@@ -711,6 +753,7 @@ private fun ChatPanel(
   placement: ChatPlacement,
   onDockedChange: ((Boolean) -> Unit)?,
   lock: ControlsLock?,
+  advice: AdviceHost?,
   modifier: Modifier,
 ) {
   val panelScope = rememberCoroutineScope()
@@ -774,7 +817,9 @@ private fun ChatPanel(
           enabled = !state.busy,
           onSend = { said -> scope.launch { state.send(said, screen(), onDraft) } },
           Modifier.weight(1f),
-        )
+        ) {
+          AdviceAhead(agent, state, advice, scope)
+        }
       else
         LazyColumn(
           // The thread takes all the room the message box leaves: a tall reply scrolls, and the
@@ -787,7 +832,16 @@ private fun ChatPanel(
             when (val item = thread[i]) {
               is ChatThreadItem.Line ->
                 Column {
-                  ChatLine(item.line, haCard, state.surfaceInputs) { event ->
+                  ChatLine(
+                    item.line,
+                    haCard,
+                    state.surfaceInputs,
+                    onAdvice =
+                      advice?.let { host ->
+                        { taken -> scope.launch { state.take(taken, host, item.line) } }
+                      },
+                    fixing = state.fixing,
+                  ) { event ->
                     scope.launch { state.send(eventMessage(event), screen(), onDraft) }
                   }
                   if (item.index == state.lines.lastIndex && state.failedMessage != null)
@@ -936,6 +990,9 @@ fun ChatLine(
   line: DashboardChatLine,
   haCard: ChatCardRenderer,
   inputs: MutableMap<String, ChatSurfaceInput>,
+  /** Takes the reply's advice, where the host can; its button is disabled while [fixing]. */
+  onAdvice: ((AgentAdvice) -> Unit)? = null,
+  fixing: Boolean = false,
   onEvent: (A2uiEvent) -> Unit,
 ) {
   // One layout per lazy item: its children would otherwise be drawn over each other.
@@ -951,6 +1008,23 @@ fun ChatLine(
         onModelChange = { inputs[surface.surfaceId] = ChatSurfaceInput(surface, it) },
       )
     }
+    line.advice?.let { AdviceButton(it, onAdvice, fixing) }
+  }
+}
+
+/** What a host does about an [AgentAdvice]: [open]s its page, or makes its change ([fix]). */
+class AdviceHost(val open: (path: String) -> Unit, val fix: suspend (fix: String) -> Unit)
+
+@Composable
+internal fun AdviceButton(
+  advice: AgentAdvice,
+  onAdvice: ((AgentAdvice) -> Unit)?,
+  fixing: Boolean,
+) {
+  val label = advice.label ?: return
+  if (onAdvice == null) return
+  OutlinedButton(onClick = { onAdvice(advice) }, enabled = !fixing) {
+    Text(if (fixing && advice.fix != null) "Setting that up…" else label)
   }
 }
 

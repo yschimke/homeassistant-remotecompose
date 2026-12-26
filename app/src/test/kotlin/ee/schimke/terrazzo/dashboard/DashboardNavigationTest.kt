@@ -2,6 +2,7 @@ package ee.schimke.terrazzo.dashboard
 
 import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.model.Dashboard
+import ee.schimke.ha.model.LovelacePath
 import ee.schimke.ha.model.View
 import ee.schimke.terrazzo.core.session.DemoData
 import kotlin.test.assertEquals

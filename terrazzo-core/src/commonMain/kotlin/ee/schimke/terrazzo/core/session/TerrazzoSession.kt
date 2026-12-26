@@ -2,6 +2,7 @@ package ee.schimke.terrazzo.core.session
 
 import ee.schimke.ha.client.HaPushNotification
 import ee.schimke.ha.client.TerrazzoIntegration
+import ee.schimke.ha.client.dashboard.AgentChoice
 import ee.schimke.ha.client.dashboard.AgentEdits
 import ee.schimke.ha.client.dashboard.AgentOption
 import ee.schimke.ha.client.dashboard.DashboardAgent
@@ -91,11 +92,17 @@ interface TerrazzoSession {
   suspend fun agentOptions(): List<AgentOption>? = null
 
   /**
-   * Makes [agentId] the agent the chats use, able to switch devices when [control] and to write
-   * longer replies when [longerAnswers] ([ee.schimke.ha.client.HaClient.terrazzoChooseAgent]).
+   * Makes [choice] the agent the chats use ([ee.schimke.ha.client.HaClient.terrazzoChooseAgent]).
    */
-  suspend fun chooseAgent(agentId: String, control: Boolean, longerAnswers: Boolean): Unit =
+  suspend fun chooseAgent(choice: AgentChoice): Unit =
     throw UnsupportedOperationException("Choosing an agent needs the Terrazzo integration")
+
+  /**
+   * Makes the change [ee.schimke.ha.client.dashboard.AgentAdvice.fix] names, and returns the agent
+   * once it is back.
+   */
+  suspend fun fixAgent(fix: String): DashboardAgent =
+    throw UnsupportedOperationException("Changing the agent needs the Terrazzo integration")
 
   /**
    * Registers this device's FCM token with the integration's silent push for [webhookId]: the

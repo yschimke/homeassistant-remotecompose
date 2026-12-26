@@ -303,6 +303,10 @@ val CardEntitiesTest by testSuite {
         snapshot("/api/camera_proxy/camera.driveway?token=a", "recording", "on"),
       ),
     )
+    // What a host fetches first: the camera's picture now, and any a picture card names.
+    val plan = card("""{"type":"picture","image":"/local/plan.png"}""", type = "picture")
+    assertEquals(setOf("/local/plan.png"), cardPictureUrls(plan, snapshot(null)))
+    assertEquals(setOf("/x?token=a"), cardPictureUrls(grid, snapshot("/x?token=a")))
     // Losing the picture is a change too; a card with no picture slots has no signature.
     assertTrue(frame1 != cardPictureSignature(grid, snapshot(null)))
     assertEquals(

@@ -727,16 +727,15 @@ data class HaTodoListData(
 data class HaTodoItem(val summary: String, val tapAction: HaAction = HaAction.None)
 
 /**
- * `picture` card model — a static `image:` URL with an optional name overlay and tap target. We
- * can't pull arbitrary HTTP images into a .rc document, so the renderer paints a tinted placeholder
- * and shows the configured image URL as a debug caption (so a host that wires in an image-channel
- * later doesn't need to change converters).
+ * `picture` card model — a static `image:` ([imageUrl]) with an optional name overlay and tap
+ * target. While it can't be drawn a placeholder shows, captioned with the configured path.
  */
 data class HaPictureCardData(
   val name: String?,
   val captionUrl: String?,
   val placeholderIcon: ImageVector,
   val tapAction: HaAction = HaAction.None,
+  val imageUrl: String? = null,
 )
 
 /**
@@ -773,13 +772,14 @@ data class HaPictureGlanceCell(
 
 /**
  * `picture-elements` card model — image with arbitrarily-positioned elements. Positioned children
- * are overlaid on the placeholder at their `(top, left)` fractions; elements without position
- * metadata fall back to a strip across the bottom of the canvas.
+ * are overlaid on the picture ([imageUrl]) at their `(top, left)` fractions; elements without
+ * position metadata fall back to a strip across the bottom of the canvas.
  */
 data class HaPictureElementsData(
   val captionUrl: String?,
   val placeholderIcon: ImageVector,
   val elements: List<HaPictureElement>,
+  val imageUrl: String? = null,
 )
 
 /**

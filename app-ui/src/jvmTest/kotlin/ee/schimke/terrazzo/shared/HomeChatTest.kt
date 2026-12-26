@@ -12,6 +12,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.text.AnnotatedString
 import de.infix.testBalloon.framework.core.testSuite
+import ee.schimke.ha.client.dashboard.AgentAdvice
+import ee.schimke.ha.client.dashboard.AgentChoice
 import ee.schimke.ha.client.dashboard.AgentOption
 import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardChatReply
@@ -167,10 +169,15 @@ val HomeChatTest by testSuite {
 
   test("choosing an agent asks only for what it lacks") {
     runComposeUiTest {
-      val chosen = mutableListOf<Triple<String, Boolean, Boolean>>()
+      val chosen = mutableListOf<AgentChoice>()
       val agents =
         listOf(
-          AgentOption(agentId = "conversation.claude", name = "Claude", shortAnswers = true),
+          AgentOption(
+            agentId = "conversation.claude",
+            name = "Claude",
+            shortAnswers = true,
+            stronger = "Claude Opus 5.6",
+          ),
           AgentOption(agentId = "conversation.gpt", name = "GPT", control = true),
         )
       setContent {
@@ -178,24 +185,74 @@ val HomeChatTest by testSuite {
           AgentSetupStep.Choose(agents),
           "http://ha.local",
           onOpen = {},
-          onChoose = { id, control, longer -> chosen += Triple(id, control, longer) },
+          onChoose = { chosen += it },
           onCheck = {},
         )
       }
       onNodeWithText("Use Claude").performClick()
       onNodeWithText("Allow longer answers").performClick()
+      onNodeWithText("Use Claude Opus 5.6 for harder requests").performClick()
       onNodeWithText("Use Claude").performClick()
       onNodeWithText("GPT").performClick()
       onNodeWithText("Allow longer answers").assertDoesNotExist()
       onNodeWithText("Use GPT").performClick()
       assertEquals(
         listOf(
-          Triple("conversation.claude", true, true),
-          Triple("conversation.claude", true, false),
-          Triple("conversation.gpt", false, false),
+          AgentChoice("conversation.claude", control = true, longerAnswers = true, stronger = true),
+          AgentChoice("conversation.claude", control = true, stronger = false),
+          AgentChoice("conversation.gpt"),
         ),
         chosen,
       )
+    }
+  }
+
+  test("advice is a button that opens its page or makes the change") {
+    runComposeUiTest {
+      val opened = mutableListOf<String>()
+      val fixed = mutableListOf<String>()
+      val longer =
+        AgentAdvice("Replies are short.", label = "Allow longer answers", fix = "longer_answers")
+      val automations =
+        AgentAdvice(
+          "Made there.",
+          label = "Open Automations",
+          path = "/config/automation/dashboard",
+        )
+      val replies =
+        mutableListOf(
+          DashboardChatReply("Cut off.", error = true, advice = longer),
+          DashboardChatReply("I can't make automations.", advice = automations),
+          DashboardChatReply("Not for you.", advice = AgentAdvice("Ask an administrator.")),
+        )
+      val state = DashboardChatState { _, _, _, _, _ -> replies.removeAt(0) }
+      setContent {
+        HomeChatPanel(
+          agent.copy(advice = longer),
+          state,
+          haCard = { _, _, _ -> },
+          prompts = listOf("Ask"),
+          overDashboard = true,
+          advice = AdviceHost(open = { opened += it }, fix = { fixed += it }),
+        )
+      }
+      // Flagged before anything is said.
+      onNodeWithText("Replies are short.").assertExists()
+      onNodeWithText("Allow longer answers").performClick()
+      waitForIdle()
+      assertEquals(emptyList(), state.lines.toList())
+
+      onNode(hasText("Ask") and hasClickAction()).performClick()
+      onNodeWithText("Allow longer answers").performClick()
+      onNodeWithText("That's set up. Ask me again.").assertExists()
+      onNodeWithText("Allow longer answers").assertDoesNotExist()
+      assertEquals(listOf("longer_answers", "longer_answers"), fixed)
+
+      onNode(hasText("Ask") and hasClickAction()).performClick()
+      onNodeWithText("Open Automations").performClick()
+      assertEquals(listOf("/config/automation/dashboard"), opened)
+      onNode(hasText("Ask") and hasClickAction()).performClick()
+      onNodeWithText("Not for you.").assertExists()
     }
   }
 
@@ -207,7 +264,7 @@ val HomeChatTest by testSuite {
           AgentSetupStep.AddProvider,
           "http://ha.local",
           onOpen = { opened += it },
-          onChoose = { _, _, _ -> },
+          onChoose = {},
           onCheck = {},
         )
       }

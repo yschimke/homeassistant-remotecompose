@@ -10,6 +10,7 @@ import ee.schimke.ha.client.HaInstanceConfig
 import ee.schimke.ha.client.HaPushNotification
 import ee.schimke.ha.client.TerrazzoCapabilities
 import ee.schimke.ha.client.TerrazzoIntegration
+import ee.schimke.ha.client.dashboard.AgentChoice
 import ee.schimke.ha.client.dashboard.DashboardChatLine
 import ee.schimke.ha.client.dashboard.StarterDashboard
 import ee.schimke.ha.client.dashboard.addStarterDashboard
@@ -713,8 +714,9 @@ class LiveHaSession(
 
   override suspend fun agentOptions() = client.terrazzoAgentOptions()
 
-  override suspend fun chooseAgent(agentId: String, control: Boolean, longerAnswers: Boolean) =
-    client.terrazzoChooseAgent(agentId, control, longerAnswers)
+  override suspend fun chooseAgent(choice: AgentChoice) = client.terrazzoChooseAgent(choice)
+
+  override suspend fun fixAgent(fix: String) = client.terrazzoFixAgent(fix)
 
   override suspend fun createLongLivedToken(clientName: String, lifespanDays: Int): String =
     client.createLongLivedAccessToken(clientName, lifespanDays)

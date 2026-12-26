@@ -190,6 +190,7 @@ internal fun HomeChatPane(
   prompts: List<String>?,
   connected: Boolean,
   voice: VoiceConversation?,
+  advice: AdviceHost?,
   onOpenDraft: (sessionId: String) -> Unit,
   onOpenSettings: (path: String) -> Unit,
 ) {
@@ -251,6 +252,7 @@ internal fun HomeChatPane(
         // A desktop has a real keyboard; on a tablet's page it would cover the prompts.
         focused = LocalDesktopStyle.current != null,
         onOpenSettings = onOpenSettings,
+        advice = advice,
       )
     }
   }

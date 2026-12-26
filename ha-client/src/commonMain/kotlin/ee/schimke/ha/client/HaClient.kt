@@ -1,5 +1,6 @@
 package ee.schimke.ha.client
 
+import ee.schimke.ha.client.dashboard.AgentChoice
 import ee.schimke.ha.client.dashboard.AgentEditSession
 import ee.schimke.ha.client.dashboard.AgentEdits
 import ee.schimke.ha.client.dashboard.AgentOption
@@ -980,21 +981,17 @@ class HaClient(
     }
 
   /**
-   * Makes [agentId] the agent Terrazzo's chats use (`terrazzo/agent/choose`), with Home Assistant's
-   * device control turned on for it when [control] and it has none, and longer replies allowed when
-   * [longerAnswers] (only for one with [AgentOption.shortAnswers]: an older integration refuses
-   * it). Home Assistant may reload the agent, so [terrazzoDashboardAgent] can take a moment to name
-   * it.
+   * Makes [choice] the agent Terrazzo's chats use (`terrazzo/agent/choose`), with what it turns on.
+   * An older integration refuses what it doesn't know, so only what the agent's [AgentOption]
+   * offers is sent. Home Assistant may reload the agent, so [terrazzoDashboardAgent] can take a
+   * moment to name it.
    */
-  suspend fun terrazzoChooseAgent(
-    agentId: String,
-    control: Boolean,
-    longerAnswers: Boolean = false,
-  ) {
+  suspend fun terrazzoChooseAgent(choice: AgentChoice) {
     awaitCommand("terrazzo/agent/choose") {
-      put("agent_id", agentId)
-      put("control", control)
-      if (longerAnswers) put("longer_answers", true)
+      put("agent_id", choice.agentId)
+      put("control", choice.control)
+      if (choice.longerAnswers) put("longer_answers", true)
+      choice.stronger?.let { put("stronger", it) }
     }
   }
 
@@ -1125,6 +1122,16 @@ class HaClient(
       throw HaCommandException("tts_proxy", spoken.status.value.toString(), "no speech")
     return spoken.bodyAsBytes()
   }
+
+  /**
+   * Has Terrazzo make [fix], an [AgentAdvice.fix], to the agent its chats use
+   * (`terrazzo/agent/fix`, administrators only): the agent, once it can be talked to again.
+   */
+  suspend fun terrazzoFixAgent(fix: String): DashboardAgent =
+    json.decodeFromJsonElement(
+      DashboardAgent.serializer(),
+      runCommand("terrazzo/agent/fix") { put("fix", fix) },
+    )
 
   /** Put an externally prepared draft into an HA edit session as this signed-in user. */
   suspend fun relayAgentDraft(

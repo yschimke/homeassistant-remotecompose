@@ -255,7 +255,7 @@ internal fun LibraryCard(
             controls = {
               // As beneath a design: what the drawn card has no part for.
               CardHostControls(card, snapshot, onAction, designed = true)
-              EntitySwitches(card, snapshot, onMoreInfo, onToggle)
+              if (!requireExactDesign) EntitySwitches(card, snapshot, onMoreInfo, onToggle)
             },
           ) {
             DashboardCardTheme(style, dark) { key(tick) { fallback() } }
@@ -323,8 +323,9 @@ internal fun LibraryCard(
         }
         // What the design has no part for: a thermostat's HVAC modes, a media player's volume.
         CardHostControls(card, snapshot, onAction, designed = true)
-        // Accessible host controls also work with generic templates without action regions.
-        if (drawsLibraryDesign) EntitySwitches(card, snapshot, onMoreInfo, onToggle)
+        // An exact design has the card's own taps. A generic template may have none.
+        if (drawsLibraryDesign && !requireExactDesign)
+          EntitySwitches(card, snapshot, onMoreInfo, onToggle)
       }
     }
     if (

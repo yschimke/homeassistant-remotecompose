@@ -184,6 +184,8 @@ internal class AppConnection(
  *   idle.
  * @param signInWithHomeAssistant starts the host's own Home Assistant sign-in (browser OAuth) for
  *   the entered server address. When null, only a long-lived access token is offered.
+ * @param localHttp whether an `http://` address on the home network can be signed in to, as well as
+ *   `https://`: not from a web page.
  * @param signInBusy disables connection controls while the host awaits browser sign-in.
  * @param signInError a host sign-in failure, shown even while advanced options are collapsed.
  * @param onCancelSignIn cancels the host's pending browser sign-in.
@@ -221,6 +223,7 @@ fun TerrazzoMultiplatformApp(
   hostedAction: ((String) -> Boolean)? = null,
   registerReturnHome: ((() -> Unit) -> Unit)? = null,
   signInWithHomeAssistant: ((String) -> Unit)? = null,
+  localHttp: Boolean = false,
   signInBusy: Boolean = false,
   signInError: String? = null,
   onCancelSignIn: (() -> Unit)? = null,
@@ -302,6 +305,7 @@ fun TerrazzoMultiplatformApp(
               },
             signingIn = signInBusy,
             cancelSignIn = onCancelSignIn,
+            localHttp = localHttp,
           ) { url, token ->
             scope.launch {
               busy = true
@@ -418,12 +422,14 @@ internal fun ConnectionScreen(
   signIn: ((String) -> Unit)?,
   signingIn: Boolean = false,
   cancelSignIn: (() -> Unit)? = null,
+  /** Whether this app can reach `http://` on the home network ([validServerUrl]). */
+  localHttp: Boolean = false,
   connect: (String, String) -> Unit,
 ) {
   val urlState = androidx.compose.foundation.text.input.rememberTextFieldState()
   // Credentials intentionally never enter saved state or browser localStorage.
   val tokenState = remember { androidx.compose.foundation.text.input.TextFieldState() }
-  val url = serverAddress(urlState.text.toString())
+  val url = serverAddress(urlState.text.toString(), localHttp)
   val token = tokenState.text.toString()
   var advanced by rememberSaveable { mutableStateOf(false) }
   Scaffold(topBar = { TopAppBar(title = { Text("Terrazzo") }) }) { padding ->
@@ -440,14 +446,15 @@ internal fun ConnectionScreen(
       OutlinedTextField(
         state = urlState,
         label = { Text("Home Assistant address") },
-        placeholder = { Text("https://home.example.com") },
-        // Said here, or an address from the home network only leaves the button dead.
+        placeholder = {
+          Text(if (localHttp) "http://homeassistant.local:8123" else "https://home.example.com")
+        },
+        // Said here, or an address that can't be used only leaves the button dead.
         supportingText = {
           Text(
-            if (url.startsWith("http://"))
-              "Needs a secure address, one that starts with https://. Home Assistant shows yours " +
-                "under Settings → System → Network."
-            else "The https address you open Home Assistant with in a browser.",
+            serverUrlProblem(url, localHttp)?.takeIf { url.substringAfter("://").isNotBlank() }
+              ?: if (localHttp) "The address you open Home Assistant with in a browser."
+              else "The https address you open Home Assistant with in a browser.",
           )
         },
         lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine,
@@ -457,7 +464,7 @@ internal fun ConnectionScreen(
       if (signIn != null) {
         Button(
           onClick = { signIn(url.trimEnd('/')) },
-          enabled = !busy && validServerUrl(url),
+          enabled = !busy && validServerUrl(url, localHttp),
         ) {
           Text(if (signingIn) "Waiting for browser…" else "Sign in with Home Assistant")
         }
@@ -478,12 +485,13 @@ internal fun ConnectionScreen(
           modifier = Modifier.fillMaxWidth(),
         )
         Text(
-          "Create a long-lived access token in your Home Assistant profile. Use an HTTPS server address.",
+          "Create a long-lived access token in your Home Assistant profile." +
+            if (localHttp) "" else " Use an HTTPS server address.",
           style = MaterialTheme.typography.bodySmall,
         )
         Button(
           onClick = { connect(url, token.trim()) },
-          enabled = !busy && validServerUrl(url) && token.isNotBlank(),
+          enabled = !busy && validServerUrl(url, localHttp) && token.isNotBlank(),
         ) {
           Text(if (busy) "Connecting…" else "Connect")
         }
@@ -492,35 +500,6 @@ internal fun ConnectionScreen(
     }
   }
 }
-
-/** What [typed] means as a server address: `https`, unless it says otherwise. */
-internal fun serverAddress(typed: String): String {
-  val text = typed.trim()
-  return if (text.isEmpty() || "://" in text) text else "https://$text"
-}
-
-internal fun validServerUrl(value: String): Boolean = runCatching {
-  val trimmed = value.trim()
-  if (
-    !trimmed.startsWith("https://") ||
-      trimmed
-        .substringAfter("://")
-        .substringBefore('/')
-        .substringBefore('?')
-        .substringBefore('#')
-        .isBlank()
-  )
-    return@runCatching false
-  val url = io.ktor.http.Url(trimmed)
-  url.protocol == io.ktor.http.URLProtocol.HTTPS &&
-    url.host.isNotBlank() &&
-    url.user == null &&
-    url.password == null &&
-    url.fragment.isEmpty() &&
-    url.encodedQuery.isEmpty() &&
-    !value.any(Char::isWhitespace)
-}
-  .getOrDefault(false)
 
 @Composable
 private fun DashboardShell(
@@ -714,6 +693,16 @@ private fun DashboardShell(
     stack.clear()
     stack.add(route)
   }
+  // A view a card's link asked for, until its dashboard shows it.
+  var linkedView by remember(connection) { mutableStateOf<DashboardLink?>(null) }
+  fun openLink(payload: String): Boolean {
+    val dashboards = (list as? DashboardListState.Ready)?.dashboards ?: return false
+    val link = dashboardLink(payload, dashboards) ?: return false
+    linkedView = link
+    if (stack.lastOrNull() != DashboardDestination(link.dashboard))
+      select(DashboardDestination(link.dashboard))
+    return true
+  }
   val currentDestination = stack.lastOrNull()
   // What the home calls itself, for the desktop's sidebar and Settings.
   var homeName by remember(connection) { mutableStateOf<String?>(null) }
@@ -870,6 +859,15 @@ private fun DashboardShell(
       ChatOver(it.path, ChatScreen.of(shownView.on(it.path), snapshot))
     }
     SideEffect { homeChat.over = { over } }
+    // Acts on what the agent says would help it, for either chat.
+    val adviceHost =
+      AdviceHost(
+        open = { uriHandler.openUri(connection.config.baseUrl.trimEnd('/') + it) },
+        fix = {
+          connection.client.terrazzoFixAgent(it)
+          setupCheck++ // Reads the agent again.
+        },
+      )
     val chatShown = homeChatAvailable && navigationEnabled
     val voice = rememberWindowVoice(homeChat, connection.client, chatAudio, chatShown)
     DashboardWithChat(
@@ -892,6 +890,7 @@ private fun DashboardShell(
               },
             connected = connectionError == null,
             voice = voice,
+            advice = adviceHost,
             onOpenDraft = { stack.add(DraftLinkDestination(it)) },
             onOpenSettings = { uriHandler.openUri(connection.config.baseUrl.trimEnd('/') + it) },
           )
@@ -1218,6 +1217,9 @@ private fun DashboardShell(
                           onViewPathChanged =
                             if (route.path == initialDashboardPath) onViewPathChanged else null,
                           onViewShown = { shownView.show(route.path, it) },
+                          linkedView = linkedView?.takeIf { it.dashboard == route.path },
+                          onLinkedViewShown = { linkedView = null },
+                          onLink = ::openLink,
                           detailsOf = detailsOf,
                           onDetailsOf = { detailsOf = it },
                         )
@@ -1266,6 +1268,7 @@ private fun DashboardShell(
                             docked = docked,
                             onDockedChange = if (canDock) ({ chatDocked = it }) else null,
                             haCard = chatCardRenderer,
+                            advice = adviceHost,
                             // Drafts in the thread too, to apply in the conversation. No Continue
                             // in Claude: the Claude app's link is the Android app's alone.
                             drafts =
@@ -1798,6 +1801,11 @@ private fun LiveDashboard(
   initialViewPath: String? = null,
   onViewPathChanged: ((String) -> Unit)? = null,
   onViewShown: ((View) -> Unit)? = null,
+  /** The view a card's link asked for here, and what to call once it is on screen. */
+  linkedView: DashboardLink? = null,
+  onLinkedViewShown: () -> Unit = {},
+  /** Follows a card's `navigate` payload to a dashboard of this app; false when it isn't one. */
+  onLink: ((String) -> Boolean)? = null,
   detailsOf: String? = null,
   onDetailsOf: (String?) -> Unit = {},
 ) {
@@ -1885,6 +1893,8 @@ private fun LiveDashboard(
   // An action that failed says so and goes, rather than staying above the dashboard.
   val notices = remember { SnackbarHostState() }
   fun dispatch(payload: String) {
+    // Inside Home Assistant its own frontend follows a card's link.
+    if (connection.hostedAction == null && onLink?.invoke(payload) == true) return
     scope.launch {
       try {
         dispatchDashboardPayload(connection, payload, uriHandler)
@@ -2047,6 +2057,8 @@ private fun LiveDashboard(
             Modifier.weight(1f),
             initialViewPath = initialViewPath,
             onViewPathChanged = onViewPathChanged,
+            linkedView = linkedView?.view,
+            onLinkedViewShown = onLinkedViewShown,
             onViewShown = onViewShown,
           ) { _, card ->
             Column {
@@ -2181,6 +2193,9 @@ fun DashboardContent(
   modifier: Modifier = Modifier,
   initialViewPath: String? = null,
   onViewPathChanged: ((String) -> Unit)? = null,
+  /** A view a card's link asks for: selected, then [onLinkedViewShown] lets the choice go. */
+  linkedView: String? = null,
+  onLinkedViewShown: () -> Unit = {},
   /** The view on screen, each time it changes: what the dashboard chat tells the agent. */
   onViewShown: ((View) -> Unit)? = null,
   /** Drawn above the first card, across every column, and scrolled away with them. */
@@ -2195,6 +2210,14 @@ fun DashboardContent(
     }
   LaunchedEffect(dashboard.views, initialViewPath) {
     resolveViewIndex(dashboard.views, initialViewPath)?.let { selectedView = it }
+  }
+  LaunchedEffect(dashboard.views, linkedView) {
+    if (linkedView == null) return@LaunchedEffect
+    resolveViewIndex(dashboard.views, linkedView)?.let {
+      selectedView = it
+      onViewPathChanged?.invoke(viewRouteSegment(dashboard.views, it))
+    }
+    onLinkedViewShown()
   }
   val index = selectedView.coerceIn(0, (dashboard.views.size - 1).coerceAtLeast(0))
   val view = dashboard.views.getOrNull(index)

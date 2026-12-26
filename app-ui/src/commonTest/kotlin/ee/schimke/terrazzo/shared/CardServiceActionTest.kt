@@ -35,6 +35,20 @@ val CardServiceActionTest by testSuite {
     )
   }
 
+  for (type in listOf("weather-forecast", "heading", "markdown", "area")) test(
+    "a drawn $type card, which takes no tap, keeps its service's button",
+  ) {
+    val request = assertNotNull(undrawn(type))
+    assertEquals("scene.turn_on", "${request.domain}.${request.service}")
+  }
+
+  // Home Assistant's light card has no tap_action: its icon always toggles.
+  for (type in listOf("light", "tile", "button")) test(
+    "a drawn $type card has no button besides its own tap",
+  ) {
+    assertNull(undrawn(type))
+  }
+
   test("native tap configuration overrides generic template defaults") {
     val none =
       Json.decodeFromString(
@@ -57,3 +71,11 @@ val CardServiceActionTest by testSuite {
 
 private fun action(raw: String) =
   cardServiceAction(Json.decodeFromString(CardConfig.serializer(), raw))
+
+private fun undrawn(type: String) =
+  undrawnServiceAction(
+    Json.decodeFromString(
+      CardConfig.serializer(),
+      """{"type":"$type","tap_action":{"action":"call-service","service":"scene.turn_on","target":{"entity_id":"scene.movie"}}}""",
+    ),
+  )

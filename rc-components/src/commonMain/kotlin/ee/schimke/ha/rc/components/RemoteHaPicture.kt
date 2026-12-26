@@ -24,23 +24,23 @@ import ee.schimke.composeai.rccreation.compose.modifier.height
 import ee.schimke.composeai.rccreation.compose.modifier.offset
 import ee.schimke.composeai.rccreation.compose.modifier.padding
 import ee.schimke.composeai.rccreation.compose.modifier.size
-import ee.schimke.composeai.rccreation.compose.modifier.visibility
 import ee.schimke.composeai.rccreation.compose.shapes.RemoteRoundedCornerShape
 import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
+import ee.schimke.composeai.rccreation.compose.state.RemoteString
 import ee.schimke.composeai.rccreation.compose.state.RemoteValue
+import ee.schimke.composeai.rccreation.compose.state.max
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
-import ee.schimke.composeai.rccreation.compose.state.ri
 import ee.schimke.composeai.rccreation.compose.state.rs
+import ee.schimke.composeai.rccreation.compose.state.toRemoteDp
 import ee.schimke.composeai.rccreation.compose.text.RemoteFontWeight
 import ee.schimke.composeai.rccreation.compose.text.RemoteTextOverflow
 import ee.schimke.composeai.rccreation.foundation.icon.RemoteBasicIcon
 
 /**
- * `picture` card — a static image with optional name overlay. RC alpha08 has no channel for
- * arbitrary HTTP images, so the renderer paints a tinted placeholder + caption. Hosts that wire an
- * image channel later can replace the placeholder without changing the converter / model boundary.
+ * `picture` card — a static image with optional name overlay, over a placeholder and caption that
+ * show while the image can't be drawn.
  *
  * [fillHeight] fills a host-fixed cell; otherwise a non-null [aspectRatio] (width ÷ height) sizes
  * the card's height from its live width, and null keeps the legacy fixed 140 dp band.
@@ -52,20 +52,26 @@ fun RemoteHaPicture(
   modifier: RemoteModifier = RemoteModifier,
   fillHeight: Boolean = false,
   aspectRatio: Float? = null,
+  /** Whether the image covers its area, its edges cut off; otherwise the whole image shows. */
+  cropImage: Boolean = fillHeight,
 ) {
   // Wrap with a ratio: height follows the live width (HA's `aspect_ratio`).
   if (!fillHeight && aspectRatio != null) {
     RemoteAspectRatioBox(aspectRatio, modifier) {
-      RemoteHaPicture(data, RemoteModifier.fillMaxSize(), fillHeight = true)
+      RemoteHaPicture(
+        data,
+        RemoteModifier.fillMaxSize(),
+        fillHeight = true,
+        cropImage = cropImage,
+      )
     }
     return
   }
   val theme = haTheme()
   val click =
     data.tapAction.toRemoteAction()?.let { RemoteModifier.haClickable(it) } ?: RemoteModifier
-  // Wrap: fixed natural band. Fixed: fill the whole cell so the image
-  // (placeholder until a host wires an image channel) is the identity
-  // edge-to-edge with the name as a bottom scrim.
+  // Wrap: fixed natural band. Fixed: fill the whole cell so the image is the identity edge-to-edge
+  // with the name as a bottom scrim.
   val sizeModifier =
     if (fillHeight) RemoteModifier.fillMaxSize() else RemoteModifier.fillMaxWidth().height(140.rdp)
   RemoteBox(
@@ -120,6 +126,11 @@ fun RemoteHaPicture(
               }
             }
           }
+          CardPicture(
+            data.imageUrl,
+            data.name?.let { cardText("name", it) } ?: "image".rs,
+            if (cropImage) RemoteContentScale.Crop else RemoteContentScale.Fit,
+          )
         }
         if (data.name != null) {
           RemoteBox(
@@ -147,9 +158,30 @@ fun RemoteHaPicture(
 }
 
 /**
- * `picture-glance` card — image with a strip of clickable entity cells across the bottom. Same
- * image-channel limitation as [RemoteHaPicture]. [imageAspectRatio] (width ÷ height) sizes the
- * image area from the card's live width; the strip sits below it.
+ * The picture at [url] over the placeholder it stands on: one that can't load (no loader, offline)
+ * leaves the placeholder showing.
+ */
+@Composable
+@RemoteComposable
+private fun CardPicture(
+  url: String?,
+  description: RemoteString,
+  scale: RemoteContentScale,
+  pictureEntityId: String? = null,
+) {
+  val picture = url?.let { rememberPictureBitmap(it, pictureEntityId) } ?: return
+  RemoteImage(
+    bitmap = picture,
+    contentDescription = description,
+    modifier = RemoteModifier.fillMaxSize(),
+    contentScale = scale,
+  )
+}
+
+/**
+ * `picture-glance` card — image with a strip of clickable entity cells across the bottom, over the
+ * same placeholder as [RemoteHaPicture]. [imageAspectRatio] (width ÷ height) sizes the image area
+ * from the card's live width; the strip sits below it.
  */
 @Composable
 @RemoteComposable
@@ -252,17 +284,13 @@ private fun GlancePicture(data: HaPictureGlanceData, theme: RemoteHaTheme) {
       modifier = RemoteModifier.size(40.rdp),
       tint = theme.placeholderAccent,
     )
-  data.imageUrl
-    ?.let { rememberPictureBitmap(it, data.pictureEntityId) }
-    ?.let { picture ->
-      RemoteImage(
-        bitmap = picture,
-        contentDescription = data.title?.let { cardTitle(it) } ?: "image".rs,
-        modifier = RemoteModifier.fillMaxSize(),
-        // Fill-crop, as HA's picture cards cover their area.
-        contentScale = RemoteContentScale.Crop,
-      )
-    }
+  // Fill-crop, as HA's picture cards cover their area.
+  CardPicture(
+    data.imageUrl,
+    data.title?.let { cardTitle(it) } ?: "image".rs,
+    RemoteContentScale.Crop,
+    data.pictureEntityId,
+  )
 }
 
 @Composable
@@ -316,37 +344,47 @@ private fun Cell(cell: HaPictureGlanceCell, theme: RemoteHaTheme) {
 private const val CELL_DP = 32
 private const val CELL_TARGET_INSET_DP = (MinTouchTargetDp - CELL_DP) / 2
 
-// HA's `style.top` / `style.left` are CSS percentages of the
-// parent's box. RC has no fraction-based offset, so we lock the
-// picture-elements canvas to a fixed dp size and convert percent →
-// dp at encode time. 360x180 matches `naturalHeightDp` and the
-// preview width; hosts that resize the card will see elements
-// pinned to the top-left of this canvas rather than scaling.
-private const val PICTURE_ELEMENTS_CANVAS_W_DP = 360
-private const val PICTURE_ELEMENTS_CANVAS_H_DP = 180
+/**
+ * The picture-elements canvas, width ÷ height. HA places an element at percentages of its picture,
+ * whose own shape a document doesn't know before it loads: the picture is stretched over this
+ * canvas, so an element stays on the spot of the picture it was put on.
+ */
+private const val PICTURE_ELEMENTS_ASPECT_RATIO = 16f / 9f
 
 /**
  * `picture-elements` card — image with elements overlaid at the `(top%, left%)` positions HA
  * configures. Elements without a position fall back to a strip at the bottom of the canvas.
+ * [fillHeight] fills a host-fixed cell.
  */
 @Composable
 @RemoteComposable
 fun RemoteHaPictureElements(
   data: HaPictureElementsData,
   modifier: RemoteModifier = RemoteModifier,
+  fillHeight: Boolean = false,
 ) {
   val theme = haTheme()
+  if (fillHeight) PictureElementsCanvas(data, theme, modifier.fillMaxSize())
+  else
+    RemoteAspectRatioBox(PICTURE_ELEMENTS_ASPECT_RATIO, modifier) {
+      PictureElementsCanvas(data, theme, RemoteModifier.fillMaxSize())
+    }
+}
+
+@Composable
+@RemoteComposable
+private fun PictureElementsCanvas(
+  data: HaPictureElementsData,
+  theme: RemoteHaTheme,
+  modifier: RemoteModifier,
+) {
   val (positioned, unpositioned) = data.elements.partition { it.position != null }
   RemoteBox(
-    modifier =
-      modifier
-        .fillMaxWidth()
-        .height(PICTURE_ELEMENTS_CANVAS_H_DP.rdp)
-        .then(cardChrome(theme.divider, theme.divider)),
+    modifier = modifier.then(cardChrome(theme.divider, theme.divider)),
     contentAlignment = RemoteAlignment.TopStart,
   ) {
     RemoteBox(
-      modifier = RemoteModifier.fillMaxWidth().height(PICTURE_ELEMENTS_CANVAS_H_DP.rdp),
+      modifier = RemoteModifier.fillMaxSize(),
       contentAlignment = RemoteAlignment.Center,
     ) {
       if (haLayouts().notes == HaNoteStyle.Tape) ConsoleTapeLabel("Image unavailable".rs)
@@ -357,64 +395,60 @@ fun RemoteHaPictureElements(
           modifier = RemoteModifier.size(40.rdp),
           tint = theme.placeholderAccent,
         )
+      CardPicture(data.imageUrl, "elements".rs, RemoteContentScale.FillBounds)
     }
-    // The canvas the positions are measured on is 360 × 180dp whatever room the card is given, so
-    // an element can sit past the edge of a narrower or shorter card (a Wear slot). Its place is
-    // then a box with no room: nothing is drawn there, but a tap target would still be played
-    // there, outside the card. So a target is gone unless its icon's corner is on the card, by the
-    // card's own size as it is played.
-    val card = remoteComponent()
-    val cardWidthPx = namedPx(rememberExpressionName(CanvasWidthPrefix), card.width)
-    val cardHeightPx = namedPx(rememberExpressionName(CanvasHeightPrefix), card.height)
+    // Elements sit at fractions of the canvas as it is played, so they are all on the card.
+    val canvas = remoteComponent()
+    val widthPx = namedPx(rememberExpressionName(CanvasWidthPrefix), canvas.width)
+    val heightPx = namedPx(rememberExpressionName(CanvasHeightPrefix), canvas.height)
     positioned.forEach { element ->
       val pos = element.position!!
-      val leftDp = (pos.leftFraction * PICTURE_ELEMENTS_CANVAS_W_DP).toInt().coerceAtLeast(0)
-      val topDp = (pos.topFraction * PICTURE_ELEMENTS_CANVAS_H_DP).toInt().coerceAtLeast(0)
+      val leftPx = widthPx * pos.leftFraction
+      val topPx = heightPx * pos.topFraction
       // The position is its own box: on the element it would be part of what the element's tap
       // covers, a target reaching from the card's corner to the icon.
-      RemoteBox(modifier = RemoteModifier.padding(start = leftDp.rdp, top = topDp.rdp)) {
+      RemoteBox(
+        modifier = RemoteModifier.padding(start = leftPx.toRemoteDp(), top = topPx.toRemoteDp()),
+      ) {
         Element(data.elements.indexOf(element), element, theme, ownTapTarget = false)
       }
       // A state icon is drawn smaller than a touch target, so its target is a box of its own over
       // it, not one around it: the icon stays where the element says, to the pixel (centred in a
       // target, it lands a pixel off where the two sizes round apart), the target reaches past it
       // on each side, and RemoteCompose clamps the target to the card where the icon is near an
-      // edge. The visibility is on the target alone: on a box that draws, or one around it, the
-      // Compose player loses that box's clip.
+      // edge.
       val action = (element as? HaPictureElement.StateIcon)?.tapAction?.toRemoteAction()
       if (action != null) {
-        // Visible where the card is both wider than the icon's left and taller than its top.
-        val onCard =
-          cardWidthPx
-            .isGreaterThan(leftDp.rdp.toPx())
-            .select(cardHeightPx.isGreaterThan(topDp.rdp.toPx()).select(Visible, Gone), Gone)
+        val inset = StateIconTargetInsetDp.rdp.toPx()
         RemoteBox(
           modifier =
             RemoteModifier.padding(
-              start = (leftDp - StateIconTargetInsetDp).coerceAtLeast(0).rdp,
-              top = (topDp - StateIconTargetInsetDp).coerceAtLeast(0).rdp,
+              start = max(leftPx - inset, 0f.rf).toRemoteDp(),
+              top = max(topPx - inset, 0f.rf).toRemoteDp(),
             ),
         ) {
           RemoteBox(
             modifier =
-              RemoteModifier.visibility(onCard)
-                .haClickable(action, StateIconLabel.rs)
-                .size(MinTouchTargetDp.rdp),
+              RemoteModifier.haClickable(action, StateIconLabel.rs).size(MinTouchTargetDp.rdp),
           ) {}
         }
       }
     }
     if (unpositioned.isNotEmpty()) {
-      RemoteRow(
-        modifier =
-          RemoteModifier.padding(top = (PICTURE_ELEMENTS_CANVAS_H_DP - 44).rdp)
-            .fillMaxWidth()
-            .background(theme.cardBackground.copy(alpha = theme.cardBackground.alpha * 0.85f.rf))
-            .padding(horizontal = 10.rdp, vertical = 8.rdp),
-        horizontalArrangement = RemoteArrangement.spacedBy(8.rdp, RemoteAlignment.Start),
-        verticalAlignment = RemoteAlignment.CenterVertically,
+      RemoteBox(
+        modifier = RemoteModifier.fillMaxSize(),
+        contentAlignment = RemoteAlignment.BottomStart,
       ) {
-        unpositioned.forEach { Element(data.elements.indexOf(it), it, theme) }
+        RemoteRow(
+          modifier =
+            RemoteModifier.fillMaxWidth()
+              .background(theme.cardBackground.copy(alpha = theme.cardBackground.alpha * 0.85f.rf))
+              .padding(horizontal = 10.rdp, vertical = 8.rdp),
+          horizontalArrangement = RemoteArrangement.spacedBy(8.rdp, RemoteAlignment.Start),
+          verticalAlignment = RemoteAlignment.CenterVertically,
+        ) {
+          unpositioned.forEach { Element(data.elements.indexOf(it), it, theme) }
+        }
       }
     }
   }
@@ -536,6 +570,3 @@ private fun namedPx(name: String, px: RemoteFloat): RemoteFloat =
     defaultValue = px,
     domain = RemoteValue.Domain.User,
   )
-
-private val Visible = 1.ri
-private val Gone = 0.ri

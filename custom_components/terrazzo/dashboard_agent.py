@@ -10,9 +10,10 @@ drafts: a person applies. Clients learn whether an agent answers, and its name, 
 `terrazzo/agent/info`; the provider and its key stay in that agent's own integration.
 """
 import asyncio
-import contextlib
 import copy
 import logging
+import time
+from dataclasses import dataclass
 
 import voluptuous as vol
 from homeassistant.auth.permissions.const import POLICY_READ
@@ -23,10 +24,12 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import intent
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers import llm
 from homeassistant.helpers.chat_session import DATA_CHAT_SESSION
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from . import (
+    agent_help,
     agent_memory,
     agent_turn,
     ai_agents,
@@ -39,7 +42,7 @@ from . import (
     llm_tools,
     onboarding,
 )
-from .const import CONF_AGENT, DOMAIN
+from .const import CONF_AGENT, CONF_STRONG_AGENT, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -53,6 +56,35 @@ def agent_id(hass, setting_up=None):
             if chosen and conversation.async_get_agent_info(hass, chosen) is not None:
                 return chosen
     return None
+
+
+def strong_agent_id(hass, chosen):
+    """The agent that takes what [chosen] finds too hard, while there is one to talk to; else None."""
+    entry = next(iter(hass.config_entries.async_loaded_entries(DOMAIN)), None)
+    wanted = entry.options.get(CONF_STRONG_AGENT) if entry is not None else None
+    found = next((a for a in ai_agents.async_list(hass) if a.subentry.subentry_id == wanted), None) if wanted else None
+    if found is None or found.entity_id == chosen or conversation.async_get_agent_info(hass, found.entity_id) is None:
+        return None
+    return found.entity_id
+
+
+def agent_setup(hass, chosen):
+    """How [chosen] is set up, as `agent_help.advice` reads it."""
+    agent = next((a for a in ai_agents.async_list(hass) if a.entity_id == chosen), None)
+    apis = onboarding.api_list(agent.apis) if agent is not None else []
+    stronger = agent.stronger if agent is not None else None
+    return {
+        "name": _agent_name(hass, chosen) or "The agent",
+        "model": _agent_model(hass, chosen),
+        "path": f"/config/integrations/integration/{agent.entry.domain}" if agent is not None else TERRAZZO_URL,
+        "short_answers": agent is not None and agent.short_answers,
+        "control": assist_state(hass, chosen),
+        "home_tools": assist_chat.HOME_ASSISTANT_API in apis,
+        "has_home_tools": agent is not None
+        and any(api.id == assist_chat.HOME_ASSISTANT_API for api in llm.async_get_apis(hass)),
+        "stronger": stronger[1] if stronger else None,
+        "has_stronger": strong_agent_id(hass, chosen) is not None,
+    }
 
 
 # Repairs that walk an administrator through setting the agent up.
@@ -136,6 +168,8 @@ def info(hass, user=None):
         # `controls_locked`.
         "home_chat": True,
         "assist": assist_state(hass, found.id),
+        # What to put right before it gets in the way (`terrazzo/agent/fix`), for an administrator.
+        "advice": agent_help.ahead(agent_setup(hass, found.id)) if admin else None,
     }
     if admin and tools_state(hass, found.id) is False:
         entry, _, _ = _agent_entry(hass, found.id)
@@ -225,6 +259,23 @@ class Turn:
         self.client = client(hass)
         # Why this turn may not apply a draft (`agent_turn.apply_refusal`), or None.
         self.apply_refusal = None
+        # The agent that takes what this one finds too hard, while this one may pass it on.
+        self.stronger = strong_agent_id(hass, agent_id(hass))
+        # Why it passed this turn on (`hand_over`), and what it was short of (`explain_limit`).
+        self.handed_over = None
+        self.need = None
+
+    def helped(self, tool, arguments):
+        """The answer to one of `agent_help`'s tools."""
+        if tool == agent_help.HAND_OVER:
+            if self.stronger is None:
+                return {"error": "There is no stronger model to pass this to: finish it yourself."}
+            self.handed_over = str(arguments.get("reason") or "").strip()[:500]
+            self._status("Passing this to a stronger model")
+            return {"handed_over": True, "next": "Reply with just: OK. The stronger model carries on from here."}
+        need = arguments.get("need")
+        self.need = need if need in agent_help.NEEDS else "other"
+        return agent_help.explained(self.need, agent_setup(self.hass, agent_id(self.hass)), self._user.is_admin)
 
     def prepare(self, tool, arguments):
         """[arguments] as the tool runs them in this turn (`llm_tools.for_turn`)."""
@@ -307,6 +358,109 @@ class ChatTurn(Turn):
             super().called(tool, arguments, result)
         elif tool == "submit_draft" and isinstance(result, dict) and "error" not in result:
             self.drafted = True
+
+
+@dataclass(frozen=True)
+class Said:
+    """What a turn came to: the agent's words, or why there are none in words the person reads."""
+
+    speech: str
+    failed: bool
+    conversation_id: str | None
+    advice: dict | None = None
+
+
+async def _ask(hass, turn, agent, user, text, conversation_id, prompt, locked, busy, answer_only=False):
+    """One message to [agent]: `(speech, error, conversation id, rounds of tool calls)`, [error] being its
+    own words and None when it answered. A service that is only [busy] is asked again."""
+    retries = iter(agent_turn.RETRY_DELAYS)
+    while True:
+        token = llm_api.TURN.set(turn)
+        context = Context(user_id=user.id)
+        used, result, error = 0, None, None
+        try:
+            with llm_api.turn_log(hass, conversation_id, context, agent, locked, answer_only) as (talking_in, rounds):
+                try:
+                    result = await conversation.async_converse(
+                        hass,
+                        text,
+                        talking_in,
+                        context,
+                        language=hass.config.language,
+                        agent_id=agent,
+                        extra_system_prompt=prompt,
+                    )
+                finally:
+                    used = rounds.used
+        except (HomeAssistantError, ValueError) as failure:
+            error = str(failure) or type(failure).__name__
+        finally:
+            llm_api.TURN.reset(token)
+        speech = ""
+        if result is not None:
+            speech = ((result.response.speech or {}).get("plain") or {}).get("speech") or ""
+            conversation_id = getattr(result, "conversation_id", None) or conversation_id
+            if result.response.response_type == intent.IntentResponseType.ERROR:
+                error = speech or "Unable to get response."
+        if error is not None:
+            # Never once it drafted, so a retry can't submit a second draft.
+            if not turn.drafted and agent_turn.transient(error) and (delay := next(retries, None)) is not None:
+                _LOGGER.info("Terrazzo's chat agent %s is busy (%s); trying again in %s s", agent, error, delay)
+                busy()
+                await asyncio.sleep(delay)
+                continue
+            _LOGGER.warning("Terrazzo's chat agent %s couldn't answer: %s", agent, error)
+        return speech, error, conversation_id, used
+
+
+async def _talk(hass, turn, chosen, user, text, conversation_id, prompt, locked=False, busy=lambda: None):
+    """The person's [text] to the [chosen] agent, seen through to an answer: in parts when it takes more
+    rounds of tool calls than Home Assistant allows one message, by the stronger agent when the chosen one
+    passes it on or fails at it, and explained by the agent itself when it still fails."""
+    prompt += "\n\n" + agent_help.steps_prompt()
+    started = time.monotonic()
+    agent, asking, part = chosen, text, 1
+    while True:
+        speech, error, conversation_id, used = await _ask(
+            hass, turn, agent, user, asking, conversation_id, prompt, locked, busy
+        )
+        in_time = time.monotonic() - started < agent_help.MAX_SECONDS
+        why = agent_help.cause(error, used) if error is not None else None
+        speech, more = agent_help.split_reply(speech)
+        handed_over, turn.handed_over = turn.handed_over, None
+        if agent == chosen and turn.stronger is not None and (
+            handed_over is not None or (in_time and why in agent_help.WORTH_A_STRONGER_MODEL)
+        ):
+            reason = handed_over or f"it stopped: {agent_help.told(why, agent_turn.plain_failure(error))}"
+            agent, turn.stronger = turn.stronger, None
+            turn.client = client(hass, agent)
+            turn._status("A stronger model is on it")
+            asking, part = agent_help.take_over_text(text, reason), 1
+            continue
+        if (why == agent_help.STEPS or (error is None and more)) and part < agent_help.MAX_PARTS and in_time:
+            part += 1
+            asking = agent_help.carry_on_text(part)
+            continue
+        break
+    admin = user.is_admin
+    setup = agent_setup(hass, chosen)
+    if error is None:
+        found = agent_help.advice(turn.need, setup) if turn.need else None
+        if more:
+            speech += "\n\nThere is more to do: say “carry on” and I will."
+        return Said(speech, False, conversation_id, agent_help.shown(found, admin) if found and found["label"] else None)
+    found = agent_help.shown(agent_help.advice(why, setup), admin)
+    speech = agent_help.told(why, agent_turn.plain_failure(error))
+    option = found["text"] if found else ""
+    explained = ""
+    if why not in agent_help.CANT_ASK and in_time:
+        explained, failure, conversation_id, _ = await _ask(
+            hass, turn, chosen, user, agent_help.explain_text(speech, option), conversation_id, prompt, locked, busy,
+            answer_only=True,
+        )
+        explained = "" if failure is not None else agent_help.split_reply(explained)[0].strip()
+    speech = "\n\n".join(words for words in (speech, explained or option) if words)
+    return Said(speech, True, conversation_id, found if found and found["label"] else None)
 
 
 class DashboardAgent:
@@ -397,71 +551,36 @@ class DashboardAgent:
         # A turn answering someone else's note must not apply as this session's starter.
         turn.apply_refusal = agent_turn.apply_refusal(session)
         turn._status("Thinking")
-        retries = iter(agent_turn.RETRY_DELAYS)
         # Carry on the last turn's conversation while Home Assistant keeps it (the provider can
         # reuse its prompt cache); after that, a new one, with the recap as its memory.
         warm = edit_sessions.warm_conversation(session, edits._now())
         house_notes = await agent_memory.async_notes(hass, session.get("url_path"))
-        while True:
-            token = llm_api.TURN.set(turn)
-            context = Context(user_id=user.id)
-            try:
-                with _talking_in(hass, warm, context) as talking_in:
-                    result = await conversation.async_converse(
-                        hass,
-                        agent_turn.turn_text(session),
-                        talking_in,
-                        context,
-                        language=hass.config.language,
-                        agent_id=chosen,
-                        extra_system_prompt=agent_turn.extra_system_prompt(
-                            session, hass.config.location_name, warm=warm is not None, house_notes=house_notes
-                        ),
-                    )
-            except (HomeAssistantError, ValueError) as failure:
-                if await self._retry(turn, chosen, failure, retries):
-                    continue
-                _LOGGER.warning("Terrazzo's dashboard agent %s couldn't answer: %s", chosen, failure)
-                self._failed(session_id, agent_turn.plain_failure(failure) or "The agent couldn't answer")
-                self._post(user, session_id, f"Sorry, I couldn't answer: {agent_turn.plain_failure(failure)}")
-                return
-            finally:
-                llm_api.TURN.reset(token)
-            self._remember(session_id, result)
-            response = result.response
-            speech = ((response.speech or {}).get("plain") or {}).get("speech") or ""
-            if response.response_type == intent.IntentResponseType.ERROR and await self._retry(
-                turn, chosen, speech, retries
-            ):
-                continue
-            break
-        if response.response_type == intent.IntentResponseType.ERROR:
-            _LOGGER.warning("Terrazzo's dashboard agent %s couldn't answer: %s", chosen, speech)
-            speech = agent_turn.plain_failure(speech)
-            self._failed(session_id, speech or "The agent couldn't answer")
-        self._post(user, session_id, agent_turn.reply_text(speech, turn.drafted))
 
-    async def _retry(self, turn, chosen, failure, retries):
-        """Waits out a passing provider failure (503, 429, RESOURCE_EXHAUSTED) and says to run the
-        turn again: at most `agent_turn.RETRY_DELAYS` times, and never once it drafted, so a retry
-        can't submit a second draft."""
-        if turn.drafted or not agent_turn.transient(failure):
-            return False
-        delay = next(retries, None)
-        if delay is None:
-            return False
-        _LOGGER.info("Terrazzo's dashboard agent %s is busy (%s); trying again in %s s", chosen, failure, delay)
-        turn._status("The assistant is busy; trying again")
-        turn.progress(phase=edit_sessions.RETRYING, status="Provider busy, retrying")
-        await asyncio.sleep(delay)
-        return True
+        def busy():
+            turn._status("The assistant is busy; trying again")
+            turn.progress(phase=edit_sessions.RETRYING, status="Provider busy, retrying")
 
-    def _remember(self, session_id, result):
+        said = await _talk(
+            hass,
+            turn,
+            chosen,
+            user,
+            agent_turn.turn_text(session),
+            warm,
+            agent_turn.extra_system_prompt(
+                session, hass.config.location_name, warm=warm is not None, house_notes=house_notes
+            ),
+            busy=busy,
+        )
+        self._remember(session_id, said.conversation_id)
+        if said.failed:
+            self._failed(session_id, said.speech)
+        self._post(user, session_id, agent_turn.reply_text(said.speech, turn.drafted))
+
+    def _remember(self, session_id, conversation_id):
         store = edits.edits_of(self.hass)
         try:
-            store.sessions.remember_conversation(
-                session_id, getattr(result, "conversation_id", None), edits._now()
-            )
+            store.sessions.remember_conversation(session_id, conversation_id, edits._now())
         except edit_sessions.SessionError:
             pass
 
@@ -522,7 +641,9 @@ def ws_options(hass, connection, msg):
     setup, each with what it can do now. An empty list means an AI integration is still to be
     added."""
     chosen = agent_id(hass)
-    agents = ai_agents.async_list(hass)
+    # The one harder requests go to isn't one to choose: it is the chosen one's helper.
+    strong = strong_agent_id(hass, chosen)
+    agents = [agent for agent in ai_agents.async_list(hass) if agent.entity_id != strong]
     names = [agent.subentry.title for agent in agents]
     connection.send_result(
         msg["id"],
@@ -537,6 +658,9 @@ def ws_options(hass, connection, msg):
                     "chosen": agent.entity_id == chosen,
                     "control": bool((assist_chat.apis_on(agent.apis) or {}).get("assist")),
                     "short_answers": agent.short_answers,
+                    # The bigger model harder requests could go to, by name, and whether they do.
+                    "stronger": agent.stronger[1] if agent.stronger else None,
+                    "uses_stronger": agent.entity_id == chosen and strong is not None,
                 }
                 for agent, name in zip(agents, names)
             ]
@@ -552,33 +676,91 @@ def ws_options(hass, connection, msg):
         vol.Optional("control", default=False): bool,
         # Also let it write longer replies, when its options say `short_answers`.
         vol.Optional("longer_answers", default=False): bool,
+        # Whether harder requests go to its service's bigger model; left as it is when not said.
+        vol.Optional("stronger"): bool,
     }
 )
 @websocket_api.require_admin
 @callback
 def ws_choose(hass, connection, msg):
     """Makes one of `terrazzo/agent/options` the agent Terrazzo's chats use, as Terrazzo's own setup
-    form does: its dashboard tools on, and device control and longer replies when asked for. The AI integration may
+    form does: its dashboard tools on, and device control, longer replies and a bigger model for harder
+    requests when asked for. The AI integration may
     reload the agent, so a client reads `terrazzo/agent/info` until it is there."""
     agent = next((a for a in ai_agents.async_list(hass) if a.entity_id == msg["agent_id"]), None)
     entry = next(iter(hass.config_entries.async_loaded_entries(DOMAIN)), None)
     if agent is None or entry is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "That agent isn't there any more")
         return
+    async_choose(hass, entry, agent, msg["control"], msg["longer_answers"], msg.get("stronger"))
+    connection.send_result(msg["id"])
+
+
+@callback
+def async_choose(hass, entry, agent, control=False, longer_answers=False, stronger=None):
+    """Has Terrazzo's chats use [agent] (`ws_choose` says how). With [stronger] its service's bigger model
+    is added beside it for harder requests, False stops using one, and None leaves that as it is."""
     ai_agents.async_change(
         hass,
         agent,
         onboarding.chosen_apis(
             agent.apis,
-            msg["control"],
+            control,
             dashboards_api=llm_tools.API_ID,
             control_api=assist_chat.ASSIST_API,
             control_apis=assist_chat.CONTROL_APIS,
         ),
-        longer_answers=msg["longer_answers"],
+        longer_answers=longer_answers,
     )
-    hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_AGENT: agent.entity_id})
-    connection.send_result(msg["id"])
+    options = {**entry.options, CONF_AGENT: agent.entity_id}
+    if stronger is False:
+        options[CONF_STRONG_AGENT] = ""
+    elif stronger and agent.stronger:
+        options[CONF_STRONG_AGENT] = ai_agents.async_add_stronger(hass, agent)
+    elif entry.options.get(CONF_AGENT) != agent.entity_id:
+        options[CONF_STRONG_AGENT] = ""  # It was the other agent's helper.
+    hass.config_entries.async_update_entry(entry, options=options)
+    if options.get(CONF_STRONG_AGENT):
+        ai_agents.async_match(hass, agent, options[CONF_STRONG_AGENT])
+
+
+# How long `terrazzo/agent/fix` waits for the AI integration to start again with the change.
+FIX_WAIT = 15
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "terrazzo/agent/fix",
+        vol.Required("fix"): vol.In([agent_help.FIX_LONGER, agent_help.FIX_STRONGER, agent_help.FIX_CONTROL]),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_fix(hass, connection, msg):
+    """Makes the change an advice named (`fix` in `agent_help.advice`) to the agent Terrazzo's chats use,
+    and answers once it can be talked to again."""
+    chosen = agent_id(hass)
+    agent = next((a for a in ai_agents.async_list(hass) if a.entity_id == chosen), None)
+    entry = next(iter(hass.config_entries.async_loaded_entries(DOMAIN)), None)
+    if agent is None or entry is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Terrazzo's chat has no agent it can change")
+        return
+    fix = msg["fix"]
+    async_choose(
+        hass,
+        entry,
+        agent,
+        control=fix == agent_help.FIX_CONTROL,
+        longer_answers=fix == agent_help.FIX_LONGER,
+        stronger=True if fix == agent_help.FIX_STRONGER else None,
+    )
+    for _ in range(FIX_WAIT * 2):
+        await asyncio.sleep(0.5)
+        if agent_id(hass) == chosen and (
+            fix != agent_help.FIX_STRONGER or strong_agent_id(hass, chosen) is not None
+        ):
+            break
+    connection.send_result(msg["id"], info(hass, connection.user))
 
 
 def _on_screen(hass, user, entity_ids):
@@ -610,14 +792,6 @@ def _dashboard_title(hass, user, url_path):
 def _remembers(hass, conversation_id):
     """Whether Home Assistant still has the conversation [conversation_id]."""
     return conversation_id is not None and conversation_id in (hass.data.get(DATA_CHAT_SESSION) or {})
-
-
-def _talking_in(hass, conversation_id, context, locked=False):
-    """The conversation a turn runs in, as `llm_api.turn_log` readies it. One Home Assistant doesn't
-    have, with nothing locked, needs no readying."""
-    if locked or _remembers(hass, conversation_id):
-        return llm_api.turn_log(hass, conversation_id, context, locked)
-    return contextlib.nullcontext(conversation_id)
 
 
 async def async_chat(
@@ -701,56 +875,24 @@ async def async_chat(
         )
     if house_notes:
         prompt += "\n\nThe household's standing notes for dashboard edits (their preferences):\n" + house_notes
-    retries = iter(agent_turn.RETRY_DELAYS)
-    while True:
-        token = llm_api.TURN.set(turn)
-        context = Context(user_id=user.id)
-        try:
-            with _talking_in(hass, conversation_id, context, locked) as talking_in:
-                result = await conversation.async_converse(
-                    hass,
-                    text,
-                    talking_in,
-                    context,
-                    language=hass.config.language,
-                    agent_id=chosen,
-                    extra_system_prompt=prompt,
-                )
-        except (HomeAssistantError, ValueError) as failure:
-            if not turn.drafted and agent_turn.transient(failure) and (delay := next(retries, None)) is not None:
-                await asyncio.sleep(delay)
-                continue
-            _LOGGER.warning("Terrazzo's dashboard chat with %s couldn't answer: %s", chosen, failure)
-            return assist_chat.reply(
-                f"Sorry, I couldn't answer: {agent_turn.plain_failure(failure)}",
-                "error",
-                conversation_id,
-                turn.session_id,
-                turn.drafted,
-                turn.steps,
-                turn.ui,
-            )
-        finally:
-            llm_api.TURN.reset(token)
-        response = result.response
-        speech = ((response.speech or {}).get("plain") or {}).get("speech") or ""
-        failed = response.response_type == intent.IntentResponseType.ERROR
-        if failed and not turn.drafted and agent_turn.transient(speech) and (delay := next(retries, None)) is not None:
-            await asyncio.sleep(delay)
-            continue
-        break
-    if failed:
-        _LOGGER.warning("Terrazzo's dashboard chat with %s couldn't answer: %s", chosen, speech)
-        speech = agent_turn.plain_failure(speech)
-    conversation_id = getattr(result, "conversation_id", None) or conversation_id
+    said = await _talk(hass, turn, chosen, user, text, conversation_id, prompt, locked)
     if turn.session_id:
-        _keep_on_session(hass, user, store, turn.session_id, text, speech, turn.drafted, conversation_id)
+        _keep_on_session(
+            hass, user, store, turn.session_id, text, said.speech, turn.drafted, said.conversation_id, turn.client
+        )
     return assist_chat.reply(
-        speech, "error" if failed else "answer", conversation_id, turn.session_id, turn.drafted, turn.steps, turn.ui
+        said.speech,
+        "error" if said.failed else "answer",
+        said.conversation_id,
+        turn.session_id,
+        turn.drafted,
+        turn.steps,
+        turn.ui,
+        said.advice,
     )
 
 
-def _keep_on_session(hass, user, store, session_id, text, speech, drafted, conversation_id):
+def _keep_on_session(hass, user, store, session_id, text, speech, drafted, conversation_id, answered_by):
     """The chat's exchange on the edit session it drafted into: the person's words as a note the
     agent has already answered (so the session's own agent doesn't answer it again), the reply as
     the agent's message, and the conversation, so a note left on the draft later carries on in it."""
@@ -764,7 +906,7 @@ def _keep_on_session(hass, user, store, session_id, text, speech, drafted, conve
         reply = agent_turn.reply_text(speech, drafted)
         if reply:
             edits.agent_message(hass, user, session_id, reply)
-        edits.agent_seen(hass, user, session_id, "Waiting for you", client(hass))
+        edits.agent_seen(hass, user, session_id, "Waiting for you", answered_by)
     except edit_sessions.SessionError:
         pass
 
@@ -826,6 +968,7 @@ def async_register(hass):
     websocket_api.async_register_command(hass, ws_info)
     websocket_api.async_register_command(hass, ws_options)
     websocket_api.async_register_command(hass, ws_choose)
+    websocket_api.async_register_command(hass, ws_fix)
     websocket_api.async_register_command(hass, ws_cancel)
     websocket_api.async_register_command(hass, ws_assist)
     agent_memory.async_register(hass)

@@ -66,8 +66,9 @@ test('Reconfigure connects an AI app with a user of its own', {timeout:120_000},
   // A command line tool: a token that works at once, for drafts only.
   const cli = await reconfigure({next_step_id:'connect'}, {next_step_id:'connect_cli'}, {mcp_access:'drafts'});
   assert.equal(cli.step_id, 'connect_cli_done', JSON.stringify(cli));
-  const {token, command:line, url} = cli.description_placeholders;
+  const {token, command:line, codex, url} = cli.description_placeholders;
   assert.ok(line.startsWith(`claude mcp add --transport http terrazzo ${url} `), line);
+  assert.equal(codex, `codex mcp add terrazzo --url ${url} --bearer-token-env-var TERRAZZO_TOKEN`);
   const drafts = await tools(token);
   assert.ok(drafts.includes('submit_draft') && !drafts.includes('turn_on'), String(drafts));
   const [made] = (await command(owner, {type:'config/auth/list'})).filter((user) => !before.includes(user.name));

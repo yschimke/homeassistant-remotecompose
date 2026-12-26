@@ -27,6 +27,7 @@ import ee.schimke.ha.rc.components.HaEntitiesData
 import ee.schimke.ha.rc.components.HaEntitiesFit
 import ee.schimke.ha.rc.components.HaEntityRowData
 import ee.schimke.ha.rc.components.LiveValues
+import ee.schimke.ha.rc.components.LocalHostEditsInputs
 import ee.schimke.ha.rc.components.RemoteHaEntities
 import ee.schimke.ha.rc.components.RemoteHaEntitiesFitted
 import ee.schimke.ha.rc.components.RemoteHaEntityRow
@@ -222,6 +223,7 @@ class EntitiesCardConverter : DesignedCardConverter() {
     val rows = rows(card, snapshot).take(maxRows)
     if (
       LocalCardSizeMode.current == CardSizeMode.Wrap &&
+        !LocalHostEditsInputs.current &&
         rows.any { it.entityId?.substringBefore('.') in INPUT_DOMAINS }
     ) {
       RemoteHaInputForm(title, false, modifier) {

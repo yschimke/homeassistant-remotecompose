@@ -75,17 +75,18 @@ internal fun shownCard(card: CardConfig, snapshot: HaSnapshot): CardConfig? =
 
 /**
  * Which of the cards in [card]'s tree that can hide (a conditional: itself, a stack's or grid's
- * child, a nested one; or a child with `visibility:`) are shown under [snapshot], or null when it
- * holds none. Such a card is drawn, or left out, at encode time, and a grid lays its cells out
- * around the ones shown, so a host keys its capture on this: a condition flipping re-encodes the
- * card. Like [cardIconSignature] it joins the key without turning the card's live bindings off.
+ * child, a nested one; or a child with `visibility:` or `show_empty:`) are shown under [snapshot],
+ * or null when it holds none. Such a card is drawn, or left out, at encode time, and a grid lays
+ * its cells out around the ones shown, so a host keys its capture on this: a condition flipping
+ * re-encodes the card. Like [cardIconSignature] it joins the key without turning the card's live
+ * bindings off.
  */
 fun cardVisibilitySignature(card: CardConfig, snapshot: HaSnapshot): String? {
   val flags = StringBuilder()
   // [card]'s own visibility is its host's to apply; every card inside it is checked as [shownCard]
   // does, through conditionals too.
   fun walk(c: CardConfig, inside: Boolean = true) {
-    if (inside && "visibility" in c.raw) {
+    if (inside && ("visibility" in c.raw || "show_empty" in c.raw)) {
       val visible = cardVisible(c, snapshot)
       flags.append(if (visible) 'v' else 'h')
       if (!visible) return

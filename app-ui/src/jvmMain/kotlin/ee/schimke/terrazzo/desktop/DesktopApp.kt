@@ -70,6 +70,7 @@ internal fun DesktopApp(
       onToggleFullScreen = onToggleFullScreen,
       hostedConfig = session?.let { HaConfig(it.server, "") },
       hostedAccessToken = session?.let { { auth.currentAccessToken() } },
+      localHttp = true,
       signInWithHomeAssistant = { server ->
         if (!signingIn && !restoring) {
           signingIn = true

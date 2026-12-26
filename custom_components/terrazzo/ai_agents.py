@@ -4,6 +4,7 @@ apps' guided setup (`terrazzo/agent/options`, `terrazzo/agent/choose` in `dashbo
 list and change them here.
 """
 from dataclasses import dataclass
+from types import MappingProxyType
 
 from homeassistant import config_entries
 from homeassistant.helpers import entity_registry as er
@@ -12,6 +13,10 @@ from . import onboarding
 from .llm_tools import API_ID
 
 LLM_HASS_API = "llm_hass_api"
+
+
+# Marks the agent Terrazzo adds for harder requests, one to an AI integration's entry.
+STRONGER_ID = "terrazzo_harder_requests"
 
 
 @dataclass(frozen=True)
@@ -35,6 +40,11 @@ class AiAgent:
     def short_answers(self):
         """Whether its replies are kept short, and [async_change] can let them be longer."""
         return onboarding.short_answers(self.entry.domain, self.subentry.data)
+
+    @property
+    def stronger(self):
+        """The bigger model harder requests can go to, `(id, name)`, or None."""
+        return onboarding.stronger_model(self.entry.domain, self.subentry.data)
 
 
 def async_list(hass):
@@ -75,3 +85,34 @@ def async_change(hass, agent, changes, longer_answers=False):
     if longer:
         data = onboarding.longer_answers(data)
     hass.config_entries.async_update_subentry(agent.entry, agent.subentry, data=data)
+
+
+def async_add_stronger(hass, agent):
+    """The subentry id of [agent]'s stronger twin on the same AI integration, so on the same key: the
+    one Terrazzo made before, else a new one. A person's own agent on that model stays theirs, with its
+    own tools and limits. The AI integration reloads to add its entity."""
+    _, name = agent.stronger
+    for subentry in agent.entry.subentries.values():
+        if subentry.unique_id == STRONGER_ID:
+            return subentry.subentry_id
+    twin = config_entries.ConfigSubentry(
+        data=MappingProxyType(onboarding.stronger_options(agent.entry.domain, dict(agent.subentry.data))),
+        subentry_type="conversation",
+        title=f"{name} (harder requests)",
+        unique_id=STRONGER_ID,
+    )
+    hass.config_entries.async_add_subentry(agent.entry, twin)
+    return twin.subentry_id
+
+
+def async_match(hass, agent, subentry_id):
+    """Gives [agent]'s stronger twin the AI tools [agent] has: it carries on the same conversation."""
+    twin = next((other for other in async_list(hass) if other.subentry.subentry_id == subentry_id), None)
+    if twin is None or twin.entity_id == agent.entity_id:
+        return
+    wanted, had = onboarding.api_list(agent.apis), onboarding.api_list(twin.apis)
+    if set(wanted) != set(had):
+        data = {key: value for key, value in twin.subentry.data.items() if key != LLM_HASS_API}
+        hass.config_entries.async_update_subentry(
+            twin.entry, twin.subentry, data={**data, **({LLM_HASS_API: wanted} if wanted else {})}
+        )

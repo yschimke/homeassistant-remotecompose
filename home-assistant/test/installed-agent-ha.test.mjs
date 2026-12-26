@@ -264,7 +264,7 @@ test("Home Assistant's own conversation agent builds a new dashboard; applying c
       const info = await ws.call({type:'terrazzo/agent/info'});
       if (info.enabled) {
         assert.deepEqual(info, {enabled:true, agent_id:agentId, name:'Garden agent', setup:null, setup_path:null,
-          chat:true, home_chat:true, assist:false});
+          chat:true, home_chat:true, advice:null, assist:false});
         break;
       }
       ws.close();
@@ -367,7 +367,7 @@ test("Home Assistant's own conversation agent builds a new dashboard; applying c
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
     assert.deepEqual(plainInfo, {enabled:true, agent_id:plainId, name:'Plain agent', setup:'tools',
-      setup_path:'/config/integrations/integration/ollama', chat:true, home_chat:true, assist:false});
+      setup_path:'/config/integrations/integration/ollama', chat:true, home_chat:true, advice:null, assist:false});
     const {issues} = await ws.call({type:'repairs/list_issues'});
     const noTools = issues.find((issue) => issue.domain === 'terrazzo' && issue.issue_id === 'agent_no_tools');
     assert.ok(noTools, JSON.stringify(issues));

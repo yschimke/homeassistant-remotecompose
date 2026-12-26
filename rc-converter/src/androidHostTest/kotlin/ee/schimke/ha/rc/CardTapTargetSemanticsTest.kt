@@ -102,6 +102,17 @@ internal class CardTapTargetSemanticsTestContent :
           }
         }
 
+        // The knob alone shows on or off; a sensor's row draws its state as text already.
+        test("a row with a switch says its state") {
+          val rows =
+            targets(
+              card(
+                """{"type":"entities","entities":["light.living_room_lamp","sensor.living_room"]}""",
+              ),
+            )
+          assertEquals(listOf(true, false), rows.map { it.first.saysState })
+        }
+
         test("a toggling tile has a named target for its icon") {
           val lamp = """"type":"tile","entity":"light.living_room_lamp""""
           assertEquals(listOf(null, "Toggle Lamp"), labels(card("{$lamp}")))
@@ -188,9 +199,9 @@ internal class CardTapTargetSemanticsTestContent :
           assertTrue(icons.all { (w, h) -> w >= 47.5f && h >= 47.5f }, "48dp targets, of $icons")
         }
 
-        // A Wear slot is narrower and shorter than the 360 × 180dp canvas a picture element's
-        // position is measured on, so some elements sit past its edge: `WearPictureElementsLarge`'s
-        // card, in the content area of each host's Large container (`WearWidgetHost`).
+        // An element's place is a share of the card, so a Wear slot narrower than a dashboard has
+        // them all: `WearPictureElementsLarge`'s card, in the content area of each host's Large
+        // container (`WearWidgetHost`).
         test("wear targets stay on the pixel card") {
           assertTargetsOnCard(wearPictureElements, 200, 108)
         }
@@ -205,7 +216,7 @@ internal class CardTapTargetSemanticsTestContent :
         test("a target at the cards edge is cut to the card") {
           val nearEdge =
             """{"type":"picture-elements","image":"/local/floorplan.png","elements":[
-        {"type":"state-icon","entity":"light.kitchen","style":{"left":"50%","top":"40%"}}]}"""
+        {"type":"state-icon","entity":"light.kitchen","style":{"left":"88%","top":"40%"}}]}"""
           val targets = assertTargetsOnCard(nearEdge, 200, 108)
           assertTrue(targets.single().width < 47.5f, "cut at the edge, of $targets")
         }
@@ -226,6 +237,9 @@ internal class CardTapTargetSemanticsTestContent2 :
 private class Target(val semantics: List<RcAccessibilitySemantics>, val label: String?) {
   val isButton
     get() = semantics.any { it.role == RcAccessibilitySemantics.ROLE_BUTTON }
+
+  val saysState
+    get() = semantics.any { it.textId != 0 }
 }
 
 private fun state(id: String, state: String, vararg attrs: Pair<String, JsonElement>) =
@@ -378,18 +392,10 @@ private class TapTargets : JUnit4RulesContext() {
         .filter { it.config.getOrNull(SemanticsActions.OnClick) != null }
         .map { it.laidOut() }
         .toList()
-    // The elements whose place, on the 360 × 180dp canvas, is inside the card.
-    val onCard =
-      (card.raw["elements"] as JsonArray)
-        .map { it.jsonObject["style"]!!.jsonObject }
-        .count { style ->
-          fun percent(key: String) = (style[key] as JsonPrimitive).content.removeSuffix("%").toInt()
-          percent("left") * 360 / 100 < widthDp && percent("top") * 180 / 100 < heightDp
-        }
     assertEquals(
-      onCard,
+      (card.raw["elements"] as JsonArray).size,
       targets.size,
-      "a target for each tappable element on the card: $targets",
+      "a target for each tappable element: $targets",
     )
     for (target in targets) {
       assertTrue(target.width > 0f && target.height > 0f, "a target with room, of $targets")

@@ -61,9 +61,9 @@ those over its own authenticated websocket, as it does for notifications.
 until a temporary state settles. It starts from four places:
 
 - **A state wake** (`WidgetStateWorker.enqueue`), replacing any ending window for that server;
-- **A widget tap** (`WidgetActionRunner`), after a service call on a moving domain (`cover`,
-  `valve`, `lock`, `alarm_control_panel`) or any non-on/off action, even when **Live updates** is
-  off;
+- **A widget tap** (`WidgetActionRunner`), after a call from a widget whose app isn't connected, even
+  when **Live updates** is off. An on/off tap follows too: what it shows at once is a guess, wrong
+  if the device was switched elsewhere since the widget was drawn;
 - **Backgrounding the app** (`LiveWidgetUpdates.parkAndHandOff`), when `MainActivity` leaves
   `RESUMED` while any shown widget entity is moving;
 - **A widget render or routine refresh** (`TerrazzoWidgetProvider`, `WidgetRoutineRefreshWorker`),

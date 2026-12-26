@@ -733,7 +733,7 @@ internal class CardDesignTemplatesEndToEndTestContent :
           raw =
             buildJsonObject {
               put("type", "picture")
-              put("image", "/local/a.png")
+              put("name", "Garden")
               put(
                 "tap_action",
                 buildJsonObject {
