@@ -984,7 +984,7 @@
                     "alarm_control_panel.s7.is_available": true,
                     "alarm_control_panel.s8.is_on": true,
                     "alarm_control_panel.s8.is_available": true,
-                    "alarm_control_panel.s9.is_on": false,
+                    "alarm_control_panel.s9.is_on": true,
                     "alarm_control_panel.s9.is_available": true,
                     "alarm_control_panel.s10.is_on": false,
                     "alarm_control_panel.s10.is_available": false,
