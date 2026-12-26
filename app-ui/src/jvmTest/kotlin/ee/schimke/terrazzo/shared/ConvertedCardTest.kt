@@ -3,7 +3,9 @@
 package ee.schimke.terrazzo.shared
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -11,12 +13,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import de.infix.testBalloon.framework.core.testSuite
@@ -27,13 +36,16 @@ import ee.schimke.ha.rc.ConvertedCards
 import ee.schimke.ha.rc.FixedHaClock
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.ThemeStyle
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /** Cards no design draws, drawn by their converters as the Android app does ([ConvertedCard]). */
 val ConvertedCardTest by testSuite {
@@ -111,6 +123,41 @@ val ConvertedCardTest by testSuite {
         listOf("light.lamp") to listOf("light.lamp"),
         toggled.toList() to opened.toList(),
       )
+    }
+  }
+
+  for ((name, slider) in tileSliders) {
+    test("dragging a tile's $name slider sends the value it is let go at, once") {
+      runComposeUiTest {
+        val sent = mutableListOf<String>()
+        showSlider(slider) { sent += it }
+        dragSlider(0.2f)
+        assertEquals(1, sent.size, "$sent")
+        val call = requireNotNull(cardActionCall(sent.single()))
+        assertEquals(slider.service, "${call.domain}.${call.service}")
+        assertEquals(slider.entity.first, call.entityId)
+        val value = call.serviceData.getValue(slider.field).jsonPrimitive.double / slider.scale
+        // From 30, a fifth of the track less the touch slop.
+        assertTrue(value in 40.0..52.0, "$call")
+      }
+    }
+  }
+
+  test("tapping a slider sends nothing") {
+    runComposeUiTest {
+      val sent = mutableListOf<String>()
+      showSlider(tileSliders.getValue("brightness")) { sent += it }
+      dragSlider(0f)
+      assertEquals(emptyList(), sent)
+    }
+  }
+
+  test("a slider on a read-only card stays at its value") {
+    runComposeUiTest {
+      showSlider(tileSliders.getValue("brightness"), onAction = null)
+      val before = onNodeWithTag("card").captureToImage().toPixelMap().buffer
+      dragSlider(0.5f)
+      assertContentEquals(before, onNodeWithTag("card").captureToImage().toPixelMap().buffer)
     }
   }
 
@@ -278,6 +325,93 @@ val ConvertedCardTest by testSuite {
       onNodeWithText("unavailable").assertExists()
     }
   }
+}
+
+private class TileSlider(
+  val entity: Pair<String, EntityState>,
+  val feature: String,
+  val service: String,
+  val field: String,
+  val scale: Double = 1.0,
+)
+
+/** Each resting at 30 of 0 to 100. */
+private val tileSliders by lazy {
+  mapOf(
+    "brightness" to
+      TileSlider(
+        state(
+          "light.lamp",
+          "on",
+          """{"friendly_name":"Lamp","brightness":77,"supported_color_modes":["brightness"]}""",
+        ),
+        "light-brightness",
+        "light.turn_on",
+        "brightness_pct",
+      ),
+    "cover position" to
+      TileSlider(
+        state(
+          "cover.blind",
+          "open",
+          """{"friendly_name":"Blind","current_position":30,"supported_features":15,
+            "device_class":"blind"}""",
+        ),
+        "cover-position",
+        "cover.set_cover_position",
+        "position",
+      ),
+    "volume" to
+      TileSlider(
+        state(
+          "media_player.den",
+          "playing",
+          """{"friendly_name":"Den","volume_level":0.3,"supported_features":4}""",
+        ),
+        "media-player-volume-slider",
+        "media_player.volume_set",
+        "volume_level",
+        scale = 0.01,
+      ),
+  )
+}
+
+private fun ComposeUiTest.showSlider(slider: TileSlider, onAction: ((String) -> Unit)?) {
+  setContent {
+    MaterialTheme {
+      Box(Modifier.width(400.dp).testTag("card")) {
+        ConvertedCard(
+          card(
+            """{"type":"tile","entity":"${slider.entity.first}",
+              "features":[{"type":"${slider.feature}"}]}""",
+          ),
+          HaSnapshot(mapOf(slider.entity)),
+          "classic",
+          false,
+          onMoreInfo = null,
+          onAction = onAction,
+        ) {
+          Text("built-in")
+        }
+      }
+    }
+  }
+  waitUntil(timeoutMillis = 10_000) {
+    onAllNodesWithText("built-in").fetchSemanticsNodes().isEmpty()
+  }
+  waitForIdle()
+}
+
+/** Drags the slider at the foot of the card right, by [share] of the card's width. */
+private fun ComposeUiTest.dragSlider(share: Float) {
+  onNodeWithTag("card").performTouchInput {
+    val y = height - 30.dp.toPx()
+    down(Offset(width * 0.4f, y))
+    if (share != 0f) for (i in 1..8) moveTo(Offset(width * (0.4f + share * i / 8), y))
+    advanceEventTime(200)
+    up()
+  }
+  waitForIdle()
 }
 
 private fun card(json: String) = Json.decodeFromString<CardConfig>(json)

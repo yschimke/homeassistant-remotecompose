@@ -32,10 +32,9 @@ import ee.schimke.composeai.rccreation.compose.state.RemoteString
  *   [reserved][ReservedId] where the modifier needs them, and their ops are written inside the
  *   canvas ([defineTouch], [defineString]).
  *
- * Only Android's captures write them ([touchControlsSupported]): the drag plays in the AndroidX
- * View player. A desktop or web capture draws the controls read-only.
+ * Every platform's captures write them, and both the AndroidX View player and the Compose player
+ * play the drag.
  */
-internal expect val touchControlsSupported: Boolean
 
 /**
  * An id reserved in one document before its op is written. One per value; it hands out the same id

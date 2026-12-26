@@ -9,5 +9,3 @@ internal actual fun encodeBitmapPng(bitmap: ImageBitmap): ByteArray =
   ByteArrayOutputStream()
     .also { bitmap.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
     .toByteArray()
-
-internal actual val touchControlsSupported: Boolean = true

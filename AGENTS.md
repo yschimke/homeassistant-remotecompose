@@ -34,7 +34,7 @@
   effect); converters animate bound values on change, not on appearance. See
   [`docs/architecture/live-card-updates.md`](docs/architecture/live-card-updates.md#first-frame-shows-current-data-only-updates-animate).
 - **Drag controls and the control lock.** Sliders and the "Slide to unlock" lock live in the
-  document and play in the AndroidX View player; read
+  document and play in both the AndroidX View player and the Compose player; read
   [`docs/architecture/slider-controls.md`](docs/architecture/slider-controls.md) before adding a
   drag control or changing what locks where.
 - **Test a live-data or tap problem on a recorded session.** `scripts/session-capture.py` records the

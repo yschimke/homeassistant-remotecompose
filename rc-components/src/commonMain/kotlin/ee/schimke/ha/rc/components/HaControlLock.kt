@@ -136,8 +136,7 @@ private val LocalHaControlLock = staticCompositionLocalOf<HaControlLock?> { null
 
 /**
  * The lock a control in this capture follows: null when controls act on a touch
- * ([HaControlLockMode.Off], or a platform with no drag controls to unlock with); always locked for
- * [HaControlLockMode.ReadOnly].
+ * ([HaControlLockMode.Off]); always locked for [HaControlLockMode.ReadOnly].
  */
 @Composable
 fun haControlLock(): HaControlLock? =
@@ -156,14 +155,14 @@ private val ReadOnlyLock by lazy { HaControlLock(0f.rf, hint = null) }
  *
  * The badge and the strip are drawn after [content], as its siblings: call this in a box that fills
  * the card (a widget's surface), so they overlay it without wrapping it in a layout of their own.
- * In any other mode, or where the player can't drag ([touchControlsSupported]), this is [content]
- * alone. A card none of whose parts acts on a touch (a sensor) gets no badge or strip: each control
- * marks the lock as it composes ([HaControlLock.touched]), before the frame draws them.
+ * In any other mode this is [content] alone. A card none of whose parts acts on a touch (a sensor)
+ * gets no badge or strip: each control marks the lock as it composes ([HaControlLock.touched]),
+ * before the frame draws them.
  */
 @Composable
 @RemoteComposable
 fun RemoteHaControlLockFrame(content: @Composable @RemoteComposable () -> Unit) {
-  if (LocalHaControlLockMode.current != HaControlLockMode.Locked || !touchControlsSupported) {
+  if (LocalHaControlLockMode.current != HaControlLockMode.Locked) {
     content()
     return
   }
@@ -186,6 +185,9 @@ private const val UnlockAt = 0.97f
 /** The badge's size and its inset from the card's corner. */
 private const val BadgeDp = 22
 private const val BadgeInsetDp = 6
+
+/** How far the lock badge reaches in from the card's top end corner, each way. */
+const val HaLockBadgeReachDp: Int = BadgeInsetDp + BadgeDp
 
 /** The strip's height: a finger's width, and Android's 48 dp touch target. */
 private const val StripDp = MinTouchTargetDp
