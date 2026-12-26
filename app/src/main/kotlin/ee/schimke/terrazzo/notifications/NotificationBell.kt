@@ -1,5 +1,6 @@
 package ee.schimke.terrazzo.notifications
 
+import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import ee.schimke.ha.model.HaNotification
+import java.time.OffsetDateTime
+import java.time.format.DateTimeParseException
 
 /**
  * Top-bar bell that surfaces HA's *persistent notifications* — the same list HA's frontend shows
@@ -120,12 +123,33 @@ private fun NotificationRow(notification: HaNotification, onDismiss: () -> Unit)
       if (notification.message.isNotBlank()) {
         Text(notification.message, style = MaterialTheme.typography.bodyMedium)
       }
-      notification.createdAt
-        ?.takeIf { it.isNotBlank() }
-        ?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
+      notification.createdAt?.let(::notificationAge)?.let {
+        Text(it, style = MaterialTheme.typography.labelSmall)
+      }
     }
     IconButton(onClick = onDismiss) {
       Icon(Icons.Outlined.Close, contentDescription = "Dismiss notification")
     }
   }
+}
+
+/**
+ * When Home Assistant raised a notification, from its ISO [createdAt] with a UTC offset: "5 min.
+ * ago", or the date once it is a week old. Null when it isn't a time.
+ */
+internal fun notificationAge(createdAt: String, now: Long = System.currentTimeMillis()): String? {
+  val raisedAt =
+    try {
+      OffsetDateTime.parse(createdAt).toInstant().toEpochMilli()
+    } catch (_: DateTimeParseException) {
+      return null
+    }
+  // A server clock a little ahead of the phone's reads as now, not as "in 0 minutes".
+  return DateUtils.getRelativeTimeSpanString(
+      minOf(raisedAt, now),
+      now,
+      DateUtils.MINUTE_IN_MILLIS,
+      DateUtils.FORMAT_ABBREV_RELATIVE,
+    )
+    .toString()
 }
