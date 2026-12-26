@@ -2,6 +2,7 @@ name: Desktop installers
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, closed]
     paths:
       - 'app-ui/**'
       - 'ha-client/**'
@@ -37,12 +38,16 @@ on:
 permissions:
   contents: read
 
+# Closing or merging a pull request starts a run in the same group with every job skipped. It takes
+# no runner, and it cancels the checks still running. The group uses the pull request's number
+# because a merged one's `closed` event carries main's ref.
 concurrency:
-  group: desktop-${{ inputs.tag || github.ref }}
+  group: desktop-${{ inputs.tag || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   package:
+    if: github.event.action != 'closed'
     name: Desktop / ${{ matrix.os }}
     strategy:
       fail-fast: false

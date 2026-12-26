@@ -15,6 +15,7 @@ on:
       - 'scripts/package-home-assistant.py'
       - '.github/workflows/home-assistant-plugin.yml'
   pull_request:
+    types: [opened, synchronize, reopened, closed]
     paths: *paths
   workflow_dispatch:
     inputs:
@@ -36,11 +37,15 @@ on:
         default: false
 permissions:
   contents: read
+# Closing or merging a pull request starts a run in the same group with every job skipped. It takes
+# no runner, and it cancels the checks still running. The group uses the pull request's number
+# because a merged one's `closed` event carries main's ref.
 concurrency:
-  group: ha-plugin-${{ inputs.tag || github.ref }}
+  group: ha-plugin-${{ inputs.tag || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ !inputs.publish }}
 jobs:
   plugin:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
