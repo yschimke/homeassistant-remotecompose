@@ -33,7 +33,6 @@ import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.ProvideHaUberTheme
 import java.io.File
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -113,14 +112,36 @@ internal class UnavailableFrameCaptureTestContent :
       }
     } asContextForEach
       {
-        /**
-         * Classic's label is the word a card may also print as its state, so this counts at least
-         * one per unavailable card; the themes below, whose labels differ, count exactly.
-         */
+        /** Said once by each: the card's own state text, or the stamp on one that has none. */
         test("classic labels each unavailable card") {
           renderSheet(HaUberTheme.Classic, dark = false, "classic")
           val labels = compose.onAllNodesWithText("Unavailable").fetchSemanticsNodes().size
-          assertTrue(labels >= unavailableCards.size, "a label per unavailable card, was $labels")
+          assertEquals(unavailableCards.size, labels)
+        }
+
+        /** The tile's own second line says it, so a stamp would only hide which device it is. */
+        test("classic leaves a tile that says it unstamped") {
+          val registry = defaultRegistry()
+          val tile = card("tile", "light.porch")
+          compose.setContent {
+            Box(Modifier.width(180.dp)) {
+              CachedCardPreview(
+                cacheKey = "unavailable-tile",
+                profile = androidXExperimentalWrap,
+                card = tile,
+                snapshot = snapshot,
+              ) {
+                ProvideCardRegistry(registry) {
+                  ProvideHaUberTheme(HaUberTheme.Classic, false) {
+                    RenderChild(tile, snapshot, RemoteModifier.fillMaxWidth())
+                  }
+                }
+              }
+            }
+          }
+          compose.waitForIdle()
+          assertEquals(1, compose.onAllNodesWithText("Unavailable").fetchSemanticsNodes().size)
+          assertEquals(1, compose.onAllNodesWithText("Porch").fetchSemanticsNodes().size)
         }
 
         test("braun uses its own label") { assertLabel(HaUberTheme.Braun, "unavailable") }

@@ -32,12 +32,17 @@ import ee.schimke.composeai.rccreation.compose.text.RemoteTextOverflow
  * from the theme's controls.
  */
 data class HaUnavailableStyle(
-  val label: String = "Unavailable",
+  val label: String = STATE_WORD,
   val contentAlpha: Float = 0.35f,
   val labelAlpha: Float = 0.8f,
   val plateAlpha: Float = 0.92f,
   val labelWeight: RemoteFontWeight = RemoteFontWeight.Medium,
-)
+) {
+  companion object {
+    /** What a card that prints its entity's state shows for an unavailable one. */
+    const val STATE_WORD: String = "Unavailable"
+  }
+}
 
 /**
  * Draws [content] with the active uber theme's [HaUnavailableStyle] whenever the entity it is about
@@ -52,6 +57,12 @@ data class HaUnavailableStyle(
  * graphics layers of its own (a UI Builder design's door tilting open), since the AndroidX and
  * platform players draw one layer at a time and the fade is one round all of it.
  *
+ * [saysUnavailable] is for content that prints its entity's state, "Unavailable", itself (a tile's
+ * second line): a theme whose [HaUnavailableStyle.label] is that same word leaves its label off, as
+ * it would say the word twice and hide the name beside it. The content dims itself where
+ * availability is live ([LocalEntityAvailability]), and otherwise fades to
+ * [UnavailableContentAlpha] so its name still reads. A theme with a label of its own keeps it.
+ *
  * [content] receives the modifier to give its root.
  */
 @Composable
@@ -61,6 +72,7 @@ fun RemoteHaUnavailableFrame(
   initiallyAvailable: Boolean,
   modifier: RemoteModifier = RemoteModifier,
   fade: Boolean = true,
+  saysUnavailable: Boolean = false,
   content: @Composable @RemoteComposable (RemoteModifier) -> Unit,
 ) {
   if (isAvailable == null && initiallyAvailable) {
@@ -68,6 +80,13 @@ fun RemoteHaUnavailableFrame(
     return
   }
   val style = currentHaUberTheme().theme.unavailable
+  if (saysUnavailable && style.label == HaUnavailableStyle.STATE_WORD) {
+    val faded =
+      if (fade && isAvailable == null) RemoteModifier.alpha(UnavailableContentAlpha.rf)
+      else RemoteModifier
+    content(modifier.then(faded))
+    return
+  }
   RemoteBox(modifier = modifier, contentAlignment = RemoteAlignment.Center) {
     val faded =
       if (!fade) RemoteModifier

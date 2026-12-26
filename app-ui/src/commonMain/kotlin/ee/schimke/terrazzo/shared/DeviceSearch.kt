@@ -21,16 +21,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
-import ee.schimke.ha.model.primitiveOrNull
+import ee.schimke.ha.model.displayName
 import ee.schimke.ha.rc.formatState
 import ee.schimke.ha.rc.icons.HaIconMap
-import kotlinx.serialization.json.contentOrNull
-
-/** What Home Assistant calls [this], or its id when it has no name. */
-internal val EntityState.displayName: String
-  get() =
-    attributes["friendly_name"]?.primitiveOrNull?.contentOrNull?.takeIf { it.isNotBlank() }
-      ?: entityId
 
 /** The room Home Assistant places [entityId] in, or null. */
 internal fun HaSnapshot.areaName(entityId: String): String? =

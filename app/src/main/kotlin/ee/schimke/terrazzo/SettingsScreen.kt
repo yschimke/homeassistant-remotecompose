@@ -342,20 +342,16 @@ internal fun SettingsScreen(
         SettingSwitch(
           title = "Start with controls unlocked",
           summary =
-            "When off, every relaunch starts with controls locked, so a stray " +
-              "tap on the dashboard (or a risky one on a home-screen widget) " +
-              "never fires a Home Assistant service call: a locked tap offers " +
-              "Unlock instead. Turn on if you trust this device; the lock in " +
-              "the top bar still overrides per session.",
+            "Off, controls start locked, so a stray tap can't change anything at home. " +
+              "The lock in the top bar unlocks them.",
           checked = permanentWriteEnabled,
           onCheckedChange = { scope.launch { graph.preferencesStore.setPermanentWriteMode(it) } },
         )
         SettingSwitch(
           title = "Collapsed sections",
           summary =
-            "Open single-column dashboards with only the first section expanded " +
-              "and the rest collapsed to their headings. On or off, tap a heading " +
-              "to open or close its section.",
+            "Start with only the first section open. Tap a heading to open or close " +
+              "its section.",
           checked = collapsedModeEnabled,
           onCheckedChange = { scope.launch { graph.preferencesStore.setCollapsedMode(it) } },
         )
@@ -364,18 +360,15 @@ internal fun SettingsScreen(
       SettingsGroup("Feedback") {
         SettingSwitch(
           title = "Haptics",
-          summary =
-            "A tick when a card switches something on or off, a tap per keypad " +
-              "key, and a buzz when an action is dropped or fails.",
+          summary = "Feel a tick when something switches, and a buzz when it fails.",
           checked = hapticsEnabled,
           onCheckedChange = { scope.launch { graph.preferencesStore.setHaptics(it) } },
         )
         SettingSwitch(
           title = "Interface sounds",
           summary =
-            "Quiet sounds for the same moments, voiced to the design: a mechanical " +
-              "switch for Console, a beep for LCD and Trinitron, a soft tick otherwise. " +
-              "Silent while the ringer is on vibrate or silent.",
+            "Quiet sounds for the same moments, matched to the design. Silent when " +
+              "your phone is.",
           checked = soundsEnabled,
           onCheckedChange = { scope.launch { graph.preferencesStore.setInterfaceSounds(it) } },
         )
@@ -835,11 +828,7 @@ internal fun DesignSection(
   ) {
     Text("Design", style = MaterialTheme.typography.titleMedium)
     Text(
-      "How the app and its cards look. Material 3 takes its colours from your wallpaper; " +
-        "Classic draws the cards' own look in a palette of your choice; the others are complete " +
-        "looks with their own colours, shapes and gauges. Material 3, Classic and Home " +
-        "Assistant come with the app. Browse all designs to install more; a new design is " +
-        "selected when its background download finishes.",
+      "How the app and its cards look. Browse all designs to download more.",
       style = MaterialTheme.typography.bodySmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -1218,14 +1207,13 @@ private fun OptionRow(
 }
 
 private fun designTagline(design: String): String =
-  if (design == ThemeChoice.MATERIAL3) "Dynamic colour from your wallpaper · the cards' own look"
+  if (design == ThemeChoice.MATERIAL3) "Colours from your wallpaper"
   else cardStyleTagline(ThemeChoice(design).cardStyle)
 
 private fun cardStyleTagline(pref: CardStylePref): String =
   when (pref) {
-    CardStylePref.Classic -> "The cards' own look, in a Terrazzo palette"
-    CardStylePref.HomeAssistant ->
-      "Built-in HA · light and dark cards, half gauges and thermostat rings"
+    CardStylePref.Classic -> "A palette you choose"
+    CardStylePref.HomeAssistant -> "Like Home Assistant's own cards"
     CardStylePref.Expressive -> "Material 3 Expressive · big shapes, capsule meters"
     CardStylePref.Trinitron -> "Graphite hi-fi · VU needles, LED level meters"
     CardStylePref.Lcd -> "Segment LCD · bar graphs with ghost segments"
@@ -1261,7 +1249,7 @@ private fun themePrefDisplayName(pref: ThemePref): String =
 
 private fun themePrefTagline(pref: ThemePref): String =
   when (pref) {
-    ThemePref.Material3 -> "Dynamic colour from your wallpaper"
+    ThemePref.Material3 -> "Colours from your wallpaper"
     ThemePref.TerrazzoHome -> "Home Assistant blue · Roboto Flex + Inter"
     ThemePref.TerrazzoMushroom -> "Warm salmon · Figtree"
     ThemePref.TerrazzoMinimalist -> "Neutral slate · IBM Plex Sans"

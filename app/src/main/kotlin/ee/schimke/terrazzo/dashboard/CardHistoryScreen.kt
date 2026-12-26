@@ -74,6 +74,7 @@ import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.HistoryPoint
 import ee.schimke.ha.model.attributeHistory
+import ee.schimke.ha.model.displayName
 import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.model.temperatureUnitFor
 import ee.schimke.ha.rc.HaStateColor
@@ -566,7 +567,7 @@ private fun OpenInHomeAssistant(session: HaSession, entityIds: List<String>) {
 private val RANGE_OPTIONS: List<Pair<String, Int>> = listOf("24 h" to 24, "3 d" to 72, "7 d" to 168)
 
 private fun friendlyName(snapshot: HaSnapshot, entityId: String): String =
-  snapshot.states[entityId]?.attributes?.get("friendly_name")?.primitiveOrNull?.content ?: entityId
+  snapshot.states[entityId]?.displayName ?: entityId
 
 private fun unitOf(snapshot: HaSnapshot, entityId: String): String? =
   snapshot.states[entityId]?.attributes?.get("unit_of_measurement")?.primitiveOrNull?.content
