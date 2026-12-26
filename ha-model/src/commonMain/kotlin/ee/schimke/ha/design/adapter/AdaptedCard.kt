@@ -67,7 +67,10 @@ data class AdaptedCard(
   }
 }
 
-/** One entity a card follows. [toggles] when a tap on it switches it, else it opens its details. */
+/**
+ * One entity a card follows. [toggles] when a tap on it switches it, else it opens its details; an
+ * entity with a marker of each kind is followed twice.
+ */
 data class AdaptedEntity(val entityId: String, val toggles: Boolean)
 
 /** A point on the card's canvas. */

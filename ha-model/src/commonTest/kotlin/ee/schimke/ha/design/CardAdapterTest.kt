@@ -218,6 +218,20 @@ val CardAdapterTest by testSuite {
     assertEquals("bounds", assertFailsWith<AdapterException> { adapter.adapt(CARD) }.path)
   }
 
+  test("one marker's toggle leaves the same entity's other markers alone") {
+    val card =
+      adapt(
+        """{"marker": {"at": [1, 1], "entity": "light.lamp"}}""",
+        """{"marker": {"at": [2, 1], "entity": "light.lamp", "tap": "toggle"}}""",
+        """{"marker": {"at": [3, 1], "entity": "light.lamp"}}""",
+        """{"label": {"at": [4, 1], "values": ["light.lamp"]}}""",
+      )
+    val taps =
+      card.shapes.filterIsInstance<AdaptedShape.Marker>().map { card.entities[it.slot!!].toggles }
+    assertEquals(listOf(false, true, false), taps)
+    assertEquals(listOf("light.lamp", "light.lamp"), card.entities.map { it.entityId })
+  }
+
   test("the played card names each entity and its tap") {
     val card =
       adapt(

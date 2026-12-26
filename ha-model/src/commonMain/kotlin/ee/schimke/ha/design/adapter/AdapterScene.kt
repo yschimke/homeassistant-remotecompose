@@ -13,8 +13,8 @@ internal class AdapterScene(
   val shapes = ArrayList<AdaptedShape>()
   val height: Float
 
-  private val slots = LinkedHashMap<String, Int>()
-  private val toggles = HashSet<Int>()
+  /** The slots, by position. A slot has one tap, so an entity that needs both has two. */
+  private val slots = LinkedHashMap<AdaptedEntity, Int>()
   private var points = 0
 
   /** Where the canvas starts in the adapter's units, and canvas units to each of them. */
@@ -39,7 +39,7 @@ internal class AdapterScene(
   }
 
   val entities: List<AdaptedEntity>
-    get() = slots.map { (entityId, slot) -> AdaptedEntity(entityId, slot in toggles) }
+    get() = slots.keys.toList()
 
   fun draw(layer: CardAdapter.Layer) {
     if (layer.each == null) {
@@ -128,14 +128,13 @@ internal class AdapterScene(
 
   private fun marker(at: AdaptedPoint, fields: Fields): AdaptedShape.Marker {
     val entityId = fields.value("entity") as? String
-    val slot = entityId?.let { slot(it, fields.path("entity")) }
     // A tap switches something only where the adapter asks, and only these: anything that moves,
     // opens or unlocks shows its details instead, whatever an adapter says.
     val switches =
       fields.value("tap") == "toggle" &&
         entityId != null &&
         CardDesignSlots.domainOf(entityId) in TOGGLED
-    if (slot != null && switches) toggles += slot
+    val slot = entityId?.let { slot(AdaptedEntity(it, switches), fields.path("entity")) }
     return AdaptedShape.Marker(
       at = at,
       icon = fields.text("icon")?.takeIf(ICON::matches) ?: DEFAULT_ICON,
@@ -153,14 +152,20 @@ internal class AdapterScene(
       AdaptedPoint(((x - left) * scale).toFloat(), ((y - top) * scale).toFloat())
     }
 
-  /** The slot that follows [entityId], or null when the home's data names something else. */
-  private fun slot(entityId: String, path: String): Int? {
-    if (!ENTITY_ID.matches(entityId)) return null
-    slots[entityId]?.let {
+  /** A slot that follows [entityId], or null when the home's data names something else. */
+  private fun slot(entityId: String, path: String): Int? =
+    // Only read, not tapped, so either of its slots will do.
+    slots[AdaptedEntity(entityId, toggles = true)]
+      ?: slot(AdaptedEntity(entityId, toggles = false), path)
+
+  /** The slot that follows [entity] and has its tap, or null when it isn't an entity. */
+  private fun slot(entity: AdaptedEntity, path: String): Int? {
+    if (!ENTITY_ID.matches(entity.entityId)) return null
+    slots[entity]?.let {
       return it
     }
     if (slots.size == Limits.ENTITIES) throw AdapterException(path, "follows too many entities")
-    return slots.size.also { slots[entityId] = it }
+    return slots.size.also { slots[entity] = it }
   }
 
   /** Reads the one colour at [path], which may choose by only so many states. */
