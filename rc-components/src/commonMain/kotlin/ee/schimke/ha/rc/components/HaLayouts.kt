@@ -142,6 +142,8 @@ enum class HaUnavailableLabel {
 data class HaLayouts(
   val tile: HaTileComposition = HaTileComposition.Standard,
   val tileArrangement: HaTileArrangement = HaTileArrangement(),
+  /** How far a tile's icon reaches from the tile's edge, its margin included: its tap's width. */
+  val tileIconReachDp: Int = 56,
   val tileChip: HaTileChip = HaTileChip.Tinted,
   val serviceTileKey: Boolean = false,
   val cardFrame: Boolean = false,
@@ -221,6 +223,9 @@ private val FamilyLayoutTable: Map<HaVisualFamily, HaLayouts> =
           stateFirst = family == HaVisualFamily.Cupertino || family == HaVisualFamily.Minimalist,
           stateTrailing = family == HaVisualFamily.Bubble,
         ),
+      // These draw a rail or a cap before the icon.
+      tileIconReachDp =
+        if (family == HaVisualFamily.Noctis || family == HaVisualFamily.Lcars) 72 else 56,
       tileChip =
         when (family) {
           HaVisualFamily.Ikea -> HaTileChip.Paddle
