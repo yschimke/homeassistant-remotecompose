@@ -71,9 +71,9 @@ test('the dashboard tools are an LLM API a conversation agent or the MCP Server 
 
   const tools = (await rpc('tools/list', {})).tools;
   const names = tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ['apply_draft', 'find_designs', 'find_entities', 'get_card_guide', 'get_dashboard', 'get_draft_render',
-    'get_edit_session', 'get_entity_state', 'get_preview_data', 'home_overview', 'list_dashboards', 'list_edit_sessions', 'publish_design',
-    'send_message', 'start_edit_session', 'submit_draft']);
+  assert.deepEqual(names, ['apply_draft', 'find_designs', 'find_entities', 'get_automations', 'get_card_guide', 'get_dashboard',
+    'get_draft_render', 'get_edit_session', 'get_entity_state', 'get_history', 'get_preview_data', 'home_overview',
+    'list_dashboards', 'list_edit_sessions', 'publish_design', 'send_message', 'start_edit_session', 'submit_draft']);
   const designs = tools.find((t) => t.name === 'find_designs');
   assert.equal(designs.inputSchema.properties.entity_id.type, 'string', 'arguments are plain values');
 

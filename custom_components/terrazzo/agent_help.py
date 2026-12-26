@@ -57,7 +57,7 @@ EXPLAIN_LIMIT_SPEC = {
                 "type": "string",
                 "enum": list(NEEDS),
                 "description": (
-                    "What you lack: history (past values, logs, why something happened), automations "
+                    "What you lack: history (what get_history doesn't have, such as logs), automations "
                     "(making or changing one), devices (one you can see but not control), settings "
                     "(renaming, rooms, other settings), stronger_model (it is too hard), or other."
                 ),
@@ -243,7 +243,7 @@ def advice(why, setup):
         if setup["home_tools"]:
             return None
         if setup["has_home_tools"]:
-            what = "past values and logs" if why == "history" else "names, rooms and settings"
+            what = "logs and older history" if why == "history" else "names, rooms and settings"
             return _advice(
                 why,
                 f"Home Assistant has tools for {what} that {setup['name']} doesn't have on. In Terrazzo, choose "

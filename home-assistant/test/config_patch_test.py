@@ -17,6 +17,14 @@ HOME = {'title': 'Home', 'views': [
 
 
 class ConfigPatchTest(unittest.TestCase):
+    def test_a_section_is_named_by_what_it_starts_with(self):
+        grid = {'type': 'grid', 'cards': [{'type': 'heading', 'heading': 'Power'}, {'type': 'tile', 'entity': 'sensor.power'}]}
+        config = {'views': [{'sections': [{'type': 'grid', 'cards': []}, grid]}]}
+        changed = patch.apply(config, [{'op': 'move', 'from': '/views/0/sections/1', 'path': '/views/0/sections/0'},
+                                       {'op': 'remove', 'path': '/views/0/sections/1'}])[1]
+        self.assertEqual(changed, ['moved grid that starts with heading Power from /views/0/sections/1 to /views/0/sections/0',
+                                   'removed grid from /views/0/sections/1'])
+
     def test_each_operation_changes_only_what_it_names_and_says_what_it_did(self):
         before = copy.deepcopy(HOME)
         cases = [
