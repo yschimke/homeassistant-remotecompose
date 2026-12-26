@@ -137,8 +137,9 @@ object Landing {
     )
     feature(
       "Private",
-      "The app talks only to your Home Assistant. No analytics, no ads, and your sign-in " +
-        "stays on your phone.",
+      "Your dashboards, your entities and your sign-in go only to your own Home Assistant. No " +
+        "ads. The app sends the developer crash reports and basic usage data; the privacy policy " +
+        "below says what is in them.",
     )
     append("</section>")
 
@@ -224,14 +225,13 @@ object Landing {
     )
     append(
       "<li><h3>Install and set it up</h3><p>Select <b>Install</b> on <b>Terrazzo Remote " +
-        "Compose</b>. Its setup opens straight away, no restart needed: name its sidebar entry " +
-        "and, if you like, pick the dashboard it opens first. <b>Configure</b> changes either " +
-        "later. If you closed it, <a href=\"$ADD_INTEGRATION_URL\">add Terrazzo to Home " +
-        "Assistant</a> from <b>Settings → Devices &amp; services</b>.</p></li>",
+        "Compose</b>. Its setup opens straight away, no restart needed: if you like, pick the " +
+        "dashboard it opens first. <b>Configure</b> changes that later. If you closed it, " +
+        "<a href=\"$ADD_INTEGRATION_URL\">add Terrazzo to Home Assistant</a> from " +
+        "<b>Settings → Devices &amp; services</b>.</p></li>",
     )
     append(
-      "<li><h3>Open it</h3><p>Pick it in the sidebar or go to " +
-        "<code>https://YOUR-HA/terrazzo</code>. Bookmark " +
+      "<li><h3>Open it</h3><p>Go to <code>https://YOUR-HA/terrazzo</code>. Bookmark " +
         "<code>/terrazzo?dashboard=wall-panel&amp;wall</code> as a wall panel's start page: " +
         "<code>wall</code> adds full screen, keep-awake, a return to the dashboard after use " +
         "and a screensaver clock. No token goes in the URL: you sign in to Home Assistant as " +
