@@ -10,7 +10,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,12 +26,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,10 +49,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import ee.schimke.terrazzo.core.auth.HaAuthService
 import ee.schimke.terrazzo.core.network.LanConnectionPolicy
 import java.net.URI
 
@@ -84,9 +79,6 @@ import java.net.URI
 @Composable
 fun DiscoveryScreen(
   onInstancePicked: (baseUrl: String) -> Unit,
-  onDemoSelected: () -> Unit = {},
-  onLiveDemo: (username: String, password: String) -> Unit = { _, _ -> },
-  liveDemoSigningIn: Boolean = false,
   reauthBaseUrl: String? = null,
   /**
    * The address is being looked at before the browser opens
@@ -147,9 +139,6 @@ fun DiscoveryScreen(
       }
     },
     onInstancePicked = onInstancePicked,
-    onDemoSelected = onDemoSelected,
-    onLiveDemo = onLiveDemo,
-    liveDemoSigningIn = liveDemoSigningIn,
     reauthBaseUrl = reauthBaseUrl,
     connecting = connecting,
     problem = problem.takeUnless { edited },
@@ -164,10 +153,6 @@ internal fun DiscoveryForm(
   onHostChange: (String) -> Unit,
   onConnect: () -> Unit,
   onInstancePicked: (String) -> Unit,
-  onDemoSelected: () -> Unit,
-  onLiveDemo: (username: String, password: String) -> Unit = { _, _ -> },
-  liveDemoSigningIn: Boolean = false,
-  initiallyShowLiveDemo: Boolean = false,
   reauthBaseUrl: String? = null,
   connecting: Boolean = false,
   problem: String? = null,
@@ -269,72 +254,6 @@ internal fun DiscoveryForm(
         enabled = host.isNotBlank() && !connecting,
       ) {
         Text(if (connecting) "Connecting…" else "Connect")
-      }
-      Spacer(Modifier.height(24.dp))
-      DemoOptions(onDemoSelected, onLiveDemo, liveDemoSigningIn, initiallyShowLiveDemo)
-    }
-  }
-}
-
-/**
- * The ways to look around without a Home Assistant of your own, kept below the sign-in: the offline
- * demo, sample data on the device, which needs nothing, and quietly under it the public demo Home
- * Assistant ([HaAuthService.DEMO_SERVER], read-only, its guest login filled in), signed in to with
- * a username and password ([HaAuthService.passwordLogin]).
- */
-@Composable
-private fun DemoOptions(
-  onDemoSelected: () -> Unit,
-  onLiveDemo: (username: String, password: String) -> Unit,
-  signingIn: Boolean,
-  initiallyShowLiveDemo: Boolean,
-) {
-  var showLiveDemo by rememberSaveable { mutableStateOf(initiallyShowLiveDemo) }
-  var username by rememberSaveable { mutableStateOf(HaAuthService.DEMO_USERNAME) }
-  var password by rememberSaveable { mutableStateOf(HaAuthService.DEMO_PASSWORD) }
-  val muted = MaterialTheme.colorScheme.onSurfaceVariant
-  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Text("No Home Assistant yet?", style = MaterialTheme.typography.labelLarge, color = muted)
-    OutlinedButton(onClick = onDemoSelected) { Text("Try the demo") }
-    Text(
-      "A made-up home on this phone. Nothing to set up.",
-      style = MaterialTheme.typography.bodySmall,
-      color = muted,
-    )
-    TextButton(onClick = { showLiveDemo = !showLiveDemo }) { Text("Use a shared demo server") }
-    if (showLiveDemo) {
-      Column(
-        modifier = Modifier.padding(start = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        Text(
-          "A shared, read-only Home Assistant with simulated devices. Its guest account is " +
-            "filled in.",
-          style = MaterialTheme.typography.bodySmall,
-          color = muted,
-        )
-        OutlinedTextField(
-          value = username,
-          onValueChange = { username = it },
-          label = { Text("Username") },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-          value = password,
-          onValueChange = { password = it },
-          label = { Text("Password") },
-          singleLine = true,
-          visualTransformation = PasswordVisualTransformation(),
-          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-          modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedButton(
-          onClick = { onLiveDemo(username.trim(), password) },
-          enabled = !signingIn && username.isNotBlank() && password.isNotEmpty(),
-        ) {
-          Text(if (signingIn) "Signing in…" else "Sign in to the demo")
-        }
       }
     }
   }

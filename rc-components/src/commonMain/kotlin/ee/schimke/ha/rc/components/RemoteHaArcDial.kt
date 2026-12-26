@@ -49,7 +49,7 @@ import ee.schimke.composeai.rccreation.foundation.icon.RemoteBasicIcon
  *      ╱──────────╲
  *     │  Heating   │
  *     │  27.5 °C   │   ← centre label (or icon for light)
- *     │  ↑ 25 °C   │   ← supporting label (target / brightness)
+ *     │ Set to 25 °C │  ← supporting label (target / brightness)
  *      ╲──────────╱
  *         (-)(+)
  * ```

@@ -7,7 +7,7 @@
   "groups": [
     {
       "each": "entity",
-      "match": { "domain": "camera" },
+      "match": { "domain": "camera", "integration": "!bambu_lab" },
       "where": [{ "not": ["unavailable"] }],
       "sort": { "by": "name" },
       "limit": 4,
@@ -16,7 +16,7 @@
           "type": "picture-entity",
           "entity": "{entity}",
           "show_state": false,
-          "tap_action": { "action": "none" }
+          "tap_action": { "action": "more-info" }
         }
       ]
     },
@@ -28,7 +28,7 @@
         {
           "type": "tile",
           "entity": "{entity}",
-          "tap_action": { "action": "none" }
+          "tap_action": { "action": "more-info" }
         },
         {
           "type": "grid",
@@ -62,7 +62,7 @@
     {
       "title": "At the door",
       "each": "all",
-      "match": { "domain": "binary_sensor" },
+      "match": { "domain": "binary_sensor", "integration": "!bambu_lab" },
       "cards": [{ "type": "entities", "entities": "{entities}" }]
     }
   ]

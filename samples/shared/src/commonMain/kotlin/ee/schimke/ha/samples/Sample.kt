@@ -84,7 +84,7 @@ fun SampleScreen(
   dark: Boolean = isSystemInDarkTheme(),
   controller: HomeController = rememberHomeController(sample.app),
 ) {
-  MaterialTheme(sampleColors(sample.accent, dark)) {
+  SampleTheme(sample, dark) {
     val messages = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     fun say(message: String) {
@@ -157,6 +157,11 @@ private fun HomeMenu(
     )
   }
 }
+
+/** [sample]'s own colours, for a host with a screen of its own to put it in. */
+@Composable
+fun SampleTheme(sample: Sample, dark: Boolean, content: @Composable () -> Unit) =
+  MaterialTheme(remember(sample, dark) { sampleColors(sample.accent, dark) }, content = content)
 
 /** A Material scheme around one colour, in the app's own neutral greys tinted by it. */
 private fun sampleColors(accent: Color, dark: Boolean) =

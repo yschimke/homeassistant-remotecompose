@@ -21,6 +21,7 @@ import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
+import ee.schimke.composeai.rccreation.compose.state.rs
 import ee.schimke.composeai.rccreation.compose.text.RemoteFontWeight
 import ee.schimke.composeai.rccreation.compose.text.RemoteTextOverflow
 
@@ -40,6 +41,8 @@ fun RemoteHaTile(data: HaTileData, modifier: RemoteModifier = RemoteModifier) {
   val theme = haTheme()
   val clickable =
     data.tapAction.toRemoteAction()?.let { RemoteModifier.haClickable(it) } ?: RemoteModifier
+  val iconTap = data.iconTapAction.toRemoteAction()
+  val contentPadding = RemoteModifier.padding(horizontal = 12.rdp, vertical = 8.rdp)
   val look = entityLook(data.entityId, data.accent)
   val accent: RemoteColor = look.accent
   // Toggleable entities always get the chip (color varies with isOn);
@@ -52,18 +55,59 @@ fun RemoteHaTile(data: HaTileData, modifier: RemoteModifier = RemoteModifier) {
         .then(clickable)
         .fillMaxWidth()
         .then(cardChrome(theme.cardBackground, theme.divider))
-        .padding(horizontal = 12.rdp, vertical = 8.rdp),
+        .then(if (iconTap == null) contentPadding else RemoteModifier),
   ) {
-    if (data.features.isEmpty()) {
-      TileInfoRow(data, look, renderChip)
-    } else {
-      RemoteColumn(modifier = RemoteModifier.fillMaxWidth()) {
+    val content: @Composable () -> Unit = {
+      if (data.features.isEmpty()) {
         TileInfoRow(data, look, renderChip)
-        TileFeaturesBelow(data, accent)
+      } else {
+        RemoteColumn(modifier = RemoteModifier.fillMaxWidth()) {
+          TileInfoRow(data, look, renderChip)
+          TileFeaturesBelow(data, accent)
+        }
       }
+    }
+    if (iconTap == null) {
+      content()
+    } else {
+      RemoteBox(RemoteModifier.fillMaxWidth().then(contentPadding)) { content() }
+      TileIconTarget(data, data.iconTapAction)
     }
   }
 }
+
+/**
+ * The icon's own tap target, laid over the tile's corner rather than put on the icon: the icon is
+ * 32 dp, and with the tile's margin around it the target is a full 48 dp or more. It draws nothing.
+ */
+@Composable
+@RemoteComposable
+private fun TileIconTarget(data: HaTileData, action: HaAction) {
+  val layouts = haLayouts()
+  val atEnd = layouts.tile == HaTileComposition.Arranged && layouts.tileArrangement.identityAtEnd
+  val name = entityName(data.entityId, data.name)
+  val label = if (action is HaAction.Toggle) "Toggle ".rs + name else name + " icon".rs
+  val tap = action.toRemoteAction() ?: return
+  RemoteRow(RemoteModifier.fillMaxWidth()) {
+    if (atEnd) RemoteBox(RemoteModifier.weight(1f.rf))
+    RemoteBox(
+      RemoteModifier.size(tileIconTargetWidthDp().rdp, TileIconTargetHeightDp.rdp)
+        .haClickable(tap, label = label),
+    )
+  }
+}
+
+/** A touch target's least height, and less than the tile's own, so it never makes a tile taller. */
+private const val TileIconTargetHeightDp = 48
+
+/** From the tile's edge past its icon: wider where a style draws a rail or a cap before it. */
+@Composable
+private fun tileIconTargetWidthDp(): Int =
+  when (visualFamily()) {
+    HaVisualFamily.Noctis,
+    HaVisualFamily.Lcars -> 72
+    else -> 56
+  }
 
 /**
  * The tile's icon, name and state — and, with [HaTileFeaturePosition.Inline], its first feature

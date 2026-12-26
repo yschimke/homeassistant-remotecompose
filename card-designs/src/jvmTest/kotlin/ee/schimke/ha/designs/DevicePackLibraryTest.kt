@@ -176,7 +176,7 @@ val DevicePackLibraryTest by testSuite {
                 design.designId,
               )
               assertEquals(
-                "↑ 68°F",
+                "Set to 68°F",
                 bound.strings["climate.s0.attributes.temperature_label"],
                 design.designId,
               )

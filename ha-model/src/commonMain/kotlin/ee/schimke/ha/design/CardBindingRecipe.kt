@@ -391,9 +391,9 @@ object CardBindingRecipes {
    * - `<slot>.unit`, the unit those are in: the entity's own, else Home Assistant's (`°F` on an
    *   imperial system). A host older than the `host` expression shows a bare `°` rather than a
    *   wrong unit;
-   * - `<slot>.attributes.current_temperature_label` (`19.5°C`) and `temperature_label` (`↑ 21°C`),
-   *   `—` without one, and `hvac_action_label` (`Heating`, else the mode): for a design that shows
-   *   them as text. An older host shows `—` and nothing;
+   * - `<slot>.attributes.current_temperature_label` (`19.5°C`) and `temperature_label` (`Set to
+   *   21°C`), `—` without one, and `hvac_action_label` (`Heating`, else the mode): for a design
+   *   that shows them as text. An older host shows `—` and nothing;
    * - `<slot>.current_humidity`, [HaLiveBindings.ABSENT] without one;
    * - `<slot>.hvac_action_code` and `<slot>.preset_code`: what it is doing and its preset as the
    *   numbers `HaLiveBindings.attributeFloats` pushes (a document can't compare words), 0 for none;
@@ -439,7 +439,7 @@ object CardBindingRecipes {
               first(
                 fn(
                   "concat",
-                  literal("↑ "),
+                  literal("Set to "),
                   fn("with_unit", number(attr("temperature", 0)), ref("\$0.unit")),
                 ),
                 literal(NO_READING),

@@ -228,7 +228,8 @@ private class PlannedHome(val snapshot: HaSnapshot, val deviceNames: Map<String,
         "",
         "id" -> entity.entityId
         "name" -> entity.name
-        "state" -> entity.state
+        // Home Assistant's words for having no state, which no card should be titled with.
+        "state" -> entity.state.takeUnless { it == "unknown" || it == "unavailable" }
         else -> entity.attribute(part)
       }
     }
@@ -241,9 +242,13 @@ private class PlannedHome(val snapshot: HaSnapshot, val deviceNames: Map<String,
   }
 }
 
-/** Whether [value] is what this asks for: anything for null, and `*` stands for any text. */
+/**
+ * Whether [value] is what this asks for: anything for null, `*` stands for any text, and a leading
+ * `!` asks for anything else, nothing included.
+ */
 private fun String?.fits(value: String?): Boolean {
   if (this == null) return true
+  if (startsWith('!')) return !drop(1).fits(value)
   if (value == null) return false
   if ('*' !in this) return equals(value, ignoreCase = true)
   val parts = split('*').map { it.lowercase() }

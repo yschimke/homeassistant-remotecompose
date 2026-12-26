@@ -329,6 +329,8 @@ dependencies {
   implementation(project(":rc-image-coil"))
   implementation(project(":terrazzo-core"))
   implementation(project(":room-ui"))
+  // The device apps (devices/): the embedding samples' own screens, on Terrazzo's sign-in.
+  implementation(project(":samples:shared"))
   // The car screens, and what lets them run through Android Auto.
   implementation(project(":car"))
   implementation(libs.androidx.car.app.projected)

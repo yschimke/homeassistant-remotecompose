@@ -10,14 +10,18 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, closed]
     branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Closing or merging a pull request starts a run in the same group with every job skipped. It takes
+# no runner, and it cancels the checks still running. The group uses the pull request's number
+# because a merged one's `closed` event carries main's ref.
 concurrency:
-  group: card-designs-${{ github.ref }}
+  group: card-designs-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -33,7 +37,7 @@ jobs:
   test:
     name: Card designs tests
     # Release-please guard: see ci.yml's ios job.
-    if: ${{ !(startsWith(github.head_ref || github.ref_name, 'release-please--') && (github.event.pull_request.user.login || github.actor) == 'github-actions[bot]') }}
+    if: ${{ github.event.action != 'closed' && !(startsWith(github.head_ref || github.ref_name, 'release-please--') && (github.event.pull_request.user.login || github.actor) == 'github-actions[bot]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

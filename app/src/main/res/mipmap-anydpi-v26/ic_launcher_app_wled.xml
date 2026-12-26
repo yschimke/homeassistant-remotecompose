@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The WLED device app's icon (devices/DeviceApps.kt), in the app's own colour. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/device_app_wled" />
+    <foreground android:drawable="@drawable/ic_launcher_app_wled_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_app_wled_foreground" />
+</adaptive-icon>

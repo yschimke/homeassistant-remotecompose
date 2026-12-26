@@ -25,24 +25,24 @@ internal class KeyringDesktopCredentialStore : DesktopCredentialStore {
   private val account = "homeassistant"
 
   override fun read(): DesktopSavedSignIn? {
-    val store =
+    // A computer with no credential store never saved a sign-in, so there is none to restore: a
+    // first start there isn't an error. Signing in still says that it can't be saved ([write]).
+    val keyring =
       try {
         Keyring.create()
       } catch (_: BackendNotSupportedException) {
-        // A computer without a credential store (a Linux desktop with no Secret Service) has
-        // nothing saved, which is no failure. [write] says so when someone signs in.
         return null
       }
-    return store.use { keyring ->
+    return keyring.use {
       // Java Keyring reports missing items as PasswordAccessException on macOS and Windows.
       // A locked/unreadable item also returns to sign-in, without deleting or overwriting it.
       val value =
         try {
-          keyring.getPassword(service, account)
+          it.getPassword(service, account)
         } catch (_: PasswordAccessException) {
           null
         }
-      value?.let { Json.decodeFromString<DesktopSavedSignIn>(it) }
+      value?.let { saved -> Json.decodeFromString<DesktopSavedSignIn>(saved) }
     }
   }
 

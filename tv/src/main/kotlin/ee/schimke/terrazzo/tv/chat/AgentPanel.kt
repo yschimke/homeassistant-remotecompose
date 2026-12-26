@@ -136,13 +136,6 @@ internal fun AgentPanel(
           if (home.connected) CircularProgressIndicator()
           else Text("Connecting to Home Assistant.", color = colors.onSurfaceVariant)
         }
-      TvAgent.Demo ->
-        Told(
-          "The demo has no agent",
-          "Connected to your own Home Assistant, you ask here about what is on the screen: " +
-            "\"Is everything closed?\", or \"Turn off the lights here\".",
-          "Close" to onClose,
-        )
       is TvAgent.SetUp -> {
         val (title, text) = setupWords(agent.step)
         Told(title, text, "Check again" to home::checkAgent)

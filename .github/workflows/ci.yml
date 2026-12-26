@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, closed]
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -15,8 +16,11 @@ on:
 permissions:
   contents: read
 
+# Closing or merging a pull request starts a run in the same group with every job skipped. It takes
+# no runner, and it cancels the checks still running. The group uses the pull request's number
+# because a merged one's `closed` event carries main's ref.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -41,6 +45,7 @@ jobs:
   # scripts it runs, the release workflow the checksum test reads, and this workflow. Pushes to
   # main, dispatches, an unreadable base and an empty diff all run it.
   ios-changes:
+    if: github.event.action != 'closed'
     name: iOS changes
     runs-on: ubuntu-latest
     outputs:
@@ -92,7 +97,7 @@ jobs:
     # passing, so a failed or cancelled gate must not skip this job: `!cancelled()` keeps it alive
     # when the gate fails, and only a successful gate saying `false` skips it.
     needs: ios-changes
-    if: ${{ !cancelled() && (needs.ios-changes.result != 'success' || needs.ios-changes.outputs.ios != 'false') && inputs.wear-only != true && !(startsWith(github.head_ref || github.ref_name, 'release-please--') && (github.event.pull_request.user.login || github.actor) == 'github-actions[bot]') }}
+    if: ${{ !cancelled() && github.event.action != 'closed' && (needs.ios-changes.result != 'success' || needs.ios-changes.outputs.ios != 'false') && inputs.wear-only != true && !(startsWith(github.head_ref || github.ref_name, 'release-please--') && (github.event.pull_request.user.login || github.actor) == 'github-actions[bot]') }}
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -137,6 +142,7 @@ jobs:
   # any new module or build file runs everything). Pushes to main, manual dispatches, unreadable
   # bases and empty diffs always run everything.
   changes:
+    if: github.event.action != 'closed'
     name: CI changes
     runs-on: ubuntu-latest
     outputs:
@@ -206,7 +212,7 @@ jobs:
     name: Assemble (debug)
     needs: changes
     # Release-please guard: see the ios job. Also skip when `changes` says no Android code changed.
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.android != 'false') && inputs.wear-only != true && !(startsWith(github.head_ref || github.ref_name, 'release-please--') && (github.event.pull_request.user.login || github.actor) == 'github-actions[bot]') }}
+    if: ${{ !cancelled() && github.event.action != 'closed' && (needs.changes.result != 'success' || needs.changes.outputs.android != 'false') && inputs.wear-only != true && !(startsWith(github.head_ref || github.ref_name, 'release-please--') && (github.event.pull_request.user.login || github.actor) == 'github-actions[bot]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -241,6 +247,7 @@ jobs:
     if: >-
       ${{
         !cancelled() &&
+        github.event.action != 'closed' &&
         inputs.wear-only != true &&
         !(startsWith(github.head_ref || github.ref_name, 'release-please--') && (github.event.pull_request.user.login || github.actor) == 'github-actions[bot]') &&
         (needs.changes.result != 'success' || needs.changes.outputs.gradle != 'false')
@@ -349,7 +356,7 @@ jobs:
   # Its name stays "Unit tests", so branch protection needs no change when the shards do.
   test:
     name: Unit tests
-    if: ${{ always() && inputs.wear-only != true && !(startsWith(github.head_ref || github.ref_name, 'release-please--') && (github.event.pull_request.user.login || github.actor) == 'github-actions[bot]') }}
+    if: ${{ !cancelled() && github.event.action != 'closed' && inputs.wear-only != true && !(startsWith(github.head_ref || github.ref_name, 'release-please--') && (github.event.pull_request.user.login || github.actor) == 'github-actions[bot]') }}
     needs: [changes, test-shard]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -370,6 +377,7 @@ jobs:
   # narrow leaves a changed one off Central for good. Its self-test pins the set for each kind of
   # change against throwaway repositories; no Gradle, a few seconds.
   publish-plan:
+    if: github.event.action != 'closed'
     name: Maven publish plan self-test
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -388,7 +396,7 @@ jobs:
     name: Android lint
     needs: changes
     # Release-please guard: see the ios job. Also skip when `changes` says no Android code changed.
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.android != 'false') && inputs.wear-only != true && !(startsWith(github.head_ref || github.ref_name, 'release-please--') && (github.event.pull_request.user.login || github.actor) == 'github-actions[bot]') }}
+    if: ${{ !cancelled() && github.event.action != 'closed' && (needs.changes.result != 'success' || needs.changes.outputs.android != 'false') && inputs.wear-only != true && !(startsWith(github.head_ref || github.ref_name, 'release-please--') && (github.event.pull_request.user.login || github.actor) == 'github-actions[bot]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -428,7 +436,7 @@ jobs:
     needs: changes
     # Only a focused manual Wear dispatch skips this job. PR matrix checks
     # still expand, including the release-please and non-Android no-op checks below.
-    if: ${{ !cancelled() && inputs.wear-only != true }}
+    if: ${{ !cancelled() && github.event.action != 'closed' && inputs.wear-only != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     # Release-please and android-changes guards, applied per step instead of at

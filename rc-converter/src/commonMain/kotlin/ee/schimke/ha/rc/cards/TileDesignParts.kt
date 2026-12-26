@@ -5,7 +5,9 @@ package ee.schimke.ha.rc.cards
 import androidx.compose.runtime.Composable
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.ha.design.DesignProperties
+import ee.schimke.ha.rc.CardSizeMode
 import ee.schimke.ha.rc.DesignTemplateInput
+import ee.schimke.ha.rc.LocalCardSizeMode
 import ee.schimke.ha.rc.LocalWidgetCaptureSizeDp
 import ee.schimke.ha.rc.components.HaTileFeature
 import ee.schimke.ha.rc.components.HaType
@@ -47,10 +49,19 @@ object TileDesignParts {
   private fun chipKeepsName() =
     input().let { (card, snapshot) -> converter.chipKeepsName(card, snapshot) }
 
-  /** `ha-cards/tile-full`: the dashboard tile, icon beside name over state, with its features. */
+  /**
+   * `ha-cards/tile-full`: the dashboard tile, icon beside name over state, with its features. On a
+   * dashboard its icon has a tap of its own ([TileCardConverter.withIconTap]); in a widget the
+   * whole tile is one target.
+   */
   @Composable
   fun Full(modifier: RemoteModifier) {
-    RemoteHaTile(data(), modifier = modifier)
+    val tile = data()
+    RemoteHaTile(
+      if (LocalCardSizeMode.current == CardSizeMode.Wrap) converter.withIconTap(input().card, tile)
+      else tile,
+      modifier = modifier,
+    )
   }
 
   /** `ha-cards/tile-compact`: icon, name and state, no features, colours resolved when captured. */

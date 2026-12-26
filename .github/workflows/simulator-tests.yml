@@ -9,6 +9,7 @@ name: Simulator tests
 # `@v…` ref and `version` on the same release.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, closed]
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -22,14 +23,18 @@ permissions:
   contents: read
   pull-requests: read
 
+# Closing or merging a pull request starts a run in the same group with every job skipped. It takes
+# no runner, and it cancels the checks still running. The group uses the pull request's number
+# because a merged one's `closed` event carries main's ref.
 concurrency:
-  group: simulator-tests-${{ github.ref }}
+  group: simulator-tests-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   # The simulator tests run when the PR touches what they exercise (these were the workflow's paths).
   # The workflow itself always runs, so `Simulator` below reports on every PR and can be required.
   changes:
+    if: github.event.action != 'closed'
     name: Simulator changes
     runs-on: ubuntu-latest
     outputs:
@@ -94,7 +99,7 @@ jobs:
   # reusable workflow's job), this one reports on every PR.
   status:
     name: Simulator
-    if: always()
+    if: ${{ !cancelled() && github.event.action != 'closed' }}
     needs: [changes, simulator-tests]
     runs-on: ubuntu-latest
     steps:

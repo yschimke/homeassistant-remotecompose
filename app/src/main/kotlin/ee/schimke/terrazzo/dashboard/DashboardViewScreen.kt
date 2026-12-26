@@ -69,6 +69,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
@@ -120,6 +121,7 @@ import ee.schimke.ha.rc.components.cardPalette
 import ee.schimke.ha.rc.converterFor
 import ee.schimke.ha.rc.framedDesignProperties
 import ee.schimke.ha.rc.harcTrace
+import ee.schimke.ha.rc.icons.HaIconMap
 import ee.schimke.ha.rc.image.CoilBitmapLoader
 import ee.schimke.ha.rc.sectionFlowItems
 import ee.schimke.terrazzo.LocalHaImageStack
@@ -226,6 +228,8 @@ fun DashboardViewScreen(
   unlockSnackbars: SnackbarHostState? = null,
   onUnlock: () -> Unit = {},
   onControl: (String) -> Unit = {},
+  /** An entity's details were opened. */
+  onDetails: (String) -> Unit = {},
   /** The dashboard and its states each time they change: what the dashboard chat names. */
   onShown: ((Dashboard, HaSnapshot) -> Unit)? = null,
 ) {
@@ -397,7 +401,9 @@ fun DashboardViewScreen(
       is WidgetOpenRequests.Target.ShowCard -> Unit
     }
     card?.let { pendingCard = CardTarget(it.card) }
-    WidgetOpenRequests.consume(target)
+    // Details stay asked for until they are closed: on a cold start this screen is made again once
+    // the live session takes over from the saved copy, and would forget them.
+    if (target !is WidgetOpenRequests.Target.MoreInfo) WidgetOpenRequests.consume(target)
   }
   val promptScope = rememberCoroutineScope()
   val unlockPrompts =
@@ -417,7 +423,10 @@ fun DashboardViewScreen(
       },
       onControl = onControl,
       onNavigate = navigate,
-      onMoreInfo = { moreInfoEntity = it },
+      onMoreInfo = {
+        moreInfoEntity = it
+        onDetails(it)
+      },
       onLocked = { action, replay ->
         val snapshot = (latestState.value as? DashboardState.Ready)?.snapshot
         unlockPrompts?.offer(lockedAction(action, snapshot, replay)) { onUnlockState.value() }
@@ -511,7 +520,10 @@ fun DashboardViewScreen(
       state = reported?.let(setPoints::applyTo)?.states?.get(entityId),
       loadHistory = { hours -> session.fetchHistory(listOf(entityId), hours)[entityId].orEmpty() },
       onOpenHistory = historyUrl?.let { url -> { openInBrowser(context, url) } },
-      onDismiss = { moreInfoEntity = null },
+      onDismiss = {
+        moreInfoEntity = null
+        (widgetOpen as? WidgetOpenRequests.Target.MoreInfo)?.let(WidgetOpenRequests::consume)
+      },
       readOnly = readOnly,
       onAction = actionDispatcher::dispatch,
       temperatureUnit = (state as? DashboardState.Ready)?.snapshot?.temperatureUnit,
@@ -1041,7 +1053,7 @@ private val SectionShape = RoundedCornerShape(SectionCorner)
 private val SectionInset = 8.dp
 
 /** Between a section's heading and its cards. */
-private val SectionContentGap = 12.dp
+private val SectionContentGap = 4.dp
 
 /** Between the dashboard list's blocks: the placeholder briefs, a header, a row, a section. */
 private val ItemGap = 12.dp
@@ -1245,6 +1257,7 @@ private fun LazyListScope.renderView(
           SectionGroupSurface(haTheme, modifier = pieceModifier.gapAbove(0), shape = shape(0)) {
             PinnableSectionHeading(
               title = heading.title,
+              icon = heading.icon,
               collapsible = true,
               expanded = section.index in openSections,
               onClick = { onToggleSection(section.index) },
@@ -1380,11 +1393,13 @@ private fun ViewHeaderCard(
  * Heading for a section title. Shared between single-column and wide layouts. In single-column mode
  * the heading also acts as the tap target that toggles the section open and shows a chevron
  * reflecting the current state. A long press runs [onLongClick] (planning a placeholder card) when
- * one is given.
+ * one is given. It looks as a title heading card further down the section does, [icon] and size
+ * alike, as both name what follows them.
  */
 @Composable
 internal fun SectionHeading(
   title: String,
+  icon: String? = null,
   collapsible: Boolean = false,
   expanded: Boolean = true,
   onClick: () -> Unit = {},
@@ -1394,7 +1409,7 @@ internal fun SectionHeading(
 ) {
   val haptics = LocalHapticFeedback.current
   val rowModifier =
-    Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp).let {
+    Modifier.fillMaxWidth().padding(top = 4.dp).let {
       when {
         onLongClick != null ->
           it.combinedClickable(
@@ -1414,11 +1429,19 @@ internal fun SectionHeading(
   // section headings read as one face with the heading cards under them.
   val headingFont = sectionHeadingFont()
   Row(modifier = rowModifier, verticalAlignment = Alignment.CenterVertically) {
+    remember(icon) { HaIconMap.mdi(icon) }
+      ?.let {
+        Icon(
+          imageVector = it,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.padding(end = 8.dp).size(20.dp),
+        )
+      }
+    val style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium)
     Text(
       text = title,
-      style =
-        headingFont?.let { MaterialTheme.typography.titleMedium.copy(fontFamily = it) }
-          ?: MaterialTheme.typography.titleMedium,
+      style = headingFont?.let { style.copy(fontFamily = it) } ?: style,
       color = MaterialTheme.colorScheme.onSurface,
       modifier = Modifier.weight(1f),
     )
@@ -1478,6 +1501,7 @@ private fun PinnableSectionHeading(
   title: String,
   pinContext: SectionPinContext,
   section: SectionLayout,
+  icon: String? = null,
   collapsible: Boolean = false,
   expanded: Boolean = true,
   onClick: () -> Unit = {},
@@ -1499,6 +1523,7 @@ private fun PinnableSectionHeading(
   val planCard = pinContext.onPlanCard
   SectionHeading(
     title = title,
+    icon = icon,
     collapsible = collapsible,
     expanded = expanded,
     onClick = onClick,

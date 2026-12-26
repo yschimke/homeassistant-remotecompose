@@ -15,7 +15,7 @@ A card's parts, most important first. A tier drops from the bottom of this list,
 | 1 | **State / value** | `21.5 °C`, `100%`, `Locked`, the accent colour | never; shrink its type instead, and never ellipsise it |
 | 2 | **Icon** (or the card's visual) | the bulb, the dial, the thermometer | never; a smaller form (the icon chip) replaces a bigger one |
 | 3 | **Name** | `Kitchen`, `Front door` | only at a 1×1 launcher widget, and only when the icon is evocative (below) |
-| 4 | **Secondary text** | the target `↑ 21.5 °C`, a mode chip that repeats the value, a range, a unit caption | below a Wear Large container or a 2×1 launcher widget |
+| 4 | **Secondary text** | the target `Set to 21.5 °C`, a mode chip that repeats the value, a range, a unit caption | below a Wear Large container or a 2×1 launcher widget |
 | 5 | **Controls** | steppers, feature rows, an inline switch | where no 48 dp target fits beside or under the parts above; a tap on the card still acts |
 
 Controls rank last for *space*, not for *use*: when the parts above them leave a blank margin, the
@@ -86,7 +86,7 @@ the mode. `glance` over four entities: four icon-over-state cells, no names, no 
 **Wear Large (200 × 112 dp).** The name, a larger visual and the value at value size; secondary
 text where it fits (a thermostat's target), controls never. `light`: the 72 dp dial beside
 `Kitchen` over `100%`. `thermostat`: the dial beside `Living Room`, `Heating`, `20.5°C` and the
-target `↑ 21.5°C`; the mode chip fits here, and it says what the accent cannot (`Idle` in heat mode
+target `Set to 21.5°C`; the mode chip fits here, and it says what the accent cannot (`Idle` in heat mode
 is still orange; a humidifier's fixed accent never says `Off`), so it stays. `glance`: the cells
 with their names; the title drops.
 

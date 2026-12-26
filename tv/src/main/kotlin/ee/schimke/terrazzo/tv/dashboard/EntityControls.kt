@@ -6,8 +6,6 @@ import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.components.HaAction
-import ee.schimke.terrazzo.core.session.CoverCommand
-import ee.schimke.terrazzo.core.session.DemoHaSession
 import ee.schimke.terrazzo.core.session.HaSession
 import ee.schimke.terrazzo.shared.CHAT_READ_ONLY_DOMAINS
 import ee.schimke.terrazzo.shared.CardControl
@@ -18,7 +16,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.longOrNull
 
 private val SWITCHED = setOf("light", "switch", "fan", "input_boolean", "humidifier")
 
@@ -102,19 +99,11 @@ internal fun hasHistory(entity: EntityState): Boolean =
   entity.domain in setOf("sensor", "binary_sensor", "climate", "cover", "input_number") ||
     entity.domain in SWITCHED
 
-/**
- * Runs [action], one of [entityControls]'s, in [session]; false when Home Assistant refused it. The
- * demo home, which has no Home Assistant, changes in place.
- */
+/** Runs [action], one of [entityControls]'s, in [session]; false when Home Assistant refused it. */
 internal suspend fun runControl(
   session: HaSession,
   action: HaAction.CallService,
-  snapshot: HaSnapshot,
 ): Boolean {
-  if (session is DemoHaSession) {
-    session.runDemo(action, snapshot)
-    return true
-  }
   return try {
     session.callService(action.domain, action.service, action.entityId, action.serviceData)
     true
@@ -123,29 +112,5 @@ internal suspend fun runControl(
   } catch (e: Exception) {
     Log.w("EntityControls", "${action.domain}.${action.service} failed", e)
     false
-  }
-}
-
-private fun DemoHaSession.runDemo(action: HaAction.CallService, snapshot: HaSnapshot) {
-  val entity = action.entityId?.let { snapshot.states[it] } ?: return
-  when (action.service) {
-    "turn_on" -> if (entity.state == "off") actionRouter.applyToggle(entity.entityId, "off")
-    "turn_off" -> if (entity.state == "on") actionRouter.applyToggle(entity.entityId, "on")
-    "open_cover",
-    "close_cover",
-    "stop_cover" ->
-      actionRouter.requestCover(
-        entity.entityId,
-        when (action.service) {
-          "open_cover" -> CoverCommand.Open
-          "close_cover" -> CoverCommand.Close
-          else -> CoverCommand.Stop
-        },
-        nowMs = System.currentTimeMillis(),
-        currentPosition =
-          (entity.attributes["current_position"] as? JsonPrimitive)?.longOrNull?.toInt()
-            ?: if (entity.state == "open") 100 else 0,
-      )
-    else -> actionRouter.applySetPoint(entity.entityId, action.service, action.serviceData)
   }
 }

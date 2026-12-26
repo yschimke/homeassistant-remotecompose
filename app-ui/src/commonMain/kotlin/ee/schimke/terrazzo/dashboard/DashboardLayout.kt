@@ -154,9 +154,13 @@ fun buildDashboardLayout(dashboard: Dashboard): DashboardLayout =
 
 /**
  * What heads a stacked section, and the cards left under it: its own title, else a first card that
- * only names the section, else its number.
+ * only names the section, else its number. [icon] is that card's own (`mdi:garage`).
  */
-data class SectionHeadingModel(val title: String, val visibleCards: List<CardConfig>)
+data class SectionHeadingModel(
+  val title: String,
+  val visibleCards: List<CardConfig>,
+  val icon: String? = null,
+)
 
 private val SECTION_HEADER_CARD_TYPES: Set<String> = setOf("heading", "button", "tile", "entity")
 
@@ -169,6 +173,7 @@ fun resolveSectionHeading(section: SectionLayout, sectionIndex: Int): SectionHea
     return SectionHeadingModel(
       title = firstCard.headingLikeTitle(),
       visibleCards = section.cards.drop(1),
+      icon = firstCard.raw["icon"]?.primitiveOrNull?.contentOrNull,
     )
   }
   return SectionHeadingModel(title = "Section ${sectionIndex + 1}", visibleCards = section.cards)

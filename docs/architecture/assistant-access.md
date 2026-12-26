@@ -26,7 +26,7 @@ generates `TerrazzoAppFunctionService` (declared in the manifest) and the
   the app's live socket when it is connected, otherwise a short-lived session on a token minted
   from the stored refresh token (`WidgetActionRunner.accessToken`). Signed out means
   `AppFunctionPermissionRequiredException`.
-- In demo mode the functions read the demo house and their writes do nothing, so a tester can try
+- In demo mode (test builds only) the functions read the demo house and their writes do nothing, so a tester can try
   an agent without a Home Assistant.
 
 **Who can call it today.** Only callers with `EXECUTE_APP_FUNCTIONS`, which Android grants to a

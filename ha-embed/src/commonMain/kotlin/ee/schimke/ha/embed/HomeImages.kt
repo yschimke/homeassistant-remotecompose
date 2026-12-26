@@ -25,13 +25,22 @@ internal class HomeImages(private val home: Home, private val fetch: RcImageLoad
     val picture = home.picture(url) ?: return null
     val bytes = picture.bytes
     return if (bytes != null) {
-      drawn[url] ?: bytes.decodeToImageBitmap().also { drawn[url] = it }
+      drawn[url]
+        ?: bytes.decodeToImageBitmap().also {
+          drawn[url] = it
+          // A camera's every frame has an address of its own.
+          if (drawn.size > MAX_DRAWN) drawn.remove(drawn.keys.first())
+        }
     } else {
       picture.url?.let { fetch.load(bitmap.at(it)) }
     }
   }
 
   fun cached(url: String): ImageBitmap? = drawn[url]
+
+  private companion object {
+    const val MAX_DRAWN = 24
+  }
 }
 
 /**

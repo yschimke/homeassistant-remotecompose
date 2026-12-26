@@ -98,6 +98,7 @@ import ee.schimke.terrazzo.dashboard.CardDesignSync
 import ee.schimke.terrazzo.dashboard.CardStyleInstallWorker
 import ee.schimke.terrazzo.dashboard.CardStyleSample
 import ee.schimke.terrazzo.dashboard.CardStyles
+import ee.schimke.terrazzo.devices.DeviceApps
 import ee.schimke.terrazzo.notify.HaNotifications
 import ee.schimke.terrazzo.notify.TestNotification
 import ee.schimke.terrazzo.shared.ReportFeedbackButton
@@ -357,6 +358,33 @@ internal fun SettingsScreen(
         )
       }
 
+      SettingsGroup("Device apps") {
+        val launchers by
+          graph.preferencesStore.deviceAppLaunchers.collectAsStateWithLifecycle(
+            initialValue = emptySet(),
+          )
+        Text(
+          "One page for one kind of device, on this same sign-in. Tap one to open it, or give it " +
+            "an icon of its own beside Terrazzo's.",
+          style = MaterialTheme.typography.bodyMedium,
+        )
+        DeviceApps.all.forEach { app ->
+          SettingRow(
+            title = app.name,
+            summary = app.summary,
+            modifier = Modifier.clickable { DeviceApps.open(context, app) },
+          ) {
+            Switch(
+              checked = app.id in launchers,
+              onCheckedChange = { on ->
+                scope.launch { DeviceApps.setLauncher(context, graph.preferencesStore, app, on) }
+              },
+              modifier = Modifier.semantics { contentDescription = "${app.name} icon" },
+            )
+          }
+        }
+      }
+
       SettingsGroup("Feedback") {
         SettingSwitch(
           title = "Haptics",
@@ -471,7 +499,7 @@ internal fun SettingsScreen(
             title = "Flash cards on data change",
             summary =
               "Briefly highlight a card whenever the entity state it renders " +
-                "changes. Handy with demo mode to see which cards are live. " +
+                "changes, to see which cards are live. " +
                 "Visual only — nothing about the rendered card changes.",
             checked = flashOnDataChange,
             onCheckedChange = { scope.launch { graph.preferencesStore.setFlashOnDataChange(it) } },

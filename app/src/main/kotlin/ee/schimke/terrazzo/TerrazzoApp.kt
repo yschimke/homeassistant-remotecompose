@@ -52,7 +52,6 @@ import ee.schimke.terrazzo.auth.designTokenLogin
 import ee.schimke.terrazzo.auth.rememberDesignSignIn
 import ee.schimke.terrazzo.auth.rememberLoginController
 import ee.schimke.terrazzo.capture.SessionCaptures
-import ee.schimke.terrazzo.core.auth.HaAuthService
 import ee.schimke.terrazzo.core.network.LanConnectionPolicy
 import ee.schimke.terrazzo.core.prefs.PreferencesStore
 import ee.schimke.terrazzo.core.session.DemoHaSession
@@ -127,16 +126,15 @@ import net.openid.appauth.AuthorizationException
  *    `NavigationSuiteScaffold` — there's nothing to navigate to other than dashboards, and Settings
  *    / widgets are rare visits hidden behind one tap of the overflow.
  *
- * Demo mode (toggled from Settings, or from the Discovery "try demo" button) swaps the live
- * [HaSession] for a deterministic fake so the app can be explored without a working HA instance.
+ * Demo mode swaps the live [HaSession] for a deterministic fake. Only test builds can enter it
+ * (`MainActivity.EXTRA_TEST_DEMO_MODE`): screenshots and benchmarks need no Home Assistant.
  */
 @Composable
 fun TerrazzoApp(sessionHolder: SessionHolder, initialDashboard: String? = null) {
   // The session is hoisted into [SessionHolder] (a ViewModel) so it
   // survives rotation. MainActivity seeds it with a cache-only session
   // for the last-known instance, so the first frame paints from disk,
-  // and runs the cold-start resume there. A new sign-in or demo toggle
-  // replaces it here.
+  // and runs the cold-start resume there. A new sign-in replaces it here.
   var session by sessionHolder::session
   var lastError by remember { mutableStateOf<Throwable?>(null) }
 
@@ -198,6 +196,15 @@ fun TerrazzoApp(sessionHolder: SessionHolder, initialDashboard: String? = null) 
     signOut(s, SignedOutException())
   }
 
+  // The demo earlier versions offered is gone, and [PreferencesStore] has turned it off: the watch
+  // forgets its made-up dashboards too.
+  LaunchedEffect(Unit) {
+    if (graph.preferencesStore.takeLeftDemo()) {
+      wearSync.clearWatchData()
+      widgetScheduler.cancelDemo()
+    }
+  }
+
   // Mirror the active session to the wear data layer so the watch
   // can render dashboards / live values from whatever's current.
   LaunchedEffect(session) { wearSync.setSession(session) }
@@ -256,9 +263,9 @@ fun TerrazzoApp(sessionHolder: SessionHolder, initialDashboard: String? = null) 
 
   // A sign-in ends the pending re-auth (MainActivity's resume found the restored instance but no
   // token). Signing in to that instance keeps everything restored for it. Signing in somewhere
-  // else, or to the demo, forgets it as a sign-out would (its dashboard choices would otherwise
+  // else forgets it as a sign-out would (its dashboard choices would otherwise
   // hide the new instance's dashboards), so a home the user moved away from isn't left behind.
-  fun signedIn(baseUrl: String?) {
+  fun signedIn(baseUrl: String) {
     val restored = sessionHolder.reauthBaseUrl ?: return
     sessionHolder.reauthBaseUrl = null
     if (restored == baseUrl) return
@@ -276,21 +283,11 @@ fun TerrazzoApp(sessionHolder: SessionHolder, initialDashboard: String? = null) 
     )
   val connectionPolicy = graph.lanConnectionPolicy
   var connecting by remember { mutableStateOf<Job?>(null) }
-  var liveDemoSigningIn by remember { mutableStateOf(false) }
-  // A live-demo sign-in in flight: choosing another way in cancels it, so it can't replace that
-  // session when it finishes.
-  var liveDemoLogin by remember { mutableStateOf<Job?>(null) }
-  fun cancelLiveDemo() {
-    liveDemoLogin?.cancel()
-    liveDemoLogin = null
-    liveDemoSigningIn = false
-  }
 
   when (val s = session) {
     null ->
       UnauthenticatedScreen(
         onInstancePicked = { baseUrl ->
-          cancelLiveDemo()
           when (val verdict = connectionPolicy.check(baseUrl)) {
             LanConnectionPolicy.Verdict.Allow -> {
               lastError = null
@@ -314,47 +311,6 @@ fun TerrazzoApp(sessionHolder: SessionHolder, initialDashboard: String? = null) 
             is LanConnectionPolicy.Verdict.Deny -> lastError = IllegalStateException(verdict.reason)
           }
         },
-        onDemoSelected = {
-          connecting?.cancel()
-          cancelLiveDemo()
-          signedIn(null)
-          scope.launch { graph.preferencesStore.setDemoMode(true) }
-          session = graph.sessionFactory.createDemo()
-          widgetScheduler.scheduleDemo()
-        },
-        onLiveDemo = { username, password ->
-          val baseUrl = HaAuthService.DEMO_SERVER
-          connecting?.cancel()
-          cancelLiveDemo()
-          liveDemoSigningIn = true
-          liveDemoLogin = scope.launch {
-            // A password sign-in, with no browser: the demo's gateway only lets its own frontend
-            // sign in, so the tokens are issued to that client and refresh as it (TokenVault).
-            val tokens =
-              try {
-                graph.authService.passwordLogin(baseUrl, username, password)
-              } catch (e: CancellationException) {
-                throw e
-              } catch (e: Exception) {
-                lastError = e
-                null
-              }
-            liveDemoSigningIn = false
-            liveDemoLogin = null
-            if (tokens == null || session != null) return@launch
-            val refresh = tokens.refreshToken
-            val access = tokens.accessToken
-            if (refresh == null || access == null) {
-              lastError = IllegalStateException("The demo returned incomplete tokens")
-            } else {
-              graph.tokenVault.put(baseUrl, refresh)
-              graph.tokenVault.putClientId(baseUrl, HaAuthService.passwordClientId(baseUrl))
-              signedIn(baseUrl)
-              session = graph.sessionFactory.create(baseUrl, access)
-            }
-          }
-        },
-        liveDemoSigningIn = liveDemoSigningIn,
         reauthBaseUrl = sessionHolder.reauthBaseUrl,
         connecting = connecting != null,
         error = lastError,
@@ -373,18 +329,12 @@ fun TerrazzoApp(sessionHolder: SessionHolder, initialDashboard: String? = null) 
 @Composable
 private fun UnauthenticatedScreen(
   onInstancePicked: (String) -> Unit,
-  onDemoSelected: () -> Unit,
-  onLiveDemo: (username: String, password: String) -> Unit,
-  liveDemoSigningIn: Boolean,
   reauthBaseUrl: String?,
   connecting: Boolean,
   error: Throwable?,
 ) {
   DiscoveryScreen(
     onInstancePicked = onInstancePicked,
-    onDemoSelected = onDemoSelected,
-    onLiveDemo = onLiveDemo,
-    liveDemoSigningIn = liveDemoSigningIn,
     reauthBaseUrl = reauthBaseUrl,
     connecting = connecting,
     problem = error?.let(::signInProblem),
@@ -665,6 +615,7 @@ private fun DashboardsRoot(
   }
   val connectionStatus = rememberMobileConnectionStatus(session)
   val snackbars = remember { SnackbarHostState() }
+  val deviceAppOffer = ee.schimke.terrazzo.devices.rememberDeviceAppOffer()
   // Offers the watch app on a connected watch without it.
   val installOnWatch = wearInstallPrompts(snackbars)
   val lifecycleOwner = LocalLifecycleOwner.current
@@ -1289,7 +1240,9 @@ private fun DashboardsRoot(
                     onControl = { entity ->
                       if (recentControls.size >= 32) recentControls.removeFirst()
                       recentControls.addLast(entity)
+                      deviceAppOffer.used(entity, shown.snapshot)
                     },
+                    onDetails = { deviceAppOffer.used(it, shown.snapshot) },
                     session = session,
                     urlPath = openedValue,
                     readOnly = readOnly,
@@ -1340,6 +1293,9 @@ private fun DashboardsRoot(
                     },
                   )
                 }
+              deviceAppOffer.Card(
+                Modifier.align(Alignment.BottomCenter).padding(padding).padding(16.dp),
+              )
               // One set of prompts for every card in the chat: a newer tap's question replaces the
               // last.
               val chatPrompts =

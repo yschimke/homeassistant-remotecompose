@@ -1,7 +1,6 @@
 package ee.schimke.terrazzo.tv.data
 
 import android.content.Context
-import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -10,8 +9,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 /**
- * TV-local preferences: the design cards are drawn in, demo mode, and the dashboard shown last.
- * Unlike the Wear app, the TV follows no phone, so they are local to the TV itself.
+ * TV-local preferences: the design cards are drawn in, and the dashboard shown last. Unlike the
+ * Wear app, the TV follows no phone, so they are local to the TV itself.
  *
  * Defaults to [TvDesign.Kiosk] since wall-mounted dashboards are the TV module's brief.
  */
@@ -31,13 +30,6 @@ class TvPrefs(private val context: Context) {
     context.store.edit { it[DESIGN_KEY] = design.id }
   }
 
-  /** Whether the TV shows the demo home, which needs no Home Assistant. */
-  suspend fun demoModeNow(): Boolean = context.store.data.first()[DEMO_KEY] ?: false
-
-  suspend fun setDemoMode(enabled: Boolean) {
-    context.store.edit { it[DEMO_KEY] = enabled }
-  }
-
   /** The `url_path` of the dashboard shown last. */
   suspend fun lastDashboardNow(): String? = context.store.data.first()[DASHBOARD_KEY]
 
@@ -54,7 +46,6 @@ class TvPrefs(private val context: Context) {
     private val THEME_KEY = stringPreferencesKey("theme_style")
     /** Legacy (read-only): the card style before [DESIGN_KEY]. */
     private val CARD_STYLE_KEY = stringPreferencesKey("card_style")
-    private val DEMO_KEY = booleanPreferencesKey("demo_mode")
     private val DASHBOARD_KEY = stringPreferencesKey("last_dashboard")
   }
 }

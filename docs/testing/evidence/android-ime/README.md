@@ -71,7 +71,7 @@ screenshots ran on the workflow's Android emulators.
 
 1. On a small Android phone, open the connection form with at least two discovered instances.
 2. Focus the Base URL field and edit the URL. Keep the keyboard open.
-3. Scroll to Connect and Try demo mode; verify both can be tapped above the keyboard.
+3. Scroll to Connect; verify it can be tapped above the keyboard.
 4. Close the keyboard, scroll to the bottom, then reopen it. Check that the URL is preserved and
    there is no extra navigation-bar-sized gap below the form.
 5. Repeat in gesture and three-button navigation, and with the last card-studio field/action.

@@ -16,7 +16,6 @@ import ee.schimke.terrazzo.core.network.LanConnectionPolicyInterceptor
 import ee.schimke.terrazzo.core.network.RemoteUrlInterceptor
 import ee.schimke.terrazzo.core.network.RemoteUrlStore
 import ee.schimke.terrazzo.core.session.HaSession
-import ee.schimke.terrazzo.image.DemoImageFetcher
 import ee.schimke.terrazzo.image.HaBearerAuthInterceptor
 import ee.schimke.terrazzo.tv.data.TvPrefs
 import okio.Path.Companion.toOkioPath
@@ -53,11 +52,7 @@ class TvGraph(context: Context) {
         .addInterceptor(LanConnectionPolicyInterceptor(policy))
         .build()
     ImageLoader.Builder(app)
-      .components {
-        // Answers only for the demo home's addresses.
-        add(DemoImageFetcher.Factory())
-        add(OkHttpNetworkFetcherFactory(callFactory = { client }))
-      }
+      .components { add(OkHttpNetworkFetcherFactory(callFactory = { client })) }
       .diskCache(pictureFiles)
       .build()
   }

@@ -178,6 +178,9 @@ interface HaSession {
    */
   suspend fun loadSnapshot(): HaSnapshot = loadDashboard(null).second
 
+  /** What each device is called, by its id in the registry; empty for sessions that can't ask. */
+  suspend fun deviceNames(): Map<String, String> = emptyMap()
+
   /**
    * When the snapshot the last [loadDashboard] for [urlPath] returned was fetched from Home
    * Assistant, in epoch milliseconds — or null when it was fetched by that call. A session that
@@ -574,6 +577,8 @@ class LiveHaSession(
 
   override suspend fun loadListItems(requests: ListRequests): Map<String, JsonArray> =
     client.fetchListItems(requests)
+
+  override suspend fun deviceNames(): Map<String, String> = client.fetchDeviceNames()
 
   override suspend fun loadSnapshot(): HaSnapshot = coroutineScope {
     val unit = async { temperatureUnit() }

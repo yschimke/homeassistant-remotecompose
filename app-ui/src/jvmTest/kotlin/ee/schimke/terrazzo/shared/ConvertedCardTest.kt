@@ -86,6 +86,44 @@ val ConvertedCardTest by testSuite {
     }
   }
 
+  test("a light tile's icon toggles it and the rest of the tile opens its details") {
+    runComposeUiTest {
+      val snapshot = HaSnapshot(mapOf(state("light.lamp", "off", """{"friendly_name":"Lamp"}""")))
+      val toggled = mutableListOf<String>()
+      val opened = mutableListOf<String>()
+      setContent {
+        MaterialTheme {
+          ConvertedCard(
+            card("""{"type":"tile","entity":"light.lamp"}"""),
+            snapshot,
+            "classic",
+            false,
+            onMoreInfo = { opened += it },
+            onAction = null,
+            onToggle = { toggled += it },
+            onUnavailable = {},
+            controls = {},
+          ) {
+            Text("built-in")
+          }
+        }
+      }
+      waitUntil(timeoutMillis = 10_000) {
+        onAllNodesWithText("built-in").fetchSemanticsNodes().isEmpty()
+      }
+      waitForIdle()
+      onNodeWithContentDescription("Toggle Lamp").performClick()
+      waitForIdle()
+      assertEquals(listOf("light.lamp") to emptyList(), toggled.toList() to opened.toList())
+      onNodeWithText("Off").performClick()
+      waitForIdle()
+      assertEquals(
+        listOf("light.lamp") to listOf("light.lamp"),
+        toggled.toList() to opened.toList(),
+      )
+    }
+  }
+
   // The mode chips and volume buttons the drawn card has no part for stay beneath it.
   test("a converted card keeps the controls its drawing lacks") {
     runComposeUiTest {

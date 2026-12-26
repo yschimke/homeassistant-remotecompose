@@ -69,21 +69,12 @@ class AutomotiveApplication : Application(), CarApp {
           )
           .build(),
       )
-      .addAction(
-        Action.Builder()
-          .setTitle("Try the demo")
-          .setOnClickListener {
-            screen.lifecycleScope.launch { graph.preferences.setDemoMode(true) }
-          }
-          .build(),
-      )
       .build()
 
   override fun accountRows(screen: Screen): List<Row> {
-    val demo = carHome.state.value.demo
     return listOf(
       Row.Builder()
-        .setTitle(if (demo) "Leave the demo" else "Sign out")
+        .setTitle("Sign out")
         .setImage(CarIcons.icon("logout"), Row.IMAGE_TYPE_ICON)
         .setOnClickListener(
           ParkedOnlyOnClickListener.create {
@@ -91,7 +82,7 @@ class AutomotiveApplication : Application(), CarApp {
               graph.carSignIn.signOut()
               CarToast.makeText(
                   screen.carContext,
-                  if (demo) "Left the demo" else "Signed out",
+                  "Signed out",
                   CarToast.LENGTH_SHORT,
                 )
                 .show()

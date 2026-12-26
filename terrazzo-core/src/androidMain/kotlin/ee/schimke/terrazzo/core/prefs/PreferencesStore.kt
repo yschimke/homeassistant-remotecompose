@@ -1,9 +1,11 @@
 package ee.schimke.terrazzo.core.prefs
 
 import android.content.Context
+import androidx.datastore.core.DataMigration
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -97,6 +99,9 @@ enum class WidgetCardFontsPref {
   Off,
 }
 
+/** Which device apps were offered to the person, each once, and when the last was answered. */
+data class DeviceAppOffers(val offered: Set<String>, val lastAtMs: Long)
+
 /**
  * Small app-level preferences. Demo-mode flag plus the theme choice (a design and its variant,
  * [ThemeChoice]) and dark-mode preference. Reads are `Flow`s so the UI recomposes when the user
@@ -106,6 +111,10 @@ enum class WidgetCardFontsPref {
 @Inject
 class PreferencesStore(private val context: Context) {
 
+  /**
+   * Whether the app shows the made-up home. Only test builds can turn it on; earlier versions
+   * offered it to everyone, and [LeaveDemo] turned it off for whoever was using it.
+   */
   val demoMode: Flow<Boolean>
     get() = context.store.data.map { it[DEMO_KEY] ?: false }
 
@@ -113,6 +122,18 @@ class PreferencesStore(private val context: Context) {
 
   suspend fun setDemoMode(enabled: Boolean) {
     context.store.edit { it[DEMO_KEY] = enabled }
+  }
+
+  /**
+   * True once, after [LeaveDemo] found the demo in use: what it left elsewhere is to be cleared.
+   */
+  suspend fun takeLeftDemo(): Boolean {
+    var left = false
+    context.store.edit {
+      left = it[LEFT_DEMO_KEY] == true
+      it[LEFT_DEMO_KEY] = false
+    }
+    return left
   }
 
   /**
@@ -448,6 +469,36 @@ class PreferencesStore(private val context: Context) {
     context.store.edit { it[WEAR_PROMPTS_SHOWN_KEY] = it[WEAR_PROMPTS_SHOWN_KEY].orEmpty() + key }
   }
 
+  /** The device apps (WLED, Now Playing…) with a launcher icon of their own, by id. */
+  val deviceAppLaunchers: Flow<Set<String>>
+    get() = context.store.data.map { it[DEVICE_APP_LAUNCHERS_KEY].orEmpty() }
+
+  suspend fun setDeviceAppLauncher(id: String, on: Boolean) {
+    context.store.edit {
+      val now = it[DEVICE_APP_LAUNCHERS_KEY].orEmpty()
+      it[DEVICE_APP_LAUNCHERS_KEY] = if (on) now + id else now - id
+      // Chosen either way, so there is nothing left to offer.
+      it[DEVICE_APPS_OFFERED_KEY] = it[DEVICE_APPS_OFFERED_KEY].orEmpty() + id
+    }
+  }
+
+  /** The device apps already offered and answered, and when the last answer was. */
+  val deviceAppOffers: Flow<DeviceAppOffers>
+    get() =
+      context.store.data.map {
+        DeviceAppOffers(
+          it[DEVICE_APPS_OFFERED_KEY].orEmpty(),
+          it[DEVICE_APP_OFFERED_AT_KEY] ?: 0L,
+        )
+      }
+
+  suspend fun markDeviceAppOffered(id: String, nowMs: Long) {
+    context.store.edit {
+      it[DEVICE_APPS_OFFERED_KEY] = it[DEVICE_APPS_OFFERED_KEY].orEmpty() + id
+      it[DEVICE_APP_OFFERED_AT_KEY] = nowMs
+    }
+  }
+
   /**
    * Card design server (`docs/architecture/card-design-server.md`): the base URL that serves
    * `manifest.json` and `blobs/`. [DEFAULT_DESIGN_SERVER_URL] until the user sets one; an empty
@@ -567,7 +618,33 @@ class PreferencesStore(private val context: Context) {
   }
 
   companion object {
-    private val Context.store by preferencesDataStore(name = "terrazzo_prefs")
+    private val Context.store by
+      preferencesDataStore(
+        name = "terrazzo_prefs",
+        produceMigrations = { listOf(LeaveDemo) },
+      )
+
+    /**
+     * Turns the demo off, once, with the dashboard choices made in it: the app no longer offers it.
+     * [LEFT_DEMO_KEY] marks it done, so a test build can still turn the demo on afterwards.
+     */
+    internal object LeaveDemo : DataMigration<Preferences> {
+      override suspend fun shouldMigrate(currentData: Preferences): Boolean =
+        LEFT_DEMO_KEY !in currentData
+
+      override suspend fun migrate(currentData: Preferences): Preferences =
+        currentData.toMutablePreferences().apply {
+          val demo = this[DEMO_KEY] == true
+          this[LEFT_DEMO_KEY] = demo
+          if (demo) {
+            remove(DEMO_KEY)
+            remove(LAST_VIEWED_KEY)
+            remove(SELECTED_DASHBOARDS_KEY)
+          }
+        }
+
+      override suspend fun cleanUp() = Unit
+    }
 
     /** The theme choice in [prefs]: the stored design, else the legacy settings' look. */
     internal fun themeChoiceOf(prefs: Preferences): ThemeChoice =
@@ -580,7 +657,8 @@ class PreferencesStore(private val context: Context) {
     private val CARD_STUDIO_ENTRY_KEY = booleanPreferencesKey("card_studio_entry")
     private val USAGE_SHARING_KEY = stringPreferencesKey("usage_sharing")
     private val DESIGN_DIAGNOSTICS_KEY = booleanPreferencesKey("design_diagnostics")
-    private val DEMO_KEY = booleanPreferencesKey("demo_mode")
+    internal val DEMO_KEY = booleanPreferencesKey("demo_mode")
+    internal val LEFT_DEMO_KEY = booleanPreferencesKey("left_demo")
     /** Legacy (read-only): the palette before [THEME_DESIGN_KEY]. */
     private val THEME_KEY = stringPreferencesKey("theme_style")
     private val DARK_KEY = stringPreferencesKey("dark_mode")
@@ -610,6 +688,9 @@ class PreferencesStore(private val context: Context) {
     private val ACCOUNT_DESIGN_HOME_KEY = stringPreferencesKey("account_design_home")
     private val DESIGN_PREVIEW_CHANNEL_KEY = stringPreferencesKey("design_preview_channel")
     private val CARD_STUDIO_DEFAULTS_KEY = stringPreferencesKey("card_studio_defaults")
+    private val DEVICE_APP_LAUNCHERS_KEY = stringSetPreferencesKey("device_app_launchers")
+    private val DEVICE_APPS_OFFERED_KEY = stringSetPreferencesKey("device_apps_offered")
+    private val DEVICE_APP_OFFERED_AT_KEY = longPreferencesKey("device_app_offered_at")
     private val WEAR_PROMPTS_SHOWN_KEY = stringSetPreferencesKey("wear_prompts_shown")
 
     /** The public card design server, on by default. */

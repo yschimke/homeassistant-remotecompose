@@ -52,12 +52,13 @@ private fun AllStrips(home: Home) {
     FilledTonalButton(
       enabled = on.isNotEmpty(),
       onClick = {
-        scope.launch {
-          on.forEach {
+        // All at once, so a strip that doesn't answer holds up none of the others.
+        on.forEach {
+          scope.launch {
             try {
               home.call(HaAction.CallService("light", "turn_off", it.entityId))
             } catch (_: HomeCallException) {
-              // One that doesn't answer is still shown on; the others still go off.
+              // One that doesn't answer is still shown on.
             }
           }
         }

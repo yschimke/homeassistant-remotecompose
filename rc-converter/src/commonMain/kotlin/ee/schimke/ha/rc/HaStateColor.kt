@@ -3,7 +3,9 @@ package ee.schimke.ha.rc
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import ee.schimke.composeai.rccreation.compose.state.RemoteColor
+import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
 import ee.schimke.composeai.rccreation.compose.state.rc
+import ee.schimke.composeai.rccreation.compose.state.rf
 import ee.schimke.ha.model.ClimateMode
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaEntity
@@ -128,6 +130,24 @@ object HaStateColor {
         if (entity == null) entityId == null else HaLiveBindings.isAvailable(entity.state),
     )
   }
+
+  /**
+   * HA's colour for a battery at [level] percent, worked out in the document so it follows the live
+   * value: green from 70, orange above 20, red at 20 and below.
+   */
+  @Composable
+  fun batteryAccent(level: RemoteFloat): RemoteColor =
+    level
+      .isGreaterThanOrEqualTo(70f.rf)
+      .select(
+        HaHostColors.variable("state-sensor-battery-high-color", Green),
+        level
+          .isGreaterThan(20f.rf)
+          .select(
+            HaHostColors.variable("state-sensor-battery-medium-color", Color(0xFFFF9800)),
+            HaHostColors.variable("state-sensor-battery-low-color", Color(0xFFF44336)),
+          ),
+      )
 
   /** [color], or the theme's neutral accent when null, as the host-filled inactive colour. */
   @Composable

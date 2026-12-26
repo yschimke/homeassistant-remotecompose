@@ -6,7 +6,7 @@ title: Get started on your computer
 
 The desktop app gives your dashboards a window of their own.
 
-![The desktop app showing a demo home: a thermostat, power, solar and battery](../images/desktop-dashboard.png)
+![The desktop app showing a made-up home: dashboards in the sidebar, then weather, lights, a lock and a thermostat](../images/desktop-dashboard.png)
 
 ## Install it
 
@@ -36,7 +36,8 @@ Home Assistant, or with Home Assistant Cloud.
 
 ## Use it
 
-- **Dashboards** are in the sidebar.
+- **Dashboards** are in the sidebar. **Ready-made dashboards** there offers new ones, filled in with
+  your own devices.
 - **Click a card** for the device's details: its controls and the last day.
 - **Find a device** opens any device by name or room, even one that is on no dashboard.
 - **Controls work at once.** The desktop app has no lock like the phone's.

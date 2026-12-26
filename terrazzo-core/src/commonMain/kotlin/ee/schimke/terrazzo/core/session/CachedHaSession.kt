@@ -131,6 +131,8 @@ class CachedHaSession(
       (cache.snapshot(baseUrl, null) ?: throw ex).also { servedFromCache.update { it + "" } }
     }
 
+  override suspend fun deviceNames(): Map<String, String> = delegate.deviceNames()
+
   /**
    * Keeps the stored snapshot's per-instance facts where this live read came back without them: the
    * device registry, unit system and user are read best effort, and a transient failure there must

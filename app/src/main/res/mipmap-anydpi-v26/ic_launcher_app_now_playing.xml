@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Now Playing device app's icon (devices/DeviceApps.kt), in the app's own colour. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/device_app_now_playing" />
+    <foreground android:drawable="@drawable/ic_launcher_app_now_playing_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_app_now_playing_foreground" />
+</adaptive-icon>

@@ -102,6 +102,24 @@ internal class CardTapTargetSemanticsTestContent :
           }
         }
 
+        test("a toggling tile has a named target for its icon") {
+          val lamp = """"type":"tile","entity":"light.living_room_lamp""""
+          assertEquals(listOf(null, "Toggle Lamp"), labels(card("{$lamp}")))
+          // A tile that only opens details, or has its own tap, is one target.
+          assertEquals(
+            listOf<String?>(null),
+            labels(card("""{"type":"tile","entity":"sensor.living_room"}""")),
+          )
+          assertEquals(
+            listOf<String?>(null),
+            labels(card("""{$lamp,"tap_action":{"action":"toggle"}}""")),
+          )
+          assertEquals(
+            listOf<String?>(null),
+            labels(card("""{$lamp,"icon_tap_action":{"action":"more-info"}}""")),
+          )
+        }
+
         test("light card steppers are named") {
           val labels = labels(card(lightCard))
           assertTrue("Decrease" in labels && "Increase" in labels, "stepper targets, of $labels")

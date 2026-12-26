@@ -18,6 +18,7 @@ on:
       - gradle.properties
       - .github/workflows/addon-server.yml
   pull_request:
+    types: [opened, synchronize, reopened, closed]
     branches: [main]
     paths: *paths
   workflow_dispatch:
@@ -25,12 +26,16 @@ on:
 permissions:
   contents: read
 
+# Closing or merging a pull request starts a run in the same group with every job skipped. It takes
+# no runner, and it cancels the checks still running. The group uses the pull request's number
+# because a merged one's `closed` event carries main's ref.
 concurrency:
-  group: addon-server-${{ github.ref }}
+  group: addon-server-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   image:
+    if: github.event.action != 'closed'
     name: Build and smoke-test the add-on image
     runs-on: ubuntu-latest
     timeout-minutes: 30

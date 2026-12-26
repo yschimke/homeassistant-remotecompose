@@ -151,7 +151,7 @@ internal fun DesktopDashboardSidebar(
           }
           if (onReadyMade != null)
             SidebarItem(
-              label = "Ready-made dashboards",
+              label = "Add ready-made",
               icon = Icons.Default.Add,
               selected = false,
               enabled = enabled,
