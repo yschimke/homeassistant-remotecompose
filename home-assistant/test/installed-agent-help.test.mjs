@@ -160,6 +160,12 @@ test('an agent set up with its bigger model in one go gives it the same tools', 
     const form = await call(flows, { handler: [entryId, 'conversation'] });
     return form.flow_id && (await call(`${flows}/${form.flow_id}`, { name: 'Plain Claude', recommended: true })).type === 'create_entry';
   });
+  await wait('someone has an agent of their own on the bigger model', async () => {
+    const form = await call(flows, { handler: [entryId, 'conversation'] });
+    if (!form.flow_id) return false;
+    await call(`${flows}/${form.flow_id}`, { name: 'My Opus', recommended: false, chat_model: OPUS });
+    return (await call(`${flows}/${form.flow_id}`, { max_tokens: 2000 })).type === 'create_entry';
+  });
   const plain = await wait('the new agent appears', async () =>
     (await ws.call({ type: 'terrazzo/agent/options' })).agents.find((a) => a.name === 'Plain Claude'));
 
@@ -174,6 +180,9 @@ test('an agent set up with its bigger model in one go gives it the same tools', 
   const [small, big] = [HAIKU, OPUS].map((model) => seen.find((r) => r.model === model).offered.filter((name) => !name.endsWith('hand_over')).sort());
   assert.ok(small.some((name) => name.endsWith('submit_draft')), String(small));
   assert.deepEqual(big, small);
+  assert.equal(seen.find((r) => r.model === OPUS).limit, 16000);
+  assert.deepEqual((await subentries()).map((s) => s.title).filter((title) => /Opus/.test(title)).sort(),
+    ['Claude Opus 5.6 (harder requests)', 'My Opus'], 'their own agent is left alone');
 
   // Terrazzo's own form keeps the bigger model with its agent, and drops it with another.
   const helped = async () => (await ws.call({ type: 'terrazzo/agent/options' })).agents.some((a) => a.uses_stronger);

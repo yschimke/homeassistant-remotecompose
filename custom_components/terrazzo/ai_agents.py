@@ -15,6 +15,10 @@ from .llm_tools import API_ID
 LLM_HASS_API = "llm_hass_api"
 
 
+# Marks the agent Terrazzo adds for harder requests, one to an AI integration's entry.
+STRONGER_ID = "terrazzo_harder_requests"
+
+
 @dataclass(frozen=True)
 class AiAgent:
     """An AI integration's conversation agent: its entity, and the subentry that keeps its APIs."""
@@ -85,16 +89,17 @@ def async_change(hass, agent, changes, longer_answers=False):
 
 def async_add_stronger(hass, agent):
     """The subentry id of [agent]'s stronger twin on the same AI integration, so on the same key: the
-    one there is, else a new one. The AI integration reloads to add its entity."""
-    model, name = agent.stronger
+    one Terrazzo made before, else a new one. A person's own agent on that model stays theirs, with its
+    own tools and limits. The AI integration reloads to add its entity."""
+    _, name = agent.stronger
     for subentry in agent.entry.subentries.values():
-        if subentry.subentry_type == "conversation" and subentry.data.get(onboarding.CHAT_MODEL) == model:
+        if subentry.unique_id == STRONGER_ID:
             return subentry.subentry_id
     twin = config_entries.ConfigSubentry(
         data=MappingProxyType(onboarding.stronger_options(agent.entry.domain, dict(agent.subentry.data))),
         subentry_type="conversation",
         title=f"{name} (harder requests)",
-        unique_id=None,
+        unique_id=STRONGER_ID,
     )
     hass.config_entries.async_add_subentry(agent.entry, twin)
     return twin.subentry_id
