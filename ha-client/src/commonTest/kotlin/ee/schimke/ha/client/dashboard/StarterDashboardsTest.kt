@@ -90,6 +90,15 @@ val StarterDashboardsTest by testSuite {
     assertEquals(listOf("cover.garage"), snapshot.starter(Kind.Security).entities())
   }
 
+  for (kind in listOf("motion", "smoke", "moisture")) test("a $kind sensor alone gets security") {
+    val security =
+      home("binary_sensor.hall" to "off")
+        .with("binary_sensor.hall", "device_class", JsonPrimitive(kind))
+        .starter(Kind.Security)
+    assertEquals(listOf("binary_sensor.hall"), security.entities())
+    assertEquals("1 sensor", security.contents)
+  }
+
   testSuite("upkeep shows what needs someone") {
     val low = home("sensor.door_battery" to "9", "update.core" to "off").battery()
     val fine = home("sensor.door_battery" to "80", "update.core" to "off").battery()

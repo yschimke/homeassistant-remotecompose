@@ -322,6 +322,7 @@ fun TerrazzoApp(sessionHolder: SessionHolder, initialDashboard: String? = null) 
         },
         onLiveDemo = { username, password ->
           val baseUrl = HaAuthService.DEMO_SERVER
+          connecting?.cancel()
           cancelLiveDemo()
           liveDemoSigningIn = true
           liveDemoLogin = scope.launch {

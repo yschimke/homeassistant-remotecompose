@@ -235,10 +235,11 @@ private class Home(private val snapshot: HaSnapshot) {
     val alarms = domain("alarm_control_panel")
     val openings = domain("binary_sensor", "door", "window", "garage_door", "opening", "lock")
     val cameras = domain("camera")
-    if ((alarms + entries + openings + cameras).isEmpty()) return null
     val motion = domain("binary_sensor", "motion", "occupancy", "presence")
     val hazards =
       domain("binary_sensor", "smoke", "gas", "carbon_monoxide", "moisture", "safety", "tamper")
+    val sensors = motion + hazards
+    if ((alarms + entries + openings + cameras + sensors).isEmpty()) return null
     return starter(
       StarterDashboard.Kind.Security,
       listOfNotNull(
@@ -246,6 +247,10 @@ private class Home(private val snapshot: HaSnapshot) {
             (entries + openings).isNotEmpty()
           },
           count(cameras.size, "camera", "cameras").takeIf { cameras.isNotEmpty() },
+          // Named only where there is nothing better known to count.
+          count(sensors.size, "sensor", "sensors").takeIf {
+            sensors.isNotEmpty() && (entries + openings + cameras).isEmpty()
+          },
         )
         .joinToString(", ")
         .ifEmpty { "Alarm" },
