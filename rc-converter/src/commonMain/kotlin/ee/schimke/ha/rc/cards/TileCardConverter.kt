@@ -32,6 +32,7 @@ import ee.schimke.ha.rc.LocalWidgetCaptureSizeDp
 import ee.schimke.ha.rc.RemoteMinSizeGate
 import ee.schimke.ha.rc.RemoteSizeBreakpoint
 import ee.schimke.ha.rc.cardDataSignature
+import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.HaHeroScale
 import ee.schimke.ha.rc.components.HaHostColors
 import ee.schimke.ha.rc.components.HaMeasureKind
@@ -365,6 +366,25 @@ class TileCardConverter : DesignedCardConverter() {
       features = TileContent.features(card, entity, snapshot.temperatureUnit),
       featuresPosition = TileContent.featuresPosition(card),
       reading = reading,
+    )
+  }
+
+  /**
+   * [data] with HA's two tap targets, as `hui-tile-card` has them: the icon toggles the entity (or
+   * runs `icon_tap_action`) and the rest of the tile opens its details. An entity that doesn't
+   * toggle opens its details from either, so it stays one target, and so does a tile whose
+   * `tap_action` is configured without an `icon_tap_action`.
+   */
+  internal fun withIconTap(card: CardConfig, data: HaTileData): HaTileData {
+    val entityId = data.entityId ?: return data
+    val body =
+      if (card.raw["tap_action"]?.objectOrNull != null) data.tapAction
+      else HaAction.MoreInfo(entityId)
+    val iconConfig = card.raw["icon_tap_action"]?.objectOrNull
+    val icon = if (iconConfig != null) parseHaAction(iconConfig, entityId) else data.tapAction
+    return data.copy(
+      tapAction = body,
+      iconTapAction = if (icon == body) HaAction.None else icon,
     )
   }
 

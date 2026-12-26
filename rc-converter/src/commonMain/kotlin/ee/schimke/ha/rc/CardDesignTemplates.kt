@@ -24,6 +24,7 @@ import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.design.DesignSurface
 import ee.schimke.ha.design.HaSharedValues
 import ee.schimke.ha.model.CardConfig
+import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.components.HaAction
@@ -213,6 +214,11 @@ object CardDesignTemplates {
         converter?.designAction(card, snapshot, slot, action)
       },
       slotEntities = CardDesignSlots.slotEntities(card).orEmpty(),
+      // A tile with its own tap_action is one target, whatever the template's tap says.
+      detailsTapAction =
+        entityId
+          ?.takeIf { card.type == CardTypes.TILE && card.raw["tap_action"] !is JsonObject }
+          ?.let { HaAction.MoreInfo(it) },
     )
   }
 

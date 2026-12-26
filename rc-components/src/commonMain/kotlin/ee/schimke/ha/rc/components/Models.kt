@@ -89,6 +89,12 @@ data class HaTileData(
    * icon (docs/design/everyday-cards.md §1) and keep up through bindings alone.
    */
   val reading: HaReading? = null,
+  /**
+   * What a tap on the icon does where it differs from [tapAction] (HA's `icon_tap_action`: the icon
+   * switches a light and the rest of the tile opens its details). [HaAction.None] leaves the whole
+   * tile one target. Only the full [RemoteHaTile] has a target of its own for the icon.
+   */
+  val iconTapAction: HaAction = HaAction.None,
 )
 
 /**
