@@ -66,6 +66,7 @@ class LlmToolsTest(unittest.TestCase):
                 expected = name == 'config' or (spec['name'], name) == ('show_ui', 'data')
                 self.assertEqual(kind is dict, expected, f"{spec['name']}.{name}")
         submit = next(s for s in llm_tools.tool_specs() if s['name'] == 'submit_draft')
+        self.assertIn(('edits', [dict]), [(n, t) for n, t, _, _ in llm_tools.schema_fields(submit['inputSchema'])])
         self.assertIn(('config', dict), [(n, t) for n, t, _, _ in llm_tools.schema_fields(submit['inputSchema'])])
         with self.assertRaises(ValueError):
             llm_tools.schema_fields({'properties': {'x': {'type': 'array'}}})

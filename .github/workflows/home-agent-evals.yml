@@ -24,6 +24,10 @@ on:
         description: 'Stop starting trials after this many dollars'
         type: string
         default: '20'
+      integration:
+        description: 'Terrazzo from this branch, tag or commit, to compare; empty for this one'
+        type: string
+        default: ''
   pull_request:
     paths:
       - 'evals/home-agents/**'
@@ -65,6 +69,14 @@ jobs:
         with:
           node-version: '22'
       - run: npm install -g @anthropic-ai/claude-code@2.1.358
+      - name: Fetch the Terrazzo to compare
+        if: inputs.integration != ''
+        env:
+          REF: ${{ inputs.integration }}
+        run: |
+          git fetch --depth 1 origin "$REF"
+          mkdir -p "$RUNNER_TEMP/compared"
+          git archive FETCH_HEAD custom_components/terrazzo | tar -x -C "$RUNNER_TEMP/compared"
       - name: Run
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -73,9 +85,11 @@ jobs:
           TASKS: ${{ inputs.tasks }}
           TRIALS: ${{ inputs.trials }}
           MAX_COST: ${{ inputs.max-cost }}
+          REF: ${{ inputs.integration }}
         run: |
           node evals/home-agents/run.mjs --modes "$MODES" --trials "$TRIALS" --max-cost "$MAX_COST" --jobs 3 \
-            ${MODEL:+--model "$MODEL"} ${TASKS:+--tasks "$TASKS"}
+            ${MODEL:+--model "$MODEL"} ${TASKS:+--tasks "$TASKS"} \
+            ${REF:+--integration "$RUNNER_TEMP/compared/custom_components/terrazzo"}
       - name: Summary
         if: always()
         run: node evals/home-agents/report.mjs >> "$GITHUB_STEP_SUMMARY"

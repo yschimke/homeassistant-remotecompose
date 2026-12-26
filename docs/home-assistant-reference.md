@@ -566,6 +566,10 @@ For editing a dashboard there are `list_edit_sessions`, `start_edit_session`, `g
 each as a ready card config. Given a UI Builder design's URL (`https://ui.coo.ee/<id>`) or
 `user:<id>`, `find_designs` answers with the `design_id` it draws by (`user:<id>`) and whether the
 app can draw it yet: a UI Builder design draws only once it is published to Card Studio.
+`submit_draft` takes `edits` ([JSON Patch](https://www.rfc-editor.org/rfc/rfc6902) operations that
+name only what changes) or the whole `config`, so an assistant whose replies are kept short can
+still change a large dashboard. It refuses a draft that adds an entity your home doesn't have; a
+card your dashboard already had for one stays, with a warning.
 `submit_draft` takes a draft whose `design_id`s it can't find in the card design library, with a
 `warnings` list saying which won't draw.
 

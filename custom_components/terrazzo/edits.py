@@ -243,15 +243,34 @@ async def async_session_for_agent(hass, user, session_id, offered=None):
     return result
 
 
+def _entity_exists(hass, user):
+    """Whether [user] may read an entity: only those count as existing, so a draft can't probe for
+    others."""
+    return lambda entity_id: (
+        hass.states.get(entity_id) is not None and user.permissions.check_entity(entity_id, POLICY_READ)
+    )
+
+
+def missing_entity_warnings(hass, user, config):
+    """What to tell the agent about a taken draft's cards for entities this home doesn't have: the
+    dashboard had them already (`edit_sessions.validate_draft` refuses new ones)."""
+    missing = edit_sessions.missing_entities(config, _entity_exists(hass, user))
+    if not missing:
+        return []
+    return [
+        f"The dashboard already had cards for {', '.join(missing[:8])}"
+        f"{f' and {len(missing) - 8} more' if len(missing) > 8 else ''}, which this home doesn't "
+        "have. They are still there and show as unavailable: tell the person, and offer to remove them."
+    ]
+
+
 def submit(hass, user, session_id, config, summary, relay_id=None):
     edits, _ = _visible_session(hass, user, session_id)
     draft = edits.sessions.submit(
         session_id,
         config,
         summary,
-        # Only entities this user may read count as existing: a draft can't probe for others.
-        lambda entity_id: hass.states.get(entity_id) is not None
-        and user.permissions.check_entity(entity_id, POLICY_READ),
+        _entity_exists(hass, user),
         user.id,
         _now(),
         relay_id,
