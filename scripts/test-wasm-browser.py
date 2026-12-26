@@ -3,6 +3,7 @@
 import http.server
 import json
 import os
+import re
 import time
 import sys
 import threading
@@ -13,6 +14,7 @@ from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(sys.argv[1]).resolve()
 PREFIX = '/homeassistant-remotecompose/'
+LAMP = re.compile(r'^(On|Off) Lamp$')
 
 
 def wait_for_compose_frame(page):
@@ -118,13 +120,14 @@ try:
         expect(page.get_by_role('button', name='Connect', exact=True)).to_be_enabled()
         page.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
         page.get_by_role('button', name='Connect', exact=True).click(force=True)
-        toggle = page.get_by_role('switch')
-        expect(toggle).not_to_be_checked(timeout=15000)
+        # The card's row: its state, then its name.
+        toggle = page.get_by_role('button', name=LAMP)
+        expect(toggle).to_have_accessible_name('Off Lamp', timeout=15000)
         expect(page.get_by_role('list')).to_contain_text('Lamp')
         state_changed('on')
-        expect(toggle).to_be_checked()
+        expect(toggle).to_have_accessible_name('On Lamp')
         state_changed('off')
-        expect(toggle).not_to_be_checked()
+        expect(toggle).to_have_accessible_name('Off Lamp')
         page.context.route('https://ha.example.test/lovelace**', lambda route: route.fulfill(
             content_type='text/html', body='<p>Home Assistant entity details fixture</p>'))
         # A right click opens the device's details in the app, which link to Home Assistant's own.
@@ -161,7 +164,7 @@ try:
             page.wait_for_timeout(100)
         assert len(subscriptions) == 2 and len(sockets) == 2
         state_changed('on')
-        expect(toggle).to_be_checked()
+        expect(toggle).to_have_accessible_name('On Lamp')
         Path('_wasm-test').mkdir(exist_ok=True)
         page.screenshot(path='_wasm-test/homeassistant-live.png')
         page.get_by_role('button', name='Settings', exact=True).dispatch_event('click')
@@ -260,7 +263,7 @@ try:
         hosted.goto(f'http://127.0.0.1:{server.server_port}/hosted')
         hosted_frame = hosted.frame_locator('terrazzo-panel iframe')
         # An unconfigured panel opens the default dashboard without a picker step.
-        hosted_toggle = hosted_frame.get_by_role('switch')
+        hosted_toggle = hosted_frame.get_by_role('button', name=LAMP)
         expect(hosted_toggle).to_be_visible(timeout=30000)
         expect(hosted_frame.get_by_text('Choose a Lovelace dashboard.', exact=False)).to_have_count(0)
         count = len([command for command in commands if command['type'] == 'call_service'])

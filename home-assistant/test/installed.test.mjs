@@ -45,7 +45,8 @@ test('installed HA /terrazzo and Lovelace custom card render and act as the sign
     });
     await page.goto(`${base}/terrazzo`);
     const panel = page.frameLocator('terrazzo-panel iframe');
-    const toggle = panel.getByRole('switch');
+    // The entities card's row: its state, then its name.
+    const toggle = panel.getByRole('button', {name:/^(On|Off) Wall light$/});
     try {
       await toggle.waitFor({timeout:90_000});
     } catch (error) {
@@ -58,7 +59,7 @@ test('installed HA /terrazzo and Lovelace custom card render and act as the sign
       console.error('Installed panel diagnostics:', JSON.stringify({errors,frames}));
       throw error;
     }
-    assert.equal(await toggle.isChecked(), false);
+    await panel.getByRole('button', {name:'Off Wall light', exact:true}).waitFor();
     await page.screenshot({path:`${evidence}/dashboard-before.png`});
     await toggle.click({force:true});
     await page.waitForFunction(async () => {
@@ -162,7 +163,7 @@ test('installed HA /terrazzo and Lovelace custom card render and act as the sign
     })), {tokens:readOnlyTokens,base});
     const limited = await limitedContext.newPage();
     await limited.goto(`${base}/terrazzo`);
-    const limitedToggle = limited.frameLocator('terrazzo-panel iframe').getByRole('switch');
+    const limitedToggle = limited.frameLocator('terrazzo-panel iframe').getByRole('button', {name:/^(On|Off) Wall light$/});
     await limitedToggle.waitFor({timeout:60_000});
     await limitedToggle.click({force:true});
     await limited.frameLocator('terrazzo-panel iframe').getByText('The action could not be completed.', {exact:true}).waitFor();

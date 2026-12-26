@@ -45,8 +45,7 @@ fun RemoteHaEntityRow(
   minHeightDp: Int = EntityRowMinHeightDp,
 ) {
   val theme = haTheme()
-  val clickable =
-    data.tapAction.toRemoteAction()?.let { RemoteModifier.haClickable(it) } ?: RemoteModifier
+  val clickable = entityRowClickable(data)
   val look = entityLook(data.entityId, data.accent)
   val isOnBinding = look.isOn
   val accent: RemoteColor = look.accent
