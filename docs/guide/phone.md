@@ -26,7 +26,8 @@ administrator.
 ## Getting around
 
 - **Switch something:** controls start locked, so a pocket can't switch anything. Tap the lock at the
-  top first, then a light's or switch's icon. To start unlocked every time, turn on **Settings → Start with controls unlocked**.
+  top first, then a light's or switch's icon. To start unlocked every time, turn on
+  **Settings → Start with controls unlocked**.
 - **See more about a card:** tap it for its details, or long-press it for its history, its style and
   **Add to home screen**.
 - **Change dashboard:** tap the dashboard's name at the top. Ready-made ones are offered there too.
