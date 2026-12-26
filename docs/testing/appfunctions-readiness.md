@@ -64,7 +64,8 @@ python3 scripts/appfunctions/testing.py doctor --serial "$ANDROID_SERIAL"
 python3 scripts/appfunctions/testing.py discover --serial "$ANDROID_SERIAL"
 ```
 
-1. Unlock the phone, finish the fresh-install permission screen, select **Demo mode**, and enable
+1. Unlock the phone, finish the fresh-install permission screen, start the app on made-up data
+   ([how](appfunctions.md)), and enable
    **Settings → Assistants**. Run the deterministic matrix in the runbook. Disable access after
    the suite. API 37 shell calls can run this part even while the agent build is blocked.
 2. Resolve the tracked dependency availability blockers, then rerun `build-app` and `build-agent`.

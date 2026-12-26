@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import ee.schimke.terrazzo.core.session.DemoHaSession
 import ee.schimke.terrazzo.core.session.HaSession
 import ee.schimke.terrazzo.shared.ReportFeedbackButton
 import ee.schimke.terrazzo.tv.data.TvPrefs
@@ -43,7 +42,6 @@ internal fun SettingsScreen(
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val design = LocalTvDesign.current
-  val demo = session is DemoHaSession
   var leaving by remember { mutableStateOf(false) }
   if (leaving)
     Confirm("Sign this TV out?", "Sign out", onNo = { leaving = false }, onYes = { home.signOut() })
@@ -59,13 +57,13 @@ internal fun SettingsScreen(
         color = MaterialTheme.colorScheme.onBackground,
       )
       Text(
-        if (demo) "The demo home" else session.baseUrl,
+        session.baseUrl,
         style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
       TvButton(
-        if (demo) "Leave the demo" else "Sign out",
-        { if (demo) home.signOut() else leaving = true },
+        "Sign out",
+        { leaving = true },
         icon = "mdi:logout",
       )
       ReportFeedbackButton(

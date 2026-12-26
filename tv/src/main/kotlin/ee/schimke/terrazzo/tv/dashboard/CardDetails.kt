@@ -77,7 +77,7 @@ internal fun CardDetails(
   onClose: () -> Unit,
 ) {
   Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
-    ProvideCardUpdates(session) {
+    ProvideCardUpdates {
       Row(
         Modifier.width(860.dp)
           .padding(vertical = TV_EDGE_Y)
@@ -158,8 +158,7 @@ private fun Entities(
     if (!open) return
     refused = null
     scope.launch {
-      if (!runControl(session, action, snapshot))
-        refused = "Home Assistant didn't do that. Try again."
+      if (!runControl(session, action)) refused = "Home Assistant didn't do that. Try again."
     }
   }
 

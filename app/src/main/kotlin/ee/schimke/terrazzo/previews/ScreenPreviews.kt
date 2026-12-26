@@ -192,27 +192,7 @@ private fun PhoneHost(
   heightDp = PHONE_HEIGHT_DP,
 )
 @Composable
-fun Screen_Discovery() = PhoneHost { DiscoveryScreen(onInstancePicked = {}, onDemoSelected = {}) }
-
-/** The connect screen with the live demo server's sign-in open, its guest account filled in. */
-@Preview(
-  name = "discovery · live demo",
-  showBackground = false,
-  widthDp = PHONE_WIDTH_DP,
-  heightDp = PHONE_HEIGHT_DP,
-)
-@Composable
-fun Screen_Discovery_LiveDemo() = PhoneHost {
-  ee.schimke.terrazzo.discovery.DiscoveryForm(
-    instances = emptyList(),
-    host = "http://homeassistant:8123",
-    onHostChange = {},
-    onConnect = {},
-    onInstancePicked = {},
-    onDemoSelected = {},
-    initiallyShowLiveDemo = true,
-  )
-}
+fun Screen_Discovery() = PhoneHost { DiscoveryScreen(onInstancePicked = {}) }
 
 /**
  * The connect screen after a restore from backup: the install knows its Home Assistant but not the
@@ -232,7 +212,6 @@ fun Screen_Discovery_SignInAgain() = PhoneHost {
     onHostChange = {},
     onConnect = {},
     onInstancePicked = {},
-    onDemoSelected = {},
     reauthBaseUrl = "http://192.168.1.50:8123",
   )
 }
@@ -245,7 +224,7 @@ fun Screen_Discovery_SignInAgain() = PhoneHost {
 )
 @Composable
 fun Screen_Discovery_ThemeStyle(@PreviewParameter(ThemeStyleProvider::class) style: ThemeStyle) =
-  PhoneHost(style = style) { DiscoveryScreen(onInstancePicked = {}, onDemoSelected = {}) }
+  PhoneHost(style = style) { DiscoveryScreen(onInstancePicked = {}) }
 
 @Preview(name = "card actions", showBackground = false, widthDp = PHONE_WIDTH_DP)
 @Composable
@@ -1589,9 +1568,7 @@ fun Play_Phone_02_HomeDark() =
 @Preview(name = "play · phone · discovery", showBackground = false, device = PIXEL_2_DEVICE)
 @Composable
 fun Play_Phone_03_Discovery() =
-  PhoneHost(darkMode = DarkModePref.Light) {
-    DiscoveryScreen(onInstancePicked = {}, onDemoSelected = {})
-  }
+  PhoneHost(darkMode = DarkModePref.Light) { DiscoveryScreen(onInstancePicked = {}) }
 
 /** Phone slot 4 — multi-dashboard picker. */
 @Preview(name = "play · phone · picker", showBackground = false, device = PIXEL_2_DEVICE)

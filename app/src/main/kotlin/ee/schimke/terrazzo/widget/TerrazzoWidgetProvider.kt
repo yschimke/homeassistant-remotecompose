@@ -35,6 +35,7 @@ import ee.schimke.ha.rc.encodeHaAction
 import ee.schimke.ha.rc.platformWidgetDocument
 import ee.schimke.ha.rc.systemThemedWidgetsProfile
 import ee.schimke.ha.rc.widgetsProfile
+import ee.schimke.terrazzo.BuildConfig
 import ee.schimke.terrazzo.capture.SessionCaptures
 import ee.schimke.terrazzo.core.capture.CaptureSources
 import ee.schimke.terrazzo.core.capture.CardLook
@@ -203,7 +204,9 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
     // Live instances read the snapshot the app's live session keeps on disk (every entity, not
     // just one dashboard's), refreshed while a session is bound.
     val snapshot =
-      if (DemoData.isDemo(entry.baseUrl)) DemoData.snapshot()
+      if (DemoData.isDemo(entry.baseUrl))
+        // Only test builds have a demo home; a widget left from when the app offered one is blank.
+        if (BuildConfig.TEST_HOOKS) DemoData.snapshot() else EMPTY_SNAPSHOT
       else context.terrazzoGraph().offlineCache.latestSnapshot(entry.baseUrl) ?: EMPTY_SNAPSHOT
 
     val targetSizeDp =

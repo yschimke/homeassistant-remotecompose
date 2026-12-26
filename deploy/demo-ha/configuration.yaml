@@ -14,7 +14,12 @@ onboarding:
 logger:
   default: warning
 lovelace:
-  mode: yaml
+  dashboards:
+    lovelace:
+      mode: yaml
+      filename: ui-lovelace.yaml
+      title: Demo Home
+      icon: mdi:home
 
 # Private state holders give a fresh installation deterministic off states.
 # The gateway never exposes these helpers or their services.

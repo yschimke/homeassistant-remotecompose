@@ -1,6 +1,6 @@
 # Public demo Home Assistant backend
 
-Dedicated Home Assistant **2026.10.2**, nine public generic simulated entities, and a public entity-control
+Dedicated Home Assistant (the version in [compose.yaml](compose.yaml)), nine public generic simulated entities, and a public entity-control
 facade for the Wasm `/demo`. This does not connect to a real home. Deployment requires host access;
 creating this configuration or passing unit tests does not mean the public endpoint is deployed.
 
@@ -24,6 +24,13 @@ are the explicit session-management exceptions to the HTTP write prohibition. Th
 no owner password or administrative bearer token. Controls in native cards may still appear;
 attempting one returns a read-only error. Settings, history, media, Assist and arbitrary custom
 dashboard resources are outside this demo's supported public surface.
+
+**Terrazzo's apps can sign in too**, with the address `https://ha-demo.coo.ee` and the same guest
+login. This is how Google Play's reviewers try the app. Home Assistant normally accepts an app
+after reading its web page, which this one can't reach, so the gateway passes the app's sign-in on
+as this site's own. It accepts only Terrazzo's client id returning to `rcha://auth-callback`. The
+app sees the dashboard live, and every attempt to control a device is refused. A deployment from
+before this change answers the app's sign-in with 403.
 
 First provision the backend as described below. Then run from this persistent deployment bundle:
 

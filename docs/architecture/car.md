@@ -76,7 +76,7 @@ tap. The reply is read out and shown.
 A car has no browser to sign in with, so `SignInScreen` asks for the address, username and password
 in the car's own fields and signs in as Home Assistant's frontend does. Accounts with two-factor
 sign-in can't be used there yet. An address on the home's own network needs Android's local network
-permission (Android 16 on), asked for right after the address. **Try the demo** needs no account.
+permission (Android 16 on), asked for right after the address.
 
 ## Trying it
 

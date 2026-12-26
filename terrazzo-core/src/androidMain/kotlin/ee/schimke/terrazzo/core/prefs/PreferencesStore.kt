@@ -1,6 +1,7 @@
 package ee.schimke.terrazzo.core.prefs
 
 import android.content.Context
+import androidx.datastore.core.DataMigration
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -110,6 +111,10 @@ data class DeviceAppOffers(val offered: Set<String>, val lastAtMs: Long)
 @Inject
 class PreferencesStore(private val context: Context) {
 
+  /**
+   * Whether the app shows the made-up home. Only test builds can turn it on; earlier versions
+   * offered it to everyone, and [LeaveDemo] turned it off for whoever was using it.
+   */
   val demoMode: Flow<Boolean>
     get() = context.store.data.map { it[DEMO_KEY] ?: false }
 
@@ -117,6 +122,18 @@ class PreferencesStore(private val context: Context) {
 
   suspend fun setDemoMode(enabled: Boolean) {
     context.store.edit { it[DEMO_KEY] = enabled }
+  }
+
+  /**
+   * True once, after [LeaveDemo] found the demo in use: what it left elsewhere is to be cleared.
+   */
+  suspend fun takeLeftDemo(): Boolean {
+    var left = false
+    context.store.edit {
+      left = it[LEFT_DEMO_KEY] == true
+      it[LEFT_DEMO_KEY] = false
+    }
+    return left
   }
 
   /**
@@ -601,7 +618,33 @@ class PreferencesStore(private val context: Context) {
   }
 
   companion object {
-    private val Context.store by preferencesDataStore(name = "terrazzo_prefs")
+    private val Context.store by
+      preferencesDataStore(
+        name = "terrazzo_prefs",
+        produceMigrations = { listOf(LeaveDemo) },
+      )
+
+    /**
+     * Turns the demo off, once, with the dashboard choices made in it: the app no longer offers it.
+     * [LEFT_DEMO_KEY] marks it done, so a test build can still turn the demo on afterwards.
+     */
+    internal object LeaveDemo : DataMigration<Preferences> {
+      override suspend fun shouldMigrate(currentData: Preferences): Boolean =
+        LEFT_DEMO_KEY !in currentData
+
+      override suspend fun migrate(currentData: Preferences): Preferences =
+        currentData.toMutablePreferences().apply {
+          val demo = this[DEMO_KEY] == true
+          this[LEFT_DEMO_KEY] = demo
+          if (demo) {
+            remove(DEMO_KEY)
+            remove(LAST_VIEWED_KEY)
+            remove(SELECTED_DASHBOARDS_KEY)
+          }
+        }
+
+      override suspend fun cleanUp() = Unit
+    }
 
     /** The theme choice in [prefs]: the stored design, else the legacy settings' look. */
     internal fun themeChoiceOf(prefs: Preferences): ThemeChoice =
@@ -614,7 +657,8 @@ class PreferencesStore(private val context: Context) {
     private val CARD_STUDIO_ENTRY_KEY = booleanPreferencesKey("card_studio_entry")
     private val USAGE_SHARING_KEY = stringPreferencesKey("usage_sharing")
     private val DESIGN_DIAGNOSTICS_KEY = booleanPreferencesKey("design_diagnostics")
-    private val DEMO_KEY = booleanPreferencesKey("demo_mode")
+    internal val DEMO_KEY = booleanPreferencesKey("demo_mode")
+    internal val LEFT_DEMO_KEY = booleanPreferencesKey("left_demo")
     /** Legacy (read-only): the palette before [THEME_DESIGN_KEY]. */
     private val THEME_KEY = stringPreferencesKey("theme_style")
     private val DARK_KEY = stringPreferencesKey("dark_mode")

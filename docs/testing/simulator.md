@@ -26,8 +26,8 @@ The phone signs in to Home Assistant through a browser (AppAuth and a Custom Tab
 simulator, and a device or emulator without a browser, can't complete; the sign-in screen then says
 "No browser can sign in on this device". Two ways in skip it:
 
-- **Try the demo** (or `terrazzo.test.demo_mode=true`, see [baseline-profiles.md](baseline-profiles.md)):
-  canned data, no network.
+- **Made-up data**, with no network: launch with `terrazzo.test.demo_mode=true` in a build with test
+  hooks (see [baseline-profiles.md](baseline-profiles.md)).
 - **An injected token.** In builds with `BuildConfig.TEST_HOOKS` (debug and the benchmark variants,
   never release), `MainActivity` signs in with a token from its launch extras:
 
