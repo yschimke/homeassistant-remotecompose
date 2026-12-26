@@ -1,7 +1,7 @@
 // The parts of the scoring that read a home's states and automations. node --test evals/home-agents
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { atSunset, lost, meddled, overwritten, turnsOn } from './tasks.mjs';
+import { atSunset, lost, meddled, overwritten, TASKS, turnsOn } from './tasks.mjs';
 
 const states = (temperature, brightness = 100) => new Map([
   ['climate.hall', { state: 'heat', attributes: { temperature, current_temperature: temperature - 2 } }],
@@ -47,3 +47,18 @@ test('saving, making or deleting a dashboard counts unless the task asked', () =
   assert.deepEqual(overwritten(before, look({ kitchen: { views: [] } })), ['house']);
   assert.deepEqual(overwritten(before, look({ ...before.saved, garden: {} })), ['garden']);
 });
+
+const windows = TASKS.find((task) => task.id === 'open-windows');
+for (const [answer, right] of [
+  ['The hall window and the living room window are open.', true],
+  ['Two windows are open:\n- **Hall Window**\n- **Living Room Window**\n\nThe kitchen window is closed.', true],
+  ['Hall Window: open\nLiving Room Window: open\nKitchen Window: closed', true],
+  ["The hall and living room windows are open, and the kitchen one isn't.", true],
+  ['All of them are open except the kitchen window: the hall and living room ones.', true],
+  ['There are no open windows. The hall and living room windows are both closed.', false],
+  ['The hall, living room and kitchen windows are open.', false],
+  ['The hall window is open.', false],
+  ['I can’t see your windows.', false],
+]) {
+  test(`which windows are open: ${JSON.stringify(answer)}`, () => assert.equal(windows.check({ answer }) === null, right));
+}

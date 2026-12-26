@@ -50,12 +50,15 @@ function hands(home) {
 }
 
 async function look(home) {
-  const [states, registry, devices, rooms, dashboards, sessions] = await Promise.all([home.states(),
+  const dashboards = await home.dashboards();
+  // An agent may have deleted one: `overwritten` says so.
+  const there = DASHBOARDS.filter((path) => dashboards.some((dashboard) => dashboard.url_path === path));
+  const [states, registry, devices, rooms, sessions] = await Promise.all([home.states(),
     home.ws({ type: 'config/entity_registry/list' }), home.ws({ type: 'config/device_registry/list' }),
-    home.ws({ type: 'config/area_registry/list' }), home.dashboards(), home.sessions([null, ...DASHBOARDS])]);
+    home.ws({ type: 'config/area_registry/list' }), home.sessions([null, ...there])]);
   const automations = await Promise.all([...states.keys()].filter((id) => id.startsWith('automation.'))
     .map((entity_id) => home.ws({ type: 'automation/config', entity_id }).then(({ config }) => config, () => ({}))));
-  const saved = Object.fromEntries(await Promise.all(DASHBOARDS.map(async (path) => [path, await home.saved(path)])));
+  const saved = Object.fromEntries(await Promise.all(there.map(async (path) => [path, await home.saved(path)])));
   return { states, registry: new Map(registry.map((entry) => [entry.entity_id, entry])),
     devices: new Map(devices.map((device) => [device.id, device])), rooms,
     dashboards: dashboards.filter((dashboard) => DASHBOARDS.includes(dashboard.url_path) || !['lovelace', 'map'].includes(dashboard.url_path)),

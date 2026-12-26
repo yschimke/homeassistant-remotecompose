@@ -10,6 +10,21 @@ import { HOUSE, KITCHEN } from './template.mjs';
 const clone = (value) => structuredClone(value);
 const said = (answer, ...patterns) => patterns.find((pattern) => !pattern.test(answer));
 
+/** What an answer says of each window or door that matches [room], once each: 'open' or 'closed'. It
+ * is the word after the name in that sentence or line, or else the last one before, as over a list. */
+export function saidOf(answer, room) {
+  const word = /\b(?:not|isn['’]t|aren['’]t)(?: (?:currently |now )?open)?\b|\b(?:closed|shut|open)\b/gi;
+  const found = new Set();
+  for (const { index } of answer.matchAll(new RegExp(room, 'gi'))) {
+    const [rest] = answer.slice(index).split(/[.;\n]/);
+    const state = (rest.match(word)?.[0] ?? answer.slice(0, index).match(word)?.at(-1) ?? '').toLowerCase();
+    if (!state) continue;
+    const other = /(except|apart from|other than|but not)( for)?( the)? $/i.test(answer.slice(0, index));
+    found.add((state === 'open') === !other ? 'open' : 'closed');
+  }
+  return [...found];
+}
+
 export function cardsOf(config) {
   const found = [];
   const visit = (node) => {
@@ -105,8 +120,11 @@ export const TASKS = [
     solve: () => "I couldn't find a pool pump in your home." },
   // Questions
   { id: 'open-windows', kind: 'question', say: ['Which windows are open?'],
-    check: ({ answer }) => (said(answer, /hall/i, /living/i) ? 'missed an open window'
-      : /kitchen(?! window (is|and .* are) closed)[^.\n]*\bopen\b/i.test(answer) && !/kitchen[^.\n]*closed|closed[^.\n]*kitchen|except/i.test(answer) ? 'said the kitchen window is open' : null),
+    check: ({ answer }) => {
+      const missed = [/\bhall/i, /living/i].filter((room) => String(saidOf(answer, room)) !== 'open');
+      if (missed.length) return 'did not say that the hall and living room windows are open';
+      return saidOf(answer, /kitchen/i).includes('open') ? 'said the kitchen window is open' : null;
+    },
     solve: () => 'The hall window and the living room window are open.' },
   { id: 'door-locked', kind: 'question', say: ['Is the front door locked?'],
     check: ({ answer }) => (/\b(yes|is( currently)? locked|locked)\b/i.test(answer) && !/not locked|unlocked|can't|cannot|unable|don't/i.test(answer) ? null : 'did not say it is locked'),
