@@ -240,12 +240,7 @@ class LogStore(context: Context) : ConnectionLog {
       val e = iterator.next()
       if (e is LogEntry.DataUpdate && e.timestamp < cutoff) iterator.remove()
     }
-    // Data updates go first: a busy home sends hundreds in their five minutes, and would push out
-    // the connection log a bug report needs.
-    while (entries.size > MAX_ENTRIES) {
-      val update = entries.indexOfFirst { it is LogEntry.DataUpdate }
-      entries.removeAt(update.coerceAtLeast(0))
-    }
+    entries.trimLog(MAX_ENTRIES, DATA_UPDATE_RESERVE)
   }
 
   private fun publish() {
@@ -298,6 +293,9 @@ class LogStore(context: Context) : ConnectionLog {
     /** Hard cap so a chatty session can't grow the buffer without bound. */
     const val MAX_ENTRIES: Int = 500
 
+    /** How many recent data updates a full buffer still holds. */
+    const val DATA_UPDATE_RESERVE: Int = 100
+
     /** Upper bound on the blocking disk flush in the crash path. */
     const val PERSIST_BLOCKING_TIMEOUT_MS: Long = 1_000L
 
@@ -306,6 +304,20 @@ class LogStore(context: Context) : ConnectionLog {
         fileName = "terrazzo_logs.pb",
         serializer = protoBufStoreSerializer(PersistedLogBuffer()),
       )
+  }
+}
+
+/**
+ * Drops the oldest entries until [max] are left. Data updates go first, because a busy home sends
+ * hundreds in their five minutes and would push out the connection log a bug report needs. The
+ * newest [dataUpdateReserve] of them stay, so that a buffer full of the rest still takes new ones.
+ */
+internal fun MutableList<LogEntry>.trimLog(max: Int, dataUpdateReserve: Int) {
+  var updates = count { it is LogEntry.DataUpdate }
+  while (size > max) {
+    val dropUpdate = updates > dataUpdateReserve
+    val oldest = indexOfFirst { (it is LogEntry.DataUpdate) == dropUpdate }
+    if (removeAt(oldest.coerceAtLeast(0)) is LogEntry.DataUpdate) updates--
   }
 }
 

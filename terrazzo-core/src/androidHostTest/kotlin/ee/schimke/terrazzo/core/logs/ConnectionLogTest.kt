@@ -69,6 +69,22 @@ val ConnectionLogTest by testSuite {
     assertNull(connectionReport(emptyList(), now))
   }
 
+  test("a flood of data updates doesn't push out connection entries") {
+    val connections = List(4) { LogEntry.Connection(it.toLong(), LogConnectionStatus.Connected) }
+    val updates = List(20) { LogEntry.DataUpdate(10L + it, "sensor.power", "$it", "${it + 1}") }
+    val log = (connections + updates).toMutableList<LogEntry>()
+    log.trimLog(max = 10, dataUpdateReserve = 3)
+    assertEquals(connections + updates.takeLast(6), log)
+  }
+
+  test("a log full of connection entries still takes new data updates") {
+    val connections = List(10) { LogEntry.Connection(it.toLong(), LogConnectionStatus.Connected) }
+    val update = LogEntry.DataUpdate(20, "sensor.power", "1", "2")
+    val log = (connections + update).toMutableList<LogEntry>()
+    log.trimLog(max = 10, dataUpdateReserve = 3)
+    assertEquals(connections.drop(1) + update, log)
+  }
+
   test("an address stored by an earlier version is dropped on reading") {
     val old = LogEntry.Connection(1_000, LogConnectionStatus.Connected, "http://$HOST:8123")
     assertEquals(old.copy(message = null), old.toPersisted().toModel())
