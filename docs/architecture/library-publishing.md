@@ -64,8 +64,15 @@ Not published, and why:
   at, read from `publishing-manifest.json` (written by the plan, not committed), so its own POM, the
   POMs naming it and `ha-bom` never name a version that wasn't uploaded. `ha-bom` publishes when
   anything does; an empty plan uploads nothing at all.
-- A manual run of `release-build.yml` (`workflow_dispatch`, a recovery) skips the plan and
-  publishes everything, unless `ha-bom` is already on Central at that version.
+- To release without uploading any library, put the `skip-maven` label on the release PR before
+  merging it. Everything else in the release goes ahead. The next release without the label uploads
+  whatever changed since each library's last published version, so nothing is lost. The label
+  covers that one release: release-please opens the next release PR without it. If you change your
+  mind after merging, take the label off and re-run the job **Check whether to publish to Maven
+  Central** in that release's run.
+- A manual run of `release-build.yml` (`workflow_dispatch`, a recovery) uploads libraries only when
+  **publish_maven** is ticked. It then skips the plan and publishes everything, unless `ha-bom` is
+  already on Central at that version, and it doesn't look at the label.
 - The release PR carries a comment with the plan for its head (`release-pr-publish-plan.sh`), so
   what a merge will upload is visible before it happens. `.github/scripts/test-maven-publish-plan.sh`
   pins the plan's rules; CI runs it on every PR.

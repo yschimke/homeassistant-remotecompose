@@ -111,6 +111,10 @@ fi
   echo
   echo "${summary}"
   echo
+  if [[ "${status}" -ne 0 || "${count}" -gt 0 ]]; then
+    echo "To release without uploading any of this, add the \`skip-maven\` label to this PR before merging it. The next release then uploads what this one left out."
+    echo
+  fi
   if [[ -n "${size}" ]]; then
     echo "${size}"
     echo

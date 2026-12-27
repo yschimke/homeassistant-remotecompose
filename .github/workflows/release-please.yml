@@ -72,10 +72,13 @@ jobs:
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}
       publish_home_assistant: true
+      skip_maven_label: skip-maven
     secrets: inherit
     permissions:
       contents: write
       packages: write
+      # Reads the release PR's labels, for `skip-maven`.
+      pull-requests: read
       # The push relay deploy signs in to Google Cloud keylessly.
       id-token: write
 
