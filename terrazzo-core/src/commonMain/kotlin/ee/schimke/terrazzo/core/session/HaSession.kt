@@ -391,6 +391,10 @@ class LiveHaSession(
   // false) still maps to Failed so the reconnect loop wakes up.
   @Volatile private var parked = false
 
+  // Counts the times it was parked, so a connect begun before one doesn't open a socket after it:
+  // nobody would close that one, and its pings would go on in the background.
+  @Volatile private var parkings = 0
+
   // When the current connection was made, to say how long a dropped one lasted.
   @Volatile private var connectedAt: TimeMark? = null
 
@@ -531,8 +535,10 @@ class LiveHaSession(
   private val connectLock = Mutex()
 
   override suspend fun connect() {
+    val visit = parkings
     parked = false
     connectLock.withLock {
+      if (parkings != visit) return
       if (client.state.value == HaClient.ConnectionState.Ready) {
         _connectionStatus.value = SessionConnectionStatus.Connected
         return
@@ -550,6 +556,11 @@ class LiveHaSession(
           if (!tokens.canRefresh) throw e
           offeredToken?.let { tokens.invalidate(it) }
           client.connect()
+        }
+        if (parkings != visit) {
+          runCatching { client.disconnect() }
+          _connectionStatus.value = SessionConnectionStatus.Disconnected
+          return
         }
         _connectionStatus.value = SessionConnectionStatus.Connected
         connectedAt = TimeSource.Monotonic.markNow()
@@ -575,6 +586,7 @@ class LiveHaSession(
   override suspend fun disconnect() {
     if (!parked) onConnectionEvent(ConnectionEvent.Parked)
     parked = true
+    parkings++
     // Published before the socket goes, so nothing picks this session as connected while it closes.
     _connectionStatus.value = SessionConnectionStatus.Disconnected
     runCatching { client.disconnect() }

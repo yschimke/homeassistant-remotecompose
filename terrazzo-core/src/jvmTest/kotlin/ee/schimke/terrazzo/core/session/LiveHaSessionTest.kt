@@ -17,8 +17,11 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -188,6 +191,47 @@ val LiveHaSessionTest by testSuite {
         assertEquals(2, ha.offeredTokens.size)
         val drops = events.filterIsInstance<ConnectionEvent.Dropped>()
         assertIs<NoAnswerException>(drops.single().cause)
+      } finally {
+        session.close()
+      }
+    }
+  }
+
+  test("a connect still waiting its turn when the app leaves opens nothing") {
+    testApplication {
+      val ha = FakeHa(acceptedToken = "token")
+      install(WebSockets)
+      routing { webSocket("/api/websocket") { ha.serve(this) } }
+      val asked = CompletableDeferred<Unit>()
+      val answer = CompletableDeferred<Unit>()
+      val tokens =
+        HaAccessTokens(
+          initialToken = null,
+          mint = {
+            asked.complete(Unit)
+            answer.await()
+            MintedAccessToken("token")
+          },
+        )
+      val session = LiveHaSession("http://localhost", tokens, createClient {}.engine)
+      try {
+        coroutineScope {
+          val app = launch { runCatching { session.connect() } }
+          asked.await()
+          val dashboards =
+            launch(start = CoroutineStart.UNDISPATCHED) {
+              runCatching { session.connect() }
+            }
+          app.cancel()
+          val leaving = launch(start = CoroutineStart.UNDISPATCHED) { session.disconnect() }
+          answer.complete(Unit)
+          joinAll(app, dashboards, leaving)
+        }
+        assertEquals(emptyList(), ha.offeredTokens.toList())
+        assertEquals(SessionConnectionStatus.Disconnected, session.connectionStatus.value)
+
+        session.connect()
+        assertEquals(SessionConnectionStatus.Connected, session.connectionStatus.value)
       } finally {
         session.close()
       }
