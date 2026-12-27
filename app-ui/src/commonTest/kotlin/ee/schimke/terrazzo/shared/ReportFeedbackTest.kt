@@ -30,6 +30,17 @@ val ReportFeedbackTest by testSuite {
     assertFalse(body.contains("https://"))
   }
 
+  test("a connection log is included only when given, and trimmed from its oldest line") {
+    val body = Url(feedbackIssueUrl("1", "Android", "first\nlast")).parameters["body"]!!
+    assertTrue(body.contains("## Connection log\n```\nfirst\nlast\n```"), body)
+    val long = (1..500).joinToString("\n") { "12:00:00.0 note line $it." }
+    val url = feedbackIssueUrl("1", "Android", long)
+    assertTrue(url.length <= 7_000, "${url.length}")
+    val kept = Url(url).parameters["body"]!!
+    assertTrue(kept.contains("line 500."))
+    assertFalse(kept.contains("line 1."))
+  }
+
   test("context cannot create additional query parameters") {
     val version = "dev + &token=secret#fragment\nUnicode: ü"
     val platform = "Desktop / test?"

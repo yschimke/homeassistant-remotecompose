@@ -55,6 +55,7 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import io.ktor.websocket.send
+import kotlin.concurrent.Volatile
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -201,6 +202,19 @@ class HaClient(
   private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
   val state: StateFlow<ConnectionState> = _state.asStateFlow()
 
+  /** Why a connected socket went without [disconnect] or [close]: see [lastDrop]. */
+  class ConnectionDrop(
+    /** What broke it; null when the other end closed it. */
+    val cause: Throwable?,
+    /** The WebSocket close code the other end gave, if it gave one. */
+    val closeCode: Int?,
+  )
+
+  /** The last unasked-for loss of the socket; null again once [connect] opens a new one. */
+  @Volatile
+  var lastDrop: ConnectionDrop? = null
+    private set
+
   enum class ConnectionState {
     Disconnected,
     Connecting,
@@ -255,6 +269,7 @@ class HaClient(
       // "Not connected", leaving that connection without its subscription. A socket dying right
       // away can't overwrite Ready backwards: receiveLoop's teardown waits for [sessionMutex].
       session = s
+      lastDrop = null
       receiveJob = scope.launch { receiveLoop(s) }
       _state.value = ConnectionState.Ready
     }
@@ -1908,10 +1923,15 @@ class HaClient(
     sessionMutex.withLock {
       if (session === s) {
         session = null
+        lastDrop = ConnectionDrop(failure, s.closeCode())
         _state.value = ConnectionState.Disconnected
       }
     }
   }
+
+  private suspend fun DefaultWebSocketSession.closeCode(): Int? =
+    if (closeReason.isCompleted) runCatching { closeReason.await()?.code?.toInt() }.getOrNull()
+    else null
 
   /**
    * Fail every in-flight command and drop every subscription owned by socket [s], leaving entries

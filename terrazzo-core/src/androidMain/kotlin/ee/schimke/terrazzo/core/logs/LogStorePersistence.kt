@@ -98,7 +98,8 @@ internal fun PersistedLogEntry.toModel(): LogEntry? =
       LogEntry.Connection(
         timestamp = timestamp,
         status = status,
-        message = message.takeIf { it.isNotEmpty() },
+        // Versions up to 1.12 stored the home's address here, which must not reach a bug report.
+        message = message.takeIf { it.isNotEmpty() && "://" !in it },
       )
     }
     KIND_LOCAL_ACTION ->

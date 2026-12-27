@@ -2,9 +2,9 @@ package ee.schimke.terrazzo
 
 import android.app.Application
 import android.graphics.Bitmap
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -13,9 +13,9 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -107,24 +107,35 @@ internal class MobileConnectionStatusUiTestContent :
             }
           }
           compose.onNodeWithContentDescription("Connecting").assertExists()
-          compose.runOnIdle { assertEquals(ConnectionStatus.Connecting, frames.first()) }
-          compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.STARTED }
-          compose.onNodeWithContentDescription("Paused").assertExists()
+          compose.runOnIdle { assertEquals(ConnectionStatus.Pending, frames.first()) }
+          compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.CREATED }
+          compose.onNodeWithContentDescription("Connecting").assertExists()
           compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
           compose.onNodeWithContentDescription("Connecting").assertExists()
           compose.runOnIdle { session = DemoHaSession() }
+          compose.onNodeWithContentDescription("Connected").assertExists()
+          // Covered in part, by a permission question say: still on screen, so still connected.
+          compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.STARTED }
           compose.onNodeWithContentDescription("Connected").assertExists()
           compose.runOnIdle { session = failed }
           compose.onNodeWithContentDescription("Connecting").assertExists()
         }
 
+        test("no status moves the dashboard under the bar") {
+          var status by mutableStateOf(ConnectionStatus.Connected)
+          compose.setContent { StatusChrome(status) }
+          val top = compose.onNodeWithText("First card").getBoundsInRoot()
+          ConnectionStatus.entries.forEach {
+            compose.runOnIdle { status = it }
+            assertEquals(top, compose.onNodeWithText("First card").getBoundsInRoot(), "$it")
+          }
+        }
+
         test("confirmed failure keeps existing error chrome") {
-          // The same raw startup failure used to be shown immediately. Keep its appearance for an
-          // outage that survives the grace period, and capture it for the before/after comparison.
           compose.setContent { StatusChrome(ConnectionStatus.Failed) }
           compose.onNodeWithContentDescription("Failed").assertExists()
           compose.onNodeWithText("Can't reach Home Assistant").assertExists()
-          screenshot("before-immediate-error")
+          screenshot("lasting-failure")
         }
       }
   })
@@ -133,10 +144,23 @@ internal class MobileConnectionStatusUiTestContent :
 private fun StatusChrome(status: ConnectionStatus) {
   MaterialTheme {
     Surface {
-      Column(Modifier.fillMaxWidth()) {
-        Text("Home Assistant", style = MaterialTheme.typography.titleLarge)
-        ConnectionStatusDot(status = status, onClick = {})
-        ConnectionStatusStrip(status = status, onRetry = {})
+      Scaffold(
+        topBar = {
+          DashboardTopBar(
+            title = { Text("Home Assistant") },
+            notifications = emptyList(),
+            onDismissNotification = {},
+            onClearNotifications = {},
+            connectionStatus = status,
+            onRetryConnection = {},
+            writeMode = false,
+            onWriteModeChange = {},
+            overflowMenu = {},
+          )
+        },
+        bottomBar = { ConnectionStatusStrip(status = status, onRetry = {}) },
+      ) {
+        LazyColumn(contentPadding = it) { item { Text("First card") } }
       }
     }
   }

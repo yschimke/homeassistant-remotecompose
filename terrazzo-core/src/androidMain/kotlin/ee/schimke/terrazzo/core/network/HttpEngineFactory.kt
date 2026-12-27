@@ -4,6 +4,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import ee.schimke.ha.client.SharedOkHttpClient
 import ee.schimke.terrazzo.core.di.AppScope
+import ee.schimke.terrazzo.core.logs.ConnectionLog
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.okhttp.OkHttp
 
@@ -27,11 +28,12 @@ import io.ktor.client.engine.okhttp.OkHttp
 class HttpEngineFactory(
   private val policy: LanConnectionPolicy,
   private val remoteUrlStore: RemoteUrlStore,
+  private val connectionLog: ConnectionLog = ConnectionLog.None,
 ) {
 
   val engine: HttpClientEngine = OkHttp.create {
     preconfigured = SharedOkHttpClient.client
-    addInterceptor(RemoteUrlInterceptor(policy, remoteUrlStore))
+    addInterceptor(RemoteUrlInterceptor(policy, remoteUrlStore, connectionLog))
     addInterceptor(LanConnectionPolicyInterceptor(policy))
   }
 }

@@ -43,6 +43,8 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -330,6 +332,8 @@ class LiveHaSession(
   engine: HttpClientEngine? = null,
   /** Where the socket connects, when not [baseUrl]: see [HaConfig.endpointUrl]. */
   endpointUrl: String = baseUrl,
+  /** Told of each step of connecting, for the connection log. Called from any thread. */
+  private val onConnectionEvent: (ConnectionEvent) -> Unit = {},
 ) : HaSession, TerrazzoSession {
   /** A session pinned to one access token, never refreshed. */
   constructor(
@@ -355,7 +359,14 @@ class LiveHaSession(
         endpointUrl = endpointUrl,
       ),
       engine = engine,
-      accessTokenProvider = { tokens.get().also { offeredToken = it } },
+      accessTokenProvider = {
+        val before = tokens.current
+        val asked = TimeSource.Monotonic.markNow()
+        tokens.get().also {
+          offeredToken = it
+          if (it != before) onConnectionEvent(ConnectionEvent.TokenRenewed(asked.elapsedNow()))
+        }
+      },
     )
   private val _liveStates = MutableStateFlow<HaSnapshot?>(null)
   override val liveStates: StateFlow<HaSnapshot?> = _liveStates.asStateFlow()
@@ -372,6 +383,9 @@ class LiveHaSession(
   // false) still maps to Failed so the reconnect loop wakes up.
   @Volatile private var parked = false
 
+  // When the current connection was made, to say how long a dropped one lasted.
+  @Volatile private var connectedAt: TimeMark? = null
+
   init {
     // Bridge the underlying socket's state into our session status so
     // a mid-flight disconnect (read loop catches a throwable, peer
@@ -380,17 +394,30 @@ class LiveHaSession(
     // dies under a long-lived session — the next dashboard switch
     // sees the dead session and surfaces "Software caused connection
     // abort" with no recovery path.
+    //
+    // A client that has never connected is Disconnected too. That isn't a failure: published as
+    // one, it raced the app's first connect, which then waited out a retry's backoff for nothing.
+    var begun = false
     client.state
       .onEach { state ->
+        if (state != HaClient.ConnectionState.Disconnected) begun = true
+        else if (!begun) return@onEach
         when (state) {
           HaClient.ConnectionState.Ready ->
             _connectionStatus.value = SessionConnectionStatus.Connected
           HaClient.ConnectionState.Connecting,
           HaClient.ConnectionState.Authenticating ->
             _connectionStatus.value = SessionConnectionStatus.Connecting
-          HaClient.ConnectionState.Disconnected ->
+          HaClient.ConnectionState.Disconnected -> {
+            if (!parked) {
+              val drop = client.lastDrop
+              onConnectionEvent(
+                ConnectionEvent.Dropped(drop?.cause, drop?.closeCode, connectedAt?.elapsedNow()),
+              )
+            }
             _connectionStatus.value =
               if (parked) SessionConnectionStatus.Disconnected else SessionConnectionStatus.Failed
+          }
           HaClient.ConnectionState.Error -> _connectionStatus.value = SessionConnectionStatus.Failed
         }
       }
@@ -452,6 +479,8 @@ class LiveHaSession(
           // Without the feed cards would silently go stale. Drop the socket, as the shared host
           // does, so the app's reconnect loop re-arms it on a fresh connection.
           _liveStates.value = null
+          if (client.state.value == HaClient.ConnectionState.Ready)
+            onConnectionEvent(ConnectionEvent.StatesFailed(e))
           runCatching { client.disconnect() }
         }
       }
@@ -489,28 +518,44 @@ class LiveHaSession(
       null -> null
     }
 
+  // One connect at a time: the app's loop and the dashboard list both ask as a session starts, and
+  // the second would report Connecting again over the connection the first had just made.
+  private val connectLock = Mutex()
+
   override suspend fun connect() {
     parked = false
-    integrationLock.withLock { integration = null }
-    _connectionStatus.value = SessionConnectionStatus.Connecting
-    try {
-      try {
-        client.connect()
-      } catch (e: HaAuthInvalidException) {
-        // The token expired or was revoked: drop it and connect once more, which mints a fresh one
-        // from the refresh token. A session pinned to one token fails here as before.
-        if (!tokens.canRefresh) throw e
-        offeredToken?.let { tokens.invalidate(it) }
-        client.connect()
+    connectLock.withLock {
+      if (client.state.value == HaClient.ConnectionState.Ready) {
+        _connectionStatus.value = SessionConnectionStatus.Connected
+        return
       }
-      _connectionStatus.value = SessionConnectionStatus.Connected
-    } catch (e: Throwable) {
-      _connectionStatus.value = SessionConnectionStatus.Failed
-      throw e
+      integrationLock.withLock { integration = null }
+      _connectionStatus.value = SessionConnectionStatus.Connecting
+      onConnectionEvent(ConnectionEvent.Connecting)
+      val started = TimeSource.Monotonic.markNow()
+      try {
+        try {
+          client.connect()
+        } catch (e: HaAuthInvalidException) {
+          // The token expired or was revoked: drop it and connect once more, which mints a fresh
+          // one from the refresh token. A session pinned to one token fails here as before.
+          if (!tokens.canRefresh) throw e
+          offeredToken?.let { tokens.invalidate(it) }
+          client.connect()
+        }
+        _connectionStatus.value = SessionConnectionStatus.Connected
+        connectedAt = TimeSource.Monotonic.markNow()
+        onConnectionEvent(ConnectionEvent.Connected(started.elapsedNow()))
+      } catch (e: Throwable) {
+        onConnectionEvent(ConnectionEvent.Failed(e, started.elapsedNow()))
+        _connectionStatus.value = SessionConnectionStatus.Failed
+        throw e
+      }
     }
   }
 
   override suspend fun disconnect() {
+    if (!parked) onConnectionEvent(ConnectionEvent.Parked)
     parked = true
     // Published before the socket goes, so nothing picks this session as connected while it closes.
     _connectionStatus.value = SessionConnectionStatus.Disconnected
@@ -904,6 +949,8 @@ class LiveHaSession(
   }
 
   override suspend fun close() {
+    if (!parked) onConnectionEvent(ConnectionEvent.Parked)
+    parked = true
     client.close()
     scope.cancel()
     _connectionStatus.value = SessionConnectionStatus.Failed

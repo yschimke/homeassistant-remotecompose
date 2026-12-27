@@ -1,5 +1,7 @@
 package ee.schimke.terrazzo.core.network
 
+import ee.schimke.terrazzo.core.logs.ConnectionLog
+import ee.schimke.terrazzo.core.logs.LogConnectionStatus
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.Response
@@ -27,12 +29,14 @@ class RemoteUrlInterceptor(
   private val check: (String) -> LanConnectionPolicy.Verdict,
   private val externalFor: (host: String) -> RemoteUrlStore.ExternalTarget?,
   private val reachable: (host: String, port: Int) -> Boolean,
+  private val log: ConnectionLog = ConnectionLog.None,
 ) : Interceptor {
 
   constructor(
     policy: LanConnectionPolicy,
     store: RemoteUrlStore,
-  ) : this(policy::check, store::externalHostFor, policy.reachability::isReachable)
+    log: ConnectionLog = ConnectionLog.None,
+  ) : this(policy::check, store::externalHostFor, policy.reachability::isReachable, log)
 
   override fun intercept(chain: Interceptor.Chain): Response {
     val request = chain.request()
@@ -40,9 +44,20 @@ class RemoteUrlInterceptor(
     val target = externalFor(url.host) ?: return chain.proceed(request)
     val allowed = check(url.toString()) is LanConnectionPolicy.Verdict.Allow
     if (allowed && (!url.canBeAwayFrom(target) || reachable(url.host, url.port))) {
+      url.noteRoute("home address")
       return chain.proceed(request)
     }
+    url.noteRoute(
+      if (allowed) "public address, the home one doesn't answer"
+      else "public address, the home one isn't allowed on this network",
+    )
     return chain.proceed(request.newBuilder().url(url.rewriteTo(target)).build())
+  }
+
+  /** Which way the app's own connection goes; not every picture and token request. */
+  private fun HttpUrl.noteRoute(route: String) {
+    if (encodedPath.endsWith("/api/websocket"))
+      log.note(LogConnectionStatus.Note, "using the $route")
   }
 
   /** Whether this is a home-network URL that [target] could stand in for. */

@@ -53,6 +53,7 @@ import ee.schimke.terrazzo.auth.designTokenLogin
 import ee.schimke.terrazzo.auth.rememberDesignSignIn
 import ee.schimke.terrazzo.auth.rememberLoginController
 import ee.schimke.terrazzo.capture.SessionCaptures
+import ee.schimke.terrazzo.core.logs.LogConnectionStatus
 import ee.schimke.terrazzo.core.network.LanConnectionPolicy
 import ee.schimke.terrazzo.core.prefs.PreferencesStore
 import ee.schimke.terrazzo.core.session.DemoHaSession
@@ -113,6 +114,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -662,40 +664,43 @@ private fun DashboardsRoot(
     graph.remoteUrlStore.setAnnouncedUrl(session.baseUrl, found)
   }
 
-  // Tie the HA connection to the foreground. We hold the socket open
-  // only while the activity is RESUMED:
+  // Tie the HA connection to the app being on screen. We hold the socket open while the activity is
+  // STARTED:
   //
-  //  - On entering the foreground, if we parked the socket on the way
-  //    out (or a prior attempt failed), reconnect now so the user sees
-  //    "Connecting" immediately instead of a stale status.
-  //  - While foregrounded, watch for a Failed status and retry with an
-  //    exponential backoff (2 s doubling to 5 min, reset on success).
-  //    Each retry lands at Connected (loop idles) or at Failed
-  //    (StateFlow re-emits and we retry again). A session whose
-  //    credentials HA refused stops retrying; TerrazzoApp signs out.
-  //  - On leaving the foreground, cleanly disconnect. Without this the
-  //    OS tears the idle socket down in the background and the next
-  //    read-loop failure logs a spurious Error; a clean disconnect logs
-  //    a neutral "Disconnected" instead. A configuration change
-  //    (rotation) isn't leaving: the session outlives the Activity in
+  //  - On coming on screen, connect at once unless connected already.
+  //  - While there, watch for a Failed status and retry with an exponential backoff (2 s doubling
+  //    to 5 min, reset on success). Each retry lands at Connected (loop idles) or at Failed
+  //    (StateFlow re-emits and we retry again). A session whose credentials HA refused stops
+  //    retrying; TerrazzoApp signs out.
+  //  - On leaving the screen, cleanly disconnect. Without this the OS tears the idle socket down in
+  //    the background, which reads as a fault. Being covered in part (a permission question, Play's
+  //    update sheet) isn't leaving: waiting for RESUMED, each of those closed the socket and opened
+  //    another. Nor is a configuration change (rotation): the session outlives the Activity in
   //    [SessionHolder], so keep the socket for the recreated one.
+  val logStore = graph.logStore
   val networkChanges = graph.lanConnectionPolicy.networkChanges
   LaunchedEffect(session, lifecycleOwner) {
-    lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+    lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
       val backoff = ReconnectBackoff()
-      val status = session.connectionStatus.value
-      if (
-        status == SessionConnectionStatus.Disconnected || status == SessionConnectionStatus.Failed
-      ) {
-        runCatching { session.connect() }
+      val policy = graph.lanConnectionPolicy
+      logStore.note(LogConnectionStatus.Note, "app on screen, on ${policy.networkName}")
+      launch {
+        networkChanges.drop(1).collect {
+          logStore.note(LogConnectionStatus.Note, "network changed: ${policy.networkName}")
+        }
       }
       try {
+        if (session.connectionStatus.value != SessionConnectionStatus.Connected) {
+          runCatching { session.connect() }
+        }
         while (true) {
           session.connectionStatus.first { it == SessionConnectionStatus.Failed }
           if (session.needsReauth.value) awaitCancellation()
           // Wait out the backoff, or less: the network coming back (or changing) retries at once.
           val network = networkChanges.value
-          withTimeoutOrNull(backoff.next()) { networkChanges.first { it != network } }
+          val wait = backoff.next()
+          logStore.note(LogConnectionStatus.Note, "trying again in $wait")
+          withTimeoutOrNull(wait) { networkChanges.first { it != network } }
           if (session.connectionStatus.value == SessionConnectionStatus.Failed) {
             runCatching { session.connect() }
           }
@@ -713,11 +718,17 @@ private fun DashboardsRoot(
     }
   }
 
-  // Mirror live connection-status transitions into the debug log
-  // buffer so the Logs view (when enabled) shows reconnect timing.
-  // StateFlow already de-duplicates identical emissions, so each
-  // entry here corresponds to a real transition.
-  val logStore = graph.logStore
+  // What the person saw of it, beside the session's own steps, which it logs itself.
+  LaunchedEffect(connectionStatus) {
+    when (connectionStatus) {
+      ConnectionStatus.Connecting ->
+        logStore.note(LogConnectionStatus.Note, "showing the progress line")
+      ConnectionStatus.Failed ->
+        logStore.note(LogConnectionStatus.Note, "showing the offline banner")
+      ConnectionStatus.Pending,
+      ConnectionStatus.Connected -> Unit
+    }
+  }
   // Whether this Home Assistant runs its own design server (the Card Designs add-on), asked on each
   // connect so installing or removing the add-on takes effect then. The design choice follows the
   // preference, and a change syncs (TerrazzoApplication). The socket can drop between Connected and
@@ -799,9 +810,9 @@ private fun DashboardsRoot(
       withContext(NonCancellable) { selections.endShared(owner) }
     }
   }
-  LaunchedEffect(session, logStore) {
+  LaunchedEffect(session) {
+    // Every status, for a session capture.
     session.connectionStatus.collect { status ->
-      logStore.recordConnection(status = status.toLogStatus(), message = session.baseUrl)
       SessionCaptures.active.value?.connection(status.name, session.baseUrl)
     }
   }
@@ -850,7 +861,7 @@ private fun DashboardsRoot(
       readyDashboards,
       refreshKey =
         Triple(
-          connectionStatus,
+          connectionStatus == ConnectionStatus.Connected,
           screens.screens.none { it is DashboardScreen.AgentSessions },
           DashboardScreen.Drafts in screens.screens,
         ),
@@ -894,7 +905,11 @@ private fun DashboardsRoot(
   val firstRun =
     live && dashboards is DashboardListState.Ready && readyDashboards.isEmpty() && added == null
   val starters: @Composable () -> StarterDashboardsState = {
-    rememberStarterDashboards(session to connectionStatus) { session.loadSnapshot() }
+    rememberStarterDashboards(
+      session to (connectionStatus == ConnectionStatus.Connected),
+    ) {
+      session.loadSnapshot()
+    }
   }
   val addStarter: suspend (StarterDashboard) -> String = { starter ->
     val urlPath = session.addStarterDashboard(starter)
@@ -1168,7 +1183,6 @@ private fun DashboardsRoot(
                 },
                 connectionStatus = connectionStatus,
                 onRetryConnection = onRetryConnection,
-                cachedDataAtMs = cachedDataAtMs,
                 writeMode = writeMode,
                 onWriteModeChange = { graph.sessionWriteMode.set(it) },
                 drafts = {
@@ -1223,6 +1237,13 @@ private fun DashboardsRoot(
                 },
               )
             },
+            bottomBar = {
+              ConnectionStatusStrip(
+                status = connectionStatus,
+                onRetry = onRetryConnection,
+                cachedDataAtMs = cachedDataAtMs,
+              )
+            },
             snackbarHost = { SnackbarHost(hostState = snackbars) },
             // Scaffold consumes the top inset for the bar; we hand the
             // bottom + sides to the content as the inner contentPadding.
@@ -1257,7 +1278,9 @@ private fun DashboardsRoot(
                     session = session,
                     urlPath = openedValue,
                     readOnly = readOnly,
-                    connectionPending = connectionStatus == ConnectionStatus.Connecting,
+                    connectionPending =
+                      connectionStatus == ConnectionStatus.Pending ||
+                        connectionStatus == ConnectionStatus.Connecting,
                     // A tap dropped by the lock says so where it was made, with Unlock right there.
                     unlockSnackbars = snackbars,
                     onUnlock = { graph.sessionWriteMode.set(true) },
@@ -1536,17 +1559,6 @@ internal fun signInProblem(error: Throwable): String? =
 
 private class SignedOutException :
   IllegalStateException("Home Assistant signed this device out. Sign in again.")
-
-private fun SessionConnectionStatus.toLogStatus():
-  ee.schimke.terrazzo.core.logs.LogConnectionStatus =
-  when (this) {
-    SessionConnectionStatus.Failed -> ee.schimke.terrazzo.core.logs.LogConnectionStatus.Error
-    SessionConnectionStatus.Connecting ->
-      ee.schimke.terrazzo.core.logs.LogConnectionStatus.Connecting
-    SessionConnectionStatus.Connected -> ee.schimke.terrazzo.core.logs.LogConnectionStatus.Connected
-    SessionConnectionStatus.Disconnected ->
-      ee.schimke.terrazzo.core.logs.LogConnectionStatus.Disconnected
-  }
 
 /** The dashboard on screen, as the dashboard chat names it; not state: read only when sending. */
 private class ShownDashboard {

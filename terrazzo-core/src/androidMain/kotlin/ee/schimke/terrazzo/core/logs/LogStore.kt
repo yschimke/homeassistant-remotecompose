@@ -3,6 +3,7 @@ package ee.schimke.terrazzo.core.logs
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.dataStore
+import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import ee.schimke.ha.model.Dashboard
@@ -30,8 +31,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   aren't on any dashboard never enter the buffer, so a `get_states` snapshot covering thousands
  *   of unused entities doesn't drown the view. Retained for [DATA_UPDATE_RETENTION_MS] (5 minutes)
  *   so the screen can show "what changed recently" without unbounded growth.
- * - **Connection events** — connect / disconnect / error transitions sourced from
- *   [ee.schimke.terrazzo.core.session.HaSession.connectionStatus].
+ * - **Connection events** — each step of connecting, why a connection failed or went, and what the
+ *   app showed of it ([ConnectionLog]). Kept whatever the preference says, for a bug report
+ *   ([connectionReport]).
  * - **Local actions** — button taps, toggles, service calls dispatched by the dashboard's action
  *   dispatcher. Captured *before* the network round-trip so a failed send is still visible.
  * - **Crashes** — uncaught exceptions (persisted synchronously so the trace survives the process
@@ -48,7 +50,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 @SingleIn(AppScope::class)
 @Inject
-class LogStore(context: Context) {
+@ContributesBinding(AppScope::class)
+class LogStore(context: Context) : ConnectionLog {
 
   private val dataStore: DataStore<PersistedLogBuffer> = context.logStore
   // Owns disk reads / writes; SupervisorJob so one failure doesn't
@@ -100,7 +103,7 @@ class LogStore(context: Context) {
     if (merged) persistAsync()
   }
 
-  fun recordConnection(status: LogConnectionStatus, message: String? = null) {
+  override fun note(status: LogConnectionStatus, message: String?) {
     addEntry(LogEntry.Connection(timestamp = clock(), status = status, message = message))
   }
 
@@ -237,7 +240,12 @@ class LogStore(context: Context) {
       val e = iterator.next()
       if (e is LogEntry.DataUpdate && e.timestamp < cutoff) iterator.remove()
     }
-    while (entries.size > MAX_ENTRIES) entries.removeFirst()
+    // Data updates go first: a busy home sends hundreds in their five minutes, and would push out
+    // the connection log a bug report needs.
+    while (entries.size > MAX_ENTRIES) {
+      val update = entries.indexOfFirst { it is LogEntry.DataUpdate }
+      entries.removeAt(update.coerceAtLeast(0))
+    }
   }
 
   private fun publish() {
@@ -307,6 +315,9 @@ enum class LogConnectionStatus {
   Connecting,
   Disconnected,
   Error,
+
+  /** Something that bears on the connection without changing it. Stored by ordinal: add last. */
+  Note,
 }
 
 sealed interface LogEntry {

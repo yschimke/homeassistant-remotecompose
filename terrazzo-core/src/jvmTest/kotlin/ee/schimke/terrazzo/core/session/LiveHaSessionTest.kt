@@ -14,8 +14,11 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -102,6 +105,52 @@ val LiveHaSessionTest by testSuite {
         assertEquals(listOf("expired", "fresh"), ha.offeredTokens.toList())
         assertEquals("fresh", session.accessToken)
         assertEquals(1, mints)
+      } finally {
+        session.close()
+      }
+    }
+  }
+
+  test("a session that hasn't connected yet hasn't failed") {
+    testApplication {
+      val session = LiveHaSession("http://localhost", "token", createClient {}.engine)
+      try {
+        val failed =
+          withTimeoutOrNull(500) {
+            session.connectionStatus.first { it != SessionConnectionStatus.Connecting }
+          }
+        assertEquals(null, failed)
+      } finally {
+        session.close()
+      }
+    }
+  }
+
+  test("each step of connecting is told, and why the connection went") {
+    testApplication {
+      val ha = FakeHa(acceptedToken = "token")
+      install(WebSockets)
+      routing { webSocket("/api/websocket") { ha.serve(this) } }
+      val events = CopyOnWriteArrayList<ConnectionEvent>()
+      val session =
+        LiveHaSession(
+          "http://localhost",
+          HaAccessTokens("token"),
+          createClient {}.engine,
+          onConnectionEvent = events::add,
+        )
+      try {
+        coroutineScope { repeat(2) { launch { session.connect() } } }
+        session.awaitLiveState("light.kitchen", "off")
+        ha.stateSubscriptions.last().first.close(CloseReason(CloseReason.Codes.GOING_AWAY, "bye"))
+        withTimeout(5_000) {
+          session.connectionStatus.first { it == SessionConnectionStatus.Failed }
+        }
+        assertEquals(
+          listOf("Connecting", "Connected", "Dropped"),
+          events.map { it::class.simpleName },
+        )
+        assertEquals(1001, (events.last() as ConnectionEvent.Dropped).closeCode)
       } finally {
         session.close()
       }
