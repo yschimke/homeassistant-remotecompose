@@ -1,6 +1,7 @@
 package ee.schimke.terrazzo.core.logs
 
 import android.content.Context
+import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.dataStore
 import dev.zacsweers.metro.ContributesBinding
@@ -104,7 +105,9 @@ class LogStore(context: Context) : ConnectionLog {
   }
 
   override fun note(status: LogConnectionStatus, message: String?) {
-    addEntry(LogEntry.Connection(timestamp = clock(), status = status, message = message))
+    val entry = LogEntry.Connection(timestamp = clock(), status = status, message = message)
+    Log.i(CONNECTION_TAG, entry.words())
+    addEntry(entry)
   }
 
   fun recordLocalAction(summary: String, entityId: String? = null) {
@@ -287,6 +290,8 @@ class LogStore(context: Context) : ConnectionLog {
   }
 
   companion object {
+    private const val CONNECTION_TAG = "TerrazzoConnection"
+
     /** Data updates older than this are dropped on every write. */
     const val DATA_UPDATE_RETENTION_MS: Long = 5 * 60 * 1000L
 

@@ -83,7 +83,6 @@ import ee.schimke.terrazzo.assistant.AssistantAccess
 import ee.schimke.terrazzo.auth.designTokenLogin
 import ee.schimke.terrazzo.auth.rememberDesignSignIn
 import ee.schimke.terrazzo.capture.SessionCaptureSetting
-import ee.schimke.terrazzo.core.logs.connectionReport
 import ee.schimke.terrazzo.core.prefs.CardStylePref
 import ee.schimke.terrazzo.core.prefs.DarkModePref
 import ee.schimke.terrazzo.core.prefs.LauncherColoursPref
@@ -553,10 +552,7 @@ internal fun SettingsScreen(
       }
 
       SettingsGroup("Help", divider = false) {
-        ReportFeedbackButton(
-          version = BuildConfig.VERSION_NAME,
-          connectionLog = { connectionReport(graph.logStore.flow.value) },
-        )
+        ReportFeedbackButton(version = BuildConfig.VERSION_NAME)
         AppVersionRow(
           version = BuildConfig.VERSION_NAME,
           developerMode = developerMode,

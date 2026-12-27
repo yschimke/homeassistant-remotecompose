@@ -1,6 +1,7 @@
 package ee.schimke.terrazzo.core.logs
 
 import ee.schimke.ha.client.HaAuthInvalidException
+import ee.schimke.ha.client.NoAnswerException
 import ee.schimke.terrazzo.core.network.LanConnectionBlockedException
 import ee.schimke.terrazzo.core.session.ConnectionEvent
 import ee.schimke.terrazzo.core.session.HaReauthRequiredException
@@ -17,10 +18,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 
 /**
- * Where the steps of connecting to Home Assistant are kept ([LogStore]), for a bug report to carry.
+ * Where the steps of connecting to Home Assistant are kept ([LogStore]), for `adb bugreport` to
+ * carry: in logcat as they happen, and from [LogStore] in `MainActivity.dump`.
  *
- * Reports are public, so a message is only ever words of ours and numbers: never an address, a
- * token or an exception's own message, which often names the host.
+ * Reports get passed around, so a message is only ever words of ours and numbers: never an address,
+ * a token or an exception's own message, which often names the host.
  */
 fun interface ConnectionLog {
   fun note(status: LogConnectionStatus, message: String?)
@@ -68,6 +70,7 @@ internal fun connectionFailure(failure: Throwable): String {
       is InterruptedIOException -> return "timed out"
       is CancellationException -> return "stopped by the app"
       is UnknownHostException -> return "address not found"
+      is NoAnswerException -> return "no answer to a ping"
       is SSLException -> return "secure connection failed"
       is EOFException -> return "cut off"
       is SocketException -> return "network unreachable, refused or reset"
@@ -87,27 +90,15 @@ private fun Duration.brief(): String =
   if (inWholeSeconds < 10) "${inWholeMilliseconds / 100 / 10.0} s"
   else if (inWholeMinutes < 2) "$inWholeSeconds s" else "$inWholeMinutes min"
 
-/**
- * The newest [limit] connection entries within [REPORT_WINDOW_MS] of [now], oldest first, for a
- * public bug report; null when there are none. Times are the phone's own, with no date.
- */
-fun connectionReport(
-  entries: List<LogEntry>,
-  now: Long = System.currentTimeMillis(),
-  limit: Int = 40,
-): String? {
-  val clock = SimpleDateFormat("HH:mm:ss", Locale.ROOT)
+/** The newest [limit] connection entries, oldest first, in the phone's time; null for none. */
+fun connectionReport(entries: List<LogEntry>, limit: Int = 200): String? {
+  val clock = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.ROOT)
   return entries
     .filterIsInstance<LogEntry.Connection>()
-    .filter { it.timestamp in (now - REPORT_WINDOW_MS)..now }
     .takeLast(limit)
-    .joinToString("\n") { entry ->
-      val at = clock.format(Date(entry.timestamp))
-      val tenth = entry.timestamp / 100 % 10
-      listOfNotNull("$at.$tenth", entry.status.name.lowercase(), entry.message).joinToString(" ")
-    }
+    .joinToString("\n") { "${clock.format(Date(it.timestamp))} ${it.words()}" }
     .ifEmpty { null }
 }
 
-/** Long enough to cover the visit that went wrong and the one before. */
-private const val REPORT_WINDOW_MS = 60 * 60_000L
+internal fun LogEntry.Connection.words(): String =
+  listOfNotNull(status.name.lowercase(), message).joinToString(" ")

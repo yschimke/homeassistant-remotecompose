@@ -8,6 +8,7 @@ import ee.schimke.ha.client.HaCommandException
 import ee.schimke.ha.client.HaConfig
 import ee.schimke.ha.client.HaInstanceConfig
 import ee.schimke.ha.client.HaPushNotification
+import ee.schimke.ha.client.NoAnswerException
 import ee.schimke.ha.client.TerrazzoCapabilities
 import ee.schimke.ha.client.TerrazzoIntegration
 import ee.schimke.ha.client.customcards.CustomCardAnswer
@@ -148,6 +149,13 @@ interface HaSession {
    * return.
    */
   suspend fun disconnect() {}
+
+  /**
+   * Whether a connected session really still is, for when it may have gone dead unnoticed: back on
+   * screen, or on another network. Asks once, and false means the connection was given up, so
+   * [connect] opens a new one.
+   */
+  suspend fun checkConnection(): Boolean = true
 
   suspend fun listDashboards(): List<DashboardSummary>
 
@@ -409,8 +417,8 @@ class LiveHaSession(
           HaClient.ConnectionState.Authenticating ->
             _connectionStatus.value = SessionConnectionStatus.Connecting
           HaClient.ConnectionState.Disconnected -> {
-            if (!parked) {
-              val drop = client.lastDrop
+            val drop = client.lastDrop
+            if (!parked && drop?.cause !is NoAnswerException) {
               onConnectionEvent(
                 ConnectionEvent.Dropped(drop?.cause, drop?.closeCode, connectedAt?.elapsedNow()),
               )
@@ -552,6 +560,16 @@ class LiveHaSession(
         throw e
       }
     }
+  }
+
+  override suspend fun checkConnection(): Boolean {
+    if (client.checkAlive()) return true
+    // Told here, not by the state bridge, which can miss a state that [connect] replaces at once.
+    if (client.lastDrop?.cause is NoAnswerException)
+      onConnectionEvent(
+        ConnectionEvent.Dropped(client.lastDrop?.cause, null, connectedAt?.elapsedNow()),
+      )
+    return false
   }
 
   override suspend fun disconnect() {

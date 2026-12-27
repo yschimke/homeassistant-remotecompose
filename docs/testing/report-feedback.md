@@ -9,17 +9,9 @@ title, can edit/remove the version and platform, optionally adds reproduction
 steps and expected/actual behavior, and explicitly submits using their own account.
 The app does not submit an issue or require GitHub credentials.
 
-Only app version and platform are prefilled. No tokens, URLs, entities, home
-configuration, files, or screenshots are read by the feedback flow.
-
-The phone app offers one more thing, unticked: the last hour's connection log. It
-says when the app came on screen, which kind of network it was on, whether it used
-the home or the public address, how long connecting took, why an attempt failed or a
-connection went, and what the app showed. Its messages are the app's own words and
-numbers, never an address, a token or an exception's message (`ConnectionLog.kt`).
-Ticking the box shows the text that will be sent.
-
-Attachments can only be selected by the user on GitHub;
+Only app version and platform are prefilled. No Home Assistant connection state,
+tokens, URLs, entities, home configuration, logs, files, or screenshots are read
+by the feedback flow. Attachments can only be selected by the user on GitHub;
 the warning asks them to review those for private information.
 
 If a browser cannot be opened, the app keeps the public warning and displays a

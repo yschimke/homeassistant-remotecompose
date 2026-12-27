@@ -7,6 +7,8 @@ import ee.schimke.terrazzo.core.di.AppScope
 import ee.schimke.terrazzo.core.logs.ConnectionLog
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.okhttp.OkHttp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Builds a Ktor [HttpClientEngine] for HA / addon traffic with two interceptors:
@@ -36,4 +38,14 @@ class HttpEngineFactory(
     addInterceptor(RemoteUrlInterceptor(policy, remoteUrlStore, connectionLog))
     addInterceptor(LanConnectionPolicyInterceptor(policy))
   }
+
+  /**
+   * Closes the pooled connections nothing is using. OkHttp keeps them for five minutes, by a clock
+   * that stands still while the phone sleeps or the app is frozen, so one can outlive its network
+   * by hours; the next request on it then waits ten seconds for an answer that can't come. In the
+   * background they are no use either, and an HTTP/2 one pings every 30 s.
+   */
+  suspend fun dropIdleConnections() =
+    // Closing a TLS socket writes to it, which Android refuses on the main thread.
+    withContext(Dispatchers.IO) { SharedOkHttpClient.client.connectionPool.evictAll() }
 }

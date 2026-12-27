@@ -687,10 +687,23 @@ private fun DashboardsRoot(
       launch {
         networkChanges.drop(1).collect {
           logStore.note(LogConnectionStatus.Note, "network changed: ${policy.networkName}")
+          graph.httpEngineFactory.dropIdleConnections()
+          // The socket may have been on the network that went: ask, rather than find out at the
+          // next ping, up to a minute later.
+          if (
+            session.connectionStatus.value == SessionConnectionStatus.Connected &&
+              !session.checkConnection()
+          ) {
+            runCatching { session.connect() }
+          }
         }
       }
       try {
-        if (session.connectionStatus.value != SessionConnectionStatus.Connected) {
+        graph.httpEngineFactory.dropIdleConnections()
+        if (
+          session.connectionStatus.value != SessionConnectionStatus.Connected ||
+            !session.checkConnection()
+        ) {
           runCatching { session.connect() }
         }
         while (true) {
@@ -712,6 +725,7 @@ private fun DashboardsRoot(
         if (activity?.isChangingConfigurations != true) {
           withContext(NonCancellable) {
             ee.schimke.terrazzo.widget.LiveWidgetUpdates.parkAndHandOff(context, session)
+            graph.httpEngineFactory.dropIdleConnections()
           }
         }
       }

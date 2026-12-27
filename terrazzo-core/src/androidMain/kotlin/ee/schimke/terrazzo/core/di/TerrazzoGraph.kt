@@ -50,6 +50,7 @@ interface TerrazzoGraph {
   val lanConnectionPolicy: LanConnectionPolicy
   val remoteUrlStore: RemoteUrlStore
   val logStore: LogStore
+  val httpEngineFactory: HttpEngineFactory
   val sessionWriteMode: SessionWriteMode
 }
 

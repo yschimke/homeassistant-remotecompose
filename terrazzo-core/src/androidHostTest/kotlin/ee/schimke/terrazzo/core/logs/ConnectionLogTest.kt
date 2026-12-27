@@ -50,23 +50,22 @@ val ConnectionLogTest by testSuite {
     )
   }
 
-  test("a report holds the last hour's connection entries and nothing else") {
-    val now = 10_000_000_000L
+  test("a report holds the newest connection entries and nothing else") {
     val report =
       connectionReport(
         listOf(
-          LogEntry.Connection(now - 2 * 60 * 60_000, LogConnectionStatus.Error, "long ago"),
-          LogEntry.DataUpdate(now, "lock.front_door", "locked", "unlocked"),
-          LogEntry.Connection(now - 2_000, LogConnectionStatus.Connecting),
-          LogEntry.Connection(now - 1_000, LogConnectionStatus.Connected, "in 1.0 s"),
+          LogEntry.Connection(1_000, LogConnectionStatus.Error, "long ago"),
+          LogEntry.Connection(2_000, LogConnectionStatus.Connecting),
+          LogEntry.DataUpdate(2_500, "lock.front_door", "locked", "unlocked"),
+          LogEntry.Connection(3_000, LogConnectionStatus.Connected, "in 1.0 s"),
         ),
-        now,
+        limit = 2,
       )
     assertEquals(
       listOf("connecting", "connected in 1.0 s"),
-      report?.lines()?.map { it.substringAfter(' ') },
+      report?.lines()?.map { it.split(' ', limit = 3).last() },
     )
-    assertNull(connectionReport(emptyList(), now))
+    assertNull(connectionReport(emptyList()))
   }
 
   test("a flood of data updates doesn't push out connection entries") {
@@ -88,6 +87,6 @@ val ConnectionLogTest by testSuite {
   test("an address stored by an earlier version is dropped on reading") {
     val old = LogEntry.Connection(1_000, LogConnectionStatus.Connected, "http://$HOST:8123")
     assertEquals(old.copy(message = null), old.toPersisted().toModel())
-    assertFalse(HOST in connectionReport(listOf(old.toPersisted().toModel()!!), 2_000).orEmpty())
+    assertFalse(HOST in connectionReport(listOf(old.toPersisted().toModel()!!)).orEmpty())
   }
 }

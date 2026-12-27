@@ -22,6 +22,7 @@ import ee.schimke.terrazzo.core.cache.OfflineCache
 import ee.schimke.terrazzo.core.di.AppScope
 import ee.schimke.terrazzo.core.di.HaSessionFactory
 import ee.schimke.terrazzo.core.di.TerrazzoGraph
+import ee.schimke.terrazzo.core.logs.connectionReport
 import ee.schimke.terrazzo.core.prefs.DarkModePref
 import ee.schimke.terrazzo.core.prefs.PreferencesStore
 import ee.schimke.terrazzo.core.prefs.ThemeChoice
@@ -42,6 +43,8 @@ import ee.schimke.terrazzo.ui.TerrazzoTheme
 import ee.schimke.terrazzo.ui.updateSystemBars
 import ee.schimke.terrazzo.widget.WidgetOpenRequests
 import ee.schimke.terrazzo.widget.WidgetRefreshScheduler
+import java.io.FileDescriptor
+import java.io.PrintWriter
 import kotlinx.coroutines.runBlocking
 
 @ContributesIntoMap(AppScope::class, binding<Activity>())
@@ -164,6 +167,20 @@ class MainActivity(
           }
         }
       }
+    }
+  }
+
+  /** What `adb bugreport` (or `dumpsys activity <package>`) prints for the app. */
+  override fun dump(
+    prefix: String,
+    fd: FileDescriptor?,
+    writer: PrintWriter,
+    args: Array<out String>?,
+  ) {
+    super.dump(prefix, fd, writer, args)
+    writer.println("${prefix}Terrazzo connection log:")
+    connectionReport(terrazzoGraph().logStore.flow.value).orEmpty().lines().forEach {
+      writer.println("$prefix  $it")
     }
   }
 
