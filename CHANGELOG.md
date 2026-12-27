@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.12.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.11.0...v1.12.0) (2026-12-27)
+
+
+### Features
+
+* have the home's AI draw custom cards Terrazzo doesn't know ([#2126](https://github.com/yschimke/homeassistant-remotecompose/issues/2126)) ([44f1ec1](https://github.com/yschimke/homeassistant-remotecompose/commit/44f1ec131828da3138235f6b5d8e5c7fbeecf5b3))
+* preview and use a home's own design of a custom card ([#2119](https://github.com/yschimke/homeassistant-remotecompose/issues/2119)) ([c3251ce](https://github.com/yschimke/homeassistant-remotecompose/commit/c3251ce793143da4ae01234c2b44a3c9d60f204a))
+* tell the card-writing AI what looks wrong, and have it draw early ([#2133](https://github.com/yschimke/homeassistant-remotecompose/issues/2133)) ([47e8eae](https://github.com/yschimke/homeassistant-remotecompose/commit/47e8eae3f2f45ded9ddcdd3a22a24ce923ff3539))
+
+
+### Bug Fixes
+
+* keep the watch app's text from being cut off ([#2136](https://github.com/yschimke/homeassistant-remotecompose/issues/2136)) ([a841a94](https://github.com/yschimke/homeassistant-remotecompose/commit/a841a945e538eba28ba4dca1e0af14e208eda28f))
+* restart the demo server only once Home Assistant has started ([#2131](https://github.com/yschimke/homeassistant-remotecompose/issues/2131)) ([6062a46](https://github.com/yschimke/homeassistant-remotecompose/commit/6062a46951ad3b2b22d8ac305a04cc516c468892))
+
+
+### Performance Improvements
+
+* refresh phone and Wear baseline profiles ([#2135](https://github.com/yschimke/homeassistant-remotecompose/issues/2135)) ([6f2191e](https://github.com/yschimke/homeassistant-remotecompose/commit/6f2191e5a8a71b25f96557486f7c4779484a14e9))
+
 ## [1.11.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.10.0...v1.11.0) (2026-12-26)
 
 
