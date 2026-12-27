@@ -50,8 +50,8 @@ import ee.schimke.terrazzo.wearsync.proto.WearSettings
  * The watch only shows what the phone chose: everything is pinned, ordered and styled there. With
  * nothing pinned the list says so and offers to open the phone app ([onOpenOnPhone]).
  *
- * "Browse dashboards", "Widgets" (on watches that show them, [onOpenWidgets]) and "Settings" stay
- * at the bottom as utility destinations.
+ * "All dashboards", "Widgets" (on watches that show them, [onOpenWidgets]) and "Settings" stay at
+ * the bottom as utility destinations.
  */
 @Composable
 fun WearTopLevelScreen(
@@ -97,7 +97,9 @@ fun WearTopLevelScreen(
     }
 
     if (items.isEmpty()) {
-      item { EmptyPinned(modifier = wearTextModifier(spec)) }
+      WEAR_EMPTY_PINNED.forEach { text ->
+        item { EmptyPinned(text, modifier = wearTextModifier(spec)) }
+      }
       onOpenOnPhone?.let { open ->
         item {
           OpenOnPhoneButton(
@@ -166,7 +168,7 @@ fun WearTopLevelScreen(
         transformation = SurfaceTransformation(spec),
         colors = ButtonDefaults.filledTonalButtonColors(),
       ) {
-        Text("Browse dashboards")
+        Text("All dashboards")
       }
     }
     onOpenWidgets?.let { open ->
@@ -245,7 +247,7 @@ private sealed interface HomeRow {
 @Composable
 private fun DemoBanner(modifier: Modifier = Modifier) {
   Box(
-    modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+    modifier = modifier.fillMaxWidth().padding(vertical = 2.dp),
     contentAlignment = Alignment.Center,
   ) {
     Text(
@@ -258,13 +260,13 @@ private fun DemoBanner(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun EmptyPinned(modifier: Modifier = Modifier) {
+private fun EmptyPinned(text: String, modifier: Modifier = Modifier) {
   Box(
-    modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
+    modifier = modifier.fillMaxWidth(),
     contentAlignment = Alignment.Center,
   ) {
     Text(
-      text = WEAR_EMPTY_PINNED,
+      text = text,
       textAlign = TextAlign.Center,
       style = MaterialTheme.typography.bodySmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -291,10 +293,12 @@ internal fun OpenOnPhoneButton(
   }
 }
 
-/** The pinned list with nothing pinned: where to choose what the watch shows. */
-internal const val WEAR_EMPTY_PINNED =
-  "Nothing on your watch yet.\nOn your phone, long-press a card and turn on Show on watch, or " +
-    "tap a section's pin."
+/** The pinned list with nothing pinned: where to choose what the watch shows, an item each. */
+internal val WEAR_EMPTY_PINNED =
+  listOf(
+    "Nothing pinned yet.",
+    "On your phone, long-press a card and turn on Show on watch, or tap a section's pin.",
+  )
 
 @Composable
 private fun PinnedSectionRow(

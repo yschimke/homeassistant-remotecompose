@@ -64,13 +64,13 @@ internal fun MacrobenchmarkScope.openSettings() {
 
 /** Opens the dashboard library from the top-level list. */
 internal fun MacrobenchmarkScope.openDashboards() {
-  open("Browse dashboards", "Dashboards", "Back")
+  open("All dashboards", "Dashboards", "Back")
 }
 
 /** Returns to the top-level list with the system back gesture. */
 internal fun MacrobenchmarkScope.backToTopLevel() {
   device.pressBack()
-  awaitText("Pinned · Demo", "Living room", "Browse dashboards", "Settings")
+  awaitText("Pinned · Demo", "Living room", "All dashboards", "Settings")
 }
 
 /**

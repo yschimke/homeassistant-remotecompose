@@ -46,7 +46,7 @@ class WearNavigationTest {
       ),
     )
     ActivityScenario.launch(WearMainActivity::class.java).use { activity ->
-      click("Browse dashboards")
+      click("All dashboards")
       click("QA Home")
       compose.onNodeWithText("QA Lamp").assertExists()
       activity.onActivity { it.onBackPressedDispatcher.onBackPressed() }

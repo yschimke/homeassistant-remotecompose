@@ -146,7 +146,7 @@
       "properties": {
         "inset": {
           "type": "string",
-          "value": "m"
+          "value": "none"
         },
         "live": {
           "type": "bool",

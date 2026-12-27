@@ -30,7 +30,17 @@ import ee.schimke.composeai.rccreation.compose.text.RemoteTextOverflow
  * @property name the name's type size.
  * @property state the state's type size: it is the value, so it grows the most.
  */
-data class HaHeroScale(val iconDp: Int, val name: RemoteTextUnit, val state: RemoteTextUnit) {
+data class HaHeroScale(
+  val iconDp: Int,
+  val name: RemoteTextUnit,
+  val state: RemoteTextUnit,
+  /** The wide hero's own padding at its sides, inside its cell's. */
+  val insetDp: Int = HaSpace.M,
+  /**
+   * The most lines the wide hero's state takes: more than one only where the cell has the height.
+   */
+  val stateLines: Int = 1,
+) {
   companion object {
     /** The value on the largest heroes: a size above [HaType.Display], for a cell 260 dp across. */
     private val HeroDisplay = 44.rsp
@@ -161,7 +171,7 @@ fun RemoteHaWideHero(
     data.tapAction.toRemoteAction()?.let { RemoteModifier.haClickable(it) } ?: RemoteModifier
   val look = entityLook(data.entityId, data.accent, live = live)
   RemoteRow(
-    modifier = modifier.then(clickable).fillMaxSize().padding(horizontal = HaSpace.M.rdp),
+    modifier = modifier.then(clickable).fillMaxSize().padding(horizontal = scale.insetDp.rdp),
     verticalAlignment = RemoteAlignment.CenterVertically,
   ) {
     RemoteBox(
@@ -197,7 +207,7 @@ fun RemoteHaWideHero(
           fontSize = stateSize,
           fontWeight = haValueWeight(),
           style = haTextStyle(),
-          maxLines = 1,
+          maxLines = scale.stateLines,
           overflow = RemoteTextOverflow.Ellipsis,
         )
       }

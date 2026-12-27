@@ -27,13 +27,17 @@ internal const val WEAR_SMALL_MAX_HEIGHT_DP: Int = 80
 /**
  * The wide hero's icon and value on a Wear Large slot. One capture plays on every host, so they are
  * sized for the narrowest: Galaxy's stadium leaves about 160 dp across, room for a 40 dp icon
- * beside "21.5 °C" at value size.
+ * beside "21.5 °C". The container pads the slot already, so the row adds little of its own, and the
+ * slot has the height for a longer state ("Partly cloudy") to take a second line: a state cut short
+ * says nothing, and Google Play rejects a watch app for it.
  */
 internal val WearHeroScale =
   ee.schimke.ha.rc.components.HaHeroScale(
     iconDp = 40,
     name = ee.schimke.ha.rc.components.HaType.Title,
-    state = ee.schimke.ha.rc.components.HaType.Value,
+    state = ee.schimke.ha.rc.components.HaType.Headline,
+    insetDp = ee.schimke.ha.rc.components.HaSpace.XS,
+    stateLines = 2,
   )
 
 /** Whether a captured one-column launcher widget holds a reading at the chip's large size. */

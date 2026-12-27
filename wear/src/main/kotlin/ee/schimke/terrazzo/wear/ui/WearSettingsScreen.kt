@@ -52,37 +52,40 @@ fun WearSettingsScreen(
           Text("PUBLIC issue")
         }
       }
+      wearParagraphs(PUBLIC_FEEDBACK_WARNING, spec)
       item {
         Text(
-          PUBLIC_FEEDBACK_WARNING,
+          "Included: app version $version; Wear OS",
           style = MaterialTheme.typography.bodySmall,
-          modifier = wearTextModifier(spec),
+          textAlign = TextAlign.Center,
+          modifier = wearTextModifier(spec).fillMaxWidth(),
         )
       }
-      item {
-        Text(
-          "Included: app version $version; Wear OS. No Home Assistant data or attachments. Review, edit and explicitly submit on GitHub (account required).",
-          modifier = wearTextModifier(spec),
-        )
-      }
+      wearParagraphs(
+        "No Home Assistant data or attachments. " +
+          "Review, edit and explicitly submit on GitHub (account required).",
+        spec,
+      )
       if (failed) {
-        item {
-          Text(
-            "Could not open GitHub. Open this address on your phone and choose New issue:",
-            modifier = wearTextModifier(spec),
-          )
-        }
-        item {
-          SelectionContainer(modifier = wearTextModifier(spec)) { Text(PUBLIC_ISSUE_TRACKER) }
-        }
-      }
-      item {
-        Text(
-          "PUBLIC on GitHub. Never include credentials or private Home Assistant details.",
-          style = MaterialTheme.typography.bodySmall,
-          modifier = wearTextModifier(spec),
+        wearParagraphs(
+          "Could not open GitHub. Open this address on your phone and choose New issue:",
+          spec,
         )
+        item {
+          SelectionContainer(modifier = wearTextModifier(spec)) {
+            Text(
+              PUBLIC_ISSUE_TRACKER,
+              style = MaterialTheme.typography.bodySmall,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.fillMaxWidth(),
+            )
+          }
+        }
       }
+      wearParagraphs(
+        "PUBLIC on GitHub. Never include credentials or private Home Assistant details.",
+        spec,
+      )
       item {
         Button(
           onClick = {
@@ -123,7 +126,7 @@ fun WearSettingsScreen(
         "What your watch shows, its theme and card designs are all chosen on your phone.",
         style = MaterialTheme.typography.bodySmall,
         textAlign = TextAlign.Center,
-        modifier = wearTextModifier(spec).fillMaxWidth().padding(horizontal = 12.dp),
+        modifier = wearTextModifier(spec).fillMaxWidth(),
       )
     }
     onOpenOnPhone?.let { open ->
@@ -156,7 +159,8 @@ fun WearSettingsScreen(
           },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = wearTextModifier(spec).padding(horizontal = 12.dp, vertical = 4.dp),
+        textAlign = TextAlign.Center,
+        modifier = wearTextModifier(spec).fillMaxWidth().padding(vertical = 4.dp),
       )
     }
 
