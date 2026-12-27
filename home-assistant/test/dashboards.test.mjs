@@ -78,6 +78,12 @@ test('hosted WASM opens a supported dashboard directly, switches hidden dashboar
       });
       socket.send(JSON.stringify({type:'auth_required',ha_version:'2026.10.0'}));
     });
+    // What the app's own page was sent: tells a click that never arrived from one it didn't act on.
+    await page.addInitScript(() => {
+      window.presses = [];
+      for (const type of ['pointerdown', 'pointerup', 'click']) window.addEventListener(type, event =>
+        window.presses.push(`${type} ${event.clientX},${event.clientY} on ${event.target?.tagName} at ${Math.round(event.timeStamp)}`), true);
+    });
     const frame = page.frameLocator('terrazzo-panel iframe');
     await page.goto('https://ha.test/terrazzo?dashboard=');
     await frame.getByText('Selected wall-panel', {exact:true}).waitFor({timeout:60_000}).catch(async error => {
@@ -110,6 +116,10 @@ test('hosted WASM opens a supported dashboard directly, switches hidden dashboar
     await frame.getByText('Garden of wall-panel', {exact:true}).waitFor().catch(async error => {
       await page.screenshot({path:`${evidence}/dashboard-view-failure.png`});
       console.error('Document:', await frame.locator('body').ariaSnapshot());
+      console.error('Presses:', await frame.locator('body').evaluate(() => window.presses), 'at', page.url());
+      await frame.getByText('Garden', {exact:true}).click({force:true});
+      console.error('A second click shows it:', await frame.getByText('Garden of wall-panel', {exact:true})
+        .waitFor({timeout:4_000}).then(() => true, () => false));
       throw error;
     });
     await page.mouse.click(600, 400);
