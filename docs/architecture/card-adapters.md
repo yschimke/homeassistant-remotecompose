@@ -12,7 +12,7 @@ card without an app release.
 | --- | --- | --- |
 | Adapter | JSON that says how to draw one card type. Written once per type, and holds nothing of any home | Format and evaluator built (`ha-model`, `design/adapter`) |
 | Builder | Ordinary code that combines an adapter with one card's config and its integration's data into a design | Runs in the Card Designs add-on; the integration asks it ([below](#building-one)) |
-| Agent | Reads a card's source and writes its adapter | The home's own AI, run by the integration ([below](#having-one-written)). Not yet tried with a real model: [the evals](../../evals/card-adapters/README.md) are for that |
+| Agent | Reads a card's source and writes its adapter | The home's own AI, run by the integration ([below](#having-one-written)). Tried with real models on three cards: [the evals](../../evals/card-adapters/README.md#what-we-found) |
 | Approval | The person sees the design on the card and approves it before it is used | In the phone, desktop and web apps ([below](#approving-one)) |
 
 One adapter ships with the add-on, written by hand: House Plan's `custom:houseplan-space-card`
@@ -65,7 +65,9 @@ It never sees a value, a state, a name or an entity id.
 
 It can't see the picture either, so the check also doubts what a person would notice at once: lines too
 thick for the card, an entity or a colour that isn't one, the title drawn twice, the card's settings
-the adapter never reads, and its own paths that found nothing. Without this, a real AI drew House Plan as a black box and said it was done.
+the adapter never reads, and its own paths that found nothing. Without this, a real AI drew House Plan
+as a black box and said it was done. One that keeps reading without drawing is told to draw, then
+refused more source until it has.
 
 The source is a stranger's text, so what it could make the agent do is limited to a bad picture:
 
