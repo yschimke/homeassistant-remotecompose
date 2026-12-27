@@ -1,6 +1,6 @@
 # Live cameras
 
-How the phone app shows a camera's live view.
+How the phone app shows a camera's live view. The [desktop app](#the-desktop-app) is below.
 
 | Where | WebRTC camera | Any other camera |
 | --- | --- | --- |
@@ -48,9 +48,27 @@ again and never connect to the camera. The time it was taken follows the card's 
 
 ![A back door widget: a flat test frame, then "Back door · 9:26 AM" and "Person · 1 min ago"](images/widget-live-camera.png)
 
+## The desktop app
+
+A card with `camera_view: live` plays its camera's WebRTC video on the desktop too.
+
+- `DesktopCameraVideo` (`app-ui`, `jvmMain`) plays it on
+  [webrtc-java](https://github.com/devopvoid/webrtc-java), whose native library decodes H.264, the
+  only codec Nest sends. It adds about 11 MB to the Linux installer. No speaker or microphone is
+  opened. A system without a library it needs draws stills, as before.
+- `CameraVideos` holds one connection per camera for every card showing it, with the phone's rules:
+  dropped 5 s after nothing shows it, given 20 s for a first picture, tried again after 30 s. A
+  minimized window stops it.
+- A `picture-entity` card is drawn by the app itself, so it shows the video, at up to about 15
+  pictures a second. It says when it is connecting, and when the video can't be played. Any other
+  card is a document, whose next picture (every 5 s) is taken from the video.
+- The web app has no player yet: it shows stills.
+
+![The desktop app playing a test camera on three cards](images/desktop-live-camera.png)
+
 ## Limits
 
-- Dashboard cards move every 2 s; the sheet is the full-rate view.
+- On the phone, dashboard cards move every 2 s; the sheet is the full-rate view.
 - `camera_view: auto`, Lovelace's default, stays a still, as on the web. A Nest camera's card needs
   `camera_view: live`.
 - A camera's widget is woken by the card's other entities (a motion sensor, a status), as a

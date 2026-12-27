@@ -242,6 +242,8 @@ internal class AppConnection(
  *   host, which keeps Material's type and touch-sized targets.
  * @param chatAudio the computer's microphone and speakers, for talking in the home chat; null
  *   leaves it typed.
+ * @param cameraVideo plays cameras' WebRTC video, for cards with `camera_view: live`; null draws
+ *   Home Assistant's still for them.
  */
 @Composable
 fun TerrazzoMultiplatformApp(
@@ -273,6 +275,7 @@ fun TerrazzoMultiplatformApp(
   designToken: (suspend () -> String)? = null,
   desktopStyle: DesktopStyle? = null,
   chatAudio: ChatAudio? = null,
+  cameraVideo: CameraVideoPlayer? = null,
 ) {
   val dark = hostTheme?.dark ?: desktopStyle?.darkTheme ?: isSystemInDarkTheme()
   // App-wide, so the chrome and every dashboard share one look. Chosen in Settings and kept across
@@ -297,6 +300,14 @@ fun TerrazzoMultiplatformApp(
     var signOutFailed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val active = connection
+    val cameraVideos =
+      remember(active, cameraVideo) {
+        if (active == null || cameraVideo == null) null
+        else
+          CameraVideos(scope) { entityId, onFrame ->
+            cameraVideo.play(active.client.cameraWebRtc, entityId, onFrame)
+          }
+      }
     // Cards may name a font the design server serves (Rugged Digital's Digital-7); every card
     // player under the app resolves it here, and draws again when it arrives. This host keeps no
     // design server of its own, so it fetches the public one's on each start.
@@ -316,6 +327,7 @@ fun TerrazzoMultiplatformApp(
     }
     val fontFaces by ee.schimke.ha.rc.HaFontLibrary.faces.collectAsState()
     androidx.compose.runtime.CompositionLocalProvider(
+      LocalCameraVideos provides cameraVideos,
       LocalRcTypefaceLoader provides
         remember(fontFaces, desktopStyle) {
           // A card that names no font takes the app's, so the two read as one page.
@@ -1433,7 +1445,8 @@ private fun rememberChatCardRenderer(
   dark: Boolean,
 ): ChatCardRenderer {
   val scope = rememberCoroutineScope()
-  return remember(connection, cards, designs, cardStyle, dark) {
+  val videos = LocalCameraVideos.current
+  return remember(connection, cards, designs, cardStyle, dark, videos) {
     chatCardRenderer(
       cards,
       connection,
@@ -1446,7 +1459,7 @@ private fun rememberChatCardRenderer(
         ),
       pictureCache =
         DashboardLoadCache(scope, capacity = 12) { key: EntityPictureKey ->
-          decodeEntityPicture(connection.pictures.load(key))
+          videos.pictureOr(key) { decodeEntityPicture(connection.pictures.load(key)) }
         },
       cardStyle = cardStyle,
       dark = dark,
@@ -1608,10 +1621,11 @@ private fun rememberDraftPreview(
           // Drawn in the app's own designs, as the dashboard is while it can't read them.
         }
     }
+  val videos = LocalCameraVideos.current
   val pictureCache =
-    remember(connection) {
+    remember(connection, videos) {
       DashboardLoadCache(scope, capacity = 12) { key: EntityPictureKey ->
-        decodeEntityPicture(connection.pictures.load(key))
+        videos.pictureOr(key) { decodeEntityPicture(connection.pictures.load(key)) }
       }
     }
   return remember(designCache, pictureCache, cardStyle, dark, selections) {
@@ -1912,10 +1926,11 @@ private fun LiveDashboard(
         load = dashboardDesignLoader(connection, designServer, privateDesignServer, designToken),
       )
     }
+  val videos = LocalCameraVideos.current
   val pictureCache =
-    remember(connection, path) {
+    remember(connection, path, videos) {
       DashboardLoadCache(scope, capacity = 12) { key: EntityPictureKey ->
-        decodeEntityPicture(connection.pictures.load(key))
+        videos.pictureOr(key) { decodeEntityPicture(connection.pictures.load(key)) }
       }
     }
   LaunchedEffect(connection, path, refreshGeneration) {

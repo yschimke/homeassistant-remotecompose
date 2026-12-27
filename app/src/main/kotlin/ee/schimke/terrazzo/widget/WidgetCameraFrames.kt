@@ -10,11 +10,11 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.defaultTapActionFor
+import ee.schimke.ha.rc.liveCameraOf
+import ee.schimke.ha.rc.liveViewCameras
 import ee.schimke.terrazzo.core.logs.referencedEntities
 import ee.schimke.terrazzo.core.session.HaSession
 import ee.schimke.terrazzo.terrazzoGraph
-import ee.schimke.terrazzo.video.liveCameraOf
-import ee.schimke.terrazzo.video.liveViewCameras
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter

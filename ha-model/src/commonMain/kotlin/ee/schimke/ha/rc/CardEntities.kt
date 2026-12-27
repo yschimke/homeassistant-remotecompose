@@ -252,3 +252,31 @@ private fun collectPictureEntities(element: JsonElement, out: MutableSet<String>
     else -> {}
   }
 }
+
+/**
+ * The cameras [card] asks to show live: those of each picture card in it with Lovelace's
+ * `camera_view: live`. The default, `auto`, is a still that refreshes, as on the web.
+ */
+fun liveViewCameras(card: CardConfig): Set<String> {
+  val cameras = mutableSetOf<String>()
+  fun visit(element: JsonElement) {
+    when (element) {
+      is JsonObject -> {
+        liveCameraOf(element)?.let(cameras::add)
+        element.values.forEach(::visit)
+      }
+      is JsonArray -> element.forEach(::visit)
+      else -> Unit
+    }
+  }
+  visit(card.raw)
+  return cameras
+}
+
+/** The camera the one card config [card] asks to show live, not those of cards inside it. */
+fun liveCameraOf(card: JsonObject): String? {
+  fun text(key: String) = (card[key] as? JsonPrimitive)?.contentOrNull
+  if (text("camera_view") != "live") return null
+  // As Lovelace picks it: the camera named for the picture, else the card's own entity.
+  return (text("camera_image") ?: text("entity"))?.takeIf { it.startsWith("camera.") }
+}

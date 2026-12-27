@@ -16,6 +16,8 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.cardPictureEntityIds
+import ee.schimke.ha.rc.components.parseHaAspectRatio
+import ee.schimke.ha.rc.formatState
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.request.*
@@ -95,21 +97,32 @@ internal fun isEntityPictureCard(card: CardConfig): Boolean {
 @Composable
 internal fun EntityPictureCard(
   card: CardConfig,
-  entity: EntityState?,
+  snapshot: HaSnapshot,
   cache: DashboardLoadCache<EntityPictureKey, ImageBitmap>,
   onMoreInfo: (String) -> Unit,
+  /** The card's live camera, when it asks for one and this host plays them. */
+  video: CameraVideo? = null,
 ) {
   val id = (card.raw["entity"] as? JsonPrimitive)?.contentOrNull
+  val entity = snapshot.states[id]
+  // The camera whose picture the card shows in place of its entity's own.
+  val camera =
+    (card.raw["camera_image"] as? JsonPrimitive)?.contentOrNull?.takeIf {
+      card.type == "picture-entity"
+    }
   val name =
     (card.raw["name"] as? JsonPrimitive)?.contentOrNull
       ?: (entity?.attributes?.get("friendly_name") as? JsonPrimitive)?.contentOrNull
       ?: id
       ?: "Image"
-  val key = entityPictureKey(entity)
+  val key = entityPictureKey(if (camera == null) entity else snapshot.states[camera])
   // The last frame stays up while the next loads (a camera's every few seconds): no blank between.
-  var image by remember(id) { mutableStateOf(key?.let { cache.peek(it) }) }
+  var image by remember(id, camera) { mutableStateOf(key?.let { cache.peek(it) }) }
   var failed by remember(key) { mutableStateOf(false) }
-  LaunchedEffect(key, cache) {
+  // A camera with only video answers a still with a placeholder: not shown while the video comes.
+  val awaitingVideo = video == CameraVideo.Connecting
+  LaunchedEffect(key, cache, awaitingVideo) {
+    if (awaitingVideo) return@LaunchedEffect
     if (key == null) image = null
     else
       try {
@@ -121,29 +134,44 @@ internal fun EntityPictureCard(
         failed = true
       }
   }
-  val tap =
-    ((card.raw["tap_action"] as? JsonObject)?.get("action") as? JsonPrimitive)?.contentOrNull
+  val tapAction = card.raw["tap_action"] as? JsonObject
+  val tap = (tapAction?.get("action") as? JsonPrimitive)?.contentOrNull
+  val details = (tapAction?.get("entity") as? JsonPrimitive)?.contentOrNull ?: id
   val tapModifier =
-    if (id != null && tap in setOf(null, "more-info"))
-      Modifier.clickable(role = Role.Button) { onMoreInfo(id) }
+    if (details != null && tap in setOf(null, "more-info"))
+      Modifier.clickable(role = Role.Button) { onMoreInfo(details) }
     else Modifier
   OutlinedCard(Modifier.fillMaxWidth().entityDetails(id, onMoreInfo).then(tapModifier)) {
     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       if ((card.raw["show_name"] as? JsonPrimitive)?.booleanOrNull != false)
         Text(name, style = MaterialTheme.typography.titleSmall)
-      Box(Modifier.fillMaxWidth().aspectRatio(4f / 3f), contentAlignment = Alignment.Center) {
-        val bitmap = image
+      val aspect =
+        parseHaAspectRatio((card.raw["aspect_ratio"] as? JsonPrimitive)?.contentOrNull) ?: (4f / 3f)
+      Box(Modifier.fillMaxWidth().aspectRatio(aspect), contentAlignment = Alignment.Center) {
+        val bitmap =
+          when {
+            video is CameraVideo.Playing -> video.frame
+            awaitingVideo -> null
+            else -> image
+          }
         if (bitmap != null) {
           Image(bitmap, name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-          // The newest frame didn't come: the one shown is older, and says so.
-          if (failed)
+          val warning =
+            when {
+              video is CameraVideo.Playing -> null
+              video == CameraVideo.Failed -> "Couldn't play the live video · trying again"
+              // The newest frame didn't come: the one shown is older, and says so.
+              failed -> "Couldn't refresh · showing an earlier picture"
+              else -> null
+            }
+          if (warning != null)
             Surface(
               Modifier.align(Alignment.BottomStart).padding(8.dp),
               shape = MaterialTheme.shapes.small,
               color = MaterialTheme.colorScheme.errorContainer,
             ) {
               Text(
-                "Couldn't refresh · showing an earlier picture",
+                warning,
                 Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onErrorContainer,
@@ -151,10 +179,23 @@ internal fun EntityPictureCard(
             }
         } else
           Text(
-            if (key == null || failed) "Preview unavailable" else "Loading preview…",
+            when {
+              awaitingVideo -> "Connecting to the camera…"
+              key == null || failed -> "Preview unavailable"
+              else -> "Loading preview…"
+            },
             style = MaterialTheme.typography.bodyMedium,
           )
       }
+      // An entity beside the picture (a door's status) has something to say; a camera's own state
+      // ("streaming") hasn't.
+      if (
+        camera != null &&
+          camera != id &&
+          entity != null &&
+          (card.raw["show_state"] as? JsonPrimitive)?.booleanOrNull != false
+      )
+        Text(formatState(entity, snapshot), style = MaterialTheme.typography.bodyMedium)
     }
   }
 }

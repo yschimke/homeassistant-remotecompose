@@ -15,7 +15,9 @@ url='https://github.com/yschimke/homeassistant-remotecompose'
 license=('Apache-2.0')
 # The jpackage image bundles its own Java runtime; these are what that runtime and Skia load.
 depends=('alsa-lib' 'brotli' 'bzip2' 'expat' 'fontconfig' 'freetype2' 'gcc-libs' 'glibc'
-         'libglvnd' 'libpng' 'libx11' 'libxext' 'libxi' 'libxrender' 'libxtst' 'xdg-utils' 'zlib')
+         'libglvnd' 'libpng' 'libx11' 'libxext' 'libxi' 'libxrender' 'libxtst' 'xdg-utils' 'zlib'
+         # WebRTC, for live cameras.
+         'glib2' 'libdrm' 'libxcomposite' 'libxdamage' 'libxfixes' 'libxrandr' 'mesa')
 provides=("$_appname")
 conflicts=("$_appname")
 # Stripping breaks the bundled runtime's libraries.
