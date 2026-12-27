@@ -17,7 +17,9 @@ name: Scheduled Merge
 # regenerated: a compose-ai-tools release moves the renderer itself, and any
 # other dependency moves what that renderer draws. When the batch touched the
 # card design server's paths, it dispatches design-server.yml too, which
-# publishes the image ha.coo.ee's Watchtower rolls out.
+# publishes the image ha.coo.ee's Watchtower rolls out. When it touched the
+# demo Home Assistant, it dispatches demo-ha.yml: preview-coo-ee deploys only
+# a commit of main on which that check passed.
 #
 # This dispatch only covers the merges made HERE. Renovate automerges its own
 # compose-ai-tools PRs, and those never reach this job — they're handled by
@@ -58,6 +60,7 @@ jobs:
             let merged = 0;
             let bumpedDependency = false;
             let touchedDesignServer = false;
+            let touchedDemoServer = false;
             // design-server.yml's `paths`; keep the two lists in sync.
             const designServerPaths = [
               'card-designs/', 'design-server/', 'embed/', 'lovelace-catalog/', 'app-ui/',
@@ -68,6 +71,10 @@ jobs:
             ];
             // Its `!design-server/addon/**`.
             const designServerIgnored = 'design-server/addon/';
+            // demo-ha.yml's `paths`; keep the two lists in sync.
+            const demoServerPaths = ['deploy/demo-ha/', '.github/workflows/demo-ha.yml'];
+            const under = (paths, file) =>
+              paths.some((path) => (path.endsWith('/') ? file.startsWith(path) : file === path));
             for (const stub of prs) {
               if (stub.draft) continue;
               if (stub.labels.some((l) => skipLabels.has(l.name))) {
@@ -102,19 +109,20 @@ jobs:
                   (pr.labels || []).some((l) => l.name === 'dependencies') ||
                   /\(deps[^)]*\)/i.test(pr.title) ||
                   `${pr.head.ref} ${pr.title}`.toLowerCase().includes('compose-ai-tools');
-                if (!touchedDesignServer) {
+                if (!touchedDesignServer || !touchedDemoServer) {
                   try {
                     const files = await github.paginate(github.rest.pulls.listFiles, {
                       owner, repo, pull_number: pr.number, per_page: 100,
                     });
-                    touchedDesignServer = files.some((f) =>
+                    touchedDesignServer ||= files.some((f) =>
                       !f.filename.startsWith(designServerIgnored) &&
-                      designServerPaths.some((path) =>
-                        path.endsWith('/') ? f.filename.startsWith(path) : f.filename === path));
+                      under(designServerPaths, f.filename));
+                    touchedDemoServer ||= files.some((f) => under(demoServerPaths, f.filename));
                   } catch (e) {
                     // Unknown is a reason to publish, not to skip it.
                     core.warning(`#${pr.number}: listing files failed — ${e.message}`);
                     touchedDesignServer = true;
+                    touchedDemoServer = true;
                   }
                 }
                 if (isDependencyBump) {
@@ -130,10 +138,12 @@ jobs:
               // refresh the render baselines and the release-please PR. When a
               // dependency bump landed, also regenerate the design catalog
               // delivery branches against the new versions; when the card design
-              // server changed, publish its image.
+              // server changed, publish its image; when the demo Home Assistant
+              // changed, run the check its deployment waits for.
               const workflows = ['compose-preview.yml', 'release-please.yml'];
               if (bumpedDependency) workflows.push('design-artifacts.yml');
               if (touchedDesignServer) workflows.push('design-server.yml');
+              if (touchedDemoServer) workflows.push('demo-ha.yml');
               for (const wf of workflows) {
                 try {
                   await github.rest.actions.createWorkflowDispatch({
