@@ -24,6 +24,12 @@ on:
         required: false
         default: false
         type: boolean
+      publish_maven:
+        # Off, so that re-running a release for its assets or its Wear bundle uploads no library.
+        description: 'Also upload every library to Maven Central, unless ha-bom is already there at this version'
+        required: false
+        default: false
+        type: boolean
   workflow_call:
     inputs:
       tag:
@@ -53,6 +59,11 @@ on:
         required: false
         default: false
         type: boolean
+      skip_maven_label:
+        description: 'Leave Maven Central out when the release PR has this label (empty: do not look)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -578,6 +589,43 @@ jobs:
           name: release-${{ steps.stage.outputs.version }}
           path: _release/
 
+  # Whether this release uploads libraries at all: not when its release PR has the `skip-maven`
+  # label. Nothing is lost by skipping, since the next release compares each library with the
+  # version Maven Central has. If the label can't be read this fails, rather than guess: an upload
+  # can't be undone, and only the Maven jobs wait for it. Re-running it reads the label again.
+  maven-choice:
+    name: Check whether to publish to Maven Central
+    if: vars.MAVEN_CENTRAL_PUBLISH == 'true' && (github.event_name == 'push' || inputs.publish_release == true || inputs.publish_maven == true)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      publish: ${{ steps.choice.outputs.publish }}
+    steps:
+      - id: choice
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
+          LABEL: ${{ inputs.skip_maven_label }}
+        run: |
+          set -euo pipefail
+          publish=true
+          if [ -n "$LABEL" ]; then
+            pr="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TAG_NAME}/pulls" \
+              --jq '[.[] | select(.head.ref | startswith("release-please--branches--"))][0] // empty')"
+            [ -n "$pr" ] || { echo "::error::found no release PR for $TAG_NAME, so its labels are unknown"; exit 1; }
+            if jq -e --arg label "$LABEL" 'any(.labels[]; .name == $label)' <<<"$pr" >/dev/null; then
+              publish=false
+              {
+                echo "### Maven Central"
+                echo "Nothing uploaded: release PR #$(jq -r .number <<<"$pr") has the \`$LABEL\` label."
+              } | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
   # The reusable libraries (`HarcPublishing.LIBRARIES` in build-logic, plus `ha-bom`) go to Maven
   # Central as `ee.schimke.ha:<module>:<tag without v>`, after yschimke/livery's release job. Only
   # the libraries that changed upload: `.github/scripts/maven-publish-plan.sh` diffs each one (and
@@ -593,8 +641,8 @@ jobs:
   # a partial upload needs the deployment dropped in the Central Portal first).
   maven-central:
     name: Publish libraries to Maven Central
-    needs: ensure-release
-    if: vars.MAVEN_CENTRAL_PUBLISH == 'true' && (github.event_name == 'push' || inputs.publish_release != false)
+    needs: [ensure-release, maven-choice]
+    if: needs.maven-choice.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
