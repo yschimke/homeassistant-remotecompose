@@ -3,6 +3,7 @@
 package ee.schimke.terrazzo.video
 
 import de.infix.testBalloon.framework.core.testSuite
+import ee.schimke.ha.rc.liveViewCameras
 import java.io.IOException
 import java.nio.ByteBuffer
 import kotlin.test.assertEquals

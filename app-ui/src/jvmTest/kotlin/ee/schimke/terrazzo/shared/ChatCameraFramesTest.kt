@@ -50,7 +50,7 @@ val ChatCameraFramesTest by testSuite {
           androidx.compose.runtime.remember {
             DashboardLoadCache<EntityPictureKey, ImageBitmap>(scope) { frame(it.path).await() }
           }
-        EntityPictureCard(card, shown.states["camera.yard"], cache, onMoreInfo = {})
+        EntityPictureCard(card, shown, cache, onMoreInfo = {})
       }
       onNodeWithText("Loading preview…").assertExists()
       frame(entityPictureKey(yard)!!.path).complete(ImageBitmap(4, 3))

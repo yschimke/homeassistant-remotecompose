@@ -15,18 +15,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import ee.schimke.ha.model.CardConfig
 import ee.schimke.terrazzo.LocalHaImageStack
 import ee.schimke.terrazzo.LocalTerrazzoGraph
 import ee.schimke.terrazzo.core.session.HaSession
-import ee.schimke.terrazzo.dashboard.cameraEntities
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import org.webrtc.EglBase
 import org.webrtc.EglRenderer
 import org.webrtc.GlRectDrawer
@@ -84,36 +77,6 @@ private suspend fun LiveVideo.playInto(sink: VideoSink) {
     removeSink(sink)
   }
 }
-
-/**
- * The cameras [card] asks to show live: those of each picture card in it with Lovelace's
- * `camera_view: live`. The default, `auto`, is a still that refreshes, as on the web.
- */
-internal fun liveViewCameras(card: CardConfig): Set<String> {
-  val cameras = mutableSetOf<String>()
-  fun visit(element: JsonElement) {
-    when (element) {
-      is JsonObject -> {
-        liveCameraOf(element)?.let(cameras::add)
-        element.values.forEach(::visit)
-      }
-      is JsonArray -> element.forEach(::visit)
-      else -> Unit
-    }
-  }
-  visit(card.raw)
-  // Only what the card is known to draw.
-  return cameras intersect cameraEntities(card)
-}
-
-/** The camera the one card config [card] asks to show live, not those of cards inside it. */
-internal fun liveCameraOf(card: JsonObject): String? {
-  if (card.text("camera_view") != "live") return null
-  // As Lovelace picks it: the camera named for the picture, else the card's own entity.
-  return (card.text("camera_image") ?: card.text("entity"))?.takeIf { it.startsWith("camera.") }
-}
-
-private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
 /** Draws [video]'s frames at their own rate, cropped to fill. It doesn't start the video. */
 @Composable

@@ -12,6 +12,19 @@ plugins {
   alias(libs.plugins.compose.compiler)
 }
 
+/** The webrtc-java native jar (its Maven classifier) for the system this build runs on. */
+val webRtcNatives = run {
+  val os = System.getProperty("os.name").lowercase()
+  val system =
+    when {
+      os.startsWith("mac") -> "macos"
+      os.startsWith("windows") -> "windows"
+      else -> "linux"
+    }
+  val arm = System.getProperty("os.arch") in setOf("aarch64", "arm64")
+  "$system-${if (arm) "aarch64" else "x86_64"}"
+}
+
 kotlin {
   jvmToolchain(21)
   android {
@@ -75,6 +88,10 @@ kotlin {
       implementation(libs.compose.webview)
       runtimeOnly(libs.jogl.runtime)
       runtimeOnly(libs.gluegen.runtime)
+      // Its POM picks the native jar with Maven profiles, which Gradle ignores, so name it here:
+      // each installer is built on its own system, as `currentOs` above.
+      implementation(libs.webrtc.java.get().toString()) { isTransitive = false }
+      runtimeOnly("${libs.webrtc.java.get()}:$webRtcNatives")
     }
     jvmTest.dependencies {
       implementation(libs.compose.multiplatform.ui.test)

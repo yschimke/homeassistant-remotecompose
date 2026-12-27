@@ -65,6 +65,7 @@ internal fun DesktopApp(
       desktopCommands = desktopCommands,
       desktopStyle = style,
       chatAudio = DesktopAudio,
+      cameraVideo = DesktopCameraVideo,
       offlineCache = desktopOfflineCache,
       isFullScreen = isFullScreen,
       onToggleFullScreen = onToggleFullScreen,

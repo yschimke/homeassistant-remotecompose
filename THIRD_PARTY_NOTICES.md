@@ -49,8 +49,12 @@ made with him.
 
 ---
 
-WebRTC (io.github.webrtc-sdk:android)
-https://webrtc.org, built by https://github.com/webrtc-sdk/android
+WebRTC (io.github.webrtc-sdk:android; in the desktop app, dev.onvoid.webrtc:webrtc-java)
+https://webrtc.org, built by https://github.com/webrtc-sdk/android and
+https://github.com/devopvoid/webrtc-java (Apache License 2.0, Copyright 2019-2026 Alex Andres)
+
+The desktop library decodes H.264 with FFmpeg (GNU Lesser General Public License 2.1 or later). The
+licenses of all it builds in are in its jar, under META-INF/licenses.
 
 Copyright (c) 2011, The WebRTC project authors. All rights reserved.
 

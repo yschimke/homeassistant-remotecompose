@@ -23,6 +23,8 @@ import ee.schimke.ha.model.remoteComposeInnerCard
 import ee.schimke.ha.model.remoteComposeTemplateUrl
 import ee.schimke.ha.rc.CardRegistry
 import ee.schimke.ha.rc.cardEntityIds
+import ee.schimke.ha.rc.liveCameraOf
+import ee.schimke.ha.rc.liveViewCameras
 import kotlinx.serialization.json.*
 
 @Composable
@@ -94,13 +96,18 @@ internal fun AuthenticatedCard(
           ConversationCard(leaf, conversation, leafSnapshot, client, onMoreInfo, readOnly)
         } else if (isEntityPictureCard(leaf)) {
           drawnByApp()
-          val cameras = remember(leaf) { cardCameras(leaf) }
+          val video = rememberCameraVideo(remember(leaf) { liveCameraOf(leaf.raw) })
+          // No stills are asked for while the video plays.
+          val cameras =
+            remember(leaf, video is CameraVideo.Playing) {
+              if (video is CameraVideo.Playing) emptySet() else cardCameras(leaf)
+            }
           EntityPictureCard(
             leaf,
-            rememberCameraFrames(leafSnapshot, cameras, pictureCache)
-              .states[(leaf.raw["entity"] as? JsonPrimitive)?.contentOrNull],
+            rememberCameraFrames(leafSnapshot, cameras, pictureCache),
             pictureCache,
             onMoreInfo,
+            video,
           )
         } else {
           val fallback: @Composable () -> Unit = {
@@ -160,6 +167,8 @@ internal fun AuthenticatedCard(
           else if (!namesMissingEntity(leaf, leafSnapshot) && drawsConverted(leaf)) {
             drawnByApp()
             val cameras = remember(leaf) { cardCameras(leaf) }
+            // A document carries pictures, not video: its next one is taken from the video.
+            PlayCameraVideos(remember(leaf) { liveViewCameras(leaf) })
             // The same dispatch, confirmations included, as a design's actions.
             ConvertedCard(
               leaf,
