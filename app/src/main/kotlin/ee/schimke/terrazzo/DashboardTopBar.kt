@@ -3,13 +3,14 @@ package ee.schimke.terrazzo
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -23,9 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,16 +41,17 @@ import ee.schimke.ha.model.HaNotification
 import ee.schimke.terrazzo.notifications.NotificationBell
 import ee.schimke.terrazzo.shared.ControlsLockToggle
 import ee.schimke.terrazzo.ui.statusColors
-import kotlinx.coroutines.delay
 
 /**
- * The dashboard view's top app bar: a [TopAppBar] plus, when the connection is not healthy, a slim
- * full-width status strip below it. The actions are icon-only so the dashboard title (the [title]
- * slot, usually a `DashboardSwitcher`) keeps the bar's width on a ~360 dp phone:
- * - the connection state is a small coloured dot; the strip says the same thing in words (or shows
- *   progress) for every state but Connected, without taking width from the title;
- * - the "Ask" button of a home with a chat agent takes the dot's place while Connected: the agent
- *   answers only then, and the healthy dot says the least of the actions;
+ * The dashboard view's top app bar, always the same height; a lasting connection problem is put
+ * into words at the bottom of the screen ([ConnectionStatusStrip]). The actions are icon-only so
+ * the dashboard title (the [title] slot, usually a `DashboardSwitcher`) keeps the bar's width on a
+ * ~360 dp phone:
+ * - the connection state is a small coloured dot, with a progress line along the bar's bottom edge
+ *   while connecting takes long; a brief reconnect changes neither;
+ * - the "Ask" button of a home with a chat agent takes the dot's place while Connected (and through
+ *   a brief reconnect): the agent answers only then, and the healthy dot says the least of the
+ *   actions;
  * - the controls lock is an [IconToggleButton] (a closed lock while locked, an open one while
  *   unlocked).
  *
@@ -76,48 +76,44 @@ internal fun DashboardTopBar(
   modifier: Modifier = Modifier,
   /** The drafts inbox's button, first of the actions; it draws nothing while no draft is open. */
   drafts: @Composable () -> Unit = {},
-  cachedDataAtMs: Long? = null,
   /** Asks the home's agent, [agentName], from here; null while there is none to ask. */
   onAsk: (() -> Unit)? = null,
   agentName: String = "",
 ) {
   Box(modifier = modifier) {
-    Column(Modifier.fillMaxWidth()) {
-      Box {
-        TopAppBar(
-          title = title,
-          actions = {
-            drafts()
-            NotificationBell(
-              notifications = notifications,
-              onDismiss = onDismissNotification,
-              onClearAll = onClearNotifications,
-            )
-            if (onAsk != null && connectionStatus == ConnectionStatus.Connected)
-              IconButton(onClick = onAsk) {
-                Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Ask $agentName")
-              }
-            else ConnectionStatusDot(status = connectionStatus, onClick = onRetryConnection)
-            ControlsLockToggle(unlocked = writeMode, onUnlockedChange = onWriteModeChange)
-            overflowMenu()
-          },
+    TopAppBar(
+      title = title,
+      actions = {
+        drafts()
+        NotificationBell(
+          notifications = notifications,
+          onDismiss = onDismissNotification,
+          onClearAll = onClearNotifications,
         )
-        // Over the bar's bottom edge rather than under it: connecting is momentary, and a line that
-        // took its own height moved the whole dashboard down and back on every launch.
-        ConnectingLine(connectionStatus, Modifier.align(Alignment.BottomCenter))
-      }
-      ConnectionStatusStrip(
-        status = connectionStatus,
-        onRetry = onRetryConnection,
-        cachedDataAtMs = cachedDataAtMs,
-      )
-    }
+        // The button stays through a brief reconnect, rather than blinking to a dot and back.
+        if (
+          onAsk != null &&
+            (connectionStatus == ConnectionStatus.Connected ||
+              connectionStatus == ConnectionStatus.Pending)
+        )
+          IconButton(onClick = onAsk) {
+            Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Ask $agentName")
+          }
+        else ConnectionStatusDot(status = connectionStatus, onClick = onRetryConnection)
+        ControlsLockToggle(unlocked = writeMode, onUnlockedChange = onWriteModeChange)
+        overflowMenu()
+      },
+    )
+    // Over the bar's bottom edge rather than under it: a line that took its own height moved the
+    // whole dashboard down and back.
+    ConnectingLine(connectionStatus, Modifier.align(Alignment.BottomCenter))
   }
 }
 
 /**
  * Connection state as a 10 dp dot in a 48 dp touch target, for every state. Its accessibility label
- * is the status; tapping it retries the connection.
+ * is the status; tapping it retries the connection. While [ConnectionStatus.Pending] it keeps the
+ * colour it had.
  */
 @Composable
 internal fun ConnectionStatusDot(
@@ -125,7 +121,9 @@ internal fun ConnectionStatusDot(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val statusColor = status.statusColor()
+  var settled by remember { mutableStateOf(status) }
+  if (status != ConnectionStatus.Pending && settled != status) settled = status
+  val statusColor = settled.statusColor()
   IconButton(
     onClick = onClick,
     modifier = modifier.semantics { contentDescription = status.label },
@@ -134,21 +132,10 @@ internal fun ConnectionStatusDot(
   }
 }
 
-/**
- * The progress line while connecting, once it has lasted [CONNECTING_LINE_DELAY_MS]: a launch's
- * connect usually finishes sooner, and a line that flashed on and off for it was noise.
- */
+/** The progress line while connecting takes longer than usual ([CONNECTION_QUIET_MS]). */
 @Composable
 private fun ConnectingLine(status: ConnectionStatus, modifier: Modifier = Modifier) {
-  var shown by remember { mutableStateOf(false) }
-  LaunchedEffect(status) {
-    shown = false
-    if (status == ConnectionStatus.Connecting) {
-      delay(CONNECTING_LINE_DELAY_MS)
-      shown = true
-    }
-  }
-  if (shown) {
+  if (status == ConnectionStatus.Connecting) {
     LinearProgressIndicator(
       color = status.statusColor(),
       modifier =
@@ -157,14 +144,13 @@ private fun ConnectingLine(status: ConnectionStatus, modifier: Modifier = Modifi
   }
 }
 
-private const val CONNECTING_LINE_DELAY_MS = 500L
-
 /**
- * The text (or progress) half of the connection state, shown full-width under the app bar so it
- * never competes with the title: an indeterminate progress line while connecting, and a one-line
- * tonal banner that retries on tap while paused or failed. Nothing while connected. When failed, it
- * also says how old the cached data on screen is ([cachedDataAtMs]), so values from an offline
- * start aren't taken for current ones.
+ * A one-line banner while Home Assistant can't be reached, which retries on tap; nothing otherwise.
+ * It says how old the cached data on screen is ([cachedDataAtMs]), so values from an offline start
+ * aren't taken for current ones.
+ *
+ * It is the scaffold's bottom bar, so that it coming and going only changes the room left under the
+ * dashboard's last card. Under the app bar it moved every card down and back.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -174,53 +160,40 @@ internal fun ConnectionStatusStrip(
   modifier: Modifier = Modifier,
   cachedDataAtMs: Long? = null,
 ) {
-  when (status) {
-    // Drawn over the app bar by [ConnectingLine], taking no space.
-    ConnectionStatus.Connected,
-    ConnectionStatus.Connecting -> Unit
-    ConnectionStatus.Disconnected,
-    ConnectionStatus.Failed -> {
-      val failed = status == ConnectionStatus.Failed
-      val colors = MaterialTheme.colorScheme
-      Surface(
-        onClick = onRetry,
-        color = if (failed) colors.errorContainer else colors.surfaceContainerHigh,
-        contentColor = if (failed) colors.onErrorContainer else colors.onSurfaceVariant,
-        modifier = modifier.fillMaxWidth(),
-      ) {
-        // At least the touch target's height: a clickable Surface keeps 48 dp of touch target
-        // around a shorter banner as transparent space, a band above and below it.
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          modifier =
-            Modifier.heightIn(min = 48.dp)
-              .windowInsetsPadding(
-                TopAppBarDefaults.windowInsets.only(WindowInsetsSides.Horizontal),
-              )
-              .padding(horizontal = 16.dp, vertical = 8.dp),
-        ) {
-          Text(
-            text =
-              when {
-                !failed -> "Paused — tap to reconnect"
-                cachedDataAtMs == null -> "Can't reach Home Assistant"
-                else -> "Offline · data from ${cachedDataAge(cachedDataAtMs)}"
-              },
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+  if (status != ConnectionStatus.Failed) return
+  val colors = MaterialTheme.colorScheme
+  Surface(
+    onClick = onRetry,
+    color = colors.errorContainer,
+    contentColor = colors.onErrorContainer,
+    modifier = modifier.fillMaxWidth(),
+  ) {
+    // At least the touch target's height: a clickable Surface keeps 48 dp of touch target
+    // around a shorter banner as transparent space, a band above and below it.
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      modifier =
+        Modifier.windowInsetsPadding(
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
           )
-          if (failed) {
-            Text(
-              text = "Retry",
-              style = MaterialTheme.typography.labelLarge,
-              color = colors.error,
-              modifier = Modifier.padding(start = 16.dp),
-            )
-          }
-        }
-      }
+          .heightIn(min = 48.dp)
+          .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+      Text(
+        text =
+          if (cachedDataAtMs == null) "Can't reach Home Assistant"
+          else "Offline · data from ${cachedDataAge(cachedDataAtMs)}",
+        style = MaterialTheme.typography.bodyMedium,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
+      )
+      Text(
+        text = "Retry",
+        style = MaterialTheme.typography.labelLarge,
+        color = colors.error,
+        modifier = Modifier.padding(start = 16.dp),
+      )
     }
   }
 }
@@ -232,7 +205,7 @@ private fun ConnectionStatus.statusColor(): Color =
   when (this) {
     ConnectionStatus.Connected -> statusColors.success
     ConnectionStatus.Connecting -> statusColors.warning
-    ConnectionStatus.Disconnected -> statusColors.neutral
+    ConnectionStatus.Pending -> statusColors.neutral
     ConnectionStatus.Failed -> statusColors.error
   }
 

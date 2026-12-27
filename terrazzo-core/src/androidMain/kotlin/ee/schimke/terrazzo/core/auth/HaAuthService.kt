@@ -68,7 +68,7 @@ import net.openid.appauth.connectivity.ConnectionBuilder
  */
 @SingleIn(AppScope::class)
 @Inject
-class HaAuthService(context: Context, httpEngineFactory: HttpEngineFactory) {
+class HaAuthService(context: Context, private val httpEngineFactory: HttpEngineFactory) {
 
   // Allow HTTP for the integration Docker container. AppAuth's
   // default ConnectionBuilder rejects non-HTTPS endpoints at the
@@ -203,6 +203,9 @@ class HaAuthService(context: Context, httpEngineFactory: HttpEngineFactory) {
     refreshToken: String,
     clientId: String = CLIENT_ID,
   ): RefreshedTokens {
+    // Asked half an hour or more after the last one, often on coming back to the app: a connection
+    // left from before may be dead, and this request would wait on it.
+    httpEngineFactory.dropIdleConnections()
     val tokenUrl = "${baseUrl.trim().removeSuffix("/")}/auth/token"
     val response =
       httpClient.submitForm(

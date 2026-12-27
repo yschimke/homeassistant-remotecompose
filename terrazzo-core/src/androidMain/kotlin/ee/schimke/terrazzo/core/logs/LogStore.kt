@@ -1,8 +1,10 @@
 package ee.schimke.terrazzo.core.logs
 
 import android.content.Context
+import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.dataStore
+import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import ee.schimke.ha.model.Dashboard
@@ -30,8 +32,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   aren't on any dashboard never enter the buffer, so a `get_states` snapshot covering thousands
  *   of unused entities doesn't drown the view. Retained for [DATA_UPDATE_RETENTION_MS] (5 minutes)
  *   so the screen can show "what changed recently" without unbounded growth.
- * - **Connection events** — connect / disconnect / error transitions sourced from
- *   [ee.schimke.terrazzo.core.session.HaSession.connectionStatus].
+ * - **Connection events** — each step of connecting, why a connection failed or went, and what the
+ *   app showed of it ([ConnectionLog]). Kept whatever the preference says, for a bug report
+ *   ([connectionReport]).
  * - **Local actions** — button taps, toggles, service calls dispatched by the dashboard's action
  *   dispatcher. Captured *before* the network round-trip so a failed send is still visible.
  * - **Crashes** — uncaught exceptions (persisted synchronously so the trace survives the process
@@ -48,7 +51,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 @SingleIn(AppScope::class)
 @Inject
-class LogStore(context: Context) {
+@ContributesBinding(AppScope::class)
+class LogStore(context: Context) : ConnectionLog {
 
   private val dataStore: DataStore<PersistedLogBuffer> = context.logStore
   // Owns disk reads / writes; SupervisorJob so one failure doesn't
@@ -100,8 +104,10 @@ class LogStore(context: Context) {
     if (merged) persistAsync()
   }
 
-  fun recordConnection(status: LogConnectionStatus, message: String? = null) {
-    addEntry(LogEntry.Connection(timestamp = clock(), status = status, message = message))
+  override fun note(status: LogConnectionStatus, message: String?) {
+    val entry = LogEntry.Connection(timestamp = clock(), status = status, message = message)
+    Log.i(CONNECTION_TAG, entry.words())
+    addEntry(entry)
   }
 
   fun recordLocalAction(summary: String, entityId: String? = null) {
@@ -237,7 +243,7 @@ class LogStore(context: Context) {
       val e = iterator.next()
       if (e is LogEntry.DataUpdate && e.timestamp < cutoff) iterator.remove()
     }
-    while (entries.size > MAX_ENTRIES) entries.removeFirst()
+    entries.trimLog(MAX_ENTRIES, DATA_UPDATE_RESERVE)
   }
 
   private fun publish() {
@@ -284,11 +290,16 @@ class LogStore(context: Context) {
   }
 
   companion object {
+    private const val CONNECTION_TAG = "TerrazzoConnection"
+
     /** Data updates older than this are dropped on every write. */
     const val DATA_UPDATE_RETENTION_MS: Long = 5 * 60 * 1000L
 
     /** Hard cap so a chatty session can't grow the buffer without bound. */
     const val MAX_ENTRIES: Int = 500
+
+    /** How many recent data updates a full buffer still holds. */
+    const val DATA_UPDATE_RESERVE: Int = 100
 
     /** Upper bound on the blocking disk flush in the crash path. */
     const val PERSIST_BLOCKING_TIMEOUT_MS: Long = 1_000L
@@ -301,12 +312,29 @@ class LogStore(context: Context) {
   }
 }
 
+/**
+ * Drops the oldest entries until [max] are left. Data updates go first, because a busy home sends
+ * hundreds in their five minutes and would push out the connection log a bug report needs. The
+ * newest [dataUpdateReserve] of them stay, so that a buffer full of the rest still takes new ones.
+ */
+internal fun MutableList<LogEntry>.trimLog(max: Int, dataUpdateReserve: Int) {
+  var updates = count { it is LogEntry.DataUpdate }
+  while (size > max) {
+    val dropUpdate = updates > dataUpdateReserve
+    val oldest = indexOfFirst { (it is LogEntry.DataUpdate) == dropUpdate }
+    if (removeAt(oldest.coerceAtLeast(0)) is LogEntry.DataUpdate) updates--
+  }
+}
+
 /** Categorised connection lifecycle, decoupled from the session enum. */
 enum class LogConnectionStatus {
   Connected,
   Connecting,
   Disconnected,
   Error,
+
+  /** Something that bears on the connection without changing it. Stored by ordinal: add last. */
+  Note,
 }
 
 sealed interface LogEntry {

@@ -4,6 +4,10 @@ import java.io.IOException
 import okhttp3.Interceptor
 import okhttp3.Response
 
+/** [LanConnectionPolicy] refused the request on the phone's current network, for [reason]. */
+class LanConnectionBlockedException(reason: String) :
+  IOException("Blocked by LanConnectionPolicy: $reason")
+
 /**
  * OkHttp interceptor that re-checks [LanConnectionPolicy] for every outgoing request.
  *
@@ -29,8 +33,7 @@ class LanConnectionPolicyInterceptor(private val check: (String) -> LanConnectio
     val url = request.url.toString()
     return when (val verdict = check(url)) {
       LanConnectionPolicy.Verdict.Allow -> chain.proceed(request)
-      is LanConnectionPolicy.Verdict.Deny ->
-        throw IOException("Blocked by LanConnectionPolicy: ${verdict.reason}")
+      is LanConnectionPolicy.Verdict.Deny -> throw LanConnectionBlockedException(verdict.reason)
     }
   }
 }

@@ -36,6 +36,7 @@ import ee.schimke.ha.rc.components.ThemeStyle
 import ee.schimke.terrazzo.AssistantAccessSetting
 import ee.schimke.terrazzo.CardStyleState
 import ee.schimke.terrazzo.ConnectionStatus
+import ee.schimke.terrazzo.ConnectionStatusStrip
 import ee.schimke.terrazzo.DashboardTopBar
 import ee.schimke.terrazzo.DesignSection
 import ee.schimke.terrazzo.LocalHaImageStack
@@ -663,15 +664,17 @@ fun Screen_DashboardTopBar_SingleReadOnly() =
 fun Screen_DashboardTopBar_Connecting() =
   TopBarPreviewHost(currentUrlPath = "printing", connectionStatus = ConnectionStatus.Connecting)
 
-@Preview(name = "top bar · 360dp · paused", widthDp = NARROW_PHONE_WIDTH_DP)
-@Composable
-fun Screen_DashboardTopBar_Paused() =
-  TopBarPreviewHost(currentUrlPath = "printing", connectionStatus = ConnectionStatus.Disconnected)
-
 @Preview(name = "top bar · 360dp · failed", widthDp = NARROW_PHONE_WIDTH_DP)
 @Composable
 fun Screen_DashboardTopBar_Failed() =
   TopBarPreviewHost(currentUrlPath = "printing", connectionStatus = ConnectionStatus.Failed)
+
+@Preview(name = "offline banner · 360dp", widthDp = NARROW_PHONE_WIDTH_DP)
+@Composable
+fun Screen_OfflineBanner() =
+  TerrazzoTheme(style = ThemeStyle.TerrazzoHome, darkMode = DarkModePref.Follow) {
+    ConnectionStatusStrip(status = ConnectionStatus.Failed, onRetry = {})
+  }
 
 @Preview(name = "top bar · 412dp · switcher", widthDp = PHONE_WIDTH_DP)
 @Composable
@@ -1337,12 +1340,12 @@ private val SAMPLE_CRASHES =
 
 private val SAMPLE_CONNECTIONS =
   listOf(
-    LogEntry.Connection(LOG_ANCHOR_MS, LogConnectionStatus.Connected, "homeassistant.local:8123"),
+    LogEntry.Connection(LOG_ANCHOR_MS, LogConnectionStatus.Connected, "in 0.4 s"),
     LogEntry.Connection(LOG_ANCHOR_MS - 20_000, LogConnectionStatus.Connecting, null),
     LogEntry.Connection(
       LOG_ANCHOR_MS - 35_000,
       LogConnectionStatus.Error,
-      "handshake timed out after 10s",
+      "couldn't connect after 10 s: timed out",
     ),
   )
 

@@ -61,6 +61,15 @@ class LanConnectionPolicy(context: Context) {
   val isOnline: Boolean
     get() = transport.get() != Transport.None
 
+  /** The kind of network the phone is on, for the connection log. */
+  val networkName: String
+    get() =
+      when (transport.get()) {
+        Transport.WifiOrEthernet -> "Wi-Fi"
+        Transport.Cellular -> "mobile data"
+        Transport.None -> "no network"
+      }
+
   private fun setTransport(value: Transport, available: Boolean = false) {
     val previous = transport.getAndSet(value)
     if (available || previous != value) _networkChanges.update { it + 1 }

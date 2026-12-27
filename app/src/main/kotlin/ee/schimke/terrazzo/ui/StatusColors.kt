@@ -30,7 +30,7 @@ data class StatusColorSet(
   val success: Color,
   /** Healthy / connected. */
   val info: Color,
-  /** Paused / disconnected / inert. */
+  /** Pending / disconnected / inert. */
   val neutral: Color,
   /** Read-only indicator (muted blue-grey). */
   val readOnly: Color,

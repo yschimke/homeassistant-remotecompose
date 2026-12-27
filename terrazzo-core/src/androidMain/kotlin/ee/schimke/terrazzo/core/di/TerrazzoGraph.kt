@@ -5,7 +5,9 @@ import dev.zacsweers.metro.SingleIn
 import ee.schimke.terrazzo.core.auth.HaAuthService
 import ee.schimke.terrazzo.core.auth.TokenVault
 import ee.schimke.terrazzo.core.cache.OfflineCache
+import ee.schimke.terrazzo.core.logs.ConnectionLog
 import ee.schimke.terrazzo.core.logs.LogStore
+import ee.schimke.terrazzo.core.logs.note
 import ee.schimke.terrazzo.core.mobileapp.MobileAppRegistrar
 import ee.schimke.terrazzo.core.mobileapp.MobileAppStore
 import ee.schimke.terrazzo.core.monitor.CardMonitor
@@ -48,6 +50,7 @@ interface TerrazzoGraph {
   val lanConnectionPolicy: LanConnectionPolicy
   val remoteUrlStore: RemoteUrlStore
   val logStore: LogStore
+  val httpEngineFactory: HttpEngineFactory
   val sessionWriteMode: SessionWriteMode
 }
 
@@ -78,6 +81,7 @@ class HaSessionFactory(
   private val authService: HaAuthService,
   /** Bound only in builds that serve demo mode over loopback (the benchmark build). */
   private val demoNetwork: DemoNetwork = DemoNetwork.InProcess,
+  private val connectionLog: ConnectionLog = ConnectionLog.None,
 ) {
   /**
    * [lifetime] is how long [accessToken] lives, when the token response said; else HA's default.
@@ -85,13 +89,21 @@ class HaSessionFactory(
    * stored refresh token; until it does, the cache supplies what the UI draws.
    */
   fun create(baseUrl: String, accessToken: String?, lifetime: Duration? = null): HaSession =
-    CachedHaSession(createLive(baseUrl, accessToken, lifetime), cache)
+    CachedHaSession(live(baseUrl, accessToken, lifetime, who = null), cache)
 
   /**
    * A live session without [CachedHaSession]: background widget workers and action calls must see a
    * failed connect or read as a failure rather than falling back to stale cached states.
    */
   fun createLive(baseUrl: String, accessToken: String?, lifetime: Duration? = null): HaSession =
+    live(baseUrl, accessToken, lifetime, who = "in the background")
+
+  private fun live(
+    baseUrl: String,
+    accessToken: String?,
+    lifetime: Duration?,
+    who: String?,
+  ): HaSession =
     LiveHaSession(
       baseUrl = baseUrl,
       tokens =
@@ -101,6 +113,7 @@ class HaSessionFactory(
           mint = { mintAccessToken(baseUrl) },
         ),
       engine = httpEngineFactory.engine,
+      onConnectionEvent = { connectionLog.note(it, who) },
     )
 
   /**

@@ -55,9 +55,11 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import io.ktor.websocket.send
+import kotlin.concurrent.Volatile
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
@@ -201,6 +203,19 @@ class HaClient(
   private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
   val state: StateFlow<ConnectionState> = _state.asStateFlow()
 
+  /** Why a connected socket went without [disconnect] or [close]: see [lastDrop]. */
+  class ConnectionDrop(
+    /** What broke it; null when the other end closed it. */
+    val cause: Throwable?,
+    /** The WebSocket close code the other end gave, if it gave one. */
+    val closeCode: Int?,
+  )
+
+  /** The last unasked-for loss of the socket; null again once [connect] opens a new one. */
+  @Volatile
+  var lastDrop: ConnectionDrop? = null
+    private set
+
   enum class ConnectionState {
     Disconnected,
     Connecting,
@@ -255,6 +270,7 @@ class HaClient(
       // "Not connected", leaving that connection without its subscription. A socket dying right
       // away can't overwrite Ready backwards: receiveLoop's teardown waits for [sessionMutex].
       session = s
+      lastDrop = null
       receiveJob = scope.launch { receiveLoop(s) }
       _state.value = ConnectionState.Ready
     }
@@ -1757,6 +1773,36 @@ class HaClient(
     return ids.size
   }
 
+  /**
+   * Whether the open socket still answers, asked with one ping. A socket whose network went away
+   * while nobody was sending looks open until then; with no answer within [wait] it is given up, so
+   * [connect] opens a new one, and [lastDrop] says [NoAnswerException].
+   */
+  suspend fun checkAlive(wait: Duration = PING_WAIT): Boolean {
+    val s = session ?: return false
+    val answered =
+      withTimeoutOrNull(wait) {
+        val pong = runCatching { awaitCommand("ping") {} }
+        // Refusing it is an answer too.
+        pong.isSuccess || pong.exceptionOrNull() is HaCommandException
+      }
+    currentCoroutineContext().ensureActive()
+    if (answered == true) return true
+    val cause = NoAnswerException()
+    sessionMutex.withLock {
+      if (session !== s) return session != null
+      session = null
+      receiveJob?.cancel()
+      receiveJob = null
+      lastDrop = ConnectionDrop(cause, null)
+      _state.value = ConnectionState.Disconnected
+    }
+    failPending(s, cause)
+    // Not waited for: the other end is probably gone.
+    scope.launch { runCatching { s.close(CloseReason(CloseReason.Codes.GOING_AWAY, "no answer")) } }
+    return false
+  }
+
   suspend fun disconnect() {
     val s = sessionMutex.withLock {
       val current = session
@@ -1900,6 +1946,7 @@ class HaClient(
     // a newer [connect] already swapped in a replacement socket — the
     // replacement's entries carry a different owner and are left intact.
     failPending(s, cause)
+    val drop = ConnectionDrop(failure, s.closeCode())
     // The connection state, however, is shared: only the still-current
     // owner may null the live ref and publish Disconnected. If a newer
     // socket has taken over (a quick background→foreground bounce, where a
@@ -1908,10 +1955,20 @@ class HaClient(
     sessionMutex.withLock {
       if (session === s) {
         session = null
+        lastDrop = drop
         _state.value = ConnectionState.Disconnected
       }
     }
   }
+
+  /**
+   * The code this ended socket was closed with. Ktor ends `incoming` before it completes the
+   * reason, so give that a moment; a connection that broke may never have one.
+   */
+  private suspend fun DefaultWebSocketSession.closeCode(): Int? =
+    withTimeoutOrNull(CLOSE_REASON_WAIT) {
+      runCatching { closeReason.await()?.code?.toInt() }.getOrNull()
+    }
 
   /**
    * Fail every in-flight command and drop every subscription owned by socket [s], leaving entries
@@ -1966,6 +2023,12 @@ private const val COMMAND_TIMEOUT_MILLIS = 30_000L
 
 /** How long a dashboard chat turn may take: several tool calls, and a busy provider retried. */
 private const val ASSIST_TIMEOUT_MILLIS = 180_000L
+
+/** How long [HaClient.checkAlive] waits: enough for a phone's radio to wake. */
+private val PING_WAIT: Duration = 5.seconds
+
+/** How long an ended socket has to say why it closed. */
+private val CLOSE_REASON_WAIT: Duration = 500.milliseconds
 
 private fun String.intOrNullSafe(): Int? = this.toIntOrNull()
 
@@ -2074,6 +2137,9 @@ class CommandNotSentException(message: String) : IllegalStateException(message)
  */
 class HaCommandException(val command: String, val code: String?, val reason: String) :
   IllegalStateException("HA command $command failed: $reason")
+
+/** The socket looked open, but Home Assistant didn't answer a ping on it. */
+class NoAnswerException : IllegalStateException("No answer to a ping")
 
 /**
  * The entity registry display list's `ec`: an index into Home Assistant's entity categories

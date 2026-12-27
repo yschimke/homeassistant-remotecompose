@@ -16,16 +16,15 @@ import kotlinx.coroutines.flow.flowOf
 internal fun rememberMobileConnectionStatus(session: HaSession): ConnectionStatus {
   val owner = LocalLifecycleOwner.current
   val lifecycleState by owner.lifecycle.currentStateAsState()
-  val foreground = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+  val foreground = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
   // Reset synchronously: neither a previous target's error nor the last foreground's error may
   // paint for one frame before the producer starts. A connected session needs no loading frame.
   return key(session, owner, foreground) {
     val initial = remember {
       when {
-        !foreground -> ConnectionStatus.Disconnected
-        session.connectionStatus.value == SessionConnectionStatus.Connected ->
+        foreground && session.connectionStatus.value == SessionConnectionStatus.Connected ->
           ConnectionStatus.Connected
-        else -> ConnectionStatus.Connecting
+        else -> ConnectionStatus.Pending
       }
     }
     val status by

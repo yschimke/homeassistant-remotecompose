@@ -3,9 +3,10 @@
 package ee.schimke.terrazzo
 
 import de.infix.testBalloon.framework.core.testSuite
+import ee.schimke.terrazzo.core.session.ReconnectBackoff
 import ee.schimke.terrazzo.core.session.SessionConnectionStatus
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -14,81 +15,68 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 
+private val QUIET = listOf(ConnectionStatus.Pending, ConnectionStatus.Connected)
+private val OUTAGE =
+  listOf(ConnectionStatus.Pending, ConnectionStatus.Connecting, ConnectionStatus.Failed)
+
 val MobileConnectionStatusTest by testSuite {
-  test("cold startup has exactly two seconds to connect") {
+  test("a slow start shows progress and then the problem") {
     testScope.run {
       val ui = Presentation(this)
-      runCurrent()
-      assertEquals(listOf(ConnectionStatus.Connecting), ui.seen)
-      advanceTimeBy(1_999)
-      runCurrent()
+      wait(CONNECTION_QUIET_MS - 1)
+      assertEquals(ConnectionStatus.Pending, ui.seen.last())
+      wait(1)
       assertEquals(ConnectionStatus.Connecting, ui.seen.last())
-      advanceTimeBy(1)
-      runCurrent()
-      assertEquals(ConnectionStatus.Failed, ui.seen.last())
+      wait(CONNECTION_ERROR_GRACE_MS - CONNECTION_QUIET_MS - 1)
+      assertEquals(ConnectionStatus.Connecting, ui.seen.last())
+      wait(1)
+      assertEquals(OUTAGE, ui.seen)
       ui.connection.value = SessionConnectionStatus.Connected
       runCurrent()
       assertEquals(ConnectionStatus.Connected, ui.seen.last())
     }
   }
 
-  test("startup failure that recovers within grace never flashes an error") {
+  test("a first attempt that fails goes unmentioned when the retry connects") {
     testScope.run {
-      val ui = Presentation(this, SessionConnectionStatus.Failed)
-      runCurrent()
-      advanceTimeBy(1_999)
+      val ui = Presentation(this, SessionConnectionStatus.Connecting)
+      wait(300)
+      ui.connection.value = SessionConnectionStatus.Failed
+      wait(ReconnectBackoff().next().inWholeMilliseconds)
+      ui.connection.value = SessionConnectionStatus.Connecting
+      wait(300)
       ui.connection.value = SessionConnectionStatus.Connected
-      runCurrent()
-      advanceTimeBy(10_000)
-      runCurrent()
-      assertEquals(listOf(ConnectionStatus.Connecting, ConnectionStatus.Connected), ui.seen)
+      wait(60_000)
+      assertEquals(QUIET, ui.seen)
     }
   }
 
   test("retry state changes do not extend the deadline") {
     testScope.run {
       val ui = Presentation(this, SessionConnectionStatus.Connecting)
-      runCurrent()
-      advanceTimeBy(1_000)
+      repeat(5) {
+        wait(CONNECTION_ERROR_GRACE_MS / 10)
+        ui.connection.value = SessionConnectionStatus.Failed
+        wait(CONNECTION_ERROR_GRACE_MS / 10)
+        ui.connection.value = SessionConnectionStatus.Connecting
+      }
+      wait(1)
       ui.connection.value = SessionConnectionStatus.Failed
       runCurrent()
-      advanceTimeBy(500)
-      ui.connection.value = SessionConnectionStatus.Connecting
-      runCurrent()
-      advanceTimeBy(500)
-      runCurrent()
-      assertEquals(ConnectionStatus.Failed, ui.seen.last())
-      ui.connection.value = SessionConnectionStatus.Failed
-      runCurrent()
-      assertEquals(listOf(ConnectionStatus.Connecting, ConnectionStatus.Failed), ui.seen)
+      assertEquals(OUTAGE, ui.seen)
     }
   }
 
-  test("background cancels deadline and foreground starts fresh grace") {
+  test("leaving the screen cancels the deadline and coming back starts a new one") {
     testScope.run {
       val ui = Presentation(this)
-      runCurrent()
-      advanceTimeBy(1_500)
+      wait(CONNECTION_QUIET_MS - 1)
       ui.foreground.value = false
-      runCurrent()
-      advanceTimeBy(10_000)
-      runCurrent()
-      assertEquals(ConnectionStatus.Disconnected, ui.seen.last())
-      assertFalse(ConnectionStatus.Failed in ui.seen)
-      ui.connection.value = SessionConnectionStatus.Failed
+      wait(60_000)
       ui.foreground.value = true
-      runCurrent()
-      assertEquals(ConnectionStatus.Connecting, ui.seen.last())
-      advanceTimeBy(1_999)
-      runCurrent()
-      assertEquals(ConnectionStatus.Connecting, ui.seen.last())
-      advanceTimeBy(1)
-      runCurrent()
-      assertEquals(ConnectionStatus.Failed, ui.seen.last())
-      ui.foreground.value = false
-      runCurrent()
-      ui.foreground.value = true
-      runCurrent()
+      wait(CONNECTION_QUIET_MS - 1)
+      assertTrue(ui.seen.all { it == ConnectionStatus.Pending }, "${ui.seen}")
+      wait(1)
       assertEquals(ConnectionStatus.Connecting, ui.seen.last())
       ui.connection.value = SessionConnectionStatus.Connected
       runCurrent()
@@ -96,28 +84,19 @@ val MobileConnectionStatusTest by testSuite {
     }
   }
 
-  test("connected session shows current status and later disconnection gets a new deadline") {
+  test("a connection that drops and comes back is quiet, and a later one gets its own deadline") {
     testScope.run {
       val ui = Presentation(this, SessionConnectionStatus.Connected)
       runCurrent()
-      assertEquals(listOf(ConnectionStatus.Connected), ui.seen)
-      ui.foreground.value = false
-      runCurrent()
-      ui.foreground.value = true
-      runCurrent()
-      assertEquals(ConnectionStatus.Connected, ui.seen.last())
       ui.connection.value = SessionConnectionStatus.Failed
-      runCurrent()
-      advanceTimeBy(1_000)
+      wait(CONNECTION_QUIET_MS - 1)
       ui.connection.value = SessionConnectionStatus.Connected
       runCurrent()
-      ui.connection.value = SessionConnectionStatus.Disconnected
-      runCurrent()
-      advanceTimeBy(1_999)
-      runCurrent()
-      assertFalse(ConnectionStatus.Failed in ui.seen)
-      advanceTimeBy(1)
-      runCurrent()
+      assertEquals(listOf(ConnectionStatus.Connected) + QUIET, ui.seen)
+      ui.connection.value = SessionConnectionStatus.Failed
+      wait(CONNECTION_ERROR_GRACE_MS - 1)
+      assertEquals(ConnectionStatus.Connecting, ui.seen.last())
+      wait(1)
       assertEquals(ConnectionStatus.Failed, ui.seen.last())
     }
   }
@@ -134,24 +113,26 @@ val MobileConnectionStatusTest by testSuite {
           mobileConnectionStatus(it, foreground).collect { status -> seen += status }
         }
       }
-      runCurrent()
-      advanceTimeBy(1_500)
+      wait(CONNECTION_QUIET_MS - 1)
       target.value = new
       runCurrent()
-      advanceTimeBy(500)
-      runCurrent()
-      assertFalse(ConnectionStatus.Failed in seen)
       old.value = SessionConnectionStatus.Connected
-      runCurrent()
+      wait(CONNECTION_QUIET_MS - 1)
+      assertTrue(seen.all { it == ConnectionStatus.Pending }, "$seen")
+      wait(1)
       assertEquals(ConnectionStatus.Connecting, seen.last())
-      advanceTimeBy(1_500)
-      runCurrent()
-      assertEquals(ConnectionStatus.Failed, seen.last())
       new.value = SessionConnectionStatus.Connected
       runCurrent()
       assertEquals(ConnectionStatus.Connected, seen.last())
     }
   }
+}
+
+/** Passes [millis], and runs what is due at the end of them too. */
+private fun TestScope.wait(millis: Long) {
+  runCurrent()
+  advanceTimeBy(millis)
+  runCurrent()
 }
 
 private class Presentation(

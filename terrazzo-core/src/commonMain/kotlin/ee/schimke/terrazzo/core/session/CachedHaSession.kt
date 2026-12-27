@@ -226,6 +226,8 @@ class CachedHaSession(
 
   override suspend fun dismissAllNotifications() = delegate.dismissAllNotifications()
 
+  override suspend fun checkConnection(): Boolean = delegate.checkConnection()
+
   override suspend fun disconnect() {
     delegate.disconnect()
   }

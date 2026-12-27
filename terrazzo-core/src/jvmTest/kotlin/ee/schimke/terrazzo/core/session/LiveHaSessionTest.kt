@@ -1,6 +1,7 @@
 package ee.schimke.terrazzo.core.session
 
 import de.infix.testBalloon.framework.core.testSuite
+import ee.schimke.ha.client.NoAnswerException
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import io.ktor.server.websocket.DefaultWebSocketServerSession
@@ -13,9 +14,17 @@ import io.ktor.websocket.readText
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -108,6 +117,127 @@ val LiveHaSessionTest by testSuite {
     }
   }
 
+  test("a session that hasn't connected yet hasn't failed") {
+    testApplication {
+      val session = LiveHaSession("http://localhost", "token", createClient {}.engine)
+      try {
+        val failed =
+          withTimeoutOrNull(500) {
+            session.connectionStatus.first { it != SessionConnectionStatus.Connecting }
+          }
+        assertEquals(null, failed)
+      } finally {
+        session.close()
+      }
+    }
+  }
+
+  test("each step of connecting is told, and why the connection went") {
+    testApplication {
+      val ha = FakeHa(acceptedToken = "token")
+      install(WebSockets)
+      routing { webSocket("/api/websocket") { ha.serve(this) } }
+      val events = CopyOnWriteArrayList<ConnectionEvent>()
+      val session =
+        LiveHaSession(
+          "http://localhost",
+          HaAccessTokens("token"),
+          createClient {}.engine,
+          onConnectionEvent = events::add,
+        )
+      try {
+        coroutineScope { repeat(2) { launch { session.connect() } } }
+        session.awaitLiveState("light.kitchen", "off")
+        ha.stateSubscriptions.last().first.close(CloseReason(CloseReason.Codes.GOING_AWAY, "bye"))
+        withTimeout(5_000) {
+          session.connectionStatus.first { it == SessionConnectionStatus.Failed }
+        }
+        assertEquals(
+          listOf("Connecting", "Connected", "Dropped"),
+          events.map { it::class.simpleName },
+        )
+        assertEquals(1001, (events.last() as ConnectionEvent.Dropped).closeCode)
+      } finally {
+        session.close()
+      }
+    }
+  }
+
+  test("a connection that answers is kept, and one gone silent is replaced") {
+    testApplication {
+      val ha = FakeHa(acceptedToken = "token")
+      install(WebSockets)
+      routing { webSocket("/api/websocket") { ha.serve(this) } }
+      val events = CopyOnWriteArrayList<ConnectionEvent>()
+      val session =
+        LiveHaSession(
+          "http://localhost",
+          HaAccessTokens("token"),
+          createClient {}.engine,
+          onConnectionEvent = events::add,
+        )
+      try {
+        session.connect()
+        session.awaitLiveState("light.kitchen", "off")
+        assertTrue(session.checkConnection())
+        assertEquals(1, ha.offeredTokens.size)
+
+        ha.silent = true
+        assertFalse(session.checkConnection())
+        ha.silent = false
+        session.connect()
+        session.awaitLiveState("light.kitchen", "off")
+        assertEquals(SessionConnectionStatus.Connected, session.connectionStatus.value)
+        assertEquals(2, ha.offeredTokens.size)
+        val drops = events.filterIsInstance<ConnectionEvent.Dropped>()
+        assertIs<NoAnswerException>(drops.single().cause)
+      } finally {
+        session.close()
+      }
+    }
+  }
+
+  test("a connect still waiting its turn when the app leaves opens nothing") {
+    testApplication {
+      val ha = FakeHa(acceptedToken = "token")
+      install(WebSockets)
+      routing { webSocket("/api/websocket") { ha.serve(this) } }
+      val asked = CompletableDeferred<Unit>()
+      val answer = CompletableDeferred<Unit>()
+      val tokens =
+        HaAccessTokens(
+          initialToken = null,
+          mint = {
+            asked.complete(Unit)
+            answer.await()
+            MintedAccessToken("token")
+          },
+        )
+      val session = LiveHaSession("http://localhost", tokens, createClient {}.engine)
+      try {
+        coroutineScope {
+          val app = launch { runCatching { session.connect() } }
+          asked.await()
+          val dashboards =
+            launch(start = CoroutineStart.UNDISPATCHED) {
+              runCatching { session.connect() }
+            }
+          app.cancel()
+          val leaving = launch(start = CoroutineStart.UNDISPATCHED) { session.disconnect() }
+          answer.complete(Unit)
+          joinAll(app, dashboards, leaving)
+        }
+        assertEquals(emptyList(), ha.offeredTokens.toList())
+        assertEquals(SessionConnectionStatus.Disconnected, session.connectionStatus.value)
+
+        session.connect()
+        assertEquals(SessionConnectionStatus.Connected, session.connectionStatus.value)
+      } finally {
+        session.close()
+      }
+    }
+  }
+
   test("a refused refresh token needs reauth and stops touching the network") {
     testApplication {
       val ha = FakeHa(acceptedToken = "fresh")
@@ -136,6 +266,9 @@ val LiveHaSessionTest by testSuite {
 /** A minimal HA: accepts [acceptedToken], answers `get_states` from [states], acks subscribes. */
 private class FakeHa(private val acceptedToken: String) {
   var defaultRenderable = true
+
+  /** Reads commands and answers none, as a connection whose network went away seems to. */
+  @Volatile var silent = false
   val offeredTokens = CopyOnWriteArrayList<String>()
   val states = mutableMapOf("light.kitchen" to "off")
   val stateSubscriptions = CopyOnWriteArrayList<Pair<DefaultWebSocketServerSession, Int>>()
@@ -153,8 +286,10 @@ private class FakeHa(private val acceptedToken: String) {
       send(Frame.Text("""{"type":"auth_ok"}"""))
       for (frame in incoming) {
         val command = Json.parseToJsonElement((frame as Frame.Text).readText()).jsonObject
+        if (silent) continue
         val id = command.getValue("id").jsonPrimitive.int
         when (command.getValue("type").jsonPrimitive.content) {
+          "ping" -> send(Frame.Text("""{"id":$id,"type":"pong"}"""))
           "subscribe_events" -> {
             if (command["event_type"]?.jsonPrimitive?.content == "state_changed") {
               stateSubscriptions += this to id

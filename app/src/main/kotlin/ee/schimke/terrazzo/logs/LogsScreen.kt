@@ -53,7 +53,7 @@ import java.util.Locale
  * - **Data updates** — entity state changes seen on the WebSocket, filtered to entities referenced
  *   by the currently-rendered dashboard so background entities don't drown the view. Kept for 5
  *   minutes.
- * - **Connection** — connect / disconnect / error transitions on the live HA session.
+ * - **Connection** — each step of connecting to Home Assistant, and why it failed or went.
  * - **Actions** — local taps that fan out to `call_service` / `homeassistant.toggle`. Logged before
  *   the network round-trip.
  *
@@ -302,7 +302,8 @@ private fun StatusChip(status: LogConnectionStatus) {
     when (status) {
       LogConnectionStatus.Connected -> statusColors.info
       LogConnectionStatus.Connecting -> statusColors.success
-      LogConnectionStatus.Disconnected -> statusColors.neutral
+      LogConnectionStatus.Disconnected,
+      LogConnectionStatus.Note -> statusColors.neutral
       LogConnectionStatus.Error -> statusColors.error
     }
   AssistChip(
@@ -324,6 +325,7 @@ private val LogConnectionStatus.label: String
       LogConnectionStatus.Connecting -> "Connecting"
       LogConnectionStatus.Disconnected -> "Disconnected"
       LogConnectionStatus.Error -> "Error"
+      LogConnectionStatus.Note -> "Note"
     }
 
 private val timeFormat by lazy { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
