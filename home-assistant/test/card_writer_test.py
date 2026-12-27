@@ -127,9 +127,33 @@ class ToldTest(unittest.TestCase):
         self.assertEqual(writer.told(check)['layers'], [
             'draw[0].marker: 4 items, 3 drawn, 2 follow an entity, 1 OUTSIDE the bounds',
             'draw[1].label: its each found no list'])
+        doubted = {'layers': [{'path': 'draw[0].line', 'items': 2, 'drawn': 2, 'outside': 0, 'live': 0,
+                               'doubts': {'Thick': 2, 'Later': 1}}], 'never_found': ['m.ent']}
+        self.assertEqual(writer.told(doubted)['paths_that_found_nothing'], ['m.ent'])
+        self.assertIn('2 are THICKER than a fifth', writer.told(doubted)['layers'][0])
+        self.assertEqual(writer.unread(
+            {'type': 'custom:x', 'title': 'Air', 'hallway': 1, 'entities': [{'severity': [{'from': 1}], 'max': 5}]},
+            '{"title":{"get":"card.title"},"max":{"get":"e.max"},"each":{"get":"card.entities"}}',
+            {'title', 'entities', 'severity', 'from', 'max'}), ['severity', 'from'])
+        self.assertEqual(writer.told({}, ['severity'])['config_not_used'], ['severity'])
         self.assertTrue(writer.draws(check))
         self.assertFalse(writer.draws({'layers': check['layers'][1:]}))
         self.assertEqual(writer.told({'problem': 'v is missing'}), {'ok': False, 'problem': 'v is missing'})
+
+
+class PaceTest(unittest.TestCase):
+    def test_an_agent_that_only_reads_is_told_to_draw_then_made_to(self):
+        self.assertEqual(writer.pace(5, {}), {})
+        self.assertIn("note", writer.pace(writer.DRAW_SOON, {}))
+        self.assertTrue(writer.may_read(writer.DRAW_NOW, {}))
+        self.assertFalse(writer.may_read(writer.DRAW_NOW + 1, {"draw": []}))
+
+    def test_one_that_has_drawn_may_read_on_and_hears_when_little_is_left(self):
+        drawn = {"draw": [{}]}
+        self.assertTrue(writer.may_read(50, drawn))
+        self.assertEqual(writer.pace(30, drawn), {})
+        self.assertEqual(writer.pace(55, drawn), {"calls_left": 5})
+        self.assertEqual(writer.pace(70, drawn), {"calls_left": 0})
 
 
 class ProviderTest(unittest.TestCase):

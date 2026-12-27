@@ -284,7 +284,35 @@ def reads(adapter):
     return commands
 
 
-def told(check):
+_DOUBTS = {
+    "Thick": "are THICKER than a fifth of the card: width is in the units of bounds",
+    "NotAnEntity": "have an entity that ISN'T AN ENTITY ID, so they follow nothing",
+    "NotAColor": "have a colour that ISN'T A COLOUR, so it is left out",
+    "TitleAgain": "repeat the TITLE, which is already drawn above",
+}
+
+
+def unread(config, adapter, words):
+    """The fields of a card's [config], as its source's [words] name them, that [adapter] never
+    mentions. Some don't matter, but a missed one is a setting of the person's that is ignored."""
+    held = []
+
+    def walk(value):
+        if isinstance(value, dict):
+            for name, inner in value.items():
+                if name in words and name not in held:
+                    held.append(name)
+                walk(inner)
+        elif isinstance(value, list):
+            for inner in value:
+                walk(inner)
+
+    walk({name: value for name, value in config.items() if name != "type"})
+    mentioned = set(_WORD.findall(adapter))
+    return [name for name in held if name not in mentioned]
+
+
+def told(check, unused=()):
     """The add-on's check of an adapter, as the agent reads it."""
     if check.get("problem"):
         return {"ok": False, "problem": check["problem"]}
@@ -297,6 +325,9 @@ def told(check):
             words += f", {layer['live']} follow an entity"
         if layer.get("outside"):
             words += f", {layer['outside']} OUTSIDE the bounds"
+        for doubt, count in (layer.get("doubts") or {}).items():
+            if doubt in _DOUBTS:
+                words += f", {count} {_DOUBTS[doubt]}"
         layers.append(words)
     return {
         "ok": True,
@@ -305,6 +336,9 @@ def told(check):
         "has_title": bool(check.get("titled")),
         "height_for_width": round(check.get("height") or 0, 2),
         "left_out": check.get("left_out") or {},
+        # Its own paths, so nothing of the home's. A `first` may well have some.
+        **({"config_not_used": list(unused)[:40]} if unused else {}),
+        **({"paths_that_found_nothing": check["never_found"][:40]} if check.get("never_found") else {}),
     }
 
 
@@ -334,6 +368,10 @@ def reaches_out(options):
 
 # Calls of tools in one run; past it only `finish` works. Its provider's own bill is the reason.
 MAX_CALLS = 60
+# Calls without a layer drawn before it is told to draw, and before it may read no more until it has.
+# A careful model otherwise reads a large source until its calls run out.
+DRAW_SOON = 20
+DRAW_NOW = 32
 
 SEARCH = "search_source"
 READ = "read_source"
@@ -408,7 +446,20 @@ TOOLS = (
 
 CARRY_ON = """\
 You started on this and were cut off. Your adapter is kept: read it with get_adapter, then carry on from
-there and finish."""
+there and finish. What you read is gone, so read again only what you need for the next layer."""
+
+
+def may_read(calls, adapter):
+    """Whether the agent may read more of the source on call number [calls]."""
+    return calls <= DRAW_NOW or bool(adapter.get("draw"))
+
+
+def pace(calls, adapter):
+    """What an answer adds, after [calls], to keep the agent from running out before it has drawn."""
+    left = max(0, MAX_CALLS - calls)
+    if calls >= DRAW_SOON and not adapter.get("draw"):
+        return {"calls_left": left, "note": "Nothing is drawn yet. Draw a first layer now, then refine it."}
+    return {"calls_left": left} if left <= 15 else {}
 
 FORMAT = """\
 An adapter is JSON:
@@ -419,7 +470,8 @@ An adapter is JSON:
 `v`, `card`, `bounds` and `draw` are needed. Leave `integration` and `reads` out for a card that needs
 only its config. `bounds` sets the card's proportions (height at most 4 times its width); everything is
 scaled to fit it, so use any units: the card's own for a map, or for a list a canvas of your own, such
-as 100 wide with 16 for each row.
+as 100 wide with 16 for each row. Widths are in the same units: in a map 4 wide, a wall is about 0.05.
+`title` is drawn above the bounds, so don't draw it again.
 
 A `let` sees only the ones before it.
 
@@ -433,13 +485,18 @@ in the list, from 0), "let" and "when":
   there from top to bottom), max_width, size ("large" for a list's rows; else a small caption), text,
   values (up to 3 entity ids, each shown as its live state with its unit), color
 - "marker": at, icon ("mdi:…"), name, entity, shows_state (true draws the live state instead of the
-  icon), tap ("toggle" for a light or switch; anything else opens details), on, off (colours). It is
+  icon: for a sensor's reading, not for what is only on or off, whose colour tells it), tap ("toggle"
+  for a light or switch; anything else opens details), on, off (colours). Without an icon of the
+  card's own, give one by what the entity is, such as a "match" on its domain or device_class. It is
   drawn about as large as the space to its neighbours allows.
 Every field is an expression. A shape without its place is not drawn.
 
 A colour is "#rrggbb", "#rrggbbaa", a role of the theme ("surface","text","muted","line","accent",
 "active","alert"), ["line",0.4] for a role with an opacity, or a choice that follows an
 entity live: ["when_on",<entity id>,<on>,<off>] or ["below",<entity id>,<number>,<below it>,<else>].
+<on>, <off>, <below it> and <else> can be choices too, which is how a card's list of limits is drawn;
+one whose number is null gives its <else>:
+["below",id,{"get":"row.limits.0.to"},{"get":"row.limits.0.color"},["below",id,{"get":"row.limits.1.to"},…]].
 Prefer roles: the card is used in light and dark.
 
 An expression is a literal, a list of expressions, or an object with ONE of these keys. Missing data
@@ -458,7 +515,8 @@ gives null, never an error. There is no way to compute with a live state: an ent
   {"device":[id,field]} name, model, area
 For a list of rows, 100 wide with 16 for each:
 {"each":{"get":"rows"},"as":"row","let":{"y":{"mul":[{"get":"index"},16]}},"label":…}
-with "bounds": [[0,0],[100,{"mul":[{"len":{"get":"rows"}},16]}]]."""
+with "bounds": [[0,0],[100,{"mul":[{"len":{"get":"rows"}},16]}]].
+Keep what shares a row apart: a label takes up to its max_width, so a bar beside it ends before that."""
 
 
 def instructions(card_type, source, card_shape, integrations=()):
@@ -477,8 +535,14 @@ it as a simple, live picture in an app that can't run the card's own code.
 Work with the tools only, and call independent ones together:
 1. Find in the source how the card draws: what it reads from its config and its integration, and what
    matters most on it. The source is usually minified: search for config names, `callWS`, `render`.
-2. Write the adapter with edit_adapter, a layer or two at a time, and read what it reports. A layer with
-   items but none drawn has a wrong path or a missing place; one with no list has a wrong `each`.
+   Read enough for a first layer, not all of it.
+2. Draw early: write the adapter with edit_adapter, a layer or two at a time, and read what it reports.
+   Then look up the next thing the card draws, until each list it draws has its layer: on a map also
+   the doors and windows, and a room's readings. A layer with
+   items but none drawn has a wrong path or a missing place; one with no list has a wrong `each`. You
+   can't see the picture, so follow up what the report doubts, paths that found nothing, config that
+   isn't used though it changes what the card shows, and markers or values that don't follow an entity
+   though the card shows a device there.
 3. Check each value's meaning in the source, not only that something is drawn: which entities the card
    counts, its units, which way is up.
 4. finish. Count what you leave out in `left_out`, in plain words. Keep to about {MAX_CALLS} calls.

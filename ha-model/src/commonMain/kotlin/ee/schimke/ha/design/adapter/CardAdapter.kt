@@ -80,11 +80,12 @@ private constructor(
     }
     val scope = AdapterScope(home, data.filterKeys { it in reads } + mapOf("card" to card))
     scope.define(lets, "let")
-    val scene = AdapterScene(scope, bounds, margin)
+    val named = title?.let { scope.text(scope.eval(it, "title")) }?.take(Limits.TEXT)
+    val scene = AdapterScene(scope, bounds, margin, named)
     layers.forEach(scene::draw)
     return AdaptedCard(
       cardType = cardType,
-      title = title?.let { scope.text(scope.eval(it, "title")) }?.take(Limits.TEXT),
+      title = named,
       height = scene.height,
       entities = scene.entities,
       shapes = scene.shapes,
@@ -95,6 +96,7 @@ private constructor(
           }
           .filterValues { it > 0 },
       layers = scene.layers,
+      neverFound = scope.neverFound,
     )
   }
 

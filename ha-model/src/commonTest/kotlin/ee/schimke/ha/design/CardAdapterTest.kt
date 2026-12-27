@@ -201,6 +201,35 @@ val CardAdapterTest by testSuite {
     )
   }
 
+  for ((doubt, layer) in
+    listOf(
+      AdaptedLayer.Doubt.Thick to """{"line": {"from": [0, 0], "to": [10, 5], "width": 9}}""",
+      AdaptedLayer.Doubt.NotAnEntity to """{"marker": {"at": [0, 0], "entity": "device:1"}}""",
+      AdaptedLayer.Doubt.NotAColor to
+        """{"polygon": {"points": [[0, 0], [9, 0], [9, 5]], "fill": true}}""",
+    )) {
+    test("a layer that is likely wrong is doubted: $doubt") {
+      assertEquals(mapOf(doubt to 1), adapt(layer).layers.single().doubts)
+    }
+  }
+
+  test("a label that repeats the title is doubted") {
+    val titled =
+      layer("""{"label": {"at": [0, 0], "text": "Rows"}}""")
+        .replaceFirst("{", """{"title": "Rows",""")
+    val card = CardAdapter.parse(parse(titled)).adapt(CARD, home = HOME)
+    assertEquals(mapOf(AdaptedLayer.Doubt.TitleAgain to 1), card.layers.single().doubts)
+  }
+
+  test("a path is told as never found only when it found nothing for any item") {
+    val card =
+      adapt(
+        """{"each": [[0, 0], null], "as": "p",
+          "marker": {"at": {"get": "p"}, "name": {"get": "p.nome"}, "icon": {"get": "crad.icon"}}}""",
+      )
+    assertEquals(listOf("p.nome", "crad.icon"), card.neverFound.sortedDescending())
+  }
+
   test("a layer draws each item its condition keeps") {
     val card =
       adapt(

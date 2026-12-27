@@ -111,6 +111,8 @@ data class CustomCardCheck(
   /** The card's height for each unit of its width. */
   val height: Float = 0f,
   @SerialName("left_out") val leftOut: Map<String, Int> = emptyMap(),
+  /** The adapter's own paths that found nothing in this home. */
+  @SerialName("never_found") val neverFound: List<String> = emptyList(),
 ) {
   @Serializable
   data class Layer(
@@ -119,6 +121,8 @@ data class CustomCardCheck(
     val drawn: Int,
     val outside: Int,
     val live: Int,
+    /** What is likely wrong with some of its items ([AdaptedLayer.Doubt]), and with how many. */
+    val doubts: Map<String, Int> = emptyMap(),
   )
 }
 
@@ -218,12 +222,20 @@ private fun check(adapter: VersionedAdapter, request: CustomCardRequest): Custom
   return CustomCardCheck(
     layers =
       adapted.layers.map {
-        CustomCardCheck.Layer(it.path, it.items, it.drawn, it.outside, it.live)
+        CustomCardCheck.Layer(
+          it.path,
+          it.items,
+          it.drawn,
+          it.outside,
+          it.live,
+          it.doubts.mapKeys { (doubt, _) -> doubt.name },
+        )
       },
     entities = adapted.entities.groupingBy { CardDesignSlots.domainOf(it.entityId) }.eachCount(),
     titled = adapted.title != null,
     height = adapted.height / adapted.width,
     leftOut = adapted.leftOut,
+    neverFound = adapted.neverFound,
   )
 }
 

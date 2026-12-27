@@ -9,6 +9,7 @@ internal class AdapterScene(
   private val scope: AdapterScope,
   bounds: JsonElement,
   margin: JsonElement?,
+  private val title: String?,
 ) {
   val shapes = ArrayList<AdaptedShape>()
   val layers = ArrayList<AdaptedLayer>()
@@ -17,6 +18,7 @@ internal class AdapterScene(
   /** The slots, by position. A slot has one tap, so an entity that needs both has two. */
   private val slots = LinkedHashMap<AdaptedEntity, Int>()
   private var points = 0
+  private var doubts = HashMap<AdaptedLayer.Doubt, Int>()
 
   /** Where the canvas starts in the adapter's units, and canvas units to each of them. */
   private val left: Double
@@ -48,6 +50,7 @@ internal class AdapterScene(
       if (layer.each == null) listOf(null)
       else scope.list(scope.eval(layer.each, "${layer.path}.each"))
     val before = shapes.size
+    doubts = HashMap()
     items.orEmpty().forEachIndexed { i, item ->
       scope.with("index", i.toDouble()) { drawItem(layer, item) }
     }
@@ -59,7 +62,12 @@ internal class AdapterScene(
         drawn = drawn.size,
         outside = drawn.count { !holds(it.start) },
         live = drawn.count { it.isLive },
+        doubts = doubts,
       )
+  }
+
+  private fun doubt(what: AdaptedLayer.Doubt) {
+    doubts[what] = (doubts[what] ?: 0) + 1
   }
 
   private fun holds(point: AdaptedPoint) =
@@ -112,9 +120,18 @@ internal class AdapterScene(
     fun length(name: String): Float? =
       scope.number(value(name))?.takeIf { it >= 0 }?.let { (it * scale).toFloat() }
 
+    /** How thick a line is, in canvas units. */
+    fun stroke(): Float =
+      length("width")?.also { if (it > THICK) doubt(AdaptedLayer.Doubt.Thick) } ?: DEFAULT_STROKE
+
     fun point(name: String): AdaptedPoint? = place(value(name))
 
-    fun color(name: String): AdaptedColor? = value(name)?.let { Color(path(name)).read(it) }
+    fun color(name: String): AdaptedColor? =
+      value(name)?.let {
+        Color(path(name)).read(it).also { color ->
+          if (color == null) doubt(AdaptedLayer.Doubt.NotAColor)
+        }
+      }
   }
 
   /** The shape a layer draws for one item, or null when the home's data lacks what it needs. */
@@ -128,7 +145,7 @@ internal class AdapterScene(
             points = outline,
             fill = fields.color("fill"),
             stroke = fields.color("stroke"),
-            strokeWidth = fields.length("width") ?: DEFAULT_STROKE,
+            strokeWidth = fields.stroke(),
           )
           .takeIf { outline.size >= 3 }
       }
@@ -138,7 +155,7 @@ internal class AdapterScene(
             AdaptedShape.Line(
               from = from,
               to = to,
-              width = fields.length("width") ?: DEFAULT_STROKE,
+              width = fields.stroke(),
               extended = scope.truthy(fields.value("extend")),
               color = fields.color("color") ?: AdaptedColor.Theme(AdaptedColor.Role.Line),
             )
@@ -156,6 +173,7 @@ internal class AdapterScene(
               AdaptedShape.Label.Align.End -> at.x
             }
           val text = fields.text("text")?.take(Limits.TEXT)
+          if (text != null && text == title) doubt(AdaptedLayer.Doubt.TitleAgain)
           val values =
             scope.list(fields.value("values")).orEmpty().filterIsInstance<String>().mapNotNull {
               slot(it, fields.path("values"))
@@ -184,7 +202,7 @@ internal class AdapterScene(
     return AdaptedShape.Bar(
       from = from,
       to = to,
-      width = fields.length("width") ?: DEFAULT_STROKE,
+      width = fields.stroke(),
       slot = slot(entity, fields.path("entity")) ?: return null,
       min = min.toFloat(),
       max = max.toFloat(),
@@ -227,7 +245,10 @@ internal class AdapterScene(
 
   /** The slot that follows [entity] and has its tap, or null when it isn't an entity. */
   private fun slot(entity: AdaptedEntity, path: String): Int? {
-    if (!ENTITY_ID.matches(entity.entityId)) return null
+    if (!ENTITY_ID.matches(entity.entityId)) {
+      doubt(AdaptedLayer.Doubt.NotAnEntity)
+      return null
+    }
     slots[entity]?.let {
       return it
     }
@@ -308,6 +329,7 @@ internal class AdapterScene(
 
   private companion object {
     const val DEFAULT_STROKE = 2f
+    const val THICK = AdaptedCard.CANVAS_WIDTH / 5
     const val MAX_LABEL_VALUES = 3
     const val DEFAULT_ICON = "mdi:circle-small"
     val TOGGLED = setOf("light", "switch")
