@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.13.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.12.0...v1.13.0) (2026-12-27)
+
+
+### Features
+
+* play live WebRTC cameras in the desktop app ([#2140](https://github.com/yschimke/homeassistant-remotecompose/issues/2140)) ([26014bb](https://github.com/yschimke/homeassistant-remotecompose/commit/26014bbbb3470f2910f0aa23ff5a42c6dde59f91))
+
+
+### Bug Fixes
+
+* keep brief reconnects quiet and explain them in bug reports ([#2139](https://github.com/yschimke/homeassistant-remotecompose/issues/2139)) ([191cc01](https://github.com/yschimke/homeassistant-remotecompose/commit/191cc017ecd87d362a2d263edf86a450fd167d36))
+* open a card's link to a Home Assistant page on desktop ([#2138](https://github.com/yschimke/homeassistant-remotecompose/issues/2138)) ([5e60eb5](https://github.com/yschimke/homeassistant-remotecompose/commit/5e60eb5a003c23145ed2eefc686940239312b77f))
+
 ## [1.12.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.11.0...v1.12.0) (2026-12-27)
 
 
