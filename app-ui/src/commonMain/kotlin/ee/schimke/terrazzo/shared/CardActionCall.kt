@@ -63,23 +63,31 @@ internal fun dashboardLink(payload: String, dashboards: List<DashboardSummary>):
 
 /**
  * Resolves a standalone desktop/Wasm URI to open for `Navigate` or `Url` `HaAction` payloads (when
- * no parent Home Assistant host handled them), or `null` for other action kinds.
+ * no parent Home Assistant host handled them), or `null` for other action kinds. A path
+ * (`/config/areas`) opens on the home at [homeBaseUrl], as it does in Home Assistant's frontend.
  */
 internal fun standaloneNavigationUri(payload: String, homeBaseUrl: String): String? {
   val obj = runCatching { Json.parseToJsonElement(payload).jsonObject }.getOrNull() ?: return null
   return when (obj["type"]?.jsonPrimitive?.content?.substringAfterLast('.')) {
     "Url" -> {
       val url = obj["url"]?.jsonPrimitive?.contentOrNull?.trim() ?: return null
-      url.takeIf {
-        it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true)
-      }
+      homePageUri(url, homeBaseUrl)
+        ?: url.takeIf {
+          it.startsWith("https://", ignoreCase = true) ||
+            it.startsWith("http://", ignoreCase = true)
+        }
     }
     "Navigate" -> {
       val path = obj["path"]?.jsonPrimitive?.contentOrNull?.trim() ?: return null
-      if (!path.startsWith("/") || path.startsWith("//")) return null
-      val base = homeBaseUrl.trim().trimEnd('/').takeIf { it.isNotEmpty() } ?: return null
-      base + path
+      homePageUri(path, homeBaseUrl)
     }
     else -> null
   }
+}
+
+/** A Home Assistant [path] (`/config/areas`) at [homeBaseUrl]; null for anything else. */
+private fun homePageUri(path: String, homeBaseUrl: String): String? {
+  if (!path.startsWith("/") || path.startsWith("//")) return null
+  val base = homeBaseUrl.trim().trimEnd('/').takeIf { it.isNotEmpty() } ?: return null
+  return base + path
 }

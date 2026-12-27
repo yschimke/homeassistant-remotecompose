@@ -13,6 +13,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -30,6 +31,8 @@ class FakeHomeAssistant(
 ) : AutoCloseable {
   /** Every command's type, in the order received. */
   val sent: MutableList<String> = CopyOnWriteArrayList()
+  /** Every command whole, in the order received. */
+  val commands: MutableList<JsonObject> = CopyOnWriteArrayList()
   /** Completed sign-ins: one per connection the client opened. */
   val connections = AtomicInteger()
 
@@ -48,6 +51,7 @@ class FakeHomeAssistant(
               val type = command.getValue("type").jsonPrimitive.content
               val id = command["id"]?.jsonPrimitive?.int ?: continue
               sent += type
+              commands += command
               val result = answers[type] ?: DEFAULTS[type].takeIf { type !in errors }
               val error = errors[type] ?: "unknown_command"
               send(

@@ -267,6 +267,19 @@ val SemanticDeviceBindingsTest by testSuite {
         "https://ha.example",
       ),
     )
+    assertEquals(
+      "https://ha.example/config/areas",
+      standaloneNavigationUri(
+        cardActionPayload(HaAction.Url("/config/areas")),
+        "https://ha.example/",
+      ),
+    )
+    assertNull(
+      standaloneNavigationUri(
+        cardActionPayload(HaAction.Url("//evil.example")),
+        "https://ha.example",
+      ),
+    )
     assertNull(
       standaloneNavigationUri(cardActionPayload(HaAction.Toggle("light.a")), "https://ha.example"),
     )
