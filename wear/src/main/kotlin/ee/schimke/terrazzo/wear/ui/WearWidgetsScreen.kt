@@ -81,22 +81,11 @@ internal fun WearWidgetsContent(
     }
     when {
       rows == null -> Unit
-      rows.isEmpty() ->
-        item {
-          Text(
-            text = WIDGETS_EMPTY,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier =
-              wearTextModifier(spec).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-          )
-        }
+      rows.isEmpty() -> wearParagraphs(WIDGETS_EMPTY, spec)
       else ->
         items(rows, key = { it.widget.instanceId }) { row ->
           Column(
-            modifier =
-              wearTextModifier(spec).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            modifier = wearTextModifier(spec).fillMaxWidth().padding(vertical = 4.dp),
           ) {
             Text(
               text = if (row.widget.large) "Large widget" else "Small widget",
@@ -118,8 +107,7 @@ internal fun WearWidgetsContent(
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           textAlign = TextAlign.Center,
-          modifier =
-            wearTextModifier(spec).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+          modifier = wearTextModifier(spec).fillMaxWidth().padding(vertical = 8.dp),
         )
       }
     }
@@ -140,8 +128,8 @@ internal const val WIDGET_PICKER_LABEL = "Terrazzo"
 
 /** The Widgets screen's text with no widget placed: how to add one. */
 internal const val WIDGETS_EMPTY =
-  "Swipe left from your watch face to the end, tap Add widget and choose $WIDGET_PICKER_LABEL." +
-    "\n\nThen pick its card on your phone, under Widgets."
+  "Swipe left from your watch face to the end, tap Add widget and choose $WIDGET_PICKER_LABEL. " +
+    "Then pick its card on your phone, under Widgets."
 
 /** Under the Widgets screen's list: where the cards are chosen. */
 internal const val WIDGETS_CHOOSE_ON_PHONE =

@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.material3.Button
@@ -51,14 +52,14 @@ fun WearDashboardsScreen(
     if (dashboards.isEmpty()) {
       item {
         Box(
-          modifier =
-            wearTextModifier(spec).fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
+          modifier = wearTextModifier(spec).fillMaxWidth().padding(vertical = 12.dp),
           contentAlignment = Alignment.Center,
         ) {
           Text(
             text = "Waiting for the phone to publish dashboards…",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
           )
         }
       }
@@ -115,7 +116,8 @@ fun WearDashboardScreen(
           text = "Empty dashboard",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = wearTextModifier(spec).padding(horizontal = 8.dp, vertical = 8.dp),
+          textAlign = TextAlign.Center,
+          modifier = wearTextModifier(spec).fillMaxWidth().padding(vertical = 8.dp),
         )
       }
     } else {

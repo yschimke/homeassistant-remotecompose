@@ -125,7 +125,7 @@
       "properties": {
         "inset": {
           "type": "string",
-          "value": "card"
+          "value": "none"
         }
       },
       "modifiers": [

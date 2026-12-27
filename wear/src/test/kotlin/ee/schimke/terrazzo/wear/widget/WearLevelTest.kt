@@ -141,10 +141,10 @@ internal class WearLevelTestContent :
             val empty = shot()
             bytes = widget(style, "unavailable")
             val unavailable = shot()
-            // Only the state text differs ("0 %" against "Unavailable").
-            val total = 200 * 112
+            // Only the state text differs ("0 %" against "Unavailable"), which is right of the
+            // icon.
             assertTrue(
-              differing(empty, unavailable) * 20 < total,
+              differing(empty, unavailable) { x, y -> x < 60 || y !in 20..104 } < 50,
               "${style.id}: an unavailable reading draws no level",
             )
           }
@@ -259,11 +259,18 @@ private fun snapshot(state: String) =
       ),
   )
 
-private fun differing(a: ImageBitmap, b: ImageBitmap): Int {
+/** How many pixels differ between [a] and [b], of those [counted]. */
+private fun differing(
+  a: ImageBitmap,
+  b: ImageBitmap,
+  counted: (x: Int, y: Int) -> Boolean = { _, _ -> true },
+): Int {
   val pa = a.toPixelMap()
   val pb = b.toPixelMap()
   var count = 0
-  for (y in 0 until pa.height) for (x in 0 until pa.width) if (pa[x, y] != pb[x, y]) count++
+  for (y in 0 until pa.height) {
+    for (x in 0 until pa.width) if (counted(x, y) && pa[x, y] != pb[x, y]) count++
+  }
   return count
 }
 

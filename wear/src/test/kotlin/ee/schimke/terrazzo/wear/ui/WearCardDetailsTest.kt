@@ -126,9 +126,17 @@ val WearCardDetailsTest by testSuite {
     assertEquals(100f / 112, fullScreenScale(200f, 112f, 227f, 100f, 227f, true), 0.001f)
     // In a list (unbounded height) on a square screen: the full width.
     assertEquals(1.2f, fullScreenScale(200f, 112f, 240f, Float.POSITIVE_INFINITY, 240f, false))
-    // Never past 1.6 times; below 1 (a small round watch) the card is laid out narrower instead.
+    // Never past 1.6 times; below 1 (a small round watch) the card isn't enlarged.
     assertEquals(1.6f, fullScreenScale(200f, 112f, 600f, 600f, 600f, false))
     assertTrue(fullScreenScale(200f, 112f, 192f, Float.POSITIVE_INFINITY, 192f, true) < 1f)
+  }
+
+  test("a card wider than the watch is drawn at the width it has") {
+    assertEquals(172f, narrowCardWidth(200f, 172f, 192f, round = false))
+    // Full screen on a round watch: what the circle holds.
+    assertEquals(192 * 0.87f, narrowCardWidth(200f, 192f, 192f, round = true), 0.001f)
+    // Room to spare: its own.
+    assertEquals(200f, narrowCardWidth(200f, 204f, 227f, round = false))
   }
 }
 

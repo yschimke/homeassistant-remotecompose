@@ -3,12 +3,16 @@ package ee.schimke.terrazzo.wear.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
@@ -19,8 +23,10 @@ import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.ListHeaderDefaults
+import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.ScrollIndicator
+import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TextDefaults
 import androidx.wear.compose.material3.lazy.TransformationSpec
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
@@ -120,6 +126,51 @@ internal fun TransformingLazyColumnItemScope.wearButtonModifier(
     .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
     .transformedHeight(this, spec)
 
+/**
+ * How far text without a container of its own keeps from each side of a round screen, inside the
+ * scaffold's padding. A button or card is drawn smaller as it nears the top or bottom, but its text
+ * sits inside it; bare text as wide as the list loses the ends of its lines to the circle there.
+ * With this it is about 70 % of the screen wide, which the circle holds over the middle 70 % of the
+ * height.
+ */
+@Composable
+internal fun wearTextInset(): Dp {
+  val configuration = LocalConfiguration.current
+  return if (configuration.isScreenRound) (configuration.screenWidthDp * ROUND_TEXT_INSET).dp
+  else 0.dp
+}
+
+private const val ROUND_TEXT_INSET = 0.1f
+
+/**
+ * [text]'s sentences, one list item each. The list fades an item as it nears the screen's edge; one
+ * long paragraph fills the screen, and its first and last lines were cut off by the round edge.
+ */
+internal fun TransformingLazyColumnScope.wearParagraphs(
+  text: String,
+  spec: TransformationSpec,
+  style: @Composable () -> TextStyle = { MaterialTheme.typography.bodySmall },
+) {
+  wearSentences(text).forEach { sentence ->
+    item {
+      Text(
+        sentence,
+        style = style(),
+        textAlign = TextAlign.Center,
+        modifier = wearTextModifier(spec).fillMaxWidth(),
+      )
+    }
+  }
+}
+
+internal fun wearSentences(text: String): List<String> =
+  text.split(Regex("(?<=[.:])\\s+")).filter { it.isNotBlank() }
+
+/**
+ * A bare text item: kept [wearTextInset] from the sides, and faded near the edges. It keeps its
+ * height there, unlike a card or button: with no container to clip it, a shrinking item's last
+ * lines were drawn over the next item.
+ */
 @Composable
 internal fun TransformingLazyColumnItemScope.wearTextModifier(
   spec: TransformationSpec,
@@ -130,5 +181,5 @@ internal fun TransformingLazyColumnItemScope.wearTextModifier(
       top = TextDefaults.minimumTopListContentPadding,
       bottom = TextDefaults.minimumBottomListContentPadding,
     )
-    .transformedHeight(this, spec)
     .graphicsLayer { with(spec) { applyContentTransformation(scrollProgress) } }
+    .padding(horizontal = wearTextInset())

@@ -249,12 +249,24 @@ private fun WearRemoteCardContent(
         if (scale > 1f) {
           // Full screen: the widget's layout at its own size, scaled up to what the round screen
           // holds (taps scale with it), rather than a frame the template was never laid out for.
-          // Never scaled down: that would shrink its touch targets below their minimum.
           Modifier.scaledFrame(frame.widthDp.dp, frame.heightDp.dp, scale)
         } else {
-          // A watch narrower than the frame (before its host has reported one) keeps the frame's
-          // height.
-          Modifier.size(minOf(frame.widthDp.dp, maxWidth), frame.heightDp.dp)
+          val width =
+            narrowCardWidth(
+              frame.widthDp,
+              maxWidth.value,
+              configuration.screenWidthDp.toFloat(),
+              round = fullScreen && configuration.isScreenRound,
+            )
+          val narrow = width / frame.widthDp
+          // A small watch is narrower than the frame. Laid out in that width, the card cut its
+          // text short ("412 W" as "41…"), so it keeps the frame's width and is drawn smaller. Its
+          // layout is taller to match: it still takes the frame's height, and so do its taps.
+          if (narrow < 1f) {
+            Modifier.scaledFrame(frame.widthDp.dp, (frame.heightDp / narrow).dp, narrow)
+          } else {
+            Modifier.size(frame.widthDp.dp, frame.heightDp.dp)
+          }
         }
       CompositionLocalProvider(LocalHaActionDispatcher provides taps.dispatcher) {
         CachedCardPreview(
@@ -505,9 +517,8 @@ internal fun wearFullScreenContainer(card: CardConfig): String =
 /**
  * How much a full-screen card's [frameWidth] × [frameHeight] frame (dp) is scaled: as large as fits
  * [maxWidth] × [maxHeight] (the space it's given; the height unbounded in a list) and, on a round
- * screen of [screenWidth], the circle's inscribed width for a widget's shape, at most 1.6 times.
- * Below 1 the card isn't scaled at all (a smaller copy would shrink its touch targets): it is laid
- * out narrower, as in a list.
+ * screen of [screenWidth], the circle's inscribed width for a widget's shape, at most 1.6 times. At
+ * 1 or below the card isn't enlarged: it takes [narrowCardWidth], as in a list.
  */
 internal fun fullScreenScale(
   frameWidth: Float,
@@ -522,6 +533,18 @@ internal fun fullScreenScale(
   val byHeight = if (maxHeight.isFinite()) maxHeight / frameHeight else Float.MAX_VALUE
   return minOf(byWidth, byHeight).coerceAtMost(MAX_FULL_SCREEN_SCALE)
 }
+
+/**
+ * The width (dp) a card with a [frameWidth] frame is drawn at when it isn't enlarged: its own, or
+ * what [maxWidth] and, full screen on a [round] screen, the circle leave it.
+ */
+internal fun narrowCardWidth(
+  frameWidth: Float,
+  maxWidth: Float,
+  screenWidth: Float,
+  round: Boolean,
+): Float =
+  minOf(frameWidth, maxWidth, if (round) screenWidth * ROUND_INSCRIBED_WIDTH else screenWidth)
 
 /**
  * The share of a round screen's width a 200 × 112 widget fits at its widest, centred: its corners

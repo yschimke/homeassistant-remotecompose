@@ -7,7 +7,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.ListSubHeader
@@ -116,7 +118,10 @@ private fun HistorySection(
         loadHistory(entityId)?.let { HistoryLoad.Loaded(historyChart(it, start, end)) }
           ?: HistoryLoad.Unavailable
     }
-  Column(modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
+  Column(
+    modifier.fillMaxWidth().padding(vertical = 4.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
     Text("Last 24 hours", style = MaterialTheme.typography.titleSmall)
     when (val current = load) {
       HistoryLoad.Loading -> Muted("Loading…")
@@ -129,13 +134,14 @@ private fun HistorySection(
 
 @Composable
 private fun AttributeRow(label: String, text: String, modifier: Modifier = Modifier) {
-  Column(modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+  Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
     Text(
       label,
       style = MaterialTheme.typography.labelSmall,
+      textAlign = TextAlign.Center,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    Text(text, style = MaterialTheme.typography.bodyMedium)
+    Text(text, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
   }
 }
 
@@ -144,6 +150,7 @@ private fun Muted(text: String) {
   Text(
     text,
     style = MaterialTheme.typography.bodySmall,
+    textAlign = TextAlign.Center,
     color = MaterialTheme.colorScheme.onSurfaceVariant,
   )
 }
