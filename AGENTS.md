@@ -44,6 +44,15 @@
 - **Card parts follow the component system.** Theme roles for chrome, `HaType` for text sizes,
   `HaReading` for numeric values, Layer 2 meters before a new canvas: see
   [`docs/architecture/card-component-system.md`](docs/architecture/card-component-system.md).
+- **Fix the kind of fault, not the one case.** A bug fix looks for the same fault elsewhere
+  before the PR opens: other card converters, the other player, the other
+  surfaces (phone, widget, watch, TV, car).
+  The PR's "Siblings" section (`.github/pull_request_template.md`) gives the command that lists
+  them and says what became of each: fixed here, an issue number, or why it is not the same
+  fault. It also names the check that fails for the next one. Fix the ones that share the cause
+  and file the rest. An agent opening a PR through the API gets no template, so it copies the
+  headings itself. A reviewer writes their own search for the same question rather than running
+  the PR's command, which is text its author wrote.
 - Do not exceed 1800px in any dimension when capturing or generating images (screenshots, previews, diffs). Downscale before returning or attaching them.
 - Use `agent/...` for branch names, never `claude/...` or `copilot/...`
   (enforced by `.github/workflows/no-ai-coauthors.yml`).
