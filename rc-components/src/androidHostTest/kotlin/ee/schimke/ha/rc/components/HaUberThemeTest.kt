@@ -116,6 +116,21 @@ val HaUberThemeTest by testSuite {
     }
   }
 
+  for (theme in HaUberTheme.all.filter { it.dark != null }) {
+    test("dark text is legible on the card and the dashboard: ${theme.id}") {
+      val palette = theme.palette(darkTheme = true)
+      for (surface in listOf(palette.cardBackground, palette.dashboardBackground)) {
+        assertTrue(contrast(palette.primaryText, surface) >= 4.5f, "text")
+        assertTrue(contrast(palette.secondaryText, surface) >= 4.5f, "secondary text")
+      }
+    }
+  }
+
+  test("a style with one mode takes the app with it") {
+    // Else the app's own headings, in the other mode's text colour, sit on the style's dashboard.
+    for (theme in HaUberTheme.all.filter { it.singleMode }) assertTrue(theme.appTheme, theme.id)
+  }
+
   test("bespoke themes keep their own drawings") {
     // Bespoke themes draw every older visual by hand; only new slots fall back to the grammar.
     for (theme in HaUberTheme.bespoke) assertEquals(HaComponentSlots.None, theme.components)

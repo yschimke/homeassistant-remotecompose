@@ -28,6 +28,7 @@ import ee.schimke.ha.rc.components.HaEntitiesFit
 import ee.schimke.ha.rc.components.HaEntityRowData
 import ee.schimke.ha.rc.components.LiveValues
 import ee.schimke.ha.rc.components.LocalHostEditsInputs
+import ee.schimke.ha.rc.components.LocalHostPicksOptions
 import ee.schimke.ha.rc.components.RemoteHaEntities
 import ee.schimke.ha.rc.components.RemoteHaEntitiesFitted
 import ee.schimke.ha.rc.components.RemoteHaEntityRow
@@ -221,10 +222,11 @@ class EntitiesCardConverter : DesignedCardConverter() {
   ) {
     val title = if (forceTitle) card.raw["title"]?.primitiveOrNull?.content else null
     val rows = rows(card, snapshot).take(maxRows)
+    val editedHere = if (LocalHostPicksOptions.current) setOf("input_text") else INPUT_DOMAINS
     if (
       LocalCardSizeMode.current == CardSizeMode.Wrap &&
         !LocalHostEditsInputs.current &&
-        rows.any { it.entityId?.substringBefore('.') in INPUT_DOMAINS }
+        rows.any { it.entityId?.substringBefore('.') in editedHere }
     ) {
       RemoteHaInputForm(title, false, modifier) {
         rows.forEach { row ->
@@ -238,7 +240,7 @@ class EntitiesCardConverter : DesignedCardConverter() {
           if (
             id != null &&
               entity != null &&
-              domain in INPUT_DOMAINS &&
+              domain in editedHere &&
               entity.state !in setOf("unavailable", "unknown") &&
               (domain == "input_text" || options.isNotEmpty())
           ) {

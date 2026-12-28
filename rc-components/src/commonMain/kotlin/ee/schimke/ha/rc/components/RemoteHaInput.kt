@@ -21,6 +21,13 @@ import ee.schimke.composeai.rcplayer.protocol.RcOpcodes
  */
 val LocalHostEditsInputs = staticCompositionLocalOf { false }
 
+/**
+ * Whether the host's details view picks a select's option, as the phone app's does: a select is
+ * then drawn as any other row, in the card's own type and colours, and a tap on it opens the
+ * details to pick from. A text helper keeps its field, which the details have no editor for.
+ */
+val LocalHostPicksOptions = staticCompositionLocalOf { false }
+
 /** The same read id and TEXT_RETURN target; editing goes through the document's text table. */
 @Composable
 fun RemoteHaInput(

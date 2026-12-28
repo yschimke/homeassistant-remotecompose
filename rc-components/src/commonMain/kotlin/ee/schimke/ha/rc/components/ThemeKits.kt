@@ -194,6 +194,8 @@ internal object ThemeKits {
           ticks = 12,
           glow = true,
         ),
+      // Dark only, so the app goes dark with it: its own headings are dark on a light palette.
+      appTheme = true,
       components = HaComponentSlots.Grammar,
       extends = "trinitron",
     )

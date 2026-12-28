@@ -115,6 +115,7 @@ import ee.schimke.ha.rc.cards.defaultRegistry
 import ee.schimke.ha.rc.cards.shutter.withEnhancedShutter
 import ee.schimke.ha.rc.components.HaTheme
 import ee.schimke.ha.rc.components.HaUberTheme
+import ee.schimke.ha.rc.components.LocalHostPicksOptions
 import ee.schimke.ha.rc.components.ProvideCardStyle
 import ee.schimke.ha.rc.components.ThemeStyle
 import ee.schimke.ha.rc.components.cardPalette
@@ -2169,7 +2170,14 @@ private fun ConvertedCardSlot(
     ) {
       ProvideCardRegistry(registry) {
         ProvideCardStyle(cardStyle, haTheme, dark) {
-          RenderChild(card, StablePictures.snapshot(card, snapshot), RemoteModifier.fillMaxWidth())
+          // A tap on a select opens its details, whose controls pick the option.
+          CompositionLocalProvider(LocalHostPicksOptions provides true) {
+            RenderChild(
+              card,
+              StablePictures.snapshot(card, snapshot),
+              RemoteModifier.fillMaxWidth(),
+            )
+          }
         }
       }
     }
