@@ -84,10 +84,12 @@ jobs:
           # A pass after this run means main has recovered. While pushes keep failing, only the first
           # and then every fifth is reported: one session is enough, but a report that never arrived
           # must not silence the rest. Nightly runs are always reported, since they are far apart.
+          # A run started by hand counts as a pass but not as a failure, since it is never reported.
           verdict=$(gh api "repos/$REPOSITORY/actions/workflows/$WORKFLOW_ID/runs?branch=main&per_page=100" |
             jq -r --argjson number "$RUN_NUMBER" --arg event "$EVENT" '
               [.workflow_runs[]
-                | select(.event == "push" or .event == "schedule")
+                | select(.event == "push" or .event == "schedule"
+                    or (.event == "workflow_dispatch" and .conclusion == "success"))
                 | select(.conclusion | IN("success", "failure", "timed_out", "startup_failure"))]
               | (map(select(.run_number > $number and .conclusion == "success")) | length > 0) as $recovered
               | (map(select(.run_number < $number)) | sort_by(-.run_number)
