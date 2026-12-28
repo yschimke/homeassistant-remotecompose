@@ -81,18 +81,19 @@ jobs:
         run: |
           set -euo pipefail
 
-          # A pass after this run means main has recovered. A failure just before this push means
-          # Claude was already told; nightly runs are always reported, since they are far apart.
+          # A pass after this run means main has recovered. While pushes keep failing, only the first
+          # and then every fifth is reported: one session is enough, but a report that never arrived
+          # must not silence the rest. Nightly runs are always reported, since they are far apart.
           verdict=$(gh api "repos/$REPOSITORY/actions/workflows/$WORKFLOW_ID/runs?branch=main&per_page=100" |
             jq -r --argjson number "$RUN_NUMBER" --arg event "$EVENT" '
               [.workflow_runs[]
                 | select(.event == "push" or .event == "schedule")
                 | select(.conclusion | IN("success", "failure", "timed_out", "startup_failure"))]
               | (map(select(.run_number > $number and .conclusion == "success")) | length > 0) as $recovered
-              | (map(select(.run_number < $number)) | max_by(.run_number)) as $previous
+              | (map(select(.run_number < $number)) | sort_by(-.run_number)
+                | (map(.conclusion) | index("success")) // length) as $failed_before
               | if $recovered then "recovered"
-                elif $event == "push" and $previous != null and $previous.conclusion != "success"
-                then "already reported"
+                elif $event == "push" and $failed_before % 5 != 0 then "already reported"
                 else "new" end')
           echo "$WORKFLOW run $RUN_ID: $verdict"
           [ "$verdict" = new ] || exit 0
