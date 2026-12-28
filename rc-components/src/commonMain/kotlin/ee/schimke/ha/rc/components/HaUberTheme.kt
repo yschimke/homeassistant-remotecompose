@@ -397,12 +397,12 @@ data class HaUberTheme(
             dashboardBackground = Color(0xFF080604),
             sectionBackground = Color(0xFF080604),
             primaryText = Color(0xFFFFA24D),
-            secondaryText = Color(0xFF9C5A2A),
+            secondaryText = Color(0xFFB86E36),
             linkText = Color(0xFFFFA24D),
             divider = Color(0xFF2D2018),
-            placeholderAccent = Color(0xFF9C5A2A),
+            placeholderAccent = Color(0xFFB86E36),
             placeholderBackground = Color(0xFF221810),
-            unknownAccent = Color(0xFF9C5A2A),
+            unknownAccent = Color(0xFFB86E36),
             isDark = true,
           ),
         shape = HaCardShapeStyle(cornerDp = 14, borderDp = 1, controlCornerDp = 4),
@@ -733,6 +733,18 @@ fun haInk(color: Color): RemoteColor {
 @Composable
 @ReadOnlyComposable
 fun haLegible(color: Color): Color = legibleOn(LocalHaUberTheme.current, color)
+
+/**
+ * [haLegible] on a dark card, [color] unchanged on a light one: for an entity's state colour. Those
+ * are Home Assistant's, picked for light cards, where the paler ones (a lamp's amber) are part of
+ * how a state looks; on a dark card its greys, teals and purples sink into the surface.
+ */
+@Composable
+@ReadOnlyComposable
+fun haLegibleInDark(color: Color): Color {
+  val active = LocalHaUberTheme.current
+  return if (active.theme.palette(active.darkTheme).isDark) legibleOn(active, color) else color
+}
 
 internal fun legibleOn(active: HaActiveUberTheme, color: Color): Color {
   if (active.theme.id == HaUberTheme.Classic.id || !active.ownPalette) return color

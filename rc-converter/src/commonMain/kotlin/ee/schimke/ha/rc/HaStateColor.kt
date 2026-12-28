@@ -23,6 +23,7 @@ import ee.schimke.ha.rc.components.LiveValues
 import ee.schimke.ha.rc.components.LocalHostThemeColors
 import ee.schimke.ha.rc.components.NeutralAccentAlpha
 import ee.schimke.ha.rc.components.currentHaUberTheme
+import ee.schimke.ha.rc.components.haLegibleInDark
 import ee.schimke.ha.rc.components.haNeutralAccent
 
 /**
@@ -138,7 +139,7 @@ object HaStateColor {
     return HaToggleAccent(
       activeAccent =
         if (typed is HaEntity.AlarmControlPanel) alarmAccent(entityId, typed.state)
-        else HaHostColors.state(entityId, HaHostColors.ACTIVE, activeFor(entity)),
+        else HaHostColors.state(entityId, HaHostColors.ACTIVE, haLegibleInDark(activeFor(entity))),
       inactiveAccent = inactiveAccentFor(entityId, inactiveFor(entity)),
       initiallyOn = isActive ?: false,
       toggleable = toggleable,
