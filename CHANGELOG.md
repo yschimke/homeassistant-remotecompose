@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.14.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.13.0...v1.14.0) (2026-12-28)
+
+
+### Bug Fixes
+
+* keep card text and icons readable in dark themes ([#2142](https://github.com/yschimke/homeassistant-remotecompose/issues/2142)) ([45a3889](https://github.com/yschimke/homeassistant-remotecompose/commit/45a3889392b80c17f5ff9a7a8139f7fd549c177b))
+
 ## [1.13.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.12.0...v1.13.0) (2026-12-27)
 
 
