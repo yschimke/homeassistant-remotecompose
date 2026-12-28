@@ -1,0 +1,119 @@
+name: Main triage
+
+# Starts Claude when main breaks, so a red main or nightly gets a fix without someone noticing it
+# first. The job calls a scheduled task in the maintainer's Claude project, which checks that the
+# failure is still current, finds the cause and opens a pull request.
+#
+# It sends the repository, the workflow's name and the run id, and nothing else: no logs, commit
+# messages or code. It never checks the repository out.
+#
+# Needs two Actions secrets, both from the task's API trigger at https://claude.ai/code/routines:
+# MAIN_TRIAGE_URL (the fire URL) and MAIN_TRIAGE_TOKEN (its token, which can only start that task).
+# Without them the job says so and passes.
+#
+# `workflow_run` matches workflows by exact name and has no wildcard, so add a new workflow that
+# runs on main to the list, and update the list when one is renamed.
+#
+# The scheduled Play promotion is left out on purpose: a person looks at those failures.
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] runs no code or text from the triggering run
+    types: [completed]
+    branches: [main]
+    workflows:
+      - "Add-on image"
+      - "Android keyboard scrolling"
+      - "Baseline profiles"
+      - "Card design server"
+      - "Card designs"
+      - "CI"
+      - "Claude Triage"
+      - "Compose Preview"
+      - "Design Artifacts"
+      - "Design Artifacts (ha-cards)"
+      - "Home Assistant plugin"
+      - "Import card designs"
+      - "ktfmt"
+      - "Lovelace dashboard catalog"
+      - "Marketplace validation"
+      - "No AI agents"
+      - "Phone tooling"
+      - "Play Store graphics"
+      - "Player dependencies"
+      - "Prune card design preview channels"
+      - "Public demo HA security"
+      - "Push relay"
+      - "Release Please"
+      - "Scheduled Merge"
+      - "Seed remote build cache"
+      - "Typed component catalog"
+      - "Verify Play app captures"
+      - "wall client"
+      - "Wasm website"
+      - "Wasmo backend"
+
+permissions:
+  actions: read
+
+jobs:
+  wake:
+    name: Wake Claude
+    # A fork's branch can be called main too, so check the event and the repository as well.
+    if: >-
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      contains(fromJSON('["push", "schedule"]'), github.event.workflow_run.event) &&
+      contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion) &&
+      github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Report the failure if it is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+          FIRE_URL: ${{ secrets.MAIN_TRIAGE_URL }}
+          FIRE_TOKEN: ${{ secrets.MAIN_TRIAGE_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          # A pass after this run means main has recovered. A failure just before this push means
+          # Claude was already told; nightly runs are always reported, since they are far apart.
+          verdict=$(gh api "repos/$REPOSITORY/actions/workflows/$WORKFLOW_ID/runs?branch=main&per_page=100" |
+            jq -r --argjson number "$RUN_NUMBER" --arg event "$EVENT" '
+              [.workflow_runs[]
+                | select(.event == "push" or .event == "schedule")
+                | select(.conclusion | IN("success", "failure", "timed_out", "startup_failure"))]
+              | (map(select(.run_number > $number and .conclusion == "success")) | length > 0) as $recovered
+              | (map(select(.run_number < $number)) | max_by(.run_number)) as $previous
+              | if $recovered then "recovered"
+                elif $event == "push" and $previous != null and $previous.conclusion != "success"
+                then "already reported"
+                else "new" end')
+          echo "$WORKFLOW run $RUN_ID: $verdict"
+          [ "$verdict" = new ] || exit 0
+
+          if [ -z "$FIRE_URL" ] || [ -z "$FIRE_TOKEN" ]; then
+            echo "::notice::MAIN_TRIAGE_URL or MAIN_TRIAGE_TOKEN is not set, so nobody was told."
+            exit 0
+          fi
+
+          # The task takes one free-text field, so the details go in it as JSON.
+          body=$(jq -n --arg repository "$REPOSITORY" --arg workflow "$WORKFLOW" --argjson run_id "$RUN_ID" \
+            '{text: ({$repository, $workflow, $run_id} | tojson)}')
+          # The token goes in on stdin to keep it off the command line. The reply links to a
+          # private session, so only its status is printed.
+          status=$(printf 'Authorization: Bearer %s\n' "$FIRE_TOKEN" |
+            curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+              --max-time 30 --retry 3 \
+              --header @- \
+              --header 'anthropic-beta: experimental-cc-routine-2026-04-01' \
+              --header 'anthropic-version: 2023-06-01' \
+              --header 'Content-Type: application/json' \
+              --data "$body" "$FIRE_URL")
+          echo "Claude's task answered HTTP $status"
+          [ "$status" = 200 ] || { echo "::error::Claude was not started (HTTP $status)."; exit 1; }
