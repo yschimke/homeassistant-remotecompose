@@ -1,0 +1,14 @@
+[build]
+target = "xtensa-esp32s3-none-elf"
+rustflags = ["-C", "link-arg=-nostartfiles"]
+
+[target.xtensa-esp32s3-none-elf]
+runner = "probe-rs run --chip=esp32s3"
+
+[env]
+DEFMT_LOG = "info"
+# The panel is refreshed from PSRAM through this cache, and needs the longer lines to keep up.
+ESP_HAL_CONFIG_DATA_CACHE_LINE_SIZE = "64B"
+
+[unstable]
+build-std = ["alloc", "core"]
