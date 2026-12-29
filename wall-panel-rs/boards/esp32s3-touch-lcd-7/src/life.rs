@@ -24,7 +24,7 @@ use esp_backtrace::Backtrace;
 use esp_bootloader_esp_idf::partitions::FlashStorage;
 use esp_hal::peripherals::{FLASH, RTC_TIMER};
 use esp_hal::rtc_cntl::{Rtc, Rwdt, RwdtStage, RwdtStageAction};
-use esp_hal::system::software_reset;
+use esp_hal::system::{Cpu, software_reset};
 use esp_println::{Printer, println};
 use portable_atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use terrazzo_wall_remote::Trouble;
@@ -244,12 +244,17 @@ pub(crate) fn restart(next: Mode) -> ! {
 
 /// Restarts because something is wrong.
 fn stop(reason: fmt::Arguments<'_>) -> ! {
-    IS_STOPPING.store(true, Relaxed);
+    // The first failure can be cut short by another, on the other core or its own doing.
+    let again = if IS_STOPPING.swap(true, Relaxed) {
+        " again"
+    } else {
+        ""
+    };
     // Before anything that can wait for the other core.
     if let Some(record) = record() {
         record.stop(reason);
     }
-    log!("stopped: {reason}");
+    log!("stopped{again}, on {:?}: {reason}", Cpu::current());
     log!("called from: {}", Calls);
     reset()
 }
