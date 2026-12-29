@@ -84,12 +84,14 @@ class Panel:
         return last
 
     def snapshot(self):
-        """The screen as a PNG, and whether it is one frame."""
-        for _ in range(5):
-            picture = png(self.ask("GET", "/snapshot.bmp"))
-            if not self.status()["is_snapshot_torn"]:
-                return picture, True
-        return picture, False
+        """The screen as a PNG."""
+        try:
+            return png(*unpack(self.ask("GET", "/snapshot.runs")))
+        except Failure as failure:
+            if "404" not in str(failure):
+                raise
+        # From before there was that.
+        return png(*read_bmp(self.ask("GET", "/snapshot.bmp")))
 
     def restart(self, mode):
         self.tell("/restart?safe=1" if mode == "safe" else "/restart")
@@ -100,11 +102,22 @@ class Panel:
         return status
 
     def send(self, image, rehearse):
+        if not self.status().get("takes_packed"):
+            return self.post_image(image, "", image, rehearse)
+        try:
+            return self.post_image(zlib.compress(image, 9), f"&unpacked={len(image)}", image, rehearse)
+        except Failure as failure:
+            if "memory" not in str(failure):
+                raise
+            print(failure)
+            return self.post_image(image, "", image, rehearse)
+
+    def post_image(self, body, how, image, rehearse):
         digest = hashlib.sha256(image).hexdigest()
-        path = f"/update?sha256={digest}" + ("&rehearse=1" if rehearse else "")
+        path = f"/update?sha256={digest}{how}" + ("&rehearse=1" if rehearse else "")
         # In pieces, as the timeout is for each: with a weak signal, an image takes minutes.
-        pieces = progress((image[at:at + PIECE] for at in range(0, len(image), PIECE)), len(image))
-        headers = {"Content-Type": "application/octet-stream", "Content-Length": str(len(image))}
+        pieces = progress((body[at:at + PIECE] for at in range(0, len(body), PIECE)), len(body))
+        headers = {"Content-Type": "application/octet-stream", "Content-Length": str(len(body))}
         data = self.ask("POST", path, pieces, headers, 60)
         return json.loads(data)["message"]
 
@@ -146,14 +159,37 @@ def progress(pieces, size):
                   f" {left:.0f} s left", file=sys.stderr, flush=True)
 
 
-def png(bmp):
-    """The panel's top-down RGB565 BMP as a PNG."""
+def unpack(runs):
+    """The width, height and RGB565 pixels of what the panel packed."""
+    if runs[:4] != b"RUNS":
+        raise Failure("that isn't a packed frame")
+    width, height = struct.unpack_from("<HH", runs, 4)
+    words = struct.unpack_from(f"<{(len(runs) - 8) // 2}H", runs, 8)
+    pixels, at = [], 0
+    while at < len(words):
+        count = words[at] & 0x7FFF
+        if words[at] & 0x8000:
+            pixels += words[at + 1:at + 2] * count
+            at += 2
+        else:
+            pixels += words[at + 1:at + 1 + count]
+            at += 1 + count
+    if len(pixels) != width * height:
+        raise Failure("the packed frame has the wrong size")
+    return width, height, pixels
+
+
+def read_bmp(bmp):
+    """The same of its top-down RGB565 BMP."""
     if bmp[:2] != b"BM":
         raise Failure("that isn't a BMP")
     start, = struct.unpack_from("<I", bmp, 10)
     width, height = struct.unpack_from("<ii", bmp, 18)
-    height = -height
-    pixels = struct.unpack_from(f"<{width * height}H", bmp, start)
+    return width, -height, struct.unpack_from(f"<{width * -height}H", bmp, start)
+
+
+def png(width, height, pixels):
+    """RGB565 pixels as a PNG."""
     wide = [bytes(((p >> 11) * 255 // 31, (p >> 5 & 63) * 255 // 63, (p & 31) * 255 // 31))
             for p in range(1 << 16)]
     rows = b"".join(b"\0" + b"".join(wide[p] for p in pixels[y * width:(y + 1) * width])
@@ -233,10 +269,7 @@ def main(arguments):
         case ["status"]:
             print(json.dumps(panel.status(), indent=1, ensure_ascii=False))
         case ["snapshot", path]:
-            picture, is_whole = panel.snapshot()
-            Path(path).write_bytes(picture)
-            if not is_whole:
-                raise Failure("the screen changed during each of five tries: it has parts of several")
+            Path(path).write_bytes(panel.snapshot())
         case ["page", ("1" | "-1") as by]:
             print(panel.tell(f"/page?by={by}"))
         case ["dashboard", path] if re.fullmatch(r"[\w-]+", path):

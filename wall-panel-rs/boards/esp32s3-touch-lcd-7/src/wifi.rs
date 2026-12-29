@@ -14,14 +14,17 @@ use esp_hal::rng::Rng;
 use esp_println::println;
 use esp_radio::wifi::sta::StationConfig;
 use esp_radio::wifi::{
-    AuthenticationMethodConfig, Config, ConnectionError, DisconnectReason, Interface,
-    PowerSaveMode, WifiController, WifiError,
+    AuthenticationMethodConfig, Config, ConnectionError, ControllerConfig, DisconnectReason,
+    Interface, PowerSaveMode, WifiController, WifiError,
 };
 use portable_atomic::{AtomicI32, AtomicU32, Ordering::Relaxed};
 use static_cell::StaticCell;
 
 /// DHCP, DNS, a request to Home Assistant, one to this panel, and one that is closing.
-const SOCKETS: usize = 5;
+const SOCKETS: usize = 6;
+/// Frames that wait for the network code, and for the radio: about what a caller may have on its way.
+const INCOMING: usize = 12;
+const OUTGOING: usize = 8;
 
 static SIGNAL: AtomicI32 = AtomicI32::new(0);
 static LINKS_LOST: AtomicU32 = AtomicU32::new(0);
@@ -132,7 +135,12 @@ fn controller(
     name: &str,
     password: &str,
 ) -> Result<WifiController<'static>, WifiError> {
-    let mut controller = WifiController::new(wifi, Default::default())?;
+    let mut controller = WifiController::new(
+        wifi,
+        ControllerConfig::default()
+            .with_rx_queue_size(INCOMING)
+            .with_tx_queue_size(OUTGOING),
+    )?;
     let authentication = AuthenticationMethodConfig::WpaWpa2Personal(password.try_into()?);
     controller.set_config(&Config::Station(
         StationConfig::default()

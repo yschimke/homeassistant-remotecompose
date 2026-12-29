@@ -96,6 +96,9 @@ errors, lost memory and restarts. The requests are listed in
 the panel says nothing but 401. It takes taps from the network only with the made-up home, never
 with a real one behind it.
 
+- **What goes over the air is packed**, as a weak signal can take minutes for a picture or an image.
+  `panel.py` packs and unpacks it. A panel answers two requests at a time, so its status can be asked
+  meanwhile.
 - **An update** is written to the app slot that isn't running, and selected only once all of it is
   there with the right hash. The panel does that in safe mode, which `panel.py` sees to, so the
   screen is dark for a minute.

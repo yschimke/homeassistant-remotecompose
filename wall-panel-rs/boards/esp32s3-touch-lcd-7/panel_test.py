@@ -44,8 +44,9 @@ class Fake(BaseHTTPRequestHandler):
                 self.answer(200, home.status())
                 home.on_trial = False
             case "/snapshot.bmp":
-                home.snapshots += 1
                 self.answer(200, home.picture, "image/bmp")
+            case "/snapshot.runs" if not home.is_old:
+                self.answer(200, b"RUNS" + struct.pack("<3H", 2, 2, 4) + home.picture[66:])
             case "/page":
                 home.screen = (home.screen + int(query["by"])) % 3
                 home.leaked += home.leak
@@ -56,6 +57,12 @@ class Fake(BaseHTTPRequestHandler):
                 self.answer(200, {"ok": True, "message": "restarting"})
             case "/update":
                 rehearse = "rehearse" in query
+                home.packed.append("unpacked" in query)
+                if "unpacked" in query:
+                    if home.short_of_memory:
+                        return self.answer(409, {"ok": False, "message": "too little memory"})
+                    body = zlib.decompress(body)
+                    assert len(body) == int(query["unpacked"])
                 if hashlib.sha256(body).hexdigest() != query["sha256"]:
                     self.answer(409, {"ok": False, "message": "it doesn't have that hash"})
                 elif not rehearse and home.mode != "safe":
@@ -66,6 +73,8 @@ class Fake(BaseHTTPRequestHandler):
                         home.mode, home.on_trial = "normal", not home.is_bad
                         home.slot = home.slot if home.is_bad else 1 - home.slot
                     self.answer(200, {"ok": True, "message": "ok"})
+            case _:
+                self.answer(404, b"")
 
     do_GET = do_POST = handle_one
 
@@ -74,8 +83,9 @@ class Home(HTTPServer):
     def __init__(self):
         super().__init__(("127.0.0.1", 0), Fake)
         self.mode, self.slot, self.on_trial, self.is_bad = "normal", 0, False, False
-        self.screen = self.uptime = self.leak = self.leaked = self.snapshots = 0
-        self.crashes_at, self.torn, self.done = None, 0, []
+        self.screen = self.uptime = self.leak = self.leaked = 0
+        self.crashes_at, self.done, self.packed = None, [], []
+        self.is_old = self.short_of_memory = False
         pixels = struct.pack("<4H", 0xF800, 0x07E0, 0x001F, 0xFFFF)
         self.picture = (b"BM" + struct.pack("<IHHI", 74, 0, 0, 66)
                         + struct.pack("<IiiHHIIiiII", 40, 2, -2, 1, 16, 3, 8, 0, 0, 0, 0)
@@ -87,7 +97,7 @@ class Home(HTTPServer):
             "mode": self.mode, "slot": self.slot, "on_trial": self.on_trial, "version": "v",
             "uptime_ms": self.uptime, "last_stop": "boom", "last_steps": ["drawing"], "errors": [],
             "line": "", "dashboard": "d", "screen": f"s{self.screen}", "signal": -50, "links_lost": 0,
-            "slowest_draw_ms": 40, "is_snapshot_torn": self.snapshots <= self.torn,
+            "slowest_draw_ms": 40, **({} if self.is_old else {"takes_packed": True}),
             "memory": dict.fromkeys(("internal", "internal_largest", "psram", "psram_largest"), free),
         }
 
@@ -116,6 +126,7 @@ class PanelTest(unittest.TestCase):
 
     def test_a_slow_update_outlasts_the_timeout_and_tells_how_far_it_is(self):
         image, told = bytes(150_000), io.StringIO()
+        self.home.is_old = True
         pieces = panel.progress
 
         def slow(*arguments):
@@ -140,13 +151,27 @@ class PanelTest(unittest.TestCase):
         with self.assertRaisesRegex(panel.Failure, "401"):
             self.panel.status()
 
-    def test_a_torn_snapshot_is_taken_again(self):
-        self.home.torn = 2
-        picture, is_whole = self.panel.snapshot()
-        self.assertTrue(is_whole)
-        self.assertEqual(self.home.snapshots, 3)
-        data = zlib.decompress(picture[picture.index(b"IDAT") + 4:-16])
-        self.assertEqual(data, b"\0\xff\0\0\0\xff\0" + b"\0\0\0\xff\xff\xff\xff")
+    def test_a_snapshot_is_the_same_from_either_file(self):
+        data = b"\0\xff\0\0\0\xff\0" + b"\0\0\0\xff\xff\xff\xff"
+        for is_old in (False, True):
+            self.home.is_old = is_old
+            picture = self.panel.snapshot()
+            self.assertEqual(zlib.decompress(picture[picture.index(b"IDAT") + 4:-16]), data)
+
+    def test_a_frame_is_unpacked(self):
+        runs = b"RUNS" + struct.pack("<7H", 3, 2, 0x8004, 9, 2, 5, 6)
+        self.assertEqual(panel.unpack(runs), (3, 2, [9, 9, 9, 9, 5, 6]))
+        with self.assertRaisesRegex(panel.Failure, "size"):
+            panel.unpack(runs[:-4])
+
+    def test_an_update_is_packed_if_the_panel_can_unpack_it(self):
+        image = bytes(200_000)
+        for is_old, short_of_memory, packed in ((False, False, [True]), (True, False, [False]),
+                                                (False, True, [True, False])):
+            self.home.is_old, self.home.short_of_memory = is_old, short_of_memory
+            self.home.packed = []
+            self.panel.send(image, rehearse=True)
+            self.assertEqual(self.home.packed, packed)
 
     def test_a_soak_tells_of_leaks_and_restarts(self):
         self.assertEqual(panel.soak(self.panel, 0.005, pause=0.001), [])

@@ -8,7 +8,7 @@ use esp_alloc::ExternalMemory;
 use esp_hal::peripherals::{DMA_CH0, GPIO4, GPIO8, GPIO9, I2C0, LCD_CAM};
 use esp_println::println;
 use esp32s3_touch_lcd_7::board::Lcd7;
-use esp32s3_touch_lcd_7::panel::{Pins, WIDTH};
+use esp32s3_touch_lcd_7::panel::Pins;
 use esp32s3_touch_lcd_7::screen::Screen;
 use esp32s3_touch_lcd_7::touch::Touch;
 use rc_device::Board;
@@ -19,7 +19,7 @@ use terrazzo_wall_remote::{CardError, Trouble};
 
 use crate::life::{self, STEADY};
 use crate::net::{GIVE_UP, NEWS, News, REQUESTS};
-use crate::remote::{self, ASKS, Ask, DONE, Done, ROWS, Shown};
+use crate::remote::{self, ASKS, Ask, DONE, Done, Shown};
 use crate::stage::Stage;
 use crate::wifi;
 
@@ -165,7 +165,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
             Either::First(News::GivenUp) => asking = None,
             Either::Second((number, ask)) => {
                 let is_rest = matches!(ask, Ask::Rest);
-                let done = obey(ask, &mut panel, &mut board, times.frames);
+                let done = obey(ask, &mut panel, &mut board);
                 // Nobody waits for the last one any more, if it's still there.
                 let _ = DONE.try_receive();
                 let _ = DONE.try_send((number, done));
@@ -178,7 +178,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
 }
 
 /// Does what came over the network, as a finger would.
-fn obey(ask: Ask, panel: &mut WallPanel<Rgb565>, board: &mut Lcd7, frame: u32) -> Done {
+fn obey(ask: Ask, panel: &mut WallPanel<Rgb565>, board: &mut Lcd7) -> Done {
     match ask {
         Ask::Rest => {}
         Ask::Page { forward } => panel.page(forward),
@@ -193,16 +193,14 @@ fn obey(ask: Ask, panel: &mut WallPanel<Rgb565>, board: &mut Lcd7, frame: u32) -
                 panel.touch(TouchEvent { phase, x, y });
             }
         }
-        Ask::Rows(first) => {
-            let mut rows = Vec::new_in(ExternalMemory);
-            if rows.try_reserve_exact(ROWS.saturating_mul(WIDTH)).is_err() {
+        Ask::Frame => {
+            let mut frame = Vec::new_in(ExternalMemory);
+            let pixels = board.shown().pixels();
+            if frame.try_reserve_exact(pixels.len()).is_err() {
                 return Done::No;
             }
-            let pixels = board.shown().pixels().chunks(WIDTH);
-            for row in pixels.skip(first).take(ROWS) {
-                rows.extend_from_slice(row);
-            }
-            return Done::Rows(rows, frame);
+            frame.extend_from_slice(pixels);
+            return Done::Frame(frame);
         }
     }
     Done::Yes

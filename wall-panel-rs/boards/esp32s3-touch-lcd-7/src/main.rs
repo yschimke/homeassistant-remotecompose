@@ -61,6 +61,7 @@ use terrazzo_wall_remote::Key;
 use terrazzo_wall_slots::record::Mode;
 
 use http::Server;
+use life::Life;
 use net::{NEWS, News};
 use stage::Stage;
 
@@ -131,10 +132,14 @@ async fn main(spawner: Spawner) {
     if let Ok(watch) = life::watch_network(stack, mode) {
         spawner.spawn(watch);
     }
-    if let Some(key) = option_env!("PANEL_KEY").and_then(Key::new)
-        && let Ok(serve) = remote::serve(stack, key, life)
-    {
-        spawner.spawn(serve);
+    if let Some(key) = option_env!("PANEL_KEY").and_then(Key::new) {
+        static LIFE: StaticCell<Life> = StaticCell::new();
+        let life: &Life = LIFE.init(life);
+        for _ in 0..remote::CALLERS {
+            if let Ok(serve) = remote::serve(stack, key, life) {
+                spawner.spawn(serve);
+            }
+        }
     }
     let online = async {
         stack.wait_config_up().await;

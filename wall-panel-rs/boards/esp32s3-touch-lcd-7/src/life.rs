@@ -17,6 +17,7 @@ use core::panic::PanicInfo;
 use embassy_net::Stack;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::mutex;
 use embassy_time::{Duration, Instant, Timer};
 use esp_bootloader_esp_idf::partitions::FlashStorage;
 use esp_hal::peripherals::{FLASH, RTC_TIMER};
@@ -62,7 +63,8 @@ pub(crate) fn record() -> Option<Record<'static>> {
 
 /// This run: how it started, and the flash it came from.
 pub(crate) struct Life {
-    pub(crate) flash: FlashStorage<'static>,
+    /// Held by whoever takes an update.
+    pub(crate) flash: mutex::Mutex<CriticalSectionRawMutex, FlashStorage<'static>>,
     pub(crate) slots: Result<Slots, Fault>,
     pub(crate) start: Start,
     pub(crate) second_core_was_on: bool,
@@ -110,7 +112,7 @@ pub(crate) fn start(
         println!("last run: {} (steps {:?})", last.reason(), last.steps);
     }
     Life {
-        flash,
+        flash: mutex::Mutex::new(flash),
         slots,
         start,
         second_core_was_on,
@@ -133,7 +135,7 @@ impl Life {
     }
 
     /// Ends the trial, if this is one: this build starts from now on.
-    pub(crate) fn confirm(&mut self) {
+    pub(crate) fn confirm(&self) {
         if !is_on_trial() {
             return;
         }
@@ -142,9 +144,13 @@ impl Life {
             IS_ON_TRIAL.store(false, Relaxed);
             return;
         };
+        // An update is a rehearsal while on trial, and the next request tries again.
+        let Ok(mut flash) = self.flash.try_lock() else {
+            return;
+        };
         // Within it, the other core holds no lock as it is parked, and no interrupt here waits
         // for one.
-        let confirmed = critical_section::with(|_| slots.confirm(&mut self.flash));
+        let confirmed = critical_section::with(|_| slots.confirm(&mut flash));
         println!("confirmed: {confirmed:?}");
         // If it failed, the next request tries again.
         IS_ON_TRIAL.store(confirmed.is_err(), Relaxed);

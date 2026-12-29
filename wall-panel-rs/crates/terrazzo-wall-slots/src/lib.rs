@@ -9,7 +9,9 @@
 //! [`record`] keeps what a restart shouldn't clear: why the last run ended, and how often in a row
 //! one ended badly.
 #![no_std]
+extern crate alloc;
 
+pub mod inflate;
 mod otadata;
 pub mod record;
 mod update;
@@ -36,6 +38,8 @@ pub enum Fault {
     NotThisFirmware,
     /// Fewer or more bytes came than were promised.
     WrongLength,
+    /// What came packed can't be unpacked.
+    WrongPacking,
     /// The bytes that came, or those in flash, don't have the promised hash.
     WrongHash,
     /// The flash, its partition table or `otadata` can't be used.

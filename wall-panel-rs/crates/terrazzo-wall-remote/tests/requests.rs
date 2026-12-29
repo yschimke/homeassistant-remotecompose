@@ -26,7 +26,8 @@ fn with_key(line: &str) -> Result<Option<Call>, Refusal> {
 fn each_call_is_read() {
     let calls = [
         ("GET /status", Call::Status),
-        ("GET /snapshot.bmp", Call::Snapshot),
+        ("GET /snapshot.bmp", Call::Snapshot { packed: false }),
+        ("GET /snapshot.runs", Call::Snapshot { packed: true }),
         ("POST /page?by=1", Call::Page { forward: true }),
         ("POST /page?by=-1", Call::Page { forward: false }),
         (
@@ -51,10 +52,21 @@ fn an_update_says_its_length_and_hash() {
         let line = format!("POST /update?sha256={HASH}{rest}");
         let update = Call::Update {
             length: 1_199_024,
+            unpacked: None,
             sha256,
             rehearse,
         };
         assert_eq!(ask(&line, &headers, false), Ok(Some(update)));
+        let packed = ask(&format!("{line}&unpacked=1500000"), &headers, false);
+        assert!(matches!(
+            packed,
+            Ok(Some(Call::Update {
+                unpacked: Some(1_500_000),
+                ..
+            }))
+        ));
+        let nonsense = ask(&format!("{line}&unpacked=x"), &headers, false);
+        assert_eq!(nonsense, Err(Refusal::Malformed));
         assert_eq!(with_key(&line), Err(Refusal::Malformed), "no length");
     }
     for hash in [

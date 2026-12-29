@@ -50,8 +50,8 @@ pub struct Status {
     pub last_draw_ms: u32,
     /// How long the slowest one took, since the restart.
     pub slowest_draw_ms: u32,
-    /// The last snapshot has parts of more than one frame.
-    pub is_snapshot_torn: bool,
+    /// It takes updates packed.
+    pub takes_packed: bool,
 }
 
 /// Free memory, in bytes.

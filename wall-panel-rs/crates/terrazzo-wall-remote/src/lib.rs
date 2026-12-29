@@ -6,18 +6,21 @@
 //! | Request | |
 //! |---|---|
 //! | `GET /status` | [`Status`] as JSON |
-//! | `GET /snapshot.bmp` | The frame on the screen |
+//! | `GET /snapshot.runs` | The frame on the screen, packed as [`runs`] says |
+//! | `GET /snapshot.bmp` | The same as it is, which takes long with a weak signal |
 //! | `POST /page?by=1` or `-1` | The next screen or the one before, as a swipe |
 //! | `POST /dashboard?path=…` | Another dashboard |
 //! | `POST /tap?x=…&y=…` | A tap, on a panel that shows the sample only |
 //! | `POST /restart`, with `?safe=1` | Restart, into safe mode |
 //! | `POST /update?sha256=…`, with `&rehearse=1` | Install the app image in the body |
+//! | The same with `&unpacked=…` | The body is in zlib's format, and unpacks to this many bytes |
 //!
 //! Each needs the key in [`KEY_HEADER`]. Without it, the answer is a 401, whatever was asked.
 #![no_std]
 extern crate alloc;
 
 pub mod bmp;
+pub mod runs;
 mod status;
 mod trouble;
 
@@ -58,7 +61,10 @@ pub enum Call {
     /// How the panel is.
     Status,
     /// The frame on the screen.
-    Snapshot,
+    Snapshot {
+        /// With its runs packed.
+        packed: bool,
+    },
     /// The next screen or the one before.
     Page {
         /// The next.
@@ -80,9 +86,11 @@ pub enum Call {
     },
     /// Install the app image that follows.
     Update {
-        /// Its length in bytes.
+        /// How many bytes follow.
         length: u32,
-        /// Its hash.
+        /// How many those unpack to, if they are packed.
+        unpacked: Option<u32>,
+        /// The image's hash, not packed.
         sha256: [u8; 32],
         /// Check it, but don't install it.
         rehearse: bool,
@@ -142,7 +150,8 @@ pub fn read(head: &[u8], key: Key, has_taps: bool) -> Result<Option<(Call, usize
     let query = Query(query);
     let call = match (request.method, path) {
         (Some("GET"), "/status") => Call::Status,
-        (Some("GET"), "/snapshot.bmp") => Call::Snapshot,
+        (Some("GET"), "/snapshot.bmp") => Call::Snapshot { packed: false },
+        (Some("GET"), "/snapshot.runs") => Call::Snapshot { packed: true },
         (Some("POST"), "/page") => match query.get("by") {
             Some("1") => Call::Page { forward: true },
             Some("-1") => Call::Page { forward: false },
@@ -165,6 +174,10 @@ pub fn read(head: &[u8], key: Key, has_taps: bool) -> Result<Option<(Call, usize
                 .and_then(|length| length.trim().parse().ok());
             Call::Update {
                 length: length.ok_or(Refusal::Malformed)?,
+                unpacked: match query.get("unpacked") {
+                    Some(size) => Some(size.parse().map_err(|_| Refusal::Malformed)?),
+                    None => None,
+                },
                 sha256: query
                     .get("sha256")
                     .and_then(hash)

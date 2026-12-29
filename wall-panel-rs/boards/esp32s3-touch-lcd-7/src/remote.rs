@@ -1,5 +1,6 @@
-//! The panel's own HTTP server, on port 8080: `terrazzo-wall-remote` has what it takes. One request
-//! at a time, each on a connection of its own. It runs on the first core, so neither a slow caller
+//! The panel's own HTTP server, on port 8080: `terrazzo-wall-remote` has what it takes. Two
+//! requests at a time, each on a connection of its own, so the status can be asked while a picture or
+//! an update is on its way. It runs on the first core, so neither a slow caller
 //! nor a bad one holds up drawing.
 use alloc::string::String;
 use core::cell::RefCell;
@@ -10,15 +11,18 @@ use embassy_net::tcp::TcpSocket;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
+use embassy_sync::mutex;
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use embedded_io_async::{Read, Write};
 use esp_alloc::{ExternalMemory, HEAP, InternalMemory, MemoryCapability};
+use esp_bootloader_esp_idf::partitions::FlashStorage;
 use esp32s3_touch_lcd_7::panel::{HEIGHT, WIDTH};
 use portable_atomic::{AtomicBool, AtomicU32, Ordering};
 use terrazzo_wall_remote::{
-    Call, CardError, HEAD_BYTES, Key, Memory, Refusal, Status, Update, bmp, head, read,
+    Call, CardError, HEAD_BYTES, Key, Memory, Refusal, Status, Update, bmp, head, read, runs,
 };
 use terrazzo_wall_slots::Fault;
+use terrazzo_wall_slots::inflate::Inflate;
 use terrazzo_wall_slots::record::Mode;
 
 use crate::life::{self, Life};
@@ -28,8 +32,15 @@ use crate::{net, wifi};
 const PORT: u16 = 8080;
 /// How long a caller may keep quiet.
 const QUIET: Duration = Duration::from_secs(10);
-/// Rows of a snapshot that are copied at a time.
-pub(crate) const ROWS: usize = 16;
+/// How many requests are answered at a time.
+pub(crate) const CALLERS: usize = 2;
+/// For each caller, what may be on its way in and out. With a weak signal an answer takes long, so
+/// little on its way makes it slow.
+const INCOMING: usize = 16 * 1024;
+const OUTGOING: usize = 32 * 1024;
+/// In safe mode, which has nothing large to send, and needs its little memory to unpack an update.
+const SAFE_INCOMING: usize = 8 * 1024;
+const SAFE_OUTGOING: usize = 2 * 1024;
 /// What this firmware calls itself in its app description.
 const NAME: &str = env!("CARGO_PKG_NAME");
 const _: () = assert!(
@@ -47,8 +58,8 @@ pub(crate) enum Ask {
         x: u16,
         y: u16,
     },
-    /// Copy [`ROWS`] rows of the frame on the glass, from this one on.
-    Rows(usize),
+    /// Copy the frame on the glass.
+    Frame,
     /// Answer, and then allocate nothing until [`IS_PROBED`].
     Rest,
 }
@@ -57,13 +68,14 @@ pub(crate) enum Ask {
 pub(crate) enum Done {
     Yes,
     No,
-    /// The rows, and the number of the frame they are from.
-    Rows(Vec<u16, ExternalMemory>, u32),
+    Frame(Vec<u16, ExternalMemory>),
 }
 
 /// Each with a number, to tell an answer that comes too late from the next one.
 pub(crate) static ASKS: Channel<CriticalSectionRawMutex, (u32, Ask), 1> = Channel::new();
 pub(crate) static DONE: Channel<CriticalSectionRawMutex, (u32, Done), 1> = Channel::new();
+/// Held while the panel task is asked something: it answers one at a time.
+static TURN: mutex::Mutex<CriticalSectionRawMutex, ()> = mutex::Mutex::new(());
 static ASKED: AtomicU32 = AtomicU32::new(0);
 /// The largest free pieces of memory have been found.
 static IS_PROBED: AtomicBool = AtomicBool::new(true);
@@ -85,7 +97,6 @@ pub(crate) struct Shown {
 
 static SHOWN: Mutex<CriticalSectionRawMutex, RefCell<Option<Shown>>> =
     Mutex::new(RefCell::new(None));
-static IS_TORN: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn show(shown: Shown) {
     // The old one is dropped outside of the lock.
@@ -97,17 +108,22 @@ fn shown() -> Shown {
 }
 
 /// Serves for as long as the panel runs.
-#[embassy_executor::task]
-pub(crate) async fn serve(stack: Stack<'static>, key: Key, mut life: Life) {
-    let (mut incoming, mut outgoing) = ([0; 4096], [0; 4096]);
+#[embassy_executor::task(pool_size = CALLERS)]
+pub(crate) async fn serve(stack: Stack<'static>, key: Key, life: &'static Life) {
+    let (incoming, outgoing) = match life.start.mode {
+        Mode::Normal => (buffer(INCOMING), buffer(OUTGOING)),
+        Mode::Safe => (buffer(SAFE_INCOMING), buffer(SAFE_OUTGOING)),
+    };
     loop {
-        let mut socket = TcpSocket::new(stack, &mut incoming, &mut outgoing);
+        let mut socket = TcpSocket::new(stack, incoming, outgoing);
         if socket.accept(PORT).await.is_err() {
             Timer::after_millis(100).await;
             continue;
         }
         socket.set_timeout(Some(QUIET));
-        let next = answer(&mut socket, key, &mut life).await;
+        // The end of an answer shouldn't wait for word of what came before it.
+        socket.set_nagle_enabled(false);
+        let next = answer(&mut socket, key, life).await;
         socket.close();
         let _ = with_timeout(Duration::from_secs(2), socket.flush()).await;
         socket.abort();
@@ -118,15 +134,23 @@ pub(crate) async fn serve(stack: Stack<'static>, key: Key, mut life: Life) {
     }
 }
 
+/// For as long as the panel runs, in PSRAM where there is any: the radio needs the chip's own memory.
+fn buffer(size: usize) -> &'static mut [u8] {
+    let mut buffer = Vec::new_in(ExternalMemory);
+    if buffer.try_reserve_exact(size).is_ok() {
+        buffer.resize(size, 0);
+        return buffer.leak();
+    }
+    let mut buffer = Vec::new_in(InternalMemory);
+    buffer.resize(size, 0);
+    buffer.leak()
+}
+
 /// The caller is gone, or took too long.
 struct Gone;
 
 /// Answers a request, and says whether to restart then.
-async fn answer(
-    socket: &mut TcpSocket<'_>,
-    key: Key,
-    life: &mut Life,
-) -> Result<Option<Mode>, Gone> {
+async fn answer(socket: &mut TcpSocket<'_>, key: Key, life: &Life) -> Result<Option<Mode>, Gone> {
     let mut buffer = [0; HEAD_BYTES];
     let asked = with_timeout(QUIET, ask(socket, key, &mut buffer)).await;
     let (call, body) = match asked.map_err(|_| Gone)?? {
@@ -141,23 +165,25 @@ async fn answer(
         Call::Status => {
             let largest = probe(life.start.mode).await;
             let json = status(life, largest).to_json();
-            send(socket, "200 OK", JSON, json.as_bytes()).await?;
+            send(socket, OK, JSON, json.as_bytes()).await?;
         }
         Call::Restart { safe } => {
             next = Some(if safe { Mode::Safe } else { Mode::Normal });
-            say(socket, "200 OK", true, "restarting").await?;
+            say(socket, OK, true, "restarting").await?;
         }
         Call::Update {
             length,
+            unpacked,
             sha256,
             rehearse,
         } => {
-            let update = install(socket, life, length, sha256, rehearse, body).await?;
+            let size = Size { length, unpacked };
+            let update = install(socket, life, size, sha256, rehearse, body).await?;
             match update {
-                Ok(()) if rehearse => say(socket, "200 OK", true, "it would install").await?,
+                Ok(()) if rehearse => say(socket, OK, true, "it would install").await?,
                 Ok(()) => {
                     next = Some(Mode::Normal);
-                    say(socket, "200 OK", true, "installed, restarting into it").await?;
+                    say(socket, OK, true, "installed, restarting into it").await?;
                 }
                 Err(reason) => say(socket, "409 Conflict", false, reason).await?,
             }
@@ -165,7 +191,7 @@ async fn answer(
         _ if life.start.mode == Mode::Safe => {
             say(socket, "409 Conflict", false, "the panel is in safe mode").await?;
         }
-        Call::Snapshot => snapshot(socket).await?,
+        Call::Snapshot { packed } => snapshot(socket, packed).await?,
         Call::Page { forward } => pass_on(socket, Ask::Page { forward }).await?,
         Call::Dashboard(path) => pass_on(socket, Ask::Dashboard(path)).await?,
         Call::Tap { x, y } => pass_on(socket, Ask::Tap { x, y }).await?,
@@ -200,6 +226,9 @@ async fn ask<'a>(
 }
 
 const JSON: &str = "application/json";
+const BYTES: &str = "application/octet-stream";
+const OK: &str = "200 OK";
+const BUSY: &str = "503 Service Unavailable";
 
 async fn send(
     socket: &mut TcpSocket<'_>,
@@ -229,9 +258,10 @@ async fn write(socket: &mut TcpSocket<'_>, bytes: &[u8]) -> Result<(), Gone> {
 
 /// Has the panel task do something. One frame may be drawn first.
 async fn have(ask: Ask, timeout: Duration) -> Option<Done> {
-    let number = ASKED.load(Ordering::Relaxed).wrapping_add(1);
-    ASKED.store(number, Ordering::Relaxed);
     with_timeout(timeout, async {
+        let _turn = TURN.lock().await;
+        let number = ASKED.load(Ordering::Relaxed).wrapping_add(1);
+        ASKED.store(number, Ordering::Relaxed);
         ASKS.send((number, ask)).await;
         loop {
             let (of, done) = DONE.receive().await;
@@ -277,48 +307,38 @@ pub(crate) fn rest() {
 
 async fn pass_on(socket: &mut TcpSocket<'_>, ask: Ask) -> Result<(), Gone> {
     match have(ask, QUIET).await {
-        Some(Done::Yes) => say(socket, "200 OK", true, "done").await,
+        Some(Done::Yes) => say(socket, OK, true, "done").await,
         Some(_) => say(socket, "409 Conflict", false, "there is no such place").await,
-        None => {
-            say(
-                socket,
-                "503 Service Unavailable",
-                false,
-                "the screen is busy",
-            )
-            .await
-        }
+        None => say(socket, BUSY, false, "the screen is busy").await,
     }
 }
 
-/// Sends the frame on the glass. The panel goes on drawing, so the rows can be from two frames: the
-/// status then says so.
-async fn snapshot(socket: &mut TcpSocket<'_>) -> Result<(), Gone> {
+/// Sends the frame that is on the glass now.
+async fn snapshot(socket: &mut TcpSocket<'_>, packed: bool) -> Result<(), Gone> {
+    let Some(Done::Frame(frame)) = have(Ask::Frame, QUIET).await else {
+        return say(socket, BUSY, false, "the screen is busy").await;
+    };
     let (width, height) = (WIDTH as u16, HEIGHT as u16);
-    let length = bmp::length(width, height).unwrap_or_default() as usize;
-    let mut first = None;
-    let mut is_torn = false;
-    for row in (0..HEIGHT).step_by(ROWS) {
-        let Some(Done::Rows(rows, frame)) = have(Ask::Rows(row), QUIET).await else {
-            // Nothing is promised before the first rows are here.
-            if row == 0 {
-                say(
-                    socket,
-                    "503 Service Unavailable",
-                    false,
-                    "the screen is busy",
-                )
-                .await?;
-            }
-            return Err(Gone);
-        };
-        if row == 0 {
-            write(socket, head("200 OK", "image/bmp", length).as_bytes()).await?;
-            write(socket, &bmp::header(width, height)).await?;
+    if packed {
+        let mut size: usize = 0;
+        runs::pack(&frame, |bytes| size = size.saturating_add(bytes.len()));
+        let mut body = Vec::new_in(ExternalMemory);
+        if body.try_reserve_exact(size).is_err() {
+            return say(socket, BUSY, false, "too little memory to pack it").await;
         }
-        is_torn |= *first.get_or_insert(frame) != frame;
+        runs::pack(&frame, |bytes| body.extend_from_slice(bytes));
+        drop(frame);
+        let start = runs::header(width, height);
+        let length = body.len().saturating_add(start.len());
+        write(socket, head(OK, BYTES, length).as_bytes()).await?;
+        write(socket, &start).await?;
+        write(socket, &body).await?;
+    } else {
+        let length = bmp::length(width, height).unwrap_or_default() as usize;
+        write(socket, head(OK, "image/bmp", length).as_bytes()).await?;
+        write(socket, &bmp::header(width, height)).await?;
         let mut bytes = [0; 1024];
-        for pixels in rows.chunks(bytes.len() / 2) {
+        for pixels in frame.chunks(bytes.len() / 2) {
             for (to, pixel) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(pixels) {
                 *to = pixel.to_le_bytes();
             }
@@ -326,15 +346,20 @@ async fn snapshot(socket: &mut TcpSocket<'_>) -> Result<(), Gone> {
             write(socket, bytes.get(..count).unwrap_or_default()).await?;
         }
     }
-    IS_TORN.store(is_torn, Ordering::Relaxed);
     socket.flush().await.map_err(|_| Gone)
+}
+
+/// How many bytes an image comes in, and is if those are packed.
+struct Size {
+    length: u32,
+    unpacked: Option<u32>,
 }
 
 /// Takes an app image into the other slot, and selects it.
 async fn install(
     socket: &mut TcpSocket<'_>,
-    life: &mut Life,
-    length: u32,
+    life: &Life,
+    size: Size,
     sha256: [u8; 32],
     rehearse: bool,
     begun: &[u8],
@@ -346,28 +371,44 @@ async fn install(
         Ok(slots) => slots,
         Err(fault) => return Ok(Err(explain(fault))),
     };
-    let flash = &mut life.flash;
-    let mut update = match slots.update(flash, length, sha256, NAME, rehearse) {
+    let Ok(mut flash) = life.flash.try_lock() else {
+        return Ok(Err("another update is on its way"));
+    };
+    let mut inflate = match size.unpacked.map(|_| Inflate::new()) {
+        Some(None) => return Ok(Err("too little memory to unpack it: send it as it is")),
+        Some(inflate) => inflate,
+        None => None,
+    };
+    let length = size.unpacked.unwrap_or(size.length);
+    let mut update = match slots.update(&mut flash, length, sha256, NAME, rehearse) {
         Ok(update) => update,
         Err(fault) => return Ok(Err(explain(fault))),
     };
-    if let Err(fault) = update.write(flash, begun) {
+    let mut take = |bytes: &[u8], flash: &mut FlashStorage<'_>| match &mut inflate {
+        Some(inflate) => inflate.write(bytes, |bytes| update.write(flash, bytes)),
+        None => update.write(flash, bytes),
+    };
+    let mut missing = size.length as usize;
+    let begun = begun.get(..missing).unwrap_or(begun);
+    missing = missing.saturating_sub(begun.len());
+    if let Err(fault) = take(begun, &mut flash) {
         return Ok(Err(explain(fault)));
     }
     let mut buffer = [0; 2048];
-    while update.missing() > 0 {
-        let room = buffer.len().min(update.missing() as usize);
+    while missing > 0 {
+        let room = buffer.len().min(missing);
         let room = buffer.get_mut(..room).unwrap_or_default();
         let count = match with_timeout(QUIET, Read::read(socket, room)).await {
             Ok(Ok(count)) if count > 0 => count,
             _ => return Err(Gone),
         };
+        missing = missing.saturating_sub(count);
         let bytes = buffer.get(..count).unwrap_or_default();
-        if let Err(fault) = update.write(flash, bytes) {
+        if let Err(fault) = take(bytes, &mut flash) {
             return Ok(Err(explain(fault)));
         }
     }
-    Ok(update.finish(flash).map_err(explain))
+    Ok(update.finish(&mut flash).map_err(explain))
 }
 
 fn explain(fault: Fault) -> &'static str {
@@ -378,6 +419,7 @@ fn explain(fault: Fault) -> &'static str {
         Fault::WrongSize => "it doesn't fit the slot",
         Fault::NotThisFirmware => "it isn't this firmware for this chip",
         Fault::WrongLength => "it isn't as long as announced",
+        Fault::WrongPacking => "it isn't packed right",
         Fault::WrongHash => "it doesn't have that hash",
         Fault::Flash(_) => "the flash failed",
     }
@@ -418,7 +460,7 @@ fn status(life: &Life, largest: Option<[usize; 2]>) -> Status {
         frames: shown.frames,
         last_draw_ms: shown.last_draw_ms,
         slowest_draw_ms: shown.slowest_draw_ms,
-        is_snapshot_torn: IS_TORN.load(Ordering::Relaxed),
+        takes_packed: true,
     }
 }
 
