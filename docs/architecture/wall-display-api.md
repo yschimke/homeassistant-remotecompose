@@ -167,15 +167,18 @@ One endpoint does both the initial load and the updates, for many cards at once:
   in as many columns as Home Assistant gives it: as many 320 dp columns (`SECTION_MIN_WIDTH`, with
   32 dp gaps) as fit the player's `width`, at most the view's `max_columns`. An 800 × 480 panel
   (776 dp left of its scroll bar) has two, so a section of half-width tiles shows four across the
-  screen. Sections fill rows of columns in order; one with a `column_span` above 1 has a row to
-  itself, across the screen. A row of sections is drawn as a `horizontal-stack` of its columns,
-  each the stack of its section's shelves, and a column with nothing on a screen holds an empty
-  heading, so the others keep their width (a short last row stays its column's width, as in Home
-  Assistant). Screens step down the rows as before, but end only where no card in any column runs
-  across, and hold `SCREEN_ENTITIES` entities a column. Where that leaves a row of sections taller
-  than the screen, each column's cards are dealt out a screen at a time, beside those of the other
-  columns. A card set apart has a screen after those of its section, and the others keep their
-  columns. Their ids end in `c<columns>` (`v0.p0-10c2`). Without a `width`, or with room for one column, sections stack as before.
+  screen. Each section goes, whole and in order, into the first column with room for it, and
+  otherwise starts the next screen, so these screens don't overlap. One taller than the screen is
+  cut between its rows of cards, and runs on from column to column. One with a `column_span` above 1
+  goes across the screen, below what is there. Room is counted by how tall the cards are drawn
+  (`drawn_height`: measured from the designs for the common cards, a text's from its length, and
+  the grid's rows for the others), and a screen has at most `SCREEN_ENTITIES` entities a column. A
+  screen is a `horizontal-stack` of its columns, each the stack of its shelves, and a column with
+  nothing on it holds an empty heading, so the others keep their width. A card set apart has a
+  screen after those of its section, and the others keep their columns. Their ids end in
+  `c<columns>`, then `b<index>k<column>` for each card from which on they are in another column, and
+  `w<index>` where they go across: `v0.p0-8c2b0k0b5k1` has cards 0 to 4 on the left and 5 to 8 on
+  the right. Without a `width`, or with room for one column, sections stack as before.
   A section spanning k of those columns holds its full-width cards k to a row (headings still
   across, narrower cards as they are): a wide section's picture beside its tiles, rather than each
   across a screen that has fewer columns than the dashboard was made for.

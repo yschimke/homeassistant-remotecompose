@@ -678,31 +678,32 @@ class ScreensTest(unittest.TestCase):
 
     def test_sections_stand_side_by_side_on_a_wide_screen(self):
         screens = wall.screens(wall.layout(self.PRINTER, None), 432, width=776)['views'][0]['screens']
-        # The picture beside the tiles, then the button again over the last section: two screens
-        # where one column took three.
-        self.assertEqual([s['id'] for s in screens], ['v0.p0-10c2', 'v0.p10-13c2'])
-        card = wall.find_card(self.PRINTER, 'v0.p0-10c2')
+        # The picture, then the tiles, and the last section below the picture, where there is room.
+        cid = 'v0.p0-13c2b0k0b2k1b11k0'
+        self.assertEqual([s['id'] for s in screens], [cid])
+        card = wall.find_card(self.PRINTER, cid)
         band = card['cards'][0]
         self.assertEqual(band['type'], 'horizontal-stack')
         left, right = band['cards']
-        self.assertEqual([c['type'] for c in left['cards']], ['heading', 'picture-entity'])
+        self.assertEqual([c['type'] for c in left['cards']],
+                         ['heading', 'picture-entity', 'heading', 'horizontal-stack'])
         # The section's tiles two to a row in its column: four across the screen.
         self.assertEqual(right['cards'][0]['type'], 'horizontal-stack')
         self.assertEqual(len(right['cards'][0]['cards']), 2)
-        self.assertEqual(wall.screen_range('v0.p0-10c2'), (0, 0, 10))
-        self.assertEqual(wall.screen_size('v0.p0-10c2'), 11)
+        self.assertEqual(wall.screen_range(cid), (0, 0, 13))
+        self.assertEqual(wall.screen_size(cid), 14)
         # Without a width the sections stack, one across the screen at a time, as before.
         flat = wall.screens(wall.layout(self.PRINTER, None), 432)['views'][0]['screens']
-        self.assertTrue(all(not s['id'].endswith('c2') for s in flat))
+        self.assertTrue(all('c2' not in s['id'] for s in flat))
 
     def test_a_column_with_nothing_on_a_screen_keeps_its_width(self):
-        card = wall.find_card(self.PRINTER, 'v0.p10-13c2')
-        top, bottom = card['cards']
-        # The button's column beside an empty one; the last section in the first column of its
-        # band, as Home Assistant leaves a short row of sections its column's width.
-        self.assertEqual(top['cards'][0], wall.COLUMN_SPACER)
-        self.assertEqual(top['cards'][1]['type'], 'button')
-        self.assertEqual(bottom['cards'][1], wall.COLUMN_SPACER)
+        card = wall.find_card(self.PRINTER, 'v0.p11-13c2b11k1')
+        self.assertEqual(card['cards'][0]['cards'][0], wall.COLUMN_SPACER)
+        self.assertEqual(card['cards'][0]['cards'][1]['cards'][0]['heading'], 'Remote Compose')
+
+    def test_a_screen_id_with_a_column_that_is_not_there_is_none(self):
+        with self.assertRaises(wall.WallError):
+            wall.find_card(self.PRINTER, 'v0.p0-10c2b0k0b2k2')
 
     def test_a_section_spanning_columns_goes_across_the_screen(self):
         config = json.loads(json.dumps(self.PRINTER))
@@ -710,8 +711,10 @@ class ScreensTest(unittest.TestCase):
         screens = wall.screens(wall.layout(config, None), 4096, width=776)['views'][0]['screens']
         card = wall.find_card(config, screens[0]['id'])
         kinds = [c['type'] for c in card['cards']]
-        # Its own band, between the two others (each a band with a spacer beside it).
+        # Across the screen, between the two others (each with a spacer beside it).
         self.assertEqual(kinds[0], 'horizontal-stack')
+        self.assertEqual(kinds[-1], 'horizontal-stack')
+        self.assertEqual(card['cards'][-1]['cards'][1], wall.COLUMN_SPACER)
         self.assertEqual(card['cards'][0]['cards'][1], wall.COLUMN_SPACER)
         self.assertIn('button', [c['type'] for c in card['cards'][1:]])
 
@@ -722,14 +725,14 @@ class ScreensTest(unittest.TestCase):
             {'type': 'grid', 'columns': 2, 'cards': [{'type': 'tile', 'entity': f'sensor.t{i}'} for i in range(8)]},
         ]}]}]}
         screens = wall.screens(wall.layout(config, None), 432, width=776)['views'][0]['screens']
-        self.assertEqual([s['id'] for s in screens], ['v0.p0-2c2'])
-        card = wall.find_card(config, 'v0.p0-2c2')
+        self.assertEqual([s['id'] for s in screens], ['v0.p0-2c2w0'])
+        card = wall.find_card(config, 'v0.p0-2c2w0')
         # The heading across, the picture beside the tiles, each in half the screen.
         self.assertEqual([c['type'] for c in card['cards']], ['heading', 'horizontal-stack'])
         self.assertEqual([c['type'] for c in card['cards'][1]['cards']], ['picture-entity', 'grid'])
         # One column: stacked across the screen, as before.
         flat = wall.screens(wall.layout(config, None), 432)['views'][0]['screens']
-        self.assertTrue(all(not s['id'].endswith('c2') for s in flat))
+        self.assertTrue(all('c2' not in s['id'] for s in flat))
 
     SPLIT = {'views': [{'type': 'sections', 'sections': [
         {'title': 'Power', 'cards': [{'type': 'gauge', 'entity': f'sensor.g{i}'} for i in range(3)]},
@@ -743,34 +746,67 @@ class ScreensTest(unittest.TestCase):
 
     def split(self, apart=frozenset(), skip=frozenset(), height=480):
         titled = wall.titled_sections(self.SPLIT)
-        view = wall.screens(wall.layout(titled, None), height, apart, skip, 800)['views'][0]
+        view = wall.screens(wall.layout(titled, None), height, apart, skip, 800, titled)['views'][0]
         for screen in view['screens']:
             # Each id stands for the cards listed for it.
             names = wall.screen_cards({'views': [view]}, *wall.screen_range(screen['id']),
                                       wall.screen_left_out(screen['id']))
             self.assertEqual([cid for _, cid in names], screen['cards'])
+            wall.find_card(titled, screen['id'])
         return [[tuple(int(n) for n in re.findall(r'\d+', cid)[1:]) for cid in screen['cards']]
                 for screen in view['screens']]
 
-    def test_a_row_taller_than_the_screen_is_split_by_column(self):
-        # The gauges and the list have no row in common that a screen could end at: 9 rows of 7.
-        self.assertEqual(self.split(), [
-            [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2), (1, 3)],
-            [(0, 3), (1, 4)],
-        ])
-        # A screen with room for all of it has all of it.
-        self.assertEqual(len(self.split(height=4096)), 1)
+    def test_a_section_is_kept_together_by_how_tall_its_cards_are_drawn(self):
+        # On the grid's rows, neither would fit. Drawn, they are 392 and 476 dp.
+        both = [(0, 0), (0, 1), (0, 2), (0, 3), (1, 0), (1, 1), (1, 2), (1, 3), (1, 4)]
+        self.assertEqual(self.split(), [both])
+        self.assertEqual(self.split(height=476), [both])
+        # Too tall for one column: it runs on in the next, and so on.
+        self.assertEqual(self.split(height=470), [
+            [(0, 0), (0, 1), (0, 2), (0, 3), (1, 0), (1, 1), (1, 2), (1, 3)], [(1, 4)]])
+        # The gauges take both columns, so the next section starts a screen.
+        self.assertEqual(self.split(height=300), [
+            [(0, 0), (0, 1), (0, 2), (0, 3)], [(1, 0), (1, 1), (1, 2), (1, 3), (1, 4)]])
+
+    def test_a_section_goes_below_another_where_there_is_room(self):
+        def section(title, tiles):
+            return {'title': title, 'cards': [
+                {'type': 'tile', 'entity': f'light.{title}{i}', 'grid_options': {'columns': 12}} for i in range(tiles)]}
+
+        config = wall.titled_sections({'views': [{'type': 'sections', 'sections': [
+            section('A', 3), section('B', 7), section('C', 3), section('D', 1)]}]})
+        screens = wall.screens(wall.layout(config, None), 480, width=800, config=config)['views'][0]['screens']
+        self.assertEqual([s['id'] for s in screens], ['v0.p0-15c2b0k0b4k1b12k0', 'v0.p16-17c2b16k0'])
+        left, right = wall.find_card(config, screens[0]['id'])['cards'][0]['cards']
+        self.assertEqual([c['heading'] for c in left['cards'] if c['type'] == 'heading'], ['A', 'C'])
+        self.assertEqual([c['heading'] for c in right['cards'] if c['type'] == 'heading'], ['B'])
+
+    def test_drawn_heights(self):
+        def tall(card, width=396):
+            return wall.drawn_height(card, width)
+
+        tile = {'type': 'tile', 'entity': 'light.a'}
+        self.assertEqual(tall({**tile, 'grid_options': {'rows': 5}}), 48)
+        self.assertEqual(tall({'type': 'entities', 'entities': ['sensor.a']}), 68)
+        self.assertEqual(tall({'type': 'entities', 'title': 'x', 'entities': ['sensor.a', 'sensor.b']}), 140)
+        self.assertEqual(tall({'type': 'glance', 'entities': [f'sensor.e{i}' for i in range(6)]}), 164)
+        self.assertEqual(tall({'type': 'markdown', 'content': 'One line.'}), 34)
+        self.assertEqual(tall({'type': 'markdown', 'content': 'word ' * 24}), 62)
+        self.assertEqual(tall({'type': 'grid', 'columns': 2, 'cards': [tile] * 3}), 104)
+        self.assertEqual(tall({'type': 'horizontal-stack', 'cards': [tile, {'type': 'button', 'entity': 'light.a'}]}), 84)
+        # Not known: the grid's.
+        self.assertEqual(tall({'type': 'picture-entity', 'entity': 'camera.a', 'grid_options': {'rows': 3}}), 184)
 
     def test_a_card_set_apart_leaves_the_others_their_columns(self):
-        self.assertEqual(self.split(apart={'v0.s1.c1'}), [
-            [(0, 0), (0, 1), (0, 2), (1, 0), (1, 2), (1, 3)], [(0, 3), (1, 4)], [(1, 1)]])
+        gauges = [(0, 0), (0, 1), (0, 2), (0, 3)]
+        self.assertEqual(self.split(apart={'v0.s1.c1'}), [gauges + [(1, 0), (1, 2), (1, 3), (1, 4)], [(1, 1)]])
         # One with no design at all has no screen, and changes none.
         self.assertEqual(self.split(apart={'v0.s1.c4'}, skip={'v0.s1.c4'}), [
-            [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2), (1, 3)], [(0, 3)]])
+            gauges + [(1, 0), (1, 1), (1, 2), (1, 3)]])
 
     def test_a_heading_goes_with_the_cards_it_heads(self):
         house = {f'v0.s1.c{i}' for i in range(1, 5)}
-        self.assertEqual(self.split(skip=house), [[(0, 0), (0, 1), (0, 2)], [(0, 3)]])
+        self.assertEqual(self.split(skip=house), [[(0, 0), (0, 1), (0, 2), (0, 3)]])
 
     def test_every_control_is_on_a_screen(self):
         every = {(s, c) for s, n in ((0, 4), (1, 5)) for c in range(n)}

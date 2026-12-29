@@ -369,7 +369,7 @@ class Hub:
         player = self.look[3]
         if player is None or player[3] is None:
             return []
-        wall_api.screens(self.layout, player[3], self.apart, self.skip, player[2])
+        wall_api.screens(self.layout, player[3], self.apart, self.skip, player[2], self.config, player[1])
         for view in self.layout["views"]:
             self._set_screens(view["index"], [screen["id"] for screen in view["screens"]])
         return [sid for ids in self.screens.values() for sid in ids]
