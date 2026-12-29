@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import time
 from urllib.parse import urlencode
 
 import aiohttp
@@ -52,6 +53,19 @@ FLOW = re.compile(r'^/auth/login_flow/[a-f0-9]+$')
 STATIC = ('/frontend_latest/', '/frontend_es5/', '/static/', '/terrazzo-static/')
 BRAND_IMAGE = re.compile(r'^/api/brands/integration/[a-z0-9_]+/(?:dark_)?(?:icon|logo)(?:@2x)?\.png$')
 
+# Terrazzo's wall display API, for a panel signed in as the guest: reads only, of this one dashboard
+# and the panel's own settings pages. A tap is a POST, refused like any other. Pictures are left out:
+# the demo's devices have none.
+WALL = re.compile(r'^/api/terrazzo/wall/v1/(?:dashboards(?:/(?P<layout>[a-z-]+))?|cards/(?P<card>[a-z-]+)/[a-z0-9.-]+'
+                  r'|values/(?P<values>[a-z-]+)|blobs/[0-9a-f]{64}\.rc|fonts/(?:fonts\.json|[0-9a-f]{64}\.[a-z0-9]+)|glyphs)$')
+WALL_DASHBOARDS = frozenset({'lovelace', 'terrazzo-settings'})
+# What makes Home Assistant keep a separate set of drawn cards, for ten minutes after its last poll.
+WALL_LOOK = ('style', 'dark', 'palette', 'density', 'font_scale', 'width', 'height', 'profile', 'picture_max', 'home')
+WALL_LOOKS = 24
+WALL_LOOK_FOR = 600
+# A panel holds one request open for up to a minute, waiting for a change.
+WALL_REQUESTS = 40
+
 
 def command_allowed(message):
     kind = message.get('type')
@@ -83,6 +97,8 @@ class NativeGateway:
         self.public_url = public_url.rstrip('/')
         self.sockets = set()
         self.session = None
+        self.wall_requests = 0
+        self.wall_looks = {}
 
     def as_own_client(self, data):
         """`data` with Terrazzo's app named as this site's own page, or None for any other client.
@@ -123,20 +139,49 @@ class NativeGateway:
             raise web.HTTPForbidden(text='Only the read-only demo login is accepted')
         return upstream, greeting.get('ha_version', '')
 
-    async def proxy(self, request, *, body=None, authenticated=False, content_type=None):
+    async def wall(self, request, match):
+        """A wall panel's read, within what one small Home Assistant can draw for everyone at once."""
+        dashboard = match['layout'] or match['card'] or match['values']
+        if dashboard is not None and dashboard not in WALL_DASHBOARDS:
+            raise web.HTTPNotFound()
+        if self.wall_requests >= WALL_REQUESTS:
+            raise web.HTTPTooManyRequests(headers={'Retry-After': '30'})
+        self.wall_requests += 1
+        try:
+            return await self.proxy(request, authenticated=True, timeout=90,
+                                    before=lambda: self.admit_look(request, dashboard))
+        finally:
+            self.wall_requests -= 1
+
+    def admit_look(self, request, dashboard):
+        if dashboard is None:
+            return
+        now = time.monotonic()
+        self.wall_looks = {look: at for look, at in self.wall_looks.items() if now - at < WALL_LOOK_FOR}
+        look = (dashboard, *(request.query.get(name) for name in WALL_LOOK))
+        if look not in self.wall_looks and len(self.wall_looks) >= WALL_LOOKS:
+            raise web.HTTPTooManyRequests(headers={'Retry-After': str(WALL_LOOK_FOR)})
+        self.wall_looks[look] = now
+
+    async def proxy(self, request, *, body=None, authenticated=False, content_type=None, timeout=30, before=None):
         headers = {}
         if authenticated:
             token = request.headers.get('Authorization', '').removeprefix('Bearer ')
             upstream, _ = await self.authenticated(token)
             await upstream.close()
             headers['Authorization'] = 'Bearer ' + token
+        if before:
+            before()  # Once it is known to be the guest.
         if content_type or request.headers.get('Content-Type'):
             headers['Content-Type'] = content_type or request.headers['Content-Type']
         async with self.session.request(request.method, self.upstream + request.path_qs,
-                                        data=body, headers=headers, allow_redirects=False) as response:
+                                        data=body, headers=headers, allow_redirects=False,
+                                        timeout=aiohttp.ClientTimeout(total=timeout)) as response:
             data = await response.read()
-            return web.Response(status=response.status, body=data,
-                                headers={'Content-Type': response.headers.get('Content-Type', 'application/octet-stream')})
+            answer = {'Content-Type': response.headers.get('Content-Type', 'application/octet-stream')}
+            if 'X-Glyphs' in response.headers:
+                answer['X-Glyphs'] = response.headers['X-Glyphs']
+            return web.Response(status=response.status, body=data, headers=answer)
 
     async def http(self, request):
         path = request.path
@@ -154,6 +199,8 @@ class NativeGateway:
                 return await self.proxy(request)
             if path in {'/api/', '/api/config', '/api/states'} or (path.startswith('/api/states/') and path[12:] in ENTITIES):
                 return await self.proxy(request, authenticated=True)
+            if request.method == 'GET' and (wall := WALL.fullmatch(path)):
+                return await self.wall(request, wall)
             raise web.HTTPNotFound()
         if request.method == 'POST' and (path == '/auth/login_flow' or FLOW.fullmatch(path)):
             try:

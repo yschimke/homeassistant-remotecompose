@@ -15,7 +15,7 @@ compose=(docker compose --project-directory "$demo_dir" --file "$demo_dir/compos
 docker compose version >/dev/null
 docker info >/dev/null
 "${compose[@]}" config --quiet
-"${compose[@]}" --profile setup --profile verify build gateway bootstrap verify updater
+"${compose[@]}" --profile setup --profile verify build gateway designs bootstrap verify updater
 "${compose[@]}" up -d --force-recreate homeassistant
 "${compose[@]}" --profile setup run --rm bootstrap
 # Install the latest Terrazzo now, so that a failure shows here; the service then keeps it updated.
