@@ -16,11 +16,13 @@ use esp_hal::system::Cpu;
 #[global_allocator]
 static BY_CORE: ByCore = ByCore;
 
+/// Not inlined: in every place that allocates, it takes 180 KB of flash.
 struct ByCore;
 
 // SAFETY: it only passes on to the heap, which is an allocator, and knows what it handed out
 // whichever memory that is in.
 unsafe impl GlobalAlloc for ByCore {
+    #[inline(never)]
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         if Cpu::current() == Cpu::AppCpu {
             // SAFETY: as the caller promises.
@@ -33,6 +35,7 @@ unsafe impl GlobalAlloc for ByCore {
         unsafe { GlobalAlloc::alloc(&HEAP, layout) }
     }
 
+    #[inline(never)]
     unsafe fn dealloc(&self, place: *mut u8, layout: Layout) {
         // SAFETY: as the caller promises.
         unsafe { GlobalAlloc::dealloc(&HEAP, place, layout) }
