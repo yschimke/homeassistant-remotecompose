@@ -1,4 +1,5 @@
 """Prove native UI reads work and denied requests never reach upstream HA."""
+import asyncio
 import json
 import unittest
 from unittest.mock import patch
@@ -25,10 +26,13 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.calls = []
         self.bodies = []
+        self.change = asyncio.Event()
 
         async def upstream(request):
             if request.path != '/api/websocket':
                 self.calls.append((request.method, request.path))
+                if 'wait' in request.query:
+                    await self.change.wait()
                 if request.path == '/auth/token':
                     return web.json_response(dict(await request.post()))
                 if request.path.startswith('/auth/login_flow'):
@@ -144,6 +148,47 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
             await ws.send_json({'id': number, 'type': kind})
             self.assertEqual((await ws.receive_json())['error']['code'], 'read_only')
         await ws.close()
+
+    async def wall(self, path, token='guest-fixture', method='GET'):
+        response = await self.client.request(method, '/api/terrazzo/wall/v1/' + path,
+                                             headers={'Authorization': 'Bearer ' + token} if token else {})
+        return response.status
+
+    async def test_a_wall_panel_reads_but_does_not_tap(self):
+        sha = 'a' * 64
+        for path in ['dashboards', 'dashboards/lovelace', 'dashboards/terrazzo-settings', 'cards/lovelace/v0.s1.c0',
+                     'values/lovelace?screens=0&width=800&height=480', f'blobs/{sha}.rc', 'fonts/fonts.json',
+                     f'fonts/{sha}.ttf', 'glyphs?family=roboto&size=20&chars=a']:
+            self.assertEqual(await self.wall(path), 200, path)
+        self.assertIn(('GET', '/api/terrazzo/wall/v1/values/lovelace'), self.calls)
+        self.calls.clear()
+        for path in ['actions/lovelace/v0.s1.c0', 'values/lovelace']:
+            self.assertEqual(await self.wall(path, method='POST'), 403, path)
+        for path in ['', 'actions/lovelace/v0.c0', 'values/private', 'dashboards/private', 'cards/private/v0.c0',
+                     'pictures/lovelace/v0.c0/camera.s0', 'blobs/private.rc', 'values/lovelace/more']:
+            self.assertEqual(await self.wall(path), 404, path)
+        self.assertEqual(await self.wall('values/lovelace', token=None), 401)
+        self.assertEqual(await self.wall('values/lovelace', token='operator-fixture'), 403)
+        self.assertFalse([call for call in self.calls if isinstance(call, tuple)])
+
+    async def test_only_so_many_panels_wait_at_once(self):
+        with patch('native_gateway.WALL_REQUESTS', 2):
+            waiting = [asyncio.create_task(self.wall('values/lovelace?wait=25')) for _ in range(2)]
+            while self.gateway.wall_requests < 2:
+                await asyncio.sleep(0.01)
+            self.assertEqual(await self.wall('dashboards'), 429)
+            self.change.set()
+            self.assertEqual(await asyncio.gather(*waiting), [200, 200])
+            self.assertEqual(await self.wall('dashboards'), 200)
+
+    async def test_only_so_many_looks_are_kept(self):
+        with patch('native_gateway.WALL_LOOKS', 2):
+            self.assertEqual(await self.wall('values/lovelace?width=1', token=None), 401)
+            for width, status in [(1, 200), (2, 200), (3, 429), (1, 200)]:
+                self.assertEqual(await self.wall(f'values/lovelace?width={width}'), status)
+            self.assertEqual(await self.wall('dashboards'), 200)
+            with patch('native_gateway.WALL_LOOK_FOR', 0):
+                self.assertEqual(await self.wall('values/lovelace?width=3'), 200)
 
     async def test_websocket_rejects_non_guest_identity(self):
         for token in ['operator-fixture', 'bad-fixture']:

@@ -3,6 +3,10 @@ services:
   homeassistant:
     image: ghcr.io/home-assistant/home-assistant:2026.12.4
     restart: unless-stopped
+    environment:
+      # For wall panels' cards (Terrazzo's wall display API).
+      TERRAZZO_DESIGN_SERVER_URL: http://designs:8080
+    depends_on: [designs]
     volumes:
       - ha_config:/config
       - ./configuration.yaml:/config/configuration.yaml:ro
@@ -36,8 +40,21 @@ services:
       interval: 15s
       timeout: 3s
       retries: 3
-  # Keeps Terrazzo on its latest release. The only service with a way out to the internet; nothing
-  # can connect to it, and it writes only the integration's volume. It restarts HA with the token.
+  # Home Assistant's one way out: passes a wall panel's design requests on to ha.coo.ee, without the
+  # guest's token, and refuses everything else.
+  designs:
+    build: .
+    restart: unless-stopped
+    networks: [private, designs]
+    command: [python, design_proxy.py]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    cpus: 0.5
+    logging: *logging
+  # Keeps Terrazzo on its latest release. It has a way out to the internet; nothing can connect to
+  # it, and it writes only the integration's volume. It restarts HA with the token.
   updater:
     build: .
     restart: unless-stopped
@@ -82,6 +99,7 @@ networks:
   edge:
     internal: true
   updates: {}
+  designs: {}
 volumes:
   ha_config:
   custom_components:

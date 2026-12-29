@@ -36,11 +36,20 @@ before this change answers the app's sign-in with 403.
 access, so its Marketplace can't do that. [`updater.py`](updater.py), a service of its own, checks
 the latest release every hour, compares `terrazzo.zip` with the release's checksums, unpacks it into
 the `custom_components` volume and restarts Home Assistant (about 20 seconds without the demo). It
-is the only service with a way out to the internet, nothing can connect to it, and a release that
+has a way out to the internet, nothing can connect to it, and a release that
 doesn't match or can't be fetched leaves the installed one running. `provision.sh` installs the
 first one. `docker compose logs updater`, run in this directory, says what it did. The guest can
 open Terrazzo's page and read its designs. Chat, drafts, notifications and the MCP server are
 refused, and `terrazzo/info` doesn't offer them.
+
+**A wall panel can use it too**: a display that isn't a browser signs in as the guest and reads the
+dashboard through Terrazzo's
+[wall display API](../../docs/architecture/wall-display-api.md), `/api/terrazzo/wall/v1/`. The gateway
+lets the guest read `dashboards`, `cards`, `values`, `blobs`, `fonts` and `glyphs`; taps
+(`POST actions`) answer 403 and pictures 404. Home Assistant can't reach a design server by itself, so
+[`design_proxy.py`](design_proxy.py) passes those requests, and only those, on to ha.coo.ee without
+the guest's token. At most 40 requests are held open at once and 24 looks (style, screen size, player)
+are drawn in ten minutes; beyond that a panel gets 429 with `Retry-After`.
 
 First provision the backend as described below. Then run from this persistent deployment bundle:
 

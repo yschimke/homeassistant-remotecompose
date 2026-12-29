@@ -12,6 +12,7 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.HistoryPoint
+import ee.schimke.ha.model.remoteComposeInnerCard
 import ee.schimke.ha.rc.CardDesignTemplates
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.HaClock
@@ -49,8 +50,9 @@ import kotlinx.serialization.json.jsonObject
  * type, same slots, the requested card style and mode, the default variant. When several shapes
  * fit, it takes the first and says so ([CardMatch.exact] false). The values are the card's slot
  * bindings computed from its states, plus the converter-only ones with the library example's values
- * ([CardSchema.fromCard]). For a player ([ResolveRequest.player]), which shows them as the home's
- * own, a design that needs an example's value doesn't match.
+ * ([CardSchema.fromCard]). A card that binds no entity but says what it shows (a markdown card's
+ * `content`) never gets the example's: a design it can't fill with its own is no match. Neither
+ * does a player ([ResolveRequest.player]), for any card: it shows the values as the home's own.
  */
 @Serializable
 data class CardMatch(
@@ -197,20 +199,18 @@ object CardResolve {
 
   /**
    * [request]'s exact design, from the app's converter: null when the request lacks the state of an
-   * entity the card shows (its generation properties can't be told), or the card has no template
-   * shape. A card without entities (a heading, a text) is only looked for for a player. Throws
-   * [DesignGenerator.UnsupportedKey] when its design can't be captured here.
+   * entity the card shows (its generation properties can't be told), the request is [isAnonymous],
+   * or it has no template shape. A card that binds no entity (a markdown card, a clock) needs none.
+   * Throws [DesignGenerator.UnsupportedKey] when its design can't be captured here.
    */
   suspend fun resolveExact(generator: DesignGenerator, request: ResolveRequest): CardMatch? {
     val type = (request.card["type"] as? JsonPrimitive)?.contentOrNull ?: return null
     // A player has no converter for what a design leaves out, so it gets the plain card's.
     val raw = if (request.player == null) request.card else PlainCards.of(request.card)
     val card = CardConfig(type = type, raw = raw)
-    val slots = CardDesignSlots.slotEntries(card).orEmpty()
+    val slots = CardDesignSlots.slotEntries(inner(card)).orEmpty()
     if (slots.any { it.entityId !in request.states }) return null
-    // A heading or a text shows no entity, so its config says all of its shape. Only a player's
-    // request says it sent the whole card: an anonymous one leaves the words out.
-    if (slots.isEmpty() && request.player == null) return null
+    if (slots.isEmpty() && isAnonymous(request, card)) return null
     val snapshot = HaSnapshot(states = request.states, history = request.history)
     val cardStyle = HaUberTheme.byId(request.cardStyle)
     val palette =
@@ -240,6 +240,20 @@ object CardResolve {
         else emptyList(),
     )
   }
+
+  /** The card a Remote Compose card wraps, else [card] itself. */
+  private fun inner(card: CardConfig): CardConfig = remoteComposeInnerCard(card) ?: card
+
+  /**
+   * Whether [request] is a client that keeps its values to itself, asking about a card that binds
+   * no entity: only the card's type, and nothing of the home. A home's own clock card can be only
+   * its type too, but its time zone comes with it.
+   */
+  private fun isAnonymous(request: ResolveRequest, card: CardConfig): Boolean =
+    inner(card).raw.keys.all { it == "type" } &&
+      request.states.isEmpty() &&
+      request.timeZone == null &&
+      request.player == null
 
   /**
    * The shared names (`HA:sun.sun.elevation`) [bytes] declares, or null when it can't be decoded. A
@@ -292,6 +306,21 @@ object CardResolve {
     }
   }
 
+  /** What [card]'s own converter pushes into [design]; empty when it can't be told. */
+  private fun converterValues(
+    library: DesignLibrary,
+    design: LibraryDesign,
+    card: CardConfig,
+    request: ResolveRequest,
+  ): Map<String, JsonPrimitive> = runCatching {
+    val snapshot = HaSnapshot(states = request.states, history = request.history)
+    val bytes = library.blob(design.entry.sha256) ?: return emptyMap()
+    CardDesignTemplates.playback(CardDesignTemplates.designCard(card, snapshot), bytes)
+      .bindings(snapshot, request.clock)
+      .toJson()
+  }
+    .getOrDefault(emptyMap())
+
   /**
    * The chosen design's ([ResolveRequest.designId]) entry for [request]'s card, or null when there
    * is no choice or the library has no entry of that design that draws it.
@@ -340,20 +369,21 @@ object CardResolve {
     val shared =
       HaSharedValues.bindings(HaSnapshot(states = request.states), request.clock.zone()).toJson()
     val names = library.decode(chosen).bindings.map { it.name }
-    // A player shows what it's sent as the home's own, so a value only the example has is no
-    // value: the card has no design here, and the host says so.
+    // A card that binds no entity shows only its own words: its converter's, never the example's.
+    val outer = CardConfig(type = schema.cardType, raw = schema.card ?: request.card)
+    val ownWords =
+      CardDesignSlots.slotEntries(outer).isNullOrEmpty() && !isAnonymous(request, outer)
     if (request.player != null) {
-      // Without entities, nothing said this design is the card's: its content is the example's.
-      if (onlyDesign == null && schema.slots.isEmpty()) return null
+      // A value only the example has is no value of the home, and a design with none to fill in is
+      // all example: the card has no design here, and the host says so.
       val known = schema.bindings.mapTo(mutableSetOf()) { it.name } + shared.keys
-      if (names.any { it !in known && it in example }) return null
+      if (!ownWords && names.any { it !in known && it in example }) return null
+      if (ownWords && names.isEmpty() && onlyDesign == null) return null
     }
-    val bindings =
-      pushedValues(
-        names,
-        schema.bindings,
-        example + shared,
-      )
+    val others =
+      if (ownWords) converterValues(library, chosen, outer, request) + shared else example + shared
+    val bindings = pushedValues(names, if (ownWords) emptyList() else schema.bindings, others)
+    if (ownWords && !bindings.keys.containsAll(names)) return null
     return CardMatch(
       design = chosen.id,
       sha256 = chosen.entry.sha256,
