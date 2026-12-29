@@ -74,7 +74,11 @@ class EntitiesCardConverter : DesignedCardConverter() {
    * properties of its entity, plus the row count and the title's size bucket.
    */
   override fun designProperties(card: CardConfig, snapshot: HaSnapshot): DesignProperties? =
-    if (cardEntityIds(card).any { it.substringBefore('.') in INPUT_DOMAINS }) null
+    if (
+      !PlainCards.isPlain(card) &&
+        cardEntityIds(card).any { it.substringBefore('.') in INPUT_DOMAINS }
+    )
+      null
     else EntityDesign.list(card, snapshot, TEMPLATE_CONFIG_KEYS)
 
   override fun designTemplate(properties: DesignProperties): DesignTemplateInput? =

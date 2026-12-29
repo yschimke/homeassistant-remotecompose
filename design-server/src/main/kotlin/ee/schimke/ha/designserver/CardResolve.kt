@@ -15,6 +15,7 @@ import ee.schimke.ha.rc.CardDesignTemplates
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.HaClock
 import ee.schimke.ha.rc.SystemHaClock
+import ee.schimke.ha.rc.cards.PlainCards
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.ThemeStyle
 import kotlin.time.Instant
@@ -184,7 +185,9 @@ object CardResolve {
    */
   suspend fun resolveExact(generator: DesignGenerator, request: ResolveRequest): CardMatch? {
     val type = (request.card["type"] as? JsonPrimitive)?.contentOrNull ?: return null
-    val card = CardConfig(type = type, raw = request.card)
+    // A player has no converter for what a design leaves out, so it gets the plain card's.
+    val raw = if (request.player == null) request.card else PlainCards.of(request.card)
+    val card = CardConfig(type = type, raw = raw)
     val slots = CardDesignSlots.slotEntries(card).orEmpty()
     if (slots.any { it.entityId !in request.states }) return null
     // A heading or a text shows no entity, so its config says all of its shape. Only a player's

@@ -74,6 +74,10 @@ internal object EntityDesign {
   const val STATE_ICON = DesignProperties.STATE_ICON
   /** A sensor tile's `unit_of_measurement`, when its reading draws a meter glyph (tile only). */
   const val UNIT = "unit"
+  /** The mode of a plain card's climate entity: it picks the active colour. */
+  const val MODE = "mode"
+  /** The `hvac_action` a plain climate tile's badge shows. */
+  const val HVAC_ACTION = "hvac_action"
   const val COUNT = "count"
   const val TITLE_SIZE = "title_size"
 
@@ -88,7 +92,8 @@ internal object EntityDesign {
 
   /**
    * Adds [entityId]'s properties under [prefix]; false when the entity can't be templated (a domain
-   * outside [DOMAINS], or not in [snapshot] yet — the converter renders that).
+   * outside [domains], or not in [snapshot] yet — the converter renders that). A [plain] card's can
+   * be of any domain ([PlainCards]).
    */
   fun DesignProperties.Builder.entity(
     prefix: String,
@@ -96,10 +101,11 @@ internal object EntityDesign {
     cardIcon: String?,
     snapshot: HaSnapshot,
     domains: List<String> = DOMAINS,
+    plain: Boolean = false,
   ): Boolean {
     if (entityId == null) return false
     val domain = CardDesignSlots.domainOf(entityId)
-    if (domain !in domains) return false
+    if (domain !in domains && !plain) return false
     val state = snapshot.states[entityId] ?: return false
     string(prefix + DOMAIN, domain)
     if (domain in DEVICE_CLASS_DOMAINS) {
@@ -111,6 +117,7 @@ internal object EntityDesign {
     } else {
       // The one glyph it draws now, whatever decides it: the card's icon, the entity's, the state.
       string(prefix + STATE_ICON, HaIconMap.resolveName(cardIcon?.trim(), state))
+      if (domain == "climate") string(prefix + MODE, state.state)
     }
     return true
   }
@@ -123,12 +130,19 @@ internal object EntityDesign {
       // A camera has no live on/off to switch its icon by, so the placeholder's icon is the one
       // that
       // stays: the camera, not the crossed-out one of a camera that is off.
-      placeholderState = if (domain == "camera") "idle" else PLACEHOLDER_STATE,
+      // A text field without a value is a plain row, as a player that can't type shows it.
+      placeholderState =
+        when (domain) {
+          "camera" -> "idle"
+          "input_text" -> "unknown"
+          else -> properties[prefix + MODE] ?: PLACEHOLDER_STATE
+        },
       attributes =
         buildMap {
           properties[prefix + DEVICE_CLASS]?.let { put(DEVICE_CLASS, it) }
           properties[prefix + ICON]?.let { put(ICON, it) }
           properties[prefix + UNIT]?.let { put("unit_of_measurement", it) }
+          properties[prefix + HVAC_ACTION]?.let { put(HVAC_ACTION, it) }
         },
     )
   }
@@ -145,10 +159,11 @@ internal object EntityDesign {
     domains: List<String> = DOMAINS,
     extra: DesignProperties.Builder.() -> Unit = {},
   ): DesignProperties? {
-    if (!configKeys.containsAll(card.raw.keys)) return null
+    if (!configKeys.containsAll(PlainCards.keysOf(card))) return null
+    val plain = PlainCards.isPlain(card)
     var ok = false
     val properties = DesignProperties.build {
-      ok = entity("", card.raw.string("entity"), card.raw.string("icon"), snapshot, domains)
+      ok = entity("", card.raw.string("entity"), card.raw.string("icon"), snapshot, domains, plain)
       extra()
     }
     return properties.takeIf { ok }
@@ -184,7 +199,8 @@ internal object EntityDesign {
    * templated. The title's length picks its font size, so its size bucket is a property too.
    */
   fun list(card: CardConfig, snapshot: HaSnapshot, configKeys: Set<String>): DesignProperties? {
-    if (!configKeys.containsAll(card.raw.keys)) return null
+    if (!configKeys.containsAll(PlainCards.keysOf(card))) return null
+    val plain = PlainCards.isPlain(card)
     val rows = card.raw["entities"] as? JsonArray ?: return null
     if (rows.isEmpty()) return null
     var ok = true
@@ -200,7 +216,7 @@ internal object EntityDesign {
               else null to null
             else -> null to null
           }
-        if (ok && !entity("e$i.", entityId, icon, snapshot)) ok = false
+        if (ok && !entity("e$i.", entityId, icon, snapshot, plain = plain)) ok = false
       }
     }
     return properties.takeIf { ok }
@@ -221,7 +237,9 @@ internal object EntityDesign {
               entities.forEachIndexed { i, entity ->
                 addJsonObject {
                   put("entity", entity.entityId)
-                  properties["e$i.$CARD_ICON"]?.let { put("icon", it) }
+                  val icon =
+                    properties["e$i.$CARD_ICON"] ?: properties["e$i.$STATE_ICON"]?.let { "mdi:$it" }
+                  icon?.let { put("icon", it) }
                 }
               }
             }

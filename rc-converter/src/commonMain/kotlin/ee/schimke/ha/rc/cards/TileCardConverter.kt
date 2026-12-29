@@ -11,6 +11,7 @@ import ee.schimke.composeai.rccreation.compose.state.rf
 import ee.schimke.composeai.rccreation.compose.state.rs
 import ee.schimke.ha.design.CardBindingRecipe
 import ee.schimke.ha.design.CardBindingRecipes
+import ee.schimke.ha.design.CardDesignSlots
 import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
@@ -108,6 +109,11 @@ class TileCardConverter : DesignedCardConverter() {
 
     /** Config keys a templated tile may carry; anything else renders through the converter. */
     private val TEMPLATE_CONFIG_KEYS = setOf("type", "entity", "name", "icon", "color")
+    private val PLAIN_CONFIG_KEYS = TEMPLATE_CONFIG_KEYS + TileContent.CONTENT
+
+    /** Set for a plain tile whose secondary line is the `<id>.state_label` its host pushes. */
+    private const val LABELLED = "labelled"
+    private const val STATE_LABEL = "state_label"
 
     const val DOMAIN = EntityDesign.DOMAIN
 
@@ -170,9 +176,12 @@ class TileCardConverter : DesignedCardConverter() {
    * reading draws a meter glyph adds its unit ([EntityDesign.UNIT]): with `device_class` it picks
    * the glyph's kind and scale (°C or °F), so the template bakes the same reading the converter
    * would. Both are attributes, never the state, so a value never changes the template.
+   *
+   * A plain tile ([PlainCards]) has a design with its `state_content` too: the line is written here
+   * and pushed ([designBindings]), and a climate tile's badge is part of the shape.
    */
   override fun designProperties(card: CardConfig, snapshot: HaSnapshot): DesignProperties? =
-    EntityDesign.single(card, snapshot, TEMPLATE_CONFIG_KEYS, EntityDesign.TILE_DOMAINS) {
+    EntityDesign.single(card, snapshot, configKeys(card), EntityDesign.TILE_DOMAINS) {
       // A configured colour is baked as the active accent, so it is part of the shape.
       string(
         COLOR,
@@ -185,7 +194,26 @@ class TileCardConverter : DesignedCardConverter() {
       if (entityId != null && entity != null && measureKind(entityId, entity) != null) {
         string(EntityDesign.UNIT, entity.unit())
       }
+      if (label(card, snapshot) != null) enum(LABELLED, 1)
+      if (PlainCards.isPlain(card) && TileContent.badge(entity) != null) {
+        string(
+          EntityDesign.HVAC_ACTION,
+          entity?.attributes?.get(EntityDesign.HVAC_ACTION)?.primitiveOrNull?.contentOrNull,
+        )
+      }
     }
+
+  private fun configKeys(card: CardConfig): Set<String> =
+    if (PlainCards.isPlain(card)) PLAIN_CONFIG_KEYS else TEMPLATE_CONFIG_KEYS
+
+  /** A plain tile's secondary line where its document can't work it out from the state. */
+  private fun label(card: CardConfig, snapshot: HaSnapshot): String? {
+    if (!PlainCards.isPlain(card)) return null
+    val entityId = entityIdOf(card) ?: return null
+    val content = TileContent.stateContent(card, entityId) ?: return null
+    if (TileContent.isLivePositionLine(content, entityId)) return null
+    return TileContent.secondaryText(content, snapshot.states[entityId], snapshot.temperatureUnit)
+  }
 
   /**
    * A template that draws a meter glyph carries [CardBindingRecipes.TILE], so a non-numeric slot
@@ -200,12 +228,26 @@ class TileCardConverter : DesignedCardConverter() {
   }
 
   /** The recipe the card's own template carries ([designRecipe]), evaluated for [snapshot]. */
-  override fun designBindings(card: CardConfig, snapshot: HaSnapshot): CardSnapshotBindings? =
-    designProperties(card, snapshot)?.let { designRecipe(it) }?.evaluate(card, snapshot)
+  override fun designBindings(card: CardConfig, snapshot: HaSnapshot): CardSnapshotBindings? {
+    val recipe =
+      designProperties(card, snapshot)?.let { designRecipe(it) }?.evaluate(card, snapshot)
+    val label = label(card, snapshot) ?: return recipe
+    val slot = CardDesignSlots.slotId(CardDesignSlots.domainOf(entityIdOf(card).orEmpty()), 0)
+    val own =
+      CardSnapshotBindings(
+        mapOf("$slot.$STATE_LABEL" to label),
+        emptyMap(),
+        emptyMap(),
+        emptyMap(),
+      )
+    return if (recipe == null) own else recipe + own
+  }
 
   override fun designTemplate(properties: DesignProperties): DesignTemplateInput? =
     EntityDesign.singleTemplate(cardType, properties) {
       properties[COLOR]?.let { put("color", it) }
+      // Any content that isn't the plain state: the line itself is pushed.
+      if (properties[LABELLED] == "1") put(TileContent.CONTENT, "last_changed")
     }
 
   /**
@@ -336,7 +378,7 @@ class TileCardConverter : DesignedCardConverter() {
       else
         LiveValues.named(
           entityId,
-          "state_label",
+          STATE_LABEL,
           TileContent.secondaryText(content, entity, snapshot.temperatureUnit),
         )
     // HA: a configured colour is the active colour; inactive stays the neutral look.

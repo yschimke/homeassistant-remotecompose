@@ -108,13 +108,16 @@ internal object TileContent {
 
   private const val SEPARATOR = " · "
 
+  /** The option that says what a tile's secondary line shows. */
+  const val CONTENT = "state_content"
+
   /**
    * The tile's `state_content` (a string or a list), normalised as HA's `state-display` does, else
    * the domain default — or null for the plain state, which stays a live binding.
    */
   fun stateContent(card: CardConfig, entityId: String?): List<String>? {
     val configured =
-      when (val raw = card.raw["state_content"]) {
+      when (val raw = card.raw[CONTENT]) {
         is JsonPrimitive -> raw.contentOrNull?.let { listOf(it) }
         is JsonArray -> raw.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
         else -> null
