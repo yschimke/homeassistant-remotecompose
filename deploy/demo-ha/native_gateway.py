@@ -60,7 +60,8 @@ WALL = re.compile(r'^/api/terrazzo/wall/v1/(?:dashboards(?:/(?P<layout>[a-z-]+))
                   r'|values/(?P<values>[a-z-]+)|blobs/[0-9a-f]{64}\.rc|fonts/(?:fonts\.json|[0-9a-f]{64}\.[a-z0-9]+)|glyphs)$')
 WALL_DASHBOARDS = frozenset({'lovelace', 'terrazzo-settings'})
 # What makes Home Assistant keep a separate set of drawn cards, for ten minutes after its last poll.
-WALL_LOOK = ('style', 'dark', 'palette', 'density', 'font_scale', 'width', 'height', 'profile', 'picture_max', 'home')
+WALL_LOOK = ('style', 'dark', 'palette', 'density', 'font_scale', 'width', 'height', 'profile', 'picture_max',
+             'home', 'card_background')
 WALL_LOOKS = 24
 WALL_LOOK_FOR = 600
 # A panel holds one request open for up to a minute, waiting for a change.
