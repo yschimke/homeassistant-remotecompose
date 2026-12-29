@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.14.0...v1.15.0) (2026-12-29)
+
+
+### Features
+
+* save a picture from cameras that only stream live video ([#2148](https://github.com/yschimke/homeassistant-remotecompose/issues/2148)) ([899adc5](https://github.com/yschimke/homeassistant-remotecompose/commit/899adc5eea0622a435a34d33f2aa29d9fd4869dc))
+
 ## [1.14.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.13.0...v1.14.0) (2026-12-28)
 
 
