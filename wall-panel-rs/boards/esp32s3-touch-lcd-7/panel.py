@@ -28,6 +28,12 @@ START_S = 90
 TRIAL_S = 330
 
 
+# What is sent or read at a time.
+PIECE = 4096
+# Less than this comes too fast to tell of.
+LARGE = 100_000
+
+
 class Failure(Exception):
     """What to tell whoever runs this."""
 
@@ -46,7 +52,8 @@ class Panel:
             except (BrokenPipeError, ConnectionResetError):
                 pass  # It may have said why before it closed.
             answer = connection.getresponse()
-            data = answer.read()
+            size = int(answer.headers.get("Content-Length") or 0)
+            data = b"".join(progress(iter(lambda: answer.read(PIECE), b""), size))
         finally:
             connection.close()
         if answer.status != 200:
@@ -95,7 +102,10 @@ class Panel:
     def send(self, image, rehearse):
         digest = hashlib.sha256(image).hexdigest()
         path = f"/update?sha256={digest}" + ("&rehearse=1" if rehearse else "")
-        data = self.ask("POST", path, image, {"Content-Type": "application/octet-stream"}, 180)
+        # In pieces, as the timeout is for each: with a weak signal, an image takes minutes.
+        pieces = progress((image[at:at + PIECE] for at in range(0, len(image), PIECE)), len(image))
+        headers = {"Content-Type": "application/octet-stream", "Content-Length": str(len(image))}
+        data = self.ask("POST", path, pieces, headers, 60)
         return json.loads(data)["message"]
 
     def update(self, image):
@@ -118,6 +128,22 @@ class Panel:
         if after["on_trial"]:
             raise Failure("the new build runs, but isn't confirmed")
         print(f"confirmed: {after['version']} in slot {after['slot']}")
+
+
+def progress(pieces, size):
+    """The pieces, telling every five seconds how far a large lot of them has got."""
+    began = told = time.monotonic()
+    done = 0
+    for piece in pieces:
+        yield piece
+        done += len(piece)
+        now = time.monotonic()
+        if size > LARGE and (now - told > 5 or done == size):
+            told = now
+            speed = done / max(now - began, 0.001)
+            left = (size - done) / speed
+            print(f"{done * 100 // size}% of {size // 1000} KB, {speed / 1000:.1f} KB/s,"
+                  f" {left:.0f} s left", file=sys.stderr, flush=True)
 
 
 def png(bmp):

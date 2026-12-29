@@ -5,8 +5,11 @@ import io
 import json
 import struct
 import threading
+import time
 import unittest
+import unittest.mock
 import zlib
+from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -89,6 +92,11 @@ class Home(HTTPServer):
         }
 
 
+def quick(host, port, timeout):
+    """A connection that waits a fifth of a second at most."""
+    return HTTPConnection(host, port, timeout=0.2)
+
+
 class PanelTest(unittest.TestCase):
     def setUp(self):
         self.home = Home()
@@ -105,6 +113,22 @@ class PanelTest(unittest.TestCase):
         self.panel.update(b"image")
         self.assertEqual(self.home.done, ["rehearse", "update"])
         self.assertEqual((self.home.slot, self.home.mode, self.home.on_trial), (1, "normal", False))
+
+    def test_a_slow_update_outlasts_the_timeout_and_tells_how_far_it_is(self):
+        image, told = bytes(150_000), io.StringIO()
+        pieces = panel.progress
+
+        def slow(*arguments):
+            for piece in pieces(*arguments):
+                time.sleep(0.01)
+                yield piece
+
+        # 37 pieces take longer than one may.
+        with contextlib.redirect_stderr(told), unittest.mock.patch("panel.progress", slow), \
+                unittest.mock.patch("panel.http.client.HTTPConnection", wraps=quick):
+            self.panel.send(image, rehearse=True)
+        self.assertEqual(self.home.done, ["rehearse"])
+        self.assertIn("100% of 150 KB", told.getvalue())
 
     def test_a_build_that_went_back_is_a_failure(self):
         self.home.is_bad = True
