@@ -127,7 +127,7 @@ async def _async_take_webrtc(hass, entity):
 
     app = web.Application()
     app.router.add_post(path, offered)
-    runner = web.AppRunner(app, access_log=None)
+    runner = web.AppRunner(app, access_log=None, shutdown_timeout=ANSWER_TIMEOUT + 1)
     await runner.setup()
     try:
         site = web.TCPSite(runner, "127.0.0.1", 0)
@@ -149,7 +149,12 @@ async def _async_take_webrtc(hass, entity):
         reason = failure or ("no picture in time" if isinstance(err, TimeoutError) else err)
         raise HomeAssistantError(f"Couldn't take a picture of {entity.entity_id}: {reason}") from err
     finally:
-        entity.close_webrtc_session(session_id)
+        # First, as it waits for an answer still on its way: closed before that, the camera's stream
+        # would open after all, and Home Assistant would keep it going.
+        try:
+            await runner.cleanup()
+        finally:
+            entity.close_webrtc_session(session_id)
         try:
             async with session.delete(
                 f"{base}/api/streams", params={"src": name}, timeout=ClientTimeout(total=5)
@@ -157,7 +162,6 @@ async def _async_take_webrtc(hass, entity):
                 reply.raise_for_status()
         except (ClientError, OSError) as err:
             _LOGGER.debug("Couldn't remove go2rtc's source for %s: %s", entity.entity_id, err)
-        await runner.cleanup()
 
 
 async def _async_answer(entity, session_id, offer):

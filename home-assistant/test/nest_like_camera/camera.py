@@ -5,6 +5,7 @@ numbers its sections by position, and only the first of them has the candidates.
 The video is a test pattern played by Home Assistant's own go2rtc. The entity's `open` and `opened`
 attributes say how many streams it has now and has had, so the test can see that one was ended.
 """
+import asyncio
 import socket
 
 from homeassistant.components.camera import Camera, CameraEntityFeature, WebRTCAnswer
@@ -18,17 +19,22 @@ GO2RTC_PORT = 18555  # Home Assistant's go2rtc takes WebRTC over TCP here.
 
 
 async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
-    async_add_entities([NestLikeCamera("Nest like", False), NestLikeCamera("Nest like broken", True)])
+    async_add_entities([
+        NestLikeCamera("Nest like"),
+        NestLikeCamera("Nest like broken", broken=True),
+        NestLikeCamera("Nest like slow", delay=2),
+    ])
 
 
 class NestLikeCamera(Camera):
     _attr_supported_features = CameraEntityFeature.STREAM
 
-    def __init__(self, name, broken):
+    def __init__(self, name, broken=False, delay=0):
         super().__init__()
         self._attr_name = name
         self._attr_unique_id = name
         self._broken = broken
+        self._delay = delay
         self._open = set()
         self._opened = 0
 
@@ -45,6 +51,7 @@ class NestLikeCamera(Camera):
         kinds = [line[2:].split(" ")[0] for line in offer_sdp.splitlines() if line.startswith("m=")]
         if kinds != ["audio", "video", "application"]:
             raise HomeAssistantError(f"Nest API error: invalid offer {kinds}")
+        await asyncio.sleep(self._delay)
         go2rtc = self.hass.data["go2rtc"]
         streams = f"{go2rtc.url.rstrip('/')}/api"
         async with go2rtc.session.put(f"{streams}/streams", params={"name": PATTERN, "src": SOURCE}) as reply:
