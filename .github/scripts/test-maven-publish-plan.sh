@@ -358,6 +358,13 @@ change_marked_new() {
 }
 check marked_new ""
 
+# Test logging between markers, with the import it needs above them: nothing publishes.
+change_test_logging() {
+  sed -i -e 's/^package conventions$/&\n\nimport org.gradle.api.tasks.testing.logging.TestExceptionFormat/' \
+    -e 's|^// test-only: begin$|&\nfun logs() = add("testLogging", TestExceptionFormat.FULL)|' build-logic/src/main/kotlin/TestConventions.kt
+}
+check test_logging ""
+
 # A new build-logic file that is all test wiring: nothing publishes.
 change_marked_new_file() {
   printf '%s\n' '// test-only: begin' 'package conventions' 'class JUnitPlugin { fun x() = 1 }' '// test-only: end' > build-logic/src/main/kotlin/JUnitPlugin.kt

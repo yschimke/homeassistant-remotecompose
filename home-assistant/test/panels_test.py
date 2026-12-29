@@ -136,6 +136,12 @@ class PanelsTest(unittest.TestCase):
         self.assertEqual(const.mcp_access(const.clean_options({**pinned, 'mcp_access': 'full'})), 'full')
         self.assertEqual(const.clean_options({'mcp_user': 'off', 'mcp_access': 'full'})['mcp_access'], 'drafts')
 
+    def test_wall_displays_use_hosted_designs_only_when_turned_on(self):
+        self.assertIs(const.clean_options({})[const.CONF_HOSTED_DESIGNS], False)
+        on = const.clean_options({const.CONF_HOSTED_DESIGNS: True})
+        self.assertIs(on[const.CONF_HOSTED_DESIGNS], True)
+        self.assertIs(const.clean_options(on)[const.CONF_HOSTED_DESIGNS], True)
+
     def test_clean_options_normalizes_top_level_fields(self):
         cleaned = const.clean_options(
             {

@@ -5,9 +5,13 @@ e-paper frames, kiosks). Design: `docs/architecture/wall-display-api.md`; the ru
 
 Every endpoint is a plain Home Assistant API view: `Authorization: Bearer <access token>`, a
 long-lived one for a device, and the device sees what that user may see. A card's design and
-values come from the card design add-on's `POST /api/cards/resolve` (design_server.py finds it), or
-from a design server at TERRAZZO_DESIGN_SERVER_URL where there is no Supervisor; each call carries
-the device's own token, which the add-on checks with Core.
+values come from a card design server's `POST /api/cards/resolve`: the one at
+TERRAZZO_DESIGN_SERVER_URL, else the card design add-on (design_server.py finds it), else, for a home
+without the add-on, ha.coo.ee, once Terrazzo's options turn that on (_design_server).
+
+Calls to a server of the home's own carry the device's token, which the add-on checks with Core.
+ha.coo.ee never gets it, and gets the cards and states without what a design doesn't need
+(wall_api.hosted_card, hosted_states).
 """
 import asyncio
 import hashlib
@@ -16,6 +20,7 @@ import json
 import logging
 import os
 import time
+from typing import NamedTuple
 
 import voluptuous as vol
 from aiohttp import ClientError, ClientTimeout, web
@@ -27,7 +32,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceNotFound, Unauth
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from . import design_server, edits, wall_api
-from .const import CONF_DASHBOARD, DOMAIN
+from .const import CONF_DASHBOARD, CONF_HOSTED_DESIGNS, DOMAIN
 from .design_route import ADDON_PORT
 
 _LOGGER = logging.getLogger(__name__)
@@ -143,13 +148,36 @@ async def _dashboard(hass, user, url_path, query=None):
     return key, config
 
 
-async def _design_server_url(hass):
-    if url := os.environ.get(ENV_DESIGN_SERVER):
-        return url.rstrip("/")
-    info = await design_server.async_find(hass)
-    if info is None or info.get("state") != "started" or not info.get("hostname"):
-        return None
-    return f"http://{info['hostname']}:{ADDON_PORT}"
+class DesignServer(NamedTuple):
+    """Where a request's designs come from, and how to ask there."""
+
+    url: str
+    # The headers every call to it carries: the device's token, never for ha.coo.ee.
+    headers: dict
+    # ha.coo.ee, which is sent less (wall_api.hosted_card, hosted_states).
+    hosted: bool
+
+
+async def _design_server(hass, request):
+    """The DesignServer for [request]: TERRAZZO_DESIGN_SERVER_URL, else the add-on, else ha.coo.ee.
+    Raises WallError(503) when there is none: the add-on is installed but stopped, or may be, or
+    the options haven't turned ha.coo.ee on."""
+    url = os.environ.get(ENV_DESIGN_SERVER)
+    if not url:
+        try:
+            info = await design_server.async_find(hass, strict=True)
+        except design_server.NotKnown:
+            raise wall_api.WallError(503, wall_api.ADDON_UNKNOWN) from None
+        url = wall_api.addon_url(info, ADDON_PORT)
+        if url is None:
+            entries = hass.config_entries.async_entries(DOMAIN)
+            if not entries or not entries[0].options.get(CONF_HOSTED_DESIGNS, False):
+                raise wall_api.WallError(503, wall_api.HOSTED_OFF)
+            url = wall_api.HOSTED_DESIGNS
+    hosted = wall_api.is_hosted(url)
+    authorization = None if hosted else request.headers.get("Authorization")
+    headers = {"Authorization": authorization} if authorization else {}
+    return DesignServer(url.rstrip("/"), headers, hosted)
 
 
 def _state_text(hass, user, entity):
@@ -200,18 +228,39 @@ def _pictures(hass, user, card):
     }
 
 
-async def _resolve(hass, user, base, authorization, card, look):
-    """The design add-on's resolve of [card] with the current states of its entities [user] may
+async def _resolve(hass, user, server, card, look):
+    """The design [server]'s resolve of [card] with the current states of its entities [user] may
     read: (sha, exact, values). An entity they may not read, or that doesn't exist, is sent as
     unavailable, as Home Assistant's own card shows it: the card still has its exact design, with
     that slot's unavailable values. Raises WallError."""
-    style, dark, palette, player = look[:4]
+    if not server.hosted:
+        return await _post_resolve(hass, server, card, _sent_states(hass, user, card), look)
+    # ha.coo.ee gets only what this card draws: not its `bindings:` entities, which a resolve
+    # doesn't read, and the sun only once a design turns out to read it.
+    drawn = wall_api.hosted_card(wall_api.strip_wrapper_meta(card))
+    states = wall_api.hosted_states(_sent_states(hass, user, drawn))
+    unread = set(wall_api.SHARED_ENTITIES) - set(wall_api.entity_ids(drawn))
+    shared = {entity: states.pop(entity) for entity in unread & set(states)}
+    sent = {**wall_api.wrapper_meta(card), **drawn}
+    answer = await _post_resolve(hass, server, sent, states, look)
+    if shared and wall_api.reads_shared(answer[2]):
+        answer = await _post_resolve(hass, server, sent, {**states, **shared}, look)
+    return answer
+
+
+def _sent_states(hass, user, card):
     states = {
         entity: {"state": state.state, "attributes": dict(state.attributes)}
         for entity, state in _resolve_states(hass, user, card).items()
     }
     for entity in wall_api.entity_ids(card):
         states.setdefault(entity, {"state": "unavailable", "attributes": {}})
+    return states
+
+
+async def _post_resolve(hass, server, card, states, look):
+    """[server]'s answer for [card] with [states]: (sha, exact, values). Raises WallError."""
+    style, dark, palette, player = look[:4]
     design_id = card.get("design_id") if isinstance(card, dict) else None
     card_style = (card.get("card_style") if isinstance(card, dict) else None) or style
     body = {
@@ -238,9 +287,9 @@ async def _resolve(hass, user, base, authorization, card, look):
             body["player"]["colors"] = wall_api.card_colors(background, dark)
     try:
         async with async_get_clientsession(hass).post(
-            f"{base}/api/cards/resolve",
+            f"{server.url}/api/cards/resolve",
             json=body,
-            headers={"Authorization": authorization} if authorization else {},
+            headers=server.headers,
             timeout=RESOLVE_TIMEOUT,
         ) as response:
             if response.status == 404:
@@ -329,7 +378,7 @@ class Hub:
             self.dirty |= cids
             self.wake.set()
 
-    async def refresh(self, hass, base, authorization, card_ids):
+    async def refresh(self, hass, server, card_ids):
         """Resolve the dirty cards among [card_ids]."""
         todo = [cid for cid in card_ids if cid in self.dirty]
         if not todo:
@@ -360,9 +409,7 @@ class Hub:
                     look = self.look if theme is None else theme + self.look[2:]
                     if self.look[3] is not None:
                         card = wall_api.panel_card(card, self.look[3], self.look[4])
-                    sha, exact, values = await _resolve(
-                        hass, self.user, base, authorization, card, look
-                    )
+                    sha, exact, values = await _resolve(hass, self.user, server, card, look)
                 except wall_api.WallError as failure:
                     if failure.status == 404 and wall_api.screen_size(cid) > 1:
                         unstacked.append(cid)  # Packed again once every resolve is done.
@@ -394,20 +441,20 @@ class Hub:
         if unstacked or undrawn:
             self.skip.update(undrawn)
             for sid in unstacked:
-                await self._set_apart(hass, base, authorization, sid)
+                await self._set_apart(hass, server, sid)
             # Each pass sets more cards apart or skips them, so this ends.
-            await self.refresh(hass, base, authorization, self._pack())
+            await self.refresh(hass, server, self._pack())
 
-    async def _set_apart(self, hass, base, authorization, sid):
+    async def _set_apart(self, hass, server, sid):
         """Screen [sid]'s stack has no design: set apart its cards that don't draw in a stack, or,
         when each does on its own, all of them."""
         view, first, last = wall_api.screen_range(sid)
         left_out = wall_api.screen_left_out(sid)
         members = [cid for _, cid in wall_api.screen_cards(self.layout, view, first, last, left_out)]
-        alone = [cid for cid in members if not await self._stacks(hass, base, authorization, cid)]
+        alone = [cid for cid in members if not await self._stacks(hass, server, cid)]
         self.apart.update(alone or members)
 
-    async def _stacks(self, hass, base, authorization, cid):
+    async def _stacks(self, hass, server, cid):
         """Whether card [cid] draws inside a stack: a one-card stack of it has a design. A card with
         no entities (a heading, markdown) does, beside one that has them."""
         if cid in self.stackable:
@@ -421,7 +468,7 @@ class Hub:
             if shown is not None:
                 stack = {"type": "vertical-stack", "cards": [wall_api.panel_card(shown, self.look[3], self.look[4])]}
                 try:
-                    await _resolve(hass, self.user, base, authorization, stack, self.look)
+                    await _resolve(hass, self.user, server, stack, self.look)
                 except wall_api.WallError as failure:
                     if failure.status != 404:
                         return True  # Not known yet: try it in its run.
@@ -438,7 +485,7 @@ class Wall:
         self.hubs = {}
         self.blobs = {}
         self.fonts = {}
-        self.font_manifest = (None, 0)
+        self.font_manifest = (None, 0, None)
         self.pictures = {}
         hass.bus.async_listen(EVENT_STATE_CHANGED, self._state_changed)
         hass.bus.async_listen(LOVELACE_UPDATED, self._lovelace_updated)
@@ -458,8 +505,8 @@ class Wall:
                 hub.wake.set()  # Its polls answer `reset`.
 
     def hub(self, user, url_path, look, config, variant=None):
-        """[variant]: what else the dashboard was made from (the settings' home), so panels that
-        differ only in it keep hubs of their own."""
+        """[variant]: what else the hub was made from (the settings' home, the design server), so
+        panels that differ only in it keep hubs of their own."""
         now = time.monotonic()
         for key in [k for k, h in self.hubs.items() if now - h.used > IDLE]:
             del self.hubs[key]
@@ -536,17 +583,14 @@ class WallCardView(HomeAssistantView):
         try:
             _, config = await _dashboard(self.hass, request["hass_user"], url_path, request.query)
             card = _shown(self.hass, request["hass_user"], wall_api.find_card(config, card_id))
-            base = await _design_server_url(self.hass)
-            if base is None:
-                raise wall_api.WallError(503, "No card design server: install the Terrazzo Card Designs add-on.")
+            server = await _design_server(self.hass, request)
             look = _look(request)
             # A settings theme's preview is drawn in that theme, as /values draws it.
             theme, card = wall_api.theme_of(card)
             sha, exact, values = await _resolve(
                 self.hass,
                 request["hass_user"],
-                base,
-                request.headers.get("Authorization"),
+                server,
                 wall_api.panel_card(card, look[3], look[4]) if look[3] is not None else card,
                 look if theme is None else theme + look[2:],
             )
@@ -566,7 +610,7 @@ class WallCardView(HomeAssistantView):
             "rc": wall_api.blob_url(sha),
             "exact": exact,
             "values": values,
-            "tap": wall_api.shown_action(wall_api.resolve_tap(card), user.id),
+            "tap": wall_api.shown_action(wall_api.resolve_tap(card), request["hass_user"].id),
         }
         return _json(payload)
 
@@ -584,14 +628,13 @@ class WallValuesView(HomeAssistantView):
     async def get(self, request, url_path):
         try:
             key, config = await _dashboard(self.hass, request["hass_user"], url_path, request.query)
-            base = await _design_server_url(self.hass)
-            if base is None:
-                raise wall_api.WallError(503, "No card design server: install the Terrazzo Card Designs add-on.")
-            variant = request.query.get("home") if key == wall_api.SETTINGS_DASHBOARD else None
+            server = await _design_server(self.hass, request)
+            # Another design server has other designs, and draws other cards: a hub of its own.
+            home = request.query.get("home") if key == wall_api.SETTINGS_DASHBOARD else None
+            variant = (home, server.url)
             hub = _wall(self.hass).hub(request["hass_user"], key, _look(request), config, variant)
         except wall_api.WallError as failure:
             return _error(failure)
-        authorization = request.headers.get("Authorization")
         # `screens=<view>`: that view's screens (a player with a screen size), whose list can change
         # as screens without a design are split; else the cards asked for.
         screens_of = request.query.get("screens")
@@ -611,7 +654,7 @@ class WallValuesView(HomeAssistantView):
 
         hub.dirty |= hub.retry
         hub.retry.clear()
-        await hub.refresh(self.hass, base, authorization, wanted_ids())
+        await hub.refresh(self.hass, server, wanted_ids())
         card_ids = wanted_ids()
         changes = hub.store.changes(card_ids, since)
         deadline = time.monotonic() + wait
@@ -628,7 +671,15 @@ class WallValuesView(HomeAssistantView):
                 reset = True  # The dashboard changed: the device fetches its layout again.
                 break
             await asyncio.sleep(SETTLE)
-            await hub.refresh(self.hass, base, authorization, wanted_ids())
+            try:
+                # Asked again: ha.coo.ee may have been turned off, or an add-on started, meanwhile.
+                moved = server.url != (server := await _design_server(self.hass, request)).url
+            except wall_api.WallError as failure:
+                return _error(failure)
+            if moved:
+                reset = True  # The next poll gets that server's hub, whole.
+                break
+            await hub.refresh(self.hass, server, wanted_ids())
             card_ids = wanted_ids()
             changes = hub.store.changes(card_ids, since)
         hub.used = time.monotonic()
@@ -671,19 +722,18 @@ class WallBlobView(HomeAssistantView):
         wall = _wall(self.hass)
         body = wall.blobs.get(sha)
         if body is None:
-            base = await _design_server_url(self.hass)
-            if base is None:
-                return _json({"message": "No card design server"}, status=503)
-            auth = request.headers.get("Authorization")
             try:
+                server = await _design_server(self.hass, request)
                 async with async_get_clientsession(self.hass).get(
-                    f"{base}/designs/v1/blobs/{sha}.rc",
-                    headers={"Authorization": auth} if auth else {},
+                    f"{server.url}/designs/v1/blobs/{sha}.rc",
+                    headers=server.headers,
                     timeout=RESOLVE_TIMEOUT,
                 ) as response:
                     if response.status != 200:
                         return _json({"message": "No such design"}, status=404)
                     body = await response.read()
+            except wall_api.WallError as failure:
+                return _error(failure)
             except (ClientError, TimeoutError):
                 return _json({"message": "The design server didn't answer"}, status=502)
             wall.blobs[sha] = body
@@ -755,7 +805,7 @@ class WallFontsView(HomeAssistantView):
 
     async def get(self, request):
         try:
-            manifest = await _font_manifest(self.hass, request.headers.get("Authorization"))
+            manifest = await _font_manifest(self.hass, await _design_server(self.hass, request))
         except wall_api.WallError as failure:
             return _error(failure)
         response = _json(wall_api.font_manifest(manifest))
@@ -783,15 +833,13 @@ class WallFontView(HomeAssistantView):
         wall = _wall(self.hass)
         body = wall.fonts.get(sha)
         if body is None:
-            authorization = request.headers.get("Authorization")
             try:
-                manifest = await _font_manifest(self.hass, authorization)
+                server = await _design_server(self.hass, request)
+                manifest = await _font_manifest(self.hass, server)
                 name = wall_api.font_file(manifest, sha)
                 if name is None:
                     return _json({"message": "No such font"}, status=404)
-                body = await _fetch_design_server(
-                    self.hass, f"/designs/v1/fonts/{name}", authorization
-                )
+                body = await _fetch_design_server(self.hass, server, f"/designs/v1/fonts/{name}")
             except wall_api.WallError as failure:
                 return _error(failure)
             if hashlib.sha256(body).hexdigest() != sha:
@@ -816,17 +864,16 @@ class WallGlyphsView(HomeAssistantView):
     async def get(self, request):
         if not request.query_string or len(request.query_string) > GLYPH_QUERY_MAX:
             return _json({"message": "family, size and chars are required"}, status=400)
-        base = await _design_server_url(self.hass)
-        if base is None:
-            return _json({"message": "No card design server"}, status=503)
-        headers = {}
-        if auth := request.headers.get("Authorization"):
-            headers["Authorization"] = auth
+        try:
+            server = await _design_server(self.hass, request)
+        except wall_api.WallError as failure:
+            return _error(failure)
+        headers = dict(server.headers)
         if etag := request.headers.get("If-None-Match"):
             headers["If-None-Match"] = etag
         try:
             async with async_get_clientsession(self.hass).get(
-                f"{base}/designs/v1/fonts/glyphs?{request.query_string}",
+                f"{server.url}/designs/v1/fonts/glyphs?{request.query_string}",
                 headers=headers,
                 timeout=RESOLVE_TIMEOUT,
             ) as response:
@@ -842,15 +889,12 @@ class WallGlyphsView(HomeAssistantView):
             return _json({"message": "The design server didn't answer"}, status=502)
 
 
-async def _fetch_design_server(hass, path, authorization):
-    """The design server's bytes at [path]. Raises WallError."""
-    base = await _design_server_url(hass)
-    if base is None:
-        raise wall_api.WallError(503, "No card design server")
+async def _fetch_design_server(hass, server, path):
+    """The design [server]'s bytes at [path]. Raises WallError."""
     try:
         async with async_get_clientsession(hass).get(
-            f"{base}{path}",
-            headers={"Authorization": authorization} if authorization else {},
+            f"{server.url}{path}",
+            headers=server.headers,
             timeout=RESOLVE_TIMEOUT,
         ) as response:
             if response.status == 404:
@@ -862,18 +906,18 @@ async def _fetch_design_server(hass, path, authorization):
         raise wall_api.WallError(502, f"The design server didn't answer: {failure}") from None
 
 
-async def _font_manifest(hass, authorization):
-    """The design server's `fonts.json`, kept for FONTS_FOR seconds."""
+async def _font_manifest(hass, server):
+    """The design [server]'s `fonts.json`, kept for FONTS_FOR seconds."""
     wall = _wall(hass)
-    manifest, at = wall.font_manifest
-    if manifest is not None and time.monotonic() - at < FONTS_FOR:
+    manifest, at, url = wall.font_manifest
+    if manifest is not None and url == server.url and time.monotonic() - at < FONTS_FOR:
         return manifest
-    body = await _fetch_design_server(hass, "/designs/v1/fonts/fonts.json", authorization)
+    body = await _fetch_design_server(hass, server, "/designs/v1/fonts/fonts.json")
     try:
         manifest = json.loads(body)
     except ValueError:
         raise wall_api.WallError(502, "The design server's font manifest isn't JSON") from None
-    wall.font_manifest = (manifest, time.monotonic())
+    wall.font_manifest = (manifest, time.monotonic(), server.url)
     return manifest
 
 

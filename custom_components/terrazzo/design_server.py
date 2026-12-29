@@ -39,6 +39,8 @@ _LOGGER = logging.getLogger(__name__)
 
 # How long a found add-on is trusted before the Supervisor is asked again.
 FOUND_FOR = 300
+# How long "no add-on" is, for a caller that asks on every request (wall.py).
+ABSENT_FOR = 30
 SUPERVISOR_TIMEOUT = ClientTimeout(total=10)
 # Installing pulls the add-on's image, which takes minutes on a slow connection or a Raspberry Pi.
 INSTALL_TIMEOUT = ClientTimeout(total=900)
@@ -47,13 +49,20 @@ DESIGN_TIMEOUT = ClientTimeout(total=60)
 LINK_FOR = 60
 
 
-async def async_find(hass, fresh=False):
+class NotKnown(Exception):
+    """The Supervisor didn't say whether this Home Assistant has the add-on."""
+
+
+async def async_find(hass, fresh=False, strict=False):
     """The design add-on's Supervisor info (`slug`, `hostname`, `state`, `version`,
-    `ingress_url`, ...), or None: no Supervisor, no add-on, or the Supervisor didn't answer."""
+    `ingress_url`, ...), or None: no Supervisor, no add-on, or the Supervisor didn't answer.
+    [strict] tells the last apart: it raises NotKnown, so None means there is no add-on."""
     state = hass.data.setdefault(DOMAIN, {})
     found, at = state.get("design_server", (None, 0))
     if not fresh and found is not None and time.monotonic() - at < FOUND_FOR:
         return found
+    if strict and "design_server" in state and found is None and time.monotonic() - at < ABSENT_FOR:
+        return None
     if not _has_supervisor():
         return None
     try:
@@ -61,6 +70,8 @@ async def async_find(hass, fresh=False):
         info = await _supervisor(hass, "GET", f"/addons/{addon['slug']}/info") if addon else None
     except (ClientError, TimeoutError, KeyError, ValueError) as failure:
         _LOGGER.warning("Couldn't ask the Supervisor for the card design add-on: %s", failure)
+        if strict and found is None:
+            raise NotKnown(str(failure)) from failure
         return found
     state["design_server"] = (info, time.monotonic())
     return info

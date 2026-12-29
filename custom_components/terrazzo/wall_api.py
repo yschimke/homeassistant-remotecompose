@@ -16,6 +16,8 @@ Design: `docs/architecture/wall-display-api.md`.
 import hashlib
 import json
 import re
+from datetime import datetime
+from urllib.parse import urlsplit
 
 API = "/api/terrazzo/wall/v1"
 # Lovelace's sections grid: 12 columns, a row is 56 px plus an 8 px gap.
@@ -516,6 +518,140 @@ def reads_shared(values):
     """Whether a card's resolved [values] carry a shared value: its design reads one, so a change
     to a shared entity changes the card."""
     return any(isinstance(name, str) and name.startswith(SHARED_PREFIX) for name in values)
+
+
+# The public card design server, for a home without the Card Designs add-on. It isn't the home's: no
+# Home Assistant token goes to it, and what a card's resolve sends is trimmed (hosted_card,
+# hosted_states).
+HOSTED_DESIGNS = "https://ha.coo.ee"
+
+ADDON_STOPPED = "The Terrazzo Card Designs add-on isn't running: start it."
+ADDON_UNKNOWN = "Home Assistant can't tell whether the Terrazzo Card Designs add-on is installed."
+HOSTED_OFF = (
+    "No card design server: install the Terrazzo Card Designs add-on, or turn on "
+    "ha.coo.ee's card designs for wall panels in Terrazzo's options."
+)
+
+
+def is_hosted(url):
+    """Whether [url], a design server's, is the public one."""
+    return (urlsplit(url).hostname or "").rstrip(".") == urlsplit(HOSTED_DESIGNS).hostname
+
+
+def addon_url(info, port):
+    """The Card Designs add-on's address from its Supervisor [info], or None without an add-on. One
+    that is installed but can't answer raises: whoever installed it chose to keep their cards at
+    home, so it never falls back to HOSTED_DESIGNS."""
+    if info is None:
+        return None
+    if info.get("state") != "started" or not info.get("hostname"):
+        raise WallError(503, ADDON_STOPPED)
+    return f"http://{info['hostname']}:{port}"
+
+
+# Config a design doesn't draw, which HOSTED_DESIGNS doesn't get: who sees a card.
+_UNDRAWN_KEYS = {"visibility", PLACED_VISIBILITY}
+
+
+# What stands in for an address (a picture's, a page's): a design depends on whether there is one,
+# never on what it is, and it can hold a token or the home's own host name.
+WITHHELD = "withheld"
+_ADDRESS = re.compile(r"\s*(?:[a-z][a-z0-9+.-]*:)?/\S*\s*", re.IGNORECASE)
+# An address inside other text, such as a markdown card's picture: its query, where tokens are.
+_ADDRESS_QUERY = re.compile(r"((?:[a-z][a-z0-9+.-]*:/|/)[^\s?()<>\"']*\?)[^\s()<>\"']+", re.IGNORECASE)
+_SECRET_NAME = re.compile(r"token|password|secret|api_?key", re.IGNORECASE)
+
+
+def _hosted_value(value):
+    """[value], from a card or an attribute, without addresses or anything named as a secret."""
+    if isinstance(value, str):
+        return WITHHELD if _ADDRESS.fullmatch(value) else _ADDRESS_QUERY.sub(rf"\1{WITHHELD}", value)
+    if isinstance(value, (list, tuple)):
+        return [_hosted_value(item) for item in value]
+    if isinstance(value, dict):
+        return {k: _hosted_value(v) for k, v in value.items() if not _SECRET_NAME.search(str(k))}
+    return value
+
+
+def hosted_card(card):
+    """[card] as HOSTED_DESIGNS gets it: each action only as its kind, since a design depends on
+    whether a card has one and the tap runs here (resolve_tap), so no service, target, code or
+    address; without its visibility conditions; and its pictures' addresses WITHHELD."""
+    if isinstance(card, list):
+        return [hosted_card(item) for item in card]
+    if not isinstance(card, dict):
+        return _hosted_value(card)
+    out = {}
+    for key, value in card.items():
+        if key in _UNDRAWN_KEYS or _SECRET_NAME.search(str(key)):
+            continue
+        if isinstance(key, str) and key.endswith("_action"):
+            out[key] = {"action": value.get("action", "none")} if isinstance(value, dict) else {}
+        else:
+            out[key] = hosted_card(value)
+    return out
+
+
+# Attributes no card needs a server to have: credentials, places, and what names a person or device.
+_PRIVATE_ATTRIBUTES = {
+    "address", "altitude", "bssid", "course", "device_trackers", "entity_picture_local",
+    "gps", "gps_accuracy", "host_name", "hostname", "ip", "ip_address", "latitude", "location",
+    "longitude", "mac", "mac_address", "serial", "serial_number", "ssid", "user_id",
+    "vertical_accuracy",
+}
+# Someone's whereabouts are their entity's state, a zone's name; these are all else a card draws.
+_PLACED_DOMAINS = {"person", "device_tracker", "zone", "geo_location"}
+_PLACED_ATTRIBUTES = {
+    "device_class", "entity_picture", "friendly_name", "icon", "source_type", "supported_features",
+    "unit_of_measurement",
+}
+SUN = "sun.sun"
+
+
+def _hosted_attributes(entity, attributes):
+    if entity == SUN:
+        return _coarse_sun(attributes)
+    placed = domain_of(entity) in _PLACED_DOMAINS
+    out = {}
+    for name, value in attributes.items():
+        lower = str(name).lower()
+        if lower in _PRIVATE_ATTRIBUTES or _SECRET_NAME.search(lower):
+            continue
+        if placed and lower not in _PLACED_ATTRIBUTES:
+            continue
+        out[name] = WITHHELD if lower == "entity_picture" and value else _hosted_value(value)
+    return out
+
+
+def _coarse_sun(attributes):
+    """The sun's position and times say where a home is, to about a kilometre: whole degrees and ten
+    minutes say only the region, as its time zone does."""
+    out = {}
+    for name in ("elevation", "azimuth"):
+        value = _finite(attributes.get(name))
+        if value is not None:
+            out[name] = round(value)
+    if isinstance(attributes.get("rising"), bool):
+        out["rising"] = attributes["rising"]
+    for name, value in attributes.items():
+        if not str(name).startswith("next_"):
+            continue
+        try:
+            at = datetime.fromisoformat(str(value))
+        except ValueError:
+            continue
+        out[name] = at.replace(
+            minute=at.minute // 10 * 10, second=0, microsecond=0
+        ).isoformat()
+    return out
+
+
+def hosted_states(states):
+    """[states] (entity id → `{"state", "attributes"}`) as HOSTED_DESIGNS gets them."""
+    return {
+        entity: {"state": s["state"], "attributes": _hosted_attributes(entity, s["attributes"])}
+        for entity, s in states.items()
+    }
 
 
 def domain_of(entity_id):

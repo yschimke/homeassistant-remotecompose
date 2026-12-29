@@ -382,7 +382,7 @@ TEST_ONLY_LINE = re.compile(
     r"|alias\(libs\.plugins\.testballoon\)( apply false)?"
     r'|id\("composeai\.(junit|testballoon)-conventions"\)'
     r"|(test(?!Fixtures)|[a-z]\w*Test)\w*(Implementation|CompileOnly|RuntimeOnly)\((?:[^()]|\([^()]*\))*\)"
-    r"|import org\.gradle\.(api\.tasks\.testing\.Test|api\.artifacts\.VersionCatalogsExtension|kotlin\.dsl\.\w+))$")
+    r"|import org\.gradle\.(api\.tasks\.testing\.(Test|logging\.\w+)|api\.artifacts\.VersionCatalogsExtension|kotlin\.dsl\.\w+))$")
 
 def multiline_raw_string(text):
     """Does `text` hold a raw string spanning lines, where a line starting `//` is not a comment?"""
