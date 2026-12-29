@@ -3,7 +3,8 @@ use alloc::string::String;
 use allocator_api2::vec::Vec;
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, with_timeout};
-use embedded_graphics::pixelcolor::Rgb565;
+use embedded_graphics::draw_target::DrawTarget as _;
+use embedded_graphics::pixelcolor::{Rgb565, RgbColor as _};
 use esp_alloc::ExternalMemory;
 use esp_hal::peripherals::{DMA_CH0, GPIO4, GPIO8, GPIO9, I2C0, LCD_CAM};
 use esp32s3_touch_lcd_7::board::Lcd7;
@@ -72,6 +73,15 @@ async fn board(parts: Parts) -> Lcd7 {
 #[embassy_executor::task]
 pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
     let mut board = board(parts).await;
+    {
+        // What of a draw is only writing pixels: each one starts with this.
+        let begun = Instant::now();
+        let Ok(()) = board.canvas().0.clear(Rgb565::BLACK);
+        log!(
+            "screen: filling it takes {} ms",
+            begun.elapsed().as_millis()
+        );
+    }
     let mut panel = WallPanel::<Rgb565>::new(config);
     // Whether a request is being made, and can be given up for a tap.
     let mut asking: Option<Method> = None;
