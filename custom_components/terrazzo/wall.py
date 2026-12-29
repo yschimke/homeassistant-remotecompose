@@ -235,7 +235,7 @@ async def _resolve(hass, user, base, authorization, card, look):
         if player[4]:
             body["player"]["profile"] = player[4]
         if background := look[5]:
-            body["player"]["colors"] = {wall_api.CARD_BACKGROUND: background}
+            body["player"]["colors"] = wall_api.card_colors(background, dark)
     try:
         async with async_get_clientsession(hass).post(
             f"{base}/api/cards/resolve",

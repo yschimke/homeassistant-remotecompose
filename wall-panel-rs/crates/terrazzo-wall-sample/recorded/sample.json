@@ -287,13 +287,13 @@
          "when": {
           "light.sofa": 0
          },
-         "sha": "c6350a98107e0ebbd06e6f4e2620fcfdc40254e146ff7c6bff4d4b4857fbdebc"
+         "sha": "ade3d14e2fcc7bd7b965b5837baabf9c530aacafd549d7f5f80b77156644183c"
         },
         {
          "when": {
           "light.sofa": 1
          },
-         "sha": "b8c20345350088a10ba42359aa1a136db9c700f4dcee18b2235b33db64b14705"
+         "sha": "aae561cfc3e3ccefd281ef4e6040ca8e0d5666c94abdaddbf1df7bead8e510e7"
         }
        ]
       },

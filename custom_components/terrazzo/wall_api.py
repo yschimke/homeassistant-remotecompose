@@ -33,8 +33,10 @@ SHA256 = re.compile(r"^[0-9a-f]{64}$")
 # A player profile's name, as the design server knows them (`kobento-mcu`, `widgets-v6`).
 PROFILE_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 RGB = re.compile(r"^[0-9a-f]{6}$")
-# The name a Home Assistant style design gives the colour behind a card (`HaTheme` in rc-components).
+# The names a Home Assistant style design gives the colour behind a card, and the dashboard's, which
+# a gauge's empty arc is drawn in (`HaTheme` in rc-components).
 CARD_BACKGROUND = "WearM3.surfaceContainerHigh"
+DASHBOARD_BACKGROUND = "WearM3.background"
 
 # Cards whose size HA's sections view gives as a default (`getGridOptions`), in grid units.
 # Anything else is full width; its height is estimated and marked `auto`.
@@ -561,6 +563,12 @@ def color(value):
     """The `#rrggbb` colour a query's `rrggbb` names, or None for anything else."""
     text = value.lower() if isinstance(value, str) else ""
     return f"#{text}" if RGB.fullmatch(text) else None
+
+
+def card_colors(background, dark):
+    """The colours a design takes for cards on [background]: a gauge's empty arc is the style's
+    divider, which shows on black and on white, where the dashboard's own colour may not."""
+    return {CARD_BACKGROUND: background, DASHBOARD_BACKGROUND: "#333333" if dark else "#e0e0e0"}
 
 
 def _int(value, default):

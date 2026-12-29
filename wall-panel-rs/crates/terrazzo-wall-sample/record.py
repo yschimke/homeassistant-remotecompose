@@ -128,7 +128,7 @@ def resolve(card, at):
         "cardStyle": "home-assistant", "dark": True, "timeZone": "UTC",
         "player": {"display": {"density": 1, "fontScale": 1, "width": WIDTH, "height": HEIGHT},
                    "profile": "androidx",
-                   "colors": {wall_api.CARD_BACKGROUND: "#000000"}},
+                   "colors": wall_api.card_colors("#000000", True)},
     }))
     return match["sha256"], match["blob"], match["bindings"]
 

@@ -14,12 +14,12 @@ pub(crate) const DESIGNS: &[(&str, &[u8])] = &[
         include_bytes!("../recorded/792386a40f4c3b54.rc"),
     ),
     (
-        "b8c20345350088a10ba42359aa1a136db9c700f4dcee18b2235b33db64b14705",
-        include_bytes!("../recorded/b8c20345350088a1.rc"),
+        "aae561cfc3e3ccefd281ef4e6040ca8e0d5666c94abdaddbf1df7bead8e510e7",
+        include_bytes!("../recorded/aae561cfc3e3ccef.rc"),
     ),
     (
-        "c6350a98107e0ebbd06e6f4e2620fcfdc40254e146ff7c6bff4d4b4857fbdebc",
-        include_bytes!("../recorded/c6350a98107e0ebb.rc"),
+        "ade3d14e2fcc7bd7b965b5837baabf9c530aacafd549d7f5f80b77156644183c",
+        include_bytes!("../recorded/ade3d14e2fcc7bd7.rc"),
     ),
     (
         "db9ae7e7fd6e6054677a25e68d32cdf3bfb1a94bc6bf0414adbb5ca9ed4ea7a0",
