@@ -260,6 +260,29 @@ fn an_edited_dashboard_is_laid_out_again() {
 }
 
 #[test]
+fn cards_left_out_are_told_until_the_screens_change() {
+    let mut client = loaded(config());
+    assert!(client.left_out().is_empty());
+    let path = format!("{API}/values/");
+    let answers = [
+        (
+            r#"{"cursor": "1-2", "etag": "e1", "screens": ["a"],
+                "left_out": [{"id": "v0.s1.c2", "type": "entities"}]}"#,
+            1,
+        ),
+        (r#"{"cursor": "1-3", "etag": "e1"}"#, 1),
+        (
+            r#"{"cursor": "1-4", "etag": "e1", "screens": ["a", "b"]}"#,
+            0,
+        ),
+    ];
+    for (body, count) in answers {
+        answer(&mut client, &path, 200, body);
+        assert_eq!(client.left_out().len(), count, "{body}");
+    }
+}
+
+#[test]
 fn errors_back_off_and_say_why() {
     let mut client = loaded(config());
     events(&mut client);

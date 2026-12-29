@@ -272,6 +272,8 @@ def soak(panel, minutes, pause=2):
         print(f"{name}: least {min(amounts)}, change {is_now - was:+}")
     if lowest := [s["memory"].get("internal_lowest") for s in seen if s["memory"].get("internal_lowest")]:
         print(f"internal, least at any moment: {min(lowest)}")
+    for card in seen[-1].get("left_out", []):
+        print(f"left out, for want of a design: {card['kind']} card {card['card']}")
     signals = [s["signal"] for s in seen if s["signal"] is not None]
     print(f"screens: {len({(s['dashboard'], s['screen']) for s in seen})}, turned {len(seen)} times")
     print(f"slowest frame: {max(s['slowest_draw_ms'] for s in seen)} ms")

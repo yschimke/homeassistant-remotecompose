@@ -606,6 +606,36 @@ class ScreensTest(unittest.TestCase):
         screens = self.layout(4096, skip={'v0.s0.c5'})['views'][0]['screens']
         self.assertEqual([s['id'] for s in screens], ['v0.p0-3'])
 
+    def test_cards_left_out_are_named(self):
+        layout = wall.layout(self.CONFIG, None)
+        self.assertEqual(wall.left_out(layout, 0, set()), [])
+        self.assertEqual(wall.left_out(layout, 0, {'v0.s0.c5', 'v1.s0.c0'}),
+                         [{'id': 'v0.s0.c5', 'type': 'history-graph'}])
+
+    def test_a_sections_title_is_a_heading_card(self):
+        tile = {'type': 'tile', 'entity': 'light.x'}
+        heading = {'type': 'heading', 'heading': 'Own'}
+        config = {'title': 'Home', 'views': [
+            {'sections': [{'title': 'Lamps', 'cards': [tile]}, {'cards': [tile]},
+                          {'title': 'Not this', 'cards': [heading, tile]}, {'title': 'Empty'}, None]},
+            {'cards': [tile]}, None]}
+        before = json.dumps(config)
+        titled = wall.titled_sections(config)
+        self.assertEqual(before, json.dumps(config))
+        lamps, plain, own, empty, damaged = titled['views'][0]['sections']
+        self.assertEqual(lamps['cards'], [{'type': 'heading', 'heading': 'Lamps'}, tile])
+        self.assertEqual(plain['cards'], [tile])
+        self.assertEqual(own['cards'], [heading, tile])
+        self.assertEqual(empty['cards'], [{'type': 'heading', 'heading': 'Empty'}])
+        self.assertIsNone(damaged)
+        self.assertEqual(titled['views'][1:], config['views'][1:])
+        # The title is on the screen with the section's card.
+        screens = wall.screens(wall.layout(titled, None), 480)['views'][0]['screens']
+        self.assertEqual(screens[0]['cards'][:2], ['v0.s0.c0', 'v0.s0.c1'])
+        self.assertEqual(wall.find_card(titled, 'v0.s0.c1')['entity'], 'light.x')
+        for odd in (None, {}, {'strategy': {}}, {'views': None}):
+            self.assertEqual(wall.titled_sections(odd), odd)
+
     def test_a_screen_leaves_out_only_cards_inside_its_run(self):
         for bad in ('v0.p0-3x0', 'v0.p0-3x3', 'v0.p0-3x9'):
             with self.assertRaises(wall.WallError):

@@ -42,6 +42,8 @@ pub struct Status {
     pub position: [usize; 2],
     /// Cards that can't be shown, with why.
     pub errors: Vec<CardError>,
+    /// Cards that are on no screen, because there is no design for them.
+    pub left_out: Vec<LeftOut>,
     /// The line at the bottom of the screen.
     pub line: String,
     /// Frames drawn.
@@ -76,6 +78,15 @@ pub struct CardError {
     pub screen: String,
     /// Why.
     pub error: String,
+}
+
+/// A card that is on no screen.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct LeftOut {
+    /// Its place in the dashboard: view, section and card, from 0.
+    pub card: String,
+    /// What kind it is.
+    pub kind: String,
 }
 
 /// What came of an update, or of anything else that has only one thing to say.

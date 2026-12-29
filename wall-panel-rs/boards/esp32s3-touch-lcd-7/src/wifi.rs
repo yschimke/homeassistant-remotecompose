@@ -5,7 +5,7 @@ use core::cell::Cell;
 use core::fmt;
 
 use embassy_executor::Spawner;
-use embassy_net::{Runner, Stack, StackResources};
+use embassy_net::{ConfigV4, DhcpConfig, Runner, Stack, StackResources};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::{Duration, Timer, with_timeout};
@@ -28,6 +28,10 @@ static SIGNAL: AtomicI32 = AtomicI32::new(0);
 static LINKS_LOST: AtomicU32 = AtomicU32::new(0);
 /// How long the radio may take to say whether it joined.
 const JOIN: Duration = Duration::from_secs(30);
+
+/// How long the first request for an address has. It goes out as soon as the panel has joined, and
+/// has gone unanswered then.
+const FIRST_ASKED: Duration = Duration::from_secs(1);
 
 /// Where joining is. No state names the network, so all of it can be shown and printed.
 #[derive(Clone, Copy)]
@@ -119,13 +123,21 @@ fn stack(spawner: Spawner, wifi: WIFI<'static>) -> Result<Stack<'static>, &'stat
     let seed = (u64::from(rng.random()) << 32) | u64::from(rng.random());
     let (stack, runner) = embassy_net::new(
         Interface::station(),
-        embassy_net::Config::dhcpv4(Default::default()),
+        embassy_net::Config::dhcpv4(dhcp()),
         RESOURCES.init(StackResources::new()),
         seed,
     );
     spawner.spawn(run(runner).map_err(|_| "Wi-Fi was started twice")?);
-    spawner.spawn(keep_joined(controller).map_err(|_| "Wi-Fi was started twice")?);
+    spawner.spawn(keep_joined(controller, stack).map_err(|_| "Wi-Fi was started twice")?);
     Ok(stack)
+}
+
+/// Asks again after 5 seconds, not 10. Sooner wouldn't do: some routers first look whether an address
+/// is free, and an answer to anything but the newest request doesn't count.
+fn dhcp() -> DhcpConfig {
+    let mut config = DhcpConfig::default();
+    config.retry_config.discover_timeout = config.retry_config.initial_request_timeout;
+    config
 }
 
 fn controller(
@@ -160,7 +172,7 @@ async fn run(mut runner: Runner<'static, Interface>) {
 }
 
 #[embassy_executor::task]
-async fn keep_joined(mut controller: WifiController<'static>) {
+async fn keep_joined(mut controller: WifiController<'static>, stack: Stack<'static>) {
     loop {
         let (mut tries, mut last) = (0_u32, None);
         loop {
@@ -188,11 +200,12 @@ async fn keep_joined(mut controller: WifiController<'static>) {
         reached(State::NoAddress);
         // Asked now and then as well, in case the news of a lost link is missed.
         let mut signal = 0;
+        let mut wait = FIRST_ASKED;
         while let Ok(now) = controller.rssi() {
             signal = now;
             SIGNAL.store(signal, Relaxed);
             let lost = controller.wait_for_disconnect_async();
-            match with_timeout(Duration::from_secs(5), lost).await {
+            match with_timeout(wait, lost).await {
                 Ok(Ok(info)) => {
                     log!("Wi-Fi: {:?}", info.reason);
                     break;
@@ -201,8 +214,12 @@ async fn keep_joined(mut controller: WifiController<'static>) {
                     log!("Wi-Fi: {error:?}");
                     break;
                 }
+                Err(_) if wait == FIRST_ASKED && !stack.is_config_up() => {
+                    stack.set_config_v4(ConfigV4::Dhcp(dhcp()));
+                }
                 Err(_) => {}
             }
+            wait = Duration::from_secs(5);
         }
         SIGNAL.store(0, Relaxed);
         LINKS_LOST.add(1, Relaxed);

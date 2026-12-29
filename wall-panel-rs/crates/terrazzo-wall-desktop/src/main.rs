@@ -249,6 +249,9 @@ impl Desk {
         for (screen, error) in client.errors() {
             println!("  {screen}: {error}");
         }
+        for (card, kind) in client.left_out() {
+            println!("  {card} is left out: there is no design for this {kind} card");
+        }
         let status = self.panel.status();
         let is_refusal = !status.is_empty() && status == self.refusal;
         if !status.is_empty() && !is_refusal {

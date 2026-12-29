@@ -848,6 +848,46 @@ def layout(config, url_path):
     }
 
 
+def titled_sections(config):
+    """[config] with each section's own title as the heading card that Home Assistant draws for it.
+    Every request for a dashboard has to go through this, since it moves the ids of the cards after
+    it. A section that starts with a heading keeps that one alone."""
+    views = config.get("views") if isinstance(config, dict) else None
+    if not isinstance(views, list):
+        return config
+
+    def titled(section):
+        if not isinstance(section, dict) or not _text(section.get("title")):
+            return section
+        cards = section.get("cards") if isinstance(section.get("cards"), list) else []
+        if cards and isinstance(cards[0], dict) and cards[0].get("type") == "heading":
+            return section
+        return {**section, "cards": [{"type": "heading", "heading": section["title"]}, *cards]}
+
+    return {
+        **config,
+        "views": [
+            {**view, "sections": [titled(section) for section in view["sections"]]}
+            if isinstance(view, dict) and isinstance(view.get("sections"), list)
+            else view
+            for view in views
+        ],
+    }
+
+
+def left_out(layout_json, view, skip):
+    """The cards of view [view] that no screen has, because there is no design for them: those in
+    [skip], each with its id and type."""
+    return [
+        {"id": card["id"], "type": card["type"]}
+        for found in layout_json["views"]
+        if found["index"] == view
+        for section in found["sections"]
+        for card in section["cards"]
+        if card["id"] in skip
+    ]
+
+
 def _section_title(section):
     """A section's heading: its own title, or a leading heading card's."""
     if _text(section.get("title")):

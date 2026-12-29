@@ -122,8 +122,9 @@ None of this needs the panel in front of you. `$P` is `./panel.py <address> <key
 1. `$P report <folder>` saves the log, the status and the screen before anything else changes them.
    The next steps get them one at a time.
 2. `$P status`. `crashes`, `last_stop` and `last_steps` say how the last run ended, `signal` and
-   `links_lost` how the Wi-Fi is, `memory` what is left and was left at the least, and `errors` which
-   cards can't be shown. `mode` is `safe` after three crashes in a row.
+   `links_lost` how the Wi-Fi is, `memory` what is left and was left at the least, `errors` which
+   cards can't be shown, and `left_out` which there is no design for. `mode` is `safe` after three
+   crashes in a row.
 3. `$P log > panel.log`. It has what the last run and this one printed, with the seconds since each
    started: Wi-Fi joins and why they failed, restarts, and panics with where they came from. It
    survives a restart but not a power cut, and each run keeps only its newest 2.8 KB. So read it

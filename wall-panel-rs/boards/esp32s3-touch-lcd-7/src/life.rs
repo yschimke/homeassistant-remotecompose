@@ -163,7 +163,14 @@ pub(crate) fn start(
         slots.map(|slots| slots.running()),
     );
     if let Some(last) = &start.last {
-        log!("last run: {} (steps {:?})", last.reason(), last.steps);
+        let [first, second] = last
+            .steps
+            .map(|step| Stage::name(step).unwrap_or("not started"));
+        let reason = match last.reason() {
+            "" => "no reason kept",
+            reason => reason,
+        };
+        log!("last run: {reason}. First core: {first}. Second core: {second}");
     }
     Life {
         flash: mutex::Mutex::new(flash),

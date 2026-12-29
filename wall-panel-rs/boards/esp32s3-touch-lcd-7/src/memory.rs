@@ -2,8 +2,9 @@
 //!
 //! The first core runs the radio. Its driver keeps locks in ordinary allocations, which PSRAM may
 //! not be fit for: ESP-IDF doesn't use the processor's compare-and-swap there. So that core gets
-//! internal memory for as long as there is any. Only something large, such as an update being
-//! unpacked, gets PSRAM once the radio is up.
+//! internal memory for as long as there is any. Only something large gets PSRAM, such as an update
+//! being unpacked, or the answers that come in while the radio starts. The driver's own buffers don't
+//! come through here: it asks the heap for internal memory itself.
 //!
 //! The second core draws, and designs would fill internal memory. So it gets PSRAM, which takes
 //! longer to draw from. Once the radio is up, it gets internal memory too, down to [`RESERVE`].
@@ -18,7 +19,7 @@ use portable_atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 
 /// What the radio needs at its busiest, about, on top of what it has when it's up.
 const RESERVE: usize = 32 * 1024;
-/// More than the radio's code asks for in one piece while it runs.
+/// More than any lock or queue of the radio's takes.
 const LARGE: usize = 8 * 1024;
 static IS_SHARED: AtomicBool = AtomicBool::new(false);
 static LOWEST: AtomicUsize = AtomicUsize::new(usize::MAX);
@@ -45,7 +46,7 @@ fn is_for_psram(size: usize) -> bool {
     let is_shared = IS_SHARED.load(Relaxed);
     let free = free();
     if Cpu::current() == Cpu::ProCpu {
-        return is_shared && size >= LARGE;
+        return size >= LARGE;
     }
     // Drawing gets what the radio won't miss.
     !is_shared || free <= size.saturating_add(RESERVE)

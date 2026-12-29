@@ -58,7 +58,7 @@ The panel tells the server what it is, and the server makes designs for it:
 |---|---|
 | `density=1&font_scale=1` | Sizes written as numbers, not expressions over density and font size; rich text as plain text layouts; values the panel won't push frozen. Served under its own hash. |
 | `width`, `height` (dp) | Each design's canvas is the screen. |
-| `screens=<view>` | The view packed into screens of the panel's height (grid rows of 56 dp, 8 dp gaps, at most 12 entities a screen), each drawn as one vertical stack of its shelves. A heading never ends a screen with more to come; a card that doesn't stack gets a screen of its own and one with no design is left out, the rest packed around them. |
+| `screens=<view>` | The view packed into screens of the panel's height (grid rows of 56 dp, 8 dp gaps, at most 12 entities a screen), each drawn as one vertical stack of its shelves. A heading never ends a screen with more to come; a card that doesn't stack gets a screen of its own and one with no design is left out, the rest packed around them. An answer with `screens` names those in `left_out`, each with its `id` and `type`. |
 | `dark=1`, `style=…` | The look. |
 
 For a small player each card is also simplified to what its template draws: headings without

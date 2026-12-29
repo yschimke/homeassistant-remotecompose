@@ -14,7 +14,7 @@ use rc_device::Board;
 use rc_device::rc_player::{NextFrame, TouchEvent, TouchPhase};
 use terrazzo_wall_client::{Config, Method, Step};
 use terrazzo_wall_panel::WallPanel;
-use terrazzo_wall_remote::{CardError, Trouble};
+use terrazzo_wall_remote::{CardError, LeftOut, Trouble};
 
 use crate::life::{self, STEADY};
 use crate::log;
@@ -78,6 +78,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
     let mut ask_at = Instant::now();
     let mut is_unshown = false;
     let mut told_at = None;
+    let mut told = Told::default();
     let mut times = Times::default();
     let began = Instant::now();
     let mut trouble = Trouble {
@@ -120,7 +121,9 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
             }
             let line = trouble.line(age.as_millis());
             panel.say(if line.is_empty() { &host } else { &line });
-            remote::show(shown(&panel, &times));
+            let shown = shown(&panel, &times);
+            told.tell(&shown);
+            remote::show(shown);
         }
 
         match asking {
@@ -213,6 +216,31 @@ struct Times {
     slowest: u32,
 }
 
+/// What the log has about cards that aren't there.
+#[derive(Default)]
+struct Told {
+    errors: alloc::vec::Vec<CardError>,
+    left_out: alloc::vec::Vec<LeftOut>,
+}
+
+impl Told {
+    /// Prints what is new.
+    fn tell(&mut self, shown: &Shown) {
+        if self.errors != shown.errors {
+            for CardError { screen, error } in &shown.errors {
+                log!("screen {screen} can't be shown: {error}");
+            }
+            self.errors.clone_from(&shown.errors);
+        }
+        if self.left_out != shown.left_out {
+            for LeftOut { card, kind } in &shown.left_out {
+                log!("card {card} is left out: there is no design for this {kind} card");
+            }
+            self.left_out.clone_from(&shown.left_out);
+        }
+    }
+}
+
 impl Times {
     fn take(&mut self, time: Duration) {
         self.frames = self.frames.wrapping_add(1);
@@ -228,11 +256,16 @@ fn shown(panel: &WallPanel<Rgb565>, times: &Times) -> Shown {
         screen: screen.into(),
         error: error.into(),
     });
+    let left_out = client.left_out().iter().map(|(card, kind)| LeftOut {
+        card: card.clone(),
+        kind: kind.clone(),
+    });
     Shown {
         dashboard: client.place().0.into(),
         screen: client.screen().unwrap_or_default().into(),
         position: [at, count],
         errors: errors.collect(),
+        left_out: left_out.collect(),
         line: panel.status().into(),
         frames: times.frames,
         last_draw_ms: times.last,

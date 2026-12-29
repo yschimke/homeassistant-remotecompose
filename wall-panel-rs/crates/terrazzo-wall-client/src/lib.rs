@@ -187,6 +187,8 @@ pub struct WallClient {
     relayout: bool,
     cursor: String,
     screens: Vec<Screen>,
+    /// Cards on no screen, by id, with their type.
+    left_out: Vec<(String, String)>,
     current: usize,
     /// The design on screen: while it holds, a change is only its values.
     shown: String,
@@ -216,6 +218,7 @@ impl WallClient {
             relayout: true,
             cursor: String::new(),
             screens: Vec::new(),
+            left_out: Vec::new(),
             current: 0,
             shown: String::new(),
             designs: BTreeMap::new(),
@@ -333,6 +336,12 @@ impl WallClient {
     pub fn errors(&self) -> impl Iterator<Item = (&str, &str)> {
         let failed = self.screens.iter().filter(|s| !s.error.is_empty());
         failed.map(|s| (s.id.as_str(), s.error.as_str()))
+    }
+
+    /// The view's cards that are on no screen, because there is no design for them: each one's id
+    /// and type.
+    pub fn left_out(&self) -> &[(String, String)] {
+        &self.left_out
     }
 
     /// The dashboards this user can see, as (`url_path`, title).
@@ -515,6 +524,8 @@ impl WallClient {
         self.cursor = answer.cursor;
         if let Some(ids) = answer.screens {
             self.take_screens(ids);
+            let left_out = answer.left_out.into_iter();
+            self.left_out = left_out.map(|card| (card.id, card.kind)).collect();
         }
         let mut changed = Vec::new();
         for (id, card) in answer.cards {
@@ -651,6 +662,7 @@ impl WallClient {
         self.place = self.place.wrapping_add(1);
         self.cursor.clear();
         self.screens.clear();
+        self.left_out.clear();
         self.current = 0;
         self.shown.clear();
         self.failed.clear();

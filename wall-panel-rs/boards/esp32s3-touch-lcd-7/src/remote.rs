@@ -19,7 +19,8 @@ use esp_bootloader_esp_idf::partitions::FlashStorage;
 use esp32s3_touch_lcd_7::panel::{HEIGHT, WIDTH};
 use portable_atomic::{AtomicBool, AtomicU32, Ordering};
 use terrazzo_wall_remote::{
-    Call, CardError, HEAD_BYTES, Key, Memory, Refusal, Status, Update, bmp, head, read, runs,
+    Call, CardError, HEAD_BYTES, Key, LeftOut, Memory, Refusal, Status, Update, bmp, head, read,
+    runs,
 };
 use terrazzo_wall_slots::Fault;
 use terrazzo_wall_slots::inflate::Inflate;
@@ -85,6 +86,7 @@ pub(crate) struct Shown {
     pub(crate) screen: String,
     pub(crate) position: [usize; 2],
     pub(crate) errors: alloc::vec::Vec<CardError>,
+    pub(crate) left_out: alloc::vec::Vec<LeftOut>,
     pub(crate) line: String,
     pub(crate) frames: u32,
     pub(crate) last_draw_ms: u32,
@@ -465,6 +467,7 @@ fn status(life: &Life, largest: Option<[usize; 2]>) -> Status {
         screen: shown.screen,
         position: shown.position,
         errors: shown.errors,
+        left_out: shown.left_out,
         line: shown.line,
         frames: shown.frames,
         last_draw_ms: shown.last_draw_ms,

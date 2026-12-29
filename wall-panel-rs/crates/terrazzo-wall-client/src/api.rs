@@ -40,8 +40,18 @@ pub(crate) struct Values {
     #[serde(default)]
     pub(crate) etag: String,
     pub(crate) screens: Option<Vec<String>>,
+    /// With `screens`: the cards that are on none of them.
+    #[serde(default)]
+    pub(crate) left_out: Vec<LeftOut>,
     #[serde(default)]
     pub(crate) cards: BTreeMap<String, CardAnswer>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct LeftOut {
+    pub(crate) id: String,
+    #[serde(rename = "type")]
+    pub(crate) kind: String,
 }
 
 #[derive(Deserialize)]
