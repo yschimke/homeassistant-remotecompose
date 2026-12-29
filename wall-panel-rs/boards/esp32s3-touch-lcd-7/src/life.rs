@@ -194,7 +194,22 @@ fn reset() -> ! {
 
 #[panic_handler]
 fn panic(info: &PanicInfo<'_>) -> ! {
-    stop(format_args!("{info}"))
+    let message = info.message();
+    match info.location() {
+        Some(at) => stop(format_args!(
+            "{}:{}: {message}",
+            from_crate(at.file()),
+            at.line()
+        )),
+        None => stop(format_args!("{message}")),
+    }
+}
+
+/// A library's file without the directories cargo keeps it in: there is little room for a reason.
+fn from_crate(file: &str) -> &str {
+    file.split_once("/registry/src/")
+        .and_then(|(_, file)| file.split_once('/'))
+        .map_or(file, |(_, file)| file)
 }
 
 /// The first core's sign of life. In safe mode it is the only one.

@@ -1,5 +1,5 @@
 //! The network task: makes the requests the panel asks for, one at a time.
-use alloc::string::{String, ToString};
+use alloc::string::String;
 
 use embassy_futures::select::{Either, select};
 use embassy_net::Stack;
@@ -10,6 +10,7 @@ use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use esp_alloc::ExternalMemory;
+use esp_println::println;
 use terrazzo_wall_client::Request;
 use terrazzo_wall_sample::{Answer, Sample};
 
@@ -59,7 +60,7 @@ pub(crate) async fn run(stack: Stack<'static>, server: Server, token: &'static s
             Either::First(answer) => {
                 let answer = answer.unwrap_or(Err(Error::Broken));
                 if let Err(error) = &answer {
-                    defmt::warn!("{=str}", error.to_string().as_str());
+                    println!("request: {error}");
                 }
                 News::Answer(request, answer)
             }

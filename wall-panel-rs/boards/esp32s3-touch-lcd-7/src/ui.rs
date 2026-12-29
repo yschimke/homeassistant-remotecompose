@@ -6,6 +6,7 @@ use embassy_time::{Duration, Instant, with_timeout};
 use embedded_graphics::pixelcolor::Rgb565;
 use esp_alloc::ExternalMemory;
 use esp_hal::peripherals::{DMA_CH0, GPIO4, GPIO8, GPIO9, I2C0, LCD_CAM};
+use esp_println::println;
 use esp32s3_touch_lcd_7::board::Lcd7;
 use esp32s3_touch_lcd_7::panel::{Pins, WIDTH};
 use esp32s3_touch_lcd_7::screen::Screen;
@@ -104,7 +105,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
         if is_unshown {
             match board.flush() {
                 Ok(()) => is_unshown = false,
-                Err(error) => defmt::warn!("{}", error),
+                Err(error) => println!("screen: {error}"),
             }
         }
 
