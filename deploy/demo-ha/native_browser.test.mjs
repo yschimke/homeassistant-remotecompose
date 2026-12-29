@@ -110,19 +110,49 @@ test('Terrazzo is installed from its latest release and opens for the guest', { 
 });
 
 // What Terrazzo's apps send: the browser's sign-in page posts the first two, the app the rest.
-test('a Terrazzo app signs in as the guest, refreshes, and reads but cannot control', { timeout: 60_000 }, async () => {
-  const api = await request.newContext();
+async function signInAsApp(api) {
   const client_id = 'https://yschimke.github.io/homeassistant-remotecompose/terrazzo-auth/index.html';
   const redirect_uri = 'rcha://auth-callback';
-  const json = async (response) => { assert.equal(response.status(), 200, response.url()); return response.json(); };
   const flow = await json(await api.post(`${base}/auth/login_flow`, { data: { client_id, redirect_uri, handler: ['homeassistant', null] } }));
   const signedIn = await json(await api.post(`${base}/auth/login_flow/${flow.flow_id}`, { data: { client_id, username: 'demo', password: 'demo' } }));
   assert.equal(signedIn.type, 'create_entry');
   const tokens = await json(await api.post(`${base}/auth/token`, { form: { client_id, redirect_uri, grant_type: 'authorization_code', code: signedIn.result } }));
   const refreshed = await json(await api.post(`${base}/auth/token`, { form: { client_id, grant_type: 'refresh_token', refresh_token: tokens.refresh_token } }));
-  const headers = { Authorization: `Bearer ${refreshed.access_token}` };
+  return { Authorization: `Bearer ${refreshed.access_token}` };
+}
+
+async function json(response) {
+  assert.equal(response.status(), 200, response.url());
+  return response.json();
+}
+
+test('a Terrazzo app signs in as the guest, refreshes, and reads but cannot control', { timeout: 60_000 }, async () => {
+  const api = await request.newContext();
+  const headers = await signInAsApp(api);
   const states = await json(await api.get(`${base}/api/states`, { headers }));
   assert.ok(states.some((state) => state.entity_id === 'sensor.demo_temperature'));
   assert.equal((await api.post(`${base}/api/services/switch/toggle`, { headers, data: {} })).status(), 403);
+  await api.dispose();
+});
+
+// The designs come from ha.coo.ee, through design_proxy.py.
+test('a wall panel signs in as the guest and draws the dashboard, but cannot tap', { timeout: 120_000 }, async () => {
+  const api = await request.newContext();
+  const headers = await signInAsApp(api);
+  const wall = `${base}/api/terrazzo/wall/v1`;
+  const look = 'width=800&height=480&density=1';
+  const { dashboards } = await json(await api.get(`${wall}/dashboards`, { headers }));
+  assert.deepEqual(dashboards.map((dashboard) => dashboard.url_path), ['lovelace']);
+  const layout = await json(await api.get(`${wall}/dashboards/lovelace?${look}`, { headers }));
+  assert.equal(layout.title, 'Demo Home');
+  const { cards } = await json(await api.get(`${wall}/values/lovelace?wait=0&${look}`, { headers, timeout: 90_000 }));
+  const drawn = Object.entries(cards).filter(([, card]) => card.rc);
+  assert.ok(drawn.some(([, card]) => Object.values(card.values).includes('Room temperature')), JSON.stringify(cards));
+  const design = await api.get(`${base}${drawn[0][1].rc}`, { headers });
+  assert.equal(design.status(), 200);
+  assert.ok((await design.body()).length > 100);
+  const fonts = await json(await api.get(`${wall}/fonts/fonts.json`, { headers }));
+  assert.ok(fonts.families.length > 0);
+  assert.equal((await api.post(`${wall}/actions/lovelace/${drawn[0][0]}`, { headers, data: {} })).status(), 403);
   await api.dispose();
 });

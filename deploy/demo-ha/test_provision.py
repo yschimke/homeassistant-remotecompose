@@ -44,7 +44,7 @@ class ProvisionTests(unittest.TestCase):
         self.assertEqual(commands[:2], [['compose', 'version'], ['info']])
         self.assertEqual(commands[2:], [prefix + command for command in [
             ['config', '--quiet'],
-            ['--profile', 'setup', '--profile', 'verify', 'build', 'gateway', 'bootstrap', 'verify', 'updater'],
+            ['--profile', 'setup', '--profile', 'verify', 'build', 'gateway', 'designs', 'bootstrap', 'verify', 'updater'],
             ['up', '-d', '--force-recreate', 'homeassistant'],
             ['--profile', 'setup', 'run', '--rm', 'bootstrap'],
             ['run', '--rm', 'updater', 'python', 'updater.py', '--once'],
