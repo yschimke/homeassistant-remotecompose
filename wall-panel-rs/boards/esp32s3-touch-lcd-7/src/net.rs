@@ -10,11 +10,11 @@ use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use esp_alloc::ExternalMemory;
-use esp_println::println;
 use terrazzo_wall_client::Request;
 use terrazzo_wall_sample::{Answer, Sample};
 
 use crate::http::{self, Body, Error, Server};
+use crate::log;
 
 /// Whether there is a Home Assistant behind this panel, or only the sample.
 const HAS_HOME: bool = option_env!("HA_URL").is_some();
@@ -60,7 +60,7 @@ pub(crate) async fn run(stack: Stack<'static>, server: Server, token: &'static s
             Either::First(answer) => {
                 let answer = answer.unwrap_or(Err(Error::Broken));
                 if let Err(error) = &answer {
-                    println!("request: {error}");
+                    log!("request: {error}");
                 }
                 News::Answer(request, answer)
             }

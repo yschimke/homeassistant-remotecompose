@@ -26,6 +26,7 @@ fn with_key(line: &str) -> Result<Option<Call>, Refusal> {
 fn each_call_is_read() {
     let calls = [
         ("GET /status", Call::Status),
+        ("GET /log", Call::Log),
         ("GET /snapshot.bmp", Call::Snapshot { packed: false }),
         ("GET /snapshot.runs", Call::Snapshot { packed: true }),
         ("POST /page?by=1", Call::Page { forward: true }),

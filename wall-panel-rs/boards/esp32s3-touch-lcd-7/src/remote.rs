@@ -23,6 +23,7 @@ use terrazzo_wall_remote::{
 };
 use terrazzo_wall_slots::Fault;
 use terrazzo_wall_slots::inflate::Inflate;
+use terrazzo_wall_slots::log::Run;
 use terrazzo_wall_slots::record::Mode;
 
 use crate::life::{self, Life};
@@ -34,13 +35,8 @@ const PORT: u16 = 8080;
 const QUIET: Duration = Duration::from_secs(10);
 /// How many requests are answered at a time.
 pub(crate) const CALLERS: usize = 2;
-/// For each caller, what may be on its way in and out. With a weak signal an answer takes long, so
-/// little on its way makes it slow.
-const INCOMING: usize = 16 * 1024;
-const OUTGOING: usize = 32 * 1024;
-/// In safe mode, which has nothing large to send, and needs its little memory to unpack an update.
-const SAFE_INCOMING: usize = 8 * 1024;
-const SAFE_OUTGOING: usize = 2 * 1024;
+/// What may be on its way in, and out, for each. It does more than 100 KB/s with a good signal.
+const BUFFER: usize = 4096;
 /// What this firmware calls itself in its app description.
 const NAME: &str = env!("CARGO_PKG_NAME");
 const _: () = assert!(
@@ -110,10 +106,7 @@ fn shown() -> Shown {
 /// Serves for as long as the panel runs.
 #[embassy_executor::task(pool_size = CALLERS)]
 pub(crate) async fn serve(stack: Stack<'static>, key: Key, life: &'static Life) {
-    let (incoming, outgoing) = match life.start.mode {
-        Mode::Normal => (buffer(INCOMING), buffer(OUTGOING)),
-        Mode::Safe => (buffer(SAFE_INCOMING), buffer(SAFE_OUTGOING)),
-    };
+    let (incoming, outgoing) = (buffer(BUFFER), buffer(BUFFER));
     loop {
         let mut socket = TcpSocket::new(stack, incoming, outgoing);
         if socket.accept(PORT).await.is_err() {
@@ -167,6 +160,7 @@ async fn answer(socket: &mut TcpSocket<'_>, key: Key, life: &Life) -> Result<Opt
             let json = status(life, largest).to_json();
             send(socket, OK, JSON, json.as_bytes()).await?;
         }
+        Call::Log => send(socket, OK, "text/plain", &printed()).await?,
         Call::Restart { safe } => {
             next = Some(if safe { Mode::Safe } else { Mode::Normal });
             say(socket, OK, true, "restarting").await?;
@@ -201,6 +195,20 @@ async fn answer(socket: &mut TcpSocket<'_>, key: Key, life: &Life) -> Result<Opt
         life.confirm();
     }
     Ok(next)
+}
+
+/// What the last run and this one printed, each after a line with the build it was.
+fn printed() -> alloc::vec::Vec<u8> {
+    let mut all = alloc::vec::Vec::new();
+    if let Some(log) = life::kept_log() {
+        for (run, name) in [(Run::Last, "last"), (Run::This, "this")] {
+            all.extend_from_slice(alloc::format!("=== {name} run, build ").as_bytes());
+            all.extend(log.build(run));
+            all.push(b'\n');
+            all.extend(log.text(run));
+        }
+    }
+    all
 }
 
 /// Reads a request's head. With it comes what has already been read of the body.
@@ -434,7 +442,7 @@ fn status(life: &Life, largest: Option<[usize; 2]>) -> Status {
             Mode::Normal => "normal",
             Mode::Safe => "safe",
         },
-        version: option_env!("PANEL_VERSION").unwrap_or("unknown"),
+        version: life::VERSION,
         source: net::SOURCE,
         uptime_ms: life.began.elapsed().as_millis(),
         slot: life.slots.ok().map(|slots| slots.running()),

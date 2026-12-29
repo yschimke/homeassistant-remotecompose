@@ -8,10 +8,11 @@
 //!   `remote.rs`. Updates are only installed there, where nothing else needs the flash or PSRAM.
 //!
 //! How far a run got, and why it stopped, stays in memory for the next one to tell, and goes to the
-//! USB port as it happens.
+//! USB port as it happens. So does everything else the firmware prints with [`log!`](crate::log).
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::RefCell;
+use core::fmt;
 use core::panic::PanicInfo;
 
 use embassy_net::Stack;
@@ -19,19 +20,25 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex;
 use embassy_time::{Duration, Instant, Timer};
+use esp_backtrace::Backtrace;
 use esp_bootloader_esp_idf::partitions::FlashStorage;
 use esp_hal::peripherals::{FLASH, RTC_TIMER};
 use esp_hal::rtc_cntl::{Rtc, Rwdt, RwdtStage, RwdtStageAction};
 use esp_hal::system::software_reset;
-use esp_println::println;
+use esp_println::{Printer, println};
 use portable_atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use terrazzo_wall_remote::Trouble;
-use terrazzo_wall_slots::record::{Mode, Record, Start, WORDS};
+use terrazzo_wall_slots::log::{self, Log, Run};
+use terrazzo_wall_slots::record::{self, Mode, Record, Start};
 use terrazzo_wall_slots::{Fault, Slots, has_to_prove_itself};
 
 use crate::stage::Stage;
-use crate::wifi;
+use crate::{memory, wifi};
 
+pub(crate) const VERSION: &str = match option_env!("PANEL_VERSION") {
+    Some(version) => version,
+    None => "unknown",
+};
 /// Longer than any step takes, or any frame.
 const WATCHDOG: esp_hal::time::Duration = esp_hal::time::Duration::from_secs(20);
 /// How long the watchdog's restart, or one that was asked for, has to get to the bootloader. That
@@ -48,7 +55,9 @@ const OTHERS: usize = 256;
 
 /// RTC slow memory: ESP-IDF has the fast kind in its heap.
 #[esp_hal::ram(unstable(rtc_slow, persistent))]
-static KEPT: [AtomicU32; OTHERS + WORDS] = [const { AtomicU32::new(0) }; OTHERS + WORDS];
+static KEPT: [AtomicU32; WORDS] = [const { AtomicU32::new(0) }; WORDS];
+/// The record comes first, where every build before this has it.
+const WORDS: usize = OTHERS + record::WORDS + log::WORDS;
 static RWDT: Mutex<CriticalSectionRawMutex, RefCell<Option<Rwdt>>> = Mutex::new(RefCell::new(None));
 /// Counts up for as long as the first core gets to its tasks.
 static BEAT: AtomicU32 = AtomicU32::new(0);
@@ -58,7 +67,48 @@ static IS_ON_TRIAL: AtomicBool = AtomicBool::new(true);
 static IS_STOPPING: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn record() -> Option<Record<'static>> {
-    KEPT.last_chunk().map(Record::new)
+    KEPT.get(OTHERS..)?.first_chunk().map(Record::new)
+}
+
+pub(crate) fn kept_log() -> Option<Log<'static>> {
+    KEPT.last_chunk().map(Log::new)
+}
+
+/// Prints a line, and keeps it for as long as there is room. It goes over the network unencrypted,
+/// so it mustn't have anything secret in it, or the network's name.
+#[macro_export]
+macro_rules! log {
+    ($($what:tt)*) => {
+        $crate::life::print(format_args!($($what)*))
+    };
+}
+
+pub(crate) fn print(what: fmt::Arguments<'_>) {
+    let ms = Instant::now().as_millis();
+    if let Some(log) = kept_log() {
+        // The other core may print too.
+        critical_section::with(|_| log.line(ms, what));
+    }
+    println!("{}.{:03} {what}", ms / 1000, ms % 1000);
+}
+
+/// Prints what the last run did, for whoever has only the USB port.
+fn print_last() {
+    let Some(log) = kept_log() else { return };
+    let mut line = [0; 64];
+    let mut text = log.text(Run::Last).peekable();
+    if text.peek().is_some() {
+        println!("--- the last run:");
+        while text.peek().is_some() {
+            let mut count: usize = 0;
+            for (to, byte) in line.iter_mut().zip(&mut text) {
+                *to = byte;
+                count = count.saturating_add(1);
+            }
+            Printer::write_bytes(line.get(..count).unwrap_or_default());
+        }
+        println!("--- this run:");
+    }
 }
 
 /// This run: how it started, and the flash it came from.
@@ -87,6 +137,9 @@ pub(crate) fn start(
         },
         Record::start,
     );
+    if let Some(log) = kept_log() {
+        log.start(VERSION);
+    }
     let mut rwdt = Rtc::new(timer).rwdt;
     rwdt.enable();
     rwdt.set_timeout(RwdtStage::Stage0, WATCHDOG);
@@ -102,14 +155,15 @@ pub(crate) fn start(
     let slots = Slots::find(&mut flash, |table| table.booted_partition());
     let is_on_trial = has_to_prove_itself(slots, &mut flash);
     IS_ON_TRIAL.store(is_on_trial, Relaxed);
-    println!(
+    print_last();
+    log!(
         "start: {:?}, on trial: {is_on_trial}, crashes: {}, slot: {:?}, second core left on: {second_core_was_on}",
         start.mode,
         start.crashes,
         slots.map(|slots| slots.running()),
     );
     if let Some(last) = &start.last {
-        println!("last run: {} (steps {:?})", last.reason(), last.steps);
+        log!("last run: {} (steps {:?})", last.reason(), last.steps);
     }
     Life {
         flash: mutex::Mutex::new(flash),
@@ -151,7 +205,7 @@ impl Life {
         // Within it, the other core holds no lock as it is parked, and no interrupt here waits
         // for one.
         let confirmed = critical_section::with(|_| slots.confirm(&mut flash));
-        println!("confirmed: {confirmed:?}");
+        log!("confirmed: {confirmed:?}");
         // If it failed, the next request tries again.
         IS_ON_TRIAL.store(confirmed.is_err(), Relaxed);
     }
@@ -167,7 +221,7 @@ pub(crate) fn reached(stage: Stage) {
     if let Some(record) = record() {
         record.step(stage.track(), stage as u8);
     }
-    println!("at: {}", Stage::name(stage as u32).unwrap_or_default());
+    log!("at: {}", Stage::name(stage as u32).unwrap_or_default());
     feed();
 }
 
@@ -177,18 +231,19 @@ pub(crate) fn restart(next: Mode) -> ! {
     if let Some(record) = record() {
         record.restart(next);
     }
-    println!("restart: {next:?}");
+    log!("restart: {next:?}");
     reset()
 }
 
 /// Restarts because something is wrong.
-fn stop(reason: core::fmt::Arguments<'_>) -> ! {
+fn stop(reason: fmt::Arguments<'_>) -> ! {
     IS_STOPPING.store(true, Relaxed);
     // Before anything that can wait for the other core.
     if let Some(record) = record() {
         record.stop(reason);
     }
-    println!("stopped: {reason}");
+    log!("stopped: {reason}");
+    log!("called from: {}", Calls);
     reset()
 }
 
@@ -196,6 +251,18 @@ fn reset() -> ! {
     // For the USB port to send what it has.
     esp_hal::rom::ets_delay_us(200_000);
     software_reset()
+}
+
+/// Where this was called from: addresses that `panel.py crash` finds the functions of.
+struct Calls;
+
+impl fmt::Display for Calls {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for frame in Backtrace::capture().frames() {
+            write!(f, "{:#x} ", frame.program_counter())?;
+        }
+        Ok(())
+    }
 }
 
 #[panic_handler]
@@ -258,6 +325,8 @@ pub(crate) async fn watch_network(stack: Stack<'static>, mode: Mode) {
         if stack.is_config_up() {
             online_at = Instant::now();
             wifi::has_address(true);
+            // The radio has what it starts with.
+            memory::share();
         } else if online_at.elapsed() > OFFLINE {
             restart(mode);
         } else {

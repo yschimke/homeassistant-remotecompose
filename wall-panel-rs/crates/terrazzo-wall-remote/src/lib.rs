@@ -6,6 +6,7 @@
 //! | Request | |
 //! |---|---|
 //! | `GET /status` | [`Status`] as JSON |
+//! | `GET /log` | What the last run and this one printed, as text |
 //! | `GET /snapshot.runs` | The frame on the screen, packed as [`runs`] says |
 //! | `GET /snapshot.bmp` | The same as it is, which takes long with a weak signal |
 //! | `POST /page?by=1` or `-1` | The next screen or the one before, as a swipe |
@@ -60,6 +61,8 @@ impl Key {
 pub enum Call {
     /// How the panel is.
     Status,
+    /// What the last run and this one printed.
+    Log,
     /// The frame on the screen.
     Snapshot {
         /// With its runs packed.
@@ -150,6 +153,7 @@ pub fn read(head: &[u8], key: Key, has_taps: bool) -> Result<Option<(Call, usize
     let query = Query(query);
     let call = match (request.method, path) {
         (Some("GET"), "/status") => Call::Status,
+        (Some("GET"), "/log") => Call::Log,
         (Some("GET"), "/snapshot.bmp") => Call::Snapshot { packed: false },
         (Some("GET"), "/snapshot.runs") => Call::Snapshot { packed: true },
         (Some("POST"), "/page") => match query.get("by") {

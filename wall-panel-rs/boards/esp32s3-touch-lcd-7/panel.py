@@ -2,20 +2,29 @@
 """Looks after a wall panel over the network. Python's standard library only.
 
     panel.py <address> <key file> status
+    panel.py <address> <key file> log
     panel.py <address> <key file> snapshot <file.png>
     panel.py <address> <key file> page 1 | page -1 | dashboard <url_path> | tap <x> <y>
     panel.py <address> <key file> restart [safe]
     panel.py <address> <key file> rehearse <image> | update <image>
     panel.py <address> <key file> soak <minutes>
+    panel.py crash <folder>
 
 <address> is the panel's name or address. <key file> is the shell file with PANEL_KEY that the
 image was built with. It says what went wrong and fails if anything did.
+
+`log` is what the last run and this one printed. `crash` reads that from its standard input, and
+says which functions the addresses in it are in. <folder> is where image.sh left the builds' ELF
+files. It needs xtensa-esp32s3-elf-addr2line, on the PATH or named by $ADDR2LINE.
 """
 import hashlib
 import http.client
 import json
+import os
 import re
+import shutil
 import struct
+import subprocess
 import sys
 import time
 import zlib
@@ -28,6 +37,8 @@ START_S = 90
 TRIAL_S = 330
 
 
+# How long both of its connections may be taken.
+BUSY_S = 20
 # What is sent or read at a time.
 PIECE = 4096
 # Less than this comes too fast to tell of.
@@ -45,7 +56,7 @@ class Panel:
 
     def ask(self, method, path, body=None, headers=None, timeout=30):
         """The body of the answer. Raises OSError or HTTPException if there is none."""
-        connection = http.client.HTTPConnection(self.host, self.port, timeout=timeout)
+        connection = self.connect(timeout)
         try:
             try:
                 connection.request(method, path, body, {"X-Panel-Key": self.key, **(headers or {})})
@@ -63,6 +74,19 @@ class Panel:
                 why = f"{answer.status} {answer.reason}"
             raise Failure(why)
         return data
+
+    def connect(self, timeout):
+        """A connection. The panel takes two at a time, so a refused one may just be early."""
+        until = time.monotonic() + BUSY_S
+        while True:
+            connection = http.client.HTTPConnection(self.host, self.port, timeout=timeout)
+            try:
+                connection.connect()
+                return connection
+            except ConnectionRefusedError:
+                if time.monotonic() > until:
+                    raise
+                time.sleep(self.pause / 4)
 
     def status(self):
         return json.loads(self.ask("GET", "/status", timeout=10))
@@ -133,7 +157,11 @@ class Panel:
         print("update:", self.send(image, rehearse=False))
         time.sleep(self.pause)
         # Each look can confirm it, so the one after tells.
-        after = self.wait(lambda s: s["mode"] == "normal" and not s["on_trial"], TRIAL_S + START_S)
+        def is_confirmed(status):
+            print(f"{status['version']} answers, on trial: {status['on_trial']}")
+            return status["mode"] == "normal" and not status["on_trial"]
+
+        after = self.wait(is_confirmed, TRIAL_S + START_S)
         if not after:
             raise Failure("the panel hasn't answered since the update")
         if after["slot"] == before["slot"]:
@@ -252,6 +280,36 @@ def soak(panel, minutes, pause=2):
     return problems
 
 
+def addresses(line):
+    """Of code, in a line of the log: from the stack, and from the registers of an exception."""
+    for name, number in re.findall(r"\b(?:(PC|A0): (?=\d)|(?=0x4))(0x4[0-3][0-9a-f]{6}|\d+)", line):
+        address = int(number, 0)
+        if name == "A0":
+            # The call before it, without how far the registers moved.
+            address = (address & 0x3FFFFFFF | 0x40000000) - 3
+        if 0x40000000 < address < 0x44000000:
+            yield address
+
+
+def explain(text, folder):
+    """The log's lines, each with the functions of the addresses in it."""
+    tool = os.environ.get("ADDR2LINE") or shutil.which("xtensa-esp32s3-elf-addr2line")
+    elf = None
+    for line in text.splitlines():
+        yield line
+        if found := re.match(r"=== \w+ run, build ([\w.+-]+)$", line):
+            elf = Path(folder) / f"wall-panel-{found[1]}.elf"
+            if not elf.exists():
+                yield f"    ({elf.name} isn't in {folder})"
+        elif elf and elf.exists() and (found := [hex(a) for a in addresses(line)]):
+            if not tool:
+                raise Failure("xtensa-esp32s3-elf-addr2line isn't on the PATH: set ADDR2LINE")
+            names = subprocess.run([tool, "-pfiaCe", elf, *found], capture_output=True, text=True)
+            if names.returncode:
+                raise Failure(names.stderr.strip())
+            yield from (f"    {name}" for name in names.stdout.splitlines())
+
+
 def read_key(path):
     found = re.search(r"""^\s*(?:export\s+)?PANEL_KEY=["']?([^"'\s]+)""", Path(path).read_text(), re.M)
     if not found:
@@ -261,6 +319,9 @@ def read_key(path):
 
 def main(arguments):
     match arguments:
+        case ["crash", folder]:
+            print("\n".join(explain(sys.stdin.read(), folder)))
+            return
         case [address, key_file, *command] if command:
             panel = Panel(address, read_key(key_file))
         case _:
@@ -268,6 +329,8 @@ def main(arguments):
     match command:
         case ["status"]:
             print(json.dumps(panel.status(), indent=1, ensure_ascii=False))
+        case ["log"]:
+            print(panel.ask("GET", "/log").decode(errors="replace"), end="")
         case ["snapshot", path]:
             Path(path).write_bytes(panel.snapshot())
         case ["page", ("1" | "-1") as by]:

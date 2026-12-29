@@ -173,6 +173,24 @@ class PanelTest(unittest.TestCase):
             self.panel.send(image, rehearse=True)
             self.assertEqual(self.home.packed, packed)
 
+    def test_a_connection_that_is_refused_is_tried_again(self):
+        connect, refused = HTTPConnection.connect, [True, True, False]
+
+        def busy(connection):
+            if refused.pop(0):
+                raise ConnectionRefusedError
+            connect(connection)
+
+        with unittest.mock.patch.object(HTTPConnection, "connect", busy):
+            self.assertEqual(self.panel.status()["mode"], "normal")
+        self.assertEqual(refused, [])
+
+    def test_addresses_are_found_in_a_log(self):
+        line = "1.2 called from: 0x42012345 0x40378000 at 0x3fc90000"
+        self.assertEqual(list(panel.addresses(line)), [0x42012345, 0x40378000])
+        line = "1.2 stopped: Context { PC: 1107623968, PS: 7, A0: 2181365776, A1: 1070169904 }"
+        self.assertEqual(list(panel.addresses(line)), [0x42050020, 0x4205000D])
+
     def test_a_soak_tells_of_leaks_and_restarts(self):
         self.assertEqual(panel.soak(self.panel, 0.005, pause=0.001), [])
         self.assertIn("screens: 3", self.said.getvalue())

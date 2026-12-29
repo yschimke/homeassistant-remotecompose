@@ -2,9 +2,11 @@
 //!
 //! The first core runs the radio. Its driver keeps locks in ordinary allocations, which PSRAM may
 //! not be fit for: ESP-IDF doesn't use the processor's compare-and-swap there. So that core gets
-//! internal memory for as long as there is any.
+//! internal memory for as long as there is any. Only something large, such as an update being
+//! unpacked, gets PSRAM once the radio is up.
 //!
-//! The second core draws, and designs would fill internal memory. So it gets PSRAM.
+//! The second core draws, and designs would fill internal memory. So it gets PSRAM, which takes
+//! longer to draw from. Once the radio is up, it gets internal memory too, down to [`RESERVE`].
 #![expect(unsafe_code, reason = "an allocator can't be written without")]
 use core::alloc::{GlobalAlloc, Layout};
 
@@ -12,6 +14,29 @@ use esp_alloc::{HEAP, MemoryCapability};
 use esp_hal::peripherals::PSRAM;
 use esp_hal::psram::{PsramConfig, PsramMode, SpiRamFreq};
 use esp_hal::system::Cpu;
+use portable_atomic::{AtomicBool, Ordering::Relaxed};
+
+/// What the radio needs at its busiest, about, on top of what it has when it's up.
+const RESERVE: usize = 32 * 1024;
+/// More than the radio's code asks for in one piece while it runs.
+const LARGE: usize = 8 * 1024;
+static IS_SHARED: AtomicBool = AtomicBool::new(false);
+
+/// Lets drawing have internal memory too.
+pub(crate) fn share() {
+    IS_SHARED.store(true, Relaxed);
+}
+
+/// Whether this much is better taken from PSRAM, on the core that asks.
+fn is_for_psram(size: usize) -> bool {
+    let is_shared = IS_SHARED.load(Relaxed);
+    if Cpu::current() == Cpu::ProCpu {
+        return is_shared && size >= LARGE;
+    }
+    // Drawing gets what the radio won't miss.
+    let free = || HEAP.free_caps(MemoryCapability::Internal.into());
+    !is_shared || free() <= size.saturating_add(RESERVE)
+}
 
 #[global_allocator]
 static BY_CORE: ByCore = ByCore;
@@ -24,7 +49,7 @@ struct ByCore;
 unsafe impl GlobalAlloc for ByCore {
     #[inline(never)]
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        if Cpu::current() == Cpu::AppCpu {
+        if is_for_psram(layout.size()) {
             // SAFETY: as the caller promises.
             let place = unsafe { HEAP.alloc_caps(MemoryCapability::External.into(), layout) };
             if !place.is_null() {

@@ -11,20 +11,18 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::{Duration, Timer, with_timeout};
 use esp_hal::peripherals::WIFI;
 use esp_hal::rng::Rng;
-use esp_println::println;
 use esp_radio::wifi::sta::StationConfig;
 use esp_radio::wifi::{
-    AuthenticationMethodConfig, Config, ConnectionError, ControllerConfig, DisconnectReason,
-    Interface, PowerSaveMode, WifiController, WifiError,
+    AuthenticationMethodConfig, Config, ConnectionError, DisconnectReason, Interface,
+    PowerSaveMode, WifiController, WifiError,
 };
 use portable_atomic::{AtomicI32, AtomicU32, Ordering::Relaxed};
 use static_cell::StaticCell;
 
+use crate::log;
+
 /// DHCP, DNS, a request to Home Assistant, one to this panel, and one that is closing.
 const SOCKETS: usize = 6;
-/// Frames that wait for the network code, and for the radio: about what a caller may have on its way.
-const INCOMING: usize = 12;
-const OUTGOING: usize = 8;
 
 static SIGNAL: AtomicI32 = AtomicI32::new(0);
 static LINKS_LOST: AtomicU32 = AtomicU32::new(0);
@@ -95,7 +93,7 @@ pub(crate) fn problem() -> String {
 pub(crate) fn start(spawner: Spawner, wifi: WIFI<'static>) -> Result<Stack<'static>, &'static str> {
     let stack = stack(spawner, wifi);
     if let Err(why) = stack {
-        println!("Wi-Fi: {why}");
+        log!("Wi-Fi: {why}");
         reached(State::Off(why));
     }
     stack
@@ -109,7 +107,7 @@ fn stack(spawner: Spawner, wifi: WIFI<'static>) -> Result<Stack<'static>, &'stat
         return Err("built without WIFI_TEST_SSID and WIFI_TEST_PASSWORD");
     };
     let controller = controller(wifi, name, password).map_err(|error| {
-        println!("Wi-Fi: {error:?}");
+        log!("Wi-Fi: {error:?}");
         match error {
             WifiError::OutOfMemory => "the radio has too little memory to start",
             _ => "the radio doesn't start",
@@ -135,12 +133,7 @@ fn controller(
     name: &str,
     password: &str,
 ) -> Result<WifiController<'static>, WifiError> {
-    let mut controller = WifiController::new(
-        wifi,
-        ControllerConfig::default()
-            .with_rx_queue_size(INCOMING)
-            .with_tx_queue_size(OUTGOING),
-    )?;
+    let mut controller = WifiController::new(wifi, Default::default())?;
     let authentication = AuthenticationMethodConfig::WpaWpa2Personal(password.try_into()?);
     controller.set_config(&Config::Station(
         StationConfig::default()
@@ -181,23 +174,39 @@ async fn keep_joined(mut controller: WifiController<'static>) {
                 Ok(Err(_)) => Refusal::Radio(WifiError::Other),
                 Err(_) => Refusal::Silent,
             };
-            println!("Wi-Fi: try {tries} failed: {refusal}");
+            // Now and then is enough: the start of the log would be lost.
+            if tries.is_power_of_two() {
+                log!("Wi-Fi: try {tries} failed: {refusal}");
+            }
             last = Some(refusal);
             Timer::after_secs(2).await;
         }
-        println!("Wi-Fi: joined on try {tries}");
+        log!(
+            "Wi-Fi: joined on try {tries}, signal {:?}",
+            controller.rssi().ok()
+        );
         reached(State::NoAddress);
         // Asked now and then as well, in case the news of a lost link is missed.
-        while let Ok(signal) = controller.rssi() {
+        let mut signal = 0;
+        while let Ok(now) = controller.rssi() {
+            signal = now;
             SIGNAL.store(signal, Relaxed);
             let lost = controller.wait_for_disconnect_async();
-            if with_timeout(Duration::from_secs(5), lost).await.is_ok() {
-                break;
+            match with_timeout(Duration::from_secs(5), lost).await {
+                Ok(Ok(info)) => {
+                    log!("Wi-Fi: {:?}", info.reason);
+                    break;
+                }
+                Ok(Err(error)) => {
+                    log!("Wi-Fi: {error:?}");
+                    break;
+                }
+                Err(_) => {}
             }
         }
         SIGNAL.store(0, Relaxed);
         LINKS_LOST.add(1, Relaxed);
-        println!("Wi-Fi: link lost");
+        log!("Wi-Fi: link lost, signal {signal} dBm before");
         reached(State::Joining(0, None));
         Timer::after_secs(1).await;
     }
