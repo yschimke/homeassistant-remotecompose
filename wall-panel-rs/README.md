@@ -20,8 +20,7 @@ or, in their tests, a stand-in for its flash.
 A start, not a panel you can use yet. The firmware builds, but hasn't run on a board or against a
 real Home Assistant.
 
-- Tile, heading, gauge and entities cards draw right. The thermostat's does too, but for its white
-  handle, which stays at the start of the dial: the player doesn't rotate drawings yet.
+- Tile, heading, gauge, entities and thermostat cards draw right, with hard edges.
 - The board's font is a plain one, with a hollow box for the characters it lacks.
 - There are no pictures (cameras), no fonts of a design's own and no settings screen, and nothing is
   fetched ahead of a switch. The C++ client in [`wall-client/`](../wall-client) does the first and
