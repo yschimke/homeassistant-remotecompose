@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.16.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.15.0...v1.16.0) (2026-12-29)
+
+
+### Features
+
+* let wall panels use the public demo server ([#2154](https://github.com/yschimke/homeassistant-remotecompose/issues/2154)) ([dd3fdee](https://github.com/yschimke/homeassistant-remotecompose/commit/dd3fdeed38e274850b882df675984119bcd14827))
+* optionally draw wall panels with ha.coo.ee's designs without the add-on ([#2152](https://github.com/yschimke/homeassistant-remotecompose/issues/2152)) ([2c9d591](https://github.com/yschimke/homeassistant-remotecompose/commit/2c9d5911922d61f4220c8cc9535517ceb4e936eb))
+
+
+### Bug Fixes
+
+* **design-server:** draw markdown and clock cards with their own words ([#2155](https://github.com/yschimke/homeassistant-remotecompose/issues/2155)) ([e103b06](https://github.com/yschimke/homeassistant-remotecompose/commit/e103b068c5a904aadce82ca88b91c3b06601c283))
+
 ## [1.15.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.14.0...v1.15.0) (2026-12-29)
 
 
