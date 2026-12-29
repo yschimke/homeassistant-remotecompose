@@ -109,7 +109,7 @@ impl<'a> Log<'a> {
             Run::This => this,
             Run::Last => this ^ 1,
         };
-        let (count, rest) = halves.chunks_exact(HALF).nth(which)?.split_first()?;
+        let (count, rest) = halves.as_chunks::<HALF>().0.get(which)?.split_first()?;
         let (name, text) = rest.split_at_checked(NAME_WORDS)?;
         Some(Half { count, name, text })
     }
