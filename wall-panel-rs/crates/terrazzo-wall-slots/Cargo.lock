@@ -453,6 +453,7 @@ version = "0.1.0"
 dependencies = [
  "esp-bootloader-esp-idf",
  "md-5",
+ "portable-atomic",
 ]
 
 [[package]]

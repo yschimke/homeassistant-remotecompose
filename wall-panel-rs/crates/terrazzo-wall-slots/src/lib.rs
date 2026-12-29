@@ -3,8 +3,10 @@
 //! Flash with room for updates has two app slots, and `otadata` says which one the bootloader
 //! starts. An update over the network writes the slot that isn't running and switches to it.
 //! [`select_previous`] switches back at once, so the next restart, for whatever reason, starts the
-//! firmware that was there before.
+//! firmware that was there before. [`record`] keeps why.
 #![no_std]
+
+pub mod record;
 
 use esp_bootloader_esp_idf::ota::{Ota, OtaImageState};
 use esp_bootloader_esp_idf::partitions::{

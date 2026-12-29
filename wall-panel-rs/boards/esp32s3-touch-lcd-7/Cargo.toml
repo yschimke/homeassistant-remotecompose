@@ -18,8 +18,14 @@ test = false
 bench = false
 
 [features]
-# Runs once: the next restart starts the firmware that installed this one over the network.
-trial-boot = ["dep:esp-storage", "dep:terrazzo-wall-slots"]
+# Runs once: the next restart starts the firmware that installed this one over the network, and a
+# panic or a hang is a restart.
+trial-boot = [
+  "dep:esp-println",
+  "dep:esp-storage",
+  "dep:portable-atomic",
+  "dep:terrazzo-wall-slots",
+]
 
 [dependencies]
 terrazzo-wall-client = { path = "../../crates/terrazzo-wall-client" }
@@ -34,6 +40,12 @@ esp-hal = { version = "~1.2.3", features = ["esp32s3", "unstable"] }
 esp-alloc = { version = "0.11.0", features = ["esp32s3"] }
 esp-rtos = { version = "0.4.0", features = ["esp32s3", "embassy", "esp-alloc", "esp-radio"] }
 esp-bootloader-esp-idf = { version = "0.6.0", features = ["esp32s3"] }
+# The release that shares its locks with the others.
+esp-println = { version = "0.18.0", default-features = false, features = [
+  "critical-section",
+  "esp32s3",
+  "jtag-serial",
+], optional = true }
 esp-storage = { version = "0.10.0", features = ["esp32s3"], optional = true }
 allocator-api2 = { version = "0.3.1", default-features = false, features = ["alloc"] }
 embassy-executor = "0.10.0"
@@ -44,6 +56,7 @@ embassy-time = "0.5.0"
 embedded-graphics = { version = "0.8.2", default-features = false }
 embedded-io-async = "0.7.0"
 httparse = { version = "1.10.1", default-features = false }
+portable-atomic = { version = "1.11", default-features = false, optional = true }
 static_cell = "2.1.1"
 
 defmt = "1.0.1"

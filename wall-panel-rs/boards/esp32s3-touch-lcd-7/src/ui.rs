@@ -12,6 +12,7 @@ use terrazzo_wall_client::{Config, Method, Step};
 use terrazzo_wall_panel::WallPanel;
 
 use crate::net::{GIVE_UP, NEWS, News, REQUESTS};
+use crate::stage::Stage;
 
 /// How often to look for a finger, which is as often as the controller does.
 const TOUCH: Duration = Duration::from_millis(10);
@@ -42,12 +43,15 @@ async fn board(parts: Parts) -> Lcd7 {
         pins,
         interrupt,
     } = parts;
+    Stage::Screen.begin();
     let mut screen = Screen::new(i2c, sda, scl, lcd_cam, dma, pins)
         .await
         .expect("the screen turns on");
+    Stage::Touch.begin();
     let touch = Touch::new(&mut screen.i2c, &mut screen.expander, interrupt)
         .await
         .expect("the touch controller starts");
+    Stage::Frames.begin();
     Lcd7::new(screen, touch).expect("PSRAM holds two frames")
 }
 
@@ -60,7 +64,10 @@ pub(crate) async fn run(parts: Parts, config: Config) {
     let mut asking: Option<Method> = None;
     let mut ask_at = Instant::now();
     let mut is_unshown = false;
+    Stage::Draw.begin();
     loop {
+        #[cfg(feature = "trial-boot")]
+        crate::trial::alive();
         while let Some(touch) = board.touch() {
             panel.touch(touch);
         }

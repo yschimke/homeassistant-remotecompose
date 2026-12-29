@@ -60,13 +60,18 @@ boards/esp32s3-touch-lcd-7/image.sh ~/.config/wall-panel.env ~/wall-panel.bin --
 The settings file has the `export` lines from above, and [espflash](https://github.com/esp-rs/espflash)
 makes the image.
 
-- If the firmware stops before it has selected the other slot, only a bootloader with ESP-IDF's
-  rollback goes back by itself. ESPHome builds one by default now, but an update over the network
-  normally leaves the bootloader as it was, so an older panel may not have it. Then it takes USB.
+- A panic restarts the panel, and so does a watchdog when either core gets stuck for 20 seconds.
+  So does Wi-Fi that can't be joined, or gives no address in a minute.
+- The next trial starts by saying how far the last one got and why it stopped, for ten seconds. A
+  power cut in between clears that. The panel's USB serial port has it as it happens.
+- If the firmware stops before it has selected the other slot, a restart tries it again. Only a
+  bootloader with ESP-IDF's rollback goes back by itself. ESPHome builds one by default now, but an
+  update over the network normally leaves the bootloader as it was, so an older panel may not have
+  it. Then it takes USB.
 - If there is nothing to go back to, the screen says so for ten seconds.
-- If Wi-Fi can't be joined, the firmware restarts, which ends the trial.
 
-It has been tested with flash in memory, not on a board.
+The slots and the record have been tested in memory, but the watchdog and the restart not on a
+board.
 
 ## Checks
 

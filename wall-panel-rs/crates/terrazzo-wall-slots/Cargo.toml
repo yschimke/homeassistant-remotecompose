@@ -13,6 +13,7 @@ publish = false
 [dependencies]
 # The firmware picks the chip.
 esp-bootloader-esp-idf = "0.6.0"
+portable-atomic = { version = "1.11", default-features = false }
 
 [dev-dependencies]
 # Flash in memory, for the tests.

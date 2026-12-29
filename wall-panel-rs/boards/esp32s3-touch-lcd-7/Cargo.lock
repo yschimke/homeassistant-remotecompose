@@ -1326,6 +1326,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "esp-println"
+version = "0.18.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ebf772a41bc642b57399632aa06ab55391de35b2b8fcbb1b270d282fbd0fe5ff"
+dependencies = [
+ "document-features",
+ "esp-metadata-generated",
+ "esp-sync",
+ "log",
+ "portable-atomic",
+]
+
+[[package]]
 name = "esp-radio"
 version = "1.0.0-beta.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3093,11 +3106,13 @@ dependencies = [
  "esp-alloc",
  "esp-bootloader-esp-idf",
  "esp-hal",
+ "esp-println",
  "esp-rtos",
  "esp-storage",
  "esp32s3-touch-lcd-7",
  "httparse",
  "panic-rtt-target",
+ "portable-atomic",
  "rc-device",
  "rtt-target",
  "static_cell",
@@ -3121,6 +3136,7 @@ name = "terrazzo-wall-slots"
 version = "0.1.0"
 dependencies = [
  "esp-bootloader-esp-idf",
+ "portable-atomic",
 ]
 
 [[package]]

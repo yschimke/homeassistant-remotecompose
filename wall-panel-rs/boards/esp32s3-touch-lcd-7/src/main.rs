@@ -32,6 +32,7 @@ extern crate alloc;
 mod http;
 mod memory;
 mod net;
+mod stage;
 #[cfg(feature = "trial-boot")]
 mod trial;
 mod ui;
@@ -40,18 +41,22 @@ use alloc::string::{String, ToString};
 
 use embassy_executor::Spawner;
 use embassy_time::Timer;
+#[cfg(feature = "trial-boot")]
+use embassy_time::with_timeout;
 use esp_hal::clock::CpuClock;
 use esp_hal::system::{Stack, software_reset};
 use esp_hal::timer::timg::TimerGroup;
 use esp_rtos::embassy::Executor;
 use esp32s3_touch_lcd_7::panel::{HEIGHT, WIDTH};
 use esp32s3_touch_lcd_7::{panel_pins, wifi};
+#[cfg(not(feature = "trial-boot"))]
 use panic_rtt_target as _;
 use static_cell::{ConstStaticCell, StaticCell};
 use terrazzo_wall_client::Config;
 
 use http::Server;
 use net::{NEWS, News};
+use stage::Stage;
 
 /// The second core's stack. Drawing recurses into a design's layout.
 const STACK_BYTES: usize = 64 * 1024;
@@ -65,8 +70,10 @@ async fn main(spawner: Spawner) {
     let peripherals = esp_hal::init(config);
     // First, so that whatever goes wrong after this, a restart helps.
     #[cfg(feature = "trial-boot")]
-    let way_back = trial::select_previous(peripherals.FLASH);
+    let trial = trial::start(peripherals.FLASH, peripherals.RTC_TIMER);
+    Stage::Memory.begin();
     memory::init(peripherals.PSRAM);
+    Stage::Scheduler.begin();
     let timer = TimerGroup::new(peripherals.TIMG0).timer0;
     esp_rtos::start(timer, peripherals.FROM_CPU_INTR0);
 
@@ -85,6 +92,7 @@ async fn main(spawner: Spawner) {
         height_dp: HEIGHT as u32,
         ..Config::default()
     };
+    Stage::SecondCore.begin();
     static STACK: ConstStaticCell<Stack<STACK_BYTES>> = ConstStaticCell::new(Stack::new());
     esp_rtos::start_second_core(
         peripherals.CPU_CTRL,
@@ -101,9 +109,14 @@ async fn main(spawner: Spawner) {
     );
 
     #[cfg(feature = "trial-boot")]
-    if let Err(fault) = way_back {
-        say(&alloc::format!("a restart won't go back: {fault:?}")).await;
-        Timer::after_secs(10).await;
+    {
+        if let Ok(beat) = trial::beat() {
+            spawner.spawn(beat);
+        }
+        for line in trial.lines() {
+            say(&line).await;
+            Timer::after_secs(10).await;
+        }
     }
 
     let server = option_env!("HA_URL").and_then(Server::parse);
@@ -111,8 +124,20 @@ async fn main(spawner: Spawner) {
         return say("built without an http:// HA_URL and an HA_TOKEN").await;
     };
     say("joining Wi-Fi").await;
-    match wifi::join(spawner, peripherals.WIFI).await {
+    Stage::Join.begin();
+    let joined = wifi::join(spawner, peripherals.WIFI);
+    // It waits for an address for as long as it takes. A trial doesn't.
+    #[cfg(feature = "trial-boot")]
+    let joined = async {
+        match with_timeout(trial::JOIN, joined).await {
+            Ok(Err(error)) => trial::stop(format_args!("Wi-Fi: {error:?}")),
+            Ok(joined) => joined,
+            Err(_) => trial::stop(format_args!("no address from Wi-Fi in {:?}", trial::JOIN)),
+        }
+    };
+    match joined.await {
         Ok(stack) => {
+            Stage::Serve.begin();
             say("").await;
             net::run(stack, server, token).await
         }
