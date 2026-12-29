@@ -12,7 +12,7 @@ use esp32s3_touch_lcd_7::screen::Screen;
 use esp32s3_touch_lcd_7::touch::Touch;
 use rc_device::Board;
 use rc_device::rc_player::{NextFrame, TouchEvent, TouchPhase};
-use terrazzo_wall_client::{Config, Method, Step};
+use terrazzo_wall_client::{Config, Method, Request, Step};
 use terrazzo_wall_panel::WallPanel;
 use terrazzo_wall_remote::{CardError, LeftOut, Trouble};
 
@@ -77,6 +77,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
     let mut asking: Option<Method> = None;
     let mut ask_at = Instant::now();
     let mut is_unshown = false;
+    let mut tapped = Tapped::default();
     let mut told_at = None;
     let mut told = Told::default();
     let mut times = Times::default();
@@ -105,7 +106,10 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
         is_unshown |= frame.is_drawn;
         if is_unshown {
             match board.flush() {
-                Ok(()) => is_unshown = false,
+                Ok(()) => {
+                    is_unshown = false;
+                    tapped.shown();
+                }
                 Err(error) => log!("screen: {error}"),
             }
         }
@@ -126,6 +130,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
             remote::show(shown);
         }
 
+        tapped.waits(panel.is_waiting());
         match asking {
             // Its answer isn't lost: the next poll asks from the same place.
             Some(Method::Get) if panel.is_waiting() => GIVE_UP.signal(()),
@@ -133,6 +138,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
             None if panel.is_waiting() || Instant::now() >= ask_at => match panel.step() {
                 Step::Request(request) => {
                     asking = Some(request.method);
+                    tapped.asks(request.method);
                     REQUESTS.send(request).await;
                 }
                 Step::WaitMs(ms) => {
@@ -157,6 +163,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
                 match answer {
                     Ok(answer) => {
                         host.clear();
+                        tapped.answered(&request, answer.status);
                         panel.handle(&request, answer.status, &answer.body);
                     }
                     Err(error) => {
@@ -207,6 +214,55 @@ fn obey(ask: Ask, panel: &mut WallPanel<Rgb565>, board: &mut Lcd7) -> Done {
         }
     }
     Done::Yes
+}
+
+/// How long a tap takes to show, for the log.
+#[derive(Default)]
+struct Tapped {
+    at: Option<Instant>,
+    /// Home Assistant has done what it asks.
+    is_done: bool,
+    /// What has changed since is about to be drawn.
+    is_known: bool,
+}
+
+impl Tapped {
+    /// Whether there is something to ask at once, as after a tap.
+    fn waits(&mut self, is_waiting: bool) {
+        if is_waiting && self.at.is_none() {
+            self.at = Some(Instant::now());
+        }
+    }
+
+    fn asks(&mut self, method: Method) {
+        // It was another dashboard that couldn't wait, not a tap.
+        if method == Method::Get && !self.is_done {
+            self.at = None;
+        }
+    }
+
+    fn answered(&mut self, request: &Request, status: u16) {
+        let Some(at) = self.at else {
+            return;
+        };
+        if request.method == Method::Post {
+            log!("tap: status {status} after {} ms", at.elapsed().as_millis());
+            self.is_done = status == 200;
+            if !self.is_done {
+                self.at = None;
+            }
+        } else if request.is_poll() && self.is_done {
+            self.is_known = true;
+        }
+    }
+
+    /// A frame is on the screen.
+    fn shown(&mut self) {
+        if let Some(at) = self.at.filter(|_| self.is_known) {
+            log!("tap: on the screen after {} ms", at.elapsed().as_millis());
+            *self = Self::default();
+        }
+    }
 }
 
 #[derive(Default)]

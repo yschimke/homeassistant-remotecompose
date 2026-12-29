@@ -39,8 +39,9 @@ PANEL_VERSION=$(git describe --always --dirty --exclude '*')${PANEL_WAITS_FOR_WI
 set +a
 needed=(WIFI_TEST_SSID WIFI_TEST_PASSWORD PANEL_KEY)
 unset PANEL_DEMO
+[ -n "${HA_IS_MADE_UP:-}" ] || unset HA_IS_MADE_UP
 if [ -n "$source" ]; then
-  unset HA_URL HA_TOKEN HA_DASHBOARD
+  unset HA_URL HA_TOKEN HA_DASHBOARD HA_IS_MADE_UP
 else
   needed+=(HA_URL HA_TOKEN)
 fi
@@ -48,6 +49,7 @@ if [ "$source" = demo ]; then
   export PANEL_DEMO=yes
   PANEL_VERSION+=+demo
 fi
+[ -z "${HA_IS_MADE_UP:-}" ] || PANEL_VERSION+=+made-up
 for name in "${needed[@]}"; do
   if [ -z "${!name:-}" ]; then
     echo "$name isn't set" >&2

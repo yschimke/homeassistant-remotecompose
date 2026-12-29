@@ -27,12 +27,16 @@ use crate::tls::Tls;
 const HAS_DEMO: bool = option_env!("PANEL_DEMO").is_some();
 /// Whether there is somebody's Home Assistant behind this panel.
 const HAS_HOME: bool = option_env!("HA_URL").is_some() && !HAS_DEMO;
+/// Whether the devices of that Home Assistant are made up, as whoever built this says.
+const IS_MADE_UP: bool = option_env!("HA_IS_MADE_UP").is_some();
 /// Whether the panel can be tapped from afar. Never with a real home behind it, whose lights and
 /// locks a tap would switch. The demo refuses every tap itself.
-pub(crate) const HAS_TAPS: bool = !HAS_HOME;
+pub(crate) const HAS_TAPS: bool = !HAS_HOME || IS_MADE_UP;
 /// Where the values come from.
 pub(crate) const SOURCE: &str = if HAS_DEMO {
     "demo"
+} else if HAS_HOME && IS_MADE_UP {
+    "made-up-home-assistant"
 } else if HAS_HOME {
     "home-assistant"
 } else {

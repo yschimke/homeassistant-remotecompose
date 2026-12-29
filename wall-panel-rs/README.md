@@ -78,6 +78,7 @@ export WIFI_TEST_SSID=… WIFI_TEST_PASSWORD=…
 export PANEL_KEY=$(openssl rand -hex 32)   # to look after it over the network
 export HA_URL=http://192.168.1.10:8123 HA_TOKEN=…   # leave these out for the made-up home
 # or: export PANEL_DEMO=yes   # the public demo
+# HA_IS_MADE_UP=yes lets the panel be tapped over the network. Only for a home that isn't real.
 export HA_DASHBOARD=wall-panel   # or leave it out for the default dashboard
 cargo build --release
 ```
@@ -133,7 +134,7 @@ None of this needs the panel in front of you. `$P` is `./panel.py <address> <key
    there is no design for. `mode` is `safe` after three crashes in a row. With a Home Assistant, `home` says how far connecting got (`step`), how long
    each step took, and the last error.
 3. `$P log > panel.log`. It has what the last run and this one printed, with the seconds since each
-   started: Wi-Fi joins and why they failed, each step to Home Assistant, what the least memory was
+   started: Wi-Fi joins and why they failed, each step to Home Assistant, how long a tap took to show, what the least memory was
    in use for, restarts, and panics with where they came from. It survives a restart but not a power cut, and each run keeps only its newest 2.8 KB. So read it
    before you restart anything: a second restart loses the run that went wrong.
 4. `./panel.py crash <folder> < panel.log` names the functions behind the addresses. `<folder>` is
