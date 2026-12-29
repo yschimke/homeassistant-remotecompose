@@ -548,17 +548,37 @@ def addon_url(info, port):
 _UNDRAWN_KEYS = {"visibility", PLACED_VISIBILITY}
 
 
+# What stands in for an address (a picture's, a page's): a design depends on whether there is one,
+# never on what it is, and it can hold a token or the home's own host name.
+WITHHELD = "withheld"
+_ADDRESS = re.compile(r"\s*(?:[a-z][a-z0-9+.-]*:)?/\S*\s*", re.IGNORECASE)
+# An address inside other text, such as a markdown card's picture: its query, where tokens are.
+_ADDRESS_QUERY = re.compile(r"((?:[a-z][a-z0-9+.-]*:/|/)[^\s?()<>\"']*\?)[^\s()<>\"']+", re.IGNORECASE)
+_SECRET_NAME = re.compile(r"token|password|secret|api_?key", re.IGNORECASE)
+
+
+def _hosted_value(value):
+    """[value], from a card or an attribute, without addresses or anything named as a secret."""
+    if isinstance(value, str):
+        return WITHHELD if _ADDRESS.fullmatch(value) else _ADDRESS_QUERY.sub(rf"\1{WITHHELD}", value)
+    if isinstance(value, (list, tuple)):
+        return [_hosted_value(item) for item in value]
+    if isinstance(value, dict):
+        return {k: _hosted_value(v) for k, v in value.items() if not _SECRET_NAME.search(str(k))}
+    return value
+
+
 def hosted_card(card):
     """[card] as HOSTED_DESIGNS gets it: each action only as its kind, since a design depends on
     whether a card has one and the tap runs here (resolve_tap), so no service, target, code or
-    address; and without its visibility conditions."""
+    address; without its visibility conditions; and its pictures' addresses WITHHELD."""
     if isinstance(card, list):
         return [hosted_card(item) for item in card]
     if not isinstance(card, dict):
-        return card
+        return _hosted_value(card)
     out = {}
     for key, value in card.items():
-        if key in _UNDRAWN_KEYS:
+        if key in _UNDRAWN_KEYS or _SECRET_NAME.search(str(key)):
             continue
         if isinstance(key, str) and key.endswith("_action"):
             out[key] = {"action": value.get("action", "none")} if isinstance(value, dict) else {}
@@ -567,8 +587,6 @@ def hosted_card(card):
     return out
 
 
-# A design depends on whether an entity has a picture, never on its address, which can hold a token.
-WITHHELD_PICTURE = "withheld"
 # Attributes no card needs a server to have: credentials, places, and what names a person or device.
 _PRIVATE_ATTRIBUTES = {
     "address", "altitude", "bssid", "course", "device_trackers", "entity_picture_local",
@@ -576,7 +594,6 @@ _PRIVATE_ATTRIBUTES = {
     "longitude", "mac", "mac_address", "serial", "serial_number", "ssid", "user_id",
     "vertical_accuracy",
 }
-_SECRET_ATTRIBUTE = re.compile(r"token|password|secret|api_?key", re.IGNORECASE)
 # Someone's whereabouts are their entity's state, a zone's name; these are all else a card draws.
 _PLACED_DOMAINS = {"person", "device_tracker", "zone", "geo_location"}
 _PLACED_ATTRIBUTES = {
@@ -593,11 +610,11 @@ def _hosted_attributes(entity, attributes):
     out = {}
     for name, value in attributes.items():
         lower = str(name).lower()
-        if lower in _PRIVATE_ATTRIBUTES or _SECRET_ATTRIBUTE.search(lower):
+        if lower in _PRIVATE_ATTRIBUTES or _SECRET_NAME.search(lower):
             continue
         if placed and lower not in _PLACED_ATTRIBUTES:
             continue
-        out[name] = WITHHELD_PICTURE if lower == "entity_picture" and value else value
+        out[name] = WITHHELD if lower == "entity_picture" and value else _hosted_value(value)
     return out
 
 

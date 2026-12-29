@@ -255,6 +255,25 @@ class WallDesignServerTest(unittest.TestCase):
             'timeZone': 'Europe/London',
         }], self.resolved())
 
+    def test_no_address_or_secret_in_a_card_or_attribute_is_sent(self):
+        hosted = wall.wall_api.hosted_card
+        for address in ('https://home.example/api/image_proxy/image.drive?token=t', '/local/map.png',
+                        '//home.example/x', 'media-source://camera/x', 'rtsp://user:pw@10.0.0.4/live'):
+            with self.subTest(address):
+                self.assertEqual({'type': 'picture', 'image': 'withheld'},
+                                 hosted({'type': 'picture', 'image': address}))
+                self.assertEqual(
+                    {'image': 'withheld'},
+                    hosted({'image': address, 'api_key': 'k'}))
+                sent = wall.wall_api.hosted_states(
+                    {'update.x': {'state': 'on', 'attributes': {'list': [{'url': address, 'access_token': 't'}]}}})
+                self.assertEqual({'list': [{'url': 'withheld'}]}, sent['update.x']['attributes'])
+        self.assertEqual(
+            'Door ![now](https://home.example/api/p?withheld) and/or n/a?',
+            hosted('Door ![now](https://home.example/api/p?token=t&x=1) and/or n/a?'))
+        for text in ('mdi:lamp', '21 km/h', 'Kitchen', '50%', 'What now?'):
+            self.assertEqual(text, hosted(text))
+
     def test_the_sun_is_sent_roughly_and_only_for_a_design_that_reads_it(self):
         self.session.values = {'HA:sun.sun.elevation': 45.0}
         first, second = self.resolved()

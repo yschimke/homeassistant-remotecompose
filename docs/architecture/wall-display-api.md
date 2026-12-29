@@ -388,7 +388,7 @@ this: they compute values themselves.) `wall_api.hosted_card` and `hosted_states
 | Sent | Left out |
 |---|---|
 | The card's config: type, entity ids, names, icons, text | Its visibility conditions, and what its actions do (service, target, data, code, address, confirmation): only that it has a `tap_action`, and of which kind |
-| Each shown entity's name, state and attributes | Attributes that hold tokens, passwords, coordinates, addresses, network names or user ids; for a person, tracker or zone everything but name, icon and the like. A picture's address becomes `withheld` |
+| Each shown entity's name, state and attributes | Attributes that hold tokens, passwords, coordinates, addresses, network names or user ids; for a person, tracker or zone everything but name, icon and the like. An address, in a card or an attribute, becomes `withheld`; one inside a longer text loses its query |
 | The sun, only for a design that reads it, to a whole degree and ten minutes | Its exact position and times, which would place the home to about a kilometre |
 | The home's time zone, the style, the panel's size and player profile | The device's token, any Home Assistant address, and who is asking |
 | A glyph request's characters (text the panel draws in a size its fonts lack) | |
