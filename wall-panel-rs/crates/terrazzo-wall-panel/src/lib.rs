@@ -65,6 +65,8 @@ pub struct WallPanel<C> {
     /// The status line changed since it was drawn.
     is_stale: bool,
     is_post_waiting: bool,
+    /// The dashboard and view the last request was for.
+    asked: (String, usize),
 }
 
 impl<C: PanelColor> WallPanel<C> {
@@ -80,6 +82,7 @@ impl<C: PanelColor> WallPanel<C> {
             status: String::new(),
             is_stale: true,
             is_post_waiting: false,
+            asked: Default::default(),
         }
     }
 
@@ -93,6 +96,7 @@ impl<C: PanelColor> WallPanel<C> {
         let step = self.client.step();
         if !matches!(&step, Step::Request(request) if request.method == Method::Post) {
             self.is_post_waiting = false;
+            self.asked = self.place();
         }
         step
     }
@@ -103,16 +107,28 @@ impl<C: PanelColor> WallPanel<C> {
         self.take_events();
     }
 
-    /// Whether a tap waits to be posted. A poll the host is holding should give way to it: what
-    /// that would have answered comes with the next one.
-    pub fn is_post_waiting(&self) -> bool {
-        self.is_post_waiting
+    /// Whether something waits that a poll the host is holding should give way to: a tap, or
+    /// another dashboard to fetch. What the poll would have answered comes with the next one.
+    pub fn is_waiting(&self) -> bool {
+        self.is_post_waiting || self.asked != self.place()
+    }
+
+    fn place(&self) -> (String, usize) {
+        let (dashboard, _, view) = self.client.place();
+        (dashboard.into(), view)
     }
 
     /// Goes to the next screen or the one before.
     pub fn page(&mut self, forward: bool) {
         self.client.page(forward);
         self.take_events();
+    }
+
+    /// Goes to another dashboard. False when this user can't see it.
+    pub fn switch_dashboard(&mut self, url_path: &str) -> bool {
+        let is_there = self.client.switch_dashboard(url_path);
+        self.take_events();
+        is_there
     }
 
     /// Takes what the finger did, in dp.

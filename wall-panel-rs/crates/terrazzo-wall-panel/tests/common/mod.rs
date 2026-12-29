@@ -123,7 +123,8 @@ pub fn panel(size: Size, cards: &[(&[u8], &str)]) -> WallPanel<Rgb565> {
     answer(
         &mut panel,
         200,
-        br#"{"dashboards": [{"url_path": "d", "title": "D", "default": true}]}"#,
+        br#"{"dashboards": [{"url_path": "d", "title": "D", "default": true},
+            {"url_path": "d2", "title": "D2"}]}"#,
     );
     answer(
         &mut panel,

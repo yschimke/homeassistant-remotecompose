@@ -104,9 +104,9 @@ fn nothing_new_draws_nothing() {
 fn a_tap_posts_the_tiles_action() {
     let mut panel = tile(&values("tile"));
     draw(&mut panel, &mut Screen::new(400, 56), 0);
-    assert!(!panel.is_post_waiting());
+    assert!(!panel.is_waiting());
     tap(&mut panel, 200.0, 28.0);
-    assert!(panel.is_post_waiting());
+    assert!(panel.is_waiting());
     let Step::Request(request) = panel.step() else {
         panic!("waits")
     };
@@ -115,7 +115,23 @@ fn a_tap_posts_the_tiles_action() {
     assert!(request.body.contains("light.s0"), "{}", request.body);
     panel.handle(&request, 200, b"{}");
     assert!(answer(&mut panel, 200, br#"{"cursor": "2", "etag": "e"}"#).contains("/values/"));
-    assert!(!panel.is_post_waiting());
+    assert!(!panel.is_waiting());
+}
+
+#[test]
+fn a_poll_gives_way_to_another_dashboard() {
+    let mut panel = tile("{}");
+    let Step::Request(poll) = panel.step() else {
+        panic!("waits")
+    };
+    assert!(!panel.is_waiting());
+    assert!(panel.switch_dashboard("d2"));
+    assert!(panel.is_waiting());
+    let Step::Request(next) = panel.step() else {
+        panic!("waits")
+    };
+    assert!(poll.path.contains("/values/d?") && next.path.ends_with("/dashboards/d2"));
+    assert!(!panel.is_waiting());
 }
 
 #[test]
@@ -130,7 +146,7 @@ fn a_damaged_design_is_a_status_and_the_next_one_plays() {
         status.starts_with("design design-0 doesn't load"),
         "{status}"
     );
-    assert!(!panel.is_post_waiting());
+    assert!(!panel.is_waiting());
     panel.page(true);
     draw(&mut panel, &mut screen, 1000);
     assert_eq!(panel.status(), "");
@@ -163,7 +179,7 @@ fn a_swipe_from_an_edge_turns_the_page() {
         touch(&mut panel, TouchPhase::Up, to, 28.0);
         assert_eq!(panel.client().screen(), Some(screen));
     }
-    assert!(!panel.is_post_waiting(), "a swipe is not a tap");
+    assert!(!panel.is_waiting(), "a swipe is not a tap");
 }
 
 #[test]
@@ -171,7 +187,7 @@ fn a_tap_at_an_edge_is_still_a_tap() {
     let mut panel = tile("{}");
     draw(&mut panel, &mut Screen::new(400, 56), 0);
     tap(&mut panel, 390.0, 28.0);
-    assert!(panel.is_post_waiting());
+    assert!(panel.is_waiting());
 }
 
 #[test]

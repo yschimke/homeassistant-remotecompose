@@ -1,0 +1,516 @@
+{
+ "entities": {
+  "light.sofa": {
+   "states": 2,
+   "every_s": null
+  },
+  "switch.coffee": {
+   "states": 2,
+   "every_s": null
+  },
+  "switch.saw": {
+   "states": 2,
+   "every_s": null
+  },
+  "cover.blind": {
+   "states": 2,
+   "every_s": null
+  },
+  "cover.door": {
+   "states": 2,
+   "every_s": null
+  },
+  "sensor.temperature": {
+   "states": 4,
+   "every_s": 7
+  },
+  "sensor.humidity": {
+   "states": 3,
+   "every_s": 11
+  },
+  "sensor.power": {
+   "states": 4,
+   "every_s": 5
+  },
+  "climate.hall": {
+   "states": 4,
+   "every_s": 13
+  }
+ },
+ "dashboards": [
+  {
+   "url_path": "sample-home",
+   "title": "Sample home",
+   "views": [
+    {
+     "title": "Home",
+     "path": "home",
+     "screens": [
+      {
+       "id": "v0.p0-6c2",
+       "slots": [
+        "light.sofa",
+        "cover.blind",
+        "sensor.temperature",
+        "switch.coffee",
+        "sensor.temperature",
+        "sensor.humidity",
+        "light.sofa",
+        "switch.coffee"
+       ],
+       "fixed": {
+        "light.s0.name": "Sofa lamp",
+        "cover.s1.name": "Blind",
+        "sensor.s2.name": "Temperature",
+        "switch.s3.name": "Coffee",
+        "sensor.s4.name": "Temperature",
+        "sensor.s5.name": "Humidity",
+        "light.s6.name": "Sofa lamp",
+        "switch.s7.name": "Coffee",
+        "card.c0.c0.c0.title": "Living room",
+        "card.c0.c1.c0.title": "Today",
+        "card.c0.c1.c1.title": "Around the house",
+        "light.s0.is_available": true,
+        "cover.s1.is_available": true,
+        "sensor.s2.is_on": false,
+        "sensor.s2.is_available": true,
+        "switch.s3.is_available": true,
+        "sensor.s4.is_on": false,
+        "sensor.s4.is_available": true,
+        "sensor.s5.is_on": false,
+        "sensor.s5.is_available": true,
+        "light.s6.is_available": true,
+        "switch.s7.is_available": true,
+        "light.s0.state_int": -1,
+        "light.s0.status": 0,
+        "light.s0.last_changed": 0,
+        "light.s0.last_changed_offset": 0,
+        "cover.s1.status": 0,
+        "cover.s1.last_changed": 0,
+        "cover.s1.last_changed_offset": 0,
+        "sensor.s2.state_int": -1,
+        "sensor.s2.status": 0,
+        "sensor.s2.last_changed": 0,
+        "sensor.s2.last_changed_offset": 0,
+        "switch.s3.state_int": -1,
+        "switch.s3.status": 0,
+        "switch.s3.last_changed": 0,
+        "switch.s3.last_changed_offset": 0,
+        "sensor.s4.state_int": -1,
+        "sensor.s4.status": 0,
+        "sensor.s4.last_changed": 0,
+        "sensor.s4.last_changed_offset": 0,
+        "sensor.s5.state_int": -1,
+        "sensor.s5.status": 0,
+        "sensor.s5.last_changed": 0,
+        "sensor.s5.last_changed_offset": 0,
+        "light.s6.state_int": -1,
+        "light.s6.status": 0,
+        "light.s6.last_changed": 0,
+        "light.s6.last_changed_offset": 0,
+        "switch.s7.state_int": -1,
+        "switch.s7.status": 0,
+        "switch.s7.last_changed": 0,
+        "switch.s7.last_changed_offset": 0,
+        "light.s0.numeric_state": null,
+        "cover.s1.numeric_state": null,
+        "switch.s3.numeric_state": null,
+        "light.s6.numeric_state": null,
+        "switch.s7.numeric_state": null,
+        "cover.s1.supported_features": 15.0
+       },
+       "changes": {
+        "light.sofa": [
+         {
+          "light.s0.is_on": false,
+          "light.s0.state": "Off",
+          "light.s6.is_on": false,
+          "light.s6.state": "Off"
+         },
+         {
+          "light.s0.is_on": true,
+          "light.s0.state": "On",
+          "light.s6.is_on": true,
+          "light.s6.state": "On"
+         }
+        ],
+        "cover.blind": [
+         {
+          "cover.s1.current_position": 0.0,
+          "cover.s1.is_on": false,
+          "cover.s1.state": "Closed",
+          "cover.s1.state_int": 0
+         },
+         {
+          "cover.s1.current_position": 100.0,
+          "cover.s1.is_on": true,
+          "cover.s1.state": "Open",
+          "cover.s1.state_int": 1
+         }
+        ],
+        "sensor.temperature": [
+         {
+          "sensor.s2.numeric_state": 20.9,
+          "sensor.s2.state": "20.9 °C",
+          "sensor.s4.numeric_state": 20.9,
+          "sensor.s4.state": "20.9 °C"
+         },
+         {
+          "sensor.s2.numeric_state": 21.2,
+          "sensor.s2.state": "21.2 °C",
+          "sensor.s4.numeric_state": 21.2,
+          "sensor.s4.state": "21.2 °C"
+         },
+         {
+          "sensor.s2.numeric_state": 21.4,
+          "sensor.s2.state": "21.4 °C",
+          "sensor.s4.numeric_state": 21.4,
+          "sensor.s4.state": "21.4 °C"
+         },
+         {
+          "sensor.s2.numeric_state": 21.7,
+          "sensor.s2.state": "21.7 °C",
+          "sensor.s4.numeric_state": 21.7,
+          "sensor.s4.state": "21.7 °C"
+         }
+        ],
+        "switch.coffee": [
+         {
+          "switch.s3.is_on": false,
+          "switch.s3.state": "Off",
+          "switch.s7.is_on": false,
+          "switch.s7.state": "Off"
+         },
+         {
+          "switch.s3.is_on": true,
+          "switch.s3.state": "On",
+          "switch.s7.is_on": true,
+          "switch.s7.state": "On"
+         }
+        ],
+        "sensor.humidity": [
+         {
+          "sensor.s5.numeric_state": 44.0,
+          "sensor.s5.state": "44 %"
+         },
+         {
+          "sensor.s5.numeric_state": 45.0,
+          "sensor.s5.state": "45 %"
+         },
+         {
+          "sensor.s5.numeric_state": 47.0,
+          "sensor.s5.state": "47 %"
+         }
+        ]
+       },
+       "designs": [
+        {
+         "when": {
+          "cover.blind": 0
+         },
+         "sha": "c801cd696d57123084298fe212e128b669517d696e4cadd8c41235c2162e17aa"
+        },
+        {
+         "when": {
+          "cover.blind": 1
+         },
+         "sha": "ff00b1e6a5d8df39b34c93eb19b6659c6c8dea8f92e5ecc050846bd5616fc05d"
+        }
+       ]
+      },
+      {
+       "id": "v0.p7-8c2",
+       "slots": [
+        "sensor.power",
+        "light.sofa"
+       ],
+       "fixed": {
+        "sensor.s0.name": "Power",
+        "light.s1.name": "Sofa lamp",
+        "card.c0.c0.range": "0 – 3000 W",
+        "sensor.s0.is_on": false,
+        "sensor.s0.is_available": true,
+        "light.s1.is_available": true,
+        "sensor.s0.state_int": -1,
+        "sensor.s0.status": 0,
+        "sensor.s0.last_changed": 0,
+        "sensor.s0.last_changed_offset": 0,
+        "light.s1.state_int": -1,
+        "light.s1.status": 0,
+        "light.s1.last_changed": 0,
+        "light.s1.last_changed_offset": 0,
+        "light.s1.numeric_state": null,
+        "card.c0.c0.min": 0.0,
+        "card.c0.c0.max": 3000.0,
+        "card.c0.c0.severity_green": 1e+30,
+        "card.c0.c0.severity_yellow": 1e+30,
+        "card.c0.c0.severity_red": 1e+30
+       },
+       "changes": {
+        "sensor.power": [
+         {
+          "sensor.s0.numeric_state": 310.0,
+          "sensor.s0.state": "310 W"
+         },
+         {
+          "sensor.s0.numeric_state": 640.0,
+          "sensor.s0.state": "640 W"
+         },
+         {
+          "sensor.s0.numeric_state": 1280.0,
+          "sensor.s0.state": "1280 W"
+         },
+         {
+          "sensor.s0.numeric_state": 2150.0,
+          "sensor.s0.state": "2150 W"
+         }
+        ],
+        "light.sofa": [
+         {
+          "light.s1.attributes.brightness_pct": "Off",
+          "light.s1.attributes.is_on_label": "Off",
+          "light.s1.is_on": false,
+          "light.s1.state": "Off",
+          "light.s1.value_fraction": 0.0
+         },
+         {
+          "light.s1.attributes.brightness_pct": "70%",
+          "light.s1.attributes.is_on_label": "On",
+          "light.s1.is_on": true,
+          "light.s1.state": "On",
+          "light.s1.value_fraction": 0.7058824
+         }
+        ]
+       },
+       "designs": [
+        {
+         "when": {
+          "light.sofa": 0
+         },
+         "sha": "03f7efe20a3c43996611841081d73ba1e3dc53c92e632a3071cf471df856d724"
+        },
+        {
+         "when": {
+          "light.sofa": 1
+         },
+         "sha": "98d50c1e968cfd82a1f91a84ebb1402c19b048a83913d211c4bffd15e506cff3"
+        }
+       ]
+      },
+      {
+       "id": "v0.p9-11c2",
+       "slots": [
+        "switch.coffee",
+        "light.sofa",
+        "climate.hall"
+       ],
+       "fixed": {
+        "switch.s0.name": "Coffee",
+        "light.s1.name": "Sofa lamp",
+        "climate.s2.state": "Heat",
+        "climate.s2.name": "Hall",
+        "climate.s2.attributes.temperature_label": "Set to 21°C",
+        "switch.s0.is_available": true,
+        "light.s1.is_available": true,
+        "climate.s2.is_on": true,
+        "climate.s2.is_available": true,
+        "switch.s0.state_int": -1,
+        "switch.s0.status": 0,
+        "switch.s0.last_changed": 0,
+        "switch.s0.last_changed_offset": 0,
+        "light.s1.state_int": -1,
+        "light.s1.status": 0,
+        "light.s1.last_changed": 0,
+        "light.s1.last_changed_offset": 0,
+        "climate.s2.state_int": -1,
+        "climate.s2.status": 0,
+        "climate.s2.last_changed": 0,
+        "climate.s2.last_changed_offset": 0,
+        "climate.s2.accent_index": 0,
+        "switch.s0.numeric_state": null,
+        "light.s1.numeric_state": null,
+        "climate.s2.numeric_state": null,
+        "climate.s2.target_fraction": 0.6086956
+       },
+       "changes": {
+        "switch.coffee": [
+         {
+          "switch.s0.is_on": false,
+          "switch.s0.state": "Off"
+         },
+         {
+          "switch.s0.is_on": true,
+          "switch.s0.state": "On"
+         }
+        ],
+        "light.sofa": [
+         {
+          "light.s1.is_on": false,
+          "light.s1.state": "Off"
+         },
+         {
+          "light.s1.is_on": true,
+          "light.s1.state": "On"
+         }
+        ],
+        "climate.hall": [
+         {
+          "climate.s2.attributes.current_temperature_label": "19.5°C",
+          "climate.s2.attributes.hvac_action_label": "Heating",
+          "climate.s2.value_fraction": 0.54347825
+         },
+         {
+          "climate.s2.attributes.current_temperature_label": "20°C",
+          "climate.s2.attributes.hvac_action_label": "Heating",
+          "climate.s2.value_fraction": 0.5652174
+         },
+         {
+          "climate.s2.attributes.current_temperature_label": "20.5°C",
+          "climate.s2.attributes.hvac_action_label": "Heating",
+          "climate.s2.value_fraction": 0.5869565
+         },
+         {
+          "climate.s2.attributes.current_temperature_label": "21°C",
+          "climate.s2.attributes.hvac_action_label": "Idle",
+          "climate.s2.value_fraction": 0.6086956
+         }
+        ]
+       },
+       "designs": [
+        {
+         "when": {},
+         "sha": "c78200f006c52bcb25bee8e8cb39bd54ce569156bbc166249ba9809289a9946b"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "url_path": "sample-workshop",
+   "title": "Sample workshop",
+   "views": [
+    {
+     "title": "Workshop",
+     "path": "workshop",
+     "screens": [
+      {
+       "id": "v0.p0-4c2",
+       "slots": [
+        "switch.saw",
+        "cover.door",
+        "sensor.humidity",
+        "sensor.power"
+       ],
+       "fixed": {
+        "switch.s0.name": "Table saw",
+        "cover.s1.name": "Workshop door",
+        "sensor.s2.name": "Humidity",
+        "sensor.s3.name": "Power",
+        "card.c0.c0.c0.title": "Workshop",
+        "card.c0.c1.title": "",
+        "switch.s0.is_available": true,
+        "cover.s1.is_available": true,
+        "sensor.s2.is_on": false,
+        "sensor.s2.is_available": true,
+        "sensor.s3.is_on": false,
+        "sensor.s3.is_available": true,
+        "switch.s0.state_int": -1,
+        "switch.s0.status": 0,
+        "switch.s0.last_changed": 0,
+        "switch.s0.last_changed_offset": 0,
+        "cover.s1.status": 0,
+        "cover.s1.last_changed": 0,
+        "cover.s1.last_changed_offset": 0,
+        "sensor.s2.state_int": -1,
+        "sensor.s2.status": 0,
+        "sensor.s2.last_changed": 0,
+        "sensor.s2.last_changed_offset": 0,
+        "sensor.s3.state_int": -1,
+        "sensor.s3.status": 0,
+        "sensor.s3.last_changed": 0,
+        "sensor.s3.last_changed_offset": 0,
+        "switch.s0.numeric_state": null,
+        "cover.s1.numeric_state": null,
+        "cover.s1.supported_features": 15.0
+       },
+       "changes": {
+        "switch.saw": [
+         {
+          "switch.s0.is_on": false,
+          "switch.s0.state": "Off"
+         },
+         {
+          "switch.s0.is_on": true,
+          "switch.s0.state": "On"
+         }
+        ],
+        "cover.door": [
+         {
+          "cover.s1.current_position": 0.0,
+          "cover.s1.is_on": false,
+          "cover.s1.state": "Closed",
+          "cover.s1.state_int": 0
+         },
+         {
+          "cover.s1.current_position": 100.0,
+          "cover.s1.is_on": true,
+          "cover.s1.state": "Open",
+          "cover.s1.state_int": 1
+         }
+        ],
+        "sensor.humidity": [
+         {
+          "sensor.s2.numeric_state": 44.0,
+          "sensor.s2.state": "44 %"
+         },
+         {
+          "sensor.s2.numeric_state": 45.0,
+          "sensor.s2.state": "45 %"
+         },
+         {
+          "sensor.s2.numeric_state": 47.0,
+          "sensor.s2.state": "47 %"
+         }
+        ],
+        "sensor.power": [
+         {
+          "sensor.s3.numeric_state": 310.0,
+          "sensor.s3.state": "310 W"
+         },
+         {
+          "sensor.s3.numeric_state": 640.0,
+          "sensor.s3.state": "640 W"
+         },
+         {
+          "sensor.s3.numeric_state": 1280.0,
+          "sensor.s3.state": "1280 W"
+         },
+         {
+          "sensor.s3.numeric_state": 2150.0,
+          "sensor.s3.state": "2150 W"
+         }
+        ]
+       },
+       "designs": [
+        {
+         "when": {
+          "cover.door": 0
+         },
+         "sha": "3cb92f65ed64e5bd984958770d259387a6e9a759e8b80083b854b2c5d898e305"
+        },
+        {
+         "when": {
+          "cover.door": 1
+         },
+         "sha": "8fbd6e117a78aa6ff3c7ea2f276cfef954010d8bd5b91c6aedbd269a5e57511d"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

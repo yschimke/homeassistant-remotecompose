@@ -1,0 +1,61 @@
+//! A frame buffer that can be saved.
+use std::convert::Infallible;
+use std::fs::File;
+use std::path::Path;
+
+use embedded_graphics::Pixel;
+use embedded_graphics::draw_target::DrawTarget;
+use embedded_graphics::geometry::{OriginDimensions, Size};
+use embedded_graphics::pixelcolor::{Rgb565, Rgb888, RgbColor};
+
+use crate::Failure;
+
+pub(crate) struct Screen {
+    size: Size,
+    pixels: Vec<Rgb565>,
+}
+
+impl Screen {
+    pub(crate) fn new(width: u32, height: u32) -> Self {
+        Self {
+            size: Size::new(width, height),
+            pixels: vec![Rgb565::BLACK; (width * height) as usize],
+        }
+    }
+
+    /// As a PNG.
+    pub(crate) fn save(&self, path: &Path) -> Result<(), Failure> {
+        let pixels = self.pixels.iter().map(|&pixel| Rgb888::from(pixel));
+        let bytes: Vec<u8> = pixels.flat_map(|p| [p.r(), p.g(), p.b()]).collect();
+        let mut png = png::Encoder::new(File::create(path)?, self.size.width, self.size.height);
+        png.set_color(png::ColorType::Rgb);
+        png.write_header()?.write_image_data(&bytes)?;
+        Ok(())
+    }
+}
+
+impl OriginDimensions for Screen {
+    fn size(&self) -> Size {
+        self.size
+    }
+}
+
+impl DrawTarget for Screen {
+    type Color = Rgb565;
+    type Error = Infallible;
+
+    fn draw_iter<I>(&mut self, pixels: I) -> Result<(), Infallible>
+    where
+        I: IntoIterator<Item = Pixel<Rgb565>>,
+    {
+        for Pixel(at, color) in pixels {
+            if let (Ok(x), Ok(y)) = (u32::try_from(at.x), u32::try_from(at.y))
+                && x < self.size.width
+                && y < self.size.height
+            {
+                self.pixels[(y * self.size.width + x) as usize] = color;
+            }
+        }
+        Ok(())
+    }
+}

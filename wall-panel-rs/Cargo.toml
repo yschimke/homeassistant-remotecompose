@@ -1,6 +1,10 @@
 [workspace]
 resolver = "3"
-members = ["crates/terrazzo-wall-client"]
+members = [
+  "crates/terrazzo-wall-client",
+  "crates/terrazzo-wall-remote",
+  "crates/terrazzo-wall-sample",
+]
 # Two of these need the RemoteCompose player's repository, which not everyone can read, and the
 # slots a chip or a stand-in for one. Each is its own workspace, so that this one builds and tests
 # without them.

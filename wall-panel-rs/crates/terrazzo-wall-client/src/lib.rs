@@ -326,6 +326,12 @@ impl WallClient {
         (self.current, self.screens.len())
     }
 
+    /// The screens that can't be shown, by id, with why.
+    pub fn errors(&self) -> impl Iterator<Item = (&str, &str)> {
+        let failed = self.screens.iter().filter(|s| !s.error.is_empty());
+        failed.map(|s| (s.id.as_str(), s.error.as_str()))
+    }
+
     /// The dashboards this user can see, as (`url_path`, title).
     pub fn dashboards(&self) -> &[(String, String)] {
         &self.dashboards
