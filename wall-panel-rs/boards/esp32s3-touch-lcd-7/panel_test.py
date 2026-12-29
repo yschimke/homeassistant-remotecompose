@@ -102,6 +102,7 @@ class Home(HTTPServer):
             "line": "", "dashboard": "d", "screen": f"s{self.screen}", "signal": -50, "links_lost": 0,
             "slowest_draw_ms": 40, **({} if self.is_old else {"takes_packed": True}),
             "memory": dict.fromkeys(("internal", "internal_largest", "psram", "psram_largest"), free),
+            "drawing_stack": {"size": 65536, "most_used": 20000},
         }
 
 
@@ -207,6 +208,7 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(panel.soak(self.panel, 0.005, pause=0.001), [])
         self.assertIn("screens: 3", self.said.getvalue())
         self.assertIn("internal: least 100000, change +0", self.said.getvalue())
+        self.assertIn("drawing stack: used 20000 of 65536", self.said.getvalue())
         self.home.leak = 10
         panel.soak(self.panel, 0.005, pause=0.001)
         self.assertRegex(self.said.getvalue(), r"internal: least \d+, change -\d+")

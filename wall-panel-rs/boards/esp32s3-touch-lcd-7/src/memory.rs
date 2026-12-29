@@ -26,13 +26,19 @@ use crate::census;
 
 /// What the radio needs at its busiest, about, on top of what it has when it's up.
 const RESERVE: usize = 32 * 1024;
-/// More than any lock or queue of the radio's takes.
+/// More than any lock or queue of the radio's takes, while it starts and afterwards.
 const LARGE: usize = 8 * 1024;
+pub(crate) const LARGE_LATER: usize = 4 * 1024;
 static IS_SHARED: AtomicBool = AtomicBool::new(false);
 
 /// Lets drawing have internal memory too.
 pub(crate) fn share() {
     IS_SHARED.store(true, Relaxed);
+}
+
+/// Whether the radio is up, so that it has what it starts with.
+pub(crate) fn is_shared() -> bool {
+    IS_SHARED.load(Relaxed)
 }
 
 /// How much internal memory is free.
@@ -43,10 +49,14 @@ pub(crate) fn free() -> usize {
 /// Whether this much is better taken from PSRAM, on the core that asks.
 fn is_for_psram(size: usize) -> bool {
     if Cpu::current() == Cpu::ProCpu {
-        return size >= LARGE;
+        return if is_shared() {
+            size > LARGE_LATER
+        } else {
+            size >= LARGE
+        };
     }
     // Drawing gets what the radio won't miss.
-    !IS_SHARED.load(Relaxed) || free() <= size.saturating_add(RESERVE)
+    !is_shared() || free() <= size.saturating_add(RESERVE)
 }
 
 #[global_allocator]

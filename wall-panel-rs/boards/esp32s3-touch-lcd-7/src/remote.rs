@@ -29,7 +29,7 @@ use terrazzo_wall_slots::record::Mode;
 
 use crate::life::{self, Life};
 use crate::stage::Stage;
-use crate::{census, memory, net, wifi};
+use crate::{census, memory, net, second_core, wifi};
 
 const PORT: u16 = 8080;
 /// How long a caller may keep quiet.
@@ -292,7 +292,7 @@ async fn probe(mode: Mode) -> Option<[usize; 2]> {
         IS_PROBED.store(false, Ordering::Release);
         have(Ask::Rest, Duration::from_secs(2)).await?;
     }
-    let found = critical_section::with(|_| {
+    let look = || {
         let internal = |size| {
             let mut piece = Vec::<u8, _>::new_in(InternalMemory);
             piece.try_reserve_exact(size).is_ok()
@@ -302,7 +302,8 @@ async fn probe(mode: Mode) -> Option<[usize; 2]> {
             piece.try_reserve_exact(size).is_ok()
         };
         [largest(internal), largest(psram)]
-    });
+    };
+    let found = critical_section::with(|_| census::without(look));
     IS_PROBED.store(true, Ordering::Release);
     Some(found)
 }
@@ -460,9 +461,11 @@ fn status(life: &Life, largest: Option<[usize; 2]>) -> Status {
             internal_lowest: low.free,
             internal_lowest_at_ms: low.at_ms,
             internal_largest: largest.map(|[internal, _]| internal),
+            internal_taken: census::largest().map(|(size, _)| size),
             psram: HEAP.free_caps(MemoryCapability::External.into()),
             psram_largest: largest.map(|[_, psram]| psram),
         },
+        drawing_stack: second_core::stack(),
         signal: wifi::signal(),
         links_lost: wifi::links_lost(),
         home: net::connection(),

@@ -56,8 +56,9 @@ hasn't been seen on one yet: only its client on a computer, with the same TLS li
 - Nothing is blended. A colour of at least half opacity is dimmed as if it lay on black, and a fainter
   one isn't drawn. So a light theme comes out too dark in places.
 - A card that the design server has no design for is left out. The log and the status say which.
-- A section's title is left out where the cards below it need the whole screen. Splitting such a row of
-  cards would leave room for both.
+- A section's title is left out where the card below it needs the whole screen.
+- A design with more than 40 containers in each other isn't shown, and the status says so. Rows of
+  cards in two columns take up to 35.
 - The board's font is a plain one, with a hollow box for the characters it lacks.
 - There are no pictures (cameras), no fonts of a design's own and no settings screen, and nothing is
   fetched ahead of a switch. The C++ client in [`wall-client/`](../wall-client) does the first and
@@ -127,9 +128,9 @@ None of this needs the panel in front of you. `$P` is `./panel.py <address> <key
 1. `$P report <folder>` saves the log, the status and the screen before anything else changes them.
    The next steps get them one at a time.
 2. `$P status`. `crashes`, `last_stop` and `last_steps` say how the last run ended, `signal` and
-   `links_lost` how the Wi-Fi is, `memory` what is left and was left at the least, `errors` which
-   cards can't be shown, and `left_out` which there is no design for. `mode` is `safe` after three
-   crashes in a row. With a Home Assistant, `home` says how far connecting got (`step`), how long
+   `links_lost` how the Wi-Fi is, `memory` what is left and was left at the least, `drawing_stack`
+   how much of its stack drawing has used, `errors` which cards can't be shown, and `left_out` which
+   there is no design for. `mode` is `safe` after three crashes in a row. With a Home Assistant, `home` says how far connecting got (`step`), how long
    each step took, and the last error.
 3. `$P log > panel.log`. It has what the last run and this one printed, with the seconds since each
    started: Wi-Fi joins and why they failed, each step to Home Assistant, what the least memory was

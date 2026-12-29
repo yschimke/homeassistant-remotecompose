@@ -30,6 +30,8 @@ pub struct Status {
     pub second_core_was_on: bool,
     /// What is free.
     pub memory: Memory,
+    /// How much of the stack drawing has used. None, when nothing is drawn.
+    pub drawing_stack: Option<StackUse>,
     /// The Wi-Fi signal, in dBm.
     pub signal: Option<i32>,
     /// How often the Wi-Fi link was lost.
@@ -69,10 +71,22 @@ pub struct Memory {
     pub internal_lowest_at_ms: u64,
     /// The largest piece of that, unless the panel was too busy to tell.
     pub internal_largest: Option<usize>,
+    /// The largest piece of more than 4 KB that was taken from it at once since the radio is up,
+    /// by the core that has to leave it to the radio. There should be none.
+    pub internal_taken: Option<usize>,
     /// Of the PSRAM.
     pub psram: usize,
     /// The largest piece of that, unless the panel was too busy to tell.
     pub psram_largest: Option<usize>,
+}
+
+/// How much of a thread's stack is used, in bytes.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct StackUse {
+    /// All there is.
+    pub size: usize,
+    /// The most that was used at any moment since the last restart.
+    pub most_used: usize,
 }
 
 /// How a panel gets on with its Home Assistant.

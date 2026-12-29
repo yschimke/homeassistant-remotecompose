@@ -21,12 +21,13 @@ use terrazzo_wall_client::{Config, Step};
 use terrazzo_wall_panel::{Frame, WallPanel};
 
 /// Each fixture, and the size it was captured at.
-pub const FIXTURES: [(&str, u32, u32); 5] = [
+pub const FIXTURES: [(&str, u32, u32); 6] = [
     ("tile", 400, 56),
     ("heading", 400, 56),
     ("gauge", 300, 200),
     ("thermostat", 400, 400),
     ("entities", 400, 300),
+    ("columns", 800, 480),
 ];
 
 fn fixture(file: &str) -> Vec<u8> {

@@ -272,6 +272,10 @@ def soak(panel, minutes, pause=2):
         print(f"{name}: least {min(amounts)}, change {is_now - was:+}")
     if lowest := [s["memory"].get("internal_lowest") for s in seen if s["memory"].get("internal_lowest")]:
         print(f"internal, least at any moment: {min(lowest)}")
+    if taken := seen[-1]["memory"].get("internal_taken"):
+        print(f"internal, taken at once by the first core: {taken}")
+    if stack := seen[-1].get("drawing_stack"):
+        print(f"drawing stack: used {stack['most_used']} of {stack['size']}")
     for card in seen[-1].get("left_out", []):
         print(f"left out, for want of a design: {card['kind']} card {card['card']}")
     if home := seen[-1].get("home"):

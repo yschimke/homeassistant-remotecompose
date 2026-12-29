@@ -337,7 +337,14 @@ pub(crate) async fn watch_network(stack: Stack<'static>, mode: Mode) {
     let began = online_at;
     let mut told = usize::MAX;
     let mut is_explained = false;
+    let mut told_largest = 0;
     loop {
+        if let Some((size, at_ms)) = census::largest().filter(|(size, _)| *size > told_largest) {
+            told_largest = size;
+            log!(
+                "memory: the first core took {size} bytes of internal memory at once, at {at_ms} ms"
+            );
+        }
         let low = census::low();
         if low.free.saturating_add(SCARCER) <= told {
             told = low.free;

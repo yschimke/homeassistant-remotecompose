@@ -111,7 +111,7 @@ async fn main(spawner: Spawner) {
         esp_rtos::start_second_core(
             peripherals.CPU_CTRL,
             peripherals.FROM_CPU_INTR1,
-            STACK.take(),
+            second_core::fill(STACK.take()),
             move || {
                 static EXECUTOR: StaticCell<Executor> = StaticCell::new();
                 EXECUTOR.init(Executor::new()).run(|spawner| {
