@@ -32,6 +32,9 @@ pub(crate) struct Layout {
 pub(crate) struct View {
     pub(crate) title: Option<String>,
     pub(crate) path: Option<String>,
+    /// Reached by a tap, not by paging.
+    #[serde(default)]
+    pub(crate) subview: bool,
 }
 
 #[derive(Deserialize)]

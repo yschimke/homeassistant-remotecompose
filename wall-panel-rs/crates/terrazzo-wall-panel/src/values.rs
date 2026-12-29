@@ -64,11 +64,35 @@ impl Slots {
     }
 }
 
+/// The text without its emoji, which the panel's fonts would draw as boxes: names in Home Assistant
+/// often start with one. The space after an emoji goes with it. A text of emoji alone stays.
+fn without_emoji(text: String) -> String {
+    let is_emoji = |c: char| {
+        // Pictures with the marks that vary and join them, and the older symbols and dingbats.
+        matches!(c, '\u{1F000}'..='\u{1FAFF}' | '\u{2600}'..='\u{27BF}' | '\u{2B00}'..='\u{2BFF}'
+            | '\u{231A}'..='\u{23FF}' | '\u{FE0F}' | '\u{200D}' | '\u{20E3}')
+    };
+    if !text.contains(is_emoji) {
+        return text;
+    }
+    let mut kept = String::with_capacity(text.len());
+    let mut is_after_emoji = false;
+    for c in text.chars() {
+        if is_emoji(c) {
+            is_after_emoji = true;
+        } else if c != ' ' || !is_after_emoji {
+            kept.push(c);
+            is_after_emoji = false;
+        }
+    }
+    if kept.trim().is_empty() { text } else { kept }
+}
+
 /// The value as a slot of this type code takes it. JSON has one kind of number, and a document
 /// declares a boolean as an integer.
 fn typed(value: Value, code: i32) -> Option<UpdateValue> {
     Some(match (code, value) {
-        (0, Value::Text(text)) => UpdateValue::String(text.into_bytes()),
+        (0, Value::Text(text)) => UpdateValue::String(without_emoji(text).into_bytes()),
         (1, Value::Bool(on)) => UpdateValue::Float(f32::from(u8::from(on))),
         (1, Value::Int(n)) => UpdateValue::Float(n as f32),
         (1, Value::Float(n)) => UpdateValue::Float(n as f32),
@@ -80,4 +104,25 @@ fn typed(value: Value, code: i32) -> Option<UpdateValue> {
         (5, Value::Float(n)) if !n.is_nan() => UpdateValue::Long(n as i64),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn emoji_go_and_other_characters_stay() {
+        for (text, wanted) in [
+            ("Kitchen", "Kitchen"),
+            ("\u{2600}\u{FE0F} Sun", "Sun"),
+            ("Timings \u{1F305} today", "Timings today"),
+            (
+                "a\n\u{1F9ED} b \u{B7} 5\u{B0} \u{2192} c",
+                "a\nb \u{B7} 5\u{B0} \u{2192} c",
+            ),
+            ("\u{1F600}", "\u{1F600}"),
+        ] {
+            assert_eq!(without_emoji(text.into()), wanted);
+        }
+    }
 }

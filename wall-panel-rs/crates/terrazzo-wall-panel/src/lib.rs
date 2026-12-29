@@ -135,6 +135,11 @@ impl<C: PanelColor> WallPanel<C> {
         is_there
     }
 
+    /// To another view of this dashboard. False when there is no such view.
+    pub fn switch_view(&mut self, view: usize) -> bool {
+        self.client.switch_view(view)
+    }
+
     /// Takes what the finger did, in dp.
     pub fn touch(&mut self, touch: TouchEvent) {
         match self.swipe.follow(touch, self.size.width as f32) {

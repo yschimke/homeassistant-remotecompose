@@ -9,7 +9,7 @@ const DASHBOARDS: &str = r#"{"dashboards": [
   {"url_path": "lovelace", "title": "Overview", "default": false},
   {"url_path": "wall-panel", "title": "Wall panel", "default": true}]}"#;
 const LAYOUT: &str = r#"{"dashboard": "wall-panel", "etag": "e1", "views": [
-  {"index": 0, "path": "home", "title": "Home"}, {"index": 1, "path": "lights", "title": null}]}"#;
+  {"index": 0, "path": "home", "title": "Home"}, {"index": 1, "path": "lights", "title": "Lights"}]}"#;
 const FIRST: &str = r#"{"cursor": "1-1", "etag": "e1", "screens": ["a", "b"], "cards": {
   "a": {"design": "d1", "rc": "/rc/d1", "values": {
     "light.s0.is_on": true, "light.s0.state": "On", "sensor.s1.numeric_state": null,
@@ -168,6 +168,45 @@ fn hidden_and_failed_screens_are_paged_past() {
         r#"{"cursor": "1-3", "etag": "e1", "cards": {"b": {"error": "no design"}}}"#,
     );
     assert_eq!(events(&mut client), [Event::Status("b: no design".into())]);
+}
+
+#[test]
+fn paging_goes_on_to_the_next_view_and_back_to_the_end_of_this_one() {
+    let mut client = loaded(config());
+    client.page(true);
+    assert_eq!((client.screen(), client.place().2), (Some("b"), 0));
+    events(&mut client);
+    client.page(true);
+    assert_eq!(client.place().2, 1);
+    assert_eq!(events(&mut client), [Event::Status("Lights".into())]);
+    let values = format!("{API}/values/wall-panel?screens=1&wait=0");
+    answer(&mut client, &values, 200, FIRST);
+    assert_eq!(client.screen(), Some("a"));
+    // Back again: the last screen of the view before.
+    client.page(false);
+    let values = format!("{API}/values/wall-panel?screens=0&wait=0");
+    answer(&mut client, &values, 200, FIRST);
+    assert_eq!((client.screen(), client.place().2), (Some("b"), 0));
+    client.page(false);
+    assert_eq!((client.screen(), client.place().2), (Some("a"), 0));
+}
+
+#[test]
+fn paging_leaves_subviews_out() {
+    let layout =
+        r#"{"etag": "e1", "views": [{"title": "Home"}, {"title": "More", "subview": true}]}"#;
+    let mut client = WallClient::new(config());
+    answer(&mut client, &format!("{API}/dashboards"), 200, DASHBOARDS);
+    answer(&mut client, &format!("{API}/dashboards/"), 200, layout);
+    answer(&mut client, &format!("{API}/values/"), 200, FIRST);
+    client.page(true);
+    client.page(true);
+    assert_eq!((client.screen(), client.place().2), (Some("a"), 0));
+    // From a subview, round its own screens.
+    client.switch_view(1);
+    answer(&mut client, &format!("{API}/values/"), 200, FIRST);
+    client.page(false);
+    assert_eq!((client.screen(), client.place().2), (Some("b"), 1));
 }
 
 #[test]

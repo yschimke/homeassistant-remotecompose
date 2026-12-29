@@ -201,6 +201,10 @@ pub struct WallClient {
     dashboard: String,
     /// Each view's title and path.
     views: Vec<(String, String)>,
+    /// The views paging leaves out: only a tap goes there.
+    subviews: Vec<usize>,
+    /// Paged back into this view: its last screen comes first.
+    from_end: bool,
     etag: String,
     relayout: bool,
     cursor: String,
@@ -232,6 +236,8 @@ impl WallClient {
             dashboards: Vec::new(),
             dashboard: String::new(),
             views: Vec::new(),
+            subviews: Vec::new(),
+            from_end: false,
             etag: String::new(),
             relayout: true,
             cursor: String::new(),
@@ -371,11 +377,42 @@ impl WallClient {
         (&self.dashboard, &self.views, self.config.view)
     }
 
-    /// Page through the view's screens, past those with nothing to show.
+    /// Page through the dashboard: the view's screens, past those with nothing to show, then those
+    /// of the next view, or the one before. The view's title is the status while it loads.
     pub fn page(&mut self, forward: bool) {
+        if !self.is_more(forward)
+            && let Some(view) = self.next_view(forward)
+        {
+            self.switch_view(view);
+            self.from_end = !forward;
+            let title = self.views.get(view).map(|(title, _)| title.clone());
+            return self.say(title.unwrap_or_default());
+        }
         if self.step_screen(forward) {
             self.shown.clear();
             self.show();
+        }
+    }
+
+    /// Whether the view has another screen to show that way, without going round its end.
+    fn is_more(&self, forward: bool) -> bool {
+        let mut screens = self.screens.iter().enumerate();
+        screens.any(|(at, screen)| {
+            screen.shows() && at != self.current && (at > self.current) == forward
+        })
+    }
+
+    /// The view paging goes to from here, round the end. None from a subview, or with no other.
+    fn next_view(&self, forward: bool) -> Option<usize> {
+        let (now, count) = (self.config.view, self.views.len());
+        if self.subviews.contains(&now) {
+            return None;
+        }
+        let is_tab = |view: &usize| *view != now && !self.subviews.contains(view);
+        if forward {
+            (now..count).chain(0..now).find(is_tab)
+        } else {
+            (0..now).rev().chain((now..count).rev()).find(is_tab)
         }
     }
 
@@ -516,6 +553,8 @@ impl WallClient {
         if layout.views.is_empty() {
             return Err("the dashboard has no views".into());
         }
+        let views = layout.views.iter().enumerate();
+        self.subviews = views.filter(|(_, v)| v.subview).map(|(at, _)| at).collect();
         self.views = layout
             .views
             .into_iter()
@@ -560,8 +599,9 @@ impl WallClient {
             self.say("this view has nothing to show".into());
             return Ok(());
         };
+        let is_back = core::mem::take(&mut self.from_end);
         if !now.shows() {
-            self.step_screen(true);
+            self.step_screen(!is_back);
             self.show();
         } else if now.design == self.shown && !self.shown.is_empty() {
             for name in changed {
@@ -600,7 +640,8 @@ impl WallClient {
         if at.is_none() {
             self.shown.clear();
         }
-        self.current = at.unwrap_or(0);
+        let last = self.screens.len().saturating_sub(1);
+        self.current = at.unwrap_or(if self.from_end { last } else { 0 });
     }
 
     /// Put the current screen's design up with all its values, once it is here.
@@ -681,6 +722,7 @@ impl WallClient {
         self.screens.clear();
         self.left_out.clear();
         self.current = 0;
+        self.from_end = false;
         self.shown.clear();
         self.failed.clear();
         self.wait_ms = 0;

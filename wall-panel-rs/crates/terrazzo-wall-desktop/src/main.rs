@@ -11,6 +11,8 @@
 //! | `swipe`, `swipe-back` | The next screen, or the one before |
 //! | `tap:<x>,<y>` | A tap, in dp |
 //! | `dashboard:<url_path>` | Another dashboard |
+//! | `view:<number>` | Another view of this dashboard, from 0 |
+//! | `all` | Every screen of every view of this dashboard, with a picture of each |
 //! | `wait:<seconds>` | Nothing, for so long |
 //!
 //! On its own, it shows a made-up home, and time passes as fast as it can. With `--server`, it signs
@@ -110,6 +112,10 @@ fn run() -> Result<bool, Failure> {
         .chain(steps.iter().map(String::as_str))
         .enumerate()
     {
+        if step == "all" {
+            is_fine &= desk.picture_all(&out)?;
+            continue;
+        }
         if n > 0 {
             desk.act(step)?;
         }
@@ -172,6 +178,11 @@ impl Desk {
                     return Err(format!("there is no dashboard {value}").into());
                 }
             }
+            "view" => {
+                if !self.panel.switch_view(value.parse()?) {
+                    return Err(format!("there is no view {value}").into());
+                }
+            }
             "wait" => {
                 let seconds: u64 = value.parse()?;
                 self.pass(seconds * 1000);
@@ -181,6 +192,35 @@ impl Desk {
         }
         self.pass(SETTLE_MS);
         Ok(())
+    }
+
+    /// Goes through the dashboard, and saves each of its screens as `v<view>-<screen>.png`.
+    fn picture_all(&mut self, out: &std::path::Path) -> Result<bool, Failure> {
+        let mut is_fine = true;
+        let mut seen: Vec<(usize, Option<String>)> = Vec::new();
+        for view in 0..self.panel.client().place().1.len() {
+            if seen.iter().any(|(shown, _)| *shown == view) {
+                continue;
+            }
+            if view != self.panel.client().place().2 {
+                self.act(&format!("view:{view}"))?;
+            }
+            // Paging goes on to the next views, and comes round.
+            loop {
+                let client = self.panel.client();
+                let now = (client.place().2, client.screen().map(ToString::to_string));
+                if seen.contains(&now) {
+                    break;
+                }
+                let count = seen.iter().filter(|(shown, _)| *shown == now.0).count();
+                let path = out.join(format!("v{}-{count:02}.png", now.0));
+                self.screen.save(&path)?;
+                is_fine &= self.report(&path);
+                seen.push(now);
+                self.act("swipe")?;
+            }
+        }
+        Ok(is_fine)
     }
 
     fn drag(&mut self, way: &[(f32, f32)]) {
