@@ -235,6 +235,34 @@ class WallDesignServerTest(unittest.TestCase):
         resolve = next(c for c in self.session.calls if c.url.endswith('/api/cards/resolve'))
         self.assertEqual(51.501, resolve.json['states']['person.pat']['attributes']['latitude'])
 
+    def poll(self, **query):
+        self.request.query = {'wait': '0', **query}
+        return asyncio.run(wall.WallValuesView(self.hass).get(self.request, 'wall')).data
+
+    def test_a_new_design_server_draws_every_card_again(self):
+        first = self.poll()
+        self.assertEqual({}, self.poll(since=first['cursor'])['cards'])
+        self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}
+        moved = self.poll(since=first['cursor'])
+        self.assertTrue(moved['reset'])
+        self.assertIn('v0.c0', moved['cards'])
+        self.assertEqual(['https://ha.coo.ee/api/cards/resolve', 'http://abc-card-designs:8099/api/cards/resolve'],
+                         [call.url for call in self.session.calls])
+
+    def test_a_poll_that_waits_through_the_change_starts_over(self):
+        async def run():
+            view = wall.WallValuesView(self.hass)
+            self.request.query = {'wait': '0'}
+            first = (await view.get(self.request, 'wall')).data
+            self.request.query = {'wait': '5', 'since': first['cursor']}
+            waiting = asyncio.create_task(view.get(self.request, 'wall'))
+            await asyncio.sleep(0.01)
+            self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}
+            wall._wall(self.hass)._state_changed(types.SimpleNamespace(data={'entity_id': 'light.kitchen'}))
+            return (await waiting).data
+        self.assertTrue(asyncio.run(run())['reset'])
+        self.assertEqual(1, len(self.session.calls))
+
     def resolved(self):
         look = wall._look({})
         asyncio.run(wall._resolve(self.hass, self.request['hass_user'], self.find(), CARD, look))

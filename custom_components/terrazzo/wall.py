@@ -501,8 +501,8 @@ class Wall:
                 hub.wake.set()  # Its polls answer `reset`.
 
     def hub(self, user, url_path, look, config, variant=None):
-        """[variant]: what else the dashboard was made from (the settings' home), so panels that
-        differ only in it keep hubs of their own."""
+        """[variant]: what else the hub was made from (the settings' home, the design server), so
+        panels that differ only in it keep hubs of their own."""
         now = time.monotonic()
         for key in [k for k, h in self.hubs.items() if now - h.used > IDLE]:
             del self.hubs[key]
@@ -625,7 +625,9 @@ class WallValuesView(HomeAssistantView):
         try:
             key, config = await _dashboard(self.hass, request["hass_user"], url_path, request.query)
             server = await _design_server(self.hass, request)
-            variant = request.query.get("home") if key == wall_api.SETTINGS_DASHBOARD else None
+            # Another design server has other designs, and draws other cards: a hub of its own.
+            home = request.query.get("home") if key == wall_api.SETTINGS_DASHBOARD else None
+            variant = (home, server.url)
             hub = _wall(self.hass).hub(request["hass_user"], key, _look(request), config, variant)
         except wall_api.WallError as failure:
             return _error(failure)
@@ -667,9 +669,12 @@ class WallValuesView(HomeAssistantView):
             await asyncio.sleep(SETTLE)
             try:
                 # Asked again: ha.coo.ee may have been turned off, or an add-on started, meanwhile.
-                server = await _design_server(self.hass, request)
+                moved = server.url != (server := await _design_server(self.hass, request)).url
             except wall_api.WallError as failure:
                 return _error(failure)
+            if moved:
+                reset = True  # The next poll gets that server's hub, whole.
+                break
             await hub.refresh(self.hass, server, wanted_ids())
             card_ids = wanted_ids()
             changes = hub.store.changes(card_ids, since)
