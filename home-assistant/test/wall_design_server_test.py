@@ -249,6 +249,12 @@ class WallDesignServerTest(unittest.TestCase):
         self.assertEqual(['https://ha.coo.ee/api/cards/resolve', 'http://abc-card-designs:8099/api/cards/resolve'],
                          [call.url for call in self.session.calls])
 
+    def test_so_does_one_found_within_the_same_millisecond(self):
+        with mock.patch.object(wall.time, 'time', return_value=1.0):
+            first = self.poll()
+            self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}
+            self.assertTrue(self.poll(since=first['cursor'])['reset'])
+
     def test_a_poll_that_waits_through_the_change_starts_over(self):
         async def run():
             view = wall.WallValuesView(self.hass)

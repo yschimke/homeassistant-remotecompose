@@ -59,6 +59,16 @@ MAX_PICTURE_BYTES = 10 * 1024 * 1024
 ENV_DESIGN_SERVER = "TERRAZZO_DESIGN_SERVER_URL"
 LOVELACE_UPDATED = "lovelace_updated"
 
+_last_epoch = 0
+
+
+def _next_epoch():
+    """The time in milliseconds, but never one given before: two hubs made within a millisecond would
+    otherwise take each other's cursors, and a panel would miss that everything changed."""
+    global _last_epoch
+    _last_epoch = max(_last_epoch + 1, int(time.time() * 1000))
+    return _last_epoch
+
 
 def _json(data, status=200):
     response = web.json_response(data, status=status)
@@ -326,7 +336,7 @@ class Hub:
         # Cards whose last resolve carried a shared value (`HA:sun.sun.*`): a shared entity's change
         # changes them, and only them.
         self.shared_readers = set()
-        self.store = wall_api.ValueStore(epoch=int(time.time() * 1000))
+        self.store = wall_api.ValueStore(epoch=_next_epoch())
         self.retry = set()
         # A player with a screen size polls screens: each view packed a screen at a time
         # (wall_api.screens), view index → its screen ids, in order. A card found not to draw in a
