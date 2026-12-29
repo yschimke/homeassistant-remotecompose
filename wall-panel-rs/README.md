@@ -18,9 +18,9 @@ each with its own lock file, so the client builds without it.
 A start, not a panel you can use yet. The firmware builds, but hasn't run on a board or against a
 real Home Assistant.
 
-- Tile, heading and entities cards draw right. Gauge and thermostat cards are squashed to a strip:
-  the player doesn't read a row or column's spacing from a variable yet.
-- The board's font is a plain one, with `?` for the characters it lacks.
+- Tile, heading, gauge and entities cards draw right. The thermostat's does too, but for its white
+  handle, which stays at the start of the dial: the player doesn't rotate drawings yet.
+- The board's font is a plain one, with a hollow box for the characters it lacks.
 - There are no pictures (cameras), no fonts of a design's own and no settings screen, and nothing is
   fetched ahead of a switch. The C++ client in [`wall-client/`](../wall-client) does the first and
   the last two.
