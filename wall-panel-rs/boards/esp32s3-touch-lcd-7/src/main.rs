@@ -24,7 +24,7 @@
 //! - The time of day. Nothing sets the clock, so a design that shows it is wrong.
 //! - Settings, cameras, fonts of a design's own, dimming, and updates over the air.
 //!
-//! It has been built, but not run on a board.
+//! On a board it has started and joined Wi-Fi. The rest hasn't been seen there yet.
 #![no_std]
 #![no_main]
 extern crate alloc;
@@ -32,6 +32,7 @@ extern crate alloc;
 mod http;
 mod memory;
 mod net;
+mod second_core;
 mod stage;
 #[cfg(feature = "trial-boot")]
 mod trial;
@@ -68,9 +69,13 @@ async fn main(spawner: Spawner) {
     rtt_target::rtt_init_defmt!();
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
     let peripherals = esp_hal::init(config);
+    let was_second_core_on = second_core::stop();
+    if was_second_core_on {
+        defmt::info!("the second core was left on");
+    }
     // First, so that whatever goes wrong after this, a restart helps.
     #[cfg(feature = "trial-boot")]
-    let trial = trial::start(peripherals.FLASH, peripherals.RTC_TIMER);
+    let trial = trial::start(peripherals.FLASH, peripherals.RTC_TIMER, was_second_core_on);
     Stage::Memory.begin();
     memory::init(peripherals.PSRAM);
     Stage::Scheduler.begin();

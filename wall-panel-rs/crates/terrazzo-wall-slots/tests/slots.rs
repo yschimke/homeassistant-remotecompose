@@ -229,6 +229,33 @@ fn a_bootloader_with_rollback_goes_back_by_itself() {
     assert_eq!([panel.boot(false), panel.boot(false)], [1, 1]);
 }
 
+/// ESP-IDF skips a firmware whose entry says it failed, and one that runs without having called
+/// itself good can't install another.
+#[test]
+fn with_rollback_a_trial_can_be_repeated() {
+    let mut panel = Panel::new(&PARTITIONS, [(1, VALID), (BLANK, 0)]);
+    // The first one stopped before it selected anything.
+    panel.update(1);
+    assert_eq!([panel.boot(true), panel.boot(true)], [1, 0]);
+    assert_eq!([panel.state(0), panel.state(1)], [VALID, ABORTED]);
+    for _ in 0..4 {
+        panel.update(1);
+        assert_eq!(panel.boot(true), 1);
+        let trial = panel.active().unwrap();
+        assert_eq!(panel.state(trial), PENDING);
+
+        assert_eq!(panel.select_previous(1), Ok(AppPartitionSubType::Ota0));
+        let old = panel.active().unwrap();
+        assert_ne!(old, trial);
+        assert_eq!([panel.state(old), panel.state(trial)], [VALID, PENDING]);
+        for _ in 0..3 {
+            assert_eq!(panel.boot(true), 0);
+            // The trial's entry is the one that the next update writes.
+            assert_eq!([panel.state(old), panel.state(trial)], [VALID, ABORTED]);
+        }
+    }
+}
+
 #[test]
 fn an_old_firmware_marked_as_failed_still_starts() {
     let mut panel = Panel::new(&PARTITIONS, [(1, ABORTED), (2, NEW)]);

@@ -13,9 +13,9 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::Timer;
 use esp_bootloader_esp_idf::partitions::FlashStorage;
-use esp_hal::peripherals::{FLASH, RTC_TIMER, SYSTEM};
+use esp_hal::peripherals::{FLASH, RTC_TIMER};
 use esp_hal::rtc_cntl::{Rtc, Rwdt, RwdtStage, RwdtStageAction};
-use esp_hal::system::{Cpu, is_running, software_reset};
+use esp_hal::system::software_reset;
 use esp_hal::time::Duration;
 use esp_println::println;
 use portable_atomic::{AtomicU32, Ordering::Relaxed};
@@ -46,7 +46,11 @@ fn record() -> Option<Record<'static>> {
 /// what there is to say about this trial and the last one.
 ///
 /// Call it before the second core runs, which would need the flash too, and before PSRAM is mapped.
-pub(crate) fn start(flash: FLASH<'static>, timer: RTC_TIMER<'static>) -> Start {
+pub(crate) fn start(
+    flash: FLASH<'static>,
+    timer: RTC_TIMER<'static>,
+    was_second_core_on: bool,
+) -> Start {
     let last = record().and_then(Record::take);
     let mut rwdt = Rtc::new(timer).rwdt;
     rwdt.enable();
@@ -55,11 +59,6 @@ pub(crate) fn start(flash: FLASH<'static>, timer: RTC_TIMER<'static>) -> Start {
     rwdt.set_stage_action(RwdtStage::Stage0, RwdtStageAction::ResetCore);
     rwdt.feed();
     RWDT.lock(|cell| cell.replace(Some(rwdt)));
-
-    let was_second_core_on = is_running(Cpu::AppCpu);
-    if was_second_core_on {
-        stop_second_core();
-    }
 
     let mut flash = FlashStorage::new(flash);
     let way_back =
@@ -110,19 +109,6 @@ fn tell(last: &Last) -> String {
         "" => alloc::format!("got to: {main}; {panel}"),
         reason => alloc::format!("stopped: {reason} (at: {main}; {panel})"),
     }
-}
-
-/// Turns the second core off, as a power cut leaves it.
-///
-/// ESPHome restarts from that core, which leaves it on and waiting in the chip's ROM. Then the
-/// flash can't be written, as the core might need it, and starting the core fails.
-fn stop_second_core() {
-    let control = SYSTEM::regs().core_1_control_0();
-    // In reset first: a core stopped during an atomic access holds on to the memory.
-    control.modify(|_, w| w.control_core_1_reseting().set_bit());
-    control.modify(|_, w| w.control_core_1_runstall().set_bit());
-    control.modify(|_, w| w.control_core_1_clkgate_en().clear_bit());
-    control.modify(|_, w| w.control_core_1_reseting().clear_bit());
 }
 
 /// Notes a stage, which also gives the next one its time.

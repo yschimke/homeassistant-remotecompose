@@ -17,8 +17,8 @@ or, in their tests, a stand-in for its flash.
 
 ## Status
 
-A start, not a panel you can use yet. The firmware builds, but hasn't run on a board or against a
-real Home Assistant.
+A start, not a panel you can use yet. On a board, the firmware has started and joined Wi-Fi.
+Nothing after that has been seen there yet.
 
 - Tile, heading, gauge, entities and thermostat cards draw right, with hard edges.
 - The board's font is a plain one, with a hollow box for the characters it lacks.
@@ -68,9 +68,11 @@ makes the image.
   update over the network normally leaves the bootloader as it was, so an older panel may not have
   it. Then it takes USB.
 - If there is nothing to go back to, the screen says so for ten seconds.
+- Without `trial-boot`, a bootloader with rollback goes back at the next restart as well: the
+  firmware doesn't tell it yet that it works.
 
-The slots and the record have been tested in memory, but the watchdog and the restart not on a
-board.
+The slots and the record have been tested in memory. On a board, a bootloader with rollback has
+gone back to ESPHome. The watchdog and the restart haven't been seen there.
 
 ## Checks
 

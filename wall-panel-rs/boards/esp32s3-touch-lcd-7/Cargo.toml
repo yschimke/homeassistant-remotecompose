@@ -32,8 +32,8 @@ terrazzo-wall-client = { path = "../../crates/terrazzo-wall-client" }
 terrazzo-wall-panel = { path = "../../crates/terrazzo-wall-panel" }
 terrazzo-wall-slots = { path = "../../crates/terrazzo-wall-slots", optional = true }
 # The board, brought up: panel, touch and Wi-Fi.
-esp32s3-touch-lcd-7 = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "9c77de373bb2d92a707f802e701160f410009666" }
-rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "9c77de373bb2d92a707f802e701160f410009666" }
+esp32s3-touch-lcd-7 = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "7332c9d44374489bf312b5cbb00795ec8c7090bb" }
+rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "7332c9d44374489bf312b5cbb00795ec8c7090bb" }
 
 # The versions the board's crate builds with.
 esp-hal = { version = "~1.2.3", features = ["esp32s3", "unstable"] }
