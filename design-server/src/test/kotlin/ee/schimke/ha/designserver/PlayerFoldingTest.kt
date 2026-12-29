@@ -2,6 +2,7 @@ package ee.schimke.ha.designserver
 
 import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.composeai.rcplayer.edit.RcPlayerFeature
+import ee.schimke.composeai.rcplayer.protocol.RcColorConstant
 import ee.schimke.composeai.rcplayer.protocol.RcCoreText
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
 import ee.schimke.composeai.rcplayer.protocol.RcFloatExpression
@@ -65,6 +66,27 @@ val PlayerFoldingTest by testSuite {
     assertEquals(800, header.width)
     assertEquals(480, header.height)
     System.getenv("PLAYER_FOLDING_SIZED_OUT")?.let { File(it).writeBytes(folded.bytes) }
+  }
+
+  test("a player chooses the colours a design names") {
+    val background = "WearM3.surfaceContainerHigh"
+    val plain = assertNotNull(PlayerFolding.fold(tile, Player(profile = Profile("androidx"))))
+    val black = player("""{"profile": "androidx", "colors": {"$background": "#010203"}}""")
+    val folded = assertNotNull(PlayerFolding.fold(tile, black))
+    fun colors(bytes: ByteArray) =
+      operations(bytes).filterIsInstance<RcColorConstant>().map { it.argb }
+    val own = colors(plain.bytes) - colors(folded.bytes).toSet()
+    assertEquals(setOf(0xFF1C1C1C.toInt()), own.toSet())
+    assertTrue(0xFF010203.toInt() in colors(folded.bytes))
+    // A name the design lacks changes nothing, and so does a design that names no colours.
+    val other = Player(profile = Profile("androidx"), colors = mapOf("nope" to 0))
+    assertContentEquals(plain.bytes, PlayerFolding.fold(tile, other)?.bytes)
+  }
+
+  for (bad in listOf(""""#000"""", """"black"""", "0", "null")) {
+    test("$bad isn't a colour") {
+      assertFailsWith<IllegalArgumentException> { player("""{"colors": {"a": $bad}}""") }
+    }
   }
 
   test("a player is a display and a profile") {
@@ -145,6 +167,12 @@ val PlayerFoldingTest by testSuite {
     }
     assertContentEquals(first.bytes, PlayerFolding.blob(first.sha256))
   }
+}
+
+/** A dark Home Assistant style tile, which names the colours it takes from the theme. */
+private val tile by lazy {
+  checkNotNull(object {}.javaClass.getResource("/player-folding/tile-home-assistant.rc"))
+    .readBytes()
 }
 
 /** A `RemoteDensity.Host` heading card: its title's padding reads a variable over density. */

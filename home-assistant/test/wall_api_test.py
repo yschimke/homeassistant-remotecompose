@@ -434,6 +434,12 @@ class PlayerTest(unittest.TestCase):
         # A size alone doesn't make a small player.
         self.assertIsNone(wall.player(None, None, '800', '480'))
 
+    def test_a_color_is_six_hex_digits(self):
+        self.assertEqual('#1c1c1c', wall.color('1C1C1C'))
+        for bad in (None, '', '#000000', 'black', '00000', '0000000', '000000\n'):
+            self.assertIsNone(wall.color(bad))
+
+
 class HiddenTest(unittest.TestCase):
     def test_hidden_then_shown_again(self):
         store = wall.ValueStore(epoch=1)

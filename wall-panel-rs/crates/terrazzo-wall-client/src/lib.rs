@@ -37,6 +37,8 @@ pub struct Config {
     pub style: String,
     /// Light text on a dark background.
     pub dark: bool,
+    /// What is behind each card, as `rrggbb`. Only the `home-assistant` style lets a panel choose.
+    pub card_background: Option<String>,
     /// How long the server holds a poll when nothing changed, 0 to 55 s. 0 polls on a timer.
     pub wait_s: u32,
     /// The screen's width in dp. Each design's canvas is the screen's size.
@@ -54,8 +56,9 @@ impl Default for Config {
         Self {
             dashboard: "default".into(),
             view: 0,
-            style: "classic".into(),
+            style: "home-assistant".into(),
             dark: true,
+            card_background: Some("000000".into()),
             wait_s: 25,
             width_dp: 800,
             height_dp: 480,
@@ -427,6 +430,9 @@ impl WallClient {
         }
         if c.dark {
             path.push_str("&dark=1");
+        }
+        if let Some(color) = &c.card_background {
+            path.push_str(&format!("&card_background={}", encode(color)));
         }
         // The player lays out in dp and scales to the panel, so the display's density is 1.
         path.push_str(&format!(

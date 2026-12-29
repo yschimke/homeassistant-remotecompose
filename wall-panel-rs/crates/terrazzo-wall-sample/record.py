@@ -9,13 +9,14 @@ import copy
 import importlib
 import itertools
 import json
+import os
 import sys
 import types
 import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SERVER = "https://ha.coo.ee"
+SERVER = os.environ.get("DESIGN_SERVER", "https://ha.coo.ee")
 WIDTH, HEIGHT = 800, 480
 
 # The integration's own rules, which need no Home Assistant.
@@ -124,9 +125,10 @@ def resolve(card, at):
     match = json.loads(ask("/api/cards/resolve", {
         "card": wall_api.strip_wrapper_meta(card),
         "states": {entity: ENTITIES[entity][0][i] for entity, i in at.items()},
-        "cardStyle": "classic", "dark": True, "timeZone": "UTC",
+        "cardStyle": "home-assistant", "dark": True, "timeZone": "UTC",
         "player": {"display": {"density": 1, "fontScale": 1, "width": WIDTH, "height": HEIGHT},
-                   "profile": "androidx"},
+                   "profile": "androidx",
+                   "colors": {wall_api.CARD_BACKGROUND: "#000000"}},
     }))
     return match["sha256"], match["blob"], match["bindings"]
 

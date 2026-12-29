@@ -2,31 +2,31 @@
 
 pub(crate) const DESIGNS: &[(&str, &[u8])] = &[
     (
-        "03f7efe20a3c43996611841081d73ba1e3dc53c92e632a3071cf471df856d724",
-        include_bytes!("../recorded/03f7efe20a3c4399.rc"),
+        "3863348fca83680ddd981d5b48834d696149539a6b226a6bf5b7a8847071b2e2",
+        include_bytes!("../recorded/3863348fca83680d.rc"),
     ),
     (
-        "3cb92f65ed64e5bd984958770d259387a6e9a759e8b80083b854b2c5d898e305",
-        include_bytes!("../recorded/3cb92f65ed64e5bd.rc"),
+        "58698c3f9ab041d92d99aec9c0a3f7b745c9da23cbca90fc1ac38aa5b05bacd4",
+        include_bytes!("../recorded/58698c3f9ab041d9.rc"),
     ),
     (
-        "8fbd6e117a78aa6ff3c7ea2f276cfef954010d8bd5b91c6aedbd269a5e57511d",
-        include_bytes!("../recorded/8fbd6e117a78aa6f.rc"),
+        "792386a40f4c3b543c35195b0cc8e77368816019fb9d521ab7fd6e840dde20da",
+        include_bytes!("../recorded/792386a40f4c3b54.rc"),
     ),
     (
-        "98d50c1e968cfd82a1f91a84ebb1402c19b048a83913d211c4bffd15e506cff3",
-        include_bytes!("../recorded/98d50c1e968cfd82.rc"),
+        "b8c20345350088a10ba42359aa1a136db9c700f4dcee18b2235b33db64b14705",
+        include_bytes!("../recorded/b8c20345350088a1.rc"),
     ),
     (
-        "c78200f006c52bcb25bee8e8cb39bd54ce569156bbc166249ba9809289a9946b",
-        include_bytes!("../recorded/c78200f006c52bcb.rc"),
+        "c6350a98107e0ebbd06e6f4e2620fcfdc40254e146ff7c6bff4d4b4857fbdebc",
+        include_bytes!("../recorded/c6350a98107e0ebb.rc"),
     ),
     (
-        "c801cd696d57123084298fe212e128b669517d696e4cadd8c41235c2162e17aa",
-        include_bytes!("../recorded/c801cd696d571230.rc"),
+        "db9ae7e7fd6e6054677a25e68d32cdf3bfb1a94bc6bf0414adbb5ca9ed4ea7a0",
+        include_bytes!("../recorded/db9ae7e7fd6e6054.rc"),
     ),
     (
-        "ff00b1e6a5d8df39b34c93eb19b6659c6c8dea8f92e5ecc050846bd5616fc05d",
-        include_bytes!("../recorded/ff00b1e6a5d8df39.rc"),
+        "fbd01cdb10afe9cd6c99418f14f5edd919e99db05ca3f1393550e90bdbc5a805",
+        include_bytes!("../recorded/fbd01cdb10afe9cd.rc"),
     ),
 ];

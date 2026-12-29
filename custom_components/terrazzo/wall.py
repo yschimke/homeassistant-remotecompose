@@ -68,7 +68,8 @@ def _error(failure):
 def _look(request):
     """The card style, light or dark, palette, and player a request asks for. The player is the
     display a small device draws on and what it can play, `(density, font_scale, width, height,
-    profile)` from those query names: the design server makes each design for it (wall_api.player)."""
+    profile)` from those query names: the design server makes each design for it (wall_api.player).
+    Then its picture limit, and the colour it wants behind its cards."""
     query = getattr(request, "query", request)  # A request, or its query.
     return (
         query.get("style") or "classic",
@@ -82,6 +83,7 @@ def _look(request):
             query.get("profile"),
         ),
         wall_api.picture_max(query.get("picture_max")),
+        wall_api.color(query.get("card_background")),
     )
 
 
@@ -232,6 +234,8 @@ async def _resolve(hass, user, base, authorization, card, look):
         body["player"] = {"display": display}
         if player[4]:
             body["player"]["profile"] = player[4]
+        if background := look[5]:
+            body["player"]["colors"] = {wall_api.CARD_BACKGROUND: background}
     try:
         async with async_get_clientsession(hass).post(
             f"{base}/api/cards/resolve",

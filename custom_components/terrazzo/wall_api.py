@@ -32,6 +32,9 @@ CARD_ID = re.compile(r"^v(\d{1,4})(?:\.s(\d{1,4}))?\.c(\d{1,4})$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 # A player profile's name, as the design server knows them (`kobento-mcu`, `widgets-v6`).
 PROFILE_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+RGB = re.compile(r"^[0-9a-f]{6}$")
+# The name a Home Assistant style design gives the colour behind a card (`HaTheme` in rc-components).
+CARD_BACKGROUND = "WearM3.surfaceContainerHigh"
 
 # Cards whose size HA's sections view gives as a default (`getGridOptions`), in grid units.
 # Anything else is full width; its height is estimated and marked `auto`.
@@ -552,6 +555,12 @@ def player(density, font_scale, width=None, height=None, profile=None):
     size = (int(w), int(h)) if w is not None and h is not None else (None, None)
     name = profile if isinstance(profile, str) and PROFILE_NAME.match(profile) else None
     return (d or 1.0, f or 1.0) + size + (name,)
+
+
+def color(value):
+    """The `#rrggbb` colour a query's `rrggbb` names, or None for anything else."""
+    text = value.lower() if isinstance(value, str) else ""
+    return f"#{text}" if RGB.fullmatch(text) else None
 
 
 def _int(value, default):

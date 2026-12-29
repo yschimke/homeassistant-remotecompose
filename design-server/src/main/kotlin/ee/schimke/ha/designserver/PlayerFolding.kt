@@ -2,12 +2,15 @@ package ee.schimke.ha.designserver
 
 import ee.schimke.composeai.rcplayer.edit.RcApproximation
 import ee.schimke.composeai.rcplayer.edit.RcDisplay
+import ee.schimke.composeai.rcplayer.edit.RcHardcodedValue
 import ee.schimke.composeai.rcplayer.edit.RcPlayerFeature
 import ee.schimke.composeai.rcplayer.edit.RcTargetProfile
 import ee.schimke.composeai.rcplayer.edit.RcTargetProfiles
 import ee.schimke.composeai.rcplayer.edit.adaptTo
 import ee.schimke.composeai.rcplayer.edit.hardcodeDensity
+import ee.schimke.composeai.rcplayer.edit.hardcodeNamedValues
 import ee.schimke.composeai.rcplayer.edit.hardcodeUnboundNamedValues
+import ee.schimke.composeai.rcplayer.edit.namedVariables
 import ee.schimke.composeai.rcplayer.edit.optimize
 import ee.schimke.composeai.rcplayer.protocol.RcDocument
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
@@ -16,6 +19,7 @@ import ee.schimke.composeai.rcplayer.protocol.RcHeaderProperty
 import ee.schimke.composeai.rcplayer.protocol.RcHeaderValue
 import ee.schimke.composeai.rcplayer.protocol.RcOpcodes
 import ee.schimke.composeai.rcplayer.protocol.RcWireLimits
+import ee.schimke.composeai.rcplayer.runtime.RcHostValueType
 import java.lang.reflect.Modifier
 import java.security.MessageDigest
 import kotlinx.serialization.json.JsonArray
@@ -186,8 +190,16 @@ object PlayerFolding {
     }
   }
 
-  /** What a request asks a design to be made for. */
-  data class Player(val display: Display = Display(), val profile: Profile = Profile.KOBENTO_MCU)
+  /**
+   * What a request asks a design to be made for. [colors] (ARGB) replace the document's own colours
+   * of those names, for a player that can't push them itself. A Home Assistant style design names
+   * the ones it takes from the theme; every other style names none, and keeps its own.
+   */
+  data class Player(
+    val display: Display = Display(),
+    val profile: Profile = Profile.KOBENTO_MCU,
+    val colors: Map<String, Int> = emptyMap(),
+  )
 
   /** A folded design: its bytes and sha256, and what [Player.profile] still can't play in it. */
   class Folded(val bytes: ByteArray, val sha256: String, val notes: List<String>)
@@ -202,6 +214,7 @@ object PlayerFolding {
       val target = player.profile.target
       val adaptation =
         RcDocumentCodec.decode(design, RcWireLimits())
+          .recolored(player.colors)
           .hardcodeUnboundNamedValues(bound)
           .hardcodeDensity(display.density, display.fontScale)
           .optimize()
@@ -273,6 +286,20 @@ object PlayerFolding {
   /** A folded design's bytes by its sha, or null. */
   fun blob(sha256: String): ByteArray? = synchronized(this) { blobs[sha256] }
 
+  /** This document with the colours it names in [colors] set to those. */
+  private fun RcDocument.recolored(colors: Map<String, Int>): RcDocument {
+    val named =
+      namedVariables
+        .filter { it.type == RcHostValueType.COLOR.wireType }
+        .mapNotNull { variable ->
+          colors[variable.name.removePrefix("USER:")]?.let {
+            variable.name to RcHardcodedValue.Color(it)
+          }
+        }
+        .toMap()
+    return hardcodeNamedValues(named)
+  }
+
   /**
    * This document declaring [width] by [height] (dp) as its canvas, so a player that fits a
    * document to its screen by the header's size lays it out at exactly the screen's: one card
@@ -293,9 +320,10 @@ object PlayerFolding {
   }
 
   /**
-   * A request's `player`: `{"display": {...}, "profile": ...}`, or the first form's flat
-   * `{"density", "fontScale", "width", "height"}`, which is the display alone and
-   * [Profile.KOBENTO_MCU]. Throws [IllegalArgumentException] on a bad display or profile.
+   * A request's `player`: `{"display": {...}, "profile": ..., "colors": {"<name>": "#rrggbb"}}`, or
+   * the first form's flat `{"density", "fontScale", "width", "height"}`, which is the display alone
+   * and [Profile.KOBENTO_MCU]. Throws [IllegalArgumentException] on a bad display, profile or
+   * colour.
    */
   fun parsePlayer(json: JsonObject): Player {
     val displayJson = json["display"] as? JsonObject ?: json
@@ -307,8 +335,24 @@ object PlayerFolding {
         width = number("width")?.toInt(),
         height = number("height")?.toInt(),
       )
-    return Player(display, Profile.parse(json["profile"]))
+    return Player(display, Profile.parse(json["profile"]), parseColors(json["colors"]))
   }
+
+  private fun parseColors(json: JsonElement?): Map<String, Int> {
+    if (json == null) return emptyMap()
+    require(json is JsonObject && json.size <= MAX_COLORS) {
+      "colors must be an object of at most $MAX_COLORS"
+    }
+    return json.mapValues { (name, value) ->
+      val text = (value as? JsonPrimitive)?.takeIf { it.isString }?.content
+      require(text != null && COLOR.matches(text)) { "$name isn't a #rrggbb colour: $value" }
+      (OPAQUE or text.drop(1).toLong(16)).toInt()
+    }
+  }
+
+  private val COLOR = Regex("#[0-9a-fA-F]{6}")
+  private const val OPAQUE = 0xFF000000L
+  private const val MAX_COLORS = 32
 
   private const val MAX_BLOBS = 512
 
