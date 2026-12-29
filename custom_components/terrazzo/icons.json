@@ -1,0 +1,7 @@
+{
+  "services": {
+    "save_camera_picture": {
+      "service": "mdi:camera"
+    }
+  }
+}

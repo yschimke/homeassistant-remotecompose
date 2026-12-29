@@ -101,6 +101,29 @@ entity and a style.
 If the card isn't listed, your dashboard resources are kept in YAML:
 [add the card yourself](home-assistant-reference.md#add-a-remote-compose-lovelace-card).
 
+## Save a picture when a camera sees someone
+
+Home Assistant's snapshot action gives a black picture for cameras that only stream live video, such
+as Google's Nest. Terrazzo's **Save a camera picture** action works for those too. It connects for a
+few seconds, saves one picture and disconnects.
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.back_door_motion
+    not_from: unavailable
+conditions:
+  - "{{ trigger.to_state.attributes.event_type == 'camera_person' }}"
+actions:
+  - action: terrazzo.save_camera_picture
+    data:
+      entity_id: camera.back_door
+      filename: /media/security/last_person_back_door.jpg
+```
+
+To show it on a dashboard, add the **Local file** integration with the same file, and put its camera
+in a picture card. [How it works and its limits](architecture/camera-pictures.md).
+
 ## Set up a wall panel
 
 Open this address on the tablet, with your dashboard's name in place of `wall-panel`:

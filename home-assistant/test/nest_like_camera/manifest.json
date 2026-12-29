@@ -1,0 +1,10 @@
+{
+  "domain": "nest_like_camera",
+  "name": "A camera that streams like a Nest one",
+  "codeowners": [],
+  "dependencies": ["camera", "go2rtc"],
+  "documentation": "https://github.com/yschimke/homeassistant-remotecompose",
+  "iot_class": "calculated",
+  "requirements": [],
+  "version": "0.0.0"
+}

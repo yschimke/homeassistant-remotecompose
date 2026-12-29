@@ -81,3 +81,15 @@ template:
         unique_id: wall_picture
         state: ok
         picture: /local/wall-test.png
+camera:
+  # Streams as a Nest camera does (installed-camera-picture.test.mjs).
+  - platform: nest_like_camera
+script:
+  # Stopped while the camera is still answering, which cancels the picture.
+  save_slow_camera:
+    mode: single
+    sequence:
+      - action: terrazzo.save_camera_picture
+        data:
+          entity_id: camera.nest_like_slow
+          filename: /config/www/nest-like-slow.jpg

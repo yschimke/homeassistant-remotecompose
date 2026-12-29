@@ -3,6 +3,8 @@
   "name": "Terrazzo Remote Compose",
   "after_dependencies": [
     "ai_task",
+    "camera",
+    "go2rtc",
     "logbook",
     "lovelace",
     "recorder"

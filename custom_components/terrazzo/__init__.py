@@ -57,6 +57,7 @@ from .const import (
     mcp_access,
 )
 from . import (
+    camera_frame,
     card_writer_runs,
     custom_card_builds,
     dashboard_agent,
@@ -206,6 +207,10 @@ async def async_setup_entry(hass, entry):
     if not state.get("web_origins"):
         web_origins.async_register(hass)
         state["web_origins"] = True
+    # `terrazzo.save_camera_picture`: a picture of a camera that only streams (camera_frame.py).
+    if not state.get("camera_pictures"):
+        camera_frame.async_register(hass)
+        state["camera_pictures"] = True
     # The dashboard tools as an LLM API, for the conversation agents the person already has
     # (llm_api.py): registered once, like the commands, for as long as Home Assistant runs.
     if "llm_api" not in state:
