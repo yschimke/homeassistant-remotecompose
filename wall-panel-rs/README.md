@@ -51,6 +51,8 @@ reached Home Assistant. The updates, safe mode, the panel's own server and the m
 been seen on one yet.
 
 - Tile, heading, gauge, light, button, entities and thermostat cards draw right, with hard edges.
+- Nothing is blended. A colour of at least half opacity is dimmed as if it lay on black, and a fainter
+  one isn't drawn. So a light theme comes out too dark in places.
 - A card that the design server has no design for is left out, without a word.
 - The board's font is a plain one, with a hollow box for the characters it lacks.
 - There are no pictures (cameras), no fonts of a design's own and no settings screen, and nothing is

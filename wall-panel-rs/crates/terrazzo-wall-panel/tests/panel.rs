@@ -3,7 +3,7 @@ mod common;
 
 use common::{FIXTURES, Screen, answer, change, design, draw, panel, values};
 use embedded_graphics::geometry::Size;
-use embedded_graphics::pixelcolor::Rgb565;
+use embedded_graphics::pixelcolor::{Rgb565, RgbColor};
 use rc_device::MonoFonts;
 use rc_player::{Time, TouchEvent, TouchPhase};
 use terrazzo_wall_client::{Method, Step};
@@ -43,6 +43,19 @@ fn every_fixture_loads_and_draws() {
         let first = screen.pixels[0];
         assert!(screen.pixels.iter().any(|&p| p != first), "{name} is blank");
     }
+}
+
+/// Designs dim what is off by its opacity, and the player can't blend.
+#[test]
+fn a_switch_that_is_off_is_dimmer_than_one_that_is_on() {
+    let mut screen = Screen::new(400, 300);
+    let card = (&design("entities")[..], &values("entities")[..]);
+    assert!(draw(&mut panel(Size::new(400, 300), &[card]), &mut screen, 0).is_drawn);
+    // The track beside the knob, and that of the light above it, which is on.
+    let pixel = |x: usize, y: usize| screen.pixels[y * 400 + x];
+    let (on, off) = (pixel(360, 57), pixel(380, 104));
+    assert!(on.r() == 31, "{on:?}");
+    assert!((8..18).contains(&off.r()), "{off:?}");
 }
 
 #[test]
