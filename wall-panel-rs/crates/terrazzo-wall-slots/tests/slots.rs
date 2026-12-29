@@ -10,7 +10,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use esp_bootloader_esp_idf::partitions::{Error, FlashStorage, PartitionEntry, PartitionTable};
 use md5::Md5;
 use sha2::{Digest, Sha256};
-use terrazzo_wall_slots::{Fault, Slots, Update};
+use terrazzo_wall_slots::{Fault, Slots, Update, has_to_prove_itself};
 
 const NAME: &str = "wall-panel";
 const TABLE: u32 = 0x8000;
@@ -437,6 +437,25 @@ fn it_takes_two_slots_and_otadata() {
     for (partitions, fault) in cases {
         let mut panel = Panel::new(&partitions, [(1, VALID), (2, NEW)]);
         assert_eq!(panel.slots(1).err(), Some(fault), "{partitions:x?}");
+    }
+}
+
+#[test]
+fn a_firmware_that_cant_tell_has_to_prove_itself() {
+    let mut panel = Panel::new(&PARTITIONS, [(1, VALID), (2, PENDING)]);
+    let slots = [panel.slots(0), panel.slots(1)];
+    assert_eq!(
+        slots.map(|slots| has_to_prove_itself(slots, &mut panel.flash)),
+        [false, true]
+    );
+    let lost = Slots::find(&mut panel.flash, |_| Ok(None));
+    assert_eq!(lost.err(), Some(Fault::Lost));
+    for (fault, has_to) in [
+        (Fault::Lost, true),
+        (Fault::Flash(Error::StorageError), true),
+        (Fault::NoOtherSlot, false),
+    ] {
+        assert_eq!(has_to_prove_itself(Err(fault), &mut panel.flash), has_to);
     }
 }
 

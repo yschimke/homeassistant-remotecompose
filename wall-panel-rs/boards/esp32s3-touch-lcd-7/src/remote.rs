@@ -373,6 +373,7 @@ async fn install(
 fn explain(fault: Fault) -> &'static str {
     match fault {
         Fault::NoOtherSlot => "this panel's flash has no second app slot",
+        Fault::Lost => "the panel can't tell which slot it runs from",
         Fault::OnTrial => "this build is on trial itself: ask for its status first",
         Fault::WrongSize => "it doesn't fit the slot",
         Fault::NotThisFirmware => "it isn't this firmware for this chip",

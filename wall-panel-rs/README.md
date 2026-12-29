@@ -105,6 +105,7 @@ with a real one behind it.
 - **The bottom line of the screen** says why there is no Wi-Fi, once joining has taken 10 seconds,
   and for five minutes how the last run ended if it ended by itself. A longer text takes turns.
 - **A panic restarts** the panel, and so does a watchdog when either core gets stuck for 20 seconds.
+  If that leads nowhere, it resets the whole chip ten seconds later.
   The status then says why, and how far each core had got.
 - **Safe mode** follows three such restarts in a row, each within five minutes of its start. It has
   no screen, only the status, updates and restarts. A power cut or `panel.py … restart` ends it.

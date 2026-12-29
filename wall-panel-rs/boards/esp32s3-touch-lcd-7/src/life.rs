@@ -1,7 +1,7 @@
 //! Staying repairable: whatever a build does wrong, the panel should take the next one over Wi-Fi.
 //!
 //! - A panic restarts, and so does a watchdog that is only fed while both cores get on with their
-//!   work.
+//!   work. If that restart leads nowhere either, it resets the whole chip, as a power cut does.
 //! - A new build is on trial, and any restart undoes it, until it has drawn a frame and answered a
 //!   request with the key. It gets [`TRIAL`] for that.
 //! - A build that keeps crashing starts in safe mode: one core, no screen, and only what is in
@@ -26,13 +26,16 @@ use esp_println::println;
 use portable_atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use terrazzo_wall_remote::Trouble;
 use terrazzo_wall_slots::record::{Mode, Record, Start, WORDS};
-use terrazzo_wall_slots::{Fault, Slots};
+use terrazzo_wall_slots::{Fault, Slots, has_to_prove_itself};
 
 use crate::stage::Stage;
 use crate::wifi;
 
 /// Longer than any step takes, or any frame.
 const WATCHDOG: esp_hal::time::Duration = esp_hal::time::Duration::from_secs(20);
+/// How long the watchdog's restart, or one that was asked for, has to get to the bootloader. That
+/// sets the watchdog up for itself.
+const LAST_RESORT: esp_hal::time::Duration = esp_hal::time::Duration::from_secs(10);
 /// How long a new build has to prove itself.
 const TRIAL: Duration = Duration::from_secs(5 * 60);
 /// A run this long isn't one of several crashes in a row.
@@ -49,7 +52,9 @@ static RWDT: Mutex<CriticalSectionRawMutex, RefCell<Option<Rwdt>>> = Mutex::new(
 /// Counts up for as long as the first core gets to its tasks.
 static BEAT: AtomicU32 = AtomicU32::new(0);
 static BEAT_SEEN: AtomicU32 = AtomicU32::new(0);
-static IS_ON_TRIAL: AtomicBool = AtomicBool::new(false);
+static IS_ON_TRIAL: AtomicBool = AtomicBool::new(true);
+/// From here on only a reset helps, so the watchdog gets nothing more.
+static IS_STOPPING: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn record() -> Option<Record<'static>> {
     KEPT.last_chunk().map(Record::new)
@@ -85,15 +90,15 @@ pub(crate) fn start(
     rwdt.set_timeout(RwdtStage::Stage0, WATCHDOG);
     // Not the whole system, which would clear the record.
     rwdt.set_stage_action(RwdtStage::Stage0, RwdtStageAction::ResetCore);
+    rwdt.set_timeout(RwdtStage::Stage1, LAST_RESORT);
+    rwdt.set_stage_action(RwdtStage::Stage1, RwdtStageAction::ResetSystem);
     rwdt.feed();
     RWDT.lock(|cell| cell.replace(Some(rwdt)));
 
     // The other core has to wait while flash is written: its code is there too.
     let mut flash = FlashStorage::new(flash).multicore_auto_park();
     let slots = Slots::find(&mut flash, |table| table.booted_partition());
-    let is_on_trial = slots
-        .and_then(|slots| slots.is_on_trial(&mut flash))
-        .unwrap_or(false);
+    let is_on_trial = has_to_prove_itself(slots, &mut flash);
     IS_ON_TRIAL.store(is_on_trial, Relaxed);
     println!(
         "start: {:?}, on trial: {is_on_trial}, crashes: {}, slot: {:?}, second core left on: {second_core_was_on}",
@@ -129,10 +134,14 @@ impl Life {
 
     /// Ends the trial, if this is one: this build starts from now on.
     pub(crate) fn confirm(&mut self) {
-        let Ok(slots) = self.slots else { return };
         if !is_on_trial() {
             return;
         }
+        let Ok(slots) = self.slots else {
+            // There is nothing to write it to, but it has proved itself.
+            IS_ON_TRIAL.store(false, Relaxed);
+            return;
+        };
         // Within it, the other core holds no lock as it is parked, and no interrupt here waits
         // for one.
         let confirmed = critical_section::with(|_| slots.confirm(&mut self.flash));
@@ -158,6 +167,7 @@ pub(crate) fn reached(stage: Stage) {
 
 /// Restarts because someone asked.
 pub(crate) fn restart(next: Mode) -> ! {
+    IS_STOPPING.store(true, Relaxed);
     if let Some(record) = record() {
         record.restart(next);
     }
@@ -167,6 +177,7 @@ pub(crate) fn restart(next: Mode) -> ! {
 
 /// Restarts because something is wrong.
 fn stop(reason: core::fmt::Arguments<'_>) -> ! {
+    IS_STOPPING.store(true, Relaxed);
     // Before anything that can wait for the other core.
     if let Some(record) = record() {
         record.stop(reason);
@@ -236,6 +247,9 @@ pub(crate) async fn watch_network(stack: Stack<'static>, mode: Mode) {
 }
 
 fn feed() {
+    if IS_STOPPING.load(Relaxed) {
+        return;
+    }
     RWDT.lock(|cell| {
         if let Some(rwdt) = cell.borrow_mut().as_mut() {
             rwdt.feed();

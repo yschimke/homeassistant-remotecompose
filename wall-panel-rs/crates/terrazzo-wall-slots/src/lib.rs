@@ -24,8 +24,10 @@ pub use update::{SECTOR, Update};
 /// Why the slots can't be used, or an update isn't taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fault {
-    /// There aren't exactly two app slots, with this firmware in one of them.
+    /// There aren't exactly two app slots.
     NoOtherSlot,
+    /// This firmware can't tell which of the two it is in.
+    Lost,
     /// This firmware is on trial itself: the other slot is its way back.
     OnTrial,
     /// The update is larger than the slot, or too small to be one.
@@ -61,6 +63,15 @@ struct Slot {
     partition: PartitionEntry,
 }
 
+/// Whether this firmware still has to prove itself. It also has to if that can't be read: a trial
+/// that nobody ends would leave a panel out of reach. Without two slots, there are no trials.
+pub fn has_to_prove_itself(slots: Result<Slots, Fault>, flash: &mut FlashStorage<'_>) -> bool {
+    match slots.and_then(|slots| slots.is_on_trial(flash)) {
+        Ok(is_on_trial) => is_on_trial,
+        Err(fault) => fault != Fault::NoOtherSlot,
+    }
+}
+
 impl Slots {
     /// Reads the partition table. `booted` finds this firmware in it:
     /// [`PartitionTable::booted_partition`] on a chip.
@@ -74,7 +85,6 @@ impl Slots {
     ) -> Result<Self, Fault> {
         let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
         let table = read_partition_table(flash, &mut buffer)?;
-        let booted = booted(&table)?.ok_or(Fault::NoOtherSlot)?;
 
         // By number: `partition_type` panics at the subtypes it doesn't know, which are allowed.
         let slot = |number: u32| {
@@ -91,10 +101,11 @@ impl Slots {
         let (Some(a), Some(b), 2) = (slot(0), slot(1), count) else {
             return Err(Fault::NoOtherSlot);
         };
+        let booted = booted(&table)?.ok_or(Fault::Lost)?;
         let (running, other) = match booted.offset() {
             offset if offset == a.partition.offset() => (a, b),
             offset if offset == b.partition.offset() => (b, a),
-            _ => return Err(Fault::NoOtherSlot),
+            _ => return Err(Fault::Lost),
         };
         let otadata = table
             .iter()
