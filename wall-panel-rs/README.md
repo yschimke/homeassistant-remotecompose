@@ -20,6 +20,7 @@ directory runs the same client against the same made-up home, but draws nothing.
 | To try | It takes |
 |---|---|
 | Other steps: `cargo run -- swipe tap:100,40 wait:30` | The same. See [`main.rs`](crates/terrazzo-wall-desktop/src/main.rs) for all of them. |
+| The [public demo](../deploy/demo-ha/README.md), a real Home Assistant: `cargo run -- --demo swipe` | The internet, and no account. Everyone sees the same made-up devices, and it refuses taps. |
 | Your own dashboards: `cargo run -- --server http://192.168.1.10:8123 --dashboard wall-panel swipe` | Home Assistant with the Terrazzo integration, and `HA_TOKEN`, or `HA_USERNAME` and `HA_PASSWORD`, in the environment. Taps are real there. |
 | The firmware with the made-up home | The board, its [toolchain](#building-the-firmware), and Wi-Fi |
 | The firmware with your home | That, and Home Assistant over `http` with an access token |
@@ -44,9 +45,10 @@ design server.
 
 ## Status
 
-On the desktop, every screen of the made-up home draws, and so do dashboards from a Home Assistant
-with the integration. On a board, an earlier build has joined Wi-Fi and reached Home Assistant. The
-updates, safe mode, the panel's own server and the made-up home haven't been seen on one yet.
+On the desktop, every screen of the made-up home draws, and so do the public demo and dashboards
+from a Home Assistant with the integration. On a board, an earlier build has joined Wi-Fi and
+reached Home Assistant. The updates, safe mode, the panel's own server and the made-up home haven't
+been seen on one yet.
 
 - Tile, heading, gauge, light, button, entities and thermostat cards draw right, with hard edges.
 - A card that the design server has no design for is left out, without a word.

@@ -9,6 +9,19 @@ use terrazzo_wall_sample::{Answer, Sample};
 
 use crate::Failure;
 
+/// The public demo: a Home Assistant of made-up devices that anyone may read and nobody may
+/// control. See `deploy/demo-ha/README.md`.
+const DEMO: &str = "https://ha-demo.coo.ee";
+/// Its guest, as its documentation gives it.
+const DEMO_GUEST: (&str, &str) = ("demo", "demo");
+/// It lets in only what signs in as Terrazzo's app does.
+const APP_CLIENT: &str =
+    "https://yschimke.github.io/homeassistant-remotecompose/terrazzo-auth/index.html";
+const APP_REDIRECT: &str = "rcha://auth-callback";
+
+/// The HTTP status for that.
+const TOO_MANY: u16 = 429;
+
 type Answered = (Request, u16, Vec<u8>);
 
 pub(crate) enum Home {
@@ -113,7 +126,12 @@ impl Home {
 pub(crate) struct Server {
     url: String,
     agent: ureq::Agent,
+    /// Who is signing in, and where the browser would go next.
+    client: String,
+    redirect: String,
     access: Mutex<Access>,
+    /// It said it's asked too much, and until when.
+    refused: Mutex<Option<(Instant, Vec<u8>)>>,
 }
 
 struct Access {
@@ -125,15 +143,8 @@ struct Access {
 impl Server {
     /// Signs in with what the environment has.
     pub(crate) fn sign_in(url: &str) -> Result<Self, Failure> {
-        let config = ureq::Agent::config_builder().http_status_as_error(false);
-        let server = Self {
-            url: url.trim_end_matches('/').into(),
-            agent: config.build().into(),
-            access: Mutex::new(Access {
-                token: String::new(),
-                refresh: None,
-            }),
-        };
+        let client = format!("{}/", url.trim_end_matches('/'));
+        let server = Self::new(url, &client, &client);
         let variable = |name| std::env::var(name).ok().filter(|value| !value.is_empty());
         let access = if let Some(token) = variable("HA_TOKEN") {
             Access {
@@ -147,17 +158,46 @@ impl Server {
         } else {
             return Err("set HA_TOKEN, or HA_USERNAME and HA_PASSWORD".into());
         };
-        *server.access.lock().unwrap_or_else(PoisonError::into_inner) = access;
-        Ok(server)
+        Ok(server.with(access))
+    }
+
+    /// Signs in to the public demo as its guest. Nothing in the environment goes there.
+    pub(crate) fn demo() -> Result<Self, Failure> {
+        let server = Self::new(DEMO, APP_CLIENT, APP_REDIRECT);
+        let (name, password) = DEMO_GUEST;
+        let access = server.log_in(name, password)?;
+        Ok(server.with(access))
+    }
+
+    fn new(url: &str, client: &str, redirect: &str) -> Self {
+        let config = ureq::Agent::config_builder().http_status_as_error(false);
+        Self {
+            url: url.trim_end_matches('/').into(),
+            agent: config.build().into(),
+            client: client.into(),
+            redirect: redirect.into(),
+            access: Mutex::new(Access {
+                token: String::new(),
+                refresh: None,
+            }),
+            refused: Mutex::new(None),
+        }
+    }
+
+    fn with(self, access: Access) -> Self {
+        Self {
+            access: Mutex::new(access),
+            ..self
+        }
     }
 
     /// Home Assistant's own sign-in, as its web page does it.
     fn log_in(&self, name: &str, password: &str) -> Result<Access, Failure> {
-        let client = format!("{}/", self.url);
+        let (client, redirect) = (&self.client, &self.redirect);
         let flow = self.post_json(
             "/auth/login_flow",
             json!({
-                "client_id": client, "redirect_uri": client, "handler": ["homeassistant", null],
+                "client_id": client, "redirect_uri": redirect, "handler": ["homeassistant", null],
             }),
         )?;
         let flow = flow["flow_id"]
@@ -174,15 +214,17 @@ impl Server {
             });
         }
         let code = done["result"].as_str().unwrap_or_default();
-        self.token(
-            &[("grant_type", "authorization_code"), ("code", code)],
-            None,
-        )
+        let form = [
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("redirect_uri", redirect),
+        ];
+        self.token(&form, None)
     }
 
     fn token(&self, form: &[(&str, &str)], refresh: Option<&str>) -> Result<Access, Failure> {
-        let client = format!("{}/", self.url);
-        let form = form.iter().copied().chain([("client_id", client.as_str())]);
+        let client = ("client_id", self.client.as_str());
+        let form = form.iter().copied().chain([client]);
         let mut answer = self
             .agent
             .post(format!("{}/auth/token", self.url))
@@ -224,6 +266,9 @@ impl Server {
     }
 
     fn exchange(&self, request: &Request) -> Result<(u16, Vec<u8>), Failure> {
+        if let Some(body) = self.refusal() {
+            return Ok((TOO_MANY, body));
+        }
         let url = format!("{}{}", self.url, request.path);
         let bearer = format!("Bearer {}", self.access()?);
         let timeout = Some(Duration::from_millis(request.timeout_ms.into()));
@@ -238,6 +283,60 @@ impl Server {
                 call.content_type("application/json").send(&request.body)?
             }
         };
-        Ok((answer.status().as_u16(), answer.body_mut().read_to_vec()?))
+        let status = answer.status().as_u16();
+        let after = answer.headers().get("Retry-After");
+        let after = after.and_then(|after| after.to_str().ok()?.parse().ok());
+        let body = answer.body_mut().read_to_vec()?;
+        if status == TOO_MANY {
+            let seconds: u64 = after.unwrap_or(60);
+            println!("  asked too much: nothing more for {seconds} s");
+            let until = Instant::now() + Duration::from_secs(seconds);
+            let mut refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
+            *refused = Some((until, body.clone()));
+        }
+        Ok((status, body))
+    }
+
+    /// What it said when it had been asked too much, while that still holds.
+    fn refusal(&self) -> Option<Vec<u8>> {
+        let refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
+        let (until, body) = refused.as_ref()?;
+        (Instant::now() < *until).then(|| body.clone())
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic, reason = "a test")]
+mod tests {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    use terrazzo_wall_client::{Config, Step, WallClient};
+
+    use super::*;
+
+    #[test]
+    fn a_server_that_was_asked_too_much_is_left_alone() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let answers = std::thread::spawn(move || {
+            for head in ["429 Too Many\r\nRetry-After: 1", "200 OK"] {
+                let (mut stream, _) = listener.accept().unwrap();
+                assert!(stream.read(&mut [0; 4096]).unwrap() > 0);
+                let rest = "Content-Length: 2\r\nConnection: close\r\n\r\n{}";
+                write!(stream, "HTTP/1.1 {head}\r\n{rest}").unwrap();
+            }
+        });
+        let Step::Request(request) = WallClient::new(Config::default()).step() else {
+            panic!("a new client asks for the dashboards");
+        };
+        let server = Server::new(&url, "", "");
+        let status = || server.exchange(&request).unwrap().0;
+        assert_eq!(status(), TOO_MANY);
+        // Not from the server, which would have said 200.
+        assert_eq!(status(), TOO_MANY);
+        std::thread::sleep(Duration::from_millis(1100));
+        assert_eq!(status(), 200);
+        answers.join().unwrap();
     }
 }

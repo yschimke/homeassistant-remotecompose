@@ -2,7 +2,8 @@
 //! picture of the screen after each step.
 //!
 //! ```text
-//! terrazzo-wall-desktop [--out <directory>] [--server <url>] [--dashboard <url_path>] [step…]
+//! terrazzo-wall-desktop [--out <directory>] [--demo | --server <url>]
+//!                       [--dashboard <url_path>] [step…]
 //! ```
 //!
 //! | Step | |
@@ -12,11 +13,13 @@
 //! | `dashboard:<url_path>` | Another dashboard |
 //! | `wait:<seconds>` | Nothing, for so long |
 //!
-//! Without `--server`, it shows a made-up home, and time passes as fast as it can. With it, it signs
+//! On its own, it shows a made-up home, and time passes as fast as it can. With `--server`, it signs
 //! in to that Home Assistant with `HA_TOKEN`, or `HA_USERNAME` and `HA_PASSWORD`, from the
-//! environment. Taps then do what they say.
+//! environment. Taps then do what they say. With `--demo`, it shows the public demo, which needs no
+//! account and refuses every tap.
 //!
-//! It fails if the panel had anything to complain about at the end of a step.
+//! It fails if the panel had anything to complain about at the end of a step, other than a tap the
+//! demo refused.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::indexing_slicing,
@@ -54,6 +57,9 @@ const TOUR: &[&str] = &[
     "tap:300,68",
 ];
 
+/// The HTTP status of a tap that isn't allowed.
+const FORBIDDEN: u16 = 403;
+
 type Failure = Box<dyn std::error::Error>;
 
 fn main() -> ExitCode {
@@ -71,6 +77,7 @@ fn run() -> Result<bool, Failure> {
     let mut out = PathBuf::from("target/frames");
     let mut dashboard = None;
     let mut server = None;
+    let mut is_demo = false;
     let mut steps = Vec::new();
     let mut arguments = std::env::args().skip(1);
     while let Some(argument) = arguments.next() {
@@ -79,19 +86,23 @@ fn run() -> Result<bool, Failure> {
             "--out" => out = value()?.into(),
             "--dashboard" => dashboard = Some(value()?),
             "--server" => server = Some(value()?),
+            "--demo" => is_demo = true,
             _ => steps.push(argument),
         }
     }
     let home = match &server {
+        Some(_) if is_demo => return Err("--demo and --server are two different homes".into()),
         Some(url) => Home::server(Server::sign_in(url)?),
+        None if is_demo => Home::server(Server::demo()?),
         None => Home::sample(),
     };
-    if steps.is_empty() && server.is_none() {
+    if steps.is_empty() && server.is_none() && !is_demo {
         steps = TOUR.iter().map(ToString::to_string).collect();
     }
 
     std::fs::create_dir_all(&out)?;
     let mut desk = Desk::new(home, dashboard);
+    desk.is_demo = is_demo;
     let mut is_fine = true;
     desk.pass(SETTLE_MS);
     for (n, step) in ["start"]
@@ -119,6 +130,9 @@ struct Desk {
     asking: Option<Method>,
     ask_at: u64,
     slowest_ms: u128,
+    is_demo: bool,
+    /// What the panel says of a tap the demo refused.
+    refusal: String,
 }
 
 impl Desk {
@@ -137,6 +151,8 @@ impl Desk {
             asking: None,
             ask_at: 0,
             slowest_ms: 0,
+            is_demo: false,
+            refusal: String::new(),
         }
     }
 
@@ -209,6 +225,10 @@ impl Desk {
                 Some((request, status, body)) => {
                     self.asking = None;
                     self.panel.handle(&request, status, &body);
+                    if self.is_demo && request.method == Method::Post && status == FORBIDDEN {
+                        self.refusal = self.panel.status().into();
+                        println!("  {} (the demo refuses every tap)", self.refusal);
+                    }
                 }
                 None => self.home.wait(TICK_MS),
             }
@@ -229,10 +249,12 @@ impl Desk {
         for (screen, error) in client.errors() {
             println!("  {screen}: {error}");
         }
-        if !self.panel.status().is_empty() {
-            println!("  {}", self.panel.status());
+        let status = self.panel.status();
+        let is_refusal = !status.is_empty() && status == self.refusal;
+        if !status.is_empty() && !is_refusal {
+            println!("  {status}");
         }
-        self.panel.status().is_empty()
+        (status.is_empty() || is_refusal)
             && client.errors().next().is_none()
             && client.screen().is_some()
     }

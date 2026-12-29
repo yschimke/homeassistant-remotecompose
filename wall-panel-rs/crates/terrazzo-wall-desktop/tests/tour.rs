@@ -47,3 +47,8 @@ fn a_step_that_isnt_one_is_an_error() {
     assert!(!run("steps", &["jump"]).0);
     assert!(!run("nowhere", &["dashboard:nowhere"]).0);
 }
+
+#[test]
+fn a_home_is_the_demo_or_a_server() {
+    assert!(!run("both", &["--demo", "--server", "http://localhost:1"]).0);
+}
