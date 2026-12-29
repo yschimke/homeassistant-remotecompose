@@ -25,6 +25,7 @@ from .llm_tools import API_ID, API_NAME
 from .const import (
     CONF_AGENT,
     CONF_DASHBOARD,
+    CONF_HOSTED_DESIGNS,
     CONF_MCP_ACCESS,
     CONF_MCP_USER,
     CONF_STRONG_AGENT,
@@ -100,7 +101,7 @@ def _mcp_fields(fields, options, users):
 
 def _schema(hass, options, mcp_users):
     """The options form: the optional first dashboard of `/terrazzo`, the MCP server's user (one of
-    [mcp_users]) and the conversation agent."""
+    [mcp_users]), the conversation agent and whether wall displays may use ha.coo.ee's designs."""
     dashboard = options.get(CONF_DASHBOARD) or ""
     fields = {
         vol.Optional(
@@ -120,6 +121,8 @@ def _schema(hass, options, mcp_users):
     fields[vol.Optional(CONF_AGENT, description={"suggested_value": agent} if agent else None)] = (
         ConversationAgentSelector()
     )
+    # Wall displays without the Card Designs add-on (wall.py).
+    fields[vol.Optional(CONF_HOSTED_DESIGNS, default=options.get(CONF_HOSTED_DESIGNS, False))] = bool
     return vol.Schema(fields)
 
 

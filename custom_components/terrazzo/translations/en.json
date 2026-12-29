@@ -96,13 +96,15 @@
           "dashboard": "Dashboard to open first at /terrazzo",
           "mcp_user": "MCP server user",
           "mcp_access": "External assistant permissions",
-          "agent": "Dashboard agent"
+          "agent": "Dashboard agent",
+          "hosted_designs": "Let wall panels use ha.coo.ee's card designs"
         },
         "data_description": {
           "dashboard": "Leave empty to start on the dashboard picker.",
           "mcp_user": "Off, or the one Home Assistant user an AI assistant may act as through /api/terrazzo/mcp, with that user's permissions on this instance only. Only that user's access tokens are accepted. Locks and alarm panels stay read-only.",
           "mcp_access": "Drafts only lets the app read permitted entities and dashboards and submit drafts for review. Full editing also allows immediate device control, publishing designs and applying reviewed drafts within the user's permissions. This limits only Terrazzo’s MCP endpoint. A Home Assistant token may grant wider access.",
-          "agent": "Empty, or the Home Assistant conversation agent that edits dashboards from the Terrazzo panel and apps: one of an AI integration's agents (OpenAI, Google Gemini, Anthropic, Ollama, OpenRouter, …) with \"Terrazzo dashboards\" turned on among the APIs it may control, in that agent's own options. The apps then open a chat with it to edit a dashboard: it drafts changes as the person chatting, with their permissions, and they apply them."
+          "agent": "Empty, or the Home Assistant conversation agent that edits dashboards from the Terrazzo panel and apps: one of an AI integration's agents (OpenAI, Google Gemini, Anthropic, Ollama, OpenRouter, …) with \"Terrazzo dashboards\" turned on among the APIs it may control, in that agent's own options. The apps then open a chat with it to edit a dashboard: it drafts changes as the person chatting, with their permissions, and they apply them.",
+          "hosted_designs": "For ESPHome panels and other displays that aren't browsers, when the Card Designs add-on isn't installed here. Once this is on, while a panel shows a dashboard, Home Assistant sends ha.coo.ee the cards on it with their entities' names, states and attributes, each time one changes. Sign-in tokens, picture addresses, coordinates and what a tap does are left out. While this is off nothing is sent, and such panels need the add-on."
         }
       }
     }
