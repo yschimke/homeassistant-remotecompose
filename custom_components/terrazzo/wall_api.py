@@ -1103,14 +1103,13 @@ def screens(layout_json, height, apart=frozenset(), skip=frozenset(), width=None
     A screen [width] dp wide holds a sections view's sections side by side, in as many columns as
     Home Assistant would give it ([section_columns]): a section is laid out for a column, as its
     cards were made for, not stretched across the screen. Its screens then step down rows no card
-    runs across in any column, and each holds a column's worth of entities more."""
+    runs across in any column, and each holds a column's worth of entities more. The cards set
+    [apart] don't change the columns of the others."""
     rows = screen_rows(height)
     for view in layout_json["views"]:
         columns = section_columns(view, width)
-        if columns > 1 and STACK_SCREENS and not any(
-            card["id"] in apart for section in view["sections"] for card in section["cards"]
-        ):
-            _column_screens(view, rows, columns, skip)
+        if columns > 1 and STACK_SCREENS:
+            _column_screens(view, rows, columns, apart, skip)
             continue
         cards = [card for section in view["sections"] for card in section["cards"]]
         if not STACK_SCREENS:
@@ -1146,20 +1145,77 @@ def screens(layout_json, height, apart=frozenset(), skip=frozenset(), width=None
     return layout_json
 
 
-def _column_screens(view, rows, columns, skip):
+def _left_headings(view, gone):
+    """The ids of [view]'s headings with nothing left to head: every card up to the next heading
+    is in [gone]."""
+    out = set()
+    for section in view["sections"]:
+        heading, headed = None, []
+        for card in [*section["cards"], None]:
+            if card is not None and card["type"] != "heading":
+                headed.append(card["id"])
+                continue
+            if heading is not None and headed and gone.issuperset(headed):
+                out.add(heading)
+            heading, headed = card and card["id"], []
+    return out
+
+
+def _split_slab(cards, members, rows):
+    """A slab taller than [rows], as slabs that fit where they can: each column's own shelves
+    dealt out a screen at a time, side by side with what the other columns have there. A heading
+    goes with the card after it, or not at all where the two don't fit together."""
+    columns = {}
+    for i in members:
+        columns.setdefault(cards[i]["section"], []).append(i)
+    parts = []
+    for column in columns.values():
+        pages, page, used, headings, headed = [], [], 0, [], 0
+        for _, height, shelf in _section_shelves(cards, column, ()):
+            if all(cards[i]["type"] == "heading" for i in shelf):
+                headings, headed = headings + shelf, headed + height
+                continue
+            if page and used + headed + height > rows:
+                pages.append((page, used))
+                page, used = [], 0
+            if used + headed + height <= rows:
+                page, used = page + headings, used + headed
+            page, used = page + shelf, used + height
+            headings, headed = [], 0
+        if page:
+            pages.append((page, used))
+        parts.append(pages)
+    out = []
+    for k in range(max(map(len, parts), default=0)):
+        side = [pages[k] for pages in parts if k < len(pages)]
+        out.append(([i for page, _ in side for i in page], max(used for _, used in side)))
+    return out
+
+
+def _column_screens(view, rows, columns, apart, skip):
     """[view]'s screens with its sections in [columns] side by side: bands of sections, cut into
-    slabs no card runs across ([_slabs]), windowed as shelves are ([_windows])."""
+    slabs no card runs across ([_slabs], [_split_slab] where one is too tall), windowed as shelves
+    are ([_windows]). A card in [apart] has a screen of its own after those of its section."""
+    alone = {
+        card["id"] for section in view["sections"] for card in section["cards"] if card["id"] in apart
+    } - set(skip)
+    gone = alone | set(skip)
+    gone |= _left_headings(view, gone)
     _flow_sections(view, columns)
     cards = [
         dict(card, section=si) for si, section in enumerate(view["sections"]) for card in section["cards"]
     ]
     run, heights = [], []
     for band in _bands(view["sections"], columns):
-        for members, h in _slabs(cards, view["sections"], band, skip):
-            run.append(sorted(members))
-            heights.append(h)
+        for members, h in _slabs(cards, view["sections"], band, gone):
+            for part, height in _split_slab(cards, members, rows) if h > rows else [(members, h)]:
+                run.append(sorted(part))
+                heights.append(height)
     pages = _windows(cards, run, rows, heights, SCREEN_ENTITIES * columns) if run else []
     pages = [sorted(p) for p in pages if any(cards[i]["type"] != "heading" for i in p)]
+    for i in reversed([i for i, card in enumerate(cards) if card["id"] in alone]):
+        before = [k for k, p in enumerate(pages) if cards[p[0]]["section"] <= cards[i]["section"]]
+        pages.insert(before[-1] + 1 if before else 0, [i])
     view["screens"] = [
         {
             "id": f"v{view['index']}.p{page[0]}-{page[-1]}"
@@ -1276,6 +1332,8 @@ _PANEL_KEYS = {
     # action, like every card's, is read from the card itself (/actions).
     "button": {"type", "entity", "name", "icon", "show_name"},
 }
+# What Home Assistant draws a switch for all of an entities card's rows for, when it has two.
+_TOGGLED = {"automation", "fan", "group", "humidifier", "input_boolean", "light", "switch", "valve"}
 _INLINE_MARKUP = (
     (re.compile(r"!\[[^\]]*\]\([^)]*\)"), ""),
     (re.compile(r"\[([^\]]*)\]\([^)]*\)"), r"\1"),
@@ -1338,10 +1396,16 @@ def panel_card(card, player=None, max_share=None):
     if not isinstance(card, dict):
         return card
     kind = card.get("type")
-    out = dict(card)
     if kind == "picture-entity" and card.get("camera_image") not in (None, card.get("entity")):
-        pass  # Another entity's picture: no design draws that, so the card stays as it is.
-    elif kind in _PANEL_KEYS:
+        return dict(card)  # Another entity's picture: no design draws that, so it stays as it is.
+    # What a tap does is read from the card itself (/actions), never from its design, and a design
+    # is only found for a card without it.
+    out = {k: v for k, v in card.items() if not k.endswith("_action")}
+    if kind == "entities" and card.get("show_header_toggle") is False:
+        toggled = [e for e in entity_ids(card) if e.partition(".")[0] in _TOGGLED]
+        if len(toggled) < 2:
+            del out["show_header_toggle"]  # There'd be no switch in its header anyway.
+    if kind in _PANEL_KEYS:
         out = {k: v for k, v in card.items() if k in _PANEL_KEYS[kind]}
         if kind == "markdown" and isinstance(out.get("content"), str):
             content = out["content"]

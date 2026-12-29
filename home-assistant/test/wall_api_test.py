@@ -1,6 +1,7 @@
 """The wall display API's rules, driven with plain data (wall_api.py imports nothing from HA)."""
 import importlib.util
 import json
+import re
 from pathlib import Path
 import unittest
 
@@ -729,6 +730,70 @@ class ScreensTest(unittest.TestCase):
         # One column: stacked across the screen, as before.
         flat = wall.screens(wall.layout(config, None), 432)['views'][0]['screens']
         self.assertTrue(all(not s['id'].endswith('c2') for s in flat))
+
+    SPLIT = {'views': [{'type': 'sections', 'sections': [
+        {'title': 'Power', 'cards': [{'type': 'gauge', 'entity': f'sensor.g{i}'} for i in range(3)]},
+        {'title': 'House', 'cards': [
+            {'type': 'tile', 'entity': 'light.lamp', 'tap_action': {'action': 'toggle'}},
+            {'type': 'button', 'entity': 'switch.coffee'},
+            {'type': 'tile', 'entity': 'sensor.door'},
+            {'type': 'entities', 'title': 'Now', 'entities': ['sensor.a', 'sensor.b', 'switch.c', 'switch.d', 'switch.e']},
+        ]},
+    ]}]}
+
+    def split(self, apart=frozenset(), skip=frozenset(), height=480):
+        titled = wall.titled_sections(self.SPLIT)
+        view = wall.screens(wall.layout(titled, None), height, apart, skip, 800)['views'][0]
+        for screen in view['screens']:
+            # Each id stands for the cards listed for it.
+            names = wall.screen_cards({'views': [view]}, *wall.screen_range(screen['id']),
+                                      wall.screen_left_out(screen['id']))
+            self.assertEqual([cid for _, cid in names], screen['cards'])
+        return [[tuple(int(n) for n in re.findall(r'\d+', cid)[1:]) for cid in screen['cards']]
+                for screen in view['screens']]
+
+    def test_a_row_taller_than_the_screen_is_split_by_column(self):
+        # The gauges and the list have no row in common that a screen could end at: 9 rows of 7.
+        self.assertEqual(self.split(), [
+            [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2), (1, 3)],
+            [(0, 3), (1, 4)],
+        ])
+        # A screen with room for all of it has all of it.
+        self.assertEqual(len(self.split(height=4096)), 1)
+
+    def test_a_card_set_apart_leaves_the_others_their_columns(self):
+        self.assertEqual(self.split(apart={'v0.s1.c1'}), [
+            [(0, 0), (0, 1), (0, 2), (1, 0), (1, 2), (1, 3)], [(0, 3), (1, 4)], [(1, 1)]])
+        # One with no design at all has no screen, and changes none.
+        self.assertEqual(self.split(apart={'v0.s1.c4'}, skip={'v0.s1.c4'}), [
+            [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2), (1, 3)], [(0, 3)]])
+
+    def test_a_heading_goes_with_the_cards_it_heads(self):
+        house = {f'v0.s1.c{i}' for i in range(1, 5)}
+        self.assertEqual(self.split(skip=house), [[(0, 0), (0, 1), (0, 2)], [(0, 3)]])
+
+    def test_every_control_is_on_a_screen(self):
+        every = {(s, c) for s, n in ((0, 4), (1, 5)) for c in range(n)}
+        for height in range(60, 900, 40):
+            for apart in (set(), {'v0.s1.c1'}, {'v0.s0.c2', 'v0.s1.c4'}):
+                shown = {card for screen in self.split(apart, height=height) for card in screen}
+                self.assertEqual({card for card in every - shown if card[1]}, set(), (height, apart))
+
+    def test_a_cards_actions_are_not_asked_a_design_for(self):
+        toggle = {'action': 'toggle'}
+        tile = {'type': 'tile', 'entity': 'light.x', 'name': 'Lamp'}
+        self.assertEqual(wall.panel_card({'type': 'vertical-stack', 'cards': [
+            {**tile, 'tap_action': toggle, 'icon_tap_action': toggle, 'hold_action': toggle}]}),
+            {'type': 'vertical-stack', 'cards': [tile]})
+        # A tap on it still does what the card says.
+        self.assertEqual(wall.resolve_tap({**tile, 'tap_action': {'action': 'none'}}), {'kind': 'None'})
+
+    def test_a_header_switch_that_would_not_be_there_is_not_mentioned(self):
+        one = {'type': 'entities', 'show_header_toggle': False, 'entities': ['sensor.a', 'switch.b']}
+        self.assertNotIn('show_header_toggle', wall.panel_card(one))
+        two = {**one, 'entities': ['light.a', {'entity': 'switch.b'}]}
+        self.assertEqual(wall.panel_card(two), two)
+        self.assertTrue(wall.panel_card({**one, 'show_header_toggle': True})['show_header_toggle'])
 
     def test_the_store_stamps_each_version_of_a_views_screens(self):
         store = wall.ValueStore(epoch=1)

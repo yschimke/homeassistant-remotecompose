@@ -155,7 +155,8 @@ One endpoint does both the initial load and the updates, for many cards at once:
   step would be under half a screen (a tall card), the next screen starts after this one. A heading
   never ends a screen with more to come. A screen id names its run of the view's cards, `v<view>.p<first>-<last>`,
   and is a card id everywhere else (`/cards`, `/actions`, `/pictures`). When a screen's stack has
-  no design, the hub sets apart its cards that don't draw in a stack, and packs the view again:
+  no design, the hub sets apart its cards that don't draw in a stack, and packs the view again (a card's own
+  `*_action` settings are left out of what it asks a design for, as taps read them from the card):
   each such card is a screen of its own (`v0.p3-3`, drawn as that card), and the cards around it
   fill whole screens before and after it. A card with no design even alone is left out, and the
   view packed again without it: the screen runs on over it, and its id names it,
@@ -171,8 +172,10 @@ One endpoint does both the initial load and the updates, for many cards at once:
   each the stack of its section's shelves, and a column with nothing on a screen holds an empty
   heading, so the others keep their width (a short last row stays its column's width, as in Home
   Assistant). Screens step down the rows as before, but end only where no card in any column runs
-  across, and hold `SCREEN_ENTITIES` entities a column. Their ids end in `c<columns>`
-  (`v0.p0-10c2`). Without a `width`, or with room for one column, sections stack as before.
+  across, and hold `SCREEN_ENTITIES` entities a column. Where that leaves a row of sections taller
+  than the screen, each column's cards are dealt out a screen at a time, beside those of the other
+  columns. A card set apart has a screen after those of its section, and the others keep their
+  columns. Their ids end in `c<columns>` (`v0.p0-10c2`). Without a `width`, or with room for one column, sections stack as before.
   A section spanning k of those columns holds its full-width cards k to a row (headings still
   across, narrower cards as they are): a wide section's picture beside its tiles, rather than each
   across a screen that has fewer columns than the dashboard was made for.
