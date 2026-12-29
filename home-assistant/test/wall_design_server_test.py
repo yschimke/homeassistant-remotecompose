@@ -380,6 +380,42 @@ class WallDesignServerTest(unittest.TestCase):
         self.poll()
         self.assertEqual("This text's template has an error.", self.session.calls[-1].json['card']['content'])
 
+    def test_a_card_that_shows_again_is_packed_in(self):
+        self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}
+        tile = {'type': 'tile', 'entity': 'light.kitchen'}
+        shown = {'type': 'conditional', 'card': {'type': 'tile', 'entity': 'person.pat'},
+                 'conditions': [{'condition': 'state', 'entity': 'person.pat', 'state': 'away'}]}
+        config = {'views': [{'cards': [tile, shown, tile]}]}
+        wall.edits.visible_dashboards = lambda hass, user: {'wall': (Dashboard(config), {})}
+        size = {'screens': '0', 'density': '1', 'font_scale': '1', 'width': '400', 'height': '480'}
+
+        async def run():
+            view = wall.WallValuesView(self.hass)
+            self.request.query = {'wait': '0', **size}
+            first = (await view.get(self.request, 'wall')).data
+            self.request.query = {'wait': '5', 'since': first['cursor'], **size}
+            waiting = asyncio.create_task(view.get(self.request, 'wall'))
+            await asyncio.sleep(0.01)
+            self.hass.states['person.pat'] = state('person.pat', 'away')
+            wall._wall(self.hass)._state_changed(types.SimpleNamespace(data={'entity_id': 'person.pat'}))
+            return first, (await waiting).data
+        first, then = asyncio.run(run())
+        self.assertEqual(['v0.p0-2x1'], first['screens'])
+        self.assertEqual([], first['left_out'], 'a hidden card is not one without a design')
+        self.assertEqual(['v0.p0-2'], then['screens'])
+        self.assertIn('v0.p0-2', then['cards'])
+
+    def test_another_entitys_picture_is_sent_as_the_cards_own(self):
+        self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}
+        card = {'type': 'picture-entity', 'entity': 'light.kitchen', 'camera_image': 'camera.drive'}
+        wall.edits.visible_dashboards = lambda hass, user: {'wall': (Dashboard({'views': [{'cards': [card]}]}), {})}
+        values = self.poll()['cards']['v0.c0']['values']
+        sent = self.session.calls[-1].json
+        self.assertEqual({'type': 'picture-entity', 'entity': 'light.kitchen'}, sent['card'])
+        self.assertIn('camera.drive', sent['states']['light.kitchen']['attributes']['entity_picture'])
+        self.assertIn('light.s0.picture_url', values)
+        self.assertNotIn('entity_picture', self.hass.states['light.kitchen'].attributes)
+
     def test_ha_coo_ee_gets_the_shape_of_a_text_not_its_words(self):
         self.texts("## Who\n1. Pat: {{ states('person.pat') }}\n- 21.5 °C")
         self.session.values = {'card.md.0': 'zq0q', 'card.md.1': 'zq1q: zq2q', 'card.md.2': 'zq3q.zq4q °zq5q'}

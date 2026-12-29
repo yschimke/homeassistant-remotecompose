@@ -182,8 +182,16 @@ One endpoint does both the initial load and the updates, for many cards at once:
   A section spanning k of those columns holds its full-width cards k to a row (headings still
   across, narrower cards as they are): a wide section's picture beside its tiles, rather than each
   across a screen that has fewer columns than the dashboard was made for.
+- A card hidden by its conditions takes no room: the screens are packed again when one hides or
+  shows, and `screens` comes with the change. An entities card too long for a screen goes on beside
+  itself and on the screens after, in parts (`v0.p1-2c2r7s1` is part 1 of card 2, 7 rows a column,
+  under heading 1), so no row is lost.
+- A view's header card is its first section, across the view.
 - For a small player (`width`/`height`) each card is simplified to what its template draws: a
-  heading without its icon or badges, markdown without inline emphasis, links or images. An
+  heading without its icon or badges, markdown without inline emphasis or links, and with a
+  picture's words for the picture; a tile without its `features`, a list's rows without
+  `secondary_info`. A tile's `state_content`, rows of any domain, buttons without an entity, and
+  another entity's picture (`camera_image`) are drawn. An
   entity that doesn't exist, or that the user can't read, is sent as `unavailable`, so its card
   keeps its exact design, with that slot unavailable.
 - Every value is the home's own. A card the design server can only match with a library design's

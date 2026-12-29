@@ -756,6 +756,22 @@ class ScreensTest(unittest.TestCase):
         return [[tuple(int(n) for n in re.findall(r'\d+', cid)[1:]) for cid in screen['cards']]
                 for screen in view['screens']]
 
+    def test_a_views_header_card_is_its_first_section(self):
+        text = {'type': 'markdown', 'content': 'All is well'}
+        config = wall.titled_sections({'views': [{'type': 'sections', 'header': {'card': text},
+                                                  'sections': [{'cards': [{'type': 'tile', 'entity': 'light.hall'}]}]}]})
+        self.assertEqual(text, wall.find_card(config, 'v0.s0.c0'))
+        screens = wall.screens(wall.layout(config, 'x'), 480, width=800, config=config)['views'][0]['screens']
+        self.assertEqual([['v0.s0.c0', 'v0.s1.c0']], [s['cards'] for s in screens])
+        self.assertTrue(screens[0]['id'].endswith('w0b1k0'), screens[0]['id'])
+        # A section as tall as a screen starts below it too, and nothing is lost.
+        tall = [{'type': 'heading', 'heading': 'Rooms'}] + [{'type': 'thermostat', 'entity': f'climate.{i}'} for i in range(3)]
+        config = wall.titled_sections({'views': [{'type': 'sections', 'header': {'card': text}, 'sections': [
+            {'cards': tall + [{'type': 'tile', 'entity': 'light.hall'}] * 2}]}]})
+        screens = wall.screens(wall.layout(config, 'x'), 480, width=800, config=config)['views'][0]['screens']
+        self.assertGreater(len(screens[0]['cards']), 1)
+        self.assertEqual(['v0.s0.c0'] + [f'v0.s1.c{i}' for i in range(6)], [c for s in screens for c in s['cards']])
+
     def test_a_section_is_kept_together_by_how_tall_its_cards_are_drawn(self):
         # On the grid's rows, neither would fit. Drawn, they are 392 and 476 dp.
         both = [(0, 0), (0, 1), (0, 2), (0, 3), (1, 0), (1, 1), (1, 2), (1, 3), (1, 4)]
@@ -795,7 +811,7 @@ class ScreensTest(unittest.TestCase):
         self.assertEqual(tall({'type': 'grid', 'columns': 2, 'cards': [tile] * 3}), 104)
         self.assertEqual(tall({'type': 'horizontal-stack', 'cards': [tile, {'type': 'button', 'entity': 'light.a'}]}), 84)
         # Not known: the grid's.
-        self.assertEqual(tall({'type': 'picture-entity', 'entity': 'camera.a', 'grid_options': {'rows': 3}}), 184)
+        self.assertEqual(tall({'type': 'picture-entity', 'entity': 'camera.a', 'grid_options': {'rows': 3}}), 223)
 
     def test_a_card_set_apart_leaves_the_others_their_columns(self):
         gauges = [(0, 0), (0, 1), (0, 2), (0, 3)]
@@ -807,6 +823,48 @@ class ScreensTest(unittest.TestCase):
     def test_a_heading_goes_with_the_cards_it_heads(self):
         house = {f'v0.s1.c{i}' for i in range(1, 5)}
         self.assertEqual(self.split(skip=house), [[(0, 0), (0, 1), (0, 2), (0, 3)]])
+
+    def test_hidden_cards_take_no_room(self):
+        def when(entity, card):
+            return {'type': 'conditional', 'card': card,
+                    'conditions': [{'condition': 'state', 'entity': entity, 'state': 'on'}]}
+
+        tile = {'type': 'tile', 'entity': 'light.hall'}
+        config = {'views': [{'type': 'sections', 'sections': [{'cards': [
+            {'type': 'heading', 'heading': 'Alerts'}, when('switch.a', tile), {'type': 'thermostat', 'entity': 'climate.a'},
+            when('switch.b', {'type': 'light', 'entity': 'light.hall'}), tile]}]}]}
+        states = {'switch.a': 'on', 'switch.b': 'off'}
+        layout = wall.layout(config, 'x')
+        cards = {cid: wall.find_card(config, cid) for cid in wall.view_card_ids(layout)}
+        hidden = wall.hidden_cards(cards, states.get)
+        self.assertEqual({'v0.s0.c3'}, hidden)
+        screens = wall.screens(layout, 480, skip=hidden, width=800, config=config)['views'][0]['screens']
+        self.assertEqual([['v0.s0.c0', 'v0.s0.c1', 'v0.s0.c2', 'v0.s0.c4']], [s['cards'] for s in screens])
+        # A conditional card is as big as the card in it.
+        self.assertEqual(wall.card_size(tile), wall.card_size(when('switch.a', tile)))
+        self.assertEqual(wall.drawn_height(tile), wall.drawn_height(when('switch.a', tile)))
+
+    def test_a_list_too_long_for_a_screen_goes_on_beside_it_and_on_the_next(self):
+        rows = [f'sensor.s{i}' for i in range(20)]
+        config = {'views': [{'type': 'sections', 'sections': [{'cards': [
+            {'type': 'tile', 'entity': 'light.hall'}, {'type': 'heading', 'heading': 'Rooms'},
+            {'type': 'entities', 'title': 'All', 'entities': rows}]}]}]}
+        for width, columns in ((800, 2), (400, 1)):
+            with self.subTest(width):
+                layout = wall.layout(config, 'x')
+                screens = wall.screens(layout, 480, width=width, config=config)['views'][0]['screens']
+                self.assertEqual(['v0.s0.c0'], screens[0]['cards'])
+                shown = []
+                for screen in screens[1:]:
+                    self.assertEqual(['v0.s0.c1', 'v0.s0.c2'], screen['cards'])
+                    stack = wall.find_card(config, screen['id'])
+                    self.assertEqual('Rooms', stack['cards'][0]['heading'])
+                    self.assertLessEqual(wall.drawn_height(stack), 480)
+                    shown += wall.entity_ids(stack)
+                self.assertEqual(rows, shown)
+                self.assertEqual({1: 3, 2: 2}[columns], len(screens) - 1)
+        with self.assertRaises(wall.WallError):
+            wall.find_card(config, 'v0.p1-2c2r7s9')
 
     def test_every_control_is_on_a_screen(self):
         every = {(s, c) for s, n in ((0, 4), (1, 5)) for c in range(n)}
@@ -844,8 +902,8 @@ class ScreensTest(unittest.TestCase):
         card = wall.panel_card(wall.find_card(self.CONFIG, 'v0.p0-3'))
         self.assertEqual(card['cards'][0], {'type': 'heading', 'heading': 'Speeds'})
         md = wall.panel_card({'type': 'markdown', 'text_only': True,
-                              'content': '# Hi\n**Down:** {{ x }} · [link](http://x) _a_ *b* `c`\n* item'})
-        self.assertEqual(md, {'type': 'markdown', 'content': '# Hi\nDown: {{ x }} · link a b c\n* item'})
+                              'content': '# Hi\n[![CI passes](http://x/b.svg)](http://x) **Down:** {{ x }} · [link](http://x) _a_ *b* `c`\n* item'})
+        self.assertEqual(md, {'type': 'markdown', 'content': '# Hi\nCI passes Down: {{ x }} · link a b c\n* item'})
 
     def test_a_panel_picture_is_drawn_from_its_entity_alone(self):
         camera = {'type': 'picture-entity', 'entity': 'camera.door', 'camera_image': 'camera.door',
@@ -853,9 +911,12 @@ class ScreensTest(unittest.TestCase):
                   'tap_action': {'action': 'more-info'}}
         grid = wall.panel_card({'type': 'grid', 'columns': 3, 'cards': [camera]})
         self.assertEqual(grid['cards'][0], {'type': 'picture-entity', 'entity': 'camera.door', 'name': 'Door'})
-        # Another entity's picture isn't one a design draws: left as it is.
-        over = dict(camera, entity='binary_sensor.door')
-        self.assertEqual(wall.panel_card(over), over)
+        # Another entity's picture is sent as its own.
+        over = wall.panel_card({'type': 'grid', 'cards': [dict(camera, entity='binary_sensor.door')]})
+        self.assertEqual({'binary_sensor.door': 'camera.door'}, wall.camera_pictures(over))
+        self.assertEqual(['binary_sensor.door', 'camera.door'], wall.watched_entities(over))
+        self.assertEqual({'type': 'picture-entity', 'entity': 'binary_sensor.door', 'name': 'Door'},
+                         wall.own_pictures(over)['cards'][0])
 
     def test_a_picture_takes_at_most_its_share_of_the_screen(self):
         camera = {'type': 'picture-entity', 'entity': 'camera.door'}
@@ -967,6 +1028,22 @@ class SettingsTest(unittest.TestCase):
         nixie = config['views'][1 + [t[0] for t in wall.THEMES].index('nixie')]['sections'][0]['cards'][0]
         self.assertTrue(nixie[wall.DARK_KEY])
         self.assertEqual(wall.theme_of({'type': 'tile'}), (None, {'type': 'tile'}))
+
+    def test_a_button_without_an_entity_has_a_slot_its_tap_is_found_by(self):
+        press = {'action': 'perform-action', 'perform_action': 'script.goodnight'}
+        stack = wall.shown_card({'type': 'horizontal-stack', 'cards': [
+            {'type': 'button', 'entity': 'light.hall'},
+            {'type': 'button', 'name': 'Goodnight', 'icon': 'mdi:bed', 'tap_action': press},
+            {'type': 'button', 'icon': 'mdi:help'}]}, lambda entity: 'on')
+        self.assertEqual(['light.hall'], wall.entity_ids(stack))
+
+        def tap(slot):
+            return wall.resolve_tap(stack, ha_action(kind='Toggle', entityId=slot))
+
+        self.assertEqual(('script', 'goodnight', {}), wall.service_call(tap('sensor.s1')))
+        self.assertEqual('None', tap('sensor.s2')['kind'])
+        self.assertEqual('None', wall.resolve_tap(stack['cards'][2])['kind'])
+        self.assertEqual(('script', 'goodnight', {}), wall.service_call(wall.resolve_tap(stack['cards'][1])))
 
     def test_a_button_with_its_own_action_has_the_plain_buttons_design(self):
         button = {'type': 'button', 'entity': 'sun.sun', 'name': 'Home',

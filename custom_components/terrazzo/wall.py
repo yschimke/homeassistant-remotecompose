@@ -251,12 +251,17 @@ def _resolve_states(hass, user, card):
 
 
 def _pictures(hass, user, card):
-    """entity id → `entity_picture` for [card]'s entities [user] may read."""
-    return {
-        entity: state.attributes["entity_picture"]
-        for entity, state in _readable(hass, user, card).items()
-        if isinstance(state.attributes.get("entity_picture"), str)
-    }
+    """entity id → `entity_picture` for [card]'s entities [user] may read: its own, or that of the
+    `camera_image` drawn for it."""
+    cameras = wall_api.camera_pictures(card)
+    out = {}
+    for entity, state in _readable(hass, user, card).items():
+        if camera := cameras.get(entity):
+            may_read = user.permissions.check_entity(camera, POLICY_READ)
+            state = hass.states.get(camera) if may_read else None
+        if state is not None and isinstance(state.attributes.get("entity_picture"), str):
+            out[entity] = state.attributes["entity_picture"]
+    return out
 
 
 async def _resolve(hass, user, server, card, look):
@@ -286,8 +291,15 @@ def _sent_states(hass, user, card):
         entity: {"state": state.state, "attributes": dict(state.attributes)}
         for entity, state in _resolve_states(hass, user, card).items()
     }
+    pictures = _pictures(hass, user, card)
+    for entity in states.keys() & wall_api.camera_pictures(card).keys():
+        states[entity]["attributes"].pop("entity_picture", None)
+        if entity in pictures:
+            states[entity]["attributes"]["entity_picture"] = pictures[entity]
     for entity in wall_api.entity_ids(card):
         states.setdefault(entity, {"state": "unavailable", "attributes": {}})
+    if any(entity == wall_api.NO_ENTITY for entity, _ in wall_api.slot_entries(card) or []):
+        states[wall_api.NO_ENTITY] = {"state": "idle", "attributes": {}}
     return states
 
 
@@ -297,7 +309,7 @@ async def _post_resolve(hass, server, card, states, look):
     design_id = card.get("design_id") if isinstance(card, dict) else None
     card_style = (card.get("card_style") if isinstance(card, dict) else None) or style
     body = {
-        "card": wall_api.strip_wrapper_meta(card),
+        "card": wall_api.own_pictures(wall_api.strip_wrapper_meta(card)),
         "states": states,
         "cardStyle": card_style,
         "dark": dark,
@@ -377,6 +389,8 @@ class Hub:
         self.stackable = {}
         self.apart = set()
         self.skip = set()
+        # The cards their conditions hide now, which take no room on a screen.
+        self.hidden = set()
         self.wake = asyncio.Event()
         self._pack()
         self.used = time.monotonic()
@@ -399,7 +413,8 @@ class Hub:
         player = self.look[3]
         if player is None or player[3] is None:
             return []
-        wall_api.screens(self.layout, player[3], self.apart, self.skip, player[2], self.config, player[1])
+        gone = self.skip | self.hidden
+        wall_api.screens(self.layout, player[3], self.apart, gone, player[2], self.config, player[1])
         for view in self.layout["views"]:
             self._set_screens(view["index"], [screen["id"] for screen in view["screens"]])
         return [sid for ids in self.screens.values() for sid in ids]
@@ -420,6 +435,18 @@ class Hub:
         if cids:
             self.dirty |= cids
             self.wake.set()
+
+    def arrange(self, hass):
+        """Packs the views again when the cards that are hidden have changed."""
+        if not self.screens:
+            return
+        cards = {cid: self.cards[cid] for cid in wall_api.view_card_ids(self.layout)}
+        hidden = wall_api.hidden_cards(
+            cards, lambda entity: _state_text(hass, self.user, entity), self.user.id
+        )
+        if hidden != self.hidden:
+            self.hidden = hidden
+            self._pack()
 
     def age_texts(self):
         """Marks dirty the cards with a text that is due to be rendered again."""
@@ -516,6 +543,8 @@ class Hub:
         if cid in self.stackable:
             return self.stackable[cid]
         card = self.cards[cid]
+        if cid in self.hidden:
+            return True  # Asked again once it shows.
         result = True
         if card.get("type") not in ("heading", "markdown"):
             shown = wall_api.shown_card(
@@ -696,6 +725,10 @@ class WallValuesView(HomeAssistantView):
         screens_of = request.query.get("screens")
         view = int(screens_of) if screens_of and screens_of.isdigit() else None
 
+        def repacked():
+            """Whether the view's list of screens is news to this device."""
+            return view is not None and hub.store.screens_since(view, since) is not None
+
         def wanted_ids():
             if view is not None:
                 return list(hub.screens.get(view, []))
@@ -711,11 +744,12 @@ class WallValuesView(HomeAssistantView):
         hub.dirty |= hub.retry
         hub.retry.clear()
         hub.age_texts()
+        hub.arrange(self.hass)
         await hub.refresh(self.hass, server, wanted_ids())
         card_ids = wanted_ids()
         changes = hub.store.changes(card_ids, since)
         deadline = time.monotonic() + wait
-        while not changes and not reset and (left := deadline - time.monotonic()) > 0:
+        while not changes and not repacked() and not reset and (left := deadline - time.monotonic()) > 0:
             hub.wake.clear()
             if hub.dirty & set(card_ids):
                 left = 0  # Changed while we resolved: don't wait for the next one.
@@ -736,6 +770,7 @@ class WallValuesView(HomeAssistantView):
             if moved:
                 reset = True  # The next poll gets that server's hub, whole.
                 break
+            hub.arrange(self.hass)
             await hub.refresh(self.hass, server, wanted_ids())
             card_ids = wanted_ids()
             changes = hub.store.changes(card_ids, since)
@@ -1003,7 +1038,7 @@ class WallPictureView(HomeAssistantView):
             if source is None:
                 raise wall_api.WallError(404, f"{entity} has no picture")
             # By entity, not by its picture's URL: a camera's URL moves with its rotating token.
-            key = (entity, w, h, fit, fmt)
+            key = (wall_api.camera_pictures(card).get(entity, entity), w, h, fit, fmt)
             wall = _wall(self.hass)
             cached = wall.pictures.get(key)
             fresh = request.query.get("fresh") == "1"
