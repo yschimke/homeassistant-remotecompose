@@ -824,6 +824,16 @@ class ScreensTest(unittest.TestCase):
         house = {f'v0.s1.c{i}' for i in range(1, 5)}
         self.assertEqual(self.split(skip=house), [[(0, 0), (0, 1), (0, 2), (0, 3)]])
 
+    def test_a_graphs_readings_are_evenly_spaced(self):
+        graph = {'type': 'history-graph', 'entities': ['sensor.a', {'entity': 'sensor.b'}]}
+        stack = {'type': 'vertical-stack', 'cards': [graph, {**graph, 'hours_to_show': 48, 'entities': ['sensor.a']}]}
+        self.assertEqual({'sensor.a': 48, 'sensor.b': 24}, wall.history_windows(stack))
+        self.assertEqual({}, wall.history_windows({'type': 'tile', 'entity': 'sensor.a'}))
+        points = [(2, '1'), (3, 'unavailable'), (5, '4'), (5.5, '5')]
+        self.assertEqual(['1', '4', '5', '5', '5', '5'], wall.readings(points, 0, 10, 11)[:6])
+        self.assertEqual(['1', '1'], wall.readings([(0, '1')], 0, 10, 2))
+        self.assertEqual([], wall.readings([(0, 'on')], 0, 10))
+
     def test_hidden_cards_take_no_room(self):
         def when(entity, card):
             return {'type': 'conditional', 'card': card,

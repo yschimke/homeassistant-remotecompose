@@ -187,6 +187,9 @@ One endpoint does both the initial load and the updates, for many cards at once:
   itself and on the screens after, in parts (`v0.p1-2c2r7s1` is part 1 of card 2, 7 rows a column,
   under heading 1), so no row is lost.
 - A view's header card is its first section, across the view.
+- A history graph's readings come from the recorder: 48, evenly spaced over its hours, read at most
+  every five minutes, with the state now as the last. The design server gets them as `history`, by
+  entity. Two graphs of one entity on a screen draw the longer window's.
 - For a small player (`width`/`height`) each card is simplified to what its template draws: a
   heading without its icon or badges, markdown without inline emphasis or links, and with a
   picture's words for the picture; a tile without its `features`, a list's rows without

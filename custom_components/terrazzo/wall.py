@@ -20,6 +20,7 @@ import json
 import logging
 import os
 import time
+from datetime import timedelta
 from typing import NamedTuple
 
 import voluptuous as vol
@@ -31,6 +32,7 @@ from homeassistant.core import Context, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceNotFound, TemplateError, Unauthorized
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.template import Template
+from homeassistant.util import dt as dt_util
 
 from . import design_server, edits, wall_api
 from .const import CONF_DASHBOARD, CONF_HOSTED_DESIGNS, DOMAIN
@@ -44,6 +46,8 @@ SETTLE = 0.15
 # A text whose template reads the time, or every state there is, is rendered again at most this often
 # (s), as Home Assistant does.
 TEXT_FRESH_FOR = 60
+# A graph's history is read from the recorder at most this often (s). Its last reading is the state now.
+HISTORY_FRESH_FOR = 300
 # Resolves in flight per poll.
 PARALLEL = 4
 # A hub nobody polled for this long is dropped.
@@ -264,13 +268,42 @@ def _pictures(hass, user, card):
     return out
 
 
-async def _resolve(hass, user, server, card, look):
+async def _recorded(hass, windows):
+    """The readings of each entity over its hours in [windows], from the recorder."""
+    if not windows or "recorder" not in hass.config.components:
+        return {}
+    from homeassistant.components.recorder import get_instance
+    from homeassistant.components.recorder.history import get_significant_states
+
+    now = dt_util.utcnow()
+
+    def read():
+        out = {}
+        for hours in set(windows.values()):
+            start = now - timedelta(hours=hours)
+            entities = [entity for entity, wanted in windows.items() if wanted == hours]
+            found = get_significant_states(
+                hass, start, entity_ids=entities, significant_changes_only=False, no_attributes=True
+            )
+            for entity, states in found.items():
+                points = [(state.last_updated.timestamp(), state.state) for state in states]
+                out[entity] = wall_api.readings(points, start.timestamp(), now.timestamp())
+        return out
+
+    try:
+        return await get_instance(hass).async_add_executor_job(read)
+    except Exception:  # noqa: BLE001 - the recorder's own database errors; the card says it has none.
+        _LOGGER.warning("Couldn't read history for a wall display's graph", exc_info=True)
+        return {}
+
+
+async def _resolve(hass, user, server, card, look, history=None):
     """The design [server]'s resolve of [card] with the current states of its entities [user] may
     read: (sha, exact, values). An entity they may not read, or that doesn't exist, is sent as
     unavailable, as Home Assistant's own card shows it: the card still has its exact design, with
     that slot's unavailable values. Raises WallError."""
     if not server.hosted:
-        return await _post_resolve(hass, server, card, _sent_states(hass, user, card), look)
+        return await _post_resolve(hass, server, card, _sent_states(hass, user, card), look, history)
     # ha.coo.ee gets only what this card draws: not its `bindings:` entities, which a resolve
     # doesn't read, and the sun only once a design turns out to read it.
     drawn = wall_api.hosted_card(wall_api.strip_wrapper_meta(card))
@@ -280,9 +313,9 @@ async def _resolve(hass, user, server, card, look):
     # A text's template can read any entity here: its words stay at home, and go back into the answer.
     words = []
     sent = {**wall_api.wrapper_meta(card), **wall_api.mask_texts(drawn, words)}
-    sha, exact, values = await _post_resolve(hass, server, sent, states, look)
+    sha, exact, values = await _post_resolve(hass, server, sent, states, look, history)
     if shared and wall_api.reads_shared(values):
-        sha, exact, values = await _post_resolve(hass, server, sent, {**states, **shared}, look)
+        sha, exact, values = await _post_resolve(hass, server, sent, {**states, **shared}, look, history)
     return sha, exact, wall_api.unmask(values, words)
 
 
@@ -303,7 +336,7 @@ def _sent_states(hass, user, card):
     return states
 
 
-async def _post_resolve(hass, server, card, states, look):
+async def _post_resolve(hass, server, card, states, look, history=None):
     """[server]'s answer for [card] with [states]: (sha, exact, values). Raises WallError."""
     style, dark, palette, player = look[:4]
     design_id = card.get("design_id") if isinstance(card, dict) else None
@@ -316,6 +349,8 @@ async def _post_resolve(hass, server, card, states, look):
     }
     if isinstance(design_id, str) and design_id.strip():
         body["designId"] = design_id.strip()
+    if history:
+        body["history"] = history
     # The home's zone, not the add-on's: the sun's times are minutes of the home's local day.
     if time_zone := getattr(hass.config, "time_zone", None):
         body["timeZone"] = time_zone
@@ -378,6 +413,9 @@ class Hub:
         self.shared_readers = set()
         # Card id → what its texts' templates read (RenderInfos), and when they were rendered.
         self.texts = {}
+        # (Entity, hours) → its readings, and when they were read; and the cards with graphs.
+        self.readings = {}
+        self.graphs = set()
         self.store = wall_api.ValueStore(epoch=_next_epoch())
         self.retry = set()
         # A player with a screen size polls screens: each view packed a screen at a time
@@ -454,6 +492,26 @@ class Hub:
         self.dirty |= {
             cid for cid, (infos, at) in self.texts.items() if at <= due and any(map(_by_time, infos))
         }
+        due = time.monotonic() - HISTORY_FRESH_FOR
+        if any(at <= due for _, at in self.readings.values()):
+            self.readings = {key: kept for key, kept in self.readings.items() if kept[1] > due}
+            self.dirty |= self.graphs
+
+    async def _history(self, hass, cid, card):
+        """The readings the graphs in [card] draw, of what the user may read, up to the state now."""
+        allowed = _resolve_states(hass, self.user, card)
+        windows = {e: hours for e, hours in wall_api.history_windows(card).items() if e in allowed}
+        (self.graphs.add if windows else self.graphs.discard)(cid)
+        missing = {e: hours for e, hours in windows.items() if (e, hours) not in self.readings}
+        found = await _recorded(hass, missing)
+        for entity, hours in missing.items():
+            self.readings[entity, hours] = (found.get(entity, []), time.monotonic())
+        out = {}
+        for entity, hours in windows.items():
+            past = self.readings[entity, hours][0] if (entity, hours) in self.readings else []
+            if past:
+                out[entity] = [*past[:-1], allowed[entity].state]
+        return out
 
     async def refresh(self, hass, server, card_ids):
         """Resolve the dirty cards among [card_ids]."""
@@ -492,7 +550,8 @@ class Hub:
                     look = self.look if theme is None else theme + self.look[2:]
                     if self.look[3] is not None:
                         card = wall_api.panel_card(card, self.look[3], self.look[4])
-                    sha, exact, values = await _resolve(hass, self.user, server, card, look)
+                    history = await self._history(hass, cid, card)
+                    sha, exact, values = await _resolve(hass, self.user, server, card, look, history)
                 except wall_api.WallError as failure:
                     if failure.status == 404 and wall_api.screen_size(cid) > 1:
                         unstacked.append(cid)  # Packed again once every resolve is done.

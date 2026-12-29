@@ -63,7 +63,7 @@ def load():
     names = ['voluptuous', 'aiohttp']
     for name in ('', '.auth', '.auth.permissions', '.auth.permissions.const', '.components',
                  '.components.http', '.const', '.core', '.exceptions', '.helpers',
-                 '.helpers.aiohttp_client', '.helpers.template'):
+                 '.helpers.aiohttp_client', '.helpers.template', '.util'):
         names.append('homeassistant' + name)
     stubs = {name: Stub(name) for name in names}
     for stub in stubs.values():
@@ -379,6 +379,33 @@ class WallDesignServerTest(unittest.TestCase):
         self.texts('{{ broken }}')
         self.poll()
         self.assertEqual("This text's template has an error.", self.session.calls[-1].json['card']['content'])
+
+    def test_a_graph_gets_its_history(self):
+        self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}
+        self.hass.states['sensor.a'] = state('sensor.a', '23')
+        reads = []
+
+        async def recorded(hass, windows):
+            reads.append(windows)
+            return {entity: ['20', '21', '22'] for entity in windows}
+        graph = {'type': 'history-graph', 'hours_to_show': 48, 'entities': ['sensor.a', 'sensor.none']}
+        config = {'views': [{'cards': [graph]}]}
+        wall.edits.visible_dashboards = lambda hass, user: {'wall': (Dashboard(config), {})}
+
+        async def run():
+            view = wall.WallValuesView(self.hass)
+            self.request.query = {'wait': '0'}
+            await view.get(self.request, 'wall')
+            wall._wall(self.hass)._state_changed(types.SimpleNamespace(data={'entity_id': 'sensor.a'}))
+            await view.get(self.request, 'wall')
+        with mock.patch.object(wall, '_recorded', recorded):
+            asyncio.run(run())
+            self.assertEqual([{'sensor.a': 48}, {}], reads, 'read once, and not for each change')
+            sent = [call.json['history'] for call in self.session.calls]
+            self.assertEqual([{'sensor.a': ['20', '21', '23']}] * 2, sent)
+            with mock.patch.object(wall, 'HISTORY_FRESH_FOR', -1):
+                asyncio.run(wall.WallValuesView(self.hass).get(self.request, 'wall'))
+            self.assertEqual({'sensor.a': 48}, reads[-1], 'and again when it is old')
 
     def test_a_card_that_shows_again_is_packed_in(self):
         self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}

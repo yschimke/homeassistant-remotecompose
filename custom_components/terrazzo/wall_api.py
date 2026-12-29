@@ -416,6 +416,49 @@ def own_pictures(card):
     return out
 
 
+# A graph's hours when it names none, and the readings it is sent: what a design's line has.
+GRAPH_HOURS = 24
+GRAPH_READINGS = 48
+
+
+def history_windows(card):
+    """What the graphs in [card] draw: entity → hours back from now. An entity in two graphs of one
+    screen gets the longer."""
+    out = {}
+    if isinstance(card, list):
+        found = [history_windows(item) for item in card]
+    elif not isinstance(card, dict):
+        return out
+    elif card.get("type") == "history-graph":
+        hours = card.get("hours_to_show")
+        is_number = isinstance(hours, (int, float)) and not isinstance(hours, bool) and 0 < hours < 24 * 366
+        found = [dict.fromkeys(entity_ids(card), hours if is_number else GRAPH_HOURS)]
+    else:
+        found = [history_windows(item) for item in card.values() if isinstance(item, (dict, list))]
+    for windows in found:
+        for entity, hours in windows.items():
+            out[entity] = max(hours, out.get(entity, 0))
+    return out
+
+
+def readings(points, start, end, count=GRAPH_READINGS):
+    """The numbers in force at [count] times evenly spaced from [start] to [end], as text. [points]
+    are an entity's recorded changes (time, state), oldest first. Before its first number, and with
+    a state that is none, there is no reading."""
+    out, at, held = [], 0, None
+    for step in range(count):
+        now = start + (end - start) * step / (count - 1)
+        while at < len(points) and points[at][0] <= now:
+            held = points[at][1]
+            at += 1
+        try:
+            if held is not None and math.isfinite(float(held)):
+                out.append(held)
+        except ValueError:
+            continue
+    return out
+
+
 def hidden_cards(cards, state_of, user_id=None):
     """The ids of [cards] (id → config) that their conditions hide now."""
     out = set()

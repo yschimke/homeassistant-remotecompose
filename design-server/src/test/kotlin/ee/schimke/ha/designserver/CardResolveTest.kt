@@ -98,6 +98,18 @@ val CardResolveTest by testSuite {
     assertNull(CardResolve.resolve(library(), ResolveRequest(unknown, emptyMap(), player = player)))
   }
 
+  test("a request's history is read as readings in order") {
+    val request =
+      ResolveRequest.parse(
+        Json.parseToJsonElement(
+          """{"card": {"type": "history-graph", "entities": ["sensor.a"]}, "states": {},
+          "history": {"sensor.a": ["20.5", 21, null], "sensor.b": "no"}}""",
+        ),
+      )
+    assertEquals(listOf("20.5", "21"), request.history["sensor.a"]?.map { it.state })
+    assertEquals(emptyList(), request.history["sensor.b"])
+  }
+
   test("a card with other slots has no design") {
     val sensor = buildJsonObject {
       put("type", "tile")

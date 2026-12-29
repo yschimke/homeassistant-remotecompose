@@ -11,6 +11,7 @@ import ee.schimke.ha.design.HaSharedValues
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.HistoryPoint
 import ee.schimke.ha.rc.CardDesignTemplates
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.HaClock
@@ -21,6 +22,7 @@ import ee.schimke.ha.rc.components.ThemeStyle
 import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -102,6 +104,11 @@ data class ResolveRequest(
    * key is served when the library has one, else the card resolves as if none were chosen.
    */
   val designId: String? = null,
+  /**
+   * The readings a graph draws, by entity: evenly spaced over the graph's window, oldest first.
+   * Empty when the caller has none, and the graph then says it has no history.
+   */
+  val history: Map<String, List<HistoryPoint>> = emptyMap(),
 ) {
   /** The clock values are computed with: now, in [timeZone]. */
   val clock: HaClock
@@ -118,7 +125,7 @@ data class ResolveRequest(
   companion object {
     /**
      * [CardSchema.parseRequest]'s body, plus optional `cardStyle`, `dark`, `palette`, `shapeHint`,
-     * `timeZone`, `player`, `designId`.
+     * `timeZone`, `player`, `designId`, `history` (`{"sensor.a": ["20.5", "21"]}`).
      */
     fun parse(body: JsonElement): ResolveRequest {
       val (card, states) = CardSchema.parseRequest(body)
@@ -141,8 +148,19 @@ data class ResolveRequest(
         timeZone = text("timeZone"),
         player = (obj["player"] as? JsonObject)?.let(PlayerFolding::parsePlayer),
         designId = text("designId")?.takeIf { it.isNotBlank() },
+        history = (obj["history"] as? JsonObject)?.mapValues { (_, v) -> readings(v) }.orEmpty(),
       )
     }
+
+    /** Only their order counts: a graph spaces its readings evenly. */
+    private fun readings(values: JsonElement): List<HistoryPoint> =
+      (values as? JsonArray).orEmpty().take(MAX_READINGS).mapIndexedNotNull { i, value ->
+        (value as? JsonPrimitive)?.contentOrNull?.let {
+          HistoryPoint(Instant.fromEpochSeconds(i.toLong()), it)
+        }
+      }
+
+    private const val MAX_READINGS = 1000
   }
 }
 
@@ -193,7 +211,7 @@ object CardResolve {
     // A heading or a text shows no entity, so its config says all of its shape. Only a player's
     // request says it sent the whole card: an anonymous one leaves the words out.
     if (slots.isEmpty() && request.player == null) return null
-    val snapshot = HaSnapshot(states = request.states)
+    val snapshot = HaSnapshot(states = request.states, history = request.history)
     val cardStyle = HaUberTheme.byId(request.cardStyle)
     val palette =
       request.palette?.let { name -> ThemeStyle.entries.firstOrNull { it.name == name } }
