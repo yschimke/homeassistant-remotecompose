@@ -1,0 +1,13 @@
+save_camera_picture:
+  fields:
+    entity_id:
+      required: true
+      example: camera.back_door
+      selector:
+        entity:
+          domain: camera
+    filename:
+      required: true
+      example: /media/security/last_person.jpg
+      selector:
+        text:

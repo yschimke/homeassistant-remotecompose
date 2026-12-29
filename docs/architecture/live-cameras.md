@@ -68,6 +68,7 @@ A card with `camera_view: live` plays its camera's WebRTC video on the desktop t
 
 ## Limits
 
+- To keep a picture from an event instead, see [camera pictures](camera-pictures.md).
 - On the phone, dashboard cards move every 2 s; the sheet is the full-rate view.
 - `camera_view: auto`, Lovelace's default, stays a still, as on the web. A Nest camera's card needs
   `camera_view: live`.

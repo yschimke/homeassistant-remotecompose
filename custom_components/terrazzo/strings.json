@@ -144,5 +144,26 @@
       "title": "Update the Terrazzo Card Designs add-on",
       "description": "Terrazzo {wanted} keeps the Card Designs add-on it set up at least as new as itself, but couldn't update it from {installed}: {error}.\n\nUpdate **Terrazzo Card Designs** under Settings → Add-ons. Terrazzo works meanwhile, with the older add-on's designs. This repair goes away the next time Home Assistant starts with the add-on up to date."
     }
+  },
+  "services": {
+    "save_camera_picture": {
+      "name": "Save a camera picture",
+      "description": "Takes one picture of a camera and saves it to a file. Unlike Home Assistant's own snapshot action, it also works for cameras that only stream live video, such as Google's Nest: it connects for a few seconds, and disconnects.",
+      "fields": {
+        "entity_id": {
+          "name": "Camera",
+          "description": "The camera to take a picture of."
+        },
+        "filename": {
+          "name": "File",
+          "description": "Full path of the file. It must be in a folder Home Assistant may write to, such as /media. A picture already there is replaced."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "picture_path_not_allowed": {
+      "message": "Can't write {filename}: Home Assistant isn't allowed to use that folder. Use one under /media, or add the folder to allowlist_external_dirs."
+    }
   }
 }
