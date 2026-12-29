@@ -59,6 +59,8 @@ pub struct Status {
 pub struct Memory {
     /// Of the chip's own.
     pub internal: usize,
+    /// The least that was free of it since the last restart.
+    pub internal_lowest: usize,
     /// The largest piece of that, unless the panel was too busy to tell.
     pub internal_largest: Option<usize>,
     /// Of the PSRAM.

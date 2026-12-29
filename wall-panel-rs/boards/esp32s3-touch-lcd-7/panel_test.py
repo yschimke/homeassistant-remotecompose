@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import struct
+import tempfile
 import threading
 import time
 import unittest
@@ -43,6 +44,8 @@ class Fake(BaseHTTPRequestHandler):
                 home.uptime += 1000
                 self.answer(200, home.status())
                 home.on_trial = False
+            case "/log" if not home.is_old:
+                self.answer(200, b"=== last run, build test\n")
             case "/snapshot.bmp":
                 self.answer(200, home.picture, "image/bmp")
             case "/snapshot.runs" if not home.is_old:
@@ -184,6 +187,15 @@ class PanelTest(unittest.TestCase):
         with unittest.mock.patch.object(HTTPConnection, "connect", busy):
             self.assertEqual(self.panel.status()["mode"], "normal")
         self.assertEqual(refused, [])
+
+    def test_a_report_has_what_can_be_had(self):
+        for is_old, names in ((False, ["panel.log", "screen.png", "status.json"]),
+                              (True, ["screen.png", "status.json"])):
+            self.home.is_old = is_old
+            with tempfile.TemporaryDirectory() as folder:
+                place, missing = panel.report(self.panel, folder)
+                self.assertEqual(sorted(path.name for path in place.iterdir()), names)
+                self.assertEqual(len(missing), 3 - len(names))
 
     def test_addresses_are_found_in_a_log(self):
         line = "1.2 called from: 0x42012345 0x40378000 at 0x3fc90000"

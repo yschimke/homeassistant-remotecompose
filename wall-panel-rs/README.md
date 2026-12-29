@@ -117,18 +117,20 @@ with a real one behind it.
 
 None of this needs the panel in front of you. `$P` is `./panel.py <address> <key file>`:
 
-1. `$P status`. `crashes`, `last_stop` and `last_steps` say how the last run ended, `signal` and
-   `links_lost` how the Wi-Fi is, `memory` what is left, and `errors` which cards can't be shown.
-   `mode` is `safe` after three crashes in a row.
-2. `$P log > panel.log`. It has what the last run and this one printed, with the seconds since each
+1. `$P report <folder>` saves the log, the status and the screen before anything else changes them.
+   The next steps get them one at a time.
+2. `$P status`. `crashes`, `last_stop` and `last_steps` say how the last run ended, `signal` and
+   `links_lost` how the Wi-Fi is, `memory` what is left and was left at the least, and `errors` which
+   cards can't be shown. `mode` is `safe` after three crashes in a row.
+3. `$P log > panel.log`. It has what the last run and this one printed, with the seconds since each
    started: Wi-Fi joins and why they failed, restarts, and panics with where they came from. It
    survives a restart but not a power cut, and each run keeps only its newest 2.8 KB. So read it
    before you restart anything: a second restart loses the run that went wrong.
-3. `./panel.py crash <folder> < panel.log` names the functions behind the addresses. `<folder>` is
+4. `./panel.py crash <folder> < panel.log` names the functions behind the addresses. `<folder>` is
    where `image.sh` put the image: it leaves each build's ELF file there. Keep those of the builds
    that panels run, and keep them to yourself, since they have the settings in them.
-4. `$P snapshot screen.png` shows the screen, and `$P soak 15` pages it round to make a fault show.
-5. `$P restart`, or `$P restart safe` if it doesn't stay up. Then `$P update <image>`.
+5. `$P snapshot screen.png` shows the screen, and `$P soak 15` pages it round to make a fault show.
+6. `$P restart`, or `$P restart safe` if it doesn't stay up. Then `$P update <image>`.
 
 If it doesn't answer at all, the bottom line of its screen says why there is no Wi-Fi. Over USB,
 `espflash monitor` shows the same lines as the log, beginning with those of the last run.

@@ -14,28 +14,41 @@ use esp_alloc::{HEAP, MemoryCapability};
 use esp_hal::peripherals::PSRAM;
 use esp_hal::psram::{PsramConfig, PsramMode, SpiRamFreq};
 use esp_hal::system::Cpu;
-use portable_atomic::{AtomicBool, Ordering::Relaxed};
+use portable_atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 
 /// What the radio needs at its busiest, about, on top of what it has when it's up.
 const RESERVE: usize = 32 * 1024;
 /// More than the radio's code asks for in one piece while it runs.
 const LARGE: usize = 8 * 1024;
 static IS_SHARED: AtomicBool = AtomicBool::new(false);
+static LOWEST: AtomicUsize = AtomicUsize::new(usize::MAX);
 
 /// Lets drawing have internal memory too.
 pub(crate) fn share() {
     IS_SHARED.store(true, Relaxed);
 }
 
+/// The least internal memory that was free since the start, as far as this code's own allocations
+/// tell. The radio's driver has some of its own.
+pub(crate) fn lowest() -> usize {
+    free().min(LOWEST.load(Relaxed))
+}
+
+fn free() -> usize {
+    let free = HEAP.free_caps(MemoryCapability::Internal.into());
+    LOWEST.fetch_min(free, Relaxed);
+    free
+}
+
 /// Whether this much is better taken from PSRAM, on the core that asks.
 fn is_for_psram(size: usize) -> bool {
     let is_shared = IS_SHARED.load(Relaxed);
+    let free = free();
     if Cpu::current() == Cpu::ProCpu {
         return is_shared && size >= LARGE;
     }
     // Drawing gets what the radio won't miss.
-    let free = || HEAP.free_caps(MemoryCapability::Internal.into());
-    !is_shared || free() <= size.saturating_add(RESERVE)
+    !is_shared || free <= size.saturating_add(RESERVE)
 }
 
 #[global_allocator]

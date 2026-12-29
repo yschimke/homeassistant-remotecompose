@@ -3,6 +3,7 @@
 
     panel.py <address> <key file> status
     panel.py <address> <key file> log
+    panel.py <address> <key file> report <folder>
     panel.py <address> <key file> snapshot <file.png>
     panel.py <address> <key file> page 1 | page -1 | dashboard <url_path> | tap <x> <y>
     panel.py <address> <key file> restart [safe]
@@ -12,6 +13,9 @@
 
 <address> is the panel's name or address. <key file> is the shell file with PANEL_KEY that the
 image was built with. It says what went wrong and fails if anything did.
+
+`report` saves the log, the status and the screen in a new folder inside <folder>. Do that first
+when something is wrong: another restart loses the log of the run that failed.
 
 `log` is what the last run and this one printed. `crash` reads that from its standard input, and
 says which functions the addresses in it are in. <folder> is where image.sh left the builds' ELF
@@ -266,6 +270,8 @@ def soak(panel, minutes, pause=2):
         middle = len(amounts) // 2 or 1
         was, is_now = min(amounts[:middle]), min(amounts[middle:] or amounts)
         print(f"{name}: least {min(amounts)}, change {is_now - was:+}")
+    if lowest := [s["memory"].get("internal_lowest") for s in seen if s["memory"].get("internal_lowest")]:
+        print(f"internal, least at any moment: {min(lowest)}")
     signals = [s["signal"] for s in seen if s["signal"] is not None]
     print(f"screens: {len({(s['dashboard'], s['screen']) for s in seen})}, turned {len(seen)} times")
     print(f"slowest frame: {max(s['slowest_draw_ms'] for s in seen)} ms")
@@ -278,6 +284,22 @@ def soak(panel, minutes, pause=2):
     if unanswered:
         problems.append(f"{unanswered} requests without an answer")
     return problems
+
+
+def report(panel, folder):
+    """Saves what the panel can say about itself, and returns where, and what it couldn't say."""
+    place = Path(folder) / time.strftime("panel-%Y%m%d-%H%M%S")
+    place.mkdir(parents=True)
+    missing = []
+    # The log first: it is what a restart takes away.
+    for name, get in (("panel.log", lambda: panel.ask("GET", "/log")),
+                      ("status.json", lambda: json.dumps(panel.status(), indent=1).encode()),
+                      ("screen.png", panel.snapshot)):
+        try:
+            (place / name).write_bytes(get())
+        except (Failure, OSError, http.client.HTTPException, ValueError) as failure:
+            missing.append(f"{name}: {failure}")
+    return place, missing
 
 
 def addresses(line):
@@ -331,6 +353,11 @@ def main(arguments):
             print(json.dumps(panel.status(), indent=1, ensure_ascii=False))
         case ["log"]:
             print(panel.ask("GET", "/log").decode(errors="replace"), end="")
+        case ["report", folder]:
+            place, missing = report(panel, folder)
+            print(place)
+            if missing:
+                raise Failure("\n".join(missing))
         case ["snapshot", path]:
             Path(path).write_bytes(panel.snapshot())
         case ["page", ("1" | "-1") as by]:

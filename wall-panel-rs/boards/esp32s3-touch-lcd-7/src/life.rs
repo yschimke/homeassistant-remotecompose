@@ -317,11 +317,21 @@ pub(crate) fn alive() {
     }
 }
 
+/// Prints it each time that internal memory gets scarcer by this much, so that what ran out before a
+/// crash is in the log.
+const SCARCER: usize = 4 * 1024;
+
 /// Restarts, as if asked, when there has been no network for long. On trial, that ends sooner.
 #[embassy_executor::task]
 pub(crate) async fn watch_network(stack: Stack<'static>, mode: Mode) {
     let mut online_at = Instant::now();
+    let mut told = usize::MAX;
     loop {
+        let lowest = memory::lowest();
+        if lowest.saturating_add(SCARCER) <= told {
+            told = lowest;
+            log!("memory: {lowest} bytes of internal memory left at the least");
+        }
         if stack.is_config_up() {
             online_at = Instant::now();
             wifi::has_address(true);

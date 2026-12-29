@@ -28,7 +28,7 @@ use terrazzo_wall_slots::record::Mode;
 
 use crate::life::{self, Life};
 use crate::stage::Stage;
-use crate::{net, wifi};
+use crate::{memory, net, wifi};
 
 const PORT: u16 = 8080;
 /// How long a caller may keep quiet.
@@ -454,6 +454,7 @@ fn status(life: &Life, largest: Option<[usize; 2]>) -> Status {
         second_core_was_on: life.second_core_was_on,
         memory: Memory {
             internal: HEAP.free_caps(MemoryCapability::Internal.into()),
+            internal_lowest: memory::lowest(),
             internal_largest: largest.map(|[internal, _]| internal),
             psram: HEAP.free_caps(MemoryCapability::External.into()),
             psram_largest: largest.map(|[_, psram]| psram),
