@@ -23,6 +23,11 @@ pub(crate) const HAS_TAPS: bool = !HAS_HOME;
 /// Where the values come from.
 pub(crate) const SOURCE: &str = if HAS_HOME { "home-assistant" } else { "sample" };
 
+/// Whether the made-up home lets the panel join Wi-Fi before there is anything to draw, to tell
+/// whether drawing gets in the way of joining.
+const WAITS: bool = option_env!("PANEL_WAITS_FOR_WIFI").is_some();
+const WAIT: Duration = Duration::from_secs(10);
+
 /// What the panel hears from the network.
 pub(crate) enum News {
     /// Something to say on the screen. Empty: all is well.
@@ -69,7 +74,10 @@ pub(crate) async fn run(stack: Stack<'static>, server: Server, token: &'static s
 }
 
 /// Answers requests from the made-up home, for a panel with no Home Assistant.
-pub(crate) async fn run_sample() -> ! {
+pub(crate) async fn run_sample(stack: Option<Stack<'static>>) -> ! {
+    if WAITS && let Some(stack) = stack {
+        let _ = with_timeout(WAIT, stack.wait_config_up()).await;
+    }
     let mut home = Sample::new();
     loop {
         let request = REQUESTS.receive().await;

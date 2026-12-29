@@ -17,6 +17,7 @@
 //! | `HA_TOKEN` | A long-lived access token |
 //! | `HA_DASHBOARD` | A dashboard's `url_path`. Without it, the default one. |
 //! | `PANEL_VERSION` | What the build calls itself. |
+//! | `PANEL_WAITS_FOR_WIFI` | Set, the made-up home waits for the network, or 10 seconds. |
 //!
 //! The firmware has the key, the token and the password in it in plain text. Don't share a build.
 //!
@@ -102,6 +103,7 @@ async fn main(spawner: Spawner) {
             height_dp: HEIGHT as u32,
             ..Config::default()
         };
+        let last_run = life.trouble();
         Stage::SecondCore.begin();
         static STACK: ConstStaticCell<Stack<STACK_BYTES>> = ConstStaticCell::new(Stack::new());
         esp_rtos::start_second_core(
@@ -111,7 +113,7 @@ async fn main(spawner: Spawner) {
             move || {
                 static EXECUTOR: StaticCell<Executor> = StaticCell::new();
                 EXECUTOR.init(Executor::new()).run(|spawner| {
-                    if let Ok(panel) = ui::run(parts, config) {
+                    if let Ok(panel) = ui::run(parts, config, last_run) {
                         spawner.spawn(panel);
                     }
                 })
@@ -122,7 +124,7 @@ async fn main(spawner: Spawner) {
     Stage::Join.begin();
     let stack = match wifi::start(spawner, peripherals.WIFI) {
         Ok(stack) => stack,
-        // Built without a network, the sample still shows.
+        // The sample still shows without a network, and `wifi` has the screen say why.
         Err(problem) if mode == Mode::Normal => return serve_screen(None, problem).await,
         Err(_) => return,
     };
@@ -149,7 +151,7 @@ async fn main(spawner: Spawner) {
 /// Gets the screen its answers. `waiting` is what to say while there is no network.
 async fn serve_screen(stack: Option<embassy_net::Stack<'static>>, waiting: &str) {
     let Some(url) = option_env!("HA_URL") else {
-        net::run_sample().await
+        net::run_sample(stack).await
     };
     let (Some(server), Some(token)) = (Server::parse(url), option_env!("HA_TOKEN")) else {
         return say("built without an http:// HA_URL and an HA_TOKEN").await;

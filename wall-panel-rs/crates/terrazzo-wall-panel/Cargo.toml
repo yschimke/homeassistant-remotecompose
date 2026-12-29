@@ -13,12 +13,12 @@ publish = false
 
 [dependencies]
 terrazzo-wall-client = { path = "../terrazzo-wall-client" }
-rc-codec = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "d6c54b5cbdcb871526d027ff817a4b6e110ca26c" }
-rc-player = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "d6c54b5cbdcb871526d027ff817a4b6e110ca26c" }
+rc-codec = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "a6db829c1bf70786f08a708b7d9a1f0c291f9dce" }
+rc-player = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "a6db829c1bf70786f08a708b7d9a1f0c291f9dce" }
 embedded-graphics = { version = "0.8.2", default-features = false }
 
 [dev-dependencies]
-rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "d6c54b5cbdcb871526d027ff817a4b6e110ca26c" }
+rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "a6db829c1bf70786f08a708b7d9a1f0c291f9dce" }
 png = "0.18.1"
 
 # As in the workspace above, which this can't inherit from.

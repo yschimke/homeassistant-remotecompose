@@ -9,6 +9,8 @@
 //!
 //! How far a run got, and why it stopped, stays in memory for the next one to tell, and goes to the
 //! USB port as it happens.
+use alloc::string::String;
+use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::panic::PanicInfo;
 
@@ -22,17 +24,19 @@ use esp_hal::rtc_cntl::{Rtc, Rwdt, RwdtStage, RwdtStageAction};
 use esp_hal::system::software_reset;
 use esp_println::println;
 use portable_atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use terrazzo_wall_remote::Trouble;
 use terrazzo_wall_slots::record::{Mode, Record, Start, WORDS};
 use terrazzo_wall_slots::{Fault, Slots};
 
 use crate::stage::Stage;
+use crate::wifi;
 
 /// Longer than any step takes, or any frame.
 const WATCHDOG: esp_hal::time::Duration = esp_hal::time::Duration::from_secs(20);
 /// How long a new build has to prove itself.
 const TRIAL: Duration = Duration::from_secs(5 * 60);
 /// A run this long isn't one of several crashes in a row.
-const STEADY: Duration = Duration::from_secs(5 * 60);
+pub(crate) const STEADY: Duration = Duration::from_secs(5 * 60);
 /// The radio may be stuck after this long without an address, though it's likelier the router.
 const OFFLINE: Duration = Duration::from_secs(15 * 60);
 /// What another firmware may keep at the start of the same memory.
@@ -110,6 +114,19 @@ pub(crate) fn start(
 }
 
 impl Life {
+    /// How the last run ended, if it wasn't asked to.
+    pub(crate) fn trouble(&self) -> String {
+        let Some(last) = self.start.last.filter(|_| self.start.crashes > 0) else {
+            return String::new();
+        };
+        let steps: Vec<_> = last
+            .steps
+            .iter()
+            .filter_map(|step| Stage::name(*step))
+            .collect();
+        Trouble::of_run(&steps, last.reason())
+    }
+
     /// Ends the trial, if this is one: this build starts from now on.
     pub(crate) fn confirm(&mut self) {
         let Ok(slots) = self.slots else { return };
@@ -208,10 +225,13 @@ pub(crate) async fn watch_network(stack: Stack<'static>, mode: Mode) {
     loop {
         if stack.is_config_up() {
             online_at = Instant::now();
+            wifi::has_address(true);
         } else if online_at.elapsed() > OFFLINE {
             restart(mode);
+        } else {
+            wifi::has_address(false);
         }
-        Timer::after_secs(5).await;
+        Timer::after_secs(1).await;
     }
 }
 

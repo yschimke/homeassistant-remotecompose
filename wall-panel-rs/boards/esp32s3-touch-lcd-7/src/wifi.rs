@@ -1,13 +1,21 @@
 //! Joining Wi-Fi, for as long as it takes. The board's crate has a way that gives up, and has room
 //! for one connection only.
+use alloc::string::String;
+use core::cell::Cell;
+use core::fmt;
+
 use embassy_executor::Spawner;
 use embassy_net::{Runner, Stack, StackResources};
+use embassy_sync::blocking_mutex::Mutex;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::{Duration, Timer, with_timeout};
 use esp_hal::peripherals::WIFI;
 use esp_hal::rng::Rng;
+use esp_println::println;
 use esp_radio::wifi::sta::StationConfig;
 use esp_radio::wifi::{
-    AuthenticationMethodConfig, Config, Interface, PowerSaveMode, WifiController, WifiError,
+    AuthenticationMethodConfig, Config, ConnectionError, DisconnectReason, Interface,
+    PowerSaveMode, WifiController, WifiError,
 };
 use portable_atomic::{AtomicI32, AtomicU32, Ordering::Relaxed};
 use static_cell::StaticCell;
@@ -17,9 +25,80 @@ const SOCKETS: usize = 5;
 
 static SIGNAL: AtomicI32 = AtomicI32::new(0);
 static LINKS_LOST: AtomicU32 = AtomicU32::new(0);
+/// How long the radio may take to say whether it joined.
+const JOIN: Duration = Duration::from_secs(30);
+
+/// Where joining is. No state names the network, so all of it can be shown and printed.
+#[derive(Clone, Copy)]
+enum State {
+    Starting,
+    /// The radio never started, and why.
+    Off(&'static str),
+    /// The tries so far, and how the last one ended.
+    Joining(u32, Option<Refusal>),
+    NoAddress,
+    Online,
+}
+
+#[derive(Clone, Copy)]
+enum Refusal {
+    /// The access point's, or the radio's about it.
+    Reason(DisconnectReason),
+    Radio(WifiError),
+    /// The radio never said.
+    Silent,
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Reason(reason) => write!(f, "{reason:?}"),
+            Self::Radio(error) => write!(f, "the radio's error {error:?}"),
+            Self::Silent => write!(f, "no answer from the radio"),
+        }
+    }
+}
+
+static STATE: Mutex<CriticalSectionRawMutex, Cell<State>> = Mutex::new(Cell::new(State::Starting));
+
+fn reached(state: State) {
+    STATE.lock(|cell| cell.set(state));
+}
+
+/// Notes whether the panel has an address, once it has joined.
+pub(crate) fn has_address(has: bool) {
+    STATE.lock(|cell| match (cell.get(), has) {
+        (State::NoAddress, true) => cell.set(State::Online),
+        (State::Online, false) => cell.set(State::NoAddress),
+        _ => {}
+    });
+}
+
+/// Why there is no network, for the screen. Empty: there is.
+pub(crate) fn problem() -> String {
+    match STATE.lock(Cell::get) {
+        State::Starting => "No Wi-Fi: the radio is starting".into(),
+        State::Off(why) => alloc::format!("No Wi-Fi: {why}"),
+        State::Joining(tries, None) => alloc::format!("No Wi-Fi: joining, try {tries}"),
+        State::Joining(tries, Some(refusal)) => {
+            alloc::format!("No Wi-Fi: joining, try {tries}. The one before: {refusal}")
+        }
+        State::NoAddress => "No Wi-Fi: joined, but the router gives no address".into(),
+        State::Online => String::new(),
+    }
+}
 
 /// Starts joining the network whose name and password are in the build, and says why not.
 pub(crate) fn start(spawner: Spawner, wifi: WIFI<'static>) -> Result<Stack<'static>, &'static str> {
+    let stack = stack(spawner, wifi);
+    if let Err(why) = stack {
+        println!("Wi-Fi: {why}");
+        reached(State::Off(why));
+    }
+    stack
+}
+
+fn stack(spawner: Spawner, wifi: WIFI<'static>) -> Result<Stack<'static>, &'static str> {
     let (Some(name), Some(password)) = (
         option_env!("WIFI_TEST_SSID"),
         option_env!("WIFI_TEST_PASSWORD"),
@@ -27,8 +106,11 @@ pub(crate) fn start(spawner: Spawner, wifi: WIFI<'static>) -> Result<Stack<'stat
         return Err("built without WIFI_TEST_SSID and WIFI_TEST_PASSWORD");
     };
     let controller = controller(wifi, name, password).map_err(|error| {
-        defmt::warn!("Wi-Fi: {}", error);
-        "the radio doesn't start"
+        println!("Wi-Fi: {error:?}");
+        match error {
+            WifiError::OutOfMemory => "the radio has too little memory to start",
+            _ => "the radio doesn't start",
+        }
     })?;
 
     static RESOURCES: StaticCell<StackResources<SOCKETS>> = StaticCell::new();
@@ -79,12 +161,24 @@ async fn run(mut runner: Runner<'static, Interface>) {
 #[embassy_executor::task]
 async fn keep_joined(mut controller: WifiController<'static>) {
     loop {
-        // What the errors say names the network, which logs should not.
-        while controller.connect_async().await.is_err() {
-            defmt::warn!("Wi-Fi: not joined");
+        let (mut tries, mut last) = (0_u32, None);
+        loop {
+            tries = tries.saturating_add(1);
+            reached(State::Joining(tries, last));
+            // The rest of what an error says names the network.
+            let refusal = match with_timeout(JOIN, controller.connect_async()).await {
+                Ok(Ok(_)) => break,
+                Ok(Err(ConnectionError::Failed(info))) => Refusal::Reason(info.reason),
+                Ok(Err(ConnectionError::WifiError(error))) => Refusal::Radio(error),
+                Ok(Err(_)) => Refusal::Radio(WifiError::Other),
+                Err(_) => Refusal::Silent,
+            };
+            println!("Wi-Fi: try {tries} failed: {refusal}");
+            last = Some(refusal);
             Timer::after_secs(2).await;
         }
-        defmt::info!("Wi-Fi: joined");
+        println!("Wi-Fi: joined on try {tries}");
+        reached(State::NoAddress);
         // Asked now and then as well, in case the news of a lost link is missed.
         while let Ok(signal) = controller.rssi() {
             SIGNAL.store(signal, Relaxed);
@@ -95,7 +189,8 @@ async fn keep_joined(mut controller: WifiController<'static>) {
         }
         SIGNAL.store(0, Relaxed);
         LINKS_LOST.add(1, Relaxed);
-        defmt::warn!("Wi-Fi: link lost");
+        println!("Wi-Fi: link lost");
+        reached(State::Joining(0, None));
         Timer::after_secs(1).await;
     }
 }

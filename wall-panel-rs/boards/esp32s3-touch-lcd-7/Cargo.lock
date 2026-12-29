@@ -1660,7 +1660,7 @@ dependencies = [
 [[package]]
 name = "esp32s3-touch-lcd-7"
 version = "0.1.0"
-source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=d6c54b5cbdcb871526d027ff817a4b6e110ca26c#d6c54b5cbdcb871526d027ff817a4b6e110ca26c"
+source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=a6db829c1bf70786f08a708b7d9a1f0c291f9dce#a6db829c1bf70786f08a708b7d9a1f0c291f9dce"
 dependencies = [
  "allocator-api2",
  "defmt 1.2.0",
@@ -2552,7 +2552,7 @@ checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 [[package]]
 name = "rc-codec"
 version = "0.1.0"
-source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=d6c54b5cbdcb871526d027ff817a4b6e110ca26c#d6c54b5cbdcb871526d027ff817a4b6e110ca26c"
+source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=a6db829c1bf70786f08a708b7d9a1f0c291f9dce#a6db829c1bf70786f08a708b7d9a1f0c291f9dce"
 dependencies = [
  "defmt 1.2.0",
  "thiserror 2.0.27",
@@ -2561,7 +2561,7 @@ dependencies = [
 [[package]]
 name = "rc-device"
 version = "0.1.0"
-source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=d6c54b5cbdcb871526d027ff817a4b6e110ca26c#d6c54b5cbdcb871526d027ff817a4b6e110ca26c"
+source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=a6db829c1bf70786f08a708b7d9a1f0c291f9dce#a6db829c1bf70786f08a708b7d9a1f0c291f9dce"
 dependencies = [
  "defmt 1.2.0",
  "embedded-graphics",
@@ -2574,7 +2574,7 @@ dependencies = [
 [[package]]
 name = "rc-link"
 version = "0.1.0"
-source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=d6c54b5cbdcb871526d027ff817a4b6e110ca26c#d6c54b5cbdcb871526d027ff817a4b6e110ca26c"
+source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=a6db829c1bf70786f08a708b7d9a1f0c291f9dce#a6db829c1bf70786f08a708b7d9a1f0c291f9dce"
 dependencies = [
  "defmt 1.2.0",
  "embedded-io 0.7.1",
@@ -2584,7 +2584,7 @@ dependencies = [
 [[package]]
 name = "rc-player"
 version = "0.1.0"
-source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=d6c54b5cbdcb871526d027ff817a4b6e110ca26c#d6c54b5cbdcb871526d027ff817a4b6e110ca26c"
+source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=a6db829c1bf70786f08a708b7d9a1f0c291f9dce#a6db829c1bf70786f08a708b7d9a1f0c291f9dce"
 dependencies = [
  "defmt 1.2.0",
  "embedded-graphics",
@@ -3091,40 +3091,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "terrazzo-wall-touch-lcd-7"
-version = "0.1.0"
-dependencies = [
- "allocator-api2",
- "critical-section",
- "defmt 1.2.0",
- "embassy-executor",
- "embassy-futures",
- "embassy-net",
- "embassy-sync 0.8.0",
- "embassy-time",
- "embedded-graphics",
- "embedded-io-async 0.7.0",
- "esp-alloc",
- "esp-bootloader-esp-idf",
- "esp-hal",
- "esp-println",
- "esp-radio",
- "esp-rtos",
- "esp-storage",
- "esp32s3-touch-lcd-7",
- "httparse",
- "portable-atomic",
- "rc-device",
- "rtt-target",
- "static_cell",
- "terrazzo-wall-client",
- "terrazzo-wall-panel",
- "terrazzo-wall-remote",
- "terrazzo-wall-sample",
- "terrazzo-wall-slots",
-]
-
-[[package]]
 name = "terrazzo-wall-panel"
 version = "0.1.0"
 dependencies = [
@@ -3160,6 +3126,40 @@ dependencies = [
  "esp-bootloader-esp-idf",
  "portable-atomic",
  "sha2",
+]
+
+[[package]]
+name = "terrazzo-wall-touch-lcd-7"
+version = "0.1.0"
+dependencies = [
+ "allocator-api2",
+ "critical-section",
+ "defmt 1.2.0",
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-net",
+ "embassy-sync 0.8.0",
+ "embassy-time",
+ "embedded-graphics",
+ "embedded-io-async 0.7.0",
+ "esp-alloc",
+ "esp-bootloader-esp-idf",
+ "esp-hal",
+ "esp-println",
+ "esp-radio",
+ "esp-rtos",
+ "esp-storage",
+ "esp32s3-touch-lcd-7",
+ "httparse",
+ "portable-atomic",
+ "rc-device",
+ "rtt-target",
+ "static_cell",
+ "terrazzo-wall-client",
+ "terrazzo-wall-panel",
+ "terrazzo-wall-remote",
+ "terrazzo-wall-sample",
+ "terrazzo-wall-slots",
 ]
 
 [[package]]

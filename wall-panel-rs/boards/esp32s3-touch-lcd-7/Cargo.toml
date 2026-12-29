@@ -25,12 +25,13 @@ terrazzo-wall-remote = { path = "../../crates/terrazzo-wall-remote" }
 terrazzo-wall-sample = { path = "../../crates/terrazzo-wall-sample" }
 terrazzo-wall-slots = { path = "../../crates/terrazzo-wall-slots" }
 # The board, brought up: panel, touch and Wi-Fi.
-esp32s3-touch-lcd-7 = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "d6c54b5cbdcb871526d027ff817a4b6e110ca26c" }
-rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "d6c54b5cbdcb871526d027ff817a4b6e110ca26c" }
+esp32s3-touch-lcd-7 = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "a6db829c1bf70786f08a708b7d9a1f0c291f9dce", default-features = false }
+rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "a6db829c1bf70786f08a708b7d9a1f0c291f9dce" }
 
 # The versions the board's crate builds with.
 esp-hal = { version = "~1.2.3", features = ["esp32s3", "unstable"] }
-esp-alloc = { version = "0.11.0", features = ["esp32s3"] }
+# Without its global allocator: `memory.rs` has one that knows the cores apart.
+esp-alloc = { version = "0.11.0", default-features = false, features = ["compat", "esp32s3"] }
 esp-rtos = { version = "0.4.0", features = ["esp32s3", "embassy", "esp-alloc", "esp-radio"] }
 esp-bootloader-esp-idf = { version = "0.6.0", features = ["esp32s3"] }
 # The release that shares its locks with the others.
@@ -60,7 +61,8 @@ rtt-target = { version = "0.6.2", features = ["defmt"] }
 
 # As in the workspace above, which this can't inherit from.
 [lints.rust]
-unsafe_code = "forbid"
+# Only for the allocator.
+unsafe_code = "deny"
 missing_docs = "warn"
 unreachable_pub = "warn"
 

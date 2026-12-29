@@ -19,6 +19,7 @@ extern crate alloc;
 
 pub mod bmp;
 mod status;
+mod trouble;
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -26,6 +27,7 @@ use alloc::vec::Vec;
 use subtle::ConstantTimeEq;
 
 pub use status::{CardError, Memory, Status, Update};
+pub use trouble::Trouble;
 
 /// The header with the key.
 pub const KEY_HEADER: &str = "X-Panel-Key";

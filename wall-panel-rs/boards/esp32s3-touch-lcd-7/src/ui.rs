@@ -1,4 +1,5 @@
 //! The panel task: touches, live values and drawing. It has the second core to itself.
+use alloc::string::String;
 use allocator_api2::vec::Vec;
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, with_timeout};
@@ -13,17 +14,20 @@ use rc_device::Board;
 use rc_device::rc_player::{NextFrame, TouchEvent, TouchPhase};
 use terrazzo_wall_client::{Config, Method, Step};
 use terrazzo_wall_panel::WallPanel;
-use terrazzo_wall_remote::CardError;
+use terrazzo_wall_remote::{CardError, Trouble};
 
-use crate::life;
+use crate::life::{self, STEADY};
 use crate::net::{GIVE_UP, NEWS, News, REQUESTS};
 use crate::remote::{self, ASKS, Ask, DONE, Done, ROWS, Shown};
 use crate::stage::Stage;
+use crate::wifi;
 
 /// How often to look for a finger, which is as often as the controller does.
 const TOUCH: Duration = Duration::from_millis(10);
 /// How often to tell the panel's own server what is on.
 const TELL: Duration = Duration::from_millis(500);
+/// How long joining Wi-Fi takes when all is well, at most.
+const JOIN: Duration = Duration::from_secs(10);
 
 /// What the panel is wired to.
 pub(crate) struct Parts {
@@ -63,9 +67,9 @@ async fn board(parts: Parts) -> Lcd7 {
     Lcd7::new(screen, touch).expect("PSRAM holds two frames")
 }
 
-/// Runs the panel.
+/// Runs the panel. `last_run` is what went wrong with the last one, if anything did.
 #[embassy_executor::task]
-pub(crate) async fn run(parts: Parts, config: Config) {
+pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
     let mut board = board(parts).await;
     let mut panel = WallPanel::<Rgb565>::new(config);
     // Whether a request is being made, and can be given up for a tap.
@@ -74,6 +78,13 @@ pub(crate) async fn run(parts: Parts, config: Config) {
     let mut is_unshown = false;
     let mut told_at = None;
     let mut times = Times::default();
+    let began = Instant::now();
+    let mut trouble = Trouble {
+        last_run,
+        ..Trouble::default()
+    };
+    // What the host says. Trouble goes before it.
+    let mut host = String::new();
     Stage::Draw.begin();
     loop {
         life::alive();
@@ -99,6 +110,15 @@ pub(crate) async fn run(parts: Parts, config: Config) {
 
         if told_at.is_none_or(|at: Instant| at.elapsed() >= TELL) {
             told_at = Some(Instant::now());
+            let age = began.elapsed();
+            if age > JOIN {
+                trouble.network = wifi::problem();
+            }
+            if age > STEADY {
+                trouble.last_run.clear();
+            }
+            let line = trouble.line(age.as_millis());
+            panel.say(if line.is_empty() { &host } else { &line });
             remote::show(shown(&panel, &times));
         }
 
@@ -127,16 +147,16 @@ pub(crate) async fn run(parts: Parts, config: Config) {
             continue;
         };
         match news {
-            Either::First(News::Say(line)) => panel.say(&line),
+            Either::First(News::Say(line)) => host = line,
             Either::First(News::Answer(request, answer)) => {
                 asking = None;
                 match answer {
                     Ok((status, body)) => {
-                        panel.say("");
+                        host.clear();
                         panel.handle(&request, status, &body);
                     }
                     Err(error) => {
-                        panel.say(&alloc::format!("{error}"));
+                        host = alloc::format!("{error}");
                         panel.handle(&request, 0, &[]);
                     }
                 }

@@ -34,7 +34,7 @@ set -a
 . "$settings"
 # shellcheck source=/dev/null
 . "$key"
-PANEL_VERSION=$(git describe --always --dirty --exclude '*')
+PANEL_VERSION=$(git describe --always --dirty --exclude '*')${PANEL_WAITS_FOR_WIFI:++wait}
 set +a
 needed=(WIFI_TEST_SSID WIFI_TEST_PASSWORD PANEL_KEY)
 if [ -n "$is_sample" ]; then
@@ -56,6 +56,10 @@ fi
 target=$(mktemp -d)
 trap 'rm -rf -- "$target"' EXIT
 cargo build --release --locked --target-dir "$target"
-rm -f -- "$image"
+# Kept beside the image, to find the code an address in a crash is in. It has the secrets too.
+elf=$(dirname "$image")/wall-panel-$PANEL_VERSION.elf
+rm -f -- "$image" "$elf"
+cp "$target/xtensa-esp32s3-none-elf/release/wall-panel" "$elf"
+chmod 600 "$elf"
 espflash save-image --chip esp32s3 --flash-size 8mb \
   "$target/xtensa-esp32s3-none-elf/release/wall-panel" "$image"

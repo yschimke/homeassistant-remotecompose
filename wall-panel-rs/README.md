@@ -82,6 +82,7 @@ build. `cargo run --release` flashes it with [probe-rs](https://probe.rs) and sh
 `image.sh` builds an update from two files outside the repository: one with the `export` lines for
 Wi-Fi and Home Assistant, and one with `PANEL_KEY`. It uses
 [espflash](https://github.com/esp-rs/espflash). `--sample` leaves Home Assistant out.
+Beside the image it leaves the build's ELF, which has the same secrets in it.
 
 ```sh
 ./image.sh --sample ~/.config/wall-panel.env ~/.config/wall-panel-key.env ~/wall-panel.bin
@@ -101,6 +102,8 @@ with a real one behind it.
 - **A new build is on trial** until it has joined Wi-Fi, drawn a frame and answered a request with
   the key. It has five minutes. Any restart before that brings back the build before it, if the
   bootloader has ESP-IDF's rollback. `panel.py update` makes that request.
+- **The bottom line of the screen** says why there is no Wi-Fi, once joining has taken 10 seconds,
+  and for five minutes how the last run ended if it ended by itself. A longer text takes turns.
 - **A panic restarts** the panel, and so does a watchdog when either core gets stuck for 20 seconds.
   The status then says why, and how far each core had got.
 - **Safe mode** follows three such restarts in a row, each within five minutes of its start. It has
