@@ -122,7 +122,7 @@ def _schema(hass, options, mcp_users):
         ConversationAgentSelector()
     )
     # Wall displays without the Card Designs add-on (wall.py).
-    fields[vol.Optional(CONF_HOSTED_DESIGNS, default=options.get(CONF_HOSTED_DESIGNS, True))] = bool
+    fields[vol.Optional(CONF_HOSTED_DESIGNS, default=options.get(CONF_HOSTED_DESIGNS, False))] = bool
     return vol.Schema(fields)
 
 

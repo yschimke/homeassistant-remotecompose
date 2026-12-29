@@ -54,8 +54,8 @@ DATA_USE_ADDON = "use_addon"
 # The id of the user made for AI apps outside Home Assistant (app_connection.py).
 DATA_APP_USER = "app_user"
 # Option: whether wall displays get their designs from ha.coo.ee when this Home Assistant has no Card
-# Designs add-on (wall.py), which sends it the shown cards and their entities' states. On unless
-# switched off.
+# Designs add-on (wall.py), which sends it the shown cards and their entities' states. Off until
+# someone turns it on.
 CONF_HOSTED_DESIGNS = "hosted_designs"
 MCP_URL = "/api/terrazzo/mcp"
 # RFC 9728's well-known location for MCP_URL's protected-resource metadata.
@@ -90,7 +90,7 @@ def clean_options(values):
     """The entry's options from a form or YAML: a title, a dashboard that may be empty, the retired
     sidebar copies' settings, the MCP server's user (empty for off; YAML never sets it,
     see `async_setup`), the conversation agent that answers edit sessions (empty for none) and
-    whether wall displays may use ha.coo.ee's designs (unless switched off)."""
+    whether wall displays may use ha.coo.ee's designs (only when turned on)."""
     mcp_user = (values.get(CONF_MCP_USER) or "").strip()
     top_level = (values.get(CONF_TOP_LEVEL_DASHBOARDS) or TOP_LEVEL_OFF).strip()
     if top_level not in TOP_LEVEL_MODES:
@@ -111,5 +111,5 @@ def clean_options(values):
         ),
         CONF_AGENT: (values.get(CONF_AGENT) or "").strip(),
         CONF_STRONG_AGENT: (values.get(CONF_STRONG_AGENT) or "").strip(),
-        CONF_HOSTED_DESIGNS: values.get(CONF_HOSTED_DESIGNS) is not False,
+        CONF_HOSTED_DESIGNS: values.get(CONF_HOSTED_DESIGNS) is True,
     }

@@ -16,8 +16,8 @@ Terrazzo (`ee.schimke.harc`) is built and maintained by Yuri Schimke
 Terrazzo connects to a Home Assistant server **you provide**: your
 dashboards, entity state, and authentication credentials are stored on
 your device and sent only to the Home Assistant URL you configure. None
-of that data is sent to us or to any third party, with one exception that
-you can turn off:
+of that data is sent to us or to any third party, with one exception, which
+is off unless you turn it on:
 [wall displays without the Card Designs add-on](#wall-displays-without-the-card-designs-add-on).
 
 The Android phone and Wear OS apps also send the developer crash reports,
@@ -74,15 +74,16 @@ read their dashboards from the Terrazzo integration in your Home Assistant. It
 doesn't apply to the Terrazzo apps or to a dashboard open in a browser.
 
 Such a display's cards are drawn by the Terrazzo Card Designs add-on, on your
-own Home Assistant. If the add-on isn't installed, your Home Assistant asks the
-developer's design server (`https://ha.coo.ee`) instead. While a display shows a
+own Home Assistant. If the add-on isn't installed, you can let your Home
+Assistant ask the developer's design server (`https://ha.coo.ee`) instead, with
+**Let wall panels use ha.coo.ee's card designs** in the Terrazzo integration's
+options. This is **off by default**. When it is on, while a display shows a
 dashboard, it sends the server the cards on it with their entities' ids, names,
 states and attributes, and your time zone, each time one of them changes. It leaves out access
 tokens, picture addresses, coordinates, your Home Assistant's address and what
 a tap does. The server uses this to answer the request and doesn't store it.
 
-To stop it, install the add-on, or turn off **Let wall panels use ha.coo.ee's
-card designs** in the Terrazzo integration's options.
+To stop it, install the add-on or turn the option off again.
 
 ## Crash reports and app analytics
 

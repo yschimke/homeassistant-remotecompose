@@ -127,7 +127,7 @@ STATES = [
 class WallDesignServerTest(unittest.TestCase):
     def setUp(self):
         self.addon = None
-        self.options = {}
+        self.options = {'hosted_designs': True}
         self.session = Session()
         wall.async_get_clientsession = lambda hass, **_: self.session
 
@@ -201,9 +201,11 @@ class WallDesignServerTest(unittest.TestCase):
         self.addon = wall.design_server.NotKnown('timeout')
         self.refused()
 
-    def test_and_the_option(self):
-        self.options = {'hosted_designs': False}
-        self.assertIn('install the Terrazzo Card Designs add-on', self.refused())
+    def test_nothing_is_sent_until_the_option_is_turned_on(self):
+        for options in ({}, {'hosted_designs': False}):
+            with self.subTest(options):
+                self.options = options
+                self.assertIn('install the Terrazzo Card Designs add-on', self.refused())
 
     def test_the_option_leaves_the_homes_own_server_alone(self):
         self.options = {'hosted_designs': False}

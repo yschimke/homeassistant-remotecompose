@@ -110,7 +110,7 @@ async def async_setup(hass, config):
             # the UI only; YAML leaves them as they were.
             options[CONF_MCP_USER] = entries[0].options.get(CONF_MCP_USER, "")
             options[CONF_MCP_ACCESS] = mcp_access(entries[0].options)
-            options[CONF_HOSTED_DESIGNS] = entries[0].options.get(CONF_HOSTED_DESIGNS, True)
+            options[CONF_HOSTED_DESIGNS] = entries[0].options.get(CONF_HOSTED_DESIGNS, False)
             for key in AGENT_OPTIONS:
                 options[key] = entries[0].options.get(key, options[key])
             # HA refuses new flows once the single entry exists, so update it in place. This runs

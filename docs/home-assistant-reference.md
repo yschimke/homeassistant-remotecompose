@@ -220,12 +220,12 @@ non-admin user for the display, so it sees and does only what that user may. The
 [the wall display API](architecture/wall-display-api.md).
 
 Cards are drawn by the [card design add-on](#your-own-card-design-server) when it is installed. A
-home without it uses ha.coo.ee: while a display shows a dashboard, Home Assistant sends ha.coo.ee
+home without it can use ha.coo.ee instead: turn on **Let wall panels use ha.coo.ee's card designs**
+under **Settings → Devices & services → Terrazzo → Configure**. While a display shows a dashboard, Home Assistant sends ha.coo.ee
 the cards on it with their entities' names, states and attributes, each time one changes. The
 display's token, picture addresses, coordinates and what a tap does are left out
-([the full list](architecture/wall-display-api.md#what-hacooee-is-sent)). To keep everything on this
-Home Assistant, install the add-on, or turn off **Let wall panels use ha.coo.ee's card designs**
-under **Settings → Devices & services → Terrazzo → Configure**; these displays then need the add-on.
+([the full list](architecture/wall-display-api.md#what-hacooee-is-sent)). The
+option is off to start with: nothing is sent then, and these displays need the add-on.
 This doesn't affect wall panels in a browser.
 
 ## Add a Remote Compose Lovelace card

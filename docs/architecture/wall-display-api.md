@@ -365,9 +365,9 @@ one.
      Home Assistant OS/Supervised; the integration finds it through the Supervisor. While it is
      installed but stopped, or the Supervisor doesn't answer, values and cards answer 503 rather
      than going to ha.coo.ee: whoever installed it chose to keep their cards at home.
-  3. `https://ha.coo.ee`, the public one, for a home without the add-on. **Let wall panels use
-     ha.coo.ee's card designs** in the integration's options turns this off; values and cards then
-     answer 503.
+  3. `https://ha.coo.ee`, the public one, for a home without the add-on, once **Let wall
+     panels use ha.coo.ee's card designs** is on in the integration's options. It is off to start
+     with; values and cards then answer 503.
 
   The dashboard list, layout and actions work without any.
 - **Card types** are the converters' (`docs/cards-todo.md`); others answer a per-card `error`
@@ -381,7 +381,7 @@ one.
 
 ## What ha.coo.ee is sent
 
-Without the add-on, a card and its entities' states leave the home each time one of them changes
+With that option on and no add-on, a card and its entities' states leave the home each time one of them changes
 while a panel shows it, since the design server works out the values. (The Terrazzo apps don't do
 this: they compute values themselves.) `wall_api.hosted_card` and `hosted_states` trim it:
 
@@ -394,7 +394,7 @@ this: they compute values themselves.) `wall_api.hosted_card` and `hosted_states
 | A glyph request's characters (text the panel draws in a size its fonts lack) | |
 
 An entity's state is sent as it is, so a sensor whose state is private is private no longer. Install
-the add-on, or turn the option off, to keep it home. Two limits: a card row that shows a left-out
+the add-on, or leave the option off, to keep it home. Two limits: a card row that shows a left-out
 attribute shows it empty, and a private `user:` design isn't found, so its card has its ordinary
 design.
 

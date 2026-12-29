@@ -523,8 +523,8 @@ HOSTED_DESIGNS = "https://ha.coo.ee"
 ADDON_STOPPED = "The Terrazzo Card Designs add-on isn't running: start it."
 ADDON_UNKNOWN = "Home Assistant can't tell whether the Terrazzo Card Designs add-on is installed."
 HOSTED_OFF = (
-    "No card design server: install the Terrazzo Card Designs add-on, or let wall panels use "
-    "ha.coo.ee's card designs in Terrazzo's options."
+    "No card design server: install the Terrazzo Card Designs add-on, or turn on "
+    "ha.coo.ee's card designs for wall panels in Terrazzo's options."
 )
 
 

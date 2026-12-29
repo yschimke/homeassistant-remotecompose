@@ -7,7 +7,7 @@ Every endpoint is a plain Home Assistant API view: `Authorization: Bearer <acces
 long-lived one for a device, and the device sees what that user may see. A card's design and
 values come from a card design server's `POST /api/cards/resolve`: the one at
 TERRAZZO_DESIGN_SERVER_URL, else the card design add-on (design_server.py finds it), else, for a home
-without the add-on, ha.coo.ee, unless Terrazzo's options turn that off (_design_server).
+without the add-on, ha.coo.ee, once Terrazzo's options turn that on (_design_server).
 
 Calls to a server of the home's own carry the device's token, which the add-on checks with Core.
 ha.coo.ee never gets it, and gets the cards and states without what a design doesn't need
@@ -159,7 +159,7 @@ class DesignServer(NamedTuple):
 async def _design_server(hass, request):
     """The DesignServer for [request]: TERRAZZO_DESIGN_SERVER_URL, else the add-on, else ha.coo.ee.
     Raises WallError(503) when there is none: the add-on is installed but stopped, or may be, or
-    the options turn ha.coo.ee off."""
+    the options haven't turned ha.coo.ee on."""
     url = os.environ.get(ENV_DESIGN_SERVER)
     if not url:
         try:
@@ -169,7 +169,7 @@ async def _design_server(hass, request):
         url = wall_api.addon_url(info, ADDON_PORT)
         if url is None:
             entries = hass.config_entries.async_entries(DOMAIN)
-            if not entries or not entries[0].options.get(CONF_HOSTED_DESIGNS, True):
+            if not entries or not entries[0].options.get(CONF_HOSTED_DESIGNS, False):
                 raise wall_api.WallError(503, wall_api.HOSTED_OFF)
             url = wall_api.HOSTED_DESIGNS
     hosted = wall_api.is_hosted(url)
