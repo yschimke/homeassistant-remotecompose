@@ -1476,6 +1476,58 @@ def panel_card(card, player=None, max_share=None):
     return out
 
 
+def render_texts(card, render):
+    """[card] with each markdown card's content that is a template, its children's too, as
+    [render](content, that card) gives it."""
+    if not isinstance(card, dict):
+        return card
+    out = dict(card)
+    content = card.get("content")
+    if card.get("type") == "markdown" and isinstance(content, str) and _TEMPLATE.search(content):
+        out["content"] = render(content, card)
+    if isinstance(card.get("cards"), list):
+        out["cards"] = [render_texts(c, render) for c in card["cards"]]
+    if isinstance(card.get("card"), dict):
+        out["card"] = render_texts(card["card"], render)
+    return out
+
+
+_TEMPLATE = re.compile(r"\{[{%#]")
+# A word of a text, but not the number that starts a list's line: that one is markup.
+_WORD = re.compile(r"(^[ \t]*\d+[.)][ \t])|([^\W_]+)", re.MULTILINE)
+_MASKED = re.compile(r"zq(\d+)q")
+
+
+def mask_texts(card, words):
+    """[card] with every word of its markdown cards' contents replaced by a mark, and added to the
+    list [words]: a design is made from a text's paragraphs, not its words ([unmask])."""
+    def mark(match):
+        if match.group(1):
+            return match.group(1)
+        words.append(match.group(2))
+        return f"zq{len(words) - 1}q"
+
+    if not isinstance(card, dict):
+        return card
+    out = dict(card)
+    if card.get("type") == "markdown" and isinstance(card.get("content"), str):
+        out["content"] = _WORD.sub(mark, card["content"])
+    if isinstance(card.get("cards"), list):
+        out["cards"] = [mask_texts(c, words) for c in card["cards"]]
+    if isinstance(card.get("card"), dict):
+        out["card"] = mask_texts(card["card"], words)
+    return out
+
+
+def unmask(values, words):
+    """A resolve's [values] with the [words] [mask_texts] took out."""
+    def word(match):
+        at = int(match.group(1))
+        return words[at] if at < len(words) else match.group(0)
+
+    return {k: _MASKED.sub(word, v) if isinstance(v, str) else v for k, v in values.items()}
+
+
 def view_card_ids(layout_json, view=None):
     """Every card id in a [layout] (or just view [view]'s)."""
     return [

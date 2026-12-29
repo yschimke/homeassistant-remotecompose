@@ -85,6 +85,19 @@ val CardResolveTest by testSuite {
     assertEquals("0 – 100", pushed.getValue("card.range").content, "converter-only: the example's")
   }
 
+  test("a players design never shows the examples values") {
+    val player = PlayerFolding.parsePlayer(buildJsonObject { put("profile", "androidx") })
+    assertEquals(
+      "Kitchen",
+      CardResolve.resolve(library(), request().copy(player = player))!!
+        .bindings
+        .getValue("light.s0.name")
+        .content,
+    )
+    val unknown = buildJsonObject { put("type", "custom:nothing-knows-this") }
+    assertNull(CardResolve.resolve(library(), ResolveRequest(unknown, emptyMap(), player = player)))
+  }
+
   test("a card with other slots has no design") {
     val sensor = buildJsonObject {
       put("type", "tile")

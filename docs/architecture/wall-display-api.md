@@ -186,6 +186,13 @@ One endpoint does both the initial load and the updates, for many cards at once:
   heading without its icon or badges, markdown without inline emphasis, links or images. An
   entity that doesn't exist, or that the user can't read, is sent as `unavailable`, so its card
   keeps its exact design, with that slot unavailable.
+- Every value is the home's own. A card the design server can only match with a library design's
+  example values (a custom card it has no converter for) answers an `error`, and a panel's screens
+  leave it out and name it in `left_out`.
+- A markdown card's template is rendered by Home Assistant (`helpers.template`), with the `config`
+  and `user` its own card gives it, and the text is sent. What the template read is watched, so a
+  change renders it again; one that reads the time, or every state there is, is rendered again on
+  the first poll after a minute.
 - A card whose **design** is new to the cursor (first poll, or its shape changed: an entity went
   unavailable, a light gained brightness) comes whole: `design`, `rc`, every value.
 - Otherwise only **values that changed** after `since`. The names are the document's own named
@@ -394,7 +401,7 @@ this: they compute values themselves.) `wall_api.hosted_card` and `hosted_states
 
 | Sent | Left out |
 |---|---|
-| The card's config: type, entity ids, names, icons, text | Its visibility conditions, and what its actions do (service, target, data, code, address, confirmation): only that it has a `tap_action`, and of which kind |
+| The card's config: type, entity ids, names, icons; of a markdown card, each word as a mark, put back into the answer here | Its visibility conditions, and what its actions do (service, target, data, code, address, confirmation): only that it has a `tap_action`, and of which kind |
 | Each shown entity's name, state and attributes | Attributes that hold tokens, passwords, coordinates, addresses, network names or user ids; for a person, tracker or zone everything but name, icon and the like. An address, in a card or an attribute, becomes `withheld`; one inside a longer text loses its query |
 | The sun, only for a design that reads it, to a whole degree and ten minutes | Its exact position and times, which would place the home to about a kilometre |
 | The home's time zone, the style, the panel's size and player profile | The device's token, any Home Assistant address, and who is asking |

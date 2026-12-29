@@ -29,6 +29,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -196,6 +197,38 @@ val DesignGeneratorTest by
         // A light tile reads no `HA:` value: none is pushed, so no host stores daytime stubs for
         // it.
         assertTrue(match.bindings.keys.none { it.startsWith("HA:") }, "${match.bindings.keys}")
+      }
+    }
+
+    test("a player gets a text or a heading with its own words, never an examples") {
+      testApplication {
+        application { designServer(LibraryHolder(libraryDir())) }
+        suspend fun resolve(card: JsonObject) =
+          client.post("/api/cards/resolve") {
+            setBody(
+              buildJsonObject {
+                put("card", card)
+                put("player", buildJsonObject { put("profile", "androidx") })
+              }
+                .toString(),
+            )
+          }
+        for ((type, field) in listOf("markdown" to "content", "heading" to "heading")) {
+          val response =
+            resolve(
+              buildJsonObject {
+                put("type", type)
+                put(field, "Bins go out")
+              },
+            )
+          assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+          val match = json.decodeFromString(CardMatch.serializer(), response.bodyAsText())
+          assertTrue(match.exact, type)
+          assertTrue(JsonPrimitive("Bins go out") in match.bindings.values, "${match.bindings}")
+        }
+        // Nothing says what a card without a converter would show.
+        val unknown = buildJsonObject { put("type", "custom:nothing-knows-this") }
+        assertEquals(HttpStatusCode.NotFound, resolve(unknown).status)
       }
     }
 

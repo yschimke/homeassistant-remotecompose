@@ -28,8 +28,9 @@ from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import Context, callback
-from homeassistant.exceptions import HomeAssistantError, ServiceNotFound, Unauthorized
+from homeassistant.exceptions import HomeAssistantError, ServiceNotFound, TemplateError, Unauthorized
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.template import Template
 
 from . import design_server, edits, wall_api
 from .const import CONF_DASHBOARD, CONF_HOSTED_DESIGNS, DOMAIN
@@ -40,6 +41,9 @@ _LOGGER = logging.getLogger(__name__)
 RESOLVE_TIMEOUT = ClientTimeout(total=30)
 # A burst of state changes (a scene) is resolved once: a woken poll waits this long first.
 SETTLE = 0.15
+# A text whose template reads the time, or every state there is, is rendered again at most this often
+# (s), as Home Assistant does.
+TEXT_FRESH_FOR = 60
 # Resolves in flight per poll.
 PARALLEL = 4
 # A hub nobody polled for this long is dropped.
@@ -207,6 +211,23 @@ def _shown(hass, user, card):
     return shown
 
 
+def _rendered(hass, user, card):
+    """[card] with its texts' templates rendered by Home Assistant, as its own markdown card shows
+    them, and what each read (a RenderInfo), to know when to render it again."""
+    infos = []
+
+    def render(content, config):
+        try:
+            info = Template(content, hass).async_render_to_info({"config": config, "user": user.name})
+            infos.append(info)
+            return str(info.result())
+        except TemplateError as failure:
+            _LOGGER.debug("A text on a wall display: %s", failure)
+            return "This text's template has an error."
+
+    return wall_api.render_texts(card, render), infos
+
+
 def _readable(hass, user, card):
     """[card]'s entities' states that [user] may read, by entity id."""
     out = {}
@@ -251,11 +272,13 @@ async def _resolve(hass, user, server, card, look):
     states = wall_api.hosted_states(_sent_states(hass, user, drawn))
     unread = set(wall_api.SHARED_ENTITIES) - set(wall_api.entity_ids(drawn))
     shared = {entity: states.pop(entity) for entity in unread & set(states)}
-    sent = {**wall_api.wrapper_meta(card), **drawn}
-    answer = await _post_resolve(hass, server, sent, states, look)
-    if shared and wall_api.reads_shared(answer[2]):
-        answer = await _post_resolve(hass, server, sent, {**states, **shared}, look)
-    return answer
+    # A text's template can read any entity here: its words stay at home, and go back into the answer.
+    words = []
+    sent = {**wall_api.wrapper_meta(card), **wall_api.mask_texts(drawn, words)}
+    sha, exact, values = await _post_resolve(hass, server, sent, states, look)
+    if shared and wall_api.reads_shared(values):
+        sha, exact, values = await _post_resolve(hass, server, sent, {**states, **shared}, look)
+    return sha, exact, wall_api.unmask(values, words)
 
 
 def _sent_states(hass, user, card):
@@ -315,6 +338,11 @@ async def _post_resolve(hass, server, card, states, look):
     return sha, bool(match.get("exact")), dict(match.get("bindings") or {})
 
 
+def _by_time(info):
+    """Whether a text that read [info] is rendered again by the clock, not by what changed."""
+    return info.has_time or info.all_states
+
+
 class Hub:
     """One dashboard in one look for one user: its cards, the entities they show, and a
     ValueStore. Per user, since what a user may read decides the values."""
@@ -336,6 +364,8 @@ class Hub:
         # Cards whose last resolve carried a shared value (`HA:sun.sun.*`): a shared entity's change
         # changes them, and only them.
         self.shared_readers = set()
+        # Card id → what its texts' templates read (RenderInfos), and when they were rendered.
+        self.texts = {}
         self.store = wall_api.ValueStore(epoch=_next_epoch())
         self.retry = set()
         # A player with a screen size polls screens: each view packed a screen at a time
@@ -384,9 +414,19 @@ class Hub:
         cids = set(self.by_entity.get(entity, ()))
         if entity in wall_api.SHARED_ENTITIES:
             cids |= self.shared_readers
+        for cid, (infos, _) in self.texts.items():
+            if any(not _by_time(info) and info.filter(entity) for info in infos):
+                cids.add(cid)
         if cids:
             self.dirty |= cids
             self.wake.set()
+
+    def age_texts(self):
+        """Marks dirty the cards with a text that is due to be rendered again."""
+        due = time.monotonic() - TEXT_FRESH_FOR
+        self.dirty |= {
+            cid for cid, (infos, at) in self.texts.items() if at <= due and any(map(_by_time, infos))
+        }
 
     async def refresh(self, hass, server, card_ids):
         """Resolve the dirty cards among [card_ids]."""
@@ -411,9 +451,15 @@ class Hub:
                         self.user.id,
                     )
                     if card is None:
+                        self.texts.pop(cid, None)
                         if self.store.hide(cid):
                             self.wake.set()
                         return
+                    card, infos = _rendered(hass, self.user, card)
+                    if infos:
+                        self.texts[cid] = (infos, time.monotonic())
+                    else:
+                        self.texts.pop(cid, None)
                     # A settings theme's screen is drawn in that theme, not the panel's.
                     theme, card = wall_api.theme_of(card)
                     look = self.look if theme is None else theme + self.look[2:]
@@ -465,13 +511,13 @@ class Hub:
         self.apart.update(alone or members)
 
     async def _stacks(self, hass, server, cid):
-        """Whether card [cid] draws inside a stack: a one-card stack of it has a design. A card with
-        no entities (a heading, markdown) does, beside one that has them."""
+        """Whether card [cid] draws inside a stack: a one-card stack of it has a design. A heading
+        or a text does, beside a card with entities."""
         if cid in self.stackable:
             return self.stackable[cid]
         card = self.cards[cid]
         result = True
-        if wall_api.entity_ids(card):
+        if card.get("type") not in ("heading", "markdown"):
             shown = wall_api.shown_card(
                 card, lambda entity: _state_text(hass, self.user, entity), self.user.id
             )
@@ -596,7 +642,7 @@ class WallCardView(HomeAssistantView):
             server = await _design_server(self.hass, request)
             look = _look(request)
             # A settings theme's preview is drawn in that theme, as /values draws it.
-            theme, card = wall_api.theme_of(card)
+            theme, card = wall_api.theme_of(_rendered(self.hass, request["hass_user"], card)[0])
             sha, exact, values = await _resolve(
                 self.hass,
                 request["hass_user"],
@@ -664,6 +710,7 @@ class WallValuesView(HomeAssistantView):
 
         hub.dirty |= hub.retry
         hub.retry.clear()
+        hub.age_texts()
         await hub.refresh(self.hass, server, wanted_ids())
         card_ids = wanted_ids()
         changes = hub.store.changes(card_ids, since)

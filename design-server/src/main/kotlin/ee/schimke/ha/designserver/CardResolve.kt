@@ -46,7 +46,8 @@ import kotlinx.serialization.json.jsonObject
  * type, same slots, the requested card style and mode, the default variant. When several shapes
  * fit, it takes the first and says so ([CardMatch.exact] false). The values are the card's slot
  * bindings computed from its states, plus the converter-only ones with the library example's values
- * ([CardSchema.fromCard]).
+ * ([CardSchema.fromCard]). For a player ([ResolveRequest.player]), which shows them as the home's
+ * own, a design that needs an example's value doesn't match.
  */
 @Serializable
 data class CardMatch(
@@ -178,13 +179,17 @@ object CardResolve {
   /**
    * [request]'s exact design, from the app's converter: null when the request lacks the state of an
    * entity the card shows (its generation properties can't be told), or the card has no template
-   * shape. Throws [DesignGenerator.UnsupportedKey] when its design can't be captured here.
+   * shape. A card without entities (a heading, a text) is only looked for for a player. Throws
+   * [DesignGenerator.UnsupportedKey] when its design can't be captured here.
    */
   suspend fun resolveExact(generator: DesignGenerator, request: ResolveRequest): CardMatch? {
     val type = (request.card["type"] as? JsonPrimitive)?.contentOrNull ?: return null
     val card = CardConfig(type = type, raw = request.card)
-    val slots = CardDesignSlots.slotEntries(card) ?: return null
-    if (slots.isEmpty() || slots.any { it.entityId !in request.states }) return null
+    val slots = CardDesignSlots.slotEntries(card).orEmpty()
+    if (slots.any { it.entityId !in request.states }) return null
+    // A heading or a text shows no entity, so its config says all of its shape. Only a player's
+    // request says it sent the whole card: an anonymous one leaves the words out.
+    if (slots.isEmpty() && request.player == null) return null
     val snapshot = HaSnapshot(states = request.states)
     val cardStyle = HaUberTheme.byId(request.cardStyle)
     val palette =
@@ -313,9 +318,18 @@ object CardResolve {
     // The shared values (`HA:sun.sun.*`) are the home's, from the states sent, never the example's.
     val shared =
       HaSharedValues.bindings(HaSnapshot(states = request.states), request.clock.zone()).toJson()
+    val names = library.decode(chosen).bindings.map { it.name }
+    // A player shows what it's sent as the home's own, so a value only the example has is no
+    // value: the card has no design here, and the host says so.
+    if (request.player != null) {
+      // Without entities, nothing said this design is the card's: its content is the example's.
+      if (onlyDesign == null && schema.slots.isEmpty()) return null
+      val known = schema.bindings.mapTo(mutableSetOf()) { it.name } + shared.keys
+      if (names.any { it !in known && it in example }) return null
+    }
     val bindings =
       pushedValues(
-        library.decode(chosen).bindings.map { it.name },
+        names,
         schema.bindings,
         example + shared,
       )
