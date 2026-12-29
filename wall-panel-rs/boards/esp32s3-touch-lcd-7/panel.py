@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""Looks after a wall panel over the network. Python's standard library only.
+
+    panel.py <address> <key file> status
+    panel.py <address> <key file> snapshot <file.png>
+    panel.py <address> <key file> page 1 | page -1 | dashboard <url_path> | tap <x> <y>
+    panel.py <address> <key file> restart [safe]
+    panel.py <address> <key file> rehearse <image> | update <image>
+    panel.py <address> <key file> soak <minutes>
+
+<address> is the panel's name or address. <key file> is the shell file with PANEL_KEY that the
+image was built with. It says what went wrong and fails if anything did.
+"""
+import hashlib
+import http.client
+import json
+import re
+import struct
+import sys
+import time
+import zlib
+from pathlib import Path
+
+PORT = 8080
+# A start, with Wi-Fi.
+START_S = 90
+# A build on trial restarts by itself after five minutes.
+TRIAL_S = 330
+
+
+class Failure(Exception):
+    """What to tell whoever runs this."""
+
+
+class Panel:
+    def __init__(self, address, key, pause=2):
+        host, _, port = address.partition(":")
+        self.host, self.port, self.key, self.pause = host, int(port or PORT), key, pause
+
+    def ask(self, method, path, body=None, headers=None, timeout=30):
+        """The body of the answer. Raises OSError or HTTPException if there is none."""
+        connection = http.client.HTTPConnection(self.host, self.port, timeout=timeout)
+        try:
+            try:
+                connection.request(method, path, body, {"X-Panel-Key": self.key, **(headers or {})})
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # It may have said why before it closed.
+            answer = connection.getresponse()
+            data = answer.read()
+        finally:
+            connection.close()
+        if answer.status != 200:
+            try:
+                why = json.loads(data)["message"]
+            except (ValueError, KeyError):
+                why = f"{answer.status} {answer.reason}"
+            raise Failure(why)
+        return data
+
+    def status(self):
+        return json.loads(self.ask("GET", "/status", timeout=10))
+
+    def tell(self, path):
+        return json.loads(self.ask("POST", path, b""))["message"]
+
+    def wait(self, is_there, seconds):
+        """The first status that [is_there] likes, or the last one, or None."""
+        until, last = time.monotonic() + seconds, None
+        while time.monotonic() < until:
+            try:
+                last = self.status()
+                if is_there(last):
+                    return last
+            except (OSError, http.client.HTTPException, ValueError):
+                pass
+            time.sleep(self.pause)
+        return last
+
+    def snapshot(self):
+        """The screen as a PNG, and whether it is one frame."""
+        for _ in range(5):
+            picture = png(self.ask("GET", "/snapshot.bmp"))
+            if not self.status()["is_snapshot_torn"]:
+                return picture, True
+        return picture, False
+
+    def restart(self, mode):
+        self.tell("/restart?safe=1" if mode == "safe" else "/restart")
+        time.sleep(self.pause)
+        status = self.wait(lambda s: s["mode"] == mode, START_S)
+        if not status or status["mode"] != mode:
+            raise Failure(f"the panel didn't come back in {mode} mode")
+        return status
+
+    def send(self, image, rehearse):
+        digest = hashlib.sha256(image).hexdigest()
+        path = f"/update?sha256={digest}" + ("&rehearse=1" if rehearse else "")
+        data = self.ask("POST", path, image, {"Content-Type": "application/octet-stream"}, 180)
+        return json.loads(data)["message"]
+
+    def update(self, image):
+        # A look confirms a build that is on trial, and the panel takes no update before that.
+        self.status()
+        before = self.status()
+        if before["on_trial"]:
+            raise Failure("the build on the panel is on trial, and hasn't drawn a frame yet")
+        print("rehearsal:", self.send(image, rehearse=True))
+        if before["mode"] != "safe":
+            self.restart("safe")
+        print("update:", self.send(image, rehearse=False))
+        time.sleep(self.pause)
+        # Each look can confirm it, so the one after tells.
+        after = self.wait(lambda s: s["mode"] == "normal" and not s["on_trial"], TRIAL_S + START_S)
+        if not after:
+            raise Failure("the panel hasn't answered since the update")
+        if after["slot"] == before["slot"]:
+            raise Failure(f"the panel went back to the build before: {after['last_stop']}")
+        if after["on_trial"]:
+            raise Failure("the new build runs, but isn't confirmed")
+        print(f"confirmed: {after['version']} in slot {after['slot']}")
+
+
+def png(bmp):
+    """The panel's top-down RGB565 BMP as a PNG."""
+    if bmp[:2] != b"BM":
+        raise Failure("that isn't a BMP")
+    start, = struct.unpack_from("<I", bmp, 10)
+    width, height = struct.unpack_from("<ii", bmp, 18)
+    height = -height
+    pixels = struct.unpack_from(f"<{width * height}H", bmp, start)
+    wide = [bytes(((p >> 11) * 255 // 31, (p >> 5 & 63) * 255 // 63, (p & 31) * 255 // 31))
+            for p in range(1 << 16)]
+    rows = b"".join(b"\0" + b"".join(wide[p] for p in pixels[y * width:(y + 1) * width])
+                    for y in range(height))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    head = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
+def soak(panel, minutes, pause=2):
+    """Pages round for a while, and returns what was wrong."""
+    first = panel.status()
+    if first["mode"] != "normal":
+        raise Failure("the panel is in safe mode")
+    wrong, seen, unanswered, restarts = {}, [], 0, 0
+    uptime, until = first["uptime_ms"], time.monotonic() + minutes * 60
+    while time.monotonic() < until:
+        try:
+            panel.tell("/page?by=1")
+            time.sleep(pause)
+            now = panel.status()
+        except (OSError, http.client.HTTPException, ValueError) as failure:
+            unanswered += 1
+            print(f"no answer: {failure}")
+            time.sleep(pause)
+            continue
+        if now["uptime_ms"] < uptime:
+            restarts += 1
+            print(f"restarted: {now['last_stop'] or 'no reason kept'} {now['last_steps']}")
+        uptime = now["uptime_ms"]
+        for error in now["errors"]:
+            wrong[f"{error['screen']}: {error['error']}"] = True
+        if now["line"]:
+            wrong[now["line"]] = True
+        seen.append(now)
+    if not seen:
+        raise Failure("the panel never answered")
+
+    # What is kept for a screen comes with its first showing, so compare from the second quarter.
+    late = seen[len(seen) // 4:]
+    for name in ("internal", "internal_largest", "psram", "psram_largest"):
+        amounts = [s["memory"][name] for s in late if s["memory"][name] is not None] or [0]
+        middle = len(amounts) // 2 or 1
+        was, is_now = min(amounts[:middle]), min(amounts[middle:] or amounts)
+        print(f"{name}: least {min(amounts)}, change {is_now - was:+}")
+    signals = [s["signal"] for s in seen if s["signal"] is not None]
+    print(f"screens: {len({(s['dashboard'], s['screen']) for s in seen})}, turned {len(seen)} times")
+    print(f"slowest frame: {max(s['slowest_draw_ms'] for s in seen)} ms")
+    print(f"signal: {min(signals, default=None)} to {max(signals, default=None)} dBm,"
+          f" links lost: {seen[-1]['links_lost'] - (0 if restarts else first['links_lost'])}")
+    print(f"restarts: {restarts}, unanswered: {unanswered}")
+    problems = list(wrong)
+    if restarts:
+        problems.append(f"{restarts} restarts")
+    if unanswered:
+        problems.append(f"{unanswered} requests without an answer")
+    return problems
+
+
+def read_key(path):
+    found = re.search(r"""^\s*(?:export\s+)?PANEL_KEY=["']?([^"'\s]+)""", Path(path).read_text(), re.M)
+    if not found:
+        raise Failure(f"{path} has no PANEL_KEY")
+    return found[1]
+
+
+def main(arguments):
+    match arguments:
+        case [address, key_file, *command] if command:
+            panel = Panel(address, read_key(key_file))
+        case _:
+            raise Failure(__doc__.strip())
+    match command:
+        case ["status"]:
+            print(json.dumps(panel.status(), indent=1, ensure_ascii=False))
+        case ["snapshot", path]:
+            picture, is_whole = panel.snapshot()
+            Path(path).write_bytes(picture)
+            if not is_whole:
+                raise Failure("the screen changed during each of five tries: it has parts of several")
+        case ["page", ("1" | "-1") as by]:
+            print(panel.tell(f"/page?by={by}"))
+        case ["dashboard", path] if re.fullmatch(r"[\w-]+", path):
+            print(panel.tell(f"/dashboard?path={path}"))
+        case ["tap", x, y]:
+            print(panel.tell(f"/tap?x={int(x)}&y={int(y)}"))
+        case ["restart"]:
+            print("up again, mode:", panel.restart("normal")["mode"])
+        case ["restart", "safe"]:
+            print("up again, mode:", panel.restart("safe")["mode"])
+        case ["rehearse", image]:
+            print(panel.send(Path(image).read_bytes(), rehearse=True))
+        case ["update", image]:
+            panel.update(Path(image).read_bytes())
+        case ["soak", minutes]:
+            if problems := soak(panel, float(minutes)):
+                raise Failure("\n".join(problems))
+        case _:
+            raise Failure(__doc__.strip())
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except Failure as failure:
+        sys.exit(str(failure))
+    except (OSError, http.client.HTTPException) as failure:
+        sys.exit(f"the panel doesn't answer: {failure}")

@@ -1,4 +1,4 @@
-//! The way back, on flash in memory and with the bootloader's choice of a slot.
+//! Updates and the way back, on flash in memory and with the bootloader's choice of a slot.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::indexing_slicing,
@@ -7,12 +7,12 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use esp_bootloader_esp_idf::partitions::{
-    AppPartitionSubType, Error, FlashStorage, PartitionEntry, PartitionTable,
-};
-use md5::{Digest, Md5};
-use terrazzo_wall_slots::{Fault, select_previous};
+use esp_bootloader_esp_idf::partitions::{Error, FlashStorage, PartitionEntry, PartitionTable};
+use md5::Md5;
+use sha2::{Digest, Sha256};
+use terrazzo_wall_slots::{Fault, Slots, Update};
 
+const NAME: &str = "wall-panel";
 const TABLE: u32 = 0x8000;
 const OTADATA: u32 = 0x9000;
 const SLOTS: [u32; 2] = [0x1_0000, 0x2_0000];
@@ -24,6 +24,18 @@ const PENDING: u32 = 1;
 const VALID: u32 = 2;
 const ABORTED: u32 = 4;
 const UNDEFINED: u32 = u32::MAX;
+
+/// Ways to have got to the firmware that runs now.
+const HISTORIES: [[(u32, u32); 2]; 6] = [
+    // Fresh from USB, never updated.
+    [(BLANK, 0), (BLANK, 0)],
+    [(1, UNDEFINED), (BLANK, 0)],
+    [(1, VALID), (2, VALID)],
+    [(3, UNDEFINED), (2, UNDEFINED)],
+    [(8, VALID), (7, ABORTED)],
+    // The old firmware runs because an update before failed.
+    [(8, ABORTED), (7, VALID)],
+];
 
 /// Type, subtype, offset and size.
 type Partition = (u8, u8, u32, u32);
@@ -69,7 +81,7 @@ impl Panel {
             panel.set_entry(i, sequence, state);
         }
         for slot in 0..2 {
-            panel.install(slot, &app(&[0x100, 0x2000]));
+            panel.install(slot, &app(0x2345, slot as u8));
         }
         panel
     }
@@ -142,11 +154,46 @@ impl Panel {
         self.set_entry(entry, next.unwrap(), NEW);
     }
 
-    fn select_previous(&mut self, booted: usize) -> Result<AppPartitionSubType, Fault> {
+    fn slots(&mut self, booted: usize) -> Result<Slots, Fault> {
         let find = |table: &PartitionTable<'_>| -> Result<Option<PartitionEntry>, Error> {
             Ok(table.iter().find(|p| p.offset() == SLOTS[booted]))
         };
-        select_previous(&mut self.flash, find)
+        Slots::find(&mut self.flash, find)
+    }
+
+    /// Sends an update from the firmware in `booted`, in uneven pieces.
+    fn send(&mut self, booted: usize, app: &[u8]) -> Result<(), Fault> {
+        let mut update = self.begin(booted, app, false)?;
+        for piece in app.chunks(1460) {
+            update.write(&mut self.flash, piece)?;
+        }
+        update.finish(&mut self.flash)
+    }
+
+    fn begin(&mut self, booted: usize, app: &[u8], rehearse: bool) -> Result<Update, Fault> {
+        let (length, hash) = (app.len() as u32, Sha256::digest(app).into());
+        self.slots(booted)?
+            .update(&mut self.flash, length, hash, NAME, rehearse)
+    }
+
+    fn confirm(&mut self, booted: usize) {
+        let slots = self.slots(booted).unwrap();
+        slots.confirm(&mut self.flash).unwrap();
+    }
+
+    fn is_on_trial(&mut self, booted: usize) -> bool {
+        let slots = self.slots(booted).unwrap();
+        slots.is_on_trial(&mut self.flash).unwrap()
+    }
+
+    fn otadata(&mut self) -> [[u8; 32]; 2] {
+        [self.entry(0), self.entry(1)]
+    }
+
+    fn holds(&mut self, slot: usize, app: &[u8]) -> bool {
+        let mut held = vec![0; app.len()];
+        self.flash.read(SLOTS[slot], &mut held).unwrap();
+        held == app
     }
 }
 
@@ -163,19 +210,16 @@ fn crc(sequence: u32) -> u32 {
     })
 }
 
-/// An ESP32-S3 app with segments of these lengths.
-fn app(segments: &[u32]) -> Vec<u8> {
-    let mut app = vec![0; 24];
+/// An ESP32-S3 app of this many bytes, each version with other contents.
+fn app(length: usize, version: u8) -> Vec<u8> {
+    let mut app: Vec<u8> = (0..length)
+        .map(|i| (i as u8).wrapping_mul(31) ^ (i >> 8) as u8 ^ version)
+        .collect();
     app[0] = 0xE9;
-    app[1] = segments.len() as u8;
-    app[12] = 9;
-    for &length in segments {
-        app.extend(0x3C00_0020_u32.to_le_bytes());
-        app.extend(length.to_le_bytes());
-        let data = app.len();
-        app.resize(data + length.min(SLOT_SIZE / 4) as usize, 0);
-    }
+    app[12..14].copy_from_slice(&[9, 0]);
     app[32..36].copy_from_slice(&0xABCD_5432_u32.to_le_bytes());
+    app[80..112].fill(0);
+    app[80..80 + NAME.len()].copy_from_slice(NAME.as_bytes());
     app
 }
 
@@ -187,117 +231,191 @@ fn the_checksum_is_the_bootloaders() {
 }
 
 #[test]
-fn the_boot_after_a_trial_is_the_old_firmware() {
-    let histories = [
-        // Fresh from USB, never updated.
-        [(BLANK, 0), (BLANK, 0)],
-        [(1, UNDEFINED), (BLANK, 0)],
-        [(1, VALID), (2, VALID)],
-        [(3, UNDEFINED), (2, UNDEFINED)],
-        [(8, VALID), (7, ABORTED)],
-        // The old firmware runs because an update before failed.
-        [(8, ABORTED), (7, VALID)],
-    ];
-    for history in histories {
-        for rollback in [false, true] {
-            let mut panel = Panel::new(&PARTITIONS, history);
-            let old = panel.boot(rollback);
-            // More than once: a trial leaves the panel ready for the next.
+fn a_confirmed_update_stays() {
+    for history in HISTORIES {
+        let mut panel = Panel::new(&PARTITIONS, history);
+        let mut now = panel.boot(true);
+        // Again and again, so in both slots.
+        for version in 0..5 {
+            let app = app(0x5000 + 777 * usize::from(version), version);
+            panel.send(now, &app).unwrap();
+            assert!(panel.holds(1 - now, &app));
+            now = 1 - now;
+            assert_eq!(panel.boot(true), now, "{history:?}");
+            assert!(panel.is_on_trial(now));
+            panel.confirm(now);
+            assert!(!panel.is_on_trial(now));
+            let settled = panel.otadata();
+            panel.confirm(now);
+            assert_eq!(panel.otadata(), settled);
             for _ in 0..3 {
-                let trial = 1 - old;
-                panel.update(trial);
-                assert_eq!(panel.boot(rollback), trial, "{history:?}");
-                assert!(panel.select_previous(trial).is_ok(), "{history:?}");
-                for _ in 0..3 {
-                    assert_eq!(panel.boot(rollback), old, "{history:?} {rollback}");
-                }
+                assert_eq!(panel.boot(true), now, "{history:?}");
             }
         }
     }
 }
 
 #[test]
-fn a_bootloader_with_rollback_goes_back_by_itself() {
-    let mut panel = Panel::new(&PARTITIONS, [(1, VALID), (BLANK, 0)]);
-    panel.update(1);
-    // The trial stopped before it did anything.
-    assert_eq!([panel.boot(true), panel.boot(true)], [1, 0]);
-    drop(panel);
-    // Without it, the same slot comes up again: only USB helps then.
-    let mut panel = Panel::new(&PARTITIONS, [(1, VALID), (BLANK, 0)]);
-    panel.update(1);
-    assert_eq!([panel.boot(false), panel.boot(false)], [1, 1]);
+fn an_update_that_isnt_confirmed_is_undone_and_can_be_repeated() {
+    for history in HISTORIES {
+        let mut panel = Panel::new(&PARTITIONS, history);
+        let old = panel.boot(true);
+        for version in 0..5 {
+            panel.send(old, &app(0x3000, version)).unwrap();
+            assert_eq!(panel.boot(true), 1 - old, "{history:?}");
+            // It crashes, hangs, or is switched off.
+            for _ in 0..3 {
+                assert_eq!(panel.boot(true), old, "{history:?}");
+                assert!(!panel.is_on_trial(old));
+            }
+        }
+        panel.send(old, &app(0x3000, 9)).unwrap();
+        assert_eq!(panel.boot(true), 1 - old);
+        panel.confirm(1 - old);
+        assert_eq!(panel.boot(true), 1 - old);
+    }
 }
 
-/// ESP-IDF skips a firmware whose entry says it failed, and one that runs without having called
-/// itself good can't install another.
+/// What the panel has gone through: another firmware put this one in a slot whose first try failed.
 #[test]
-fn with_rollback_a_trial_can_be_repeated() {
-    let mut panel = Panel::new(&PARTITIONS, [(1, VALID), (BLANK, 0)]);
-    // The first one stopped before it selected anything.
+fn the_firmware_that_installed_the_first_one_stays_until_that_is_confirmed() {
+    let mut panel = Panel::new(&PARTITIONS, [(1, VALID), (2, ABORTED)]);
+    let other = app(0x2345, 0);
+    assert_eq!(panel.boot(true), 0);
     panel.update(1);
-    assert_eq!([panel.boot(true), panel.boot(true)], [1, 0]);
-    assert_eq!([panel.state(0), panel.state(1)], [VALID, ABORTED]);
-    for _ in 0..4 {
-        panel.update(1);
-        assert_eq!(panel.boot(true), 1);
-        let trial = panel.active().unwrap();
-        assert_eq!(panel.state(trial), PENDING);
+    assert_eq!(panel.boot(true), 1);
 
-        assert_eq!(panel.select_previous(1), Ok(AppPartitionSubType::Ota0));
-        let old = panel.active().unwrap();
-        assert_ne!(old, trial);
-        assert_eq!([panel.state(old), panel.state(trial)], [VALID, PENDING]);
-        for _ in 0..3 {
-            assert_eq!(panel.boot(true), 0);
-            // The trial's entry is the one that the next update writes.
-            assert_eq!([panel.state(old), panel.state(trial)], [VALID, ABORTED]);
+    // On trial, it takes no update: that would overwrite the way back.
+    let entries = panel.otadata();
+    assert_eq!(panel.send(1, &app(0x3000, 1)), Err(Fault::OnTrial));
+    assert_eq!(panel.otadata(), entries);
+    assert!(panel.holds(0, &other));
+    // A rehearsal is fine.
+    let next = app(0x3000, 1);
+    let mut rehearsal = panel.begin(1, &next, true).unwrap();
+    rehearsal.write(&mut panel.flash, &next).unwrap();
+    rehearsal.finish(&mut panel.flash).unwrap();
+    assert_eq!(panel.otadata(), entries);
+    assert!(panel.holds(0, &other));
+
+    panel.confirm(1);
+    panel.send(1, &next).unwrap();
+    assert_eq!(panel.boot(true), 0);
+    // The second one fails: back to the first.
+    assert_eq!(panel.boot(true), 1);
+}
+
+#[test]
+fn an_update_that_is_cut_off_changes_nothing() {
+    let new = app(0x5432, 1);
+    for came in [0, 1, 4095, 4096, 0x5000, new.len() - 1] {
+        let mut panel = Panel::new(&PARTITIONS, [(1, VALID), (2, ABORTED)]);
+        let entries = panel.otadata();
+        let mut update = panel.begin(0, &new, false).unwrap();
+        update.write(&mut panel.flash, &new[..came]).unwrap();
+        assert_eq!(update.missing() as usize, new.len() - came);
+        // The connection closes, or the power goes.
+        if came % 2 == 0 {
+            drop(update);
+        } else {
+            let finished = update.finish(&mut panel.flash);
+            assert_eq!(finished, Err(Fault::WrongLength));
         }
+        assert_eq!(panel.otadata(), entries, "{came}");
+        assert_eq!([panel.boot(true), panel.boot(true)], [0, 0], "{came}");
+        // The next one starts from the beginning.
+        panel.send(0, &new).unwrap();
+        assert_eq!(panel.boot(true), 1);
     }
 }
 
 #[test]
-fn an_old_firmware_marked_as_failed_still_starts() {
-    let mut panel = Panel::new(&PARTITIONS, [(1, ABORTED), (2, NEW)]);
-    assert_eq!(panel.boot(true), 1);
-    assert_eq!(panel.select_previous(1), Ok(AppPartitionSubType::Ota0));
-    assert_eq!(panel.boot(true), 0);
+fn power_lost_while_selecting_starts_one_of_the_two() {
+    // The entry's sector is erased, and not written yet.
+    for history in HISTORIES {
+        let mut panel = Panel::new(&PARTITIONS, history);
+        let old = panel.boot(true);
+        let before = panel.otadata();
+        panel.send(old, &app(0x3000, 1)).unwrap();
+        let after = panel.otadata();
+        let changed: Vec<usize> = (0..2).filter(|&i| before[i] != after[i]).collect();
+        assert_eq!(changed.len(), 1, "{history:?}");
+        panel.set_entry(changed[0], BLANK, 0);
+        assert_eq!(panel.boot(true), old, "{history:?}");
+    }
 }
 
 #[test]
-fn doing_it_twice_changes_nothing() {
-    let mut panel = Panel::new(&PARTITIONS, [(1, VALID), (2, NEW)]);
-    assert!(panel.select_previous(1).is_ok());
-    let entries = [panel.entry(0), panel.entry(1)];
-    assert!(panel.select_previous(1).is_ok());
-    assert_eq!([panel.entry(0), panel.entry(1)], entries);
-}
-
-#[test]
-fn a_slot_without_an_app_is_not_selected() {
-    let good = app(&[0x100, 0x2000]);
+fn a_wrong_update_is_refused() {
+    let good = app(0x4321, 1);
     let with = |at: usize, byte: u8| {
         let mut app = good.clone();
         app[at] = byte;
         app
     };
-    let bad = [
-        ("blank", vec![0xFF; 64]),
-        ("zeroed", vec![0; 64]),
-        ("no segments", with(1, 0)),
-        ("too many segments", with(1, 17)),
+    let not_ours = [
+        ("not an app", with(0, 0)),
         ("another chip", with(12, 5)),
         ("no description", with(32, 0)),
-        ("longer than the slot", app(&[0x100, SLOT_SIZE])),
-        ("length overflows", app(&[0x100, u32::MAX - 3])),
+        ("another firmware", with(80, b'x')),
+        ("a longer name", with(80 + NAME.len(), b'x')),
+        ("too short for a sector", with(0, 0)[..200].to_vec()),
     ];
-    for (what, app) in bad {
-        let mut panel = Panel::new(&PARTITIONS, [(1, VALID), (2, NEW)]);
-        panel.install(0, &app);
-        let entries = [panel.entry(0), panel.entry(1)];
-        assert_eq!(panel.select_previous(1), Err(Fault::NotAnApp), "{what}");
-        assert_eq!([panel.entry(0), panel.entry(1)], entries, "{what}");
+    for (what, app) in not_ours {
+        for rehearse in [false, true] {
+            let mut panel = Panel::new(&PARTITIONS, [(1, VALID), (2, VALID)]);
+            let running = panel.boot(true);
+            let entries = panel.otadata();
+            let held = self::app(0x2345, 1 - running as u8);
+            let mut update = panel.begin(running, &app, rehearse).unwrap();
+            let end = update
+                .write(&mut panel.flash, &app)
+                .and_then(|()| update.finish(&mut panel.flash));
+            assert_eq!(end, Err(Fault::NotThisFirmware), "{what}");
+            assert_eq!(panel.otadata(), entries, "{what}");
+            assert!(panel.holds(1 - running, &held), "{what}");
+        }
     }
+
+    let mut panel = Panel::new(&PARTITIONS, [(1, VALID), (2, ABORTED)]);
+    let entries = panel.otadata();
+    // Damaged on the way.
+    let mut update = panel.begin(0, &good, false).unwrap();
+    update
+        .write(&mut panel.flash, &with(0x4000, good[0x4000] ^ 1))
+        .unwrap();
+    assert_eq!(update.finish(&mut panel.flash), Err(Fault::WrongHash));
+    // More than was promised.
+    let mut update = panel.begin(0, &good, false).unwrap();
+    update.write(&mut panel.flash, &good).unwrap();
+    let more = update.write(&mut panel.flash, &[0]);
+    assert_eq!(more, Err(Fault::WrongLength));
+    drop(update);
+    // Too large, or nothing.
+    for length in [0, 111, SLOT_SIZE + 1, u32::MAX] {
+        let slots = panel.slots(0).unwrap();
+        let update = slots.update(&mut panel.flash, length, [0; 32], NAME, false);
+        assert_eq!(update.err(), Some(Fault::WrongSize), "{length}");
+    }
+    assert_eq!(panel.otadata(), entries);
+    assert_eq!(panel.boot(true), 0);
+}
+
+#[test]
+fn the_largest_update_fits() {
+    let mut panel = Panel::new(&PARTITIONS, [(1, VALID), (BLANK, 0)]);
+    let app = app(SLOT_SIZE as usize, 1);
+    panel.send(0, &app).unwrap();
+    assert!(panel.holds(1, &app));
+}
+
+#[test]
+fn without_rollback_an_update_stays_either_way() {
+    let mut panel = Panel::new(&PARTITIONS, [(1, VALID), (BLANK, 0)]);
+    panel.send(0, &app(0x3000, 1)).unwrap();
+    assert_eq!([panel.boot(false), panel.boot(false)], [1, 1]);
+    panel.confirm(1);
+    assert_eq!(panel.boot(false), 1);
 }
 
 #[test]
@@ -318,6 +436,36 @@ fn it_takes_two_slots_and_otadata() {
     ];
     for (partitions, fault) in cases {
         let mut panel = Panel::new(&partitions, [(1, VALID), (2, NEW)]);
-        assert_eq!(panel.select_previous(1), Err(fault), "{partitions:x?}");
+        assert_eq!(panel.slots(1).err(), Some(fault), "{partitions:x?}");
     }
+}
+
+/// Run it on what `image.sh` built, before a panel gets it:
+/// `WALL_PANEL_IMAGE=… cargo test -- --ignored`.
+#[test]
+#[ignore = "needs an image"]
+fn a_real_image_is_ours() {
+    let path = std::env::var_os("WALL_PANEL_IMAGE").unwrap();
+    let image = std::fs::read(path).unwrap();
+    let slot = 0x38_0000;
+    let partitions = [
+        (1, 0, OTADATA, 0x2000),
+        (0, 0x10, 0x1_0000, slot),
+        (0, 0x11, 0x40_0000, slot),
+    ];
+    let mut panel = Panel::new(&partitions, [(1, VALID), (BLANK, 0)]);
+    let slots = Slots::find(&mut panel.flash, |table| {
+        Ok(table.iter().find(|entry| entry.offset() == 0x1_0000))
+    })
+    .unwrap();
+    let hash = Sha256::digest(&image).into();
+    let length = image.len() as u32;
+    let name = "terrazzo-wall-touch-lcd-7";
+    let mut update = slots
+        .update(&mut panel.flash, length, hash, name, true)
+        .unwrap();
+    for piece in image.chunks(2048) {
+        update.write(&mut panel.flash, piece).unwrap();
+    }
+    assert_eq!(update.finish(&mut panel.flash), Ok(()));
 }

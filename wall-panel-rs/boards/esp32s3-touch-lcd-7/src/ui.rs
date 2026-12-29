@@ -1,21 +1,29 @@
 //! The panel task: touches, live values and drawing. It has the second core to itself.
+use allocator_api2::vec::Vec;
+use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, with_timeout};
 use embedded_graphics::pixelcolor::Rgb565;
+use esp_alloc::ExternalMemory;
 use esp_hal::peripherals::{DMA_CH0, GPIO4, GPIO8, GPIO9, I2C0, LCD_CAM};
 use esp32s3_touch_lcd_7::board::Lcd7;
-use esp32s3_touch_lcd_7::panel::Pins;
+use esp32s3_touch_lcd_7::panel::{Pins, WIDTH};
 use esp32s3_touch_lcd_7::screen::Screen;
 use esp32s3_touch_lcd_7::touch::Touch;
 use rc_device::Board;
-use rc_device::rc_player::NextFrame;
+use rc_device::rc_player::{NextFrame, TouchEvent, TouchPhase};
 use terrazzo_wall_client::{Config, Method, Step};
 use terrazzo_wall_panel::WallPanel;
+use terrazzo_wall_remote::CardError;
 
+use crate::life;
 use crate::net::{GIVE_UP, NEWS, News, REQUESTS};
+use crate::remote::{self, ASKS, Ask, DONE, Done, ROWS, Shown};
 use crate::stage::Stage;
 
 /// How often to look for a finger, which is as often as the controller does.
 const TOUCH: Duration = Duration::from_millis(10);
+/// How often to tell the panel's own server what is on.
+const TELL: Duration = Duration::from_millis(500);
 
 /// What the panel is wired to.
 pub(crate) struct Parts {
@@ -64,10 +72,11 @@ pub(crate) async fn run(parts: Parts, config: Config) {
     let mut asking: Option<Method> = None;
     let mut ask_at = Instant::now();
     let mut is_unshown = false;
+    let mut told_at = None;
+    let mut times = Times::default();
     Stage::Draw.begin();
     loop {
-        #[cfg(feature = "trial-boot")]
-        crate::trial::alive();
+        life::alive();
         while let Some(touch) = board.touch() {
             panel.touch(touch);
         }
@@ -75,7 +84,11 @@ pub(crate) async fn run(parts: Parts, config: Config) {
         let time = board.time();
         let age = if is_unshown { 0 } else { board.frame_age() };
         let (target, fonts) = board.canvas();
+        let begun = Instant::now();
         let Ok(frame) = panel.draw(time, target, fonts, age);
+        if frame.is_drawn {
+            times.take(begun.elapsed());
+        }
         is_unshown |= frame.is_drawn;
         if is_unshown {
             match board.flush() {
@@ -84,11 +97,16 @@ pub(crate) async fn run(parts: Parts, config: Config) {
             }
         }
 
+        if told_at.is_none_or(|at: Instant| at.elapsed() >= TELL) {
+            told_at = Some(Instant::now());
+            remote::show(shown(&panel, &times));
+        }
+
         match asking {
             // Its answer isn't lost: the next poll asks from the same place.
-            Some(Method::Get) if panel.is_post_waiting() => GIVE_UP.signal(()),
+            Some(Method::Get) if panel.is_waiting() => GIVE_UP.signal(()),
             Some(_) => {}
-            None if panel.is_post_waiting() || Instant::now() >= ask_at => match panel.step() {
+            None if panel.is_waiting() || Instant::now() >= ask_at => match panel.step() {
                 Step::Request(request) => {
                     asking = Some(request.method);
                     REQUESTS.send(request).await;
@@ -105,9 +123,12 @@ pub(crate) async fn run(parts: Parts, config: Config) {
             NextFrame::In(ms) => TOUCH.min(Duration::from_millis(ms.into())),
             NextFrame::Idle => TOUCH,
         };
-        match with_timeout(wait, NEWS.receive()).await {
-            Ok(News::Say(line)) => panel.say(&line),
-            Ok(News::Answer(request, answer)) => {
+        let Ok(news) = with_timeout(wait, select(NEWS.receive(), ASKS.receive())).await else {
+            continue;
+        };
+        match news {
+            Either::First(News::Say(line)) => panel.say(&line),
+            Either::First(News::Answer(request, answer)) => {
                 asking = None;
                 match answer {
                     Ok((status, body)) => {
@@ -120,8 +141,82 @@ pub(crate) async fn run(parts: Parts, config: Config) {
                     }
                 }
             }
-            Ok(News::GivenUp) => asking = None,
-            Err(_) => {}
+            Either::First(News::GivenUp) => asking = None,
+            Either::Second((number, ask)) => {
+                let is_rest = matches!(ask, Ask::Rest);
+                let done = obey(ask, &mut panel, &mut board, times.frames);
+                // Nobody waits for the last one any more, if it's still there.
+                let _ = DONE.try_receive();
+                let _ = DONE.try_send((number, done));
+                if is_rest {
+                    remote::rest();
+                }
+            }
         }
+    }
+}
+
+/// Does what came over the network, as a finger would.
+fn obey(ask: Ask, panel: &mut WallPanel<Rgb565>, board: &mut Lcd7, frame: u32) -> Done {
+    match ask {
+        Ask::Rest => {}
+        Ask::Page { forward } => panel.page(forward),
+        Ask::Dashboard(path) => {
+            if !panel.switch_dashboard(&path) {
+                return Done::No;
+            }
+        }
+        Ask::Tap { x, y } => {
+            for phase in [TouchPhase::Down, TouchPhase::Up] {
+                let (x, y) = (x.into(), y.into());
+                panel.touch(TouchEvent { phase, x, y });
+            }
+        }
+        Ask::Rows(first) => {
+            let mut rows = Vec::new_in(ExternalMemory);
+            if rows.try_reserve_exact(ROWS.saturating_mul(WIDTH)).is_err() {
+                return Done::No;
+            }
+            let pixels = board.shown().pixels().chunks(WIDTH);
+            for row in pixels.skip(first).take(ROWS) {
+                rows.extend_from_slice(row);
+            }
+            return Done::Rows(rows, frame);
+        }
+    }
+    Done::Yes
+}
+
+#[derive(Default)]
+struct Times {
+    frames: u32,
+    last: u32,
+    slowest: u32,
+}
+
+impl Times {
+    fn take(&mut self, time: Duration) {
+        self.frames = self.frames.wrapping_add(1);
+        self.last = u32::try_from(time.as_millis()).unwrap_or(u32::MAX);
+        self.slowest = self.slowest.max(self.last);
+    }
+}
+
+fn shown(panel: &WallPanel<Rgb565>, times: &Times) -> Shown {
+    let client = panel.client();
+    let (at, count) = client.position();
+    let errors = client.errors().map(|(screen, error)| CardError {
+        screen: screen.into(),
+        error: error.into(),
+    });
+    Shown {
+        dashboard: client.place().0.into(),
+        screen: client.screen().unwrap_or_default().into(),
+        position: [at, count],
+        errors: errors.collect(),
+        line: panel.status().into(),
+        frames: times.frames,
+        last_draw_ms: times.last,
+        slowest_draw_ms: times.slowest,
     }
 }

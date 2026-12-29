@@ -8,10 +8,20 @@ use embassy_net::tcp::TcpSocket;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
-use embassy_time::{Duration, with_timeout};
+use embassy_time::{Duration, Instant, Timer, with_timeout};
+use esp_alloc::ExternalMemory;
 use terrazzo_wall_client::Request;
+use terrazzo_wall_sample::{Answer, Sample};
 
 use crate::http::{self, Body, Error, Server};
+
+/// Whether there is a Home Assistant behind this panel, or only the sample.
+const HAS_HOME: bool = option_env!("HA_URL").is_some();
+/// Whether the panel can be tapped from afar. Never with a real home behind it, whose lights and
+/// locks a tap would switch.
+pub(crate) const HAS_TAPS: bool = !HAS_HOME;
+/// Where the values come from.
+pub(crate) const SOURCE: &str = if HAS_HOME { "home-assistant" } else { "sample" };
 
 /// What the panel hears from the network.
 pub(crate) enum News {
@@ -54,6 +64,34 @@ pub(crate) async fn run(stack: Stack<'static>, server: Server, token: &'static s
         socket.abort();
         let _ = with_timeout(Duration::from_millis(100), socket.flush()).await;
         drop(socket);
+        NEWS.send(news).await;
+    }
+}
+
+/// Answers requests from the made-up home, for a panel with no Home Assistant.
+pub(crate) async fn run_sample() -> ! {
+    let mut home = Sample::new();
+    loop {
+        let request = REQUESTS.receive().await;
+        GIVE_UP.reset();
+        let news = loop {
+            match home.answer(Instant::now().as_millis(), &request) {
+                Answer::Now(status, answer) => {
+                    let mut body = Body::new_in(ExternalMemory);
+                    if body.try_reserve_exact(answer.len()).is_err() {
+                        break News::Answer(request, Err(Error::TooLarge));
+                    }
+                    body.extend_from_slice(&answer);
+                    break News::Answer(request, Ok((status, body)));
+                }
+                Answer::At { ms } => {
+                    let until = Timer::at(Instant::from_millis(ms));
+                    if let Either::Second(()) = select(until, GIVE_UP.wait()).await {
+                        break News::GivenUp;
+                    }
+                }
+            }
+        };
         NEWS.send(news).await;
     }
 }

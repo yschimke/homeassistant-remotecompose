@@ -1,4 +1,4 @@
-//! How far the firmware has got. Only a trial keeps it.
+//! How far the firmware has got.
 
 /// A stage that has begun. The numbers outlive the firmware, so new ones go at the end.
 #[derive(Clone, Copy)]
@@ -17,13 +17,9 @@ pub(crate) enum Stage {
 impl Stage {
     /// Notes it.
     pub(crate) fn begin(self) {
-        #[cfg(feature = "trial-boot")]
-        crate::trial::reached(self);
+        crate::life::reached(self);
     }
-}
 
-#[cfg(feature = "trial-boot")]
-impl Stage {
     /// The core whose stage it is.
     pub(crate) fn track(self) -> usize {
         match self {

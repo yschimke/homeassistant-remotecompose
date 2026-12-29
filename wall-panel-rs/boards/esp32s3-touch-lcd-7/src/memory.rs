@@ -6,15 +6,17 @@
 use esp_hal::peripherals::PSRAM;
 use esp_hal::psram::{PsramConfig, PsramMode, SpiRamFreq};
 
-/// Sets up the heap. Call it once, first.
-pub(crate) fn init(psram: PSRAM<'static>) {
+/// Sets up the heap. Call it once, first. Safe mode goes without PSRAM.
+pub(crate) fn init(psram: Option<PSRAM<'static>>) {
     esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 72 * 1024);
-    // The board's chip: eight data lines, and 80 MHz to refresh the panel and draw.
-    let config = PsramConfig {
-        mode: PsramMode::OctalSpi,
-        ram_frequency: SpiRamFreq::Freq80m,
-        ..Default::default()
-    };
-    esp_alloc::psram_allocator!(psram, esp_hal::psram, config);
+    if let Some(psram) = psram {
+        // The board's chip: eight data lines, and 80 MHz to refresh the panel and draw.
+        let config = PsramConfig {
+            mode: PsramMode::OctalSpi,
+            ram_frequency: SpiRamFreq::Freq80m,
+            ..Default::default()
+        };
+        esp_alloc::psram_allocator!(psram, esp_hal::psram, config);
+    }
     esp_alloc::heap_allocator!(size: 64 * 1024);
 }

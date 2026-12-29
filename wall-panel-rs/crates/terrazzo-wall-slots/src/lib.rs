@@ -1,26 +1,41 @@
-//! A way back from a firmware that is only being tried out.
+//! Updates for a firmware that nobody wants to reach with a cable.
 //!
 //! Flash with room for updates has two app slots, and `otadata` says which one the bootloader
-//! starts. An update over the network writes the slot that isn't running and switches to it.
-//! [`select_previous`] switches back at once, so the next restart, for whatever reason, starts the
-//! firmware that was there before. [`record`] keeps why.
+//! starts. [`Slots::update`] writes a new firmware to the slot that isn't running, and selects it
+//! once all of it is there. The bootloader then starts it on trial: unless it calls itself good with
+//! [`Slots::confirm`], the next restart, for whatever reason, starts the firmware from before. That
+//! takes a bootloader with ESP-IDF's rollback.
+//!
+//! [`record`] keeps what a restart shouldn't clear: why the last run ended, and how often in a row
+//! one ended badly.
 #![no_std]
 
+mod otadata;
 pub mod record;
+mod update;
 
-use esp_bootloader_esp_idf::ota::{Ota, OtaImageState};
 use esp_bootloader_esp_idf::partitions::{
-    AppPartitionSubType, Error, FlashRegion, FlashStorage, PARTITION_TABLE_MAX_LEN, PartitionEntry,
-    PartitionTable, read_partition_table,
+    Error, FlashStorage, PARTITION_TABLE_MAX_LEN, PartitionEntry, PartitionTable,
+    read_partition_table,
 };
 
-/// Why the next boot wasn't changed.
+pub use update::{SECTOR, Update};
+
+/// Why the slots can't be used, or an update isn't taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fault {
     /// There aren't exactly two app slots, with this firmware in one of them.
     NoOtherSlot,
-    /// The other slot doesn't hold an app for this chip.
-    NotAnApp,
+    /// This firmware is on trial itself: the other slot is its way back.
+    OnTrial,
+    /// The update is larger than the slot, or too small to be one.
+    WrongSize,
+    /// It isn't this firmware, for this chip.
+    NotThisFirmware,
+    /// Fewer or more bytes came than were promised.
+    WrongLength,
+    /// The bytes that came, or those in flash, don't have the promised hash.
+    WrongHash,
     /// The flash, its partition table or `otadata` can't be used.
     Flash(Error),
 }
@@ -31,96 +46,137 @@ impl From<Error> for Fault {
     }
 }
 
-/// Makes the bootloader start the slot this firmware isn't in from now on, if that holds an app.
-///
-/// `booted` finds this firmware's partition: [`PartitionTable::booted_partition`] on a chip.
-///
-/// # Errors
-///
-/// If there is nothing to go back to, or the flash fails. Unless it fails while writing, the next
-/// boot is the same as before.
-pub fn select_previous(
-    flash: &mut FlashStorage<'_>,
-    booted: impl FnOnce(&PartitionTable<'_>) -> Result<Option<PartitionEntry>, Error>,
-) -> Result<AppPartitionSubType, Fault> {
-    let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
-    let table = read_partition_table(flash, &mut buffer)?;
-    let booted = booted(&table)?.ok_or(Fault::NoOtherSlot)?;
+/// The two app slots, and what says which one starts.
+#[derive(Clone, Copy)]
+pub struct Slots {
+    running: Slot,
+    other: Slot,
+    otadata: PartitionEntry,
+}
 
-    // By number: `partition_type` panics at the subtypes it doesn't know, which are allowed.
-    let mut slots = table
-        .iter()
-        .filter(|p| p.raw_type() == APP && OTA_SLOTS.contains(&p.raw_subtype()));
-    let (Some(a), Some(b), None) = (slots.next(), slots.next(), slots.next()) else {
-        return Err(Fault::NoOtherSlot);
-    };
-    let other = match booted.offset() {
-        offset if offset == a.offset() => b,
-        offset if offset == b.offset() => a,
-        _ => return Err(Fault::NoOtherSlot),
-    };
-    let slot = AppPartitionSubType::try_from(other.raw_subtype())?;
-    if !holds_app(&mut other.as_flash_region(flash))? {
-        return Err(Fault::NotAnApp);
+#[derive(Clone, Copy)]
+struct Slot {
+    /// 0 or 1.
+    number: u32,
+    partition: PartitionEntry,
+}
+
+impl Slots {
+    /// Reads the partition table. `booted` finds this firmware in it:
+    /// [`PartitionTable::booted_partition`] on a chip.
+    ///
+    /// # Errors
+    ///
+    /// If there aren't two slots, or the flash can't be read.
+    pub fn find(
+        flash: &mut FlashStorage<'_>,
+        booted: impl FnOnce(&PartitionTable<'_>) -> Result<Option<PartitionEntry>, Error>,
+    ) -> Result<Self, Fault> {
+        let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
+        let table = read_partition_table(flash, &mut buffer)?;
+        let booted = booted(&table)?.ok_or(Fault::NoOtherSlot)?;
+
+        // By number: `partition_type` panics at the subtypes it doesn't know, which are allowed.
+        let slot = |number: u32| {
+            let subtype = OTA_SLOTS.start.checked_add(u8::try_from(number).ok()?)?;
+            let partition = table
+                .iter()
+                .find(|p| p.raw_type() == APP && p.raw_subtype() == subtype)?;
+            Some(Slot { number, partition })
+        };
+        let count = table
+            .iter()
+            .filter(|p| p.raw_type() == APP && OTA_SLOTS.contains(&p.raw_subtype()))
+            .count();
+        let (Some(a), Some(b), 2) = (slot(0), slot(1), count) else {
+            return Err(Fault::NoOtherSlot);
+        };
+        let (running, other) = match booted.offset() {
+            offset if offset == a.partition.offset() => (a, b),
+            offset if offset == b.partition.offset() => (b, a),
+            _ => return Err(Fault::NoOtherSlot),
+        };
+        let otadata = table
+            .iter()
+            .find(|p| p.raw_type() == DATA && p.raw_subtype() == OTADATA)
+            .filter(|p| p.len() == OTADATA_BYTES)
+            .ok_or(Error::Invalid)?;
+        Ok(Self {
+            running,
+            other,
+            otadata,
+        })
     }
 
-    let otadata = table
-        .iter()
-        .find(|p| p.raw_type() == DATA && p.raw_subtype() == OTADATA)
-        .ok_or(Error::Invalid)?;
-    let mut ota = Ota::new(otadata.as_flash_region(flash), 2)?;
-    ota.set_current_app_partition(slot)?;
-    // The slot takes over a state from its last update. The bootloader skips one that failed then.
-    if ota.current_ota_state()? != OtaImageState::Valid {
-        ota.set_current_ota_state(OtaImageState::Undefined)?;
+    /// The slot this firmware runs from, 0 or 1.
+    pub fn running(&self) -> u32 {
+        self.running.number
     }
-    if ota.current_app_partition()? != slot {
-        return Err(Error::InvalidState.into());
+
+    /// Whether the next restart goes back, because this firmware hasn't been confirmed.
+    ///
+    /// # Errors
+    ///
+    /// If the flash fails.
+    pub fn is_on_trial(&self, flash: &mut FlashStorage<'_>) -> Result<bool, Fault> {
+        let entries = otadata::read(&mut self.otadata.as_flash_region(flash))?;
+        Ok(otadata::of_slot(&entries, self.running.number)
+            .is_some_and(|(_, entry)| !entry.is_settled()))
     }
-    Ok(slot)
+
+    /// Calls this firmware good, so that it starts from now on.
+    ///
+    /// # Errors
+    ///
+    /// If the flash fails.
+    pub fn confirm(&self, flash: &mut FlashStorage<'_>) -> Result<(), Fault> {
+        let mut region = self.otadata.as_flash_region(flash);
+        let entries = otadata::read(&mut region)?;
+        match otadata::of_slot(&entries, self.running.number) {
+            Some((at, entry)) if !entry.is_settled() => {
+                otadata::write(&mut region, at, entry.confirmed())?;
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Starts taking an update of `length` bytes with this SHA-256, which calls itself `name` as
+    /// this firmware does. A rehearsal checks what comes without writing it.
+    ///
+    /// # Errors
+    ///
+    /// If it can't fit, or, unless it's a rehearsal, this firmware is on trial.
+    pub fn update(
+        &self,
+        flash: &mut FlashStorage<'_>,
+        length: u32,
+        sha256: [u8; 32],
+        name: &'static str,
+        is_rehearsal: bool,
+    ) -> Result<Update, Fault> {
+        if !is_rehearsal && self.is_on_trial(flash)? {
+            return Err(Fault::OnTrial);
+        }
+        Update::new(*self, length, sha256, name, is_rehearsal)
+    }
+
+    /// Makes the bootloader start the other slot next, on trial.
+    fn select_other(&self, flash: &mut FlashStorage<'_>) -> Result<(), Fault> {
+        let mut region = self.otadata.as_flash_region(flash);
+        let entries = otadata::read(&mut region)?;
+        let kept = otadata::of_slot(&entries, self.running.number);
+        // Never the entry this firmware starts by. The new one is written whole, in one go.
+        let at = kept.map_or(0, |(at, _)| at ^ 1);
+        let last = kept.map_or(0, |(_, entry)| entry.sequence);
+        let entry = otadata::Entry::on_trial(last, self.other.number).ok_or(Error::InvalidState)?;
+        otadata::write(&mut region, at, entry)?;
+        Ok(())
+    }
 }
 
 const APP: u8 = 0;
 const DATA: u8 = 1;
 const OTA_SLOTS: core::ops::Range<u8> = 0x10..0x20;
 const OTADATA: u8 = 0;
-
-/// The start of an app: `esp_image_header_t`, the first segment's address and length, and the
-/// magic word of its `esp_app_desc_t`.
-const START: usize = 36;
-const IMAGE_MAGIC: u8 = 0xE9;
-const DESCRIPTION_MAGIC: [u8; 4] = 0xABCD_5432_u32.to_le_bytes();
-const HEADER: u32 = 24;
-const SEGMENTS_MAX: u8 = 16;
-/// `ESP_CHIP_ID_ESP32S3`.
-const CHIP: [u8; 2] = [9, 0];
-
-/// Whether a slot starts like an app for this chip, whose segments all fit in it. The bootloader
-/// checks the rest, its checksum and hash, before it starts one.
-fn holds_app(slot: &mut FlashRegion<'_, '_>) -> Result<bool, Error> {
-    let mut start = [0; START];
-    slot.read(0, &mut start)?;
-    let [magic, segments, ..] = start;
-    if magic != IMAGE_MAGIC
-        || !(1..=SEGMENTS_MAX).contains(&segments)
-        || start.get(12..14) != Some(&CHIP)
-        || start.get(32..) != Some(&DESCRIPTION_MAGIC)
-    {
-        return Ok(false);
-    }
-    let size = u32::try_from(slot.capacity()).unwrap_or(u32::MAX);
-    let mut at = HEADER;
-    for _ in 0..segments {
-        let mut segment = [0; 8];
-        if at > size.saturating_sub(8) {
-            return Ok(false);
-        }
-        slot.read(at, &mut segment)?;
-        let [_, _, _, _, length @ ..] = segment;
-        at = at
-            .saturating_add(8)
-            .saturating_add(u32::from_le_bytes(length));
-    }
-    // The checksum follows.
-    Ok(at < size)
-}
+const OTADATA_BYTES: u32 = 0x2000;
