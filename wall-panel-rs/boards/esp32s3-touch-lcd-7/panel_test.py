@@ -45,7 +45,11 @@ class Fake(BaseHTTPRequestHandler):
                 self.answer(200, home.status())
                 home.on_trial = False
             case "/log" if not home.is_old:
-                self.answer(200, b"=== last run, build test\n")
+                self.answer(200, f"=== last run, build test\n=== this run, build test\n{home.log}".encode())
+            case "/bench":
+                line = f"{home.uptime}.0 bench: "
+                home.log += f"{line}begin s{home.screen}, times in ms\n{line}all of it: n 9\n{line}end\n"
+                self.answer(200, {"ok": True, "message": "done"})
             case "/snapshot.bmp":
                 self.answer(200, home.picture, "image/bmp")
             case "/snapshot.runs" if not home.is_old:
@@ -88,6 +92,7 @@ class Home(HTTPServer):
         self.mode, self.slot, self.on_trial, self.is_bad = "normal", 0, False, False
         self.screen = self.uptime = self.leak = self.leaked = 0
         self.crashes_at, self.done, self.packed = None, [], []
+        self.log = ""
         self.is_old = self.short_of_memory = False
         pixels = struct.pack("<4H", 0xF800, 0x07E0, 0x001F, 0xFFFF)
         self.picture = (b"BM" + struct.pack("<IHHI", 74, 0, 0, 66)
@@ -99,7 +104,7 @@ class Home(HTTPServer):
         return {
             "mode": self.mode, "slot": self.slot, "on_trial": self.on_trial, "version": "v",
             "uptime_ms": self.uptime, "last_stop": "boom", "last_steps": ["drawing"], "errors": [],
-            "line": "", "dashboard": "d", "screen": f"s{self.screen}", "signal": -50, "links_lost": 0,
+            "line": "", "dashboard": "d", "screen": f"s{self.screen}", "position": [self.screen, 3], "signal": -50, "links_lost": 0,
             "slowest_draw_ms": 40, **({} if self.is_old else {"takes_packed": True}),
             "memory": dict.fromkeys(("internal", "internal_largest", "psram", "psram_largest"), free),
             "drawing_stack": {"size": 65536, "most_used": 20000},
@@ -203,6 +208,18 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(list(panel.addresses(line)), [0x42012345, 0x40378000])
         line = "1.2 stopped: Context { PC: 1107623968, PS: 7, A0: 2181365776, A1: 1070169904 }"
         self.assertEqual(list(panel.addresses(line)), [0x42050020, 0x4205000D])
+
+    def test_a_bench_times_each_screen(self):
+        panel.bench(self.panel, pause=0.001)
+        said = self.said.getvalue()
+        self.assertEqual(said.split("\n\n"), [f"s{i}, times in ms\nall of it: n 9" for i in range(3)] + [""])
+
+    def test_a_bench_that_has_not_ended_does_not_count(self):
+        log = "=== last run, build v\n1.0 bench: begin a\n1.1 bench: end\n=== this run, build v\n"
+        self.assertEqual(panel.timed(log), [])
+        self.assertEqual(panel.timed(log + "2.0 bench: begin b\n2.1 bench: x\n"), [])
+        # Its beginning is gone from the log.
+        self.assertEqual(panel.timed(log + "2.1 bench: x\n2.2 bench: end\n"), [])
 
     def test_a_soak_tells_of_leaks_and_restarts(self):
         self.assertEqual(panel.soak(self.panel, 0.005, pause=0.001), [])

@@ -22,6 +22,16 @@ impl Slots {
         Self(slots)
     }
 
+    /// The first by name that is like that.
+    #[cfg(feature = "bench")]
+    pub(crate) fn first(&self, is_it: impl Fn(&str) -> bool) -> Option<String> {
+        let mut names = self
+            .0
+            .keys()
+            .filter_map(|name| core::str::from_utf8(name).ok());
+        names.find(|name| is_it(name)).map(String::from)
+    }
+
     /// Pushes values into the document these slots are of. One it has no slot for, or that can't be
     /// what its slot is, is left out: the server sends every value a card could use.
     pub(crate) fn push<C: PanelColor>(

@@ -141,6 +141,8 @@ None of this needs the panel in front of you. `$P` is `./panel.py <address> <key
    where `image.sh` put the image: it leaves each build's ELF file there. Keep those of the builds
    that panels run, and keep them to yourself, since they have the settings in them.
 5. `$P snapshot screen.png` shows the screen, and `$P soak 15` pages it round to make a fault show.
+   `$P bench` times the parts of drawing each screen, whole and after a change, on an image built with
+   `PANEL_BENCH=yes`. Another build has no timers in it.
 6. `$P restart`, or `$P restart safe` if it doesn't stay up. Then `$P update <image>`.
 
 If it doesn't answer at all, the bottom line of its screen says why there is no Wi-Fi. Over USB,

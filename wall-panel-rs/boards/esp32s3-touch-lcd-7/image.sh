@@ -5,7 +5,8 @@
 # <settings> and <key> are shell files outside the repository. The first sets what the README lists,
 # the second PANEL_KEY. With --sample, the image has the made-up home in it, and with --demo it shows
 # the public demo: neither has anything of a real one. The image and what cargo leaves behind have those secrets in them, so the image is readable
-# only by you, and the rest is deleted.
+# only by you, and the rest is deleted. With PANEL_BENCH set, the image has timers for
+# `panel.py bench`.
 set -euo pipefail
 umask 077
 
@@ -50,6 +51,11 @@ if [ "$source" = demo ]; then
   PANEL_VERSION+=+demo
 fi
 [ -z "${HA_IS_MADE_UP:-}" ] || PANEL_VERSION+=+made-up
+features=()
+if [ -n "${PANEL_BENCH:-}" ]; then
+  features=(--features bench)
+  PANEL_VERSION+=+bench
+fi
 for name in "${needed[@]}"; do
   if [ -z "${!name:-}" ]; then
     echo "$name isn't set" >&2
@@ -63,7 +69,7 @@ fi
 
 target=$(mktemp -d)
 trap 'rm -rf -- "$target"' EXIT
-cargo build --release --locked --target-dir "$target"
+cargo build --release --locked "${features[@]}" --target-dir "$target"
 # Kept beside the image, to find the code an address in a crash is in. It has the secrets too.
 elf=$(dirname "$image")/wall-panel-$PANEL_VERSION.elf
 rm -f -- "$image" "$elf"

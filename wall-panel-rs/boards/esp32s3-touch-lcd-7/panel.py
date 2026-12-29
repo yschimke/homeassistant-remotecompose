@@ -9,6 +9,7 @@
     panel.py <address> <key file> restart [safe]
     panel.py <address> <key file> rehearse <image> | update <image>
     panel.py <address> <key file> soak <minutes>
+    panel.py <address> <key file> bench
     panel.py crash <folder>
 
 <address> is the panel's name or address. <key file> is the shell file with PANEL_KEY that the
@@ -16,6 +17,10 @@ image was built with. It says what went wrong and fails if anything did.
 
 `report` saves the log, the status and the screen in a new folder inside <folder>. Do that first
 when something is wrong: another restart loses the log of the run that failed.
+
+`bench` times how each screen is drawn, on an image built with PANEL_BENCH=yes: all of it, with its
+pixels thrown away, and what a changed number or light redraws, each with the player's old arcs and
+its new ones. For a number or light, the time is of each frame until it is still again.
 
 `log` is what the last run and this one printed. `crash` reads that from its standard input, and
 says which functions the addresses in it are in. <folder> is where image.sh left the builds' ELF
@@ -40,6 +45,9 @@ START_S = 90
 # A build on trial restarts by itself after five minutes.
 TRIAL_S = 330
 
+
+# Timing one screen.
+BENCH_S = 180
 
 # How long both of its connections may be taken.
 BUSY_S = 20
@@ -295,6 +303,44 @@ def soak(panel, minutes, pause=2):
     return problems
 
 
+def timed(log):
+    """The benches that ended in a log of this run: the lines of each."""
+    found, lines = [], None
+    for line in log.split("=== this run")[-1].splitlines():
+        _, is_bench, line = line.partition("bench: ")
+        if not is_bench:
+            continue
+        if line.startswith("begin "):
+            lines = [line[len("begin "):]]
+        elif lines is None:
+            continue
+        elif line == "end":
+            found.append(lines)
+            lines = None
+        else:
+            lines.append(line)
+    return found
+
+
+def bench(panel, pause=2):
+    """Times every screen, and prints each when it's done."""
+    seen = panel.status()
+    for _ in range(seen["position"][1]):
+        last = timed(panel.ask("GET", "/log").decode(errors="replace"))
+        panel.tell("/bench")
+        until = time.monotonic() + BENCH_S
+        while True:
+            time.sleep(pause)
+            now = timed(panel.ask("GET", "/log").decode(errors="replace"))
+            if now and now[-1:] != last[-1:]:
+                break
+            if time.monotonic() > until:
+                raise Failure("the panel didn't finish in time")
+        print("\n".join(now[-1]), end="\n\n")
+        panel.tell("/page?by=1")
+        time.sleep(pause)
+
+
 def report(panel, folder):
     """Saves what the panel can say about itself, and returns where, and what it couldn't say."""
     place = Path(folder) / time.strftime("panel-%Y%m%d-%H%M%S")
@@ -383,6 +429,8 @@ def main(arguments):
             print(panel.send(Path(image).read_bytes(), rehearse=True))
         case ["update", image]:
             panel.update(Path(image).read_bytes())
+        case ["bench"]:
+            bench(panel)
         case ["soak", minutes]:
             if problems := soak(panel, float(minutes)):
                 raise Failure("\n".join(problems))

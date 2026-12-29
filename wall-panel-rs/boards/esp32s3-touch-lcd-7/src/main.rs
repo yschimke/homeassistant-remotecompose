@@ -37,6 +37,8 @@
 #![no_main]
 extern crate alloc;
 
+#[cfg(feature = "bench")]
+mod bench;
 mod census;
 mod life;
 mod memory;

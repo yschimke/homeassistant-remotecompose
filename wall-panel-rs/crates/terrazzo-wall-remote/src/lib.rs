@@ -10,6 +10,7 @@
 //! | `GET /snapshot.runs` | The frame on the screen, packed as [`runs`] says |
 //! | `GET /snapshot.bmp` | The same as it is, which takes long with a weak signal |
 //! | `POST /page?by=1` or `-1` | The next screen or the one before, as a swipe |
+//! | `POST /bench` | Times how the screen is drawn, on a build with timers, and prints it |
 //! | `POST /dashboard?path=…` | Another dashboard |
 //! | `POST /tap?x=…&y=…` | A tap, on a panel that shows the sample only |
 //! | `POST /restart`, with `?safe=1` | Restart, into safe mode |
@@ -82,6 +83,8 @@ pub enum Call {
         /// From the top.
         y: u16,
     },
+    /// Time how the screen is drawn, and print it.
+    Bench,
     /// Restart.
     Restart {
         /// Into safe mode.
@@ -165,6 +168,7 @@ pub fn read(head: &[u8], key: Key, has_taps: bool) -> Result<Option<(Call, usize
             let path = query.get("path").and_then(decode);
             Call::Dashboard(path.ok_or(Refusal::Malformed)?)
         }
+        (Some("POST"), "/bench") => Call::Bench,
         (Some("POST"), "/tap") if has_taps => Call::Tap {
             x: query.number("x")?,
             y: query.number("y")?,

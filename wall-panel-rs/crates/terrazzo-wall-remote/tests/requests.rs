@@ -29,6 +29,7 @@ fn each_call_is_read() {
         ("GET /log", Call::Log),
         ("GET /snapshot.bmp", Call::Snapshot { packed: false }),
         ("GET /snapshot.runs", Call::Snapshot { packed: true }),
+        ("POST /bench", Call::Bench),
         ("POST /page?by=1", Call::Page { forward: true }),
         ("POST /page?by=-1", Call::Page { forward: false }),
         (

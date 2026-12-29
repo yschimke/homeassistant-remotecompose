@@ -103,6 +103,44 @@ fn a_change_repaints_part_of_the_frame() {
     assert!(painted < screen.pixels.len() / 2, "{painted} pixels");
 }
 
+/// What the board's timing run does: a change that only the screen knows of.
+#[cfg(feature = "bench")]
+#[test]
+fn a_change_to_time_repaints_part_of_the_frame() {
+    use terrazzo_wall_panel::Change;
+
+    for (name, width, height, what, entity) in [
+        ("gauge", 300, 200, Change::Number, "sensor.s0"),
+        ("tile", 400, 56, Change::Light, "light.s0"),
+    ] {
+        let size = Size::new(width, height);
+        let mut panel = panel(size, &[(&design(name)[..], &values(name)[..])]);
+        let mut screen = Screen::new(width, height);
+        panel.change(what, false);
+        draw(&mut panel, &mut screen, 0);
+        // Long enough for what moves to be still.
+        for ms in 1..100 {
+            draw(&mut panel, &mut screen, ms * 100);
+        }
+        let before = screen.pixels.clone();
+        let changed = panel.change(what, true);
+        assert!(
+            changed.is_some_and(|changed| changed.ends_with(entity)),
+            "{name}"
+        );
+        assert!(draw(&mut panel, &mut screen, 20_000).is_drawn, "{name}");
+        assert!(screen.painted() < screen.pixels.len(), "{name}");
+        draw(&mut panel, &mut screen, 30_000);
+        assert!(screen.pixels != before, "{name}");
+
+        panel.redraw();
+        draw(&mut panel, &mut screen, 40_000);
+        assert_eq!(screen.painted(), screen.pixels.len(), "{name}");
+    }
+    let mut panel = tile(&values("tile"));
+    assert_eq!(panel.change(Change::Number, true), None);
+}
+
 #[test]
 fn nothing_new_draws_nothing() {
     let mut panel = tile(&values("tile"));

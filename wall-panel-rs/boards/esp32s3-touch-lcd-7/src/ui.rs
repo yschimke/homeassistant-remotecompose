@@ -185,12 +185,18 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
             Either::First(News::GivenUp) => asking = None,
             Either::Second((number, ask)) => {
                 let is_rest = matches!(ask, Ask::Rest);
+                #[cfg(feature = "bench")]
+                let is_bench = matches!(ask, Ask::Bench);
                 let done = obey(ask, &mut panel, &mut board);
                 // Nobody waits for the last one any more, if it's still there.
                 let _ = DONE.try_receive();
                 let _ = DONE.try_send((number, done));
                 if is_rest {
                     remote::rest();
+                }
+                #[cfg(feature = "bench")]
+                if is_bench {
+                    crate::bench::run(&mut panel, &mut board);
                 }
             }
         }
@@ -201,6 +207,8 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
 fn obey(ask: Ask, panel: &mut WallPanel<Rgb565>, board: &mut Lcd7) -> Done {
     match ask {
         Ask::Rest => {}
+        #[cfg(feature = "bench")]
+        Ask::Bench => {}
         Ask::Page { forward } => panel.page(forward),
         Ask::Dashboard(path) => {
             if !panel.switch_dashboard(&path) {

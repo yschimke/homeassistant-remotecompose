@@ -11,6 +11,8 @@
 #![no_std]
 extern crate alloc;
 
+#[cfg(feature = "bench")]
+mod bench;
 mod drawn;
 mod swipe;
 mod values;
@@ -27,6 +29,8 @@ use rc_player::{
 };
 use terrazzo_wall_client::{Config, Event, Method, Request, Step, Value, WallClient};
 
+#[cfg(feature = "bench")]
+pub use bench::Change;
 use drawn::Drawn;
 use swipe::{Swipe, Touched};
 use values::Slots;

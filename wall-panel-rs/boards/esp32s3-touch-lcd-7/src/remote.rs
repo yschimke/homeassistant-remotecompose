@@ -57,6 +57,9 @@ pub(crate) enum Ask {
     },
     /// Copy the frame on the glass.
     Frame,
+    /// Answer, and then time the screen.
+    #[cfg(feature = "bench")]
+    Bench,
     /// Answer, and then allocate nothing until [`IS_PROBED`].
     Rest,
 }
@@ -190,6 +193,10 @@ async fn answer(socket: &mut TcpSocket<'_>, key: Key, life: &Life) -> Result<Opt
         Call::Snapshot { packed } => snapshot(socket, packed).await?,
         Call::Page { forward } => pass_on(socket, Ask::Page { forward }).await?,
         Call::Dashboard(path) => pass_on(socket, Ask::Dashboard(path)).await?,
+        #[cfg(feature = "bench")]
+        Call::Bench => pass_on(socket, Ask::Bench).await?,
+        #[cfg(not(feature = "bench"))]
+        Call::Bench => say(socket, "409 Conflict", false, "this build has no timers").await?,
         Call::Tap { x, y } => pass_on(socket, Ask::Tap { x, y }).await?,
     }
     // The caller has its answer, so the next build can come the same way.
