@@ -39,6 +39,7 @@ from .const import (
     CARD_URL,
     CONF_DASHBOARD,
     CONF_DEFAULT_DASHBOARD,
+    CONF_HOSTED_DESIGNS,
     CONF_MCP_ACCESS,
     CONF_MCP_USER,
     CONF_SIDEBAR_DASHBOARDS,
@@ -105,10 +106,11 @@ async def async_setup(hass, config):
     if DOMAIN in config:
         options = clean_options(config[DOMAIN])
         if entries := hass.config_entries.async_entries(DOMAIN):
-            # The MCP server's user and the conversation agent are chosen in the UI only; YAML leaves
-            # them as they were.
+            # The MCP server's user, the conversation agent and the use of ha.coo.ee are chosen in
+            # the UI only; YAML leaves them as they were.
             options[CONF_MCP_USER] = entries[0].options.get(CONF_MCP_USER, "")
             options[CONF_MCP_ACCESS] = mcp_access(entries[0].options)
+            options[CONF_HOSTED_DESIGNS] = entries[0].options.get(CONF_HOSTED_DESIGNS, True)
             for key in AGENT_OPTIONS:
                 options[key] = entries[0].options.get(key, options[key])
             # HA refuses new flows once the single entry exists, so update it in place. This runs

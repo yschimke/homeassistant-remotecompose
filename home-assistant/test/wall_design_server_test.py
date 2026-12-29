@@ -1,0 +1,268 @@
+"""Where a wall display's designs come from, and what that server is sent (wall.py), against stand-ins
+for Home Assistant and aiohttp that keep every call made."""
+import asyncio
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sys
+import types
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2] / 'custom_components/terrazzo'
+SHA = 'a' * 64
+TOKEN = 'Bearer the-panels-own-token'
+
+
+class Stub(types.ModuleType):
+    """A module any name can be imported from."""
+
+    def __getattr__(self, name):
+        if name.startswith('__'):
+            raise AttributeError(name)
+        return mock.MagicMock(name=name)
+
+
+class HomeAssistantView:
+    pass
+
+
+class Response:
+    def __init__(self, status=200, body=None, headers=None, data=None):
+        self.status, self.body, self.headers, self.data = status, body, headers or {}, data
+
+
+def load():
+    """wall.py and the modules it names, with Home Assistant and aiohttp stood in for."""
+    names = ['voluptuous', 'aiohttp']
+    for name in ('', '.auth', '.auth.permissions', '.auth.permissions.const', '.components',
+                 '.components.http', '.const', '.core', '.exceptions', '.helpers',
+                 '.helpers.aiohttp_client'):
+        names.append('homeassistant' + name)
+    stubs = {name: Stub(name) for name in names}
+    for stub in stubs.values():
+        stub.__path__ = []
+    errors = {name: type(name, (Exception,), {}) for name in
+              ('HomeAssistantError', 'ServiceNotFound', 'Unauthorized')}
+    vars(stubs['homeassistant.exceptions']).update(errors)
+    stubs['homeassistant.components.http'].HomeAssistantView = HomeAssistantView
+    stubs['homeassistant.core'].callback = lambda function: function
+    stubs['aiohttp'].ClientError = type('ClientError', (Exception,), {})
+    stubs['aiohttp'].web = types.SimpleNamespace(
+        Response=Response,
+        json_response=lambda data, status=200: Response(status, data=data))
+    package = '_terrazzo_wall_pkg'
+    stubs[package] = types.ModuleType(package)
+    stubs[package].__path__ = [str(ROOT)]
+    # Only the add-on's lookup matters here; edits.py is how dashboards are read.
+    finder = types.ModuleType(f'{package}.design_server')
+    finder.NotKnown = type('NotKnown', (Exception,), {})
+    edits = types.ModuleType(f'{package}.edits')
+    stubs[finder.__name__], stubs[edits.__name__] = finder, edits
+    stubs[package].design_server, stubs[package].edits = finder, edits
+    with mock.patch.dict(sys.modules, stubs):
+        spec = importlib.util.spec_from_file_location(f'{package}.wall', ROOT / 'wall.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    return module
+
+
+wall = load()
+
+
+class Session:
+    """aiohttp's session: keeps each call, and answers a resolve with [values]."""
+
+    def __init__(self, values=None):
+        self.calls = []
+        self.values = values or {}
+
+    def _call(self, url, json=None, headers=None, **_):
+        self.calls.append(types.SimpleNamespace(url=url, json=json, headers=headers))
+        return self
+
+    get = post = _call
+
+    async def __aenter__(self):
+        return types.SimpleNamespace(status=200, headers={}, json=self._json, read=self._read)
+
+    async def __aexit__(self, *_):
+        return False
+
+    async def _json(self, content_type=None):
+        return {'sha256': SHA, 'exact': True, 'bindings': self.values}
+
+    async def _read(self):
+        return b'{"fonts": []}'
+
+
+class Dashboard:
+    def __init__(self, config):
+        self.config = config
+
+    async def async_load(self, _force):
+        return self.config
+
+
+def state(entity, value, **attributes):
+    return types.SimpleNamespace(entity_id=entity, state=value, attributes=attributes)
+
+
+DISARM = {'action': 'perform-action', 'perform_action': 'alarm_control_panel.alarm_disarm',
+          'target': {'entity_id': 'alarm_control_panel.house'}, 'data': {'code': '4711'}}
+CARD = {'type': 'entities', 'visibility': [{'condition': 'user', 'users': ['panel-user']}],
+        'entities': [{'entity': 'camera.drive', 'tap_action': DISARM}, 'person.pat', 'light.kitchen']}
+STATES = [
+    state('camera.drive', 'idle', friendly_name='Drive', access_token='cam-token',
+          entity_picture='/api/camera_proxy/camera.drive?token=cam-token'),
+    state('person.pat', 'home', friendly_name='Pat', latitude=51.501, longitude=-0.142,
+          gps_accuracy=12, user_id='pat-user', source='device_tracker.pats_phone'),
+    state('light.kitchen', 'on', friendly_name='Kitchen', brightness=128),
+    state('sun.sun', 'above_horizon', elevation=12.34, azimuth=201.98, rising=False,
+          next_setting='2026-12-29T15:57:41+00:00'),
+]
+
+
+class WallDesignServerTest(unittest.TestCase):
+    def setUp(self):
+        self.addon = None
+        self.options = {}
+        self.session = Session()
+        wall.async_get_clientsession = lambda hass, **_: self.session
+
+        async def async_find(hass, fresh=False, strict=False):
+            self.assertTrue(strict, 'a Supervisor that does not answer must not read as no add-on')
+            if isinstance(self.addon, Exception):
+                raise self.addon
+            return self.addon
+
+        wall.design_server.async_find = async_find
+        wall.edits.visible_dashboards = lambda hass, user: {'wall': (Dashboard({'views': [{'cards': [CARD]}]}), {})}
+        states = {s.entity_id: s for s in STATES}
+        self.hass = types.SimpleNamespace(
+            data={}, states=states, bus=mock.MagicMock(),
+            config=types.SimpleNamespace(time_zone='Europe/London'),
+            config_entries=types.SimpleNamespace(
+                async_entries=lambda domain: [types.SimpleNamespace(options=self.options)]))
+        user = types.SimpleNamespace(
+            id='panel-user', permissions=types.SimpleNamespace(check_entity=lambda *_: True))
+
+        class Request(dict):
+            headers = {'Authorization': TOKEN}
+            query = {}
+            query_string = 'family=roboto&size=20&chars=abc'
+
+        self.request = Request(hass_user=user)
+        environ = {k: v for k, v in os.environ.items() if k != wall.ENV_DESIGN_SERVER}
+        patch = mock.patch.dict(os.environ, environ, clear=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def find(self):
+        return asyncio.run(wall._design_server(self.hass, self.request))
+
+    def refused(self):
+        with self.assertRaises(wall.wall_api.WallError) as raised:
+            self.find()
+        self.assertEqual(503, raised.exception.status)
+        return raised.exception.message
+
+    def every_route(self):
+        """Each route that asks a design server, once."""
+        async def run():
+            for view, args in ((wall.WallCardView, ('wall', 'v0.c0')), (wall.WallBlobView, (SHA,)),
+                               (wall.WallFontsView, ()), (wall.WallGlyphsView, ())):
+                answer = await view(self.hass).get(self.request, *args)
+                self.assertEqual(200, answer.status, (view.__name__, answer.data))
+            self.request.query = {'wait': '0'}
+            values = await wall.WallValuesView(self.hass).get(self.request, 'wall')
+            self.assertEqual(SHA, values.data['cards']['v0.c0']['design'], values.data)
+        asyncio.run(run())
+        self.assertEqual(5, len(self.session.calls))
+
+    def test_the_environments_server_comes_first(self):
+        self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}
+        os.environ[wall.ENV_DESIGN_SERVER] = 'http://designs.lan:8080/'
+        self.assertEqual(('http://designs.lan:8080', {'Authorization': TOKEN}, False), self.find())
+
+    def test_then_the_add_on(self):
+        self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}
+        self.assertEqual(('http://abc-card-designs:8099', {'Authorization': TOKEN}, False), self.find())
+
+    def test_then_ha_coo_ee(self):
+        self.assertEqual(('https://ha.coo.ee', {}, True), self.find())
+
+    def test_a_stopped_add_on_keeps_cards_at_home(self):
+        self.addon = {'state': 'stopped', 'hostname': 'abc-card-designs'}
+        self.assertIn("isn't running", self.refused())
+
+    def test_so_does_a_supervisor_that_does_not_answer(self):
+        self.addon = wall.design_server.NotKnown('timeout')
+        self.refused()
+
+    def test_and_the_option(self):
+        self.options = {'hosted_designs': False}
+        self.assertIn('install the Terrazzo Card Designs add-on', self.refused())
+
+    def test_the_option_leaves_the_homes_own_server_alone(self):
+        self.options = {'hosted_designs': False}
+        self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}
+        self.assertFalse(self.find().hosted)
+
+    def test_no_route_sends_ha_coo_ee_the_panels_token(self):
+        self.every_route()
+        for call in self.session.calls:
+            self.assertTrue(call.url.startswith('https://ha.coo.ee/'), call.url)
+            self.assertNotIn(TOKEN, json.dumps([call.headers, call.json]))
+            self.assertNotIn('Authorization', call.headers)
+
+    def test_nor_when_the_environment_names_it(self):
+        for url in ('https://ha.coo.ee', 'https://HA.coo.ee:443/', 'http://ha.coo.ee./x'):
+            with self.subTest(url):
+                os.environ[wall.ENV_DESIGN_SERVER] = url
+                found = self.find()
+                self.assertEqual({}, found.headers)
+                self.assertTrue(found.hosted)
+
+    def test_the_homes_own_server_gets_it_on_every_route(self):
+        self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}
+        self.every_route()
+        for call in self.session.calls:
+            self.assertEqual(TOKEN, call.headers['Authorization'], call.url)
+        resolve = next(c for c in self.session.calls if c.url.endswith('/api/cards/resolve'))
+        self.assertEqual(51.501, resolve.json['states']['person.pat']['attributes']['latitude'])
+
+    def resolved(self):
+        look = wall._look({})
+        asyncio.run(wall._resolve(self.hass, self.request['hass_user'], self.find(), CARD, look))
+        return [call.json for call in self.session.calls]
+
+    def test_what_ha_coo_ee_is_sent(self):
+        self.assertEqual([{
+            'card': {'type': 'entities', 'entities': [
+                {'entity': 'camera.drive', 'tap_action': {'action': 'perform-action'}},
+                'person.pat', 'light.kitchen']},
+            'states': {
+                'camera.drive': {'state': 'idle', 'attributes': {
+                    'friendly_name': 'Drive', 'entity_picture': 'withheld'}},
+                'person.pat': {'state': 'home', 'attributes': {'friendly_name': 'Pat'}},
+                'light.kitchen': {'state': 'on', 'attributes': {
+                    'friendly_name': 'Kitchen', 'brightness': 128}},
+            },
+            'cardStyle': 'classic',
+            'dark': False,
+            'timeZone': 'Europe/London',
+        }], self.resolved())
+
+    def test_the_sun_is_sent_roughly_and_only_for_a_design_that_reads_it(self):
+        self.session.values = {'HA:sun.sun.elevation': 45.0}
+        first, second = self.resolved()
+        self.assertNotIn('sun.sun', first['states'])
+        self.assertEqual({'state': 'above_horizon', 'attributes': {
+            'elevation': 12, 'azimuth': 202, 'rising': False,
+            'next_setting': '2026-12-29T15:50:00+00:00'}}, second['states']['sun.sun'])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -27,7 +27,8 @@ Extras are under **Settings → Devices & services → Terrazzo → Reconfigure*
   updates it.
 
 **Configure** holds the dashboard `/terrazzo` opens first, the Home Assistant user AI apps act as,
-what they may do, and the chat's agent. The panel reloads straight away; no restart is needed.
+what they may do, the chat's agent, and whether
+[displays that aren't browsers](#displays-that-arent-browsers) may use ha.coo.ee. The panel reloads straight away; no restart is needed.
 
 ### Configuring in YAML
 
@@ -215,9 +216,17 @@ the same dashboards from `/api/terrazzo/wall/v1/` with a long-lived access token
 `Authorization: Bearer` header: the dashboard list, each dashboard as a 12-column grid of cards,
 each card's `.rc` and named values with a long poll for changes, the fonts designs name,
 pictures scaled to the size it asks for, and taps. Make the token under a
-non-admin user for the display, so it sees and does only what that user may. Cards need the
-[card design add-on](#your-own-card-design-server). The endpoints are in
+non-admin user for the display, so it sees and does only what that user may. The endpoints are in
 [the wall display API](architecture/wall-display-api.md).
+
+Cards are drawn by the [card design add-on](#your-own-card-design-server) when it is installed. A
+home without it uses ha.coo.ee: while a display shows a dashboard, Home Assistant sends ha.coo.ee
+the cards on it with their entities' names, states and attributes, each time one changes. The
+display's token, picture addresses, coordinates and what a tap does are left out
+([the full list](architecture/wall-display-api.md#what-hacooee-is-sent)). To keep everything on this
+Home Assistant, install the add-on, or turn off **Let wall panels use ha.coo.ee's card designs**
+under **Settings → Devices & services → Terrazzo → Configure**; these displays then need the add-on.
+This doesn't affect wall panels in a browser.
 
 ## Add a Remote Compose Lovelace card
 

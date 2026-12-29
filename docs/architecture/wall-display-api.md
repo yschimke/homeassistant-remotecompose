@@ -46,13 +46,14 @@ entity outside the user's read permissions is resolved as missing, so the card s
 unavailable, and each user's values are kept apart. No OAuth flow, refresh tokens or websocket handshake on the device.
 
 The integration passes the same token on to the design add-on, which checks it with Core before it
-answers (its nginx `auth_request`), so the integration keeps no credentials of its own.
+answers (its nginx `auth_request`), so the integration keeps no credentials of its own. The token
+never goes to ha.coo.ee ([below](#what-hacooee-is-sent)).
 
 ## Endpoints
 
 All JSON responses are `Cache-Control: no-store` unless noted. Errors are
 `{"message": "…"}` with 404 (no such dashboard/card), 422 (a strategy dashboard that has no
-saved cards; take control of it first), 502 (the design server failed) or 503 (no design server).
+saved cards; take control of it first), 502 (the design server failed) or 503 (no design server, with the reason).
 
 ### `GET /dashboards`
 
@@ -344,7 +345,7 @@ polling ever shows up in a profile, with the same cursor as `Last-Event-ID`.
 |---|---|---|
 | Lovelace config, strategies, visibility per user | Integration (Python) | It is in HA's process already: no extra API calls. |
 | Layout: Lovelace → grid boxes | Integration (`wall_api.layout`) | Small and pure; the device gets boxes. |
-| Card → design + values | Design add-on (`POST /api/cards/resolve`, JVM) | The app's own converters and formatters; values match the design byte for byte. |
+| Card → design + values | Design server (`POST /api/cards/resolve`, JVM) | The app's own converters and formatters; values match the design byte for byte. |
 | State changes → which cards | Integration (`state_changed` listener) | One listener for every display, no websocket to HA. |
 | Diffing values, cursors | Integration (`ValueStore`) | So the device gets only what changed. |
 | Tap → service call | Integration (`resolve_tap`) | The card config never leaves HA; templates can't pick services. |
@@ -357,12 +358,18 @@ one.
 
 ## Requirements and limits
 
-- **A design server.** On Home Assistant OS/Supervised, install the **Terrazzo Card Designs**
-  add-on (this repository's add-on store; design-server/addon); the integration finds it through
-  the Supervisor. On Container or Core, run the design server yourself and set
-  `TERRAZZO_DESIGN_SERVER_URL` (for example `http://designs.lan:8080`) in Home Assistant's
-  environment. Without one, the dashboard list, layout and actions work; values and cards answer
-  503.
+- **A design server.** The first of these that applies (`wall.py`, `_design_server`):
+  1. `TERRAZZO_DESIGN_SERVER_URL` in Home Assistant's environment (for example
+     `http://designs.lan:8080`), for a design server you run yourself.
+  2. The **Terrazzo Card Designs** add-on (this repository's add-on store; design-server/addon), on
+     Home Assistant OS/Supervised; the integration finds it through the Supervisor. While it is
+     installed but stopped, or the Supervisor doesn't answer, values and cards answer 503 rather
+     than going to ha.coo.ee: whoever installed it chose to keep their cards at home.
+  3. `https://ha.coo.ee`, the public one, for a home without the add-on. **Let wall panels use
+     ha.coo.ee's card designs** in the integration's options turns this off; values and cards then
+     answer 503.
+
+  The dashboard list, layout and actions work without any.
 - **Card types** are the converters' (`docs/cards-todo.md`); others answer a per-card `error`
   and the device shows a placeholder.
 - **Strategy dashboards** (the auto-generated Overview) have no saved cards: take control first.
@@ -371,6 +378,25 @@ one.
   server_host` that leaves out loopback breaks them.
 - **Converter bindings that tick** (a clock's date) update when an entity changes or the document
   computes them itself; there's no timer on the server.
+
+## What ha.coo.ee is sent
+
+Without the add-on, a card and its entities' states leave the home each time one of them changes
+while a panel shows it, since the design server works out the values. (The Terrazzo apps don't do
+this: they compute values themselves.) `wall_api.hosted_card` and `hosted_states` trim it:
+
+| Sent | Left out |
+|---|---|
+| The card's config: type, entity ids, names, icons, text | Its visibility conditions, and what its actions do (service, target, data, code, address, confirmation): only that it has a `tap_action`, and of which kind |
+| Each shown entity's name, state and attributes | Attributes that hold tokens, passwords, coordinates, addresses, network names or user ids; for a person, tracker or zone everything but name, icon and the like. A picture's address becomes `withheld` |
+| The sun, only for a design that reads it, to a whole degree and ten minutes | Its exact position and times, which would place the home to about a kilometre |
+| The home's time zone, the style, the panel's size and player profile | The device's token, any Home Assistant address, and who is asking |
+| A glyph request's characters (text the panel draws in a size its fonts lack) | |
+
+An entity's state is sent as it is, so a sensor whose state is private is private no longer. Install
+the add-on, or turn the option off, to keep it home. Two limits: a card row that shows a left-out
+attribute shows it empty, and a private `user:` design isn't found, so its card has its ordinary
+design.
 
 ## Trying it
 

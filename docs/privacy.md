@@ -5,7 +5,7 @@ permalink: /privacy/
 
 # Terrazzo — Privacy Policy
 
-_Last updated: 2026-12-23_
+_Last updated: 2026-12-29_
 
 Terrazzo (`ee.schimke.harc`) is built and maintained by Yuri Schimke
 (`yuri@schimke.ee`). Source code:
@@ -16,7 +16,9 @@ Terrazzo (`ee.schimke.harc`) is built and maintained by Yuri Schimke
 Terrazzo connects to a Home Assistant server **you provide**: your
 dashboards, entity state, and authentication credentials are stored on
 your device and sent only to the Home Assistant URL you configure. None
-of that data is sent to us or to any third party.
+of that data is sent to us or to any third party, with one exception that
+you can turn off:
+[wall displays without the Card Designs add-on](#wall-displays-without-the-card-designs-add-on).
 
 The Android phone and Wear OS apps also send the developer crash reports,
 and the phone app sends basic usage and performance data, through Google
@@ -48,7 +50,7 @@ From that server we keep only anonymous, aggregate counts:
    and web app each have their own setting, kept on that computer or in
    that browser. The Wear OS and Android TV apps send no card usage.
 
-What the design server does **not** collect: your IP address (it doesn't
+What the design server does **not** collect from the apps: your IP address (it doesn't
 record it), any device or install identifier, your Home Assistant
 address, entity ids, names or states, dashboard contents, or anything
 you type. Counts are only ever looked at in aggregate, and a count with
@@ -64,6 +66,23 @@ design server address in Settings stops all contact with the design
 server (the app then uses only its own designs). In the desktop and web
 app an empty address falls back to `https://ha.coo.ee` for designs, but
 usage is never sent without an address set.
+
+## Wall displays without the Card Designs add-on
+
+This is about displays that aren't browsers, such as an ESPHome panel, which
+read their dashboards from the Terrazzo integration in your Home Assistant. It
+doesn't apply to the Terrazzo apps or to a dashboard open in a browser.
+
+Such a display's cards are drawn by the Terrazzo Card Designs add-on, on your
+own Home Assistant. If the add-on isn't installed, your Home Assistant asks the
+developer's design server (`https://ha.coo.ee`) instead. While a display shows a
+dashboard, it sends the server the cards on it with their entities' ids, names,
+states and attributes, and your time zone, each time one of them changes. It leaves out access
+tokens, picture addresses, coordinates, your Home Assistant's address and what
+a tap does. The server uses this to answer the request and doesn't store it.
+
+To stop it, install the add-on, or turn off **Let wall panels use ha.coo.ee's
+card designs** in the Terrazzo integration's options.
 
 ## Crash reports and app analytics
 

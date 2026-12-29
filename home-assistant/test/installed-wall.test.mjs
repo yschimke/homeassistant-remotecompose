@@ -2,7 +2,7 @@
 // device's long-lived access token in a header and nothing else.
 //
 // CI's Home Assistant has no design server, so there it checks the dashboard list, the grid, taps
-// and the 503 for values. With WALL_DESIGN_SERVER=1 it expects one at TERRAZZO_DESIGN_SERVER_URL
+// and, with ha.coo.ee's designs turned off in the options, the 503 for values. With WALL_DESIGN_SERVER=1 it expects one at TERRAZZO_DESIGN_SERVER_URL
 // (HA's environment) and checks designs, blobs and a long poll that ends on a tap.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -108,6 +108,14 @@ test('a wall display lists, lays out and taps with a long-lived token in a heade
   assert.deepEqual(slot.action, {kind: 'Toggle', entity_id: 'light.wall_light'});
 
   if (!withDesigns) {
+    const headers = {...auth, 'Content-Type': 'application/json'};
+    const [entry] = await (await fetch(`${base}/api/config/config_entries/entry?domain=terrazzo`, {headers})).json();
+    const flow = `${base}/api/config/config_entries/options/flow`;
+    const form = await (await fetch(flow, {method: 'POST', headers, body: JSON.stringify({handler: entry.entry_id})})).json();
+    assert.equal(form.data_schema.find((field) => field.name === 'hosted_designs')?.default, true);
+    const saved = await (await fetch(`${flow}/${form.flow_id}`, {method: 'POST', headers,
+      body: JSON.stringify({dashboard: 'wall-panel', mcp_user: 'off', hosted_designs: false})})).json();
+    assert.equal(saved.type, 'create_entry', JSON.stringify(saved));
     assert.equal((await fetch(`${wall}/values/wall-panel?wait=0`, {headers: auth})).status, 503);
     return;
   }
