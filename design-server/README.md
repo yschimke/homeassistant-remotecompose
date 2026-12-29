@@ -31,7 +31,8 @@ unsupported combinations link to available modes while preserving the other filt
   players with no card converters (UI Builder's canvas, the embed). Any origin may call it. With
   the states of every entity the card shows, the server runs its converter: the exact design
   (captured if the library lacks it) and the converter's own values (`exact: true`). Without
-  them, when several shapes fit it picks the first (`exact: false`)
+  them, when several shapes fit it picks the first (`exact: false`). A card that binds no entity
+  (markdown, a clock) needs no states, and is never drawn with the library example's words
 - Watch faces: `POST /api/cards/resolve` with a `{"type": "watchface", "face": "<id>"}` card
   answers with a Wear OS face published on a Watch Face Push site, compiled to `.rc` with
   compose-ai-tools' `dwf-remote-compose` and served from `/designs/v1/blobs/` (`WatchFaces`).

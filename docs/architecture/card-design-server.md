@@ -784,7 +784,9 @@ per request — but adds what a static host can't: verification, a template brow
   type and slot ids) it returns the closest library design (same card type, slots, style,
   mode and the default variant), its blob and the values to push: the card's own slot values, and
   the converter-only ones from the library example. A card's shape can't be told without its
-  states, so when several shapes fit it returns the first with `exact: false`. It serves players
+  states, so when several shapes fit it returns the first with `exact: false`. A card that binds no
+  entity (markdown, a clock) needs no states: sent with its config it resolves exactly, and when it
+  can't, the answer is 404, never the example's words. It serves players
   that have no converters: UI Builder's Lovelace canvas and the embed. The web app (and the Wasmo
   app built from it) runs the converters itself, on wasmJs: a card with a template shape is asked
   for by its exact key (`LibraryCard.exactDesignKey`, `POST /designs/v1/generate`) and plays with

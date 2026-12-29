@@ -27,6 +27,7 @@ import java.nio.file.Files
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -168,6 +169,59 @@ val DesignGeneratorTest by
       }
     }
 
+    // A card that binds no entity has no states to wait for: its converter always knows its words.
+    for ((name, card) in
+      mapOf(
+        "a markdown card" to markdown("Hello there."),
+        "a markdown card naming an entity" to markdown("{{ states('light.kitchen') }} there."),
+        "a wrapped markdown card" to
+          buildJsonObject {
+            put("type", "custom:remote-compose-card")
+            put("card", markdown("Hello there."))
+          },
+      )) {
+      test("$name resolves exactly with its own words") {
+        testApplication {
+          application { designServer(LibraryHolder(markdownLibraryDir())) }
+          val body = buildJsonObject {
+            put("card", card)
+            put(
+              "states",
+              buildJsonObject { put("light.kitchen", buildJsonObject { put("state", "Hello") }) },
+            )
+          }
+          val response = client.post("/api/cards/resolve") { setBody(body.toString()) }
+          assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+          val match = json.decodeFromString(CardMatch.serializer(), response.bodyAsText())
+          assertTrue(match.exact)
+          assertEquals("blocks=P", match.key.shape)
+          assertEquals(mapOf("card.md.0" to JsonPrimitive("Hello there.")), match.bindings)
+        }
+      }
+    }
+
+    test("a homes clock card with no settings resolves exactly") {
+      val generator = DesignGenerator(LibraryHolder(libraryDir()))
+      val clock = buildJsonObject { put("type", "clock") }
+      assertNull(CardResolve.resolveExact(generator, ResolveRequest(clock, emptyMap())))
+      val match =
+        CardResolve.resolveExact(
+          generator,
+          ResolveRequest(clock, emptyMap(), timeZone = "Europe/Tallinn"),
+        )
+      assertTrue(requireNotNull(match).exact)
+    }
+
+    test("a markdown card no design can draw is never drawn with the librarys example") {
+      // A link has no template, and the library's design has a second block the card lacks.
+      val card = markdown("Read [this](https://example.test).")
+      val library = LibraryHolder(markdownLibraryDir()).current()
+      assertNull(CardResolve.resolve(library, ResolveRequest(card, emptyMap())))
+      // Only its type, as a client that keeps the text to itself asks: any design of the type.
+      val anonymous = buildJsonObject { put("type", "markdown") }
+      assertNotNull(CardResolve.resolve(library, ResolveRequest(anonymous, emptyMap())))
+    }
+
     test("a resolve carries only the shared values its document reads") {
       testApplication {
         application { designServer(LibraryHolder(libraryDir())) }
@@ -246,6 +300,24 @@ private fun libraryDir(): File {
   for ((path, bytes) in output.files) File(dir, path)
     .also { it.parentFile.mkdirs() }
     .writeBytes(bytes)
+  return dir
+}
+
+private fun markdown(content: String) = buildJsonObject {
+  put("type", "markdown")
+  put("content", content)
+}
+
+/** A library holding one markdown design, of a heading and a paragraph. */
+private suspend fun markdownLibraryDir(): File {
+  val key = kitchenKey.copy(cardType = "markdown", shape = "blocks=H2,P")
+  val generator = DesignGenerator(LibraryHolder(libraryDir()))
+  val bytes = requireNotNull(generator.bytes(generator.design(key)))
+  val dir = Files.createTempDirectory("designs").toFile()
+  val output = DesignPublisher.publish(listOf(BuiltDesign(key, 1, bytes)), 1, 1_000)
+  for ((path, content) in output.files) File(dir, path)
+    .also { it.parentFile.mkdirs() }
+    .writeBytes(content)
   return dir
 }
 
