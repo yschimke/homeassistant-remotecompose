@@ -13,9 +13,10 @@
 //! |---|---|
 //! | `WIFI_TEST_SSID`, `WIFI_TEST_PASSWORD` | The network. |
 //! | `PANEL_KEY` | The key, 32 characters or more. Without it, there are no updates over the network. |
-//! | `HA_URL` | Home Assistant, as `http://<name or address>[:<port>]`. Without it, a made-up home. |
+//! | `HA_URL` | Home Assistant, as `http[s]://<name or address>[:<port>]`. Without it, a made-up home. |
 //! | `HA_TOKEN` | A long-lived access token |
 //! | `HA_DASHBOARD` | A dashboard's `url_path`. Without it, the default one. |
+//! | `PANEL_DEMO` | Set, the panel shows the public demo, whatever the three before say. |
 //! | `PANEL_VERSION` | What the build calls itself. |
 //! | `PANEL_WAITS_FOR_WIFI` | Set, the made-up home waits for the network, or 10 seconds. |
 //!
@@ -23,10 +24,10 @@
 //!
 //! What it doesn't do:
 //!
-//! - `https`, either way. So the token and the key cross the network as they are: use it on one you
-//!   trust. The board's TLS client only gets public pages, with no token. For a sign-in with a name
-//!   and a password, it would also need Home Assistant's login steps, and a new token every half
-//!   hour.
+//! - `https` for its own server, or for a Home Assistant whose certificate isn't Let's Encrypt's. So
+//!   the key crosses the network as it is, and the token does with an `http` address: use those on a
+//!   network you trust.
+//! - Signing in with a name and a password, but for the demo's.
 //! - Names that end in `.local`, or answers in chunks, which some proxies send.
 //! - Answers over 256 KB. The screen says so.
 //! - The time of day. Nothing sets the clock, so a design that shows it is wrong.
@@ -35,13 +36,14 @@
 #![no_main]
 extern crate alloc;
 
-mod http;
+mod census;
 mod life;
 mod memory;
 mod net;
 mod remote;
 mod second_core;
 mod stage;
+mod tls;
 mod ui;
 mod wifi;
 
@@ -60,7 +62,6 @@ use terrazzo_wall_client::Config;
 use terrazzo_wall_remote::Key;
 use terrazzo_wall_slots::record::Mode;
 
-use http::Server;
 use life::Life;
 use net::{NEWS, News};
 use stage::Stage;
@@ -155,17 +156,16 @@ async fn main(spawner: Spawner) {
 
 /// Gets the screen its answers. `waiting` is what to say while there is no network.
 async fn serve_screen(stack: Option<embassy_net::Stack<'static>>, waiting: &str) {
-    let Some(url) = option_env!("HA_URL") else {
-        net::run_sample(stack).await
-    };
-    let (Some(server), Some(token)) = (Server::parse(url), option_env!("HA_TOKEN")) else {
-        return say("built without an http:// HA_URL and an HA_TOKEN").await;
+    let home = match net::home() {
+        None => net::run_sample(stack).await,
+        Some(Err(why)) => return say(why).await,
+        Some(Ok(home)) => home,
     };
     say(waiting).await;
     if let Some(stack) = stack {
         stack.wait_config_up().await;
         say("").await;
-        net::run(stack, server, token).await
+        net::run(stack, home).await
     }
 }
 

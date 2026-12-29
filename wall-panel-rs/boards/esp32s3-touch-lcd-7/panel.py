@@ -274,6 +274,9 @@ def soak(panel, minutes, pause=2):
         print(f"internal, least at any moment: {min(lowest)}")
     for card in seen[-1].get("left_out", []):
         print(f"left out, for want of a design: {card['kind']} card {card['card']}")
+    if home := seen[-1].get("home"):
+        print(f"home: {home['step']}, {home['answers']} answers on {home['connections']} connections,"
+              f" {home['failures']} failures{home['last_error'] and ', the last: ' + home['last_error']}")
     signals = [s["signal"] for s in seen if s["signal"] is not None]
     print(f"screens: {len({(s['dashboard'], s['screen']) for s in seen})}, turned {len(seen)} times")
     print(f"slowest frame: {max(s['slowest_draw_ms'] for s in seen)} ms")

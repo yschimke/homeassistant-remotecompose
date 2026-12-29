@@ -29,7 +29,7 @@ use terrazzo_wall_slots::record::Mode;
 
 use crate::life::{self, Life};
 use crate::stage::Stage;
-use crate::{memory, net, wifi};
+use crate::{census, memory, net, wifi};
 
 const PORT: u16 = 8080;
 /// How long a caller may keep quiet.
@@ -438,6 +438,7 @@ fn explain(fault: Fault) -> &'static str {
 fn status(life: &Life, largest: Option<[usize; 2]>) -> Status {
     let start = &life.start;
     let shown = shown();
+    let low = census::low();
     let names = |steps: [u32; 2]| steps.iter().filter_map(|step| Stage::name(*step)).collect();
     Status {
         mode: match start.mode {
@@ -455,14 +456,16 @@ fn status(life: &Life, largest: Option<[usize; 2]>) -> Status {
         steps: life::record().map(|r| names(r.steps())).unwrap_or_default(),
         second_core_was_on: life.second_core_was_on,
         memory: Memory {
-            internal: HEAP.free_caps(MemoryCapability::Internal.into()),
-            internal_lowest: memory::lowest(),
+            internal: memory::free(),
+            internal_lowest: low.free,
+            internal_lowest_at_ms: low.at_ms,
             internal_largest: largest.map(|[internal, _]| internal),
             psram: HEAP.free_caps(MemoryCapability::External.into()),
             psram_largest: largest.map(|[_, psram]| psram),
         },
         signal: wifi::signal(),
         links_lost: wifi::links_lost(),
+        home: net::connection(),
         dashboard: shown.dashboard,
         screen: shown.screen,
         position: shown.position,

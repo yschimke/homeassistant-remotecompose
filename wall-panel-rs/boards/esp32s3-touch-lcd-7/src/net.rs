@@ -1,40 +1,67 @@
-//! The network task: makes the requests the panel asks for, one at a time.
+//! The network task: makes the requests the panel asks for, one at a time, on a connection that
+//! stays open. Dropping a request closes it, as Home Assistant may still be holding a poll.
+use alloc::format;
 use alloc::string::String;
+use alloc::vec::Vec;
+use core::cell::RefCell;
 
 use embassy_futures::select::{Either, select};
 use embassy_net::Stack;
 use embassy_net::dns::DnsQueryType;
 use embassy_net::tcp::TcpSocket;
+use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer, with_timeout};
-use esp_alloc::ExternalMemory;
-use terrazzo_wall_client::Request;
-use terrazzo_wall_sample::{Answer, Sample};
+use embedded_io_async::{Read, Write};
+use terrazzo_wall_client::{Method, Request};
+use terrazzo_wall_home::{Access, Answer, DEMO, DEMO_GUEST, Error, Home, Server, SignedIn};
+use terrazzo_wall_remote::Connection;
+use terrazzo_wall_sample::{self as sample, Sample};
 
-use crate::http::{self, Body, Error, Server};
 use crate::log;
+use crate::tls::Tls;
 
-/// Whether there is a Home Assistant behind this panel, or only the sample.
-const HAS_HOME: bool = option_env!("HA_URL").is_some();
+/// Whether the panel shows the public demo.
+const HAS_DEMO: bool = option_env!("PANEL_DEMO").is_some();
+/// Whether there is somebody's Home Assistant behind this panel.
+const HAS_HOME: bool = option_env!("HA_URL").is_some() && !HAS_DEMO;
 /// Whether the panel can be tapped from afar. Never with a real home behind it, whose lights and
-/// locks a tap would switch.
+/// locks a tap would switch. The demo refuses every tap itself.
 pub(crate) const HAS_TAPS: bool = !HAS_HOME;
 /// Where the values come from.
-pub(crate) const SOURCE: &str = if HAS_HOME { "home-assistant" } else { "sample" };
+pub(crate) const SOURCE: &str = if HAS_DEMO {
+    "demo"
+} else if HAS_HOME {
+    "home-assistant"
+} else {
+    "sample"
+};
 
 /// Whether the made-up home lets the panel join Wi-Fi before there is anything to draw, to tell
 /// whether drawing gets in the way of joining.
 const WAITS: bool = option_env!("PANEL_WAITS_FOR_WIFI").is_some();
 const WAIT: Duration = Duration::from_secs(10);
 
+/// How long each step of connecting may take. Without help from the chip, checking a certificate
+/// takes seconds.
+const LOOKUP: Duration = Duration::from_secs(10);
+const CONNECT: Duration = Duration::from_secs(10);
+const SECURE: Duration = Duration::from_secs(30);
+const SIGN_IN: Duration = Duration::from_secs(30);
+/// After this long without a request, the server may have closed the connection. A tap isn't posted
+/// on it then: if there is no answer, nobody knows whether it was done.
+const IDLE: Duration = Duration::from_secs(10);
+/// An answer goes to PSRAM from this size on: see `memory.rs`.
+const ROOM: usize = 16 * 1024;
+
 /// What the panel hears from the network.
 pub(crate) enum News {
     /// Something to say on the screen. Empty: all is well.
     Say(String),
     /// A request's answer, or why there is none.
-    Answer(Request, Result<(u16, Body), Error>),
+    Answer(Request, Result<Answer, String>),
     /// A request was given up, as [`GIVE_UP`] asked.
     GivenUp,
 }
@@ -47,31 +74,262 @@ pub(crate) static NEWS: Channel<CriticalSectionRawMutex, News, 2> = Channel::new
 /// the panel asks until it hears.
 pub(crate) static GIVE_UP: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
+static CONNECTION: Mutex<CriticalSectionRawMutex, RefCell<Option<Connection>>> =
+    Mutex::new(RefCell::new(None));
+
+/// How the panel gets on with Home Assistant, if there is one.
+pub(crate) fn connection() -> Option<Connection> {
+    CONNECTION.lock(|cell| cell.borrow().clone())
+}
+
+fn note(change: impl FnOnce(&mut Connection)) {
+    CONNECTION.lock(|cell| change(cell.borrow_mut().get_or_insert_default()));
+}
+
+/// Where the build has the panel find Home Assistant. `None`: nowhere, and the home is made up.
+pub(crate) fn home() -> Option<Result<Home, &'static str>> {
+    let (url, access) = if HAS_DEMO {
+        (DEMO, Some(Access::Guest(DEMO_GUEST)))
+    } else {
+        (
+            option_env!("HA_URL")?,
+            option_env!("HA_TOKEN").map(Access::Token),
+        )
+    };
+    let home = Server::parse(url).zip(access);
+    Some(
+        home.map(|(server, access)| Home::new(server, access))
+            .ok_or("built without a good HA_URL and an HA_TOKEN"),
+    )
+}
+
+/// Why a step of a request didn't end well.
+enum End {
+    /// The panel has something better to do.
+    GivenUp,
+    TimedOut(Duration),
+    Failed(Error),
+}
+
+async fn within<T>(
+    limit: Duration,
+    step: impl Future<Output = Result<T, Error>>,
+) -> Result<T, End> {
+    match select(with_timeout(limit, step), GIVE_UP.wait()).await {
+        Either::First(Ok(done)) => done.map_err(End::Failed),
+        Either::First(Err(_)) => Err(End::TimedOut(limit)),
+        Either::Second(()) => Err(End::GivenUp),
+    }
+}
+
 /// Makes requests for as long as the panel runs.
-pub(crate) async fn run(stack: Stack<'static>, server: Server, token: &'static str) -> ! {
+pub(crate) async fn run(stack: Stack<'static>, mut home: Home) -> ! {
+    let server = *home.server();
+    let mut tls = server.is_tls.then(|| Tls::new(server.host));
+    let mut again = None;
     loop {
-        let request = REQUESTS.receive().await;
-        GIVE_UP.reset();
+        let request = match again.take() {
+            Some(request) => request,
+            None => next().await,
+        };
+        if let Some(rest) = home.rest(Instant::now().as_millis()) {
+            NEWS.send(News::Answer(request, Ok(rest))).await;
+            continue;
+        }
         let (mut incoming, mut outgoing) = ([0; 4096], [0; 1024]);
         let mut socket = TcpSocket::new(stack, &mut incoming, &mut outgoing);
-        let timeout = Duration::from_millis(request.timeout_ms.into());
-        let asked = with_timeout(timeout, ask(stack, &mut socket, &server, token, &request));
-        let news = match select(asked, GIVE_UP.wait()).await {
-            Either::First(answer) => {
-                let answer = answer.unwrap_or(Err(Error::Broken));
-                if let Err(error) = &answer {
-                    log!("request: {error}");
+        again = match open(stack, &server, &mut socket).await {
+            Err(end) => fail(request, end).await,
+            Ok(()) => match &mut tls {
+                None => {
+                    count(None);
+                    serve(&mut socket, &mut home, request).await
                 }
-                News::Answer(request, answer)
-            }
-            Either::Second(()) => News::GivenUp,
+                Some(tls) => {
+                    step("TLS");
+                    let began = Instant::now();
+                    match within(SECURE, tls.open(&mut socket)).await {
+                        Err(end) => fail(request, end).await,
+                        Ok(mut stream) => {
+                            count(Some(ms(began)));
+                            serve(&mut stream, &mut home, request).await
+                        }
+                    }
+                }
+            },
         };
-        // Tells Home Assistant, which may still be holding a poll.
+        // Tells Home Assistant.
         socket.abort();
         let _ = with_timeout(Duration::from_millis(100), socket.flush()).await;
-        drop(socket);
-        NEWS.send(news).await;
     }
+}
+
+async fn next() -> Request {
+    let request = REQUESTS.receive().await;
+    GIVE_UP.reset();
+    request
+}
+
+/// Finds Home Assistant and connects to it.
+async fn open(
+    stack: Stack<'static>,
+    server: &Server,
+    socket: &mut TcpSocket<'_>,
+) -> Result<(), End> {
+    let broken = |why| Error::Broken(why);
+    step("name lookup");
+    let began = Instant::now();
+    let address = within(LOOKUP, async {
+        let found = stack.dns_query(server.host, DnsQueryType::A).await;
+        let found = found.map_err(|error| broken(format!("{error:?}")))?;
+        let address = found.first().copied();
+        address.ok_or_else(|| broken("the name has no address".into()))
+    });
+    let address = address.await?;
+    note(|c| c.name_ms = Some(ms(began)));
+    step("connecting");
+    let began = Instant::now();
+    within(CONNECT, async {
+        let connected = socket.connect((address, server.port)).await;
+        connected.map_err(|error| broken(format!("{error:?}")))
+    })
+    .await?;
+    // A request is written at once, and shouldn't wait for word of the one before.
+    socket.set_nagle_enabled(false);
+    note(|c| c.connect_ms = Some(ms(began)));
+    Ok(())
+}
+
+/// Makes requests on one connection for as long as it lasts. Returns one that it turned out too old
+/// for.
+async fn serve<S: Read + Write>(
+    stream: &mut S,
+    home: &mut Home,
+    mut request: Request,
+) -> Option<Request> {
+    let mut is_fresh = true;
+    loop {
+        if let Some(rest) = home.rest(Instant::now().as_millis()) {
+            NEWS.send(News::Answer(request, Ok(rest))).await;
+        } else {
+            let answer = match ask(stream, home, &request).await {
+                Ok(answer) => answer,
+                Err(End::Failed(Error::Closed | Error::Broken(_)))
+                    if !is_fresh && request.method == Method::Get =>
+                {
+                    return Some(request);
+                }
+                Err(end) => return fail(request, end).await,
+            };
+            let keeps = answer.keeps;
+            NEWS.send(News::Answer(request, Ok(answer))).await;
+            if !keeps {
+                return None;
+            }
+        }
+        is_fresh = false;
+        let idle = Instant::now();
+        request = next().await;
+        if request.method == Method::Post && idle.elapsed() > IDLE {
+            return Some(request);
+        }
+    }
+}
+
+/// Makes one request, and signs in before it if that is needed.
+async fn ask<S: Read + Write>(
+    stream: &mut S,
+    home: &mut Home,
+    request: &Request,
+) -> Result<Answer, End> {
+    let began = Instant::now();
+    if home.needs_sign_in(began.as_millis()) {
+        step("signing in");
+        let how = within(SIGN_IN, home.sign_in(stream, began.as_millis())).await?;
+        let took = ms(began);
+        note(|c| c.sign_in_ms = Some(took));
+        match how {
+            SignedIn::Anew => log!("home: signed in, in {took} ms"),
+            SignedIn::Renewed => log!("home: got the next token, in {took} ms"),
+        }
+    }
+    step("connected");
+    let began = Instant::now();
+    let limit = Duration::from_millis(request.timeout_ms.into());
+    let answer = within(limit, home.ask(stream, request, began.as_millis())).await?;
+    let (status, bytes) = (answer.status, answer.body.len());
+    let is_first = connection().is_some_and(|c| c.polls == 0);
+    // Not every poll: they would be all there is in the log.
+    if !request.is_poll() || is_first || status != 200 {
+        let (what, took) = (request.what(), ms(began));
+        log!("home: {what}: {status}, {bytes} bytes in {took} ms");
+    }
+    note(|c| {
+        c.answers = c.answers.saturating_add(1);
+        c.polls = c.polls.saturating_add(request.is_poll().into());
+        c.answered_at_ms = Instant::now().as_millis();
+        if status == 200 {
+            c.failures_in_a_row = 0;
+        }
+    });
+    Ok(answer)
+}
+
+/// Tells the panel why there is no answer.
+async fn fail(request: Request, end: End) -> Option<Request> {
+    let why = match end {
+        End::GivenUp => {
+            NEWS.send(News::GivenUp).await;
+            return None;
+        }
+        End::TimedOut(limit) => format!("no answer in {} s", limit.as_secs()),
+        End::Failed(error) => format!("{error}"),
+    };
+    let mut step = "";
+    let mut failures: u32 = 0;
+    note(|c| {
+        c.failures = c.failures.saturating_add(1);
+        c.failures_in_a_row = c.failures_in_a_row.saturating_add(1);
+        (step, failures) = (c.step, c.failures_in_a_row);
+    });
+    let what = request.what();
+    let why = match step {
+        "connected" => format!("{what}: {why}"),
+        step => format!("{step}: {why}"),
+    };
+    if failures.is_power_of_two() {
+        log!("home: {why} ({failures} in a row)");
+    }
+    note(|c| c.last_error.clone_from(&why));
+    NEWS.send(News::Answer(request, Err(why))).await;
+    None
+}
+
+fn step(step: &'static str) {
+    note(|c| c.step = step);
+}
+
+/// Notes a new connection, and prints the first few and some of the others.
+fn count(tls_ms: Option<u32>) {
+    let mut told = Connection::default();
+    note(|c| {
+        c.connections = c.connections.saturating_add(1);
+        c.tls_ms = tls_ms;
+        told = c.clone();
+    });
+    if told.connections <= 3 || told.connections.is_power_of_two() {
+        log!(
+            "home: connection {}: name in {} ms, TCP in {} ms, TLS in {} ms",
+            told.connections,
+            told.name_ms.unwrap_or_default(),
+            told.connect_ms.unwrap_or_default(),
+            tls_ms.unwrap_or_default(),
+        );
+    }
+}
+
+fn ms(since: Instant) -> u32 {
+    u32::try_from(since.elapsed().as_millis()).unwrap_or(u32::MAX)
 }
 
 /// Answers requests from the made-up home, for a panel with no Home Assistant.
@@ -81,19 +339,24 @@ pub(crate) async fn run_sample(stack: Option<Stack<'static>>) -> ! {
     }
     let mut home = Sample::new();
     loop {
-        let request = REQUESTS.receive().await;
-        GIVE_UP.reset();
+        let request = next().await;
         let news = loop {
             match home.answer(Instant::now().as_millis(), &request) {
-                Answer::Now(status, answer) => {
-                    let mut body = Body::new_in(ExternalMemory);
-                    if body.try_reserve_exact(answer.len()).is_err() {
-                        break News::Answer(request, Err(Error::TooLarge));
+                sample::Answer::Now(status, answer) => {
+                    let mut body = Vec::new();
+                    if body.try_reserve_exact(answer.len().max(ROOM)).is_err() {
+                        break News::Answer(request, Err(format!("{}", Error::TooLarge)));
                     }
                     body.extend_from_slice(&answer);
-                    break News::Answer(request, Ok((status, body)));
+                    let keeps = true;
+                    let answer = Answer {
+                        status,
+                        body,
+                        keeps,
+                    };
+                    break News::Answer(request, Ok(answer));
                 }
-                Answer::At { ms } => {
+                sample::Answer::At { ms } => {
                     let until = Timer::at(Instant::from_millis(ms));
                     if let Either::Second(()) = select(until, GIVE_UP.wait()).await {
                         break News::GivenUp;
@@ -103,23 +366,4 @@ pub(crate) async fn run_sample(stack: Option<Stack<'static>>) -> ! {
         };
         NEWS.send(news).await;
     }
-}
-
-async fn ask(
-    stack: Stack<'static>,
-    socket: &mut TcpSocket<'_>,
-    server: &Server,
-    token: &str,
-    request: &Request,
-) -> Result<(u16, Body), Error> {
-    let addresses = stack
-        .dns_query(server.host, DnsQueryType::A)
-        .await
-        .map_err(|_| Error::Broken)?;
-    let address = *addresses.first().ok_or(Error::Broken)?;
-    socket
-        .connect((address, server.port))
-        .await
-        .map_err(|_| Error::Broken)?;
-    http::exchange(socket, server, token, request).await
 }

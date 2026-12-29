@@ -2875,6 +2875,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "terrazzo-wall-home"
+version = "0.1.0"
+dependencies = [
+ "embedded-io-async 0.7.0",
+ "httparse",
+ "serde",
+ "serde_json",
+ "terrazzo-wall-client",
+]
+
+[[package]]
 name = "terrazzo-wall-panel"
 version = "0.1.0"
 dependencies = [
@@ -2936,12 +2947,13 @@ dependencies = [
  "esp-rtos",
  "esp-storage",
  "esp32s3-touch-lcd-7",
- "httparse",
+ "mbedtls-rs",
  "portable-atomic",
  "rc-device",
  "rtt-target",
  "static_cell",
  "terrazzo-wall-client",
+ "terrazzo-wall-home",
  "terrazzo-wall-panel",
  "terrazzo-wall-remote",
  "terrazzo-wall-sample",

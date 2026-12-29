@@ -13,6 +13,7 @@ publish = false
 
 [dependencies]
 terrazzo-wall-client = { path = "../terrazzo-wall-client" }
+terrazzo-wall-home = { path = "../terrazzo-wall-home" }
 terrazzo-wall-panel = { path = "../terrazzo-wall-panel" }
 terrazzo-wall-sample = { path = "../terrazzo-wall-sample" }
 rc-player = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "3e30a581373ef42ef49984b7096d1a8b5e2c311a" }

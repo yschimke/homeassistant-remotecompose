@@ -94,6 +94,24 @@ pub struct Request {
     place: u32,
 }
 
+impl Request {
+    /// What it asks for, for a log.
+    pub fn what(&self) -> String {
+        match &self.kind {
+            Kind::Dashboards => "dashboards".into(),
+            Kind::Layout => "layout".into(),
+            Kind::Values => "values".into(),
+            Kind::Design(sha) => format!("design {}", short(sha)),
+            Kind::Tap => "tap".into(),
+        }
+    }
+
+    /// Whether it only asks for what has changed: a panel makes this one all the time.
+    pub fn is_poll(&self) -> bool {
+        self.kind == Kind::Values
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Kind {
     Dashboards,
@@ -287,8 +305,7 @@ impl WallClient {
             let reason = http_reason(status, body);
             if let Kind::Design(sha) = &request.kind {
                 self.failed.push(sha.clone());
-                let short: String = sha.chars().take(8).collect();
-                return self.say(format!("design {short}: {reason}"));
+                return self.say(format!("design {}: {reason}", short(sha)));
             }
             self.say(reason);
             return self.back_off();
@@ -753,6 +770,11 @@ fn document_name(name: &str) -> String {
     } else {
         format!("USER:{name}")
     }
+}
+
+/// Enough of a sha to tell designs apart.
+fn short(sha: &str) -> &str {
+    sha.get(..8).unwrap_or(sha)
 }
 
 fn http_reason(status: u16, body: &[u8]) -> String {

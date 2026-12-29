@@ -33,7 +33,7 @@ use terrazzo_wall_slots::record::{self, Mode, Record, Start};
 use terrazzo_wall_slots::{Fault, Slots, has_to_prove_itself};
 
 use crate::stage::Stage;
-use crate::{memory, wifi};
+use crate::{census, memory, wifi};
 
 pub(crate) const VERSION: &str = match option_env!("PANEL_VERSION") {
     Some(version) => version,
@@ -327,17 +327,32 @@ pub(crate) fn alive() {
 /// Prints it each time that internal memory gets scarcer by this much, so that what ran out before a
 /// crash is in the log.
 const SCARCER: usize = 4 * 1024;
+/// When everything that is only for the start should be over.
+const SETTLED: Duration = Duration::from_secs(20);
 
 /// Restarts, as if asked, when there has been no network for long. On trial, that ends sooner.
 #[embassy_executor::task]
 pub(crate) async fn watch_network(stack: Stack<'static>, mode: Mode) {
     let mut online_at = Instant::now();
+    let began = online_at;
     let mut told = usize::MAX;
+    let mut is_explained = false;
     loop {
-        let lowest = memory::lowest();
-        if lowest.saturating_add(SCARCER) <= told {
-            told = lowest;
-            log!("memory: {lowest} bytes of internal memory left at the least");
+        let low = census::low();
+        if low.free.saturating_add(SCARCER) <= told {
+            told = low.free;
+            is_explained = false;
+            let core = if low.is_first_core { "first" } else { "second" };
+            log!(
+                "memory: {} bytes of internal memory left at the least, at {} ms, when the {core} core took {}. In use then: {}",
+                low.free,
+                low.at_ms,
+                low.size,
+                low.in_use()
+            );
+        } else if !is_explained && online_at.duration_since(began) > SETTLED {
+            is_explained = true;
+            log!("memory: given back since the least: {}", low.given_back());
         }
         if stack.is_config_up() {
             online_at = Instant::now();

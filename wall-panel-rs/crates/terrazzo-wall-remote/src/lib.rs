@@ -30,7 +30,7 @@ use alloc::vec::Vec;
 
 use subtle::ConstantTimeEq;
 
-pub use status::{CardError, LeftOut, Memory, Status, Update};
+pub use status::{CardError, Connection, LeftOut, Memory, Status, Update};
 pub use trouble::Trouble;
 
 /// The header with the key.

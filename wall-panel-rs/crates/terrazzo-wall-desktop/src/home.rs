@@ -5,19 +5,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use terrazzo_wall_client::{Method, Request};
+use terrazzo_wall_home::{DEMO, DEMO_GUEST};
 use terrazzo_wall_sample::{Answer, Sample};
 
 use crate::Failure;
-
-/// The public demo: a Home Assistant of made-up devices that anyone may read and nobody may
-/// control. See `deploy/demo-ha/README.md`.
-const DEMO: &str = "https://ha-demo.coo.ee";
-/// Its guest, as its documentation gives it.
-const DEMO_GUEST: (&str, &str) = ("demo", "demo");
-/// It lets in only what signs in as Terrazzo's app does.
-const APP_CLIENT: &str =
-    "https://yschimke.github.io/homeassistant-remotecompose/terrazzo-auth/index.html";
-const APP_REDIRECT: &str = "rcha://auth-callback";
 
 /// The HTTP status for that.
 const TOO_MANY: u16 = 429;
@@ -163,9 +154,9 @@ impl Server {
 
     /// Signs in to the public demo as its guest. Nothing in the environment goes there.
     pub(crate) fn demo() -> Result<Self, Failure> {
-        let server = Self::new(DEMO, APP_CLIENT, APP_REDIRECT);
-        let (name, password) = DEMO_GUEST;
-        let access = server.log_in(name, password)?;
+        let guest = DEMO_GUEST;
+        let server = Self::new(DEMO, guest.client, guest.redirect);
+        let access = server.log_in(guest.name, guest.password)?;
         Ok(server.with(access))
     }
 

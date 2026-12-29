@@ -20,6 +20,7 @@ bench = false
 
 [dependencies]
 terrazzo-wall-client = { path = "../../crates/terrazzo-wall-client" }
+terrazzo-wall-home = { path = "../../crates/terrazzo-wall-home" }
 terrazzo-wall-panel = { path = "../../crates/terrazzo-wall-panel" }
 terrazzo-wall-remote = { path = "../../crates/terrazzo-wall-remote" }
 terrazzo-wall-sample = { path = "../../crates/terrazzo-wall-sample" }
@@ -31,7 +32,12 @@ rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "3e30a
 # The versions the board's crate builds with.
 esp-hal = { version = "~1.2.3", features = ["esp32s3", "unstable"] }
 # Without its global allocator: `memory.rs` has one that knows the cores apart.
-esp-alloc = { version = "0.11.0", default-features = false, features = ["compat", "esp32s3"] }
+esp-alloc = { version = "0.11.0", default-features = false, features = [
+  # So that `census.rs` counts what the radio takes too.
+  "alloc-hooks",
+  "compat",
+  "esp32s3",
+] }
 esp-rtos = { version = "0.4.0", features = ["esp32s3", "embassy", "esp-alloc", "esp-radio"] }
 esp-bootloader-esp-idf = { version = "0.6.0", features = ["esp32s3"] }
 # Only reads the stack: `life.rs` handles panics.
@@ -54,7 +60,8 @@ embassy-sync = "0.8.0"
 embassy-time = "0.5.0"
 embedded-graphics = { version = "0.8.2", default-features = false }
 embedded-io-async = "0.7.0"
-httparse = { version = "1.10.1", default-features = false }
+# With its default features, as the board's crate has it: it comes compiled for those.
+mbedtls-rs = "0.4.0"
 portable-atomic = { version = "1.11", default-features = false }
 static_cell = "2.1.1"
 

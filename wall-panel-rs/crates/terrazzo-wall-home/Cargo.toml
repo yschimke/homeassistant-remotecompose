@@ -1,0 +1,18 @@
+[package]
+name = "terrazzo-wall-home"
+description = "Signs a wall panel in to Home Assistant, and makes its requests on a connection that stays open"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+terrazzo-wall-client = { path = "../terrazzo-wall-client" }
+embedded-io-async = "0.7.0"
+httparse = { version = "1.10.1", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

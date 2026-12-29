@@ -155,12 +155,12 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
             Either::First(News::Answer(request, answer)) => {
                 asking = None;
                 match answer {
-                    Ok((status, body)) => {
+                    Ok(answer) => {
                         host.clear();
-                        panel.handle(&request, status, &body);
+                        panel.handle(&request, answer.status, &answer.body);
                     }
                     Err(error) => {
-                        host = alloc::format!("{error}");
+                        host = error;
                         panel.handle(&request, 0, &[]);
                     }
                 }

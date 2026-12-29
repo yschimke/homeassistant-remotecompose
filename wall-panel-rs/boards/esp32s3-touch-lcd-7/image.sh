@@ -1,21 +1,22 @@
 #!/usr/bin/env bash
 # Builds an image to update a panel with over the network:
-#   image.sh [--sample] <settings> <key> <image>
+#   image.sh [--sample | --demo] <settings> <key> <image>
 #
 # <settings> and <key> are shell files outside the repository. The first sets what the README lists,
-# the second PANEL_KEY. With --sample, the image has the made-up home in it, and nothing of a real
-# one. The image and what cargo leaves behind have those secrets in them, so the image is readable
+# the second PANEL_KEY. With --sample, the image has the made-up home in it, and with --demo it shows
+# the public demo: neither has anything of a real one. The image and what cargo leaves behind have those secrets in them, so the image is readable
 # only by you, and the rest is deleted.
 set -euo pipefail
 umask 077
 
-is_sample=
-if [ "${1:-}" = --sample ]; then
-  is_sample=yes
+source=
+case "${1:-}" in --sample | --demo)
+  source=${1#--}
   shift
-fi
+  ;;
+esac
 if [ $# -ne 3 ]; then
-  echo "usage: image.sh [--sample] <settings> <key> <image>" >&2
+  echo "usage: image.sh [--sample | --demo] <settings> <key> <image>" >&2
   exit 2
 fi
 settings=$(realpath "$1") key=$(realpath "$2") image=$(realpath -m "$3")
@@ -37,10 +38,15 @@ set -a
 PANEL_VERSION=$(git describe --always --dirty --exclude '*')${PANEL_WAITS_FOR_WIFI:++wait}
 set +a
 needed=(WIFI_TEST_SSID WIFI_TEST_PASSWORD PANEL_KEY)
-if [ -n "$is_sample" ]; then
+unset PANEL_DEMO
+if [ -n "$source" ]; then
   unset HA_URL HA_TOKEN HA_DASHBOARD
 else
   needed+=(HA_URL HA_TOKEN)
+fi
+if [ "$source" = demo ]; then
+  export PANEL_DEMO=yes
+  PANEL_VERSION+=+demo
 fi
 for name in "${needed[@]}"; do
   if [ -z "${!name:-}" ]; then

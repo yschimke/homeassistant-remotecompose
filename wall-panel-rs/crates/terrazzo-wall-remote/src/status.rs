@@ -10,7 +10,7 @@ pub struct Status {
     pub mode: &'static str,
     /// The build, as its maker names it.
     pub version: &'static str,
-    /// Where the values come from: `sample` or `home-assistant`.
+    /// Where the values come from: `sample`, `demo` or `home-assistant`.
     pub source: &'static str,
     /// Since the last restart.
     pub uptime_ms: u64,
@@ -34,6 +34,8 @@ pub struct Status {
     pub signal: Option<i32>,
     /// How often the Wi-Fi link was lost.
     pub links_lost: u32,
+    /// How it gets on with Home Assistant. None, for the made-up home.
+    pub home: Option<Connection>,
     /// The dashboard's `url_path`.
     pub dashboard: String,
     /// The screen's id.
@@ -63,12 +65,44 @@ pub struct Memory {
     pub internal: usize,
     /// The least that was free of it since the last restart.
     pub internal_lowest: usize,
+    /// When that was, by the panel's clock.
+    pub internal_lowest_at_ms: u64,
     /// The largest piece of that, unless the panel was too busy to tell.
     pub internal_largest: Option<usize>,
     /// Of the PSRAM.
     pub psram: usize,
     /// The largest piece of that, unless the panel was too busy to tell.
     pub psram_largest: Option<usize>,
+}
+
+/// How a panel gets on with its Home Assistant.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Connection {
+    /// Where it is, or where it failed: `name lookup`, `connecting`, `TLS`, `signing in` or
+    /// `connected`.
+    pub step: &'static str,
+    /// How long each of those took, the last time.
+    pub name_ms: Option<u32>,
+    /// See [`name_ms`](Self::name_ms).
+    pub connect_ms: Option<u32>,
+    /// See [`name_ms`](Self::name_ms).
+    pub tls_ms: Option<u32>,
+    /// See [`name_ms`](Self::name_ms).
+    pub sign_in_ms: Option<u32>,
+    /// How many connections there were. A tap ends one.
+    pub connections: u32,
+    /// Requests that were answered.
+    pub answers: u32,
+    /// How many of those asked for what has changed.
+    pub polls: u32,
+    /// When the last answer came, by the panel's clock.
+    pub answered_at_ms: u64,
+    /// Requests that had no answer.
+    pub failures: u32,
+    /// How many of those since the last good answer.
+    pub failures_in_a_row: u32,
+    /// Why the last of them had none.
+    pub last_error: String,
 }
 
 /// A card that can't be shown.
