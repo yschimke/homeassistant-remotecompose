@@ -17,9 +17,14 @@ path = "src/main.rs"
 test = false
 bench = false
 
+[features]
+# Runs once: the next restart starts the firmware that installed this one over the network.
+trial-boot = ["dep:esp-storage", "dep:terrazzo-wall-slots"]
+
 [dependencies]
 terrazzo-wall-client = { path = "../../crates/terrazzo-wall-client" }
 terrazzo-wall-panel = { path = "../../crates/terrazzo-wall-panel" }
+terrazzo-wall-slots = { path = "../../crates/terrazzo-wall-slots", optional = true }
 # The board, brought up: panel, touch and Wi-Fi.
 esp32s3-touch-lcd-7 = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "cba5a28f8e441c680988708feb05e89d644b7411" }
 rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "cba5a28f8e441c680988708feb05e89d644b7411" }
@@ -29,6 +34,7 @@ esp-hal = { version = "~1.2.3", features = ["esp32s3", "unstable"] }
 esp-alloc = { version = "0.11.0", features = ["esp32s3"] }
 esp-rtos = { version = "0.4.0", features = ["esp32s3", "embassy", "esp-alloc", "esp-radio"] }
 esp-bootloader-esp-idf = { version = "0.6.0", features = ["esp32s3"] }
+esp-storage = { version = "0.10.0", features = ["esp32s3"], optional = true }
 allocator-api2 = { version = "0.3.1", default-features = false, features = ["alloc"] }
 embassy-executor = "0.10.0"
 embassy-futures = "0.1.2"

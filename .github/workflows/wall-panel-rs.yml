@@ -36,3 +36,16 @@ jobs:
       # A target without std, so nothing here can lean on it.
       - run: rustup target add riscv32imc-unknown-none-elf
       - run: cargo build --locked --target riscv32imc-unknown-none-elf
+
+  slots:
+    name: wall slots
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: wall-panel-rs/crates/terrazzo-wall-slots
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked

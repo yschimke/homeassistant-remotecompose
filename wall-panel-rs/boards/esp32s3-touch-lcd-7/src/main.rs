@@ -32,6 +32,8 @@ extern crate alloc;
 mod http;
 mod memory;
 mod net;
+#[cfg(feature = "trial-boot")]
+mod trial;
 mod ui;
 
 use alloc::string::{String, ToString};
@@ -61,6 +63,9 @@ async fn main(spawner: Spawner) {
     rtt_target::rtt_init_defmt!();
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
     let peripherals = esp_hal::init(config);
+    // First, so that whatever goes wrong after this, a restart helps.
+    #[cfg(feature = "trial-boot")]
+    let way_back = trial::select_previous(peripherals.FLASH);
     memory::init(peripherals.PSRAM);
     let timer = TimerGroup::new(peripherals.TIMG0).timer0;
     esp_rtos::start(timer, peripherals.FROM_CPU_INTR0);
@@ -94,6 +99,12 @@ async fn main(spawner: Spawner) {
             })
         },
     );
+
+    #[cfg(feature = "trial-boot")]
+    if let Err(fault) = way_back {
+        say(&alloc::format!("a restart won't go back: {fault:?}")).await;
+        Timer::after_secs(10).await;
+    }
 
     let server = option_env!("HA_URL").and_then(Server::parse);
     let (Some(server), Some(token)) = (server, option_env!("HA_TOKEN")) else {

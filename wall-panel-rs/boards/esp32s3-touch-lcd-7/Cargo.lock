@@ -3094,6 +3094,7 @@ dependencies = [
  "esp-bootloader-esp-idf",
  "esp-hal",
  "esp-rtos",
+ "esp-storage",
  "esp32s3-touch-lcd-7",
  "httparse",
  "panic-rtt-target",
@@ -3102,6 +3103,7 @@ dependencies = [
  "static_cell",
  "terrazzo-wall-client",
  "terrazzo-wall-panel",
+ "terrazzo-wall-slots",
 ]
 
 [[package]]
@@ -3112,6 +3114,13 @@ dependencies = [
  "rc-codec",
  "rc-player",
  "terrazzo-wall-client",
+]
+
+[[package]]
+name = "terrazzo-wall-slots"
+version = "0.1.0"
+dependencies = [
+ "esp-bootloader-esp-idf",
 ]
 
 [[package]]

@@ -1,0 +1,33 @@
+# A workspace of its own: without a chip or the mock below, the bootloader crate doesn't build.
+[workspace]
+
+[package]
+name = "terrazzo-wall-slots"
+description = "Sets the next boot back to the firmware that installed this one"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.95"
+publish = false
+
+[dependencies]
+# The firmware picks the chip.
+esp-bootloader-esp-idf = "0.6.0"
+
+[dev-dependencies]
+# Flash in memory, for the tests.
+esp-bootloader-esp-idf = { version = "0.6.0", features = ["embedded-storage", "std"] }
+md-5 = "0.10.6"
+
+# As in the workspace above, which this can't inherit from.
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+arithmetic_side_effects = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+panic = "deny"
+unwrap_used = "deny"

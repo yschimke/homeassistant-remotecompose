@@ -8,10 +8,12 @@ player.
 |---|---|---|
 | [`terrazzo-wall-client`](crates/terrazzo-wall-client) | The wall display API as a state machine: which request to make next, and what an answer changes on screen. `no_std`, and does no I/O itself. | no |
 | [`terrazzo-wall-panel`](crates/terrazzo-wall-panel) | The client and the design it says to show: live values, taps, paging and a status line, drawn on any `DrawTarget`. `no_std`. | yes |
+| [`terrazzo-wall-slots`](crates/terrazzo-wall-slots) | The way back from a trial of the firmware: it selects the other app slot for the next boot. `no_std`. | no |
 | [`boards/esp32s3-touch-lcd-7`](boards/esp32s3-touch-lcd-7) | The firmware for Waveshare's 7" 800x480 board. | yes |
 
 The player's repository isn't public. The two crates that need it are workspaces of their own,
-each with its own lock file, so the client builds without it.
+each with its own lock file, so the client builds without it. So are the slots, which need a chip
+or, in their tests, a stand-in for its flash.
 
 ## Status
 
@@ -44,9 +46,31 @@ cargo build --release
 The password and the token end up in the firmware as plain text: don't commit or share a build.
 `cargo run --release` flashes it with [probe-rs](https://probe.rs) and shows its log.
 
+## Trying it on a panel that runs ESPHome
+
+ESPHome's bootloader starts any ESP-IDF app in either of its two slots, so its network update can
+install this firmware. This firmware takes no such updates itself, so build it with `trial-boot`:
+the first thing it does is select the other slot again. The next restart, by a power cut or
+otherwise, brings ESPHome back.
+
+```sh
+boards/esp32s3-touch-lcd-7/image.sh ~/.config/wall-panel.env ~/wall-panel.bin --features trial-boot
+```
+
+The settings file has the `export` lines from above, and [espflash](https://github.com/esp-rs/espflash)
+makes the image.
+
+- If the firmware stops before it has selected the other slot, only a bootloader with ESP-IDF's
+  rollback goes back by itself. ESPHome builds one by default now, but an update over the network
+  normally leaves the bootloader as it was, so an older panel may not have it. Then it takes USB.
+- If there is nothing to go back to, the screen says so for ten seconds.
+- If Wi-Fi can't be joined, the firmware restarts, which ends the trial.
+
+It has been tested with flash in memory, not on a board.
+
 ## Checks
 
-Here, and in `crates/terrazzo-wall-panel`:
+Here, and in `crates/terrazzo-wall-panel` and `crates/terrazzo-wall-slots`:
 
 ```sh
 cargo fmt --all --check
@@ -54,8 +78,9 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-In `boards/esp32s3-touch-lcd-7`, `cargo clippy --release -- -D warnings` and the build. CI can't read
-the player's repository, so it checks only the client.
+In `boards/esp32s3-touch-lcd-7`, `cargo clippy --release -- -D warnings` and the build, both with and
+without `--features trial-boot`. CI can't read the player's repository, so it checks only the client
+and the slots.
 
 To see each test design as the board draws it, in `crates/terrazzo-wall-panel`:
 
