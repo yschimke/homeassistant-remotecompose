@@ -1,0 +1,38 @@
+name: wall panel (Rust)
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - 'wall-panel-rs/**'
+      - '.github/workflows/wall-panel-rs.yml'
+  pull_request:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wall-panel-rs-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  client:
+    # The crates that draw need the player's repository, which this job can't read: they're in
+    # workspaces of their own, checked where it can be.
+    name: wall client
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: wall-panel-rs
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      # A target without std, so nothing here can lean on it.
+      - run: rustup target add riscv32imc-unknown-none-elf
+      - run: cargo build --locked --target riscv32imc-unknown-none-elf
