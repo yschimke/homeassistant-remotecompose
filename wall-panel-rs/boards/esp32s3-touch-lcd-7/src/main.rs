@@ -114,6 +114,7 @@ async fn main(spawner: Spawner) {
             peripherals.FROM_CPU_INTR1,
             second_core::fill(STACK.take()),
             move || {
+                second_core::started();
                 static EXECUTOR: StaticCell<Executor> = StaticCell::new();
                 EXECUTOR.init(Executor::new()).run(|spawner| {
                     if let Ok(panel) = ui::run(parts, config, last_run) {

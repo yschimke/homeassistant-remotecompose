@@ -7,9 +7,12 @@ use terrazzo_wall_remote::StackUse;
 
 /// What the stack is filled with before it's used. No address or small number looks like it.
 const UNUSED: u32 = 0xa5c3_96e1;
-/// The words at the end of the stack that stay out of this. A guard is among them, which is
-/// written before any use.
-const GUARDED: usize = 32;
+/// The words at the end of the stack that stay out of this. The last is the guard: a write to it
+/// stops the firmware, and says so.
+const GUARDED: usize = 16;
+/// More words than what the core is to run takes. That waits next to the guard until the core
+/// starts, and moves to the other end then.
+const START: usize = 256;
 /// Where the stack ends, as it grows down, and how many words it has. 0 until there is one.
 static BOTTOM: AtomicUsize = AtomicUsize::new(0);
 static WORDS: AtomicUsize = AtomicUsize::new(0);
@@ -25,6 +28,20 @@ pub(crate) fn fill<const SIZE: usize>(stack: &'static mut Stack<SIZE>) -> &'stat
     BOTTOM.store(bottom.expose_provenance(), Relaxed);
     WORDS.store(words, Relaxed);
     stack
+}
+
+/// Call it on the second core, first. What the core was started with is off the end of the stack by
+/// then, so that it needn't count.
+pub(crate) fn started() {
+    if WORDS.load(Relaxed) <= START {
+        return;
+    }
+    let bottom = core::ptr::with_exposed_provenance_mut::<u32>(BOTTOM.load(Relaxed));
+    for word in GUARDED..START {
+        // SAFETY: it's within the stack, which this core has only just begun to use from the other
+        // end, and which has many times more words.
+        unsafe { bottom.add(word).write_volatile(UNUSED) };
+    }
 }
 
 /// The size of the stack, and the most that was ever used of it. `None` in safe mode, where the
