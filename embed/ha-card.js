@@ -1601,10 +1601,11 @@ const SLOT_ENTITY = /^[a-z0-9_]+\.s(\d+)$/;
  * The card-local action for a tap whose template-encoded action is [value], the counterpart of
  * `CardTemplatePlayback.resolveTap`. A template is remote content, so what it encodes only picks a
  * slot: a tap on slot N runs that slot's own `tap_action`, or else its entity's domain default.
- * The template's action kind, service and service data are never run. Anything else runs the
- * card's own `tap_action` or its domain default.
+ * The template's action kind, service and service data are never run, but they do say which of the
+ * card's own controls was tapped ([CONTROLS]), whose step starts from [states] in [host]'s unit.
+ * Anything else runs the card's own `tap_action` or its domain default.
  */
-export function resolveTap(card, value) {
+export function resolveTap(card, value, states = {}, host = {}) {
   const entries = slotEntries(card) ?? [];
   const first = entries.length > 0 ? entries[0].entityId : null;
   const cardAction = () => parseLovelaceAction(card.tap_action, first) ?? defaultTapActionFor(first);
@@ -1618,7 +1619,75 @@ export function resolveTap(card, value) {
   if (!entry || slotId(domainOf(entry.entityId), index) !== templateAction.entityId) return cardAction();
   const real = entry.entityId;
   const configured = entry.config ? parseLovelaceAction(entry.config.tap_action, real) : null;
+  const control = controlAction(templateAction, entry.config, real, states, host);
+  // It asks what the card's own tap asks.
+  if (control) return configured?.confirmation ? { ...control, confirmation: configured.confirmation } : control;
   return configured ?? defaultTapActionFor(real);
+}
+
+/** The attribute [name] one [step] on, in [min]..[max]; null without one. */
+function stepped(entity, name, step, min, max) {
+  const value = attrNumber(entity, name);
+  return value === null ? null : setPoint(value + step, min, max);
+}
+
+function thermostatControl({ service, data }, entity, host) {
+  const direction = { 19.5: -1, 20.5: 1 }[data.temperature];
+  if (service !== 'set_temperature' || !direction) return null;
+  const step = attrNumber(entity, 'target_temp_step') ?? (temperatureUnitFor(entity, host) === '°F' ? 1 : 0.5);
+  const temperature = stepped(entity, 'temperature', direction * step,
+    attrNumber(entity, 'min_temp') ?? 7, attrNumber(entity, 'max_temp') ?? 35);
+  return temperature === null ? null : [service, { temperature }];
+}
+
+function humidifierControl({ service, data }, entity) {
+  const direction = { 45: -1, 55: 1 }[data.humidity];
+  if (service !== 'set_humidity' || !direction) return null;
+  const humidity = stepped(entity, 'humidity', direction * 5,
+    attrNumber(entity, 'min_humidity') ?? 0, attrNumber(entity, 'max_humidity') ?? 100);
+  return humidity === null ? null : [service, { humidity }];
+}
+
+function lightControl({ service, data }, entity) {
+  if (Object.keys(data).length === 0) return ['turn_on', 'turn_off'].includes(service) ? [service, {}] : null;
+  const direction = { 103: -1, 153: 1 }[data.brightness];
+  if (service !== 'turn_on' || !direction || entity.state !== 'on') return null;
+  const brightness = setPoint((attrNumber(entity, 'brightness') ?? 255) + direction * 25, 0, 255);
+  return [service, { brightness: Math.trunc(brightness) }];
+}
+
+function mediaControl({ service, data }, entity) {
+  if (Object.keys(data).length > 0) return null;
+  // One button: what it does follows the player.
+  if (service === 'media_play' || service === 'media_pause') {
+    return [entity.state === 'playing' ? 'media_pause' : 'media_play', {}];
+  }
+  return ['media_previous_track', 'media_next_track'].includes(service) ? [service, {}] : null;
+}
+
+/**
+ * The controls in a card's design besides its tap, by the card's type, as the app's
+ * `CardConverter.designAction` and `CONTROLS` in `custom_components/terrazzo/wall_api.py`. A design
+ * is made once, for a made-up entity (a thermostat set to 20, a light at 128), so its + always sends
+ * 20.5: that says which control it is, and what it does is worked out from the entity's state now.
+ */
+const CONTROLS = {
+  thermostat: ['climate', thermostatControl],
+  humidifier: ['humidifier', humidifierControl],
+  light: ['light', lightControl],
+  'media-control': ['media_player', mediaControl],
+};
+
+function controlAction(template, config, entityId, states, host) {
+  const [domain, control] = Object.hasOwn(CONTROLS, config?.type) ? CONTROLS[config.type] : [];
+  const entity = states[entityId];
+  if (!control || !entity || template.kind !== 'CallService') return null;
+  if (domainOf(entityId) !== domain || template.domain !== domain) return null;
+  const data = template.serviceData ?? {};
+  if (!isObject(data) || Object.keys(data).length > 1) return null;
+  const call = control({ service: template.service, data }, entity, host);
+  // An entity action: it runs on this entity, whatever the card's tap targets.
+  return call && { kind: 'CallService', domain, service: call[0], entityId, serviceData: call[1], entityAction: true };
 }
 
 /** The `call_service` message for [action], or null when it is not a service call. */
@@ -2922,7 +2991,7 @@ export class HaCardElement extends BaseElement {
     }
     doc.addActionCallback({
       onAction: (name, value) => {
-        if (name === HA_ACTION_NAME) this.tap(resolveTap(card, value));
+        if (name === HA_ACTION_NAME) this.tap(resolveTap(card, value, this.states, this.hostValues));
         else if (name === ENTITY_ACTION_NAME) this.tap(resolveEntityAction(card, value, this.states, this.hostValues));
         else if (name && name !== MESSAGE_SUBMIT) {
           this.tap(resolveNamedAction(card, name, value, {

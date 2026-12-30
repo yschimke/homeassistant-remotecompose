@@ -544,6 +544,16 @@ class Hub:
         if not todo:
             return
         self.dirty -= set(todo)
+        try:
+            await self._resolve_cards(hass, server, todo)
+        except asyncio.CancelledError:
+            # The device hung up, as a panel does with the poll it holds when it is tapped. The next
+            # poll, or one that waits for these cards now, has to resolve them.
+            self.dirty |= set(todo)
+            self.wake.set()
+            raise
+
+    async def _resolve_cards(self, hass, server, todo):
         gate = asyncio.Semaphore(PARALLEL)
 
         unstacked = []
@@ -948,7 +958,9 @@ class WallActionView(HomeAssistantView):
             if isinstance(body, dict):
                 value = body.get("action")
                 ask = body.get("ask") is True
-        resolved = wall_api.resolve_tap(card, value)
+        states = _readable(self.hass, user, card)
+        unit = self.hass.config.units.temperature_unit
+        resolved = wall_api.resolve_tap(card, value, states, unit)
         action = wall_api.shown_action(resolved, user.id)
         call = wall_api.service_call(resolved)
         if call is not None and ask and "confirmation" in action:

@@ -60,6 +60,36 @@ test('a template cannot reach another entity or another domain', () => {
   assert.deepEqual(resolveTap({ type: 'markdown' }, action('Url', { url: 'https://evil.example' })), { kind: 'None' });
 });
 
+const call = (domain, service, slot, serviceData) => action('CallService', { domain, service, entityId: slot, serviceData });
+const tapped = (type, entity, value, state, attributes) =>
+  serviceCallFor(resolveTap({ type, entity }, value, { [entity]: { state, attributes } }));
+
+test('a thermostat\'s + and - step from its set point now, not the design\'s', () => {
+  const at = (temperature, extra) => ['heat', { temperature, ...extra }];
+  const plus = call('climate', 'set_temperature', 'climate.s0', { temperature: 20.5 });
+  const minus = call('climate', 'set_temperature', 'climate.s0', { temperature: 19.5 });
+  assert.deepEqual(tapped('thermostat', 'climate.hall', plus, ...at(23)), {
+    domain: 'climate', service: 'set_temperature', service_data: { temperature: 23.5 }, target: { entity_id: 'climate.hall' },
+  });
+  assert.deepEqual(tapped('thermostat', 'climate.hall', minus, ...at(23, { target_temp_step: 1 })).service_data, { temperature: 22 });
+  assert.deepEqual(tapped('thermostat', 'climate.hall', plus, ...at(28, { max_temp: 28 })).service_data, { temperature: 28 });
+  // Any other set point is the template's own idea.
+  assert.equal(tapped('thermostat', 'climate.hall', call('climate', 'set_temperature', 'climate.s0', { temperature: 35 }), ...at(23)), null);
+  // Off, it has no set point to step from.
+  assert.equal(tapped('thermostat', 'climate.hall', plus, 'off', {}), null);
+});
+
+test('so do the other cards\' own controls', () => {
+  const data = (...args) => tapped(...args)?.service_data;
+  assert.deepEqual(data('humidifier', 'humidifier.a', call('humidifier', 'set_humidity', 'humidifier.s0', { humidity: 55 }), 'on', { humidity: 40 }), { humidity: 45 });
+  assert.deepEqual(data('light', 'light.a', call('light', 'turn_on', 'light.s0', { brightness: 103 }), 'on', { brightness: 200 }), { brightness: 175 });
+  const play = call('media_player', 'media_play', 'media_player.s0', {});
+  assert.equal(tapped('media-control', 'media_player.a', play, 'playing', {}).service, 'media_pause');
+  assert.equal(tapped('media-control', 'media_player.a', play, 'paused', {}).service, 'media_play');
+  assert.equal(tapped('media-control', 'media_player.a', call('media_player', 'media_next_track', 'media_player.s0'), 'playing', {}).service, 'media_next_track');
+  assert.equal(tapped('media-control', 'media_player.a', call('media_player', 'play_media', 'media_player.s0'), 'playing', {}).service, 'toggle');
+});
+
 test('domain defaults: sensors open more-info', () => {
   assert.deepEqual(resolveTap({ type: 'tile', entity: 'sensor.t' }, 'not json'), { kind: 'MoreInfo', entityId: 'sensor.t' });
 });

@@ -255,6 +255,17 @@ and the embed do (`CardTemplatePlayback.resolveTap`): the template only picks a 
 `tap_action` from the card config runs, or HA's default for its real entity (toggle for lights,
 switches, locks, …; more-info otherwise). A template can never choose the service or its data.
 
+Some cards have controls of their own besides the tap: a thermostat's and a humidifier's + and −, a
+light's brightness steps and power, a media player's buttons. A design is made once, for a made-up
+entity (a thermostat set to 20), so its + always sends "set 20.5". The server takes from that only
+which control it is (`CONTROLS` in `wall_api.py`), and steps the entity's set point as it is now, by
+its own step and within its own range. The answer is the call it made:
+
+```json
+{"ran": "climate.set_temperature", "action": {"kind": "CallService", "domain": "climate",
+ "service": "set_temperature", "data": {"temperature": 22.5}, "target": null, "entity_id": "climate.hall"}}
+```
+
 ```json
 {"ran": "homeassistant.toggle", "action": {"kind": "Toggle", "entity_id": "light.kitchen"}}
 {"ran": null, "action": {"kind": "Navigate", "path": "/wall-panel/lights"}}
