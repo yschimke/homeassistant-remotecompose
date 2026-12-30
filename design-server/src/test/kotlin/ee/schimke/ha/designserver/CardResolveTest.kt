@@ -85,6 +85,31 @@ val CardResolveTest by testSuite {
     assertEquals("0 – 100", pushed.getValue("card.range").content, "converter-only: the example's")
   }
 
+  test("a players design never shows the examples values") {
+    val player = PlayerFolding.parsePlayer(buildJsonObject { put("profile", "androidx") })
+    assertEquals(
+      "Kitchen",
+      CardResolve.resolve(library(), request().copy(player = player))!!
+        .bindings
+        .getValue("light.s0.name")
+        .content,
+    )
+    val unknown = buildJsonObject { put("type", "custom:nothing-knows-this") }
+    assertNull(CardResolve.resolve(library(), ResolveRequest(unknown, emptyMap(), player = player)))
+  }
+
+  test("a request's history is read as readings in order") {
+    val request =
+      ResolveRequest.parse(
+        Json.parseToJsonElement(
+          """{"card": {"type": "history-graph", "entities": ["sensor.a"]}, "states": {},
+          "history": {"sensor.a": ["20.5", 21, null], "sensor.b": "no"}}""",
+        ),
+      )
+    assertEquals(listOf("20.5", "21"), request.history["sensor.a"]?.map { it.state })
+    assertEquals(emptyList(), request.history["sensor.b"])
+  }
+
   test("a card with other slots has no design") {
     val sensor = buildJsonObject {
       put("type", "tile")

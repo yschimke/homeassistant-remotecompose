@@ -142,6 +142,10 @@ val HaStateFormatCasesTest by testSuite {
       "Unavailable",
       format(entity("binary_sensor.x", "unavailable", "device_class" to "door")),
     )
+    assertEquals("Up-to-date", format(entity("update.x", "off")))
+    assertEquals("Update available", format(entity("update.x", "on", "device_class" to "firmware")))
+    // A weather condition that a sensor passes on.
+    assertEquals("Partly cloudy", format(entity("sensor.x", "partlycloudy")))
     // The device class words are for binary sensors only: a switch stays On/Off.
     assertEquals("On", format(entity("switch.x", "on", "device_class" to "door")))
   }

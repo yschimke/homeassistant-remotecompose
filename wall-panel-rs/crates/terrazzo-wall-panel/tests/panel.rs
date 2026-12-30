@@ -1,0 +1,267 @@
+//! The panel on a frame buffer in memory, against a scripted Home Assistant.
+mod common;
+
+use common::{FIXTURES, Screen, answer, change, design, draw, panel, values};
+use embedded_graphics::geometry::Size;
+use embedded_graphics::pixelcolor::{Rgb565, RgbColor};
+use rc_device::MonoFonts;
+use rc_player::{Time, TouchEvent, TouchPhase};
+use terrazzo_wall_client::{Method, Step};
+use terrazzo_wall_panel::WallPanel;
+
+const TILE: Size = Size::new(400, 56);
+
+fn tile(values: &str) -> WallPanel<Rgb565> {
+    panel(TILE, &[(&design("tile"), values)])
+}
+
+/// The first frame of a tile with these values.
+fn first_frame(values: &str) -> Vec<Rgb565> {
+    let mut screen = Screen::new(400, 56);
+    assert!(draw(&mut tile(values), &mut screen, 0).is_drawn);
+    screen.pixels
+}
+
+fn touch(panel: &mut WallPanel<Rgb565>, phase: TouchPhase, x: f32, y: f32) {
+    panel.touch(TouchEvent { phase, x, y });
+}
+
+fn tap(panel: &mut WallPanel<Rgb565>, x: f32, y: f32) {
+    touch(panel, TouchPhase::Down, x, y);
+    touch(panel, TouchPhase::Up, x, y);
+}
+
+#[test]
+fn every_fixture_loads_and_draws() {
+    for (name, width, height) in FIXTURES {
+        let card = (&design(name)[..], &values(name)[..]);
+        let mut panel = panel(Size::new(width, height), &[card]);
+        let mut screen = Screen::new(width, height);
+        assert!(draw(&mut panel, &mut screen, 0).is_drawn, "{name}");
+        assert_eq!(panel.status(), "", "{name}");
+        assert_eq!(screen.painted(), screen.pixels.len(), "{name}");
+        let first = screen.pixels[0];
+        assert!(screen.pixels.iter().any(|&p| p != first), "{name} is blank");
+    }
+}
+
+/// Designs dim what is off by its opacity, and the player can't blend.
+#[test]
+fn a_switch_that_is_off_is_dimmer_than_one_that_is_on() {
+    let mut screen = Screen::new(400, 300);
+    let card = (&design("entities")[..], &values("entities")[..]);
+    assert!(draw(&mut panel(Size::new(400, 300), &[card]), &mut screen, 0).is_drawn);
+    // The track beside the knob, and that of the light above it, which is on.
+    let pixel = |x: usize, y: usize| screen.pixels[y * 400 + x];
+    let (on, off) = (pixel(360, 57), pixel(380, 104));
+    assert!(on.r() == 31, "{on:?}");
+    assert!((8..18).contains(&off.r()), "{off:?}");
+}
+
+#[test]
+fn the_first_frame_shows_the_pushed_name() {
+    let baked = first_frame("{}");
+    let pushed = first_frame(r#"{"light.s0.name": "Hall"}"#);
+    assert!(baked != pushed);
+    // It is the same picture when the name comes later.
+    let mut late = tile("{}");
+    let mut screen = Screen::new(400, 56);
+    draw(&mut late, &mut screen, 0);
+    change(&mut late, r#"{"light.s0.name": "Hall"}"#);
+    draw(&mut late, &mut screen, 1000);
+    assert!(screen.pixels == pushed);
+}
+
+#[test]
+fn a_value_that_does_not_fit_leaves_the_rest() {
+    let good = first_frame(r#"{"light.s0.name": "Hall", "light.s0.state": "Dim"}"#);
+    let mixed = first_frame(
+        r#"{"light.s0.is_on": "maybe", "light.s0.name": "Hall", "light.s0.is_available": null,
+            "light.s0.nothing": 3, "light.s0.state": "Dim"}"#,
+    );
+    assert!(good == mixed);
+}
+
+#[test]
+fn a_boolean_reaches_an_integer_slot() {
+    assert!(
+        first_frame(r#"{"light.s0.is_on": true}"#) != first_frame(r#"{"light.s0.is_on": false}"#)
+    );
+}
+
+#[test]
+fn a_change_repaints_part_of_the_frame() {
+    let mut panel = tile(&values("tile"));
+    let mut screen = Screen::new(400, 56);
+    draw(&mut panel, &mut screen, 0);
+    draw(&mut panel, &mut screen, 1000);
+    change(&mut panel, r#"{"light.s0.state": "Off"}"#);
+    let before = screen.pixels.clone();
+    assert!(draw(&mut panel, &mut screen, 2000).is_drawn);
+    assert!(screen.pixels != before);
+    let painted = screen.painted();
+    assert!(painted < screen.pixels.len() / 2, "{painted} pixels");
+}
+
+/// What the board's timing run does: a change that only the screen knows of.
+#[cfg(feature = "bench")]
+#[test]
+fn a_change_to_time_repaints_part_of_the_frame() {
+    use terrazzo_wall_panel::Change;
+
+    for (name, width, height, what, entity) in [
+        ("gauge", 300, 200, Change::Number, "sensor.s0"),
+        ("tile", 400, 56, Change::Light, "light.s0"),
+    ] {
+        let size = Size::new(width, height);
+        let mut panel = panel(size, &[(&design(name)[..], &values(name)[..])]);
+        let mut screen = Screen::new(width, height);
+        panel.change(what, false);
+        draw(&mut panel, &mut screen, 0);
+        // Long enough for what moves to be still.
+        for ms in 1..100 {
+            draw(&mut panel, &mut screen, ms * 100);
+        }
+        let before = screen.pixels.clone();
+        let changed = panel.change(what, true);
+        assert!(
+            changed.is_some_and(|changed| changed.ends_with(entity)),
+            "{name}"
+        );
+        assert!(draw(&mut panel, &mut screen, 20_000).is_drawn, "{name}");
+        assert!(screen.painted() < screen.pixels.len(), "{name}");
+        draw(&mut panel, &mut screen, 30_000);
+        assert!(screen.pixels != before, "{name}");
+
+        panel.redraw();
+        draw(&mut panel, &mut screen, 40_000);
+        assert_eq!(screen.painted(), screen.pixels.len(), "{name}");
+    }
+    let mut panel = tile(&values("tile"));
+    assert_eq!(panel.change(Change::Number, true), None);
+}
+
+#[test]
+fn nothing_new_draws_nothing() {
+    let mut panel = tile(&values("tile"));
+    let mut screen = Screen::new(400, 56);
+    draw(&mut panel, &mut screen, 0);
+    draw(&mut panel, &mut screen, 1000);
+    assert!(!draw(&mut panel, &mut screen, 2000).is_drawn);
+    assert_eq!(screen.painted(), 0);
+}
+
+#[test]
+fn a_tap_posts_the_tiles_action() {
+    let mut panel = tile(&values("tile"));
+    draw(&mut panel, &mut Screen::new(400, 56), 0);
+    assert!(!panel.is_waiting());
+    tap(&mut panel, 200.0, 28.0);
+    assert!(panel.is_waiting());
+    let Step::Request(request) = panel.step() else {
+        panic!("waits")
+    };
+    assert_eq!(request.method, Method::Post);
+    assert_eq!(request.path, "/api/terrazzo/wall/v1/actions/d/s0");
+    assert!(request.body.contains("light.s0"), "{}", request.body);
+    panel.handle(&request, 200, b"{}");
+    assert!(answer(&mut panel, 200, br#"{"cursor": "2", "etag": "e"}"#).contains("/values/"));
+    assert!(!panel.is_waiting());
+}
+
+#[test]
+fn a_poll_gives_way_to_another_dashboard() {
+    let mut panel = tile("{}");
+    let Step::Request(poll) = panel.step() else {
+        panic!("waits")
+    };
+    assert!(!panel.is_waiting());
+    assert!(panel.switch_dashboard("d2"));
+    assert!(panel.is_waiting());
+    let Step::Request(next) = panel.step() else {
+        panic!("waits")
+    };
+    assert!(poll.path.contains("/values/d?") && next.path.ends_with("/dashboards/d2"));
+    assert!(!panel.is_waiting());
+}
+
+#[test]
+fn a_damaged_design_is_a_status_and_the_next_one_plays() {
+    let tile = design("tile");
+    let cards = [(&tile[..tile.len() / 2], "{}"), (&tile[..], "{}")];
+    let mut panel = panel(TILE, &cards);
+    let mut screen = Screen::new(400, 56);
+    assert!(draw(&mut panel, &mut screen, 0).is_drawn);
+    let status = panel.status();
+    assert!(
+        status.starts_with("design design-0 doesn't load"),
+        "{status}"
+    );
+    assert!(!panel.is_waiting());
+    panel.page(true);
+    draw(&mut panel, &mut screen, 1000);
+    assert_eq!(panel.status(), "");
+    assert!(screen.pixels == first_frame("{}"));
+}
+
+#[test]
+fn a_status_goes_over_the_design_and_away_again() {
+    let mut panel = tile("{}");
+    let mut screen = Screen::new(400, 56);
+    draw(&mut panel, &mut screen, 0);
+    let clean = screen.pixels.clone();
+    panel.say("no Wi-Fi");
+    assert!(draw(&mut panel, &mut screen, 1000).is_drawn);
+    assert!(screen.pixels != clean);
+    panel.say("");
+    assert!(draw(&mut panel, &mut screen, 2000).is_drawn);
+    assert!(screen.pixels == clean);
+}
+
+#[test]
+fn a_swipe_from_an_edge_turns_the_page() {
+    let tile = design("tile");
+    let mut panel = panel(TILE, &[(&tile, "{}"), (&tile, "{}")]);
+    draw(&mut panel, &mut Screen::new(400, 56), 0);
+    assert_eq!(panel.client().screen(), Some("s0"));
+    for (from, to, screen) in [(395.0, 300.0, "s1"), (5.0, 100.0, "s0")] {
+        touch(&mut panel, TouchPhase::Down, from, 28.0);
+        touch(&mut panel, TouchPhase::Drag, to, 28.0);
+        touch(&mut panel, TouchPhase::Up, to, 28.0);
+        assert_eq!(panel.client().screen(), Some(screen));
+    }
+    assert!(!panel.is_waiting(), "a swipe is not a tap");
+}
+
+#[test]
+fn a_tap_at_an_edge_is_still_a_tap() {
+    let mut panel = tile("{}");
+    draw(&mut panel, &mut Screen::new(400, 56), 0);
+    tap(&mut panel, 390.0, 28.0);
+    assert!(panel.is_waiting());
+}
+
+#[test]
+fn two_buffers_that_swap_show_the_same_as_one() {
+    let mut panel = tile(&values("tile"));
+    let mut buffers = [Screen::new(400, 56), Screen::new(400, 56)];
+    let mut one = tile(&values("tile"));
+    let mut screen = Screen::new(400, 56);
+    let steps: [fn(&mut WallPanel<Rgb565>); 6] = [
+        |_| {},
+        |panel| panel.say("no Wi-Fi"),
+        |panel| change(panel, r#"{"light.s0.state": "Off"}"#),
+        |panel| panel.say(""),
+        |panel| change(panel, r#"{"light.s0.state": "Dim"}"#),
+        |panel| change(panel, r#"{"light.s0.name": "Hall"}"#),
+    ];
+    for (step, ms) in steps.iter().zip((0..).step_by(1000)) {
+        step(&mut one);
+        draw(&mut one, &mut screen, ms);
+        step(&mut panel);
+        let Ok(frame) = panel.draw(Time::at(ms), &mut buffers[1], &MonoFonts, 2);
+        assert!(frame.is_drawn);
+        buffers.swap(0, 1);
+        assert!(buffers[0].pixels == screen.pixels, "at {ms} ms");
+    }
+}

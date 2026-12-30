@@ -11,16 +11,19 @@ import ee.schimke.ha.design.HaSharedValues
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.HistoryPoint
 import ee.schimke.ha.model.remoteComposeInnerCard
 import ee.schimke.ha.rc.CardDesignTemplates
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.HaClock
 import ee.schimke.ha.rc.SystemHaClock
+import ee.schimke.ha.rc.cards.PlainCards
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.ThemeStyle
 import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -48,7 +51,8 @@ import kotlinx.serialization.json.jsonObject
  * fit, it takes the first and says so ([CardMatch.exact] false). The values are the card's slot
  * bindings computed from its states, plus the converter-only ones with the library example's values
  * ([CardSchema.fromCard]). A card that binds no entity but says what it shows (a markdown card's
- * `content`) never gets the example's: a design it can't fill with its own is no match.
+ * `content`) never gets the example's: a design it can't fill with its own is no match. Neither
+ * does a player ([ResolveRequest.player]), for any card: it shows the values as the home's own.
  */
 @Serializable
 data class CardMatch(
@@ -102,6 +106,11 @@ data class ResolveRequest(
    * key is served when the library has one, else the card resolves as if none were chosen.
    */
   val designId: String? = null,
+  /**
+   * The readings a graph draws, by entity: evenly spaced over the graph's window, oldest first.
+   * Empty when the caller has none, and the graph then says it has no history.
+   */
+  val history: Map<String, List<HistoryPoint>> = emptyMap(),
 ) {
   /** The clock values are computed with: now, in [timeZone]. */
   val clock: HaClock
@@ -118,7 +127,7 @@ data class ResolveRequest(
   companion object {
     /**
      * [CardSchema.parseRequest]'s body, plus optional `cardStyle`, `dark`, `palette`, `shapeHint`,
-     * `timeZone`, `player`, `designId`.
+     * `timeZone`, `player`, `designId`, `history` (`{"sensor.a": ["20.5", "21"]}`).
      */
     fun parse(body: JsonElement): ResolveRequest {
       val (card, states) = CardSchema.parseRequest(body)
@@ -141,8 +150,19 @@ data class ResolveRequest(
         timeZone = text("timeZone"),
         player = (obj["player"] as? JsonObject)?.let(PlayerFolding::parsePlayer),
         designId = text("designId")?.takeIf { it.isNotBlank() },
+        history = (obj["history"] as? JsonObject)?.mapValues { (_, v) -> readings(v) }.orEmpty(),
       )
     }
+
+    /** Only their order counts: a graph spaces its readings evenly. */
+    private fun readings(values: JsonElement): List<HistoryPoint> =
+      (values as? JsonArray).orEmpty().take(MAX_READINGS).mapIndexedNotNull { i, value ->
+        (value as? JsonPrimitive)?.contentOrNull?.let {
+          HistoryPoint(Instant.fromEpochSeconds(i.toLong()), it)
+        }
+      }
+
+    private const val MAX_READINGS = 1000
   }
 }
 
@@ -185,11 +205,13 @@ object CardResolve {
    */
   suspend fun resolveExact(generator: DesignGenerator, request: ResolveRequest): CardMatch? {
     val type = (request.card["type"] as? JsonPrimitive)?.contentOrNull ?: return null
-    val card = CardConfig(type = type, raw = request.card)
+    // A player has no converter for what a design leaves out, so it gets the plain card's.
+    val raw = if (request.player == null) request.card else PlainCards.of(request.card)
+    val card = CardConfig(type = type, raw = raw)
     val slots = CardDesignSlots.slotEntries(inner(card)).orEmpty()
     if (slots.any { it.entityId !in request.states }) return null
     if (slots.isEmpty() && isAnonymous(request, card)) return null
-    val snapshot = HaSnapshot(states = request.states)
+    val snapshot = HaSnapshot(states = request.states, history = request.history)
     val cardStyle = HaUberTheme.byId(request.cardStyle)
     val palette =
       request.palette?.let { name -> ThemeStyle.entries.firstOrNull { it.name == name } }
@@ -230,7 +252,8 @@ object CardResolve {
   private fun isAnonymous(request: ResolveRequest, card: CardConfig): Boolean =
     inner(card).raw.keys.all { it == "type" } &&
       request.states.isEmpty() &&
-      request.timeZone == null
+      request.timeZone == null &&
+      request.player == null
 
   /**
    * The shared names (`HA:sun.sun.elevation`) [bytes] declares, or null when it can't be decoded. A
@@ -290,7 +313,7 @@ object CardResolve {
     card: CardConfig,
     request: ResolveRequest,
   ): Map<String, JsonPrimitive> = runCatching {
-    val snapshot = HaSnapshot(states = request.states)
+    val snapshot = HaSnapshot(states = request.states, history = request.history)
     val bytes = library.blob(design.entry.sha256) ?: return emptyMap()
     CardDesignTemplates.playback(CardDesignTemplates.designCard(card, snapshot), bytes)
       .bindings(snapshot, request.clock)
@@ -350,6 +373,13 @@ object CardResolve {
     val outer = CardConfig(type = schema.cardType, raw = schema.card ?: request.card)
     val ownWords =
       CardDesignSlots.slotEntries(outer).isNullOrEmpty() && !isAnonymous(request, outer)
+    if (request.player != null) {
+      // A value only the example has is no value of the home, and a design with none to fill in is
+      // all example: the card has no design here, and the host says so.
+      val known = schema.bindings.mapTo(mutableSetOf()) { it.name } + shared.keys
+      if (!ownWords && names.any { it !in known && it in example }) return null
+      if (ownWords && names.isEmpty() && onlyDesign == null) return null
+    }
     val others =
       if (ownWords) converterValues(library, chosen, outer, request) + shared else example + shared
     val bindings = pushedValues(names, if (ownWords) emptyList() else schema.bindings, others)

@@ -1,0 +1,39 @@
+# Outside the workspace: it needs the RemoteCompose player's repository, which not everyone can
+# read.
+[workspace]
+
+[package]
+name = "terrazzo-wall-panel"
+description = "Plays Terrazzo's card designs for a wall panel: documents, live values, taps and paging"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.85"
+publish = false
+
+[dependencies]
+terrazzo-wall-client = { path = "../terrazzo-wall-client" }
+rc-codec = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "c2b3330a334d2e6c29ffc37d17b965ad27c580a1" }
+rc-player = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "c2b3330a334d2e6c29ffc37d17b965ad27c580a1", features = ["deep-nesting", "dim-alpha"] }
+embedded-graphics = { version = "0.8.2", default-features = false }
+
+[features]
+# Changes to what is on the screen, to time how it is drawn.
+bench = ["rc-player/timing"]
+
+[dev-dependencies]
+rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "c2b3330a334d2e6c29ffc37d17b965ad27c580a1" }
+png = "0.18.1"
+
+# As in the workspace above, which this can't inherit from.
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+arithmetic_side_effects = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+panic = "deny"
+unwrap_used = "deny"

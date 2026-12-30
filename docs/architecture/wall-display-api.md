@@ -119,6 +119,7 @@ One endpoint does both the initial load and the updates, for many cards at once:
 | `screens` | A view's index, instead of `cards`: that view a screen at a time (needs `width` and `height`). The answer then carries `screens`, the view's screen ids in order, whenever they changed after `since`. |
 | `picture_max` | With `width` and `height`: the most of that screen one picture may take, in percent. A `picture-entity` card that would take more (at 16:9, the width it's drawn at) is drawn in a grid of as many columns as it takes to fit, so it's narrower and other cards fit with it. Its slots, and so `/actions` and `/pictures`, are unchanged. Without it, no picture is capped. |
 | `home` | The panel's home dashboard (a `url_path`): the settings dashboard marks it. Other dashboards ignore it. |
+| `card_background` | With a small player: the colour behind each card, as `rrggbb`. Only the `home-assistant` style takes it; every other keeps its own. |
 | `density`, `font_scale`, `width`, `height` | A small player's display (either alone is enough; the other is 1). Each design is then made for it on the design server (`PlayerFolding`): sizes written as numbers instead of expressions over the player's density and font size, `CoreText` as `TextLayout`, values the device won't push frozen, so a player that can't evaluate those (an ESP32 panel's rccore) draws it. Served under its own sha. `width` and `height` (dp, both or neither) also make each design's canvas the whole screen, for a device that shows one card at a time. With a `width`, a card whose layout depends on its width (a `grid`'s columns, a card's width tiers) is laid out for that width when its design is made, rather than by a size gate the player evaluates as it plays: the same picture, with fewer layout passes on a microcontroller. An ESPHome panel whose player lays out in dp sends `density=1&font_scale=1` and its screen's size in dp. |
 | `profile` | What the small player can play, by a name the design server knows: `kobento-mcu` (the default: AndroidX's operations, without variables in float fields such as paddings and without `TextLayout` colours by id), `androidx`, `widgets-v6`, `widgets-v7`, `wear-widgets`. The design server adapts each design to it with rc-players' `adaptTo`. Anything that isn't such a name is ignored. A resolve request may also give `{"base": …, "without": ["op:CORE_TEXT", "feature:variable-float-fields"]}`. |
 
@@ -154,7 +155,8 @@ One endpoint does both the initial load and the updates, for many cards at once:
   step would be under half a screen (a tall card), the next screen starts after this one. A heading
   never ends a screen with more to come. A screen id names its run of the view's cards, `v<view>.p<first>-<last>`,
   and is a card id everywhere else (`/cards`, `/actions`, `/pictures`). When a screen's stack has
-  no design, the hub sets apart its cards that don't draw in a stack, and packs the view again:
+  no design, the hub sets apart its cards that don't draw in a stack, and packs the view again (a card's own
+  `*_action` settings are left out of what it asks a design for, as taps read them from the card):
   each such card is a screen of its own (`v0.p3-3`, drawn as that card), and the cards around it
   fill whole screens before and after it. A card with no design even alone is left out, and the
   view packed again without it: the screen runs on over it, and its id names it,
@@ -165,20 +167,43 @@ One endpoint does both the initial load and the updates, for many cards at once:
   in as many columns as Home Assistant gives it: as many 320 dp columns (`SECTION_MIN_WIDTH`, with
   32 dp gaps) as fit the player's `width`, at most the view's `max_columns`. An 800 × 480 panel
   (776 dp left of its scroll bar) has two, so a section of half-width tiles shows four across the
-  screen. Sections fill rows of columns in order; one with a `column_span` above 1 has a row to
-  itself, across the screen. A row of sections is drawn as a `horizontal-stack` of its columns,
-  each the stack of its section's shelves, and a column with nothing on a screen holds an empty
-  heading, so the others keep their width (a short last row stays its column's width, as in Home
-  Assistant). Screens step down the rows as before, but end only where no card in any column runs
-  across, and hold `SCREEN_ENTITIES` entities a column. Their ids end in `c<columns>`
-  (`v0.p0-10c2`). Without a `width`, or with room for one column, sections stack as before.
+  screen. Each section goes, whole and in order, into the first column with room for it, and
+  otherwise starts the next screen, so these screens don't overlap. One taller than the screen is
+  cut between its rows of cards, and runs on from column to column. One with a `column_span` above 1
+  goes across the screen, below what is there. Room is counted by how tall the cards are drawn
+  (`drawn_height`: measured from the designs for the common cards, a text's from its length, and
+  the grid's rows for the others), and a screen has at most `SCREEN_ENTITIES` entities a column. A
+  screen is a `horizontal-stack` of its columns, each the stack of its shelves, and a column with
+  nothing on it holds an empty heading, so the others keep their width. A card set apart has a
+  screen after those of its section, and the others keep their columns. Their ids end in
+  `c<columns>`, then `b<index>k<column>` for each card from which on they are in another column, and
+  `w<index>` where they go across: `v0.p0-8c2b0k0b5k1` has cards 0 to 4 on the left and 5 to 8 on
+  the right. Without a `width`, or with room for one column, sections stack as before.
   A section spanning k of those columns holds its full-width cards k to a row (headings still
   across, narrower cards as they are): a wide section's picture beside its tiles, rather than each
   across a screen that has fewer columns than the dashboard was made for.
+- A card hidden by its conditions takes no room: the screens are packed again when one hides or
+  shows, and `screens` comes with the change. An entities card too long for a screen goes on beside
+  itself and on the screens after, in parts (`v0.p1-2c2r7s1` is part 1 of card 2, 7 rows a column,
+  under heading 1), so no row is lost.
+- A view's header card is its first section, across the view.
+- A history graph's readings come from the recorder: 48, evenly spaced over its hours, read at most
+  every five minutes, with the state now as the last. The design server gets them as `history`, by
+  entity. Two graphs of one entity on a screen draw the longer window's.
 - For a small player (`width`/`height`) each card is simplified to what its template draws: a
-  heading without its icon or badges, markdown without inline emphasis, links or images. An
+  heading without its icon or badges, markdown without inline emphasis or links, and with a
+  picture's words for the picture; a tile without its `features`, a list's rows without
+  `secondary_info`. A tile's `state_content`, rows of any domain, buttons without an entity, and
+  another entity's picture (`camera_image`) are drawn. An
   entity that doesn't exist, or that the user can't read, is sent as `unavailable`, so its card
   keeps its exact design, with that slot unavailable.
+- Every value is the home's own. A card the design server can only match with a library design's
+  example values (a custom card it has no converter for) answers an `error`, and a panel's screens
+  leave it out and name it in `left_out`.
+- A markdown card's template is rendered by Home Assistant (`helpers.template`), with the `config`
+  and `user` its own card gives it, and the text is sent. What the template read is watched, so a
+  change renders it again; one that reads the time, or every state there is, is rendered again on
+  the first poll after a minute.
 - A card whose **design** is new to the cursor (first poll, or its shape changed: an entity went
   unavailable, a light gained brightness) comes whole: `design`, `rc`, every value.
 - Otherwise only **values that changed** after `since`. The names are the document's own named
@@ -387,7 +412,7 @@ this: they compute values themselves.) `wall_api.hosted_card` and `hosted_states
 
 | Sent | Left out |
 |---|---|
-| The card's config: type, entity ids, names, icons, text | Its visibility conditions, and what its actions do (service, target, data, code, address, confirmation): only that it has a `tap_action`, and of which kind |
+| The card's config: type, entity ids, names, icons; of a markdown card, each word as a mark, put back into the answer here | Its visibility conditions, and what its actions do (service, target, data, code, address, confirmation): only that it has a `tap_action`, and of which kind |
 | Each shown entity's name, state and attributes | Attributes that hold tokens, passwords, coordinates, addresses, network names or user ids; for a person, tracker or zone everything but name, icon and the like. An address, in a card or an attribute, becomes `withheld`; one inside a longer text loses its query |
 | The sun, only for a design that reads it, to a whole degree and ten minutes | Its exact position and times, which would place the home to about a kilometre |
 | The home's time zone, the style, the panel's size and player profile | The device's token, any Home Assistant address, and who is asking |

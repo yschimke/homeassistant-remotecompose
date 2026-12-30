@@ -15,7 +15,9 @@ Design: `docs/architecture/wall-display-api.md`.
 """
 import hashlib
 import json
+import math
 import re
+import textwrap
 from datetime import datetime
 from urllib.parse import urlsplit
 
@@ -34,6 +36,11 @@ CARD_ID = re.compile(r"^v(\d{1,4})(?:\.s(\d{1,4}))?\.c(\d{1,4})$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 # A player profile's name, as the design server knows them (`kobento-mcu`, `widgets-v6`).
 PROFILE_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+RGB = re.compile(r"^[0-9a-f]{6}$")
+# The names a Home Assistant style design gives the colour behind a card, and the dashboard's, which
+# a gauge's empty arc is drawn in (`HaTheme` in rc-components).
+CARD_BACKGROUND = "WearM3.surfaceContainerHigh"
+DASHBOARD_BACKGROUND = "WearM3.background"
 
 # Cards whose size HA's sections view gives as a default (`getGridOptions`), in grid units.
 # Anything else is full width; its height is estimated and marked `auto`.
@@ -246,7 +253,8 @@ def _drawn_entities(card):
                     out.append(entity)
         return out
     if not isinstance(card, dict) or card.get("type") != CONDITIONAL_CARD:
-        return entity_ids(card)
+        shown = entity_ids(card)
+        return shown + [c for c in camera_pictures(card).values() if c not in shown]
     out = _condition_entities(card.get("conditions"))
     for entity in watched_entities(card.get("card")):
         if entity not in out:
@@ -369,6 +377,100 @@ def _finite(text):
     return number if number == number and number not in (float("inf"), float("-inf")) else None
 
 
+# The slot of a button that shows no entity, so it has the plain button's design and a tap finds it.
+# No action ever gets this name ([resolve_tap]).
+NO_ENTITY = "sensor.terrazzo_no_entity"
+
+
+def _slotted(card):
+    """[card] with [NO_ENTITY] for its entity, when it is a button without one."""
+    if card.get("type") != "button" or _text(card.get("entity")) is not None:
+        return card
+    return {**card, "entity": NO_ENTITY, "name": card.get("name") or ""}
+
+
+def _camera_image(config):
+    """The entity whose picture picture-entity card [config] draws for its own, or None."""
+    if not isinstance(config, dict) or config.get("type") != "picture-entity":
+        return None
+    camera = _text(config.get("camera_image")) or ""
+    return camera if "." in camera and camera != config.get("entity") else None
+
+
+def camera_pictures(card):
+    """entity id → the entity whose picture is drawn for it, for [card]'s picture-entity cards with
+    another entity's (`camera_image`)."""
+    return {e: camera for e, config in slot_entries(card) or [] if (camera := _camera_image(config))}
+
+
+def own_pictures(card):
+    """[card] with every picture-entity card drawing its own entity's picture, which has a design:
+    the other's is sent as its own ([camera_pictures])."""
+    if not isinstance(card, dict):
+        return card
+    out = {k: v for k, v in card.items() if k != "camera_image" or not _camera_image(card)}
+    if isinstance(card.get("cards"), list):
+        out["cards"] = [own_pictures(c) for c in card["cards"]]
+    if isinstance(card.get("card"), dict):
+        out["card"] = own_pictures(card["card"])
+    return out
+
+
+# A graph's hours when it names none, and the readings it is sent: what a design's line has.
+GRAPH_HOURS = 24
+GRAPH_READINGS = 48
+
+
+def history_windows(card):
+    """What the graphs in [card] draw: entity → hours back from now. An entity in two graphs of one
+    screen gets the longer."""
+    out = {}
+    if isinstance(card, list):
+        found = [history_windows(item) for item in card]
+    elif not isinstance(card, dict):
+        return out
+    elif card.get("type") == "history-graph":
+        hours = card.get("hours_to_show")
+        is_number = isinstance(hours, (int, float)) and not isinstance(hours, bool) and 0 < hours < 24 * 366
+        found = [dict.fromkeys(entity_ids(card), hours if is_number else GRAPH_HOURS)]
+    else:
+        found = [history_windows(item) for item in card.values() if isinstance(item, (dict, list))]
+    for windows in found:
+        for entity, hours in windows.items():
+            out[entity] = max(hours, out.get(entity, 0))
+    return out
+
+
+def readings(points, start, end, count=GRAPH_READINGS):
+    """The numbers in force at [count] times evenly spaced from [start] to [end], as text. [points]
+    are an entity's recorded changes (time, state), oldest first. Before its first number, and with
+    a state that is none, there is no reading."""
+    out, at, held = [], 0, None
+    for step in range(count):
+        now = start + (end - start) * step / (count - 1)
+        while at < len(points) and points[at][0] <= now:
+            held = points[at][1]
+            at += 1
+        try:
+            if held is not None and math.isfinite(float(held)):
+                out.append(held)
+        except ValueError:
+            continue
+    return out
+
+
+def hidden_cards(cards, state_of, user_id=None):
+    """The ids of [cards] (id → config) that their conditions hide now."""
+    out = set()
+    for cid, card in cards.items():
+        try:
+            if shown_card(card, state_of, user_id) is None:
+                out.add(cid)
+        except WallError:
+            continue  # It says why it can't be drawn.
+    return out
+
+
 def shown_card(card, state_of, user_id=None):
     """The card a wall display draws for [card]: itself, or through `conditional` wrappers the
     inner card whose conditions hold; None when they don't, or its `visibility` hides it. A grid or stack
@@ -403,7 +505,7 @@ def shown_card(card, state_of, user_id=None):
             return None
         if children != card["cards"]:
             card = {**card, "cards": children}
-    return card
+    return _slotted(card) if isinstance(card, dict) else card
 
 
 def find_card(config, cid):
@@ -491,7 +593,7 @@ def entity_ids(card):
     """The distinct entity ids [card] shows: what its values depend on, including `bindings:`."""
     seen = []
     for entity, _ in slot_entries(card) or []:
-        if entity not in seen:
+        if entity not in seen and entity != NO_ENTITY:
             seen.append(entity)
     bindings = card.get("bindings") if isinstance(card, dict) else None
     if isinstance(bindings, dict):
@@ -690,6 +792,18 @@ def player(density, font_scale, width=None, height=None, profile=None):
     return (d or 1.0, f or 1.0) + size + (name,)
 
 
+def color(value):
+    """The `#rrggbb` colour a query's `rrggbb` names, or None for anything else."""
+    text = value.lower() if isinstance(value, str) else ""
+    return f"#{text}" if RGB.fullmatch(text) else None
+
+
+def card_colors(background, dark):
+    """The colours a design takes for cards on [background]: a gauge's empty arc is the style's
+    divider, which shows on black and on white, where the dashboard's own colour may not."""
+    return {CARD_BACKGROUND: background, DASHBOARD_BACKGROUND: "#333333" if dark else "#e0e0e0"}
+
+
 def _int(value, default):
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else default
 
@@ -698,6 +812,11 @@ def card_size(card):
     """(columns, rows, auto) for [card] on the 12-column grid. `auto` means rows is an estimate
     and the document's own height decides."""
     card_type = _text(card.get("type")) or ""
+    if card_type == CONDITIONAL_CARD and isinstance(card.get("card"), dict):
+        # The size of the card it shows, unless it has its own.
+        inner = unwrap(card["card"])
+        own = card.get("grid_options") if isinstance(card.get("grid_options"), dict) else {}
+        return card_size({**inner, "grid_options": {**(inner.get("grid_options") or {}), **own}})
     default_w, default_h = DEFAULT_SIZES.get(card_type, (GRID_COLUMNS, None))
     options = card.get("grid_options") if isinstance(card.get("grid_options"), dict) else {}
     columns = options.get("columns")
@@ -715,6 +834,71 @@ def card_size(card):
         return w, estimate, True
     count = len(slot_entries(card) or [])
     return w, max(2, count + (1 if _text(card.get("title")) else 0)), True
+
+
+# How tall a small player draws a card, in dp, whatever its width: measured from the designs. The
+# grid gives most of them more, which would leave the bottom of each screen empty.
+DRAWN_HEIGHTS = {
+    "tile": 48,
+    "button": 84,
+    "entity": 48,
+    "sensor": 54,
+    "gauge": 170,
+    "light": 224,
+    "thermostat": 276,
+    "heading": 36,
+}
+# An entities or glance card, or a text: what is around its rows, and what a title adds.
+CARD_PADDING = 20
+CARD_TITLE = 24
+ENTITY_ROW = 48
+# Around the rows of an entities card, whose controls it frames with a little more.
+ENTITIES_PADDING = 24
+GLANCE_ROW = 72
+# A history graph: what is around its rows and above them, and a row's line of words and its graph.
+GRAPH_FRAME = 34
+GRAPH_ROW = 66
+# A text's lines, and its letters: about as wide as the wider of the players' fonts.
+TEXT_LINE = 14
+TEXT_LETTER = 8
+
+
+def drawn_height(card, width=None):
+    """About how tall [card] is drawn on a small player, in dp, in a column [width] dp wide. Where
+    it isn't known, as tall as its rows on the grid."""
+    kind = card.get("type")
+    if kind == CONDITIONAL_CARD and isinstance(card.get("card"), dict):
+        return drawn_height(unwrap(card["card"]), width)
+    title = CARD_TITLE if _text(card.get("title")) else 0
+    if kind in DRAWN_HEIGHTS:
+        return DRAWN_HEIGHTS[kind]
+    if kind == "picture-entity" and width:
+        return math.ceil(width / PICTURE_ASPECT)
+    if kind == "entities":
+        return ENTITIES_PADDING + title + ENTITY_ROW * len(slot_entries(card) or [])
+    if kind == "glance":
+        rows = -(-len(slot_entries(card) or []) // _int(card.get("columns"), 5))
+        return CARD_PADDING + title + GLANCE_ROW * rows
+    if kind == "history-graph":
+        return GRAPH_FRAME + title + GRAPH_ROW * max(1, len(slot_entries(card) or []))
+    if kind == "markdown" and width and _text(card.get("content")):
+        letters = max(1, (width - CARD_PADDING) // TEXT_LETTER)
+        lines = sum(max(1, len(textwrap.wrap(line, letters))) for line in card["content"].splitlines())
+        return CARD_PADDING + title + TEXT_LINE * lines
+    children = card.get("cards")
+    children = [unwrap(c) for c in children if isinstance(c, dict)] if isinstance(children, list) else []
+    across = {"horizontal-stack": len(children), "vertical-stack": 1, "grid": _int(card.get("columns"), 3)}.get(kind)
+    if children and across:
+        share = width and (width - ROW_GAP * (across - 1)) // across
+        heights = [drawn_height(c, share) for c in children]
+        rows = [max(heights[i : i + across]) for i in range(0, len(heights), across)]
+        return title + sum(rows) + ROW_GAP * (len(rows) - 1)
+    return grid_height(card_size(card)[1])
+
+
+def grid_height(rows):
+    """How tall [rows] rows of the grid are, in dp."""
+    return rows * (ROW_HEIGHT + ROW_GAP) - ROW_GAP
 
 
 def _container_rows(card):
@@ -816,6 +1000,8 @@ def layout(config, url_path):
                 "title": _text(view.get("title")) or f"View {vi + 1}",
                 "icon": _text(view.get("icon")),
                 "type": view_type,
+                # Without a tab in Home Assistant: a tap goes there, paging doesn't.
+                "subview": view.get("subview") is True or view.get("visible") is False,
                 "max_columns": _int(view.get("max_columns"), 4),
                 "sections": sections,
             }
@@ -829,6 +1015,53 @@ def layout(config, url_path):
         "values": f"{API}/values/{path}",
         "actions": f"{API}/actions/{path}",
     }
+
+
+def titled_sections(config):
+    """[config] with each section's own title as the heading card that Home Assistant draws for it,
+    and the card in a view's header as a first section across the view. Every request for a dashboard has to go through this, since it moves the ids of the cards after
+    it. A section that starts with a heading keeps that one alone."""
+    views = config.get("views") if isinstance(config, dict) else None
+    if not isinstance(views, list):
+        return config
+
+    def titled(section):
+        if not isinstance(section, dict) or not _text(section.get("title")):
+            return section
+        cards = section.get("cards") if isinstance(section.get("cards"), list) else []
+        if cards and isinstance(cards[0], dict) and cards[0].get("type") == "heading":
+            return section
+        return {**section, "cards": [{"type": "heading", "heading": section["title"]}, *cards]}
+
+    def headed(view):
+        header = view.get("header")
+        card = header.get("card") if isinstance(header, dict) else None
+        if not isinstance(card, dict):
+            return []
+        return [{"column_span": _int(view.get("max_columns"), 4), "cards": [card]}]
+
+    return {
+        **config,
+        "views": [
+            {**view, "sections": headed(view) + [titled(section) for section in view["sections"]]}
+            if isinstance(view, dict) and isinstance(view.get("sections"), list)
+            else view
+            for view in views
+        ],
+    }
+
+
+def left_out(layout_json, view, skip):
+    """The cards of view [view] that no screen has, because there is no design for them: those in
+    [skip], each with its id and type."""
+    return [
+        {"id": card["id"], "type": card["type"]}
+        for found in layout_json["views"]
+        if found["index"] == view
+        for section in found["sections"]
+        for card in section["cards"]
+        if card["id"] in skip
+    ]
 
 
 def _section_title(section):
@@ -853,8 +1086,16 @@ STACK_SCREENS = True
 SCREEN_ENTITIES = 12
 
 # `v<view>.p<first>-<last>`, then `x<index>` for each card between them it leaves out, then
-# `c<columns>` when its view's sections stand side by side in that many columns.
-SCREEN_ID = re.compile(r"^v(\d{1,4})\.p(\d{1,4})-(\d{1,4})((?:x\d{1,4})*)(?:c(\d{1,2}))?$")
+# `c<columns>` when its view's sections stand side by side in that many columns. Then it says where
+# its cards are: from each `b<index>` on in column `k<column>`, or from `w<index>` on across all. An
+# `h` after the column puts them as far down as if they had a heading.
+# Or `r<rows>s<part>`: its last card is a list too long for a screen, and this is that part of it,
+# with so many rows a column. With a `t<index>` after it, the cards from there on are below the list.
+SCREEN_ID = re.compile(
+    r"^v(\d{1,4})\.p(\d{1,4})-(\d{1,4})((?:x\d{1,4})*)(?:c(\d{1,2})((?:b\d{1,4}k\d{1,2}h?|w\d{1,4})*))?"
+    r"(?:r(\d{1,3})s(\d{1,3})(?:t(\d{1,4}))?)?$"
+)
+_PLACE = re.compile(r"b(\d+)k(\d+)(h?)|w(\d+)")
 
 # Home Assistant's sections view: a section column is at least this wide, with this gap between
 # columns (`--column-min-width`, `--column-gap`), and a view holds at most its `max_columns`.
@@ -888,61 +1129,14 @@ def _flow_sections(view, columns):
             card["x"], card["y"], card["w"] = x, y, w
 
 
-def _bands(sections, columns):
-    """[sections]' indexes side by side: rows of up to [columns] sections, in order. A section
-    spanning more than one column is a band of its own, across the screen."""
-    bands, band = [], []
-    for si, section in enumerate(sections):
-        if not section["cards"]:
-            continue
-        if columns > 1 and section.get("column_span", 1) > 1:
-            if band:
-                bands.append(band)
-            bands.append([si])
-            band = []
-            continue
-        band.append(si)
-        if len(band) == columns:
-            bands.append(band)
-            band = []
-    if band:
-        bands.append(band)
-    return bands
-
-
 def _section_shelves(cards, members, skip):
     """The shelves (card indexes on one row) of a section's cards [members] (indexes into
-    [cards]) but those in [skip], each with its top row, the rows taken by the shelves above it:
-    [(top, height, [index, ...])]."""
-    out, top = [], 0
+    [cards]) but those in [skip]: [(height in dp, [index, ...])]."""
+    out = []
     for shelf in _shelves([cards[i] for i in members]):
         shelf = [members[k] for k in shelf if cards[members[k]]["id"] not in skip]
-        if not shelf:
-            continue
-        height = max(cards[i]["h"] for i in shelf)
-        out.append((top, height, shelf))
-        top += height
-    return out
-
-
-def _slabs(cards, sections, band, skip):
-    """A band's sections, side by side, cut into slabs: the rows between two places a screen may
-    end, where no card in any column runs across. Each is ([index, ...] in column order, rows)."""
-    columns = [
-        _section_shelves(cards, [i for i, card in enumerate(cards) if card["section"] == si], skip)
-        for si in band
-    ]
-    total = max((top + h for col in columns for top, h, _ in col), default=0)
-    cuts = [
-        r
-        for r in range(total + 1)
-        if all(not (top < r < top + h) for col in columns for top, h, _ in col)
-    ]
-    out = []
-    for lo, hi in zip(cuts, cuts[1:]):
-        members = [i for col in columns for top, h, shelf in col if lo <= top < hi for i in shelf]
-        if members:
-            out.append((members, hi - lo))
+        if shelf:
+            out.append((max(cards[i]["drawn"] for i in shelf), shelf))
     return out
 
 
@@ -973,18 +1167,14 @@ SCROLL_STEP = 0.8
 SCROLL_MIN = 0.5
 
 
-def _windows(cards, run, rows, heights=None, budget=None):
+def _windows(cards, run, rows):
     """[run]'s shelves (each a list of card indexes, a run with no card set apart between) as
-    screens: each as many shelves as fit [rows] (and SCREEN_ENTITIES, or [budget]), the next
+    screens: each as many shelves as fit [rows] (and SCREEN_ENTITIES), the next
     starting about SCROLL_STEP of a screen further down, at a shelf, so the last of one screen is
     the top of the next. A heading starts a screen with its cards rather than ending one. A shelf's
-    rows are its tallest card's, or [heights] (one each) when it holds cards side by side in
-    columns."""
-    budget = SCREEN_ENTITIES if budget is None else budget
+    rows are its tallest card's."""
 
     def h(shelf):
-        if heights is not None:
-            return heights[run.index(shelf)]
         return max(cards[i]["h"] for i in shelf)
 
     def n(shelf):
@@ -998,7 +1188,7 @@ def _windows(cards, run, rows, heights=None, budget=None):
         run[start + k] sits."""
         used, entities, end, tops = 0, 0, start, []
         while end < len(run):
-            if end > start and (used + h(run[end]) > rows or entities + n(run[end]) > budget):
+            if end > start and (used + h(run[end]) > rows or entities + n(run[end]) > SCREEN_ENTITIES):
                 break
             tops.append(used)
             used += h(run[end])
@@ -1034,7 +1224,76 @@ def _windows(cards, run, rows, heights=None, budget=None):
     return [[i for shelf in page for i in shelf] for page in pages]
 
 
-def screens(layout_json, height, apart=frozenset(), skip=frozenset(), width=None):
+def _long_lists(view, cards, height, columns, config, font_scale):
+    """The entities cards of [cards] too long for a screen [height] dp tall: index → (the index of
+    the heading right above it or itself, the ids of the screens it takes). Each screen has as many
+    of its rows as fit, in [columns] side by side."""
+    out = {}
+    for i, card in enumerate(cards):
+        found = find_card(config, card["id"]) if config is not None and card["type"] == "entities" else None
+        if found is None or drawn_height(found) * font_scale <= height:
+            continue
+        above = cards[i - 1] if i else None
+        is_headed = above is not None and above["type"] == "heading" and _section_of(above) == _section_of(card)
+        first = i - 1 if is_headed else i
+        room = height / font_scale - drawn_height({**found, "entities": []})
+        if is_headed:
+            room -= DRAWN_HEIGHTS["heading"] + ROW_GAP
+        rows = max(1, int(room // ENTITY_ROW))
+        parts = -(-len(found["entities"]) // (rows * columns))
+        if parts == 1:  # Columns as even as they get, which leaves the most room below.
+            rows = -(-len(found["entities"]) // columns)
+        out[i] = first, [f"v{view['index']}.p{first}-{i}c{columns}r{rows}s{part}" for part in range(parts)]
+    return out
+
+
+def _below_list(cards, first, at, config, font_scale, height, columns, alone, skip):
+    """What is left of its section after the list [at] (under the heading [first], or itself), if all
+    of it fits below that on a screen [height] dp tall: the indexes of [cards]. Else none."""
+    section = cards[at]["section"]
+    after = [i for i in range(at + 1, len(cards)) if cards[i]["section"] == section]
+    if any(cards[i]["id"] in alone or cards[i]["type"] == "entities" for i in after):
+        return []
+    shelves = _section_shelves(cards, after, skip)
+    members = [i for _, shelf in shelves for i in shelf]
+    if not members or cards[members[-1]]["type"] == "heading":
+        return []
+    found = find_card(config, cards[at]["id"])
+    rows = -(-len(found["entities"]) // columns)
+    tall = math.ceil(drawn_height({**found, "entities": found["entities"][:rows]}) * max(1, font_scale))
+    tall += sum(cards[i]["drawn"] + ROW_GAP for i in range(first, at))
+    tall += sum(h + ROW_GAP for h, _ in shelves)
+    count = sum(len(cards[i]["entities"]) for i in [at, *members])
+    return members if tall <= height and count <= SCREEN_ENTITIES * columns else []
+
+
+def _section_of(card):
+    return card["id"].rsplit(".c", 1)[0]
+
+
+def _list_part(config, picked, columns, rows, part, below=()):
+    """The stack that draws part [part] of the list that ends [picked] (cards from the layout), under
+    the headings before it: [columns] side by side with [rows] rows each, and the cards [below]."""
+    *above, card = [find_card(config, card["id"]) for card in picked]
+    entries = card.get("entities")
+    if card.get("type") != "entities" or not isinstance(entries, list) or not 0 < rows or columns < 1:
+        raise WallError(404, "Not a list")
+    first = part * rows * columns
+    if first >= len(entries):
+        raise WallError(404, f"The list has no part {part}")
+    cells = []
+    for at in range(first, first + rows * columns, rows):
+        shown = entries[at : at + rows]
+        # The title once, at the top; its place is kept beside it, so rows line up.
+        named = {} if at == first or not _text(card.get("title")) else {"title": " "}
+        cells.append({**card, **named, "entities": shown} if shown else dict(COLUMN_SPACER))
+    row = cells[0] if columns == 1 else {"type": "horizontal-stack", "cards": cells}
+    under = _stack(config, below) if below else {"type": "vertical-stack", "cards": []}
+    under = under["cards"] if under["type"] == "vertical-stack" else [under]
+    return {"type": "vertical-stack", "cards": [*above, row, *under]}
+
+
+def screens(layout_json, height, apart=frozenset(), skip=frozenset(), width=None, config=None, font_scale=1, texts=None):
     """[layout_json] with each view's `screens`: its cards packed, in order, into screens of
     [height] dp that overlap ([_windows]): each step down is about SCROLL_STEP of a screen, to the
     nearest row of cards. A shelf taller than the screen has one to itself; a heading never ends
@@ -1045,17 +1304,21 @@ def screens(layout_json, height, apart=frozenset(), skip=frozenset(), width=None
 
     A screen [width] dp wide holds a sections view's sections side by side, in as many columns as
     Home Assistant would give it ([section_columns]): a section is laid out for a column, as its
-    cards were made for, not stretched across the screen. Its screens then step down rows no card
-    runs across in any column, and each holds a column's worth of entities more."""
+    cards were made for, not stretched across the screen. Its screens don't overlap: each is filled
+    with whole sections, by how tall their cards are drawn ([_column_screens]). The cards set
+    [apart] don't change the columns of the others. [config], the dashboard's, is what the cards'
+    heights come from, and [font_scale] makes them taller: without it, they are the grid's. [texts]
+    has the cards with a template by id, their texts rendered: a template's own length says nothing
+    of its text's."""
     rows = screen_rows(height)
     for view in layout_json["views"]:
         columns = section_columns(view, width)
-        if columns > 1 and STACK_SCREENS and not any(
-            card["id"] in apart for section in view["sections"] for card in section["cards"]
-        ):
-            _column_screens(view, rows, columns, skip)
+        if columns > 1 and STACK_SCREENS:
+            _place_heights(view, columns, width, config, font_scale, texts or {})
+            _column_screens(view, int(height), columns, apart, skip, config, font_scale)
             continue
         cards = [card for section in view["sections"] for card in section["cards"]]
+        long = _long_lists(view, cards, height, 1, config, font_scale)
         if not STACK_SCREENS:
             # A card a screen; a heading or text with no entities has nothing to show alone.
             view["screens"] = [
@@ -1069,6 +1332,14 @@ def screens(layout_json, height, apart=frozenset(), skip=frozenset(), width=None
             shelf = [i for i in shelf if cards[i]["id"] not in skip]
             if not shelf:
                 continue
+            if len(shelf) == 1 and shelf[0] in long and cards[shelf[0]]["id"] not in apart:
+                first, ids = long[shelf[0]]
+                if run and first != shelf[0]:
+                    run.pop()
+                pages += _windows(cards, run, rows)
+                run = []
+                pages += [[(sid, first, shelf[0])] for sid in ids]
+                continue
             if any(cards[i]["id"] in apart for i in shelf):
                 pages += _windows(cards, run, rows)
                 run = []
@@ -1077,9 +1348,13 @@ def screens(layout_json, height, apart=frozenset(), skip=frozenset(), width=None
                 continue
             run.append(shelf)
         pages += _windows(cards, run, rows)
-        pages = [p for p in pages if any(cards[i]["type"] != "heading" for i in p)]
+        pages = [
+            p for p in pages if any(isinstance(i, tuple) or cards[i]["type"] != "heading" for i in p)
+        ]
         view["screens"] = [
-            {
+            _list_screen(cards, *page[0])
+            if isinstance(page[0], tuple)
+            else {
                 "id": f"v{view['index']}.p{page[0]}-{page[-1]}"
                 + "".join(f"x{i}" for i in range(page[0], page[-1]) if i not in page),
                 "cards": [cards[i]["id"] for i in page],
@@ -1089,29 +1364,214 @@ def screens(layout_json, height, apart=frozenset(), skip=frozenset(), width=None
     return layout_json
 
 
-def _column_screens(view, rows, columns, skip):
-    """[view]'s screens with its sections in [columns] side by side: bands of sections, cut into
-    slabs no card runs across ([_slabs]), windowed as shelves are ([_windows])."""
+def _with_below(cards, screen, first, at, below):
+    """[screen], a list's (cards [first] to [at]), with the cards [below] under it."""
+    head, places = screen["id"].split("c", 1)
+    head = head.replace(f"-{at}", f"-{below[-1]}")
+    head += "".join(f"x{i}" for i in range(at + 1, below[-1]) if i not in below)
+    return {"id": f"{head}c{places}t{below[0]}", "cards": [*screen["cards"], *(cards[i]["id"] for i in below)]}
+
+
+def _list_screen(cards, sid, first, last):
+    return {"id": sid, "cards": [cards[i]["id"] for i in range(first, last + 1)]}
+
+
+def _left_headings(view, gone):
+    """The ids of [view]'s headings with nothing left to head: every card up to the next heading
+    is in [gone]."""
+    out = set()
+    for section in view["sections"]:
+        heading, headed = None, []
+        for card in [*section["cards"], None]:
+            if card is not None and card["type"] != "heading":
+                headed.append(card["id"])
+                continue
+            if heading is not None and headed and gone.issuperset(headed):
+                out.add(heading)
+            heading, headed = card and card["id"], []
+    return out
+
+
+def _place_heights(view, columns, width, config, font_scale, texts):
+    """Lays [view]'s wide sections out for [columns], and notes how tall each card is drawn there
+    (`drawn`), with its [texts] where it has a template."""
     _flow_sections(view, columns)
+    column = (width - ROW_GAP * (columns - 1)) / columns
+    for section in view["sections"]:
+        across = width if section.get("column_span", 1) > 1 else column
+        for card in section["cards"]:
+            if config is None:
+                card["drawn"] = grid_height(card["h"])
+                continue
+            share = int((across + ROW_GAP) * card["w"] / GRID_COLUMNS - ROW_GAP)
+            card["drawn"] = math.ceil(drawn_height(texts.get(card["id"]) or find_card(config, card["id"]), share) * max(1, font_scale))
+
+
+# A section too tall for what is left below a header is cut to start there, when that is at least
+# this share of the screen.
+HEADER_ROOM = 0.6
+
+
+def _parts(cards, shelves, height):
+    """A section's [shelves] as they are where they fit [height] dp, else cut into parts that do
+    ([(height, [index, ...])]). A heading goes with the shelf after it, or not at all where the two
+    don't fit together."""
+
+    def total(some):
+        return sum(h for h, _ in some) + ROW_GAP * (len(some) - 1)
+
+    parts, part, headings = [], [], []
+    for shelf in shelves:
+        if all(cards[i]["type"] == "heading" for i in shelf[1]):
+            headings.append(shelf)
+            continue
+        if part and total(part + headings + [shelf]) > height:
+            parts.append(part)
+            part = []
+        part = part + (headings if total(part + headings + [shelf]) <= height else []) + [shelf]
+        headings = []
+    if part:
+        parts.append(part)
+    return [(total(part), [i for _, shelf in part for i in shelf]) for part in parts]
+
+
+def _column_screens(view, height, columns, apart, skip, config=None, font_scale=1):
+    """[view]'s screens with its sections in [columns] side by side: each section, in order, whole
+    in the first column with room for it, or at the top of the next screen. One taller than a
+    screen is cut ([_parts]), and its parts run on from column to column. One spanning columns
+    goes across the screen, below what is there. A card in [apart] has a screen of its own after
+    those of its section, and so has a list too long for one ([_long_lists])."""
+    alone = {
+        card["id"] for section in view["sections"] for card in section["cards"] if card["id"] in apart
+    } - set(skip)
+    placed = [card for section in view["sections"] for card in section["cards"]]
+    long = {
+        i: found
+        for i, found in _long_lists(view, placed, height, columns, config, font_scale).items()
+        if placed[i]["id"] not in alone and placed[i]["id"] not in skip
+    }
     cards = [
         dict(card, section=si) for si, section in enumerate(view["sections"]) for card in section["cards"]
     ]
-    run, heights = [], []
-    for band in _bands(view["sections"], columns):
-        for members, h in _slabs(cards, view["sections"], band, skip):
-            run.append(sorted(members))
-            heights.append(h)
-    pages = _windows(cards, run, rows, heights, SCREEN_ENTITIES * columns) if run else []
-    pages = [sorted(p) for p in pages if any(cards[i]["type"] != "heading" for i in p)]
-    view["screens"] = [
-        {
-            "id": f"v{view['index']}.p{page[0]}-{page[-1]}"
-            + "".join(f"x{i}" for i in range(page[0], page[-1]) if i not in page)
-            + f"c{columns}",
-            "cards": [cards[i]["id"] for i in page],
-        }
+    below = {
+        i: _below_list(cards, first, i, config, font_scale, height, columns, alone, skip)
+        for i, (first, ids) in long.items()
+        if len(ids) == 1
+    }
+    gone = alone | set(skip) | {placed[k]["id"] for i, (first, _) in long.items() for k in range(first, i + 1)}
+    gone |= {placed[k]["id"] for members in below.values() for k in members}
+    gone |= _left_headings(view, gone)
+    # Each a list of (column or None, [index, ...]).
+    pages, page = [], []
+    # How far down the page each column is filled, and how many entities it shows.
+    filled, entities = [0] * columns, 0
+    for si, section in enumerate(view["sections"]):
+        shelves = _section_shelves(cards, [i for i, card in enumerate(cards) if card["section"] == si], gone)
+        is_wide = section.get("column_span", 1) > 1
+        first = 0
+        parts = _parts(cards, shelves, height)
+        room = height - max(filled) - ROW_GAP
+        if page and not is_wide and room > height * HEADER_ROOM and min(filled) == max(filled):
+            # Only a header above, or the like: a section starts below it, not on the next screen.
+            if parts and parts[0][0] > room:
+                here = _parts(cards, shelves, room)[:columns]
+                done = {i for _, members in here for i in members}
+                rest = [shelf for shelf in shelves if not done.issuperset(shelf[1])]
+                if all(tall <= room for tall, _ in here):
+                    parts = here + _parts(cards, rest, height)
+        for tall, members in parts:
+            count = sum(len(cards[i]["entities"]) for i in members)
+
+            def fits(top):
+                return not top or top + ROW_GAP + tall <= height
+
+            free = [k for k in range(first, columns) if fits(filled[k])]
+            has_room = fits(max(filled)) if is_wide else bool(free)
+            if page and (not has_room or entities + count > SCREEN_ENTITIES * columns):
+                pages.append(page)
+                page, filled, entities, free = [], [0] * columns, 0, [0]
+            if is_wide:
+                top = max(filled)
+                filled = [top + (ROW_GAP if top else 0) + tall] * columns
+                page.append((None, members, tall))
+            else:
+                first = free[0]
+                filled[first] += (ROW_GAP if filled[first] else 0) + tall
+                page.append((first, members, tall))
+            entities += count
+    if page:
+        pages.append(page)
+    pages = [p for p in pages if any(cards[i]["type"] != "heading" for _, part, _ in p for i in part)]
+    # Each page's section and its screen, with those of a section's own after its pages.
+    out = [
+        (
+            cards[page[0][1][0]]["section"],
+            {
+                "id": _column_id(view["index"], columns, [p[:2] for p in page], _lowered(page, cards, columns, height)),
+                "cards": [cards[i]["id"] for _, part, _ in page for i in part],
+            },
+        )
         for page in pages
     ]
+    for i in reversed(range(len(cards))):
+        if i in long:
+            own = [_list_screen(cards, sid, long[i][0], i) for sid in long[i][1]]
+            if below.get(i):
+                own = [_with_below(cards, own[0], long[i][0], i, below[i])]
+        elif cards[i]["id"] in alone:
+            own = [{"id": _column_id(view["index"], columns, [(0, [i])]), "cards": [cards[i]["id"]]}]
+        else:
+            continue
+        section = cards[i]["section"]
+        before = [k for k, (si, _) in enumerate(out) if si <= section]
+        at = before[-1] + 1 if before else 0
+        out[at:at] = [(section, screen) for screen in own]
+    view["screens"] = [screen for _, screen in out]
+
+
+def _lowered(page, cards, columns, height):
+    """The first cards of [page]'s parts ((column or None, [index, ...], height)) that run on from
+    the column before, where that began with the section's heading: they start as far down as the
+    cards under it, where the screen has room."""
+    out, top, filled = set(), [], [0] * columns
+    for column, members, tall in page:
+        across = range(columns) if column is None else [column]
+        start = max(filled[k] for k in across)
+        top.append(start)
+        for k in across:
+            filled[k] = start + (ROW_GAP if start else 0) + tall
+    for n, (column, members, _) in enumerate(page[1:], 1):
+        before, first = page[n - 1], members[0]
+        if (
+            None not in (column, before[0])
+            and column != before[0]
+            and top[n] == top[n - 1]
+            and cards[first]["section"] == cards[before[1][0]]["section"]
+            and cards[first]["type"] != "heading"
+            and cards[before[1][0]]["type"] == "heading"
+            and all(later[0] is not None for later in page[n:])
+            and filled[column] + ROW_GAP + cards[before[1][0]]["drawn"] <= height
+        ):
+            out.add(first)
+    return out
+
+
+def _column_id(view, columns, page, lowered=()):
+    """The id of the screen with [page]'s parts, in order: (column or None, [index, ...]). Those that
+    start with a card in [lowered] are as far down as below a heading."""
+    members = [i for _, part in page for i in part]
+    out = f"v{view}.p{members[0]}-{members[-1]}"
+    out += "".join(f"x{i}" for i in range(members[0], members[-1]) if i not in members) + f"c{columns}"
+    if len(members) == 1:
+        return out  # A card on its own takes the screen.
+    last = object()
+    for column, part in page:
+        if column is None:
+            out += f"w{part[0]}"
+        elif column != last:
+            out += f"b{part[0]}k{column}" + ("h" if part[0] in lowered else "")
+        last = column
+    return out
 
 
 def screen_range(cid):
@@ -1144,6 +1604,8 @@ def screen_cards(layout_json, view, first, last, left_out=frozenset()):
 # What stands in a column with nothing on a screen, so the others keep their width: a heading
 # with no text draws nothing.
 COLUMN_SPACER = {"type": "heading", "heading": ""}
+# What takes a heading's height: a no-break space.
+HEADING_SPACER = {"type": "heading", "heading": "\u00a0"}
 
 
 def _stack(config, picked):
@@ -1158,9 +1620,8 @@ def _stack(config, picked):
 
 def screen_card(config, cid):
     """The vertical stack screen [cid] (`v<view>.p<first>-<last>`, less any `x<index>`, then any
-    `c<columns>`) draws, or None when [cid] isn't a screen id. Raises WallError(404) for one that
-    names no cards. With columns, each band of sections side by side is a horizontal stack of
-    their columns."""
+    `c<columns>` and places) draws, or None when [cid] isn't a screen id. Raises WallError(404) for
+    one that names no cards. Columns side by side are a horizontal stack of each one's cards."""
     match = SCREEN_ID.match(cid or "")
     if not match:
         return None
@@ -1179,27 +1640,43 @@ def screen_card(config, cid):
     if columns > 1:
         _flow_sections(found[0], columns)  # the same places the screens were packed with
     picked = [card for i, card in enumerate(cards[first : last + 1], first) if i not in left_out]
+    if match.group(7):
+        at = int(match.group(9) or last + 1)
+        listed = [card for i, card in enumerate(cards[first:at], first) if i not in left_out]
+        if not listed:
+            raise WallError(404, f"No screen {cid}")
+        return _list_part(config, listed, columns, int(match.group(7)), int(match.group(8)), picked[len(listed):])
     if len(picked) == 1:
         return find_card(config, picked[0]["id"])  # A card on its own: no stack to fit in.
-    if columns == 1:
+    placed = _PLACE.findall(match.group(6) or "")
+    places = [(int(start or wide), column and int(column)) for start, column, _, wide in placed]
+    lowered = {int(start) for start, _, is_low, _ in placed if is_low}
+    if not places:
         stack = _stack(config, picked)
         return stack if stack["type"] == "vertical-stack" else {"type": "vertical-stack", "cards": [stack]}
-    sections = found[0]["sections"]
-    owner = {card["id"]: si for si, section in enumerate(sections) for card in section["cards"]}
+    if any(column != "" and column >= columns for _, column in places):
+        raise WallError(404, f"No screen {cid}")
+    # The screen from the top: what goes across it, and columns side by side.
+    bands, low = [], set()
+    for i, card in [(i, c) for i, c in enumerate(cards[first : last + 1], first) if i not in left_out]:
+        column = next((k for start, k in reversed(places) if start <= i), places[0][1])
+        if not bands or (column == "") != isinstance(bands[-1], list):
+            bands.append([] if column == "" else {})
+        (bands[-1] if column == "" else bands[-1].setdefault(column, [])).append(card)
+        if i in lowered:
+            low.add((len(bands) - 1, column))
     rows = []
-    for band in _bands(sections, columns):
-        in_band = [[card for card in picked if owner[card["id"]] == si] for si in band]
-        if not any(in_band):
-            continue
-        if len(band) == 1 and sections[band[0]].get("column_span", 1) > 1:
-            # A section spanning columns: across the screen.
-            stack = _stack(config, in_band[0])
+    for at, band in enumerate(bands):
+        if isinstance(band, list):
+            stack = _stack(config, band)
             rows.extend(stack["cards"] if stack["type"] == "vertical-stack" else [stack])
             continue
-        # Every column of the band, so each keeps its share of the width, empty ones too (as Home
-        # Assistant leaves a short last row of sections its column's width).
-        cells = [_stack(config, col) if col else dict(COLUMN_SPACER) for col in in_band]
-        cells += [dict(COLUMN_SPACER)] * (columns - len(band))
+        # Every column, so each keeps its share of the width, empty ones too.
+        cells = [_stack(config, band[k]) if k in band else dict(COLUMN_SPACER) for k in range(columns)]
+        for k in range(columns):
+            if (at, k) in low:
+                below = cells[k]["cards"] if cells[k]["type"] == "vertical-stack" else [cells[k]]
+                cells[k] = {"type": "vertical-stack", "cards": [dict(HEADING_SPACER), *below]}
         rows.append({"type": "horizontal-stack", "cards": cells})
     return rows[0] if len(rows) == 1 and rows[0]["type"] == "vertical-stack" else {"type": "vertical-stack", "cards": rows}
 
@@ -1219,8 +1696,9 @@ _PANEL_KEYS = {
     # action, like every card's, is read from the card itself (/actions).
     "button": {"type", "entity", "name", "icon", "show_name"},
 }
+# What Home Assistant draws a switch for all of an entities card's rows for, when it has two.
+_TOGGLED = {"automation", "fan", "group", "humidifier", "input_boolean", "light", "switch", "valve"}
 _INLINE_MARKUP = (
-    (re.compile(r"!\[[^\]]*\]\([^)]*\)"), ""),
     (re.compile(r"\[([^\]]*)\]\([^)]*\)"), r"\1"),
     (re.compile(r"\*\*(.+?)\*\*"), r"\1"),
     (re.compile(r"__(.+?)__"), r"\1"),
@@ -1228,6 +1706,19 @@ _INLINE_MARKUP = (
     (re.compile(r"(?<![_\w])_(?!\s)([^_\n]+?)(?<!\s)_(?![_\w])"), r"\1"),
     (re.compile(r"`([^`\n]+)`"), r"\1"),
 )
+
+
+_TEXT_PICTURE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
+
+
+def _picture_words(content):
+    """[content] with its pictures' words in their place, as where they can't load, but for those
+    the line says already: a badge beside the name it is of."""
+    def line(text):
+        around = _TEXT_PICTURE.sub("", text)
+        return _TEXT_PICTURE.sub(lambda m: "" if m[1] and m[1] in around else m[1], text)
+
+    return "\n".join(map(line, content.split("\n")))
 
 
 # A picture's shape when its card names none (HA's, and the converter's): width over height.
@@ -1281,13 +1772,19 @@ def panel_card(card, player=None, max_share=None):
     if not isinstance(card, dict):
         return card
     kind = card.get("type")
-    out = dict(card)
-    if kind == "picture-entity" and card.get("camera_image") not in (None, card.get("entity")):
-        pass  # Another entity's picture: no design draws that, so the card stays as it is.
-    elif kind in _PANEL_KEYS:
+    # What a tap does is read from the card itself (/actions), never from its design, and a design
+    # is only found for a card without it.
+    out = {k: v for k, v in card.items() if not k.endswith("_action")}
+    if kind == "entities" and card.get("show_header_toggle") is False:
+        toggled = [e for e in entity_ids(card) if e.partition(".")[0] in _TOGGLED]
+        if len(toggled) < 2:
+            del out["show_header_toggle"]  # There'd be no switch in its header anyway.
+    if kind in _PANEL_KEYS:
         out = {k: v for k, v in card.items() if k in _PANEL_KEYS[kind]}
+        if camera := _camera_image(card):
+            out["camera_image"] = camera  # Kept to find its picture by ([own_pictures]).
         if kind == "markdown" and isinstance(out.get("content"), str):
-            content = out["content"]
+            content = _picture_words(out["content"])
             for pattern, replacement in _INLINE_MARKUP:
                 content = pattern.sub(replacement, content)
             out["content"] = content
@@ -1296,6 +1793,65 @@ def panel_card(card, player=None, max_share=None):
     if isinstance(card.get("card"), dict):
         out["card"] = panel_card(card["card"])
     return out
+
+
+def has_template(card):
+    """Whether [render_texts] would render anything of [card]."""
+    found = []
+    render_texts(card, lambda content, _: found.append(content) or content)
+    return bool(found)
+
+
+def render_texts(card, render):
+    """[card] with each markdown card's content that is a template, its children's too, as
+    [render](content, that card) gives it."""
+    if not isinstance(card, dict):
+        return card
+    out = dict(card)
+    content = card.get("content")
+    if card.get("type") == "markdown" and isinstance(content, str) and _TEMPLATE.search(content):
+        out["content"] = render(content, card)
+    if isinstance(card.get("cards"), list):
+        out["cards"] = [render_texts(c, render) for c in card["cards"]]
+    if isinstance(card.get("card"), dict):
+        out["card"] = render_texts(card["card"], render)
+    return out
+
+
+_TEMPLATE = re.compile(r"\{[{%#]")
+# A word of a text, but not the number that starts a list's line: that one is markup.
+_WORD = re.compile(r"(^[ \t]*\d+[.)][ \t])|([^\W_]+)", re.MULTILINE)
+_MASKED = re.compile(r"zq(\d+)q")
+
+
+def mask_texts(card, words):
+    """[card] with every word of its markdown cards' contents replaced by a mark, and added to the
+    list [words]: a design is made from a text's paragraphs, not its words ([unmask])."""
+    def mark(match):
+        if match.group(1):
+            return match.group(1)
+        words.append(match.group(2))
+        return f"zq{len(words) - 1}q"
+
+    if not isinstance(card, dict):
+        return card
+    out = dict(card)
+    if card.get("type") == "markdown" and isinstance(card.get("content"), str):
+        out["content"] = _WORD.sub(mark, card["content"])
+    if isinstance(card.get("cards"), list):
+        out["cards"] = [mask_texts(c, words) for c in card["cards"]]
+    if isinstance(card.get("card"), dict):
+        out["card"] = mask_texts(card["card"], words)
+    return out
+
+
+def unmask(values, words):
+    """A resolve's [values] with the [words] [mask_texts] took out."""
+    def word(match):
+        at = int(match.group(1))
+        return words[at] if at < len(words) else match.group(0)
+
+    return {k: _MASKED.sub(word, v) if isinstance(v, str) else v for k, v in values.items()}
 
 
 def view_card_ids(layout_json, view=None):
@@ -1481,7 +2037,7 @@ def resolve_tap(card, value=None):
     fired, a semantic action name configured in `actions:`, or None for a tap on the card itself.
     Only a slot or configured action name is taken from it: never a template's service or data."""
     entries = slot_entries(card) or []
-    first = entries[0][0] if entries else None
+    first = entries[0][0] if entries and entries[0][0] != NO_ENTITY else None
 
     def card_action():
         return parse_lovelace_action(card.get("tap_action"), first) or default_tap_action(first)
@@ -1511,6 +2067,8 @@ def resolve_tap(card, value=None):
     if index >= len(entries) or slot_id(domain_of(entries[index][0]), index) != slot:
         return card_action()
     real, config = entries[index]
+    if real == NO_ENTITY:
+        return parse_lovelace_action(config.get("tap_action"), None) or NONE
     configured = parse_lovelace_action(config.get("tap_action"), real) if config else None
     return configured or default_tap_action(real)
 
@@ -2030,7 +2588,10 @@ def settings_config(dashboards, home, style, dark, preview, entity=SETTINGS_ENTI
                 ),
             ],
         }
-        views.append({"title": name, "path": tid, "type": "sections", "max_columns": 1, "sections": [{"cards": [stack]}]})
+        # A subview: a panel goes there by its button, not by paging on from the settings.
+        views.append(
+            {"title": name, "path": tid, "subview": True, "type": "sections", "max_columns": 1, "sections": [{"cards": [stack]}]}
+        )
     return {"title": "Settings", "views": views}
 
 

@@ -340,7 +340,9 @@ try:
         expect(page.get_by_text('Could not update demo state · try again', exact=True)).to_have_count(0)
         expect(page.get_by_text('1 min ago')).to_be_visible()
         page.clock.fast_forward(60000)
-        expect(page.get_by_text('2 min ago')).to_be_visible()
+        # The jump also passes the four seconds a read may take. One in flight then counts as failed,
+        # and the page shows its cards again only on the retry, 15 seconds later.
+        expect(page.get_by_text('2 min ago')).to_be_visible(timeout=30000)
         Handler.temperature = '22.8'
         expect(page.get_by_text('22.8 °C')).to_be_visible(timeout=10000)
         expect(switch).to_be_checked()

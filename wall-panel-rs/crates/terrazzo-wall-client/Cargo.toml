@@ -1,0 +1,15 @@
+[package]
+name = "terrazzo-wall-client"
+description = "Home Assistant wall display API client for panels that play RemoteCompose designs"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -84,3 +84,10 @@ Inter font (app-ui/src/jvmMain/resources/fonts, the desktop app's)
 Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
 
 Licensed under the SIL Open Font License, Version 1.1; its text ships beside the font as OFL.txt.
+
+---
+
+esp-radio-rtos-driver 0.4.2 (wall-panel-rs/boards/esp32s3-touch-lcd-7/patches, with one change to `task_create`)
+https://github.com/esp-rs/esp-hal
+
+Copyright esp-rs contributors. Licensed under MIT or Apache-2.0, used here under Apache-2.0: see LICENSE.

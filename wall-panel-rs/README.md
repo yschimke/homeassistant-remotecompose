@@ -1,0 +1,190 @@
+# Wall panel in Rust
+
+A Home Assistant wall panel for the ESP32-S3 that plays Terrazzo's card designs. It talks to the
+[wall display API](../docs/architecture/wall-display-api.md) and draws with a Rust RemoteCompose
+player.
+
+## Trying it
+
+No panel, no Home Assistant and no network at run time: this runs the panel's own code on a made-up
+home, swipes and taps through it, and leaves a picture of each step in `target/frames`.
+
+```sh
+cd crates/terrazzo-wall-desktop && cargo run
+```
+
+It needs Rust 1.88, and access to the player's repository, which isn't public. If git can sign in to
+that but cargo can't, set `CARGO_NET_GIT_FETCH_WITH_CLI=true`. Without access, `cargo test` in this
+directory runs the same client against the same made-up home, but draws nothing.
+
+| To try | It takes |
+|---|---|
+| Other steps: `cargo run -- swipe tap:100,40 wait:30` | The same. See [`main.rs`](crates/terrazzo-wall-desktop/src/main.rs) for all of them. |
+| The [public demo](../deploy/demo-ha/README.md), a real Home Assistant: `cargo run -- --demo swipe` | The internet, and no account. Everyone sees the same made-up devices, and it refuses taps. |
+| Your own dashboards: `cargo run -- --server http://192.168.1.10:8123 --dashboard wall-panel swipe` | Home Assistant with the Terrazzo integration, and `HA_TOKEN`, or `HA_USERNAME` and `HA_PASSWORD`, in the environment. Taps are real there. |
+| The firmware with the made-up home | The board, its [toolchain](#building-the-firmware), and Wi-Fi |
+| The firmware with the public demo | The same, and the internet |
+| The firmware with your home | That, and an access token for Home Assistant |
+
+## What is here
+
+| Crate | What it is | Needs the player |
+|---|---|---|
+| [`terrazzo-wall-client`](crates/terrazzo-wall-client) | The wall display API as a state machine: which request to make next, and what an answer changes on screen. `no_std`, and does no I/O itself. | no |
+| [`terrazzo-wall-home`](crates/terrazzo-wall-home) | Makes those requests of a Home Assistant: signs in, and keeps the connection open. The host opens it. `no_std`. | no |
+| [`terrazzo-wall-sample`](crates/terrazzo-wall-sample) | A made-up home that answers those requests: designs, values that change, held polls, and taps that switch things. `no_std`. | no |
+| [`terrazzo-wall-memory`](crates/terrazzo-wall-memory) | Who gets the chip's small, fast memory, so that a home of any size leaves the radio its share. `no_std`. | no |
+| [`terrazzo-wall-remote`](crates/terrazzo-wall-remote) | What a panel lets someone with its key do over the network: the requests, the key and the answers. `no_std`, and does no I/O itself. | no |
+| [`terrazzo-wall-slots`](crates/terrazzo-wall-slots) | Updates and the way back from a bad one, and a record of how the last run ended. `no_std`. | no |
+| [`terrazzo-wall-panel`](crates/terrazzo-wall-panel) | The client and the design it says to show: live values, taps, paging and a status line, drawn on any `DrawTarget`. `no_std`. | yes |
+| [`terrazzo-wall-desktop`](crates/terrazzo-wall-desktop) | The panel without a panel. | yes |
+| [`boards/esp32s3-touch-lcd-7`](boards/esp32s3-touch-lcd-7) | The firmware for Waveshare's 7" 800x480 board. | yes |
+
+Those that need the player are workspaces of their own, each with its own lock file, so the rest
+builds without it. So are the slots, which need a chip or, in their tests, a stand-in for its flash.
+
+[`record.py`](crates/terrazzo-wall-sample/record.py) records the made-up home again, from the public
+design server. A build with `SAMPLE_HOME=<folder>` has another recording of the same form in it, for
+trying screens on a panel with nothing behind them. With the same setting,
+`cargo test -p terrazzo-wall-memory -- --nocapture` says what internal memory that would leave the
+radio.
+
+## Status
+
+On the desktop, every screen of the made-up home draws, and so do the public demo and dashboards
+from a Home Assistant with the integration. On a board, the made-up home runs for hours, and updates,
+safe mode and the panel's own server work. A Home Assistant over `https`, such as the public demo,
+hasn't been seen on one yet: only its client on a computer, with the same TLS library.
+
+- Tile, heading, gauge, light, button, entities and thermostat cards draw right, with hard edges.
+- Nothing is blended. A colour of at least half opacity is dimmed as if it lay on black, and a fainter
+  one isn't drawn. So a light theme comes out too dark in places.
+- A card that the design server has no design for is left out. The log and the status say which.
+- A section's title is left out where the card below it needs the whole screen.
+- A design with more than 40 containers in each other isn't shown, and the status says so. Rows of
+  cards in two columns take up to 35.
+- The board's font is a plain one, with a hollow box for the characters it lacks.
+- There are no pictures (cameras), no fonts of a design's own and no settings screen, and nothing is
+  fetched ahead of a switch. The C++ client in [`wall-client/`](../wall-client) does the first and
+  the last two.
+- The panel's key crosses the network unencrypted, and so does the access token if Home Assistant's
+  address is an `http` one. Over `https`, it takes only a certificate from Let's Encrypt. The rest of its limits are at the top of its
+  [`main.rs`](boards/esp32s3-touch-lcd-7/src/main.rs).
+
+## Building the firmware
+
+It needs the Xtensa toolchain from [espup](https://github.com/esp-rs/espup), with Rust 1.98.1 or
+older for now, and access to the player's repository.
+
+```sh
+cd boards/esp32s3-touch-lcd-7
+export WIFI_TEST_SSID=… WIFI_TEST_PASSWORD=…
+export PANEL_KEY=$(openssl rand -hex 32)   # to look after it over the network
+export HA_URL=http://192.168.1.10:8123 HA_TOKEN=…   # leave these out for the made-up home
+# or: export PANEL_DEMO=yes   # the public demo
+# HA_IS_MADE_UP=yes lets the panel be tapped over the network. Only for a home that isn't real.
+export HA_DASHBOARD=wall-panel   # or leave it out for the default dashboard
+cargo build --release
+```
+
+The password, the token and the key end up in the firmware as plain text: don't commit or share a
+build. `cargo run --release` flashes it with [probe-rs](https://probe.rs) and shows its log.
+
+## Looking after a panel over the network
+
+`image.sh` builds an update from two files outside the repository: one with the `export` lines for
+Wi-Fi and Home Assistant, and one with `PANEL_KEY`. It uses
+[espflash](https://github.com/esp-rs/espflash). `--sample` leaves Home Assistant out, and
+`--demo` has the public demo instead. Beside the image it leaves the build's ELF, which has the same secrets in it.
+
+```sh
+./image.sh --sample ~/.config/wall-panel.env ~/.config/wall-panel-key.env ~/wall-panel.bin
+./panel.py <address> ~/.config/wall-panel-key.env update ~/wall-panel.bin
+```
+
+[`panel.py`](boards/esp32s3-touch-lcd-7/panel.py) needs only Python. It also gets the panel's status
+and a picture of its screen, turns its pages, tours every screen of a dashboard, restarts it, and pages it round for a while to look for
+errors, lost memory and restarts. The requests are listed in
+[`terrazzo-wall-remote`](crates/terrazzo-wall-remote/src/lib.rs). The key goes with each: without it,
+the panel says nothing but 401. It takes taps from the network with the made-up home, and with the
+public demo, which refuses them, but never with a real home behind it.
+
+- **What goes over the air is packed**, as a weak signal can take minutes for a picture or an image.
+  `panel.py` packs and unpacks it. A panel answers two requests at a time, so its status can be asked
+  meanwhile.
+- **An update** is written to the app slot that isn't running, and selected only once all of it is
+  there with the right hash. The panel does that in safe mode, which `panel.py` sees to, so the
+  screen is dark for a minute.
+- **A new build is on trial** until it has joined Wi-Fi, drawn a frame and answered a request with
+  the key. It has five minutes. Any restart before that brings back the build before it, if the
+  bootloader has ESP-IDF's rollback. `panel.py update` makes that request.
+- **The bottom line of the screen** says why there is no Wi-Fi, once joining has taken 10 seconds,
+  and for five minutes how the last run ended if it ended by itself. A longer text takes turns.
+- **A panic restarts** the panel, and so does a watchdog when either core gets stuck for 20 seconds.
+  If that leads nowhere, it resets the whole chip ten seconds later.
+  The status then says why, and how far each core had got.
+- **Safe mode** follows three such restarts in a row, each within five minutes of its start. It has
+  no screen, only the status, the log, updates and restarts. A power cut or `panel.py … restart` ends it.
+
+### When something is wrong
+
+None of this needs the panel in front of you. `$P` is `./panel.py <address> <key file>`:
+
+1. `$P report <folder>` saves the log, the status and the screen before anything else changes them.
+   The next steps get them one at a time.
+2. `$P status`. `crashes`, `last_stop` and `last_steps` say how the last run ended, `signal` and
+   `links_lost` how the Wi-Fi is, `memory` what is left and was left at the least, `drawing_stack`
+   how much of its stack drawing has used, `errors` which cards can't be shown, and `left_out` which
+   there is no design for. `mode` is `safe` after three crashes in a row. With a Home Assistant, `home` says how far connecting got (`step`), how long
+   each step took, and the last error.
+3. `$P log > panel.log`. It has what the last run and this one printed, with the seconds since each
+   started: Wi-Fi joins and why they failed, each step to Home Assistant, how long a tap took to show, what the least memory was
+   in use for, restarts, and panics with where they came from. It survives a restart but not a power cut, and each run keeps only its newest 2.8 KB. So read it
+   before you restart anything: a second restart loses the run that went wrong.
+4. `./panel.py crash <folder> < panel.log` names the functions behind the addresses. `<folder>` is
+   where `image.sh` put the image: it leaves each build's ELF file there. Keep those of the builds
+   that panels run, and keep them to yourself, since they have the settings in them.
+5. `$P snapshot screen.png` shows the screen, and `$P soak 15` pages it round to make a fault show.
+   `$P bench` times the parts of drawing each screen, whole and after a change, on an image built with
+   `PANEL_BENCH=yes`. Another build has no timers in it.
+6. `$P restart`, or `$P restart safe` if it doesn't stay up. Then `$P update <image>`.
+
+If it doesn't answer at all, the bottom line of its screen says why there is no Wi-Fi. Over USB,
+`espflash monitor` shows the same lines as the log, beginning with those of the last run.
+
+To move a panel from ESPHome, install the image with ESPHome's own network update. Until the first
+update after that, ESPHome is still in the other slot. That update writes over it.
+
+These need USB:
+
+- A confirmed build that can't join Wi-Fi any more, because the network's name or password changed.
+- A confirmed build whose start, Wi-Fi or server fails later on, since safe mode shares them.
+- A build without a key.
+- A damaged bootloader or partition table. Nothing here writes to either.
+
+## Checks
+
+Here, and in `crates/terrazzo-wall-slots`, `crates/terrazzo-wall-panel` and
+`crates/terrazzo-wall-desktop`:
+
+```sh
+cargo fmt --all --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+In `boards/esp32s3-touch-lcd-7`, `cargo clippy --release -- -D warnings`, the build, and
+`python3 -m unittest panel_test`. CI can't read the player's repository, so it checks only what
+doesn't need it.
+
+Before a panel gets an image, have the update code look at it, in `crates/terrazzo-wall-slots`:
+
+```sh
+WALL_PANEL_IMAGE=~/wall-panel.bin cargo test -- --ignored
+```
+
+To see each test design as the board draws it, in `crates/terrazzo-wall-panel`:
+
+```sh
+cargo run --example render <directory>
+```

@@ -1,0 +1,304 @@
+//! The wall panel without a panel: runs what the firmware runs, does as it is told, and writes a
+//! picture of the screen after each step.
+//!
+//! ```text
+//! terrazzo-wall-desktop [--out <directory>] [--demo | --server <url>]
+//!                       [--dashboard <url_path>] [step…]
+//! ```
+//!
+//! | Step | |
+//! |---|---|
+//! | `swipe`, `swipe-back` | The next screen, or the one before |
+//! | `tap:<x>,<y>` | A tap, in dp |
+//! | `dashboard:<url_path>` | Another dashboard |
+//! | `view:<number>` | Another view of this dashboard, from 0 |
+//! | `all` | Every screen of every view of this dashboard, with a picture of each |
+//! | `wait:<seconds>` | Nothing, for so long |
+//!
+//! On its own, it shows a made-up home, and time passes as fast as it can. With `--server`, it signs
+//! in to that Home Assistant with `HA_TOKEN`, or `HA_USERNAME` and `HA_PASSWORD`, from the
+//! environment. Taps then do what they say. With `--demo`, it shows the public demo, which needs no
+//! account and refuses every tap.
+//!
+//! It fails if the panel had anything to complain about at the end of a step, other than a tap the
+//! demo refused.
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "a tool for a developer, on numbers of its own"
+)]
+mod home;
+mod screen;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use embedded_graphics::pixelcolor::Rgb565;
+use rc_device::MonoFonts;
+use rc_player::{Time, TouchEvent, TouchPhase};
+use terrazzo_wall_client::{Config, Method, Step};
+use terrazzo_wall_panel::WallPanel;
+
+use home::{Home, Server};
+use screen::Screen;
+
+const WIDTH: u32 = 800;
+const HEIGHT: u32 = 480;
+/// How often the board looks for a finger, at least.
+const TICK_MS: u64 = 20;
+/// How long to watch after a step: long enough for an answer, and for what moves to stop.
+const SETTLE_MS: u64 = 3000;
+/// All there is to see of the made-up home.
+const TOUR: &[&str] = &[
+    "tap:100,68",
+    "swipe",
+    "swipe",
+    "tap:100,40",
+    "wait:30",
+    "dashboard:sample-workshop",
+    "tap:300,68",
+];
+
+/// The HTTP status of a tap that isn't allowed.
+const FORBIDDEN: u16 = 403;
+
+type Failure = Box<dyn std::error::Error>;
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(failure) => {
+            eprintln!("{failure}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn run() -> Result<bool, Failure> {
+    let mut out = PathBuf::from("target/frames");
+    let mut dashboard = None;
+    let mut server = None;
+    let mut is_demo = false;
+    let mut steps = Vec::new();
+    let mut arguments = std::env::args().skip(1);
+    while let Some(argument) = arguments.next() {
+        let mut value = || arguments.next().ok_or(format!("{argument} needs a value"));
+        match argument.as_str() {
+            "--out" => out = value()?.into(),
+            "--dashboard" => dashboard = Some(value()?),
+            "--server" => server = Some(value()?),
+            "--demo" => is_demo = true,
+            _ => steps.push(argument),
+        }
+    }
+    let home = match &server {
+        Some(_) if is_demo => return Err("--demo and --server are two different homes".into()),
+        Some(url) => Home::server(Server::sign_in(url)?),
+        None if is_demo => Home::server(Server::demo()?),
+        None => Home::sample(),
+    };
+    if steps.is_empty() && server.is_none() && !is_demo {
+        steps = TOUR.iter().map(ToString::to_string).collect();
+    }
+
+    std::fs::create_dir_all(&out)?;
+    let mut desk = Desk::new(home, dashboard);
+    desk.is_demo = is_demo;
+    let mut is_fine = true;
+    desk.pass(SETTLE_MS);
+    for (n, step) in ["start"]
+        .into_iter()
+        .chain(steps.iter().map(String::as_str))
+        .enumerate()
+    {
+        if step == "all" {
+            is_fine &= desk.picture_all(&out)?;
+            continue;
+        }
+        if n > 0 {
+            desk.act(step)?;
+        }
+        let name = step.replace([':', ',', '/'], "-");
+        let path = out.join(format!("{n:02}-{name}.png"));
+        desk.screen.save(&path)?;
+        is_fine &= desk.report(&path);
+    }
+    println!("slowest frame here: {} ms", desk.slowest_ms);
+    Ok(is_fine)
+}
+
+/// A panel and its home.
+struct Desk {
+    panel: WallPanel<Rgb565>,
+    screen: Screen,
+    home: Home,
+    asking: Option<Method>,
+    ask_at: u64,
+    slowest_ms: u128,
+    is_demo: bool,
+    /// What the panel says of a tap the demo refused.
+    refusal: String,
+}
+
+impl Desk {
+    fn new(home: Home, dashboard: Option<String>) -> Self {
+        let config = Config::default();
+        let panel = WallPanel::new(Config {
+            dashboard: dashboard.unwrap_or(config.dashboard.clone()),
+            width_dp: WIDTH,
+            height_dp: HEIGHT,
+            ..config
+        });
+        Self {
+            panel,
+            screen: Screen::new(WIDTH, HEIGHT),
+            home,
+            asking: None,
+            ask_at: 0,
+            slowest_ms: 0,
+            is_demo: false,
+            refusal: String::new(),
+        }
+    }
+
+    fn act(&mut self, step: &str) -> Result<(), Failure> {
+        let (name, value) = step.split_once(':').unwrap_or((step, ""));
+        let middle = HEIGHT as f32 / 2.0;
+        let edge = WIDTH as f32 - 5.0;
+        match name {
+            "swipe" => self.drag(&[(edge, middle), (edge - 100.0, middle)]),
+            "swipe-back" => self.drag(&[(5.0, middle), (105.0, middle)]),
+            "tap" => {
+                let (x, y) = value.split_once(',').ok_or("a tap is tap:<x>,<y>")?;
+                self.drag(&[(x.parse()?, y.parse()?)]);
+            }
+            "dashboard" => {
+                if !self.panel.switch_dashboard(value) {
+                    return Err(format!("there is no dashboard {value}").into());
+                }
+            }
+            "view" => {
+                if !self.panel.switch_view(value.parse()?) {
+                    return Err(format!("there is no view {value}").into());
+                }
+            }
+            "wait" => {
+                let seconds: u64 = value.parse()?;
+                self.pass(seconds * 1000);
+                return Ok(());
+            }
+            _ => return Err(format!("no such step: {step}").into()),
+        }
+        self.pass(SETTLE_MS);
+        Ok(())
+    }
+
+    /// Goes through the dashboard, and saves each of its screens as `v<view>-<screen>.png`.
+    fn picture_all(&mut self, out: &std::path::Path) -> Result<bool, Failure> {
+        let mut is_fine = true;
+        let mut seen: Vec<(usize, Option<String>)> = Vec::new();
+        for view in 0..self.panel.client().place().1.len() {
+            if seen.iter().any(|(shown, _)| *shown == view) {
+                continue;
+            }
+            if view != self.panel.client().place().2 {
+                self.act(&format!("view:{view}"))?;
+            }
+            // Paging goes on to the next views, and comes round.
+            loop {
+                let client = self.panel.client();
+                let now = (client.place().2, client.screen().map(ToString::to_string));
+                if seen.contains(&now) {
+                    break;
+                }
+                let count = seen.iter().filter(|(shown, _)| *shown == now.0).count();
+                let path = out.join(format!("v{}-{count:02}.png", now.0));
+                self.screen.save(&path)?;
+                is_fine &= self.report(&path);
+                seen.push(now);
+                self.act("swipe")?;
+            }
+        }
+        Ok(is_fine)
+    }
+
+    fn drag(&mut self, way: &[(f32, f32)]) {
+        let mut phase = TouchPhase::Down;
+        for &(x, y) in way {
+            self.panel.touch(TouchEvent { phase, x, y });
+            self.pass(3 * TICK_MS);
+            phase = TouchPhase::Drag;
+        }
+        if let Some(&(x, y)) = way.last() {
+            let phase = TouchPhase::Up;
+            self.panel.touch(TouchEvent { phase, x, y });
+        }
+    }
+
+    /// Lets the panel run for so long, as the firmware's loop does.
+    fn pass(&mut self, ms: u64) {
+        let until = self.home.now_ms() + ms;
+        while self.home.now_ms() < until {
+            let now = self.home.now_ms();
+            let begun = std::time::Instant::now();
+            let Ok(_) = self
+                .panel
+                .draw(Time::at(now), &mut self.screen, &MonoFonts, 1);
+            self.slowest_ms = self.slowest_ms.max(begun.elapsed().as_millis());
+
+            // Its answer isn't lost: the next poll asks from the same place.
+            if self.asking == Some(Method::Get) && self.panel.is_waiting() {
+                self.home.give_up();
+                self.asking = None;
+            }
+            if self.asking.is_none() && (now >= self.ask_at || self.panel.is_waiting()) {
+                match self.panel.step() {
+                    Step::Request(request) => {
+                        self.asking = Some(request.method);
+                        self.home.ask(request);
+                    }
+                    Step::WaitMs(ms) => self.ask_at = now + u64::from(ms),
+                }
+            }
+            match self.home.answer() {
+                Some((request, status, body)) => {
+                    self.asking = None;
+                    self.panel.handle(&request, status, &body);
+                    if self.is_demo && request.method == Method::Post && status == FORBIDDEN {
+                        self.refusal = self.panel.status().into();
+                        println!("  {} (the demo refuses every tap)", self.refusal);
+                    }
+                }
+                None => self.home.wait(TICK_MS),
+            }
+        }
+    }
+
+    /// Says where the panel is, and returns whether all is well.
+    fn report(&self, path: &std::path::Path) -> bool {
+        let client = self.panel.client();
+        let (at, count) = client.position();
+        println!(
+            "{}: {} {} ({} of {count})",
+            path.display(),
+            client.place().0,
+            client.screen().unwrap_or("nothing"),
+            (at + 1).min(count),
+        );
+        for (screen, error) in client.errors() {
+            println!("  {screen}: {error}");
+        }
+        for (card, kind) in client.left_out() {
+            println!("  {card} is left out: there is no design for this {kind} card");
+        }
+        let status = self.panel.status();
+        let is_refusal = !status.is_empty() && status == self.refusal;
+        if !status.is_empty() && !is_refusal {
+            println!("  {status}");
+        }
+        (status.is_empty() || is_refusal)
+            && client.errors().next().is_none()
+            && client.screen().is_some()
+    }
+}

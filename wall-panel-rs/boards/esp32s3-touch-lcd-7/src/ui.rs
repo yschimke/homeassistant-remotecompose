@@ -1,0 +1,353 @@
+//! The panel task: touches, live values and drawing. It has the second core to itself.
+use alloc::string::String;
+use allocator_api2::vec::Vec;
+use embassy_futures::select::{Either, select};
+use embassy_time::{Duration, Instant, with_timeout};
+use embedded_graphics::draw_target::DrawTarget as _;
+use embedded_graphics::pixelcolor::{Rgb565, RgbColor as _};
+use esp_alloc::ExternalMemory;
+use esp_hal::peripherals::{DMA_CH0, GPIO4, GPIO8, GPIO9, I2C0, LCD_CAM};
+use esp32s3_touch_lcd_7::board::Lcd7;
+use esp32s3_touch_lcd_7::panel::Pins;
+use esp32s3_touch_lcd_7::screen::Screen;
+use esp32s3_touch_lcd_7::touch::Touch;
+use rc_device::Board;
+use rc_device::rc_player::{NextFrame, TouchEvent, TouchPhase};
+use terrazzo_wall_client::{Config, Method, Request, Step};
+use terrazzo_wall_panel::WallPanel;
+use terrazzo_wall_remote::{CardError, LeftOut, Trouble};
+
+use crate::life::{self, STEADY};
+use crate::log;
+use crate::memory;
+use crate::net::{GIVE_UP, NEWS, News, REQUESTS};
+use crate::remote::{self, ASKS, Ask, DONE, Done, Shown};
+use crate::stage::Stage;
+use crate::wifi;
+
+/// How often to look for a finger, which is as often as the controller does.
+const TOUCH: Duration = Duration::from_millis(10);
+/// How often to tell the panel's own server what is on.
+const TELL: Duration = Duration::from_millis(500);
+/// How long joining Wi-Fi takes when all is well, at most.
+const JOIN: Duration = Duration::from_secs(10);
+
+/// What the panel is wired to.
+pub(crate) struct Parts {
+    pub(crate) i2c: I2C0<'static>,
+    pub(crate) sda: GPIO8<'static>,
+    pub(crate) scl: GPIO9<'static>,
+    pub(crate) lcd_cam: LCD_CAM<'static>,
+    pub(crate) dma: DMA_CH0<'static>,
+    pub(crate) pins: Pins,
+    pub(crate) interrupt: GPIO4<'static>,
+}
+
+/// Turns the screen on. Its interrupts are then this core's.
+#[expect(
+    clippy::expect_used,
+    reason = "a panel without its screen or touch can't say so, and can't go on"
+)]
+async fn board(parts: Parts) -> Lcd7 {
+    let Parts {
+        i2c,
+        sda,
+        scl,
+        lcd_cam,
+        dma,
+        pins,
+        interrupt,
+    } = parts;
+    Stage::Screen.begin();
+    let mut screen = Screen::new(i2c, sda, scl, lcd_cam, dma, pins)
+        .await
+        .expect("the screen turns on");
+    Stage::Touch.begin();
+    let touch = Touch::new(&mut screen.i2c, &mut screen.expander, interrupt)
+        .await
+        .expect("the touch controller starts");
+    Stage::Frames.begin();
+    Lcd7::new(screen, touch).expect("PSRAM holds two frames")
+}
+
+/// Runs the panel. `last_run` is what went wrong with the last one, if anything did.
+#[embassy_executor::task]
+pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
+    let mut board = board(parts).await;
+    {
+        // What of a draw is only writing pixels: each one starts with this.
+        let begun = Instant::now();
+        let Ok(()) = board.canvas().0.clear(Rgb565::BLACK);
+        log!(
+            "screen: filling it takes {} ms",
+            begun.elapsed().as_millis()
+        );
+    }
+    let mut panel = WallPanel::<Rgb565>::new(config);
+    // Whether a request is being made, and can be given up for a tap.
+    let mut asking: Option<Method> = None;
+    let mut ask_at = Instant::now();
+    let mut is_unshown = false;
+    let mut tapped = Tapped::default();
+    let mut told_at = None;
+    let mut told = Told::default();
+    let mut times = Times::default();
+    let began = Instant::now();
+    let mut trouble = Trouble {
+        last_run,
+        ..Trouble::default()
+    };
+    // What the host says. Trouble goes before it.
+    let mut host = String::new();
+    Stage::Draw.begin();
+    loop {
+        life::alive();
+        while let Some(touch) = board.touch() {
+            panel.touch(touch);
+        }
+
+        let time = board.time();
+        let age = if is_unshown { 0 } else { board.frame_age() };
+        let (target, fonts) = board.canvas();
+        let begun = Instant::now();
+        let Ok(frame) = panel.draw(time, target, fonts, age);
+        if frame.is_drawn {
+            times.take(begun.elapsed());
+        }
+        is_unshown |= frame.is_drawn;
+        if is_unshown {
+            match board.flush() {
+                Ok(()) => {
+                    is_unshown = false;
+                    tapped.shown();
+                }
+                Err(error) => log!("screen: {error}"),
+            }
+        }
+
+        if told_at.is_none_or(|at: Instant| at.elapsed() >= TELL) {
+            told_at = Some(Instant::now());
+            let age = began.elapsed();
+            trouble.network = if age > JOIN {
+                wifi::problem()
+            } else {
+                wifi::lasting_problem()
+            };
+            if age > STEADY {
+                trouble.last_run.clear();
+            }
+            let line = trouble.line(age.as_millis());
+            panel.say(if line.is_empty() { &host } else { &line });
+            let shown = shown(&panel, &times);
+            told.tell(&shown);
+            remote::show(shown);
+        }
+
+        tapped.waits(panel.is_waiting());
+        match asking {
+            // Its answer isn't lost: the next poll asks from the same place.
+            Some(Method::Get) if panel.is_waiting() => GIVE_UP.signal(()),
+            Some(_) => {}
+            None if panel.is_waiting() || Instant::now() >= ask_at => match panel.step() {
+                Step::Request(request) => {
+                    asking = Some(request.method);
+                    tapped.asks(request.method);
+                    REQUESTS.send(request).await;
+                }
+                Step::WaitMs(ms) => {
+                    ask_at = Instant::now().saturating_add(Duration::from_millis(ms.into()));
+                }
+            },
+            None => {}
+        }
+
+        let wait = match frame.next {
+            NextFrame::Now => Duration::MIN,
+            NextFrame::In(ms) => TOUCH.min(Duration::from_millis(ms.into())),
+            NextFrame::Idle => TOUCH,
+        };
+        let Ok(news) = with_timeout(wait, select(NEWS.receive(), ASKS.receive())).await else {
+            continue;
+        };
+        match news {
+            Either::First(News::Say(line)) => host = line,
+            Either::First(News::Answer(request, answer)) => {
+                asking = None;
+                match answer {
+                    Ok(answer) => {
+                        host.clear();
+                        tapped.answered(&request, answer.status);
+                        panel.handle_in(&request, answer.status, &answer.body, |keep| {
+                            memory::home(keep);
+                        });
+                    }
+                    Err(error) => {
+                        host = error;
+                        panel.handle_in(&request, 0, &[], |keep| memory::home(keep));
+                    }
+                }
+            }
+            Either::First(News::GivenUp) => asking = None,
+            Either::Second((number, ask)) => {
+                let is_rest = matches!(ask, Ask::Rest);
+                #[cfg(feature = "bench")]
+                let is_bench = matches!(ask, Ask::Bench);
+                let done = obey(ask, &mut panel, &mut board);
+                // Nobody waits for the last one any more, if it's still there.
+                let _ = DONE.try_receive();
+                let _ = DONE.try_send((number, done));
+                if is_rest {
+                    remote::rest();
+                }
+                #[cfg(feature = "bench")]
+                if is_bench {
+                    crate::bench::run(&mut panel, &mut board);
+                }
+            }
+        }
+    }
+}
+
+/// Does what came over the network, as a finger would.
+fn obey(ask: Ask, panel: &mut WallPanel<Rgb565>, board: &mut Lcd7) -> Done {
+    match ask {
+        Ask::Rest => {}
+        #[cfg(feature = "bench")]
+        Ask::Bench => {}
+        Ask::Page { forward } => panel.page(forward),
+        Ask::Dashboard(path) => {
+            if !panel.switch_dashboard(&path) {
+                return Done::No;
+            }
+        }
+        Ask::Tap { x, y } => {
+            for phase in [TouchPhase::Down, TouchPhase::Up] {
+                let (x, y) = (x.into(), y.into());
+                panel.touch(TouchEvent { phase, x, y });
+            }
+        }
+        Ask::Frame => {
+            let mut frame = Vec::new_in(ExternalMemory);
+            let pixels = board.shown().pixels();
+            if frame.try_reserve_exact(pixels.len()).is_err() {
+                return Done::No;
+            }
+            frame.extend_from_slice(pixels);
+            return Done::Frame(frame);
+        }
+    }
+    Done::Yes
+}
+
+/// How long a tap takes to show, for the log.
+#[derive(Default)]
+struct Tapped {
+    at: Option<Instant>,
+    /// Home Assistant has done what it asks.
+    is_done: bool,
+    /// What has changed since is about to be drawn.
+    is_known: bool,
+}
+
+impl Tapped {
+    /// Whether there is something to ask at once, as after a tap.
+    fn waits(&mut self, is_waiting: bool) {
+        if is_waiting && self.at.is_none() {
+            self.at = Some(Instant::now());
+        }
+    }
+
+    fn asks(&mut self, method: Method) {
+        // It was another dashboard that couldn't wait, not a tap.
+        if method == Method::Get && !self.is_done {
+            self.at = None;
+        }
+    }
+
+    fn answered(&mut self, request: &Request, status: u16) {
+        let Some(at) = self.at else {
+            return;
+        };
+        if request.method == Method::Post {
+            log!("tap: status {status} after {} ms", at.elapsed().as_millis());
+            self.is_done = status == 200;
+            if !self.is_done {
+                self.at = None;
+            }
+        } else if request.is_poll() && self.is_done {
+            self.is_known = true;
+        }
+    }
+
+    /// A frame is on the screen.
+    fn shown(&mut self) {
+        if let Some(at) = self.at.filter(|_| self.is_known) {
+            log!("tap: on the screen after {} ms", at.elapsed().as_millis());
+            *self = Self::default();
+        }
+    }
+}
+
+#[derive(Default)]
+struct Times {
+    frames: u32,
+    last: u32,
+    slowest: u32,
+}
+
+/// What the log has about cards that aren't there.
+#[derive(Default)]
+struct Told {
+    errors: alloc::vec::Vec<CardError>,
+    left_out: alloc::vec::Vec<LeftOut>,
+}
+
+impl Told {
+    /// Prints what is new.
+    fn tell(&mut self, shown: &Shown) {
+        if self.errors != shown.errors {
+            for CardError { screen, error } in &shown.errors {
+                log!("screen {screen} can't be shown: {error}");
+            }
+            self.errors.clone_from(&shown.errors);
+        }
+        if self.left_out != shown.left_out {
+            for LeftOut { card, kind } in &shown.left_out {
+                log!("card {card} is left out: there is no design for this {kind} card");
+            }
+            self.left_out.clone_from(&shown.left_out);
+        }
+    }
+}
+
+impl Times {
+    fn take(&mut self, time: Duration) {
+        self.frames = self.frames.wrapping_add(1);
+        self.last = u32::try_from(time.as_millis()).unwrap_or(u32::MAX);
+        self.slowest = self.slowest.max(self.last);
+    }
+}
+
+fn shown(panel: &WallPanel<Rgb565>, times: &Times) -> Shown {
+    let client = panel.client();
+    let (at, count) = client.position();
+    let errors = client.errors().map(|(screen, error)| CardError {
+        screen: screen.into(),
+        error: error.into(),
+    });
+    let left_out = client.left_out().iter().map(|(card, kind)| LeftOut {
+        card: card.clone(),
+        kind: kind.clone(),
+    });
+    Shown {
+        dashboard: client.place().0.into(),
+        screen: client.screen().unwrap_or_default().into(),
+        position: [at, count],
+        errors: errors.collect(),
+        left_out: left_out.collect(),
+        line: panel.status().into(),
+        frames: times.frames,
+        last_draw_ms: times.last,
+        slowest_draw_ms: times.slowest,
+    }
+}

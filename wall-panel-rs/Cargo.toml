@@ -1,0 +1,34 @@
+[workspace]
+resolver = "3"
+members = [
+  "crates/terrazzo-wall-client",
+  "crates/terrazzo-wall-home",
+  "crates/terrazzo-wall-memory",
+  "crates/terrazzo-wall-remote",
+  "crates/terrazzo-wall-sample",
+]
+# Two of these need the RemoteCompose player's repository, which not everyone can read, and the
+# slots a chip or a stand-in for one. Each is its own workspace, so that this one builds and tests
+# without them.
+exclude = ["crates/terrazzo-wall-panel", "crates/terrazzo-wall-slots", "boards"]
+
+[workspace.package]
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.85"
+
+[workspace.dependencies]
+serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
+serde_json = { version = "1", default-features = false, features = ["alloc"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+arithmetic_side_effects = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+panic = "deny"
+unwrap_used = "deny"

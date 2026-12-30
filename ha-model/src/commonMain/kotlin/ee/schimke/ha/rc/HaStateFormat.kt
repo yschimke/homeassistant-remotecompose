@@ -54,7 +54,8 @@ fun displayPrecisionOf(entity: EntityState, snapshot: HaSnapshot): Int? =
  * - Timestamps (`device_class: timestamp`, and `event` / `button` / `input_button` / `scene`
  *   entities, whose state is when they last fired) → relative time (`3 h ago`, `in 5 min`), or a
  *   date once more than a week away. [now] is the reference instant.
- * - `binary_sensor` → the device class's words (`Open` / `Closed`, `Detected` / `Clear`, …).
+ * - `binary_sensor` → the device class's words (`Open` / `Closed`, `Detected` / `Clear`, …), and
+ *   `update` → `Update available` / `Up-to-date`.
  * - Numbers → rounded to [displayPrecision], else the entity's `display_precision` /
  *   `suggested_display_precision` attribute, else a default for the device class / unit; then
  *   currency (`£3.84`), durations (`1 h 05 min`), distances (`10 km`), compass bearings (`NE 50°`)
@@ -97,6 +98,11 @@ internal fun formatStateIn(
   }
   if (domain == "weather") {
     weatherConditionLabel(raw)?.let {
+      return it
+    }
+  }
+  if (domain == "update") {
+    binarySensorLabel("update", raw)?.let {
       return it
     }
   }
@@ -245,7 +251,8 @@ private fun binarySensorLabel(deviceClass: String?, raw: String): String? {
 private val ENUM_STATE = Regex("^[a-z0-9_]*[a-z][a-z0-9_]*$")
 
 /** Home Assistant's wording where plain humanising reads wrong. */
-private val ENUM_LABELS = mapOf("heat_cool" to "Heat/Cool", "not_home" to "Away")
+private val ENUM_LABELS =
+  mapOf("heat_cool" to "Heat/Cool", "not_home" to "Away", "partlycloudy" to "Partly cloudy")
 
 /**
  * A known enum / snake_case state (`heat_cool`, `armed_away`) humanised; anything else — a version,

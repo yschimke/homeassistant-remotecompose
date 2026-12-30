@@ -4,6 +4,7 @@ import asyncio
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import sys
 import types
@@ -33,20 +34,45 @@ class Response:
         self.status, self.body, self.headers, self.data = status, body, headers or {}, data
 
 
+class Template:
+    """Home Assistant's template, for `{{ states('<entity>') }}` and `{{ now() }}` alone."""
+
+    def __init__(self, text, hass):
+        self.text, self.hass = text, hass
+
+    def async_render_to_info(self, variables):
+        read = set()
+
+        def value(match):
+            if match.group(1) is None:
+                return variables['user']
+            read.add(match.group(1))
+            return self.hass.states[match.group(1)].state
+
+        if 'broken' in self.text:
+            raise wall.TemplateError('broken')
+        timed = '{{ now() }}' in self.text
+        text = self.text.replace('{{ now() }}', '12:00')
+        text = re.sub(r"\{\{ (?:states\('([^']+)'\)|user) \}\}", value, text)
+        return types.SimpleNamespace(result=lambda: text, filter=lambda entity: entity in read,
+                                     has_time=timed, all_states=False)
+
+
 def load():
     """wall.py and the modules it names, with Home Assistant and aiohttp stood in for."""
     names = ['voluptuous', 'aiohttp']
     for name in ('', '.auth', '.auth.permissions', '.auth.permissions.const', '.components',
                  '.components.http', '.const', '.core', '.exceptions', '.helpers',
-                 '.helpers.aiohttp_client'):
+                 '.helpers.aiohttp_client', '.helpers.template', '.util'):
         names.append('homeassistant' + name)
     stubs = {name: Stub(name) for name in names}
     for stub in stubs.values():
         stub.__path__ = []
     errors = {name: type(name, (Exception,), {}) for name in
-              ('HomeAssistantError', 'ServiceNotFound', 'Unauthorized')}
+              ('HomeAssistantError', 'ServiceNotFound', 'TemplateError', 'Unauthorized')}
     vars(stubs['homeassistant.exceptions']).update(errors)
     stubs['homeassistant.components.http'].HomeAssistantView = HomeAssistantView
+    stubs['homeassistant.helpers.template'].Template = Template
     stubs['homeassistant.core'].callback = lambda function: function
     stubs['aiohttp'].ClientError = type('ClientError', (Exception,), {})
     stubs['aiohttp'].web = types.SimpleNamespace(
@@ -146,7 +172,7 @@ class WallDesignServerTest(unittest.TestCase):
             config_entries=types.SimpleNamespace(
                 async_entries=lambda domain: [types.SimpleNamespace(options=self.options)]))
         user = types.SimpleNamespace(
-            id='panel-user', permissions=types.SimpleNamespace(check_entity=lambda *_: True))
+            id='panel-user', name='Panel', permissions=types.SimpleNamespace(check_entity=lambda *_: True))
 
         class Request(dict):
             headers = {'Authorization': TOKEN}
@@ -249,6 +275,12 @@ class WallDesignServerTest(unittest.TestCase):
         self.assertEqual(['https://ha.coo.ee/api/cards/resolve', 'http://abc-card-designs:8099/api/cards/resolve'],
                          [call.url for call in self.session.calls])
 
+    def test_so_does_one_found_within_the_same_millisecond(self):
+        with mock.patch.object(wall.time, 'time', return_value=1.0):
+            first = self.poll()
+            self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}
+            self.assertTrue(self.poll(since=first['cursor'])['reset'])
+
     def test_a_poll_that_waits_through_the_change_starts_over(self):
         async def run():
             view = wall.WallValuesView(self.hass)
@@ -311,6 +343,112 @@ class WallDesignServerTest(unittest.TestCase):
         self.assertEqual({'state': 'above_horizon', 'attributes': {
             'elevation': 12, 'azimuth': 202, 'rising': False,
             'next_setting': '2026-12-29T15:50:00+00:00'}}, second['states']['sun.sun'])
+
+    def texts(self, content):
+        text = {'type': 'markdown', 'content': content}
+        wall.edits.visible_dashboards = lambda hass, user: {'wall': (Dashboard({'views': [{'cards': [text]}]}), {})}
+
+    def test_home_assistant_renders_a_texts_template(self):
+        self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}
+        self.texts("Pat is **{{ states('person.pat') }}**, says {{ user }}")
+        first = self.poll()
+        self.assertEqual('Pat is **home**, says Panel', self.session.calls[-1].json['card']['content'])
+        # What the template read changes the card, and nothing else does.
+        hub = wall._wall(self.hass)
+        hub._state_changed(types.SimpleNamespace(data={'entity_id': 'light.kitchen'}))
+        self.poll(since=first['cursor'])
+        self.assertEqual(1, len(self.session.calls))
+        self.hass.states['person.pat'] = state('person.pat', 'away')
+        hub._state_changed(types.SimpleNamespace(data={'entity_id': 'person.pat'}))
+        self.poll(since=first['cursor'])
+        self.assertEqual('Pat is **away**, says Panel', self.session.calls[-1].json['card']['content'])
+
+    def test_a_text_with_the_time_is_rendered_again_each_minute(self):
+        self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}
+        self.texts('It is {{ now() }}')
+        with mock.patch.object(wall.time, 'monotonic', return_value=1000):
+            self.poll()
+            self.poll()
+            self.assertEqual(1, len(self.session.calls))
+        with mock.patch.object(wall.time, 'monotonic', return_value=1061):
+            self.poll()
+        self.assertEqual(2, len(self.session.calls))
+
+    def test_a_broken_template_says_so(self):
+        self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}
+        self.texts('{{ broken }}')
+        self.poll()
+        self.assertEqual("This text's template has an error.", self.session.calls[-1].json['card']['content'])
+
+    def test_a_graph_gets_its_history(self):
+        self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}
+        self.hass.states['sensor.a'] = state('sensor.a', '23')
+        reads = []
+
+        async def recorded(hass, windows):
+            reads.append(windows)
+            return {entity: ['20', '21', '22'] for entity in windows}
+        graph = {'type': 'history-graph', 'hours_to_show': 48, 'entities': ['sensor.a', 'sensor.none']}
+        config = {'views': [{'cards': [graph]}]}
+        wall.edits.visible_dashboards = lambda hass, user: {'wall': (Dashboard(config), {})}
+
+        async def run():
+            view = wall.WallValuesView(self.hass)
+            self.request.query = {'wait': '0'}
+            await view.get(self.request, 'wall')
+            wall._wall(self.hass)._state_changed(types.SimpleNamespace(data={'entity_id': 'sensor.a'}))
+            await view.get(self.request, 'wall')
+        with mock.patch.object(wall, '_recorded', recorded):
+            asyncio.run(run())
+            self.assertEqual([{'sensor.a': 48}, {}], reads, 'read once, and not for each change')
+            sent = [call.json['history'] for call in self.session.calls]
+            self.assertEqual([{'sensor.a': ['20', '21', '23']}] * 2, sent)
+            with mock.patch.object(wall, 'HISTORY_FRESH_FOR', -1):
+                asyncio.run(wall.WallValuesView(self.hass).get(self.request, 'wall'))
+            self.assertEqual({'sensor.a': 48}, reads[-1], 'and again when it is old')
+
+    def test_a_card_that_shows_again_is_packed_in(self):
+        self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}
+        tile = {'type': 'tile', 'entity': 'light.kitchen'}
+        shown = {'type': 'conditional', 'card': {'type': 'tile', 'entity': 'person.pat'},
+                 'conditions': [{'condition': 'state', 'entity': 'person.pat', 'state': 'away'}]}
+        config = {'views': [{'cards': [tile, shown, tile]}]}
+        wall.edits.visible_dashboards = lambda hass, user: {'wall': (Dashboard(config), {})}
+        size = {'screens': '0', 'density': '1', 'font_scale': '1', 'width': '400', 'height': '480'}
+
+        async def run():
+            view = wall.WallValuesView(self.hass)
+            self.request.query = {'wait': '0', **size}
+            first = (await view.get(self.request, 'wall')).data
+            self.request.query = {'wait': '5', 'since': first['cursor'], **size}
+            waiting = asyncio.create_task(view.get(self.request, 'wall'))
+            await asyncio.sleep(0.01)
+            self.hass.states['person.pat'] = state('person.pat', 'away')
+            wall._wall(self.hass)._state_changed(types.SimpleNamespace(data={'entity_id': 'person.pat'}))
+            return first, (await waiting).data
+        first, then = asyncio.run(run())
+        self.assertEqual(['v0.p0-2x1'], first['screens'])
+        self.assertEqual([], first['left_out'], 'a hidden card is not one without a design')
+        self.assertEqual(['v0.p0-2'], then['screens'])
+        self.assertIn('v0.p0-2', then['cards'])
+
+    def test_another_entitys_picture_is_sent_as_the_cards_own(self):
+        self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}
+        card = {'type': 'picture-entity', 'entity': 'light.kitchen', 'camera_image': 'camera.drive'}
+        wall.edits.visible_dashboards = lambda hass, user: {'wall': (Dashboard({'views': [{'cards': [card]}]}), {})}
+        values = self.poll()['cards']['v0.c0']['values']
+        sent = self.session.calls[-1].json
+        self.assertEqual({'type': 'picture-entity', 'entity': 'light.kitchen'}, sent['card'])
+        self.assertIn('camera.drive', sent['states']['light.kitchen']['attributes']['entity_picture'])
+        self.assertIn('light.s0.picture_url', values)
+        self.assertNotIn('entity_picture', self.hass.states['light.kitchen'].attributes)
+
+    def test_ha_coo_ee_gets_the_shape_of_a_text_not_its_words(self):
+        self.texts("## Who\n1. Pat: {{ states('person.pat') }}\n- 21.5 °C")
+        self.session.values = {'card.md.0': 'zq0q', 'card.md.1': 'zq1q: zq2q', 'card.md.2': 'zq3q.zq4q °zq5q'}
+        values = self.poll()['cards']['v0.c0']['values']
+        self.assertEqual('## zq0q\n1. zq1q: zq2q\n- zq3q.zq4q °zq5q', self.session.calls[-1].json['card']['content'])
+        self.assertEqual({'card.md.0': 'Who', 'card.md.1': 'Pat: home', 'card.md.2': '21.5 °C'}, values)
 
 
 if __name__ == '__main__':
