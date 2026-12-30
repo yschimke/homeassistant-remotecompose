@@ -67,7 +67,7 @@ hasn't been seen on one yet: only its client on a computer, with the same TLS li
 - A design with more than 40 containers in each other isn't shown, and the status says so. Rows of
   cards in two columns take up to 35.
 - Text is in Roboto, in the sizes and weights of the `home-assistant` card style. Another size gets the
-  closest smaller one, or the player's plain font if none is near. For a `PANEL_SCALE` of 1.5 or 2,
+  closest smaller one, or the player's plain font if none is near. For text at a scale of 1.5 or 2,
   `image.sh` builds in larger sizes instead: 91 or 139 KB of flash, not 55. So do other characters than those of
   western European languages, with a hollow box for what the plain font lacks too.
 - The faces of the `rugged` and `trinitron` card styles are left out, unless built with
@@ -93,6 +93,7 @@ export HA_URL=http://192.168.1.10:8123 HA_TOKEN=…   # leave these out for the 
 # or: export PANEL_DEMO=yes   # the public demo
 # HA_IS_MADE_UP=yes lets the panel be tapped over the network. Only for a home that isn't real.
 export HA_DASHBOARD=wall-panel   # or leave it out for the default dashboard
+export PANEL_FONT_SCALE=1.33333   # text larger still: with a scale of 1.5, twice its size
 export PANEL_SCALE=2   # everything twice as large, half as much across and down; 1.5 works too
 cargo build --release
 ```

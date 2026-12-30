@@ -81,6 +81,9 @@ pub(crate) struct Held<'a> {
     pub(crate) x: u32,
     pub(crate) y: u32,
     pub(crate) width: u32,
+    /// Only if it isn't 1, which the server takes it to be.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) font_scale: Option<f32>,
 }
 
 #[derive(Deserialize)]

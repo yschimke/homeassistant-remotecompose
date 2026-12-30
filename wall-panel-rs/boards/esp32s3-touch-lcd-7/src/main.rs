@@ -16,7 +16,8 @@
 //! | `HA_URL` | Home Assistant, as `http[s]://<name or address>[:<port>]`. Without it, a made-up home. |
 //! | `HA_TOKEN` | A long-lived access token |
 //! | `HA_DASHBOARD` | A dashboard's `url_path`. Without it, the default one. |
-//! | `PANEL_SCALE` | How large to draw: `2` is twice the size, with half as much across and down, and `1.5` works too. Without it, 1. Build it with `--no-default-features --features fonts-2x` (or `fonts-1.5x`), as `image.sh` does, or large text is in the plain font. |
+//! | `PANEL_SCALE` | How large to draw: `2` is twice the size, with half as much across and down, and `1.5` works too. Without it, 1. Build it with `--no-default-features --features fonts-2x` (or `fonts-1.5x`, or `fonts-1.5x-text-2x` for text at 4/3 of that), as `image.sh` does, or large text is in the plain font. |
+//! | `PANEL_FONT_SCALE` | How much larger to draw text, on top of `PANEL_SCALE`: `1.33333` with a scale of `1.5` is twice its size. Without it, 1. |
 //! | `HA_IS_MADE_UP` | Set, nothing in that Home Assistant is real, so the panel takes taps from the network. |
 //! | `PANEL_DEMO` | Set, the panel shows the public demo, whatever the three before say. |
 //! | `PANEL_VERSION` | What the build calls itself. |
@@ -79,6 +80,12 @@ const SCALE: f32 = match option_env!("PANEL_SCALE") {
     None => 1.0,
 };
 
+/// How much larger text is, on top of that.
+const FONT_SCALE: f32 = match option_env!("PANEL_FONT_SCALE") {
+    Some(number) => scale(number),
+    None => 1.0,
+};
+
 /// Reads a scale such as `2` or `1.5`, so that one which is no number stops the build.
 const fn scale(number: &str) -> f32 {
     let mut left = number.as_bytes();
@@ -90,17 +97,14 @@ const fn scale(number: &str) -> f32 {
             is_fraction = true;
             continue;
         }
-        assert!(
-            first.is_ascii_digit(),
-            "PANEL_SCALE is a number such as 1.5"
-        );
+        assert!(first.is_ascii_digit(), "a scale is a number such as 1.5");
         digits = digits * 10.0 + first.wrapping_sub(b'0') as f32;
         if is_fraction {
             divisor *= 10.0;
         }
     }
     let scale = digits / divisor;
-    assert!(scale >= 0.5 && scale <= 8.0, "PANEL_SCALE is from 0.5 to 8");
+    assert!(scale >= 0.5 && scale <= 8.0, "a scale is from 0.5 to 8");
     scale
 }
 
@@ -139,6 +143,7 @@ async fn main(spawner: Spawner) {
             width: WIDTH as u32,
             height: HEIGHT as u32,
             scale: SCALE,
+            font_scale: FONT_SCALE,
             ..Config::default()
         };
         let last_run = life.trouble();

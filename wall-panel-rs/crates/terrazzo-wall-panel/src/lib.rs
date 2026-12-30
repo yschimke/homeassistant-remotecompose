@@ -67,6 +67,7 @@ pub struct WallPanel<C> {
     size: Size,
     /// How many of them a dp is.
     scale: f32,
+    font_scale: f32,
     /// `None` until the first design is here, and after one that doesn't load.
     playing: Option<Playing<C>>,
     swipe: Swipe,
@@ -89,6 +90,7 @@ impl<C: PanelColor> WallPanel<C> {
         Self {
             size: Size::new(config.width, config.height),
             scale: config.scale(),
+            font_scale: config.font_scale(),
             client: WallClient::new(config),
             playing: None,
             swipe: Swipe::No,
@@ -262,7 +264,13 @@ impl<C: PanelColor> WallPanel<C> {
         }
         // The document knows nothing of the line, so each frame it draws needs it again.
         if target.any {
-            draw_line(self.status(), self.scale, &mut target, fonts)?;
+            draw_line(
+                self.status(),
+                self.scale,
+                self.font_scale,
+                &mut target,
+                fonts,
+            )?;
         }
         // A finger that doesn't move brings no touches, so the host has to come round for it.
         if let Some(wait) = self.hold.wait(time.monotonic_ms) {
@@ -348,7 +356,13 @@ fn is_ours(target: &HostTarget) -> bool {
 }
 
 /// Writes the status along the bottom, as much of it as fits.
-fn draw_line<D, F: Fonts>(line: &str, scale: f32, target: &mut D, fonts: &F) -> Result<(), D::Error>
+fn draw_line<D, F: Fonts>(
+    line: &str,
+    scale: f32,
+    font_scale: f32,
+    target: &mut D,
+    fonts: &F,
+) -> Result<(), D::Error>
 where
     D: DrawTarget<Color: PanelColor>,
 {
@@ -359,7 +373,7 @@ where
         family: Default::default(),
         weight: 400,
         italic: false,
-        size: LINE_SIZE * scale,
+        size: LINE_SIZE * scale * font_scale,
     };
     let (metrics, area) = (fonts.metrics(&font), target.bounding_box());
     let height = (metrics.ascent + metrics.descent) as u32;

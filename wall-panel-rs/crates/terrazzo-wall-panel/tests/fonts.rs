@@ -117,7 +117,7 @@ fn every_glyph_and_advance_is_the_fonts() {
 #[cfg(feature = "fonts-1.5x")]
 #[test]
 fn at_one_and_a_half_too() {
-    let fonts = PanelFonts::for_scale(MonoFonts, 1.5);
+    let fonts = PanelFonts::for_scale(MonoFonts, 1.5, 1.0);
     glyphs_are_the_fonts(&fonts, STYLES.map(|(size, weight)| (size * 3 / 2, weight)));
     let asked = FontSpec {
         size: 19.5,
@@ -126,10 +126,47 @@ fn at_one_and_a_half_too() {
     assert_eq!(fonts.metrics(&asked), fonts.metrics(&spec(19, 400)));
 }
 
+/// The sizes that the design server's designs have for a scale of 1.5 with text at 4/3. They are a
+/// product of the two, so one can be a little under a whole number.
+#[cfg(feature = "fonts-1.5x-text-2x")]
+#[test]
+fn text_with_a_scale_of_its_own_has_its_sizes() {
+    let styles = [
+        (20, 400),
+        (24, 400),
+        (26, 400),
+        (30, 400),
+        (43, 400),
+        (26, 500),
+        (30, 500),
+        (31, 500),
+        (32, 500),
+        (38, 500),
+        (32, 600),
+    ];
+    for font_scale in [4.0 / 3.0, 1.33333] {
+        let fonts = PanelFonts::for_scale(MonoFonts, 1.5, font_scale);
+        glyphs_are_the_fonts(&fonts, styles);
+        for (asked, size, weight) in [
+            (19.99995, 20, 400),
+            (26.500002, 26, 500),
+            (29.999, 30, 500),
+            (31.000002, 31, 500),
+            (43.333336, 43, 400),
+        ] {
+            let asked = FontSpec {
+                size: asked,
+                ..spec(size, weight)
+            };
+            assert_eq!(fonts.metrics(&asked), fonts.metrics(&spec(size, weight)));
+        }
+    }
+}
+
 #[cfg(feature = "fonts-2x")]
 #[test]
 fn at_two_too() {
-    let fonts = PanelFonts::for_scale(MonoFonts, 2.0);
+    let fonts = PanelFonts::for_scale(MonoFonts, 2.0, 1.0);
     glyphs_are_the_fonts(&fonts, STYLES.map(|(size, weight)| (size * 2, weight)));
     // The status line.
     assert_eq!(fonts.metrics(&spec(36, 400)), fonts.metrics(&spec(34, 500)));

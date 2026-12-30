@@ -470,6 +470,24 @@ fn holding_a_card_opens_its_details_and_paging_either_way_leaves_them() {
     }
 }
 
+/// The server finds the card under a finger by the heights it packed, which text of this size gave.
+#[test]
+fn a_hold_tells_how_large_text_is() {
+    let mut client = loaded(Config {
+        scale: 1.5,
+        font_scale: 4.0 / 3.0,
+        ..config()
+    });
+    client.hold("", 40, 300);
+    let Step::Request(request) = client.step() else {
+        panic!("a hold is posted at once")
+    };
+    assert_eq!(
+        request.body,
+        r#"{"x":40,"y":300,"width":533,"font_scale":1.3333334}"#
+    );
+}
+
 #[test]
 fn holding_what_has_no_details_goes_nowhere() {
     let mut client = loaded(config());
@@ -593,6 +611,27 @@ fn a_scale_asks_for_a_smaller_screen_at_the_same_density() {
             panic!("waits")
         };
         let display = format!("&density=1&font_scale=1&{size}&");
+        assert!(request.path.contains(&display), "{}", request.path);
+    }
+}
+
+#[test]
+fn a_font_scale_asks_for_larger_text_on_the_same_screen() {
+    for (font_scale, asked) in [
+        (4.0 / 3.0, "1.3333334"),
+        (2.0, "2"),
+        (-1.0, "1"),
+        (f32::INFINITY, "1"),
+    ] {
+        let mut client = loaded(Config {
+            scale: 1.5,
+            font_scale,
+            ..config()
+        });
+        let Step::Request(request) = client.step() else {
+            panic!("waits")
+        };
+        let display = format!("&density=1&font_scale={asked}&width=533&height=320&");
         assert!(request.path.contains(&display), "{}", request.path);
     }
 }

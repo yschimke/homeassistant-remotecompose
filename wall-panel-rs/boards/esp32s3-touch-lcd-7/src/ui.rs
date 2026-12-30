@@ -17,7 +17,6 @@ use terrazzo_wall_client::{Config, Method, Request, Step};
 use terrazzo_wall_panel::{PanelFonts, WallPanel};
 use terrazzo_wall_remote::{CardError, LeftOut, Trouble};
 
-use crate::SCALE;
 use crate::life::{self, STEADY};
 use crate::log;
 use crate::memory;
@@ -25,6 +24,7 @@ use crate::net::{GIVE_UP, NEWS, News, REQUESTS};
 use crate::remote::{self, ASKS, Ask, DONE, Done, Shown};
 use crate::stage::Stage;
 use crate::wifi;
+use crate::{FONT_SCALE, SCALE};
 
 /// How often to look for a finger, which is as often as the controller does.
 const TOUCH: Duration = Duration::from_millis(10);
@@ -84,7 +84,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
             begun.elapsed().as_millis()
         );
     }
-    let fonts = PanelFonts::for_scale(MonoFonts, SCALE);
+    let fonts = PanelFonts::for_scale(MonoFonts, SCALE, FONT_SCALE);
     let mut panel = WallPanel::<Rgb565>::new(config);
     // Whether a request is being made, and can be given up for a tap.
     let mut asking: Option<Method> = None;

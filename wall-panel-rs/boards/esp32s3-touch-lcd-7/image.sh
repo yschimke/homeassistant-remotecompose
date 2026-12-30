@@ -60,9 +60,11 @@ fi
 [ -z "${HA_IS_MADE_UP:-}" ] || PANEL_VERSION+=+made-up
 features=()
 # Roboto in the sizes for the scale only: too small is better than too large, which has no room.
-case ${PANEL_SCALE:-1} in
-  0* | 1 | 1.[0-4]*) ;;
-  1.*) features+=(--no-default-features --features fonts-1.5x) ;;
+text_scale=$(awk "BEGIN { printf \"%.2f\", ${PANEL_SCALE:-1} * ${PANEL_FONT_SCALE:-1} }")
+case ${PANEL_SCALE:-1}/$text_scale in
+  1.5/2.00) features+=(--no-default-features --features fonts-1.5x-text-2x) ;;
+  */0* | */1.[0-4]*) ;;
+  */1.*) features+=(--no-default-features --features fonts-1.5x) ;;
   *) features+=(--no-default-features --features fonts-2x) ;;
 esac
 if [ -n "${PANEL_BENCH:-}" ]; then

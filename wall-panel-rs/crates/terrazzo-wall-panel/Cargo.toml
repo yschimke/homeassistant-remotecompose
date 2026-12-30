@@ -23,6 +23,8 @@ default = ["fonts-1x"]
 fonts-1x = []
 "fonts-1.5x" = []
 fonts-2x = []
+# For a scale of 1.5 with text at 4/3 on top of it, 122 KB.
+"fonts-1.5x-text-2x" = []
 # Changes to what is on the screen, to time how it is drawn.
 bench = ["rc-player/timing"]
 # The fonts of the rugged and trinitron card styles too, which take 64 KB.
