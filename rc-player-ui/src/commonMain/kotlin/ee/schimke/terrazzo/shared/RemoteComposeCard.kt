@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import ee.schimke.composeai.rcplayer.compose.LocalRcLayoutAnimations
 import ee.schimke.composeai.rcplayer.compose.RcComposePlayer
 import ee.schimke.composeai.rcplayer.compose.composeSupportReport
+import ee.schimke.composeai.rcplayer.compose.rcDownloadableFontRequests
 import ee.schimke.composeai.rcplayer.protocol.RcDocument
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
 import ee.schimke.composeai.rcplayer.protocol.RcNamedVariable
@@ -71,6 +72,9 @@ private fun decodePlayableDocument(
         .composeSupportReport(
           availableCustomComponents = ee.schimke.composeai.rcplayer.protocol.RcInput.configs,
           allowExternalImagePlaceholders = hostPictures,
+          // A Google font is downloaded, and its text drawn in the default face until it arrives.
+          availableFontFamilies =
+            rcDownloadableFontRequests(document).mapTo(mutableSetOf()) { it.family },
         )
         .fullyRenderable,
     ) {

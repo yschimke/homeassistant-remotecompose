@@ -5,6 +5,7 @@ package ee.schimke.ha.cards
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -39,6 +40,7 @@ import ee.schimke.composeai.uibuilder.export.PropertyValueKinds
 import ee.schimke.composeai.uibuilder.export.RemoteDocumentJsonExporter
 import ee.schimke.composeai.uibuilder.export.RemoteJsonRecipeBook
 import ee.schimke.composeai.uibuilder.export.UiBuilderDocument
+import ee.schimke.ha.rc.components.LocalHostDownloadsFonts
 import ee.schimke.ha.rc.components.currentRemoteHaTheme
 import java.io.File
 import kotlin.math.abs
@@ -949,7 +951,10 @@ private fun compile(document: UiBuilderDocument): ByteArray {
   return RemoteComposeJson.compile(result.source)
 }
 
-/** [content] as the catalog's own component writes it, at the fixtures' canvas and [density]. */
+/**
+ * [content] as the catalog's own component writes it, at the fixtures' canvas and [density], in the
+ * device's face: a recipe has no card style, so names no style's font.
+ */
 private fun capture(
   density: Int = 1,
   content: @Composable @RemoteComposable () -> Unit,
@@ -961,7 +966,9 @@ private fun capture(
         FIXTURE_HEIGHT_DP * density,
         160 * density,
       ),
-    content = content,
+    content = {
+      CompositionLocalProvider(LocalHostDownloadsFonts provides false) { content() }
+    },
   )
 }
 

@@ -294,10 +294,10 @@ The checklist:
 ## 9. Known gaps
 
 - **Fonts inside Remote\* composables don't respect `Typography`.**
-  `RemoteText` takes explicit `fontSize`/`fontWeight` but no
-  `fontFamily` in alpha08. Today Material 3 typography affects app
-  chrome only; HA card typography is still the system default. Follow-up
-  when the RemoteCompose API stabilises.
+  A card's typeface comes from its card style (`HaUberTheme.googleFont`),
+  not from the palette's Material 3 typography, which affects app chrome
+  only. See "Fonts" in
+  [`card-component-system.md`](../docs/architecture/card-component-system.md).
 - **Wear + TV stubs are placeholders.** Activity + theme wiring are in
   place; the actual Wear glance surfaces (`TransformingLazyColumn` +
   curated screens) and the TV dashboard grid land in follow-ups.

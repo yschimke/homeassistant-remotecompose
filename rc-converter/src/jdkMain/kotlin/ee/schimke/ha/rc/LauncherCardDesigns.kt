@@ -80,7 +80,9 @@ import kotlinx.coroutines.runBlocking
  *    image ([graphicsLayersAsImages]), since the launcher's player leaves out a component that has
  *    one. The design is written with the layer it should have; one that can't be captured is
  *    refused.
- * 6. **Profile**: the widget's header (canvas, density, wire version), and the document adapted to
+ * 6. **Fonts**: a Google font the design names becomes the device face behind it
+ *    ([withDeviceFonts]), since the launcher's player can't download one.
+ * 7. **Profile**: the widget's header (canvas, density, wire version), and the document adapted to
  *    the launcher's operations ([adaptTo]); a design that can't be made playable there is refused.
  *
  * A refusal says why ([Outcome.Refused]); the host logs it and draws the card's built-in widget.
@@ -160,7 +162,7 @@ object LauncherCardDesigns {
       LauncherDesigns.bakeValues(template, playback, snapshot, fetchImage, clock, floats = cell)
         ?: return Outcome.Refused("its values or pictures couldn't be written in")
     val document =
-      runCatching { RcDocumentCodec.decode(baked, RcWireLimits()) }.getOrNull()
+      runCatching { RcDocumentCodec.decode(baked, RcWireLimits()).withDeviceFonts() }.getOrNull()
         ?: return Outcome.Refused("it isn't a document this app can read")
     if (document.operations.any { it is RcTouchExpression }) {
       return Outcome.Refused(

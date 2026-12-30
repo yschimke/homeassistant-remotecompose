@@ -50,6 +50,7 @@ import ee.schimke.ha.rc.components.ProvideExpressionNames
 import ee.schimke.ha.rc.components.RemoteWearContainer
 import ee.schimke.ha.rc.components.wearBackground
 import ee.schimke.ha.rc.components.wearLevelLook
+import ee.schimke.ha.rc.withDeviceFonts
 
 /**
  * A Wear widget template that fits any Glance Wear container: the widget's content inside Glance
@@ -228,6 +229,7 @@ object WearContainerTemplate {
   ): ByteArray? = runCatching {
     val adapted =
       RcDocumentCodec.decode(template, RcWireLimits())
+        .withDeviceFonts()
         .hardcodeNamedValues(frameValues(frame, containerArgb))
         .hardcodeDensity(display.density, display.fontScale)
         .adaptTo(

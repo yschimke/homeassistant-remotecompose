@@ -132,6 +132,8 @@ fun LauncherWidgetContent(
     ee.schimke.ha.rc.components.LocalSupportsFlowLayout provides
       (RcOpcodes.LAYOUT_FLOW in profile.supportedOperations),
     ee.schimke.ha.rc.components.LocalWidgetCardFonts provides cardFonts,
+    // The launcher plays with the device's own faces.
+    ee.schimke.ha.rc.components.LocalHostDownloadsFonts provides false,
   ) {
     ProvideCardRegistry(registry) {
       ProvideSystemHaTheme(
