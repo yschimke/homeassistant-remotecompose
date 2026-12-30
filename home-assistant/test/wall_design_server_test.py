@@ -407,8 +407,8 @@ class WallDesignServerTest(unittest.TestCase):
         come()
         with mock.patch.object(wall, 'SKIPPED_FOR', 0):
             answer = self.poll(**screen)
-        self.assertEqual(['v0.p0-0'], answer['screens'])
-        self.assertIn('design', answer['cards']['v0.p0-0'])
+        self.assertEqual(['v0.p0-0c1'], answer['screens'])
+        self.assertIn('design', answer['cards']['v0.p0-0c1'])
 
     def test_two_printers_cards_are_on_screens_of_their_own(self):
         come, _ = self.printers(self.PRINTER, self.PRINTER, {'type': 'tile', 'entity': 'light.kitchen'})
