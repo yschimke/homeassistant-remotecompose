@@ -47,8 +47,9 @@ TRINITRON = [
 ]
 PACKS = {
     "roboto": ("roboto", HOME_ASSISTANT),
-    # For a panel that draws at a scale of 2.
-    "roboto-large": ("roboto", [(2 * size, weight) for size, weight in HOME_ASSISTANT]),
+    # For a panel that draws at a scale. A size has to be whole, and a smaller one still has room.
+    "roboto-1.5x": ("roboto", [(size * 3 // 2, weight) for size, weight in HOME_ASSISTANT]),
+    "roboto-2x": ("roboto", [(size * 2, weight) for size, weight in HOME_ASSISTANT]),
     "roboto-bold": ("roboto", RUGGED),
     "headings": (HEADINGS, [(22, 500)]),
     "roboto-mono": ("roboto-mono", TRINITRON),

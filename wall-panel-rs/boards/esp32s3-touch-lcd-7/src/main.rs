@@ -16,7 +16,7 @@
 //! | `HA_URL` | Home Assistant, as `http[s]://<name or address>[:<port>]`. Without it, a made-up home. |
 //! | `HA_TOKEN` | A long-lived access token |
 //! | `HA_DASHBOARD` | A dashboard's `url_path`. Without it, the default one. |
-//! | `PANEL_SCALE` | How large to draw: `2` is twice the size, with half as much across and down, and `1.5` works too. Without it, 1. Build it with `--features large-fonts`, as `image.sh` does, or large text is in the plain font. |
+//! | `PANEL_SCALE` | How large to draw: `2` is twice the size, with half as much across and down, and `1.5` works too. Without it, 1. Build it with `--no-default-features --features fonts-2x` (or `fonts-1.5x`), as `image.sh` does, or large text is in the plain font. |
 //! | `HA_IS_MADE_UP` | Set, nothing in that Home Assistant is real, so the panel takes taps from the network. |
 //! | `PANEL_DEMO` | Set, the panel shows the public demo, whatever the three before say. |
 //! | `PANEL_VERSION` | What the build calls itself. |

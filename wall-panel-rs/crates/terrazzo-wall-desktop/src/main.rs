@@ -164,7 +164,7 @@ impl Desk {
             panel,
             scale,
             screen: Screen::new(WIDTH, HEIGHT),
-            fonts: PanelFonts::new(MonoFonts),
+            fonts: PanelFonts::for_scale(MonoFonts, scale),
             home,
             asking: None,
             ask_at: 0,

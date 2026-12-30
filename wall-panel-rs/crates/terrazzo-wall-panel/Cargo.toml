@@ -18,12 +18,15 @@ rc-player = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "9a13c
 embedded-graphics = { version = "0.8.2", default-features = false }
 
 [features]
+# Roboto in the sizes that cards have at a scale: 55 KB for 1, 91 KB for 1.5 and 139 KB for 2.
+default = ["fonts-1x"]
+fonts-1x = []
+"fonts-1.5x" = []
+fonts-2x = []
 # Changes to what is on the screen, to time how it is drawn.
 bench = ["rc-player/timing"]
 # The fonts of the rugged and trinitron card styles too, which take 64 KB.
 more-fonts = []
-# Roboto in twice the sizes too, for a scale above 1, which takes 139 KB.
-large-fonts = []
 
 [dev-dependencies]
 ab_glyph = "0.2.32"

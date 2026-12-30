@@ -23,14 +23,17 @@ bench = false
 bench = ["terrazzo-wall-panel/bench", "rc-device/timing"]
 # The fonts of the rugged and trinitron card styles too.
 more-fonts = ["terrazzo-wall-panel/more-fonts"]
-# Roboto in twice the sizes too, for a PANEL_SCALE above 1. `image.sh` turns it on.
-large-fonts = ["terrazzo-wall-panel/large-fonts"]
+# Roboto for a PANEL_SCALE. `image.sh` picks the one, so that the others take no flash.
+default = ["fonts-1x"]
+fonts-1x = ["terrazzo-wall-panel/fonts-1x"]
+"fonts-1.5x" = ["terrazzo-wall-panel/fonts-1.5x"]
+fonts-2x = ["terrazzo-wall-panel/fonts-2x"]
 
 [dependencies]
 terrazzo-wall-client = { path = "../../crates/terrazzo-wall-client" }
 terrazzo-wall-home = { path = "../../crates/terrazzo-wall-home" }
 terrazzo-wall-memory = { path = "../../crates/terrazzo-wall-memory" }
-terrazzo-wall-panel = { path = "../../crates/terrazzo-wall-panel" }
+terrazzo-wall-panel = { path = "../../crates/terrazzo-wall-panel", default-features = false }
 terrazzo-wall-remote = { path = "../../crates/terrazzo-wall-remote" }
 terrazzo-wall-sample = { path = "../../crates/terrazzo-wall-sample" }
 terrazzo-wall-slots = { path = "../../crates/terrazzo-wall-slots" }

@@ -67,8 +67,8 @@ hasn't been seen on one yet: only its client on a computer, with the same TLS li
 - A design with more than 40 containers in each other isn't shown, and the status says so. Rows of
   cards in two columns take up to 35.
 - Text is in Roboto, in the sizes and weights of the `home-assistant` card style. Another size gets the
-  closest smaller one, or the player's plain font if none is near. For a scale above 1, `--features large-fonts` has twice those
-  sizes too, in 139 KB of flash; `image.sh` turns it on. So do other characters than those of
+  closest smaller one, or the player's plain font if none is near. For a `PANEL_SCALE` of 1.5 or 2,
+  `image.sh` builds in larger sizes instead: 91 or 139 KB of flash, not 55. So do other characters than those of
   western European languages, with a hollow box for what the plain font lacks too.
 - The faces of the `rugged` and `trinitron` card styles are left out, unless built with
   `--features more-fonts`. They take 64 KB of flash. Without them, `rugged` has Roboto, and `trinitron`

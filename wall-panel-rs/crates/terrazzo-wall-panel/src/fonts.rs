@@ -37,10 +37,18 @@ enum Face {
     Monospace,
 }
 
+/// Roboto for each scale that this is built for.
+const ROBOTO: &[(f32, &[u8])] = &[
+    #[cfg(feature = "fonts-1x")]
+    (1.0, include_bytes!("../fonts/roboto.pack")),
+    #[cfg(feature = "fonts-1.5x")]
+    (1.5, include_bytes!("../fonts/roboto-1.5x.pack")),
+    #[cfg(feature = "fonts-2x")]
+    (2.0, include_bytes!("../fonts/roboto-2x.pack")),
+];
+
+/// The other packs, which are only here for a scale of 1.
 const PACKS: &[(Face, &[u8])] = &[
-    (Face::Sans, include_bytes!("../fonts/roboto.pack")),
-    #[cfg(feature = "large-fonts")]
-    (Face::Sans, include_bytes!("../fonts/roboto-large.pack")),
     #[cfg(feature = "more-fonts")]
     (Face::Sans, include_bytes!("../fonts/roboto-bold.pack")),
     #[cfg(feature = "more-fonts")]
@@ -98,9 +106,18 @@ fn pixels(from: &[u8], at: usize) -> Option<f32> {
 }
 
 impl<F: Fonts> PanelFonts<F> {
-    /// With `plain` for what the packs lack.
+    /// For a panel that draws at a scale of 1, with `plain` for what the packs lack.
     pub fn new(plain: F) -> Self {
-        let styles = PACKS.iter().flat_map(|&(face, pack)| {
+        Self::for_scale(plain, 1.0)
+    }
+
+    /// For a panel that draws at a scale: with the pack for the closest that this is built for.
+    pub fn for_scale(plain: F, scale: f32) -> Self {
+        let off = |of: f32| (of - scale).abs();
+        let roboto = ROBOTO.iter().min_by(|a, b| off(a.0).total_cmp(&off(b.0)));
+        let roboto = roboto.map(|&(_, pack)| (Face::Sans, pack));
+        let packs = roboto.into_iter().chain(PACKS.iter().copied());
+        let styles = packs.flat_map(|(face, pack)| {
             let count = pack.len().min(usize::from(number(pack, 0).unwrap_or(0)));
             let style = move |i: usize| {
                 let at = i.checked_mul(STYLE)?.checked_add(2)?;

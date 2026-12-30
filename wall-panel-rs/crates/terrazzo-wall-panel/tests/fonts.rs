@@ -110,10 +110,33 @@ fn width(fonts: &impl Fonts, font: &FontSpec<'_>, text: &str) -> f32 {
 
 #[test]
 fn every_glyph_and_advance_is_the_fonts() {
-    let fonts = PanelFonts::new(MonoFonts);
-    let large = STYLES.map(|(size, weight)| (size * 2, weight));
-    let large = large.iter().filter(|_| cfg!(feature = "large-fonts"));
-    for &(size, weight) in STYLES.iter().chain(large) {
+    glyphs_are_the_fonts(&PanelFonts::new(MonoFonts), STYLES);
+}
+
+/// A size at 1.5 is rounded down, so that a text still has room.
+#[cfg(feature = "fonts-1.5x")]
+#[test]
+fn at_one_and_a_half_too() {
+    let fonts = PanelFonts::for_scale(MonoFonts, 1.5);
+    glyphs_are_the_fonts(&fonts, STYLES.map(|(size, weight)| (size * 3 / 2, weight)));
+    let asked = FontSpec {
+        size: 19.5,
+        ..spec(19, 400)
+    };
+    assert_eq!(fonts.metrics(&asked), fonts.metrics(&spec(19, 400)));
+}
+
+#[cfg(feature = "fonts-2x")]
+#[test]
+fn at_two_too() {
+    let fonts = PanelFonts::for_scale(MonoFonts, 2.0);
+    glyphs_are_the_fonts(&fonts, STYLES.map(|(size, weight)| (size * 2, weight)));
+    // The status line.
+    assert_eq!(fonts.metrics(&spec(36, 400)), fonts.metrics(&spec(34, 500)));
+}
+
+fn glyphs_are_the_fonts(fonts: &PanelFonts<MonoFonts>, styles: [(u16, u16); 11]) {
+    for (size, weight) in styles {
         let (font, scale) = roboto(size.into(), weight);
         let asked = spec(size, weight);
         let metrics = fonts.metrics(&asked);
@@ -127,7 +150,7 @@ fn every_glyph_and_advance_is_the_fonts() {
             let own = fonts.advance(&asked, c);
             assert!((own - advance).abs() < 0.01, "{name}: {own}, not {advance}");
 
-            let mut own = lit(&fonts, &asked, c);
+            let mut own = lit(fonts, &asked, c);
             for (at, covered) in coverage(&font, scale, c) {
                 let is_lit = own.remove(&at);
                 // This counts whole sixteenths, so it is off by up to one.
@@ -168,14 +191,7 @@ fn a_style_without_a_pack_gets_a_close_one_or_the_plain_font() {
     };
     looks_like((14, 400), (13, 400));
     looks_like((16, 400), (15, 400));
-    if cfg!(feature = "large-fonts") {
-        looks_like((24, 500), (24, 400));
-        // The status line at a scale of 2, and a card's text at 1.5.
-        looks_like((36, 400), (34, 500));
-        looks_like((42, 400), (34, 500));
-    } else {
-        looks_like((24, 500), (22, 500));
-    }
+    looks_like((24, 500), (22, 500));
     looks_like((28, 300), (28, 400));
     // The status line.
     looks_like((18, 400), (17, 500));
@@ -186,11 +202,7 @@ fn a_style_without_a_pack_gets_a_close_one_or_the_plain_font() {
         ..spec(20, 400)
     };
     for asked in [spec(8, 400), spec(48, 400), mono] {
-        let is_here = match asked.family {
-            Family::Monospace => cfg!(feature = "more-fonts"),
-            _ => cfg!(feature = "large-fonts") && asked.size > 28.0,
-        };
-        if is_here {
+        if cfg!(feature = "more-fonts") && asked.family == Family::Monospace {
             continue;
         }
         assert_eq!(fonts.metrics(&asked), MonoFonts.metrics(&asked));
