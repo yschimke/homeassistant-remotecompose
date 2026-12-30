@@ -1,0 +1,7 @@
+[build]
+target = "xtensa-esp32s3-none-elf"
+rustflags = ["-C", "link-arg=-nostartfiles"]
+[env]
+ESP_HAL_CONFIG_DATA_CACHE_LINE_SIZE = "64B"
+[unstable]
+build-std = ["alloc", "core"]

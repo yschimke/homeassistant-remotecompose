@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""Runs a firmware for the ESP32-S3-Touch-LCD-7 at the board's own pace, on this computer.
+
+  sim.py FIRMWARE                       in a window: the mouse is a finger, and the log comes out here
+  sim.py FIRMWARE --do "STEP; STEP"     the steps one after the other, without a window, then the end
+
+FIRMWARE is an ELF file, which needs espflash, or an image of the whole flash. The steps:
+
+  wait SECONDS            of the board's time
+  until TEXT              until a line of the log has it
+  shot FILE.png           the screen
+  tap X Y                 a finger, for a tenth of a second
+  swipe X Y X Y [SECONDS] a finger that moves
+  pace                    how the time went: the board's, this computer's, the caches, the screen
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+WIDTH, HEIGHT = 800, 480
+FLASH = 8 * 1024 * 1024
+
+
+def fail(message):
+    sys.exit(f"sim.py: {message}")
+
+
+def flash_image(firmware, folder):
+    """A copy of the firmware as the flash it runs from, which the firmware may write to."""
+    image = folder / "flash.bin"
+    with open(firmware, "rb") as file:
+        is_elf = file.read(4) == b"\x7fELF"
+    if is_elf:
+        espflash = shutil.which("espflash") or fail("an ELF file needs espflash")
+        command = [espflash, "save-image", "--chip", "esp32s3", "--flash-size", "8mb", "--merge"]
+        made = subprocess.run([*command, str(firmware), str(image)], capture_output=True, text=True)
+        if made.returncode:
+            fail(made.stderr.strip() or "espflash failed")
+    else:
+        shutil.copyfile(firmware, image)
+    size = image.stat().st_size
+    if size > FLASH:
+        fail(f"the image is {size} bytes, and the board's flash {FLASH}")
+    with open(image, "ab") as file:
+        file.write(b"\xff" * (FLASH - size))
+    return image
+
+
+class Log:
+    """The firmware's USB serial port, a line at a time."""
+
+    def __init__(self, stream, is_quiet, save):
+        self.lines = []
+        self.changed = threading.Condition()
+        self.is_over = False
+        self.looked = 0
+        threading.Thread(target=self.read, args=(stream, is_quiet, save), daemon=True).start()
+
+    def read(self, stream, is_quiet, save):
+        for raw in stream:
+            line = re.sub(r"\x1b\[[0-9;]*m", "", raw.decode(errors="replace")).rstrip()
+            if not is_quiet:
+                print(line, flush=True)
+            if save:
+                save.write(line + "\n")
+                save.flush()
+            with self.changed:
+                self.lines.append(line)
+                self.changed.notify_all()
+        with self.changed:
+            self.is_over = True
+            self.changed.notify_all()
+
+    def until(self, text, seconds):
+        end = time.monotonic() + seconds
+        with self.changed:
+            while True:
+                for index in range(self.looked, len(self.lines)):
+                    if text in self.lines[index]:
+                        self.looked = index + 1
+                        return
+                if self.is_over:
+                    fail(f"the simulator ended before {text!r}")
+                if not self.changed.wait(max(0, end - time.monotonic())):
+                    fail(f"no {text!r} in {seconds} s")
+
+
+class Board:
+    def __init__(self, path):
+        self.socket = socket.socket(socket.AF_UNIX)
+        for _ in range(100):
+            try:
+                self.socket.connect(str(path))
+                break
+            except OSError:
+                time.sleep(0.05)
+        else:
+            fail("the simulator didn't start")
+        self.file = self.socket.makefile("rw")
+        self.file.readline()
+        self.ask("qmp_capabilities")
+
+    def ask(self, command, **arguments):
+        self.file.write(json.dumps({"execute": command, "arguments": arguments}) + "\n")
+        self.file.flush()
+        while line := self.file.readline():
+            answer = json.loads(line)
+            if "error" in answer:
+                fail(answer["error"]["desc"])
+            if "return" in answer:
+                return answer["return"]
+        fail("the simulator is gone")
+
+    def pace(self):
+        return self.ask("human-monitor-command", **{"command-line": "info pace"}).strip()
+
+    def seconds(self):
+        return float(re.search(r"board ([\d.]+) s", self.pace()).group(1))
+
+    def wait(self, seconds):
+        """The board's seconds, which are longer than this computer's when it can't keep up."""
+        end = self.seconds() + seconds
+        while (left := end - self.seconds()) > 0:
+            time.sleep(max(left, 0.002))
+
+    def finger(self, x, y, is_down=None):
+        def axis(name, value, size):
+            at = round((min(max(value, 0), size - 1) + 0.5) * 32767 / size)
+            return {"type": "abs", "data": {"axis": name, "value": at}}
+
+        events = [axis("x", x, WIDTH), axis("y", y, HEIGHT)]
+        if is_down is not None:
+            events.append({"type": "btn", "data": {"button": "left", "down": is_down}})
+        self.ask("input-send-event", events=events)
+
+    def swipe(self, x, y, to_x, to_y, seconds):
+        steps = max(1, round(seconds / 0.01))
+        self.finger(x, y, True)
+        for step in range(1, steps + 1):
+            self.wait(seconds / steps)
+            self.finger(x + (to_x - x) * step / steps, y + (to_y - y) * step / steps)
+        self.finger(to_x, to_y, False)
+        self.wait(0.03)
+
+    def shot(self, path):
+        self.ask("screendump", filename=str(Path(path).resolve()), format="png")
+
+
+def do(board, log, steps, patience):
+    for step in filter(None, (step.strip() for step in steps.split(";"))):
+        name, _, rest = step.partition(" ")
+        words = rest.split()
+        try:
+            if name == "wait":
+                board.wait(float(rest))
+            elif name == "until":
+                log.until(rest.strip(), patience)
+            elif name == "shot":
+                board.shot(rest.strip())
+            elif name == "tap":
+                x, y = map(float, words)
+                board.swipe(x, y, x, y, 0.1)
+            elif name == "swipe":
+                x, y, to_x, to_y, *seconds = map(float, words)
+                board.swipe(x, y, to_x, to_y, *(seconds or [0.3]))
+            elif name == "pace":
+                print(board.pace(), flush=True)
+            else:
+                fail(f"no step is called {name!r}")
+        except ValueError:
+            fail(f"{step!r} isn't how that step is written")
+
+
+def main():
+    about = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    about.add_argument("firmware", type=Path)
+    about.add_argument("--do", metavar="STEPS", help="steps, with ; between them")
+    about.add_argument("--fast", action="store_true",
+                       help="don't wait for the clock: as fast as this computer can, in the same board time")
+    about.add_argument("--display", help="QEMU's -display (gtk, sdl, vnc=:1...)")
+    about.add_argument("--quiet", action="store_true", help="no log")
+    about.add_argument("--log", type=argparse.FileType("w"), metavar="FILE", help="save the log")
+    about.add_argument("--patience", type=float, default=60, metavar="SECONDS",
+                       help="how long `until` waits (%(default)s)")
+    about.add_argument("--net", action="store_true",
+                       help="an Ethernet port (OpenCores, at 0x600CD000) on this computer's network")
+    about.add_argument("--gdb", action="store_true", help="wait for gdb on port 1234")
+    about.add_argument("--qemu", default=os.environ.get("ESP32_QEMU"), help="the simulator's program")
+    options = about.parse_args()
+
+    qemu = options.qemu or HERE / "build" / "bin" / "qemu-system-xtensa"
+    if not Path(qemu).exists():
+        fail(f"{qemu} isn't there: run {HERE / 'build.sh'} first")
+    with tempfile.TemporaryDirectory(prefix="esp32-sim-") as folder:
+        folder = Path(folder)
+        image = flash_image(options.firmware, folder)
+        command = [
+            str(qemu), "-machine", "esp32s3", "-m", "8M",
+            "-icount", "shift=0,cycles=on" + (",pace=off" if options.fast else ""),
+            "-drive", f"file={image},if=mtd,format=raw",
+            "-monitor", "none", "-qmp", f"unix:{folder / 'qmp'},server=on,wait=off",
+            "-serial", "null", "-serial", "null", "-serial", "null", "-serial", "file:/dev/stdout",
+        ]
+        if options.display or options.do:
+            command += ["-display", options.display or "none"]
+        command += ["-nic", "user,model=open_eth" if options.net else "none"]
+        if options.gdb:
+            command += ["-s", "-S"]
+        qemu_run = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+        try:
+            log = Log(qemu_run.stdout, options.quiet, options.log)
+            board = Board(folder / "qmp")
+            if options.do:
+                do(board, log, options.do, options.patience)
+            else:
+                qemu_run.wait()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            qemu_run.terminate()
+            qemu_run.wait()
+
+
+if __name__ == "__main__":
+    main()

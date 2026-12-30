@@ -1,0 +1,3151 @@
+diff --git a/accel/tcg/cpu-exec.c b/accel/tcg/cpu-exec.c
+index 8163295..757848b 100644
+--- a/accel/tcg/cpu-exec.c
++++ b/accel/tcg/cpu-exec.c
+@@ -781,6 +781,11 @@ static inline bool icount_exit_request(CPUState *cpu)
+     if (cpu->cflags_next_tb != -1 && !(cpu->cflags_next_tb & CF_USE_ICOUNT)) {
+         return false;
+     }
++#ifndef CONFIG_USER_ONLY
++    if (icount_cycles && icount_cpu_ticks(cpu) >= cpu->icount_slice_end) {
++        return true;
++    }
++#endif
+     return cpu->neg.icount_decr.u16.low + cpu->icount_extra == 0;
+ }
+ 
+diff --git a/accel/tcg/cputlb.c b/accel/tcg/cputlb.c
+index b76a4ea..00e44af 100644
+--- a/accel/tcg/cputlb.c
++++ b/accel/tcg/cputlb.c
+@@ -32,6 +32,7 @@
+ #include "exec/tlb-common.h"
+ #include "exec/vaddr.h"
+ #include "tcg/tcg.h"
++#include "sysemu/cpu-timers.h"
+ #include "qemu/error-report.h"
+ #include "exec/log.h"
+ #include "exec/helper-proto-common.h"
+@@ -1270,7 +1271,11 @@ io_prepare(hwaddr *out_offset, CPUState *cpu, hwaddr xlat,
+     section = iotlb_to_section(cpu, xlat, attrs);
+     mr_offset = (xlat & TARGET_PAGE_MASK) + addr;
+     cpu->mem_io_pc = retaddr;
+-    if (!cpu->neg.can_do_io) {
++    /*
++     * With icount's "cycles", a device sees the time at the end of the block. That is some tens of
++     * nanoseconds late, where running each access as a block of its own takes most of the host's.
++     */
++    if (!cpu->neg.can_do_io && !icount_cycles) {
+         cpu_io_recompile(cpu, retaddr);
+     }
+ 
+diff --git a/accel/tcg/icount-common.c b/accel/tcg/icount-common.c
+index 30bf850..33e0daf 100644
+--- a/accel/tcg/icount-common.c
++++ b/accel/tcg/icount-common.c
+@@ -45,6 +45,20 @@
+  * is TCG-specific, and does not need to be built for other accels.
+  */
+ static bool icount_sleep = true;
++bool icount_cycles;
++static bool icount_paced;
++/* Where the host's clock was when the virtual one was 0, and how much of it was given up on. */
++static int64_t icount_pace_start = INT64_MIN;
++static int64_t icount_lag;
++/*
++ * How long a CPU runs before the other one gets to, in ticks: 10 us. It is how far apart the two can
++ * be when they talk to each other.
++ */
++#define ICOUNT_SLICE (10 * ICOUNT_TICKS_PER_US)
++/* While the other one sleeps. What wakes it up ends the slice. */
++#define ICOUNT_SLICE_ALONE (1000 * ICOUNT_TICKS_PER_US)
++/* A machine that is this far behind doesn't try to catch up. */
++#define ICOUNT_MAX_LAG_NS (20 * SCALE_MS)
+ /* Arbitrarily pick 1MIPS as the minimum allowable speed.  */
+ #define MAX_ICOUNT_SHIFT 10
+ 
+@@ -84,6 +98,19 @@ static void icount_update_locked(CPUState *cpu)
+     int64_t executed = icount_get_executed(cpu);
+     cpu->icount_budget -= executed;
+ 
++    if (icount_cycles) {
++        cpu->icount_insns += executed;
++        cpu->icount_local += (executed + cpu->icount_static) *
++                             cpu->icount_period / 16 + cpu->icount_stall;
++        cpu->icount_static = 0;
++        cpu->icount_stall = 0;
++        /* The clock that both see never goes back. */
++        if (cpu->icount_local > timers_state.qemu_icount) {
++            qatomic_set_i64(&timers_state.qemu_icount, cpu->icount_local);
++        }
++        return;
++    }
++
+     qatomic_set_i64(&timers_state.qemu_icount,
+                     timers_state.qemu_icount + executed);
+ }
+@@ -107,7 +134,7 @@ static int64_t icount_get_raw_locked(void)
+     CPUState *cpu = current_cpu;
+ 
+     if (cpu && cpu->running) {
+-        if (!cpu->neg.can_do_io) {
++        if (!cpu->neg.can_do_io && !icount_cycles) {
+             error_report("Bad icount read");
+             exit(1);
+         }
+@@ -152,8 +179,119 @@ int64_t icount_get(void)
+     return icount;
+ }
+ 
++int64_t icount_cpu_ticks(CPUState *cpu)
++{
++    return cpu->icount_local + cpu->icount_stall +
++           (icount_get_executed(cpu) + cpu->icount_static) *
++           cpu->icount_period / 16;
++}
++
++uint64_t icount_cpu_insns(CPUState *cpu)
++{
++    return cpu->icount_insns + icount_get_executed(cpu);
++}
++
++int64_t icount_cpu_ns(CPUState *cpu)
++{
++    return qatomic_read_i64(&timers_state.qemu_icount_bias) +
++           icount_to_ns(icount_cpu_ticks(cpu));
++}
++
++void icount_set_cpu_hz(CPUState *cpu, uint64_t hz)
++{
++    if (hz) {
++        if (current_cpu == cpu && cpu->running) {
++            icount_update(cpu);
++        }
++        cpu->icount_period = ICOUNT_TICKS_PER_US * 1000000ULL * 16 / hz;
++    }
++}
++
++CPUState *icount_pick_cpu(int64_t *budget)
++{
++    CPUState *cpu, *first = NULL;
++    int64_t now = timers_state.qemu_icount;
++    int64_t other = INT64_MAX;
++    int64_t deadline, end, ticks;
++
++    CPU_FOREACH(cpu) {
++        if (!cpu->icount_period) {
++            cpu->icount_period = 16;
++        }
++        if (cpu_thread_is_idle(cpu)) {
++            cpu->icount_idle = true;
++            continue;
++        }
++        if (cpu->icount_idle) {
++            /* Whatever woke it did so just now. */
++            cpu->icount_idle = false;
++            cpu->icount_local = MAX(cpu->icount_local, now);
++        }
++        if (!first) {
++            first = cpu;
++        } else if (cpu->icount_local < first->icount_local) {
++            other = first->icount_local;
++            first = cpu;
++        } else {
++            other = MIN(other, cpu->icount_local);
++        }
++    }
++    if (!first) {
++        return NULL;
++    }
++    end = first->icount_local +
++          (other == INT64_MAX ? ICOUNT_SLICE_ALONE : ICOUNT_SLICE);
++    deadline = qemu_clock_deadline_ns_all(QEMU_CLOCK_VIRTUAL,
++                                          QEMU_TIMER_ATTR_ALL);
++    if (deadline >= 0 && deadline < SCALE_MS) {
++        end = MIN(end, now + icount_round(deadline));
++    }
++    end = MAX(end, first->icount_local + 1);
++    first->icount_slice_end = end;
++    /*
++     * Few instructions take less than a cycle and a third on average, and a
++     * slice that comes out short is only followed by another.
++     */
++    ticks = end - first->icount_local;
++    *budget = MAX(1, ticks * 16 / first->icount_period * 3 / 4);
++    return first;
++}
++
++int64_t icount_lag_ns(void)
++{
++    return icount_lag;
++}
++
++void icount_pace(void)
++{
++    int64_t host, ahead;
++
++    if (!icount_paced || !runstate_is_running()) {
++        return;
++    }
++    host = cpu_get_clock();
++    ahead = icount_to_ns(timers_state.qemu_icount) +
++            timers_state.qemu_icount_bias;
++    if (icount_pace_start == INT64_MIN) {
++        icount_pace_start = host - ahead;
++    }
++    ahead -= host - icount_pace_start;
++    if (ahead > SCALE_MS) {
++        bql_unlock();
++        g_usleep(MIN(ahead, 20 * SCALE_MS) / SCALE_US);
++        bql_lock();
++    } else if (ahead < -ICOUNT_MAX_LAG_NS) {
++        icount_lag -= ahead;
++        icount_pace_start -= ahead;
++    }
++}
++
+ int64_t icount_to_ns(int64_t icount)
+ {
++    if (icount_cycles) {
++        /* 1000 / 240 */
++        return icount * 25 / 6;
++    }
+     return icount << qatomic_read(&timers_state.icount_time_shift);
+ }
+ 
+@@ -223,6 +361,9 @@ static void icount_adjust_vm(void *opaque)
+ 
+ int64_t icount_round(int64_t count)
+ {
++    if (icount_cycles) {
++        return (count * 6 + 24) / 25;
++    }
+     int shift = qatomic_read(&timers_state.icount_time_shift);
+     return (count + (1 << shift) - 1) >> shift;
+ }
+@@ -419,6 +560,8 @@ bool icount_configure(QemuOpts *opts, Error **errp)
+     const char *option = qemu_opt_get(opts, "shift");
+     bool sleep = qemu_opt_get_bool(opts, "sleep", true);
+     bool align = qemu_opt_get_bool(opts, "align", false);
++    bool cycles = qemu_opt_get_bool(opts, "cycles", false);
++    bool pace = qemu_opt_get_bool(opts, "pace", true);
+     long time_shift = -1;
+ 
+     if (!option) {
+@@ -429,6 +572,17 @@ bool icount_configure(QemuOpts *opts, Error **errp)
+         return true;
+     }
+ 
++    if (cycles) {
++        if (strcmp(option, "0") != 0 || align) {
++            error_setg(errp, "icount: cycles=on takes shift=0 and no align");
++            return false;
++        }
++        /* Time jumps from one event to the next, and "pace" does the waiting. */
++        sleep = false;
++        icount_cycles = true;
++        icount_paced = pace;
++    }
++
+     if (align && !sleep) {
+         error_setg(errp, "align=on and sleep=off are incompatible");
+         return false;
+diff --git a/accel/tcg/tcg-accel-ops-icount.c b/accel/tcg/tcg-accel-ops-icount.c
+index 9e1ae66..9b99b46 100644
+--- a/accel/tcg/tcg-accel-ops-icount.c
++++ b/accel/tcg/tcg-accel-ops-icount.c
+@@ -68,6 +68,14 @@ static int64_t icount_get_limit(void)
+ 
+ static void icount_notify_aio_contexts(void)
+ {
++    if (icount_cycles) {
++        /* Waking the others up is slow, and only needed when the event is one of theirs. */
++        qemu_clock_run_timers(QEMU_CLOCK_VIRTUAL);
++        if (qemu_clock_deadline_ns_all(QEMU_CLOCK_VIRTUAL,
++                                       QEMU_TIMER_ATTR_ALL) != 0) {
++            return;
++        }
++    }
+     /* Wake up other AioContexts.  */
+     qemu_clock_notify(QEMU_CLOCK_VIRTUAL);
+     qemu_clock_run_timers(QEMU_CLOCK_VIRTUAL);
+@@ -116,7 +124,8 @@ void icount_prepare_for_run(CPUState *cpu, int64_t cpu_budget)
+ 
+     replay_mutex_lock();
+ 
+-    cpu->icount_budget = MIN(icount_get_limit(), cpu_budget);
++    cpu->icount_budget = icount_cycles ? cpu_budget
++                                       : MIN(icount_get_limit(), cpu_budget);
+     insns_left = MIN(0xffff, cpu->icount_budget);
+     cpu->neg.icount_decr.u16.low = insns_left;
+     cpu->icount_extra = cpu->icount_budget - insns_left;
+@@ -152,8 +161,12 @@ void icount_handle_interrupt(CPUState *cpu, int mask)
+     int old_mask = cpu->interrupt_request;
+ 
+     tcg_handle_interrupt(cpu, mask);
++    if (icount_cycles && current_cpu && current_cpu != cpu && cpu->halted) {
++        /* The one that wakes up starts now, and not when this one's slice ends. */
++        cpu_exit(current_cpu);
++    }
+     if (qemu_cpu_is_self(cpu) &&
+-        !cpu->neg.can_do_io
++        !cpu->neg.can_do_io && !icount_cycles
+         && (mask & ~old_mask) != 0) {
+         cpu_abort(cpu, "Raised interrupt while not in I/O function");
+     }
+diff --git a/accel/tcg/tcg-accel-ops-rr.c b/accel/tcg/tcg-accel-ops-rr.c
+index 8ebadf8..651ecc5 100644
+--- a/accel/tcg/tcg-accel-ops-rr.c
++++ b/accel/tcg/tcg-accel-ops-rr.c
+@@ -233,7 +233,12 @@ static void *rr_cpu_thread_fn(void *arg)
+              */
+             icount_handle_deadline();
+ 
+-            cpu_budget = icount_percpu_budget(cpu_count);
++            if (icount_cycles) {
++                icount_pace();
++                cpu = icount_pick_cpu(&cpu_budget);
++            } else {
++                cpu_budget = icount_percpu_budget(cpu_count);
++            }
+         }
+ 
+         replay_mutex_unlock();
+@@ -280,6 +285,9 @@ static void *rr_cpu_thread_fn(void *arg)
+                 break;
+             }
+ 
++            if (icount_cycles) {
++                break;
++            }
+             cpu = CPU_NEXT(cpu);
+         } /* while (cpu && !cpu->exit_request).. */
+ 
+diff --git a/hmp-commands-info.hx b/hmp-commands-info.hx
+index c59cd66..2eb2865 100644
+--- a/hmp-commands-info.hx
++++ b/hmp-commands-info.hx
+@@ -256,6 +256,20 @@ SRST
+     Show dynamic compiler info.
+ ERST
+ 
++#if defined(TARGET_XTENSA)
++    {
++        .name       = "pace",
++        .args_type  = "",
++        .params     = "",
++        .help       = "show how the time of an ESP32-S3 went",
++    },
++#endif
++
++SRST
++  ``info pace``
++    Show how the time of an ESP32-S3 went: against the host's, in its caches and on its screen.
++ERST
++
+ #if defined(CONFIG_TCG)
+     {
+         .name       = "opcount",
+diff --git a/hw/display/ch422g.c b/hw/display/ch422g.c
+new file mode 100644
+index 0000000..3dac5b7
+--- /dev/null
++++ b/hw/display/ch422g.c
+@@ -0,0 +1,117 @@
++/*
++ * The CH422G: 8 pins that go both ways and 4 outputs, on I2C
++ *
++ * It has no registers. Each of its commands is an address of its own on the bus.
++ *
++ * This work is licensed under the terms of the GNU GPL, version 2 or later.
++ */
++#include "qemu/osdep.h"
++#include "qemu/module.h"
++#include "hw/i2c/i2c.h"
++#include "hw/irq.h"
++#include "hw/qdev-core.h"
++
++#define TYPE_CH422G "ch422g"
++OBJECT_DECLARE_SIMPLE_TYPE(CH422GState, CH422G)
++
++enum {
++    CH422G_SYSTEM = 0x24,
++    CH422G_OPEN_DRAIN = 0x23,
++    CH422G_READ = 0x26,
++    CH422G_WRITE = 0x38,
++};
++
++struct CH422GState {
++    I2CSlave parent_obj;
++
++    uint8_t command;
++    uint8_t system;
++    uint8_t levels;
++    qemu_irq out[8];
++};
++
++static bool ch422g_match(I2CSlave *slave, uint8_t address, bool broadcast, I2CNodeList *devs)
++{
++    I2CNode *node;
++
++    if (address != CH422G_SYSTEM && address != CH422G_OPEN_DRAIN &&
++        address != CH422G_READ && address != CH422G_WRITE) {
++        return false;
++    }
++    CH422G(slave)->command = address;
++    node = g_new(I2CNode, 1);
++    node->elt = slave;
++    QLIST_INSERT_HEAD(devs, node, next);
++    return true;
++}
++
++static void ch422g_update(CH422GState *s)
++{
++    /* Without the enable bit they are inputs, which the board's resistors pull up. */
++    uint8_t levels = s->system & 1 ? s->levels : 0xff;
++
++    for (int i = 0; i < 8; i++) {
++        qemu_set_irq(s->out[i], (levels >> i) & 1);
++    }
++}
++
++static int ch422g_send(I2CSlave *slave, uint8_t data)
++{
++    CH422GState *s = CH422G(slave);
++
++    if (s->command == CH422G_SYSTEM) {
++        s->system = data;
++    } else if (s->command == CH422G_WRITE) {
++        s->levels = data;
++    }
++    ch422g_update(s);
++    return 0;
++}
++
++static uint8_t ch422g_recv(I2CSlave *slave)
++{
++    CH422GState *s = CH422G(slave);
++
++    return s->system & 1 ? s->levels : 0xff;
++}
++
++static void ch422g_reset(Object *obj, ResetType type)
++{
++    CH422GState *s = CH422G(obj);
++
++    s->system = 0;
++    s->levels = 0xff;
++}
++
++static void ch422g_reset_exit(Object *obj, ResetType type)
++{
++    ch422g_update(CH422G(obj));
++}
++
++static void ch422g_init(Object *obj)
++{
++    qdev_init_gpio_out(DEVICE(obj), CH422G(obj)->out, 8);
++}
++
++static void ch422g_class_init(ObjectClass *klass, void *data)
++{
++    I2CSlaveClass *sc = I2C_SLAVE_CLASS(klass);
++    ResettableClass *rc = RESETTABLE_CLASS(klass);
++
++    sc->match_and_add = ch422g_match;
++    sc->send = ch422g_send;
++    sc->recv = ch422g_recv;
++    rc->phases.hold = ch422g_reset;
++    rc->phases.exit = ch422g_reset_exit;
++}
++
++static const TypeInfo ch422g_types[] = {
++    {
++        .name = TYPE_CH422G,
++        .parent = TYPE_I2C_SLAVE,
++        .instance_size = sizeof(CH422GState),
++        .instance_init = ch422g_init,
++        .class_init = ch422g_class_init,
++    },
++};
++DEFINE_TYPES(ch422g_types)
+diff --git a/hw/display/esp32s3_lcd.c b/hw/display/esp32s3_lcd.c
+new file mode 100644
+index 0000000..464c267
+--- /dev/null
++++ b/hw/display/esp32s3_lcd.c
+@@ -0,0 +1,354 @@
++/*
++ * The LCD half of the ESP32-S3's LCD_CAM, with a panel on its RGB interface
++ *
++ * Lines leave at the pace that the registers set, and each is read through the DMA when it does:
++ * what the program is late with shows on the screen as it would on the panel.
++ *
++ * This work is licensed under the terms of the GNU GPL, version 2 or later.
++ */
++#include "qemu/osdep.h"
++#include "qemu/log.h"
++#include "qemu/module.h"
++#include "qemu/timer.h"
++#include "hw/irq.h"
++#include "hw/qdev-properties.h"
++#include "hw/registerfields.h"
++#include "hw/display/esp32s3_lcd.h"
++#include "target/xtensa/timing.h"
++
++REG32(LCD_CLOCK, 0x00)
++    FIELD(LCD_CLOCK, CLKCNT_N, 0, 6)
++    FIELD(LCD_CLOCK, CLK_EQU_SYSCLK, 6, 1)
++    FIELD(LCD_CLOCK, CLKM_DIV_NUM, 9, 8)
++    FIELD(LCD_CLOCK, CLKM_DIV_B, 17, 6)
++    FIELD(LCD_CLOCK, CLKM_DIV_A, 23, 6)
++    FIELD(LCD_CLOCK, CLK_SEL, 29, 2)
++REG32(LCD_USER, 0x14)
++    FIELD(LCD_USER, UPDATE, 20, 1)
++    FIELD(LCD_USER, BIT_ORDER, 21, 1)
++    FIELD(LCD_USER, SWAP_BYTES, 22, 1)
++    FIELD(LCD_USER, 2BYTE_EN, 23, 1)
++    FIELD(LCD_USER, DOUT, 24, 1)
++    FIELD(LCD_USER, START, 27, 1)
++    FIELD(LCD_USER, RESET, 28, 1)
++REG32(LCD_MISC, 0x18)
++    FIELD(LCD_MISC, NEXT_FRAME_EN, 25, 1)
++    FIELD(LCD_MISC, AFIFO_RESET, 27, 1)
++REG32(LCD_CTRL, 0x1c)
++    FIELD(LCD_CTRL, HB_FRONT, 0, 11)
++    FIELD(LCD_CTRL, VA_HEIGHT, 11, 10)
++    FIELD(LCD_CTRL, VT_HEIGHT, 21, 10)
++    FIELD(LCD_CTRL, RGB_MODE_EN, 31, 1)
++REG32(LCD_CTRL1, 0x20)
++    FIELD(LCD_CTRL1, VB_FRONT, 0, 8)
++    FIELD(LCD_CTRL1, HA_WIDTH, 8, 12)
++    FIELD(LCD_CTRL1, HT_WIDTH, 20, 12)
++REG32(LC_DMA_INT_ENA, 0x64)
++REG32(LC_DMA_INT_RAW, 0x68)
++REG32(LC_DMA_INT_ST, 0x6c)
++REG32(LC_DMA_INT_CLR, 0x70)
++
++#define INT_LCD_VSYNC (1u << 0)
++#define INT_LCD_TRANS_DONE (1u << 1)
++
++/* The window onto the external memories, through the data cache's unit. */
++#define EXTMEM_START 0x3c000000u
++#define EXTMEM_END 0x3e000000u
++
++#define FIELD_OF(s, reg, field) FIELD_EX32((s)->regs[R_##reg], reg, field)
++
++static void lcd_update_irq(ESP32S3LcdState *s)
++{
++    qemu_set_irq(s->irq, !!(s->int_raw & s->regs[R_LC_DMA_INT_ENA]));
++}
++
++static void lcd_raise(ESP32S3LcdState *s, uint32_t what)
++{
++    s->int_raw |= what;
++    lcd_update_irq(s);
++}
++
++/* How long a line is on its way, in nanoseconds. */
++static int64_t lcd_line_ns(ESP32S3LcdState *s)
++{
++    static const uint32_t sources[] = { 0, 40, 240, 160 };
++    uint32_t source = sources[FIELD_OF(s, LCD_CLOCK, CLK_SEL)];
++    uint32_t a = FIELD_OF(s, LCD_CLOCK, CLKM_DIV_A);
++    uint32_t b = FIELD_OF(s, LCD_CLOCK, CLKM_DIV_B);
++    uint32_t n = FIELD_OF(s, LCD_CLOCK, CLKM_DIV_NUM);
++    uint64_t pixels = FIELD_OF(s, LCD_CTRL1, HT_WIDTH) + 1;
++
++    if (!source) {
++        return 0;
++    }
++    if (!FIELD_OF(s, LCD_CLOCK, CLK_EQU_SYSCLK)) {
++        pixels *= FIELD_OF(s, LCD_CLOCK, CLKCNT_N) + 1;
++    }
++    n = n ? n : 256;
++    return a ? pixels * 1000 * (n * a + b) / (source * a) : pixels * 1000 * n / source;
++}
++
++static void lcd_stop(ESP32S3LcdState *s)
++{
++    if (s->running) {
++        timer_del(&s->line_timer);
++        esp_gdma_stream_close(&s->stream);
++        xt_stream_configure(0, 0, 0);
++        s->running = false;
++    }
++}
++
++static void lcd_schedule(ESP32S3LcdState *s)
++{
++    s->line_start += lcd_line_ns(s);
++    timer_mod(&s->line_timer, s->line_start);
++}
++
++static void lcd_send_line(ESP32S3LcdState *s, uint32_t row)
++{
++    static uint16_t pixels[ESP32S3_LCD_MAX_WIDTH];
++    uint16_t *to = s->glass + row * s->width;
++
++    if (!s->stream.active || s->stream.error ||
++        !esp_gdma_stream_read(&s->stream, (uint8_t *)pixels, s->width * 2)) {
++        s->underruns++;
++        return;
++    }
++    if (FIELD_OF(s, LCD_USER, SWAP_BYTES)) {
++        for (uint32_t x = 0; x < s->width; x++) {
++            pixels[x] = bswap16(pixels[x]);
++        }
++    }
++    if (memcmp(to, pixels, s->width * 2)) {
++        memcpy(to, pixels, s->width * 2);
++        s->first_changed = MIN(s->first_changed, (int)row);
++        s->last_changed = MAX(s->last_changed, (int)row);
++    }
++}
++
++/* The start of a line, blank ones included. */
++static void lcd_line(void *opaque)
++{
++    ESP32S3LcdState *s = opaque;
++    uint32_t first = FIELD_OF(s, LCD_CTRL1, VB_FRONT) + 1;
++
++    if (s->line > FIELD_OF(s, LCD_CTRL, VT_HEIGHT)) {
++        s->line = 0;
++        s->frames++;
++        if (!FIELD_OF(s, LCD_MISC, NEXT_FRAME_EN)) {
++            s->regs[R_LCD_USER] &= ~R_LCD_USER_START_MASK;
++            lcd_stop(s);
++            lcd_raise(s, INT_LCD_TRANS_DONE);
++            return;
++        }
++    }
++    if (s->line == 0) {
++        lcd_raise(s, INT_LCD_VSYNC);
++    }
++    if (s->line >= first && s->line - first < s->height) {
++        lcd_send_line(s, s->line - first);
++    }
++    s->line++;
++    lcd_schedule(s);
++}
++
++static void lcd_start(ESP32S3LcdState *s)
++{
++    uint32_t channel;
++    uint32_t width = FIELD_OF(s, LCD_CTRL1, HA_WIDTH) + 1;
++    uint32_t height = FIELD_OF(s, LCD_CTRL, VA_HEIGHT) + 1;
++
++    lcd_stop(s);
++    if (!FIELD_OF(s, LCD_CTRL, RGB_MODE_EN) || !FIELD_OF(s, LCD_USER, 2BYTE_EN) ||
++        !lcd_line_ns(s) || width > ESP32S3_LCD_MAX_WIDTH) {
++        qemu_log_mask(LOG_UNIMP, "esp32s3.lcd: only 16 bits a pixel over RGB are there\n");
++        lcd_raise(s, INT_LCD_TRANS_DONE);
++        return;
++    }
++    if (width != s->width || height != s->height) {
++        s->width = width;
++        s->height = height;
++        g_free(s->glass);
++        s->glass = g_new0(uint16_t, width * height);
++        s->redraw = true;
++    }
++    if (!esp_gdma_get_channel_periph(s->gdma, GDMA_LCDCAM, ESP_GDMA_OUT_IDX, &channel) ||
++        !esp_gdma_stream_open(&s->stream, s->gdma, channel, ESP_GDMA_OUT_IDX)) {
++        qemu_log_mask(LOG_GUEST_ERROR, "esp32s3.lcd: started without a DMA channel\n");
++        s->stream.active = false;
++    } else if (s->stream.desc_buf >= EXTMEM_START && s->stream.desc_buf < EXTMEM_END) {
++        /* The screen comes straight from PSRAM, and takes its share of the bus. */
++        uint64_t frame_ns = lcd_line_ns(s) * (FIELD_OF(s, LCD_CTRL, VT_HEIGHT) + 1);
++
++        xt_stream_configure((uint64_t)width * height * 2 * NANOSECONDS_PER_SECOND / frame_ns,
++                            64, 512);
++    }
++    s->running = true;
++    s->line = 0;
++    s->line_start = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
++    timer_mod(&s->line_timer, s->line_start);
++}
++
++static uint64_t esp32s3_lcd_read(void *opaque, hwaddr addr, unsigned size)
++{
++    ESP32S3LcdState *s = opaque;
++
++    switch (addr) {
++    case A_LC_DMA_INT_RAW:
++        return s->int_raw;
++    case A_LC_DMA_INT_ST:
++        return s->int_raw & s->regs[R_LC_DMA_INT_ENA];
++    default:
++        return addr / 4 < ESP32S3_LCD_REGS ? s->regs[addr / 4] : 0;
++    }
++}
++
++static void esp32s3_lcd_write(void *opaque, hwaddr addr, uint64_t value, unsigned size)
++{
++    ESP32S3LcdState *s = opaque;
++    uint32_t before;
++
++    switch (addr) {
++    case A_LCD_USER:
++        before = s->regs[R_LCD_USER];
++        if (value & R_LCD_USER_RESET_MASK) {
++            lcd_stop(s);
++        }
++        s->regs[R_LCD_USER] = value & ~(R_LCD_USER_UPDATE_MASK | R_LCD_USER_RESET_MASK);
++        if (!(value & R_LCD_USER_START_MASK)) {
++            lcd_stop(s);
++        } else if (!(before & R_LCD_USER_START_MASK) || !s->running) {
++            lcd_start(s);
++        }
++        break;
++    case A_LCD_MISC:
++        s->regs[R_LCD_MISC] = value & ~R_LCD_MISC_AFIFO_RESET_MASK;
++        break;
++    case A_LC_DMA_INT_CLR:
++        s->int_raw &= ~value;
++        lcd_update_irq(s);
++        break;
++    case A_LC_DMA_INT_RAW:
++    case A_LC_DMA_INT_ST:
++        break;
++    default:
++        if (addr / 4 < ESP32S3_LCD_REGS) {
++            s->regs[addr / 4] = value;
++        }
++        lcd_update_irq(s);
++        break;
++    }
++}
++
++static const MemoryRegionOps esp32s3_lcd_ops = {
++    .read = esp32s3_lcd_read,
++    .write = esp32s3_lcd_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .impl.min_access_size = 4,
++    .impl.max_access_size = 4,
++};
++
++static void lcd_invalidate(void *opaque)
++{
++    ESP32S3_LCD(opaque)->redraw = true;
++}
++
++static void lcd_gfx_update(void *opaque)
++{
++    ESP32S3LcdState *s = opaque;
++    DisplaySurface *surface;
++    int first = s->first_changed, last = s->last_changed;
++
++    if (!s->glass) {
++        return;
++    }
++    surface = qemu_console_surface(s->con);
++    if (surface_width(surface) != s->width || surface_height(surface) != s->height) {
++        qemu_console_resize(s->con, s->width, s->height);
++        surface = qemu_console_surface(s->con);
++        s->redraw = true;
++    }
++    if (s->redraw) {
++        first = 0;
++        last = s->height - 1;
++        s->redraw = false;
++    }
++    if (first > last) {
++        return;
++    }
++    for (int y = first; y <= last; y++) {
++        uint32_t *to = (uint32_t *)((uint8_t *)surface_data(surface) + y * surface_stride(surface));
++        const uint16_t *from = s->glass + y * s->width;
++
++        for (uint32_t x = 0; x < s->width; x++) {
++            uint32_t r = from[x] >> 11, g = (from[x] >> 5) & 0x3f, b = from[x] & 0x1f;
++
++            to[x] = s->backlight ? (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 |
++                                   (b << 3 | b >> 2) : 0;
++        }
++    }
++    dpy_gfx_update(s->con, 0, first, s->width, last - first + 1);
++    s->first_changed = INT_MAX;
++    s->last_changed = -1;
++}
++
++static const GraphicHwOps lcd_gfx_ops = {
++    .invalidate = lcd_invalidate,
++    .gfx_update = lcd_gfx_update,
++};
++
++static void lcd_backlight(void *opaque, int n, int level)
++{
++    ESP32S3LcdState *s = opaque;
++
++    s->redraw |= s->backlight != level;
++    s->backlight = level;
++}
++
++static void esp32s3_lcd_reset(Object *obj, ResetType type)
++{
++    ESP32S3LcdState *s = ESP32S3_LCD(obj);
++
++    lcd_stop(s);
++    memset(s->regs, 0, sizeof(s->regs));
++    s->int_raw = 0;
++    s->first_changed = INT_MAX;
++    s->last_changed = -1;
++}
++
++static void esp32s3_lcd_realize(DeviceState *dev, Error **errp)
++{
++    ESP32S3LcdState *s = ESP32S3_LCD(dev);
++
++    s->con = graphic_console_init(dev, 0, &lcd_gfx_ops, s);
++    qemu_console_resize(s->con, 800, 480);
++}
++
++static void esp32s3_lcd_init(Object *obj)
++{
++    ESP32S3LcdState *s = ESP32S3_LCD(obj);
++
++    s->backlight = true;
++    memory_region_init_io(&s->iomem, obj, &esp32s3_lcd_ops, s, TYPE_ESP32S3_LCD, 0x1000);
++    sysbus_init_mmio(SYS_BUS_DEVICE(s), &s->iomem);
++    sysbus_init_irq(SYS_BUS_DEVICE(s), &s->irq);
++    qdev_init_gpio_in_named(DEVICE(s), lcd_backlight, "backlight", 1);
++    timer_init_ns(&s->line_timer, QEMU_CLOCK_VIRTUAL, lcd_line, s);
++}
++
++static void esp32s3_lcd_class_init(ObjectClass *klass, void *data)
++{
++    DEVICE_CLASS(klass)->realize = esp32s3_lcd_realize;
++    RESETTABLE_CLASS(klass)->phases.hold = esp32s3_lcd_reset;
++}
++
++static const TypeInfo esp32s3_lcd_types[] = {
++    {
++        .name = TYPE_ESP32S3_LCD,
++        .parent = TYPE_SYS_BUS_DEVICE,
++        .instance_size = sizeof(ESP32S3LcdState),
++        .instance_init = esp32s3_lcd_init,
++        .class_init = esp32s3_lcd_class_init,
++    },
++};
++DEFINE_TYPES(esp32s3_lcd_types)
+diff --git a/hw/display/meson.build b/hw/display/meson.build
+index 36a9ace..9d72f64 100644
+--- a/hw/display/meson.build
++++ b/hw/display/meson.build
+@@ -144,3 +144,5 @@ endif
+ system_ss.add(when: 'CONFIG_OMAP', if_true: files('omap_lcdc.c'))
+ 
+ modules += { 'hw-display': hw_display_modules }
++system_ss.add(when: 'CONFIG_XTENSA_ESP32S3', if_true: files('ch422g.c'))
++specific_ss.add(when: 'CONFIG_XTENSA_ESP32S3', if_true: files('esp32s3_lcd.c'))
+diff --git a/hw/i2c/esp32s3_i2c.c b/hw/i2c/esp32s3_i2c.c
+new file mode 100644
+index 0000000..ddc15bc
+--- /dev/null
++++ b/hw/i2c/esp32s3_i2c.c
+@@ -0,0 +1,325 @@
++/*
++ * The I2C controller of the ESP32-S3, as a master
++ *
++ * What a list of commands does happens at once, and its interrupts come when the bytes would have
++ * been on the wires, at the speed that the registers ask for.
++ *
++ * This work is licensed under the terms of the GNU GPL, version 2 or later.
++ */
++#include "qemu/osdep.h"
++#include "qemu/log.h"
++#include "qemu/module.h"
++#include "qemu/timer.h"
++#include "hw/irq.h"
++#include "hw/registerfields.h"
++#include "hw/i2c/esp32s3_i2c.h"
++
++REG32(I2C_SCL_LOW_PERIOD, 0x00)
++REG32(I2C_CTR, 0x04)
++    FIELD(I2C_CTR, MS_MODE, 4, 1)
++    FIELD(I2C_CTR, TRANS_START, 5, 1)
++    FIELD(I2C_CTR, FSM_RST, 10, 1)
++    FIELD(I2C_CTR, CONF_UPGATE, 11, 1)
++REG32(I2C_SR, 0x08)
++    FIELD(I2C_SR, RESP_REC, 0, 1)
++    FIELD(I2C_SR, BUS_BUSY, 4, 1)
++    FIELD(I2C_SR, RXFIFO_CNT, 8, 6)
++    FIELD(I2C_SR, TXFIFO_CNT, 18, 6)
++REG32(I2C_FIFO_ST, 0x14)
++REG32(I2C_FIFO_CONF, 0x18)
++    FIELD(I2C_FIFO_CONF, RXFIFO_WM_THRHD, 0, 5)
++    FIELD(I2C_FIFO_CONF, TXFIFO_WM_THRHD, 5, 5)
++    FIELD(I2C_FIFO_CONF, RX_FIFO_RST, 12, 1)
++    FIELD(I2C_FIFO_CONF, TX_FIFO_RST, 13, 1)
++REG32(I2C_DATA, 0x1c)
++REG32(I2C_INT_RAW, 0x20)
++REG32(I2C_INT_CLR, 0x24)
++REG32(I2C_INT_ENA, 0x28)
++REG32(I2C_INT_STATUS, 0x2c)
++REG32(I2C_SCL_HIGH_PERIOD, 0x38)
++REG32(I2C_CLK_CONF, 0x54)
++    FIELD(I2C_CLK_CONF, SCLK_DIV_NUM, 0, 8)
++    FIELD(I2C_CLK_CONF, SCLK_SEL, 20, 1)
++REG32(I2C_COMD0, 0x58)
++    FIELD(I2C_COMD0, BYTE_NUM, 0, 8)
++    FIELD(I2C_COMD0, ACK_CHECK_EN, 8, 1)
++    FIELD(I2C_COMD0, ACK_EXP, 9, 1)
++    FIELD(I2C_COMD0, OP_CODE, 11, 3)
++    FIELD(I2C_COMD0, DONE, 31, 1)
++REG32(I2C_SCL_SP_CONF, 0x80)
++    FIELD(I2C_SCL_SP_CONF, SCL_RST_SLV_EN, 0, 1)
++
++#define INT_RXFIFO_WM (1u << 0)
++#define INT_TXFIFO_WM (1u << 1)
++#define INT_RXFIFO_OVF (1u << 2)
++#define INT_END_DETECT (1u << 3)
++#define INT_BYTE_TRANS_DONE (1u << 4)
++#define INT_TXFIFO_UDF (1u << 6)
++#define INT_TRANS_COMPLETE (1u << 7)
++#define INT_TRANS_START (1u << 9)
++#define INT_NACK (1u << 10)
++#define INT_DET_START (1u << 15)
++
++enum {
++    OP_WRITE = 1,
++    OP_STOP = 2,
++    OP_READ = 3,
++    OP_END = 4,
++    OP_RSTART = 6,
++};
++
++static void i2c_update_irq(ESP32S3I2CState *s)
++{
++    qemu_set_irq(s->irq, !!(s->int_raw & s->regs[R_I2C_INT_ENA]));
++}
++
++/* These two say how full the queues are, as long as they are. */
++static void i2c_update_fifo(ESP32S3I2CState *s)
++{
++    uint32_t conf = s->regs[R_I2C_FIFO_CONF];
++
++    if (s->rx_count > FIELD_EX32(conf, I2C_FIFO_CONF, RXFIFO_WM_THRHD)) {
++        s->int_raw |= INT_RXFIFO_WM;
++    }
++    if (s->tx_count < FIELD_EX32(conf, I2C_FIFO_CONF, TXFIFO_WM_THRHD)) {
++        s->int_raw |= INT_TXFIFO_WM;
++    }
++}
++
++static int64_t i2c_bit_ns(ESP32S3I2CState *s)
++{
++    uint32_t clk = s->regs[R_I2C_CLK_CONF];
++    int64_t source = FIELD_EX32(clk, I2C_CLK_CONF, SCLK_SEL) ? 17500000 : 40000000;
++    uint32_t high = s->regs[R_I2C_SCL_HIGH_PERIOD];
++    /* The low part, the high part, and what the controller waits for the line to rise. */
++    int64_t cycles = (s->regs[R_I2C_SCL_LOW_PERIOD] & 0x1ff) + 1 +
++                     (high & 0x1ff) + ((high >> 9) & 0x7f);
++
++    return cycles * (FIELD_EX32(clk, I2C_CLK_CONF, SCLK_DIV_NUM) + 1) *
++           NANOSECONDS_PER_SECOND / source;
++}
++
++static void i2c_run(ESP32S3I2CState *s)
++{
++    uint32_t *comd = &s->regs[R_I2C_COMD0];
++    int64_t bits = 0;
++    uint32_t raise = 0;
++
++    s->nack = false;
++    s->busy = true;
++    s->int_raw |= INT_TRANS_START;
++    for (int i = 0; i < ESP32S3_I2C_COMMANDS && !raise; i++) {
++        uint32_t count = FIELD_EX32(comd[i], I2C_COMD0, BYTE_NUM);
++
++        switch (FIELD_EX32(comd[i], I2C_COMD0, OP_CODE)) {
++        case OP_RSTART:
++            s->wants_address = true;
++            bits += 1;
++            break;
++        case OP_WRITE:
++            for (; count && !raise; count--) {
++                bool nack;
++                uint8_t byte;
++
++                if (!s->tx_count) {
++                    raise = INT_TXFIFO_UDF;
++                    break;
++                }
++                byte = s->tx[s->tx_read];
++                s->tx_read = (s->tx_read + 1) % ESP32S3_I2C_FIFO;
++                s->tx_count--;
++                bits += 9;
++                if (s->wants_address) {
++                    s->wants_address = false;
++                    nack = i2c_start_transfer(s->bus, byte >> 1, byte & 1);
++                } else {
++                    nack = i2c_send(s->bus, byte);
++                }
++                if (nack && FIELD_EX32(comd[i], I2C_COMD0, ACK_CHECK_EN) &&
++                    !FIELD_EX32(comd[i], I2C_COMD0, ACK_EXP)) {
++                    s->nack = true;
++                    i2c_end_transfer(s->bus);
++                    raise = INT_NACK | INT_TRANS_COMPLETE;
++                }
++            }
++            break;
++        case OP_READ:
++            for (; count; count--) {
++                uint8_t byte = i2c_recv(s->bus);
++
++                bits += 9;
++                if (s->rx_count == ESP32S3_I2C_FIFO) {
++                    s->int_raw |= INT_RXFIFO_OVF;
++                    continue;
++                }
++                s->rx[(s->rx_read + s->rx_count++) % ESP32S3_I2C_FIFO] = byte;
++            }
++            break;
++        case OP_STOP:
++            i2c_end_transfer(s->bus);
++            bits += 1;
++            raise = INT_TRANS_COMPLETE;
++            break;
++        case OP_END:
++            raise = INT_END_DETECT;
++            break;
++        default:
++            qemu_log_mask(LOG_GUEST_ERROR, "esp32s3.i2c: command %d is 0x%x\n", i, comd[i]);
++            raise = INT_TRANS_COMPLETE;
++            break;
++        }
++        comd[i] |= R_I2C_COMD0_DONE_MASK;
++    }
++    s->pending_int = raise | INT_BYTE_TRANS_DONE;
++    timer_mod(&s->done, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + bits * i2c_bit_ns(s));
++}
++
++static void i2c_done(void *opaque)
++{
++    ESP32S3I2CState *s = opaque;
++
++    s->int_raw |= s->pending_int;
++    s->busy = false;
++    i2c_update_fifo(s);
++    i2c_update_irq(s);
++}
++
++static uint64_t esp32s3_i2c_read(void *opaque, hwaddr addr, unsigned size)
++{
++    ESP32S3I2CState *s = opaque;
++    uint32_t value;
++
++    switch (addr & ~3) {
++    case A_I2C_SR:
++        /* The manual says that 1 is a missing answer. The chip has it the other way round. */
++        value = FIELD_DP32(0, I2C_SR, RESP_REC, !s->nack);
++        value = FIELD_DP32(value, I2C_SR, BUS_BUSY, s->busy);
++        /* While the bytes are on the wires, those that will come aren't there. */
++        value = FIELD_DP32(value, I2C_SR, RXFIFO_CNT, s->busy ? 0 : s->rx_count);
++        return FIELD_DP32(value, I2C_SR, TXFIFO_CNT, s->tx_count);
++    case A_I2C_DATA:
++        if (!s->rx_count) {
++            return 0;
++        }
++        value = s->rx[s->rx_read];
++        s->rx_read = (s->rx_read + 1) % ESP32S3_I2C_FIFO;
++        s->rx_count--;
++        return value;
++    case A_I2C_INT_RAW:
++        return s->int_raw;
++    case A_I2C_INT_STATUS:
++        return s->int_raw & s->regs[R_I2C_INT_ENA];
++    default:
++        return addr / 4 < ESP32S3_I2C_REGS ? s->regs[addr / 4] : 0;
++    }
++}
++
++static void i2c_reset_tx(ESP32S3I2CState *s)
++{
++    s->tx_read = s->tx_count = 0;
++}
++
++static void i2c_reset_rx(ESP32S3I2CState *s)
++{
++    s->rx_read = s->rx_count = 0;
++}
++
++static void esp32s3_i2c_write(void *opaque, hwaddr addr, uint64_t value, unsigned size)
++{
++    ESP32S3I2CState *s = opaque;
++
++    switch (addr & ~3) {
++    case A_I2C_CTR:
++        s->regs[R_I2C_CTR] = value & ~(R_I2C_CTR_TRANS_START_MASK | R_I2C_CTR_FSM_RST_MASK |
++                                       R_I2C_CTR_CONF_UPGATE_MASK);
++        if (value & R_I2C_CTR_FSM_RST_MASK) {
++            timer_del(&s->done);
++            i2c_end_transfer(s->bus);
++            s->busy = false;
++        }
++        if (value & R_I2C_CTR_TRANS_START_MASK) {
++            i2c_run(s);
++        }
++        break;
++    case A_I2C_FIFO_CONF:
++        s->regs[R_I2C_FIFO_CONF] = value;
++        if (value & R_I2C_FIFO_CONF_RX_FIFO_RST_MASK) {
++            i2c_reset_rx(s);
++        }
++        if (value & R_I2C_FIFO_CONF_TX_FIFO_RST_MASK) {
++            i2c_reset_tx(s);
++        }
++        break;
++    case A_I2C_DATA:
++        if (s->tx_count < ESP32S3_I2C_FIFO) {
++            s->tx[(s->tx_read + s->tx_count++) % ESP32S3_I2C_FIFO] = value;
++        }
++        break;
++    case A_I2C_INT_CLR:
++        s->int_raw &= ~value;
++        break;
++    case A_I2C_SCL_SP_CONF:
++        /* The clocks that free a bus that something holds: nothing does. */
++        s->regs[R_I2C_SCL_SP_CONF] = value & ~R_I2C_SCL_SP_CONF_SCL_RST_SLV_EN_MASK;
++        break;
++    case A_I2C_SR:
++    case A_I2C_FIFO_ST:
++    case A_I2C_INT_RAW:
++    case A_I2C_INT_STATUS:
++        break;
++    default:
++        if (addr / 4 < ESP32S3_I2C_REGS) {
++            s->regs[addr / 4] = value;
++        }
++        break;
++    }
++    i2c_update_irq(s);
++}
++
++static const MemoryRegionOps esp32s3_i2c_ops = {
++    .read = esp32s3_i2c_read,
++    .write = esp32s3_i2c_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .impl.min_access_size = 4,
++    .impl.max_access_size = 4,
++};
++
++static void esp32s3_i2c_reset(Object *obj, ResetType type)
++{
++    ESP32S3I2CState *s = ESP32S3_I2C(obj);
++
++    timer_del(&s->done);
++    memset(s->regs, 0, sizeof(s->regs));
++    s->regs[R_I2C_FIFO_CONF] = 0x408b;
++    i2c_reset_rx(s);
++    i2c_reset_tx(s);
++    s->int_raw = 0;
++    s->busy = s->nack = s->wants_address = false;
++}
++
++static void esp32s3_i2c_init(Object *obj)
++{
++    ESP32S3I2CState *s = ESP32S3_I2C(obj);
++
++    memory_region_init_io(&s->iomem, obj, &esp32s3_i2c_ops, s, TYPE_ESP32S3_I2C, 0x1000);
++    sysbus_init_mmio(SYS_BUS_DEVICE(s), &s->iomem);
++    sysbus_init_irq(SYS_BUS_DEVICE(s), &s->irq);
++    s->bus = i2c_init_bus(DEVICE(s), "i2c");
++    timer_init_ns(&s->done, QEMU_CLOCK_VIRTUAL, i2c_done, s);
++}
++
++static void esp32s3_i2c_class_init(ObjectClass *klass, void *data)
++{
++    RESETTABLE_CLASS(klass)->phases.hold = esp32s3_i2c_reset;
++}
++
++static const TypeInfo esp32s3_i2c_types[] = {
++    {
++        .name = TYPE_ESP32S3_I2C,
++        .parent = TYPE_SYS_BUS_DEVICE,
++        .instance_size = sizeof(ESP32S3I2CState),
++        .instance_init = esp32s3_i2c_init,
++        .class_init = esp32s3_i2c_class_init,
++    },
++};
++DEFINE_TYPES(esp32s3_i2c_types)
+diff --git a/hw/i2c/meson.build b/hw/i2c/meson.build
+index e72dca0..b77c766 100644
+--- a/hw/i2c/meson.build
++++ b/hw/i2c/meson.build
+@@ -16,7 +16,7 @@ i2c_ss.add(when: 'CONFIG_ARM_SBCON_I2C', if_true: files('arm_sbcon_i2c.c'))
+ i2c_ss.add(when: 'CONFIG_OMAP', if_true: files('omap_i2c.c'))
+ i2c_ss.add(when: 'CONFIG_PPC4XX', if_true: files('ppc4xx_i2c.c'))
+ i2c_ss.add(when: 'CONFIG_XTENSA_ESP32', if_true: files('esp32_i2c.c'))
+-i2c_ss.add(when: 'CONFIG_XTENSA_ESP32S3', if_true: files('esp32_i2c.c'))
++i2c_ss.add(when: 'CONFIG_XTENSA_ESP32S3', if_true: files('esp32_i2c.c', 'esp32s3_i2c.c'))
+ i2c_ss.add(when: 'CONFIG_PCA954X', if_true: files('i2c_mux_pca954x.c'))
+ i2c_ss.add(when: 'CONFIG_PMBUS', if_true: files('pmbus_device.c'))
+ i2c_ss.add(when: 'CONFIG_BCM2835_I2C', if_true: files('bcm2835_i2c.c'))
+diff --git a/hw/input/gt911.c b/hw/input/gt911.c
+new file mode 100644
+index 0000000..b722c13
+--- /dev/null
++++ b/hw/input/gt911.c
+@@ -0,0 +1,271 @@
++/*
++ * The GT911: a touch controller for up to 5 fingers, on I2C
++ *
++ * The pointer of QEMU's window is a finger while its button is down, and so are the slots of a
++ * touch screen.
++ *
++ * This work is licensed under the terms of the GNU GPL, version 2 or later.
++ */
++#include "qemu/osdep.h"
++#include "qemu/module.h"
++#include "qemu/timer.h"
++#include "hw/i2c/i2c.h"
++#include "hw/irq.h"
++#include "hw/qdev-properties.h"
++#include "ui/console.h"
++#include "ui/input.h"
++
++#define TYPE_GT911 "gt911"
++OBJECT_DECLARE_SIMPLE_TYPE(GT911State, GT911)
++
++#define GT911_FINGERS 5
++/* What it reports on while it is touched. */
++#define GT911_PERIOD_NS (10 * SCALE_MS)
++
++enum {
++    GT911_X_MAX = 0x8048,
++    GT911_ID = 0x8140,
++    GT911_SIZE = 0x8146,
++    GT911_STATUS = 0x814e,
++    GT911_POINTS = 0x814f,
++};
++
++typedef struct GT911Finger {
++    int x, y;
++    bool down;
++} GT911Finger;
++
++struct GT911State {
++    I2CSlave parent_obj;
++
++    uint16_t width, height;
++    QemuInputHandlerState *input;
++    QEMUTimer scan;
++    qemu_irq irq;
++    bool running;
++
++    uint16_t reg;
++    uint8_t reg_bytes;
++    uint8_t status;
++    uint8_t points[GT911_FINGERS * 8];
++    GT911Finger fingers[GT911_FINGERS];
++    bool was_touched;
++    int slot;
++};
++
++static void gt911_scan(void *opaque)
++{
++    GT911State *s = opaque;
++    int count = 0;
++
++    memset(s->points, 0, sizeof(s->points));
++    for (int i = 0; i < GT911_FINGERS; i++) {
++        uint8_t *point = &s->points[count * 8];
++
++        if (s->fingers[i].down) {
++            point[0] = i;
++            stw_le_p(point + 1, s->fingers[i].x);
++            stw_le_p(point + 3, s->fingers[i].y);
++            stw_le_p(point + 5, 40);
++            count++;
++        }
++    }
++    if (count || s->was_touched) {
++        s->status = 0x80 | count;
++        qemu_irq_pulse(s->irq);
++    }
++    s->was_touched = count > 0;
++    if (count) {
++        timer_mod(&s->scan, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + GT911_PERIOD_NS);
++    }
++}
++
++static int gt911_scale(int value, int size)
++{
++    return MIN(qemu_input_scale_axis(value, INPUT_EVENT_ABS_MIN, INPUT_EVENT_ABS_MAX, 0, size),
++               size - 1);
++}
++
++static void gt911_input(DeviceState *dev, QemuConsole *src, InputEvent *evt)
++{
++    GT911State *s = GT911(dev);
++
++    switch (evt->type) {
++    case INPUT_EVENT_KIND_ABS: {
++        InputMoveEvent *move = evt->u.abs.data;
++
++        if (move->axis == INPUT_AXIS_X) {
++            s->fingers[0].x = gt911_scale(move->value, s->width);
++        } else {
++            s->fingers[0].y = gt911_scale(move->value, s->height);
++        }
++        break;
++    }
++    case INPUT_EVENT_KIND_BTN: {
++        InputBtnEvent *btn = evt->u.btn.data;
++
++        if (btn->button == INPUT_BUTTON_LEFT || btn->button == INPUT_BUTTON_TOUCH) {
++            s->fingers[0].down = btn->down;
++        }
++        break;
++    }
++    case INPUT_EVENT_KIND_MTT: {
++        InputMultiTouchEvent *mtt = evt->u.mtt.data;
++
++        if (mtt->slot < 0 || mtt->slot >= GT911_FINGERS) {
++            break;
++        }
++        if (mtt->type == INPUT_MULTI_TOUCH_TYPE_DATA) {
++            if (mtt->axis == INPUT_AXIS_X) {
++                s->fingers[mtt->slot].x = gt911_scale(mtt->value, s->width);
++            } else {
++                s->fingers[mtt->slot].y = gt911_scale(mtt->value, s->height);
++            }
++        } else if (mtt->type == INPUT_MULTI_TOUCH_TYPE_BEGIN) {
++            s->fingers[mtt->slot].down = true;
++        } else if (mtt->type != INPUT_MULTI_TOUCH_TYPE_UPDATE) {
++            s->fingers[mtt->slot].down = false;
++        }
++        break;
++    }
++    default:
++        break;
++    }
++}
++
++static void gt911_sync(DeviceState *dev)
++{
++    GT911State *s = GT911(dev);
++
++    if (s->running && !timer_pending(&s->scan)) {
++        gt911_scan(s);
++    }
++}
++
++static const QemuInputHandler gt911_handler = {
++    .name = "GT911 touch screen",
++    .mask = INPUT_EVENT_MASK_BTN | INPUT_EVENT_MASK_ABS | INPUT_EVENT_MASK_MTT,
++    .event = gt911_input,
++    .sync = gt911_sync,
++};
++
++static int gt911_event(I2CSlave *slave, enum i2c_event event)
++{
++    GT911State *s = GT911(slave);
++
++    if (!s->running) {
++        return -1;
++    }
++    if (event == I2C_START_SEND) {
++        s->reg_bytes = 0;
++    }
++    return 0;
++}
++
++static uint8_t gt911_recv(I2CSlave *slave)
++{
++    GT911State *s = GT911(slave);
++    static const uint8_t id[] = { '9', '1', '1', 0 };
++    const uint8_t size[] = { s->width, s->width >> 8, s->height, s->height >> 8 };
++    uint16_t reg = s->reg++;
++
++    if (reg >= GT911_ID && reg < GT911_ID + sizeof(id)) {
++        return id[reg - GT911_ID];
++    }
++    if (reg >= GT911_SIZE && reg < GT911_SIZE + sizeof(size)) {
++        return size[reg - GT911_SIZE];
++    }
++    if (reg >= GT911_X_MAX && reg < GT911_X_MAX + sizeof(size)) {
++        return size[reg - GT911_X_MAX];
++    }
++    if (reg == GT911_X_MAX + 4) {
++        return GT911_FINGERS;
++    }
++    if (reg == GT911_STATUS) {
++        return s->status;
++    }
++    if (reg >= GT911_POINTS && reg < GT911_POINTS + sizeof(s->points)) {
++        return s->points[reg - GT911_POINTS];
++    }
++    return 0;
++}
++
++static int gt911_send(I2CSlave *slave, uint8_t data)
++{
++    GT911State *s = GT911(slave);
++
++    if (s->reg_bytes < 2) {
++        s->reg = s->reg_bytes ? s->reg | data : data << 8;
++        s->reg_bytes++;
++        return 0;
++    }
++    if (s->reg == GT911_STATUS) {
++        s->status = data;
++    }
++    s->reg++;
++    return 0;
++}
++
++static void gt911_reset_line(void *opaque, int n, int level)
++{
++    GT911State *s = opaque;
++
++    s->running = level;
++    if (!level) {
++        s->status = 0;
++        s->was_touched = false;
++        timer_del(&s->scan);
++    }
++}
++
++static void gt911_reset(Object *obj, ResetType type)
++{
++    gt911_reset_line(GT911(obj), 0, 0);
++}
++
++static void gt911_realize(DeviceState *dev, Error **errp)
++{
++    GT911State *s = GT911(dev);
++
++    s->input = qemu_input_handler_register(dev, &gt911_handler);
++    qemu_input_handler_activate(s->input);
++}
++
++static void gt911_init(Object *obj)
++{
++    GT911State *s = GT911(obj);
++
++    qdev_init_gpio_in_named(DEVICE(obj), gt911_reset_line, "reset", 1);
++    qdev_init_gpio_out_named(DEVICE(obj), &s->irq, "int", 1);
++    timer_init_ns(&s->scan, QEMU_CLOCK_VIRTUAL, gt911_scan, s);
++}
++
++static Property gt911_properties[] = {
++    DEFINE_PROP_UINT16("width", GT911State, width, 800),
++    DEFINE_PROP_UINT16("height", GT911State, height, 480),
++    DEFINE_PROP_END_OF_LIST(),
++};
++
++static void gt911_class_init(ObjectClass *klass, void *data)
++{
++    DeviceClass *dc = DEVICE_CLASS(klass);
++    I2CSlaveClass *sc = I2C_SLAVE_CLASS(klass);
++
++    dc->realize = gt911_realize;
++    device_class_set_props(dc, gt911_properties);
++    RESETTABLE_CLASS(klass)->phases.hold = gt911_reset;
++    sc->event = gt911_event;
++    sc->recv = gt911_recv;
++    sc->send = gt911_send;
++}
++
++static const TypeInfo gt911_types[] = {
++    {
++        .name = TYPE_GT911,
++        .parent = TYPE_I2C_SLAVE,
++        .instance_size = sizeof(GT911State),
++        .instance_init = gt911_init,
++        .class_init = gt911_class_init,
++    },
++};
++DEFINE_TYPES(gt911_types)
+diff --git a/hw/input/meson.build b/hw/input/meson.build
+index 90a2149..258f8ad 100644
+--- a/hw/input/meson.build
++++ b/hw/input/meson.build
+@@ -10,3 +10,4 @@ system_ss.add(when: 'CONFIG_VIRTIO_INPUT', if_true: files('virtio-input-hid.c'))
+ system_ss.add(when: 'CONFIG_VIRTIO_INPUT_HOST', if_true: files('virtio-input-host.c'))
+ 
+ system_ss.add(when: 'CONFIG_LASIPS2', if_true: files('lasips2.c'))
++system_ss.add(when: 'CONFIG_XTENSA_ESP32S3', if_true: files('gt911.c'))
+diff --git a/hw/misc/esp32s3_cache.c b/hw/misc/esp32s3_cache.c
+index ef75966..bf74d1d 100644
+--- a/hw/misc/esp32s3_cache.c
++++ b/hw/misc/esp32s3_cache.c
+@@ -16,6 +16,8 @@
+ #include "qapi/error.h"
+ #include "qemu/error-report.h"
+ #include "exec/address-spaces.h"
++#include "exec/tb-flush.h"
++#include "qemu/units.h"
+ #include "hw/hw.h"
+ #include "hw/sysbus.h"
+ #include "hw/irq.h"
+@@ -24,6 +26,7 @@
+ #include "hw/misc/esp32s3_xts_aes.h"
+ #include "sysemu/block-backend-io.h"
+ #include "hw/misc/esp32s3_reg.h"
++#include "target/xtensa/timing.h"
+ 
+ 
+ #define CACHE_DEBUG      0
+@@ -118,6 +121,39 @@ static inline void esp32s3_write_mmu_value(ESP32S3CacheState *s, hwaddr reg_addr
+ }
+ 
+ 
++/* Tells the model of time what form the registers give the caches. */
++static void esp32s3_cache_configure(ESP32S3CacheState *s)
++{
++    const uint32_t d = s->regs[ESP32S3_CACHE_REG_IDX(A_EXTMEM_DCACHE_CTRL)];
++    const uint32_t i = s->regs[ESP32S3_CACHE_REG_IDX(A_EXTMEM_ICACHE_CTRL)];
++    const uint32_t d_line = 16 << MIN(FIELD_EX32(d, EXTMEM_DCACHE_CTRL, BLOCKSIZE_MODE), 2);
++    const uint32_t i_line = 16 << FIELD_EX32(i, EXTMEM_ICACHE_CTRL, BLOCKSIZE_MODE);
++
++    const uint32_t d_size = FIELD_EX32(d, EXTMEM_DCACHE_CTRL, SIZE_MODE) ? 64 * KiB : 32 * KiB;
++    const uint32_t i_size = FIELD_EX32(i, EXTMEM_ICACHE_CTRL, SIZE_MODE) ? 32 * KiB : 16 * KiB;
++
++    if (s->taken) {
++        s->taken(s->taken_opaque, i_size, d_size);
++    }
++    if (!icount_cycles) {
++        return;
++    }
++    xt_cache_configure(XT_DCACHE, d_size, 8, d_line);
++    if (xt_cache_configure(XT_ICACHE, i_size,
++                           FIELD_EX32(i, EXTMEM_ICACHE_CTRL, WAY_MODE) ? 8 : 4, i_line) &&
++        current_cpu) {
++        /* The translated code knows how long a line is. */
++        tb_flush(current_cpu);
++    }
++}
++
++static bool esp32s3_cache_is_psram(void *opaque, uint32_t offset)
++{
++    ESP32S3CacheState *s = opaque;
++
++    return s->mmu[offset / ESP32S3_PAGE_SIZE].type == ESP32S3_MMU_TYPE_PSRAM;
++}
++
+ static uint64_t esp32s3_cache_read(void *opaque, hwaddr addr, unsigned int size)
+ {
+     ESP32S3CacheState *s = ESP32S3_CACHE(opaque);
+@@ -131,13 +167,16 @@ static uint64_t esp32s3_cache_read(void *opaque, hwaddr addr, unsigned int size)
+ 
+     switch(addr) {
+         case A_EXTMEM_DCACHE_CTRL:
+-            r = s->dcache_enable;
++            r = s->dcache_enable |
++                (s->regs[index] & (R_EXTMEM_DCACHE_CTRL_SIZE_MODE_MASK | R_EXTMEM_DCACHE_CTRL_BLOCKSIZE_MODE_MASK));
+             break;
+         case A_EXTMEM_DCACHE_CTRL1:
+             r = s->dcache_enable;
+             break;
+         case A_EXTMEM_ICACHE_CTRL:
+-            r = s->icache_enable;
++            r = s->icache_enable |
++                (s->regs[index] & (R_EXTMEM_ICACHE_CTRL_WAY_MODE_MASK | R_EXTMEM_ICACHE_CTRL_SIZE_MODE_MASK |
++                                   R_EXTMEM_ICACHE_CTRL_BLOCKSIZE_MODE_MASK));
+             break;
+         case A_EXTMEM_ICACHE_CTRL1:
+             r = s->icache_enable;
+@@ -221,16 +260,33 @@ static void esp32s3_cache_write(void *opaque, hwaddr addr, uint64_t value,
+         switch (addr) {
+             case A_EXTMEM_DCACHE_CTRL:
+                 s->dcache_enable = value & 1;
++                s->regs[index] = value;
++                esp32s3_cache_configure(s);
+                 break;
+             case A_EXTMEM_DCACHE_CTRL1:
+                 s->dcache_enable = value & 1;
+                 break;
+             case A_EXTMEM_ICACHE_CTRL:
+                 s->icache_enable = value & 1;
++                s->regs[index] = value;
++                esp32s3_cache_configure(s);
+                 break;
+             case A_EXTMEM_ICACHE_CTRL1:
+                 s->icache_enable = value & 1;
+                 break;
++            case A_EXTMEM_DCACHE_SYNC_CTRL:
++            case A_EXTMEM_ICACHE_SYNC_CTRL: {
++                const bool is_data = addr == A_EXTMEM_DCACHE_SYNC_CTRL;
++                const uint32_t at = is_data ? A_EXTMEM_DCACHE_SYNC_ADDR : A_EXTMEM_ICACHE_SYNC_ADDR;
++                const uint32_t length = is_data ? A_EXTMEM_DCACHE_SYNC_SIZE : A_EXTMEM_ICACHE_SYNC_SIZE;
++                /* Bits 0 to 2: invalidate, write back, and clean, which only makes lines not dirty. */
++                if (value & 7) {
++                    xt_cache_sync(is_data ? XT_DCACHE : XT_ICACHE, s->regs[ESP32S3_CACHE_REG_IDX(at)],
++                                  s->regs[ESP32S3_CACHE_REG_IDX(length)], value & 2, value & 1);
++                }
++                s->regs[index] = value;
++                break;
++            }
+             case A_EXTMEM_ICACHE_FREEZE:
+                 if (value & R_EXTMEM_ICACHE_FREEZE_ICACHE_FREEZE_ENA_MASK) {
+                     /* Enable freeze, set DONE bit */
+@@ -296,6 +352,16 @@ static void esp32s3_cache_realize(DeviceState *dev, Error **errp)
+     esp32s3_cache_reset_hold(OBJECT(dev), RESET_TYPE_COLD);
+     ESP32S3CacheState *s = ESP32S3_CACHE(dev);
+ 
++    xt_is_psram = esp32s3_cache_is_psram;
++    xt_is_psram_opaque = s;
++    if (s->flash_blk != NULL) {
++        /* The bootloader sets the flash's bus up as the header of its image says. */
++        uint8_t header[4] = {};
++        if (blk_pread(s->flash_blk, 0, sizeof(header), header, 0) >= 0 && header[0] == 0xe9) {
++            xt_flash_configure(header[2], header[3] & 0xf);
++        }
++    }
++
+     /* Make sure XTS_AES was set or issue an error */
+     if (s->xts_aes == NULL) {
+         error_report("[CACHE] XTS_AES controller must be set!");
+diff --git a/hw/timer/esp_systimer.c b/hw/timer/esp_systimer.c
+index 11b2db5..6f001a4 100644
+--- a/hw/timer/esp_systimer.c
++++ b/hw/timer/esp_systimer.c
+@@ -40,10 +40,11 @@
+  */
+ static void esp_systimer_update_counter(ESPSysTimerCounter *counter) {
+     const int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+-    const int64_t elapsed_ns = now - counter->base;
+-    const int64_t ticks = (elapsed_ns * (ESP_SYSTIMER_CNT_CLK / 1000000)) / 1000;
+-    counter->value = (counter->value + ticks) & ESP_SYSTIMER_52BIT_MASK;
+-    counter->base = now;
++    /* The base is in ticks since the start: rounding differences instead would make the counter
++     * drift when it is read often. */
++    const int64_t total = muldiv64(now, ESP_SYSTIMER_CNT_CLK, NANOSECONDS_PER_SECOND);
++    counter->value = (counter->value + total - counter->base) & ESP_SYSTIMER_52BIT_MASK;
++    counter->base = total;
+ }
+ 
+ 
+diff --git a/hw/xtensa/Kconfig b/hw/xtensa/Kconfig
+index 5866207..dfc5521 100644
+--- a/hw/xtensa/Kconfig
++++ b/hw/xtensa/Kconfig
+@@ -38,6 +38,7 @@ config XTENSA_ESP32S3
+     default y
+     depends on XTENSA
+     select SSI
++    select I2C
+     select SSI_M25P80
+     select UNIMP
+     select OPENCORES_ETH
+diff --git a/hw/xtensa/esp32s3.c b/hw/xtensa/esp32s3.c
+index 29d8f9f..7f0ee8b 100644
+--- a/hw/xtensa/esp32s3.c
++++ b/hw/xtensa/esp32s3.c
+@@ -71,6 +71,12 @@
+ 
+ #include "hw/misc/esp32c3_jtag.h"
+ #include "hw/display/esp_rgb.h"
++#include "hw/display/esp32s3_lcd.h"
++#include "hw/i2c/esp32s3_i2c.h"
++#include "monitor/hmp.h"
++#include "monitor/monitor.h"
++#include "sysemu/cpu-timers.h"
++#include "target/xtensa/timing.h"
+ 
+ #define TYPE_ESP32S3_SOC "xtensa.esp32s3"
+ #define ESP32S3_SOC(obj) OBJECT_CHECK(Esp32s3SocState, (obj), TYPE_ESP32S3_SOC)
+@@ -96,8 +102,12 @@ static const struct MemmapEntry {
+ } esp32s3_memmap[] = {
+     [ESP32S3_MEMREGION_DROM] = { 0x3ff00000, 0x20000 },
+     [ESP32S3_MEMREGION_IROM] = { 0x40000000, 0x60000 },
+-    [ESP32S3_MEMREGION_DRAM] = { 0x3FC80000, 0x170000 },
+-    [ESP32S3_MEMREGION_IRAM] = { 0x40370000, 0x80000 },
++    /*
++     * The 512 KB of internal memory: 32 KB only for code, 416 KB for both, and 64 KB only for data.
++     * The first and the last are also what the caches are made of.
++     */
++    [ESP32S3_MEMREGION_DRAM] = { 0x3FC88000, 0x78000 },
++    [ESP32S3_MEMREGION_IRAM] = { 0x40370000, 0x70000 },
+     [ESP32S3_MEMREGION_DCACHE] = { 0x3c000000, ESP32S3_EXTMEM_REGION_SIZE },
+     [ESP32S3_MEMREGION_ICACHE] = { 0x42000000, ESP32S3_EXTMEM_REGION_SIZE },
+     [ESP32S3_MEMREGION_RTCSLOW] = { 0x50000000, 0x2000 },
+@@ -116,6 +126,10 @@ static const struct MemmapEntry {
+ 
+ #define ESP32S3_IO_WARNING  0
+ 
++#define ESP32S3_SRAM0_SIZE (32 * KiB)
++#define ESP32S3_SRAM1_SIZE (416 * KiB)
++#define ESP32S3_SRAM2_SIZE (64 * KiB)
++
+ typedef struct Esp32s3SocState {
+     /*< private >*/
+     DeviceState parent_obj;
+@@ -155,12 +169,19 @@ typedef struct Esp32s3SocState {
+ 
+     ESP32C3UsbJtagState jtag;
+     ESPRgbState rgb;
++    ESP32S3LcdState lcd;
++    ESP32S3I2CState i2c[2];
+ 
+     MemoryRegion iomem;
+     DWCSDMMCState sdmmc;
+     DeviceState *eth;
+     SsiPsramState *psram;
+ 
++    /* Internal memory, in the pieces that the caches can take. */
++    MemoryRegion sram0[2];
++    MemoryRegion sram1;
++    MemoryRegion sram2[2];
++
+     uint32_t requested_reset;
+     /* What RTC_CNTL's stall line last asked for, per core. */
+     bool cpu_stall_level[ESP32S3_CPU_COUNT];
+@@ -425,6 +446,8 @@ static void esp32s3_machine_init_psram(Esp32s3SocState *ms, uint32_t size_mbytes
+     DeviceState *psram = qdev_new(TYPE_SSI_PSRAM);
+     qdev_prop_set_uint32(psram, "size_mbytes", size_mbytes);
+     qdev_prop_set_uint8(psram, "cs", 1);
++    /* An ESP32-S3 with 8 MB has it in the package, on 8 lines. */
++    qdev_prop_set_bit(psram, "is_octal", size_mbytes >= 8);
+     qdev_realize(psram, spi_bus, &error_fatal);
+     ms->psram = SSI_PSRAM(psram);
+     qdev_connect_gpio_out_named(spi_master, SSI_GPIO_CS, 1,
+@@ -492,7 +515,6 @@ static void esp32s3_soc_realize(DeviceState *dev, Error **errp)
+ 
+     const struct MemmapEntry *memmap = esp32s3_memmap;
+ 
+-    MemoryRegion *iram = g_new(MemoryRegion, 1);
+     MemoryRegion *rtcslow = g_new(MemoryRegion, 1);
+     MemoryRegion *rtcfast = g_new(MemoryRegion, 1);
+ 
+@@ -530,10 +552,6 @@ static void esp32s3_soc_realize(DeviceState *dev, Error **errp)
+     }
+ 
+ 
+-    memory_region_init_ram(iram, NULL, "esp32s3.iram",
+-                           memmap[ESP32S3_MEMREGION_IRAM].size, &error_fatal);
+-    memory_region_add_subregion(sys_mem, memmap[ESP32S3_MEMREGION_IRAM].base, iram);
+-
+     memory_region_init_ram(rtcslow, NULL, "esp32s3.rtcslow",
+                            memmap[ESP32S3_MEMREGION_RTCSLOW].size, &error_fatal);
+     memory_region_add_subregion(sys_mem, memmap[ESP32S3_MEMREGION_RTCSLOW].base, rtcslow);
+@@ -741,6 +759,101 @@ static void esp32s3_soc_add_unimp_device(MemoryRegion *dest, const char* name, h
+     g_free(name_apb);
+ }
+ 
++/*
++ * Internal memory. SRAM1 is at two addresses, and SRAM0 and SRAM2 lose to the caches what those take,
++ * which the cache's registers decide.
++ */
++static void esp32s3_init_sram(Esp32s3SocState *ss, MemoryRegion *sys_mem)
++{
++    const hwaddr iram = esp32s3_memmap[ESP32S3_MEMREGION_IRAM].base;
++    const hwaddr dram = esp32s3_memmap[ESP32S3_MEMREGION_DRAM].base;
++    MemoryRegion *sram1_data = g_new(MemoryRegion, 1);
++
++    for (int i = 0; i < 2; i++) {
++        g_autofree char *low = g_strdup_printf("esp32s3.sram0.%d", i);
++        g_autofree char *high = g_strdup_printf("esp32s3.sram2.%d", i);
++
++        memory_region_init_ram(&ss->sram0[i], NULL, low, ESP32S3_SRAM0_SIZE / 2, &error_fatal);
++        memory_region_add_subregion(sys_mem, iram + i * ESP32S3_SRAM0_SIZE / 2, &ss->sram0[i]);
++        memory_region_init_ram(&ss->sram2[i], NULL, high, ESP32S3_SRAM2_SIZE / 2, &error_fatal);
++        memory_region_add_subregion(sys_mem, dram + ESP32S3_SRAM1_SIZE + i * ESP32S3_SRAM2_SIZE / 2,
++                                    &ss->sram2[i]);
++    }
++    memory_region_init_ram(&ss->sram1, NULL, "esp32s3.sram1", ESP32S3_SRAM1_SIZE, &error_fatal);
++    memory_region_add_subregion(sys_mem, iram + ESP32S3_SRAM0_SIZE, &ss->sram1);
++    memory_region_init_alias(sram1_data, NULL, "esp32s3.sram1-data", &ss->sram1, 0,
++                             ESP32S3_SRAM1_SIZE);
++    memory_region_add_subregion(sys_mem, dram, sram1_data);
++}
++
++/* What the data cache takes is the end of SRAM2, and the instruction cache takes the start of SRAM0. */
++static void esp32s3_cache_taken(void *opaque, uint32_t icache, uint32_t dcache)
++{
++    Esp32s3SocState *ss = opaque;
++
++    memory_region_set_enabled(&ss->sram0[0], icache == 0);
++    memory_region_set_enabled(&ss->sram0[1], icache <= ESP32S3_SRAM0_SIZE / 2);
++    memory_region_set_enabled(&ss->sram2[1], dcache == 0);
++    memory_region_set_enabled(&ss->sram2[0], dcache <= ESP32S3_SRAM2_SIZE / 2);
++}
++
++/* The 7" board's parts: the screen, and on I2C the touch controller and the pins that start both. */
++static void esp32s3_init_panel(Esp32s3SocState *ss, MemoryRegion *sys_mem)
++{
++    static const struct { hwaddr base; int irq; } i2c[] = {
++        { DR_REG_I2C_EXT_BASE, ETS_I2C_EXT0_INTR_SOURCE },
++        { DR_REG_I2C1_EXT_BASE, ETS_I2C_EXT1_INTR_SOURCE },
++    };
++    DeviceState *intmatrix = DEVICE(&ss->intmatrix);
++    DeviceState *expander, *touch;
++
++    for (int i = 0; i < ARRAY_SIZE(i2c); i++) {
++        g_autofree char *name = g_strdup_printf("i2c%d", i);
++
++        object_initialize_child(OBJECT(ss), name, &ss->i2c[i], TYPE_ESP32S3_I2C);
++        sysbus_realize(SYS_BUS_DEVICE(&ss->i2c[i]), &error_fatal);
++        memory_region_add_subregion_overlap(
++            sys_mem, i2c[i].base, sysbus_mmio_get_region(SYS_BUS_DEVICE(&ss->i2c[i]), 0), 0);
++        sysbus_connect_irq(SYS_BUS_DEVICE(&ss->i2c[i]), 0, qdev_get_gpio_in(intmatrix, i2c[i].irq));
++    }
++
++    object_initialize_child(OBJECT(ss), "lcd", &ss->lcd, TYPE_ESP32S3_LCD);
++    ss->lcd.gdma = ESP_GDMA(&ss->gdma);
++    sysbus_realize(SYS_BUS_DEVICE(&ss->lcd), &error_fatal);
++    memory_region_add_subregion_overlap(sys_mem, DR_REG_LCD_CAM_BASE,
++                                        sysbus_mmio_get_region(SYS_BUS_DEVICE(&ss->lcd), 0), 0);
++    sysbus_connect_irq(SYS_BUS_DEVICE(&ss->lcd), 0,
++                       qdev_get_gpio_in(intmatrix, ETS_LCD_CAM_INTR_SOURCE));
++
++    /* Waveshare's ESP32-S3-Touch-LCD-7: pin 1 is the touch controller's reset, pin 2 the light. */
++    expander = DEVICE(i2c_slave_create_simple(ss->i2c[0].bus, "ch422g", 0x24));
++    touch = DEVICE(i2c_slave_create_simple(ss->i2c[0].bus, "gt911", 0x5d));
++    qdev_connect_gpio_out(expander, 1, qdev_get_gpio_in_named(touch, "reset", 0));
++    qdev_connect_gpio_out(expander, 2, qdev_get_gpio_in_named(DEVICE(&ss->lcd), "backlight", 0));
++}
++
++static void esp32s3_hmp_pace(Monitor *mon, const QDict *qdict)
++{
++    Esp32s3SocState *ss = &ESP32S3_MACHINE(qdev_get_machine())->esp32s3;
++    static const char *const names[] = { "data cache", "code cache" };
++    double board = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) / 1e9;
++
++    monitor_printf(mon, "board %.6f s, host %.6f s, behind by %.6f s in all\n", board,
++                   cpu_get_clock() / 1e9, icount_lag_ns() / 1e9);
++    for (int i = 0; i < ESP32S3_CPU_COUNT; i++) {
++        monitor_printf(mon, "core %d: %" PRIu64 " instructions\n", i,
++                       icount_cpu_insns(CPU(&ss->cpu[i])));
++    }
++    for (int i = 0; i < XT_CACHES; i++) {
++        XtCacheStats stats = xt_cache_stats(i);
++
++        monitor_printf(mon, "%s: %" PRIu64 " lines read, %" PRIu64 " written back\n", names[i],
++                       stats.misses, stats.write_backs);
++    }
++    monitor_printf(mon, "screen: %" PRIu64 " frames, %" PRIu64 " lines without data\n",
++                   ss->lcd.frames, ss->lcd.underruns);
++}
++
+ static void esp32s3_machine_init(MachineState *machine)
+ {
+     DriveInfo *dinfo = drive_get(IF_MTD, 0, 0);
+@@ -758,12 +871,10 @@ static void esp32s3_machine_init(MachineState *machine)
+     object_initialize_child(OBJECT(ms), "soc", &ms->esp32s3, TYPE_ESP32S3_SOC);
+     Esp32s3SocState *ss = ESP32S3_SOC(&ms->esp32s3);
+ 
+-    MemoryRegion *dram = g_new(MemoryRegion, 1);
+     const struct MemmapEntry *memmap = esp32s3_memmap;
+ 
+-    memory_region_init_ram(dram, NULL, "esp32s3.dram",
+-                           memmap[ESP32S3_MEMREGION_DRAM].size, &error_fatal);
+-    memory_region_add_subregion(sys_mem, memmap[ESP32S3_MEMREGION_DRAM].base, dram);
++    monitor_register_hmp("pace", true, esp32s3_hmp_pace);
++    esp32s3_init_sram(ss, sys_mem);
+ 
+ 
+     memory_region_init_io(&ss->iomem, OBJECT(&ss->cpu[0]), &esp32s3_io_ops,
+@@ -850,6 +961,8 @@ static void esp32s3_machine_init(MachineState *machine)
+             ss->cache.psram = ss->psram;
+         }
+         ss->cache.xts_aes = &ss->xts_aes;
++        ss->cache.taken = esp32s3_cache_taken;
++        ss->cache.taken_opaque = ss;
+         sysbus_realize(SYS_BUS_DEVICE(&ss->cache), &error_fatal);
+         MemoryRegion *mr = sysbus_mmio_get_region(SYS_BUS_DEVICE(&ss->cache), 0);
+         memory_region_add_subregion_overlap(sys_mem, DR_REG_EXTMEM_BASE, mr, 0);
+@@ -950,7 +1063,8 @@ static void esp32s3_machine_init(MachineState *machine)
+         MemoryRegion *dma_dcache = g_new(MemoryRegion, 1);
+ 
+         memory_region_init(dma_view, OBJECT(ss), "esp32s3.gdma-view", UINT64_MAX);
+-        memory_region_init_alias(dma_dram, OBJECT(ss), "esp32s3.gdma-dram", dram, 0,
++        memory_region_init_alias(dma_dram, OBJECT(ss), "esp32s3.gdma-dram", sys_mem,
++                                 memmap[ESP32S3_MEMREGION_DRAM].base,
+                                  memmap[ESP32S3_MEMREGION_DRAM].size);
+         memory_region_add_subregion(dma_view, memmap[ESP32S3_MEMREGION_DRAM].base, dma_dram);
+         memory_region_init_alias(dma_dcache, OBJECT(ss), "esp32s3.gdma-dcache", &ss->cache.dcache, 0,
+@@ -970,6 +1084,8 @@ static void esp32s3_machine_init(MachineState *machine)
+         }
+    }
+ 
++    esp32s3_init_panel(ss, sys_mem);
++
+     /* GP-SPI2 and GP-SPI3 */
+     {
+         struct {
+@@ -1083,7 +1199,7 @@ static void esp32s3_machine_init(MachineState *machine)
+     /* RGB display realization */
+     {
+         /* Give the internal RAM memory region to the display */
+-        ss->rgb.intram = dram;
++        ss->rgb.intram = sys_mem;
+         sysbus_realize(SYS_BUS_DEVICE(&ss->rgb), &error_fatal);
+         MemoryRegion *mr = sysbus_mmio_get_region(SYS_BUS_DEVICE(&ss->rgb), 0);
+         memory_region_add_subregion_overlap(sys_mem, DR_REG_FRAMEBUF_BASE, mr, 0);
+diff --git a/hw/xtensa/esp32s3_clk.c b/hw/xtensa/esp32s3_clk.c
+index 8148218..a671abf 100644
+--- a/hw/xtensa/esp32s3_clk.c
++++ b/hw/xtensa/esp32s3_clk.c
+@@ -19,10 +19,45 @@
+ #include "hw/qdev-properties.h"
+ #include "hw/xtensa/esp32s3_clk.h"
+ #include "hw/xtensa/esp32s3_clk_defs.h"
++#include "hw/qdev-clock.h"
++#include "target/xtensa/cpu.h"
++#include "sysemu/cpu-timers.h"
+ 
+ #define CLOCK_DEBUG      0
+ #define CLOCK_WARNING    0
+ 
++/* Has the CPUs run at the frequency that the registers say. */
++static void esp32s3_clock_update_cpus(ESP32S3ClockState *s)
++{
++    const uint32_t xtal = 40000000;
++    const uint32_t pre = FIELD_EX32(s->sysclk, SYSTEM_SYSCLK_CONF, PRE_DIV_CNT) + 1;
++    const uint32_t period = FIELD_EX32(s->cpuperconf, SYSTEM_CPU_PER_CONF, CPUPERIOD_SEL);
++    uint32_t hz = 0;
++    CPUState *cs;
++
++    if (!icount_cycles) {
++        return;
++    }
++    switch (FIELD_EX32(s->sysclk, SYSTEM_SYSCLK_CONF, SOC_CLK_SEL)) {
++    case ESP32S3_CLK_SEL_XTAL:
++        hz = xtal / pre;
++        break;
++    case ESP32S3_CLK_SEL_PLL:
++        hz = 80000000 * (MIN(period, 2) + 1);
++        break;
++    default:
++        hz = 17500000 / pre;
++        break;
++    }
++    CPU_FOREACH(cs) {
++        XtensaCPU *cpu = XTENSA_CPU(cs);
++
++        if (clock_get_hz(cpu->clock) != hz) {
++            clock_update_hz(cpu->clock, hz);
++        }
++    }
++}
++
+ static uint32_t esp32s3_read_cpu_intr(ESP32S3ClockState *s, uint32_t index)
+ {
+     return (s->levels >> index) & 1;
+@@ -134,6 +169,20 @@ static void esp32s3_clock_write(void *opaque, hwaddr addr, uint64_t value,
+     case A_SYSTEM_CORE_1_CONTROL_1_REG:
+         s->app_cpu_addr = (uint32_t)value;
+         break;
++    case A_SYSTEM_CPU_PER_CONF:
++        if (icount_cycles) {
++            s->cpuperconf = value;
++            esp32s3_clock_update_cpus(s);
++        }
++        break;
++    case A_SYSTEM_SYSCLK_CONF:
++        if (icount_cycles) {
++            /* The crystal's frequency is only there to read. */
++            const uint32_t read_only = R_SYSTEM_SYSCLK_CONF_CLK_XTAL_FREQ_MASK;
++            s->sysclk = (value & ~read_only) | (s->sysclk & read_only);
++            esp32s3_clock_update_cpus(s);
++        }
++        break;
+     case A_SYSTEM_PERIP_CLK_EN0:
+         s->perip_clk_en0 = value;
+         break;
+@@ -202,6 +251,8 @@ static void esp32s3_clock_reset_hold(Object *obj, ResetType type)
+         R_SYSTEM_CORE_1_CONTROL_0_REG_CONTROL_CORE_1_RESETING_MASK;
+     s->app_cpu_addr = 0;
+ 
++    esp32s3_clock_update_cpus(s);
++
+     /* Initialize the IRQs */
+     s->levels = 0;
+     for (int i = 0 ; i < ESP32S3_SYSTEM_CPU_INTR_COUNT; i++) {
+diff --git a/include/hw/core/cpu.h b/include/hw/core/cpu.h
+index c3ca0ba..c69ecbf 100644
+--- a/include/hw/core/cpu.h
++++ b/include/hw/core/cpu.h
+@@ -494,6 +494,24 @@ struct CPUState {
+     int singlestep_enabled;
+     int64_t icount_budget;
+     int64_t icount_extra;
++    /*
++     * With "-icount cycles=on" (see icount-common.c), each CPU has a time of
++     * its own, in ticks of 1/240 us, which its slices move on:
++     * @icount_local: its time, up to what has been accounted for
++     * @icount_slice_end: when its slice ends
++     * @icount_stall: ticks spent waiting since then, for memory and the like
++     * @icount_static: CPU cycles since then beyond one an instruction
++     * @icount_period: ticks a CPU cycle takes, times 16
++     * @icount_idle: it was idle when it last could have run
++     * @icount_insns: instructions run
++     */
++    int64_t icount_local;
++    int64_t icount_slice_end;
++    int64_t icount_stall;
++    int64_t icount_static;
++    int64_t icount_period;
++    uint64_t icount_insns;
++    bool icount_idle;
+     uint64_t random_seed;
+     sigjmp_buf jmp_env;
+ 
+diff --git a/include/hw/display/esp32s3_lcd.h b/include/hw/display/esp32s3_lcd.h
+new file mode 100644
+index 0000000..62e74bf
+--- /dev/null
++++ b/include/hw/display/esp32s3_lcd.h
+@@ -0,0 +1,47 @@
++/*
++ * The LCD half of the ESP32-S3's LCD_CAM, with a panel on its RGB interface
++ *
++ * This work is licensed under the terms of the GNU GPL, version 2 or later.
++ */
++#ifndef HW_DISPLAY_ESP32S3_LCD_H
++#define HW_DISPLAY_ESP32S3_LCD_H
++
++#include "hw/dma/esp_gdma.h"
++#include "hw/sysbus.h"
++#include "ui/console.h"
++#include "qom/object.h"
++
++#define TYPE_ESP32S3_LCD "display.esp32s3.lcd"
++OBJECT_DECLARE_SIMPLE_TYPE(ESP32S3LcdState, ESP32S3_LCD)
++
++#define ESP32S3_LCD_REGS (0x100 / 4)
++#define ESP32S3_LCD_MAX_WIDTH 4096
++
++struct ESP32S3LcdState {
++    SysBusDevice parent_obj;
++
++    MemoryRegion iomem;
++    qemu_irq irq;
++    QemuConsole *con;
++    ESPGdmaState *gdma;
++    QEMUTimer line_timer;
++
++    uint32_t regs[ESP32S3_LCD_REGS];
++    uint32_t int_raw;
++    /* What the glass shows, whether or not the light behind it is on. */
++    uint16_t *glass;
++    uint32_t width, height;
++    int first_changed, last_changed;
++    bool backlight;
++    bool redraw;
++
++    ESPGdmaStream stream;
++    bool running;
++    int64_t line_start;
++    uint32_t line;
++    /* How often the DMA had nothing to send. */
++    uint64_t underruns;
++    uint64_t frames;
++};
++
++#endif
+diff --git a/include/hw/i2c/esp32s3_i2c.h b/include/hw/i2c/esp32s3_i2c.h
+new file mode 100644
+index 0000000..1dd0bff
+--- /dev/null
++++ b/include/hw/i2c/esp32s3_i2c.h
+@@ -0,0 +1,43 @@
++/*
++ * The I2C controller of the ESP32-S3, as a master
++ *
++ * This work is licensed under the terms of the GNU GPL, version 2 or later.
++ */
++#ifndef HW_I2C_ESP32S3_I2C_H
++#define HW_I2C_ESP32S3_I2C_H
++
++#include "hw/sysbus.h"
++#include "hw/i2c/i2c.h"
++#include "qom/object.h"
++
++#define TYPE_ESP32S3_I2C "i2c.esp32s3"
++OBJECT_DECLARE_SIMPLE_TYPE(ESP32S3I2CState, ESP32S3_I2C)
++
++#define ESP32S3_I2C_FIFO 32
++#define ESP32S3_I2C_COMMANDS 8
++#define ESP32S3_I2C_REGS (0x100 / 4)
++
++struct ESP32S3I2CState {
++    SysBusDevice parent_obj;
++
++    MemoryRegion iomem;
++    I2CBus *bus;
++    qemu_irq irq;
++    QEMUTimer done;
++
++    uint32_t regs[ESP32S3_I2C_REGS];
++    uint8_t tx[ESP32S3_I2C_FIFO];
++    uint8_t rx[ESP32S3_I2C_FIFO];
++    uint32_t tx_read, tx_count;
++    uint32_t rx_read, rx_count;
++
++    uint32_t int_raw;
++    /* What the commands that are on the wires now will raise at their end. */
++    uint32_t pending_int;
++    bool busy;
++    bool nack;
++    /* A start has been sent, and the next byte written is an address. */
++    bool wants_address;
++};
++
++#endif
+diff --git a/include/hw/misc/esp32s3_cache.h b/include/hw/misc/esp32s3_cache.h
+index c0a4159..0844b8c 100644
+--- a/include/hw/misc/esp32s3_cache.h
++++ b/include/hw/misc/esp32s3_cache.h
+@@ -114,6 +114,10 @@ typedef struct {
+     /* Registers for controlling the cache */
+     uint32_t regs[ESP32S3_CACHE_REG_COUNT];
+ 
++    /* Tells the chip how much of its internal memory the caches take. */
++    void (*taken)(void *opaque, uint32_t icache, uint32_t dcache);
++    void *taken_opaque;
++
+     ESP32S3XtsAesState *xts_aes;
+     /* Define the MMU itself as an array, it shall be accessible from address ESP32S3_MMU_TABLE */
+     ESP32S3MMUEntry mmu[ESP32S3_MMU_TABLE_ENTRY_COUNT];
+@@ -126,6 +130,8 @@ _Static_assert(sizeof(((ESP32S3CacheState*)0)->mmu) == ESP32S3_MMU_SIZE,
+ 
+ REG32(EXTMEM_DCACHE_CTRL, 0x000)
+     FIELD(EXTMEM_DCACHE_CTRL, ENABLE, 0, 1)
++    FIELD(EXTMEM_DCACHE_CTRL, SIZE_MODE, 2, 1)
++    FIELD(EXTMEM_DCACHE_CTRL, BLOCKSIZE_MODE, 3, 2)
+ 
+ REG32(EXTMEM_DCACHE_CTRL1, 0x004)
+     FIELD(EXTMEM_DCACHE_CTRL1, SHUT_DBUS, 1, 1)
+@@ -192,6 +198,9 @@ REG32(EXTMEM_DCACHE_AUTOLOAD_CTRL, 0x04c)
+ 
+ REG32(EXTMEM_ICACHE_CTRL, 0x000 + 0x060)
+     FIELD(EXTMEM_ICACHE_CTRL, ENABLE, 0, 1)
++    FIELD(EXTMEM_ICACHE_CTRL, WAY_MODE, 1, 1)
++    FIELD(EXTMEM_ICACHE_CTRL, SIZE_MODE, 2, 1)
++    FIELD(EXTMEM_ICACHE_CTRL, BLOCKSIZE_MODE, 3, 1)
+ 
+ REG32(EXTMEM_ICACHE_CTRL1, 0x004 + 0x060)
+     FIELD(EXTMEM_ICACHE_CTRL1, SHUT_DBUS, 1, 1)
+@@ -231,7 +240,7 @@ REG32(EXTMEM_ICACHE_SYNC_CTRL, 0x88)
+     FIELD(EXTMEM_ICACHE_SYNC_CTRL, SYNC_DONE, 1, 1)
+     FIELD(EXTMEM_ICACHE_SYNC_CTRL, INVALIDATE_ENA, 0, 1)
+ 
+-REG32(EXTMEM_ICACHE_SYNC_ADDR, 0x6C)
++REG32(EXTMEM_ICACHE_SYNC_ADDR, 0x8C)
+     FIELD(EXTMEM_ICACHE_SYNC_ADDR, SYNC_ADDR, 0, 32)
+ 
+ REG32(EXTMEM_ICACHE_SYNC_SIZE, 0x090)
+diff --git a/include/sysemu/cpu-timers.h b/include/sysemu/cpu-timers.h
+index 7bfa960..45ad01c 100644
+--- a/include/sysemu/cpu-timers.h
++++ b/include/sysemu/cpu-timers.h
+@@ -37,6 +37,29 @@ extern ICountMode use_icount;
+ #define icount_enabled() ICOUNT_DISABLED
+ #endif
+ 
++/*
++ * "-icount shift=0,cycles=on": the virtual clock follows a model of the CPUs' cycles, not a fixed
++ * time an instruction. Its ticks are 1/240 us, and each CPU has a time of its own, so that two busy
++ * ones run side by side. The CPU's translator and memory model add what an instruction takes
++ * beyond one cycle. With "pace=on", the default, the machine never runs ahead of the host's clock.
++ */
++#define ICOUNT_TICKS_PER_US 240
++extern bool icount_cycles;
++
++/* The CPU's own time in ticks and in ns. The first may be a few instructions ahead. */
++int64_t icount_cpu_ticks(CPUState *cpu);
++int64_t icount_cpu_ns(CPUState *cpu);
++/* The instructions that it has run. */
++uint64_t icount_cpu_insns(CPUState *cpu);
++/* Sets the clock of a CPU, of which one cycle is the unit that its instructions are counted in. */
++void icount_set_cpu_hz(CPUState *cpu, uint64_t hz);
++/* Picks the CPU that is furthest behind and ends its slice, or none if all are idle. */
++CPUState *icount_pick_cpu(int64_t *budget);
++/* Waits for the host's clock. */
++void icount_pace(void);
++/* How far behind the host's clock the machine is, in all, in ns. */
++int64_t icount_lag_ns(void);
++
+ /*
+  * Update the icount with the executed instructions. Called by
+  * cpus-tcg vCPU thread so the main-loop can see time has moved forward.
+diff --git a/system/vl.c b/system/vl.c
+index 2f855d8..1c2cb08 100644
+--- a/system/vl.c
++++ b/system/vl.c
+@@ -439,6 +439,12 @@ static QemuOptsList qemu_icount_opts = {
+         }, {
+             .name = "sleep",
+             .type = QEMU_OPT_BOOL,
++        }, {
++            .name = "cycles",
++            .type = QEMU_OPT_BOOL,
++        }, {
++            .name = "pace",
++            .type = QEMU_OPT_BOOL,
+         }, {
+             .name = "rr",
+             .type = QEMU_OPT_STRING,
+diff --git a/target/xtensa/cpu.h b/target/xtensa/cpu.h
+index 37c444f..04c2546 100644
+--- a/target/xtensa/cpu.h
++++ b/target/xtensa/cpu.h
+@@ -538,6 +538,14 @@ struct CPUArchState {
+     uint64_t time_base;
+     uint64_t ccount_time;
+     uint32_t ccount_base;
++
++    /* See timing.c: what was waited for, and the performance counters. */
++    uint64_t data_wait;
++    uint64_t code_wait;
++    bool pm_enabled;
++    uint32_t pm_count[2];
++    uint32_t pm_control[2];
++    uint64_t pm_from[2];
+ #endif
+ 
+     int yield_needed;
+@@ -625,6 +633,8 @@ void xtensa_register_core(XtensaConfigList *node);
+ void xtensa_sim_open_console(Chardev *chr);
+ void check_interrupts(CPUXtensaState *s);
+ void xtensa_irq_init(CPUXtensaState *env);
++bool xt_pm_read(CPUXtensaState *env, uint32_t addr, uint32_t *value);
++bool xt_pm_write(CPUXtensaState *env, uint32_t addr, uint32_t value);
+ void xtensa_cpu_clock_changed(void *opaque, ClockEvent event);
+ qemu_irq *xtensa_get_extints(CPUXtensaState *env);
+ qemu_irq xtensa_get_runstall(CPUXtensaState *env);
+diff --git a/target/xtensa/helper.h b/target/xtensa/helper.h
+index 60e8306..c28ea45 100644
+--- a/target/xtensa/helper.h
++++ b/target/xtensa/helper.h
+@@ -17,6 +17,8 @@ DEF_HELPER_1(simcall, void, env)
+ 
+ #ifndef CONFIG_USER_ONLY
+ DEF_HELPER_3(waiti, void, env, i32, i32)
++DEF_HELPER_FLAGS_3(timing_data, TCG_CALL_NO_RWG, void, env, i32, i32)
++DEF_HELPER_FLAGS_2(timing_code, TCG_CALL_NO_RWG, void, env, i32)
+ DEF_HELPER_1(update_ccount, void, env)
+ DEF_HELPER_2(wsr_ccount, void, env, i32)
+ DEF_HELPER_2(update_ccompare, void, env, i32)
+diff --git a/target/xtensa/meson.build b/target/xtensa/meson.build
+index f8d6010..4d0c912 100644
+--- a/target/xtensa/meson.build
++++ b/target/xtensa/meson.build
+@@ -20,6 +20,7 @@ xtensa_system_ss.add(files(
+   'dbg_helper.c',
+   'mmu_helper.c',
+   'monitor.c',
++  'timing.c',
+   'xtensa-semi.c',
+ ))
+ 
+diff --git a/target/xtensa/op_helper.c b/target/xtensa/op_helper.c
+index dd9359f..fe7fc7c 100644
+--- a/target/xtensa/op_helper.c
++++ b/target/xtensa/op_helper.c
+@@ -33,13 +33,15 @@
+ #include "exec/exec-all.h"
+ #include "qemu/atomic.h"
+ #include "qemu/timer.h"
++#include "sysemu/cpu-timers.h"
+ 
+ #ifndef CONFIG_USER_ONLY
+ 
+ void HELPER(update_ccount)(CPUXtensaState *env)
+ {
+     XtensaCPU *cpu = env_archcpu(env);
+-    uint64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
++    uint64_t now = icount_cycles ? icount_cpu_ns(CPU(cpu))
++                                 : qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+ 
+     env->ccount_time = now;
+     env->sregs[CCOUNT] = env->ccount_base +
+@@ -65,6 +67,9 @@ void xtensa_cpu_clock_changed(void *opaque, ClockEvent event)
+         env->time_base = env->ccount_time;
+         return;
+     }
++    if (icount_cycles) {
++        icount_set_cpu_hz(CPU(cpu), clock_get_hz(cpu->clock));
++    }
+     for (unsigned i = 0; i < env->config->nccompare; ++i) {
+         QEMUTimer *timer = env->ccompare[i].timer;
+ 
+@@ -233,6 +238,11 @@ void HELPER(wsr_memctl)(CPUXtensaState *env, uint32_t v)
+ uint32_t HELPER(rer)(CPUXtensaState *env, uint32_t addr)
+ {
+ #ifndef CONFIG_USER_ONLY
++    uint32_t value;
++
++    if (xt_pm_read(env, addr, &value)) {
++        return value;
++    }
+     return address_space_ldl(env->address_space_er, addr,
+                              MEMTXATTRS_UNSPECIFIED, NULL);
+ #else
+@@ -243,6 +253,9 @@ uint32_t HELPER(rer)(CPUXtensaState *env, uint32_t addr)
+ void HELPER(wer)(CPUXtensaState *env, uint32_t data, uint32_t addr)
+ {
+ #ifndef CONFIG_USER_ONLY
++    if (xt_pm_write(env, addr, data)) {
++        return;
++    }
+     address_space_stl(env->address_space_er, addr, data,
+                       MEMTXATTRS_UNSPECIFIED, NULL);
+ #endif
+diff --git a/target/xtensa/timing.c b/target/xtensa/timing.c
+new file mode 100644
+index 0000000..c51c190
+--- /dev/null
++++ b/target/xtensa/timing.c
+@@ -0,0 +1,465 @@
++/*
++ * How long instructions and memory take on an ESP32-S3
++ *
++ * The translator counts what the pipeline makes of the instructions of a block, and calls in here
++ * for anything outside the internal memory: the two caches, which both cores share, and the one bus
++ * that flash and PSRAM are on, which the screen takes its turns on too.
++ *
++ * It says when things happen and never what: the data comes from QEMU's own memory. So a program
++ * that forgets to write back what a peripheral then reads from PSRAM works here, and not on a chip.
++ *
++ * This work is licensed under the terms of the GNU GPL, version 2 or later.
++ */
++#include "qemu/osdep.h"
++#include "cpu.h"
++#include "exec/helper-proto.h"
++#include "qemu/cutils.h"
++#include "qemu/error-report.h"
++#include "timing.h"
++
++#define WINDOW_BITS 25
++#define WINDOW_MASK ((1u << WINDOW_BITS) - 1)
++#define DBUS_BASE 0x3c000000u
++#define IBUS_BASE 0x42000000u
++#define MAX_LINES 4096
++#define NO_TAG UINT32_MAX
++
++XtTimingParams xt_timing = {
++    /*
++     * Octal PSRAM at 80 MHz, on both edges: 160 MB/s. A read has 3 clocks of command and address,
++     * 10 of latency and some to select the chip and to get back over to the CPU's clock.
++     */
++    .psram_read_over = 18 * 3,
++    .psram_write_over = 12 * 3,
++    .psram_byte_x16 = 24,
++    /* See xt_flash_configure(). */
++    .flash_over = 40 * 6,
++    .flash_byte_x16 = 4 * 6 * 16,
++    .miss_over = 6,
++    .io_read = 14,
++    .io_write = 4,
++    .branch_cycles = 2,
++    .jump_cycles = 2,
++    .load_use_cycles = 1,
++    .mul_cycles = 1,
++    .div_cycles = 10,
++    .fp_cycles = 3,
++    .sync_cycles = 4,
++};
++
++/* ESP32_TIMING="name=ticks,name=ticks" is for trying other values against a board. */
++static void __attribute__((constructor)) xt_timing_from_environment(void)
++{
++#define PARAM(name) { #name, &xt_timing.name }
++    static const struct { const char *name; uint32_t *value; } params[] = {
++        PARAM(psram_read_over), PARAM(psram_write_over), PARAM(psram_byte_x16),
++        PARAM(flash_over), PARAM(flash_byte_x16), PARAM(miss_over), PARAM(io_read),
++        PARAM(io_write), PARAM(branch_cycles), PARAM(jump_cycles), PARAM(load_use_cycles),
++        PARAM(mul_cycles), PARAM(div_cycles), PARAM(fp_cycles), PARAM(sync_cycles),
++    };
++#undef PARAM
++    const char *given = g_getenv("ESP32_TIMING");
++    g_auto(GStrv) pairs = g_strsplit(given ? given : "", ",", -1);
++
++    for (int i = 0; pairs[i]; i++) {
++        bool is_known = false;
++
++        for (int j = 0; j < ARRAY_SIZE(params); j++) {
++            size_t length = strlen(params[j].name);
++
++            if (!strncmp(pairs[i], params[j].name, length) && pairs[i][length] == '=') {
++                *params[j].value = strtoul(pairs[i] + length + 1, NULL, 10);
++                is_known = true;
++            }
++        }
++        if (!is_known) {
++            error_report("ESP32_TIMING: there is no %s", pairs[i]);
++        }
++    }
++}
++
++typedef struct Cache {
++    uint32_t line_bits;
++    uint32_t sets;
++    uint32_t ways;
++    /* Of each way of each set. */
++    uint32_t tag[MAX_LINES];
++    uint32_t used[MAX_LINES];
++    bool is_dirty[MAX_LINES];
++    uint32_t now;
++    /* Of code: what is surely there, so that the translated code needn't ask. By the tag's end. */
++    uint32_t hot[XT_HOT_LINES];
++    /* The line that was used last, which needs no search. */
++    uint32_t last_tag;
++    uint32_t last;
++    XtCacheStats stats;
++} Cache;
++
++static Cache caches[XT_CACHES];
++bool (*xt_is_psram)(void *opaque, uint32_t offset);
++void *xt_is_psram_opaque;
++
++/* When the bus is free. */
++static int64_t bus_free;
++static struct {
++    /* 0 if there is none. */
++    uint64_t every_x16;
++    uint64_t next_x16;
++    uint32_t burst;
++    int64_t slack;
++    uint64_t late;
++} stream;
++
++static uint32_t psram_time(uint32_t bytes, bool is_write)
++{
++    return (is_write ? xt_timing.psram_write_over : xt_timing.psram_read_over) +
++           bytes * xt_timing.psram_byte_x16 / 16;
++}
++
++static uint32_t flash_time(uint32_t bytes)
++{
++    return xt_timing.flash_over + bytes * xt_timing.flash_byte_x16 / 16;
++}
++
++/* Has the stream take the turns that it is due by a time. */
++static void stream_until(int64_t now)
++{
++    uint32_t each;
++
++    if (!stream.every_x16) {
++        return;
++    }
++    each = psram_time(stream.burst, false);
++    if (bus_free < now && stream.next_x16 / 16 + 64 * each < now) {
++        /* Nobody else wanted the bus for long. */
++        uint64_t turns = (now * 16 - stream.next_x16) / stream.every_x16;
++
++        stream.next_x16 += (turns - 1) * stream.every_x16;
++    }
++    while (stream.next_x16 / 16 <= now) {
++        int64_t due = stream.next_x16 / 16;
++
++        bus_free = MAX(bus_free, due) + each;
++        if (bus_free - due > stream.slack) {
++            stream.late++;
++        }
++        stream.next_x16 += stream.every_x16;
++    }
++}
++
++/* Takes the bus for a time from now on, and returns when that ends. */
++static int64_t take_bus(int64_t now, uint32_t ticks)
++{
++    stream_until(now);
++    bus_free = MAX(bus_free, now) + ticks;
++    return bus_free;
++}
++
++/* The CPU waits, and looks up when its slice is over. */
++static void stall(CPUState *cs, int64_t ticks)
++{
++    cs->icount_stall += ticks;
++    if (cs->icount_local + cs->icount_stall >= cs->icount_slice_end) {
++        qatomic_set(&cs->neg.icount_decr.u16.high, -1);
++    }
++}
++
++static uint32_t find(Cache *c, uint32_t tag)
++{
++    uint32_t first = (tag % c->sets) * c->ways;
++
++    for (uint32_t i = first; i < first + c->ways; i++) {
++        if (c->tag[i] == tag) {
++            return i;
++        }
++    }
++    return NO_TAG;
++}
++
++static uint32_t oldest(Cache *c, uint32_t tag)
++{
++    uint32_t first = (tag % c->sets) * c->ways;
++    uint32_t found = first;
++
++    for (uint32_t i = first; i < first + c->ways; i++) {
++        if (c->tag[i] == NO_TAG) {
++            return i;
++        }
++        if ((int32_t)(c->used[i] - c->used[found]) < 0) {
++            found = i;
++        }
++    }
++    return found;
++}
++
++static void touch(CPUState *cs, XtCacheKind kind, uint32_t offset, bool is_write)
++{
++    Cache *c = &caches[kind];
++    uint32_t tag = offset >> c->line_bits;
++    uint32_t line, bytes;
++    int64_t now, done;
++    bool is_psram;
++
++    if (likely(tag == c->last_tag)) {
++        c->is_dirty[c->last] |= is_write;
++        c->stats.hits++;
++        return;
++    }
++    if (unlikely(!c->sets)) {
++        return;
++    }
++    c->hot[tag % XT_HOT_LINES] = tag;
++    line = find(c, tag);
++    if (likely(line != NO_TAG)) {
++        c->used[line] = ++c->now;
++        c->is_dirty[line] |= is_write;
++        c->last_tag = tag;
++        c->last = line;
++        c->stats.hits++;
++        return;
++    }
++
++    c->stats.misses++;
++    now = icount_cpu_ticks(cs);
++    bytes = 1u << c->line_bits;
++    line = oldest(c, tag);
++    if (c->tag[line] != NO_TAG && c->is_dirty[line]) {
++        /* The bus has it to do first. */
++        take_bus(now, psram_time(bytes, true));
++        c->stats.write_backs++;
++    }
++    if (c->tag[line] != NO_TAG &&
++        c->hot[c->tag[line] % XT_HOT_LINES] == c->tag[line]) {
++        c->hot[c->tag[line] % XT_HOT_LINES] = NO_TAG;
++    }
++    is_psram = xt_is_psram && xt_is_psram(xt_is_psram_opaque, offset);
++    done = take_bus(now, is_psram ? psram_time(bytes, false)
++                                  : flash_time(bytes));
++    c->tag[line] = tag;
++    c->used[line] = ++c->now;
++    c->is_dirty[line] = is_write;
++    c->last_tag = tag;
++    c->last = line;
++    done += xt_timing.miss_over;
++    c->stats.wait += done - now;
++    if (kind == XT_DCACHE) {
++        cpu_env(cs)->data_wait += done - now;
++    } else {
++        cpu_env(cs)->code_wait += done - now;
++    }
++    stall(cs, done - now);
++}
++
++void HELPER(timing_data)(CPUXtensaState *env, uint32_t addr, uint32_t is_write)
++{
++    CPUState *cs = env_cpu(env);
++
++    if (addr - DBUS_BASE <= WINDOW_MASK) {
++        touch(cs, XT_DCACHE, addr & WINDOW_MASK, is_write);
++    } else if (addr - IBUS_BASE <= WINDOW_MASK) {
++        touch(cs, XT_ICACHE, addr & WINDOW_MASK, false);
++    } else if (addr >= 0x60000000u) {
++        stall(cs, is_write ? xt_timing.io_write : xt_timing.io_read);
++    }
++}
++
++void HELPER(timing_code)(CPUXtensaState *env, uint32_t offset)
++{
++    touch(env_cpu(env), XT_ICACHE, offset, false);
++}
++
++bool xt_cache_configure(XtCacheKind kind, uint32_t size, uint32_t ways,
++                        uint32_t line)
++{
++    Cache *c = &caches[kind];
++    uint32_t sets = size / line / ways;
++
++    if (c->sets == sets && c->ways == ways && c->line_bits == ctz32(line)) {
++        return false;
++    }
++    assert(size / line <= MAX_LINES);
++    c->sets = sets;
++    c->ways = ways;
++    c->line_bits = ctz32(line);
++    memset(c->tag, 0xff, sizeof(c->tag));
++    memset(c->is_dirty, 0, sizeof(c->is_dirty));
++    c->last_tag = NO_TAG;
++    memset(c->hot, 0xff, sizeof(c->hot));
++    return true;
++}
++
++const uint32_t *xt_hot_code(uint32_t offset)
++{
++    Cache *c = &caches[XT_ICACHE];
++
++    return &c->hot[(offset >> c->line_bits) % XT_HOT_LINES];
++}
++
++uint32_t xt_code_line_bits(void)
++{
++    return caches[XT_ICACHE].sets ? caches[XT_ICACHE].line_bits : 0;
++}
++
++void xt_flash_configure(uint8_t mode, uint8_t frequency)
++{
++    /* As in the header of an image: QIO, QOUT, DIO, DOUT, and then the slow ones on one line. */
++    static const struct { uint8_t over, byte; } modes[] = {
++        { 8 + 6 + 6, 2 }, { 8 + 24 + 8, 2 }, { 8 + 12 + 4, 4 }, { 8 + 24 + 8, 4 },
++    };
++    uint32_t mhz = frequency == 0xf ? 80 : frequency == 1 ? 26 : frequency == 2 ? 20 : 40;
++    uint32_t over = mode < ARRAY_SIZE(modes) ? modes[mode].over : 8 + 24;
++    uint32_t byte = mode < ARRAY_SIZE(modes) ? modes[mode].byte : 8;
++
++    /* And a few clocks to select the chip and to get back over to the CPU's. */
++    xt_timing.flash_over = (over + 6) * 240 / mhz;
++    xt_timing.flash_byte_x16 = byte * 16 * 240 / mhz;
++}
++
++void xt_cache_sync(XtCacheKind kind, uint32_t offset, uint32_t size,
++                   bool write_back, bool invalidate)
++{
++    Cache *c = &caches[kind];
++    CPUState *cs = current_cpu;
++    int64_t now, done;
++    uint32_t looked;
++
++    if (!c->sets || !cs || !icount_cycles) {
++        return;
++    }
++    now = done = icount_cpu_ticks(cs);
++    offset &= WINDOW_MASK;
++    for (uint32_t i = 0; i < c->sets * c->ways; i++) {
++        uint32_t at = c->tag[i] << c->line_bits;
++
++        if (c->tag[i] == NO_TAG ||
++            (size != UINT32_MAX &&
++             (at + (1u << c->line_bits) <= offset || at >= offset + size))) {
++            continue;
++        }
++        if (write_back && c->is_dirty[i]) {
++            done = take_bus(done, psram_time(1u << c->line_bits, true));
++            c->is_dirty[i] = false;
++            c->stats.write_backs++;
++        }
++        if (invalidate) {
++            c->tag[i] = NO_TAG;
++            c->is_dirty[i] = false;
++        }
++    }
++    c->last_tag = NO_TAG;
++    if (invalidate) {
++        memset(c->hot, 0xff, sizeof(c->hot));
++    }
++    /* It looks each line of the range up, a cycle or so each, whether the cache has it or not. */
++    looked = MIN(size, c->sets * c->ways << c->line_bits) >> c->line_bits;
++    if (size != UINT32_MAX) {
++        looked = size >> c->line_bits;
++    }
++    cs->icount_stall += done - now + looked;
++}
++
++void xt_stream_configure(uint64_t bytes_per_second, uint32_t burst,
++                         uint32_t buffer)
++{
++    if (!bytes_per_second || !burst) {
++        stream.every_x16 = 0;
++        return;
++    }
++    stream.burst = burst;
++    stream.every_x16 = 16ull * ICOUNT_TICKS_PER_US * 1000000 * burst /
++                       bytes_per_second;
++    stream.slack = (uint64_t)buffer * ICOUNT_TICKS_PER_US * 1000000 /
++                   bytes_per_second;
++    stream.next_x16 = (current_cpu ? icount_cpu_ticks(current_cpu) : bus_free) * 16;
++}
++
++uint64_t xt_stream_late(void)
++{
++    uint64_t late = stream.late;
++
++    stream.late = 0;
++    return late;
++}
++
++XtCacheStats xt_cache_stats(XtCacheKind kind)
++{
++    return caches[kind].stats;
++}
++
++/*
++ * The performance counters, for the events that say where time goes.
++ */
++#define PM_GLOBAL 0x101000
++#define PM_COUNT0 0x101080
++#define PM_CONTROL0 0x101100
++
++static uint64_t pm_event(CPUXtensaState *env, uint32_t control)
++{
++    CPUState *cs = env_cpu(env);
++
++    switch ((control >> 8) & 0x1f) {
++    case 0:
++        return icount_cpu_ticks(cs) * 16 / MAX(cs->icount_period, 1);
++    case 2:
++        return icount_cpu_insns(cs);
++    case 3:
++        return env->data_wait;
++    case 4:
++        return env->code_wait;
++    default:
++        return 0;
++    }
++}
++
++bool xt_pm_read(CPUXtensaState *env, uint32_t addr, uint32_t *value)
++{
++    if (!icount_cycles) {
++        return false;
++    }
++    if (addr == PM_GLOBAL) {
++        *value = env->pm_enabled;
++        return true;
++    }
++    for (int i = 0; i < 2; i++) {
++        if (addr == PM_COUNT0 + 4 * i) {
++            *value = env->pm_count[i];
++            if (env->pm_enabled) {
++                *value += pm_event(env, env->pm_control[i]) - env->pm_from[i];
++            }
++            return true;
++        }
++        if (addr == PM_CONTROL0 + 4 * i) {
++            *value = env->pm_control[i];
++            return true;
++        }
++    }
++    return false;
++}
++
++bool xt_pm_write(CPUXtensaState *env, uint32_t addr, uint32_t value)
++{
++    if (!icount_cycles || addr < PM_GLOBAL || addr > PM_CONTROL0 + 4) {
++        return false;
++    }
++    /* Settles what has been counted so far, then counts on from here. */
++    for (int i = 0; i < 2; i++) {
++        uint64_t now = pm_event(env, env->pm_control[i]);
++
++        if (env->pm_enabled) {
++            env->pm_count[i] += now - env->pm_from[i];
++        }
++        if (addr == PM_COUNT0 + 4 * i) {
++            env->pm_count[i] = value;
++        }
++        if (addr == PM_CONTROL0 + 4 * i) {
++            env->pm_control[i] = value;
++        }
++    }
++    if (addr == PM_GLOBAL) {
++        env->pm_enabled = value & 1;
++    }
++    for (int i = 0; i < 2; i++) {
++        env->pm_from[i] = pm_event(env, env->pm_control[i]);
++    }
++    return true;
++}
+diff --git a/target/xtensa/timing.h b/target/xtensa/timing.h
+new file mode 100644
+index 0000000..f7cdbcb
+--- /dev/null
++++ b/target/xtensa/timing.h
+@@ -0,0 +1,82 @@
++/*
++ * How long instructions and memory take on an ESP32-S3
++ *
++ * This work is licensed under the terms of the GNU GPL, version 2 or later.
++ */
++#ifndef XTENSA_TIMING_H
++#define XTENSA_TIMING_H
++
++#include "qemu/osdep.h"
++#include "sysemu/cpu-timers.h"
++
++/* Times are in ticks of 1/240 us, unless they say cycles, which are the CPU's. */
++
++typedef struct XtTimingParams {
++    /* The external memories. "over" is what a burst takes beyond its bytes. */
++    uint32_t psram_read_over;
++    uint32_t psram_write_over;
++    uint32_t psram_byte_x16;
++    uint32_t flash_over;
++    uint32_t flash_byte_x16;
++    /* What the CPU does before and after waiting for a miss. */
++    uint32_t miss_over;
++    /* Reads from and writes to a peripheral. */
++    uint32_t io_read;
++    uint32_t io_write;
++    /* Pipeline: what follows a taken branch, a jump to a register, and a load that is used next. */
++    uint32_t branch_cycles;
++    uint32_t jump_cycles;
++    uint32_t load_use_cycles;
++    uint32_t mul_cycles;
++    uint32_t div_cycles;
++    uint32_t fp_cycles;
++    uint32_t sync_cycles;
++} XtTimingParams;
++
++extern XtTimingParams xt_timing;
++
++typedef struct XtCacheStats {
++    uint64_t hits;
++    uint64_t misses;
++    uint64_t write_backs;
++    uint64_t wait;
++} XtCacheStats;
++
++typedef enum {
++    XT_DCACHE,
++    XT_ICACHE,
++    XT_CACHES,
++} XtCacheKind;
++
++#define XT_HOT_LINES 1024
++/* For the translator: where a line of code's number is while the cache has it, and its size. */
++const uint32_t *xt_hot_code(uint32_t offset);
++uint32_t xt_code_line_bits(void);
++
++/* The caches, from the registers that set their form. Returns whether it has changed. */
++bool xt_cache_configure(XtCacheKind kind, uint32_t size, uint32_t ways,
++                        uint32_t line);
++/* Whether an address of the external memories' window, from its start, is PSRAM and not flash. */
++extern bool (*xt_is_psram)(void *opaque, uint32_t offset);
++extern void *xt_is_psram_opaque;
++/* The flash's bus: its lines for commands, addresses and data, and its clock. */
++void xt_flash_configure(uint8_t mode, uint8_t frequency);
++
++/*
++ * Writes back and forgets what a cache has of a range. The CPU that asks waits for it. A size of
++ * UINT32_MAX is all of it.
++ */
++void xt_cache_sync(XtCacheKind kind, uint32_t offset, uint32_t size,
++                   bool write_back, bool invalidate);
++
++/*
++ * Something that reads PSRAM all the time, at an even rate: the screen. 0 bytes per second stops
++ * it. Returns how often it has come too late by more than its buffer since the last call.
++ */
++void xt_stream_configure(uint64_t bytes_per_second, uint32_t burst,
++                         uint32_t buffer);
++uint64_t xt_stream_late(void);
++
++XtCacheStats xt_cache_stats(XtCacheKind kind);
++
++#endif
+diff --git a/target/xtensa/translate.c b/target/xtensa/translate.c
+index b511e86..40eb7ed 100644
+--- a/target/xtensa/translate.c
++++ b/target/xtensa/translate.c
+@@ -48,6 +48,7 @@
+ #undef  HELPER_H
+ 
+ #include "translate.h"
++#include "timing.h"
+ 
+ static TCGv_i32 cpu_pc;
+ static TCGv_i32 cpu_R[16];
+@@ -330,6 +331,165 @@ static bool gen_check_cpenable(DisasContext *dc, uint32_t cp_mask)
+ 
+ static int gen_postprocess(DisasContext *dc, int slot);
+ 
++static intptr_t cpu_state_offset(size_t in_cpu_state)
++{
++    return offsetof(ArchCPU, parent_obj) + in_cpu_state -
++           offsetof(ArchCPU, env);
++}
++
++/* Counts cycles that the pipeline spends beyond one an instruction. */
++static void gen_cycles(int cycles)
++{
++    TCGv_i64 count;
++
++    if (!icount_cycles || !cycles) {
++        return;
++    }
++    count = tcg_temp_new_i64();
++    tcg_gen_ld_i64(count, tcg_env,
++                   cpu_state_offset(offsetof(CPUState, icount_static)));
++    tcg_gen_addi_i64(count, count, cycles);
++    tcg_gen_st_i64(count, tcg_env,
++                   cpu_state_offset(offsetof(CPUState, icount_static)));
++}
++
++static void gen_pending_cycles(DisasContext *dc)
++{
++    gen_cycles(dc->pipe.pending);
++    dc->pipe.pending = 0;
++}
++
++void gen_data_timing(TCGv_i32 addr, bool is_write)
++{
++    TCGv_i32 outside;
++    TCGLabel *is_internal;
++
++    if (!icount_cycles) {
++        return;
++    }
++    /*
++     * The internal memory, from 0x3fc88000 to 0x403dffff, takes no time beyond
++     * that of the instruction. Around it are the caches' windows, and above
++     * them the peripherals.
++     */
++    outside = tcg_temp_new_i32();
++    is_internal = gen_new_label();
++    tcg_gen_subi_i32(outside, addr, 0x3e000000);
++    tcg_gen_brcondi_i32(TCG_COND_LTU, outside, 0x04000000, is_internal);
++    gen_helper_timing_data(tcg_env, addr, tcg_constant_i32(is_write));
++    gen_set_label(is_internal);
++}
++
++/* Has the code of an instruction come out of the cache, if it isn't in internal memory. */
++static void gen_code_timing(DisasContext *dc, uint32_t pc, unsigned len)
++{
++    uint32_t bits = xt_code_line_bits();
++    uint32_t offset = pc - 0x42000000;
++
++    if (!icount_cycles || !bits || offset >= 0x02000000) {
++        return;
++    }
++    for (uint32_t line = offset >> bits; line <= (offset + len - 1) >> bits;
++         line++) {
++        TCGv_i32 hot;
++        TCGLabel *is_there;
++
++        if (line + 1 == dc->pipe.code_line) {
++            continue;
++        }
++        dc->pipe.code_line = line + 1;
++        hot = tcg_temp_new_i32();
++        is_there = gen_new_label();
++        tcg_gen_ld_i32(hot, tcg_constant_ptr(xt_hot_code(line << bits)), 0);
++        tcg_gen_brcondi_i32(TCG_COND_EQ, hot, line, is_there);
++        gen_helper_timing_code(tcg_env, tcg_constant_i32(line << bits));
++        gen_set_label(is_there);
++    }
++}
++
++static bool starts(const char *name, const char *with)
++{
++    return strncmp(name, with, strlen(with)) == 0;
++}
++
++/*
++ * Works out when an instruction gets to run and when its results are there.
++ * Registers are bits, and the pipeline forgets what went before a block.
++ */
++static void pipeline_insn(DisasContext *dc, xtensa_opcode opc,
++                          const uint32_t reads[2], const uint32_t writes[2])
++{
++    PipelineState *p = &dc->pipe;
++    const XtTimingParams *t = &xt_timing;
++    xtensa_isa isa = dc->config->isa;
++    const char *name = xtensa_opcode_name(isa, opc);
++    const char *dot = strrchr(name, '.');
++    int start = p->at;
++    int latency = 0, busy = 0;
++    bool ends;
++
++    for (int i = 0; i < 16; i++) {
++        if (reads[0] & (1u << i)) {
++            start = MAX(start, p->ar_ready[i]);
++        }
++        if (reads[1] & (1u << i)) {
++            start = MAX(start, p->fr_ready[i]);
++        }
++    }
++
++    if (starts(name, "l32") || starts(name, "l16") || starts(name, "l8") ||
++        starts(name, "lsi") || starts(name, "lsx") || starts(name, "ld")) {
++        latency = t->load_use_cycles;
++    } else if (starts(name, "mul") && !starts(name, "mul.s")) {
++        latency = t->mul_cycles;
++    } else if (starts(name, "quo") || starts(name, "rem")) {
++        busy = t->div_cycles;
++    } else if (starts(name, "div0") || starts(name, "sqrt0") ||
++               starts(name, "recip0") || starts(name, "rsqrt0") ||
++               starts(name, "divn") || starts(name, "maddn") ||
++               starts(name, "nexp01") || starts(name, "mkdadj") ||
++               starts(name, "mksadj") || starts(name, "addexp") ||
++               (dot && !strcmp(dot, ".s") && !starts(name, "mov") &&
++                !starts(name, "abs") && !starts(name, "neg") &&
++                !starts(name, "const"))) {
++        latency = t->fp_cycles;
++    } else if (starts(name, "rfr") || starts(name, "wfr")) {
++        latency = 1;
++    } else if (starts(name, "s32c1i")) {
++        busy = t->sync_cycles;
++    } else if (starts(name, "memw") || starts(name, "extw") ||
++               starts(name, "isync") || starts(name, "rsync") ||
++               starts(name, "esync") || starts(name, "dsync")) {
++        busy = t->sync_cycles;
++    }
++
++    p->pending += start - p->at + busy;
++    p->at = start + busy + 1;
++    for (int i = 0; i < 16; i++) {
++        if (writes[0] & (1u << i)) {
++            p->ar_ready[i] = p->at + latency;
++        }
++        if (writes[1] & (1u << i)) {
++            p->fr_ready[i] = p->at + latency;
++        }
++    }
++
++    ends = xtensa_opcode_is_branch(isa, opc) ||
++           xtensa_opcode_is_jump(isa, opc) ||
++           xtensa_opcode_is_loop(isa, opc) || xtensa_opcode_is_call(isa, opc) ||
++           starts(name, "ret") || starts(name, "rf") ||
++           starts(name, "waiti") || strstr(name, "ccount") ||
++           starts(name, "rer") || starts(name, "wer") ||
++           dc->base.pc_next == dc->lend;
++    if (xtensa_opcode_is_jump(isa, opc) || xtensa_opcode_is_call(isa, opc) ||
++        (starts(name, "rf") && !starts(name, "rfr"))) {
++        p->pending += t->jump_cycles;
++    }
++    if (ends) {
++        gen_pending_cycles(dc);
++    }
++}
++
+ static void gen_jump_slot(DisasContext *dc, TCGv dest, int slot)
+ {
+     tcg_gen_mov_i32(cpu_pc, dest);
+@@ -408,6 +568,7 @@ static void gen_brcond(DisasContext *dc, TCGCond cond,
+     tcg_gen_brcond_i32(cond, t0, t1, label);
+     gen_jumpi_check_loop_end(dc, 0);
+     gen_set_label(label);
++    gen_cycles(xt_timing.branch_cycles);
+     gen_jumpi(dc, addr, 1);
+ }
+ 
+@@ -823,6 +984,8 @@ static void disas_xtensa_insn(CPUXtensaState *env, DisasContext *dc)
+     uint32_t debug_cause = 0;
+     uint32_t windowed_register = 0;
+     uint32_t coprocessor = 0;
++    uint32_t reads[2] = {}, writes[2] = {};
++    xtensa_opcode first_opc = XTENSA_UNDEFINED;
+ 
+     if (len == XTENSA_UNDEFINED) {
+         qemu_log_mask(LOG_GUEST_ERROR,
+@@ -863,6 +1026,9 @@ static void disas_xtensa_insn(CPUXtensaState *env, DisasContext *dc)
+             return;
+         }
+         opnds = xtensa_opcode_num_operands(isa, opc);
++        if (slot == 0) {
++            first_opc = opc;
++        }
+ 
+         for (opnd = vopnd = 0; opnd < opnds; ++opnd) {
+             void **register_file = NULL;
+@@ -880,6 +1046,24 @@ static void disas_xtensa_insn(CPUXtensaState *env, DisasContext *dc)
+                     xtensa_operand_decode(isa, opc, opnd, &v);
+                     windowed_register |= 1u << v;
+                 }
++                if (icount_cycles) {
++                    bool is_ar = rf == dc->config->a_regfile;
++                    uint32_t v;
++
++                    xtensa_operand_get_field(isa, opc, opnd, fmt, slot,
++                                             dc->slotbuf, &v);
++                    xtensa_operand_decode(isa, opc, opnd, &v);
++                    if (v < 16 && (is_ar || !strcmp(xtensa_regfile_shortname(isa, rf), "f"))) {
++                        char inout = xtensa_operand_inout(isa, opc, opnd);
++
++                        if (inout != 'o') {
++                            reads[!is_ar] |= 1u << v;
++                        }
++                        if (inout != 'i') {
++                            writes[!is_ar] |= 1u << v;
++                        }
++                    }
++                }
+             }
+             if (xtensa_operand_is_visible(isa, opc, opnd)) {
+                 uint32_t v;
+@@ -1006,6 +1190,14 @@ static void disas_xtensa_insn(CPUXtensaState *env, DisasContext *dc)
+         return;
+     }
+ 
++    gen_code_timing(dc, dc->pc, len);
++    if (icount_cycles) {
++        pipeline_insn(dc, first_opc, reads, writes);
++        if (op_flags & (XTENSA_OP_EXIT_TB_M1 | XTENSA_OP_EXIT_TB_0)) {
++            gen_pending_cycles(dc);
++        }
++    }
++
+     if (windowed_register && !gen_window_check(dc, windowed_register)) {
+         return;
+     }
+@@ -1185,6 +1377,7 @@ static void xtensa_tr_tb_stop(DisasContextBase *dcbase, CPUState *cpu)
+     case DISAS_NORETURN:
+         break;
+     case DISAS_TOO_MANY:
++        gen_pending_cycles(dc);
+         gen_jumpi(dc, dc->pc, 0);
+         break;
+     default:
+diff --git a/target/xtensa/translate.h b/target/xtensa/translate.h
+index ba35bff..48c2098 100644
+--- a/target/xtensa/translate.h
++++ b/target/xtensa/translate.h
+@@ -19,6 +19,18 @@
+ #include "exec/log.h"
+ 
+ 
++/*
++ * What the pipeline makes of a block, for timing.c: when each register that an instruction writes
++ * can be read, in cycles since the block began, and the cycles that aren't in the CPU's count yet.
++ */
++typedef struct PipelineState {
++    int at;
++    int pending;
++    int ar_ready[16];
++    int fr_ready[16];
++    uint32_t code_line;
++} PipelineState;
++
+ struct DisasContext {
+     DisasContextBase base;
+     const XtensaConfig *config;
+@@ -46,6 +58,7 @@ struct DisasContext {
+     uint32_t op_flags;
+     xtensa_insnbuf_word insnbuf[MAX_INSNBUF_LENGTH];
+     xtensa_insnbuf_word slotbuf[MAX_INSNBUF_LENGTH];
++    PipelineState pipe;
+ };
+ 
+ // These functions common for Xtensa and will be used in other Xtensa CPUs extensions
+@@ -56,4 +69,16 @@ void put_f32_i1(const OpcodeArg *arg, const OpcodeArg *arg32, int i0);
+ void get_f32_o1(const OpcodeArg *arg, OpcodeArg *arg32, int o0);
+ void put_f32_o1(const OpcodeArg *arg, const OpcodeArg *arg32, int o0);
+ 
++/* Has a load or store take the time it does. */
++void gen_data_timing(TCGv_i32 addr, bool is_write);
++
++#define tcg_gen_qemu_ld_i32(v, a, i, m) \
++    (gen_data_timing(a, false), (tcg_gen_qemu_ld_i32)(v, a, i, m))
++#define tcg_gen_qemu_ld_i64(v, a, i, m) \
++    (gen_data_timing(a, false), (tcg_gen_qemu_ld_i64)(v, a, i, m))
++#define tcg_gen_qemu_st_i32(v, a, i, m) \
++    (gen_data_timing(a, true), (tcg_gen_qemu_st_i32)(v, a, i, m))
++#define tcg_gen_qemu_st_i64(v, a, i, m) \
++    (gen_data_timing(a, true), (tcg_gen_qemu_st_i64)(v, a, i, m))
++
+ #endif // _translate_h_
+\ No newline at end of file

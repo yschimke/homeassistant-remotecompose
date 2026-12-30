@@ -1,0 +1,16 @@
+[workspace]
+[package]
+name = "simulator-check"
+version = "0.1.0"
+edition = "2024"
+publish = false
+rust-version = "1.95"
+[dependencies]
+esp-hal = { version = "~1.2.3", features = ["esp32s3", "unstable"] }
+esp-println = { version = "*", default-features = false, features = ["critical-section", "esp32s3", "jtag-serial"] }
+esp-backtrace = { version = "*", features = ["esp32s3", "println", "panic-handler"] }
+esp-bootloader-esp-idf = { version = "*", features = ["esp32s3"] }
+[profile.release]
+opt-level = 2
+codegen-units = 1
+debug = "line-tables-only"
