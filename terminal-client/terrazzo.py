@@ -146,6 +146,7 @@ class Pages:
         self.query = {"screens": view, "width": cols * CELL_W, "height": rows * CELL_H, "density": 1,
                       "font_scale": 1, "profile": "androidx", "dark": 0 if light else 1}
         self.cursor, self.ids, self.cards = "", [], {}
+        self.packed = False  # whether [ids] has come: a view can have no pages at all
 
     def poll(self, wait):
         """The changes since the last poll. Doesn't apply them: see [apply]."""
@@ -158,7 +159,8 @@ class Pages:
         """Takes in [answer]; the ids of the pages that changed."""
         if answer.get("reset"):
             self.cards = {}
-        self.ids = answer.get("screens") or self.ids
+        if "screens" in answer:  # left out when it hasn't changed
+            self.ids, self.packed = answer["screens"], True
         for page, change in answer["cards"].items():
             if {"design", "error", "hidden"} & change.keys():
                 self.cards[page] = change  # whole again: nothing of the old design's values stays
@@ -341,7 +343,8 @@ class App:
         else:
             parts = [self.layout.get("title") or self.dashboard, title if title != self.layout.get("title") else None]
             text = " " + " > ".join(clean(p) for p in parts if p)
-            text += f"  page {self.index + 1}/{total}" if total else "  loading"
+            text += f"  page {self.index + 1}/{total}" if total else \
+                "  no pages" if self.pages and self.pages.packed else "  loading"
             text += f"  {self.problem}" if self.problem else ""
             text += "  n/p page" + ("  1-9 view" if len(views) > 1 else "") + "  q quit"
         return text[:self.cols].ljust(self.cols)
@@ -381,9 +384,9 @@ class App:
 
     def show_page(self):
         page = self.page()
-        if page is None or not self.pages.ready(page):
+        if not self.pages.ready(page) if page else not self.pages.packed:
             return
-        card = self.pages.cards[page]
+        card = self.pages.cards[page] if page else {}
         self.shown = page
         self.playing = "design" in card
         if not self.playing:
@@ -423,7 +426,7 @@ class App:
         changed = pages.apply(answer)
         self.index = min(self.index, max(len(pages.ids) - 1, 0))
         page = self.page()
-        if self.shown != page or answer["cards"].get(page, {}).keys() & {"design", "error", "hidden"}:
+        if page is None or self.shown != page or answer["cards"].get(page, {}).keys() & {"design", "error", "hidden"}:
             self.show_page()
         elif page in changed:
             self.rcli.values(answer["cards"][page].get("values", {}))
@@ -599,7 +602,7 @@ def wait_for(pages, index):
     """The page at [index], once its design has been made, or None past the last."""
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
-        if pages.ids and index >= len(pages.ids):
+        if pages.packed and index >= len(pages.ids):
             return None
         if pages.ids and pages.ready(pages.ids[index]):
             return pages.ids[index]
@@ -659,7 +662,8 @@ def watch_page(home, dashboard, view, args, write):
             # The wall API packs the pages again when the dashboard or a card changes: new ids.
             page = pages.ids[min(args.page, len(pages.ids)) - 1] if pages.ids else None
             card = pages.cards.get(page, {})
-            if page is not None and pages.ready(page) and (page != shown or {"design", "error", "hidden"} & change.keys()):
+            ready = page is None or pages.ready(page)  # None: the view has no pages left
+            if ready and (page != shown or {"design", "error", "hidden"} & change.keys()):
                 # A new rcli draws all of the page, rather than what differs from its last one.
                 if rcli:
                     rcli.stop()

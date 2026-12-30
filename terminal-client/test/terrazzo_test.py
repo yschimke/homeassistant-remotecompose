@@ -235,6 +235,19 @@ class LiveTest(unittest.TestCase):
         terminal.until("Porch []")
         terminal.until("page 1/1")
 
+    def test_a_view_can_lose_all_its_pages(self):
+        terminal = self.open()
+        self.home.repack([], {})
+        terminal.until("\x1b[2J Nothing to show here just now")
+        terminal.until("no pages")
+        terminal.press(b"n\x1b[<0;5;1M\x1b[<0;5;1m")
+        while select.select([terminal.fd], [], [], 1)[0]:
+            terminal.seen += os.read(terminal.fd, 65536).decode()
+        self.assertNotIn("Garden", terminal.seen)
+        self.assertNotIn("y/n", terminal.seen)
+        self.home.repack(["v0.p0-5"], {"v0.p0-5": self.home.design("Porch")})
+        terminal.until("Porch []")
+
     def test_changing_view_and_size(self):
         terminal = self.open()
         terminal.press(b"2")
@@ -308,6 +321,9 @@ class WithoutAKeyboardTest(unittest.TestCase):
                 seen += answer.read1()
             self.home.repack(["v0.p0-5"], {"v0.p0-5": self.home.design("Porch")})
             while b"Porch []" not in seen:
+                seen += answer.read1()
+            self.home.repack([], {})
+            while seen.count(b"Nothing to show here just now") < 2:
                 seen += answer.read1()
             self.home.repack(["v0.p0-5"], {"v0.p0-5": self.home.design("Clock")})
             while b"Clock [ tick 3]" not in seen:
