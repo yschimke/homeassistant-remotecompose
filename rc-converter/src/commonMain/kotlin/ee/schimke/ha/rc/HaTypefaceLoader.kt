@@ -1,15 +1,19 @@
 package ee.schimke.ha.rc
 
+import ee.schimke.composeai.rccreation.compose.text.RemoteFontFamily
 import ee.schimke.composeai.rcplayer.compose.RcBundledTypefaceLoader
 import ee.schimke.composeai.rcplayer.compose.RcFontFace
 import ee.schimke.composeai.rcplayer.compose.RcFontFaces
 import ee.schimke.composeai.rcplayer.compose.RcTypefaceLoader
 import ee.schimke.composeai.rcplayer.compose.rcDownloadableFontRequests
 import ee.schimke.composeai.rcplayer.protocol.RcDocument
+import ee.schimke.composeai.rcplayer.protocol.RcTextData
 import ee.schimke.ha.design.CachedFontFace
 import ee.schimke.ha.design.CardFontManifest
 import ee.schimke.ha.design.Sha256
+import ee.schimke.ha.rc.components.GOOGLE_FONT_PREFIX
 import ee.schimke.ha.rc.components.HaHostFontFamilies
+import ee.schimke.ha.rc.components.HaUberTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -96,3 +100,34 @@ private fun classpathFonts(): List<CachedFontFace> {
  */
 fun RcDocument.cardFontFamilies(): Set<String> =
   HaHostFontFamilies + rcDownloadableFontRequests(this).map { it.family }
+
+/**
+ * This document with each card style's Google font named as the device face behind it
+ * ([HaUberTheme.fontFamily]), for a host whose system player can't download one: a launcher widget
+ * or a watch playing a design made for the dashboard.
+ */
+internal fun RcDocument.withDeviceFonts(): RcDocument =
+  copy(
+    operations =
+      operations.map { operation ->
+        if (operation is RcTextData)
+          deviceFaces[operation.text]?.let { operation.copy(text = it) } ?: operation
+        else operation
+      },
+  )
+
+private val deviceFaces: Map<String, String> by lazy {
+  HaUberTheme.all
+    .mapNotNull { style ->
+      style.googleFont?.let { font ->
+        GOOGLE_FONT_PREFIX + font to
+          when (style.fontFamily) {
+            RemoteFontFamily.Serif -> "serif"
+            RemoteFontFamily.Monospace -> "monospace"
+            RemoteFontFamily.SansSerif -> "sans-serif"
+            else -> "default"
+          }
+      }
+    }
+    .toMap()
+}

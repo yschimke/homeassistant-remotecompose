@@ -24,6 +24,7 @@ import de.infix.testBalloon.integration.robolectric.robolectricTestSuite
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
 import ee.schimke.composeai.rcplayer.compose.rcDownloadableFontRequests
+import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
@@ -108,6 +109,9 @@ internal class CardStyleFontsTestContent :
               },
               fonts,
             )
+            // The same documents, as a launcher widget or watch made from a design plays them.
+            val device = documents.map { RcDocumentCodec.decode(it).withDeviceFonts() }
+            assertEquals(emptyList(), device.flatMap { rcDownloadableFontRequests(it) })
             System.getProperty("lovelaceRenderEvidence")?.let { path ->
               val bitmap = compose.onNodeWithTag("cards").captureToImage().asAndroidBitmap()
               File(path, "font-${style.id}.png")

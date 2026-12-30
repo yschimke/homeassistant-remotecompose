@@ -259,6 +259,9 @@ How each part takes it:
   | Launcher widget, watch | never: the system plays these, so `LocalHostDownloadsFonts` is false and the text uses `fontFamily` |
   | ESP32 wall panel | not yet: it draws in its own Roboto |
 
+  A launcher widget or watch widget made from a design, which names the Google font, gets the device
+  face when it is adapted (`withDeviceFonts`).
+
   Text draws in the default face until the font arrives. When picking one, check it has `°`, `²`,
   `³`, `µ`, `%`, `€` and `–`, and all the weights the theme uses. `home-assistant` names none, since
   Home Assistant's own font is Roboto. `CardStyleFontsTest` checks every style, and draws them.
