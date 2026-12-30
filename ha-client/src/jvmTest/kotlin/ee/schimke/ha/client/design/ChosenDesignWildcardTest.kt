@@ -63,6 +63,19 @@ val ChosenDesignWildcardTest by testSuite {
     assertNull(find("style:minimalist:light", id = "library:tile"))
   }
 
+  test("the picker offers a persons design in a card style it was not published for") {
+    fun options(id: String) =
+      designOptions(
+        listOf(
+          DesignEntry(key("garage"), "0".repeat(64), 1, 1, author = "github:x", designId = id),
+        ),
+        key("garage-open").copy(theme = "style:minimalist:light"),
+        door,
+      )
+    assertEquals(listOf("user:door"), options("user:door").map { it.designId })
+    assertEquals(emptyList(), options("library:tile"))
+  }
+
   for (icon in listOf("garage", "garage-open", "arrow-up-box")) {
     test("the picker offers the pack in every door state: $icon") {
       val entry =

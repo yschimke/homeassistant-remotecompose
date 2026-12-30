@@ -700,8 +700,9 @@ data class DesignOption(
 /**
  * The designs among [designs] that can draw [key] for a card on [device]: distinct ids among the
  * live entries for the key (any variant or author) that are generic or made for a device that
- * matches. Manifest order, so the library's design comes first; a design listed by both a generic
- * and a device entry shows the most specific matching device.
+ * matches. A person's own design is listed in every card style and state ([DesignsById.find]).
+ * Manifest order, so the library's design comes first; a design listed by both a generic and a
+ * device entry shows the most specific matching device.
  */
 fun designOptions(
   designs: List<DesignEntry>,
@@ -711,7 +712,9 @@ fun designOptions(
   val fits = designs.filter { entry ->
     !entry.revoked &&
       entry.stableDesignId != null &&
-      entry.key.accepts(key) &&
+      (entry.key.accepts(key) ||
+        (entry.stableDesignId!!.startsWith(DesignEntry.userDesignId("")) &&
+          entry.key.acceptsInAnyStyle(key))) &&
       (entry.device == null || (device != null && entry.device?.matches(device) == true))
   }
   return fits

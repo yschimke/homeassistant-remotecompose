@@ -2,6 +2,7 @@ package ee.schimke.ha.designserver
 
 import ee.schimke.composeai.rcplayer.runtime.RcNamedValue
 import ee.schimke.ha.client.design.validateCardDraft
+import ee.schimke.ha.design.DesignEntry
 import ee.schimke.ha.design.DesignKey
 import ee.schimke.ha.design.DesignSurface
 import ee.schimke.ha.designs.JvmCardPreviewRenderer
@@ -609,9 +610,12 @@ class AgentGuide(
           "design_id is ignored on a bare card; wrap it in a $REMOTE_COMPOSE_CARD to keep a design"
       val chosenId = if (wrapped) placed.text("design_id") else null
       val chosen = chosenId?.let { id ->
-        library.designs.firstOrNull {
-          it.entry.stableDesignId == id && !it.entry.revoked && it.key.accepts(key)
-        }
+        val live = library.designs.filter { it.entry.stableDesignId == id && !it.entry.revoked }
+        // A person's own design draws in every card style, as the apps draw it.
+        live.firstOrNull { it.key.accepts(key) }
+          ?: live
+            .takeIf { id.startsWith(DesignEntry.userDesignId("")) }
+            ?.firstOrNull { it.key.acceptsInAnyStyle(key) }
       }
       if (chosenId != null && chosen == null)
         notes += "design_id `$chosenId` has no design for this card's shape; drawn with its own"
