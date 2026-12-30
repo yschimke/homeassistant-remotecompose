@@ -20,6 +20,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -77,8 +78,27 @@ val CameraVideoTest by testSuite {
       val card = launch { videos.video("camera.door").collect { last = it } }
       runCurrent()
       assertEquals(CameraVideo.Failed, last)
-      advanceTimeBy(CameraVideos.RETRY * 1.1)
+      advanceTimeBy(VideoRetry.WAITS.first() * 1.1)
       assertEquals(2, connections)
+      card.cancel()
+    }
+  }
+
+  test("Home Assistant is waited for, then tried at once") {
+    testScope.run {
+      var connections = 0
+      val connected = MutableStateFlow(false)
+      val videos =
+        CameraVideos(backgroundScope, connected) { _, _ ->
+          connections++
+          awaitCancellation()
+        }
+      val card = launch { videos.video("camera.door").collect {} }
+      advanceTimeBy(VideoRetry.WAITS.last())
+      assertEquals(0, connections)
+      connected.value = true
+      runCurrent()
+      assertEquals(1, connections)
       card.cancel()
     }
   }
@@ -106,7 +126,7 @@ val CameraVideoTest by testSuite {
         }
       var last: CameraVideo? = null
       val card = launch { videos.video("camera.yard").collect { last = it } }
-      advanceTimeBy(CameraVideos.RETRY * 10)
+      advanceTimeBy(VideoRetry.WAITS.last() * 10)
       assertIs<CameraVideo.Unsupported>(last)
       assertEquals(1, connections)
       card.cancel()

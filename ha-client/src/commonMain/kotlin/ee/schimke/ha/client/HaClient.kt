@@ -231,6 +231,9 @@ class HaClient(
    */
   internal var handshakeTimeout: Duration = 30.seconds
 
+  /** How long a command waits for its answer. Tests shorten it. */
+  internal var commandTimeoutMillis: Long = COMMAND_TIMEOUT_MILLIS
+
   suspend fun connect() {
     sessionMutex.withLock {
       if (session != null) return
@@ -629,7 +632,7 @@ class HaClient(
         if (live !== s) error("Connection replaced before subscribe")
         live.send(json.encodeToString(JsonObject.serializer(), msg))
       }
-      val resp = withTimeout(30_000) { deferred.await() }
+      val resp = deferred.awaitAnswer("subscribe_events", commandTimeoutMillis)
       val success = resp["success"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true
       if (!success) {
         val err = resp["error"]?.jsonObject?.get("message")?.jsonPrimitive?.content ?: "unknown"
@@ -904,7 +907,7 @@ class HaClient(
           ),
         )
       }
-      val ack = withTimeout(30_000) { deferred.await() }
+      val ack = deferred.awaitAnswer(type, commandTimeoutMillis)
       if (ack["success"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() == false) {
         val error = ack["error"] as? JsonObject
         throw HaCommandException(
@@ -1843,7 +1846,7 @@ class HaClient(
 
   private suspend fun runCommand(
     type: String,
-    timeoutMillis: Long = COMMAND_TIMEOUT_MILLIS,
+    timeoutMillis: Long = commandTimeoutMillis,
     extra: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = {},
   ): JsonObject {
     val response = awaitCommand(type, timeoutMillis, extra)
@@ -1860,7 +1863,7 @@ class HaClient(
 
   private suspend fun awaitCommand(
     type: String,
-    timeoutMillis: Long = COMMAND_TIMEOUT_MILLIS,
+    timeoutMillis: Long = commandTimeoutMillis,
     extra: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit,
   ): JsonObject {
     val s = session ?: throw CommandNotSentException("Not connected — call connect() first")
@@ -1888,19 +1891,17 @@ class HaClient(
         if (live !== s) throw CommandNotSentException("Connection replaced before send (cmd=$type)")
         live.send(json.encodeToString(JsonObject.serializer(), msg))
       }
-      return withTimeout(timeoutMillis) {
-        val resp = deferred.await()
-        val success = resp["success"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true
-        if (!success) {
-          val error = resp["error"] as? JsonObject
-          throw HaCommandException(
-            type,
-            error?.get("code")?.jsonPrimitive?.contentOrNull,
-            error?.get("message")?.jsonPrimitive?.contentOrNull ?: "unknown",
-          )
-        }
-        resp
+      val resp = deferred.awaitAnswer(type, timeoutMillis)
+      val success = resp["success"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true
+      if (!success) {
+        val error = resp["error"] as? JsonObject
+        throw HaCommandException(
+          type,
+          error?.get("code")?.jsonPrimitive?.contentOrNull,
+          error?.get("message")?.jsonPrimitive?.contentOrNull ?: "unknown",
+        )
       }
+      return resp
     } finally {
       // Always remove our pending entry — covers normal completion,
       // timeout, host-side cancellation (dashboard switch), and send
@@ -2137,6 +2138,20 @@ class CommandNotSentException(message: String) : IllegalStateException(message)
  */
 class HaCommandException(val command: String, val code: String?, val reason: String) :
   IllegalStateException("HA command $command failed: $reason")
+
+/** [command] was sent, but Home Assistant didn't answer in time. It may still have run. */
+class HaCommandTimeoutException(val command: String) :
+  IllegalStateException("Home Assistant didn't answer")
+
+/**
+ * The answer to the command [type]. Not [withTimeout], whose exception is a cancellation: callers'
+ * loops rethrow those, and would stop for good on one slow answer.
+ */
+private suspend fun CompletableDeferred<JsonObject>.awaitAnswer(
+  type: String,
+  timeoutMillis: Long,
+): JsonObject =
+  withTimeoutOrNull(timeoutMillis) { await() } ?: throw HaCommandTimeoutException(type)
 
 /** The socket looked open, but Home Assistant didn't answer a ping on it. */
 class NoAnswerException : IllegalStateException("No answer to a ping")

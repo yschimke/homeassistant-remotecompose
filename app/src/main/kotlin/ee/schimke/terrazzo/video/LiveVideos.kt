@@ -1,5 +1,9 @@
 package ee.schimke.terrazzo.video
 
+import ee.schimke.ha.client.CommandNotSentException
+import ee.schimke.ha.client.HaCommandException
+import ee.schimke.ha.client.HaCommandTimeoutException
+import ee.schimke.terrazzo.shared.VideoRetry
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArraySet
 import kotlin.time.Duration
@@ -10,7 +14,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -35,8 +38,8 @@ sealed interface VideoStatus {
   /** Frames are arriving, [width] by [height] as they are seen (after rotation). */
   data class Playing(val width: Int, val height: Int) : VideoStatus
 
-  /** It couldn't be reached or was lost; it is tried again after a while. */
-  data object Failed : VideoStatus
+  /** It couldn't be reached or was lost, for [reason] if known; it is tried again after a while. */
+  data class Failed(val reason: String? = null) : VideoStatus
 
   /** The camera has no WebRTC stream. */
   data object Unsupported : VideoStatus
@@ -46,6 +49,11 @@ sealed interface VideoStatus {
 }
 
 /**
+ * Video that can't play now, with a [message] to show the user after "Live video isn't playing: ".
+ */
+class CameraVideoException(override val message: String) : IOException(message)
+
+/**
  * One session's live camera videos. A camera has one connection however many places show it (its
  * dashboard card and the sheet opened from it), up while any of them follows its [LiveVideo.status]
  * and for [LINGER] after, so a card scrolled off and back, or a sheet opening over it, doesn't
@@ -53,11 +61,13 @@ sealed interface VideoStatus {
  *
  * [connect] plays a camera into a sink until cancelled, and throws when it can't
  * ([NoWebRtcException] when it never will, [VideoCrashedException] when it mustn't until
- * [awaitAllowed] returns).
+ * [awaitAllowed] returns). It isn't called while [connected], whether Home Assistant is there to
+ * set a video up, is false.
  */
 class LiveVideos(
   private val scope: CoroutineScope,
   private val awaitAllowed: suspend () -> Unit = { awaitCancellation() },
+  private val connected: Flow<Boolean> = MutableStateFlow(true),
   private val connect: suspend (entityId: String, sink: VideoSink) -> Unit,
 ) {
   private val videos = mutableMapOf<String, LiveVideo>()
@@ -81,6 +91,7 @@ class LiveVideos(
           scope,
           connect = { sink -> connect(entityId, sink) },
           awaitAllowed = awaitAllowed,
+          retry = VideoRetry(connected),
           onStatus = { status -> onStatus(entityId, status) },
         )
       }
@@ -90,7 +101,7 @@ class LiveVideos(
   private fun onStatus(entityId: String, status: VideoStatus?) {
     _playing.update { if (status is VideoStatus.Playing) it + entityId else it - entityId }
     when (status) {
-      VideoStatus.Failed,
+      is VideoStatus.Failed,
       VideoStatus.Crashed -> _problems.update { it + (entityId to status) }
       // A retry after a failure: still a problem until it plays.
       VideoStatus.Connecting -> Unit
@@ -106,9 +117,6 @@ class LiveVideos(
 
     /** How long a camera has to show its first frame. */
     val FIRST_FRAME_TIMEOUT: Duration = 20.seconds
-
-    /** How long after a failure the camera is tried again. */
-    val RETRY: Duration = 30.seconds
   }
 }
 
@@ -118,6 +126,7 @@ internal constructor(
   scope: CoroutineScope,
   private val connect: suspend (VideoSink) -> Unit,
   private val awaitAllowed: suspend () -> Unit,
+  private val retry: VideoRetry,
   private val onStatus: (VideoStatus?) -> Unit,
 ) {
   private val sinks = CopyOnWriteArraySet<VideoSink>()
@@ -150,9 +159,11 @@ internal constructor(
   private suspend fun ProducerScope<VideoStatus>.playUntilUnsupported() {
     while (true) {
       send(VideoStatus.Connecting)
+      retry.awaitConnection()
+      val firstFrame = CompletableDeferred<Unit>()
       try {
-        playOnce()
-        send(VideoStatus.Failed)
+        playOnce(firstFrame)
+        send(VideoStatus.Failed())
       } catch (_: NoWebRtcException) {
         send(VideoStatus.Unsupported)
         return
@@ -160,22 +171,24 @@ internal constructor(
         send(VideoStatus.Crashed)
         awaitAllowed()
         continue
+      } catch (_: CommandNotSentException) {
+        // Home Assistant went away, which the app says itself; the camera isn't at fault.
+        send(VideoStatus.Connecting)
       } catch (e: CancellationException) {
         throw e
-      } catch (_: Exception) {
-        send(VideoStatus.Failed)
+      } catch (e: Exception) {
+        send(VideoStatus.Failed(e.reasonToShow()))
       }
-      delay(LiveVideos.RETRY)
+      retry.awaitNext(played = firstFrame.isCompleted)
     }
   }
 
-  private suspend fun ProducerScope<VideoStatus>.playOnce() {
+  private suspend fun ProducerScope<VideoStatus>.playOnce(firstFrame: CompletableDeferred<Unit>) {
     val statuses = this
     coroutineScope {
-      val firstFrame = CompletableDeferred<Unit>()
       val deadline = launch {
         withTimeoutOrNull(LiveVideos.FIRST_FRAME_TIMEOUT) { firstFrame.await() }
-          ?: throw IOException("No video from the camera")
+          ?: throw CameraVideoException("no picture came from the camera")
       }
       connect { frame ->
         firstFrame.complete(Unit)
@@ -187,5 +200,13 @@ internal constructor(
     }
   }
 }
+
+private fun Exception.reasonToShow(): String? =
+  when (this) {
+    is CameraVideoException -> message
+    is HaCommandException -> reason
+    is HaCommandTimeoutException -> message
+    else -> null
+  }
 
 private fun VideoFrame.playing() = VideoStatus.Playing(rotatedWidth, rotatedHeight)

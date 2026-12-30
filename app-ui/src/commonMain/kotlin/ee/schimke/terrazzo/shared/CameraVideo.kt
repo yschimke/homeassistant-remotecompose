@@ -19,8 +19,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.conflate
@@ -67,6 +67,8 @@ internal val LocalCameraVideos = staticCompositionLocalOf<CameraVideos?> { null 
  */
 internal class CameraVideos(
   private val scope: CoroutineScope,
+  /** Whether Home Assistant is there to set a video up. */
+  private val connected: Flow<Boolean> = MutableStateFlow(true),
   private val connect: suspend (entityId: String, onFrame: (ImageBitmap) -> Unit) -> Unit,
 ) {
   private val videos = mutableMapOf<String, Flow<CameraVideo>>()
@@ -96,10 +98,13 @@ internal class CameraVideos(
   fun frame(entityId: String): ImageBitmap? = frames[entityId]
 
   private suspend fun ProducerScope<CameraVideo>.playUntilUnsupported(entityId: String) {
+    val retry = VideoRetry(connected)
     while (true) {
       send(CameraVideo.Connecting)
+      retry.awaitConnection()
+      val firstFrame = CompletableDeferred<Unit>()
       try {
-        playOnce(entityId)
+        playOnce(entityId, firstFrame)
       } catch (e: CancellationException) {
         throw e
       } catch (e: NoCameraVideoException) {
@@ -109,14 +114,16 @@ internal class CameraVideos(
         println("Terrazzo: couldn't play $entityId's video · $e")
       }
       send(CameraVideo.Failed)
-      delay(RETRY)
+      retry.awaitNext(played = firstFrame.isCompleted)
     }
   }
 
-  private suspend fun ProducerScope<CameraVideo>.playOnce(entityId: String) {
+  private suspend fun ProducerScope<CameraVideo>.playOnce(
+    entityId: String,
+    firstFrame: CompletableDeferred<Unit>,
+  ) {
     val states = this
     coroutineScope {
-      val firstFrame = CompletableDeferred<Unit>()
       val deadline = launch {
         withTimeoutOrNull(FIRST_FRAME_TIMEOUT) { firstFrame.await() }
           ?: error("No video from the camera")
@@ -135,9 +142,6 @@ internal class CameraVideos(
 
     /** How long a camera has to show its first picture. */
     val FIRST_FRAME_TIMEOUT: Duration = 20.seconds
-
-    /** How long after a failure the camera is tried again. */
-    val RETRY: Duration = 30.seconds
   }
 }
 

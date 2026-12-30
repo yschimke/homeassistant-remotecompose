@@ -172,7 +172,7 @@ internal fun streamStandsIn(standingIn: Boolean, status: VideoStatus): Boolean =
   when (status) {
     VideoStatus.Connecting -> standingIn
     is VideoStatus.Playing -> false
-    VideoStatus.Failed,
+    is VideoStatus.Failed,
     VideoStatus.Crashed,
     VideoStatus.Unsupported -> true
   }

@@ -22,8 +22,10 @@ MJPEG stream are a placeholder, so without WebRTC they are a black rectangle.
   [webrtc-sdk](https://github.com/webrtc-sdk/android). It adds about 12 MB of native code per ABI
   (6 MB compressed), and is loaded on the first stream.
 - `LiveVideos` holds one connection per camera for the session, shared by the card and the sheet,
-  and drops it 5 s after nothing shows it. A camera that fails is tried again after 30 s, with the
-  MJPEG stream standing in on the sheet meanwhile.
+  and drops it 5 s after nothing shows it. A camera that fails is tried again after 5 s, then 10 s,
+  then every 30 s (`VideoRetry`), with the MJPEG stream standing in on the sheet meanwhile. Nothing
+  is tried while Home Assistant is away, and it is tried at once when that is back: when the app
+  comes to the front, or Home Assistant restarts.
 - A dashboard card is a Remote Compose document, which names a picture and has nowhere to put a
   video. So `VideoPictures` keeps a playing camera's latest frame, and the image stack serves it in
   place of the camera's still. It is forgotten after 10 s, so a stopped video never passes for now.
@@ -35,7 +37,7 @@ The library is native code, and when it aborts there is nothing to catch: the ap
 plays; on the next start, if Android says that process ended in a native crash, live video is off.
 The camera's card and sheet then show stills with "Live video crashed the app, so it's off" and
 **Try again**. It is also on again after the app is updated. A video that only fails to connect
-shows stills with "Live video isn't playing" while it is tried again.
+shows stills with "Live video isn't playing" and the reason, if known, while it is tried again.
 
 ![The two notes a camera's card shows](images/live-video-problem.png)
 
@@ -71,7 +73,7 @@ A card with `camera_view: live` plays its camera's WebRTC video on the desktop t
   only codec Nest sends. It adds about 11 MB to the Linux installer. No speaker or microphone is
   opened. A system without a library it needs draws stills, as before.
 - `CameraVideos` holds one connection per camera for every card showing it, with the phone's rules:
-  dropped 5 s after nothing shows it, given 20 s for a first picture, tried again after 30 s. A
+  dropped 5 s after nothing shows it, given 20 s for a first picture, tried again as there. A
   minimized window stops it.
 - A `picture-entity` card is drawn by the app itself, so it shows the video, at up to about 15
   pictures a second. It says when it is connecting, and when the video can't be played. Any other

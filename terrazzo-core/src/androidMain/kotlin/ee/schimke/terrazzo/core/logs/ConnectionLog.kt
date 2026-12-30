@@ -1,6 +1,7 @@
 package ee.schimke.terrazzo.core.logs
 
 import ee.schimke.ha.client.HaAuthInvalidException
+import ee.schimke.ha.client.HaCommandTimeoutException
 import ee.schimke.ha.client.NoAnswerException
 import ee.schimke.terrazzo.core.network.LanConnectionBlockedException
 import ee.schimke.terrazzo.core.session.ConnectionEvent
@@ -66,6 +67,7 @@ internal fun connectionFailure(failure: Throwable): String {
       is LanConnectionBlockedException -> return "home address not allowed on this network"
       is HaReauthRequiredException -> return "sign-in refused"
       is HaAuthInvalidException -> return "access token refused"
+      is HaCommandTimeoutException,
       is TimeoutCancellationException,
       is InterruptedIOException -> return "timed out"
       is CancellationException -> return "stopped by the app"

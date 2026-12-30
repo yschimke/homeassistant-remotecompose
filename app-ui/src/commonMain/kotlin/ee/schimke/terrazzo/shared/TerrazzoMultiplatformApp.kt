@@ -304,7 +304,10 @@ fun TerrazzoMultiplatformApp(
       remember(active, cameraVideo) {
         if (active == null || cameraVideo == null) null
         else
-          CameraVideos(scope) { entityId, onFrame ->
+          CameraVideos(
+            scope,
+            active.client.state.map { it == ee.schimke.ha.client.HaClient.ConnectionState.Ready },
+          ) { entityId, onFrame ->
             cameraVideo.play(active.client.cameraWebRtc, entityId, onFrame)
           }
       }

@@ -3,7 +3,10 @@
 package ee.schimke.terrazzo.video
 
 import de.infix.testBalloon.framework.core.testSuite
+import ee.schimke.ha.client.CommandNotSentException
+import ee.schimke.ha.client.HaCommandTimeoutException
 import ee.schimke.ha.rc.liveViewCameras
+import ee.schimke.terrazzo.shared.VideoRetry
 import java.io.IOException
 import java.nio.ByteBuffer
 import kotlin.test.assertEquals
@@ -11,6 +14,7 @@ import kotlin.test.assertNull
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -31,8 +35,10 @@ val LiveVideosTest by testSuite {
 
       val allowed = CompletableDeferred<Unit>()
 
+      val connected = MutableStateFlow(true)
+
       fun TestScope.videos(play: suspend (VideoSink) -> Unit = { awaitCancellation() }) =
-        LiveVideos(backgroundScope, allowed::await) { _, to ->
+        LiveVideos(backgroundScope, allowed::await, connected) { _, to ->
           connections++
           open++
           sink = to
@@ -83,12 +89,73 @@ val LiveVideosTest by testSuite {
           val seen = mutableListOf<VideoStatus>()
           val follower = launch { videos.video("camera.door").status.collect(seen::add) }
           runCurrent()
-          assertEquals(VideoStatus.Failed, seen.last())
-          assertEquals(mapOf("camera.door" to VideoStatus.Failed), videos.problems.value)
-          advanceTimeBy(LiveVideos.RETRY * 10)
+          assertEquals(VideoStatus.Failed(), seen.last())
+          assertEquals(mapOf("camera.door" to VideoStatus.Failed()), videos.problems.value)
+          advanceTimeBy(VideoRetry.WAITS.last() * 10)
           assertEquals(VideoStatus.Unsupported, seen.last())
           // It never had live video, so stills are no problem to report.
           assertEquals(emptyMap(), videos.problems.value)
+          assertEquals(2, connections)
+          follower.cancel()
+        }
+      }
+
+      test("nothing is tried, or called a problem, until Home Assistant is there") { execution ->
+        execution.testScope.run {
+          connected.value = false
+          val videos = videos()
+          val follower = launch { videos.video("camera.door").status.collect {} }
+          advanceTimeBy(VideoRetry.WAITS.last() * 2)
+          assertEquals(0, connections)
+          assertEquals(emptyMap(), videos.problems.value)
+          connected.value = true
+          runCurrent()
+          assertEquals(1, connections)
+          follower.cancel()
+        }
+      }
+
+      test("a video lost with Home Assistant is back as soon as it is") { execution ->
+        execution.testScope.run {
+          val lost = CompletableDeferred<Unit>()
+          val videos = videos {
+            if (connections > 1) awaitCancellation()
+            lost.await()
+            throw CommandNotSentException("Connection closed")
+          }
+          val follower = launch { videos.video("camera.door").status.collect {} }
+          runCurrent()
+          sink!!.onFrame(VideoFrame(Buffer(640, 360), 0, 0))
+          runCurrent()
+          assertEquals(setOf("camera.door"), videos.playing.value)
+          // The video ends a moment before the session says it is disconnected.
+          lost.complete(Unit)
+          runCurrent()
+          connected.value = false
+          advanceTimeBy(VideoRetry.WAITS.last() * 2)
+          assertEquals(emptySet(), videos.playing.value)
+          assertEquals(emptyMap(), videos.problems.value)
+          assertEquals(1, connections)
+          connected.value = true
+          runCurrent()
+          assertEquals(2, connections)
+          follower.cancel()
+        }
+      }
+
+      test("a camera Home Assistant doesn't answer for says so and is tried again") { execution ->
+        execution.testScope.run {
+          val videos = videos {
+            if (connections == 1) throw HaCommandTimeoutException("camera/webrtc/offer")
+            else awaitCancellation()
+          }
+          val follower = launch { videos.video("camera.door").status.collect {} }
+          runCurrent()
+          assertEquals(
+            mapOf("camera.door" to VideoStatus.Failed("Home Assistant didn't answer")),
+            videos.problems.value,
+          )
+          advanceTimeBy(VideoRetry.WAITS.first() * 1.1)
           assertEquals(2, connections)
           follower.cancel()
         }
@@ -100,7 +167,7 @@ val LiveVideosTest by testSuite {
             if (connections == 1) throw VideoCrashedException() else awaitCancellation()
           }
           val follower = launch { videos.video("camera.door").status.collect {} }
-          advanceTimeBy(LiveVideos.RETRY * 10)
+          advanceTimeBy(VideoRetry.WAITS.last() * 10)
           assertEquals(mapOf("camera.door" to VideoStatus.Crashed), videos.problems.value)
           assertEquals(1, connections)
           allowed.complete(Unit)
@@ -119,7 +186,7 @@ val LiveVideosTest by testSuite {
           val seen = mutableListOf<VideoStatus>()
           val follower = launch { videos.video("camera.door").status.collect(seen::add) }
           advanceTimeBy(LiveVideos.FIRST_FRAME_TIMEOUT * 1.1)
-          assertEquals(VideoStatus.Failed, seen.last())
+          assertEquals(VideoStatus.Failed("no picture came from the camera"), seen.last())
           assertEquals(0, open)
           follower.cancel()
         }
