@@ -49,6 +49,13 @@ PACKS = {
     "roboto": ("roboto", HOME_ASSISTANT),
     # For a panel that draws at a scale. A size has to be whole, and a smaller one still has room.
     "roboto-1.5x": ("roboto", [(size * 3 // 2, weight) for size, weight in HOME_ASSISTANT]),
+    # For a scale of 1.5 with text at 4/3. The design server grows large text less, as Android does, so
+    # these are the sizes that its designs then have.
+    "roboto-1.5x-text-2x": ("roboto", [
+        (20, 400), (24, 400), (26, 400), (30, 400), (43, 400),
+        (26, 500), (30, 500), (31, 500), (32, 500), (38, 500),
+        (32, 600),
+    ]),
     "roboto-2x": ("roboto", [(size * 2, weight) for size, weight in HOME_ASSISTANT]),
     "roboto-bold": ("roboto", RUGGED),
     "headings": (HEADINGS, [(22, 500)]),

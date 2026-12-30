@@ -55,6 +55,10 @@ pub struct Config {
     /// How many pixels a dp is: at 2, a screen shows half as much across and down, twice as large.
     /// One that is no number above 0 counts as 1. Read it with [`scale`](Self::scale).
     pub scale: f32,
+    /// How much larger text is than a design's own, on top of the scale: at a scale of 1.5, 4/3 draws
+    /// text at twice its size. The design server lays designs out for it. One that is no number above
+    /// 0 counts as 1. Read it with [`font_scale`](Self::font_scale).
+    pub font_scale: f32,
     /// What the player can play, by the design server's name for it.
     pub profile: String,
     /// The most memory designs may take. Those not on the view in use go first.
@@ -73,6 +77,7 @@ impl Default for Config {
             width: 800,
             height: 480,
             scale: 1.0,
+            font_scale: 1.0,
             profile: "androidx".into(),
             design_bytes: 256 * 1024,
         }
@@ -82,16 +87,26 @@ impl Default for Config {
 impl Config {
     /// How many pixels a dp is.
     pub fn scale(&self) -> f32 {
-        if self.scale > 0.0 && self.scale.is_finite() {
-            self.scale
-        } else {
-            1.0
-        }
+        factor(self.scale)
+    }
+
+    /// How much larger text is than a design's own.
+    pub fn font_scale(&self) -> f32 {
+        factor(self.font_scale)
     }
 
     /// The screen's size in whole dp. Each design's canvas is this size.
     fn size_dp(&self) -> [u32; 2] {
         [self.width, self.height].map(|pixels| (pixels as f32 / self.scale()) as u32)
+    }
+}
+
+/// A number to multiply by, or 1 for one that can't be.
+fn factor(number: f32) -> f32 {
+    if number > 0.0 && number.is_finite() {
+        number
+    } else {
+        1.0
     }
 }
 
@@ -566,6 +581,7 @@ impl WallClient {
             x,
             y,
             width,
+            font_scale: Some(self.config.font_scale()).filter(|&scale| scale != 1.0),
         };
         let body = serde_json::to_string(&held).unwrap_or_default();
         self.post("details", body, Kind::Hold);
@@ -623,7 +639,8 @@ impl WallClient {
         // The player lays out in dp and scales to the panel, so the display's density is 1.
         let [width, height] = c.size_dp();
         path.push_str(&format!(
-            "&density=1&font_scale=1&width={}&height={}&profile={}",
+            "&density=1&font_scale={}&width={}&height={}&profile={}",
+            c.font_scale(),
             width,
             height,
             encode(&c.profile)

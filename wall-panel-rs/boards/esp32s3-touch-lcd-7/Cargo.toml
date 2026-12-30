@@ -28,6 +28,7 @@ default = ["fonts-1x"]
 fonts-1x = ["terrazzo-wall-panel/fonts-1x"]
 "fonts-1.5x" = ["terrazzo-wall-panel/fonts-1.5x"]
 fonts-2x = ["terrazzo-wall-panel/fonts-2x"]
+"fonts-1.5x-text-2x" = ["terrazzo-wall-panel/fonts-1.5x-text-2x"]
 
 [dependencies]
 terrazzo-wall-client = { path = "../../crates/terrazzo-wall-client" }

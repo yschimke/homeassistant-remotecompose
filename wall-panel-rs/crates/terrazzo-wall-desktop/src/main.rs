@@ -3,7 +3,8 @@
 //!
 //! ```text
 //! terrazzo-wall-desktop [--out <directory>] [--demo | --server <url>]
-//!                       [--dashboard <url_path>] [--scale <number>] [step…]
+//!                       [--dashboard <url_path>] [--scale <number>] [--font-scale <number>]
+//!                       [step…]
 //! ```
 //!
 //! | Step | |
@@ -22,6 +23,7 @@
 //! account and refuses every tap.
 //!
 //! `--scale 2` draws everything twice as large, so that half as much fits across and down.
+//! `--scale 1.5 --font-scale 1.3333334` draws text at twice its size, and the rest at 1.5 times.
 //!
 //! It fails if the panel had anything to complain about at the end of a step, other than a tap the
 //! demo refused.
@@ -86,6 +88,7 @@ fn run() -> Result<bool, Failure> {
     let mut server = None;
     let mut is_demo = false;
     let mut scale = 1.0;
+    let mut font_scale = 1.0;
     let mut steps = Vec::new();
     let mut arguments = std::env::args().skip(1);
     while let Some(argument) = arguments.next() {
@@ -96,6 +99,7 @@ fn run() -> Result<bool, Failure> {
             "--server" => server = Some(value()?),
             "--demo" => is_demo = true,
             "--scale" => scale = value()?.parse()?,
+            "--font-scale" => font_scale = value()?.parse()?,
             _ => steps.push(argument),
         }
     }
@@ -110,7 +114,7 @@ fn run() -> Result<bool, Failure> {
     }
 
     std::fs::create_dir_all(&out)?;
-    let mut desk = Desk::new(home, dashboard, scale);
+    let mut desk = Desk::new(home, dashboard, scale, font_scale);
     desk.is_demo = is_demo;
     let mut is_fine = true;
     desk.pass(SETTLE_MS);
@@ -151,20 +155,21 @@ struct Desk {
 }
 
 impl Desk {
-    fn new(home: Home, dashboard: Option<String>, scale: f32) -> Self {
+    fn new(home: Home, dashboard: Option<String>, scale: f32, font_scale: f32) -> Self {
         let config = Config::default();
         let panel = WallPanel::new(Config {
             dashboard: dashboard.unwrap_or(config.dashboard.clone()),
             width: WIDTH,
             height: HEIGHT,
             scale,
+            font_scale,
             ..config
         });
         Self {
             panel,
             scale,
             screen: Screen::new(WIDTH, HEIGHT),
-            fonts: PanelFonts::for_scale(MonoFonts, scale),
+            fonts: PanelFonts::for_scale(MonoFonts, scale, font_scale),
             home,
             asking: None,
             ask_at: 0,
