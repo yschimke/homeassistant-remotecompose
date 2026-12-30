@@ -47,6 +47,7 @@ import ee.schimke.ha.rc.components.HaControlLockMode
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.ThemeStyle
 import ee.schimke.ha.rc.decodeHaAction
+import ee.schimke.ha.rc.inDeviceFonts
 import ee.schimke.ha.rc.isRelativeTimeState
 import ee.schimke.ha.rc.liveViewCameras
 import ee.schimke.ha.rc.rememberCaptureHost
@@ -239,11 +240,13 @@ private fun LiveCard(
     remember(played, values) {
       played != null && canBindWithCmp(played.bytes, values.orEmpty(), hostPictures = true)
     }
+  // The app this is embedded in is not made to download fonts.
+  val shown = remember(played) { played?.let { inDeviceFonts(it.bytes) } }
   when {
-    played != null && usable -> {
+    played != null && shown != null && usable -> {
       WithPictures(host, card, snapshot, { played.bitmapUrl(it, snapshot) }) {
         RemoteComposeCard(
-          played.bytes,
+          shown,
           modifier.fillMaxWidth(),
           values.orEmpty(),
           animateLayoutChanges = false,
@@ -302,7 +305,10 @@ private fun ConvertedCard(
   val latest by rememberUpdatedState(still)
   LaunchedEffect(key, capture) {
     try {
-      val bytes = ConvertedCards.capture(capture, key, latest, converters, hostColors = true)
+      val bytes =
+        inDeviceFonts(
+          ConvertedCards.capture(capture, key, latest, converters, hostColors = true),
+        )
       if (canPlayWithCmp(bytes, hostPictures = true)) shown = key to bytes
       else host.log("this device's player can't play a ${card.type} card")
     } catch (e: CancellationException) {

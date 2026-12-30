@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.sp
 import ee.schimke.composeai.rccreation.compose.text.RemoteFontFamily
 import ee.schimke.ha.rc.components.HaTheme
 import ee.schimke.ha.rc.components.HaUberTheme
+import ee.schimke.ha.rc.components.googleFontFamily
 
 /**
  * Card styles that theme the whole app. A card style that declares [HaUberTheme.appTheme] is
@@ -79,7 +80,10 @@ fun HaTheme.tileColor(): Color = lerp(cardBackground, primaryText, if (isDark) 0
 
 /** This type scale in [theme]'s typeface (when it names one) with its tracking. */
 fun Typography.inCardStyle(theme: HaUberTheme): Typography =
-  skinned(theme.fontFamily.toComposeFamily(), theme.letterSpacingSp.sp)
+  skinned(
+    theme.googleFontFamily() ?: theme.fontFamily.toComposeFamily(),
+    theme.letterSpacingSp.sp,
+  )
 
 /** The Compose family for a card style's typeface; null for the default. */
 fun RemoteFontFamily.toComposeFamily(): FontFamily? =

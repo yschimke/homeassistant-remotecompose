@@ -5,7 +5,7 @@ permalink: /privacy/
 
 # Terrazzo — Privacy Policy
 
-_Last updated: 2026-12-29_
+_Last updated: 2026-12-30_
 
 Terrazzo (`ee.schimke.harc`) is built and maintained by Yuri Schimke
 (`yuri@schimke.ee`). Source code:
@@ -127,6 +127,15 @@ Firebase.
   in-app; tokens stay on your device.
 - **Card design server (developer-operated, optional).** Described
   above: design downloads and, if you opt in, anonymous card usage.
+- **Card fonts.** Most card styles use a font from Google Fonts, which is
+  downloaded when a card first needs it. The Android phone and TV apps ask
+  Google Play services for it. The desktop and web app ask the developer's
+  design server, which gets it from Google, so Google doesn't see you. A
+  Terrazzo card on a Home Assistant dashboard in a browser downloads it
+  from Google directly, so Google sees that browser's network address
+  ([Google Fonts privacy](https://developers.google.com/fonts/faq/privacy)).
+  The request names the font and nothing about your home. The Home
+  Assistant card style downloads none.
 - **On-device assistants (optional, off by default).** On Android 16
   and newer, Settings → Assistants lets an assistant the system allows
   (such as Gemini) find and read your Home Assistant entities and

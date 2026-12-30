@@ -24,6 +24,7 @@ import ee.schimke.composeai.rcplayer.compose.LocalRcTimeSource
 import ee.schimke.composeai.rcplayer.compose.RcComposePlayer
 import ee.schimke.composeai.rcplayer.compose.RcImageLoader
 import ee.schimke.composeai.rcplayer.compose.composeSupportReport
+import ee.schimke.composeai.rcplayer.compose.rcGoogleFontsTypefaceLoader
 import ee.schimke.composeai.rcplayer.compose.rememberRcNamedValues
 import ee.schimke.composeai.rcplayer.protocol.RcBitmapData
 import ee.schimke.composeai.rcplayer.protocol.RcDocument
@@ -209,7 +210,11 @@ fun HaRcComposePlayer(
         remember(fail) { { event -> runCatching { onEvent(event) }.onFailure(fail) } }
       // The fonts cards name, as the font cache holds them now: a font that arrives draws again.
       val fontFaces by HaFontLibrary.faces.collectAsState()
-      val typefaces = remember(fontFaces) { HaFontLibrary.loader(fontFaces) }
+      // A `google:` family comes from the device's font provider, which downloads and caches it.
+      val typefaces =
+        remember(fontFaces, document) {
+          rcGoogleFontsTypefaceLoader(document, HaFontLibrary.loader(fontFaces))
+        }
       val player: @Composable () -> Unit = {
         RcComposePlayer(
           document,
@@ -339,8 +344,9 @@ internal fun decodeForComposePlayer(bytes: ByteArray): DecodedForComposePlayer {
     document.composeSupportReport(
       allowExternalImagePlaceholders = true,
       availableCustomComponents = ee.schimke.composeai.rcplayer.protocol.RcInput.configs,
-      // The fonts the app resolves itself (HaFonts): a card set in one still plays here.
-      availableFontFamilies = ee.schimke.ha.rc.components.HaHostFontFamilies,
+      // The fonts the app resolves itself (HaFonts), and the Google fonts it downloads: a card set
+      // in one still plays here.
+      availableFontFamilies = document.cardFontFamilies(),
     )
   }
   val issues =

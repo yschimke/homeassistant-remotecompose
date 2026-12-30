@@ -329,14 +329,17 @@ fun TerrazzoMultiplatformApp(
       }
     }
     val fontFaces by ee.schimke.ha.rc.HaFontLibrary.faces.collectAsState()
+    val googleFonts = rememberGoogleCardFonts()
     androidx.compose.runtime.CompositionLocalProvider(
       LocalCameraVideos provides cameraVideos,
       LocalRcTypefaceLoader provides
         remember(fontFaces, desktopStyle) {
           // A card that names no font takes the app's, so the two read as one page.
           val own = desktopStyle?.cardFaces.orEmpty()
-          ee.schimke.ha.rc.HaFontLibrary.loader(
-            if (own.isEmpty()) fontFaces else mapOf(DEFAULT_CARD_FAMILY to own) + fontFaces,
+          googleFonts.over(
+            ee.schimke.ha.rc.HaFontLibrary.loader(
+              if (own.isEmpty()) fontFaces else mapOf(DEFAULT_CARD_FAMILY to own) + fontFaces,
+            ),
           )
         },
     ) {

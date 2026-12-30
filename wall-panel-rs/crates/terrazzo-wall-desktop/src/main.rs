@@ -3,13 +3,13 @@
 //!
 //! ```text
 //! terrazzo-wall-desktop [--out <directory>] [--demo | --server <url>]
-//!                       [--dashboard <url_path>] [step…]
+//!                       [--dashboard <url_path>] [--scale <number>] [step…]
 //! ```
 //!
 //! | Step | |
 //! |---|---|
 //! | `swipe`, `swipe-back` | The next screen, or the one before |
-//! | `tap:<x>,<y>` | A tap, in dp |
+//! | `tap:<x>,<y>` | A tap, in the picture's pixels |
 //! | `hold:<x>,<y>` | A finger held there: the details of what is under it |
 //! | `dashboard:<url_path>` | Another dashboard, or `terrazzo-details.<entity>` |
 //! | `view:<number>` | Another view of this dashboard, from 0 |
@@ -20,6 +20,8 @@
 //! in to that Home Assistant with `HA_TOKEN`, or `HA_USERNAME` and `HA_PASSWORD`, from the
 //! environment. Taps then do what they say. With `--demo`, it shows the public demo, which needs no
 //! account and refuses every tap.
+//!
+//! `--scale 2` draws everything twice as large, so that half as much fits across and down.
 //!
 //! It fails if the panel had anything to complain about at the end of a step, other than a tap the
 //! demo refused.
@@ -83,6 +85,7 @@ fn run() -> Result<bool, Failure> {
     let mut dashboard = None;
     let mut server = None;
     let mut is_demo = false;
+    let mut scale = 1.0;
     let mut steps = Vec::new();
     let mut arguments = std::env::args().skip(1);
     while let Some(argument) = arguments.next() {
@@ -92,6 +95,7 @@ fn run() -> Result<bool, Failure> {
             "--dashboard" => dashboard = Some(value()?),
             "--server" => server = Some(value()?),
             "--demo" => is_demo = true,
+            "--scale" => scale = value()?.parse()?,
             _ => steps.push(argument),
         }
     }
@@ -106,7 +110,7 @@ fn run() -> Result<bool, Failure> {
     }
 
     std::fs::create_dir_all(&out)?;
-    let mut desk = Desk::new(home, dashboard);
+    let mut desk = Desk::new(home, dashboard, scale);
     desk.is_demo = is_demo;
     let mut is_fine = true;
     desk.pass(SETTLE_MS);
@@ -134,6 +138,7 @@ fn run() -> Result<bool, Failure> {
 /// A panel and its home.
 struct Desk {
     panel: WallPanel<Rgb565>,
+    scale: f32,
     screen: Screen,
     fonts: PanelFonts<MonoFonts>,
     home: Home,
@@ -146,18 +151,20 @@ struct Desk {
 }
 
 impl Desk {
-    fn new(home: Home, dashboard: Option<String>) -> Self {
+    fn new(home: Home, dashboard: Option<String>, scale: f32) -> Self {
         let config = Config::default();
         let panel = WallPanel::new(Config {
             dashboard: dashboard.unwrap_or(config.dashboard.clone()),
-            width_dp: WIDTH,
-            height_dp: HEIGHT,
+            width: WIDTH,
+            height: HEIGHT,
+            scale,
             ..config
         });
         Self {
             panel,
+            scale,
             screen: Screen::new(WIDTH, HEIGHT),
-            fonts: PanelFonts::new(MonoFonts),
+            fonts: PanelFonts::for_scale(MonoFonts, scale),
             home,
             asking: None,
             ask_at: 0,
@@ -171,9 +178,10 @@ impl Desk {
         let (name, value) = step.split_once(':').unwrap_or((step, ""));
         let middle = HEIGHT as f32 / 2.0;
         let edge = WIDTH as f32 - 5.0;
+        let far = 100.0 * self.scale;
         match name {
-            "swipe" => self.drag(&[(edge, middle), (edge - 100.0, middle)]),
-            "swipe-back" => self.drag(&[(5.0, middle), (105.0, middle)]),
+            "swipe" => self.drag(&[(edge, middle), (edge - far, middle)]),
+            "swipe-back" => self.drag(&[(5.0, middle), (5.0 + far, middle)]),
             "tap" => {
                 let (x, y) = value.split_once(',').ok_or("a tap is tap:<x>,<y>")?;
                 self.drag(&[(x.parse()?, y.parse()?)]);

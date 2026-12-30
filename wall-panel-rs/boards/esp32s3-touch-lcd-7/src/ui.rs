@@ -17,6 +17,7 @@ use terrazzo_wall_client::{Config, Method, Request, Step};
 use terrazzo_wall_panel::{PanelFonts, WallPanel};
 use terrazzo_wall_remote::{CardError, LeftOut, Trouble};
 
+use crate::SCALE;
 use crate::life::{self, STEADY};
 use crate::log;
 use crate::memory;
@@ -83,7 +84,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
             begun.elapsed().as_millis()
         );
     }
-    let fonts = PanelFonts::new(MonoFonts);
+    let fonts = PanelFonts::for_scale(MonoFonts, SCALE);
     let mut panel = WallPanel::<Rgb565>::new(config);
     // Whether a request is being made, and can be given up for a tap.
     let mut asking: Option<Method> = None;

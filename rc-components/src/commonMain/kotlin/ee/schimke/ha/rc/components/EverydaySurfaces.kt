@@ -44,7 +44,7 @@ internal fun trackedTextStyle(
   val theme = currentHaUberTheme().theme
   return RemoteTextStyle.Default.merge(
     RemoteTextStyle(
-      fontFamily = family ?: theme.fontFamily,
+      fontFamily = family ?: haFontFamily(),
       letterSpacing = trackingSp.sp.toRemoteTextUnit(),
     ),
   )
@@ -328,7 +328,7 @@ internal fun EverydayHeading(
             color = theme.primaryText,
             fontSize = size,
             fontWeight = RemoteFontWeight.Normal,
-            style = trackedTextStyle(0f, RemoteFontFamily.Serif),
+            style = trackedTextStyle(0f),
             maxLines = 1,
             overflow = RemoteTextOverflow.Ellipsis,
           )
@@ -517,7 +517,7 @@ internal fun markdownMaterial(): MarkdownMaterial {
               .padding(horizontal = 10.rdp, vertical = 8.rdp)
           else screenPanel(theme.dashboardBackground),
         ink = inkOrPrimary(),
-        bodyStyle = trackedTextStyle(0.6f, RemoteFontFamily.Monospace),
+        bodyStyle = trackedTextStyle(0.6f),
       )
     // A plain sheet, an index rule with ticks down its left edge.
     HaVisualFamily.Braun ->
@@ -582,8 +582,7 @@ internal fun markdownMaterial(): MarkdownMaterial {
         bodyStyle = haStyle,
       )
     // A notebook: serif body, the source markers kept in the margin.
-    HaVisualFamily.Obsidian ->
-      material(bodyStyle = trackedTextStyle(0f, RemoteFontFamily.Serif), showsMarkers = true)
+    HaVisualFamily.Obsidian -> material(bodyStyle = trackedTextStyle(0f), showsMarkers = true)
     // Twin rails down the left edge.
     HaVisualFamily.Noctis ->
       material(
@@ -722,7 +721,7 @@ internal fun MarkdownTitle(title: RemoteString, size: RemoteTextUnit, ink: Remot
           text = title,
           color = ink,
           fontSize = size,
-          style = trackedTextStyle(0f, RemoteFontFamily.Serif),
+          style = trackedTextStyle(0f),
           maxLines = 1,
           overflow = RemoteTextOverflow.Ellipsis,
         )

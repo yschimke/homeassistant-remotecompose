@@ -132,7 +132,10 @@ enum class HaSurfaceMaterial {
  *   reading's state is still carried by fill level and segment count.
  * @property hotInk the second ink an inked theme lights its hot / low segments in, like the red
  *   overlay segments of a real LCD.
- * @property fontFamily the typeface every card text uses.
+ * @property fontFamily the device face every card text falls back to: what a host that can't load
+ *   fonts (a widget, a watch) draws, and any host until [googleFont] has downloaded.
+ * @property googleFont the Google Fonts family every card text uses, as Google spells it ("Source
+ *   Serif 4"), downloaded by the host that plays the card; null keeps [fontFamily].
  * @property letterSpacingSp extra tracking, in sp, for every card text.
  * @property valueWeight the weight of readings (`HaType.Value*`).
  * @property unavailable how every card in the theme shows that its entity is unavailable.
@@ -155,6 +158,7 @@ data class HaUberTheme(
   val hotInk: Color? = null,
   val darkHotInk: Color? = hotInk,
   val fontFamily: RemoteFontFamily = RemoteFontFamily.Default,
+  val googleFont: String? = null,
   /**
    * The bundled font ([HaBundledFonts]) the theme sets its section headings in, by the name a card
    * gives it (`RemoteFontFamily.Named`), or null for [fontFamily]. The app's own section headings
@@ -210,6 +214,7 @@ data class HaUberTheme(
       HaUberTheme(
         id = "classic",
         displayName = "Classic",
+        googleFont = "Inter",
         light = HaTheme.Light,
         dark = HaTheme.Dark,
       )
@@ -240,6 +245,7 @@ data class HaUberTheme(
       HaUberTheme(
         id = "expressive",
         displayName = "Material 3 Expressive",
+        googleFont = "Google Sans Flex",
         light = expressivePalette(dark = false),
         dark = expressivePalette(dark = true),
         shape = HaCardShapeStyle(cornerDp = 28, borderDp = 0, controlCornerDp = 16),
@@ -256,6 +262,7 @@ data class HaUberTheme(
       HaUberTheme(
         id = "trinitron",
         displayName = "Trinitron",
+        googleFont = "IBM Plex Mono",
         light = null,
         dark =
           HaTheme(
@@ -290,6 +297,7 @@ data class HaUberTheme(
       HaUberTheme(
         id = "lcd",
         displayName = "LCD",
+        googleFont = "Share Tech Mono",
         light =
           HaTheme(
             cardBackground = Color(0xFFB9C3A2),
@@ -341,6 +349,7 @@ data class HaUberTheme(
       HaUberTheme(
         id = "braun",
         displayName = "Braun",
+        googleFont = "Hanken Grotesk",
         light =
           HaTheme(
             cardBackground = Color(0xFFF8F6F0),
@@ -390,6 +399,7 @@ data class HaUberTheme(
       HaUberTheme(
         id = "nixie",
         displayName = "Nixie",
+        googleFont = "Quicksand",
         light = null,
         dark =
           HaTheme(
@@ -424,6 +434,7 @@ data class HaUberTheme(
       HaUberTheme(
         id = "console",
         displayName = "Console",
+        googleFont = "Jost",
         light = null,
         dark =
           HaTheme(
@@ -460,6 +471,7 @@ data class HaUberTheme(
       HaUberTheme(
         id = "ikea",
         displayName = "IKEA Showroom",
+        googleFont = "Noto Sans",
         light = ikeaPalette(false),
         dark = ikeaPalette(true),
         shape =
@@ -620,6 +632,28 @@ fun ProvideHaUberTheme(theme: HaUberTheme, darkTheme: Boolean, content: @Composa
 fun currentHaUberTheme(): HaActiveUberTheme = LocalHaUberTheme.current
 
 /**
+ * Whether the host this capture is for can download fonts. False for a launcher widget and a watch,
+ * whose cards the system plays: it has the device's own faces only, so their text is set in
+ * [HaUberTheme.fontFamily].
+ */
+val LocalHostDownloadsFonts = staticCompositionLocalOf { true }
+
+/** How a document names a family for its host to download from Google Fonts. */
+const val GOOGLE_FONT_PREFIX = "google:"
+
+/**
+ * The typeface card text is set in: the active theme's [HaUberTheme.googleFont] where the host can
+ * download it ([LocalHostDownloadsFonts]), else its device face.
+ */
+@Composable
+@ReadOnlyComposable
+fun haFontFamily(): RemoteFontFamily {
+  val theme = LocalHaUberTheme.current.theme
+  val google = theme.googleFont?.takeIf { LocalHostDownloadsFonts.current }
+  return google?.let { RemoteFontFamily.Named(GOOGLE_FONT_PREFIX + it) } ?: theme.fontFamily
+}
+
+/**
  * The text style every card text uses: the uber theme's typeface and tracking over Remote Compose's
  * default. Pass as `style =` wherever a card used `RemoteTextStyle.Default`.
  */
@@ -627,12 +661,13 @@ fun currentHaUberTheme(): HaActiveUberTheme = LocalHaUberTheme.current
 @ReadOnlyComposable
 fun haTextStyle(): RemoteTextStyle {
   val theme = LocalHaUberTheme.current.theme
-  if (theme.fontFamily == RemoteFontFamily.Default && theme.letterSpacingSp == 0f) {
+  val family = haFontFamily()
+  if (family == RemoteFontFamily.Default && theme.letterSpacingSp == 0f) {
     return RemoteTextStyle.Default
   }
   return RemoteTextStyle.Default.merge(
     RemoteTextStyle(
-      fontFamily = theme.fontFamily,
+      fontFamily = family,
       letterSpacing = theme.letterSpacingSp.sp.toRemoteTextUnit(),
     ),
   )

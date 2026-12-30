@@ -32,6 +32,7 @@ import ee.schimke.composeai.rccreation.compose.state.rc
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rf
 import ee.schimke.composeai.rccreation.compose.state.rsp
+import ee.schimke.composeai.rcplayer.compose.rcDownloadableFontRequests
 import ee.schimke.ha.client.design.DesignedBlob
 import ee.schimke.ha.client.design.DesignsById
 import ee.schimke.ha.design.CardDesignOverride
@@ -178,6 +179,9 @@ internal class WidgetNamedDesignsTestContent :
               )
             // Laid out for the cell, not shrunk from the dashboard's width.
             assertEquals(1f, drawn.baked.scale, name)
+            // The launcher can't download the Google font the design names.
+            assertEquals(1, rcDownloadableFontRequests(compiled).size)
+            assertEquals(emptyList(), rcDownloadableFontRequests(drawn.baked.bytes), name)
             val calls = drawn.baked.actions.values.filterIsInstance<HaAction.CallService>()
             assertEquals(setOf("open_cover", "close_cover"), calls.map { it.service }.toSet(), name)
             assertTrue(

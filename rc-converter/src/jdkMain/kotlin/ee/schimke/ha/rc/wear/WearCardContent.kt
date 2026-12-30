@@ -22,6 +22,7 @@ import ee.schimke.ha.rc.ProvideFixedCanvasAxis
 import ee.schimke.ha.rc.RenderChild
 import ee.schimke.ha.rc.components.HaControlLockMode
 import ee.schimke.ha.rc.components.HaUberTheme
+import ee.schimke.ha.rc.components.LocalHostDownloadsFonts
 import ee.schimke.ha.rc.components.LocalPictureImageStrategy
 import ee.schimke.ha.rc.components.LocalTemplateBindings
 import ee.schimke.ha.rc.components.PictureImageStrategy
@@ -173,6 +174,9 @@ fun WearCardContent(
 /** [cardStyle] for a widget's card: see [SlotContent]. */
 @Composable
 private fun WearCardStyle(cardStyle: HaUberTheme, content: @Composable () -> Unit) {
-  if (cardStyle.wearBackground() == null) ProvideHaUberStyle(cardStyle, darkTheme = true, content)
-  else ProvideHaUberTheme(cardStyle, darkTheme = true, content)
+  // The watch's widget host plays with the device's own faces.
+  CompositionLocalProvider(LocalHostDownloadsFonts provides false) {
+    if (cardStyle.wearBackground() == null) ProvideHaUberStyle(cardStyle, darkTheme = true, content)
+    else ProvideHaUberTheme(cardStyle, darkTheme = true, content)
+  }
 }

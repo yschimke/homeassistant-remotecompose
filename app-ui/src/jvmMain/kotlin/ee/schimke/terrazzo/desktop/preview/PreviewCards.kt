@@ -36,9 +36,9 @@ import ee.schimke.ha.rc.androidXExperimentalWrap
 import ee.schimke.ha.rc.captureRemoteDocument
 import ee.schimke.ha.rc.cardDataSignature
 import ee.schimke.ha.rc.cardEntityIds
+import ee.schimke.ha.rc.cardFontFamilies
 import ee.schimke.ha.rc.cardSnapshotBindings
 import ee.schimke.ha.rc.cards.UnsupportedCardConverter
-import ee.schimke.ha.rc.components.HaHostFontFamilies
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.ProvideCardStyle
 import ee.schimke.ha.rc.components.ThemeStyle
@@ -138,7 +138,7 @@ internal suspend fun preparePreviewCard(
         base,
         remoteComposeActions(card),
       )
-    return played(card, bytes, base + semantic, DrawnBy.Design, notes)
+    return played(card, bytes, base + semantic, DrawnBy.Design, notes).withFonts(look)
   }
 
   val unsupported = registry.get(leaf.type).let { it == null || it is UnsupportedCardConverter }
@@ -186,7 +186,13 @@ internal suspend fun preparePreviewCard(
       unsupported -> DrawnBy.Placeholder
       else -> DrawnBy.App
     }
-  return played(card, bytes, values, drawnBy, notes)
+  return played(card, bytes, values, drawnBy, notes).withFonts(look)
+}
+
+/** This card once the Google fonts it names are here, unless [look] says to fetch nothing. */
+private suspend fun PreviewCard.withFonts(look: PreviewLook): PreviewCard {
+  if (look.designServer != null) document?.let { PreviewTypefaces.load(it) }
+  return this
 }
 
 /**
@@ -253,7 +259,7 @@ private fun played(
     document.composeSupportReport(
       allowExternalImagePlaceholders = true,
       availableCustomComponents = RcInput.configs,
-      availableFontFamilies = HaHostFontFamilies,
+      availableFontFamilies = document.cardFontFamilies(),
     )
   if (!report.fullyRenderable)
     notes += "the player can't draw all of it: ${report.issues.joinToString { it.detail }}"

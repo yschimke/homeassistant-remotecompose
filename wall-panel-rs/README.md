@@ -19,6 +19,7 @@ directory runs the same client against the same made-up home, but draws nothing.
 
 | To try | It takes |
 |---|---|
+| Twice as large: `cargo run -- --scale 2` | The same, on a screen of 400 by 240 dp. |
 | Other steps: `cargo run -- swipe tap:100,40 wait:30` | The same. See [`main.rs`](crates/terrazzo-wall-desktop/src/main.rs) for all of them. |
 | The [public demo](../deploy/demo-ha/README.md), a real Home Assistant: `cargo run -- --demo swipe` | The internet, and no account. Everyone sees the same made-up devices, and it refuses taps. |
 | Your own dashboards: `cargo run -- --server http://192.168.1.10:8123 --dashboard wall-panel swipe` | Home Assistant with the Terrazzo integration, and `HA_TOKEN`, or `HA_USERNAME` and `HA_PASSWORD`, in the environment. Taps are real there. |
@@ -66,7 +67,8 @@ hasn't been seen on one yet: only its client on a computer, with the same TLS li
 - A design with more than 40 containers in each other isn't shown, and the status says so. Rows of
   cards in two columns take up to 35.
 - Text is in Roboto, in the sizes and weights of the `home-assistant` card style. Another size gets the
-  closest smaller one, or the player's plain font if none is near. So do other characters than those of
+  closest smaller one, or the player's plain font if none is near. For a `PANEL_SCALE` of 1.5 or 2,
+  `image.sh` builds in larger sizes instead: 91 or 139 KB of flash, not 55. So do other characters than those of
   western European languages, with a hollow box for what the plain font lacks too.
 - The faces of the `rugged` and `trinitron` card styles are left out, unless built with
   `--features more-fonts`. They take 64 KB of flash. Without them, `rugged` has Roboto, and `trinitron`
@@ -91,6 +93,7 @@ export HA_URL=http://192.168.1.10:8123 HA_TOKEN=…   # leave these out for the 
 # or: export PANEL_DEMO=yes   # the public demo
 # HA_IS_MADE_UP=yes lets the panel be tapped over the network. Only for a home that isn't real.
 export HA_DASHBOARD=wall-panel   # or leave it out for the default dashboard
+export PANEL_SCALE=2   # everything twice as large, half as much across and down; 1.5 works too
 cargo build --release
 ```
 

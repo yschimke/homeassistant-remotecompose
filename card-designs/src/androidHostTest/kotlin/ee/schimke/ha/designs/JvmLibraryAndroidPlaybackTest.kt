@@ -26,8 +26,8 @@ import ee.schimke.ha.rc.CachedCardPreview
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.CardTemplatePlayback
 import ee.schimke.ha.rc.androidXExperimentalWrap
+import ee.schimke.ha.rc.cardFontFamilies
 import ee.schimke.ha.rc.components.HaAction
-import ee.schimke.ha.rc.components.HaHostFontFamilies
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
@@ -122,12 +122,13 @@ internal class JvmLibraryAndroidPlaybackTestContent :
           val unplayable = sample.mapNotNull { entry ->
             val jvm = dir.resolve(DesignManifest.blobPath(entry.sha256)).readBytes()
             val report =
-              RcDocumentCodec.decode(jvm)
-                .composeSupportReport(
+              RcDocumentCodec.decode(jvm).let {
+                it.composeSupportReport(
                   allowExternalImagePlaceholders = true,
                   availableCustomComponents = RcInput.configs,
-                  availableFontFamilies = HaHostFontFamilies,
+                  availableFontFamilies = it.cardFontFamilies(),
                 )
+              }
             if (report.fullyRenderable) null
             else
               "${entry.key.cardType} ${entry.key.shape} ${entry.key.theme}: ${report.issues.map { it.detail }.distinct()}"

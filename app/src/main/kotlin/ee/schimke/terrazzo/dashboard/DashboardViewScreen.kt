@@ -119,6 +119,7 @@ import ee.schimke.ha.rc.components.LocalHostPicksOptions
 import ee.schimke.ha.rc.components.ProvideCardStyle
 import ee.schimke.ha.rc.components.ThemeStyle
 import ee.schimke.ha.rc.components.cardPalette
+import ee.schimke.ha.rc.components.googleFontFamily
 import ee.schimke.ha.rc.converterFor
 import ee.schimke.ha.rc.framedDesignProperties
 import ee.schimke.ha.rc.harcTrace
@@ -1462,19 +1463,21 @@ internal fun SectionHeading(
 }
 
 /**
- * The active card style's heading font ([HaUberTheme.headingFont]) as a Compose family, from the
- * card font cache; null when the style has none or the cache doesn't hold it yet.
+ * The face the active card style sets headings in, as a Compose family: its heading font
+ * ([HaUberTheme.headingFont]) once the card font cache holds it, else its Google font, or null for
+ * a style that has neither.
  */
 @Composable
 private fun sectionHeadingFont(): androidx.compose.ui.text.font.FontFamily? {
-  val name = LocalCardStyle.current.headingFont ?: return null
+  val cardStyle = LocalCardStyle.current
+  val name = cardStyle.headingFont ?: return cardStyle.googleFontFamily()
   val context = androidx.compose.ui.platform.LocalContext.current
   // The font cache's faces: a heading font that arrives with the design sync draws in.
   val faces by ee.schimke.ha.rc.HaFontLibrary.faces.collectAsStateWithLifecycle()
   return remember(name, faces) {
     ee.schimke.ha.rc.HaFonts.typeface(context, name)?.let {
       androidx.compose.ui.text.font.FontFamily(it)
-    }
+    } ?: cardStyle.googleFontFamily()
   }
 }
 

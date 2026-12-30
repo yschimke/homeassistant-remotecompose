@@ -94,7 +94,8 @@ private const val USAGE =
   --style      Card style id (default classic).
   --design     A design from a file, as id=design.rc: a private design the server won't give, or one
                not published yet. Give the option once for each.
-  --no-designs Draw cards that name a design with the app's own cards; nothing is fetched.
+  --no-designs Draw cards that name a design with the app's own cards; nothing is fetched, so
+               text is in Roboto rather than the card style's font.
   --situations The states to draw each card's widgets in, besides those given. auto: what its kind of
                entity goes through (heating, idle, off, unavailable, a very long name ...), the
                default when the draft is one card. none: the default for more. Or a file of your own:

@@ -33,6 +33,8 @@ val DashboardPreviewTest by testSuite {
             file("history.json", history).path,
             "--out",
             folder.resolve("out").path,
+            // Fetches nothing.
+            "--no-designs",
             *extra,
           ),
         )
