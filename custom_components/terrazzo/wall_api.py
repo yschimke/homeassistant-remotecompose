@@ -19,6 +19,7 @@ import math
 import re
 import textwrap
 from datetime import datetime
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 API = "/api/terrazzo/wall/v1"
@@ -753,6 +754,251 @@ def hosted_states(states):
         entity: {"state": s["state"], "attributes": _hosted_attributes(entity, s["attributes"])}
         for entity, s in states.items()
     }
+
+
+# ---------------------------------------------------------------------------------------------
+# Printers: a Bambu Lab card names its printer, AMS or spool by device, and draws that printer's
+# entities by the prefix of their ids. A port of `resolveBambuPrinter` and `resolveBambuDevices`.
+# ---------------------------------------------------------------------------------------------
+
+_PRINTER_CARD = re.compile(r"custom:ha-bambulab-(print_status|print_control|skipobject|ams|spool)-card")
+# On such a card, for as long as it is here: its printer's `prefix` and `name`, the `entities` it
+# draws, by what they are called after the prefix, and the AMS tray or spool it is about (`named`).
+PRINTER = "terrazzo_printer"
+PRINTER_PLATFORM = "bambu_lab"
+_PRINTER_DEVICES = ("printer", "ams", "spool")
+_TRAY = re.compile(r"sensor\.(.+)_ams_(\d+)_tray_(\d+)")
+_EXTERNAL_SPOOL = "_externalspool_external_spool"
+_PRINTER_SIGNS = re.compile(
+    r"sensor\.(.+)_(?:print_progress|print_status|current_stage)|button\.(.+)_(?:pause|resume|stop)_printing"
+)
+_PRINT_STATE = (
+    "sensor.print_progress", "sensor.print_status", "sensor.current_stage", "sensor.total_layer_count",
+    "sensor.printer_name", "binary_sensor.online",
+)
+_PRINT_JOB = (
+    "sensor.current_layer", "sensor.remaining_time", "sensor.nozzle_temperature",
+    "sensor.nozzle_target_temperature", "sensor.target_nozzle_temperature", "sensor.bed_temperature",
+    "sensor.bed_target_temperature", "sensor.target_bed_temperature",
+)
+_PRINT_BUTTONS = ("button.pause_printing", "button.resume_printing", "button.stop_printing")
+# The attributes a design reads of them. A tray's others are its tag's and its spool's own numbers.
+_PRINTER_ATTRIBUTES = {"unit_of_measurement", "color", "active", "remain", "remain_enabled"}
+# The entities a design reads the device's name from, and what follows it there.
+_NAMED_AFTER = {
+    "sensor.print_progress": "Print progress",
+    "sensor.print_status": "Print status",
+    "sensor.current_stage": "Current stage",
+}
+_FACTORY_NAME = re.compile(r"3DP-\d{3}-\d{3}")
+_MODEL_AND_SERIAL = re.compile(r"([A-Za-z0-9]+)_(?:sn\d+|[0-9A-Z]{8,})")
+_SERIAL = re.compile(r"[ _-]*(?<![0-9A-Za-z])\d[0-9A-Z]{9,}(?![0-9A-Za-z])")
+# What a design calls the entities of the card's printer, whichever it is.
+_DESIGN_PRINTER = re.compile(r"(button)\.rcslot_(pause_printing|resume_printing|stop_printing)")
+
+
+class Registered(NamedTuple):
+    """What the registries say of an entity: its device, that device's name, its integration, and
+    whether the user may read it."""
+
+    device: str | None
+    platform: str
+    name: str | None = None
+    allowed: bool = True
+
+
+def printer_kind(card):
+    """What of a printer [card] draws: `print_status`, `print_control` or `trays`; None for another
+    card. Two of a kind can't share a document: a design calls every printer the same."""
+    match = _PRINTER_CARD.fullmatch(_text(card.get("type")) or "") if isinstance(card, dict) else None
+    kind = match and match.group(1)
+    return {"skipobject": "print_control", "ams": "trays", "spool": "trays"}.get(kind, kind)
+
+
+def _children(card):
+    """The cards in [card]: a stack's or a grid's, and a conditional's."""
+    cards = card.get("cards") if isinstance(card, dict) else None
+    inner = card.get("card") if isinstance(card, dict) else None
+    return [c for c in [*(cards if isinstance(cards, list) else []), inner] if isinstance(c, dict)]
+
+
+def printer_cards(card):
+    """The printer cards in [card], itself included."""
+    out = [card] if printer_kind(card) else []
+    return out + [found for child in _children(card) for found in printer_cards(child)]
+
+
+def _each_printer_card(card, change):
+    """[card] with [change] of each printer card in it."""
+    if printer_kind(card):
+        return change(card)
+    if not isinstance(card, dict) or not printer_cards(card):
+        return card
+    out = dict(card)
+    if isinstance(card.get("cards"), list):
+        out["cards"] = [_each_printer_card(child, change) for child in card["cards"]]
+    if isinstance(card.get("card"), dict):
+        out["card"] = _each_printer_card(card["card"], change)
+    return out
+
+
+def _printers(ids, registered):
+    """The prefix of each printer with an entity in [ids]: whatever has a print's progress, status or
+    stage, a print button or an AMS tray, and isn't another integration's."""
+    out = set()
+    for entity in ids:
+        if entity in registered and registered[entity].platform != PRINTER_PLATFORM:
+            continue
+        if match := _PRINTER_SIGNS.fullmatch(entity):
+            out.add(match.group(1) or match.group(2))
+        elif match := _TRAY.fullmatch(entity):
+            out.add(match.group(1))
+    return out
+
+
+def _find_printer(card, ids, registered):
+    """(The prefix of [card]'s printer, the entities of the device it names), or None when it can't be
+    told: never one of several printers, nor another than the one it names."""
+    printers = _printers(ids, registered)
+
+    def owner(entity):
+        name = entity.partition(".")[2]
+        return max((p for p in printers if name.startswith(f"{p}_")), key=len, default=None)
+
+    configured = [value for key in _PRINTER_DEVICES if (value := (_text(card.get(key)) or "").strip())]
+    if prefix := _text(card.get("entity_prefix")):
+        return prefix, {e for e in configured if e in ids and e.partition(".")[2].startswith(f"{prefix}_")}
+    for value in configured:
+        if value in ids and (prefix := owner(value)):
+            return prefix, {value}
+        owned = {entity for entity, entry in registered.items() if entry.device == value}
+        found = {owner(entity) for entity in owned & set(ids)} - {None}
+        if len(found) == 1:
+            return found.pop(), owned & set(ids)
+        if any(not registered[entity].allowed for entity in owned):
+            return None
+    found = {owner(entity) for entity in entity_ids(card)} - {None}
+    if len(found) != 1:
+        found = printers
+    return (next(iter(found)), set()) if len(found) == 1 else None
+
+
+def with_printers(card, states, registered):
+    """[card] with what each printer card in it draws ([PRINTER]), from the [states] the user may read
+    and what the registries say of their entities ([Registered], by entity id)."""
+
+    def add(card):
+        found = _find_printer(card, states.keys(), registered)
+        if found is None:
+            return card
+        prefix, owned = found
+        kind, named, names = printer_kind(card), None, _PRINT_STATE
+        if kind == "print_status":
+            names += _PRINT_JOB
+        elif kind == "print_control":
+            names += _PRINT_BUTTONS
+        else:
+            spools = sorted(e for e in owned if _TRAY.fullmatch(e) or e.endswith(_EXTERNAL_SPOOL))
+            active = [e for e in spools if e in states and states[e].attributes.get("active") is True]
+            named = next(iter(active or spools), None)
+            tray = _TRAY.fullmatch(named or "")
+            ams = tray.group(2) if tray else "1"
+            names = [f"sensor.ams_{ams}_tray_{n}" for n in range(1, 5)]
+            if named and card["type"] == "custom:ha-bambulab-spool-card":
+                names = ["sensor" + named.removeprefix(f"sensor.{prefix}").replace("_", ".", 1)]
+        entities = {name: name.replace(".", f".{prefix}_", 1) for name in names}
+        printer = {"prefix": prefix, "named": named, "entities": entities}
+        if kind != "trays":
+            printer["name"] = _device_name(entities, states, registered)
+        return {**card, PRINTER: printer}
+
+    return _each_printer_card(card, add)
+
+
+def _device_name(entities, states, registered):
+    """What a printer's device is called, without its serial number."""
+    name = None
+    for key, last in _NAMED_AFTER.items():
+        entry, state = registered.get(entities[key]), states.get(entities[key])
+        said = _text(state.attributes.get("friendly_name")) if state else None
+        if name := entry and entry.name or said and said.lower().endswith(f" {last.lower()}") and said[: -len(last) - 1]:
+            break
+    if model := _MODEL_AND_SERIAL.fullmatch(name or ""):
+        return model.group(1).upper()
+    return _SERIAL.sub("", name or "").strip(" _-") or "Bambu Lab printer"
+
+
+def printer_entities(card):
+    """The entities the printer cards in [card] draw, once [with_printers] found them, there or not."""
+    return list(dict.fromkeys(e for c in printer_cards(card) for e in c.get(PRINTER, {}).get("entities", {}).values()))
+
+
+def sent_printers(card, states):
+    """[card] and its printers' states as a design server gets them: (card, entity id → `{"state",
+    "attributes"}`). Only what a design reads, under a name of ours: an entity id, a device's name and
+    its id hold the printer's serial number. Raises WallError(422) for two cards in it that one
+    document can't tell apart."""
+    sent, prefixes, drawn = {}, {}, {}
+
+    def rename(card):
+        printer = card.get(PRINTER)
+        if printer is None:
+            return card
+        prefix, named, entities = printer["prefix"], printer["named"], printer["entities"]
+        kind = printer_kind(card)
+        shown = (prefix, sorted(entities), (card["type"], card.get("slot")) if kind == "trays" else None)
+        if drawn.setdefault(kind, shown) != shown:
+            raise WallError(422, "This stack has cards of two printers or spools. Give each a card of its own.")
+        ours = prefixes.setdefault(prefix, f"printer{len(prefixes) + 1}")
+        for name, entity in entities.items():
+            if (state := states.get(entity)) is None:
+                continue
+            if name == "sensor.printer_name" and _FACTORY_NAME.fullmatch(state.state.strip()):
+                continue  # Its digits are the serial number's last.
+            attributes = {k: v for k, v in state.attributes.items() if k in _PRINTER_ATTRIBUTES}
+            if name in _NAMED_AFTER and "name" in printer:
+                attributes["friendly_name"] = f"{printer['name']} {_NAMED_AFTER[name]}"
+            ident = name.replace(".", f".{ours}_", 1)
+            sent[ident] = {"state": state.state, "attributes": {**sent.get(ident, {}).get("attributes", {}), **attributes}}
+        gone = (PRINTER, "entity", "entities", *_PRINTER_DEVICES)
+        out = {**{k: v for k, v in card.items() if k not in gone}, "entity_prefix": ours}
+        if named:
+            key = "spool" if card["type"] == "custom:ha-bambulab-spool-card" else "ams"
+            out[key] = f"sensor.{ours}{named.removeprefix(f'sensor.{prefix}')}"
+        return out
+
+    return _each_printer_card(card, rename), sent
+
+
+def _printer_action(card, value, states):
+    """What a tap on one of a printer's buttons does, or None for a tap on anything else: a press of
+    that button of the printer [card] shows, when there is one such card and the button is available."""
+    match = _DESIGN_PRINTER.fullmatch(value) if isinstance(value, str) else None
+    if not match:
+        return None
+    pads = [c for c in printer_cards(card) if printer_kind(c) == "print_control" and PRINTER in c]
+    found = {c[PRINTER]["entities"][f"{match.group(1)}.{match.group(2)}"] for c in pads}
+    entity = found.pop() if len(found) == 1 else None
+    state = (states or {}).get(entity)
+    if state is None or state.state == "unavailable":
+        return NONE
+    tap = pads[0].get("tap_action")
+    confirmation = parse_confirmation(tap) if isinstance(tap, dict) else None
+    press = {"kind": "CallService", "domain": "button", "service": "press", "entity_id": entity, "data": {}}
+    return press if confirmation is None else {**press, "confirmation": confirmation}
+
+
+def alike(cards):
+    """The ids of [cards] (id → config) that draw the same of a printer as one before them, or twice in
+    themselves: each needs a screen of its own."""
+    seen, out = set(), set()
+    for cid, card in cards.items():
+        kinds = [printer_kind(c) for c in printer_cards(card)]
+        if len(set(kinds)) < len(kinds) or seen & set(kinds):
+            out.add(cid)
+        else:
+            seen |= set(kinds)
+    return out
 
 
 def domain_of(entity_id):
@@ -2217,6 +2463,8 @@ def resolve_tap(card, value=None, states=None, unit=None):
 
     template = decode_template_action(value)
     slot = template.get("entityId") if template else None
+    if (pressed := _printer_action(card, slot, states)) is not None:
+        return pressed
     match = SLOT_ENTITY.match(slot) if isinstance(slot, str) else None
     if not match:
         return card_action()

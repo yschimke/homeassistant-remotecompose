@@ -164,7 +164,9 @@ One endpoint does both the initial load and the updates, for many cards at once:
   fill whole screens before and after it. A card with no design even alone is left out, and the
   view packed again without it: the screen runs on over it, and its id names it,
   `v<view>.p<first>-<last>x<index>…` (`v0.p2-7x5` is cards 2 to 7 but 5), so `/actions` and
-  `/pictures` read the same stack the design was made from. A screen of headings alone is dropped. So a page is never an
+  `/pictures` read the same stack the design was made from. A card left out is asked for again every
+  five minutes, and at once when a device it could name changes, and comes back when it has a
+  design. A screen of headings alone is dropped. So a page is never an
   `error` for a card no design draws, nor a thin run left over from a split.
 - **Section columns.** A sections view on a screen wide enough stands its sections side by side,
   in as many columns as Home Assistant gives it: as many 320 dp columns (`SECTION_MIN_WIDTH`, with
@@ -203,6 +205,14 @@ One endpoint does both the initial load and the updates, for many cards at once:
 - Every value is the home's own. A card the design server can only match with a library design's
   example values (a custom card it has no converter for) answers an `error`, and a panel's screens
   leave it out and name it in `left_out`.
+- A Bambu Lab card (`custom:ha-bambulab-*`: print status, print control, skip object, AMS, spool)
+  names its printer, AMS or spool by device. The device registry says which entities are that
+  device's, as in the apps (`resolveBambuPrinter`), and the card is resolved, and again when one of
+  them changes, with the ones its design reads. It never shows another printer than the one it
+  names: with several printers and no telling which, or one the user may not read, it has no
+  design. Its buttons press that printer's. Two that draw the same of a printer (two print status
+  cards, or an AMS and a spool card) can't share a document, whose values are named alike, so each
+  has a screen of its own; a stack that holds both answers an `error`.
 - A markdown card's template is rendered by Home Assistant (`helpers.template`), with the `config`
   and `user` its own card gives it, and the text is sent. What the template read is watched, so a
   change renders it again; one that reads the time, or every state there is, is rendered again on
@@ -468,6 +478,7 @@ this: they compute values themselves.) `wall_api.hosted_card` and `hosted_states
 |---|---|
 | The card's config: type, entity ids, names, icons; of a markdown card, each word as a mark, put back into the answer here | Its visibility conditions, and what its actions do (service, target, data, code, address, confirmation): only that it has a `tap_action`, and of which kind |
 | Each shown entity's name, state and attributes | Attributes that hold tokens, passwords, coordinates, addresses, network names or user ids; for a person, tracker or zone everything but name, icon and the like. An address, in a card or an attribute, becomes `withheld`; one inside a longer text loses its query |
+| For a Bambu Lab card, the state of each printer sensor and button its design reads, with a unit, and a tray's colour and what is left; under a name of ours (`sensor.printer1_…`), with the printer's name | Its serial number, which is in the entity ids and often the device's name; the device's id; every other entity of the printer (access code, IP address, file name, camera) and attribute (a spool's tag) |
 | The sun, only for a design that reads it, to a whole degree and ten minutes | Its exact position and times, which would place the home to about a kilometre |
 | The home's time zone, the style, the panel's size and player profile | The device's token, any Home Assistant address, and who is asking |
 | A glyph request's characters (text the panel draws in a size its fonts lack) | |
