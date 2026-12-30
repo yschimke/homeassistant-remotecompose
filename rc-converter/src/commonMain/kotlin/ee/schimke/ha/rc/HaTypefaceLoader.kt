@@ -7,6 +7,7 @@ import ee.schimke.composeai.rcplayer.compose.RcFontFaces
 import ee.schimke.composeai.rcplayer.compose.RcTypefaceLoader
 import ee.schimke.composeai.rcplayer.compose.rcDownloadableFontRequests
 import ee.schimke.composeai.rcplayer.protocol.RcDocument
+import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
 import ee.schimke.composeai.rcplayer.protocol.RcTextData
 import ee.schimke.ha.design.CachedFontFace
 import ee.schimke.ha.design.CardFontManifest
@@ -115,6 +116,17 @@ internal fun RcDocument.withDeviceFonts(): RcDocument =
         else operation
       },
   )
+
+/**
+ * [bytes], a card's document, with its Google fonts named as device faces ([withDeviceFonts]), for
+ * an app that plays cards but doesn't download their fonts; as it was when it names none.
+ */
+fun inDeviceFonts(bytes: ByteArray): ByteArray = runCatching {
+  val document = RcDocumentCodec.decode(bytes)
+  if (rcDownloadableFontRequests(document).isEmpty()) bytes
+  else RcDocumentCodec.encode(document.withDeviceFonts())
+}
+  .getOrDefault(bytes)
 
 private val deviceFaces: Map<String, String> by lazy {
   HaUberTheme.all

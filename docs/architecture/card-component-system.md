@@ -257,6 +257,7 @@ How each part takes it:
   | Desktop and web app | the public design server, cut to Latin letters and signs |
   | Lovelace card in a browser | Google Fonts, by the TypeScript player |
   | Launcher widget, watch | never: the system plays these, so `LocalHostDownloadsFonts` is false and the text uses `fontFamily` |
+  | A card embedded in another app (`ha-embed`) | never: `inDeviceFonts` swaps in the device face, so that app fetches nothing new |
   | ESP32 wall panel | not yet: it draws in its own Roboto |
 
   A launcher widget or watch widget made from a design, which names the Google font, gets the device

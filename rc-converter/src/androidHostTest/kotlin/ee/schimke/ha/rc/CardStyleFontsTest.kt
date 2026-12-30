@@ -109,8 +109,9 @@ internal class CardStyleFontsTestContent :
               },
               fonts,
             )
-            // The same documents, as a launcher widget or watch made from a design plays them.
-            val device = documents.map { RcDocumentCodec.decode(it).withDeviceFonts() }
+            // The same documents where fonts can't be downloaded: a widget made from a design, or
+            // another app's embedded card.
+            val device = documents.map { RcDocumentCodec.decode(inDeviceFonts(it)) }
             assertEquals(emptyList(), device.flatMap { rcDownloadableFontRequests(it) })
             System.getProperty("lovelaceRenderEvidence")?.let { path ->
               val bitmap = compose.onNodeWithTag("cards").captureToImage().asAndroidBitmap()
