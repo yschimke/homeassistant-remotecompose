@@ -5,8 +5,9 @@ Each design's icon evokes that design in its own palette. Where the design is a 
 grille and dial, the Catppuccin lozenge, Trinitron's level meter — it is one bold mark with
 cut-outs, which is also its monochrome layer, so Android's themed icons keep the silhouette.
 Where the design is a picture (the LCD readout, a lit Nixie tube, the Console VU meter, the LCARS
-panel) the icon is that illustration in full colour, with no monochrome layer. The default icon
-(Classic, Home Assistant, Material 3 Expressive) is a gauge on a terrazzo ground.
+panel) the icon is that illustration in full colour, and the monochrome layer is a simpler drawing
+of the same thing. Every icon has one: a launcher with themed icons on doesn't keep a full-colour
+icon without it, it flattens the picture into two tones. The default icon (Classic, Home Assistant, Material 3 Expressive) is a gauge on a terrazzo ground.
 
 Writes Android vector drawables, the desktop icon SVG (app-ui/icons/terrazzo.svg) and, with --svg DIR, SVG previews plus a contact sheet of every
 icon under each launcher mask. Re-run after editing a design here; never hand-edit the output.
@@ -64,7 +65,7 @@ class Icon:
   key: str
   background: list = field(default_factory=list)
   foreground: list = field(default_factory=list)
-  monochrome: list | None = None
+  monochrome: list = field(default_factory=list)
   scale: float = 1.0  # shrinks the foreground about the centre, into the 66dp safe circle
 
 
@@ -255,7 +256,12 @@ def lcd():
     fg.append(P(rect(29 + i * 5, 68, 3.6, 5), fill="#B3261E" if i == 6 else ink if on else ghost,
                 alpha=1 if on else 0.7))
   fg.append(P(poly((20, 28), (60, 28), (40, 80), (20, 80)), fill="#FFFFFF", alpha=0.06))
-  return Icon("lcd", bg, fg, scale=0.8)
+  # Themed: the panel, with a bigger 21° and the lit bars cut out of it.
+  lit = [d for x, n in ((31, "2"), (50, "1")) for _, d, on in seven_segment(x, 37, 14, 24, 4.6, n) if on]
+  degree = [rect(71.5, 34.7, 9, 9, 2.6), rect(74.1, 37.3, 3.8, 3.8, 0.8)]
+  bars = [rect(30 + i * 8.2, 67, 5.8, 5.5, 0.8) for i in range(6)]
+  mono = [P(cut(rect(21, 29, 66, 50, 7), *lit, *degree, *bars), fill="#000000", evenodd=True)]
+  return Icon("lcd", bg, fg, mono, scale=0.8)
 
 
 
@@ -284,7 +290,14 @@ def nixie():
     P(env, stroke="#6B4A33", sw=0.8, alpha=0.7),
     P(rect(36, 86, 36, 5, 1.5), fill="#1A1410"),
   ]
-  return Icon("nixie", bg, fg)
+  # Themed: the tube's outline round a heavy 2, without the mesh, the glow or the unlit digits.
+  mono = [
+    P(rect(35.5, 24.5, 37, 53, 18.5), stroke="#000000", sw=3.2),
+    P("M47,43 C47,34 61,33.5 61,42.5 C61,50 48,55 47,64 L61.5,64", stroke="#000000",
+      sw=5),
+    P(rect(42, 80, 24, 4.2, 1.6), fill="#000000"),
+  ]
+  return Icon("nixie", bg, fg, mono)
 
 
 def console():
@@ -318,7 +331,15 @@ def console():
     P(circle(75, 70.5, 3.6), fill="#F2A93B", alpha=0.25),
     P(circle(75, 70.5, 2), fill="#F2A93B"),
   ]
-  return Icon("console", bg, fg, scale=0.88)
+  # Themed: the lit window with a coarser scale, the needle and its hub cut out of it.
+  cy, r = 73, 31
+  marks = [poly(*(polar(cx, cy, d, a + s) for d, s in ((r - 6, -2.6), (r, -2.1), (r, 2.1), (r - 6, 2.6))))
+           for a in range(-54, 55, 18)]
+  needle = poly(polar(cx, cy, 8.5, 7), polar(cx, cy, r - 8, 24.5), polar(cx, cy, r - 8, 29.5),
+                polar(cx, cy, 8.5, 47))
+  hub = f"M{cx - 6},{cy} A6,6 0 0,1 {cx + 6},{cy} Z"
+  mono = [P(cut(rect(21, 33, 66, 45, 6), *marks, needle, hub), fill="#000000", evenodd=True)]
+  return Icon("console", bg, fg, mono, scale=0.88)
 
 
 
@@ -344,7 +365,16 @@ def lcars():
                      (59, 44, 26, "#F6DFC0"), (38, 58, 40, "#D3B5E6"), (38, 72, 12, "#FFBE78"),
                      (53, 72, 24, "#9C8BD8")):
     fg.append(P(rect(x, y, w, 10, 5), fill=c))
-  return Icon("lcars", bg, fg, scale=0.8)
+  # Themed: the two elbows and fewer, fatter keys, drawn inside the launcher's circle.
+  mono = [P(d, fill="#000000") for d in (
+    "M22,50 V37 A13,13 0 0,1 35,24 H60 V36 H42 A6,6 0 0,0 36,42 V50 Z",
+    rect(64, 24, 15, 12, 6),
+    "M22,54 H36 V66 A6,6 0 0,0 42,72 H60 V84 H35 A13,13 0 0,1 22,71 Z",
+    rect(64, 72, 15, 12, 6),
+    rect(42, 41, 26, 11, 5.5), rect(72, 41, 15, 11, 5.5),
+    rect(42, 56, 15, 11, 5.5), rect(61, 56, 26, 11, 5.5),
+  )]
+  return Icon("lcars", bg, fg, mono, scale=0.8)
 
 
 
@@ -694,17 +724,16 @@ def desktop_svg(icon):
   )
 
 
-def adaptive_xml(bg, fg, mono=None):
+def adaptive_xml(bg, fg, mono):
   lines = [
     '<?xml version="1.0" encoding="utf-8"?>',
     HEADER,
     '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">',
     f'    <background android:drawable="@drawable/{bg}" />',
     f'    <foreground android:drawable="@drawable/{fg}" />',
+    f'    <monochrome android:drawable="@drawable/{mono}" />',
+    "</adaptive-icon>",
   ]
-  if mono:
-    lines.append(f'    <monochrome android:drawable="@drawable/{mono}" />')
-  lines.append("</adaptive-icon>")
   return "\n".join(lines) + "\n"
 
 
@@ -747,18 +776,15 @@ def main():
     write(f"{DESIGN_RES}/drawable/ic_launcher_{k}_background.xml", vector_xml(icon.background))
     write(f"{DESIGN_RES}/drawable/ic_launcher_{k}_foreground.xml",
           vector_xml(icon.foreground, icon.scale))
-    mono = None
-    if icon.monochrome:
-      mono = f"ic_launcher_{k}_monochrome"
-      write(f"{DESIGN_RES}/drawable/{mono}.xml", vector_xml(icon.monochrome, icon.scale))
+    write(f"{DESIGN_RES}/drawable/ic_launcher_{k}_monochrome.xml",
+          vector_xml(icon.monochrome, icon.scale))
     write(f"{DESIGN_RES}/mipmap-anydpi-v26/ic_launcher_{k}.xml",
-          adaptive_xml(f"ic_launcher_{k}_background", f"ic_launcher_{k}_foreground", mono))
+          adaptive_xml(f"ic_launcher_{k}_background", f"ic_launcher_{k}_foreground",
+                       f"ic_launcher_{k}_monochrome"))
 
   if args.svg:
     os.makedirs(args.svg, exist_ok=True)
     def themed(icon):
-      if not icon.monochrome:
-        return "<td style='opacity:.6'>full colour</td>"
       t = Icon(icon.key, [full("#D9E2FF")],
                [P(p.d, fill="#1B2A55" if p.fill else None, stroke="#1B2A55" if p.stroke else None,
                   sw=p.sw, alpha=p.alpha, evenodd=p.evenodd, cap=p.cap) for p in icon.monochrome],

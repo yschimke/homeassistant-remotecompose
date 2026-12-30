@@ -18,6 +18,7 @@ import hashlib
 import io
 import json
 import logging
+import math
 import os
 import time
 from datetime import timedelta
@@ -49,6 +50,8 @@ SETTLE = 0.15
 TEXT_FRESH_FOR = 60
 # A graph's history is read from the recorder at most this often (s). Its last reading is the state now.
 HISTORY_FRESH_FOR = 300
+# A card without a design is asked for again at most this often (s).
+SKIPPED_FOR = 300
 # Resolves in flight per poll.
 PARALLEL = 4
 # A hub nobody polled for this long is dropped.
@@ -67,6 +70,7 @@ GLYPH_QUERY_MAX = 2048
 MAX_PICTURE_BYTES = 10 * 1024 * 1024
 ENV_DESIGN_SERVER = "TERRAZZO_DESIGN_SERVER_URL"
 LOVELACE_UPDATED = "lovelace_updated"
+REGISTRIES_UPDATED = ("device_registry_updated", "entity_registry_updated")
 
 _last_epoch = 0
 
@@ -251,12 +255,40 @@ def _rendered(hass, user, card):
     return wall_api.render_texts(card, render), infos
 
 
+def _with_printers(hass, user, card):
+    """[card] with the entities its printer cards draw (wall_api.with_printers), of what [user] may
+    read."""
+    if not wall_api.printer_cards(card):
+        return card
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import entity_registry as er
+
+    devices = dr.async_get(hass)
+
+    def registered(entry):
+        if entry.platform != wall_api.PRINTER_PLATFORM:
+            return wall_api.Registered(entry.device_id, entry.platform)
+        device = devices.async_get(entry.device_id) if entry.device_id else None
+        name = device and (device.name_by_user or device.name)
+        return wall_api.Registered(
+            entry.device_id, entry.platform, name, user.permissions.check_entity(entry.entity_id, POLICY_READ)
+        )
+
+    states = {
+        state.entity_id: state
+        for state in hass.states.async_all(("sensor", "binary_sensor", "button"))
+        if user.permissions.check_entity(state.entity_id, POLICY_READ)
+    }
+    entries = {entry.entity_id: registered(entry) for entry in er.async_get(hass).entities.values()}
+    return wall_api.with_printers(card, states, entries)
+
+
 def _readable(hass, user, card):
     """[card]'s entities' states that [user] may read, by entity id. A graph's row that draws another
     entity's reading has that for its state."""
     out = {}
     sources = wall_api.reading_sources(card)
-    for entity in wall_api.entity_ids(card):
+    for entity in [*wall_api.entity_ids(card), *wall_api.printer_entities(card)]:
         if (source := sources.get(entity)) is not None:
             if _has_details(hass, user, source["entity"]):
                 read = hass.states.get(source["entity"])
@@ -390,12 +422,17 @@ async def _resolve(hass, user, server, card, look, history=None):
     read: (sha, exact, values). An entity they may not read, or that doesn't exist, is sent as
     unavailable, as Home Assistant's own card shows it: the card still has its exact design, with
     that slot's unavailable values. Raises WallError."""
+    printers = {}
+    if wall_api.printer_cards(card):
+        card = _with_printers(hass, user, card)
+        card, printers = wall_api.sent_printers(card, _readable(hass, user, card))
     if not server.hosted:
-        return await _post_resolve(hass, server, card, _sent_states(hass, user, card), look, history)
+        states = {**_sent_states(hass, user, card), **printers}
+        return await _post_resolve(hass, server, card, states, look, history)
     # ha.coo.ee gets only what this card draws: not its `bindings:` entities, which a resolve
     # doesn't read, and the sun only once a design turns out to read it.
     drawn = wall_api.hosted_card(wall_api.strip_wrapper_meta(card))
-    states = wall_api.hosted_states(_sent_states(hass, user, drawn))
+    states = wall_api.hosted_states({**_sent_states(hass, user, drawn), **printers})
     unread = set(wall_api.SHARED_ENTITIES) - set(wall_api.entity_ids(drawn))
     shared = {entity: states.pop(entity) for entity in unread & set(states)}
     # A text's template can read any entity here: its words stay at home, and go back into the answer.
@@ -518,8 +555,15 @@ class Hub:
         self.screens = {}
         # Card id → whether it draws inside a stack (a one-card stack of it has a design).
         self.stackable = {}
-        self.apart = set()
-        self.skip = set()
+        cards = {cid: self.cards[cid] for cid in wall_api.view_card_ids(self.layout)}
+        self.alike = {
+            cid
+            for view in self.layout["views"]
+            for cid in wall_api.alike({c: cards[c] for c in wall_api.view_card_ids({"views": [view]})})
+        }
+        self.apart = set(self.alike)
+        # Card id → when it was last found to have no design.
+        self.skip = {}
         # The cards their conditions hide now, which take no room on a screen.
         self.hidden = set()
         # Card id → the card with its longest texts so far, for the room it takes, and when they
@@ -549,7 +593,7 @@ class Hub:
         player = self.look[3]
         if player is None or player[3] is None:
             return []
-        gone = self.skip | self.hidden
+        gone = self.skip.keys() | self.hidden
         wall_api.screens(self.layout, player[3], self.apart, gone, player[2], self.config, player[1],
                          {cid: card for cid, (card, _) in self.sized.items()})
         for view in self.layout["views"]:
@@ -572,6 +616,48 @@ class Hub:
         if cids:
             self.dirty |= cids
             self.wake.set()
+
+    def devices_changed(self):
+        """A device or its entities were added, renamed or removed: a printer card's may be others."""
+        cids = {cid for cid, card in self.cards.items() if wall_api.printer_cards(card)}
+        for cid in cids & self.skip.keys():
+            self.skip[cid] = -math.inf
+        if cids:
+            self.dirty |= cids
+            self.wake.set()
+
+    async def try_skipped(self, hass, server):
+        """Asks again for the cards without a design, each once in [SKIPPED_FOR]: a device may have
+        come, or the server may have a design for it now. One that has is packed again."""
+        now = time.monotonic()
+        due = [cid for cid, at in self.skip.items() if at <= now - SKIPPED_FOR and cid not in self.hidden]
+        self.skip.update(dict.fromkeys(due, now))
+        gate = asyncio.Semaphore(PARALLEL)
+
+        async def draws(cid):
+            async with gate:
+                try:
+                    card = wall_api.shown_card(
+                        self.cards[cid], lambda entity: _state_text(hass, self.user, entity), self.user.id
+                    )
+                    if card is None:
+                        return False
+                    card = _rendered(hass, self.user, card)[0]
+                    if self.look[3] is not None:
+                        card = wall_api.panel_card(card, self.look[3], self.look[4])
+                    await _resolve(hass, self.user, server, card, self.look)
+                except wall_api.WallError:
+                    return False
+                return True
+
+        found = [cid for cid, drawn in zip(due, await asyncio.gather(*map(draws, due))) if drawn]
+        for cid in found:
+            self.skip.pop(cid, None)
+            self.stackable.pop(cid, None)
+            if cid not in self.alike:
+                self.apart.discard(cid)
+        if found:
+            self._pack()
 
     def arrange(self, hass):
         """Packs the views again when the cards that are hidden have changed, or a text needs more
@@ -699,6 +785,8 @@ class Hub:
                     else:
                         self.texts.pop(cid, None)
                     card = await self._with_changes(hass, card)
+                    for entity in wall_api.printer_entities(_with_printers(hass, self.user, card)):
+                        self.by_entity.setdefault(entity, set()).add(cid)
                     # A settings theme's screen is drawn in that theme, not the panel's.
                     theme, card = wall_api.theme_of(card)
                     look = self.look if theme is None else theme + self.look[2:]
@@ -735,7 +823,7 @@ class Hub:
 
         await asyncio.gather(*(one(cid) for cid in todo))
         if unstacked or undrawn:
-            self.skip.update(undrawn)
+            self.skip.update(dict.fromkeys(undrawn, time.monotonic()))
             for sid in unstacked:
                 await self._set_apart(hass, server, sid)
             # Each pass sets more cards apart or skips them, so this ends.
@@ -787,12 +875,19 @@ class Wall:
         self.pictures = {}
         hass.bus.async_listen(EVENT_STATE_CHANGED, self._state_changed)
         hass.bus.async_listen(LOVELACE_UPDATED, self._lovelace_updated)
+        for registry in REGISTRIES_UPDATED:
+            hass.bus.async_listen(registry, self._devices_changed)
 
     @callback
     def _state_changed(self, event):
         entity = event.data.get("entity_id")
         for hub in self.hubs.values():
             hub.entity_changed(entity)
+
+    @callback
+    def _devices_changed(self, _event):
+        for hub in self.hubs.values():
+            hub.devices_changed()
 
     @callback
     def _lovelace_updated(self, event):
@@ -881,6 +976,7 @@ class WallCardView(HomeAssistantView):
         try:
             _, config = await _dashboard(self.hass, request["hass_user"], url_path, request.query)
             card = _shown(self.hass, request["hass_user"], wall_api.find_card(config, card_id))
+            printer = wall_api.printer_entities(_with_printers(self.hass, request["hass_user"], card))
             server = await _design_server(self.hass, request)
             look = _look(request)
             # A settings theme's preview is drawn in that theme, as /values draws it.
@@ -903,7 +999,7 @@ class WallCardView(HomeAssistantView):
             **wall_api.wrapper_meta(card),
             "id": card_id,
             "type": card.get("type"),
-            "entities": wall_api.entity_ids(card),
+            "entities": [*wall_api.entity_ids(card), *(e for e in printer if self.hass.states.get(e))],
             "design": sha,
             "rc": wall_api.blob_url(sha),
             "exact": exact,
@@ -958,6 +1054,7 @@ class WallValuesView(HomeAssistantView):
         hub.retry.clear()
         hub.age_texts()
         hub.arrange(self.hass)
+        await hub.try_skipped(self.hass, server)
         await hub.refresh(self.hass, server, wanted_ids())
         card_ids = wanted_ids()
         changes = hub.store.changes(card_ids, since)
@@ -984,6 +1081,7 @@ class WallValuesView(HomeAssistantView):
                 reset = True  # The next poll gets that server's hub, whole.
                 break
             hub.arrange(self.hass)
+            await hub.try_skipped(self.hass, server)
             await hub.refresh(self.hass, server, wanted_ids())
             card_ids = wanted_ids()
             changes = hub.store.changes(card_ids, since)
@@ -1065,6 +1163,7 @@ class WallActionView(HomeAssistantView):
         try:
             _, config = await _dashboard(self.hass, user, url_path, request.query)
             card = _shown(self.hass, user, wall_api.find_card(config, card_id))
+            card = _with_printers(self.hass, user, card)
         except wall_api.WallError as failure:
             return _error(failure)
         value = None

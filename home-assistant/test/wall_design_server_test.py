@@ -318,6 +318,94 @@ class WallDesignServerTest(unittest.TestCase):
         self.assertTrue(asyncio.run(run())['reset'])
         self.assertEqual(1, len(self.session.calls))
 
+    def printers(self, *cards):
+        """A dashboard of [cards], and one made-up printer that can come and go: (come, go)."""
+        config = {'views': [{'cards': list(cards)}]}
+        wall.edits.visible_dashboards = lambda hass, user: {'wall': (Dashboard(config), {})}
+
+        class States(dict):
+            def async_all(self, _domains):
+                return list(self.values())
+
+        self.hass.states = States(self.hass.states)
+        entries = {}
+        helpers = types.ModuleType('homeassistant.helpers')
+        helpers.device_registry = types.SimpleNamespace(async_get=lambda hass: types.SimpleNamespace(
+            async_get=lambda device: types.SimpleNamespace(name_by_user=None, name='P1S_01P00A123456789')))
+        helpers.entity_registry = types.SimpleNamespace(async_get=lambda hass: types.SimpleNamespace(entities=entries))
+        patch = mock.patch.dict(sys.modules, {'homeassistant': types.ModuleType('homeassistant'), 'homeassistant.helpers': helpers})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+        def come():
+            for name, value in (('print_progress', '40'), ('print_status', 'running'), ('access_code', '12345678')):
+                entity = f'sensor.p1s_01p00a123456789_{name}'
+                self.hass.states[entity] = state(entity, value)
+                entries[entity] = types.SimpleNamespace(entity_id=entity, device_id='dev', platform='bambu_lab')
+
+        def go():
+            for entity in list(entries):
+                del entries[entity], self.hass.states[entity]
+        return come, go
+
+    PRINTER = {'type': 'custom:ha-bambulab-print_status-card', 'printer': 'dev'}
+
+    def test_a_printers_card_is_resolved_with_its_states_and_again_when_one_changes(self):
+        self.printers(self.PRINTER)[0]()
+        first = self.poll()
+        sent = self.session.calls[-1].json
+        self.assertEqual({'type': self.PRINTER['type'], 'entity_prefix': 'printer1'}, sent['card'])
+        self.assertEqual({'sensor.printer1_print_progress', 'sensor.printer1_print_status'}, set(sent['states']))
+        self.assertNotIn('01p00a', json.dumps(sent).lower())
+        self.poll(since=first['cursor'])
+        self.assertEqual(1, len(self.session.calls))
+        for name, times in (('access_code', 1), ('print_progress', 2)):
+            wall._wall(self.hass)._state_changed(types.SimpleNamespace(data={'entity_id': f'sensor.p1s_01p00a123456789_{name}'}))
+            self.poll(since=first['cursor'])
+            self.assertEqual(times, len(self.session.calls), name)
+
+    def left_out(self, **query):
+        return [card['id'] for card in self.poll(screens='0', density='1', width='800', height='480', **query).get('left_out', [])]
+
+    def without_design(self):
+        """The server has no design for a printer's card without its printer."""
+        class Refusing(Session):
+            async def __aenter__(session):
+                found = await Session.__aenter__(session)
+                sent = json.dumps(session.calls[-1].json)
+                if 'bambulab' in sent and 'printer1_' not in sent:
+                    found.status = 404
+                return found
+        self.session = Refusing()
+
+    def test_a_left_out_card_comes_back_with_its_printer(self):
+        come, _ = self.printers(self.PRINTER, {'type': 'tile', 'entity': 'light.kitchen'})
+        self.without_design()
+        self.assertEqual(['v0.c0'], self.left_out())
+        asked = len(self.session.calls)
+        self.left_out()
+        self.assertEqual(asked, len(self.session.calls), 'not on every poll')
+        come()
+        wall._wall(self.hass)._devices_changed(None)
+        self.assertEqual([], self.left_out())
+        self.assertIn('printer1_print_progress', json.dumps(self.session.calls[-1].json))
+
+    def test_and_is_asked_for_again_after_a_while(self):
+        come, _ = self.printers(self.PRINTER, {'type': 'tile', 'entity': 'light.kitchen'})
+        self.without_design()
+        self.assertEqual(['v0.c0'], self.left_out())
+        come()
+        self.assertEqual(['v0.c0'], self.left_out())
+        with mock.patch.object(wall, 'SKIPPED_FOR', 0):
+            self.assertEqual([], self.left_out())
+
+    def test_two_printers_cards_are_on_screens_of_their_own(self):
+        come, _ = self.printers(self.PRINTER, self.PRINTER, {'type': 'tile', 'entity': 'light.kitchen'})
+        come()
+        self.left_out()
+        for call in self.session.calls:
+            self.assertLessEqual(json.dumps(call.json['card']).count('bambulab'), 1)
+
     def test_a_thermostats_plus_sets_the_next_temperature(self):
         card = {'type': 'thermostat', 'entity': 'climate.hall'}
         wall.edits.visible_dashboards = lambda hass, user: {'wall': (Dashboard({'views': [{'cards': [card]}]}), {})}
