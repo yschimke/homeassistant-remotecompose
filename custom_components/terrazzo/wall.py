@@ -680,6 +680,7 @@ class Hub:
         width = self.look[3] and self.look[3][2]
         if width is None:
             return False
+        scale = self.look[3][1]
         grew = False
         now = time.monotonic()
         for cid, card in cards.items():
@@ -687,7 +688,7 @@ class Hub:
             if (old and at > now - TEXT_FRESH_FOR) or not wall_api.has_template(card):
                 continue
             card = _rendered(hass, self.user, card)[0]
-            if old and wall_api.drawn_height(card, width) <= wall_api.drawn_height(old, width):
+            if old and wall_api.drawn_height(card, width, scale) <= wall_api.drawn_height(old, width, scale):
                 card = old
             else:
                 grew = True
@@ -1207,7 +1208,7 @@ class WallActionView(HomeAssistantView):
 
 
 class WallDetailsView(HomeAssistantView):
-    """`POST /details/{url_path}/{card_id}` with `{"action", "x", "y", "width"}`, the action as
+    """`POST /details/{url_path}/{card_id}` with `{"action", "x", "y", "width", "font_scale"}`, the action as
     `/actions` takes it and where on the card's document the finger is: the dashboard with the
     details of what it is held on, and nothing runs. `null` when that is no entity."""
 

@@ -584,6 +584,11 @@ data class HaArcDialData(
    * the label attributes and [modeChip].
    */
   val live: HaArcDialLive? = null,
+  /**
+   * The steppers beside the full dial in every card style, not under it: a card for a low, wide
+   * place.
+   */
+  val steppersBeside: Boolean = false,
 )
 
 /**

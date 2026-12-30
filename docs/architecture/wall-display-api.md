@@ -152,7 +152,9 @@ One endpoint does both the initial load and the updates, for many cards at once:
   hides nothing. The layout still lists the card.
 - **Screens** (`screens=<view>`): the view's cards, in layout order, packed into screens of the
   player's `height` (grid rows of 56 dp and 8 dp gaps) and at most `SCREEN_ENTITIES` (12) entities, each drawn as one `vertical-stack` of
-  its shelves (cards side by side on one row, as a `horizontal-stack`). Screens overlap: each
+  its shelves (cards side by side on one row, as a `horizontal-stack`). A player that gives its
+  `width` too gets screens that don't overlap, filled by how tall the cards are drawn, as the next
+  item says, also when they are one column. For any other, screens overlap: each
   starts about 80% of a screen below the last (`SCROLL_STEP`), at a row of cards, so the last rows of
   one are the first of the next and paging reads as one continuous view; where the rows fall so a
   step would be under half a screen (a tall card), the next screen starts after this one. A heading
@@ -168,6 +170,10 @@ One endpoint does both the initial load and the updates, for many cards at once:
   five minutes, and at once when a device it could name changes, and comes back when it has a
   design. A screen of headings alone is dropped. So a page is never an
   `error` for a card no design draws, nor a thin run left over from a split.
+- **Low screens.** A thermostat, humidifier or light is about 276 dp tall, with − and + under its
+  dial. On a lower screen where the card is at least 340 dp wide, the design server is sent
+  `controls: beside` with the card, and draws them beside the dial, which makes it about 230 dp
+  tall. A panel drawn at twice the size, 400 × 240 dp on 800 × 480 pixels, needs that.
 - **Section columns.** A sections view on a screen wide enough stands its sections side by side,
   in as many columns as Home Assistant gives it: as many 320 dp columns (`SECTION_MIN_WIDTH`, with
   32 dp gaps) as fit the player's `width`, at most the view's `max_columns`. An 800 × 480 panel
@@ -177,7 +183,7 @@ One endpoint does both the initial load and the updates, for many cards at once:
   cut between its rows of cards, and runs on from column to column. One with a `column_span` above 1
   goes across the screen, below what is there. Room is counted by how tall the cards are drawn
   (`drawn_height`: measured from the designs for the common cards, a text's from its length, and
-  the grid's rows for the others), and a screen has at most `SCREEN_ENTITIES` entities a column. A
+  the grid's rows for the others; a `font_scale` above 1 makes only their lines of text taller), and a screen has at most `SCREEN_ENTITIES` entities a column. A
   screen is a `horizontal-stack` of its columns, each the stack of its shelves, and a column with
   nothing on it holds an empty heading, so the others keep their width. A card set apart has a
   screen after those of its section, and the others keep their columns. Their ids end in
@@ -306,11 +312,11 @@ never see one. For an action the device handles itself, asking is up to the devi
 For a device that opens a card's details when a finger is held on it. It never runs anything:
 
 ```json
-{"action": "<the `ha` host action's string there, or left out>", "x": 212, "y": 40, "width": 400}
+{"action": "<the `ha` host action's string there, or left out>", "x": 212, "y": 40, "width": 400, "font_scale": 1}
 ```
 
 `x` and `y` are where on the card's document the finger is, and `width` is the document's, all in
-dp. The entity is the one whose slot the action names. Without an action, as on a thermostat's dial
+dp. `font_scale` is the one its design was asked for with, or left out for 1. The entity is the one whose slot the action names. Without an action, as on a thermostat's dial
 or a graph, it is the one drawn there. That is as near as the server's own packing knows, so it can
 be wrong close to a card's edge.
 

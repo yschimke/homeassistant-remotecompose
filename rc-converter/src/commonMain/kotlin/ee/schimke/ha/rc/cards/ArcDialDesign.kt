@@ -30,7 +30,7 @@ internal class DialCard(
   val configKeys: Set<String>,
   /** The placeholder entity's state and attributes for a template's [DesignProperties]. */
   val placeholder: (DesignProperties) -> Pair<String, Map<String, String>>,
-  val data: (CardConfig, HaSnapshot) -> HaArcDialData,
+  data: (CardConfig, HaSnapshot) -> HaArcDialData,
   /**
    * The dial's structural properties: by default whether it has a target. A light's steppers and
    * accent follow its on/off state instead, a discrete state index the client keys on.
@@ -39,13 +39,19 @@ internal class DialCard(
     mapOf(HAS_TARGET to if (dial.targetFraction != null) 1 else 0)
   },
 ) {
+  val data: (CardConfig, HaSnapshot) -> HaArcDialData = { card, snapshot ->
+    data(card, snapshot).withControls(card)
+  }
+
   fun properties(card: CardConfig, snapshot: HaSnapshot): DesignProperties? {
-    if (!configKeys.containsAll(card.raw.keys)) return null
+    if (!(configKeys + CONTROLS).containsAll(card.raw.keys)) return null
     val entityId = card.raw["entity"]?.primitiveOrNull?.contentOrNull ?: return null
     if (CardDesignSlots.domainOf(entityId) != domain || entityId !in snapshot.states) return null
     val dial = data(card, snapshot)
     return DesignProperties.build {
       for ((name, value) in structure(card, snapshot, dial)) enum(name, value)
+      // Only when it is so, which keeps every other design's key as it was.
+      if (dial.steppersBeside) enum(BESIDE, 1)
     }
   }
 
@@ -60,6 +66,7 @@ internal class DialCard(
           buildJsonObject {
             put("type", cardType)
             put("entity", slot)
+            if (properties[BESIDE] == "1") put(CONTROLS, BESIDE)
           },
       )
     val entity = CardDesignSlots.templateEntity(slot, state, attributes)
@@ -116,5 +123,18 @@ internal class DialCard(
 
   companion object {
     const val HAS_TARGET = "has_target"
+
+    /**
+     * Our own card key: `controls: beside` puts the steppers beside the dial, for a screen too low
+     * for them under it. The wall display API sets it ([docs/architecture/wall-display-api.md]).
+     */
+    const val CONTROLS = "controls"
+    const val BESIDE = "beside"
   }
 }
+
+/** This dial with its steppers where [card] says ([DialCard.CONTROLS]). */
+internal fun HaArcDialData.withControls(card: CardConfig): HaArcDialData =
+  if (card.raw[DialCard.CONTROLS]?.primitiveOrNull?.contentOrNull == DialCard.BESIDE)
+    copy(steppersBeside = true)
+  else this

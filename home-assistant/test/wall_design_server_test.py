@@ -407,8 +407,8 @@ class WallDesignServerTest(unittest.TestCase):
         come()
         with mock.patch.object(wall, 'SKIPPED_FOR', 0):
             answer = self.poll(**screen)
-        self.assertEqual(['v0.p0-0'], answer['screens'])
-        self.assertIn('design', answer['cards']['v0.p0-0'])
+        self.assertEqual(['v0.p0-0c1'], answer['screens'])
+        self.assertIn('design', answer['cards']['v0.p0-0c1'])
 
     def test_two_printers_cards_are_on_screens_of_their_own(self):
         come, _ = self.printers(self.PRINTER, self.PRINTER, {'type': 'tile', 'entity': 'light.kitchen'})
@@ -598,10 +598,10 @@ class WallDesignServerTest(unittest.TestCase):
             wall._wall(self.hass)._state_changed(types.SimpleNamespace(data={'entity_id': 'person.pat'}))
             return first, (await waiting).data
         first, then = asyncio.run(run())
-        self.assertEqual(['v0.p0-2x1'], first['screens'])
+        self.assertEqual(['v0.p0-2x1c1b0k0'], first['screens'])
         self.assertEqual([], first['left_out'], 'a hidden card is not one without a design')
-        self.assertEqual(['v0.p0-2'], then['screens'])
-        self.assertIn('v0.p0-2', then['cards'])
+        self.assertEqual(['v0.p0-2c1b0k0'], then['screens'])
+        self.assertIn('v0.p0-2c1b0k0', then['cards'])
 
     def test_another_entitys_picture_is_sent_as_the_cards_own(self):
         self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}
