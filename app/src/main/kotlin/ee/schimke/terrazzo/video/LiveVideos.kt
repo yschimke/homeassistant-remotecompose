@@ -7,6 +7,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -39,6 +40,9 @@ sealed interface VideoStatus {
 
   /** The camera has no WebRTC stream. */
   data object Unsupported : VideoStatus
+
+  /** Live video crashed the app earlier ([VideoCrashGuard]); it waits to be allowed again. */
+  data object Crashed : VideoStatus
 }
 
 /**
@@ -48,10 +52,12 @@ sealed interface VideoStatus {
  * start the camera again.
  *
  * [connect] plays a camera into a sink until cancelled, and throws when it can't
- * ([NoWebRtcException] when it never will).
+ * ([NoWebRtcException] when it never will, [VideoCrashedException] when it mustn't until
+ * [awaitAllowed] returns).
  */
 class LiveVideos(
   private val scope: CoroutineScope,
+  private val awaitAllowed: suspend () -> Unit = { awaitCancellation() },
   private val connect: suspend (entityId: String, sink: VideoSink) -> Unit,
 ) {
   private val videos = mutableMapOf<String, LiveVideo>()
@@ -60,16 +66,39 @@ class LiveVideos(
   /** The cameras whose video is arriving now. */
   val playing: StateFlow<Set<String>> = _playing.asStateFlow()
 
+  private val _problems = MutableStateFlow<Map<String, VideoStatus>>(emptyMap())
+
+  /**
+   * The cameras asked for whose video should play and doesn't: [VideoStatus.Failed], also while it
+   * is tried again, or [VideoStatus.Crashed].
+   */
+  val problems: StateFlow<Map<String, VideoStatus>> = _problems.asStateFlow()
+
   fun video(entityId: String): LiveVideo =
     synchronized(videos) {
       videos.getOrPut(entityId) {
         LiveVideo(
           scope,
           connect = { sink -> connect(entityId, sink) },
-          onPlaying = { on -> _playing.update { if (on) it + entityId else it - entityId } },
+          awaitAllowed = awaitAllowed,
+          onStatus = { status -> onStatus(entityId, status) },
         )
       }
     }
+
+  /** [status] is null once nothing follows the video. */
+  private fun onStatus(entityId: String, status: VideoStatus?) {
+    _playing.update { if (status is VideoStatus.Playing) it + entityId else it - entityId }
+    when (status) {
+      VideoStatus.Failed,
+      VideoStatus.Crashed -> _problems.update { it + (entityId to status) }
+      // A retry after a failure: still a problem until it plays.
+      VideoStatus.Connecting -> Unit
+      is VideoStatus.Playing,
+      VideoStatus.Unsupported,
+      null -> _problems.update { it - entityId }
+    }
+  }
 
   companion object {
     /** How long a connection stays up with nothing showing it. */
@@ -88,7 +117,8 @@ class LiveVideo
 internal constructor(
   scope: CoroutineScope,
   private val connect: suspend (VideoSink) -> Unit,
-  private val onPlaying: (Boolean) -> Unit,
+  private val awaitAllowed: suspend () -> Unit,
+  private val onStatus: (VideoStatus?) -> Unit,
 ) {
   private val sinks = CopyOnWriteArraySet<VideoSink>()
 
@@ -97,8 +127,8 @@ internal constructor(
   }
     .conflate()
     .distinctUntilChanged()
-    .onEach { onPlaying(it is VideoStatus.Playing) }
-    .onCompletion { onPlaying(false) }
+    .onEach { onStatus(it) }
+    .onCompletion { onStatus(null) }
   // A follower arriving after a stop starts from Connecting, not the last run's status.
   .shareIn(
       scope,
@@ -126,6 +156,10 @@ internal constructor(
       } catch (_: NoWebRtcException) {
         send(VideoStatus.Unsupported)
         return
+      } catch (_: VideoCrashedException) {
+        send(VideoStatus.Crashed)
+        awaitAllowed()
+        continue
       } catch (e: CancellationException) {
         throw e
       } catch (_: Exception) {

@@ -40,7 +40,7 @@ class WebRtcPlayerTest {
   @Test
   fun aCamerasVideoBecomesItsPicture() = runBlocking {
     val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-    val player = WebRtcPlayer(context)
+    val player = WebRtcPlayer(context, VideoCrashGuard(context))
     val camera = FakeCamera(context)
     val pictures = VideoPictures()
     val playing = launch { player.play(camera, "camera.door", pictures.sink("camera.door")) }
@@ -64,7 +64,9 @@ class WebRtcPlayerTest {
   fun oneFrameIsTakenThenTheCameraIsLeft() = runBlocking {
     val context = ApplicationProvider.getApplicationContext<android.content.Context>()
     val frame =
-      withTimeout(30.seconds) { WebRtcPlayer(context).oneFrame(FakeCamera(context), "camera.door") }
+      withTimeout(30.seconds) {
+        WebRtcPlayer(context, VideoCrashGuard(context)).oneFrame(FakeCamera(context), "camera.door")
+      }
     assertEquals(320, frame.width)
     assertTrue(Color.red(frame.getPixel(160, 120)) > 200)
   }

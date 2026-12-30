@@ -40,6 +40,7 @@ import ee.schimke.terrazzo.LocalHaImageStack
 import ee.schimke.terrazzo.LocalTerrazzoGraph
 import ee.schimke.terrazzo.image.HaImageStack
 import ee.schimke.terrazzo.image.cameraStream
+import ee.schimke.terrazzo.video.LiveVideoProblem
 import ee.schimke.terrazzo.video.LiveVideoView
 import ee.schimke.terrazzo.video.LocalLiveVideos
 import ee.schimke.terrazzo.video.VideoStatus
@@ -158,6 +159,7 @@ internal fun LiveCameraFeed(entityId: String, state: EntityState?, modifier: Mod
       !useStream && current != null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
       current != null -> FeedBadge(streaming, Modifier.align(Alignment.TopStart))
     }
+    LiveVideoProblem(remember(entityId) { setOf(entityId) }, Modifier.align(Alignment.BottomStart))
   }
 }
 
@@ -171,6 +173,7 @@ internal fun streamStandsIn(standingIn: Boolean, status: VideoStatus): Boolean =
     VideoStatus.Connecting -> standingIn
     is VideoStatus.Playing -> false
     VideoStatus.Failed,
+    VideoStatus.Crashed,
     VideoStatus.Unsupported -> true
   }
 

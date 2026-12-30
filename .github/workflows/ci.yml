@@ -341,6 +341,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           python3 scripts/test-assert-suites-ran.py
+          python3 scripts/test-check-native-class-names.py
           if [ "$SHARD" = core ]; then
             python3 scripts/assert-suites-ran.py --all-modules-except "$TESTED_ELSEWHERE"
           else

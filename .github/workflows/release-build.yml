@@ -406,6 +406,16 @@ jobs:
           HARC_KEY_PASSWORD: ${{ secrets.HARC_KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease :wear:assembleRelease --stacktrace
 
+      # Only a minified build can miss a class its native code needs, and nothing else runs one.
+      - name: Check R8 kept the classes native libraries look up
+        run: |
+          set -euo pipefail
+          for module in app wear; do
+            python3 scripts/check-native-class-names.py \
+              "$(find "$module/build/outputs/apk/release" -name '*.apk' -print -quit)" \
+              "$module/build/outputs/mapping/release"
+          done
+
       # The TV, car, glasses and Quest apps have no release signing config yet, so their debug builds
       # ship, named -debug: what sim.coo.ee's ha-rc apps run on those form factors.
       # Not built by CI elsewhere yet: a failure here leaves those assets out, never the release.
