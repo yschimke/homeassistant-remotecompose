@@ -37,7 +37,7 @@ rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "c2b33
 # The versions the board's crate builds with.
 esp-hal = { version = "~1.2.3", features = ["esp32s3", "unstable"] }
 # Without its global allocator: `memory.rs` has one that knows the cores apart.
-esp-alloc = { version = "0.12.0", default-features = false, features = [
+esp-alloc = { version = "0.11.0", default-features = false, features = [
   # So that `census.rs` counts what the radio takes too.
   "alloc-hooks",
   "compat",
@@ -46,7 +46,7 @@ esp-alloc = { version = "0.12.0", default-features = false, features = [
 esp-rtos = { version = "0.4.0", features = ["esp32s3", "embassy", "esp-alloc", "esp-radio"] }
 esp-bootloader-esp-idf = { version = "0.6.0", features = ["esp32s3"] }
 # Only reads the stack: `life.rs` handles panics.
-esp-backtrace = { version = "=0.21.0", default-features = false, features = ["esp32s3", "println"] }
+esp-backtrace = { version = "=0.20.0", default-features = false, features = ["esp32s3", "println"] }
 # The release that shares its locks with the others.
 esp-println = { version = "0.18.0", default-features = false, features = [
   "critical-section",
@@ -55,13 +55,13 @@ esp-println = { version = "0.18.0", default-features = false, features = [
 ] }
 esp-storage = { version = "0.10.0", features = ["esp32s3"] }
 # The one version the board's crate takes.
-esp-radio = { version = "=1.0.0-rc.0", features = ["esp32s3", "unstable", "wifi"] }
+esp-radio = { version = "=1.0.0-beta.1", features = ["esp32s3", "unstable", "wifi"] }
 critical-section = "1.2.0"
-allocator-api2 = { version = "0.4.0", default-features = false, features = ["alloc"] }
+allocator-api2 = { version = "0.3.1", default-features = false, features = ["alloc"] }
 embassy-executor = "0.10.0"
 embassy-futures = "0.1.2"
 embassy-net = { version = "0.9.1", features = ["dhcpv4", "dns", "tcp"] }
-embassy-sync = "0.9.0"
+embassy-sync = "0.8.0"
 embassy-time = "0.5.0"
 embedded-graphics = { version = "0.8.2", default-features = false }
 embedded-io-async = "0.7.0"
