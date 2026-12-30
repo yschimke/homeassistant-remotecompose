@@ -64,6 +64,7 @@ fun WidgetInstallSheet(
   val keyboard = LocalSoftwareKeyboardController.current
   val installer = remember { WidgetInstaller(context.applicationContext) }
   val store = LocalTerrazzoGraph.current.widgetStore
+  val preferences = LocalTerrazzoGraph.current.preferencesStore
   // The whole section, the pressed row / column / grid, or one cell of it ([widgetParts]). Labels
   // come from the snapshot the card was pressed against; they don't follow live refreshes.
   val parts = remember(card, sectionCards) { widgetParts(card, sectionCards, snapshot) }
@@ -143,7 +144,16 @@ fun WidgetInstallSheet(
             }
           }
         }
-        WidgetPreparationPreview(baseUrl, editedCard, liveSnapshot) { renderedPreview = it }
+        WidgetPreparationPreview(
+          baseUrl,
+          editedCard,
+          liveSnapshot,
+          onRetryDesign = {
+            WidgetDesignInstall.now(context.applicationContext, preferences, listOf(chosen))
+          },
+        ) {
+          renderedPreview = it
+        }
 
         OutlinedTextField(
           state = nameState,

@@ -239,6 +239,22 @@ val AppHeaderTest by testSuite {
     }
   }
 
+  test("the overflow menu says when a widget is not showing its design") {
+    runComposeUiTest {
+      setContent {
+        TopBarOverflowMenu(
+          onOpenSettings = {},
+          onOpenWidgets = {},
+          onSignOut = {},
+          widgetsWithoutDesign = 1,
+        )
+      }
+      onNodeWithContentDescription("More options, a widget needs attention").performClick()
+      onNodeWithText("1 isn't showing its design", substring = true, useUnmergedTree = true)
+        .assertExists()
+    }
+  }
+
   test("a missing dashboard can still switch to the only other") {
     runComposeUiTest {
       var switched: String? = "unset"

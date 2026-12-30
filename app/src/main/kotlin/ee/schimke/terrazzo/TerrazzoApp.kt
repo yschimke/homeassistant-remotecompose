@@ -550,6 +550,10 @@ private fun DashboardsRoot(
   // widget can be the whole section, the card, or one cell of it.
   var actionsSection by remember { mutableStateOf<List<CardConfig>>(emptyList()) }
   var styleTarget by remember { mutableStateOf<Pair<CardConfig, HaSnapshot>?>(null) }
+  // Home screen widgets drawn without the design their card names: the menu says so.
+  val installedWidgets by
+    graph.widgetStore.installed.collectAsStateWithLifecycle(initialValue = emptyList())
+  val widgetsWithoutDesign = installedWidgets.count { it.designProblem != null }
   // A count of the editor's and drafts' saves, that re-keys the dashboard to reload.
   var dashboardSaves by remember { mutableIntStateOf(0) }
   val studioServer by
@@ -1247,6 +1251,7 @@ private fun DashboardsRoot(
                           }
                         },
                     setUpAgentLabel = dashboardAgent.setupLabel ?: "Set up a chat agent",
+                    widgetsWithoutDesign = widgetsWithoutDesign,
                   )
                 },
               )

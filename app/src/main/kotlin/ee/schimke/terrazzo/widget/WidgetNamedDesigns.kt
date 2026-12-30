@@ -11,6 +11,9 @@ import ee.schimke.ha.rc.CardDesignTemplates
 import ee.schimke.ha.rc.CardRegistry
 import ee.schimke.ha.rc.LauncherCardDesigns
 import ee.schimke.ha.rc.components.HaUberTheme
+import ee.schimke.terrazzo.core.logs.referencedEntities
+import ee.schimke.terrazzo.core.widget.WidgetStore
+import ee.schimke.terrazzo.core.widget.WidgetStore.DesignProblem.Kind
 import ee.schimke.terrazzo.dashboard.CardDesignPreload
 import ee.schimke.terrazzo.dashboard.CardDesignSync
 import ee.schimke.terrazzo.dashboard.CardDesigns
@@ -38,7 +41,18 @@ internal object WidgetNamedDesigns {
 
     class Drawn(val designId: String, val baked: LauncherCardDesigns.Outcome.Baked) : Result
 
-    class Fallback(val designId: String, val reason: String) : Result
+    /**
+     * The card draws its built-in widget. [kind] is what a person is told ([WidgetDesignNotice]);
+     * null when nothing is wrong with the design, which is back once its device is.
+     */
+    class Fallback(
+      val designId: String,
+      val reason: String,
+      val kind: WidgetStore.DesignProblem.Kind?,
+    ) : Result {
+      val problem: WidgetStore.DesignProblem?
+        get() = kind?.let { WidgetStore.DesignProblem(it, reason) }
+    }
   }
 
   /**
@@ -85,7 +99,7 @@ internal object WidgetNamedDesigns {
         layoutWidthDp,
       )
     }
-      .getOrElse { Result.Fallback(designId, "it failed to draw: ${it.message}") }
+      .getOrElse { Result.Fallback(designId, "it failed to draw: ${it.message}", Kind.NotDrawable) }
     onLookup(looked)
     when (result) {
       is Result.Fallback -> {
@@ -118,7 +132,12 @@ internal object WidgetNamedDesigns {
     layoutWidthDp: Int,
   ): Result {
     val loaded =
-      designs() ?: return Result.Fallback(designId, "can't be read: no card design server is set")
+      designs()
+        ?: return Result.Fallback(
+          designId,
+          "can't be read: no card design server is set",
+          Kind.DesignsOff,
+        )
     val style = loaded.loadedFor?.style ?: ee.schimke.ha.rc.components.ThemeStyle.entries.first()
     // The same key the dashboard finds the design under (cardTemplateFor): the card's own, else the
     // tile its one entity would draw as.
@@ -129,19 +148,32 @@ internal object WidgetNamedDesigns {
         style,
         dark,
         cardStyle = cardStyle,
-      ) ?: return Result.Fallback(designId, "has no key for this card (its entity isn't loaded)")
+      )
+        ?: return Result.Fallback(
+          designId,
+          "has no key for this card (its entity isn't loaded)",
+          kind = null,
+        )
     val found =
       loaded.byDesign.find(
         designId,
         key.copy(variant = override?.variant ?: loaded.variant),
         cardDevice(card, snapshot),
       )
-        ?: return Result.Fallback(
-          designId,
-          NamedDesigns.misses.value[designId]
-            ?: if (designId in loaded.byDesign.ids) "has no entry for this card's key $key"
-            else "isn't installed on this phone yet (open the card's dashboard to install it)",
-        )
+        ?: return if (designId in loaded.byDesign.ids)
+          Result.Fallback(
+            designId,
+            "has no entry for this card's key $key",
+            // A device that is away has a look of its own, which says so.
+            Kind.NoMatch.takeUnless { isAway(card, snapshot) },
+          )
+        else
+          Result.Fallback(
+            designId,
+            NamedDesigns.misses.value[designId]
+              ?: "isn't installed on this phone yet (open the card's dashboard to install it)",
+            Kind.Missing,
+          )
     val designCard = CardDesignTemplates.designCard(card, snapshot, registry)
     val playback = CardDesignTemplates.playback(designCard, found.second, registry)
     val configuration = context.resources.configuration
@@ -163,9 +195,16 @@ internal object WidgetNamedDesigns {
         )
     ) {
       is LauncherCardDesigns.Outcome.Baked -> Result.Drawn(designId, outcome)
-      is LauncherCardDesigns.Outcome.Refused -> Result.Fallback(designId, outcome.reason)
+      is LauncherCardDesigns.Outcome.Refused ->
+        Result.Fallback(designId, outcome.reason, Kind.NotDrawable)
     }
   }
+
+  /** Whether an entity [card] shows is unavailable, unknown or gone from Home Assistant. */
+  private fun isAway(card: CardConfig, snapshot: HaSnapshot): Boolean =
+    referencedEntities(card).any { snapshot.states[it]?.state in AWAY }
+
+  private val AWAY = setOf(null, "unavailable", "unknown")
 
   /**
    * The width a full-width dashboard card has on this phone, in portrait: what a design is laid out

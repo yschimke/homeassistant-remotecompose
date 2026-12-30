@@ -80,6 +80,7 @@ fun WidgetsScreen(onBack: () -> Unit) {
           cardTypeLabel(it.card.type),
           it.widgetId,
           liveUpdates = it.liveUpdates,
+          designProblem = it.designProblem?.kind,
         )
       },
     watchWidgets = watchWidgets,
@@ -100,13 +101,14 @@ fun WidgetsScreen(onBack: () -> Unit) {
 
 /**
  * One installed widget's row: the card's [title], the [kind] of card it draws, and whether it has
- * live updates on.
+ * live updates on. [designProblem] says why it shows its plain card in place of its design.
  */
 internal data class InstalledWidget(
   val title: String,
   val kind: String,
   val widgetId: Int = 0,
   val liveUpdates: Boolean = false,
+  val designProblem: WidgetStore.DesignProblem.Kind? = null,
 )
 
 /**
@@ -231,7 +233,12 @@ internal fun WidgetsContent(
         ListItem(
           headlineContent = { Text(widget.title) },
           supportingContent = {
-            Text(if (widget.liveUpdates) "${widget.kind} · Live updates" else widget.kind)
+            Column {
+              Text(if (widget.liveUpdates) "${widget.kind} · Live updates" else widget.kind)
+              widget.designProblem?.let {
+                Text(widgetDesignSummary(it), color = MaterialTheme.colorScheme.error)
+              }
+            }
           },
           leadingContent = { Icon(Icons.Outlined.Widgets, contentDescription = null) },
           modifier = Modifier.clickable(onClickLabel = "Edit widget") { onEdit(widget) },

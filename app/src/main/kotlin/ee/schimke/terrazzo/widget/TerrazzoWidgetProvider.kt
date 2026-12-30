@@ -239,6 +239,14 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
                   surface = UsageSurfaces.WIDGET,
                 )
             },
+        onDesign = { result ->
+          // Kept, so the app can say its design isn't showing (WidgetDesignNotice).
+          val problem = (result as? WidgetNamedDesigns.Result.Fallback)
+          if (problem == null || problem.kind != null)
+            runBlocking {
+              context.terrazzoGraph().widgetStore.setDesignProblem(widgetId, problem?.problem)
+            }
+        },
       ) ?: return
     appWidgetManager.updateAppWidget(widgetId, remoteViews)
     followIfMoving(context, entry, snapshot)
@@ -286,7 +294,8 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
    * shown card's), for template usage; install previews pass none. Launcher designs have no style
    * variant — their key's variant is the cell size, which usage never records. [styleCard] is the
    * card whose style override applies: [card] itself, except in the widget editor, where an unsaved
-   * label edit mustn't detach the widget from its own style.
+   * label edit mustn't detach the widget from its own style. [onDesign] hears what became of the
+   * design the card names.
    */
   internal fun renderPreview(
     context: Context,
@@ -297,6 +306,7 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
     widgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
     onRendered: ((source: UsageSource, cardStyle: String, cardType: String) -> Unit)? = null,
     styleCard: ee.schimke.ha.model.CardConfig = card,
+    onDesign: (WidgetNamedDesigns.Result) -> Unit = {},
   ): RemoteViews? {
     // Frames sampled from the cameras it shows live, which the launcher can't play.
     val frames =
@@ -321,6 +331,7 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
       onRendered,
       styleCard,
       frames,
+      onDesign,
     )
   }
 
@@ -334,6 +345,7 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
     onRendered: ((source: UsageSource, cardStyle: String, cardType: String) -> Unit)?,
     styleCard: ee.schimke.ha.model.CardConfig,
     frames: Map<String, CameraFrame>,
+    onDesign: (WidgetNamedDesigns.Result) -> Unit,
   ): RemoteViews? {
     val registry = defaultRegistry().withEnhancedShutter()
     val widthPx = WidgetSizing.dpToPx(context, targetSizeDp.widthDp)
@@ -402,6 +414,7 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
         fetchImage = fetchImage,
         onLookup = { installed = it },
       )
+    onDesign(named)
     val capture =
       SessionCaptures.active.value
         ?.takeIf { widgetId != AppWidgetManager.INVALID_APPWIDGET_ID }

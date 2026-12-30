@@ -27,6 +27,7 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.formatState
+import ee.schimke.terrazzo.core.widget.WidgetStore
 import ee.schimke.terrazzo.dashboard.LauncherGrid
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
@@ -35,20 +36,38 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.contentOrNull
 
+/** What a [WidgetPreviewCapture] says about the widget it made, besides the widget itself. */
+internal class WidgetPreviewReport {
+  /** Why it drew its plain card in place of the design it names, or null. */
+  var designProblem: WidgetStore.DesignProblem? = null
+
+  fun onDesign(result: WidgetNamedDesigns.Result) {
+    designProblem = (result as? WidgetNamedDesigns.Result.Fallback)?.problem
+  }
+}
+
 internal typealias WidgetPreviewCapture =
-  (android.content.Context, String, CardConfig, HaSnapshot, WidgetSizeDp) -> RemoteViews?
+  WidgetPreviewReport.(
+    android.content.Context,
+    String,
+    CardConfig,
+    HaSnapshot,
+    WidgetSizeDp,
+  ) -> RemoteViews?
 
 internal val LocalWidgetPreviewCapture =
   staticCompositionLocalOf<WidgetPreviewCapture> {
     { context, baseUrl, card, snapshot, size ->
-      TerrazzoWidgetProvider().renderPreview(context, baseUrl, card, snapshot, size)
+      TerrazzoWidgetProvider()
+        .renderPreview(context, baseUrl, card, snapshot, size, onDesign = ::onDesign)
     }
   }
 
 /**
  * Renders the actual launcher document, recaptured at each selected size. With [fixedSize] (an
  * installed widget's slot, from the launcher's own options) it renders at exactly that size, with
- * no size picker: the launcher, not this screen, owns a placed widget's size.
+ * no size picker: the launcher, not this screen, owns a placed widget's size. Says so when it drew
+ * the plain card because its design can't be, and [onRetryDesign] offers to fetch a missing one.
  */
 @Composable
 internal fun WidgetPreparationPreview(
@@ -56,6 +75,7 @@ internal fun WidgetPreparationPreview(
   card: CardConfig,
   snapshot: HaSnapshot,
   fixedSize: WidgetSizeDp? = null,
+  onRetryDesign: (suspend () -> Unit)? = null,
   onPreview: (RemoteViews?) -> Unit,
 ) {
   val context = LocalContext.current
@@ -91,10 +111,12 @@ internal fun WidgetPreparationPreview(
     failed = false
     // Coalesce typing/drag steps and keep capture/image loading off the UI thread.
     delay(100)
+    val report = WidgetPreviewReport()
     val views =
       try {
         withContext(Dispatchers.Default) {
           capture(
+            report,
             context,
             baseUrl,
             card,
@@ -134,6 +156,7 @@ internal fun WidgetPreparationPreview(
               if (fixedSize != null) {
                 "$label preview, $stateLabel, at its home screen size"
               } else "$label preview, $stateLabel, $width by $height cells",
+              report.designProblem,
             )
           }
         } catch (cancelled: CancellationException) {
@@ -172,6 +195,18 @@ internal fun WidgetPreparationPreview(
       }
     }
     if (prepared == null) return
+  }
+  prepared?.designProblem?.let { problem ->
+    WidgetDesignNotice(
+      problem,
+      onRetry =
+        onRetryDesign?.let { retry ->
+          {
+            retry()
+            attempt++
+          }
+        },
+    )
   }
   if (fixedSize != null) {
     Text(
@@ -281,6 +316,7 @@ private data class PreparedWidgetPreview(
   val views: RemoteViews,
   val frame: FrameLayout,
   val description: String,
+  val designProblem: WidgetStore.DesignProblem? = null,
 )
 
 /** Native RemoteViews inflation, shared by both in-app previews and the launcher-parity test. */

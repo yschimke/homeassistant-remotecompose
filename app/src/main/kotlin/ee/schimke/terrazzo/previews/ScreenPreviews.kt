@@ -58,6 +58,7 @@ import ee.schimke.terrazzo.core.session.DemoData
 import ee.schimke.terrazzo.core.session.DemoHaSession
 import ee.schimke.terrazzo.core.wearsync.NoOpWearSyncManager
 import ee.schimke.terrazzo.core.wearsync.WearSyncManager
+import ee.schimke.terrazzo.core.widget.WidgetStore
 import ee.schimke.terrazzo.dashboard.CardHistoryScreen
 import ee.schimke.terrazzo.dashboard.DashboardListState
 import ee.schimke.terrazzo.dashboard.DashboardPickerScreen
@@ -77,6 +78,7 @@ import ee.schimke.terrazzo.ui.TerrazzoTheme
 import ee.schimke.terrazzo.wearsync.SyncDiagnosticsContent
 import ee.schimke.terrazzo.wearsync.proto.SyncStats
 import ee.schimke.terrazzo.widget.InstalledWidget
+import ee.schimke.terrazzo.widget.WidgetDesignNotice
 import ee.schimke.terrazzo.widget.WidgetsContent
 import ee.schimke.terrazzo.widget.cardTypeLabel
 import kotlin.time.Instant
@@ -433,6 +435,44 @@ fun Screen_Widgets_Installed() = PhoneHost {
 }
 
 @Preview(
+  name = "widgets · design not showing",
+  showBackground = false,
+  widthDp = PHONE_WIDTH_DP,
+  heightDp = PHONE_HEIGHT_DP,
+)
+@Composable
+fun Screen_Widgets_DesignNotShowing() = PhoneHost {
+  WidgetsContent(
+    widgets =
+      listOf(
+        InstalledWidget(
+          "Garage door",
+          cardTypeLabel("custom:remote-compose-card"),
+          designProblem = WidgetStore.DesignProblem.Kind.Missing,
+        ),
+        InstalledWidget("Kitchen", cardTypeLabel("light")),
+      ),
+    onBack = {},
+  )
+}
+
+@Preview(name = "widget editor · design not showing", widthDp = PHONE_WIDTH_DP)
+@Composable
+fun Screen_WidgetDesignNotice() = PhoneHost {
+  androidx.compose.foundation.layout.Column(
+    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+  ) {
+    listOf(
+        WidgetStore.DesignProblem.Kind.Missing to "user:garage-door isn't installed on this phone",
+        WidgetStore.DesignProblem.Kind.NotDrawable to "it is 640 KB, more than a widget can carry",
+      )
+      .forEach { (kind, detail) ->
+        WidgetDesignNotice(WidgetStore.DesignProblem(kind, detail), onRetry = {})
+      }
+  }
+}
+
+@Preview(
   name = "widgets · watch",
   showBackground = false,
   widthDp = PHONE_WIDTH_DP,
@@ -611,6 +651,7 @@ private fun TopBarPreviewHost(
   connectionStatus: ConnectionStatus = ConnectionStatus.Connected,
   writeMode: Boolean = true,
   agentName: String? = null,
+  widgetsWithoutDesign: Int = 0,
 ) =
   TerrazzoTheme(style = ThemeStyle.TerrazzoHome, darkMode = DarkModePref.Follow) {
     DashboardTopBar(
@@ -632,6 +673,7 @@ private fun TopBarPreviewHost(
           onOpenWidgets = {},
           onSignOut = {},
           onEditDashboard = {},
+          widgetsWithoutDesign = widgetsWithoutDesign,
         )
       },
     )
@@ -640,6 +682,11 @@ private fun TopBarPreviewHost(
 @Preview(name = "top bar · 360dp · switcher", widthDp = NARROW_PHONE_WIDTH_DP)
 @Composable
 fun Screen_DashboardTopBar_Narrow() = TopBarPreviewHost(currentUrlPath = "printing")
+
+@Preview(name = "top bar · 360dp · widget without its design", widthDp = NARROW_PHONE_WIDTH_DP)
+@Composable
+fun Screen_DashboardTopBar_WidgetWithoutDesign() =
+  TopBarPreviewHost(currentUrlPath = "printing", widgetsWithoutDesign = 1)
 
 @Preview(name = "top bar · 360dp · chat agent", widthDp = NARROW_PHONE_WIDTH_DP)
 @Composable

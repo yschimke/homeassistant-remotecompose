@@ -48,6 +48,8 @@ class WidgetRoutineRefreshWorker(
       cancel(applicationContext)
       return Result.success()
     }
+    // Before the redraw, so a design that comes back is on the widget now.
+    WidgetDesignInstall.whenDue(applicationContext, widgetStore)
     for (baseUrl in servers) {
       try {
         WidgetActionRunner.withSession(applicationContext, baseUrl) { session ->

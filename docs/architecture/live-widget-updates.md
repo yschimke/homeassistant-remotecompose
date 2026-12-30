@@ -22,6 +22,17 @@ Every widget, live updates on or off, keeps up in two ways that need no wake:
   values. It is scheduled while there is a launcher widget, or a watch with Terrazzo widgets placed,
   and cancels itself once there is none.
 
+## When a widget can't draw its design
+
+A widget whose card names a design (`design_id:`) draws its plain, built-in card when it can't draw
+that design. `WidgetNamedDesigns` says why, and `WidgetStore` keeps it with the widget until the
+design draws again. The person is told in the dashboard's menu (a dot, and a line under "Manage
+widgets"), on the widget's row there, and in its editor and the install sheet, which also say what to
+do. A device that is unavailable isn't a problem with the design, so nothing is said then.
+
+A design missing from the phone is fetched again by the routine refresh, at most every six hours,
+and by "Try again" in the editor and the install sheet.
+
 ## Opting in, per widget
 
 Live updates are a setting of each widget, off by default: an off widget keeps up only in the ways

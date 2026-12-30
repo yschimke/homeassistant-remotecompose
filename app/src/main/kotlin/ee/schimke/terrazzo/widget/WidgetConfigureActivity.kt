@@ -122,7 +122,15 @@ class WidgetConfigureActivity(
           // whole config, so a renamed card would otherwise lose it until saved.
           val capture: WidgetPreviewCapture = { ctx, url, card, state, previewSize ->
             TerrazzoWidgetProvider()
-              .renderPreview(ctx, url, card, state, previewSize, styleCard = entry?.card ?: card)
+              .renderPreview(
+                ctx,
+                url,
+                card,
+                state,
+                previewSize,
+                styleCard = entry?.card ?: card,
+                onDesign = ::onDesign,
+              )
           }
           CompositionLocalProvider(LocalWidgetPreviewCapture provides capture) {
             WidgetConfigureScreen(
@@ -131,6 +139,12 @@ class WidgetConfigureActivity(
               size = size,
               onClose = ::finish,
               onSave = { card, live -> save(widgetId, entry!!, card, live) },
+              onRetryDesign = {
+                entry?.let {
+                  WidgetDesignInstall.now(applicationContext, preferencesStore, listOf(it.card))
+                }
+                refresh(applicationContext, widgetId)
+              },
             )
           }
         }
@@ -185,6 +199,7 @@ internal fun WidgetConfigureScreen(
   size: WidgetSizeDp,
   onClose: () -> Unit,
   onSave: (card: CardConfig, liveUpdates: Boolean) -> Unit,
+  onRetryDesign: (suspend () -> Unit)? = null,
 ) {
   Scaffold(
     topBar = {
@@ -221,7 +236,13 @@ internal fun WidgetConfigureScreen(
         }
       val name = nameState.text.toString()
       val edited = remember(entry, name) { entry.card.withLabel(name) }
-      WidgetPreparationPreview(entry.baseUrl, edited, snapshot, fixedSize = size) {}
+      WidgetPreparationPreview(
+        entry.baseUrl,
+        edited,
+        snapshot,
+        fixedSize = size,
+        onRetryDesign = onRetryDesign,
+      ) {}
       OutlinedTextField(
         state = nameState,
         label = { Text("Label (optional)") },

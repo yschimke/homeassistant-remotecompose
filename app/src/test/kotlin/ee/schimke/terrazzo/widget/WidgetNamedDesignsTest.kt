@@ -51,6 +51,7 @@ import ee.schimke.ha.rc.components.RemoteHaButton
 import ee.schimke.ha.rc.components.ThemeStyle
 import ee.schimke.ha.rc.platformWidgetDocument
 import ee.schimke.ha.rc.widgetsProfile
+import ee.schimke.terrazzo.core.widget.WidgetStore.DesignProblem.Kind
 import ee.schimke.terrazzo.dashboard.CardDesigns
 import java.io.File
 import kotlin.test.assertEquals
@@ -197,8 +198,38 @@ internal class WidgetNamedDesignsTestContent :
           val fallback =
             assertIs<WidgetNamedDesigns.Result.Fallback>(render(144, 168, designs = CardDesigns()))
           assertTrue("isn't installed" in fallback.reason, fallback.reason)
+          assertEquals(Kind.Missing, fallback.problem?.kind)
           val off = assertIs<WidgetNamedDesigns.Result.Fallback>(render(144, 168, designs = null))
           assertTrue("no card design server" in off.reason, off.reason)
+          assertEquals(Kind.DesignsOff, off.problem?.kind)
+        }
+
+        test("a design for another card style is a problem but a door that is away is not") {
+          fun fallback(style: HaUberTheme, state: String) =
+            assertIs<WidgetNamedDesigns.Result.Fallback>(
+              WidgetNamedDesigns.render(
+                context = context,
+                card = card,
+                styleCard = card,
+                snapshot =
+                  HaSnapshot(
+                    states =
+                      snapshot.states.mapValues { (_, entity) -> entity.copy(state = state) },
+                  ),
+                widthDp = 144,
+                heightDp = 168,
+                dark = false,
+                cardStyle = style,
+                captureProfile = widgetsProfile,
+                systemTheme = false,
+                registry = registry,
+                fetchImage = { null },
+                designs = { installed() },
+                override = null,
+              ),
+            )
+          assertEquals(Kind.NoMatch, fallback(HaUberTheme.HomeAssistant, "closed").problem?.kind)
+          assertEquals(null, fallback(HaUberTheme.Classic, "unavailable").problem)
         }
 
         test("a card without a design is left to its launcher design") {

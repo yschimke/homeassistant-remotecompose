@@ -41,7 +41,25 @@ class WidgetStore(private val context: Context) {
     val card: CardConfig,
     val liveUpdates: Boolean = false,
     val origin: Origin? = null,
+    val designProblem: DesignProblem? = null,
   )
+
+  /**
+   * Why a widget whose card names a design was last drawn as its plain, built-in card instead.
+   * [detail] is the reason in full, as the logs view has it.
+   */
+  data class DesignProblem(val kind: Kind, val detail: String) {
+    enum class Kind {
+      /** Card designs are off: there is no design server to take one from. */
+      DesignsOff,
+      /** The design isn't in the phone's cache. */
+      Missing,
+      /** The design is here, but not for this card, its colours or its card style. */
+      NoMatch,
+      /** The launcher can't draw the design. */
+      NotDrawable,
+    }
+  }
 
   /**
    * Where a widget came from: the dashboard ([dashboardUrlPath], null for Home Assistant's default
@@ -70,6 +88,18 @@ class WidgetStore(private val context: Context) {
   }
 
   suspend fun get(widgetId: Int): Entry? = context.store.data.first().readEntry(widgetId)
+
+  /**
+   * Records how [widgetId]'s design was last drawn: [problem], or null once it draws. Writes only a
+   * change, since a widget is redrawn often, and nothing for a widget that has no row.
+   */
+  suspend fun setDesignProblem(widgetId: Int, problem: DesignProblem?) {
+    val entry = get(widgetId) ?: return
+    if (entry.designProblem == problem) return
+    context.store.edit { prefs ->
+      if (prefs.readEntry(widgetId) != null) prefs.putDesignProblem(widgetId, problem)
+    }
+  }
 
   suspend fun remove(widgetId: Int) {
     context.store.edit { prefs -> prefs.removeEntry(widgetId) }
@@ -132,7 +162,25 @@ class WidgetStore(private val context: Context) {
       card = cardOf(cardType, cardJson),
       liveUpdates = this[liveKey(widgetId)] == true,
       origin = readOrigin(widgetId),
+      designProblem = readDesignProblem(widgetId),
     )
+  }
+
+  private fun Preferences.readDesignProblem(widgetId: Int): DesignProblem? {
+    val name = this[designProblemKey(widgetId)] ?: return null
+    // A kind another version of the app wrote is read as none; the next redraw writes this one's.
+    val kind = DesignProblem.Kind.entries.firstOrNull { it.name == name } ?: return null
+    return DesignProblem(kind, this[designProblemDetailKey(widgetId)].orEmpty())
+  }
+
+  private fun MutablePreferences.putDesignProblem(widgetId: Int, problem: DesignProblem?) {
+    if (problem == null) {
+      remove(designProblemKey(widgetId))
+      remove(designProblemDetailKey(widgetId))
+    } else {
+      this[designProblemKey(widgetId)] = problem.kind.name
+      this[designProblemDetailKey(widgetId)] = problem.detail
+    }
   }
 
   private fun Preferences.readOrigin(widgetId: Int): Origin? {
@@ -149,6 +197,7 @@ class WidgetStore(private val context: Context) {
     this[cardJsonKey(id)] = json.encodeToString(JsonObject.serializer(), entry.card.raw)
     // Off is the default, so it is stored only when on.
     if (entry.liveUpdates) this[liveKey(id)] = true else remove(liveKey(id))
+    putDesignProblem(id, entry.designProblem)
     val origin = entry.origin
     if (origin == null) {
       removeOrigin(id)
@@ -166,6 +215,7 @@ class WidgetStore(private val context: Context) {
     remove(cardTypeKey(widgetId))
     remove(cardJsonKey(widgetId))
     remove(liveKey(widgetId))
+    putDesignProblem(widgetId, null)
     removeOrigin(widgetId)
   }
 
@@ -194,6 +244,11 @@ class WidgetStore(private val context: Context) {
     private fun originCardTypeKey(id: Int) = stringPreferencesKey("widget.$id.originCardType")
 
     private fun originCardJsonKey(id: Int) = stringPreferencesKey("widget.$id.originCardJson")
+
+    private fun designProblemKey(id: Int) = stringPreferencesKey("widget.$id.designProblem")
+
+    private fun designProblemDetailKey(id: Int) =
+      stringPreferencesKey("widget.$id.designProblemDetail")
 
     private fun cardOf(type: String, cardJson: String) =
       CardConfig(type = type, raw = json.parseToJsonElement(cardJson) as JsonObject)
