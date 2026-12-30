@@ -56,9 +56,10 @@ internal class VideoCrashGuardTestContent :
         val compose = rule(createComposeRule())
 
         /** A video that was still playing as the process ended for [reason]. */
-        fun endedWhilePlaying(context: Context, reason: Int) {
-          directory(context).mkdirs()
-          marker(context).writeText(Process.myPid().toString())
+        suspend fun endedWhilePlaying(context: Context, reason: Int) {
+          lateinit var left: String
+          VideoCrashGuard(context).whilePlaying { left = marker(context).readText() }
+          marker(context).writeText(left)
           shadowOf(context.getSystemService(ActivityManager::class.java))
             .addApplicationExitInfo(
               ShadowActivityManager.ApplicationExitInfoBuilder.newBuilder()
@@ -80,8 +81,8 @@ internal class VideoCrashGuardTestContent :
       {
         test("video that crashed the app stays off, also after a restart, until allowed") {
           val context = ApplicationProvider.getApplicationContext<Context>()
-          endedWhilePlaying(context, ApplicationExitInfo.REASON_CRASH_NATIVE)
           runTest {
+            endedWhilePlaying(context, ApplicationExitInfo.REASON_CRASH_NATIVE)
             assertFailsWith<VideoCrashedException> { VideoCrashGuard(context).whilePlaying {} }
             val restarted = VideoCrashGuard(context)
             assertFailsWith<VideoCrashedException> { restarted.whilePlaying {} }
@@ -89,6 +90,23 @@ internal class VideoCrashGuardTestContent :
             restarted.allow()
             assertEquals("played", restarted.whilePlaying { "played" })
             assertEquals("played", VideoCrashGuard(context).whilePlaying { "played" })
+          }
+        }
+
+        for (startedBeforeUpdate in listOf(true, false)) {
+          val order = if (startedBeforeUpdate) "noticed before" else "first noticed after"
+          test("an update of the app turns video on again, its crash $order the update") {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            runTest {
+              endedWhilePlaying(context, ApplicationExitInfo.REASON_CRASH_NATIVE)
+              if (startedBeforeUpdate) {
+                assertFailsWith<VideoCrashedException> { VideoCrashGuard(context).whilePlaying {} }
+              }
+              shadowOf(context.packageManager)
+                .getInternalMutablePackageInfo(context.packageName)
+                .longVersionCode += 1
+              assertEquals("played", VideoCrashGuard(context).whilePlaying { "played" })
+            }
           }
         }
 

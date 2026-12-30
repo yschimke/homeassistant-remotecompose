@@ -67,7 +67,7 @@ class VideoCrashGuard(private val context: Context) {
       _blocked.value = crashedBefore()
     }
     if (_blocked.value) throw VideoCrashedException()
-    if (playing++ == 0) write(marker, Process.myPid().toString())
+    if (playing++ == 0) write(marker, "${Process.myPid()}\n${version()}")
   }
 
   @Synchronized
@@ -76,13 +76,15 @@ class VideoCrashGuard(private val context: Context) {
   }
 
   private fun crashedBefore(): Boolean {
-    val pid = read(marker)?.toIntOrNull()
+    val playedBy = read(marker)?.lines()
+    val pid = playedBy?.first()?.toIntOrNull()
     if (pid != null) {
       val since = marker.lastModified()
       marker.delete()
       if (endedInNativeCrash(pid, since)) {
         Log.w(TAG, "live video crashed the app: it is off until asked for or an update")
-        write(crashed, version())
+        // The version that crashed, which an update since may have replaced.
+        write(crashed, playedBy.getOrElse(1) { "" })
       }
     }
     // A new version may have the fix.
