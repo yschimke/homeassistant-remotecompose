@@ -143,8 +143,7 @@ internal class DeviceAppModel(private val app: DeviceApp, private val graph: App
     signedOut = true
   }
 
-  private suspend fun server(): String? =
-    graph.offlineCache.lastInstance()?.takeIf { graph.tokenVault.get(it) != null }
+  private suspend fun server(): String? = DeviceAppWidgets.signedIn(graph)
 
   private fun homeAt(server: String): DeviceHome {
     val session = injected ?: graph.sessionFactory.create(server, accessToken = null)

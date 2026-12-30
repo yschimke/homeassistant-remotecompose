@@ -19,6 +19,7 @@ val DataLayerDeletionTest by testSuite {
       ForgottenItem.Picture("camera.door"),
       forgottenItemFor(WearSyncPaths.picturePath("camera.door")),
     )
+    assertEquals(ForgottenItem.DeviceApps, forgottenItemFor(WearSyncPaths.DEVICE_APPS))
     assertEquals(ForgottenItem.SlotDesigns, forgottenItemFor(WearSyncPaths.SLOT_DESIGNS))
     assertEquals(ForgottenItem.Design("ab12"), forgottenItemFor(WearSyncPaths.designPath("ab12")))
     assertEquals(
@@ -56,6 +57,7 @@ val DataLayerDeletionTest by testSuite {
     assertTrue(WearSyncPaths.PICTURE_PREFIX in forgotten)
     assertTrue(WearSyncPaths.SLOT_DESIGNS in forgotten)
     assertTrue(WearSyncPaths.PINNED in forgotten)
+    assertTrue(WearSyncPaths.DEVICE_APPS in forgotten)
   }
 
   test("new designs or cards redraw the widgets and other changes do not") {
@@ -63,6 +65,7 @@ val DataLayerDeletionTest by testSuite {
     // A placed widget may show any pinned card or pinned section's card.
     assertTrue(redrawsOnChange(listOf(WearSyncPaths.PINNED)))
     assertTrue(redrawsOnChange(listOf(WearSyncPaths.SECTIONS)))
+    assertTrue(redrawsOnChange(listOf(WearSyncPaths.DEVICE_APPS)))
     assertFalse(redrawsOnChange(listOf(WearSyncPaths.SLOTS, WearSyncPaths.dashboardPath("x"))))
   }
 

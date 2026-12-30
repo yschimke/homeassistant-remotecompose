@@ -93,6 +93,18 @@ val HomePlanTest by testSuite {
     )
   }
 
+  test("one card for the first of them") {
+    val plan =
+      plan(
+        """{"each":"all","match":{"device_class":"battery"},"where":[{"above":-1}],
+          "sort":{"by":"state"},"limit":1,"cards":[{"type":"entities","entities":"{entities}"}]}""",
+      )
+    assertEquals(
+      listOf(json("""{"type":"entities","entities":["sensor.remote_battery"]}""")),
+      plan.cards(),
+    )
+  }
+
   test("a group nothing fits is left out") {
     val plan =
       plan(

@@ -26,6 +26,7 @@ internal val WATCH_ACCOUNT_DATA: List<WearDataItems> =
     // Which card each watch widget shows: before the pins, so a widget redrawn as they go can't
     // read the account's cards back from it. Its deletion also signs the watch out.
     WearDataItems(WearSyncPaths.WIDGET_CARDS, prefix = false),
+    WearDataItems(WearSyncPaths.DEVICE_APPS, prefix = false),
     WearDataItems(WearSyncPaths.PINNED, prefix = false),
     WearDataItems(WearSyncPaths.SECTIONS, prefix = false),
     WearDataItems(WearSyncPaths.SLOTS, prefix = false),

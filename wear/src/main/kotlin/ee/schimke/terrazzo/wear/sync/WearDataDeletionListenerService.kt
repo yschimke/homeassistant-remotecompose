@@ -6,11 +6,13 @@ import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.WearableListenerService
 import ee.schimke.terrazzo.wear.widget.WearWidgetCardStore
+import ee.schimke.terrazzo.wear.widget.enableDeviceAppWidgets
 import ee.schimke.terrazzo.wear.widget.refreshAllCardWidgets
 import ee.schimke.terrazzo.wear.widget.syncWidgetCardsFromDataLayer
 import ee.schimke.terrazzo.wearsync.proto.DashboardData
 import ee.schimke.terrazzo.wearsync.proto.PinnedCardSet
 import ee.schimke.terrazzo.wearsync.proto.PinnedSectionSet
+import ee.schimke.terrazzo.wearsync.proto.WearDeviceApps
 import ee.schimke.terrazzo.wearsync.proto.WearSyncPaths
 import ee.schimke.terrazzo.wearsync.proto.decodeProto
 import ee.schimke.terrazzo.wearsync.proto.protoPayload
@@ -23,10 +25,10 @@ import kotlinx.coroutines.runBlocking
  * the app runs.)
  *
  * The manifest filter wakes this only for the rarely written items — dashboards, pins, sections,
- * settings, card designs and the phone's widget card choices — never for `/wear/values` or
- * pictures, which change on every refresh: see [forgottenOnDeletion]. A changed design index
- * redraws the widgets ([redrawsOnChange]), which read their new designs from the Data Layer; so do
- * new pins or sections, which a placed widget may show.
+ * settings, card designs, device apps and the phone's widget card choices — never for
+ * `/wear/values` or pictures, which change on every refresh: see [forgottenOnDeletion]. A changed
+ * design index redraws the widgets ([redrawsOnChange]), which read their new designs from the Data
+ * Layer; so do new pins or sections, which a placed widget may show.
  *
  * Changed items are kept too ([persistChanged]), so the app opens on what the phone last sent
  * rather than on an older copy it replaces a moment later; and new pins or sections warm their
@@ -57,6 +59,11 @@ class WearDataDeletionListenerService : WearableListenerService() {
         for ((path, payload) in changedItems) payload.read(client)?.let {
           store.persistChanged(path, it)
         }
+      }
+      // A device app turned on or off on the phone: its widget comes or goes at once, though the
+      // watch app may not run for days.
+      if (WearSyncPaths.DEVICE_APPS in changed) {
+        enableDeviceAppWidgets(applicationContext, store.readDeviceApps())
       }
       // The phone chose a widget's card: take its choices and redraw.
       if (WearSyncPaths.WIDGET_CARDS in changed) {
@@ -89,6 +96,9 @@ class WearDataDeletionListenerService : WearableListenerService() {
     for (path in forgottenOnDeletion(deleted)) {
       if (path == WearSyncPaths.PICTURE_PREFIX) store.forgetAllPictures() else store.forget(path)
     }
+    if (WearSyncPaths.DEVICE_APPS in deleted || signsOut(deleted)) {
+      enableDeviceAppWidgets(applicationContext, store.readDeviceApps())
+    }
     // Called on a background thread: the widgets redraw from what is left before returning.
     runBlocking { runCatching { refreshAllCardWidgets(applicationContext) } }
   }
@@ -104,15 +114,20 @@ internal fun forgottenOnDeletion(deleted: Collection<String>): List<String> {
   val signedOut = signsOut(deleted)
   val extra =
     if (signedOut) {
-      listOf(WearSyncPaths.VALUES, WearSyncPaths.PICTURE_PREFIX, WearSyncPaths.SLOT_DESIGNS)
+      listOf(
+        WearSyncPaths.VALUES,
+        WearSyncPaths.PICTURE_PREFIX,
+        WearSyncPaths.SLOT_DESIGNS,
+        WearSyncPaths.DEVICE_APPS,
+      )
     } else emptyList()
   return (deleted + extra).distinct()
 }
 
 /**
  * Keeps the item the phone changed at [path] when it is one the app opens on and this service is
- * woken for: settings, designs, pins, sections and dashboards. An older phone's `/wear/slots` is
- * ignored. [WearSyncRepository] does the same while the app runs.
+ * woken for: settings, designs, pins, sections, device apps and dashboards. An older phone's
+ * `/wear/slots` is ignored. [WearSyncRepository] does the same while the app runs.
  *
  * Only a newer copy than the one kept replaces it ([newerThan]): each node that ever wrote a path
  * (a replaced phone, say) keeps its own item, and their events can arrive in any order.
@@ -145,6 +160,9 @@ internal fun WearOfflineStore.persistChanged(path: String, bytes: ByteArray) {
           PinnedSectionSet::updatedAtMs,
         )
         ?.let(::writeSections)
+    path == WearSyncPaths.DEVICE_APPS ->
+      newerThan(decodeProto<WearDeviceApps>(bytes), readDeviceApps(), WearDeviceApps::updatedAtMs)
+        ?.let(::writeDeviceApps)
     path.startsWith(WearSyncPaths.DASHBOARD_PREFIX) ->
       decodeProto<DashboardData>(bytes)?.let { changed ->
         val kept = readAllDashboards().firstOrNull { it.urlPath == changed.urlPath }
@@ -166,14 +184,20 @@ internal fun redrawsOnChange(changed: Collection<String>): Boolean =
     changed.any { it.startsWith(WearSyncPaths.DESIGN_PREFIX) } ||
     WearSyncPaths.SLOT_DESIGNS in changed ||
     WearSyncPaths.PINNED in changed ||
-    WearSyncPaths.SECTIONS in changed
+    WearSyncPaths.SECTIONS in changed ||
+    WearSyncPaths.DEVICE_APPS in changed
 
 /**
  * Whether the phone deleting the items at [deleted] paths means it signed out: it deletes the
- * account-wide items (pins, sections, widget card choices) only then. (It deletes an older build's
- * `/wear/slots` then too, but never alone.)
+ * account-wide items (pins, sections, widget card choices, device apps) only then. (It deletes an
+ * older build's `/wear/slots` then too, but never alone.)
  */
 internal fun signsOut(deleted: Collection<String>): Boolean = deleted.any { it in SIGN_OUT_MARKERS }
 
 private val SIGN_OUT_MARKERS =
-  setOf(WearSyncPaths.PINNED, WearSyncPaths.SECTIONS, WearSyncPaths.WIDGET_CARDS)
+  setOf(
+    WearSyncPaths.PINNED,
+    WearSyncPaths.SECTIONS,
+    WearSyncPaths.WIDGET_CARDS,
+    WearSyncPaths.DEVICE_APPS,
+  )

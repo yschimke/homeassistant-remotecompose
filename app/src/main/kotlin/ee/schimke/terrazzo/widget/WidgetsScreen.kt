@@ -52,6 +52,7 @@ import ee.schimke.terrazzo.dashboard.PinRowItem
 import ee.schimke.terrazzo.dashboard.historyTitle
 import ee.schimke.terrazzo.dashboard.rememberPinRows
 import ee.schimke.terrazzo.dashboard.reorderedKeys
+import ee.schimke.terrazzo.devices.DeviceAppWidgets
 
 /**
  * Manage widgets, reached via the dashboard top-bar's overflow menu: every place cards live outside
@@ -75,10 +76,12 @@ fun WidgetsScreen(onBack: () -> Unit) {
   WidgetsContent(
     widgets =
       installed.map {
+        val app = DeviceAppWidgets.app(it.deviceApp?.appId)
         InstalledWidget(
-          it.card.historyTitle(),
+          app?.name ?: it.card.historyTitle(),
           cardTypeLabel(it.card.type),
           it.widgetId,
+          deviceApp = app != null,
           liveUpdates = it.liveUpdates,
           designProblem = it.designProblem?.kind,
         )
@@ -109,6 +112,8 @@ internal data class InstalledWidget(
   val widgetId: Int = 0,
   val liveUpdates: Boolean = false,
   val designProblem: WidgetStore.DesignProblem.Kind? = null,
+  /** Whether it is a device app's own widget, which doesn't count towards the limit. */
+  val deviceApp: Boolean = false,
 )
 
 /**
@@ -210,6 +215,7 @@ internal fun WidgetsContent(
       }
       return@Scaffold
     }
+    val (appWidgets, pinned) = widgets.partition { it.deviceApp }
     LazyColumn(
       modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
       contentPadding = PaddingValues(vertical = 8.dp),
@@ -217,11 +223,11 @@ internal fun WidgetsContent(
       item { SectionHeader("Home screen") }
       item {
         Text(
-          if (widgets.isEmpty()) {
+          if (pinned.isEmpty()) {
             "Long-press a card on a dashboard and choose Add to home screen. You can have up " +
               "to ${WidgetStore.MAX_WIDGETS}."
           } else {
-            "${widgets.size} of ${WidgetStore.MAX_WIDGETS} in use. Tap one to edit it. To remove " +
+            "${pinned.size} of ${WidgetStore.MAX_WIDGETS} in use. Tap one to edit it. To remove " +
               "one, long-press it on your home screen."
           },
           style = MaterialTheme.typography.bodyMedium,
@@ -229,20 +235,10 @@ internal fun WidgetsContent(
           modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         )
       }
-      items(widgets) { widget ->
-        ListItem(
-          headlineContent = { Text(widget.title) },
-          supportingContent = {
-            Column {
-              Text(if (widget.liveUpdates) "${widget.kind} · Live updates" else widget.kind)
-              widget.designProblem?.let {
-                Text(widgetDesignSummary(it), color = MaterialTheme.colorScheme.error)
-              }
-            }
-          },
-          leadingContent = { Icon(Icons.Outlined.Widgets, contentDescription = null) },
-          modifier = Modifier.clickable(onClickLabel = "Edit widget") { onEdit(widget) },
-        )
+      items(pinned) { widget -> InstalledWidgetRow(widget, onEdit) }
+      if (appWidgets.isNotEmpty()) {
+        item { SectionHeader("Device apps") }
+        items(appWidgets) { widget -> InstalledWidgetRow(widget, onEdit) }
       }
       if (watchWidgets.isEmpty() && watchHelp) {
         item { SectionHeader("Watch widgets") }
@@ -313,6 +309,23 @@ internal fun WidgetsContent(
       }
     }
   }
+}
+
+@Composable
+private fun InstalledWidgetRow(widget: InstalledWidget, onEdit: (InstalledWidget) -> Unit) {
+  ListItem(
+    headlineContent = { Text(widget.title) },
+    supportingContent = {
+      Column {
+        Text(if (widget.liveUpdates) "${widget.kind} · Live updates" else widget.kind)
+        widget.designProblem?.let {
+          Text(widgetDesignSummary(it), color = MaterialTheme.colorScheme.error)
+        }
+      }
+    },
+    leadingContent = { Icon(Icons.Outlined.Widgets, contentDescription = null) },
+    modifier = Modifier.clickable(onClickLabel = "Edit widget") { onEdit(widget) },
+  )
 }
 
 /**

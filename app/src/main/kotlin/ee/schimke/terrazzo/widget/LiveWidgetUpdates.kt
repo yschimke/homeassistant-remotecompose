@@ -7,12 +7,13 @@ import android.content.Intent
 import android.util.Log
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
-import ee.schimke.terrazzo.core.logs.referencedEntities
 import ee.schimke.terrazzo.core.session.DemoData
 import ee.schimke.terrazzo.core.session.HaSession
 import ee.schimke.terrazzo.core.session.ReconnectBackoff
 import ee.schimke.terrazzo.core.session.SessionConnectionStatus
 import ee.schimke.terrazzo.core.session.terrazzo
+import ee.schimke.terrazzo.core.widget.WidgetStore
+import ee.schimke.terrazzo.devices.entities
 import ee.schimke.terrazzo.terrazzoGraph
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.milliseconds
@@ -83,7 +84,7 @@ object LiveWidgetUpdates {
       graph.widgetStore.installed
         .first()
         .filter { it.baseUrl == baseUrl && it.liveUpdates }
-        .flatMapTo(mutableSetOf()) { referencedEntities(it.card) }
+        .entities { graph.offlineCache.latestSnapshot(baseUrl) }
     return launcher + graph.wearSyncManager.watchedEntities()
   }
 
@@ -98,8 +99,15 @@ object LiveWidgetUpdates {
       graph.widgetStore.installed
         .first()
         .filter { it.baseUrl == baseUrl }
-        .flatMapTo(mutableSetOf()) { referencedEntities(it.card) }
+        .entities { graph.offlineCache.latestSnapshot(baseUrl) }
     return launcher + graph.wearSyncManager.watchedEntities()
+  }
+
+  /** Reads the home once, and only when there is a widget to read it for. */
+  private inline fun List<WidgetStore.Entry>.entities(snapshot: () -> HaSnapshot?): Set<String> {
+    if (isEmpty()) return emptySet()
+    val home = snapshot()
+    return flatMapTo(mutableSetOf()) { it.entities(home) }
   }
 
   /**
@@ -340,7 +348,7 @@ object LiveWidgetUpdates {
       graph.widgetStore.installed
         .first()
         .filter { it.baseUrl == baseUrl }
-        .filter { changed == null || referencedEntities(it.card).any(changed::contains) }
+        .filter { changed == null || it.entities(snapshot).any(changed::contains) }
         .map { it.widgetId }
         .toIntArray()
     if (ids.isNotEmpty()) {

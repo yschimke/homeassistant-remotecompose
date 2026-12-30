@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- WLED's own widget (DeviceAppWidgets.kt). Its picture is from DeviceAppWidgetPicturesTest. -->
+<wearwidget-provider
+    label="WLED"
+    description="Whether a light strip is on."
+    preferredType="@integer/glance_wear_container_type_small"
+    previewImage="@drawable/device_app_widget_wled">
+    <container
+        type="@integer/glance_wear_container_type_small"
+        previewImage="@drawable/device_app_widget_wled" />
+</wearwidget-provider>

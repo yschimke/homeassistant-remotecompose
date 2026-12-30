@@ -2,6 +2,7 @@ package ee.schimke.terrazzo.widget
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import ee.schimke.terrazzo.devices.DeviceAppWidgets
 import ee.schimke.terrazzo.terrazzoGraph
 
 /**
@@ -19,11 +20,11 @@ import ee.schimke.terrazzo.terrazzoGraph
  */
 object WidgetSync {
 
-  /** Live widget IDs hosted by the single launcher provider. */
+  /** Live widget IDs: the cards pinned from dashboards, and the device apps' own widgets. */
   fun liveWidgetIds(context: Context): Set<Int> =
     AppWidgetManager.getInstance(context)
       .getAppWidgetIds(LauncherWidgetSpec.componentName(context))
-      .toSet()
+      .toSet() + DeviceAppWidgets.placed(context)
 
   /** Prunes orphaned `WidgetStore` rows; returns the number removed. */
   suspend fun reconcile(context: Context): Int =

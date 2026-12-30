@@ -117,13 +117,7 @@ abstract class CardWidget : GlanceWearWidget() {
     withTimeoutOrNull(DATA_LAYER_TIMEOUT_MS) { syncWidgetStateFromDataLayer(app, store) }
     // The phone's choice for this widget: it may have changed while the app wasn't running.
     withTimeoutOrNull(DATA_LAYER_TIMEOUT_MS) { syncWidgetCardsFromDataLayer(app) }
-    val chosen =
-      defaultWidgetCard(
-        app,
-        WearWidgetCardStore(app),
-        params.instanceId.id,
-        this is CardLargeWidget,
-      )
+    val chosen = chosenCard(app, store, params.instanceId.id)
     // The pinned cards' Wear widget designs from the design server, synced by the phone.
     withTimeoutOrNull(DATA_LAYER_TIMEOUT_MS) { syncDesignsFromDataLayer(app, store) }
     // A tap opens the Wear app on the card (WearWidgetTaps): the widget can't run its actions.
@@ -140,6 +134,14 @@ abstract class CardWidget : GlanceWearWidget() {
     }
     return data
   }
+
+  /** The card widget [instanceId] shows: the phone's choice for it. */
+  internal open fun chosenCard(
+    app: Context,
+    store: WearOfflineStore,
+    instanceId: Int,
+  ): WearWidgetCard? =
+    defaultWidgetCard(app, WearWidgetCardStore(app), instanceId, this is CardLargeWidget)
 
   /** A widget was placed: tell the phone, which chooses its card. */
   override suspend fun onAdded(context: Context, widgetHandle: ActiveWearWidgetHandle) {
@@ -184,7 +186,9 @@ private suspend fun refreshCardValuesDirectly(
     currentWidgetCard(chosen, pinned, sections).rawJson.takeIf { it.isNotEmpty() } ?: return false
   // A card the phone stopped showing keeps drawing from its kept copy, but the phone sends none of
   // its values any more: their absence from fresh phone values is a reason to read them.
-  val retained = widgetCardOptions(pinned, sections).none { it.cardKey == chosen.cardKey }
+  val retained =
+    deviceAppOf(chosen.cardKey, store.readDeviceApps()) == null &&
+      widgetCardOptions(pinned, sections).none { it.cardKey == chosen.cardKey }
   val read =
     withTimeoutOrNull(DIRECT_VALUES_TIMEOUT_MS) {
       runCatching {
@@ -695,7 +699,7 @@ class CardLargeWidget : CardWidget()
  * afresh, and the template cache is keyed by both, so the widgets come back in the new look.
  */
 suspend fun refreshAllCardWidgets(context: Context) {
-  listOf(CardSmallWidget(), CardLargeWidget()).forEach { widget ->
+  (listOf(CardSmallWidget(), CardLargeWidget()) + deviceAppWidgets()).forEach { widget ->
     runCatching { widget.triggerUpdateAll(context) }
   }
 }

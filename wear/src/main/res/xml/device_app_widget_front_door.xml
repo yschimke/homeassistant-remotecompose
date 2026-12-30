@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Front Door's own widget (DeviceAppWidgets.kt). Its picture is from DeviceAppWidgetPicturesTest. -->
+<wearwidget-provider
+    label="Front Door"
+    description="Who is at the door."
+    preferredType="@integer/glance_wear_container_type_large"
+    previewImage="@drawable/device_app_widget_front_door">
+    <container
+        type="@integer/glance_wear_container_type_large"
+        previewImage="@drawable/device_app_widget_front_door" />
+</wearwidget-provider>

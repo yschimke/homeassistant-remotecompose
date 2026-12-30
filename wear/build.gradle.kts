@@ -278,6 +278,9 @@ dependencies {
   // Card designs authored in UI Builder, drawn by the catalog's components: the Wear surface is
   // checked against them (WearCardDesignParityTest).
   testImplementation(project(":ha-cards-catalog"))
+  // The device apps' made-up homes, for the pictures of their widgets
+  // (DeviceAppWidgetPicturesTest).
+  testImplementation(project(":samples:shared"))
   testImplementation(libs.compose.ui.test.junit4)
   robolectricSdk(libs.robolectric.sdk35)
 

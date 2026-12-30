@@ -18,6 +18,7 @@ import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
+import ee.schimke.terrazzo.wear.sync.WearOfflineStore
 import ee.schimke.terrazzo.wear.widget.PlacedWidget
 import ee.schimke.terrazzo.wear.widget.WearWidgetCardStore
 import ee.schimke.terrazzo.wear.widget.currentWidgetCard
@@ -46,6 +47,7 @@ fun WearWidgetsScreen(
 ) {
   val context = LocalContext.current
   val store = remember(context) { WearWidgetCardStore(context.applicationContext) }
+  val apps = remember(context) { WearOfflineStore(context.applicationContext).readDeviceApps() }
   var placed by remember { mutableStateOf<List<PlacedWidget>?>(null) }
   LaunchedEffect(Unit) { placed = publishPlacedWidgets(context).orEmpty() }
   val rows =
@@ -53,7 +55,11 @@ fun WearWidgetsScreen(
       placed?.map { widget ->
         WidgetRow(
           widget,
-          store.read(widget.instanceId)?.let { cardLabel(currentWidgetCard(it, pinned, sections)) },
+          if (widget.deviceApp != null) apps?.apps?.firstOrNull { it.id == widget.deviceApp }?.name
+          else
+            store.read(widget.instanceId)?.let {
+              cardLabel(currentWidgetCard(it, pinned, sections))
+            },
         )
       }
     }

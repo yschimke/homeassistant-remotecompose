@@ -39,6 +39,7 @@ import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.terrazzo.LocalTerrazzoGraph
 import ee.schimke.terrazzo.core.widget.WidgetStore
+import ee.schimke.terrazzo.core.widget.WidgetStore.Companion.pinned
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.serialization.json.JsonPrimitive
@@ -99,7 +100,7 @@ fun WidgetInstallSheet(
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
   val installed by store.installed.collectAsStateWithLifecycle(initialValue = emptyList())
-  val installedCount = installed.size
+  val installedCount = installed.pinned().size
   var requestedIds by remember { mutableStateOf<Set<Int>?>(null) }
   LaunchedEffect(installed) {
     val previous = requestedIds

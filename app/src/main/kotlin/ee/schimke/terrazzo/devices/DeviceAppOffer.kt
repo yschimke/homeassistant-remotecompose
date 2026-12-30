@@ -118,7 +118,7 @@ internal fun DeviceAppOfferCard(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
           Text("${app.name} can be its own app", style = MaterialTheme.typography.titleMedium)
           Text(
-            "${app.summary} One page, with an icon beside Terrazzo's.",
+            "${app.summary} One page, with an icon beside Terrazzo's and widgets of its own.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
           )

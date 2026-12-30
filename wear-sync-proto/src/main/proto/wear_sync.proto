@@ -117,6 +117,21 @@ message WearPlacedWidget {
     bool large = 2;
     // The card the watch shows now, so a choice made on an older watch build carries over.
     string card_key = 3;
+    // The device app whose own widget it is; empty for one the phone chooses a card for.
+    string device_app = 4;
+}
+
+// DataItem at `/wear/device-apps`, written by the phone: the device apps turned on
+// there, each with the card its watch widget shows.
+message WearDeviceApps {
+    repeated WearDeviceApp apps = 1;
+    int64 updated_at_ms = 2;
+}
+
+message WearDeviceApp {
+    string id = 1;
+    string name = 2;
+    CardSummary card = 3;
 }
 
 // DataItem at `/wear/widget-cards`, written by the phone: the card each placed

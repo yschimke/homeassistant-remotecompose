@@ -29,6 +29,7 @@ import ee.schimke.ha.rc.cards.defaultRegistry
 import ee.schimke.ha.rc.cards.shutter.withEnhancedShutter
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.HaUberTheme
+import ee.schimke.ha.rc.components.WidgetOpenApp
 import ee.schimke.ha.rc.converterFor
 import ee.schimke.ha.rc.decodeHaAction
 import ee.schimke.ha.rc.encodeHaAction
@@ -43,6 +44,7 @@ import ee.schimke.terrazzo.core.capture.CardLook
 import ee.schimke.terrazzo.core.di.AppScope
 import ee.schimke.terrazzo.core.prefs.LauncherColoursPref
 import ee.schimke.terrazzo.core.session.DemoData
+import ee.schimke.terrazzo.devices.DeviceAppWidgets
 import ee.schimke.terrazzo.terrazzoGraph
 import ee.schimke.terrazzo.ui.toThemeStyle
 import ee.schimke.terrazzo.ui.toUberTheme
@@ -194,7 +196,10 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
     appWidgetManager: AppWidgetManager,
     widgetId: Int,
   ) {
-    val entry = runBlocking { context.terrazzoGraph().widgetStore.get(widgetId) }
+    val entry = runBlocking {
+      val stored = context.terrazzoGraph().widgetStore.get(widgetId)
+      DeviceAppWidgets.current(context, widgetId, stored)
+    }
     if (entry == null) {
       // Pin in flight, or the entry was evicted. The framework
       // will call onUpdate again once the install receiver writes
@@ -207,7 +212,10 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
       if (DemoData.isDemo(entry.baseUrl))
         // Only test builds have a demo home; a widget left from when the app offered one is blank.
         if (BuildConfig.TEST_HOOKS) DemoData.snapshot() else EMPTY_SNAPSHOT
-      else context.terrazzoGraph().offlineCache.latestSnapshot(entry.baseUrl) ?: EMPTY_SNAPSHOT
+      else
+        entry.baseUrl
+          .takeIf { it.isNotEmpty() }
+          ?.let { context.terrazzoGraph().offlineCache.latestSnapshot(it) } ?: EMPTY_SNAPSHOT
 
     val targetSizeDp =
       WidgetSizing.forWidgetCapture(
@@ -224,7 +232,7 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
         widgetId,
         // An installed widget on live data is one of the user's cards; the demo's aren't.
         onRendered =
-          if (DemoData.isDemo(entry.baseUrl)) null
+          if (DemoData.isDemo(entry.baseUrl) || entry.baseUrl.isEmpty()) null
           else
             { source, style, cardType ->
               context
@@ -658,6 +666,11 @@ open class TerrazzoWidgetProvider() : AppWidgetProvider() {
     }
     val intent =
       when {
+        // A device app's widget opens the app it belongs to.
+        action == WidgetOpenApp ->
+          DeviceAppWidgets.appOf(context, widgetId)?.let { Intent(context, it.activity.java) }
+            ?: WidgetOpenRequests.launchIntent(context, action, widgetId)
+            ?: return null
         action is HaAction.Url -> Intent(Intent.ACTION_VIEW, Uri.parse(action.url))
         // The app opens on the entity's details or the dashboard path, as the card's tap would; the
         // surface's open-app tap and more-info also open on the widget's card in its dashboard.

@@ -1,11 +1,10 @@
 package ee.schimke.terrazzo.wear.sync
 
-import android.content.ComponentName
 import android.content.Context
-import android.content.pm.PackageManager
-import android.util.Log
 import ee.schimke.terrazzo.wear.widget.CardLargeWidgetService
 import ee.schimke.terrazzo.wear.widget.CardSmallWidgetService
+import ee.schimke.terrazzo.wear.widget.enableDeviceAppWidgets
+import ee.schimke.terrazzo.wear.widget.enableWidgetProvider
 import ee.schimke.terrazzo.wear.widget.publishPlacedWidgets
 import ee.schimke.terrazzo.wear.widget.refreshAllCardWidgets
 import ee.schimke.terrazzo.wear.widget.widgetCardOptions
@@ -31,6 +30,9 @@ import kotlinx.coroutines.launch
  * - **Refreshed** when the pins, sections, phone appearance or selected Wear designs change: a
  *   placed widget may show any of them.
  *
+ * The device apps' own widgets ([enableDeviceAppWidgets]) follow the apps turned on on the phone
+ * instead, also while this app isn't running.
+ *
  * Every supported Wear OS version gets the providers: Glance Wear serves API 37+ hosts through its
  * widget binder (push updates) and older ones through the tile-provider compat binder (pull
  * updates), so nothing here gates on SDK level.
@@ -55,37 +57,30 @@ class WearWidgetsController(
         .collectLatest { anyCard -> applyEnabled(anyCard) }
     }
     scope.launch {
+      repo.deviceApps.collectLatest { enableDeviceAppWidgets(context.applicationContext, it) }
+    }
+    scope.launch {
       // A changed card, or a newly synced design for one, must redraw the placed widgets showing
       // it, even when the providers' enabled state did not change. Skips the first, on-disk value:
       // the widgets already drew it.
-      combine(repo.pinned, repo.sections, repo.designRevision, repo.settings) { _, _, _, _ -> }
+      combine(
+          repo.pinned,
+          repo.sections,
+          repo.designRevision,
+          repo.settings,
+          repo.deviceApps,
+        ) { _, _, _, _, _ ->
+        }
         .drop(1)
         .collectLatest { refreshAllCardWidgets(context.applicationContext) }
     }
   }
 
   private fun applyEnabled(enabled: Boolean) {
-    val pm = context.packageManager
-    COMPONENTS.forEach { applyComponent(pm, it, enabled) }
-  }
-
-  private fun applyComponent(pm: PackageManager, component: Class<*>, enabled: Boolean) {
-    val name = ComponentName(context, component)
-    val target =
-      if (enabled) {
-        PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-      } else {
-        PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-      }
-    val current = runCatching { pm.getComponentEnabledSetting(name) }.getOrNull()
-    if (current == target) return
-    runCatching { pm.setComponentEnabledSetting(name, target, PackageManager.DONT_KILL_APP) }
-      .onFailure { Log.w(TAG, "setComponentEnabledSetting failed for $component", it) }
+    COMPONENTS.forEach { enableWidgetProvider(context, it, enabled) }
   }
 
   companion object {
-    private const val TAG = "WearWidgets"
-
     /** Capability advertised by the watch app, declared in `res/values/wear.xml`. */
     const val CAPABILITY: String = "terrazzo_wear_widgets"
 

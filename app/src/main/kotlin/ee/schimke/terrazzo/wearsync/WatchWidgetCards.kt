@@ -99,6 +99,12 @@ internal fun liveWatchWidgetCards(
 /** A watch widget's key in [WatchWidgetChoiceStore]: instance ids are only unique per watch. */
 internal fun watchWidgetKey(nodeId: String, instanceId: Int): String = "$nodeId/$instanceId"
 
+/** Without the device apps' widgets: theirs is the card of `/wear/device-apps`, not a choice. */
+internal fun Map<String, WearPlacedWidgets>.withCardsToChoose(): Map<String, WearPlacedWidgets> =
+  mapValues { (_, widgets) ->
+    widgets.copy(widgets = widgets.widgets.filter { it.deviceApp.isEmpty() })
+  }
+
 /**
  * The card each placed widget shows, for `/wear/widget-cards`: the phone's choice when it is still
  * a card the widget can show, else the one the watch reports it showing (a choice carried over from

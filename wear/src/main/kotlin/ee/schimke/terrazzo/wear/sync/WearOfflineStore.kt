@@ -6,6 +6,7 @@ import ee.schimke.terrazzo.wearsync.proto.LiveValues
 import ee.schimke.terrazzo.wearsync.proto.PinnedCardSet
 import ee.schimke.terrazzo.wearsync.proto.PinnedSectionSet
 import ee.schimke.terrazzo.wearsync.proto.WearDesignBlob
+import ee.schimke.terrazzo.wearsync.proto.WearDeviceApps
 import ee.schimke.terrazzo.wearsync.proto.WearPicture
 import ee.schimke.terrazzo.wearsync.proto.WearSettings
 import ee.schimke.terrazzo.wearsync.proto.WearSlotDesigns
@@ -25,6 +26,7 @@ import java.io.File
  *   settings.pb        — WearSettings
  *   pinned.pb          — PinnedCardSet
  *   sections.pb        — PinnedSectionSet
+ *   device-apps.pb     — WearDeviceApps (the device apps turned on, and their widgets' cards)
  *   values.pb          — LiveValues  (last full snapshot or merged stream)
  *   dashboards/<file>  — DashboardData per `urlPath`
  *   pictures/<file>    — WearPicture per entity (Wear widget pictures)
@@ -65,6 +67,13 @@ class WearOfflineStore(context: Context) {
 
   fun writeSections(value: PinnedSectionSet) {
     File(root, "sections.pb").atomicWriteBytes(encodeProto(value))
+  }
+
+  fun readDeviceApps(): WearDeviceApps? =
+    File(root, "device-apps.pb").readBytesOrNull()?.let { decodeProto<WearDeviceApps>(it) }
+
+  fun writeDeviceApps(value: WearDeviceApps) {
+    File(root, "device-apps.pb").atomicWriteBytes(encodeProto(value))
   }
 
   /** Deletes the widget slot assignments an older build kept: nothing reads them any more. */
@@ -156,6 +165,7 @@ class WearOfflineStore(context: Context) {
       ForgottenItem.Settings -> File(root, "settings.pb").delete()
       ForgottenItem.Pinned -> File(root, "pinned.pb").delete()
       ForgottenItem.Sections -> File(root, "sections.pb").delete()
+      ForgottenItem.DeviceApps -> File(root, "device-apps.pb").delete()
       ForgottenItem.Values -> File(root, "values.pb").delete()
       is ForgottenItem.Picture -> pictureFile(item.entityId).delete()
       // The designs go with their index: nothing names them any more.
@@ -184,6 +194,8 @@ sealed interface ForgottenItem {
 
   data object Sections : ForgottenItem
 
+  data object DeviceApps : ForgottenItem
+
   data object Values : ForgottenItem
 
   data class Picture(val entityId: String) : ForgottenItem
@@ -206,6 +218,7 @@ internal fun forgottenItemFor(path: String): ForgottenItem? =
     path == WearSyncPaths.SETTINGS -> ForgottenItem.Settings
     path == WearSyncPaths.PINNED -> ForgottenItem.Pinned
     path == WearSyncPaths.SECTIONS -> ForgottenItem.Sections
+    path == WearSyncPaths.DEVICE_APPS -> ForgottenItem.DeviceApps
     path == WearSyncPaths.VALUES -> ForgottenItem.Values
     path == WearSyncPaths.SLOT_DESIGNS -> ForgottenItem.SlotDesigns
     path.startsWith(WearSyncPaths.DESIGN_PREFIX) ->

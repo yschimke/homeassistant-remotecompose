@@ -161,6 +161,26 @@ data class WearPlacedWidget(
   val large: Boolean = false,
   /** The card the widget shows now, empty for none: carries a watch-made choice over. */
   val cardKey: String = "",
+  /** The device app ([WearDeviceApp.id]) whose own widget it is, empty for one the phone fills. */
+  val deviceApp: String = "",
+)
+
+/**
+ * Phone → wear: the device apps turned on there, each with the card its watch widget shows. The
+ * watch offers a widget for each while it is listed; none are listed until one is turned on.
+ */
+@Serializable
+data class WearDeviceApps(
+  val apps: List<WearDeviceApp> = emptyList(),
+  val updatedAtMs: Long = 0L,
+)
+
+@Serializable
+data class WearDeviceApp(
+  /** The app's id: `wled`, `print-watch`, … */
+  val id: String = "",
+  val name: String = "",
+  val card: CardSummary = CardSummary(),
 )
 
 /**
@@ -390,6 +410,8 @@ object WearSyncPaths {
   const val PLACED_WIDGETS: String = "/wear/placed-widgets"
   /** [WearWidgetCards], written by the phone. */
   const val WIDGET_CARDS: String = "/wear/widget-cards"
+  /** [WearDeviceApps], written by the phone. */
+  const val DEVICE_APPS: String = "/wear/device-apps"
   const val LEASE_MESSAGE: String = "/wear/lease"
   const val STREAM_MESSAGE: String = "/wear/stream"
   const val ACCESS_REQUEST_MESSAGE: String = "/wear/access/request"

@@ -86,6 +86,7 @@ A template is JSON: groups of cards, repeated for each device or entity found.
 - `entities` gives names to a device's entities. A device without one is left out unless that one is
   `optional`; then only the cards that name it are.
 - `where` tests the state now (`{"below": 21}`), `sort` orders, and `limit` cuts the list.
+  For `each: all`, they say which entities `{entities}` lists, in what order, and how many.
 - `cards` are ordinary Home Assistant card configs. `{light}` is the entity, `{light.name}`,
   `{light.state}` and `{light.some_attribute}` are what it says, and `{device}` and `{area}` are
   their names. A card that names a state is left out while that is `unknown` or `unavailable`.
