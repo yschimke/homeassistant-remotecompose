@@ -23,18 +23,23 @@ bench = false
 bench = ["terrazzo-wall-panel/bench", "rc-device/timing"]
 # The fonts of the rugged and trinitron card styles too.
 more-fonts = ["terrazzo-wall-panel/more-fonts"]
+# Roboto for a PANEL_SCALE. `image.sh` picks the one, so that the others take no flash.
+default = ["fonts-1x"]
+fonts-1x = ["terrazzo-wall-panel/fonts-1x"]
+"fonts-1.5x" = ["terrazzo-wall-panel/fonts-1.5x"]
+fonts-2x = ["terrazzo-wall-panel/fonts-2x"]
 
 [dependencies]
 terrazzo-wall-client = { path = "../../crates/terrazzo-wall-client" }
 terrazzo-wall-home = { path = "../../crates/terrazzo-wall-home" }
 terrazzo-wall-memory = { path = "../../crates/terrazzo-wall-memory" }
-terrazzo-wall-panel = { path = "../../crates/terrazzo-wall-panel" }
+terrazzo-wall-panel = { path = "../../crates/terrazzo-wall-panel", default-features = false }
 terrazzo-wall-remote = { path = "../../crates/terrazzo-wall-remote" }
 terrazzo-wall-sample = { path = "../../crates/terrazzo-wall-sample" }
 terrazzo-wall-slots = { path = "../../crates/terrazzo-wall-slots" }
 # The board, brought up: panel, touch and Wi-Fi.
-esp32s3-touch-lcd-7 = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "dfb124396513b2c4e42a9862ecb4e0b38988e122", default-features = false }
-rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "dfb124396513b2c4e42a9862ecb4e0b38988e122" }
+esp32s3-touch-lcd-7 = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "9a13c3b9c2b687f8d211e91daa2b5fc4b287942c", default-features = false }
+rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "9a13c3b9c2b687f8d211e91daa2b5fc4b287942c" }
 
 # The versions the board's crate builds with.
 esp-hal = { version = "~1.3.0", features = ["esp32s3", "unstable"] }

@@ -2,7 +2,7 @@
 #![allow(clippy::panic, reason = "a test stops at the first surprise")]
 mod common;
 
-use common::{FIXTURES, Screen, answer, change, design, draw, panel, values};
+use common::{FIXTURES, Screen, answer, change, design, draw, panel, scaled, values};
 use embedded_graphics::geometry::Size;
 use embedded_graphics::pixelcolor::{Rgb565, RgbColor};
 use rc_device::MonoFonts;
@@ -270,6 +270,81 @@ fn two_buffers_that_swap_show_the_same_as_one() {
         buffers.swap(0, 1);
         assert!(buffers[0].pixels == screen.pixels, "at {ms} ms");
     }
+}
+
+/// Every card but for its text, whose letters come in whole sizes.
+#[test]
+fn a_scale_draws_the_same_picture_larger() {
+    let (name, width, height) = ("thermostat", 400, 400);
+    let card = (&design(name)[..], &values(name)[..]);
+    let mut small = Screen::new(width, height);
+    draw(&mut panel(small.size, &[card]), &mut small, 0);
+    let mut large = Screen::new(2 * width, 2 * height);
+    draw(&mut scaled(2.0, large.size, &[card]), &mut large, 0);
+    assert_eq!(large.painted(), large.pixels.len());
+    let same = (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            small.pixels[(y * width + x) as usize]
+                == large.pixels[(2 * y * 2 * width + 2 * x) as usize]
+        })
+        .count();
+    assert!(same * 100 > small.pixels.len() * 95, "{same} the same");
+}
+
+#[test]
+fn at_a_scale_a_change_still_repaints_part_of_the_frame() {
+    let (tile, values) = (design("tile"), values("tile"));
+    for (scale, width, height) in [(1.5, 600, 84), (2.0, 800, 112)] {
+        let mut panel = scaled(scale, Size::new(width, height), &[(&tile, &values)]);
+        let mut screen = Screen::new(width, height);
+        draw(&mut panel, &mut screen, 0);
+        draw(&mut panel, &mut screen, 1000);
+        change(&mut panel, r#"{"light.s0.state": "Off"}"#);
+        assert!(draw(&mut panel, &mut screen, 2000).is_drawn);
+        assert!(screen.painted() < screen.pixels.len() / 2);
+        // What was kept is what drawing all of it gives.
+        let partly = screen.pixels.clone();
+        panel.say("no Wi-Fi");
+        draw(&mut panel, &mut screen, 3000);
+        assert!(screen.pixels != partly);
+        panel.say("");
+        draw(&mut panel, &mut screen, 4000);
+        assert!(screen.pixels == partly, "at {scale}");
+    }
+}
+
+#[test]
+fn touches_are_in_pixels_and_distances_in_dp() {
+    let (tile, values) = (design("tile"), values("tile"));
+    let size = Size::new(800, 112);
+    let new = || {
+        let mut panel = scaled(2.0, size, &[(&tile, &values), (&tile, &values)]);
+        draw(&mut panel, &mut Screen::new(800, 112), 0);
+        panel
+    };
+    // The far half is only there if the touch is scaled.
+    let mut tapped = new();
+    tap(&mut tapped, 700.0, 90.0);
+    assert!(posted(&mut tapped).0.contains("/actions/"));
+
+    // 40 pixels from the edge is within its 24 dp, and 100 aren't yet the 60 dp a swipe takes.
+    let mut swiped = new();
+    touch(&mut swiped, TouchPhase::Down, 760.0, 56.0);
+    touch(&mut swiped, TouchPhase::Drag, 660.0, 56.0);
+    assert_eq!(swiped.client().screen(), Some("s0"));
+    touch(&mut swiped, TouchPhase::Drag, 630.0, 56.0);
+    assert_eq!(swiped.client().screen(), Some("s1"));
+
+    // 14 pixels aren't yet the 8 dp a drag takes.
+    let mut held = new();
+    let mut screen = Screen::new(800, 112);
+    touch(&mut held, TouchPhase::Down, 400.0, 56.0);
+    draw(&mut held, &mut screen, 1000);
+    touch(&mut held, TouchPhase::Drag, 414.0, 56.0);
+    draw(&mut held, &mut screen, 1500);
+    let (_, body) = posted(&mut held);
+    assert!(body.ends_with(r#""x":200,"y":28,"width":400}"#), "{body}");
 }
 
 /// What the panel posts next. It polls after that, as it does at once on a board.

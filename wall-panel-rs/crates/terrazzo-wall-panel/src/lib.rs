@@ -7,8 +7,8 @@
 //! posts, pages on a swipe in from the left or right edge, and opens the details of a card that a
 //! finger is held on.
 //!
-//! The document is laid out at the screen's size in dp, so a touch and the frame are in dp too: a
-//! board with more pixels than that has to scale both.
+//! The document is laid out at the screen's size in dp, and drawn [`Config::scale`] times as large.
+//! The frame, a touch and all else the host sees are in the screen's pixels.
 #![no_std]
 extern crate alloc;
 
@@ -63,7 +63,10 @@ struct Playing<C> {
 /// One panel: its place in Home Assistant, and the document on its screen.
 pub struct WallPanel<C> {
     client: WallClient,
+    /// In pixels.
     size: Size,
+    /// How many of them a dp is.
+    scale: f32,
     /// `None` until the first design is here, and after one that doesn't load.
     playing: Option<Playing<C>>,
     swipe: Swipe,
@@ -81,10 +84,11 @@ pub struct WallPanel<C> {
 }
 
 impl<C: PanelColor> WallPanel<C> {
-    /// A panel with nothing on it, of the size `config` gives.
+    /// A panel with nothing on it, on the screen `config` gives.
     pub fn new(config: Config) -> Self {
         Self {
-            size: Size::new(config.width_dp, config.height_dp),
+            size: Size::new(config.width, config.height),
+            scale: config.scale(),
             client: WallClient::new(config),
             playing: None,
             swipe: Swipe::No,
@@ -160,12 +164,20 @@ impl<C: PanelColor> WallPanel<C> {
         self.client.switch_view(view)
     }
 
-    /// Takes what the finger did, in dp.
+    /// Takes what the finger did, in pixels.
     pub fn touch(&mut self, touch: TouchEvent) {
+        let touch = TouchEvent {
+            x: touch.x / self.scale,
+            y: touch.y / self.scale,
+            ..touch
+        };
         if !self.hold.follow(touch) {
             return;
         }
-        match self.swipe.follow(touch, self.size.width as f32) {
+        match self
+            .swipe
+            .follow(touch, self.size.width as f32 / self.scale)
+        {
             Touched::Kept => {}
             Touched::Page { forward } => self.page(forward),
             Touched::Card(start) => {
@@ -250,7 +262,7 @@ impl<C: PanelColor> WallPanel<C> {
         }
         // The document knows nothing of the line, so each frame it draws needs it again.
         if target.any {
-            draw_line(self.status(), &mut target, fonts)?;
+            draw_line(self.status(), self.scale, &mut target, fonts)?;
         }
         // A finger that doesn't move brings no touches, so the host has to come round for it.
         if let Some(wait) = self.hold.wait(time.monotonic_ms) {
@@ -298,6 +310,7 @@ impl<C: PanelColor> WallPanel<C> {
             let slots = Slots::of(&bytes);
             match LiveDocument::load(bytes, self.size, LoadOptions::default()) {
                 Ok(mut live) => {
+                    live.set_scale(self.scale);
                     slots.push(&mut live, values);
                     self.playing = Some(Playing { live, slots });
                     String::new()
@@ -335,7 +348,7 @@ fn is_ours(target: &HostTarget) -> bool {
 }
 
 /// Writes the status along the bottom, as much of it as fits.
-fn draw_line<D, F: Fonts>(line: &str, target: &mut D, fonts: &F) -> Result<(), D::Error>
+fn draw_line<D, F: Fonts>(line: &str, scale: f32, target: &mut D, fonts: &F) -> Result<(), D::Error>
 where
     D: DrawTarget<Color: PanelColor>,
 {
@@ -346,18 +359,20 @@ where
         family: Default::default(),
         weight: 400,
         italic: false,
-        size: LINE_SIZE,
+        size: LINE_SIZE * scale,
     };
     let (metrics, area) = (fonts.metrics(&font), target.bounding_box());
     let height = (metrics.ascent + metrics.descent) as u32;
-    let top = area.size.height.saturating_sub(height.saturating_add(8));
+    let gap = 4.0 * scale;
+    let room = height.saturating_add((2.0 * gap) as u32);
+    let top = area.size.height.saturating_sub(room);
     let band = Rectangle::new(
         Point::new(0, top as i32),
         Size::new(area.size.width, area.size.height.saturating_sub(top)),
     );
     target.fill_solid(&band, D::Color::from_rgb8(0x20, 0x20, 0x20))?;
-    let baseline = top as f32 + 4.0 + metrics.ascent;
-    let mut x = 8.0;
+    let baseline = top as f32 + gap + metrics.ascent;
+    let mut x = 2.0 * gap;
     for c in line.chars() {
         let advance = fonts.advance(&font, c);
         if x + advance > area.size.width as f32 {

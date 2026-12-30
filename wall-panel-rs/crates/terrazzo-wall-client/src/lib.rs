@@ -48,10 +48,13 @@ pub struct Config {
     pub card_background: Option<String>,
     /// How long the server holds a poll when nothing changed, 0 to 55 s. 0 polls on a timer.
     pub wait_s: u32,
-    /// The screen's width in dp. Each design's canvas is the screen's size.
-    pub width_dp: u32,
-    /// The screen's height in dp.
-    pub height_dp: u32,
+    /// The screen's width in pixels.
+    pub width: u32,
+    /// The screen's height in pixels.
+    pub height: u32,
+    /// How many pixels a dp is: at 2, a screen shows half as much across and down, twice as large.
+    /// One that is no number above 0 counts as 1. Read it with [`scale`](Self::scale).
+    pub scale: f32,
     /// What the player can play, by the design server's name for it.
     pub profile: String,
     /// The most memory designs may take. Those not on the view in use go first.
@@ -67,11 +70,28 @@ impl Default for Config {
             dark: true,
             card_background: Some("000000".into()),
             wait_s: 25,
-            width_dp: 800,
-            height_dp: 480,
+            width: 800,
+            height: 480,
+            scale: 1.0,
             profile: "androidx".into(),
             design_bytes: 256 * 1024,
         }
+    }
+}
+
+impl Config {
+    /// How many pixels a dp is.
+    pub fn scale(&self) -> f32 {
+        if self.scale > 0.0 && self.scale.is_finite() {
+            self.scale
+        } else {
+            1.0
+        }
+    }
+
+    /// The screen's size in whole dp. Each design's canvas is this size.
+    fn size_dp(&self) -> [u32; 2] {
+        [self.width, self.height].map(|pixels| (pixels as f32 / self.scale()) as u32)
     }
 }
 
@@ -540,7 +560,7 @@ impl WallClient {
     /// A finger held at (`x`, `y`) on the screen, in dp, with the `ha` host action the document has
     /// there, or an empty string. Nothing runs: it opens the details of what is there.
     pub fn hold(&mut self, action: &str, x: u32, y: u32) {
-        let width = self.config.width_dp;
+        let [width, _] = self.config.size_dp();
         let held = Held {
             action,
             x,
@@ -601,10 +621,11 @@ impl WallClient {
             path.push_str(&format!("&card_background={}", encode(color)));
         }
         // The player lays out in dp and scales to the panel, so the display's density is 1.
+        let [width, height] = c.size_dp();
         path.push_str(&format!(
             "&density=1&font_scale=1&width={}&height={}&profile={}",
-            c.width_dp,
-            c.height_dp,
+            width,
+            height,
             encode(&c.profile)
         ));
         path

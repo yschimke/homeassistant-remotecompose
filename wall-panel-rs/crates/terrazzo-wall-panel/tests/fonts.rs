@@ -110,8 +110,33 @@ fn width(fonts: &impl Fonts, font: &FontSpec<'_>, text: &str) -> f32 {
 
 #[test]
 fn every_glyph_and_advance_is_the_fonts() {
-    let fonts = PanelFonts::new(MonoFonts);
-    for (size, weight) in STYLES {
+    glyphs_are_the_fonts(&PanelFonts::new(MonoFonts), STYLES);
+}
+
+/// A size at 1.5 is rounded down, so that a text still has room.
+#[cfg(feature = "fonts-1.5x")]
+#[test]
+fn at_one_and_a_half_too() {
+    let fonts = PanelFonts::for_scale(MonoFonts, 1.5);
+    glyphs_are_the_fonts(&fonts, STYLES.map(|(size, weight)| (size * 3 / 2, weight)));
+    let asked = FontSpec {
+        size: 19.5,
+        ..spec(19, 400)
+    };
+    assert_eq!(fonts.metrics(&asked), fonts.metrics(&spec(19, 400)));
+}
+
+#[cfg(feature = "fonts-2x")]
+#[test]
+fn at_two_too() {
+    let fonts = PanelFonts::for_scale(MonoFonts, 2.0);
+    glyphs_are_the_fonts(&fonts, STYLES.map(|(size, weight)| (size * 2, weight)));
+    // The status line.
+    assert_eq!(fonts.metrics(&spec(36, 400)), fonts.metrics(&spec(34, 500)));
+}
+
+fn glyphs_are_the_fonts(fonts: &PanelFonts<MonoFonts>, styles: [(u16, u16); 11]) {
+    for (size, weight) in styles {
         let (font, scale) = roboto(size.into(), weight);
         let asked = spec(size, weight);
         let metrics = fonts.metrics(&asked);
@@ -125,7 +150,7 @@ fn every_glyph_and_advance_is_the_fonts() {
             let own = fonts.advance(&asked, c);
             assert!((own - advance).abs() < 0.01, "{name}: {own}, not {advance}");
 
-            let mut own = lit(&fonts, &asked, c);
+            let mut own = lit(fonts, &asked, c);
             for (at, covered) in coverage(&font, scale, c) {
                 let is_lit = own.remove(&at);
                 // This counts whole sixteenths, so it is off by up to one.
