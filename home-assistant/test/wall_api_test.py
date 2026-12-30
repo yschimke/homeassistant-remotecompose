@@ -797,10 +797,10 @@ class ScreensTest(unittest.TestCase):
         self.assertEqual([['v0.s0.c0', 'v0.s1.c0']], screens(texts={'v0.s0.c0': text}))
 
     def test_a_section_is_kept_together_by_how_tall_its_cards_are_drawn(self):
-        # On the grid's rows, neither would fit. Drawn, they are 392 and 476 dp.
+        # On the grid's rows, neither would fit. Drawn, they are 392 and 480 dp.
         both = [(0, 0), (0, 1), (0, 2), (0, 3), (1, 0), (1, 1), (1, 2), (1, 3), (1, 4)]
         self.assertEqual(self.split(), [both])
-        self.assertEqual(self.split(height=476), [both])
+        self.assertEqual(self.split(height=480), [both])
         # Too tall for one column: it runs on in the next, and so on.
         self.assertEqual(self.split(height=470), [
             [(0, 0), (0, 1), (0, 2), (0, 3), (1, 0), (1, 1), (1, 2), (1, 3)], [(1, 4)]])
@@ -827,9 +827,10 @@ class ScreensTest(unittest.TestCase):
 
         tile = {'type': 'tile', 'entity': 'light.a'}
         self.assertEqual(tall({**tile, 'grid_options': {'rows': 5}}), 48)
-        self.assertEqual(tall({'type': 'entities', 'entities': ['sensor.a']}), 68)
-        self.assertEqual(tall({'type': 'entities', 'title': 'x', 'entities': ['sensor.a', 'sensor.b']}), 140)
+        self.assertEqual(tall({'type': 'entities', 'entities': ['sensor.a']}), 72)
+        self.assertEqual(tall({'type': 'entities', 'title': 'x', 'entities': ['sensor.a', 'sensor.b']}), 144)
         self.assertEqual(tall({'type': 'glance', 'entities': [f'sensor.e{i}' for i in range(6)]}), 164)
+        self.assertEqual(tall({'type': 'history-graph', 'title': 'x', 'entities': ['sensor.a', 'sensor.b']}), 190)
         self.assertEqual(tall({'type': 'markdown', 'content': 'One line.'}), 34)
         self.assertEqual(tall({'type': 'markdown', 'content': 'word ' * 24}), 62)
         self.assertEqual(tall({'type': 'grid', 'columns': 2, 'cards': [tile] * 3}), 104)
@@ -847,6 +848,26 @@ class ScreensTest(unittest.TestCase):
     def test_a_heading_goes_with_the_cards_it_heads(self):
         house = {f'v0.s1.c{i}' for i in range(1, 5)}
         self.assertEqual(self.split(skip=house), [[(0, 0), (0, 1), (0, 2), (0, 3)]])
+
+    def test_a_section_that_runs_on_starts_as_low_as_below_its_heading(self):
+        def ids(count):
+            hall = {'type': 'thermostat', 'entity': 'climate.a', 'grid_options': {'columns': 6}}
+            tile = {'type': 'tile', 'entity': 'light.a'}
+            config = {'views': [{'type': 'sections', 'sections': [
+                {'cards': [{'type': 'heading', 'heading': 'Heat'}] + [hall] * 4},
+                {'cards': [tile] * count}]}]}
+            screens = wall.screens(wall.layout(config, 'x'), 480, width=800, config=config)['views'][0]['screens']
+            return config, [s['id'] for s in screens]
+
+        config, (cid,) = ids(2)
+        self.assertEqual(cid, 'v0.p0-6c2b0k0b3k1hb5k0')
+        left, right = wall.find_card(config, cid)['cards'][0]['cards']
+        self.assertEqual(right['cards'][0], wall.HEADING_SPACER)
+        self.assertEqual([c['type'] for c in right['cards']], ['heading', 'horizontal-stack'])
+        self.assertEqual(left['cards'][0]['heading'], 'Heat')
+        # With no room to move down, it stays at the top.
+        config, found = ids(5)
+        self.assertEqual(found[0], 'v0.p0-9c2b0k0b3k1')
 
     def test_a_graphs_readings_are_evenly_spaced(self):
         graph = {'type': 'history-graph', 'entities': ['sensor.a', {'entity': 'sensor.b'}]}
