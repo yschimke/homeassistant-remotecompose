@@ -13,7 +13,7 @@ publish = false
 [dependencies]
 # The firmware picks the chip.
 esp-bootloader-esp-idf = "0.7.0"
-miniz_oxide = { version = "0.8", default-features = false }
+miniz_oxide = { version = "0.9", default-features = false }
 portable-atomic = { version = "1.11", default-features = false }
 sha2 = { version = "0.11.3", default-features = false }
 
