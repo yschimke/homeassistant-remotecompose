@@ -183,7 +183,7 @@ One endpoint does both the initial load and the updates, for many cards at once:
   cut between its rows of cards, and runs on from column to column. One with a `column_span` above 1
   goes across the screen, below what is there. Room is counted by how tall the cards are drawn
   (`drawn_height`: measured from the designs for the common cards, a text's from its length, and
-  the grid's rows for the others), and a screen has at most `SCREEN_ENTITIES` entities a column. A
+  the grid's rows for the others; a `font_scale` above 1 makes only their lines of text taller), and a screen has at most `SCREEN_ENTITIES` entities a column. A
   screen is a `horizontal-stack` of its columns, each the stack of its shelves, and a column with
   nothing on it holds an empty heading, so the others keep their width. A card set apart has a
   screen after those of its section, and the others keep their columns. Their ids end in
@@ -312,11 +312,11 @@ never see one. For an action the device handles itself, asking is up to the devi
 For a device that opens a card's details when a finger is held on it. It never runs anything:
 
 ```json
-{"action": "<the `ha` host action's string there, or left out>", "x": 212, "y": 40, "width": 400}
+{"action": "<the `ha` host action's string there, or left out>", "x": 212, "y": 40, "width": 400, "font_scale": 1}
 ```
 
 `x` and `y` are where on the card's document the finger is, and `width` is the document's, all in
-dp. The entity is the one whose slot the action names. Without an action, as on a thermostat's dial
+dp. `font_scale` is the one its design was asked for with, or left out for 1. The entity is the one whose slot the action names. Without an action, as on a thermostat's dial
 or a graph, it is the one drawn there. That is as near as the server's own packing knows, so it can
 be wrong close to a card's edge.
 

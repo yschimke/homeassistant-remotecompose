@@ -536,6 +536,13 @@ class TouchedTest(unittest.TestCase):
             with self.subTest(at):
                 self.assertEqual(entity, wall.touched_entity(card, None, at))
 
+    def test_with_larger_text_it_is_further_down(self):
+        card = {'type': 'vertical-stack', 'cards': [
+            {'type': 'tile', 'entity': f'light.{name}'} for name in 'abcd']}
+        body = {'x': 10, 'y': 200, 'width': 533}
+        self.assertEqual('light.d', wall.touched_entity(card, None, wall.touched_at(body)))
+        self.assertEqual('light.c', wall.touched_entity(card, None, wall.touched_at({**body, 'font_scale': 4 / 3})))
+
     def test_a_row_of_a_list(self):
         self.assertEqual('light.a', wall.touched_entity(self.rows, None, (50, 12, 400)))
         bottom = wall.drawn_height(self.rows, 400) - 12
@@ -546,7 +553,7 @@ class TouchedTest(unittest.TestCase):
         self.assertIsNone(wall.touched_entity(self.tiles))
 
     def test_a_place_needs_all_its_numbers(self):
-        self.assertEqual((1.0, 2.0, 400.0), wall.touched_at({'x': 1, 'y': 2, 'width': 400}))
+        self.assertEqual((1.0, 2.0, 400.0, 1), wall.touched_at({'x': 1, 'y': 2, 'width': 400}))
         for body in ({}, {'x': 1, 'y': 2}, {'x': 'a', 'y': 2, 'width': 400}, {'x': 1, 'y': 2, 'width': 0}):
             with self.subTest(body):
                 self.assertIsNone(wall.touched_at(body))
@@ -1303,6 +1310,26 @@ class ScreensTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertGreaterEqual(wall.drawn_height(card, 396), tall)
                 self.assertLessEqual(wall.drawn_height(card, 396), tall + 8, 'no room to waste')
+
+    def test_larger_text_makes_only_the_lines_of_text_taller(self):
+        """Measured in the same way as above at a font scale of 4/3, on a screen 533 dp wide."""
+        rows = [f'sensor.e{i}' for i in range(4)]
+        measured = [(kind, {'type': kind, 'entity': 'x.a'}, 533, tall) for kind, tall in {
+            'tile': 62.7, 'button': 93.3, 'entity': 48, 'sensor': 65.3, 'gauge': 179.3, 'light': 283.3,
+            'humidifier': 283.3, 'thermostat': 283.3, 'weather-forecast': 156.7, 'heading': 42.7}.items()]
+        measured += [('list of 3', {'type': 'entities', 'entities': rows[:3]}, 533, 164),
+                     ('titled list', {'type': 'entities', 'title': 'x', 'entities': rows[:3]}, 533, 193.3),
+                     ('glance', {'type': 'glance', 'entities': rows[:3]}, 533, 103.3),
+                     ('narrow glance', {'type': 'glance', 'entities': rows[:3]}, 262, 186),
+                     ('text of 4', {'type': 'markdown', 'content': 'a\nb\nc\nd'}, 533, 114),
+                     ('titled text', {'type': 'markdown', 'title': 'x', 'content': 'a'}, 533, 72.7),
+                     ('graph', {'type': 'history-graph', 'entities': rows[:1]}, 533, 111.3),
+                     ('graph of 2', {'type': 'history-graph', 'entities': rows[:2]}, 533, 183.3),
+                     ('titled graph', {'type': 'history-graph', 'title': 'x', 'entities': rows[:1]}, 533, 142)]
+        for name, card, width, tall in measured:
+            with self.subTest(name):
+                self.assertGreaterEqual(wall.drawn_height(card, width, 4 / 3), tall)
+                self.assertLessEqual(wall.drawn_height(card, width, 4 / 3), tall + 10, 'no room to waste')
 
     def test_a_light_goes_beside_another_with_no_room_below_it(self):
         light = {'type': 'light', 'entity': 'light.a', 'grid_options': {'columns': 12}}

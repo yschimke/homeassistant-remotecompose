@@ -1106,52 +1106,76 @@ DRAWN_HEIGHTS = {
     "weather-forecast": 138,
     "heading": 42,
 }
+# How much taller each is with text of twice the size: only its lines of text grow, so a dial hardly
+# does. Measured in the same way, at a font scale of 4/3.
+TEXT_GROWTH = {
+    "tile": 36,
+    "button": 18,
+    "entity": 0,
+    "sensor": 32,
+    "gauge": 18,
+    "light": 14,
+    "humidifier": 14,
+    "thermostat": 14,
+    "media-control": 44,
+    "weather-forecast": 60,
+    "heading": 2,
+}
 # An entities or glance card, or a text: what is around its rows, and what a title adds.
 CARD_PADDING = 20
 CARD_TITLE = 26
+TITLE_GROWTH = 18
 ENTITY_ROW = 48
 # Around the rows of an entities card: a select's row is a little taller than the others.
 ENTITIES_PADDING = 24
 GLANCE_ROW = 74
+GLANCE_GROWTH = 32
+# About how wide a cell of a glance is with its name: fewer of them go in a narrow card's row.
+GLANCE_CELL = 90
 # A history graph: what is around its rows and above them, and a row's line of words and its graph.
 GRAPH_FRAME = 35
 GRAPH_ROW = 67
+GRAPH_GROWTH = 32
 # A text's lines, which are Roboto's (the plain font's are 14), and its letters, which are the plain
 # font's: Roboto's are about 7 wide.
 TEXT_LINE = 17.6
 TEXT_LETTER = 8
 
 
-def drawn_height(card, width=None):
-    """About how tall [card] is drawn on a small player, in dp, in a column [width] dp wide. Where
-    it isn't known, as tall as its rows on the grid."""
+def drawn_height(card, width=None, font_scale=1):
+    """About how tall [card] is drawn on a small player, in dp, in a column [width] dp wide, with text
+    [font_scale] times its size. Where it isn't known, as tall as its rows on the grid."""
+    larger = max(0, font_scale - 1)
     kind = card.get("type")
     if kind == CONDITIONAL_CARD and isinstance(card.get("card"), dict):
-        return drawn_height(unwrap(card["card"]), width)
-    title = CARD_TITLE if _text(card.get("title")) else 0
+        return drawn_height(unwrap(card["card"]), width, font_scale)
+    title = CARD_TITLE + TITLE_GROWTH * larger if _text(card.get("title")) else 0
     if kind in DRAWN_HEIGHTS:
-        return DRAWN_HEIGHTS[kind]
+        return math.ceil(DRAWN_HEIGHTS[kind] + TEXT_GROWTH[kind] * larger)
     if kind == "picture-entity" and width:
         return math.ceil(width / PICTURE_ASPECT)
     if kind == "entities":
-        return ENTITIES_PADDING + title + ENTITY_ROW * len(slot_entries(card) or [])
+        return math.ceil(ENTITIES_PADDING + title) + ENTITY_ROW * len(slot_entries(card) or [])
     if kind == "glance":
-        rows = -(-len(slot_entries(card) or []) // _int(card.get("columns"), 5))
-        return CARD_PADDING + title + GLANCE_ROW * rows
+        columns = _int(card.get("columns"), 5)
+        if width:
+            columns = max(1, min(columns, int((width - CARD_PADDING) // (GLANCE_CELL * (1 + larger)))))
+        rows = -(-len(slot_entries(card) or []) // columns)
+        return math.ceil(CARD_PADDING + title + (GLANCE_ROW + GLANCE_GROWTH * larger) * rows)
     if kind == "history-graph":
-        return GRAPH_FRAME + title + GRAPH_ROW * max(1, len(slot_entries(card) or []))
+        return math.ceil(GRAPH_FRAME + title + (GRAPH_ROW + GRAPH_GROWTH * larger) * max(1, len(slot_entries(card) or [])))
     if kind == "markdown" and width and _text(card.get("content")):
-        letters = max(1, (width - CARD_PADDING) // TEXT_LETTER)
+        letters = max(1, int((width - CARD_PADDING) // (TEXT_LETTER * (1 + larger))))
         lines = sum(max(1, len(textwrap.wrap(line, letters))) for line in card["content"].splitlines())
-        return CARD_PADDING + title + math.ceil(TEXT_LINE * lines)
+        return CARD_PADDING + math.ceil(title + TEXT_LINE * (1 + larger) * lines)
     children = card.get("cards")
     children = [unwrap(c) for c in children if isinstance(c, dict)] if isinstance(children, list) else []
     across = {"horizontal-stack": len(children), "vertical-stack": 1, "grid": _int(card.get("columns"), 3)}.get(kind)
     if children and across:
         share = width and (width - ROW_GAP * (across - 1)) // across
-        heights = [drawn_height(c, share) for c in children]
+        heights = [drawn_height(c, share, font_scale) for c in children]
         rows = [max(heights[i : i + across]) for i in range(0, len(heights), across)]
-        return title + sum(rows) + ROW_GAP * (len(rows) - 1)
+        return math.ceil(title) + sum(rows) + ROW_GAP * (len(rows) - 1)
     return grid_height(card_size(card)[1])
 
 
@@ -1491,14 +1515,14 @@ def _long_lists(view, cards, height, columns, config, font_scale):
     out = {}
     for i, card in enumerate(cards):
         found = find_card(config, card["id"]) if config is not None and card["type"] == "entities" else None
-        if found is None or drawn_height(found) * font_scale <= height:
+        if found is None or drawn_height(found, None, font_scale) <= height:
             continue
         above = cards[i - 1] if i else None
         is_headed = above is not None and above["type"] == "heading" and _section_of(above) == _section_of(card)
         first = i - 1 if is_headed else i
-        room = height / font_scale - drawn_height({**found, "entities": []})
+        room = height - drawn_height({**found, "entities": []}, None, font_scale)
         if is_headed:
-            room -= DRAWN_HEIGHTS["heading"] + ROW_GAP
+            room -= drawn_height({"type": "heading"}, None, font_scale) + ROW_GAP
         rows = max(1, int(room // ENTITY_ROW))
         parts = -(-len(found["entities"]) // (rows * columns))
         if parts == 1:  # Columns as even as they get, which leaves the most room below.
@@ -1520,7 +1544,7 @@ def _below_list(cards, first, at, config, font_scale, height, columns, alone, sk
         return []
     found = find_card(config, cards[at]["id"])
     rows = -(-len(found["entities"]) // columns)
-    tall = math.ceil(drawn_height({**found, "entities": found["entities"][:rows]}) * max(1, font_scale))
+    tall = drawn_height({**found, "entities": found["entities"][:rows]}, None, font_scale)
     tall += sum(cards[i]["drawn"] + ROW_GAP for i in range(first, at))
     tall += sum(h + ROW_GAP for h, _ in shelves)
     count = sum(len(cards[i]["entities"]) for i in [at, *members])
@@ -1664,7 +1688,7 @@ def _place_heights(view, columns, width, config, font_scale, texts):
                 card["drawn"] = grid_height(card["h"])
                 continue
             share = int((across + ROW_GAP) * card["w"] / GRID_COLUMNS - ROW_GAP)
-            card["drawn"] = math.ceil(drawn_height(texts.get(card["id"]) or find_card(config, card["id"]), share) * max(1, font_scale))
+            card["drawn"] = drawn_height(texts.get(card["id"]) or find_card(config, card["id"]), share, font_scale)
 
 
 # A section too tall for what is left below a header is cut to start there, when that is at least
@@ -2033,21 +2057,21 @@ _DIALS = {"humidifier", "light", "thermostat"}
 WIDE_DIAL = 340
 
 
-def low_dials(card, width, height):
+def low_dials(card, width, height, font_scale=1):
     """[card] in [width] dp on a screen [height] dp tall, its dials with their buttons beside them
     (`controls: beside`, our design server's own key) where the screen is too low for them below."""
     if not isinstance(card, dict):
         return card
     kind = card.get("type")
     if kind in _DIALS:
-        return {**card, "controls": "beside"} if height < DRAWN_HEIGHTS[kind] and width >= WIDE_DIAL else card
+        return {**card, "controls": "beside"} if height < drawn_height(card, width, font_scale) and width >= WIDE_DIAL else card
     out = dict(card)
     if isinstance(card.get("cards"), list):
         across = {"horizontal-stack": len(card["cards"]), "grid": _int(card.get("columns"), 3)}.get(kind, 1) or 1
         share = (width - ROW_GAP * (across - 1)) / across
-        out["cards"] = [low_dials(c, share, height) for c in card["cards"]]
+        out["cards"] = [low_dials(c, share, height, font_scale) for c in card["cards"]]
     if isinstance(card.get("card"), dict):
-        out["card"] = low_dials(card["card"], width, height)
+        out["card"] = low_dials(card["card"], width, height, font_scale)
     return out
 
 
@@ -2057,7 +2081,7 @@ def panel_card(card, player=None, max_share=None):
     each take at most [max_share] of it ([cap_pictures]), and a dial's buttons are where it has room
     for them ([low_dials]). Its slots are unchanged."""
     if player is not None and player[2] is not None:
-        out = low_dials(panel_card(card), player[2], player[3])
+        out = low_dials(panel_card(card), player[2], player[3], player[1])
         return out if max_share is None else cap_pictures(out, player[2], max_share * player[2] * player[3])
     if not isinstance(card, dict):
         return card
@@ -2406,7 +2430,7 @@ def _control(template, config, entity, state, unit):
 
 def touched_entity(card, value=None, at=None):
     """The entity of [card] a finger is on, for its details: the one whose slot the document's action
-    [value] names; else the one drawn [at] (x, y, the width it is drawn in), as a thermostat's dial
+    [value] names; else the one drawn [at] (x, y, the width it is drawn in, and its font scale), as a thermostat's dial
     has no action; else the card's own when it has only one. None for none of these."""
     entries = slot_entries(card) or []
     template = decode_template_action(value)
@@ -2423,15 +2447,18 @@ def touched_entity(card, value=None, at=None):
 
 
 def touched_at(body):
-    """Where a finger is, from a request's [body]: (x, y, the width the card is drawn in), or None."""
+    """Where a finger is, from a request's [body]: (x, y, the width the card is drawn in, the font
+    scale it is drawn at), or None."""
     at = tuple(_finite(body.get(name)) for name in ("x", "y", "width"))
-    return at if None not in at and at[2] > 0 else None
+    return (*at, _finite(body.get("font_scale")) or 1) if None not in at and at[2] > 0 else None
 
 
-def _entity_at(card, x, y, width):
-    """The entity [card] draws at ([x], [y]) in [width], as near as [drawn_height] knows."""
+def _entity_at(card, x, y, width, font_scale=1):
+    """The entity [card] draws at ([x], [y]) in [width], with text [font_scale] times
+    its size, as near as [drawn_height] knows."""
     kind = card.get("type")
-    title = CARD_TITLE if _text(card.get("title")) else 0
+    larger = max(0, font_scale - 1)
+    title = CARD_TITLE + TITLE_GROWTH * larger if _text(card.get("title")) else 0
     children = card.get("cards")
     children = [unwrap(c) for c in children if isinstance(c, dict)] if isinstance(children, list) else []
     across = {"horizontal-stack": len(children), "vertical-stack": 1, "grid": _int(card.get("columns"), 3)}.get(kind)
@@ -2441,17 +2468,20 @@ def _entity_at(card, x, y, width):
         top = title
         for first in range(0, len(children), across):
             row = children[first : first + across]
-            height = max(drawn_height(c, int(share)) for c in row)
+            height = max(drawn_height(c, int(share), font_scale) for c in row)
             if y < top + height + ROW_GAP / 2:
                 if column >= len(row):
                     return None
-                return _entity_at(row[column], x - column * (share + ROW_GAP), y - top, share)
+                return _entity_at(row[column], x - column * (share + ROW_GAP), y - top, share, font_scale)
             top += height + ROW_GAP
         return None
-    if y > drawn_height(card, int(width)) + ROW_GAP / 2:
+    if y > drawn_height(card, int(width), font_scale) + ROW_GAP / 2:
         return None  # Below what this column has.
     entries = slot_entries(card) or []
-    row = {"entities": (ENTITIES_PADDING / 2, ENTITY_ROW), "history-graph": (GRAPH_FRAME, GRAPH_ROW)}.get(kind)
+    row = {
+        "entities": (ENTITIES_PADDING / 2, ENTITY_ROW),
+        "history-graph": (GRAPH_FRAME, GRAPH_ROW + GRAPH_GROWTH * larger),
+    }.get(kind)
     if row and len(entries) > 1:
         index = int(max(0, y - title - row[0]) // row[1])
         return entries[min(index, len(entries) - 1)][0]
