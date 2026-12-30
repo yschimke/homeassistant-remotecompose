@@ -19,6 +19,7 @@ use terrazzo_wall_remote::{CardError, LeftOut, Trouble};
 
 use crate::life::{self, STEADY};
 use crate::log;
+use crate::memory;
 use crate::net::{GIVE_UP, NEWS, News, REQUESTS};
 use crate::remote::{self, ASKS, Ask, DONE, Done, Shown};
 use crate::stage::Stage;
@@ -127,9 +128,11 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
         if told_at.is_none_or(|at: Instant| at.elapsed() >= TELL) {
             told_at = Some(Instant::now());
             let age = began.elapsed();
-            if age > JOIN {
-                trouble.network = wifi::problem();
-            }
+            trouble.network = if age > JOIN {
+                wifi::problem()
+            } else {
+                wifi::lasting_problem()
+            };
             if age > STEADY {
                 trouble.last_run.clear();
             }
@@ -174,11 +177,13 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
                     Ok(answer) => {
                         host.clear();
                         tapped.answered(&request, answer.status);
-                        panel.handle(&request, answer.status, &answer.body);
+                        panel.handle_in(&request, answer.status, &answer.body, |keep| {
+                            memory::home(keep);
+                        });
                     }
                     Err(error) => {
                         host = error;
-                        panel.handle(&request, 0, &[]);
+                        panel.handle_in(&request, 0, &[], |keep| memory::home(keep));
                     }
                 }
             }

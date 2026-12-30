@@ -2885,6 +2885,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "terrazzo-wall-memory"
+version = "0.1.0"
+
+[[package]]
 name = "terrazzo-wall-panel"
 version = "0.1.0"
 dependencies = [
@@ -2953,6 +2957,7 @@ dependencies = [
  "static_cell",
  "terrazzo-wall-client",
  "terrazzo-wall-home",
+ "terrazzo-wall-memory",
  "terrazzo-wall-panel",
  "terrazzo-wall-remote",
  "terrazzo-wall-sample",

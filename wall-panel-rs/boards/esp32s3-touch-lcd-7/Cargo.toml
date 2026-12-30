@@ -25,6 +25,7 @@ bench = ["terrazzo-wall-panel/bench", "rc-device/timing"]
 [dependencies]
 terrazzo-wall-client = { path = "../../crates/terrazzo-wall-client" }
 terrazzo-wall-home = { path = "../../crates/terrazzo-wall-home" }
+terrazzo-wall-memory = { path = "../../crates/terrazzo-wall-memory" }
 terrazzo-wall-panel = { path = "../../crates/terrazzo-wall-panel" }
 terrazzo-wall-remote = { path = "../../crates/terrazzo-wall-remote" }
 terrazzo-wall-sample = { path = "../../crates/terrazzo-wall-sample" }

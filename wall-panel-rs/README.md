@@ -33,6 +33,7 @@ directory runs the same client against the same made-up home, but draws nothing.
 | [`terrazzo-wall-client`](crates/terrazzo-wall-client) | The wall display API as a state machine: which request to make next, and what an answer changes on screen. `no_std`, and does no I/O itself. | no |
 | [`terrazzo-wall-home`](crates/terrazzo-wall-home) | Makes those requests of a Home Assistant: signs in, and keeps the connection open. The host opens it. `no_std`. | no |
 | [`terrazzo-wall-sample`](crates/terrazzo-wall-sample) | A made-up home that answers those requests: designs, values that change, held polls, and taps that switch things. `no_std`. | no |
+| [`terrazzo-wall-memory`](crates/terrazzo-wall-memory) | Who gets the chip's small, fast memory, so that a home of any size leaves the radio its share. `no_std`. | no |
 | [`terrazzo-wall-remote`](crates/terrazzo-wall-remote) | What a panel lets someone with its key do over the network: the requests, the key and the answers. `no_std`, and does no I/O itself. | no |
 | [`terrazzo-wall-slots`](crates/terrazzo-wall-slots) | Updates and the way back from a bad one, and a record of how the last run ended. `no_std`. | no |
 | [`terrazzo-wall-panel`](crates/terrazzo-wall-panel) | The client and the design it says to show: live values, taps, paging and a status line, drawn on any `DrawTarget`. `no_std`. | yes |
@@ -44,7 +45,9 @@ builds without it. So are the slots, which need a chip or, in their tests, a sta
 
 [`record.py`](crates/terrazzo-wall-sample/record.py) records the made-up home again, from the public
 design server. A build with `SAMPLE_HOME=<folder>` has another recording of the same form in it, for
-trying screens on a panel with nothing behind them.
+trying screens on a panel with nothing behind them. With the same setting,
+`cargo test -p terrazzo-wall-memory -- --nocapture` says what internal memory that would leave the
+radio.
 
 ## Status
 

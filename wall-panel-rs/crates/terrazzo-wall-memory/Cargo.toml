@@ -1,0 +1,25 @@
+[package]
+name = "terrazzo-wall-memory"
+description = "Who gets a wall panel's fast memory, so that its radio always has enough"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dev-dependencies]
+terrazzo-wall-client = { path = "../terrazzo-wall-client" }
+terrazzo-wall-sample = { path = "../terrazzo-wall-sample" }
+
+# As in the workspace, but that a test may count what is allocated.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+arithmetic_side_effects = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+panic = "deny"
+unwrap_used = "deny"

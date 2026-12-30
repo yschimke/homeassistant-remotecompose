@@ -107,7 +107,19 @@ impl<C: PanelColor> WallPanel<C> {
 
     /// The answer to a request. See [`WallClient::handle`].
     pub fn handle(&mut self, request: &Request, status: u16, body: &[u8]) {
-        self.client.handle(request, status, body);
+        self.handle_in(request, status, body, |keep| keep());
+    }
+
+    /// The same, for a host with two kinds of memory: `keep_in` runs what it is given, which keeps
+    /// what is new of the home. What draws it is made after that.
+    pub fn handle_in(
+        &mut self,
+        request: &Request,
+        status: u16,
+        body: &[u8],
+        keep_in: impl FnOnce(&mut dyn FnMut()),
+    ) {
+        keep_in(&mut || self.client.handle(request, status, body));
         self.take_events();
     }
 

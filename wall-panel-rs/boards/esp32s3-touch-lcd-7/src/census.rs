@@ -23,7 +23,7 @@ const INTERNAL: core::ops::Range<usize> = 0x3fc8_8000..0x3fd0_0000;
 
 /// Nothing but the radio's start should take more than this at once from internal memory, on the core
 /// that has to leave it to the radio.
-const LARGE: usize = memory::LARGE_LATER;
+const LARGE: usize = terrazzo_wall_memory::LARGE;
 /// Whether the pieces are only taken to see which fit, and given back at once.
 static IS_PROBING: AtomicBool = AtomicBool::new(false);
 

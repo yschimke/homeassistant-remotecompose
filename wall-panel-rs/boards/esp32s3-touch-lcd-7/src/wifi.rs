@@ -84,12 +84,25 @@ pub(crate) fn problem() -> String {
     match STATE.lock(Cell::get) {
         State::Starting => "No Wi-Fi: the radio is starting".into(),
         State::Off(why) => alloc::format!("No Wi-Fi: {why}"),
+        State::Joining(tries, Some(Refusal::Radio(WifiError::OutOfMemory))) => {
+            alloc::format!("No Wi-Fi: the panel is out of memory for its radio, try {tries}")
+        }
         State::Joining(tries, None) => alloc::format!("No Wi-Fi: joining, try {tries}"),
         State::Joining(tries, Some(refusal)) => {
             alloc::format!("No Wi-Fi: joining, try {tries}. The one before: {refusal}")
         }
         State::NoAddress => "No Wi-Fi: joined, but the router gives no address".into(),
         State::Online => String::new(),
+    }
+}
+
+/// The same, but only what doesn't get better by waiting.
+pub(crate) fn lasting_problem() -> String {
+    match STATE.lock(Cell::get) {
+        State::Off(_) | State::Joining(_, Some(Refusal::Radio(WifiError::OutOfMemory))) => {
+            problem()
+        }
+        _ => String::new(),
     }
 }
 

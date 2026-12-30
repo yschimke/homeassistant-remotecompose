@@ -97,6 +97,7 @@ struct Poll {
 /// The home. Each has its own state, which starts over with it.
 pub struct Sample {
     recorded: Recorded,
+    blobs: &'static [(&'static str, &'static [u8])],
     now: BTreeMap<String, Now>,
     /// Counts up with every change: the API's cursor.
     version: u64,
@@ -110,9 +111,15 @@ impl Default for Sample {
 }
 
 impl Sample {
-    /// A home with everything off and closed.
+    /// The home in the build, with everything off and closed.
     pub fn new() -> Self {
-        let recorded = serde_json::from_str(RECORDED);
+        Self::recorded(RECORDED, DESIGNS)
+    }
+
+    /// One from another recording: its JSON, and its designs by the start of their hash. Empty if
+    /// the JSON isn't a recording.
+    pub fn recorded(json: &str, blobs: &'static [(&'static str, &'static [u8])]) -> Self {
+        let recorded = serde_json::from_str(json);
         let recorded = recorded.unwrap_or(Recorded {
             entities: BTreeMap::new(),
             dashboards: Vec::new(),
@@ -121,6 +128,7 @@ impl Sample {
         Self {
             now: names.map(|name| (name, Now::default())).collect(),
             recorded,
+            blobs,
             version: 1,
             poll: None,
         }
@@ -140,7 +148,7 @@ impl Sample {
                 let held = self.hold(now_ms, &request.path, query);
                 self.values(now_ms, dashboard, query, held)
             }
-            (Method::Get, ["blobs", file, ""]) => blob(file),
+            (Method::Get, ["blobs", file, ""]) => blob(self.blobs, file),
             (Method::Post, ["actions", dashboard, screen]) => {
                 self.act(dashboard, screen, &request.body)
             }
@@ -339,9 +347,9 @@ fn slot(body: &str) -> Option<usize> {
     slot.parse().ok()
 }
 
-fn blob(file: &str) -> Answer {
+fn blob(blobs: &[(&str, &'static [u8])], file: &str) -> Answer {
     let sha = file.strip_suffix(".rc").unwrap_or(file);
-    match DESIGNS.iter().find(|(name, _)| sha.starts_with(name)) {
+    match blobs.iter().find(|(name, _)| sha.starts_with(name)) {
         Some((_, design)) => Answer::Now(200, Cow::Borrowed(design)),
         None => error(404, "No such design"),
     }

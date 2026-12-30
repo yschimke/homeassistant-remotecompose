@@ -133,6 +133,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "terrazzo-wall-memory"
+version = "0.1.0"
+dependencies = [
+ "terrazzo-wall-client",
+ "terrazzo-wall-sample",
+]
+
+[[package]]
 name = "terrazzo-wall-remote"
 version = "0.1.0"
 dependencies = [

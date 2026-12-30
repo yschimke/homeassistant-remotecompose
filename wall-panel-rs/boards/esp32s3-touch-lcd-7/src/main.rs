@@ -35,7 +35,7 @@
 //! - Settings, cameras, fonts of a design's own, and dimming.
 #![no_std]
 #![no_main]
-#![cfg_attr(feature = "bench", feature(asm_experimental_arch))]
+#![feature(asm_experimental_arch)]
 extern crate alloc;
 
 #[cfg(feature = "bench")]
@@ -132,7 +132,9 @@ async fn main(spawner: Spawner) {
     let stack = match wifi::start(spawner, peripherals.WIFI) {
         Ok(stack) => stack,
         // The sample still shows without a network, and `wifi` has the screen say why.
-        Err(problem) if mode == Mode::Normal => return serve_screen(None, problem).await,
+        Err(problem) if mode == Mode::Normal => {
+            return memory::as_home(serve_screen(None, problem)).await;
+        }
         Err(_) => return,
     };
     if let Ok(watch) = life::watch_network(stack, mode) {
@@ -153,7 +155,8 @@ async fn main(spawner: Spawner) {
     };
     match mode {
         Mode::Normal => {
-            join(online, serve_screen(Some(stack), "joining Wi-Fi")).await;
+            let screen = serve_screen(Some(stack), "joining Wi-Fi");
+            join(online, memory::as_home(screen)).await;
         }
         Mode::Safe => online.await,
     }
