@@ -89,9 +89,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -203,6 +206,13 @@ internal constructor(
 
   /** The choices last written to `/wear/widget-cards`, so an unchanged set isn't resent. */
   private var lastWidgetCards: List<WearWidgetCardChoice>? = null
+
+  /** As last written ([sendDeviceApps]), with no time. */
+  @Volatile private var lastDeviceApps: WearDeviceApps? = null
+  private val deviceAppsMutex = Mutex()
+
+  /** The device apps turned on; none before [start]. */
+  @Volatile private var deviceAppLaunchers: Flow<Set<String>> = flowOf(emptySet())
 
   /** A watch placed or removed a widget: read every watch's list again. */
   private val placedWidgetsListener = DataClient.OnDataChangedListener { events ->
@@ -482,12 +492,28 @@ internal constructor(
     managerScope.launch { statsStore.recordLease(now) }
   }
 
+  /**
+   * Writes `/wear/device-apps`, unless [apps] is what was written last; whether the watch has them.
+   * Both the running app and a wake without it ([pushValues]) pick the cards.
+   */
+  private suspend fun sendDeviceApps(
+    apps: WearDeviceApps,
+    signedIn: Boolean = sessionState.value != null,
+  ): Boolean = deviceAppsMutex.withLock {
+    if (apps == lastDeviceApps) return@withLock true
+    val payload = encodeProto(apps.copy(updatedAtMs = System.currentTimeMillis()))
+    writeDataItem(WearSyncPaths.DEVICE_APPS, payload, signedIn).also {
+      if (it) lastDeviceApps = apps
+    }
+  }
+
   /** Update the active session whenever login/demo state changes. */
   override fun setSession(session: HaSession?) {
     if (session == null) {
       sentPinned.value = null
       sentSections.value = null
       lastWidgetCards = null
+      lastDeviceApps = null
     }
     inputCards.value = emptyMap()
     tapCards.value = emptyMap()
@@ -732,6 +758,7 @@ internal constructor(
         }
     }
 
+    deviceAppLaunchers = prefs.deviceAppLaunchers
     // The device apps turned on, and what each one's watch widget shows → /wear/device-apps.
     scope.launch {
       combine(prefs.deviceAppLaunchers, registrySnapshot, overrideStore.overrides) {
@@ -744,15 +771,9 @@ internal constructor(
           apps to wearEntityIds(apps.apps.map { it.card.rawJson }, snapshot)
         }
         .filterNotNull()
-        .distinctUntilChanged()
         .whileSignedIn()
         .collect { (apps, entities) ->
-          if (
-            writeDataItem(
-              WearSyncPaths.DEVICE_APPS,
-              encodeProto(apps.copy(updatedAtMs = System.currentTimeMillis())),
-            )
-          ) {
+          if (sendDeviceApps(apps)) {
             deviceAppEntities.value = entities
             deviceAppCards.value = apps.apps.mapNotNull { it.card.rawJson.toCardConfigOrNull() }
             publishTapCards(TAP_SOURCE_DEVICE_APPS, apps.apps.map { it.card })
@@ -996,16 +1017,23 @@ internal constructor(
     // A process started for a wake hasn't published the dashboards yet: the entities in the
     // `/wear/values` item last written stand in for the watch's cards.
     val cold = watchEntityIds.isEmpty()
-    val ids = watchEntityIds.ifEmpty { lastValuesKeys() }
+    // The device apps pick again: the music may have moved to another room since.
+    val apps = wearDeviceApps(deviceAppLaunchers.first(), snapshot, overrideStore.overrides.first())
+    val ids =
+      watchEntityIds.ifEmpty { lastValuesKeys() } +
+        wearEntityIds(apps.apps.map { it.card.rawJson }, snapshot)
     if (ids.isEmpty()) return
     val shared = if (cold) lastSharedDesignSources() else sharedDesignSources.value
     val values = wearValues(snapshot, ids, shared)
-    if (values == lastValuesItem) return
-    val payload = LiveValues(values = values, capturedAtMs = System.currentTimeMillis())
     // A wake's session is signed in, though none was handed to [setSession].
-    if (writeDataItem(WearSyncPaths.VALUES, encodeProto(payload), signedIn = true)) {
-      lastValuesItem = values
+    if (values != lastValuesItem) {
+      val payload = LiveValues(values = values, capturedAtMs = System.currentTimeMillis())
+      if (writeDataItem(WearSyncPaths.VALUES, encodeProto(payload), signedIn = true)) {
+        lastValuesItem = values
+      }
     }
+    // After the values, which the watch's widgets redraw from.
+    if (apps.apps.isNotEmpty()) sendDeviceApps(apps, signedIn = true)
   }
 
   private suspend fun lastValuesKeys(): Set<String> {

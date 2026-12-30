@@ -344,11 +344,13 @@ object LiveWidgetUpdates {
   ) {
     val graph = context.terrazzoGraph()
     graph.offlineCache.putLatestStates(baseUrl, snapshot)
+    // With the devices, which a live session's snapshot leaves out: device apps pick by them.
+    val home = graph.offlineCache.latestSnapshot(baseUrl) ?: snapshot
     val ids =
       graph.widgetStore.installed
         .first()
         .filter { it.baseUrl == baseUrl }
-        .filter { changed == null || it.entities(snapshot).any(changed::contains) }
+        .filter { changed == null || it.entities(home).any(changed::contains) }
         .map { it.widgetId }
         .toIntArray()
     if (ids.isNotEmpty()) {
@@ -360,7 +362,7 @@ object LiveWidgetUpdates {
       )
     }
     try {
-      graph.wearSyncManager.pushValues(snapshot)
+      graph.wearSyncManager.pushValues(home)
     } catch (cancelled: CancellationException) {
       throw cancelled
     } catch (failure: Exception) {

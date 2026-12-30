@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import ee.schimke.ha.embed.AppTemplate
 import ee.schimke.ha.embed.planHome
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
@@ -47,7 +48,16 @@ internal object DeviceAppWidgets {
 
   /** The cards [app]'s widget can show in the home [snapshot] shows, its own pick first. */
   fun choices(app: DeviceApp, snapshot: HaSnapshot): List<CardConfig> =
-    planHome(app.widget, app.sample.app.scope.filter(snapshot))
+    cards(app, app.widget, snapshot)
+
+  /** The entities a change of which can change what [app]'s widget picks or shows. */
+  fun entities(app: DeviceApp, snapshot: HaSnapshot): Set<String> =
+    cards(app, app.candidates, snapshot).flatMapTo(mutableSetOf()) {
+      referencedEntities(it) + bambuEntityIds(it, snapshot)
+    }
+
+  private fun cards(app: DeviceApp, template: AppTemplate, snapshot: HaSnapshot) =
+    planHome(template, app.sample.app.scope.filter(snapshot))
       .groups
       .flatMap { it.items }
       .mapNotNull { it.cards.firstOrNull() }
@@ -164,8 +174,8 @@ internal fun WidgetStore.Entry.entities(snapshot: HaSnapshot?): Set<String> {
   val named = referencedEntities(card)
   if (snapshot == null) return named
   val app = deviceApp?.takeIf { it.automatic }?.let { DeviceAppWidgets.app(it.appId) }
-  val cards = if (app == null) listOf(card) else DeviceAppWidgets.choices(app, snapshot) + card
-  return named + cards.flatMap { referencedEntities(it) + bambuEntityIds(it, snapshot) }
+  val others = app?.let { DeviceAppWidgets.entities(it, snapshot) }.orEmpty()
+  return named + bambuEntityIds(card, snapshot) + others
 }
 
 // The widgets' templates, in the format of the apps' own screens (docs/embedding.md): of each thing

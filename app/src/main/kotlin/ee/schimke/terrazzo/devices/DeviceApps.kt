@@ -43,6 +43,13 @@ internal class DeviceApp(
   /** What its widget looks for in the home, best first, as [Sample.app]'s template does. */
   val widget: AppTemplate by lazy { AppTemplate.parse(widget, id) }
 
+  /** [widget], finding everything it picks from: what is off or past its limit now may be next. */
+  val candidates: AppTemplate by lazy {
+    this.widget.let { all ->
+      all.copy(groups = all.groups.map { it.copy(where = emptyList(), limit = null) })
+    }
+  }
+
   /** What it says in a home with nothing for it. */
   val missing: String by lazy { AppTemplate.parse(sample.app.template, id).empty.orEmpty() }
 

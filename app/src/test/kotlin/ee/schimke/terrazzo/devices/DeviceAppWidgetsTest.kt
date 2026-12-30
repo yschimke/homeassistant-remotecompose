@@ -64,6 +64,20 @@ private fun entity(id: String, state: String, vararg attributes: Pair<String, St
   EntityState(id, state, JsonObject(attributes.associate { (k, v) -> k to JsonPrimitive(v) }))
 
 val DeviceAppWidgetsTest by testSuite {
+  test("a widget follows what it leaves out too") {
+    val home = madeUp("battery-check")
+    val entry =
+      WidgetStore.Entry(
+        1,
+        HOME,
+        DeviceAppWidgets.pick(app("battery-check"), home),
+        deviceApp = WidgetStore.DeviceAppWidget("battery-check"),
+      )
+    assertEquals(
+      home.states.keys.filter { it.endsWith("_battery") }.toSet(),
+      entry.entities(home),
+    )
+  }
   for ((id, wanted) in
     mapOf(
       "wled" to "tile",
