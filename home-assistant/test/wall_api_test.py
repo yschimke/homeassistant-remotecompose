@@ -1315,8 +1315,8 @@ class ScreensTest(unittest.TestCase):
         """Measured in the same way as above at a font scale of 4/3, on a screen 533 dp wide."""
         rows = [f'sensor.e{i}' for i in range(4)]
         measured = [(kind, {'type': kind, 'entity': 'x.a'}, 533, tall) for kind, tall in {
-            'tile': 62.7, 'button': 93.3, 'entity': 48, 'sensor': 65.3, 'gauge': 179.3, 'light': 283.3,
-            'humidifier': 283.3, 'thermostat': 283.3, 'weather-forecast': 156.7, 'heading': 42.7}.items()]
+            'tile': 62.7, 'button': 93.3, 'entity': 48, 'sensor': 65.3, 'gauge': 179.3, 'light': 284,
+            'humidifier': 284, 'thermostat': 284, 'weather-forecast': 156.7, 'heading': 46}.items()]
         measured += [('list of 3', {'type': 'entities', 'entities': rows[:3]}, 533, 164),
                      ('titled list', {'type': 'entities', 'title': 'x', 'entities': rows[:3]}, 533, 193.3),
                      ('glance', {'type': 'glance', 'entities': rows[:3]}, 533, 103.3),

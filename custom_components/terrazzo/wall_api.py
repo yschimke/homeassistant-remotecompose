@@ -1114,12 +1114,12 @@ TEXT_GROWTH = {
     "entity": 0,
     "sensor": 32,
     "gauge": 18,
-    "light": 14,
-    "humidifier": 14,
-    "thermostat": 14,
+    "light": 15,
+    "humidifier": 15,
+    "thermostat": 15,
     "media-control": 44,
     "weather-forecast": 60,
-    "heading": 2,
+    "heading": 12,
 }
 # An entities or glance card, or a text: what is around its rows, and what a title adds.
 CARD_PADDING = 20
