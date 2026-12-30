@@ -12,14 +12,14 @@ publish = false
 
 [dependencies]
 # The firmware picks the chip.
-esp-bootloader-esp-idf = "0.7.0"
-miniz_oxide = { version = "0.9", default-features = false }
+esp-bootloader-esp-idf = "0.6.0"
+miniz_oxide = { version = "0.8", default-features = false }
 portable-atomic = { version = "1.11", default-features = false }
 sha2 = { version = "0.11.3", default-features = false }
 
 [dev-dependencies]
 # Flash in memory, for the tests.
-esp-bootloader-esp-idf = { version = "0.7.0", features = ["embedded-storage", "std"] }
+esp-bootloader-esp-idf = { version = "0.6.0", features = ["embedded-storage", "std"] }
 md-5 = "0.11"
 # Packs as Python does.
 flate2 = "1"
