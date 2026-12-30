@@ -93,7 +93,8 @@ impl Update {
         self.came.update(sector);
         if !self.is_rehearsal {
             // All of it, so that nothing old is left behind the end.
-            let mut region = self.slots.other.partition.as_flash_region(flash);
+            let mut region = self.slots.other.partition.as_flash_region(flash)?;
+            region.erase(self.done, self.done.saturating_add(SECTOR as u32))?;
             region.write(self.done, &self.sector)?;
         }
         self.done = self.done.saturating_add(self.filled as u32);
@@ -122,7 +123,7 @@ impl Update {
         }
         let mut written = Sha256::new();
         let mut at = 0;
-        let mut region = self.slots.other.partition.as_flash_region(flash);
+        let mut region = self.slots.other.partition.as_flash_region(flash)?;
         while at < self.length {
             let count = (self.length.saturating_sub(at) as usize).min(SECTOR);
             let sector = self.sector.get_mut(..count).unwrap_or_default();

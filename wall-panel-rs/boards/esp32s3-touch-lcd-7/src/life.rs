@@ -11,7 +11,6 @@
 //! USB port as it happens. So does everything else the firmware prints with [`log!`](crate::log).
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::cell::RefCell;
 use core::fmt;
 use core::panic::PanicInfo;
 
@@ -21,7 +20,7 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex;
 use embassy_time::{Duration, Instant, Timer};
 use esp_backtrace::Backtrace;
-use esp_bootloader_esp_idf::partitions::FlashStorage;
+use esp_bootloader_esp_idf::partitions::{Error, FlashStorage};
 use esp_hal::peripherals::{FLASH, RTC_TIMER};
 use esp_hal::rtc_cntl::{Rtc, Rwdt, RwdtStage, RwdtStageAction};
 use esp_hal::system::{Cpu, software_reset};
@@ -58,7 +57,7 @@ const OTHERS: usize = 256;
 static KEPT: [AtomicU32; WORDS] = [const { AtomicU32::new(0) }; WORDS];
 /// The record comes first, where every build before this has it.
 const WORDS: usize = OTHERS + record::WORDS + log::WORDS;
-static RWDT: Mutex<CriticalSectionRawMutex, RefCell<Option<Rwdt>>> = Mutex::new(RefCell::new(None));
+static RWDT: Mutex<CriticalSectionRawMutex, Option<Rwdt>> = Mutex::new(None);
 /// Counts up for as long as the first core gets to its tasks.
 static BEAT: AtomicU32 = AtomicU32::new(0);
 static BEAT_SEEN: AtomicU32 = AtomicU32::new(0);
@@ -114,7 +113,8 @@ fn print_last() {
 /// This run: how it started, and the flash it came from.
 pub(crate) struct Life {
     /// Held by whoever takes an update.
-    pub(crate) flash: mutex::Mutex<CriticalSectionRawMutex, FlashStorage<'static>>,
+    /// `None` if the chip isn't one the driver knows.
+    pub(crate) flash: mutex::Mutex<CriticalSectionRawMutex, Option<FlashStorage<'static>>>,
     pub(crate) slots: Result<Slots, Fault>,
     pub(crate) start: Start,
     pub(crate) second_core_was_on: bool,
@@ -148,12 +148,17 @@ pub(crate) fn start(
     rwdt.set_timeout(RwdtStage::Stage1, LAST_RESORT);
     rwdt.set_stage_action(RwdtStage::Stage1, RwdtStageAction::ResetSystem);
     rwdt.feed();
-    RWDT.lock(|cell| cell.replace(Some(rwdt)));
+    RWDT.lock(|kept| *kept = Some(rwdt));
 
-    // The other core has to wait while flash is written: its code is there too.
-    let mut flash = FlashStorage::new(flash).multicore_auto_park();
-    let slots = Slots::find(&mut flash, |table| table.booted_partition());
-    let is_on_trial = has_to_prove_itself(slots, &mut flash);
+    // Has the other core wait while flash is written: its code is there too.
+    let mut flash = FlashStorage::new(flash, Default::default()).ok();
+    let (slots, is_on_trial) = match &mut flash {
+        Some(flash) => {
+            let slots = Slots::find(flash, |table| table.booted_partition());
+            (slots, has_to_prove_itself(slots, flash))
+        }
+        None => (Err(Fault::Flash(Error::StorageError)), true),
+    };
     IS_ON_TRIAL.store(is_on_trial, Relaxed);
     print_last();
     log!(
@@ -209,9 +214,12 @@ impl Life {
         let Ok(mut flash) = self.flash.try_lock() else {
             return;
         };
-        // Within it, the other core holds no lock as it is parked, and no interrupt here waits
-        // for one.
-        let confirmed = critical_section::with(|_| slots.confirm(&mut flash));
+        let Some(flash) = flash.as_mut() else {
+            return;
+        };
+        // Not in a critical section: the driver waits for the other core to stop, which it doesn't
+        // while it waits for that section.
+        let confirmed = slots.confirm(flash);
         log!("confirmed: {confirmed:?}");
         // If it failed, the next request tries again.
         IS_ON_TRIAL.store(confirmed.is_err(), Relaxed);
@@ -384,8 +392,8 @@ fn feed() {
     if IS_STOPPING.load(Relaxed) {
         return;
     }
-    RWDT.lock(|cell| {
-        if let Some(rwdt) = cell.borrow_mut().as_mut() {
+    RWDT.lock(|kept| {
+        if let Some(rwdt) = kept {
             rwdt.feed();
         }
     });

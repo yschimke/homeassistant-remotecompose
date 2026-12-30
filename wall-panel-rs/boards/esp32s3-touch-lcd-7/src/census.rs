@@ -2,7 +2,6 @@
 //! was free. The heap calls this for each piece, also those the radio's driver takes, so the sizes
 //! tell who has them: a thread's stack, a packet, a table.
 use alloc::string::String;
-use core::cell::{Cell, RefCell};
 use core::fmt::Write as _;
 
 use embassy_sync::blocking_mutex::Mutex;
@@ -60,9 +59,9 @@ const EMPTY: Census = Census {
 };
 
 /// The largest piece that the first core took since the radio is up: its size, and when.
-static LARGEST: Mutex<CriticalSectionRawMutex, Cell<(usize, u64)>> = Mutex::new(Cell::new((0, 0)));
+static LARGEST: Mutex<CriticalSectionRawMutex, (usize, u64)> = Mutex::new((0, 0));
 
-static NOW: Mutex<CriticalSectionRawMutex, RefCell<(Census, Low)>> = Mutex::new(RefCell::new((
+static NOW: Mutex<CriticalSectionRawMutex, (Census, Low)> = Mutex::new((
     EMPTY,
     Low {
         free: usize::MAX,
@@ -71,7 +70,7 @@ static NOW: Mutex<CriticalSectionRawMutex, RefCell<(Census, Low)>> = Mutex::new(
         is_first_core: true,
         census: EMPTY,
     },
-)));
+));
 
 impl Census {
     fn of(&self, size: usize) -> usize {
@@ -114,7 +113,7 @@ pub(crate) fn without<T>(work: impl FnOnce() -> T) -> T {
 /// The largest piece of more than 4 KB that the first core took of internal memory since the radio
 /// is up, and when.
 pub(crate) fn largest() -> Option<(usize, u64)> {
-    let largest = LARGEST.lock(Cell::get);
+    let largest = LARGEST.lock(|largest| *largest);
     (largest.0 > 0).then_some(largest)
 }
 
@@ -127,14 +126,13 @@ pub(crate) fn taken(place: usize, size: usize) {
     let is_first_core = Cpu::current() == Cpu::ProCpu;
     let at_ms = Instant::now().duration_since_epoch().as_millis();
     if size > LARGE && is_first_core && memory::is_shared() {
-        LARGEST.lock(|cell| {
-            if size > cell.get().0 {
-                cell.set((size, at_ms));
+        LARGEST.lock(|largest| {
+            if size > largest.0 {
+                *largest = (size, at_ms);
             }
         });
     }
-    NOW.lock(|cell| {
-        let (now, low) = &mut *cell.borrow_mut();
+    NOW.lock(|(now, low)| {
         now.add(size);
         if free < low.free {
             *low = Low {
@@ -150,12 +148,12 @@ pub(crate) fn taken(place: usize, size: usize) {
 
 pub(crate) fn given_back(place: usize, size: usize) {
     if INTERNAL.contains(&place) && !IS_PROBING.load(Relaxed) {
-        NOW.lock(|cell| cell.borrow_mut().0.remove(size));
+        NOW.lock(|(now, _)| now.remove(size));
     }
 }
 
 pub(crate) fn low() -> Low {
-    NOW.lock(|cell| cell.borrow().1)
+    NOW.lock(|(_, low)| *low)
 }
 
 impl Low {
@@ -166,7 +164,7 @@ impl Low {
 
     /// What of that has been given back since.
     pub(crate) fn given_back(&self) -> String {
-        let now = NOW.lock(|cell| cell.borrow().0);
+        let now = NOW.lock(|(now, _)| *now);
         list(&self.census, |size| now.of(size), now.small)
     }
 }

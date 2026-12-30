@@ -1,7 +1,6 @@
 //! Joining Wi-Fi, for as long as it takes. The board's crate has a way that gives up, and has room
 //! for one connection only.
 use alloc::string::String;
-use core::cell::Cell;
 use core::fmt;
 
 use embassy_executor::Spawner;
@@ -13,8 +12,8 @@ use esp_hal::peripherals::WIFI;
 use esp_hal::rng::Rng;
 use esp_radio::wifi::sta::StationConfig;
 use esp_radio::wifi::{
-    AuthenticationMethodConfig, Config, ConnectionError, DisconnectReason, Interface,
-    PowerSaveMode, WifiController, WifiError,
+    AuthenticationMethodConfig, Config, ConnectionError, ControllerConfig, DisconnectReason,
+    Interface, PowerSaveMode, WifiController, WifiError,
 };
 use portable_atomic::{AtomicI32, AtomicU32, Ordering::Relaxed};
 use static_cell::StaticCell;
@@ -64,24 +63,24 @@ impl fmt::Display for Refusal {
     }
 }
 
-static STATE: Mutex<CriticalSectionRawMutex, Cell<State>> = Mutex::new(Cell::new(State::Starting));
+static STATE: Mutex<CriticalSectionRawMutex, State> = Mutex::new(State::Starting);
 
 fn reached(state: State) {
-    STATE.lock(|cell| cell.set(state));
+    STATE.lock(|now| *now = state);
 }
 
 /// Notes whether the panel has an address, once it has joined.
 pub(crate) fn has_address(has: bool) {
-    STATE.lock(|cell| match (cell.get(), has) {
-        (State::NoAddress, true) => cell.set(State::Online),
-        (State::Online, false) => cell.set(State::NoAddress),
+    STATE.lock(|now| match (*now, has) {
+        (State::NoAddress, true) => *now = State::Online,
+        (State::Online, false) => *now = State::NoAddress,
         _ => {}
     });
 }
 
 /// Why there is no network, for the screen. Empty: there is.
 pub(crate) fn problem() -> String {
-    match STATE.lock(Cell::get) {
+    match STATE.lock(|now| *now) {
         State::Starting => "No Wi-Fi: the radio is starting".into(),
         State::Off(why) => alloc::format!("No Wi-Fi: {why}"),
         State::Joining(tries, Some(Refusal::Radio(WifiError::OutOfMemory))) => {
@@ -98,7 +97,7 @@ pub(crate) fn problem() -> String {
 
 /// The same, but only what doesn't get better by waiting.
 pub(crate) fn lasting_problem() -> String {
-    match STATE.lock(Cell::get) {
+    match STATE.lock(|now| *now) {
         State::Off(_) | State::Joining(_, Some(Refusal::Radio(WifiError::OutOfMemory))) => {
             problem()
         }
@@ -158,7 +157,12 @@ fn controller(
     name: &str,
     password: &str,
 ) -> Result<WifiController<'static>, WifiError> {
-    let mut controller = WifiController::new(wifi, Default::default())?;
+    // Each frame that waits holds 1.7 KB of internal memory. The radio's own 32 of either would take
+    // more than `terrazzo-wall-memory` keeps for it.
+    let queues = ControllerConfig::default()
+        .with_rx_queue_size(5)
+        .with_tx_queue_size(3);
+    let mut controller = WifiController::new(wifi, queues)?;
     let authentication = AuthenticationMethodConfig::WpaWpa2Personal(password.try_into()?);
     controller.set_config(&Config::Station(
         StationConfig::default()

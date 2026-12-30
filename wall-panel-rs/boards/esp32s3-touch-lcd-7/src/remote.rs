@@ -3,7 +3,6 @@
 //! an update is on its way. It runs on the first core, so neither a slow caller
 //! nor a bad one holds up drawing.
 use alloc::string::String;
-use core::cell::RefCell;
 
 use allocator_api2::vec::Vec;
 use embassy_net::Stack;
@@ -96,16 +95,15 @@ pub(crate) struct Shown {
     pub(crate) slowest_draw_ms: u32,
 }
 
-static SHOWN: Mutex<CriticalSectionRawMutex, RefCell<Option<Shown>>> =
-    Mutex::new(RefCell::new(None));
+static SHOWN: Mutex<CriticalSectionRawMutex, Option<Shown>> = Mutex::new(None);
 
 pub(crate) fn show(shown: Shown) {
     // The old one is dropped outside of the lock.
-    let _old = SHOWN.lock(|cell| cell.replace(Some(shown)));
+    let _old = SHOWN.lock(|kept| kept.replace(shown));
 }
 
 fn shown() -> Shown {
-    SHOWN.lock(|cell| cell.borrow().clone()).unwrap_or_default()
+    SHOWN.lock(|kept| kept.clone()).unwrap_or_default()
 }
 
 /// Serves for as long as the panel runs.
@@ -392,13 +390,16 @@ async fn install(
     let Ok(mut flash) = life.flash.try_lock() else {
         return Ok(Err("another update is on its way"));
     };
+    let Some(flash) = flash.as_mut() else {
+        return Ok(Err("the panel doesn't know its flash chip"));
+    };
     let mut inflate = match size.unpacked.map(|_| Inflate::new()) {
         Some(None) => return Ok(Err("too little memory to unpack it: send it as it is")),
         Some(inflate) => inflate,
         None => None,
     };
     let length = size.unpacked.unwrap_or(size.length);
-    let mut update = match slots.update(&mut flash, length, sha256, NAME, rehearse) {
+    let mut update = match slots.update(flash, length, sha256, NAME, rehearse) {
         Ok(update) => update,
         Err(fault) => return Ok(Err(explain(fault))),
     };
@@ -409,7 +410,7 @@ async fn install(
     let mut missing = size.length as usize;
     let begun = begun.get(..missing).unwrap_or(begun);
     missing = missing.saturating_sub(begun.len());
-    if let Err(fault) = take(begun, &mut flash) {
+    if let Err(fault) = take(begun, flash) {
         return Ok(Err(explain(fault)));
     }
     let mut buffer = [0; 2048];
@@ -422,11 +423,11 @@ async fn install(
         };
         missing = missing.saturating_sub(count);
         let bytes = buffer.get(..count).unwrap_or_default();
-        if let Err(fault) = take(bytes, &mut flash) {
+        if let Err(fault) = take(bytes, flash) {
             return Ok(Err(explain(fault)));
         }
     }
-    Ok(update.finish(&mut flash).map_err(explain))
+    Ok(update.finish(flash).map_err(explain))
 }
 
 fn explain(fault: Fault) -> &'static str {

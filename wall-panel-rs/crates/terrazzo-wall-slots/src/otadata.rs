@@ -89,7 +89,9 @@ pub(crate) fn read(otadata: &mut FlashRegion<'_, '_>) -> Result<[Option<Entry>; 
 }
 
 pub(crate) fn write(otadata: &mut FlashRegion<'_, '_>, at: u32, entry: Entry) -> Result<(), Error> {
-    otadata.write(at.saturating_mul(SECTOR as u32), &entry.to_bytes())
+    let from = at.saturating_mul(SECTOR as u32);
+    otadata.erase(from, from.saturating_add(SECTOR as u32))?;
+    otadata.write(from, &entry.to_bytes())
 }
 
 /// `bootloader_common_ota_select_crc`.

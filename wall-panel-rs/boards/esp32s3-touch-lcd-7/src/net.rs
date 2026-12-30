@@ -3,7 +3,6 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::cell::RefCell;
 
 use embassy_futures::select::{Either, select};
 use embassy_net::Stack;
@@ -78,16 +77,15 @@ pub(crate) static NEWS: Channel<CriticalSectionRawMutex, News, 2> = Channel::new
 /// the panel asks until it hears.
 pub(crate) static GIVE_UP: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
-static CONNECTION: Mutex<CriticalSectionRawMutex, RefCell<Option<Connection>>> =
-    Mutex::new(RefCell::new(None));
+static CONNECTION: Mutex<CriticalSectionRawMutex, Option<Connection>> = Mutex::new(None);
 
 /// How the panel gets on with Home Assistant, if there is one.
 pub(crate) fn connection() -> Option<Connection> {
-    CONNECTION.lock(|cell| cell.borrow().clone())
+    CONNECTION.lock(|kept| kept.clone())
 }
 
 fn note(change: impl FnOnce(&mut Connection)) {
-    CONNECTION.lock(|cell| change(cell.borrow_mut().get_or_insert_default()));
+    CONNECTION.lock(|kept| change(kept.get_or_insert_default()));
 }
 
 /// Where the build has the panel find Home Assistant. `None`: nowhere, and the home is made up.

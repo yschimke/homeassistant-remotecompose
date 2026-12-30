@@ -198,8 +198,9 @@ unsafe extern "C" fn calloc_psram(count: usize, size: usize) -> *mut c_void {
 
 /// Sets up the heap. Call it once, first. Safe mode goes without PSRAM.
 pub(crate) fn init(psram: Option<PSRAM<'static>>) {
-    esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 72 * 1024);
-    esp_alloc::heap_allocator!(size: 64 * 1024);
+    // What the bootloader leaves. Starting the second core writes over the 8 KB after it.
+    esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 64 * 1024);
+    esp_alloc::heap_allocator!(size: 72 * 1024);
     if let Some(psram) = psram {
         // The board's chip: eight data lines, and 80 MHz to refresh the panel and draw.
         let config = PsramConfig {
