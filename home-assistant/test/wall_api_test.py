@@ -350,12 +350,72 @@ class DetailsTest(unittest.TestCase):
         self.assertEqual(['climate.hall'], wall.changes_of({'cards': self.cards(config, 'markdown')}))
         self.assertEqual(1, len(self.cards(config, 'thermostat')))
 
-    def test_a_thermostats_details_fit_one_screen(self):
-        config = self.config('climate.hall', 'heat', current_temperature=19, temperature=21)
-        for section in config['views'][0]['sections']:
-            cards = [{**c, 'content': '\n'.join(['Updated', *['Fan mode: auto'] * 3])}
-                     if '{%' in str(c.get('content')) else c for c in section['cards']]
-            self.assertLessEqual(wall.drawn_height({'type': 'vertical-stack', 'cards': cards}, 396), 480)
+    # A page of each kind, with all that it can have on one screen.
+    PAGES = {
+        'thermostat': ('climate.a', 'heat', {'current_temperature': 19, 'temperature': 21}),
+        'humidifier': ('humidifier.a', 'on', {'current_humidity': 52, 'humidity': 45}),
+        'light': ('light.a', 'on', {}),
+        'media player': ('media_player.a', 'playing', {}),
+        'weather': ('weather.a', 'sunny', {'temperature': 3}),
+        'number': ('sensor.a', '20', {'unit_of_measurement': 'W'}),
+        'door': ('binary_sensor.a', 'on', {}),
+        'cover': ('cover.a', 'open', {'current_position': 4}),
+    }
+    # What an entity can say of itself that takes the most room: short lines, and ones that wrap.
+    ATTRIBUTES = (
+        {f'fan_mode_{i}': 'auto' for i in range(12)},
+        {f'swing_horizontal_mode_{i}': 'x' * 40 for i in range(12)},
+        {f'a_name_of_no_more_than_40_letters_abcd{i}': 'to and fro ' * 3 + 'again' for i in range(9)},
+        {'fan_mode': 'auto', **{f'swing_horizontal_mode_{i}': 'x' * 40 for i in range(12)}},
+    )
+
+    def assert_fits(self, config, text, said='Open'):
+        """Each column of [config]'s page is no taller than the screen, with [text] for its attributes and
+        as many changes to [said] as it can show, and the page is one screen."""
+        now = datetime.datetime(2026, 12, 30, 9, 0)
+        changes = [(now - datetime.timedelta(days=2, hours=i), said) for i in range(wall.LONG_CHANGES_ROOM)]
+        texts = {}
+        for si, section in enumerate(config['views'][0]['sections']):
+            cards = []
+            for ci, card in enumerate(section['cards']):
+                if wall.has_template(card):
+                    card = texts[f'v0.s{si}.c{ci}'] = {**card, 'content': text}
+                for entity in wall.changes_of(card):
+                    card = wall.with_changes(card, {entity: wall.changes_text(changes, now)})
+                cards.append(card)
+            # A column of an 800 dp wide panel, beside its scroll bar.
+            tall = wall.drawn_height({'type': 'vertical-stack', 'cards': cards}, 384)
+            self.assertLessEqual(tall, 480, ('left', 'right')[si])
+        view = wall.screens(wall.layout(config, None), 480, width=776, config=config, texts=texts)['views'][0]
+        self.assertEqual(1, len(view['screens']))
+
+    def test_details_fit_one_screen(self):
+        for name, (entity, state, attributes) in self.PAGES.items():
+            with self.subTest(name):
+                config = self.config(entity, state, **attributes)
+                (text,) = [c['content'] for c in self.cards(config, 'markdown') if wall.has_template(c)]
+                lines = int(re.search(r'namespace\(left=(\d+)\)', text)[1])
+                self.assert_fits(config, '\n'.join(['Updated Wed 30 Dec, 18:28', *['Fan mode: auto'] * lines]))
+
+    def test_details_with_long_words_fit_one_screen(self):
+        try:
+            import jinja2
+        except ImportError:
+            self.skipTest('needs jinja2, as Home Assistant has')
+        env = jinja2.Environment()
+        env.filters['as_local'] = lambda at: at
+        env.tests['match'] = lambda value, pattern: re.match(pattern, value) is not None
+        env.globals['as_datetime'] = lambda value, default: datetime.datetime.fromisoformat(value)
+        at = datetime.datetime(2026, 12, 30, 18, 28)
+        for name, (entity, state, own) in self.PAGES.items():
+            for attributes in self.ATTRIBUTES:
+                with self.subTest(name, attributes=list(attributes.items())[:2]):
+                    config = self.config(entity, state, **own)
+                    (text,) = [c['content'] for c in self.cards(config, 'markdown') if wall.has_template(c)]
+                    now = types.SimpleNamespace(last_updated=at, attributes={**own, **attributes})
+                    said = env.from_string(text).render(states={entity: now})
+                    self.assertGreater(len(said.splitlines()), 1)
+                    self.assert_fits(config, said, said='A state of very many words, ' * 5)
 
     def test_history_is_beside_the_entity_though_it_fits_below(self):
         config = self.config('sensor.t', '20', unit_of_measurement='W')
@@ -409,6 +469,12 @@ class DetailsTest(unittest.TestCase):
         self.assertEqual(['Today 08:05  Open', 'Yesterday 08:05  Closed', 'Sun 27 Dec 08:05  Open'],
                          wall.changes_text(list(zip(at, ('Open', 'Closed', 'Open'))), now).splitlines())
         self.assertIn('Nothing', wall.changes_text([], now))
+
+    def test_a_change_is_one_line(self):
+        at = datetime.datetime(2026, 12, 27, 8, 5)
+        line = wall.changes_text([(at, 'Waiting for somebody to empty the machine')], at + datetime.timedelta(days=3))
+        self.assertEqual('Sun 27 Dec 08:05  Waiting for somebody to em…', line)
+        self.assertEqual(45, len(line))
 
     def test_changes_take_only_the_room_they_have(self):
         card = {'cards': [{'type': 'markdown', wall.CHANGES_OF: 'lock.a', 'content': '-\n-'}]}
@@ -996,12 +1062,11 @@ class ScreensTest(unittest.TestCase):
         self.assertEqual([['v0.s0.c0', 'v0.s1.c0']], screens(texts={'v0.s0.c0': text}))
 
     def test_a_section_is_kept_together_by_how_tall_its_cards_are_drawn(self):
-        # On the grid's rows, neither would fit. Drawn, they are 392 and 480 dp.
+        # On the grid's rows, neither would fit. Drawn, they are 406 and 496 dp.
         both = [(0, 0), (0, 1), (0, 2), (0, 3), (1, 0), (1, 1), (1, 2), (1, 3), (1, 4)]
-        self.assertEqual(self.split(), [both])
-        self.assertEqual(self.split(height=480), [both])
+        self.assertEqual(self.split(height=496), [both])
         # Too tall for one column: it runs on in the next, and so on.
-        self.assertEqual(self.split(height=470), [
+        self.assertEqual(self.split(height=480), [
             [(0, 0), (0, 1), (0, 2), (0, 3), (1, 0), (1, 1), (1, 2), (1, 3)], [(1, 4)]])
         # The gauges take both columns, so the next section starts a screen.
         self.assertEqual(self.split(height=300), [
@@ -1025,22 +1090,45 @@ class ScreensTest(unittest.TestCase):
             return wall.drawn_height(card, width)
 
         tile = {'type': 'tile', 'entity': 'light.a'}
-        self.assertEqual(tall({**tile, 'grid_options': {'rows': 5}}), 48)
+        self.assertEqual(tall({**tile, 'grid_options': {'rows': 5}}), 52)
         self.assertEqual(tall({'type': 'entities', 'entities': ['sensor.a']}), 72)
-        self.assertEqual(tall({'type': 'entities', 'title': 'x', 'entities': ['sensor.a', 'sensor.b']}), 144)
-        self.assertEqual(tall({'type': 'glance', 'entities': [f'sensor.e{i}' for i in range(6)]}), 164)
-        self.assertEqual(tall({'type': 'history-graph', 'title': 'x', 'entities': ['sensor.a', 'sensor.b']}), 190)
-        self.assertEqual(tall({'type': 'markdown', 'content': 'One line.'}), 34)
-        self.assertEqual(tall({'type': 'markdown', 'content': 'word ' * 24}), 62)
-        self.assertEqual(tall({'type': 'grid', 'columns': 2, 'cards': [tile] * 3}), 104)
-        self.assertEqual(tall({'type': 'horizontal-stack', 'cards': [tile, {'type': 'button', 'entity': 'light.a'}]}), 84)
+        self.assertEqual(tall({'type': 'entities', 'title': 'x', 'entities': ['sensor.a', 'sensor.b']}), 146)
+        self.assertEqual(tall({'type': 'glance', 'entities': [f'sensor.e{i}' for i in range(6)]}), 168)
+        self.assertEqual(tall({'type': 'history-graph', 'title': 'x', 'entities': ['sensor.a', 'sensor.b']}), 195)
+        self.assertEqual(tall({'type': 'markdown', 'content': 'One line.'}), 38)
+        self.assertEqual(tall({'type': 'markdown', 'content': 'word ' * 24}), 73)
+        self.assertEqual(tall({'type': 'grid', 'columns': 2, 'cards': [tile] * 3}), 112)
+        self.assertEqual(tall({'type': 'horizontal-stack', 'cards': [tile, {'type': 'button', 'entity': 'light.a'}]}), 88)
         # A dial with its buttons below, whatever the card is of.
         for kind in ('light', 'humidifier', 'thermostat'):
-            self.assertEqual(tall({'type': kind, 'entity': 'x.a', 'grid_options': {'rows': 3}}), 276, kind)
-        self.assertEqual(tall({'type': 'media-control', 'entity': 'media_player.a'}), 125)
-        self.assertEqual(tall({'type': 'weather-forecast', 'entity': 'weather.a'}), 132)
+            self.assertEqual(tall({'type': kind, 'entity': 'x.a', 'grid_options': {'rows': 3}}), 279, kind)
+        self.assertEqual(tall({'type': 'media-control', 'entity': 'media_player.a'}), 143)
+        self.assertEqual(tall({'type': 'weather-forecast', 'entity': 'weather.a'}), 138)
         # Not known: the grid's.
         self.assertEqual(tall({'type': 'picture-entity', 'entity': 'camera.a', 'grid_options': {'rows': 3}}), 223)
+
+    def test_no_card_is_drawn_taller_than_counted(self):
+        """What terrazzo-wall-desktop draws of each in Roboto, in pixels: less than that here, and the
+        bottom of a full screen is cut off."""
+        rows = [f'sensor.e{i}' for i in range(4)]
+        measured = [(kind, {'type': kind, 'entity': 'x.a'}, tall) for kind, tall in {
+            'tile': 52, 'button': 88, 'entity': 48, 'sensor': 56, 'gauge': 174, 'light': 279, 'humidifier': 279,
+            'thermostat': 279, 'media-control': 143, 'weather-forecast': 138, 'heading': 42}.items()]
+        measured += [(f'graph of {n}', {'type': 'history-graph', 'entities': rows[:n]}, tall)
+                     for n, tall in ((1, 102), (2, 169), (3, 236))]
+        measured += [(f'text of {n}', {'type': 'markdown', 'content': '\n'.join(['Open'] * n)}, tall)
+                     for n, tall in ((1, 38), (2, 55), (4, 91), (9, 179), (20, 372))]
+        measured += [(f'list of {n}', {'type': 'entities', 'entities': rows[:n]}, tall)
+                     for n, tall in ((1, 72), (2, 120), (4, 212))]
+        measured += [('glance', {'type': 'glance', 'entities': rows}, 94),
+                     ('two rows of a glance', {'type': 'glance', 'columns': 2, 'entities': rows}, 167),
+                     ('titled glance', {'type': 'glance', 'title': 'x', 'entities': rows}, 120),
+                     ('titled graph', {'type': 'history-graph', 'title': 'x', 'entities': rows[:1]}, 128),
+                     ('titled text', {'type': 'markdown', 'title': 'x', 'content': 'a\nb\nc\nd'}, 115)]
+        for name, card, tall in measured:
+            with self.subTest(name):
+                self.assertGreaterEqual(wall.drawn_height(card, 396), tall)
+                self.assertLessEqual(wall.drawn_height(card, 396), tall + 8, 'no room to waste')
 
     def test_a_light_goes_beside_another_with_no_room_below_it(self):
         light = {'type': 'light', 'entity': 'light.a', 'grid_options': {'columns': 12}}
@@ -1053,7 +1141,7 @@ class ScreensTest(unittest.TestCase):
 
     def test_a_card_set_apart_leaves_the_others_their_columns(self):
         gauges = [(0, 0), (0, 1), (0, 2), (0, 3)]
-        self.assertEqual(self.split(apart={'v0.s1.c1'}), [gauges + [(1, 0), (1, 2), (1, 3), (1, 4)], [(1, 1)]])
+        self.assertEqual(self.split(apart={'v0.s1.c1'}, height=496), [gauges + [(1, 0), (1, 2), (1, 3), (1, 4)], [(1, 1)]])
         # One with no design at all has no screen, and changes none.
         self.assertEqual(self.split(apart={'v0.s1.c4'}, skip={'v0.s1.c4'}), [
             gauges + [(1, 0), (1, 1), (1, 2), (1, 3)]])
