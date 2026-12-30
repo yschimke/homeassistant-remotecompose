@@ -151,6 +151,8 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
             None if panel.is_waiting() || Instant::now() >= ask_at => match panel.step() {
                 Step::Request(request) => {
                     asking = Some(request.method);
+                    // A wait was for what the panel has left since: ask on after this answer.
+                    ask_at = Instant::now();
                     tapped.asks(request.method);
                     REQUESTS.send(request).await;
                 }

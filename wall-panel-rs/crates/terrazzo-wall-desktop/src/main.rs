@@ -268,6 +268,8 @@ impl Desk {
                 match self.panel.step() {
                     Step::Request(request) => {
                         self.asking = Some(request.method);
+                        // A wait was for what the panel has left since: ask on after this answer.
+                        self.ask_at = now;
                         self.home.ask(request);
                     }
                     Step::WaitMs(ms) => self.ask_at = now + u64::from(ms),
