@@ -503,6 +503,11 @@ class LowScreenTest(unittest.TestCase):
         for screen in drawn:
             self.assertLessEqual(wall.drawn_height(screen, 400), 240)
 
+    def test_a_screen_of_small_cards_has_no_more_entities_than_a_panel_can_draw(self):
+        cards = [{'type': 'tile', 'entity': f'light.l{i}', 'grid_options': {'columns': 3, 'rows': 1}} for i in range(24)]
+        ids, _ = self.screens(cards)
+        self.assertEqual([12, 12], [len(some) for some in ids])
+
     def test_a_dials_buttons_are_beside_it_where_there_is_no_room_below(self):
         low, tall = (1, 1, 400, 240, None), (1, 1, 800, 480, None)
         for kind in ('thermostat', 'humidifier', 'light'):

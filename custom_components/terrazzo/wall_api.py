@@ -1672,20 +1672,24 @@ def _place_heights(view, columns, width, config, font_scale, texts):
 HEADER_ROOM = 0.6
 
 
-def _parts(cards, shelves, height):
-    """A section's [shelves] as they are where they fit [height] dp, else cut into parts that do
-    ([(height, [index, ...])]). A heading goes with the shelf after it, or not at all where the two
+def _parts(cards, shelves, height, most):
+    """A section's [shelves] as they are where they fit [height] dp and show no more than [most]
+    entities, else cut into parts that do ([(height, [index, ...])]). A heading goes with the shelf after it, or not at all where the two
     don't fit together."""
 
     def total(some):
         return sum(h for h, _ in some) + ROW_GAP * (len(some) - 1)
+
+    def count(some):
+        return sum(len(cards[i]["entities"]) for _, shelf in some for i in shelf)
 
     parts, part, headings = [], [], []
     for shelf in shelves:
         if all(cards[i]["type"] == "heading" for i in shelf[1]):
             headings.append(shelf)
             continue
-        if part and total(part + headings + [shelf]) > height:
+        longer = part + headings + [shelf]
+        if part and (total(longer) > height or count(longer) > most):
             parts.append(part)
             part = []
         part = part + (headings if total(part + headings + [shelf]) <= height else []) + [shelf]
@@ -1725,21 +1729,21 @@ def _column_screens(view, height, columns, apart, skip, config=None, font_scale=
     # Each a list of (column or None, [index, ...]).
     pages, page = [], []
     # How far down the page each column is filled, and how many entities it shows.
-    filled, entities = [0] * columns, 0
+    filled, entities, most = [0] * columns, 0, SCREEN_ENTITIES * columns
     for si, section in enumerate(view["sections"]):
         shelves = _section_shelves(cards, [i for i, card in enumerate(cards) if card["section"] == si], gone)
         is_wide = section.get("column_span", 1) > 1
         first = si % columns if view.get("side_by_side") else 0
-        parts = _parts(cards, shelves, height)
+        parts = _parts(cards, shelves, height, most)
         room = height - max(filled) - ROW_GAP
         if page and not is_wide and room > height * HEADER_ROOM and min(filled) == max(filled):
             # Only a header above, or the like: a section starts below it, not on the next screen.
             if parts and parts[0][0] > room:
-                here = _parts(cards, shelves, room)[:columns]
+                here = _parts(cards, shelves, room, most)[:columns]
                 done = {i for _, members in here for i in members}
                 rest = [shelf for shelf in shelves if not done.issuperset(shelf[1])]
                 if all(tall <= room for tall, _ in here):
-                    parts = here + _parts(cards, rest, height)
+                    parts = here + _parts(cards, rest, height, most)
         for tall, members in parts:
             count = sum(len(cards[i]["entities"]) for i in members)
 
@@ -1748,7 +1752,7 @@ def _column_screens(view, height, columns, apart, skip, config=None, font_scale=
 
             free = [k for k in range(first, columns) if fits(filled[k])]
             has_room = fits(max(filled)) if is_wide else bool(free)
-            if page and (not has_room or entities + count > SCREEN_ENTITIES * columns):
+            if page and (not has_room or entities + count > most):
                 pages.append(page)
                 page, filled, entities, free = [], [0] * columns, 0, [0]
             if is_wide:
