@@ -471,10 +471,10 @@ index 0000000..3dac5b7
 +DEFINE_TYPES(ch422g_types)
 diff --git a/hw/display/esp32s3_lcd.c b/hw/display/esp32s3_lcd.c
 new file mode 100644
-index 0000000..464c267
+index 0000000..f255a52
 --- /dev/null
 +++ b/hw/display/esp32s3_lcd.c
-@@ -0,0 +1,354 @@
+@@ -0,0 +1,362 @@
 +/*
 + * The LCD half of the ESP32-S3's LCD_CAM, with a panel on its RGB interface
 + *
@@ -588,6 +588,14 @@ index 0000000..464c267
 +
 +    if (!s->stream.active || s->stream.error ||
 +        !esp_gdma_stream_read(&s->stream, (uint8_t *)pixels, s->width * 2)) {
++        s->underruns++;
++        return;
++    }
++    if (xt_stream_late()) {
++        /*
++         * PSRAM was too busy for this line. On the glass, the rest of the frame would shift too:
++         * here, only this line stays as it was.
++         */
 +        s->underruns++;
 +        return;
 +    }
@@ -2320,10 +2328,10 @@ index dd9359f..fe7fc7c 100644
  #endif
 diff --git a/target/xtensa/timing.c b/target/xtensa/timing.c
 new file mode 100644
-index 0000000..2cc1538
+index 0000000..057b006
 --- /dev/null
 +++ b/target/xtensa/timing.c
-@@ -0,0 +1,494 @@
+@@ -0,0 +1,496 @@
 +/*
 + * How long instructions and memory take on an ESP32-S3
 + *
@@ -2689,6 +2697,7 @@ index 0000000..2cc1538
 +{
 +    if (!bytes_per_second || !burst) {
 +        stream.every_x16 = 0;
++        stream.late = 0;
 +        return;
 +    }
 +    stream.burst = burst;
@@ -2696,6 +2705,7 @@ index 0000000..2cc1538
 +                       bytes_per_second;
 +    stream.slack = (uint64_t)buffer * ICOUNT_TICKS_PER_US * 1000000 /
 +                   bytes_per_second;
++    stream.late = 0;
 +    stream.next_x16 = (current_cpu ? icount_cpu_ticks(current_cpu) : bus_free) * 16;
 +}
 +
