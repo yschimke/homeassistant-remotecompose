@@ -19,9 +19,14 @@ fn ccount() -> u32 {
 }
 
 macro_rules! timed {
-    ($name:literal, $per:expr, $body:block) => {{
+    ($name:literal, $per:expr, $body:block) => {
+        timed!($name, $per, {}, $body)
+    };
+    // `$before` is before each time, and not in it.
+    ($name:literal, $per:expr, $before:block, $body:block) => {{
         let mut best = u32::MAX;
         for _ in 0..5 {
+            $before;
             let a = ccount();
             $body;
             let b = ccount();
@@ -209,7 +214,9 @@ fn main() -> ! {
         unsafe { core::ptr::copy_nonoverlapping(start, start.add(BIG), BIG / 2) }
     });
     let flash = 0x3c00_0000 as *const u32;
-    timed!("flash read, 1 word of 64 bytes", 1024, {
+    // All of it fits in the cache, so that has to have something else first.
+    let forget = || (0..BIG / 64).for_each(|i| unsafe { _ = words.add(i * 16).read_volatile() });
+    timed!("flash read, 1 word of 64 bytes", 1024, { forget() }, {
         for i in 0..1024 {
             unsafe { flash.add(i * 16).read_volatile() };
         }

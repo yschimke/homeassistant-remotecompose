@@ -40,23 +40,35 @@ than the board: the firmware still measures the board's times.
   made-up home. `--net` adds an Ethernet port, which the firmware has no driver for yet.
 - **Without a network the firmware never lets drawing use internal memory**, so frames take longer than
   on a panel that is online. That is the firmware's, and a panel without Wi-Fi does the same.
-- **Times are a model**, set from the manual and [compared with a panel](#how-close-it-is). It is no
-  substitute for a last look at one.
+- **Times are a model**, [within about 5% of a panel](#how-close-it-is) for a whole screen, and further off
+  for parts of one. It is no substitute for a last look at one.
 - What the DMA reads from PSRAM is always what the processor wrote last. On a chip, a forgotten write-back
   of the cache shows old data.
 - The SD card slot, CAN and RS485 have nothing on them, and pins don't raise interrupts.
 
 ## How close it is
 
-| | Panel | Simulated |
-|---|---|---|
-| Frames a second on the glass | 39.02 | 39.0 |
-| Filling the screen from the processor | 25 to 32 ms | 28.3 ms |
+The panel's own bench on one screen, gauges and a thermostat, in milliseconds:
 
-The simulated figures are of [`check`](check), not of the wall panel's own firmware. The panel's are
-from that firmware's log. How long it takes to draw hasn't been compared yet.
+| | Panel | Simulated | |
+|---|---:|---:|---:|
+| **All of a screen** | **360** | **342** | **-5%** |
+| Working out the layout | 91 | 75 | -18% |
+| Clearing it | 27 | 31 | +17% |
+| Round shapes | 105 | 97 | -8% |
+| Straight ones | 25 | 25.5 | +2% |
+| Text | 41 | 42 | +4% |
+| The rest | 69 | 69 | -1% |
+| One number changes | 94 | 89 | -6% |
+| Waits for data, in millions of cycles | 7.3 | 7.3 | 0% |
+| Waits for code | 17.7 | 14.0 | -21% |
 
-On a four-core cloud machine it keeps up with the clock, within a tenth of a second or so.
+So it is a little fast, most of all where a lot of code runs once. It also starts 0.2 to 0.3 s sooner.
+The panel had Wi-Fi on, and its figures are from a few builds of the firmware, which may be some of it.
+This is one screen: others can be further off.
+
+The glass gets 39 frames a second on both. On a four-core computer it keeps up with the clock, within a
+fifth of a second.
 
 ## Trying it without the player
 

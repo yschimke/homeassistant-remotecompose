@@ -1641,7 +1641,7 @@ index 5866207..dfc5521 100644
      select UNIMP
      select OPENCORES_ETH
 diff --git a/hw/xtensa/esp32s3.c b/hw/xtensa/esp32s3.c
-index 29d8f9f..7f0ee8b 100644
+index 29d8f9f..ee7e446 100644
 --- a/hw/xtensa/esp32s3.c
 +++ b/hw/xtensa/esp32s3.c
 @@ -71,6 +71,12 @@
@@ -1683,7 +1683,17 @@ index 29d8f9f..7f0ee8b 100644
  typedef struct Esp32s3SocState {
      /*< private >*/
      DeviceState parent_obj;
-@@ -155,12 +169,19 @@ typedef struct Esp32s3SocState {
+@@ -135,6 +149,9 @@ typedef struct Esp32s3SocState {
+ 
+     MemoryRegion cpu_specific_mem[ESP32S3_CPU_COUNT];
+     ESP32S3SpiState spi1;
++    MemoryRegion spi0;
++    uint32_t spi0_clock;
++    uint32_t spi0_core_clock;
+     ESPGpspiState spi2;
+     ESPGpspiState spi3;
+     ESP32S3CacheState cache;
+@@ -155,12 +172,19 @@ typedef struct Esp32s3SocState {
  
      ESP32C3UsbJtagState jtag;
      ESPRgbState rgb;
@@ -1703,7 +1713,7 @@ index 29d8f9f..7f0ee8b 100644
      uint32_t requested_reset;
      /* What RTC_CNTL's stall line last asked for, per core. */
      bool cpu_stall_level[ESP32S3_CPU_COUNT];
-@@ -425,6 +446,8 @@ static void esp32s3_machine_init_psram(Esp32s3SocState *ms, uint32_t size_mbytes
+@@ -425,6 +449,8 @@ static void esp32s3_machine_init_psram(Esp32s3SocState *ms, uint32_t size_mbytes
      DeviceState *psram = qdev_new(TYPE_SSI_PSRAM);
      qdev_prop_set_uint32(psram, "size_mbytes", size_mbytes);
      qdev_prop_set_uint8(psram, "cs", 1);
@@ -1712,7 +1722,7 @@ index 29d8f9f..7f0ee8b 100644
      qdev_realize(psram, spi_bus, &error_fatal);
      ms->psram = SSI_PSRAM(psram);
      qdev_connect_gpio_out_named(spi_master, SSI_GPIO_CS, 1,
-@@ -492,7 +515,6 @@ static void esp32s3_soc_realize(DeviceState *dev, Error **errp)
+@@ -492,7 +518,6 @@ static void esp32s3_soc_realize(DeviceState *dev, Error **errp)
  
      const struct MemmapEntry *memmap = esp32s3_memmap;
  
@@ -1720,7 +1730,7 @@ index 29d8f9f..7f0ee8b 100644
      MemoryRegion *rtcslow = g_new(MemoryRegion, 1);
      MemoryRegion *rtcfast = g_new(MemoryRegion, 1);
  
-@@ -530,10 +552,6 @@ static void esp32s3_soc_realize(DeviceState *dev, Error **errp)
+@@ -530,10 +555,6 @@ static void esp32s3_soc_realize(DeviceState *dev, Error **errp)
      }
  
  
@@ -1731,7 +1741,51 @@ index 29d8f9f..7f0ee8b 100644
      memory_region_init_ram(rtcslow, NULL, "esp32s3.rtcslow",
                             memmap[ESP32S3_MEMREGION_RTCSLOW].size, &error_fatal);
      memory_region_add_subregion(sys_mem, memmap[ESP32S3_MEMREGION_RTCSLOW].base, rtcslow);
-@@ -741,6 +759,101 @@ static void esp32s3_soc_add_unimp_device(MemoryRegion *dest, const char* name, h
+@@ -632,6 +653,43 @@ static void esp32s3_io_write(void *opaque, hwaddr addr, uint64_t value, unsigned
+ 
+ 
+ /* Define operations for I/OS */
++/* SPI0 is what the caches read the flash through: only its clock is here, for how long that takes. */
++#define SPI0_CLOCK 0x14
++#define SPI0_CORE_CLOCK 0xec
++
++static uint64_t esp32s3_spi0_read(void *opaque, hwaddr addr, unsigned int size)
++{
++    Esp32s3SocState *s = opaque;
++
++    return addr == SPI0_CLOCK ? s->spi0_clock : addr == SPI0_CORE_CLOCK ? s->spi0_core_clock : 0;
++}
++
++static void esp32s3_spi0_write(void *opaque, hwaddr addr, uint64_t value, unsigned int size)
++{
++    static const uint8_t sources[] = { 80, 120, 160, 240 };
++    Esp32s3SocState *s = opaque;
++
++    if (addr == SPI0_CLOCK) {
++        s->spi0_clock = value;
++    } else if (addr == SPI0_CORE_CLOCK) {
++        s->spi0_core_clock = value;
++        /* The divider that belongs to it comes next. */
++        return;
++    } else {
++        return;
++    }
++    xt_flash_set_clock(sources[s->spi0_core_clock & 3] /
++                       (value >> 31 ? 1 : ((value >> 16) & 0xff) + 1));
++}
++
++static const MemoryRegionOps esp32s3_spi0_ops = {
++    .read = esp32s3_spi0_read,
++    .write = esp32s3_spi0_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .impl.min_access_size = 4,
++    .impl.max_access_size = 4,
++};
++
+ static const MemoryRegionOps esp32s3_io_ops = {
+     .read =  esp32s3_io_read,
+     .write = esp32s3_io_write,
+@@ -741,6 +799,101 @@ static void esp32s3_soc_add_unimp_device(MemoryRegion *dest, const char* name, h
      g_free(name_apb);
  }
  
@@ -1833,7 +1887,7 @@ index 29d8f9f..7f0ee8b 100644
  static void esp32s3_machine_init(MachineState *machine)
  {
      DriveInfo *dinfo = drive_get(IF_MTD, 0, 0);
-@@ -758,12 +871,10 @@ static void esp32s3_machine_init(MachineState *machine)
+@@ -758,12 +911,10 @@ static void esp32s3_machine_init(MachineState *machine)
      object_initialize_child(OBJECT(ms), "soc", &ms->esp32s3, TYPE_ESP32S3_SOC);
      Esp32s3SocState *ss = ESP32S3_SOC(&ms->esp32s3);
  
@@ -1848,7 +1902,16 @@ index 29d8f9f..7f0ee8b 100644
  
  
      memory_region_init_io(&ss->iomem, OBJECT(&ss->cpu[0]), &esp32s3_io_ops,
-@@ -850,6 +961,8 @@ static void esp32s3_machine_init(MachineState *machine)
+@@ -833,6 +984,8 @@ static void esp32s3_machine_init(MachineState *machine)
+         sysbus_realize(SYS_BUS_DEVICE(&ss->spi1), &error_fatal);
+         MemoryRegion *mr = sysbus_mmio_get_region(SYS_BUS_DEVICE(&ss->spi1), 0);
+         memory_region_add_subregion_overlap(sys_mem, DR_REG_SPI1_BASE, mr, 0);
++        memory_region_init_io(&ss->spi0, OBJECT(ss), &esp32s3_spi0_ops, ss, "esp32s3.spi0", 0x100);
++        memory_region_add_subregion_overlap(sys_mem, DR_REG_SPI0_BASE, &ss->spi0, 0);
+         if (blk) {
+             esp32s3_init_spi_flash(ss, blk);
+         }
+@@ -850,6 +1003,8 @@ static void esp32s3_machine_init(MachineState *machine)
              ss->cache.psram = ss->psram;
          }
          ss->cache.xts_aes = &ss->xts_aes;
@@ -1857,7 +1920,7 @@ index 29d8f9f..7f0ee8b 100644
          sysbus_realize(SYS_BUS_DEVICE(&ss->cache), &error_fatal);
          MemoryRegion *mr = sysbus_mmio_get_region(SYS_BUS_DEVICE(&ss->cache), 0);
          memory_region_add_subregion_overlap(sys_mem, DR_REG_EXTMEM_BASE, mr, 0);
-@@ -950,7 +1063,8 @@ static void esp32s3_machine_init(MachineState *machine)
+@@ -950,7 +1105,8 @@ static void esp32s3_machine_init(MachineState *machine)
          MemoryRegion *dma_dcache = g_new(MemoryRegion, 1);
  
          memory_region_init(dma_view, OBJECT(ss), "esp32s3.gdma-view", UINT64_MAX);
@@ -1867,7 +1930,7 @@ index 29d8f9f..7f0ee8b 100644
                                   memmap[ESP32S3_MEMREGION_DRAM].size);
          memory_region_add_subregion(dma_view, memmap[ESP32S3_MEMREGION_DRAM].base, dma_dram);
          memory_region_init_alias(dma_dcache, OBJECT(ss), "esp32s3.gdma-dcache", &ss->cache.dcache, 0,
-@@ -970,6 +1084,8 @@ static void esp32s3_machine_init(MachineState *machine)
+@@ -970,6 +1126,8 @@ static void esp32s3_machine_init(MachineState *machine)
          }
     }
  
@@ -1876,7 +1939,7 @@ index 29d8f9f..7f0ee8b 100644
      /* GP-SPI2 and GP-SPI3 */
      {
          struct {
-@@ -1083,7 +1199,7 @@ static void esp32s3_machine_init(MachineState *machine)
+@@ -1083,7 +1241,7 @@ static void esp32s3_machine_init(MachineState *machine)
      /* RGB display realization */
      {
          /* Give the internal RAM memory region to the display */
@@ -2328,10 +2391,10 @@ index dd9359f..fe7fc7c 100644
  #endif
 diff --git a/target/xtensa/timing.c b/target/xtensa/timing.c
 new file mode 100644
-index 0000000..057b006
+index 0000000..9108652
 --- /dev/null
 +++ b/target/xtensa/timing.c
-@@ -0,0 +1,496 @@
+@@ -0,0 +1,518 @@
 +/*
 + * How long instructions and memory take on an ESP32-S3
 + *
@@ -2361,9 +2424,9 @@ index 0000000..057b006
 +XtTimingParams xt_timing = {
 +    /*
 +     * Octal PSRAM at 80 MHz, on both edges: 160 MB/s. A read has 3 clocks of command and address,
-+     * 10 of latency and some to select the chip and to get back over to the CPU's clock.
++     * and 10 of latency.
 +     */
-+    .psram_read_over = 18 * 3,
++    .psram_read_over = 13 * 3,
 +    .psram_write_over = 12 * 3,
 +    .psram_byte_x16 = 24,
 +    /* See xt_flash_configure(). */
@@ -2380,6 +2443,9 @@ index 0000000..057b006
 +    .fp_cycles = 3,
 +    .sync_cycles = 4,
 +};
++
++/* What the environment says of the flash, which the firmware's own settings then leave alone. */
++static bool is_flash_given;
 +
 +/* ESP32_TIMING="name=ticks,name=ticks" is for trying other values against a board. */
 +static void __attribute__((constructor)) xt_timing_from_environment(void)
@@ -2404,6 +2470,7 @@ index 0000000..057b006
 +            if (!strncmp(pairs[i], params[j].name, length) && pairs[i][length] == '=') {
 +                *params[j].value = strtoul(pairs[i] + length + 1, NULL, 10);
 +                is_known = true;
++                is_flash_given |= !strncmp(pairs[i], "flash_", 6);
 +            }
 +        }
 +        if (!is_known) {
@@ -2532,7 +2599,7 @@ index 0000000..057b006
 +    uint32_t tag = offset >> c->line_bits;
 +    uint32_t line, bytes;
 +    int64_t now, done;
-+    bool is_psram;
++    bool is_psram, writes_back;
 +
 +    if (likely(tag == c->last_tag)) {
 +        c->is_dirty[c->last] |= is_write;
@@ -2557,11 +2624,7 @@ index 0000000..057b006
 +    now = icount_cpu_ticks(cs);
 +    bytes = 1u << c->line_bits;
 +    line = oldest(c, tag);
-+    if (c->tag[line] != NO_TAG && c->is_dirty[line]) {
-+        /* The bus has it to do first. */
-+        take_bus(now, psram_time(bytes, true));
-+        c->stats.write_backs++;
-+    }
++    writes_back = c->tag[line] != NO_TAG && c->is_dirty[line];
 +    if (c->tag[line] != NO_TAG &&
 +        c->hot[c->tag[line] % XT_HOT_LINES] == c->tag[line]) {
 +        c->hot[c->tag[line] % XT_HOT_LINES] = NO_TAG;
@@ -2569,6 +2632,11 @@ index 0000000..057b006
 +    is_psram = xt_is_psram && xt_is_psram(xt_is_psram_opaque, offset);
 +    done = take_bus(now, is_psram ? psram_time(bytes, false)
 +                                  : flash_time(bytes));
++    if (writes_back) {
++        /* It has moved out of the way, and goes to the bus after what the CPU waits for. */
++        take_bus(done, psram_time(bytes, true));
++        c->stats.write_backs++;
++    }
 +    c->tag[line] = tag;
 +    c->used[line] = ++c->now;
 +    c->is_dirty[line] = is_write;
@@ -2634,19 +2702,36 @@ index 0000000..057b006
 +    return caches[XT_ICACHE].sets ? caches[XT_ICACHE].line_bits : 0;
 +}
 +
-+void xt_flash_configure(uint8_t mode, uint8_t frequency)
++static struct { uint8_t mode, mhz; } flash_bus = { 2, 80 };
++
++static void flash_bus_changed(void)
 +{
 +    /* As in the header of an image: QIO, QOUT, DIO, DOUT, and then the slow ones on one line. */
 +    static const struct { uint8_t over, byte; } modes[] = {
 +        { 8 + 6 + 6, 2 }, { 8 + 24 + 8, 2 }, { 8 + 12 + 4, 4 }, { 8 + 24 + 8, 4 },
 +    };
-+    uint32_t mhz = frequency == 0xf ? 80 : frequency == 1 ? 26 : frequency == 2 ? 20 : 40;
++    uint32_t mode = flash_bus.mode, mhz = flash_bus.mhz;
 +    uint32_t over = mode < ARRAY_SIZE(modes) ? modes[mode].over : 8 + 24;
 +    uint32_t byte = mode < ARRAY_SIZE(modes) ? modes[mode].byte : 8;
 +
++    if (is_flash_given) {
++        return;
++    }
 +    /* And a few clocks to select the chip and to get back over to the CPU's. */
 +    xt_timing.flash_over = (over + 6) * 240 / mhz;
 +    xt_timing.flash_byte_x16 = byte * 16 * 240 / mhz;
++}
++
++void xt_flash_configure(uint8_t mode, uint8_t frequency)
++{
++    flash_bus.mode = mode;
++    xt_flash_set_clock(frequency == 0xf ? 80 : frequency == 1 ? 26 : frequency == 2 ? 20 : 40);
++}
++
++void xt_flash_set_clock(uint32_t mhz)
++{
++    flash_bus.mhz = MIN(MAX(mhz, 1), 240);
++    flash_bus_changed();
 +}
 +
 +void xt_cache_sync(XtCacheKind kind, uint32_t offset, uint32_t size,
@@ -2830,10 +2915,10 @@ index 0000000..057b006
 +}
 diff --git a/target/xtensa/timing.h b/target/xtensa/timing.h
 new file mode 100644
-index 0000000..f7cdbcb
+index 0000000..227a577
 --- /dev/null
 +++ b/target/xtensa/timing.h
-@@ -0,0 +1,82 @@
+@@ -0,0 +1,84 @@
 +/*
 + * How long instructions and memory take on an ESP32-S3
 + *
@@ -2897,6 +2982,8 @@ index 0000000..f7cdbcb
 +extern void *xt_is_psram_opaque;
 +/* The flash's bus: its lines for commands, addresses and data, and its clock. */
 +void xt_flash_configure(uint8_t mode, uint8_t frequency);
++/* Its clock alone, which a firmware may set again, as those with PSRAM do. */
++void xt_flash_set_clock(uint32_t mhz);
 +
 +/*
 + * Writes back and forgets what a cache has of a range. The CPU that asks waits for it. A size of
