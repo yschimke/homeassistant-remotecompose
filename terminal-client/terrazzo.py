@@ -10,7 +10,8 @@
 Your own home: set HA_URL, and HA_TOKEN to a long-lived access token. See README.md for what it
 needs. rcli (https://github.com/AshleyIngram/rcli) does the drawing: put it on the PATH or set RCLI.
 
-Keys: n/p, arrows or the wheel change page; 1-9 change view; click to tap; q quits.
+The buttons at the bottom change page and list the dashboards. Keys: n/p, arrows or the wheel change
+page; d lists dashboards; 1-9 change view; click to tap; q quits.
 """
 import argparse
 import base64
@@ -267,7 +268,7 @@ class Rcli:
 KEYS = {
     b"\x1b[C": "next", b"\x1b[6~": "next", b"\x1b[B": "next", b"n": "next", b" ": "next",
     b"\x1b[D": "previous", b"\x1b[5~": "previous", b"\x1b[A": "previous", b"p": "previous",
-    b"q": "quit",
+    b"d": "menu", b"\r": "enter", b"\n": "enter", b"\x1b": "back", b"q": "quit",
 }
 SEQUENCE = re.compile(rb"\x1b\[<(\d+);(\d+);(\d+)([Mm])|\x1b[\[O][0-9;?]*[ -/]*[@-~]|\x1b|[^\x1b]", re.S)
 
@@ -318,6 +319,9 @@ class App:
         self.hold, self.full_next, self.drawn, self.bar_text = [], False, False, None
         self.message, self.message_until, self.problem = "", 0, ""
         self.question = None
+        self.buttons = []  # the bar's: first column, the one after the last, and the key it stands for
+        self.menu, self.choice = None, 0  # the list of places, while it's what's on screen
+        self.pressing = False  # whether the mouse went down on a card
         self.measure()
 
     # What's on screen
@@ -336,18 +340,26 @@ class App:
         views = self.layout.get("views", [])
         title = views[self.view].get("title") if self.view < len(views) else None
         total = len(self.pages.ids) if self.pages else 0
+        self.buttons = []
         if self.question:
-            text = f" {self.question['text']}  y/n"
-        elif self.message and time.monotonic() < self.message_until:
+            return f" {self.question['text']}  y/n"[:self.cols].ljust(self.cols)
+        buttons = ""
+        for label, key in (("[≡]", "menu"), ("[▲]", "previous"), ("[▼]", "next")):
+            buttons += " "
+            self.buttons.append((len(buttons), len(buttons) + len(label), key))
+            buttons += label
+        if self.message and time.monotonic() < self.message_until:
             text = " " + self.message
+        elif self.menu:
+            text = " Click one, or Enter  Esc back  q quit"
         else:
             parts = [self.layout.get("title") or self.dashboard, title if title != self.layout.get("title") else None]
             text = " " + " > ".join(clean(p) for p in parts if p)
             text += f"  page {self.index + 1}/{total}" if total else \
                 "  no pages" if self.pages and self.pages.packed else "  loading"
             text += f"  {self.problem}" if self.problem else ""
-            text += "  n/p page" + ("  1-9 view" if len(views) > 1 else "") + "  q quit"
-        return text[:self.cols].ljust(self.cols)
+            text += "  d dashboards  n/p page" + ("  1-9 view" if len(views) > 1 else "") + "  q quit"
+        return (buttons + " " + text)[:self.cols].ljust(self.cols)
 
     def draw_bar(self, force=False):
         text = self.bar()
@@ -362,7 +374,7 @@ class App:
 
     def open_view(self, view, index=0):
         self.view, self.index, self.shown, self.playing = view, index, None, False
-        self.question = None
+        self.question = self.menu = None
         self.pages = Pages(self.home, self.dashboard, view, self.cols, self.rows, self.args.light)
         threading.Thread(target=self.follow, args=(self.pages,), daemon=True).start()
 
@@ -383,6 +395,9 @@ class App:
         return ids[min(self.index, len(ids) - 1)] if ids else None
 
     def show_page(self):
+        if self.menu:
+            return  # [close_menu] shows it
+        self.pressing = False
         page = self.page()
         if not self.pages.ready(page) if page else not self.pages.packed:
             return
@@ -412,6 +427,58 @@ class App:
         if index != self.index:
             self.index = index
             self.show_page()
+
+    # The list of dashboards, with this one's views
+
+    def open_menu(self):
+        def run():
+            try:
+                self.events.put(("menu", self.home.dashboards()))
+            except (OSError, ValueError, KeyError) as error:
+                self.events.put(("said", problem(error)))
+        threading.Thread(target=run, daemon=True).start()
+
+    def on_menu(self, dashboards):
+        if not dashboards:
+            return self.say("There are no dashboards to list")
+        views = self.layout.get("views", [])
+        self.menu, self.choice = [], 0
+        for item in dashboards:
+            path, here = item["url_path"], item["url_path"] == self.dashboard
+            if here:
+                self.choice = len(self.menu) + (1 + self.view if len(views) > 1 else 0)
+            self.menu.append((item.get("title") or path, path, 0))
+            if here and len(views) > 1:
+                self.menu += [(f"   {view.get('title') or f'View {index + 1}'}", path, index)
+                              for index, view in enumerate(views)]
+        self.playing = False
+        self.draw_menu()
+
+    def menu_top(self):
+        """The first place listed, so that the chosen one is on screen."""
+        return max(0, self.choice - self.rows + 1)
+
+    def draw_menu(self):
+        top = self.menu_top()
+        lines = [f"\x1b[{row + 1};1H\x1b[{7 if top + row == self.choice else 0}m" +
+                 f" {clean(label)}"[:self.cols].ljust(self.cols)
+                 for row, (label, _, _) in enumerate(self.menu[top:top + self.rows])]
+        self.write("\x1b[0m\x1b[2J" + "".join(lines) + "\x1b[0m")
+        self.draw_bar(force=True)
+
+    def close_menu(self):
+        self.menu, self.shown = None, None
+        self.show_page()
+
+    def on_menu_input(self, key):
+        if key in ("next", "previous"):
+            self.choice = min(max(self.choice + (1 if key == "next" else -1), 0), len(self.menu) - 1)
+            self.draw_menu()
+        elif key == "enter" and self.menu:
+            _, dashboard, view = self.menu[self.choice]
+            self.go(dashboard, view)
+        elif key in ("menu", "back"):
+            self.close_menu()
 
     # Events
 
@@ -487,23 +554,37 @@ class App:
 
     def navigate(self, path):
         parts = [p for p in urllib.parse.urlparse(path).path.split("/") if p]
-        dashboard = parts[0] if parts else self.dashboard
+        self.go(parts[0] if parts else self.dashboard, parts[1] if len(parts) > 1 else "0")
+
+    def go(self, dashboard, target):
+        """Opens [target]: a view's index, or from a link its path or index as text."""
+        layout = self.layout
         if dashboard != self.dashboard:
             try:
                 layout = self.home.layout(dashboard)
             except (OSError, ValueError) as error:
                 return self.say(problem(error))
-            self.dashboard, self.layout = dashboard, layout
-        target = parts[1] if len(parts) > 1 else "0"
-        for index, view in enumerate(self.layout.get("views", [])):
-            if target in (view.get("path"), str(index)):
+        for index, view in enumerate(layout.get("views", [])):
+            if target == index or target in (view.get("path"), str(index)):
+                self.dashboard, self.layout = dashboard, layout
                 return self.open_view(index)
         self.say(f"No view {target}")
 
     def on_input(self, event):
         if event[0] == "mouse":
             _, kind, col, row = event
-            if self.playing and not self.question and (kind == "up" or (row < self.rows and col < self.cols)):
+            if kind == "down":
+                self.pressing = False
+                if row == self.last_row - 1:
+                    key = next((key for start, end, key in self.buttons if start <= col < end), None)
+                    return key is None or self.on_input(("key", key))
+                if self.menu:
+                    if self.menu_top() + row < len(self.menu) and row < self.rows:
+                        self.choice = self.menu_top() + row
+                        self.on_menu_input("enter")
+                    return True
+                self.pressing = row < self.rows and col < self.cols
+            if self.playing and not self.question and self.pressing:
                 self.rcli.send(type="mouse_event", kind=kind, col=min(col, self.cols - 1), row=min(row, self.rows - 1))
                 self.rcli.changed = time.monotonic()
             return True
@@ -515,7 +596,11 @@ class App:
             return key != "quit"
         if key == "quit":
             return False
-        if key in ("next", "previous"):
+        if self.menu:
+            self.on_menu_input(key)
+        elif key == "menu":
+            self.open_menu()
+        elif key in ("next", "previous"):
             self.turn(1 if key == "next" else -1)
         elif key.isdigit() and 0 < int(key) <= len(self.layout.get("views", [])) and int(key) - 1 != self.view:
             self.open_view(int(key) - 1)
@@ -540,6 +625,8 @@ class App:
             self.on_rcli(rest[0])
         elif kind == "tapped":
             self.on_tapped(*rest)
+        elif kind == "menu":
+            self.on_menu(*rest)
         elif kind == "said":
             self.say(rest[0])
         elif kind == "resize":
@@ -559,7 +646,9 @@ class App:
             rest = b""
             while True:
                 if rest and not select.select([keyboard], [], [], 0.05)[0]:
-                    rest = b""  # Escape on its own
+                    if rest == b"\x1b":  # Escape on its own
+                        self.events.put(("input", ("key", "back")))
+                    rest = b""
                 data = os.read(keyboard, 4096)
                 if not data:
                     return self.events.put(("input", ("key", "quit")))
