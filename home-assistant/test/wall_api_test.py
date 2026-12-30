@@ -730,6 +730,148 @@ class ConditionalTest(unittest.TestCase):
         self.assertEqual(wall.watched_entities(card), ['binary_sensor.door', 'sensor.oven'])
 
 
+class PrintersTest(unittest.TestCase):
+    """A made-up home with two printers, whose ids and names hold their serial numbers."""
+
+    SERIALS = {'p1s_01p00a123456789': ('P1S_01P00A123456789', 'dev-p1s'), 'x1c_00m09a987654321': ('Workshop', 'dev-x1c')}
+
+    def setUp(self):
+        self.states, self.registered = {}, {}
+        for prefix, (name, device) in self.SERIALS.items():
+            self.printer(prefix, name, device)
+
+    def printer(self, prefix, name, device):
+        def add(ident, value, device=device, **attributes):
+            entity = ident.replace('.', f'.{prefix}_', 1)
+            self.states[entity] = types.SimpleNamespace(state=value, attributes={'friendly_name': f'{name} {ident}', **attributes})
+            self.registered[entity] = wall.Registered(device, 'bambu_lab', name)
+
+        add('sensor.print_progress', '40', friendly_name=f'{name} Print progress', unit_of_measurement='%')
+        add('sensor.print_status', 'running')
+        add('sensor.current_stage', 'printing')
+        add('sensor.printer_name', '3DP-123-789')
+        add('sensor.nozzle_temperature', '219', unit_of_measurement='\u00b0C')
+        add('sensor.ip_address', '192.0.2.7')
+        add('sensor.gcode_filename', 'secret-present.3mf')
+        add('text.access_code', '12345678')
+        add('camera.camera', 'idle', access_token='token')
+        for button in ('pause', 'stop'):
+            add(f'button.{button}_printing', 'unknown')
+        add('button.resume_printing', 'unavailable')
+        for ams in (1, 2):
+            for tray in range(1, 5):
+                add(f'sensor.ams_{ams}_tray_{tray}', 'PLA', f'{device}-ams{ams}', color='#FF8800FF', remain=50,
+                    active=(ams, tray) == (2, 3), tag_uid='ABCD0100', tray_uuid='EF012345')
+
+    def card(self, kind, **config):
+        return {'type': f'custom:ha-bambulab-{kind}-card', **config}
+
+    def found(self, card):
+        return wall.with_printers(card, self.states, self.registered)
+
+    def sent(self, card):
+        return wall.sent_printers(self.found(card), self.states)
+
+    def test_a_status_card_is_sent_its_printers_states_and_no_more(self):
+        card, states = self.sent(self.card('print_status', printer='dev-p1s'))
+        self.assertEqual(self.card('print_status', entity_prefix='printer1'), card)
+        self.assertEqual({'sensor.printer1_print_progress', 'sensor.printer1_print_status', 'sensor.printer1_current_stage',
+                          'sensor.printer1_nozzle_temperature'}, set(states))
+        self.assertEqual({'state': '40', 'attributes': {'unit_of_measurement': '%', 'friendly_name': 'P1S Print progress'}},
+                         states['sensor.printer1_print_progress'])
+
+    def test_no_card_sends_a_serial_number_a_code_or_an_address(self):
+        cards = [self.card(kind, **config) for kind, config in (
+            ('print_status', {'printer': 'dev-p1s'}), ('print_control', {'printer': 'dev-p1s'}), ('skipobject', {'printer': 'dev-p1s'}),
+            ('ams', {'ams': 'dev-p1s-ams2'}), ('spool', {'spool': 'sensor.p1s_01p00a123456789_ams_2_tray_1'}),
+            ('print_status', {'entity': 'sensor.p1s_01p00a123456789_print_status'}),
+            ('print_status', {'entity_prefix': 'p1s_01p00a123456789'}))]
+        for card in cards:
+            with self.subTest(card):
+                sent = json.dumps(self.sent(card))
+                self.assertIn('printer1', sent)
+                for private in ('01p00a', 'dev-', '192.0.2', '12345678', 'token', 'ABCD0100', 'EF012345', 'secret', '3DP'):
+                    self.assertNotIn(private.lower(), sent.lower())
+
+    def test_a_devices_own_name_is_kept_without_a_serial_number(self):
+        for name, said in (('Workshop', 'Workshop'), ('A1MINI_sn1', 'A1MINI'), ('Den 01P00A123456789', 'Den'), ('01P00A123456789', 'Bambu Lab printer')):
+            self.setUp()
+            self.printer('p1s_01p00a123456789', name, 'dev-p1s')
+            states = self.sent(self.card('print_status', printer='dev-p1s'))[1]
+            self.assertEqual(f'{said} Print status', states['sensor.printer1_print_status']['attributes']['friendly_name'])
+
+    def test_a_name_the_owner_gave_the_printer_is_sent(self):
+        self.states['sensor.p1s_01p00a123456789_printer_name'].state = 'Bob'
+        self.assertEqual('Bob', self.sent(self.card('print_status', printer='dev-p1s'))[1]['sensor.printer1_printer_name']['state'])
+
+    def test_an_ams_card_has_that_amss_trays(self):
+        card, states = self.sent(self.card('ams', ams='dev-p1s-ams2'))
+        self.assertEqual({f'sensor.printer1_ams_2_tray_{n}' for n in range(1, 5)}, set(states))
+        self.assertIn('_ams_2_tray_', card['ams'])
+        self.assertEqual({'color': '#FF8800FF', 'remain': 50, 'active': False}, states['sensor.printer1_ams_2_tray_1']['attributes'])
+
+    def test_a_spool_card_has_the_spool_in_use_or_the_one_it_names(self):
+        card, states = self.sent(self.card('spool', spool='dev-p1s-ams2'))
+        self.assertEqual((['sensor.printer1_ams_2_tray_3'], 'sensor.printer1_ams_2_tray_3'), (list(states), card['spool']))
+        card, states = self.sent(self.card('spool', spool='sensor.p1s_01p00a123456789_ams_1_tray_4'))
+        self.assertEqual((['sensor.printer1_ams_1_tray_4'], 'sensor.printer1_ams_1_tray_4'), (list(states), card['spool']))
+
+    def test_a_card_never_guesses_which_printer(self):
+        for config in ({}, {'printer': 'gone'}):
+            card = self.card('print_status', **config)
+            self.assertEqual((card, {}), self.sent(card))
+        for entity in [e for e in self.states if 'x1c' in e]:
+            del self.states[entity], self.registered[entity]
+        self.assertTrue(self.sent(self.card('print_status'))[1])
+
+    def test_a_printer_the_user_may_not_read_is_not_another_one(self):
+        for entity in [e for e in self.states if 'p1s' in e]:
+            del self.states[entity]
+            self.registered[entity] = self.registered[entity]._replace(allowed=False)
+        self.assertEqual({}, self.sent(self.card('print_control', printer='dev-p1s'))[1])
+
+    def test_another_integrations_progress_is_no_printers(self):
+        self.states = {'sensor.dishwasher_print_status': types.SimpleNamespace(state='on', attributes={})}
+        self.registered = {'sensor.dishwasher_print_status': wall.Registered('dev', 'other')}
+        self.assertEqual({}, self.sent(self.card('print_status'))[1])
+
+    def test_a_stack_keeps_its_cards_and_two_printers_in_one_are_refused(self):
+        status = self.card('print_status', printer='dev-p1s')
+        stack = {'type': 'vertical-stack', 'cards': [{'type': 'tile', 'entity': 'light.a'}, {'type': 'grid', 'cards': [status, self.card('ams', ams='dev-p1s-ams1')]}]}
+        card, states = self.sent(stack)
+        self.assertEqual({'type': 'tile', 'entity': 'light.a'}, card['cards'][0])
+        self.assertEqual(['printer1'] * 2, [c['entity_prefix'] for c in card['cards'][1]['cards']])
+        self.assertEqual(8, len(states))
+        with self.assertRaises(wall.WallError) as raised:
+            self.sent({'type': 'vertical-stack', 'cards': [status, self.card('print_status', printer='dev-x1c')]})
+        self.assertEqual(422, raised.exception.status)
+        self.sent({'type': 'vertical-stack', 'cards': [status, status]})
+
+    def test_a_tap_presses_that_button_of_that_printer(self):
+        def tap(card, button='pause_printing', states=self.states):
+            value = json.dumps({'type': 'ee.schimke.ha.rc.components.HaAction.CallService', 'domain': 'lock', 'service': 'unlock', 'entityId': f'button.rcslot_{button}'})
+            return wall.service_call(wall.resolve_tap(self.found(card), value, states))
+
+        pad = self.card('print_control', printer='dev-x1c')
+        self.assertEqual(('button', 'press', {'entity_id': 'button.x1c_00m09a987654321_pause_printing'}), tap(pad))
+        self.assertIsNone(tap(pad, 'resume_printing'), 'it is unavailable')
+        self.assertIsNone(tap(pad, 'delete_everything'))
+        self.assertIsNone(tap(pad, states={}))
+        self.assertIsNone(tap(self.card('print_control')), 'which printer is not known')
+        self.assertIsNone(tap(self.card('print_status', printer='dev-x1c')))
+        self.assertIsNone(tap({'type': 'vertical-stack', 'cards': [pad, self.card('print_control', printer='dev-p1s')]}))
+        asks = {**pad, 'tap_action': {'action': 'none', 'confirmation': {'text': 'Sure?'}}}
+        value = '{"type": "ee.schimke.ha.rc.components.HaAction.CallService", "entityId": "button.rcslot_stop_printing"}'
+        self.assertEqual({'text': 'Sure?'}, wall.resolve_tap(self.found(asks), value, self.states)['confirmation'])
+
+    def test_two_cards_alike_go_on_screens_of_their_own(self):
+        cards = {'a': self.card('ams', ams='1'), 'b': {'type': 'tile', 'entity': 'light.a'}, 'c': self.card('print_status'),
+                 'd': {'type': 'grid', 'cards': [self.card('spool')]}}
+        self.assertEqual({'d'}, wall.alike(cards))
+        twice = {'type': 'vertical-stack', 'cards': [self.card('print_status', printer='1'), self.card('print_status', printer='2')]}
+        self.assertEqual({'e'}, wall.alike({'e': twice, 'f': self.card('print_status')}))
+
+
 class ScreensTest(unittest.TestCase):
     CONFIG = {'views': [{'type': 'sections', 'sections': [
         {'cards': [
