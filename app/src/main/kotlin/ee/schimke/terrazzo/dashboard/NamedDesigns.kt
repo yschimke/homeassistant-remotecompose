@@ -180,6 +180,20 @@ object NamedDesigns {
   }
 
   /**
+   * Installs each of [named] that can't be read from this phone's cache, trying again one that
+   * failed before. [installMissing] goes by the list of installed designs, which still names a
+   * design whose files are gone (the server stopped listing it for this account, say).
+   */
+  suspend fun installAgain(context: Context, prefs: PreferencesStore, named: Set<String>) {
+    val choice = CardDesignSync.choice(context, prefs).first()
+    val readable = if (choice.enabled) loadCardDesigns(context, choice).byDesign.ids else emptySet()
+    val missing = named - readable
+    if (missing.isEmpty()) return
+    synchronized(attempted) { attempted.removeAll { (id, _) -> id in missing } }
+    installMissing(context, prefs, missing) { readable }
+  }
+
+  /**
    * [installMissing] with its [install] step given. An install that is cancelled (the dashboard
    * left mid-download) isn't counted as an attempt, so the next visit tries again; any other
    * failure is, and says why in [misses].

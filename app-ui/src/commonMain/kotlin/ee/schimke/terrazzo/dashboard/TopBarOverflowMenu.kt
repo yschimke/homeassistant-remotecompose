@@ -1,12 +1,16 @@
 package ee.schimke.terrazzo.dashboard
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,10 +55,22 @@ fun TopBarOverflowMenu(
    */
   onSetUpAgent: (() -> Unit)? = null,
   setUpAgentLabel: String = "Set up a chat agent",
+  /**
+   * How many home screen widgets show their plain card because their design can't be drawn: a dot
+   * on the menu, and "Manage widgets" says so.
+   */
+  widgetsWithoutDesign: Int = 0,
 ) {
   var expanded by remember { mutableStateOf(false) }
   IconButton(onClick = { expanded = true }) {
-    Icon(Icons.Filled.MoreVert, contentDescription = "More options")
+    BadgedBox(badge = { if (widgetsWithoutDesign > 0) Badge() }) {
+      Icon(
+        Icons.Filled.MoreVert,
+        contentDescription =
+          if (widgetsWithoutDesign > 0) "More options, a widget needs attention"
+          else "More options",
+      )
+    }
   }
   DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
     val close = { expanded = false }
@@ -67,7 +83,17 @@ fun TopBarOverflowMenu(
     onSetUpAgent?.let { MenuEntry(setUpAgentLabel, close, it) }
     // One place for cards outside the app: the phone's home screen, the watch's widgets and the
     // cards the watch app shows.
-    MenuEntry("Manage widgets", close, onOpenWidgets)
+    MenuEntry(
+      "Manage widgets",
+      close,
+      onOpenWidgets,
+      note =
+        when (widgetsWithoutDesign) {
+          0 -> null
+          1 -> "1 isn't showing its design"
+          else -> "$widgetsWithoutDesign aren't showing their designs"
+        },
+    )
     onInstallOnWatch?.let { MenuEntry("Install on watch", close, it) }
     HorizontalDivider()
     MenuEntry("Settings", close, onOpenSettings)
@@ -76,9 +102,25 @@ fun TopBarOverflowMenu(
 }
 
 @Composable
-private fun MenuEntry(label: String, close: () -> Unit, onClick: () -> Unit) {
+private fun MenuEntry(
+  label: String,
+  close: () -> Unit,
+  onClick: () -> Unit,
+  note: String? = null,
+) {
   DropdownMenuItem(
-    text = { Text(label) },
+    text = {
+      if (note == null) Text(label)
+      else
+        Column {
+          Text(label)
+          Text(
+            note,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+          )
+        }
+    },
     onClick = {
       close()
       onClick()
