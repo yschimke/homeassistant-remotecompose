@@ -22,6 +22,7 @@ directory runs the same client against the same made-up home, but draws nothing.
 | Other steps: `cargo run -- swipe tap:100,40 wait:30` | The same. See [`main.rs`](crates/terrazzo-wall-desktop/src/main.rs) for all of them. |
 | The [public demo](../deploy/demo-ha/README.md), a real Home Assistant: `cargo run -- --demo swipe` | The internet, and no account. Everyone sees the same made-up devices, and it refuses taps. |
 | Your own dashboards: `cargo run -- --server http://192.168.1.10:8123 --dashboard wall-panel swipe` | Home Assistant with the Terrazzo integration, and `HA_TOKEN`, or `HA_USERNAME` and `HA_PASSWORD`, in the environment. Taps are real there. |
+| The firmware with the made-up home, [simulated](simulator) | The player, the [toolchain](#building-the-firmware), and QEMU built from source |
 | The firmware with the made-up home | The board, its [toolchain](#building-the-firmware), and Wi-Fi |
 | The firmware with the public demo | The same, and the internet |
 | The firmware with your home | That, and an access token for Home Assistant |
@@ -39,6 +40,7 @@ directory runs the same client against the same made-up home, but draws nothing.
 | [`terrazzo-wall-panel`](crates/terrazzo-wall-panel) | The client and the design it says to show: live values, taps, paging and a status line, drawn on any `DrawTarget`. `no_std`. | yes |
 | [`terrazzo-wall-desktop`](crates/terrazzo-wall-desktop) | The panel without a panel. | yes |
 | [`boards/esp32s3-touch-lcd-7`](boards/esp32s3-touch-lcd-7) | The firmware for Waveshare's 7" 800x480 board. | yes |
+| [`simulator`](simulator) | That board on a computer: runs the firmware unchanged, at the board's speed, with its memory, screen and touch. Not a crate. | no |
 
 Those that need the player are workspaces of their own, each with its own lock file, so the rest
 builds without it. So are the slots, which need a chip or, in their tests, a stand-in for its flash.

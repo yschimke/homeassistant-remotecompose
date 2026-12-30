@@ -67,7 +67,9 @@ extern "C" fn on_sent() {
 
 #[esp_hal::ram]
 extern "C" fn on_vsync() {
-    LCD_CAM::regs().lc_dma_int_clr().write(|w| w.lcd_vsync_int_clr().set_bit());
+    LCD_CAM::regs()
+        .lc_dma_int_clr()
+        .write(|w| w.lcd_vsync_int_clr().set_bit());
     on_sent();
     // The first chunk of the frame is the one that waits, and the three after it are ready too.
     if NEXT.load(Relaxed) != SLOTS {
@@ -112,20 +114,29 @@ fn main() -> ! {
     let start = Instant::now();
     rectangle(frame, 0, 0, WIDTH, HEIGHT, 0x18e3);
     println!("check: filling it takes {} us", start.elapsed().as_micros());
-    for (i, color) in [0xf800, 0x07e0, 0x001f, 0xffe0, 0x07ff, 0xf81f, 0xffff].into_iter().enumerate() {
+    for (i, color) in [0xf800, 0x07e0, 0x001f, 0xffe0, 0x07ff, 0xf81f, 0xffff]
+        .into_iter()
+        .enumerate()
+    {
         rectangle(frame, 40 + i * 104, 60, 96, 160, color);
     }
     for x in 0..WIDTH {
         rectangle(frame, x, 300, 1, 40, ((x * 31 / WIDTH) as u16) << 11);
     }
 
-    let mut i2c = I2c::new(p.I2C0, I2cConfig::default().with_frequency(Rate::from_khz(400)))
-        .unwrap()
-        .with_sda(p.GPIO8)
-        .with_scl(p.GPIO9);
-    for (address, byte, ms) in
-        [(0x38, 0xd1, 0), (0x24, 0x01, 0), (0x38, 0xd1, 10), (0x38, 0xd9, 100)]
-    {
+    let mut i2c = I2c::new(
+        p.I2C0,
+        I2cConfig::default().with_frequency(Rate::from_khz(400)),
+    )
+    .unwrap()
+    .with_sda(p.GPIO8)
+    .with_scl(p.GPIO9);
+    for (address, byte, ms) in [
+        (0x38, 0xd1, 0),
+        (0x24, 0x01, 0),
+        (0x38, 0xd1, 10),
+        (0x38, 0xd9, 100),
+    ] {
         i2c.write(address as u8, &[byte]).unwrap();
         wait(ms);
     }
@@ -141,8 +152,15 @@ fn main() -> ! {
     let mut id = [0; 4];
     let began = Instant::now();
     i2c.write_read(0x5du8, &[0x81, 0x40], &mut id).unwrap();
-    println!("check: touch controller {:?} in {} us", id, began.elapsed().as_micros());
-    println!("check: nobody at 0x5c: {:?}", i2c.write(0x5cu8, &[0]).is_err());
+    println!(
+        "check: touch controller {:?} in {} us",
+        id,
+        began.elapsed().as_micros()
+    );
+    println!(
+        "check: nobody at 0x5c: {:?}",
+        i2c.write(0x5cu8, &[0]).is_err()
+    );
 
     let (mut told, mut was_down) = (Instant::now(), false);
     loop {
@@ -159,7 +177,14 @@ fn main() -> ! {
                 if !was_down {
                     println!("check: touched at {x}, {y}");
                 }
-                rectangle(frame, x.saturating_sub(10), y.saturating_sub(10), 20, 20, 0xffff);
+                rectangle(
+                    frame,
+                    x.saturating_sub(10),
+                    y.saturating_sub(10),
+                    20,
+                    20,
+                    0xffff,
+                );
             }
             was_down = fingers > 0;
             i2c.write(0x5du8, &[0x81, 0x4e, 0]).unwrap();
@@ -168,13 +193,20 @@ fn main() -> ! {
             let ms = told.elapsed().as_millis() as u32;
             told = Instant::now();
             let frames = FRAMES.swap(0, Relaxed);
-            println!("check: {}.{:02} frames a second, {} resyncs", frames * 1000 / ms,
-                frames * 100_000 / ms % 100, RESYNCS.load(Relaxed));
+            println!(
+                "check: {}.{:02} frames a second, {} resyncs",
+                frames * 1000 / ms,
+                frames * 100_000 / ms % 100,
+                RESYNCS.load(Relaxed)
+            );
         }
     }
 }
 
-fn start_screen(_dma: esp_hal::peripherals::DMA_CH0<'static>, _lcd: esp_hal::lcd_cam::LcdCam<'static, esp_hal::Blocking>) {
+fn start_screen(
+    _dma: esp_hal::peripherals::DMA_CH0<'static>,
+    _lcd: esp_hal::lcd_cam::LcdCam<'static, esp_hal::Blocking>,
+) {
     unsafe {
         let links = LINKS.0.get().cast::<DmaDescriptor>();
         for i in 0..SLOTS * 2 {
@@ -191,8 +223,12 @@ fn start_screen(_dma: esp_hal::peripherals::DMA_CH0<'static>, _lcd: esp_hal::lcd
             refill(slot, slot);
         }
         NEXT.store(SLOTS, Relaxed);
-        esp_hal::peripherals::SYSTEM::regs().perip_clk_en1().modify(|_, w| w.dma_clk_en().set_bit());
-        esp_hal::peripherals::SYSTEM::regs().perip_rst_en1().modify(|_, w| w.dma_rst().clear_bit());
+        esp_hal::peripherals::SYSTEM::regs()
+            .perip_clk_en1()
+            .modify(|_, w| w.dma_clk_en().set_bit());
+        esp_hal::peripherals::SYSTEM::regs()
+            .perip_rst_en1()
+            .modify(|_, w| w.dma_rst().clear_bit());
         let channel = DMA::regs().ch(0);
         channel.out_peri_sel().write(|w| w.peri_out_sel().bits(5));
         channel.out_int().ena().write(|w| w.out_eof().set_bit());
@@ -219,8 +255,10 @@ fn start_screen(_dma: esp_hal::peripherals::DMA_CH0<'static>, _lcd: esp_hal::lcd
             w.lcd_ha_width().bits(WIDTH as u16 - 1);
             w.lcd_ht_width().bits(819)
         });
-        lcd.lcd_misc().write(|w| w.lcd_next_frame_en().set_bit().lcd_bk_en().set_bit());
-        lcd.lc_dma_int_ena().write(|w| w.lcd_vsync_int_ena().set_bit());
+        lcd.lcd_misc()
+            .write(|w| w.lcd_next_frame_en().set_bit().lcd_bk_en().set_bit());
+        lcd.lc_dma_int_ena()
+            .write(|w| w.lcd_vsync_int_ena().set_bit());
         interrupt::bind_handler(
             Interrupt::DMA_OUT_CH0,
             interrupt::InterruptHandler::new(on_sent, Priority::Priority3),

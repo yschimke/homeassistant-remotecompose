@@ -210,7 +210,7 @@ def main():
             str(qemu), "-machine", "esp32s3", "-m", "8M",
             "-icount", "shift=0,cycles=on" + (",pace=off" if options.fast else ""),
             "-drive", f"file={image},if=mtd,format=raw",
-            "-monitor", "none", "-qmp", f"unix:{folder / 'qmp'},server=on,wait=off",
+            "-D", str(folder / "qemu.log"), "-monitor", "none", "-qmp", f"unix:{folder / 'qmp'},server=on,wait=off",
             "-serial", "null", "-serial", "null", "-serial", "null", "-serial", "file:/dev/stdout",
         ]
         if options.display or options.do:
@@ -225,12 +225,13 @@ def main():
             board = Board(folder / "qmp")
             if options.do:
                 do(board, log, options.do, options.patience)
+                board.ask("quit")
             else:
                 qemu_run.wait()
         except KeyboardInterrupt:
             pass
         finally:
-            qemu_run.terminate()
+            qemu_run.kill()
             qemu_run.wait()
 
 
