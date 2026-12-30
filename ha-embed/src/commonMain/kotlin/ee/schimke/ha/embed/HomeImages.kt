@@ -12,6 +12,9 @@ import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.plugin
 import io.ktor.http.HttpHeaders
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 
 /**
  * Loads the pictures cards name: a camera's, a printer's, an album's cover. A card gives a path in
@@ -27,8 +30,10 @@ internal class HomeImages(private val home: Home, private val fetch: RcImageLoad
     return if (bytes != null) {
       drawn[url]
         ?: bytes.decodeToImageBitmap().also {
+          // Only a camera's latest frame is worth keeping.
+          val camera = url.withoutFrame()
+          drawn.keys.removeAll { kept -> kept.withoutFrame() == camera }
           drawn[url] = it
-          // A camera's every frame has an address of its own.
           if (drawn.size > MAX_DRAWN) drawn.remove(drawn.keys.first())
         }
     } else {
@@ -43,16 +48,35 @@ internal class HomeImages(private val home: Home, private val fetch: RcImageLoad
   }
 }
 
+/** Counts the pictures of one card that are on their way. */
+internal class PicturesLoading {
+  private val count = MutableStateFlow(0)
+
+  suspend fun awaitNone() {
+    count.first { it == 0 }
+  }
+
+  suspend fun <T> track(load: suspend () -> T): T {
+    count.update { it + 1 }
+    try {
+      return load()
+    } finally {
+      count.update { it - 1 }
+    }
+  }
+}
+
 /**
  * One card's loader: [resolve] turns what the card's document names into a URL. A new one asks for
  * the card's pictures again, and the last ones stay until those arrive.
  */
 internal class CardImages(
   private val images: HomeImages,
+  private val loading: PicturesLoading,
   private val resolve: (String) -> String?,
 ) : RcImageLoader {
   override suspend fun load(bitmap: RcBitmapData): ImageBitmap? =
-    bitmap.name()?.let(resolve)?.let { images.load(bitmap, it) }
+    bitmap.name()?.let(resolve)?.let { url -> loading.track { images.load(bitmap, url) } }
 
   override fun cached(bitmap: RcBitmapData): ImageBitmap? =
     bitmap.name()?.let(resolve)?.let(images::cached)
@@ -67,7 +91,14 @@ internal class CardImages(
  */
 internal fun String.atFrame(frame: Long): String =
   if (frame == 0L || !startsWith("/api/camera_proxy/")) this
-  else "$this${if ('?' in this) '&' else '?'}frame=$frame"
+  else "$this${if ('?' in this) '&' else '?'}$FRAME$frame"
+
+/** A camera's address as it was before [atFrame]. */
+internal fun String.withoutFrame(): String =
+  if (startsWith("/api/camera_proxy/")) substringBefore("&$FRAME").substringBefore("?$FRAME")
+  else this
+
+private const val FRAME = "frame="
 
 private fun RcBitmapData.at(url: String): RcBitmapData =
   copy(encoding = RcBitmapData.ENCODING_URL, data = url.encodeToByteArray())

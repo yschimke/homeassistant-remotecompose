@@ -62,7 +62,7 @@ val SamplesTest by testSuite {
 }
 
 /** A sample with nothing behind it: no network, no browser. */
-private fun controller(sample: Sample) =
+internal fun controller(sample: Sample) =
   HomeController(
     sample.app,
     HomePlatform(

@@ -10,7 +10,8 @@
 //! |---|---|
 //! | `swipe`, `swipe-back` | The next screen, or the one before |
 //! | `tap:<x>,<y>` | A tap, in dp |
-//! | `dashboard:<url_path>` | Another dashboard |
+//! | `hold:<x>,<y>` | A finger held there: the details of what is under it |
+//! | `dashboard:<url_path>` | Another dashboard, or `terrazzo-details.<entity>` |
 //! | `view:<number>` | Another view of this dashboard, from 0 |
 //! | `all` | Every screen of every view of this dashboard, with a picture of each |
 //! | `wait:<seconds>` | Nothing, for so long |
@@ -46,6 +47,8 @@ const WIDTH: u32 = 800;
 const HEIGHT: u32 = 480;
 /// How often the board looks for a finger, at least.
 const TICK_MS: u64 = 20;
+/// How long a held finger stays down.
+const HOLD_MS: u64 = 700;
 /// How long to watch after a step: long enough for an answer, and for what moves to stop.
 const SETTLE_MS: u64 = 3000;
 /// All there is to see of the made-up home.
@@ -175,6 +178,15 @@ impl Desk {
                 let (x, y) = value.split_once(',').ok_or("a tap is tap:<x>,<y>")?;
                 self.drag(&[(x.parse()?, y.parse()?)]);
             }
+            "hold" => {
+                let (x, y) = value.split_once(',').ok_or("a hold is hold:<x>,<y>")?;
+                let (x, y) = (x.parse()?, y.parse()?);
+                let phase = TouchPhase::Down;
+                self.panel.touch(TouchEvent { phase, x, y });
+                self.pass(HOLD_MS);
+                let phase = TouchPhase::Up;
+                self.panel.touch(TouchEvent { phase, x, y });
+            }
             "dashboard" => {
                 if !self.panel.switch_dashboard(value) {
                     return Err(format!("there is no dashboard {value}").into());
@@ -258,6 +270,8 @@ impl Desk {
                 match self.panel.step() {
                     Step::Request(request) => {
                         self.asking = Some(request.method);
+                        // A wait was for what the panel has left since: ask on after this answer.
+                        self.ask_at = now;
                         self.home.ask(request);
                     }
                     Step::WaitMs(ms) => self.ask_at = now + u64::from(ms),

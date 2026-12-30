@@ -9,10 +9,14 @@ import de.infix.testBalloon.integration.robolectric.RobolectricTestSuiteContent
 import de.infix.testBalloon.integration.robolectric.robolectric
 import de.infix.testBalloon.integration.robolectric.robolectricTestSuite
 import ee.schimke.ha.design.DeviceInfo
+import ee.schimke.ha.embed.AppTemplate
+import ee.schimke.ha.embed.planHome
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.samples.PrintWatch
 import ee.schimke.terrazzo.core.prefs.DeviceAppOffers
 import ee.schimke.terrazzo.core.prefs.PreferencesStore
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.time.Duration.Companion.hours
@@ -72,6 +76,35 @@ val DeviceAppsTest by testSuite {
       "now-playing",
       offered("media_player.den", offers = answered, nowMs = 115.hours.inWholeMilliseconds),
     )
+  }
+
+  for ((name, camera, live) in
+    listOf(
+      Triple("plays the camera of a printer", "idle", setOf("camera.p1s_camera")),
+      Triple("has no camera while it is unavailable", "unavailable", emptySet()),
+      Triple("needs no camera", null, emptySet()),
+    )) {
+    test("Print Watch $name") {
+      val home = PrintWatch.preview().state.value
+      val states = home.snapshot.states
+      val now =
+        if (camera == null) states - "camera.p1s_camera"
+        else
+          states +
+            ("camera.p1s_camera" to states.getValue("camera.p1s_camera").copy(state = camera))
+      val plan =
+        planHome(
+          AppTemplate.parse(PrintWatch.app.template, PrintWatch.app.id),
+          home.snapshot.copy(states = now),
+          home.deviceNames,
+        )
+      assertEquals(live, plan.liveCameras())
+      // The print itself shows either way.
+      assertContains(
+        plan.groups.first().items.single().cards.map { it.type },
+        "custom:ha-bambulab-print_status-card",
+      )
+    }
   }
 
   robolectricTestSuite<DeviceAppLaunchersTestContent>(

@@ -83,6 +83,9 @@ private fun madeUpPrinter(): PreviewHome =
       entity("image.p1s_cover_image", "2026-12-26T10:00:00+00:00", "Cover image", "cover_image") {
         put("entity_picture", "boat.jpg")
       }
+      entity("camera.p1s_camera", "idle", "Camera", "camera") {
+        put("entity_picture", "printer.jpg")
+      }
     }
     device("P1S AMS 1", "AMS") {
       listOf(

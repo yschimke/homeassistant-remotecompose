@@ -6,6 +6,7 @@ How the phone app shows a camera's live view. The [desktop app](#the-desktop-app
 | --- | --- | --- |
 | The sheet a camera (or an entity paired with one) opens | Video at its own rate, no sound | Home Assistant's MJPEG stream, else a still a second |
 | A dashboard card with `camera_view: live`, or one turned live from its long-press sheet | Its video's latest picture, every 2 s | A still every 2 s once turned live, else every 5 s |
+| A [device app](../../app/src/main/kotlin/ee/schimke/terrazzo/devices/DeviceApps.kt)'s card with `camera_view: live` (Print Watch) | Its video's latest picture, every 2 s | A still every 2 s |
 | Any other dashboard card | A still every 5 s | A still every 5 s |
 | A home-screen widget of a card with `camera_view: live` | One frame of its video, with the time it was taken | A still, each time the widget is drawn |
 

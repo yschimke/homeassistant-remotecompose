@@ -24,6 +24,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -49,14 +50,18 @@ import ee.schimke.ha.embed.FileHomeStorage
 import ee.schimke.ha.embed.HomeApp
 import ee.schimke.ha.embed.HomeCards
 import ee.schimke.ha.embed.HomeController
+import ee.schimke.ha.embed.HomePlan
 import ee.schimke.ha.embed.HomePlatform
 import ee.schimke.ha.embed.InMemorySecretStore
 import ee.schimke.ha.embed.ProvideHome
 import ee.schimke.ha.embed.SignInBrowser
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.WidgetOpenApp
+import ee.schimke.ha.rc.liveViewCameras
 import ee.schimke.ha.samples.SampleTheme
 import ee.schimke.terrazzo.BuildConfig
+import ee.schimke.terrazzo.LocalHaImageStack
+import ee.schimke.terrazzo.LocalTerrazzoGraph
 import ee.schimke.terrazzo.core.prefs.DarkModePref
 import ee.schimke.terrazzo.core.prefs.ThemeChoice
 import ee.schimke.terrazzo.core.session.HaSession
@@ -70,6 +75,8 @@ import ee.schimke.terrazzo.terrazzoGraph
 import ee.schimke.terrazzo.ui.LocalIsDarkTheme
 import ee.schimke.terrazzo.ui.TerrazzoTheme
 import ee.schimke.terrazzo.ui.updateSystemBars
+import ee.schimke.terrazzo.video.PlayIntoPictures
+import ee.schimke.terrazzo.video.ProvideLiveVideos
 import ee.schimke.terrazzo.widget.WidgetOpenRequests
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -94,13 +101,19 @@ abstract class DeviceAppActivity(private val appId: String) : ComponentActivity(
     if (BuildConfig.TEST_HOOKS && savedInstanceState == null)
       injectedTestSession(graph, intent)?.let(model::use)
     setContent {
-      val theme by
-        graph.preferencesStore.themeChoice.collectAsStateWithLifecycle(ThemeChoice.Default)
-      val dark by graph.preferencesStore.darkMode.collectAsStateWithLifecycle(DarkModePref.Follow)
-      TerrazzoTheme(theme, dark) {
-        val isDark = LocalIsDarkTheme.current
-        SideEffect { updateSystemBars(isDark) }
-        SampleTheme(app.sample, isDark) { DeviceAppScreen(app, model) }
+      // What a camera's live video needs (ProvideLiveVideos).
+      CompositionLocalProvider(
+        LocalTerrazzoGraph provides graph,
+        LocalHaImageStack provides graph.haImageStack,
+      ) {
+        val theme by
+          graph.preferencesStore.themeChoice.collectAsStateWithLifecycle(ThemeChoice.Default)
+        val dark by graph.preferencesStore.darkMode.collectAsStateWithLifecycle(DarkModePref.Follow)
+        TerrazzoTheme(theme, dark) {
+          val isDark = LocalIsDarkTheme.current
+          SideEffect { updateSystemBars(isDark) }
+          SampleTheme(app.sample, isDark) { DeviceAppScreen(app, model) }
+        }
       }
     }
   }
@@ -160,9 +173,15 @@ internal class DeviceAppModel(private val app: DeviceApp, private val graph: App
     )
   }
 
-  /** Through Terrazzo's own client, which finds the home at its public address when away. */
+  /**
+   * Through Terrazzo's own client, which finds the home at its public address when away. A camera
+   * whose video is playing gives that video's latest picture instead, as on a dashboard.
+   */
   private suspend fun fetch(url: String): ByteArray? =
     withContext(Dispatchers.IO) {
+      graph.haImageStack.videoPictures.jpeg(url)?.let {
+        return@withContext it
+      }
       graph.haImageStack.httpClient.newCall(Request.Builder().url(url).build()).execute().use {
         if (it.isSuccessful) it.body.bytes() else null
       }
@@ -253,7 +272,8 @@ private fun DeviceAppScreen(app: DeviceApp, model: DeviceAppModel) {
       when {
         model.signedOut -> SignInFirst(app) { terrazzo() }
         home == null || ready == null -> CircularProgressIndicator()
-        else ->
+        else -> {
+          ProvideLiveVideos(home.session) { PlayLiveCameras(ready, home) }
           ProvideHome(
             ready,
             home,
@@ -262,10 +282,22 @@ private fun DeviceAppScreen(app: DeviceApp, model: DeviceAppModel) {
           ) {
             HomeCards(ready, home, header = app.sample.header?.let { header -> { header(home) } })
           }
+        }
       }
     }
   }
 }
+
+/** Plays the video of each camera a card shows live, into the pictures the cards draw. */
+@Composable
+private fun PlayLiveCameras(controller: HomeController, home: DeviceHome) {
+  val plans = remember(controller, home) { controller.plans(home) }
+  val plan by plans.collectAsStateWithLifecycle(null)
+  PlayIntoPictures(remember(plan) { plan?.liveCameras().orEmpty() })
+}
+
+internal fun HomePlan.liveCameras(): Set<String> =
+  groups.flatMap { it.items }.flatMap { it.cards }.flatMapTo(mutableSetOf(), ::liveViewCameras)
 
 @Composable
 private fun SignInFirst(app: DeviceApp, onOpen: () -> Unit) {

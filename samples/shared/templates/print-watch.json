@@ -1,7 +1,7 @@
 {
   "id": "print-watch",
   "schema": 1,
-  "version": "2026.12.26",
+  "version": "2026.12.30",
   "title": "Print Watch",
   "empty": "No Bambu Lab printer in your Home Assistant yet. Add the Bambu Lab integration there, and it shows up here by itself.",
   "groups": [
@@ -11,10 +11,21 @@
       "entities": {
         "progress": { "translation_key": "print_progress" },
         "picture": { "domain": "image", "translation_key": "cover_image", "optional": true },
+        "camera": { "domain": "camera", "optional": true },
         "stage": { "translation_key": "stage", "optional": true },
         "job": { "translation_key": "subtask_name", "optional": true }
       },
       "cards": [
+        {
+          "require": "{camera.state}",
+          "type": "picture-entity",
+          "entity": "{camera}",
+          "name": "Camera",
+          "camera_view": "live",
+          "aspect_ratio": "16:9",
+          "show_state": false,
+          "tap_action": { "action": "more-info" }
+        },
         {
           "type": "picture-entity",
           "entity": "{picture}",

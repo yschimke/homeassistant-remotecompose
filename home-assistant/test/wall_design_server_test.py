@@ -207,6 +207,29 @@ class WallDesignServerTest(unittest.TestCase):
         asyncio.run(run())
         self.assertEqual(5, len(self.session.calls))
 
+    def hold(self, body, card_id='v0.c0'):
+        async def read():
+            return body
+        self.request.body_exists = True
+        self.request.json = read
+        self.hass.services = mock.MagicMock()
+        answer = asyncio.run(wall.WallDetailsView(self.hass).post(self.request, 'wall', card_id))
+        self.assertEqual([], self.hass.services.mock_calls)
+        self.assertEqual(200, answer.status, answer.data)
+        return answer.data['dashboard']
+
+    def test_a_finger_held_on_a_row_answers_its_details_and_runs_nothing(self):
+        held = '{"type": "ee.schimke.ha.rc.components.HaAction.CallService", "entityId": "camera.s0"}'
+        self.assertEqual('terrazzo-details.camera.drive', self.hold({'action': held}))
+        self.assertIsNone(self.hold({}))
+
+    def test_an_entity_the_user_may_not_read_has_no_details(self):
+        self.request['hass_user'].permissions.check_entity = lambda entity, _: entity != 'person.pat'
+        self.assertIsNone(self.hold({'action': '{"type": "HaAction.MoreInfo", "entityId": "person.s1"}'}))
+        with self.assertRaises(wall.wall_api.WallError) as raised:
+            asyncio.run(wall._dashboard(self.hass, self.request['hass_user'], 'terrazzo-details.person.pat'))
+        self.assertEqual(404, raised.exception.status)
+
     def test_the_environments_server_comes_first(self):
         self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}
         os.environ[wall.ENV_DESIGN_SERVER] = 'http://designs.lan:8080/'
@@ -434,7 +457,7 @@ class WallDesignServerTest(unittest.TestCase):
         self.hass.states['sensor.a'] = state('sensor.a', '23')
         reads = []
 
-        async def recorded(hass, windows):
+        async def recorded(hass, windows, sources=None):
             reads.append(windows)
             return {entity: ['20', '21', '22'] for entity in windows}
         graph = {'type': 'history-graph', 'hours_to_show': 48, 'entities': ['sensor.a', 'sensor.none']}

@@ -79,4 +79,12 @@ impl Swipe {
             }
         }
     }
+
+    /// Stops waiting for a swipe. What it kept from the card, if anything.
+    pub(crate) fn give_up(&mut self) -> Option<TouchEvent> {
+        match core::mem::take(self) {
+            Self::Maybe(start) => Some(start),
+            Self::No | Self::Done => None,
+        }
+    }
 }
