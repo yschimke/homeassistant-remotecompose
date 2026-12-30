@@ -103,7 +103,7 @@ fun RemoteHaArcDial(
         maxLines = 1,
         overflow = RemoteTextOverflow.Ellipsis,
       )
-      if (dialLayout().sideSteppers) {
+      if (data.steppersBeside || dialLayout().sideSteppers) {
         RemoteRow(
           RemoteModifier.fillMaxWidth(),
           verticalAlignment = RemoteAlignment.CenterVertically,

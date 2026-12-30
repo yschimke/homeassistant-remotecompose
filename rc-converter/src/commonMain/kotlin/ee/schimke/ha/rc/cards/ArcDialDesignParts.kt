@@ -49,7 +49,7 @@ object ArcDialDesignParts {
       CardTypes.LIGHT -> lightDial(card, snapshot)
       CardTypes.HUMIDIFIER -> humidifierDial(card, snapshot)
       else -> thermostatDial(card, snapshot)
-    }
+    }.withControls(card)
 
   /** `ha-cards/arc-dial-card-full`: the full vertical card, dial over steppers, on a dashboard. */
   @Composable

@@ -587,10 +587,10 @@ class WallDesignServerTest(unittest.TestCase):
             wall._wall(self.hass)._state_changed(types.SimpleNamespace(data={'entity_id': 'person.pat'}))
             return first, (await waiting).data
         first, then = asyncio.run(run())
-        self.assertEqual(['v0.p0-2x1'], first['screens'])
+        self.assertEqual(['v0.p0-2x1c1b0k0'], first['screens'])
         self.assertEqual([], first['left_out'], 'a hidden card is not one without a design')
-        self.assertEqual(['v0.p0-2'], then['screens'])
-        self.assertIn('v0.p0-2', then['cards'])
+        self.assertEqual(['v0.p0-2c1b0k0'], then['screens'])
+        self.assertIn('v0.p0-2c1b0k0', then['cards'])
 
     def test_another_entitys_picture_is_sent_as_the_cards_own(self):
         self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}

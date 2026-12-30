@@ -487,6 +487,33 @@ class DetailsTest(unittest.TestCase):
         self.assertNotIn('terrazzo_changes_of', str(wall.without_own_keys(config['views'])))
 
 
+class LowScreenTest(unittest.TestCase):
+    """A panel drawn at twice the size has a screen of 400 by 240 dp."""
+
+    def screens(self, cards):
+        config = {'views': [{'type': 'sections', 'sections': [{'cards': cards}]}]}
+        found = wall.screens(wall.layout(config, 'x'), 240, width=400, config=config)['views'][0]['screens']
+        return [s['cards'] for s in found], [wall.screen_card(config, s['id']) for s in found]
+
+    def test_its_screens_are_full_and_do_not_overlap(self):
+        cards = [{'type': 'heading', 'heading': 'Rooms'}] + [{'type': 'tile', 'entity': f'light.l{i}'} for i in range(12)]
+        ids, drawn = self.screens(cards)
+        self.assertEqual([7, 6], [len(some) for some in ids])
+        self.assertEqual(13, len({i for some in ids for i in some}))
+        for screen in drawn:
+            self.assertLessEqual(wall.drawn_height(screen, 400), 240)
+
+    def test_a_dials_buttons_are_beside_it_where_there_is_no_room_below(self):
+        low, tall = (1, 1, 400, 240, None), (1, 1, 800, 480, None)
+        for kind in ('thermostat', 'humidifier', 'light'):
+            card = {'type': 'vertical-stack', 'cards': [{'type': kind, 'entity': 'x.y'}]}
+            with self.subTest(kind):
+                self.assertEqual('beside', wall.panel_card(card, low)['cards'][0]['controls'])
+                self.assertEqual(card, wall.panel_card(card, tall))
+        pair = {'type': 'horizontal-stack', 'cards': [{'type': 'light', 'entity': 'x.y'}] * 2}
+        self.assertEqual(pair, wall.panel_card(pair, low), 'half the width has no room beside either')
+
+
 class TouchedTest(unittest.TestCase):
     tiles = {'type': 'horizontal-stack', 'cards': [
         {'type': 'tile', 'entity': 'light.a'}, {'type': 'tile', 'entity': 'light.b'}]}

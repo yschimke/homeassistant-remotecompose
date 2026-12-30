@@ -1562,18 +1562,18 @@ def screens(layout_json, height, apart=frozenset(), skip=frozenset(), width=None
     all and are left out (a screen's id names what it leaves out). A screen of headings alone has
     nothing to show, and is left out too.
 
-    A screen [width] dp wide holds a sections view's sections side by side, in as many columns as
-    Home Assistant would give it ([section_columns]): a section is laid out for a column, as its
-    cards were made for, not stretched across the screen. Its screens don't overlap: each is filled
-    with whole sections, by how tall their cards are drawn ([_column_screens]). The cards set
-    [apart] don't change the columns of the others. [config], the dashboard's, is what the cards'
+    A screen [width] dp wide, with [config], is instead filled by how tall its cards are drawn, and
+    no screen overlaps another ([_column_screens]). It holds a sections view's sections side by
+    side, in as many columns as Home Assistant would give it ([section_columns]): a section is laid out for a column, as its
+    cards were made for, not stretched across the screen. Each is filled with whole sections. The
+    cards set [apart] don't change the columns of the others. [config], the dashboard's, is what the cards'
     heights come from, and [font_scale] makes them taller: without it, they are the grid's. [texts]
     has the cards with a template by id, their texts rendered: a template's own length says nothing
     of its text's."""
     rows = screen_rows(height)
     for view in layout_json["views"]:
         columns = section_columns(view, width)
-        if columns > 1 and STACK_SCREENS:
+        if (columns > 1 or (width and config is not None)) and STACK_SCREENS:
             _place_heights(view, columns, width, config, font_scale, texts or {})
             _column_screens(view, int(height), columns, apart, skip, config, font_scale)
             continue
@@ -2024,12 +2024,37 @@ def cap_pictures(card, width, max_area):
     return out
 
 
+# The cards that are a dial with − and + under it, and how wide one has to be for them beside it.
+_DIALS = {"humidifier", "light", "thermostat"}
+WIDE_DIAL = 340
+
+
+def low_dials(card, width, height):
+    """[card] in [width] dp on a screen [height] dp tall, its dials with their buttons beside them
+    (`controls: beside`, our design server's own key) where the screen is too low for them below."""
+    if not isinstance(card, dict):
+        return card
+    kind = card.get("type")
+    if kind in _DIALS:
+        return {**card, "controls": "beside"} if height < DRAWN_HEIGHTS[kind] and width >= WIDE_DIAL else card
+    out = dict(card)
+    if isinstance(card.get("cards"), list):
+        across = {"horizontal-stack": len(card["cards"]), "grid": _int(card.get("columns"), 3)}.get(kind, 1) or 1
+        share = (width - ROW_GAP * (across - 1)) / across
+        out["cards"] = [low_dials(c, share, height) for c in card["cards"]]
+    if isinstance(card.get("card"), dict):
+        out["card"] = low_dials(card["card"], width, height)
+    return out
+
+
 def panel_card(card, player=None, max_share=None):
     """[card] as a small player draws it ([_PANEL_KEYS], markdown without inline markup), its
     children too, and with [player]'s screen (`(density, font_scale, width, height)`) its pictures
-    each take at most [max_share] of it ([cap_pictures]). Its slots are unchanged."""
-    if player is not None and max_share is not None and player[2] is not None:
-        return cap_pictures(panel_card(card), player[2], max_share * player[2] * player[3])
+    each take at most [max_share] of it ([cap_pictures]), and a dial's buttons are where it has room
+    for them ([low_dials]). Its slots are unchanged."""
+    if player is not None and player[2] is not None:
+        out = low_dials(panel_card(card), player[2], player[3])
+        return out if max_share is None else cap_pictures(out, player[2], max_share * player[2] * player[3])
     if not isinstance(card, dict):
         return card
     kind = card.get("type")

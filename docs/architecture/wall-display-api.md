@@ -152,7 +152,9 @@ One endpoint does both the initial load and the updates, for many cards at once:
   hides nothing. The layout still lists the card.
 - **Screens** (`screens=<view>`): the view's cards, in layout order, packed into screens of the
   player's `height` (grid rows of 56 dp and 8 dp gaps) and at most `SCREEN_ENTITIES` (12) entities, each drawn as one `vertical-stack` of
-  its shelves (cards side by side on one row, as a `horizontal-stack`). Screens overlap: each
+  its shelves (cards side by side on one row, as a `horizontal-stack`). A player that gives its
+  `width` too gets screens that don't overlap, filled by how tall the cards are drawn, as the next
+  item says, also when they are one column. For any other, screens overlap: each
   starts about 80% of a screen below the last (`SCROLL_STEP`), at a row of cards, so the last rows of
   one are the first of the next and paging reads as one continuous view; where the rows fall so a
   step would be under half a screen (a tall card), the next screen starts after this one. A heading
@@ -168,6 +170,10 @@ One endpoint does both the initial load and the updates, for many cards at once:
   five minutes, and at once when a device it could name changes, and comes back when it has a
   design. A screen of headings alone is dropped. So a page is never an
   `error` for a card no design draws, nor a thin run left over from a split.
+- **Low screens.** A thermostat, humidifier or light is about 276 dp tall, with − and + under its
+  dial. On a lower screen where the card is at least 340 dp wide, the design server is sent
+  `controls: beside` with the card, and draws them beside the dial, which makes it about 230 dp
+  tall. A panel drawn at twice the size, 400 × 240 dp on 800 × 480 pixels, needs that.
 - **Section columns.** A sections view on a screen wide enough stands its sections side by side,
   in as many columns as Home Assistant gives it: as many 320 dp columns (`SECTION_MIN_WIDTH`, with
   32 dp gaps) as fit the player's `width`, at most the view's `max_columns`. An 800 × 480 panel
