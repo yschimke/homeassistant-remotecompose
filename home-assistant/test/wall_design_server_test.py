@@ -399,6 +399,17 @@ class WallDesignServerTest(unittest.TestCase):
         with mock.patch.object(wall, 'SKIPPED_FOR', 0):
             self.assertEqual([], self.left_out())
 
+    def test_a_card_that_is_alone_on_its_screen_comes_back_whole(self):
+        come, _ = self.printers(self.PRINTER)
+        self.without_design()
+        screen = dict(screens='0', density='1', width='800', height='480')
+        self.assertEqual([], self.poll(**screen)['screens'])
+        come()
+        with mock.patch.object(wall, 'SKIPPED_FOR', 0):
+            answer = self.poll(**screen)
+        self.assertEqual(['v0.p0-0'], answer['screens'])
+        self.assertIn('design', answer['cards']['v0.p0-0'])
+
     def test_two_printers_cards_are_on_screens_of_their_own(self):
         come, _ = self.printers(self.PRINTER, self.PRINTER, {'type': 'tile', 'entity': 'light.kitchen'})
         come()
