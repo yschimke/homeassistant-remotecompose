@@ -368,7 +368,7 @@ def tour(panel, folder, pause=3):
         frames = now["frames"]
         panel.tell("/page?by=1")
         time.sleep(pause)
-        now = panel.wait(lambda s: s["screen"] != screen and s["frames"] != frames, SHOWN_S)
+        now = panel.wait(lambda s: s["screen"] not in ("", None, screen) and s["frames"] != frames, SHOWN_S)
         if not now or now["screen"] == screen:
             break
     print(f"{len(seen)} screens")
