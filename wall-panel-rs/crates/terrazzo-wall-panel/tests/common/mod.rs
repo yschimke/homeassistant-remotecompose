@@ -18,7 +18,7 @@ use embedded_graphics::pixelcolor::Rgb565;
 use rc_device::MonoFonts;
 use rc_player::Time;
 use terrazzo_wall_client::{Config, Step};
-use terrazzo_wall_panel::{Frame, WallPanel};
+use terrazzo_wall_panel::{Frame, PanelFonts, WallPanel};
 
 /// Each fixture, and the size it was captured at.
 pub const FIXTURES: [(&str, u32, u32); 6] = [
@@ -98,7 +98,7 @@ impl DrawTarget for Screen {
 /// Draws a frame over the last one.
 pub fn draw(panel: &mut WallPanel<Rgb565>, screen: &mut Screen, ms: u64) -> Frame {
     screen.painted.fill(false);
-    let Ok(frame) = panel.draw(Time::at(ms), screen, &MonoFonts, 1);
+    let Ok(frame) = panel.draw(Time::at(ms), screen, &PanelFonts::new(MonoFonts), 1);
     frame
 }
 

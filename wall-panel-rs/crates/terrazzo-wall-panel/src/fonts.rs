@@ -1,0 +1,234 @@
+//! What a panel writes with: Roboto, drawn ahead in the sizes and weights that cards use.
+//!
+//! The design server lays cards out for Roboto, so any other font leaves text in the wrong place.
+//! `fonts/make.py` makes the packs: for each style, a bitmap and an advance for each of
+//! [`CHARACTERS`]. They stay in flash.
+use alloc::vec::Vec;
+
+use embedded_graphics::draw_target::DrawTarget;
+use embedded_graphics::geometry::{Point, Size};
+use embedded_graphics::primitives::Rectangle;
+use rc_player::{Family, FontMetrics, FontSpec, Fonts};
+
+/// What a pack has, in order. `fonts/make.py` reads this.
+#[rustfmt::skip]
+pub const CHARACTERS: [char; 205] = [
+    ' ', '!', '"', '#', '$', '%', '&', '\'', '(', ')', '*', '+', ',', '-', '.', '/',
+    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', ':', ';', '<', '=', '>', '?',
+    '@', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O',
+    'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', '[', '\\', ']', '^', '_',
+    '`', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o',
+    'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z', '{', '|', '}', '~',
+    '\u{A0}', '¡', '¢', '£', '¤', '¥', '¦', '§', '¨', '©', 'ª', '«', '¬', '®', '¯',
+    '°', '±', '²', '³', '´', 'µ', '¶', '·', '¸', '¹', 'º', '»', '¼', '½', '¾', '¿',
+    'À', 'Á', 'Â', 'Ã', 'Ä', 'Å', 'Æ', 'Ç', 'È', 'É', 'Ê', 'Ë', 'Ì', 'Í', 'Î', 'Ï',
+    'Ð', 'Ñ', 'Ò', 'Ó', 'Ô', 'Õ', 'Ö', '×', 'Ø', 'Ù', 'Ú', 'Û', 'Ü', 'Ý', 'Þ', 'ß',
+    'à', 'á', 'â', 'ã', 'ä', 'å', 'æ', 'ç', 'è', 'é', 'ê', 'ë', 'ì', 'í', 'î', 'ï',
+    'ð', 'ñ', 'ò', 'ó', 'ô', 'õ', 'ö', '÷', 'ø', 'ù', 'ú', 'û', 'ü', 'ý', 'þ', 'ÿ',
+    'Š', 'š', 'Ž', 'ž', '–', '—', '‘', '’', '“', '”', '•', '…', '₂', '€', '−',
+];
+
+/// Which texts a pack is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Face {
+    Sans,
+    #[cfg(feature = "more-fonts")]
+    Heading,
+    Monospace,
+}
+
+const PACKS: &[(Face, &[u8])] = &[
+    (Face::Sans, include_bytes!("../fonts/roboto.pack")),
+    #[cfg(feature = "large-fonts")]
+    (Face::Sans, include_bytes!("../fonts/roboto-large.pack")),
+    #[cfg(feature = "more-fonts")]
+    (Face::Sans, include_bytes!("../fonts/roboto-bold.pack")),
+    #[cfg(feature = "more-fonts")]
+    (Face::Heading, include_bytes!("../fonts/headings.pack")),
+    #[cfg(feature = "more-fonts")]
+    (Face::Monospace, include_bytes!("../fonts/roboto-mono.pack")),
+];
+
+/// The bytes a style takes at the start of its pack, and a glyph after all of those.
+const STYLE: usize = 8;
+const GLYPH: usize = 10;
+/// The advance of a character that the font lacks.
+const LACKS: u16 = u16::MAX;
+/// How many units of weight are as bad as a pixel of size, in a style that stands in.
+const PIXEL: f32 = 50.0;
+
+#[derive(Debug)]
+struct Style {
+    face: Face,
+    weight: u16,
+    size: f32,
+    metrics: FontMetrics,
+    /// The pack, and where in it the style's glyphs are.
+    pack: &'static [u8],
+    glyphs: usize,
+}
+
+struct Glyph {
+    advance: f32,
+    corner: Point,
+    width: u8,
+    height: u8,
+    /// The rows, one bit a pixel, each from a new byte.
+    rows: &'static [u8],
+}
+
+/// Roboto, and a board's own font for the characters and sizes that it isn't here in.
+#[derive(Debug)]
+pub struct PanelFonts<F> {
+    styles: Vec<Style>,
+    plain: F,
+}
+
+fn bytes<const N: usize>(from: &[u8], at: usize) -> Option<[u8; N]> {
+    from.get(at..)?.first_chunk().copied()
+}
+
+fn number(from: &[u8], at: usize) -> Option<u16> {
+    bytes(from, at).map(u16::from_le_bytes)
+}
+
+/// Pixels, of which the packs have 256ths.
+fn pixels(from: &[u8], at: usize) -> Option<f32> {
+    number(from, at).map(|n| f32::from(n) / 256.0)
+}
+
+impl<F: Fonts> PanelFonts<F> {
+    /// With `plain` for what the packs lack.
+    pub fn new(plain: F) -> Self {
+        let styles = PACKS.iter().flat_map(|&(face, pack)| {
+            let count = pack.len().min(usize::from(number(pack, 0).unwrap_or(0)));
+            let style = move |i: usize| {
+                let at = i.checked_mul(STYLE)?.checked_add(2)?;
+                let before = CHARACTERS.len().checked_mul(GLYPH)?.checked_mul(i)?;
+                let first = count.checked_mul(STYLE)?.checked_add(2)?;
+                Some(Style {
+                    face,
+                    weight: number(pack, at)?,
+                    size: f32::from(number(pack, at.checked_add(2)?)?),
+                    metrics: FontMetrics {
+                        ascent: pixels(pack, at.checked_add(4)?)?,
+                        descent: pixels(pack, at.checked_add(6)?)?,
+                    },
+                    pack,
+                    glyphs: first.checked_add(before)?,
+                })
+            };
+            (0..count).filter_map(style)
+        });
+        Self {
+            styles: styles.collect(),
+            plain,
+        }
+    }
+
+    /// The style for a text, or the closest that isn't larger, so that the text still has room.
+    /// `None` if that is under three quarters of the size.
+    fn style(&self, font: &FontSpec<'_>) -> Option<&Style> {
+        let face = match font.family {
+            #[cfg(feature = "more-fonts")]
+            Family::Named(b"gspot") => Face::Heading,
+            Family::Monospace => Face::Monospace,
+            _ => Face::Sans,
+        };
+        let of_face = self.styles.iter().filter(|style| style.face == face);
+        // Layout asks for every character, and most texts are in a style that is here.
+        let is_it = |style: &&Style| style.size == font.size && style.weight == font.weight;
+        if let Some(style) = of_face.clone().find(is_it) {
+            return Some(style);
+        }
+        let off = |style: &Style| {
+            (font.size - style.size) * PIXEL + f32::from(style.weight.abs_diff(font.weight))
+        };
+        let fits = |style: &&Style| style.size <= font.size && style.size >= font.size * 0.75;
+        // Of two as close, the larger.
+        of_face
+            .filter(fits)
+            .min_by(|a, b| off(a).total_cmp(&off(b)).then(b.size.total_cmp(&a.size)))
+    }
+
+    fn glyph(&self, font: &FontSpec<'_>, c: char) -> Option<Glyph> {
+        let style = self.style(font)?;
+        let i = match c {
+            // The first of them, in order.
+            ' '..='~' => usize::try_from(u32::from(c)).ok()?.checked_sub(0x20)?,
+            _ => CHARACTERS.binary_search(&c).ok()?,
+        };
+        let at = style.glyphs.checked_add(i.checked_mul(GLYPH)?)?;
+        let record: [u8; GLYPH] = bytes(style.pack, at)?;
+        if number(&record, 0)? == LACKS {
+            return None;
+        }
+        let [_, _, left, top, width, height, a, b, c, d] = record;
+        let from = usize::try_from(u32::from_le_bytes([a, b, c, d])).ok()?;
+        Some(Glyph {
+            advance: pixels(&record, 0)?,
+            corner: Point::new(
+                i8::from_le_bytes([left]).into(),
+                i8::from_le_bytes([top]).into(),
+            ),
+            width,
+            height,
+            rows: style.pack.get(from..)?,
+        })
+    }
+}
+
+impl<F: Fonts> Fonts for PanelFonts<F> {
+    fn metrics(&self, font: &FontSpec<'_>) -> FontMetrics {
+        match self.style(font) {
+            Some(style) => style.metrics,
+            None => self.plain.metrics(font),
+        }
+    }
+
+    fn advance(&self, font: &FontSpec<'_>, c: char) -> f32 {
+        match self.glyph(font, c) {
+            Some(glyph) => glyph.advance,
+            None => self.plain.advance(font, c),
+        }
+    }
+
+    fn draw<D: DrawTarget>(
+        &self,
+        font: &FontSpec<'_>,
+        c: char,
+        baseline: Point,
+        color: D::Color,
+        target: &mut D,
+    ) -> Result<(), D::Error> {
+        let Some(glyph) = self.glyph(font, c) else {
+            return self.plain.draw(font, c, baseline, color, target);
+        };
+        // A document can put a character anywhere, and no panel reaches the ends of an `i32`.
+        let at = |from: i32, by: i32| from.saturating_add(by);
+        let left = at(baseline.x, glyph.corner.x);
+        let top = at(baseline.y, glyph.corner.y);
+        let row_bytes = usize::from(glyph.width.div_ceil(8)).max(1);
+        for (y, row) in (0..i32::from(glyph.height)).zip(glyph.rows.chunks(row_bytes)) {
+            let is_lit = |x: u8| {
+                let byte = row.get(usize::from(x / 8)).copied().unwrap_or(0);
+                byte & (0x80 >> (x % 8)) != 0
+            };
+            // Each run of lit pixels.
+            let mut start = None;
+            for x in 0..=glyph.width {
+                match (start, x < glyph.width && is_lit(x)) {
+                    (None, true) => start = Some(x),
+                    (Some(from), false) => {
+                        let corner = Point::new(at(left, i32::from(from)), at(top, y));
+                        let size = Size::new(x.saturating_sub(from).into(), 1);
+                        target.fill_solid(&Rectangle::new(corner, size), color)?;
+                        start = None;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
+}

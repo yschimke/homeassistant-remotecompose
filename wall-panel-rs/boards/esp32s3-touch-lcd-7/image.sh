@@ -59,8 +59,9 @@ else
 fi
 [ -z "${HA_IS_MADE_UP:-}" ] || PANEL_VERSION+=+made-up
 features=()
+[ "${PANEL_SCALE:-1}" = 1 ] || features+=(--features large-fonts)
 if [ -n "${PANEL_BENCH:-}" ]; then
-  features=(--features bench)
+  features+=(--features bench)
   PANEL_VERSION+=+bench
 fi
 for name in "${needed[@]}"; do
