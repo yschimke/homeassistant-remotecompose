@@ -1618,9 +1618,10 @@ export function resolveTap(card, value, states = {}, host = {}) {
   const entry = entries[index];
   if (!entry || slotId(domainOf(entry.entityId), index) !== templateAction.entityId) return cardAction();
   const real = entry.entityId;
-  const control = controlAction(templateAction, entry.config, real, states, host);
-  if (control) return control;
   const configured = entry.config ? parseLovelaceAction(entry.config.tap_action, real) : null;
+  const control = controlAction(templateAction, entry.config, real, states, host);
+  // It asks what the card's own tap asks.
+  if (control) return configured?.confirmation ? { ...control, confirmation: configured.confirmation } : control;
   return configured ?? defaultTapActionFor(real);
 }
 
@@ -1685,7 +1686,8 @@ function controlAction(template, config, entityId, states, host) {
   const data = template.serviceData ?? {};
   if (!isObject(data) || Object.keys(data).length > 1) return null;
   const call = control({ service: template.service, data }, entity, host);
-  return call && { kind: 'CallService', domain, service: call[0], entityId, serviceData: call[1] };
+  // An entity action: it runs on this entity, whatever the card's tap targets.
+  return call && { kind: 'CallService', domain, service: call[0], entityId, serviceData: call[1], entityAction: true };
 }
 
 /** The `call_service` message for [action], or null when it is not a service call. */

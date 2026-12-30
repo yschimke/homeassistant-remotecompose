@@ -318,6 +318,42 @@ test('an entity action runs on the card\'s own entity, never on the tap action\'
   ]);
 });
 
+test("a thermostat's + stays on its own entity, and asks what its tap asks", async () => {
+  const card = host();
+  card.hasAttribute = (name) => card.attributes.has(name);
+  const calls = [];
+  const asked = [];
+  const before = globalThis.window;
+  globalThis.window = { ...before, confirm: (text) => { asked.push(text); return true; } };
+  try {
+    const states = { 'climate.hall': { state: 'heat', attributes: { temperature: 23 } } };
+    const hall = {
+      type: 'thermostat', entity: 'climate.hall',
+      tap_action: {
+        action: 'perform-action', perform_action: 'climate.turn_off', target: { entity_id: 'climate.bedroom' },
+        confirmation: { text: 'Sure?' },
+      },
+    };
+    const plus = (slot) => JSON.stringify({
+      type: 'ee.schimke.ha.rc.components.HaAction.CallService', domain: 'climate', service: 'set_temperature',
+      entityId: slot, serviceData: { temperature: 20.5 },
+    });
+    card.hass = { states, themes: {}, user: { id: 'u' }, callService: async (...args) => calls.push(args) };
+    for (const [config, slot] of [
+      [hall, 'climate.s0'],
+      [{ type: 'vertical-stack', cards: [{ type: 'tile', entity: 'light.a' }, hall] }, 'climate.s1'],
+    ]) {
+      card.setConfig({ card: config });
+      await card.tap(resolveTap(card.config.card, plus(slot), states));
+    }
+    const step = ['climate', 'set_temperature', { temperature: 23.5 }, { entity_id: 'climate.hall' }];
+    assert.deepEqual(calls, [step, step]);
+    assert.deepEqual(asked, ['Sure?', 'Sure?']);
+  } finally {
+    globalThis.window = before;
+  }
+});
+
 test("a row's own confirmation is asked, and the card's for everything else", async () => {
   const card = host();
   card.hasAttribute = (name) => card.attributes.has(name);
