@@ -325,3 +325,19 @@ fn a_drag_is_not_a_hold() {
     draw(&mut panel, &mut screen, 5000);
     assert!(!panel.is_waiting());
 }
+
+#[test]
+fn a_finger_held_at_the_edge_does_not_tap_either() {
+    let mut panel = tile(&values("tile"));
+    let mut screen = Screen::new(400, 56);
+    draw(&mut panel, &mut screen, 0);
+    touch(&mut panel, TouchPhase::Down, 12.0, 28.0);
+    draw(&mut panel, &mut screen, 1000);
+    draw(&mut panel, &mut screen, 1500);
+    let (path, body) = posted(&mut panel);
+    assert_eq!(path, "/api/terrazzo/wall/v1/details/d/s0");
+    assert!(body.contains("light.s0"), "{body}");
+    touch(&mut panel, TouchPhase::Up, 12.0, 28.0);
+    draw(&mut panel, &mut screen, 3000);
+    assert!(!panel.is_waiting(), "it goes up without a tap");
+}

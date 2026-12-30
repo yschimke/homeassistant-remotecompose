@@ -1,4 +1,4 @@
-//! Tells a finger held on the card from a tap or a drag.
+//! Tells a finger held on the card from a tap, a drag or a swipe.
 use rc_player::{TouchEvent, TouchPhase};
 
 /// How long a finger stays before it is a hold, in milliseconds.
@@ -19,7 +19,7 @@ pub(crate) enum Hold {
 }
 
 impl Hold {
-    /// Takes the next touch the card would get. False when the card isn't to get it.
+    /// Takes the next touch, wherever it is. False when nothing else is to get it.
     pub(crate) fn follow(&mut self, touch: TouchEvent) -> bool {
         match (touch.phase, *self) {
             (TouchPhase::Down, _) => *self = Self::Maybe(touch, None),
