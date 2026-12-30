@@ -4,9 +4,12 @@ import ee.schimke.composeai.rcplayer.compose.RcBundledTypefaceLoader
 import ee.schimke.composeai.rcplayer.compose.RcFontFace
 import ee.schimke.composeai.rcplayer.compose.RcFontFaces
 import ee.schimke.composeai.rcplayer.compose.RcTypefaceLoader
+import ee.schimke.composeai.rcplayer.compose.rcDownloadableFontRequests
+import ee.schimke.composeai.rcplayer.protocol.RcDocument
 import ee.schimke.ha.design.CachedFontFace
 import ee.schimke.ha.design.CardFontManifest
 import ee.schimke.ha.design.Sha256
+import ee.schimke.ha.rc.components.HaHostFontFamilies
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,22 +48,23 @@ object HaFontLibrary {
       ?.let {
         return it.second
       }
-    val loader =
-      if (faces.isEmpty()) RcTypefaceLoader.Empty
-      else
-        RcBundledTypefaceLoader(
-          faces.mapValues { (_, group) ->
-            RcFontFaces(
-              group.map {
-                // The hash is the face's identity: Compose's font cache keys on it.
-                RcFontFace("ha-font-${it.sha256}", it.bytes, weight = it.weight, italic = it.italic)
-              },
-            )
-          },
-        )
-    last = faces to loader
-    return loader
+    return newLoader(faces).also { last = faces to it }
   }
+
+  /** As [loader], for faces outside the library: nothing is remembered. */
+  fun newLoader(faces: Map<String, List<CachedFontFace>>): RcTypefaceLoader =
+    if (faces.isEmpty()) RcTypefaceLoader.Empty
+    else
+      RcBundledTypefaceLoader(
+        faces.mapValues { (_, group) ->
+          RcFontFaces(
+            group.map {
+              // The hash is the face's identity: Compose's font cache keys on it.
+              RcFontFace("ha-font-${it.sha256}", it.bytes, weight = it.weight, italic = it.italic)
+            },
+          )
+        },
+      )
 
   /** The last set of faces' loader, so a player that draws again reuses the parsed fonts. */
   private var last: Pair<Map<String, List<CachedFontFace>>, RcTypefaceLoader>? = null
@@ -85,3 +89,10 @@ private fun classpathFonts(): List<CachedFontFace> {
     CachedFontFace(family, face.weight, face.italic, Sha256.hex(bytes), bytes)
   }
 }
+
+/**
+ * The fonts this card's host finds for it, for `composeSupportReport`: the app's own, and the
+ * Google fonts it names, whose text draws in the default face until they are downloaded.
+ */
+fun RcDocument.cardFontFamilies(): Set<String> =
+  HaHostFontFamilies + rcDownloadableFontRequests(this).map { it.family }

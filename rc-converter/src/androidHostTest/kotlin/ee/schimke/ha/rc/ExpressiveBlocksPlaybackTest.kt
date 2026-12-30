@@ -123,11 +123,13 @@ internal class ExpressiveBlocksPlaybackTestContent :
 
         fun play(bytes: ByteArray) {
           val report =
-            RcDocumentCodec.decode(bytes)
-              .composeSupportReport(
+            RcDocumentCodec.decode(bytes).let {
+              it.composeSupportReport(
                 allowExternalImagePlaceholders = true,
                 availableCustomComponents = RcInput.configs,
+                availableFontFamilies = it.cardFontFamilies(),
               )
+            }
           assertTrue(report.fullyRenderable, "the Compose player plays it: ${report.issues}")
           compose.mainClock.autoAdvance = !manualClock
           compose.setContent {

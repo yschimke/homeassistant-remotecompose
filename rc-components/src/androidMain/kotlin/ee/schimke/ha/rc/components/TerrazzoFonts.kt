@@ -63,3 +63,13 @@ val IbmPlexSansFamily: FontFamily = googleFamily("IBM Plex Sans")
  * from the sofa.
  */
 val AtkinsonHyperlegibleFamily: FontFamily = googleFamily("Atkinson Hyperlegible")
+
+private val cardStyleFamilies = java.util.concurrent.ConcurrentHashMap<String, FontFamily>()
+
+/**
+ * The Google font this card style's text is set in ([HaUberTheme.googleFont]), for the app's own
+ * text beside the cards; null for a style that keeps the device's.
+ */
+fun HaUberTheme.googleFontFamily(): FontFamily? = googleFont?.let {
+  cardStyleFamilies.getOrPut(it) { googleFamily(it) }
+}

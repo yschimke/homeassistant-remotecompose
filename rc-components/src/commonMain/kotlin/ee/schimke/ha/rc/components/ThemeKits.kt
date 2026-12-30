@@ -29,6 +29,7 @@ internal object ThemeKits {
     HaUberTheme(
       id = "ev-dash",
       displayName = "EV Dash",
+      googleFont = "Barlow",
       description = "Calm centre-screen glass · light numerals and thin arcs",
       light =
         palette(
@@ -71,6 +72,7 @@ internal object ThemeKits {
     HaUberTheme(
       id = "aurora",
       displayName = "Aurora",
+      googleFont = "Plus Jakarta Sans",
       description = "Assistant gradients · glowing sweeps on soft rounded cards",
       light =
         palette(
@@ -119,6 +121,7 @@ internal object ThemeKits {
     HaUberTheme(
       id = "engineered",
       displayName = "Engineered",
+      googleFont = "Space Grotesk",
       description = "Nickel and iron · fine segment rings and a fuchsia accent",
       light =
         palette(
@@ -168,6 +171,7 @@ internal object ThemeKits {
     HaUberTheme(
       id = "cockpit",
       displayName = "Cockpit",
+      googleFont = "B612",
       description = "Night instrument cluster · glowing needles over tick scales",
       light = null,
       dark =
@@ -184,7 +188,6 @@ internal object ThemeKits {
       shape = HaCardShapeStyle(cornerDp = 10, borderDp = 1, controlCornerDp = 6),
       visuals = HaVisualFamily.Trinitron,
       fontFamily = RemoteFontFamily.SansSerif,
-      letterSpacingSp = 0.4f,
       valueWeight = RemoteFontWeight.Normal,
       motion = HaMotion.Instrument,
       grammar =
@@ -211,6 +214,7 @@ internal object ThemeKits {
     HaUberTheme(
       id = "rugged",
       displayName = "Rugged Digital",
+      googleFont = "Chakra Petch",
       description = "Rugged sports-watch display · ghosted segments in recessed screens",
       light =
         palette(
