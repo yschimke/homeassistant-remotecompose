@@ -5,9 +5,9 @@ use common::{FIXTURES, Screen, answer, change, design, draw, panel, scaled, valu
 use embedded_graphics::geometry::Size;
 use embedded_graphics::pixelcolor::{Rgb565, RgbColor};
 use rc_device::MonoFonts;
-use rc_player::{NextFrame, Time, TouchEvent, TouchPhase};
+use rc_player::{Family, FontSpec, Fonts, NextFrame, Time, TouchEvent, TouchPhase};
 use terrazzo_wall_client::{Method, Step};
-use terrazzo_wall_panel::WallPanel;
+use terrazzo_wall_panel::{Lettering, WallPanel};
 
 const TILE: Size = Size::new(400, 56);
 
@@ -339,6 +339,32 @@ fn touches_are_in_pixels_and_distances_in_dp() {
     draw(&mut held, &mut screen, 1500);
     let (_, body) = posted(&mut held);
     assert!(body.ends_with(r#""x":200,"y":28,"width":400}"#), "{body}");
+}
+
+/// Large letters are finer than small ones enlarged, and lines are as high as with the plain font.
+#[test]
+fn roboto_has_large_letters_of_its_own() {
+    let font = |size| FontSpec {
+        family: Family::Default,
+        weight: 500,
+        italic: false,
+        size,
+    };
+    for size in [24.0, 26.0, 30.0, 32.0, 36.0, 44.0, 56.0, 64.0] {
+        let metrics = Lettering::Roboto.metrics(&font(size));
+        assert_eq!(metrics.ascent + metrics.descent, size);
+    }
+    let card = (&design("thermostat")[..], &values("thermostat")[..]);
+    let picture = |lettering: Lettering| {
+        let mut screen = Screen::new(800, 800);
+        let mut panel = scaled(2.0, screen.size, &[card]);
+        let Ok(_) = panel.draw(Time::at(0), &mut screen, &lettering, 0);
+        screen.pixels
+    };
+    assert!(picture(Lettering::Roboto) != picture(Lettering::Plain));
+    assert_eq!(Lettering::named("roboto"), Some(Lettering::Roboto));
+    assert_eq!(Lettering::named("plain"), Some(Lettering::default()));
+    assert_eq!(Lettering::named("Comic Sans"), None);
 }
 
 /// What the panel posts next. It polls after that, as it does at once on a board.

@@ -17,6 +17,7 @@ use terrazzo_wall_client::{Config, Method, Request, Step};
 use terrazzo_wall_panel::WallPanel;
 use terrazzo_wall_remote::{CardError, LeftOut, Trouble};
 
+use crate::LETTERING;
 use crate::life::{self, STEADY};
 use crate::log;
 use crate::memory;
@@ -108,9 +109,9 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
 
         let time = board.time();
         let age = if is_unshown { 0 } else { board.frame_age() };
-        let (target, fonts) = board.canvas();
+        let (target, _) = board.canvas();
         let begun = Instant::now();
-        let Ok(frame) = panel.draw(time, target, fonts, age);
+        let Ok(frame) = panel.draw(time, target, &LETTERING, age);
         if frame.is_drawn {
             times.take(begun.elapsed());
         }

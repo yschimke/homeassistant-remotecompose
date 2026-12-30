@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! terrazzo-wall-desktop [--out <directory>] [--demo | --server <url>]
-//!                       [--dashboard <url_path>] [--scale <number>] [step…]
+//!                       [--dashboard <url_path>] [--scale <number>] [--font roboto] [step…]
 //! ```
 //!
 //! | Step | |
@@ -22,6 +22,7 @@
 //! account and refuses every tap.
 //!
 //! `--scale 2` draws everything twice as large, so that half as much fits across and down.
+//! `--font roboto` writes in Roboto and not in the plain font.
 //!
 //! It fails if the panel had anything to complain about at the end of a step, other than a tap the
 //! demo refused.
@@ -37,10 +38,9 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use embedded_graphics::pixelcolor::Rgb565;
-use rc_device::MonoFonts;
 use rc_player::{Time, TouchEvent, TouchPhase};
 use terrazzo_wall_client::{Config, Method, Step};
-use terrazzo_wall_panel::WallPanel;
+use terrazzo_wall_panel::{Lettering, WallPanel};
 
 use home::{Home, Server};
 use screen::Screen;
@@ -86,6 +86,7 @@ fn run() -> Result<bool, Failure> {
     let mut server = None;
     let mut is_demo = false;
     let mut scale = 1.0;
+    let mut lettering = Lettering::default();
     let mut steps = Vec::new();
     let mut arguments = std::env::args().skip(1);
     while let Some(argument) = arguments.next() {
@@ -96,6 +97,10 @@ fn run() -> Result<bool, Failure> {
             "--server" => server = Some(value()?),
             "--demo" => is_demo = true,
             "--scale" => scale = value()?.parse()?,
+            "--font" => {
+                let name = value()?;
+                lettering = Lettering::named(&name).ok_or(format!("there is no font {name}"))?;
+            }
             _ => steps.push(argument),
         }
     }
@@ -112,6 +117,7 @@ fn run() -> Result<bool, Failure> {
     std::fs::create_dir_all(&out)?;
     let mut desk = Desk::new(home, dashboard, scale);
     desk.is_demo = is_demo;
+    desk.lettering = lettering;
     let mut is_fine = true;
     desk.pass(SETTLE_MS);
     for (n, step) in ["start"]
@@ -139,6 +145,7 @@ fn run() -> Result<bool, Failure> {
 struct Desk {
     panel: WallPanel<Rgb565>,
     scale: f32,
+    lettering: Lettering,
     screen: Screen,
     home: Home,
     asking: Option<Method>,
@@ -162,6 +169,7 @@ impl Desk {
         Self {
             panel,
             scale,
+            lettering: Lettering::default(),
             screen: Screen::new(WIDTH, HEIGHT),
             home,
             asking: None,
@@ -264,7 +272,7 @@ impl Desk {
             let begun = std::time::Instant::now();
             let Ok(_) = self
                 .panel
-                .draw(Time::at(now), &mut self.screen, &MonoFonts, 1);
+                .draw(Time::at(now), &mut self.screen, &self.lettering, 1);
             self.slowest_ms = self.slowest_ms.max(begun.elapsed().as_millis());
 
             // Its answer isn't lost: the next poll asks from the same place.

@@ -19,7 +19,7 @@ directory runs the same client against the same made-up home, but draws nothing.
 
 | To try | It takes |
 |---|---|
-| Twice as large: `cargo run -- --scale 2` | The same, on a screen of 400 by 240 dp. |
+| Twice as large: `cargo run -- --scale 2 --font roboto` | The same, on a screen of 400 by 240 dp. |
 | Other steps: `cargo run -- swipe tap:100,40 wait:30` | The same. See [`main.rs`](crates/terrazzo-wall-desktop/src/main.rs) for all of them. |
 | The [public demo](../deploy/demo-ha/README.md), a real Home Assistant: `cargo run -- --demo swipe` | The internet, and no account. Everyone sees the same made-up devices, and it refuses taps. |
 | Your own dashboards: `cargo run -- --server http://192.168.1.10:8123 --dashboard wall-panel swipe` | Home Assistant with the Terrazzo integration, and `HA_TOKEN`, or `HA_USERNAME` and `HA_PASSWORD`, in the environment. Taps are real there. |
@@ -66,7 +66,8 @@ hasn't been seen on one yet: only its client on a computer, with the same TLS li
 - A section's title is left out where the card below it needs the whole screen.
 - A design with more than 40 containers in each other isn't shown, and the status says so. Rows of
   cards in two columns take up to 35.
-- The board's font is a plain one, with a hollow box for the characters it lacks.
+- The font is a plain one, or Roboto Regular for every weight, with a hollow box for the characters it lacks.
+  Both have Latin letters only.
 - There are no pictures (cameras), no fonts of a design's own and no settings screen, and nothing is
   fetched ahead of a switch. The C++ client in [`wall-client/`](../wall-client) does the first and
   the last two.
@@ -88,6 +89,7 @@ export HA_URL=http://192.168.1.10:8123 HA_TOKEN=…   # leave these out for the 
 # HA_IS_MADE_UP=yes lets the panel be tapped over the network. Only for a home that isn't real.
 export HA_DASHBOARD=wall-panel   # or leave it out for the default dashboard
 export PANEL_SCALE=2   # everything twice as large, half as much across and down; 1.5 works too
+export PANEL_FONT=roboto   # real large letters, for 220 KB. Without it, a plain bitmap font
 cargo build --release
 ```
 
