@@ -476,7 +476,7 @@ class App:
             self.draw_menu()
         elif key == "enter" and self.menu:
             _, dashboard, view = self.menu[self.choice]
-            self.go(dashboard, str(view))
+            self.go(dashboard, view)
         elif key in ("menu", "back"):
             self.close_menu()
 
@@ -557,7 +557,7 @@ class App:
         self.go(parts[0] if parts else self.dashboard, parts[1] if len(parts) > 1 else "0")
 
     def go(self, dashboard, target):
-        """Opens [target], a view's path or index."""
+        """Opens [target]: a view's index, or from a link its path or index as text."""
         layout = self.layout
         if dashboard != self.dashboard:
             try:
@@ -565,7 +565,7 @@ class App:
             except (OSError, ValueError) as error:
                 return self.say(problem(error))
         for index, view in enumerate(layout.get("views", [])):
-            if target in (view.get("path"), str(index)):
+            if target == index or target in (view.get("path"), str(index)):
                 self.dashboard, self.layout = dashboard, layout
                 return self.open_view(index)
         self.say(f"No view {target}")

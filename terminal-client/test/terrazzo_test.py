@@ -60,7 +60,7 @@ class FakeHome:
                                                        {"url_path": "shed", "title": "Shed"},
                                                        {"url_path": "empty", "title": "Empty"}]})
                 if path == "/dashboards/wall":
-                    views = [{"title": "Home", "path": "home"}, {"title": "Attic", "path": "attic"}]
+                    views = [{"title": "Home", "path": "1"}, {"title": "Attic", "path": "attic"}]
                     return self.answer({"title": "Wall", "etag": "e", "views": views})
                 if path == "/dashboards/shed":
                     return self.answer({"title": "Shed", "etag": "e", "views": [{"title": "Bench"}]})
