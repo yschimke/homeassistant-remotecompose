@@ -9,9 +9,9 @@ import android.content.pm.PackageManager
  * `<activity-alias>` of the app's main activity named `<aliasPackage>.launcher.<key>`; exactly one
  * is enabled at a time. Classic, Home Assistant and Material 3 Expressive share [DEFAULT]; every
  * other design has its own icon, `@mipmap/ic_launcher_<key>`
- * (`scripts/generate-launcher-icons.py`). Most of those are bold marks with a monochrome layer, so
- * themed icons keep the design's silhouette; the most pictorial (LCD, Nixie, Console, LCARS) stay
- * in full colour.
+ * (`scripts/generate-launcher-icons.py`). Every icon has a monochrome layer, so themed icons keep
+ * the design's silhouette; for the most pictorial (LCD, Nixie, Console, LCARS) it is a simpler
+ * drawing of the same thing.
  *
  * Anything that outlives a switch — a widget's PendingIntent, a tile's launch action — must name
  * the main activity itself, never the package's launch intent, which resolves to whichever alias is

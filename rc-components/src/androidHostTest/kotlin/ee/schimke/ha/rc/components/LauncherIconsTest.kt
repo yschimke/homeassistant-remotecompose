@@ -24,6 +24,16 @@ val LauncherIconsTest by testSuite {
     }
   }
 
+  testSuite("every icon has a monochrome layer") {
+    // Without one, a launcher with themed icons on flattens the full-colour icon into two tones.
+    listOf("app", "demo-app", "rc-components", "wear")
+      .flatMap { File("../$it/src").walkTopDown() }
+      .filter { "mipmap-anydpi" in it.path && it.extension == "xml" }
+      .forEach { icon ->
+        test(icon.path) { assertTrue("<monochrome " in icon.readText(), "no monochrome layer") }
+      }
+  }
+
   testSuite("every launcher has an alias per icon") {
     for (manifest in
       listOf("../app/src/main/AndroidManifest.xml", "../wear/src/main/AndroidManifest.xml")) {
