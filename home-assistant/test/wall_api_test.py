@@ -921,6 +921,35 @@ class ScreensTest(unittest.TestCase):
         with self.assertRaises(wall.WallError):
             wall.find_card(config, 'v0.p1-2c2r7s9')
 
+    def test_what_is_left_of_a_section_goes_below_its_long_list(self):
+        def ids(count, *after, skip=frozenset()):
+            config = {'views': [{'type': 'sections', 'sections': [{'cards': [
+                {'type': 'heading', 'heading': 'Rooms'},
+                {'type': 'entities', 'entities': [f'sensor.s{i}' for i in range(count)]}, *after]}]}]}
+            layout = wall.layout(config, 'x')
+            screens = wall.screens(layout, 480, skip=skip, width=800, config=config)['views'][0]['screens']
+            for screen in screens:
+                self.assertLessEqual(wall.drawn_height(wall.find_card(config, screen['id']), 800), 480)
+            return config, screens
+
+        tile, note = {'type': 'tile', 'entity': 'light.a'}, {'type': 'markdown', 'content': 'All of them'}
+        config, (screen,) = ids(13, note)
+        self.assertEqual('v0.p0-2c2r7s0t2', screen['id'])
+        self.assertEqual(['v0.s0.c0', 'v0.s0.c1', 'v0.s0.c2'], screen['cards'])
+        heading, lists, below = wall.find_card(config, screen['id'])['cards']
+        self.assertEqual([7, 6], [len(card['entities']) for card in lists['cards']])
+        self.assertEqual(note, below)
+        # Cards that aren't shown leave no gap.
+        config, (screen,) = ids(13, tile, note, skip={'v0.s0.c2'})
+        self.assertEqual('v0.p0-3x2c2r7s0t3', screen['id'])
+        self.assertEqual(note, wall.find_card(config, screen['id'])['cards'][-1])
+        # What doesn't fit has a screen of its own, and so has what is after a longer list.
+        self.assertEqual(['v0.p2-2c2', 'v0.p0-1c2r8s0'], [s['id'] for s in ids(16, note)[1]])
+        self.assertEqual(3, len(ids(20, note)[1]))
+        for wrong in ('v0.p0-2c2r7s0t0', 'v0.p1-2c2r7s0t1', 'v0.p0-2c2r7s1t2'):
+            with self.assertRaises(wall.WallError):
+                wall.find_card(config, wrong)
+
     def test_every_control_is_on_a_screen(self):
         every = {(s, c) for s, n in ((0, 4), (1, 5)) for c in range(n)}
         for height in range(60, 900, 40):

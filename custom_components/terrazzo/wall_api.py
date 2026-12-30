@@ -1090,10 +1090,10 @@ SCREEN_ENTITIES = 12
 # its cards are: from each `b<index>` on in column `k<column>`, or from `w<index>` on across all. An
 # `h` after the column puts them as far down as if they had a heading.
 # Or `r<rows>s<part>`: its last card is a list too long for a screen, and this is that part of it,
-# with so many rows a column.
+# with so many rows a column. With a `t<index>` after it, the cards from there on are below the list.
 SCREEN_ID = re.compile(
     r"^v(\d{1,4})\.p(\d{1,4})-(\d{1,4})((?:x\d{1,4})*)(?:c(\d{1,2})((?:b\d{1,4}k\d{1,2}h?|w\d{1,4})*))?"
-    r"(?:r(\d{1,3})s(\d{1,3}))?$"
+    r"(?:r(\d{1,3})s(\d{1,3})(?:t(\d{1,4}))?)?$"
 )
 _PLACE = re.compile(r"b(\d+)k(\d+)(h?)|w(\d+)")
 
@@ -1241,17 +1241,39 @@ def _long_lists(view, cards, height, columns, config, font_scale):
             room -= DRAWN_HEIGHTS["heading"] + ROW_GAP
         rows = max(1, int(room // ENTITY_ROW))
         parts = -(-len(found["entities"]) // (rows * columns))
+        if parts == 1:  # Columns as even as they get, which leaves the most room below.
+            rows = -(-len(found["entities"]) // columns)
         out[i] = first, [f"v{view['index']}.p{first}-{i}c{columns}r{rows}s{part}" for part in range(parts)]
     return out
+
+
+def _below_list(cards, first, at, config, font_scale, height, columns, alone, skip):
+    """What is left of its section after the list [at] (under the heading [first], or itself), if all
+    of it fits below that on a screen [height] dp tall: the indexes of [cards]. Else none."""
+    section = cards[at]["section"]
+    after = [i for i in range(at + 1, len(cards)) if cards[i]["section"] == section]
+    if any(cards[i]["id"] in alone or cards[i]["type"] == "entities" for i in after):
+        return []
+    shelves = _section_shelves(cards, after, skip)
+    members = [i for _, shelf in shelves for i in shelf]
+    if not members or cards[members[-1]]["type"] == "heading":
+        return []
+    found = find_card(config, cards[at]["id"])
+    rows = -(-len(found["entities"]) // columns)
+    tall = math.ceil(drawn_height({**found, "entities": found["entities"][:rows]}) * max(1, font_scale))
+    tall += sum(cards[i]["drawn"] + ROW_GAP for i in range(first, at))
+    tall += sum(h + ROW_GAP for h, _ in shelves)
+    count = sum(len(cards[i]["entities"]) for i in [at, *members])
+    return members if tall <= height and count <= SCREEN_ENTITIES * columns else []
 
 
 def _section_of(card):
     return card["id"].rsplit(".c", 1)[0]
 
 
-def _list_part(config, picked, columns, rows, part):
+def _list_part(config, picked, columns, rows, part, below=()):
     """The stack that draws part [part] of the list that ends [picked] (cards from the layout), under
-    the headings before it: [columns] side by side with [rows] rows each."""
+    the headings before it: [columns] side by side with [rows] rows each, and the cards [below]."""
     *above, card = [find_card(config, card["id"]) for card in picked]
     entries = card.get("entities")
     if card.get("type") != "entities" or not isinstance(entries, list) or not 0 < rows or columns < 1:
@@ -1266,7 +1288,9 @@ def _list_part(config, picked, columns, rows, part):
         named = {} if at == first or not _text(card.get("title")) else {"title": " "}
         cells.append({**card, **named, "entities": shown} if shown else dict(COLUMN_SPACER))
     row = cells[0] if columns == 1 else {"type": "horizontal-stack", "cards": cells}
-    return {"type": "vertical-stack", "cards": [*above, row]}
+    under = _stack(config, below) if below else {"type": "vertical-stack", "cards": []}
+    under = under["cards"] if under["type"] == "vertical-stack" else [under]
+    return {"type": "vertical-stack", "cards": [*above, row, *under]}
 
 
 def screens(layout_json, height, apart=frozenset(), skip=frozenset(), width=None, config=None, font_scale=1, texts=None):
@@ -1338,6 +1362,14 @@ def screens(layout_json, height, apart=frozenset(), skip=frozenset(), width=None
             for page in pages
         ]
     return layout_json
+
+
+def _with_below(cards, screen, first, at, below):
+    """[screen], a list's (cards [first] to [at]), with the cards [below] under it."""
+    head, places = screen["id"].split("c", 1)
+    head = head.replace(f"-{at}", f"-{below[-1]}")
+    head += "".join(f"x{i}" for i in range(at + 1, below[-1]) if i not in below)
+    return {"id": f"{head}c{places}t{below[0]}", "cards": [*screen["cards"], *(cards[i]["id"] for i in below)]}
 
 
 def _list_screen(cards, sid, first, last):
@@ -1418,11 +1450,17 @@ def _column_screens(view, height, columns, apart, skip, config=None, font_scale=
         for i, found in _long_lists(view, placed, height, columns, config, font_scale).items()
         if placed[i]["id"] not in alone and placed[i]["id"] not in skip
     }
-    gone = alone | set(skip) | {placed[k]["id"] for i, (first, _) in long.items() for k in range(first, i + 1)}
-    gone |= _left_headings(view, gone)
     cards = [
         dict(card, section=si) for si, section in enumerate(view["sections"]) for card in section["cards"]
     ]
+    below = {
+        i: _below_list(cards, first, i, config, font_scale, height, columns, alone, skip)
+        for i, (first, ids) in long.items()
+        if len(ids) == 1
+    }
+    gone = alone | set(skip) | {placed[k]["id"] for i, (first, _) in long.items() for k in range(first, i + 1)}
+    gone |= {placed[k]["id"] for members in below.values() for k in members}
+    gone |= _left_headings(view, gone)
     # Each a list of (column or None, [index, ...]).
     pages, page = [], []
     # How far down the page each column is filled, and how many entities it shows.
@@ -1478,6 +1516,8 @@ def _column_screens(view, height, columns, apart, skip, config=None, font_scale=
     for i in reversed(range(len(cards))):
         if i in long:
             own = [_list_screen(cards, sid, long[i][0], i) for sid in long[i][1]]
+            if below.get(i):
+                own = [_with_below(cards, own[0], long[i][0], i, below[i])]
         elif cards[i]["id"] in alone:
             own = [{"id": _column_id(view["index"], columns, [(0, [i])]), "cards": [cards[i]["id"]]}]
         else:
@@ -1601,7 +1641,11 @@ def screen_card(config, cid):
         _flow_sections(found[0], columns)  # the same places the screens were packed with
     picked = [card for i, card in enumerate(cards[first : last + 1], first) if i not in left_out]
     if match.group(7):
-        return _list_part(config, picked, columns, int(match.group(7)), int(match.group(8)))
+        at = int(match.group(9) or last + 1)
+        listed = [card for i, card in enumerate(cards[first:at], first) if i not in left_out]
+        if not listed:
+            raise WallError(404, f"No screen {cid}")
+        return _list_part(config, listed, columns, int(match.group(7)), int(match.group(8)), picked[len(listed):])
     if len(picked) == 1:
         return find_card(config, picked[0]["id"])  # A card on its own: no stack to fit in.
     placed = _PLACE.findall(match.group(6) or "")
