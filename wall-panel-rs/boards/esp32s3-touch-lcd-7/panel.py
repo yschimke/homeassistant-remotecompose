@@ -10,6 +10,7 @@
     panel.py <address> <key file> rehearse <image> | update <image>
     panel.py <address> <key file> soak <minutes>
     panel.py <address> <key file> bench
+    panel.py <address> <key file> tour <folder>
     panel.py crash <folder>
 
 <address> is the panel's name or address. <key file> is the shell file with PANEL_KEY that the
@@ -21,6 +22,9 @@ when something is wrong: another restart loses the log of the run that failed.
 `bench` times how each screen is drawn, on an image built with PANEL_BENCH=yes: all of it, with its
 pixels thrown away, and what a changed number or light redraws, each with the player's old arcs and
 its new ones. For a number or light, the time is of each frame until it is still again.
+
+`tour` shows every screen of the dashboard once, from the one that is on. It saves each as a PNG in
+<folder>, and prints how long it took to draw, the memory left, and what went wrong.
 
 `log` is what the last run and this one printed. `crash` reads that from its standard input, and
 says which functions the addresses in it are in. <folder> is where image.sh left the builds' ELF
@@ -48,6 +52,10 @@ TRIAL_S = 330
 
 # Timing one screen.
 BENCH_S = 180
+
+# More screens than any dashboard has, and how long one may take to show.
+TOUR_MAX = 200
+SHOWN_S = 20
 
 # How long both of its connections may be taken.
 BUSY_S = 20
@@ -341,6 +349,32 @@ def bench(panel, pause=2):
         time.sleep(pause)
 
 
+def tour(panel, folder, pause=3):
+    """Saves every screen, tells of each, and returns what was wrong."""
+    place = Path(folder)
+    place.mkdir(parents=True, exist_ok=True)
+    problems, seen = [], set()
+    now = panel.status()
+    while now["screen"] not in seen and len(seen) < TOUR_MAX:
+        screen = now["screen"]
+        seen.add(screen)
+        (place / f"{len(seen):02}.png").write_bytes(panel.snapshot())
+        memory = now["memory"]
+        print(f"{len(seen):02} {screen}: drawn in {now['last_draw_ms']} ms,"
+              f" internal {memory['internal']}, least {memory.get('internal_lowest')},"
+              f" psram {memory['psram']}", flush=True)
+        wrong = [error["error"] for error in now["errors"] if error["screen"] == screen]
+        problems += [f"{screen}: {error}" for error in wrong + [now["line"]] if error]
+        frames = now["frames"]
+        panel.tell("/page?by=1")
+        time.sleep(pause)
+        now = panel.wait(lambda s: s["screen"] != screen and s["frames"] != frames, SHOWN_S)
+        if not now or now["screen"] == screen:
+            break
+    print(f"{len(seen)} screens")
+    return problems
+
+
 def report(panel, folder):
     """Saves what the panel can say about itself, and returns where, and what it couldn't say."""
     place = Path(folder) / time.strftime("panel-%Y%m%d-%H%M%S")
@@ -431,6 +465,9 @@ def main(arguments):
             panel.update(Path(image).read_bytes())
         case ["bench"]:
             bench(panel)
+        case ["tour", folder]:
+            if problems := tour(panel, folder):
+                raise Failure("\n".join(problems))
         case ["soak", minutes]:
             if problems := soak(panel, float(minutes)):
                 raise Failure("\n".join(problems))

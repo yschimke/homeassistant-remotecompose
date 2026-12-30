@@ -4,11 +4,9 @@
 //!
 //! The screens were recorded from the real design server by `record.py`, with every state their
 //! entities take. So the client and the player do all they would do with a real home, and nothing
-//! here needs a network.
+//! here needs a network. `SAMPLE_HOME` names another recording to build with.
 #![no_std]
 extern crate alloc;
-
-mod designs;
 
 use alloc::borrow::Cow;
 use alloc::collections::{BTreeMap, BTreeSet};
@@ -19,7 +17,8 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use terrazzo_wall_client::{Method, Request};
 
-use designs::DESIGNS;
+// `RECORDED`, and `DESIGNS` by the start of their hash.
+include!(concat!(env!("OUT_DIR"), "/home.rs"));
 
 const API: &str = "/api/terrazzo/wall/v1/";
 const ETAG: &str = "sample";
@@ -113,7 +112,7 @@ impl Default for Sample {
 impl Sample {
     /// A home with everything off and closed.
     pub fn new() -> Self {
-        let recorded = serde_json::from_str(include_str!("../recorded/sample.json"));
+        let recorded = serde_json::from_str(RECORDED);
         let recorded = recorded.unwrap_or(Recorded {
             entities: BTreeMap::new(),
             dashboards: Vec::new(),
@@ -252,7 +251,8 @@ impl Sample {
             .keys()
             .filter(|entity| since.is_none_or(|since| state(entity).since > since))
             .collect();
-        if changed.is_empty() {
+        // A screen of nothing that changes is still there to begin with.
+        if changed.is_empty() && since.is_some() {
             return None;
         }
         let has_new_design = screen
@@ -341,7 +341,7 @@ fn slot(body: &str) -> Option<usize> {
 
 fn blob(file: &str) -> Answer {
     let sha = file.strip_suffix(".rc").unwrap_or(file);
-    match DESIGNS.iter().find(|(name, _)| *name == sha) {
+    match DESIGNS.iter().find(|(name, _)| sha.starts_with(name)) {
         Some((_, design)) => Answer::Now(200, Cow::Borrowed(design)),
         None => error(404, "No such design"),
     }

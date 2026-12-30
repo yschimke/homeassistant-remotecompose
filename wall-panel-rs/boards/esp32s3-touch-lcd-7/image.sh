@@ -4,9 +4,10 @@
 #
 # <settings> and <key> are shell files outside the repository. The first sets what the README lists,
 # the second PANEL_KEY. With --sample, the image has the made-up home in it, and with --demo it shows
-# the public demo: neither has anything of a real one. The image and what cargo leaves behind have those secrets in them, so the image is readable
-# only by you, and the rest is deleted. With PANEL_BENCH set, the image has timers for
-# `panel.py bench`.
+# the public demo: neither has anything of a real one, unless SAMPLE_HOME names the folder of
+# another recording to take instead of the made-up home. The image and what cargo leaves behind have
+# those secrets in them, so the image is readable only by you, and the rest is deleted. With
+# PANEL_BENCH set, the image has timers for `panel.py bench`.
 set -euo pipefail
 umask 077
 
@@ -49,6 +50,12 @@ fi
 if [ "$source" = demo ]; then
   export PANEL_DEMO=yes
   PANEL_VERSION+=+demo
+fi
+if [ "$source" = sample ] && [ -n "${SAMPLE_HOME:-}" ]; then
+  SAMPLE_HOME=$(realpath "$SAMPLE_HOME")
+  PANEL_VERSION+=+recorded
+else
+  unset SAMPLE_HOME
 fi
 [ -z "${HA_IS_MADE_UP:-}" ] || PANEL_VERSION+=+made-up
 features=()

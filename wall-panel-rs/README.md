@@ -43,7 +43,8 @@ Those that need the player are workspaces of their own, each with its own lock f
 builds without it. So are the slots, which need a chip or, in their tests, a stand-in for its flash.
 
 [`record.py`](crates/terrazzo-wall-sample/record.py) records the made-up home again, from the public
-design server.
+design server. A build with `SAMPLE_HOME=<folder>` has another recording of the same form in it, for
+trying screens on a panel with nothing behind them.
 
 ## Status
 
@@ -99,7 +100,7 @@ Wi-Fi and Home Assistant, and one with `PANEL_KEY`. It uses
 ```
 
 [`panel.py`](boards/esp32s3-touch-lcd-7/panel.py) needs only Python. It also gets the panel's status
-and a picture of its screen, turns its pages, restarts it, and pages it round for a while to look for
+and a picture of its screen, turns its pages, tours every screen of a dashboard, restarts it, and pages it round for a while to look for
 errors, lost memory and restarts. The requests are listed in
 [`terrazzo-wall-remote`](crates/terrazzo-wall-remote/src/lib.rs). The key goes with each: without it,
 the panel says nothing but 401. It takes taps from the network with the made-up home, and with the

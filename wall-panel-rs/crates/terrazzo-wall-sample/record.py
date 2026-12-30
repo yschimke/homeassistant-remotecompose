@@ -177,18 +177,12 @@ def main():
     recorded = HERE / "recorded"
     for old in recorded.glob("*"):
         old.unlink()
-    lines = []
     for sha, blob in sorted(blobs.items()):
-        name = f"{sha[:16]}.rc"
-        (recorded / name).write_bytes(ask(blob))
-        lines.append(f'    (\n        "{sha}",\n        include_bytes!("../recorded/{name}"),\n    ),\n')
+        (recorded / f"{sha[:16]}.rc").write_bytes(ask(blob))
     entities = {entity: {"states": len(found), "every_s": every}
                 for entity, (found, every) in ENTITIES.items()}
     (recorded / "sample.json").write_text(json.dumps(
         {"entities": entities, "dashboards": dashboards}, ensure_ascii=False, indent=1) + "\n")
-    (HERE / "src/designs.rs").write_text(
-        "//! Written by `record.py`.\n\n"
-        "pub(crate) const DESIGNS: &[(&str, &[u8])] = &[\n" + "".join(lines) + "];\n")
 
 
 if __name__ == "__main__":

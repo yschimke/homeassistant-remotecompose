@@ -12,6 +12,7 @@ import unittest.mock
 import zlib
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import panel
@@ -57,6 +58,7 @@ class Fake(BaseHTTPRequestHandler):
             case "/page":
                 home.screen = (home.screen + int(query["by"])) % 3
                 home.leaked += home.leak
+                home.pages += 1
                 home.uptime = -1000 if home.crashes_at == home.screen else home.uptime
                 self.answer(200, {"ok": True, "message": "done"})
             case "/restart":
@@ -90,7 +92,7 @@ class Home(HTTPServer):
     def __init__(self):
         super().__init__(("127.0.0.1", 0), Fake)
         self.mode, self.slot, self.on_trial, self.is_bad = "normal", 0, False, False
-        self.screen = self.uptime = self.leak = self.leaked = 0
+        self.screen = self.uptime = self.leak = self.leaked = self.pages = 0
         self.crashes_at, self.done, self.packed = None, [], []
         self.log = ""
         self.is_old = self.short_of_memory = False
@@ -105,7 +107,7 @@ class Home(HTTPServer):
             "mode": self.mode, "slot": self.slot, "on_trial": self.on_trial, "version": "v",
             "uptime_ms": self.uptime, "last_stop": "boom", "last_steps": ["drawing"], "errors": [],
             "line": "", "dashboard": "d", "screen": f"s{self.screen}", "position": [self.screen, 3], "signal": -50, "links_lost": 0,
-            "slowest_draw_ms": 40, **({} if self.is_old else {"takes_packed": True}),
+            "slowest_draw_ms": 40, "last_draw_ms": 30, "frames": self.pages, **({} if self.is_old else {"takes_packed": True}),
             "memory": dict.fromkeys(("internal", "internal_largest", "psram", "psram_largest"), free),
             "drawing_stack": {"size": 65536, "most_used": 20000},
         }
@@ -213,6 +215,15 @@ class PanelTest(unittest.TestCase):
         panel.bench(self.panel, pause=0.001)
         said = self.said.getvalue()
         self.assertEqual(said.split("\n\n"), [f"s{i}, times in ms\nall of it: n 9" for i in range(3)] + [""])
+
+    def test_a_tour_saves_each_screen_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(panel.tour(self.panel, folder, pause=0.001), [])
+            files = sorted(Path(folder).iterdir())
+            self.assertEqual([f.name for f in files], ["01.png", "02.png", "03.png"])
+            self.assertEqual(files[0].read_bytes()[:4], b"\x89PNG")
+        self.assertIn("02 s1: drawn in 30 ms, internal 100000", self.said.getvalue())
+        self.assertIn("3 screens", self.said.getvalue())
 
     def test_a_bench_that_has_not_ended_does_not_count(self):
         log = "=== last run, build v\n1.0 bench: begin a\n1.1 bench: end\n=== this run, build v\n"
