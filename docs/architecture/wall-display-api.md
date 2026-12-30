@@ -2,7 +2,8 @@
 
 A small HTTP API in the Terrazzo integration for wall displays that can play RemoteCompose but
 shouldn't parse Lovelace or Home Assistant's state objects: an ESPHome panel (ESP32-S3/P4 with an
-RC player), an e-paper frame, a kiosk tablet. It's served by Home Assistant itself, under
+RC player), an e-paper frame, a kiosk tablet. [`terminal-client/`](../../terminal-client) plays it in a
+terminal. It's served by Home Assistant itself, under
 `/api/terrazzo/wall/v1/`, so it works wherever the integration is installed from the Marketplace
 (formerly HACS). Rendering happens in the card design add-on, which already turns a card and its
 states into a design (`.rc`) and its named values.
