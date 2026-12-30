@@ -18,6 +18,7 @@ val WearDataCleanupTest by testSuite {
         WearSyncPaths.PINNED,
         WearSyncPaths.SECTIONS,
         WearSyncPaths.WIDGET_CARDS,
+        WearSyncPaths.DEVICE_APPS,
         WearSyncPaths.SLOTS,
         WearSyncPaths.SLOT_DESIGNS,
         WearSyncPaths.designPath("ab12"),

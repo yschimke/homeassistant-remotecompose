@@ -69,22 +69,18 @@ private class PlannedHome(val snapshot: HaSnapshot, val deviceNames: Map<String,
       when (group.each) {
         Each.Device -> devices(group)
         Each.Entity -> entities.filter { matches(group.match, it) }.map(::entity)
+        // The list is what is tested, ordered and cut, not the one item that holds it.
         Each.All ->
-          listOf(
-              Bound(
-                "all",
-                null,
-                emptyMap(),
-                entities.filter { passes(group, it) }.map { it.entityId },
-              ),
-            )
-            .filter { it.all.orEmpty().isNotEmpty() }
+          entities
+            .filter { matches(group.match, it) }
+            .map(::entity)
+            .shown(group)
+            .map { it.key }
+            .takeIf { it.isNotEmpty() }
+            ?.let { listOf(Bound("all", null, emptyMap(), it)) }
+            .orEmpty()
       }
-    val shown =
-      if (group.each == Each.All) found
-      else found.filter { bound -> group.where.all { passes(it, bound) } }.sorted(group.sort)
-    return shown
-      .take(group.limit ?: Int.MAX_VALUE)
+    return (if (group.each == Each.All) found else found.shown(group))
       .map { bound ->
         val cards = group.cards.mapNotNull { fill(it, bound) as? JsonObject }.map(::cardOf)
         PlannedItem("$index:${bound.key}", cards)
@@ -92,9 +88,12 @@ private class PlannedHome(val snapshot: HaSnapshot, val deviceNames: Map<String,
       .filter { it.cards.isNotEmpty() }
   }
 
-  /** For [Each.All]: the group's tests are of each entity in the list. */
-  private fun passes(group: TemplateGroup, entity: EntityState): Boolean =
-    matches(group.match, entity) && group.where.all { passes(it, entity(entity)) }
+  /** Those that pass [group]'s tests, in its order, up to its limit. */
+  private fun List<Bound>.shown(group: TemplateGroup): List<Bound> = filter { bound ->
+    group.where.all { passes(it, bound) }
+  }
+    .sorted(group.sort)
+    .take(group.limit ?: Int.MAX_VALUE)
 
   private fun entity(state: EntityState) =
     Bound(

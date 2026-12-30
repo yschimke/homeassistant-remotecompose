@@ -43,6 +43,8 @@ import ee.schimke.terrazzo.core.wearsync.WatchWidget
 import ee.schimke.terrazzo.core.wearsync.WearSyncManager
 import ee.schimke.terrazzo.dashboard.CardDesignOverrideStore
 import ee.schimke.terrazzo.dashboard.CardDesignPreload
+import ee.schimke.terrazzo.devices.DeviceAppWidgets
+import ee.schimke.terrazzo.devices.DeviceApps
 import ee.schimke.terrazzo.wearsync.proto.CardSummary
 import ee.schimke.terrazzo.wearsync.proto.DashboardData
 import ee.schimke.terrazzo.wearsync.proto.EntityDelta
@@ -55,6 +57,8 @@ import ee.schimke.terrazzo.wearsync.proto.PinnedSectionSet
 import ee.schimke.terrazzo.wearsync.proto.StreamUpdate
 import ee.schimke.terrazzo.wearsync.proto.WEAR_EXTRA_ATTRIBUTES
 import ee.schimke.terrazzo.wearsync.proto.WearDesignBlob
+import ee.schimke.terrazzo.wearsync.proto.WearDeviceApp
+import ee.schimke.terrazzo.wearsync.proto.WearDeviceApps
 import ee.schimke.terrazzo.wearsync.proto.WearLease
 import ee.schimke.terrazzo.wearsync.proto.WearPicture
 import ee.schimke.terrazzo.wearsync.proto.WearPlacedWidgets
@@ -85,9 +89,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -200,6 +207,13 @@ internal constructor(
   /** The choices last written to `/wear/widget-cards`, so an unchanged set isn't resent. */
   private var lastWidgetCards: List<WearWidgetCardChoice>? = null
 
+  /** As last written ([sendDeviceApps]), with no time. */
+  @Volatile private var lastDeviceApps: WearDeviceApps? = null
+  private val deviceAppsMutex = Mutex()
+
+  /** The device apps turned on; none before [start]. */
+  @Volatile private var deviceAppLaunchers: Flow<Set<String>> = flowOf(emptySet())
+
   /** A watch placed or removed a widget: read every watch's list again. */
   private val placedWidgetsListener = DataClient.OnDataChangedListener { events ->
     val placedChanged = events.any { it.dataItem.uri.path == WearSyncPaths.PLACED_WIDGETS }
@@ -239,12 +253,17 @@ internal constructor(
   private val sectionEntities = MutableStateFlow<Set<String>>(emptySet())
   private val sharedDesignSources = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
 
+  /** The device apps' watch widgets' cards ([wearDeviceApps]), and the entities they read. */
+  private val deviceAppCards = MutableStateFlow<List<CardConfig>>(emptyList())
+  private val deviceAppEntities = MutableStateFlow<Set<String>>(emptySet())
+
   /** Every entity a card on the watch reads: see [dashboardEntities]. */
   private val watchEntityIds: Set<String>
     get() =
       dashboardEntities.value.values.flatten().toSet() +
         pinnedEntities.value +
-        sectionEntities.value
+        sectionEntities.value +
+        deviceAppEntities.value
 
   /** Per entity: the picture URL last pushed, its PNG's hash, and when. */
   private val pushedPictures = HashMap<String, PushedPicture>()
@@ -473,12 +492,28 @@ internal constructor(
     managerScope.launch { statsStore.recordLease(now) }
   }
 
+  /**
+   * Writes `/wear/device-apps`, unless [apps] is what was written last; whether the watch has them.
+   * Both the running app and a wake without it ([pushValues]) pick the cards.
+   */
+  private suspend fun sendDeviceApps(
+    apps: WearDeviceApps,
+    signedIn: Boolean = sessionState.value != null,
+  ): Boolean = deviceAppsMutex.withLock {
+    if (apps == lastDeviceApps) return@withLock true
+    val payload = encodeProto(apps.copy(updatedAtMs = System.currentTimeMillis()))
+    writeDataItem(WearSyncPaths.DEVICE_APPS, payload, signedIn).also {
+      if (it) lastDeviceApps = apps
+    }
+  }
+
   /** Update the active session whenever login/demo state changes. */
   override fun setSession(session: HaSession?) {
     if (session == null) {
       sentPinned.value = null
       sentSections.value = null
       lastWidgetCards = null
+      lastDeviceApps = null
     }
     inputCards.value = emptyMap()
     tapCards.value = emptyMap()
@@ -659,7 +694,7 @@ internal constructor(
           sentSections,
           watchWidgetLive.live,
         ) { placed, chosen, pinned, sections, liveUpdates ->
-          WidgetCardsInput(placed, chosen, pinned, sections, liveUpdates)
+          WidgetCardsInput(placed.withCardsToChoose(), chosen, pinned, sections, liveUpdates)
         }
         .collectLatest { (placed, chosen, pinned, sections, liveUpdates) ->
           val options = wearWidgetCardOptions(pinned, sections)
@@ -723,6 +758,29 @@ internal constructor(
         }
     }
 
+    deviceAppLaunchers = prefs.deviceAppLaunchers
+    // The device apps turned on, and what each one's watch widget shows → /wear/device-apps.
+    scope.launch {
+      combine(prefs.deviceAppLaunchers, registrySnapshot, overrideStore.overrides) {
+          launchers,
+          snapshot,
+          overrides ->
+          // Before the home is read there is nothing to pick from: the watch keeps what it has.
+          if (launchers.isNotEmpty() && snapshot.states.isEmpty()) return@combine null
+          val apps = wearDeviceApps(launchers, snapshot, overrides)
+          apps to wearEntityIds(apps.apps.map { it.card.rawJson }, snapshot)
+        }
+        .filterNotNull()
+        .whileSignedIn()
+        .collect { (apps, entities) ->
+          if (sendDeviceApps(apps)) {
+            deviceAppEntities.value = entities
+            deviceAppCards.value = apps.apps.mapNotNull { it.card.rawJson.toCardConfigOrNull() }
+            publishTapCards(TAP_SOURCE_DEVICE_APPS, apps.apps.map { it.card })
+          }
+        }
+    }
+
     // The cards the watch can place as widgets → whose pictures [pushPictures] and Wear designs
     // [pushDesigns] send. The phone chooses each widget's card from those it sent (above): the
     // pinned cards get Wear widget designs; they and the pinned sections' cards get pictures.
@@ -739,9 +797,12 @@ internal constructor(
     // Every Wear card's selected templates → /wear/slot-designs and /wear/design/<sha256>.
     scope.launch {
       combine(
-          combine(wearPinnedCards, wearPictureCards, dashboardDesignCards) { pinned, all, dashboards
-            ->
-            pinned to (all + dashboards.values.flatten()).distinct()
+          combine(wearPinnedCards, wearPictureCards, deviceAppCards, dashboardDesignCards) {
+            pinned,
+            all,
+            apps,
+            dashboards ->
+            pinned to (all + apps + dashboards.values.flatten()).distinct()
           },
           // The widget card fonts setting too: switching it sends the designs again, drawn anew.
           CardDesignPreload.designs.filterNotNull().combine(prefs.widgetCardFonts) { designs, _ ->
@@ -956,16 +1017,23 @@ internal constructor(
     // A process started for a wake hasn't published the dashboards yet: the entities in the
     // `/wear/values` item last written stand in for the watch's cards.
     val cold = watchEntityIds.isEmpty()
-    val ids = watchEntityIds.ifEmpty { lastValuesKeys() }
+    // The device apps pick again: the music may have moved to another room since.
+    val apps = wearDeviceApps(deviceAppLaunchers.first(), snapshot, overrideStore.overrides.first())
+    val ids =
+      watchEntityIds.ifEmpty { lastValuesKeys() } +
+        wearEntityIds(apps.apps.map { it.card.rawJson }, snapshot)
     if (ids.isEmpty()) return
     val shared = if (cold) lastSharedDesignSources() else sharedDesignSources.value
     val values = wearValues(snapshot, ids, shared)
-    if (values == lastValuesItem) return
-    val payload = LiveValues(values = values, capturedAtMs = System.currentTimeMillis())
     // A wake's session is signed in, though none was handed to [setSession].
-    if (writeDataItem(WearSyncPaths.VALUES, encodeProto(payload), signedIn = true)) {
-      lastValuesItem = values
+    if (values != lastValuesItem) {
+      val payload = LiveValues(values = values, capturedAtMs = System.currentTimeMillis())
+      if (writeDataItem(WearSyncPaths.VALUES, encodeProto(payload), signedIn = true)) {
+        lastValuesItem = values
+      }
     }
+    // After the values, which the watch's widgets redraw from.
+    if (apps.apps.isNotEmpty()) sendDeviceApps(apps, signedIn = true)
   }
 
   private suspend fun lastValuesKeys(): Set<String> {
@@ -1060,7 +1128,8 @@ internal constructor(
   private suspend fun pushPictures(baseUrl: String, snapshot: HaSnapshot) {
     if (!wearableAvailableState.value) return
     val now = System.currentTimeMillis()
-    for ((entityId, url) in wearPictureUrls(wearPictureCards.value, snapshot)) {
+    for ((entityId, url) in
+      wearPictureUrls(wearPictureCards.value + deviceAppCards.value, snapshot)) {
       val last = pushedPictures[entityId]
       if (last != null && now - last.atMs < PICTURE_REFRESH_MS) continue
       val png =
@@ -1225,6 +1294,7 @@ internal constructor(
     private const val TAG = "WearSync"
     private const val TAP_SOURCE_PINNED = "pinned"
     private const val TAP_SOURCE_SECTIONS = "sections"
+    private const val TAP_SOURCE_DEVICE_APPS = "device-apps"
     const val KEY_PROTO: String = "proto"
     const val KEY_TS: String = "ts"
     private const val RECOVERY_PROBE_INTERVAL_MS = 60_000L
@@ -1324,6 +1394,21 @@ internal fun wearValues(
       snapshot.states[id]?.let { id to it.toEntityValue(snapshot, shared[id].orEmpty()) }
     }
     .toMap()
+
+/** The device apps in [launchers], those turned on, each with the card it picks in [snapshot]. */
+internal fun wearDeviceApps(
+  launchers: Set<String>,
+  snapshot: HaSnapshot,
+  overrides: CardDesignOverrides,
+): WearDeviceApps =
+  WearDeviceApps(
+    DeviceApps.all
+      .filter { it.id in launchers }
+      .map { app ->
+        val card = DeviceAppWidgets.pick(app, snapshot)
+        WearDeviceApp(app.id, app.name, card.toWearDashboardSummary(snapshot, overrides))
+      },
+  )
 
 /** How entity values reach the watch on one pump tick. */
 internal data class ValuesDelivery(val stream: Boolean, val dataItem: Boolean)

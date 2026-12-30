@@ -55,6 +55,7 @@ import ee.schimke.terrazzo.core.pin.MobilePinnedCard
 import ee.schimke.terrazzo.core.pin.PinStore
 import ee.schimke.terrazzo.core.session.DemoData
 import ee.schimke.terrazzo.core.widget.WidgetStore
+import ee.schimke.terrazzo.core.widget.WidgetStore.Companion.pinned
 import ee.schimke.terrazzo.ui.LocalCardStyle
 import ee.schimke.terrazzo.widget.WidgetSync
 import kotlinx.coroutines.launch
@@ -116,7 +117,7 @@ fun CardActionsSheet(
       stateLabel = card.stateLabel(snapshot),
       homeScreenCount =
         installed.count { it.baseUrl == baseUrl && it.card.withoutName() == card.withoutName() },
-      widgetsInUse = installed.size,
+      widgetsInUse = installed.pinned().size,
       onWatch = onWatch,
       style = cardStyleLabel(card, overrides, LocalCardStyle.current),
       hasHistory = onShowHistory != null && entityIds.isNotEmpty(),

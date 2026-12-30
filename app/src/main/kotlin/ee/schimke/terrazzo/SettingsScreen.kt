@@ -364,8 +364,9 @@ internal fun SettingsScreen(
             initialValue = emptySet(),
           )
         Text(
-          "One page for one kind of device, on this same sign-in. Tap one to open it, or give it " +
-            "an icon of its own beside Terrazzo's.",
+          "One page for one kind of device, on this same sign-in. Tap one to open it, or turn it " +
+            "on for an icon of its own beside Terrazzo's, and widgets for your home screen and " +
+            "watch. Turning it off removes them.",
           style = MaterialTheme.typography.bodyMedium,
         )
         DeviceApps.all.forEach { app ->

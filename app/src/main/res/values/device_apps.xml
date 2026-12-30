@@ -11,4 +11,10 @@
     <string name="device_app_now_playing">Now Playing</string>
     <color name="device_app_battery_check">#FF35884A</color>
     <string name="device_app_battery_check">Battery Check</string>
+    <!-- What the launcher says of their widgets. -->
+    <string name="device_app_widget_wled">Switch a light strip with a tap.</string>
+    <string name="device_app_widget_print_watch">How your print is going.</string>
+    <string name="device_app_widget_front_door">Who is at the door.</string>
+    <string name="device_app_widget_now_playing">What is playing, and its controls.</string>
+    <string name="device_app_widget_battery_check">The batteries to change first.</string>
 </resources>

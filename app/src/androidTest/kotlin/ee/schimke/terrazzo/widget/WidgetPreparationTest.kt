@@ -124,7 +124,7 @@ class WidgetPreparationTest {
             snapshot = snapshot("on"),
             size = WidgetSizeDp(203, 110),
             onClose = {},
-            onSave = { card, _ -> saved.value = card },
+            onSave = { card, _, _ -> saved.value = card },
           )
         }
       }

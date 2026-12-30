@@ -25,7 +25,13 @@ import ee.schimke.terrazzo.wearsync.proto.putProtoPayload
  */
 
 /** A Terrazzo widget placed on the watch: its instance id, provider and size. */
-data class PlacedWidget(val instanceId: Int, val provider: ComponentName, val large: Boolean)
+data class PlacedWidget(
+  val instanceId: Int,
+  val provider: ComponentName,
+  val large: Boolean,
+  /** The device app whose own widget it is; null for one the phone chooses a card for. */
+  val deviceApp: String? = null,
+)
 
 /**
  * The Terrazzo widgets placed on the watch, or null when the system can't say (no widget host, or
@@ -40,10 +46,13 @@ suspend fun placedCardWidgetsOrNull(context: Context): List<PlacedWidget>? {
       .onFailure { Log.w(TAG, "fetchActiveWidgets failed", it) }
       .getOrNull() ?: return null
   return active
-    .filter {
-      it.provider.packageName == context.packageName && it.provider.className in setOf(small, large)
+    .filter { it.provider.packageName == context.packageName }
+    .mapNotNull {
+      val app = DEVICE_APP_WIDGETS.firstOrNull { app -> app.service.name == it.provider.className }
+      val isLarge = app?.large ?: (it.provider.className == large)
+      if (app == null && !isLarge && it.provider.className != small) null
+      else PlacedWidget(it.instanceId.id, it.provider, isLarge, app?.id)
     }
-    .map { PlacedWidget(it.instanceId.id, it.provider, large = it.provider.className == large) }
     .distinctBy { it.instanceId }
     .sortedBy { it.instanceId }
 }
@@ -59,14 +68,24 @@ suspend fun publishPlacedWidgets(context: Context): List<PlacedWidget>? {
   val store = WearWidgetCardStore(app)
   val dropped = store.retainOnly(placed.map { it.instanceId }.toSet())
   if (dropped > 0) Log.i(TAG, "forgot $dropped removed widget card(s)")
-  for (widget in placed) defaultWidgetCard(app, store, widget.instanceId, widget.large)
+  for (widget in placed.filter { it.deviceApp == null }) defaultWidgetCard(
+    app,
+    store,
+    widget.instanceId,
+    widget.large,
+  )
   runCatching {
     val nodeName = Wearable.getNodeClient(app).localNode.await().displayName.orEmpty()
     val item =
       WearPlacedWidgets(
         widgets =
           placed.map {
-            WearPlacedWidget(it.instanceId, it.large, store.read(it.instanceId)?.cardKey.orEmpty())
+            WearPlacedWidget(
+              it.instanceId,
+              it.large,
+              store.read(it.instanceId)?.cardKey.orEmpty(),
+              it.deviceApp.orEmpty(),
+            )
           },
         nodeName = nodeName,
         updatedAtMs = System.currentTimeMillis(),

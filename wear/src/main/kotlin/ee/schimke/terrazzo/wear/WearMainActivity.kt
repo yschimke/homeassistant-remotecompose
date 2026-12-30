@@ -60,12 +60,15 @@ import ee.schimke.terrazzo.wear.ui.wearCardLook
 import ee.schimke.terrazzo.wear.ui.wearTypographyFor
 import ee.schimke.terrazzo.wear.widget.WearWidgetPreviewCapturer
 import ee.schimke.terrazzo.wear.widget.WearWidgetTaps
+import ee.schimke.terrazzo.wear.widget.deviceAppOf
 import ee.schimke.terrazzo.wear.widget.widgetCardOptions
 import ee.schimke.terrazzo.wear.widget.widgetCardSection
 import ee.schimke.terrazzo.wearsync.proto.CardSummary
 import ee.schimke.terrazzo.wearsync.proto.DashboardData
 import ee.schimke.terrazzo.wearsync.proto.PinnedCardSet
+import ee.schimke.terrazzo.wearsync.proto.PinnedSection
 import ee.schimke.terrazzo.wearsync.proto.PinnedSectionSet
+import ee.schimke.terrazzo.wearsync.proto.WearDeviceApps
 import ee.schimke.terrazzo.wearsync.proto.WearSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -172,6 +175,14 @@ private enum class WearScreen {
   CardDetails,
 }
 
+/** The device [apps]' cards as a section, for the screens that show one. */
+private fun deviceAppsSection(apps: WearDeviceApps) =
+  PinnedSection(
+    title = "Device apps",
+    cards = apps.apps.map { it.card },
+    sectionKey = "device-apps",
+  )
+
 @Composable
 private fun WearApp(
   repo: WearSyncRepository,
@@ -185,6 +196,12 @@ private fun WearApp(
   val selectedCardStyle = settings.wearCardLook().style
   val pinned: PinnedCardSet by repo.pinned.collectAsState()
   val sections: PinnedSectionSet by repo.sections.collectAsState()
+  // The device apps' cards, which only a tap on one's widget opens: a section of their own.
+  val deviceApps by repo.deviceApps.collectAsState()
+  val openable =
+    remember(sections, deviceApps) {
+      sections.copy(sections = sections.sections + deviceAppsSection(deviceApps))
+    }
   val widgetCardsRevision by repo.widgetCardsRevision.collectAsState()
   val dashboards: List<DashboardData> by repo.dashboards.collectAsState()
   // Always-on: the system tells the app when the watch goes ambient and when to update in it. Read
@@ -234,8 +251,11 @@ private fun WearApp(
   val widgetCard by openWidgetCard.collectAsState()
   LaunchedEffect(widgetCard) {
     val key = widgetCard ?: return@LaunchedEffect
-    val section = widgetCardSection(key, sections)
-    val card = widgetCardOptions(pinned, sections).firstOrNull { it.cardKey == key }?.card
+    val deviceApp = deviceAppOf(key, deviceApps)
+    val section =
+      if (deviceApp != null) deviceAppsSection(deviceApps) else widgetCardSection(key, sections)
+    val card =
+      deviceApp?.card ?: widgetCardOptions(pinned, sections).firstOrNull { it.cardKey == key }?.card
     if (card != null && opensFullScreen(card)) {
       // Back from the card returns through its section, as if it had been opened from there.
       section?.let { openedSectionKey = it.sectionKey }
@@ -310,7 +330,7 @@ private fun WearApp(
               )
             WearScreen.Section -> {
               val key = openedSectionKey
-              val resolved = sections.sections.firstOrNull { it.sectionKey == key }
+              val resolved = openable.sections.firstOrNull { it.sectionKey == key }
               if (resolved == null && key != null) {
                 // Section was unpinned mid-flight; bounce back so the
                 // user lands somewhere meaningful instead of an empty
@@ -335,7 +355,7 @@ private fun WearApp(
               }
             }
             WearScreen.Card -> {
-              val deck = fullScreenDeck(cardDeck, pinned, sections)
+              val deck = fullScreenDeck(cardDeck, pinned, openable)
               val page = deck.indexOfFirst { fullScreenCardKey(it) == openedCard }
               if (page < 0) {
                 // The card left its deck mid-flight (unpinned, or its config changed): back to the
@@ -360,7 +380,7 @@ private fun WearApp(
             }
             WearScreen.CardDetails -> {
               val card =
-                fullScreenDeck(cardDeck, pinned, sections).firstOrNull {
+                fullScreenDeck(cardDeck, pinned, openable).firstOrNull {
                   fullScreenCardKey(it) == openedCard
                 }
               if (card == null) {

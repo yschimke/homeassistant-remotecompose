@@ -28,8 +28,12 @@ import kotlinx.serialization.json.JsonObject
  * - `origin*`: the dashboard the widget was made on and the card pressed there ([Origin]), so a tap
  *   on the widget can open the app on that card. Widgets installed before it was kept have none.
  *
- * Capped at 5 installs (product requirement). The cap is enforced on write; the widget provider
- * itself doesn't care.
+ * - `deviceApp`: for a widget of a device app's own provider, which app and whether it picks its
+ *   card by itself ([DeviceAppWidget]).
+ *
+ * Cards pinned from a dashboard are capped at 5 (product requirement). The cap is enforced on
+ * write; the widget provider itself doesn't care. A device app's widgets come from the launcher's
+ * own widget list, and don't count.
  */
 @SingleIn(AppScope::class)
 @Inject
@@ -42,7 +46,15 @@ class WidgetStore(private val context: Context) {
     val liveUpdates: Boolean = false,
     val origin: Origin? = null,
     val designProblem: DesignProblem? = null,
+    val deviceApp: DeviceAppWidget? = null,
   )
+
+  /**
+   * A widget of the device app [appId]'s own provider. While [automatic], the app picks its card
+   * from the home as it is now, and [Entry.card] is the last one it picked; otherwise the person
+   * chose that card.
+   */
+  data class DeviceAppWidget(val appId: String, val automatic: Boolean = true)
 
   /**
    * Why a widget whose card names a design was last drawn as its plain, built-in card instead.
@@ -71,7 +83,8 @@ class WidgetStore(private val context: Context) {
   val installed: Flow<List<Entry>>
     get() = context.store.data.map { prefs -> prefs.allEntries() }
 
-  suspend fun count(): Int = installed.first().size
+  /** The widgets that count towards [MAX_WIDGETS]. */
+  suspend fun count(): Int = installed.first().pinned().size
 
   suspend fun isFull(): Boolean = count() >= MAX_WIDGETS
 
@@ -81,9 +94,12 @@ class WidgetStore(private val context: Context) {
     card: CardConfig,
     liveUpdates: Boolean = false,
     origin: Origin? = null,
+    deviceApp: DeviceAppWidget? = null,
   ) {
     context.store.edit { prefs ->
-      prefs.putEntry(Entry(widgetId, baseUrl, card, liveUpdates, origin))
+      prefs.putEntry(
+        Entry(widgetId, baseUrl, card, liveUpdates, origin, deviceApp = deviceApp),
+      )
     }
   }
 
@@ -163,6 +179,10 @@ class WidgetStore(private val context: Context) {
       liveUpdates = this[liveKey(widgetId)] == true,
       origin = readOrigin(widgetId),
       designProblem = readDesignProblem(widgetId),
+      deviceApp =
+        this[deviceAppKey(widgetId)]?.let {
+          DeviceAppWidget(it, automatic = this[deviceAppChosenKey(widgetId)] != true)
+        },
     )
   }
 
@@ -198,6 +218,7 @@ class WidgetStore(private val context: Context) {
     // Off is the default, so it is stored only when on.
     if (entry.liveUpdates) this[liveKey(id)] = true else remove(liveKey(id))
     putDesignProblem(id, entry.designProblem)
+    putDeviceApp(id, entry.deviceApp)
     val origin = entry.origin
     if (origin == null) {
       removeOrigin(id)
@@ -216,7 +237,15 @@ class WidgetStore(private val context: Context) {
     remove(cardJsonKey(widgetId))
     remove(liveKey(widgetId))
     putDesignProblem(widgetId, null)
+    putDeviceApp(widgetId, null)
     removeOrigin(widgetId)
+  }
+
+  private fun MutablePreferences.putDeviceApp(widgetId: Int, deviceApp: DeviceAppWidget?) {
+    if (deviceApp == null) remove(deviceAppKey(widgetId))
+    else this[deviceAppKey(widgetId)] = deviceApp.appId
+    if (deviceApp?.automatic == false) this[deviceAppChosenKey(widgetId)] = true
+    else remove(deviceAppChosenKey(widgetId))
   }
 
   private fun MutablePreferences.removeOrigin(widgetId: Int) {
@@ -227,6 +256,9 @@ class WidgetStore(private val context: Context) {
 
   companion object {
     const val MAX_WIDGETS = 5
+
+    /** Those of [this] that are cards pinned from a dashboard: what [MAX_WIDGETS] limits. */
+    fun List<Entry>.pinned(): List<Entry> = filter { it.deviceApp == null }
 
     private val Context.store by preferencesDataStore(name = "terrazzo_widgets")
     private val json = Json { ignoreUnknownKeys = true }
@@ -249,6 +281,10 @@ class WidgetStore(private val context: Context) {
 
     private fun designProblemDetailKey(id: Int) =
       stringPreferencesKey("widget.$id.designProblemDetail")
+
+    private fun deviceAppKey(id: Int) = stringPreferencesKey("widget.$id.deviceApp")
+
+    private fun deviceAppChosenKey(id: Int) = booleanPreferencesKey("widget.$id.deviceAppChosen")
 
     private fun cardOf(type: String, cardJson: String) =
       CardConfig(type = type, raw = json.parseToJsonElement(cardJson) as JsonObject)

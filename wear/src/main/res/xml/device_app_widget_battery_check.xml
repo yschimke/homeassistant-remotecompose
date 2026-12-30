@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Battery Check's own widget (DeviceAppWidgets.kt). Its picture is from DeviceAppWidgetPicturesTest. -->
+<wearwidget-provider
+    label="Battery Check"
+    description="The batteries to change first."
+    preferredType="@integer/glance_wear_container_type_large"
+    previewImage="@drawable/device_app_widget_battery_check">
+    <container
+        type="@integer/glance_wear_container_type_large"
+        previewImage="@drawable/device_app_widget_battery_check" />
+</wearwidget-provider>

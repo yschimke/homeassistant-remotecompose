@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Now Playing's own widget (DeviceAppWidgets.kt). Its picture is from DeviceAppWidgetPicturesTest. -->
+<wearwidget-provider
+    label="Now Playing"
+    description="What is playing."
+    preferredType="@integer/glance_wear_container_type_small"
+    previewImage="@drawable/device_app_widget_now_playing">
+    <container
+        type="@integer/glance_wear_container_type_small"
+        previewImage="@drawable/device_app_widget_now_playing" />
+</wearwidget-provider>

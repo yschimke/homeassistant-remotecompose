@@ -25,6 +25,7 @@ import ee.schimke.terrazzo.wearsync.proto.PinnedSectionSet
 import ee.schimke.terrazzo.wearsync.proto.StreamUpdate
 import ee.schimke.terrazzo.wearsync.proto.WearAccess
 import ee.schimke.terrazzo.wearsync.proto.WearDesignBlob
+import ee.schimke.terrazzo.wearsync.proto.WearDeviceApps
 import ee.schimke.terrazzo.wearsync.proto.WearLease
 import ee.schimke.terrazzo.wearsync.proto.WearPicture
 import ee.schimke.terrazzo.wearsync.proto.WearSettings
@@ -94,6 +95,11 @@ class WearSyncRepository(context: Context, private val scope: CoroutineScope) {
   private val _sections: MutableStateFlow<PinnedSectionSet> =
     MutableStateFlow(offline.readSections() ?: PinnedSectionSet())
   val sections: StateFlow<PinnedSectionSet> = _sections.asStateFlow()
+
+  private val _deviceApps: MutableStateFlow<WearDeviceApps> =
+    MutableStateFlow(offline.readDeviceApps() ?: WearDeviceApps())
+  /** The device apps turned on on the phone, whose widgets the watch offers. */
+  val deviceApps: StateFlow<WearDeviceApps> = _deviceApps.asStateFlow()
 
   private val _dashboards: MutableStateFlow<List<DashboardData>> =
     MutableStateFlow(offline.readAllDashboards().sortedBy { it.title })
@@ -278,6 +284,7 @@ class WearSyncRepository(context: Context, private val scope: CoroutineScope) {
     val cards =
       _pinned.value.cards.map { it.card.rawJson } +
         _sections.value.sections.flatMap { section -> section.cards.map { it.rawJson } } +
+        _deviceApps.value.apps.map { it.card.rawJson } +
         _dashboards.value.flatMap { board -> board.cards.map { it.rawJson } }
     runCatching { direct.refresh(cards.filter { it.isNotEmpty() }, _settings.value) }
       .onFailure {
@@ -370,6 +377,16 @@ class WearSyncRepository(context: Context, private val scope: CoroutineScope) {
             _sections.value = it
             offline.writeSections(it)
           }
+      path == WearSyncPaths.DEVICE_APPS ->
+        newerThan(
+            decodeProto<WearDeviceApps>(bytes),
+            offline.readDeviceApps(),
+            WearDeviceApps::updatedAtMs,
+          )
+          ?.let {
+            _deviceApps.value = it
+            offline.writeDeviceApps(it)
+          }
       // `/wear/slots` (an older phone's widget slot assignments) is ignored.
       path == WearSyncPaths.WIDGET_CARDS ->
         decodeProto<WearWidgetCards>(bytes)?.let { cards ->
@@ -433,6 +450,7 @@ class WearSyncRepository(context: Context, private val scope: CoroutineScope) {
       ForgottenItem.Settings -> _settings.value = WearSettings()
       ForgottenItem.Pinned -> _pinned.value = PinnedCardSet()
       ForgottenItem.Sections -> _sections.value = PinnedSectionSet()
+      ForgottenItem.DeviceApps -> _deviceApps.value = WearDeviceApps()
       ForgottenItem.Values -> _values.value = emptyMap()
       is ForgottenItem.Dashboard -> _dashboards.value = _dashboards.value.filterNot(item::matches)
       ForgottenItem.SlotDesigns -> _slotDesigns.value = WearSlotDesigns()
@@ -476,6 +494,10 @@ internal suspend fun syncWidgetStateFromDataLayer(context: Context, store: WearO
       sectionsTime,
     )
     ?.let(store::writeSections)
+  // A device app's own widget shows the card it has here.
+  val appsTime = WearDeviceApps::updatedAtMs
+  newerThan(dataItem(client, WearSyncPaths.DEVICE_APPS, appsTime), store.readDeviceApps(), appsTime)
+    ?.let(store::writeDeviceApps)
   // Stream deltas the running app merged carry their own capture time, so the newer one wins.
   val valuesTime = LiveValues::capturedAtMs
   valuesNotOlder(dataItem(client, WearSyncPaths.VALUES, valuesTime), store.readValues())

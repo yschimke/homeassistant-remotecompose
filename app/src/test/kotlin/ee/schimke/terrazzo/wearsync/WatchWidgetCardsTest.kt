@@ -35,6 +35,17 @@ val WatchWidgetCardsTest by testSuite {
     )
   }
 
+  test("a device app's widget has no card to choose") {
+    assertEquals(
+      emptyList(),
+      watchWidgetCardChoices(
+        placed(WearPlacedWidget(1, large = false, deviceApp = "wled")).withCardsToChoose(),
+        chosen = emptyMap(),
+        options,
+      ),
+    )
+  }
+
   test("the phones choice wins then the watchs own") {
     val boilerKey = wearSectionCardKey(heating, boiler)
     val choices =

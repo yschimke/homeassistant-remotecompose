@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -28,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -56,8 +59,12 @@ import ee.schimke.terrazzo.core.prefs.DarkModePref
 import ee.schimke.terrazzo.core.prefs.ThemeChoice
 import ee.schimke.terrazzo.core.session.DemoData
 import ee.schimke.terrazzo.core.widget.WidgetStore
+import ee.schimke.terrazzo.devices.DeviceApp
+import ee.schimke.terrazzo.devices.DeviceAppWidgets
 import ee.schimke.terrazzo.ui.TerrazzoTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -93,15 +100,26 @@ class WidgetConfigureActivity(
     // Backing out leaves the widget as it was.
     setResult(Activity.RESULT_CANCELED, resultIntent(widgetId))
     val manager = AppWidgetManager.getInstance(this)
+    val app = DeviceAppWidgets.appOf(this, widgetId)
     val ours =
-      manager.getAppWidgetInfo(widgetId)?.provider == LauncherWidgetSpec.componentName(this)
+      app != null ||
+        manager.getAppWidgetInfo(widgetId)?.provider == LauncherWidgetSpec.componentName(this)
     if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID || !ours) {
       finish()
       return
     }
     enableEdgeToEdge()
     lifecycleScope.launch {
-      val entry = widgetStore.get(widgetId)
+      // A device app's widget may be opened here before the launcher first asked it to draw.
+      val entry =
+        if (app == null) widgetStore.get(widgetId)
+        else
+          withContext(Dispatchers.IO) {
+            val stored = widgetStore.get(widgetId)
+            DeviceAppWidgets.current(this@WidgetConfigureActivity, widgetId, stored)?.takeIf {
+              it.baseUrl.isNotEmpty()
+            }
+          }
       val snapshot =
         entry?.let {
           if (DemoData.isDemo(it.baseUrl)) DemoData.snapshot()
@@ -138,7 +156,8 @@ class WidgetConfigureActivity(
               snapshot = snapshot,
               size = size,
               onClose = ::finish,
-              onSave = { card, live -> save(widgetId, entry!!, card, live) },
+              onSave = { card, live, automatic -> save(widgetId, entry!!, card, live, automatic) },
+              app = app,
               onRetryDesign = {
                 entry?.let {
                   WidgetDesignInstall.now(applicationContext, preferencesStore, listOf(it.card))
@@ -152,13 +171,26 @@ class WidgetConfigureActivity(
     }
   }
 
-  private fun save(widgetId: Int, entry: WidgetStore.Entry, card: CardConfig, live: Boolean) {
+  private fun save(
+    widgetId: Int,
+    entry: WidgetStore.Entry,
+    card: CardConfig,
+    live: Boolean,
+    automatic: Boolean,
+  ) {
     lifecycleScope.launch {
       // The renamed card keeps the style the user picked for it.
       cardDesignOverrideStore.overrides.value.at(CardDesignScope.Card, entry.card)?.let {
         cardDesignOverrideStore.set(CardDesignScope.Card, card, it)
       }
-      widgetStore.put(widgetId, entry.baseUrl, card, live, entry.origin)
+      widgetStore.put(
+        widgetId,
+        entry.baseUrl,
+        card,
+        live,
+        entry.origin,
+        entry.deviceApp?.copy(automatic = automatic),
+      )
       refresh(applicationContext, widgetId)
       setResult(Activity.RESULT_OK, resultIntent(widgetId))
       finish()
@@ -189,7 +221,8 @@ class WidgetConfigureActivity(
 /**
  * The editor's content: the widget at its home screen [size], its label, and whether it keeps up
  * with Home Assistant while the app is closed (live updates, off by default). With no [entry] (a
- * widget added from the system picker, which no card was chosen for) it says how to add one.
+ * widget added from the system picker, which no card was chosen for) it says how to add one. A
+ * device [app]'s widget has the cards the app can show in place of a label.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -198,13 +231,14 @@ internal fun WidgetConfigureScreen(
   snapshot: HaSnapshot,
   size: WidgetSizeDp,
   onClose: () -> Unit,
-  onSave: (card: CardConfig, liveUpdates: Boolean) -> Unit,
+  onSave: (card: CardConfig, liveUpdates: Boolean, automatic: Boolean) -> Unit,
   onRetryDesign: (suspend () -> Unit)? = null,
+  app: DeviceApp? = null,
 ) {
   Scaffold(
     topBar = {
       TopAppBar(
-        title = { Text("Edit widget") },
+        title = { Text(if (app == null) "Edit widget" else "${app.name} widget") },
         navigationIcon = {
           IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Close") }
         },
@@ -222,8 +256,10 @@ internal fun WidgetConfigureScreen(
     ) {
       if (entry == null) {
         Text(
-          "This widget isn't showing a card yet. Long-press a card on a dashboard in the app " +
-            "and choose Add to home screen.",
+          if (app != null) "Sign in to Home Assistant in Terrazzo to set this widget up."
+          else
+            "This widget isn't showing a card yet. Long-press a card on a dashboard in the app " +
+              "and choose Add to home screen.",
           style = MaterialTheme.typography.bodyLarge,
         )
         return@Column
@@ -235,7 +271,28 @@ internal fun WidgetConfigureScreen(
           androidx.compose.foundation.text.input.rememberTextFieldState(initialText = savedName)
         }
       val name = nameState.text.toString()
-      val edited = remember(entry, name) { entry.card.withLabel(name) }
+      val choices = remember(app, snapshot) { app?.let { DeviceAppWidgets.choices(it, snapshot) } }
+      // The card the person picked, by its place in [choices]; null leaves it to the app.
+      var chosen by
+        rememberSaveable(entry) {
+          mutableStateOf(
+            choices?.indexOf(entry.card)?.takeIf { it >= 0 && entry.deviceApp?.automatic == false },
+          )
+        }
+      // One whose device is gone from the home: it stays until another is picked.
+      var kept by
+        rememberSaveable(entry) {
+          mutableStateOf(entry.deviceApp?.automatic == false && chosen == null)
+        }
+      val automatic = app != null && chosen == null && !kept
+      val edited =
+        remember(entry, name, chosen, kept) {
+          when {
+            app == null -> entry.card.withLabel(name)
+            kept -> entry.card
+            else -> chosen?.let { choices?.getOrNull(it) } ?: DeviceAppWidgets.pick(app, snapshot)
+          }
+        }
       WidgetPreparationPreview(
         entry.baseUrl,
         edited,
@@ -243,25 +300,62 @@ internal fun WidgetConfigureScreen(
         fixedSize = size,
         onRetryDesign = onRetryDesign,
       ) {}
-      OutlinedTextField(
-        state = nameState,
-        label = { Text("Label (optional)") },
-        placeholder = { Text("The entity's own name") },
-        supportingText = { Text("Only this widget. Your dashboard stays as it is.") },
-        lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        modifier = Modifier.fillMaxWidth(),
-      )
+      if (app == null)
+        OutlinedTextField(
+          state = nameState,
+          label = { Text("Label (optional)") },
+          placeholder = { Text("The entity's own name") },
+          supportingText = { Text("Only this widget. Your dashboard stays as it is.") },
+          lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine,
+          keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+          modifier = Modifier.fillMaxWidth(),
+        )
+      else if (choices.orEmpty().size > 1 || !automatic)
+        DeviceAppCardChoice(
+          titles = choices.orEmpty().map { DeviceAppWidgets.title(it, snapshot) },
+          chosen = chosen,
+          automatic = automatic,
+          onChoose = {
+            chosen = it
+            kept = false
+          },
+        )
       var live by rememberSaveable(entry) { mutableStateOf(entry.liveUpdates) }
       LiveUpdatesRow(checked = live, onCheckedChange = { live = it })
       Button(
-        onClick = { onSave(edited, live) },
-        enabled = edited != entry.card || live != entry.liveUpdates,
+        onClick = { onSave(edited, live, automatic) },
+        enabled =
+          edited != entry.card ||
+            live != entry.liveUpdates ||
+            (app != null && automatic != entry.deviceApp?.automatic),
         modifier = Modifier.fillMaxWidth(),
       ) {
         Text("Save")
       }
     }
+  }
+}
+
+/** Which of a device app's cards its widget shows: the app's own pick, or always the same one. */
+@Composable
+private fun DeviceAppCardChoice(
+  titles: List<String>,
+  chosen: Int?,
+  automatic: Boolean,
+  onChoose: (Int?) -> Unit,
+) {
+  @Composable
+  fun Choice(title: String, summary: String?, selected: Boolean, index: Int?) =
+    ListItem(
+      headlineContent = { Text(title) },
+      supportingContent = summary?.let { { Text(it) } },
+      leadingContent = { RadioButton(selected = selected, onClick = null) },
+      modifier =
+        Modifier.selectable(selected, role = Role.RadioButton, onClick = { onChoose(index) }),
+    )
+  Column(Modifier.selectableGroup()) {
+    Choice("Automatic", "The app picks what to show.", automatic, null)
+    titles.forEachIndexed { index, title -> Choice(title, null, chosen == index, index) }
   }
 }
 

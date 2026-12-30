@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Print Watch's own widget (DeviceAppWidgets.kt). Its picture is from DeviceAppWidgetPicturesTest. -->
+<wearwidget-provider
+    label="Print Watch"
+    description="How your print is going."
+    preferredType="@integer/glance_wear_container_type_large"
+    previewImage="@drawable/device_app_widget_print_watch">
+    <container
+        type="@integer/glance_wear_container_type_large"
+        previewImage="@drawable/device_app_widget_print_watch" />
+</wearwidget-provider>
