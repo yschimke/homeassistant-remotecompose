@@ -57,7 +57,7 @@ esp-storage = { version = "0.10.0", features = ["esp32s3"] }
 # The one version the board's crate takes.
 esp-radio = { version = "=1.0.0-beta.1", features = ["esp32s3", "unstable", "wifi"] }
 critical-section = "1.2.0"
-allocator-api2 = { version = "0.3.1", default-features = false, features = ["alloc"] }
+allocator-api2 = { version = "0.4.0", default-features = false, features = ["alloc"] }
 embassy-executor = "0.10.0"
 embassy-futures = "0.1.2"
 embassy-net = { version = "0.9.1", features = ["dhcpv4", "dns", "tcp"] }
