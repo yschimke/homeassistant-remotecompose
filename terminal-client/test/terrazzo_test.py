@@ -31,6 +31,7 @@ class FakeHome:
 
     def __init__(self):
         self.taps, self.state, self.seq = [], "Off", 1
+        self.next = None  # what the next poll answers instead: its screens and cards
         self.changed = threading.Condition()
         home = self
 
@@ -85,11 +86,22 @@ class FakeHome:
             self.state, self.seq = state, self.seq + 1
             self.changed.notify_all()
 
+    def repack(self, screens, cards):
+        with self.changed:
+            self.next, self.seq = {"screens": screens, "cards": cards}, self.seq + 1
+            self.changed.notify_all()
+
+    def design(self, name):
+        return {"design": name, "rc": f"{WALL}/blobs/{name}", "values": {}}
+
     def values(self, query):
         since = int(query["since"] or 0) if "since" in query else 0
         if since:
             with self.changed:
                 self.changed.wait_for(lambda: self.seq > since, int(query["wait"]))
+            if self.next and self.seq > since:
+                answer, self.next = self.next, None
+                return {"cursor": str(self.seq), "etag": "e", **answer}
         view = query["screens"]
         first, second = f"v{view}.p0-1", f"v{view}.p2-3"
         if since:
@@ -197,6 +209,15 @@ class LiveTest(unittest.TestCase):
         terminal.until("Really?  y/n")
         self.assertEqual([True], [body.get("ask") for _, body in self.home.taps])
 
+    def test_a_page_that_is_hidden_or_repacked_is_replaced(self):
+        terminal = self.open()
+        self.home.repack(["v0.p0-1", "v0.p2-3"], {"v0.p0-1": {"hidden": True}})
+        terminal.until("\x1b[2J Nothing to show here just now")
+        terminal.seen = ""
+        self.home.repack(["v0.p0-5"], {"v0.p0-5": self.home.design("Porch")})
+        terminal.until("Porch []")
+        terminal.until("page 1/1")
+
     def test_changing_view_and_size(self):
         terminal = self.open()
         terminal.press(b"2")
@@ -264,6 +285,12 @@ class WithoutAKeyboardTest(unittest.TestCase):
                 seen += answer.read1()
             self.home.change("On")
             while b"state=On]" not in seen:
+                seen += answer.read1()
+            self.home.repack(["v0.p0-1", "v0.p2-3"], {"v0.p0-1": {"hidden": True}})
+            while b"\x1b[2J\x1b[HNothing to show here just now" not in seen:
+                seen += answer.read1()
+            self.home.repack(["v0.p0-5"], {"v0.p0-5": self.home.design("Porch")})
+            while b"Porch []" not in seen:
                 seen += answer.read1()
         elsewhere = urllib.request.Request(f"http://localhost:{port}/", headers={"Host": "evil.example"})
         with self.assertRaises(urllib.error.HTTPError) as refused:

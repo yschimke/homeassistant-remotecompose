@@ -403,6 +403,7 @@ class App:
             self.view = min(self.view, max(len(self.layout.get("views", [])) - 1, 0))
             return self.open_view(self.view, self.index)
         changed = pages.apply(answer)
+        self.index = min(self.index, max(len(pages.ids) - 1, 0))
         page = self.page()
         if self.shown != page or answer["cards"].get(page, {}).keys() & {"design", "error", "hidden"}:
             self.show_page()
@@ -623,8 +624,7 @@ def print_pages(home, dashboard, view, args, write):
 def watch_page(home, dashboard, view, args, write):
     """One page, for as long as [write] works."""
     pages = Pages(home, dashboard, view, args.cols, args.rows, args.light)
-    page = wait_for(pages, args.page - 1)
-    if page is None:
+    if wait_for(pages, args.page - 1) is None:
         return write(f"There is no page {args.page}\n")
     lock, broken = threading.Lock(), threading.Event()
 
@@ -635,27 +635,40 @@ def watch_page(home, dashboard, view, args, write):
         except OSError:
             broken.set()
 
-    send("\x1b[2J\x1b[H")
-    rcli = Rcli(args.profile, args.cols, args.rows, args.light, lambda message: send(message.get("wire", "")))
+    rcli, shown, change = None, None, {}
     try:
-        change = pages.cards[page]
         while not broken.is_set():
-            if "design" in change:
-                rcli.show(home.design(change), pages.cards[page].get("values", {}))
-            elif change:
+            # The wall API packs the pages again when the dashboard or a card changes: new ids.
+            page = pages.ids[min(args.page, len(pages.ids)) - 1] if pages.ids else None
+            card = pages.cards.get(page, {})
+            if page is not None and pages.ready(page) and (page != shown or {"design", "error", "hidden"} & change.keys()):
+                # A new rcli draws all of the page, rather than what differs from its last one.
+                if rcli:
+                    rcli.stop()
+                    rcli.reader.join()
+                    rcli = None
+                send("\x1b[0m\x1b[2J\x1b[H")
+                shown = page
+                if "design" in card:
+                    design = home.design(card)
+                    rcli = Rcli(args.profile, args.cols, args.rows, args.light,
+                                lambda message: send(message.get("wire", "")))
+                    rcli.show(design, card.get("values", {}))
+                else:
+                    send(clean(card.get("error") or "Nothing to show here just now"))
+            elif rcli and page == shown:
                 rcli.values(change.get("values", {}))
-                if "error" in change:
-                    send("\x1b[H" + clean(change["error"]))
             try:
                 answer = pages.poll(POLL_SECONDS)
                 pages.apply(answer)
-                change = answer["cards"].get(page, {})
+                change = answer["cards"].get(shown, {})
             except (OSError, ValueError):
                 change = {}
                 time.sleep(5)
             send("\x1b[0m")  # notices a curl that has gone, when nothing changes for a while
     finally:
-        rcli.stop()
+        if rcli:
+            rcli.stop()
 
 
 def serve(home, dashboard, view, args):
