@@ -73,8 +73,8 @@ hasn't been seen on one yet: only its client on a computer, with the same TLS li
 
 ## Building the firmware
 
-It needs the Xtensa toolchain from [espup](https://github.com/esp-rs/espup), with Rust 1.98.1 or
-older for now, and access to the player's repository.
+It needs the Xtensa toolchain from [espup](https://github.com/esp-rs/espup), with Rust 1.100 or
+newer, and access to the player's repository.
 
 ```sh
 cd boards/esp32s3-touch-lcd-7

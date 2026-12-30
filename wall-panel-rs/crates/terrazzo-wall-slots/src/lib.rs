@@ -135,7 +135,7 @@ impl Slots {
     ///
     /// If the flash fails.
     pub fn is_on_trial(&self, flash: &mut FlashStorage<'_>) -> Result<bool, Fault> {
-        let entries = otadata::read(&mut self.otadata.as_flash_region(flash))?;
+        let entries = otadata::read(&mut self.otadata.as_flash_region(flash)?)?;
         Ok(otadata::of_slot(&entries, self.running.number)
             .is_some_and(|(_, entry)| !entry.is_settled()))
     }
@@ -146,7 +146,7 @@ impl Slots {
     ///
     /// If the flash fails.
     pub fn confirm(&self, flash: &mut FlashStorage<'_>) -> Result<(), Fault> {
-        let mut region = self.otadata.as_flash_region(flash);
+        let mut region = self.otadata.as_flash_region(flash)?;
         let entries = otadata::read(&mut region)?;
         match otadata::of_slot(&entries, self.running.number) {
             Some((at, entry)) if !entry.is_settled() => {
@@ -179,7 +179,7 @@ impl Slots {
 
     /// Makes the bootloader start the other slot next, on trial.
     fn select_other(&self, flash: &mut FlashStorage<'_>) -> Result<(), Fault> {
-        let mut region = self.otadata.as_flash_region(flash);
+        let mut region = self.otadata.as_flash_region(flash)?;
         let entries = otadata::read(&mut region)?;
         let kept = otadata::of_slot(&entries, self.running.number);
         // Never the entry this firmware starts by. The new one is written whole, in one go.

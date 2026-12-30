@@ -88,7 +88,7 @@ async fn main(spawner: Spawner) {
     memory::init((mode == Mode::Normal).then_some(peripherals.PSRAM));
     Stage::Scheduler.begin();
     let timer = TimerGroup::new(peripherals.TIMG0).timer0;
-    esp_rtos::start(timer, peripherals.FROM_CPU_INTR0);
+    esp_rtos::start(timer);
     if let Ok(beat) = life::beat(mode, life.began) {
         spawner.spawn(beat);
     }
@@ -114,7 +114,6 @@ async fn main(spawner: Spawner) {
         static STACK: ConstStaticCell<Stack<STACK_BYTES>> = ConstStaticCell::new(Stack::new());
         esp_rtos::start_second_core(
             peripherals.CPU_CTRL,
-            peripherals.FROM_CPU_INTR1,
             second_core::fill(STACK.take()),
             move || {
                 second_core::started();
