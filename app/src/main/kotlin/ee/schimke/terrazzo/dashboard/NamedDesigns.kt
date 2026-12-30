@@ -10,11 +10,13 @@ import ee.schimke.ha.model.remoteComposeDesignId
 import ee.schimke.ha.model.remoteComposeInnerCard
 import ee.schimke.terrazzo.core.prefs.PreferencesStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -183,14 +185,30 @@ object NamedDesigns {
    * Installs each of [named] that can't be read from this phone's cache, trying again one that
    * failed before. [installMissing] goes by the list of installed designs, which still names a
    * design whose files are gone (the server stopped listing it for this account, say).
+   *
+   * A library design isn't installed: [sync] fetches the ones the cache lacks.
    */
-  suspend fun installAgain(context: Context, prefs: PreferencesStore, named: Set<String>) {
+  suspend fun installAgain(
+    context: Context,
+    prefs: PreferencesStore,
+    named: Set<String>,
+    sync: suspend (CardDesignChoice) -> Unit = {
+      withContext(Dispatchers.IO) {
+        CardDesignSync.refresh(context.applicationContext, it, force = false)
+      }
+    },
+  ) {
     val choice = CardDesignSync.choice(context, prefs).first()
     val readable = if (choice.enabled) loadCardDesigns(context, choice).byDesign.ids else emptySet()
     val missing = named - readable
     if (missing.isEmpty()) return
     synchronized(attempted) { attempted.removeAll { (id, _) -> id in missing } }
     installMissing(context, prefs, missing) { readable }
+    if (choice.enabled && missing.any(Skins::isLibrary)) {
+      // Read again: [installMissing] has just kept these ids, which is what makes the sync ask for
+      // them.
+      sync(CardDesignSync.choice(context, prefs).first())
+    }
   }
 
   /**

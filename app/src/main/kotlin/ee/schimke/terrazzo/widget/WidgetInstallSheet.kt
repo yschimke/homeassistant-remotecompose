@@ -149,7 +149,7 @@ fun WidgetInstallSheet(
           editedCard,
           liveSnapshot,
           onRetryDesign = {
-            WidgetDesignInstall.now(context.applicationContext, preferences, listOf(card))
+            WidgetDesignInstall.now(context.applicationContext, preferences, listOf(chosen))
           },
         ) {
           renderedPreview = it

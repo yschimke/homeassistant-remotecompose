@@ -25,6 +25,7 @@ import ee.schimke.ha.rc.CardDesignTemplates
 import ee.schimke.ha.rc.cards.defaultRegistry
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.ThemeStyle
+import ee.schimke.terrazzo.terrazzoGraph
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -236,6 +237,17 @@ internal class NamedDesignsTestContent :
             )
           assertEquals(setOf("library:tile"), choice.designIds)
           assertTrue(choice.queries.any { it.designId == "library:tile" })
+        }
+
+        // After the test above: the kept library ids last as long as the process.
+        test("a missing library design is fetched by a sync that asks for it") {
+          val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+          val prefs = context.terrazzoGraph().preferencesStore
+          prefs.setDesignServerUrl(hosted)
+          // One the app doesn't ship: those are always in the cache.
+          val synced = mutableListOf<CardDesignChoice>()
+          NamedDesigns.installAgain(context, prefs, setOf("library:not-bundled")) { synced += it }
+          assertTrue("library:not-bundled" in synced.single().designIds)
         }
 
         test("the add on stands in for the account server with the persons token") {
