@@ -13,6 +13,8 @@ set -euo pipefail
 revision=a5232bd9e171ed93063f82efed26cd4f47d9fadd
 here="$(cd "$(dirname "$0")" && pwd)"
 source="$here/build/qemu"
+# The patch that the source has, so that an unchanged one isn't built again.
+applied="$here/build/applied.patch"
 
 if [[ ! -d "$source/.git" ]]; then
   mkdir -p "$source"
@@ -21,12 +23,12 @@ if [[ ! -d "$source/.git" ]]; then
 fi
 if [[ "$(git -C "$source" rev-parse --verify --quiet HEAD || true)" != "$revision" ]]; then
   git -C "$source" fetch --quiet --depth 1 origin "$revision"
+  rm -f "$applied"
   git -C "$source" -c advice.detachedHead=false checkout --quiet --force "$revision"
 fi
 
-# What a patch changes twice is built twice, so an unchanged one is left alone.
-applied="$here/build/applied.patch"
 if ! cmp --silent "$here/qemu.patch" "$applied"; then
+  rm -f "$applied"
   git -C "$source" reset --quiet --hard "$revision"
   git -C "$source" clean --quiet --force -d
   git -C "$source" apply --whitespace=nowarn "$here/qemu.patch"
