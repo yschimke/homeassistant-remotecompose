@@ -28,6 +28,20 @@ MJPEG stream are a placeholder, so without WebRTC they are a black rectangle.
   video. So `VideoPictures` keeps a playing camera's latest frame, and the image stack serves it in
   place of the camera's still. It is forgotten after 10 s, so a stopped video never passes for now.
 
+### When the library crashes the app
+
+The library is native code, and when it aborts there is nothing to catch: the app is gone.
+`VideoCrashGuard` makes that happen once at most. A marker file names the process while a video
+plays; on the next start, if Android says that process ended in a native crash, live video is off.
+The camera's card and sheet then show stills with "Live video crashed the app, so it's off" and
+**Try again**. It is also on again after the app is updated. A video that only fails to connect
+shows stills with "Live video isn't playing" while it is tried again.
+
+![The two notes a camera's card shows](images/live-video-problem.png)
+
+R8 must keep every class the library looks up by name, or the library aborts as it loads. The
+release build checks this with `scripts/check-native-class-names.py`.
+
 ## Home-screen widgets
 
 A launcher can't play video, so a widget shows one frame, sampled from the video

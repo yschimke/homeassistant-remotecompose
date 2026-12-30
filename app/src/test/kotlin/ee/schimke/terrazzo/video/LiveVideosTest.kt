@@ -8,6 +8,7 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
@@ -28,8 +29,10 @@ val LiveVideosTest by testSuite {
 
       var sink: VideoSink? = null
 
+      val allowed = CompletableDeferred<Unit>()
+
       fun TestScope.videos(play: suspend (VideoSink) -> Unit = { awaitCancellation() }) =
-        LiveVideos(backgroundScope) { _, to ->
+        LiveVideos(backgroundScope, allowed::await) { _, to ->
           connections++
           open++
           sink = to
@@ -81,9 +84,31 @@ val LiveVideosTest by testSuite {
           val follower = launch { videos.video("camera.door").status.collect(seen::add) }
           runCurrent()
           assertEquals(VideoStatus.Failed, seen.last())
+          assertEquals(mapOf("camera.door" to VideoStatus.Failed), videos.problems.value)
           advanceTimeBy(LiveVideos.RETRY * 10)
           assertEquals(VideoStatus.Unsupported, seen.last())
+          // It never had live video, so stills are no problem to report.
+          assertEquals(emptyMap(), videos.problems.value)
           assertEquals(2, connections)
+          follower.cancel()
+        }
+      }
+
+      test("a video that crashed the app isn't tried until allowed") { execution ->
+        execution.testScope.run {
+          val videos = videos {
+            if (connections == 1) throw VideoCrashedException() else awaitCancellation()
+          }
+          val follower = launch { videos.video("camera.door").status.collect {} }
+          advanceTimeBy(LiveVideos.RETRY * 10)
+          assertEquals(mapOf("camera.door" to VideoStatus.Crashed), videos.problems.value)
+          assertEquals(1, connections)
+          allowed.complete(Unit)
+          runCurrent()
+          assertEquals(2, connections)
+          sink!!.onFrame(VideoFrame(Buffer(640, 360), 0, 0))
+          runCurrent()
+          assertEquals(emptyMap(), videos.problems.value)
           follower.cancel()
         }
       }

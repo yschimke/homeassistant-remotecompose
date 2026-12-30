@@ -45,7 +45,7 @@ class NoWebRtcException(entityId: String) : IOException("$entityId has no WebRTC
  */
 @SingleIn(AppScope::class)
 @Inject
-class WebRtcPlayer(private val context: Context) {
+class WebRtcPlayer(private val context: Context, private val guard: VideoCrashGuard) {
 
   private val eglLazy = lazy { EglBase.create() }
 
@@ -65,32 +65,53 @@ class WebRtcPlayer(private val context: Context) {
 
   /**
    * Plays [entityId]'s stream into [sink], set up through [signals], until cancelled. Throws when
-   * the camera has none ([NoWebRtcException]), refuses, can't be reached, or the stream is lost.
+   * the camera has none ([NoWebRtcException]), video is off because it crashed the app
+   * ([VideoCrashedException]), or the camera refuses, can't be reached, or the stream is lost.
    * Silent: the sound is asked for, since Nest refuses an offer without it, but never played.
    */
   suspend fun play(signals: CameraWebRtc, entityId: String, sink: VideoSink) {
     val config = signals.clientConfig(entityId) ?: throw NoWebRtcException(entityId)
-    withContext(Dispatchers.IO) {
-      val events = ConnectionEvents()
-      val connection =
-        factory.createPeerConnection(rtcConfiguration(config), events)
-          ?: throw IOException("Couldn't make a connection")
+    withContext(Dispatchers.IO) { guard.whilePlaying { connect(signals, entityId, config, sink) } }
+  }
+
+  private suspend fun connect(
+    signals: CameraWebRtc,
+    entityId: String,
+    config: WebRtcClientConfig,
+    sink: VideoSink,
+  ) {
+    val events = ConnectionEvents()
+    val factory =
       try {
-        // Before the offer, so nothing starts the phone's sound.
-        connection.setAudioPlayout(false)
-        // Audio, then video, then data is the order Nest wants its offer in.
-        val receive =
-          RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY)
-        connection.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO, receive)
-        val video = connection.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO, receive)
-        (video.receiver.track() as VideoTrack).addSink(sink)
-        config.dataChannel?.let { connection.createDataChannel(it, DataChannel.Init()) }
-        val offer = connection.offer()
-        connection.setLocal(offer)
-        negotiate(connection, events, signals, entityId, offer.description)
-      } finally {
-        withContext(NonCancellable) { connection.dispose() }
+        factory
+      } catch (e: LinkageError) {
+        throw IOException("The video library doesn't load", e)
       }
+    val connection =
+      factory.createPeerConnection(rtcConfiguration(config), events)
+        ?: throw IOException("Couldn't make a connection")
+    try {
+      // Before the offer, so nothing starts the phone's sound.
+      connection.setAudioPlayout(false)
+      // Audio, then video, then data is the order Nest wants its offer in.
+      val receive =
+        RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY)
+      connection.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO, receive)
+      val video = connection.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO, receive)
+      (video.receiver.track() as VideoTrack).addSink { frame ->
+        // On the library's thread, where anything thrown aborts the app.
+        try {
+          sink.onFrame(frame)
+        } catch (e: Throwable) {
+          events.lost.complete(IOException("Couldn't show the camera's video", e))
+        }
+      }
+      config.dataChannel?.let { connection.createDataChannel(it, DataChannel.Init()) }
+      val offer = connection.offer()
+      connection.setLocal(offer)
+      negotiate(connection, events, signals, entityId, offer.description)
+    } finally {
+      withContext(NonCancellable) { connection.dispose() }
     }
   }
 

@@ -149,6 +149,7 @@ import ee.schimke.terrazzo.ui.LocalCardStyle
 import ee.schimke.terrazzo.ui.LocalIsDarkTheme
 import ee.schimke.terrazzo.ui.LocalThemeStyle
 import ee.schimke.terrazzo.ui.rememberLayoutConfig
+import ee.schimke.terrazzo.video.LiveVideoProblem
 import ee.schimke.terrazzo.video.PlayIntoPictures
 import ee.schimke.terrazzo.video.playingCameras
 import ee.schimke.terrazzo.widget.WidgetOpenRequests
@@ -2195,6 +2196,7 @@ private fun ConvertedCardSlot(
       PlayIntoPictures(
         remember(cameras, liveView, live) { liveView + (cameras intersect live.keys) },
       )
+      LiveVideoProblem(cameras, Modifier.align(Alignment.TopStart).padding(end = 24.dp))
     }
     // A card that names a design but drew its plain look, to diagnostics (when they're on).
     if (template == null) {

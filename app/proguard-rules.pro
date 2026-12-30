@@ -56,5 +56,16 @@
 -dontwarn java.lang.management.RuntimeMXBean
 
 # WebRTC (video/): the native library calls into these classes by name, and the AAR ships no rules.
+# org.jni_zero is its JNI glue: the library looks up JniZero as it loads and aborts the whole app
+# without it, and no Kotlin or Java refers to it, so R8 would drop it.
+# scripts/check-native-class-names.py checks a minified build for the next such class.
 -keep class org.webrtc.** { *; }
+-keep class org.jni_zero.** { *; }
+# JniZero refers to JniZeroJni, which the AAR leaves out, only in a method nothing calls.
+-dontwarn org.jni_zero.**
 -dontwarn org.webrtc.**
+
+# Android XR's renderer (libimpress_api_jni) looks these up by name too, and its AAR's own rules
+# miss them.
+-keep class androidx.xr.scenecore.spatial.rendering.impress.AssetAnimator { *; }
+-keep class androidx.xr.scenecore.spatial.rendering.impress.AssetLoader { *; }

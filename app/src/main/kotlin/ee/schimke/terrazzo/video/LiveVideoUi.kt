@@ -35,11 +35,14 @@ val LocalLiveVideos = staticCompositionLocalOf<LiveVideos?> { null }
 @Composable
 fun ProvideLiveVideos(session: HaSession, content: @Composable () -> Unit) {
   val player = LocalTerrazzoGraph.current.webRtcPlayer
+  val guard = LocalTerrazzoGraph.current.videoCrashGuard
   val scope = rememberCoroutineScope()
   val videos =
-    remember(session, player) {
+    remember(session, player, guard) {
       session.cameraWebRtc?.let { signals ->
-        LiveVideos(scope) { entityId, sink -> player.play(signals, entityId, sink) }
+        LiveVideos(scope, guard::awaitAllowed) { entityId, sink ->
+          player.play(signals, entityId, sink)
+        }
       }
     }
   CompositionLocalProvider(LocalLiveVideos provides videos, content = content)
