@@ -266,7 +266,7 @@ fn two_buffers_that_swap_show_the_same_as_one() {
     }
 }
 
-/// What the panel posts next.
+/// What the panel posts next. It polls after that, as it does at once on a board.
 #[track_caller]
 fn posted(panel: &mut WallPanel<Rgb565>) -> (String, String) {
     assert!(panel.is_waiting());
@@ -275,6 +275,7 @@ fn posted(panel: &mut WallPanel<Rgb565>) -> (String, String) {
     };
     assert_eq!(request.method, Method::Post);
     panel.handle(&request, 200, b"{}");
+    assert!(answer(panel, 200, br#"{"cursor": "2", "etag": "e"}"#).contains("/values/"));
     (request.path, request.body)
 }
 

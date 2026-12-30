@@ -225,7 +225,7 @@ impl<C: PanelColor> WallPanel<C> {
             on: target,
             any: false,
         };
-        if let Some(start) = self.hold.at(time.millis()) {
+        if let Some(start) = self.hold.at(time.monotonic_ms) {
             self.open_details(start);
         }
         let is_stale = core::mem::take(&mut self.is_stale);
@@ -246,7 +246,7 @@ impl<C: PanelColor> WallPanel<C> {
             draw_line(self.status(), &mut target, fonts)?;
         }
         // A finger that doesn't move brings no touches, so the host has to come round for it.
-        if let Some(wait) = self.hold.wait(time.millis()) {
+        if let Some(wait) = self.hold.wait(time.monotonic_ms) {
             next = match next {
                 NextFrame::Now => NextFrame::Now,
                 NextFrame::In(ms) => NextFrame::In(ms.min(wait)),

@@ -47,9 +47,9 @@ const WIDTH: u32 = 800;
 const HEIGHT: u32 = 480;
 /// How often the board looks for a finger, at least.
 const TICK_MS: u64 = 20;
-/// How long to watch after a step: long enough for an answer, and for what moves to stop.
 /// How long a held finger stays down.
 const HOLD_MS: u64 = 700;
+/// How long to watch after a step: long enough for an answer, and for what moves to stop.
 const SETTLE_MS: u64 = 3000;
 /// All there is to see of the made-up home.
 const TOUR: &[&str] = &[
