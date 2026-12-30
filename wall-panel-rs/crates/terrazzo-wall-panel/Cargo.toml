@@ -20,8 +20,11 @@ embedded-graphics = { version = "0.8.2", default-features = false }
 [features]
 # Changes to what is on the screen, to time how it is drawn.
 bench = ["rc-player/timing"]
+# The fonts of the rugged and trinitron card styles too, which take 64 KB.
+more-fonts = []
 
 [dev-dependencies]
+ab_glyph = "0.2.32"
 rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "dfb124396513b2c4e42a9862ecb4e0b38988e122" }
 png = "0.18.1"
 

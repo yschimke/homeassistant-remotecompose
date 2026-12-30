@@ -65,8 +65,13 @@ hasn't been seen on one yet: only its client on a computer, with the same TLS li
 - A section's title is left out where the card below it needs the whole screen.
 - A design with more than 40 containers in each other isn't shown, and the status says so. Rows of
   cards in two columns take up to 35.
-- The board's font is a plain one, with a hollow box for the characters it lacks.
-- There are no pictures (cameras), no fonts of a design's own and no settings screen, and nothing is
+- Text is in Roboto, in the sizes and weights of the `home-assistant` card style. Another size gets the
+  closest smaller one, or the player's plain font if none is near. So do other characters than those of
+  western European languages, with a hollow box for what the plain font lacks too.
+- The faces of the `rugged` and `trinitron` card styles are left out, unless built with
+  `--features more-fonts`. They take 64 KB of flash. Without them, `rugged` has Roboto, and `trinitron`
+  the plain font. [`make.py`](crates/terrazzo-wall-panel/fonts/make.py) makes all of them.
+- There are no pictures (cameras), no fonts that a design brings and no settings screen, and nothing is
   fetched ahead of a switch. The C++ client in [`wall-client/`](../wall-client) does the first and
   the last two.
 - The panel's key crosses the network unencrypted, and so does the access token if Home Assistant's

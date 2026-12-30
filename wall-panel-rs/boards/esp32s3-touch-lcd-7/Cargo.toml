@@ -21,6 +21,8 @@ bench = false
 [features]
 # `panel.py bench`: times the parts of a frame, with and without what a change does not reach.
 bench = ["terrazzo-wall-panel/bench", "rc-device/timing"]
+# The fonts of the rugged and trinitron card styles too.
+more-fonts = ["terrazzo-wall-panel/more-fonts"]
 
 [dependencies]
 terrazzo-wall-client = { path = "../../crates/terrazzo-wall-client" }

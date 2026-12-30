@@ -37,7 +37,7 @@ use embedded_graphics::pixelcolor::Rgb565;
 use rc_device::MonoFonts;
 use rc_player::{Time, TouchEvent, TouchPhase};
 use terrazzo_wall_client::{Config, Method, Step};
-use terrazzo_wall_panel::WallPanel;
+use terrazzo_wall_panel::{PanelFonts, WallPanel};
 
 use home::{Home, Server};
 use screen::Screen;
@@ -132,6 +132,7 @@ fn run() -> Result<bool, Failure> {
 struct Desk {
     panel: WallPanel<Rgb565>,
     screen: Screen,
+    fonts: PanelFonts<MonoFonts>,
     home: Home,
     asking: Option<Method>,
     ask_at: u64,
@@ -153,6 +154,7 @@ impl Desk {
         Self {
             panel,
             screen: Screen::new(WIDTH, HEIGHT),
+            fonts: PanelFonts::new(MonoFonts),
             home,
             asking: None,
             ask_at: 0,
@@ -244,7 +246,7 @@ impl Desk {
             let begun = std::time::Instant::now();
             let Ok(_) = self
                 .panel
-                .draw(Time::at(now), &mut self.screen, &MonoFonts, 1);
+                .draw(Time::at(now), &mut self.screen, &self.fonts, 1);
             self.slowest_ms = self.slowest_ms.max(begun.elapsed().as_millis());
 
             // Its answer isn't lost: the next poll asks from the same place.

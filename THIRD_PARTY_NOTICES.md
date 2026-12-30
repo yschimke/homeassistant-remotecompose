@@ -37,7 +37,27 @@ Russo One font (card-fonts/russo-one.ttf, as `gspot`, served by the design serve
 Copyright (c) 2011-2012, Jovanny Lemonad (jovanny.ru), with Reserved Font Name "Russo".
 
 Licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org). Bundled
-unmodified for the Rugged Digital card style's section headings.
+unmodified for the Rugged Digital card style's section headings. The Rust wall panel can have bitmaps
+drawn from it, under another name
+(wall-panel-rs/crates/terrazzo-wall-panel/fonts/headings.pack).
+
+---
+
+Roboto font (wall-panel-rs/crates/terrazzo-wall-panel/fonts/roboto.ttf, and bitmaps drawn from it in
+roboto.pack and roboto-bold.pack, for the Rust wall panel)
+Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic)
+
+Licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org; its text is beside
+the font in OFL.txt). Cut down to the characters and weights that the panel has.
+
+---
+
+Roboto Mono font (wall-panel-rs/crates/terrazzo-wall-panel/fonts/roboto-mono-400.ttf and
+roboto-mono-500.ttf, and bitmaps drawn from them in roboto-mono.pack, for the Rust wall panel)
+Copyright 2015 Google Inc. All Rights Reserved.
+
+Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Cut down to
+the characters that the panel has.
 
 ---
 

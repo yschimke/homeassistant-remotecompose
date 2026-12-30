@@ -14,6 +14,7 @@ extern crate alloc;
 #[cfg(feature = "bench")]
 mod bench;
 mod drawn;
+mod fonts;
 mod swipe;
 mod values;
 
@@ -32,6 +33,7 @@ use terrazzo_wall_client::{Config, Event, Method, Request, Step, Value, WallClie
 #[cfg(feature = "bench")]
 pub use bench::Change;
 use drawn::Drawn;
+pub use fonts::{CHARACTERS, PanelFonts};
 use swipe::{Swipe, Touched};
 use values::Slots;
 
