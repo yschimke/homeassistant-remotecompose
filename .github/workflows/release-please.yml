@@ -128,6 +128,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RP_PR: ${{ needs.release-please.outputs.pr }}
+          MAVEN_CENTRAL_PUBLISH: ${{ vars.MAVEN_CENTRAL_PUBLISH }}
         run: ./.github/scripts/release-pr-publish-plan.sh
 
   # What the release sent to Maven Central, as a comment on the release PR it came from: see

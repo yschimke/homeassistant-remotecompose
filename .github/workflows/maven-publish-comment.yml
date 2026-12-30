@@ -1,0 +1,42 @@
+name: Maven publish comment
+
+# Brings the Maven Central comment on the release PR up to date when `skip-maven` is added to it or
+# removed: release-please.yml writes that comment only when main moves.
+#
+# pull_request_target, so that it runs main's copy of this file and the script, also when the release
+# PR's branch is behind main. The script reads the PR's files, and runs none of them.
+
+on:
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
+    types: [labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maven-publish-comment-${{ github.event.pull_request.number }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+jobs:
+  comment:
+    name: Update the Maven Central comment
+    if: >-
+      github.event.label.name == 'skip-maven' && github.event.pull_request.state == 'open'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write # edit the comment on the release PR
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Comment the publish plan on the release PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RP_PR: '{"number": ${{ github.event.pull_request.number }}}'
+          MAVEN_CENTRAL_PUBLISH: ${{ vars.MAVEN_CENTRAL_PUBLISH }}
+        run: ./.github/scripts/release-pr-publish-plan.sh
