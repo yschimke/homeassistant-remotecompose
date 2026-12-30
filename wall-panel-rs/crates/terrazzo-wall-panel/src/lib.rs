@@ -160,14 +160,15 @@ impl<C: PanelColor> WallPanel<C> {
 
     /// Takes what the finger did, in dp.
     pub fn touch(&mut self, touch: TouchEvent) {
+        if !self.hold.follow(touch) {
+            return;
+        }
         match self.swipe.follow(touch, self.size.width as f32) {
             Touched::Kept => {}
             Touched::Page { forward } => self.page(forward),
             Touched::Card(start) => {
-                for touch in start.into_iter().chain([touch]) {
-                    if self.hold.follow(touch)
-                        && let Some(playing) = &mut self.playing
-                    {
+                if let Some(playing) = &mut self.playing {
+                    for touch in start.into_iter().chain([touch]) {
                         playing.live.touch(touch);
                     }
                 }
@@ -180,9 +181,13 @@ impl<C: PanelColor> WallPanel<C> {
     /// document the finger goes up, so that it says which of its actions is there. That one isn't run.
     fn open_details(&mut self, start: TouchEvent) {
         self.post_actions();
+        let kept = self.swipe.give_up();
         let Some(playing) = &mut self.playing else {
             return;
         };
+        if let Some(down) = kept {
+            playing.live.touch(down);
+        }
         let phase = TouchPhase::Up;
         playing.live.touch(TouchEvent { phase, ..start });
         let mut held = String::new();
