@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.17.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.16.0...v1.17.0) (2026-12-30)
+
+
+### Features
+
+* a Rust wall panel for the ESP32 ([#2151](https://github.com/yschimke/homeassistant-remotecompose/issues/2151)) ([c3db4aa](https://github.com/yschimke/homeassistant-remotecompose/commit/c3db4aaef32a07487cb849a45929a4deb5bb0afd))
+* buttons to change page and dashboard in the terminal client ([#2174](https://github.com/yschimke/homeassistant-remotecompose/issues/2174)) ([5097cfb](https://github.com/yschimke/homeassistant-remotecompose/commit/5097cfb86842879bd4745112586c5007c4f8b72b))
+* show dashboards live in a terminal ([#2161](https://github.com/yschimke/homeassistant-remotecompose/issues/2161)) ([487a5bd](https://github.com/yschimke/homeassistant-remotecompose/commit/487a5bd9effebb056389cee2931acd38293a46f5))
+
+
+### Bug Fixes
+
+* **deps:** update rust crate allocator-api2 to 0.4.0 ([#2158](https://github.com/yschimke/homeassistant-remotecompose/issues/2158)) ([30d61e5](https://github.com/yschimke/homeassistant-remotecompose/commit/30d61e5b043c68deb96e50df2d147c6005934c3b))
+* **deps:** update rust crate embassy-sync to 0.9.0 ([#2159](https://github.com/yschimke/homeassistant-remotecompose/issues/2159)) ([ad728b7](https://github.com/yschimke/homeassistant-remotecompose/commit/ad728b73c342955877ea872d3ba4202e4ef55e3f))
+* **deps:** update rust crate esp-alloc to 0.12.0 ([#2160](https://github.com/yschimke/homeassistant-remotecompose/issues/2160)) ([c2e87df](https://github.com/yschimke/homeassistant-remotecompose/commit/c2e87df8018192cac5de92fc4438725aef9f570e))
+* **deps:** update rust crate esp-backtrace to v0.21.0 ([#2162](https://github.com/yschimke/homeassistant-remotecompose/issues/2162)) ([4e457bc](https://github.com/yschimke/homeassistant-remotecompose/commit/4e457bcccb65a3952c14082496cdf6d164519abc))
+* **deps:** update rust crate esp-bootloader-esp-idf to 0.7.0 ([#2163](https://github.com/yschimke/homeassistant-remotecompose/issues/2163)) ([a7f0914](https://github.com/yschimke/homeassistant-remotecompose/commit/a7f09141e3c4c16aaeac0b891156322a144fc497))
+* **deps:** update rust crate esp-hal to ~1.3.0 ([#2164](https://github.com/yschimke/homeassistant-remotecompose/issues/2164)) ([33f1a4c](https://github.com/yschimke/homeassistant-remotecompose/commit/33f1a4c9cca4a540c38d6c38bca61ff4c38e62c1))
+* **deps:** update rust crate esp-println to 0.19.0 ([#2165](https://github.com/yschimke/homeassistant-remotecompose/issues/2165)) ([b51c9be](https://github.com/yschimke/homeassistant-remotecompose/commit/b51c9bed12cedfa0943f6e72ed6c9267046d1f07))
+* **deps:** update rust crate esp-radio to v1.0.0-rc.0 ([#2157](https://github.com/yschimke/homeassistant-remotecompose/issues/2157)) ([3c4e3e6](https://github.com/yschimke/homeassistant-remotecompose/commit/3c4e3e6d2e9e19878ce38886802556730eb6a09f))
+* **deps:** update rust crate miniz_oxide to 0.9 ([#2171](https://github.com/yschimke/homeassistant-remotecompose/issues/2171)) ([a59b612](https://github.com/yschimke/homeassistant-remotecompose/commit/a59b6122dfdece5c90e9ee7d8282013247dcf5d8))
+* stop live camera video crashing the released app ([#2166](https://github.com/yschimke/homeassistant-remotecompose/issues/2166)) ([3cc469c](https://github.com/yschimke/homeassistant-remotecompose/commit/3cc469c7889d7888fde00d3663b4f1564040e46f))
+* **wall-panel:** build again after two crate updates merged alone ([#2172](https://github.com/yschimke/homeassistant-remotecompose/issues/2172)) ([e1a1bbc](https://github.com/yschimke/homeassistant-remotecompose/commit/e1a1bbceff44b80b6813c6ca8bb307d1e88ee2c4))
+* **wall-panel:** keep unbuilt dependency bumps out of the firmware ([#2167](https://github.com/yschimke/homeassistant-remotecompose/issues/2167)) ([bfe1330](https://github.com/yschimke/homeassistant-remotecompose/commit/bfe1330ccadc696f659488a55d19b0550c411271))
+
 ## [1.16.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.15.0...v1.16.0) (2026-12-29)
 
 
