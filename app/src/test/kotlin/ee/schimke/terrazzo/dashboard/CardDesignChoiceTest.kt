@@ -145,6 +145,27 @@ val CardDesignChoiceTest by testSuite {
     assertEquals(setOf("user:printer"), choice.designIds)
   }
 
+  test("an installed skin comes as Classic draws it too for a card style it may lack") {
+    val choice =
+      CardDesignChoice(
+        "https://designs.test",
+        ThemeStyle.TerrazzoHome,
+        HaUberTheme.Minimalist,
+        skins = setOf("user:printer"),
+      )
+    val classic = entry(DesignKey.bakedTheme("TerrazzoHome", dark = false), author = "github:x")
+    val skin = classic.copy(designId = "user:printer")
+    assertTrue(choice.wants(skin))
+    assertTrue(choice.queriesFor(setOf("user:printer")).any { it.matches(skin) })
+    // Only the skin: none of the library's Classic designs, nor another palette's.
+    assertFalse(choice.wants(entry(DesignKey.bakedTheme("TerrazzoHome", dark = false))))
+    assertFalse(
+      choice.wants(
+        skin.copy(key = skin.key.copy(theme = DesignKey.bakedTheme("Material3", dark = false))),
+      ),
+    )
+  }
+
   test("a skin that is not installed is never downloaded though a card chose it") {
     val card =
       ee.schimke.ha.model.CardConfig(

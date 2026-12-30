@@ -4,6 +4,7 @@ import ee.schimke.composeai.rcplayer.edit.namedVariables
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
 import ee.schimke.composeai.rcplayer.protocol.RcWireLimits
 import ee.schimke.ha.design.CardDesignSlots
+import ee.schimke.ha.design.DesignEntry
 import ee.schimke.ha.design.DesignKey
 import ee.schimke.ha.design.DesignProperties
 import ee.schimke.ha.design.DesignSurface
@@ -355,7 +356,24 @@ object CardResolve {
       } else {
         val styled = candidates.filter { it.key.cardStyle == request.cardStyle }
         // A style with one mode (Trinitron, Nixie and Console are dark only) uses it either way.
-        styled.filter { it.key.theme.endsWith(":$mode") }.ifEmpty { styled }
+        styled
+          .filter { it.key.theme.endsWith(":$mode") }
+          .ifEmpty { styled }
+          .ifEmpty {
+            // A person's own design in a style it wasn't published for: as it is in another
+            // (DesignsById.find does the same in the apps).
+            if (onlyDesign?.startsWith(DesignEntry.userDesignId("")) != true) emptyList()
+            else {
+              val inMode = candidates.filter { it.key.theme.endsWith(":$mode") }
+              val theme =
+                (inMode.firstOrNull {
+                    it.key.theme == DesignKey.bakedTheme(request.palette.orEmpty(), request.dark)
+                  } ?: inMode.firstOrNull())
+                  ?.key
+                  ?.theme
+              inMode.filter { it.key.theme == theme }
+            }
+          }
       }
     if (inStyle.isEmpty()) return null
     val inVariant =

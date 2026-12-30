@@ -35,7 +35,7 @@ internal fun widgetDesignSummary(kind: Kind): String =
   when (kind) {
     Kind.DesignsOff -> "Design not showing: card designs are off"
     Kind.Missing -> "Design not showing: it isn't on this phone"
-    Kind.NoMatch -> "Design not showing: it doesn't fit this card or style"
+    Kind.NoMatch -> "Design not showing: it doesn't fit this card"
     Kind.NotDrawable -> "Design not showing: the home screen can't draw it"
   }
 
@@ -48,8 +48,8 @@ internal fun widgetDesignAdvice(kind: Kind): String =
       "The design isn't on this phone. If it is private, sign in to card designs in Settings, " +
         "then try again."
     Kind.NoMatch ->
-      "The design wasn't made for this card in your card style. Choose another card style in " +
-        "Settings, or publish the design again."
+      "The design was made for another kind of card. Publish it again for this one, or choose " +
+        "another design."
     Kind.NotDrawable ->
       "The home screen can't draw this design, though the dashboard can. The widget works, with " +
         "its plain look."

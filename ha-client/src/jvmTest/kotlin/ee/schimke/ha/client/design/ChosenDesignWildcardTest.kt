@@ -41,6 +41,28 @@ val ChosenDesignWildcardTest by testSuite {
     assertNull(library.find("library:tile", key("garage-open"), door))
   }
 
+  test("a persons design draws in a card style it was not published for") {
+    fun published(theme: String, icon: String = "garage") =
+      DesignedBlob(key(icon).copy(theme = theme), null, theme.encodeToByteArray())
+    val designs =
+      listOf(
+        published("baked:Material3:light"),
+        published("baked:Material3:dark"),
+        published("baked:TerrazzoHome:light"),
+        published("baked:TerrazzoHome:light", icon = "garage-open"),
+      )
+    val byId = DesignsById(mapOf("user:door" to designs, "library:tile" to designs))
+    fun find(theme: String, icon: String = "garage", id: String = "user:door") =
+      byId.find(id, key(icon).copy(theme = theme), door, palette = "TerrazzoHome")?.first
+    assertEquals("baked:TerrazzoHome:light", find("style:minimalist:light")?.theme)
+    // The state the door is in still comes first, and the mode is never swapped.
+    assertEquals(key("garage-open").shape, find("style:minimalist:light", "garage-open")?.shape)
+    assertEquals("baked:Material3:dark", find("style:minimalist:dark")?.theme)
+    // A style it was published for draws its own, and the library has every style.
+    assertEquals("baked:Material3:light", find("baked:Material3:light")?.theme)
+    assertNull(find("style:minimalist:light", id = "library:tile"))
+  }
+
   for (icon in listOf("garage", "garage-open", "arrow-up-box")) {
     test("the picker offers the pack in every door state: $icon") {
       val entry =

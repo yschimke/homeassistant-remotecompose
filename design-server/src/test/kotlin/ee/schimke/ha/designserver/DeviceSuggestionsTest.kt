@@ -202,6 +202,17 @@ val DeviceSuggestionsTest by testSuite {
     )
   }
 
+  test("a persons design draws in a card style it was not published for") {
+    val library = library()
+    fun theme(id: String, dark: Boolean) =
+      CardResolve.resolveChosen(library, request(id, dark).copy(cardStyle = "minimalist"))
+        ?.key
+        ?.theme
+    assertEquals("baked:Material3:light", theme("user:printer", dark = false))
+    assertEquals("baked:Material3:dark", theme("user:printer", dark = true))
+    assertNull(theme("library:tile", dark = false))
+  }
+
   test("a choice the library cant draw leaves the card to its usual design") {
     val library = library()
     assertNull(CardResolve.resolveChosen(library, request(null)))
