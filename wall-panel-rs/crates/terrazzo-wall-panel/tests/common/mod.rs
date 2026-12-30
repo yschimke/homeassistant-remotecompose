@@ -116,9 +116,15 @@ pub fn answer(panel: &mut WallPanel<Rgb565>, status: u16, body: &[u8]) -> String
 
 /// A panel that has fetched these cards: a design and its values' JSON each.
 pub fn panel(size: Size, cards: &[(&[u8], &str)]) -> WallPanel<Rgb565> {
+    scaled(1.0, size, cards)
+}
+
+/// The same, drawn this many times as large on a screen of `size` pixels.
+pub fn scaled(scale: f32, size: Size, cards: &[(&[u8], &str)]) -> WallPanel<Rgb565> {
     let mut panel = WallPanel::new(Config {
-        width_dp: size.width,
-        height_dp: size.height,
+        scale,
+        width: size.width,
+        height: size.height,
         ..Config::default()
     });
     answer(

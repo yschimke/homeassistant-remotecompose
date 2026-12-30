@@ -16,6 +16,7 @@
 //! | `HA_URL` | Home Assistant, as `http[s]://<name or address>[:<port>]`. Without it, a made-up home. |
 //! | `HA_TOKEN` | A long-lived access token |
 //! | `HA_DASHBOARD` | A dashboard's `url_path`. Without it, the default one. |
+//! | `PANEL_SCALE` | How large to draw: `2` is twice the size, with half as much across and down, and `1.5` works too. Without it, 1. |
 //! | `HA_IS_MADE_UP` | Set, nothing in that Home Assistant is real, so the panel takes taps from the network. |
 //! | `PANEL_DEMO` | Set, the panel shows the public demo, whatever the three before say. |
 //! | `PANEL_VERSION` | What the build calls itself. |
@@ -72,6 +73,36 @@ use stage::Stage;
 
 /// The second core's stack. Drawing recurses into a design's layout.
 const STACK_BYTES: usize = 64 * 1024;
+/// How many pixels a dp is.
+const SCALE: f32 = match option_env!("PANEL_SCALE") {
+    Some(number) => scale(number),
+    None => 1.0,
+};
+
+/// Reads a scale such as `2` or `1.5`, so that one which is no number stops the build.
+const fn scale(number: &str) -> f32 {
+    let mut left = number.as_bytes();
+    let (mut digits, mut divisor) = (0.0, 1.0);
+    let mut is_fraction = false;
+    while let [first, rest @ ..] = left {
+        left = rest;
+        if *first == b'.' && !is_fraction {
+            is_fraction = true;
+            continue;
+        }
+        assert!(
+            first.is_ascii_digit(),
+            "PANEL_SCALE is a number such as 1.5"
+        );
+        digits = digits * 10.0 + first.wrapping_sub(b'0') as f32;
+        if is_fraction {
+            divisor *= 10.0;
+        }
+    }
+    let scale = digits / divisor;
+    assert!(scale >= 0.5 && scale <= 8.0, "PANEL_SCALE is from 0.5 to 8");
+    scale
+}
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
@@ -105,8 +136,9 @@ async fn main(spawner: Spawner) {
         };
         let config = Config {
             dashboard: option_env!("HA_DASHBOARD").unwrap_or("default").into(),
-            width_dp: WIDTH as u32,
-            height_dp: HEIGHT as u32,
+            width: WIDTH as u32,
+            height: HEIGHT as u32,
+            scale: SCALE,
             ..Config::default()
         };
         let last_run = life.trouble();

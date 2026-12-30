@@ -577,3 +577,22 @@ fn a_subview_is_left_by_paging() {
     answer(&mut client, API, 200, FIRST.replace("e1", "e2").as_str());
     assert_eq!(client.position(), (1, 2));
 }
+
+#[test]
+fn a_scale_asks_for_a_smaller_screen_at_the_same_density() {
+    for (scale, size) in [
+        (1.0, "width=800&height=480"),
+        (1.5, "width=533&height=320"),
+        (2.0, "width=400&height=240"),
+        // No scale at all, so 1.
+        (0.0, "width=800&height=480"),
+        (f32::NAN, "width=800&height=480"),
+    ] {
+        let mut client = loaded(Config { scale, ..config() });
+        let Step::Request(request) = client.step() else {
+            panic!("waits")
+        };
+        let display = format!("&density=1&font_scale=1&{size}&");
+        assert!(request.path.contains(&display), "{}", request.path);
+    }
+}
