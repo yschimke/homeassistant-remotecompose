@@ -202,6 +202,25 @@ val DeviceSuggestionsTest by testSuite {
     )
   }
 
+  test("a persons design draws in a card style it was not published for") {
+    val library = library()
+    fun theme(id: String, dark: Boolean) =
+      CardResolve.resolveChosen(library, request(id, dark).copy(cardStyle = "minimalist"))
+        ?.key
+        ?.theme
+    assertEquals("baked:Material3:light", theme("user:printer", dark = false))
+    assertEquals("baked:Material3:dark", theme("user:printer", dark = true))
+    assertNull(theme("library:tile", dark = false))
+  }
+
+  test("a design published only in another card style draws a Classic card") {
+    val library = library(themes = "style:lcd")
+    assertEquals(
+      "style:lcd:light",
+      CardResolve.resolveChosen(library, request("user:printer"))!!.key.theme,
+    )
+  }
+
   test("a choice the library cant draw leaves the card to its usual design") {
     val library = library()
     assertNull(CardResolve.resolveChosen(library, request(null)))
@@ -235,9 +254,9 @@ private fun key(theme: String = "baked:Material3:light", variant: String = "defa
 private val printer = DeviceMatch(integration = " Bambu_Lab ", model = "X1*")
 
 /** The library's tile, plus a printer design of the same card in a variant of its own. */
-private fun library(): DesignLibrary {
+private fun library(themes: String = "baked:Material3"): DesignLibrary {
   val dir = Files.createTempDirectory("designs").toFile()
-  val keys = listOf(key(), key(variant = "printer"), key("baked:Material3:dark", "printer"))
+  val keys = listOf(key(), key("$themes:light", "printer"), key("$themes:dark", "printer"))
   val output =
     DesignPublisher.publish(keys.map { BuiltDesign(it, 1, template) }, serial = 7, nowEpochMs = 1)
   for ((path, bytes) in output.files) File(dir, path)

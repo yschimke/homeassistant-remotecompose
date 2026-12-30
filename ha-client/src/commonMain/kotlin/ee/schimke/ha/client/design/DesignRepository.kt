@@ -638,18 +638,24 @@ class DesignsById(val entries: Map<String, List<DesignedBlob>> = emptyMap()) {
    *
    * A person's own design (`user:`) is published for the card as it was then, its entity's state
    * and all, and draws every state from its bindings. With no entry for the state the entity is in
-   * now, it is drawn by one for another ([DesignKey.acceptsInAnyState]).
+   * now, it is drawn by one for another ([DesignKey.acceptsInAnyState]). It also has its own look,
+   * so in a card style it wasn't published for it is drawn as it is in another
+   * ([DesignKey.acceptsInAnyStyle]): the one in the app palette [palette] if there is one, rather
+   * than not at all.
    */
-  fun find(designId: String, key: DesignKey, device: DeviceInfo?): Pair<DesignKey, ByteArray>? {
+  fun find(
+    designId: String,
+    key: DesignKey,
+    device: DeviceInfo?,
+    palette: String? = null,
+  ): Pair<DesignKey, ByteArray>? {
     val all = entries[designId].orEmpty()
+    val own = designId.startsWith(DesignEntry.userDesignId(""))
     val candidates =
       all
         .filter { it.key.accepts(key) }
-        .ifEmpty {
-          if (designId.startsWith(DesignEntry.userDesignId("")))
-            all.filter { it.key.acceptsInAnyState(key) }
-          else emptyList()
-        }
+        .ifEmpty { if (own) all.filter { it.key.acceptsInAnyState(key) } else emptyList() }
+        .ifEmpty { if (own) inAnotherStyle(all, key, palette) else emptyList() }
     if (candidates.isEmpty()) return null
     val variants =
       (listOf(key.variant, DesignKey.DEFAULT_VARIANT) + candidates.map { it.key.variant })
@@ -658,6 +664,21 @@ class DesignsById(val entries: Map<String, List<DesignedBlob>> = emptyMap()) {
       val inVariant = candidates.filter { it.key.variant == variant }
       DeviceMatch.pick(inVariant.map { it.device to it }, device)?.let { it.key to it.bytes }
     }
+  }
+
+  /** The entries of one style that draw [key] in a style it has none for. */
+  private fun inAnotherStyle(
+    all: List<DesignedBlob>,
+    key: DesignKey,
+    palette: String?,
+  ): List<DesignedBlob> {
+    val fits = all.filter { it.key.acceptsInAnyStyle(key) }
+    val preferred =
+      palette?.let { listOf(false, true).map { dark -> DesignKey.bakedTheme(it, dark) } }.orEmpty()
+    val theme = (fits.firstOrNull { it.key.theme in preferred } ?: fits.firstOrNull())?.key?.theme
+    val inTheme = fits.filter { it.key.theme == theme }
+    // The state the entity is in, when the design has an entry for it.
+    return inTheme.filter { it.key.copy(theme = key.theme).accepts(key) }.ifEmpty { inTheme }
   }
 
   /** The design ids held. */
@@ -679,8 +700,9 @@ data class DesignOption(
 /**
  * The designs among [designs] that can draw [key] for a card on [device]: distinct ids among the
  * live entries for the key (any variant or author) that are generic or made for a device that
- * matches. Manifest order, so the library's design comes first; a design listed by both a generic
- * and a device entry shows the most specific matching device.
+ * matches. A person's own design is listed in every card style and state ([DesignsById.find]).
+ * Manifest order, so the library's design comes first; a design listed by both a generic and a
+ * device entry shows the most specific matching device.
  */
 fun designOptions(
   designs: List<DesignEntry>,
@@ -690,7 +712,9 @@ fun designOptions(
   val fits = designs.filter { entry ->
     !entry.revoked &&
       entry.stableDesignId != null &&
-      entry.key.accepts(key) &&
+      (entry.key.accepts(key) ||
+        (entry.stableDesignId!!.startsWith(DesignEntry.userDesignId("")) &&
+          entry.key.acceptsInAnyStyle(key))) &&
       (entry.device == null || (device != null && entry.device?.matches(device) == true))
   }
   return fits

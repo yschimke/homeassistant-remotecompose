@@ -211,13 +211,26 @@ data class CardDesignChoice(
         variants.flatMap { v ->
           authors.map { DesignQuery(variant = v, author = it, theme = theme) }
         } + whole.map { DesignQuery(designId = it, theme = theme) }
-      }
+      } + classicQueries(designIds)
     }
 
   /** Only [designIds], whole, in every theme the dashboard draws in: nothing of the library. */
-  fun queriesFor(designIds: Set<String>): List<DesignQuery> = themes.flatMap { theme ->
-    designIds.sorted().map { DesignQuery(designId = it, theme = theme) }
-  }
+  fun queriesFor(designIds: Set<String>): List<DesignQuery> =
+    themes.flatMap { theme ->
+      designIds.sorted().map { DesignQuery(designId = it, theme = theme) }
+    } + classicQueries(designIds)
+
+  /**
+   * Those of [designIds] that people made, as the Classic card style draws them, when no card is in
+   * that style: a person's design is published in it, and a card in a style the design lacks draws
+   * that one ([DesignsById.find]). The library has every style.
+   */
+  private fun classicQueries(designIds: Set<String>): List<DesignQuery> =
+    (themesOf(HaUberTheme.Classic) - themes.toSet()).flatMap { theme ->
+      designIds.filterNot(Skins::isLibrary).sorted().map {
+        DesignQuery(designId = it, theme = theme)
+      }
+    }
 
   /**
    * The skins kept whole beside [prefer]'s collapsed resolution: every installed skin, and the
@@ -261,7 +274,11 @@ data class CardDesigns(
    * of each, whatever its author or variant.
    */
   val byDesign: DesignsById = DesignsById(),
-)
+) {
+  /** The app palette these were read for ([DesignsById.find]). */
+  val palette: String?
+    get() = loadedFor?.style?.name
+}
 
 val LocalCardDesigns = staticCompositionLocalOf { CardDesigns() }
 
@@ -453,6 +470,7 @@ fun cardTemplateFor(
           requireNotNull(designId),
           key.copy(variant = variant ?: designs.variant),
           cardDevice(card, snapshot),
+          palette = designs.palette,
         )
         ?.let { (foundKey, bytes) -> bytes to foundKey } ?: (null to key)
     } else
@@ -510,7 +528,9 @@ internal fun serverDesignFor(
 ): Pair<ByteArray?, DesignKey> {
   val preferred = key.copy(variant = variant)
   val keys = listOf(preferred, key)
-  return designId?.let { designs.byDesign.find(it, preferred, device) }?.let { (k, b) -> b to k }
+  return designId
+    ?.let { designs.byDesign.find(it, preferred, device, designs.palette) }
+    ?.let { (k, b) -> b to k }
     ?: keys.firstNotNullOfOrNull { k ->
       device?.let { DeviceMatch.pick(designs.deviceByKey[k].orEmpty(), it) }?.let { it to k }
     }

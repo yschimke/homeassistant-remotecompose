@@ -159,6 +159,7 @@ internal object WidgetNamedDesigns {
         designId,
         key.copy(variant = override?.variant ?: loaded.variant),
         cardDevice(card, snapshot),
+        palette = loaded.palette,
       )
         ?: return if (designId in loaded.byDesign.ids)
           Result.Fallback(

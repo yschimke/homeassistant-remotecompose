@@ -204,32 +204,49 @@ internal class WidgetNamedDesignsTestContent :
           assertEquals(Kind.DesignsOff, off.problem?.kind)
         }
 
-        test("a design for another card style is a problem but a door that is away is not") {
-          fun fallback(style: HaUberTheme, state: String) =
-            assertIs<WidgetNamedDesigns.Result.Fallback>(
-              WidgetNamedDesigns.render(
-                context = context,
-                card = card,
-                styleCard = card,
-                snapshot =
-                  HaSnapshot(
-                    states =
-                      snapshot.states.mapValues { (_, entity) -> entity.copy(state = state) },
-                  ),
-                widthDp = 144,
-                heightDp = 168,
-                dark = false,
-                cardStyle = style,
-                captureProfile = widgetsProfile,
-                systemTheme = false,
-                registry = registry,
-                fetchImage = { null },
-                designs = { installed() },
-                override = null,
+        fun renderIn(style: HaUberTheme, state: String, designs: CardDesigns = installed()) =
+          WidgetNamedDesigns.render(
+            context = context,
+            card = card,
+            styleCard = card,
+            snapshot =
+              HaSnapshot(
+                states = snapshot.states.mapValues { (_, entity) -> entity.copy(state = state) },
               ),
+            widthDp = 276,
+            heightDp = 204,
+            dark = false,
+            cardStyle = style,
+            captureProfile = widgetsProfile,
+            systemTheme = false,
+            registry = defaultRegistry(),
+            fetchImage = { null },
+            designs = { designs },
+            override = null,
+          )
+
+        for (style in listOf(HaUberTheme.Minimalist, HaUberTheme.HomeAssistant)) {
+          test("a design published for Classic draws in ${style.id}") {
+            assertIs<WidgetNamedDesigns.Result.Drawn>(renderIn(style, "closed"))
+          }
+        }
+
+        test("a design for another kind of card is a problem but a door that is away is not") {
+          val gate = key.copy(shape = "device_class=gate;domain=cover")
+          val forGate =
+            CardDesigns(
+              byDesign = DesignsById(mapOf(designId to listOf(DesignedBlob(gate, null, compiled)))),
             )
-          assertEquals(Kind.NoMatch, fallback(HaUberTheme.HomeAssistant, "closed").problem?.kind)
-          assertEquals(null, fallback(HaUberTheme.Classic, "unavailable").problem)
+          val mismatch =
+            assertIs<WidgetNamedDesigns.Result.Fallback>(
+              renderIn(HaUberTheme.Classic, "closed", forGate),
+            )
+          assertEquals(Kind.NoMatch, mismatch.problem?.kind)
+          val away =
+            assertIs<WidgetNamedDesigns.Result.Fallback>(
+              renderIn(HaUberTheme.Classic, "unavailable"),
+            )
+          assertEquals(null, away.problem)
         }
 
         test("a card without a design is left to its launcher design") {

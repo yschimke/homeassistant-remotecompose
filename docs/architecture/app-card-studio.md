@@ -246,7 +246,8 @@ use it** (Android) puts it on the card, for that person alone:
    as the dashboard draws it (keyed as the skin picker keys it). The server publishes it for that card in **each theme of its
    card style** (light and dark; Classic in every app palette), under one design id
    (`user:<UI Builder id>`), so the card keeps it when the dashboard changes mode or
-   palette. Picking another card style needs another publish. Republishing replaces it,
+   palette. In a card style it wasn't published for, the card
+   draws the design as it is in Classic; publish again to give it that style's colours. Republishing replaces it,
    and the server keeps the replaced revision to restore
    ([card-design-server.md](card-design-server.md#a-persons-published-designs-history-pins-and-restore)).
    The studio publishes without a revision, so the design follows its UI Builder edits.

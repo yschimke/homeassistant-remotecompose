@@ -793,7 +793,9 @@ per request — but adds what a static host can't: verification, a template brow
   its converter's own bindings, as the phone app does; only a card with no template shape still
   sends its anonymous card here. A request with `designId` (a card set to a design, as the
   Lovelace card's `design_id`) gets that design's entry for the card in the asked style and mode
-  first (`CardResolve.resolveChosen`), when the library has one.
+  first (`CardResolve.resolveChosen`), when the library has one. A person's own design (`user:`)
+  that wasn't published in the card's style is drawn as it is in another, in the same light or dark
+  mode, here and in the apps (`DesignsById.find`).
 - **Device suggestions.** `GET /designs/v1/suggestions.json` lists the library's designs made for
   a device (`DeviceSuggestions`: design id, card type, entity domain, device match, title), for the Lovelace
   card's suggestions in Home Assistant's card picker

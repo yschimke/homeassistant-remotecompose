@@ -75,6 +75,14 @@ data class DesignKey(
     copy(shape = DesignProperties.parse(shape).anyOf(DesignProperties.STATE_ICON).shape)
       .accepts(card)
 
+  /**
+   * [acceptsInAnyState], whatever card style or app palette the card is in, in the same light or
+   * dark mode: how a card draws a design it names that was never made in its style.
+   */
+  fun acceptsInAnyStyle(card: DesignKey): Boolean =
+    theme.split(':').getOrNull(2) == card.theme.split(':').getOrNull(2) &&
+      copy(theme = card.theme).acceptsInAnyState(card)
+
   /** This design's Wear widget design for [container]: the same card, variant and theme. */
   fun forWearWidget(container: String): DesignKey =
     copy(surface = DesignSurface.WearWidget, container = container)

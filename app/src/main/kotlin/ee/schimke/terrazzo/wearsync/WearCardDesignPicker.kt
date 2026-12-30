@@ -57,8 +57,8 @@ internal fun wearCardDesigns(
       // silently substituting a generic Wear design; the watch adapts its card box to its frame.
       val selected =
         override?.designId?.let { id ->
-          designs.byDesign.find(id, keys.first(), device)?.second
-            ?: designs.byDesign.find(id, variants.first(), device)?.second
+          designs.byDesign.find(id, keys.first(), device, designs.palette)?.second
+            ?: designs.byDesign.find(id, variants.first(), device, designs.palette)?.second
         }
       if (override?.designId != null && key != originalKey && selected == null)
         return@mapNotNull null
