@@ -772,6 +772,30 @@ class ScreensTest(unittest.TestCase):
         self.assertGreater(len(screens[0]['cards']), 1)
         self.assertEqual(['v0.s0.c0'] + [f'v0.s1.c{i}' for i in range(6)], [c for s in screens for c in s['cards']])
 
+    def test_a_pictures_words_are_not_said_twice(self):
+        def text(content):
+            return wall.panel_card({'type': 'markdown', 'content': content})['content'].split()
+
+        self.assertEqual(['app'], text('[app](/a)  [![app](/b.svg)](/c)'))
+        self.assertEqual(['app', 'passing'], text('[app](/a) ![passing](/b.svg)'))
+        self.assertEqual(['app', 'app'], text('![app](/a.svg)\n![app](/b.svg)'))
+
+    def test_a_template_takes_the_room_of_its_text(self):
+        long = '{% if true %}' + 'x ' * 2000 + '{% endif %}All is well'
+        config = wall.titled_sections({'views': [{'type': 'sections', 'header': {'card': {'type': 'markdown', 'content': long}},
+                                                  'sections': [{'cards': [{'type': 'tile', 'entity': 'light.hall'}]}]}]})
+
+        def screens(**more):
+            view = wall.screens(wall.layout(config, 'x'), 480, width=800, config=config, **more)['views'][0]
+            return [s['cards'] for s in view['screens']]
+
+        self.assertEqual([['v0.s0.c0'], ['v0.s1.c0']], screens())
+        header = wall.find_card(config, 'v0.s0.c0')
+        self.assertTrue(wall.has_template(header))
+        text = wall.render_texts(header, lambda content, card: 'All is well')
+        self.assertFalse(wall.has_template(text))
+        self.assertEqual([['v0.s0.c0', 'v0.s1.c0']], screens(texts={'v0.s0.c0': text}))
+
     def test_a_section_is_kept_together_by_how_tall_its_cards_are_drawn(self):
         # On the grid's rows, neither would fit. Drawn, they are 392 and 476 dp.
         both = [(0, 0), (0, 1), (0, 2), (0, 3), (1, 0), (1, 1), (1, 2), (1, 3), (1, 4)]

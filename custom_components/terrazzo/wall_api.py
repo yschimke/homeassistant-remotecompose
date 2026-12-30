@@ -1261,7 +1261,7 @@ def _list_part(config, picked, columns, rows, part):
     return {"type": "vertical-stack", "cards": [*above, row]}
 
 
-def screens(layout_json, height, apart=frozenset(), skip=frozenset(), width=None, config=None, font_scale=1):
+def screens(layout_json, height, apart=frozenset(), skip=frozenset(), width=None, config=None, font_scale=1, texts=None):
     """[layout_json] with each view's `screens`: its cards packed, in order, into screens of
     [height] dp that overlap ([_windows]): each step down is about SCROLL_STEP of a screen, to the
     nearest row of cards. A shelf taller than the screen has one to itself; a heading never ends
@@ -1275,12 +1275,14 @@ def screens(layout_json, height, apart=frozenset(), skip=frozenset(), width=None
     cards were made for, not stretched across the screen. Its screens don't overlap: each is filled
     with whole sections, by how tall their cards are drawn ([_column_screens]). The cards set
     [apart] don't change the columns of the others. [config], the dashboard's, is what the cards'
-    heights come from, and [font_scale] makes them taller: without it, they are the grid's."""
+    heights come from, and [font_scale] makes them taller: without it, they are the grid's. [texts]
+    has the cards with a template by id, their texts rendered: a template's own length says nothing
+    of its text's."""
     rows = screen_rows(height)
     for view in layout_json["views"]:
         columns = section_columns(view, width)
         if columns > 1 and STACK_SCREENS:
-            _place_heights(view, columns, width, config, font_scale)
+            _place_heights(view, columns, width, config, font_scale, texts or {})
             _column_screens(view, int(height), columns, apart, skip, config, font_scale)
             continue
         cards = [card for section in view["sections"] for card in section["cards"]]
@@ -1350,9 +1352,9 @@ def _left_headings(view, gone):
     return out
 
 
-def _place_heights(view, columns, width, config, font_scale):
+def _place_heights(view, columns, width, config, font_scale, texts):
     """Lays [view]'s wide sections out for [columns], and notes how tall each card is drawn there
-    (`drawn`)."""
+    (`drawn`), with its [texts] where it has a template."""
     _flow_sections(view, columns)
     column = (width - ROW_GAP * (columns - 1)) / columns
     for section in view["sections"]:
@@ -1362,7 +1364,7 @@ def _place_heights(view, columns, width, config, font_scale):
                 card["drawn"] = grid_height(card["h"])
                 continue
             share = int((across + ROW_GAP) * card["w"] / GRID_COLUMNS - ROW_GAP)
-            card["drawn"] = math.ceil(drawn_height(find_card(config, card["id"]), share) * max(1, font_scale))
+            card["drawn"] = math.ceil(drawn_height(texts.get(card["id"]) or find_card(config, card["id"]), share) * max(1, font_scale))
 
 
 # A section too tall for what is left below a header is cut to start there, when that is at least
@@ -1609,7 +1611,6 @@ _PANEL_KEYS = {
 # What Home Assistant draws a switch for all of an entities card's rows for, when it has two.
 _TOGGLED = {"automation", "fan", "group", "humidifier", "input_boolean", "light", "switch", "valve"}
 _INLINE_MARKUP = (
-    (re.compile(r"!\[([^\]]*)\]\([^)]*\)"), r"\1"),  # A picture's words, as where it can't load.
     (re.compile(r"\[([^\]]*)\]\([^)]*\)"), r"\1"),
     (re.compile(r"\*\*(.+?)\*\*"), r"\1"),
     (re.compile(r"__(.+?)__"), r"\1"),
@@ -1617,6 +1618,19 @@ _INLINE_MARKUP = (
     (re.compile(r"(?<![_\w])_(?!\s)([^_\n]+?)(?<!\s)_(?![_\w])"), r"\1"),
     (re.compile(r"`([^`\n]+)`"), r"\1"),
 )
+
+
+_TEXT_PICTURE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
+
+
+def _picture_words(content):
+    """[content] with its pictures' words in their place, as where they can't load, but for those
+    the line says already: a badge beside the name it is of."""
+    def line(text):
+        around = _TEXT_PICTURE.sub("", text)
+        return _TEXT_PICTURE.sub(lambda m: "" if m[1] and m[1] in around else m[1], text)
+
+    return "\n".join(map(line, content.split("\n")))
 
 
 # A picture's shape when its card names none (HA's, and the converter's): width over height.
@@ -1682,7 +1696,7 @@ def panel_card(card, player=None, max_share=None):
         if camera := _camera_image(card):
             out["camera_image"] = camera  # Kept to find its picture by ([own_pictures]).
         if kind == "markdown" and isinstance(out.get("content"), str):
-            content = out["content"]
+            content = _picture_words(out["content"])
             for pattern, replacement in _INLINE_MARKUP:
                 content = pattern.sub(replacement, content)
             out["content"] = content
@@ -1691,6 +1705,13 @@ def panel_card(card, player=None, max_share=None):
     if isinstance(card.get("card"), dict):
         out["card"] = panel_card(card["card"])
     return out
+
+
+def has_template(card):
+    """Whether [render_texts] would render anything of [card]."""
+    found = []
+    render_texts(card, lambda content, _: found.append(content) or content)
+    return bool(found)
 
 
 def render_texts(card, render):

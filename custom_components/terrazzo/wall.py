@@ -429,6 +429,9 @@ class Hub:
         self.skip = set()
         # The cards their conditions hide now, which take no room on a screen.
         self.hidden = set()
+        # Card id → the card with its longest texts so far, for the room it takes, and when they
+        # were last rendered. Never a shorter one, so that the screens don't come and go.
+        self.sized = {}
         self.wake = asyncio.Event()
         self._pack()
         self.used = time.monotonic()
@@ -452,7 +455,8 @@ class Hub:
         if player is None or player[3] is None:
             return []
         gone = self.skip | self.hidden
-        wall_api.screens(self.layout, player[3], self.apart, gone, player[2], self.config, player[1])
+        wall_api.screens(self.layout, player[3], self.apart, gone, player[2], self.config, player[1],
+                         {cid: card for cid, (card, _) in self.sized.items()})
         for view in self.layout["views"]:
             self._set_screens(view["index"], [screen["id"] for screen in view["screens"]])
         return [sid for ids in self.screens.values() for sid in ids]
@@ -475,16 +479,37 @@ class Hub:
             self.wake.set()
 
     def arrange(self, hass):
-        """Packs the views again when the cards that are hidden have changed."""
+        """Packs the views again when the cards that are hidden have changed, or a text needs more
+        room than it had."""
         if not self.screens:
             return
         cards = {cid: self.cards[cid] for cid in wall_api.view_card_ids(self.layout)}
         hidden = wall_api.hidden_cards(
             cards, lambda entity: _state_text(hass, self.user, entity), self.user.id
         )
-        if hidden != self.hidden:
+        shown = {cid: card for cid, card in cards.items() if cid not in hidden}
+        if self._size_texts(hass, shown) or hidden != self.hidden:
             self.hidden = hidden
             self._pack()
+
+    def _size_texts(self, hass, cards):
+        """Renders the templates of [cards] that are due. Whether one is new, or longer."""
+        width = self.look[3] and self.look[3][2]
+        if width is None:
+            return False
+        grew = False
+        now = time.monotonic()
+        for cid, card in cards.items():
+            old, at = self.sized.get(cid, (None, None))
+            if (old and at > now - TEXT_FRESH_FOR) or not wall_api.has_template(card):
+                continue
+            card = _rendered(hass, self.user, card)[0]
+            if old and wall_api.drawn_height(card, width) <= wall_api.drawn_height(old, width):
+                card = old
+            else:
+                grew = True
+            self.sized[cid] = (card, now)
+        return grew
 
     def age_texts(self):
         """Marks dirty the cards with a text that is due to be rendered again."""
