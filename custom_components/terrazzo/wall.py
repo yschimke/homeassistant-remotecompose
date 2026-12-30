@@ -657,7 +657,9 @@ class Hub:
             if cid not in self.alike:
                 self.apart.discard(cid)
         if found:
-            self._pack()
+            before = {sid for ids in self.screens.values() for sid in ids}
+            # A screen may come back under the name it had, when it had no design to send.
+            self.dirty |= set(self._pack()) - before
 
     def arrange(self, hass):
         """Packs the views again when the cards that are hidden have changed, or a text needs more
