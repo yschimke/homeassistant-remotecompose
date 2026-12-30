@@ -19,7 +19,7 @@ test = false
 bench = false
 
 [features]
-# `panel.py bench`: times the parts of a frame, with the player's arcs as they are and were.
+# `panel.py bench`: times the parts of a frame, with and without what a change does not reach.
 bench = ["terrazzo-wall-panel/bench", "rc-device/timing"]
 
 [dependencies]
@@ -30,8 +30,8 @@ terrazzo-wall-remote = { path = "../../crates/terrazzo-wall-remote" }
 terrazzo-wall-sample = { path = "../../crates/terrazzo-wall-sample" }
 terrazzo-wall-slots = { path = "../../crates/terrazzo-wall-slots" }
 # The board, brought up: panel, touch and Wi-Fi.
-esp32s3-touch-lcd-7 = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "58863e4ed5d86cf09efe3fda77452964d2fb5e9e", default-features = false }
-rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "58863e4ed5d86cf09efe3fda77452964d2fb5e9e" }
+esp32s3-touch-lcd-7 = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "e7acd0fa78b06c4c54d84e36cb391a2ca3d87c1a", default-features = false }
+rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "e7acd0fa78b06c4c54d84e36cb391a2ca3d87c1a" }
 
 # The versions the board's crate builds with.
 esp-hal = { version = "~1.2.3", features = ["esp32s3", "unstable"] }

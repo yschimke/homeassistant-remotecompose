@@ -1,9 +1,13 @@
 //! Times how the screen is drawn, for `panel.py bench`.
 //!
-//! Each line is one way of drawing, with the player's arcs as they were or as they are. The parts
-//! are the medians of each, in ms, and `rest` is what none of them has: layout, expressions, and
-//! going through the document. Writing pixels is in all of them, so the screen is also drawn on
-//! nothing: the difference is what writing takes.
+//! Each line is one way of drawing, with the player doing all of it again or leaving out what a
+//! change does not reach. The parts are the medians of each, in ms, and `rest` is what none of them
+//! has: expressions, and going through the document. Writing pixels is in all of them, so the screen
+//! is also drawn on nothing: the difference is what writing takes.
+//!
+//! The lines with `cycles` say what the CPU did meanwhile, in thousands: all that passed, those that
+//! went to this task and not to interrupts, the instructions it ran, and the cycles it waited for
+//! data and for code.
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::convert::Infallible;
@@ -35,8 +39,51 @@ const FRAMES: usize = 60;
 const MHZ: u32 = 240;
 const PARTS: usize = Part::ALL.len();
 const NAMES: [&str; PARTS] = [
-    "clear", "survey", "round", "straight", "paths", "text", "bitmaps",
+    "layout", "clear", "survey", "round", "straight", "paths", "text", "bitmaps",
 ];
+
+/// The CPU's two counters, of the many things they can count.
+mod counters {
+    #![expect(unsafe_code, reason = "they have no other way in")]
+    use core::arch::asm;
+
+    /// What to count, and which kinds of it.
+    pub(super) const CYCLES: u32 = 1 << 16;
+    pub(super) const INSTRUCTIONS: u32 = 0x8DFF << 16 | 2 << 8;
+    pub(super) const DATA_STALLS: u32 = 0x01FE << 16 | 3 << 8;
+    pub(super) const CODE_STALLS: u32 = 0x01FF << 16 | 4 << 8;
+
+    const ENABLE: u32 = 0x10_1000;
+    const COUNTS: [u32; 2] = [0x10_1080, 0x10_1084];
+    const CONTROLS: [u32; 2] = [0x10_1100, 0x10_1104];
+
+    fn write(register: u32, value: u32) {
+        // SAFETY: these are the registers of the performance counters, which nothing else uses.
+        unsafe { asm!("wer {}, {}", in(reg) value, in(reg) register) }
+    }
+
+    fn read(register: u32) -> u32 {
+        let value;
+        // SAFETY: as above, and reading them changes nothing.
+        unsafe { asm!("rer {}, {}", out(reg) value, in(reg) register) }
+        value
+    }
+
+    /// Counts two things from 0, outside interrupts.
+    pub(super) fn start(what: [u32; 2]) {
+        write(ENABLE, 0);
+        for (control, what) in CONTROLS.into_iter().zip(what) {
+            write(control, what);
+        }
+        COUNTS.into_iter().for_each(|count| write(count, 0));
+        write(ENABLE, 1);
+    }
+
+    pub(super) fn stop() -> [u32; 2] {
+        write(ENABLE, 0);
+        COUNTS.map(read)
+    }
+}
 
 /// Takes what is drawn, and does nothing with it.
 struct Nothing;
@@ -157,19 +204,77 @@ fn draw(
     frame.next
 }
 
+/// Prints what the CPU does in a frame, with this change before each or none.
+fn count(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7, what: Option<Change>, name: &str) {
+    let mut counted: [Vec<u32>; 5] = Default::default();
+    let pairs = [
+        [counters::CYCLES, counters::INSTRUCTIONS],
+        [counters::DATA_STALLS, counters::CODE_STALLS],
+    ];
+    for i in 0..CHANGES {
+        // The first frame after a change, and then the ones until it is still.
+        let is_there = match what {
+            Some(what) => panel.change(what, i % 2 == 0).is_some(),
+            None => {
+                panel.redraw();
+                true
+            }
+        };
+        if !is_there {
+            return;
+        }
+        life::alive();
+        let age = if what.is_some() { board.frame_age() } else { 0 };
+        let time = board.time();
+        let (target, fonts) = board.canvas();
+        let pair = i / 2 % 2;
+        counters::start(pairs.get(pair).copied().unwrap_or_default());
+        let begun = timing::now();
+        let Ok(frame) = panel.draw(time, target, fonts, age);
+        let took = timing::now().wrapping_sub(begun);
+        let found = counters::stop();
+        if frame.is_drawn {
+            let [all, own, instructions, data, code] = &mut counted;
+            all.push(took);
+            let into = if pair == 0 {
+                [own, instructions]
+            } else {
+                [data, code]
+            };
+            into.into_iter()
+                .zip(found)
+                .for_each(|(into, found)| into.push(found));
+            if let Err(error) = board.flush() {
+                log!("screen: {error}");
+            }
+        }
+        let mut unused = Samples::default();
+        for _ in 0..FRAMES {
+            let age = board.frame_age();
+            if draw(panel, board, age, &mut unused) != NextFrame::Now {
+                break;
+            }
+        }
+    }
+    let [all, own, instructions, data, code] = counted.map(|mut c| median(&mut c) / 1000);
+    log!(
+        "bench: {name}: cycles {all} own {own} instructions {instructions} data waits {data} code waits {code}"
+    );
+}
+
 /// Times the screen that is on the panel now, and leaves changed values on it.
 pub(crate) fn run(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7) {
     let screen = String::from(panel.client().screen().unwrap_or_default());
     log!("bench: begin {screen}, times in ms");
-    for (arcs, is_old) in [("old", true), ("new", false)] {
-        timing::use_old_arcs(is_old);
+    for (how, does_all) in [("all again", true), ("parts left out", false)] {
+        timing::do_all(does_all);
 
         let mut samples = Samples::default();
         for _ in 0..WHOLE {
             panel.redraw();
             draw(panel, board, 0, &mut samples);
         }
-        samples.print(&alloc::format!("all of it, {arcs} arcs"), "");
+        samples.print(&alloc::format!("all of it, {how}"), "");
 
         let mut samples = Samples::default();
         for _ in 0..WHOLE {
@@ -182,7 +287,7 @@ pub(crate) fn run(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7) {
             let Ok(_) = panel.draw(time, &mut Nothing, fonts, 0);
             samples.take(begun.elapsed());
         }
-        samples.print(&alloc::format!("on nothing, {arcs} arcs"), "");
+        samples.print(&alloc::format!("on nothing, {how}"), "");
 
         for (name, what) in [("number", Change::Number), ("light", Change::Light)] {
             // Both frames have all of the screen first.
@@ -213,8 +318,11 @@ pub(crate) fn run(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7) {
                     ", {CHANGES} changes of {entity}, each still after {}",
                     ms(median(&mut until_still)),
                 );
-                samples.print(&alloc::format!("a {name}, {arcs} arcs"), &more);
+                samples.print(&alloc::format!("a {name}, {how}"), &more);
             }
+        }
+        for (name, what) in [("all of it", None), ("a number", Some(Change::Number))] {
+            count(panel, board, what, &alloc::format!("{name}, {how}"));
         }
     }
     panel.redraw();

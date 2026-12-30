@@ -35,6 +35,7 @@
 //! - Settings, cameras, fonts of a design's own, and dimming.
 #![no_std]
 #![no_main]
+#![cfg_attr(feature = "bench", feature(asm_experimental_arch))]
 extern crate alloc;
 
 #[cfg(feature = "bench")]
