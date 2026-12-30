@@ -73,6 +73,22 @@ pub(crate) struct Action<'a> {
     pub(crate) action: &'a str,
 }
 
+/// Where a finger is held on a screen, and the action the document has there.
+#[derive(Serialize)]
+pub(crate) struct Held<'a> {
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub(crate) action: &'a str,
+    pub(crate) x: u32,
+    pub(crate) y: u32,
+    pub(crate) width: u32,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct HeldAnswer {
+    /// The one with the details of what is there. None: nothing with any.
+    pub(crate) dashboard: Option<String>,
+}
+
 #[derive(Deserialize)]
 pub(crate) struct ActionAnswer {
     pub(crate) action: Option<Ran>,
@@ -83,6 +99,8 @@ pub(crate) struct Ran {
     #[serde(default)]
     pub(crate) kind: String,
     pub(crate) path: Option<String>,
+    /// With `MoreInfo`: the dashboard that has it. An older integration has none.
+    pub(crate) dashboard: Option<String>,
 }
 
 #[derive(Deserialize)]

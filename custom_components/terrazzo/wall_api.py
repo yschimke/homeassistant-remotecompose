@@ -241,6 +241,10 @@ def watched_entities(card):
         for entity in _condition_entities(conditions):
             if entity not in out:
                 out.append(entity)
+    # What a details screen reads of an entity: its graphs' readings, and its last changes.
+    for entity in [source["entity"] for source in reading_sources(card).values()] + changes_of(card):
+        if entity not in out:
+            out.append(entity)
     return out
 
 
@@ -2114,6 +2118,66 @@ def _control(template, config, entity, state, unit):
             "target": None, "entity_id": entity}
 
 
+def touched_entity(card, value=None, at=None):
+    """The entity of [card] a finger is on, for its details: the one whose slot the document's action
+    [value] names; else the one drawn [at] (x, y, the width it is drawn in), as a thermostat's dial
+    has no action; else the card's own when it has only one. None for none of these."""
+    entries = slot_entries(card) or []
+    template = decode_template_action(value)
+    slot = template.get("entityId") if template else None
+    match = SLOT_ENTITY.match(slot) if isinstance(slot, str) else None
+    if match and int(match.group(1)) < len(entries):
+        entity = entries[int(match.group(1))][0]
+    elif at is not None:
+        entity = _entity_at(card, *at)
+    else:
+        entities = entity_ids(card)
+        entity = entities[0] if len(entities) == 1 else None
+    return entity if entity != NO_ENTITY else None
+
+
+def touched_at(body):
+    """Where a finger is, from a request's [body]: (x, y, the width the card is drawn in), or None."""
+    at = tuple(_finite(body.get(name)) for name in ("x", "y", "width"))
+    return at if None not in at and at[2] > 0 else None
+
+
+def _entity_at(card, x, y, width):
+    """The entity [card] draws at ([x], [y]) in [width], as near as [drawn_height] knows."""
+    kind = card.get("type")
+    title = CARD_TITLE if _text(card.get("title")) else 0
+    children = card.get("cards")
+    children = [unwrap(c) for c in children if isinstance(c, dict)] if isinstance(children, list) else []
+    across = {"horizontal-stack": len(children), "vertical-stack": 1, "grid": _int(card.get("columns"), 3)}.get(kind)
+    if children and across:
+        share = (width - ROW_GAP * (across - 1)) / across
+        column = min(max(int(x // (share + ROW_GAP)), 0), across - 1)
+        top = title
+        for first in range(0, len(children), across):
+            row = children[first : first + across]
+            height = max(drawn_height(c, int(share)) for c in row)
+            if y < top + height + ROW_GAP / 2:
+                if column >= len(row):
+                    return None
+                return _entity_at(row[column], x - column * (share + ROW_GAP), y - top, share)
+            top += height + ROW_GAP
+        return None
+    if y > drawn_height(card, int(width)) + ROW_GAP / 2:
+        return None  # Below what this column has.
+    entries = slot_entries(card) or []
+    row = {"entities": (ENTITIES_PADDING / 2, ENTITY_ROW), "history-graph": (GRAPH_FRAME, GRAPH_ROW)}.get(kind)
+    if row and len(entries) > 1:
+        index = int(max(0, y - title - row[0]) // row[1])
+        return entries[min(index, len(entries) - 1)][0]
+    return entries[0][0] if len(entries) == 1 else None
+
+
+def _count_cards(card):
+    """How many cards the stacks of [card] have in all."""
+    children = card.get("cards") if isinstance(card, dict) else None
+    return sum(map(_count_cards, children)) if isinstance(children, list) else 1
+
+
 def resolve_tap(card, value=None, states=None, unit=None):
     """The card-local action a tap runs. [value] is the `ha` host action's string the document
     fired, a semantic action name configured in `actions:`, or None for a tap on the card itself.
@@ -2124,6 +2188,9 @@ def resolve_tap(card, value=None, states=None, unit=None):
     first = entries[0][0] if entries and entries[0][0] != NO_ENTITY else None
 
     def card_action():
+        # A screen or a stack isn't its first card: a tap that names none of them is on nothing.
+        if _count_cards(card) > 1:
+            return parse_lovelace_action(card.get("tap_action"), None) or NONE
         return parse_lovelace_action(card.get("tap_action"), first) or default_tap_action(first)
 
     if isinstance(value, str) and value.strip():
@@ -2691,3 +2758,259 @@ def theme_of(card):
         return None, card
     theme = (card.get(THEME_KEY), bool(card.get(DARK_KEY)))
     return theme, {k: v for k, v in card.items() if k not in (THEME_KEY, DARK_KEY)}
+
+
+# ---------------------------------------------------------------------------------------------
+# Details: a dashboard the integration makes of one entity, as the app's more-info sheet: its card,
+# its attributes, and its history. A panel gets there by pressing a card, or by a tap that asks for
+# more-info, and plays it like any other.
+# ---------------------------------------------------------------------------------------------
+
+DETAILS_PREFIX = "terrazzo-details."
+# Where its Back button goes: the device goes to where it came from.
+BACK = "back"
+
+# A graph's row that draws something else than its entity's state: {"entity", "attribute" (None: the
+# state), "unit"}. Its own entity id is made up, so that one entity can have several.
+READING_OF = "terrazzo_reading_of"
+READING = "sensor.terrazzo_reading_"
+# A text that is an entity's last changes, newest first. Its content is as many lines as there is
+# room for.
+CHANGES_OF = "terrazzo_changes_of"
+CHANGES_ROOM = 9
+# The same on a screen without graphs.
+LONG_CHANGES_ROOM = 20
+# How far back they go, in hours. A graph of the same time stands beside the last day's.
+DETAILS_HOURS = 168
+
+_TEMPERATURES = (
+    ("current_temperature", "Current"),
+    ("temperature", "Target"),
+    ("target_temp_low", "Target low"),
+    ("target_temp_high", "Target high"),
+)
+# The attributes that are a domain's readings, as (attribute, name). The state of these is a mode, or
+# on and off. After `AttributeHistory.kt`, but for a light's brightness, which Home Assistant doesn't
+# record.
+_CHARTED = {
+    "climate": _TEMPERATURES,
+    "water_heater": _TEMPERATURES,
+    "humidifier": (("current_humidity", "Current"), ("humidity", "Target")),
+    "weather": (("temperature", "Temperature"),),
+    "cover": (("current_position", "Position"),),
+    "valve": (("current_position", "Position"),),
+    "fan": (("percentage", "Speed"),),
+}
+_IN_DEGREES = {"climate", "water_heater", "weather"}
+
+# The domains whose details have a card with controls. Any other gets a tile that only shows: a tap
+# there would open a garage door that the dashboard asks about first.
+_DETAILS_CARDS = {
+    "climate": "thermostat",
+    "humidifier": "humidifier",
+    "light": "light",
+    "media_player": "media-control",
+    "weather": "weather-forecast",
+}
+
+# Attributes that say nothing to a person, or that the screen shows already.
+_DULL_ATTRIBUTES = (
+    "attribution", "assumed_state", "brightness", "color_mode", "current_humidity",
+    "current_position", "current_temperature", "device_class", "editable", "entity_picture",
+    "friendly_name", "humidity", "hvac_action", "icon", "id", "is_closed", "last_reset", "options",
+    "percentage", "percentage_step", "restored", "state_class", "supported_features", "target_temp_high",
+    "target_temp_low", "target_temp_step", "temperature", "temperature_unit", "unit_of_measurement",
+)
+_ATTRIBUTE_LINES = 8
+
+
+def details_path(entity):
+    """The dashboard of [entity]'s details."""
+    return f"{DETAILS_PREFIX}{entity}"
+
+
+def details_entity(url_path):
+    """The entity whose details the dashboard [url_path] is, or None for any other dashboard."""
+    if not isinstance(url_path, str) or not url_path.startswith(DETAILS_PREFIX):
+        return None
+    entity = url_path[len(DETAILS_PREFIX) :]
+    return entity if _is_entity_id(entity) else None
+
+
+def _is_numeric(entity, state, attributes):
+    if "unit_of_measurement" in attributes or "state_class" in attributes:
+        return True
+    return domain_of(entity) in ("counter", "input_number", "number") or (
+        domain_of(entity) == "sensor" and _finite(state) is not None
+    )
+
+
+def _charted(entity, state, attributes, unit):
+    """What to draw of [entity]'s history, as (name, [READING_OF]): its state when that is a number,
+    or the attributes that are its readings. [unit] is the home's of temperature."""
+    if _is_numeric(entity, state, attributes):
+        measured = _text(attributes.get("unit_of_measurement"))
+        name = _text(attributes.get("friendly_name")) or entity
+        return [(name, {"entity": entity, "attribute": None, "unit": measured})]
+    domain = domain_of(entity)
+    unit = (_text(attributes.get("temperature_unit")) or unit) if domain in _IN_DEGREES else "%"
+    return [
+        (name, {"entity": entity, "attribute": attribute, "unit": unit})
+        for attribute, name in _CHARTED.get(domain, ())
+        # A fan that is off has no speed. A thermostat has only the targets of its mode.
+        if attributes.get(attribute) is not None or (domain == "fan" and attribute in attributes)
+    ]
+
+
+def _attributes_text(entity):
+    """The template of [entity]'s attributes, one a line, and when it was last heard of. A template,
+    so that its dashboard stays the same while they change."""
+    dull = ", ".join(f"'{name}'" for name in _DULL_ATTRIBUTES)
+    return (
+        f"{{%- set s = states['{entity}'] -%}}{{%- if s -%}}"
+        "Updated {{ (s.last_updated | as_local).strftime('%a %-d %b, %H:%M') }}"
+        "{%- set ns = namespace(left=" + str(_ATTRIBUTE_LINES) + ") -%}"
+        "{%- for name, value in s.attributes.items() -%}"
+        "{%- if ns.left > 0 and name not in [" + dull + "]"
+        " and not name.startswith(('min_', 'max_')) and (value is string or value is number)"
+        " and value | string | length in range(1, 41)"
+        " and '://' not in value | string and not (value | string).startswith('/') -%}"
+        "{%- set ns.left = ns.left - 1 -%}"
+        # A time, such as the sun's next rising.
+        "{%- set is_time = value is string and value is match('\\\\d{4}-\\\\d\\\\d-\\\\d\\\\dT') -%}"
+        "{%- set at = as_datetime(value, none) if is_time else none -%}"
+        "{%- set says = ('Yes' if value else 'No') if value is boolean"
+        " else (at | as_local).strftime('%a %-d %b, %H:%M') if at"
+        " else value | round(2) if value is float else value -%}"
+        "{{ '\n' ~ (name | replace('_', ' ') | capitalize) ~ ': ' ~ says }}"
+        "{%- endif -%}{%- endfor -%}{%- endif -%}"
+    )
+
+
+def details_config(entity, state, attributes, unit):
+    """The dashboard of [entity]'s details, from its [state] and [attributes] now. It depends only on
+    what kind of thing the entity is, so it is the same one while they change."""
+    name = _text(attributes.get("friendly_name")) or entity
+    back = {
+        "type": "button",
+        "name": "Back",
+        "icon": "mdi:arrow-left",
+        "tap_action": {"action": "navigate", "navigation_path": f"/{details_path(entity)}/{BACK}"},
+    }
+    kind = _DETAILS_CARDS.get(domain_of(entity))
+    about = {"type": kind, "entity": entity} if kind else {
+        "type": "tile",
+        "entity": entity,
+        "tap_action": {"action": "none"},
+        "grid_options": {"columns": GRID_COLUMNS, "rows": 1},
+    }
+    left = [
+        {"type": "heading", "heading": name},
+        {**about, "grid_options": {"columns": GRID_COLUMNS, "rows": card_size(about)[1]}},
+        {"type": "markdown", "content": _attributes_text(entity)},
+        back,
+    ]
+    charted = _charted(entity, state, attributes, unit)
+    numbers = iter(range(1, 100))
+
+    def graph(hours):
+        rows = [
+            {"entity": f"{READING}{next(numbers)}", "name": label, READING_OF: source}
+            for label, source in charted
+        ]
+        return {"type": "history-graph", "hours_to_show": hours, "entities": rows}
+
+    right = [{"type": "heading", "heading": "History"}]
+    if charted:
+        right.append(graph(GRAPH_HOURS))
+    if not _is_numeric(entity, state, attributes):
+        room = CHANGES_ROOM if charted else LONG_CHANGES_ROOM
+        right.append({"type": "markdown", CHANGES_OF: entity, "content": "\n".join(["-"] * room)})
+    if charted:
+        right.append(graph(DETAILS_HOURS))
+    view = {"title": name, "path": "details", "type": "sections", "max_columns": 2}
+    return {"title": name, "views": [{**view, "sections": [{"cards": left}, {"cards": right}]}]}
+
+
+def reading_sources(card):
+    """The rows of [card]'s graphs that draw another entity's reading: made-up entity id →
+    its [READING_OF]."""
+    return {
+        entity: config[READING_OF]
+        for entity, config in slot_entries(card) or []
+        if isinstance(config, dict) and isinstance(config.get(READING_OF), dict)
+    }
+
+
+def reading(source, state, attributes):
+    """What a [READING_OF] says of an entity with this [state] and [attributes], as a state's text."""
+    attribute = source.get("attribute")
+    if attribute is None:
+        return state
+    if state == "off" and domain_of(source["entity"]) == "fan":
+        return "0"
+    value = _finite(attributes.get(attribute))
+    if value is None or state == "unavailable":
+        return "unavailable"
+    number = round(value, 1)
+    return str(int(number) if number == int(number) else number)
+
+
+def reading_attributes(source):
+    """The attributes of the made-up entity that a [READING_OF] is sent as. Its name is the row's."""
+    return {"unit_of_measurement": source["unit"]} if source.get("unit") else {}
+
+
+def changes_of(card):
+    """The entities whose last changes a text of [card] is."""
+    if not isinstance(card, dict):
+        return []
+    out = [card[CHANGES_OF]] if _text(card.get(CHANGES_OF)) else []
+    for child in card["cards"] if isinstance(card.get("cards"), list) else []:
+        out.extend(changes_of(child))
+    return out
+
+
+def with_changes(card, texts):
+    """[card] with the last changes of its [CHANGES_OF] entities, from [texts], written in."""
+    if not isinstance(card, dict):
+        return card
+    out = dict(card)
+    entity = out.pop(CHANGES_OF, None)
+    if entity in texts:
+        room = len(str(card.get("content")).splitlines())
+        out["content"] = "\n".join(texts[entity].splitlines()[:room])
+    if isinstance(card.get("cards"), list):
+        out["cards"] = [with_changes(child, texts) for child in card["cards"]]
+    return out
+
+
+def last_changes(points, count=LONG_CHANGES_ROOM):
+    """The last [count] times an entity's state became another, newest first. [points] are its
+    recorded (time, state), oldest first."""
+    out = []
+    for at, state in points:
+        if not out or out[-1][1] != state:
+            out.append((at, state))
+    return out[: -count - 1 : -1]
+
+
+def changes_text(changes, now):
+    """[changes], (local time, what it says) newest first, as a text's lines. [now] is local too."""
+    if not changes:
+        return "Nothing was recorded in the last 7 days."
+    out = []
+    for at, says in changes:
+        days = (now.date() - at.date()).days
+        day = {0: "Today", 1: "Yesterday"}.get(days) or at.strftime("%a %d %b")
+        out.append(f"{day} {at.strftime('%H:%M')}  {says}")
+    return "\n".join(out)
+
+
+def without_own_keys(card):
+    """[card] without what only this file reads, as a design server takes it."""
+    if isinstance(card, list):
+        return [without_own_keys(item) for item in card]
+    if not isinstance(card, dict):
+        return card
+    return {k: without_own_keys(v) for k, v in card.items() if k not in (READING_OF, CHANGES_OF)}

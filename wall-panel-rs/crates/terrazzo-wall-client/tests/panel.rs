@@ -405,3 +405,175 @@ fn damaged_answers_are_an_error_not_a_panic() {
         }
     }
 }
+
+/// Taps the screen, and answers with what the server says the tap did.
+fn tapped(client: &mut WallClient, answered: &str) {
+    client.tap("");
+    answer(client, &format!("{API}/actions/"), 200, answered);
+}
+
+/// The dashboard asked for next has this one view, with one screen.
+fn arrives(client: &mut WallClient, dashboard: &str) {
+    answer(
+        client,
+        &format!("{API}/dashboards/{dashboard}"),
+        200,
+        r#"{"etag": "x", "views": [{"title": "Hall", "path": "details"}]}"#,
+    );
+    answer(
+        client,
+        &format!("{API}/values/{dashboard}?screens=0&wait=0"),
+        200,
+        r#"{"cursor": "9-1", "etag": "x", "screens": ["only"], "cards": {
+            "only": {"design": "d9", "rc": "/rc/d9"}}}"#,
+    );
+    answer(client, "/rc/d9", 200, "nine");
+}
+
+/// Back on the second screen of the wall panel, whose designs are still here.
+#[track_caller]
+fn is_back(client: &mut WallClient) {
+    answer(client, &format!("{API}/dashboards/wall-panel"), 200, LAYOUT);
+    answer(
+        client,
+        &format!("{API}/values/wall-panel?screens=0&wait=0"),
+        200,
+        FIRST,
+    );
+    assert_eq!(client.position(), (1, 2));
+    assert_eq!(events(client).last(), Some(&show("b", "d2")));
+}
+
+#[test]
+fn holding_a_card_opens_its_details_and_paging_either_way_leaves_them() {
+    for forward in [true, false] {
+        let mut client = loaded(config());
+        client.page(true);
+        client.hold(r#"{"entityId":"light.s0"}"#, 40, 300);
+        let Step::Request(request) = client.step() else {
+            panic!("a hold is posted at once")
+        };
+        assert_eq!(request.path, format!("{API}/details/wall-panel/b"));
+        assert_eq!(
+            request.body,
+            r#"{"action":"{\"entityId\":\"light.s0\"}","x":40,"y":300,"width":800}"#
+        );
+        client.handle(
+            &request,
+            200,
+            br#"{"dashboard": "terrazzo-details.light.hall"}"#,
+        );
+        arrives(&mut client, "terrazzo-details.light.hall");
+        assert_eq!(events(&mut client).last(), Some(&show("only", "d9")));
+        client.page(forward);
+        is_back(&mut client);
+    }
+}
+
+#[test]
+fn holding_what_has_no_details_goes_nowhere() {
+    let mut client = loaded(config());
+    events(&mut client);
+    for (status, body, said) in [
+        (200, r#"{"dashboard": null}"#, None),
+        (
+            404,
+            "404: Not Found",
+            Some("details need a newer Terrazzo integration"),
+        ),
+    ] {
+        client.hold("", 1, 2);
+        answer(&mut client, &format!("{API}/details/"), status, body);
+        let said: Vec<_> = said.map(|s| Event::Status(s.into())).into_iter().collect();
+        assert_eq!(events(&mut client), said);
+        assert_eq!(client.place().0, "wall-panel");
+    }
+}
+
+#[test]
+fn a_tap_for_more_info_opens_the_details_and_their_button_leaves_them() {
+    let mut client = loaded(config());
+    client.page(true);
+    // An older integration doesn't say where they are.
+    tapped(&mut client, r#"{"action": {"kind": "MoreInfo"}}"#);
+    assert_eq!(client.place().0, "wall-panel");
+    let more = r#"{"action": {"kind": "MoreInfo", "dashboard": "terrazzo-details.sensor.a"}}"#;
+    tapped(&mut client, more);
+    arrives(&mut client, "terrazzo-details.sensor.a");
+    // A graph there is of the same entity.
+    tapped(&mut client, more);
+    assert_eq!(client.place().0, "terrazzo-details.sensor.a");
+    let back = r#"{"action": {"kind": "Navigate", "path": "/terrazzo-details.sensor.a/back"}}"#;
+    tapped(&mut client, back);
+    is_back(&mut client);
+}
+
+#[test]
+fn a_card_can_go_to_another_dashboard_and_paging_back_returns() {
+    let mut client = loaded(config());
+    client.page(true);
+    tapped(
+        &mut client,
+        r#"{"action": {"kind": "Navigate", "path": "/config/areas"}}"#,
+    );
+    assert_eq!(client.place().0, "wall-panel", "not a dashboard");
+    tapped(
+        &mut client,
+        r#"{"action": {"kind": "Navigate", "path": "/lovelace/two?edit=1"}}"#,
+    );
+    answer(
+        &mut client,
+        &format!("{API}/dashboards/lovelace"),
+        200,
+        r#"{"etag": "l", "views": [{"path": "one"}, {"path": "two"}]}"#,
+    );
+    let values = r#"{"cursor": "9-1", "etag": "l", "screens": ["only"], "cards": {
+        "only": {"design": "d9", "rc": "/rc/d9"}}}"#;
+    answer(
+        &mut client,
+        &format!("{API}/values/lovelace?screens=1&"),
+        200,
+        values,
+    );
+    answer(&mut client, "/rc/d9", 200, "nine");
+    // To the view before it, as on any dashboard, and then to where the tap was.
+    client.page(false);
+    answer(
+        &mut client,
+        &format!("{API}/values/lovelace?screens=0&"),
+        200,
+        values,
+    );
+    client.page(false);
+    is_back(&mut client);
+}
+
+#[test]
+fn a_subview_is_left_by_paging() {
+    let mut client = loaded(config());
+    client.page(true);
+    client.step();
+    let layout = r#"{"etag": "e2", "views": [{"path": "home"}, {"path": "sub", "subview": true}]}"#;
+    answer(
+        &mut client,
+        API,
+        200,
+        r#"{"cursor": "1-2", "etag": "e2", "cards": {}}"#,
+    );
+    answer(
+        &mut client,
+        &format!("{API}/dashboards/wall-panel"),
+        200,
+        layout,
+    );
+    answer(&mut client, API, 200, FIRST.replace("e1", "e2").as_str());
+    tapped(
+        &mut client,
+        r#"{"action": {"kind": "Navigate", "path": "/wall-panel/sub"}}"#,
+    );
+    assert_eq!(client.place().2, 1);
+    client.page(true);
+    assert_eq!(client.place().2, 0);
+    answer(&mut client, API, 200, FIRST.replace("e1", "e2").as_str());
+    assert_eq!(client.position(), (1, 2));
+}

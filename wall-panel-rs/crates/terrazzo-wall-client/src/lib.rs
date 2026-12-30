@@ -17,7 +17,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use api::{Action, ActionAnswer, CardAnswer, Dashboards, Layout, Values};
+use api::{Action, ActionAnswer, CardAnswer, Dashboards, Held, HeldAnswer, Layout, Values};
 
 const API: &str = "/api/terrazzo/wall/v1";
 /// `wait: 0` polls this often.
@@ -25,6 +25,13 @@ const TIMER_MS: u32 = 30_000;
 const FIRST_BACKOFF_MS: u32 = 2_500;
 const MAX_BACKOFF_MS: u32 = 60_000;
 const SHORT_TIMEOUT_MS: u32 = 15_000;
+const TAP_TIMEOUT_MS: u32 = 10_000;
+/// What the dashboards with one entity's details start with. The server makes them, and lists none.
+const DETAILS: &str = "terrazzo-details.";
+/// The view a details dashboard's Back button goes to. There is none: it is the way back.
+const BACK: &str = "back";
+/// How many places the way back has. The oldest goes first.
+const WAY_BACK: usize = 8;
 
 /// What the panel shows, and how it wants its designs made.
 #[derive(Clone, Debug)]
@@ -103,6 +110,7 @@ impl Request {
             Kind::Values => "values".into(),
             Kind::Design(sha) => format!("design {}", short(sha)),
             Kind::Tap => "tap".into(),
+            Kind::Hold => "details".into(),
         }
     }
 
@@ -119,6 +127,7 @@ enum Kind {
     Values,
     Design(String),
     Tap,
+    Hold,
 }
 
 /// A slot's value, in the type the document declares it with.
@@ -191,6 +200,14 @@ impl Screen {
     }
 }
 
+/// Somewhere to go back to.
+#[derive(Clone, Debug)]
+struct Place {
+    dashboard: String,
+    view: usize,
+    screen: String,
+}
+
 /// One panel's place in Home Assistant, and what is on its screen.
 pub struct WallClient {
     config: Config,
@@ -205,6 +222,12 @@ pub struct WallClient {
     subviews: Vec<usize>,
     /// Paged back into this view: its last screen comes first.
     from_end: bool,
+    /// Where the taps that led here came from, the last one last.
+    way_back: Vec<Place>,
+    /// Go to this view of the dashboard, by its path, once its layout is here.
+    wanted_view: String,
+    /// Show this screen of the view first, if it is still there.
+    wanted_screen: String,
     etag: String,
     relayout: bool,
     cursor: String,
@@ -238,6 +261,9 @@ impl WallClient {
             views: Vec::new(),
             subviews: Vec::new(),
             from_end: false,
+            way_back: Vec::new(),
+            wanted_view: String::new(),
+            wanted_screen: String::new(),
             etag: String::new(),
             relayout: true,
             cursor: String::new(),
@@ -301,8 +327,10 @@ impl WallClient {
     /// The answer to [`request`](Request): its HTTP status (0 when the server couldn't be reached)
     /// and body.
     pub fn handle(&mut self, request: &Request, status: u16, body: &[u8]) {
-        if request.kind == Kind::Tap {
-            return self.tapped(request, status, body);
+        match request.kind {
+            Kind::Tap => return self.tapped(request, status, body),
+            Kind::Hold => return self.held(request, status, body),
+            _ => {}
         }
         if request.place != self.place {
             return;
@@ -324,7 +352,7 @@ impl WallClient {
                 self.keep_design(sha.clone(), body.to_vec());
                 Ok(())
             }
-            Kind::Tap => Ok(()),
+            Kind::Tap | Kind::Hold => Ok(()),
         };
         match read {
             Ok(()) => self.failures = 0,
@@ -379,7 +407,13 @@ impl WallClient {
 
     /// Page through the dashboard: the view's screens, past those with nothing to show, then those
     /// of the next view, or the one before. The view's title is the status while it loads.
+    ///
+    /// Before the start of what a tap led to is where the tap was. So is past the end of an
+    /// entity's details or a subview, which have nothing after them.
     pub fn page(&mut self, forward: bool) {
+        if !self.is_more(forward) && self.leads_back(forward) && self.go_back() {
+            return;
+        }
         if !self.is_more(forward)
             && let Some(view) = self.next_view(forward)
         {
@@ -392,6 +426,53 @@ impl WallClient {
             self.shown.clear();
             self.show();
         }
+    }
+
+    /// Whether paging that way from the view's last screen, or its first, leaves what a tap led to.
+    fn leads_back(&self, forward: bool) -> bool {
+        let is_tab = |view: usize| !self.subviews.contains(&view);
+        self.dashboard.starts_with(DETAILS)
+            || !is_tab(self.config.view)
+            || (!forward && !(0..self.config.view).any(is_tab))
+    }
+
+    /// Goes to where the last tap that led somewhere else was. False when none did.
+    pub fn go_back(&mut self) -> bool {
+        let Some(place) = self.way_back.pop() else {
+            return false;
+        };
+        if place.dashboard != self.dashboard {
+            self.set_dashboard(place.dashboard);
+        }
+        self.config.view = place.view;
+        self.leave_place();
+        self.wanted_screen = place.screen;
+        true
+    }
+
+    /// Goes to a dashboard, or a view of this one, with a way back here.
+    fn visit(&mut self, dashboard: &str, view: Option<usize>) {
+        if self.way_back.len() >= WAY_BACK {
+            self.way_back.remove(0);
+        }
+        self.way_back.push(Place {
+            dashboard: self.dashboard.clone(),
+            view: self.config.view,
+            screen: self.screen().unwrap_or_default().into(),
+        });
+        if dashboard != self.dashboard {
+            self.set_dashboard(dashboard.into());
+        }
+        self.config.view = view.unwrap_or(0);
+        self.leave_place();
+    }
+
+    fn set_dashboard(&mut self, url_path: String) {
+        self.dashboard = url_path;
+        self.views.clear();
+        self.subviews.clear();
+        self.etag.clear();
+        self.relayout = true;
     }
 
     /// Whether the view has another screen to show that way, without going round its end.
@@ -426,16 +507,19 @@ impl WallClient {
         true
     }
 
-    /// Go to another dashboard's first view. False when this user can't see it.
+    /// Go to another dashboard's first view. False when this user can't see it. An entity's details
+    /// aren't among [`dashboards`](Self::dashboards), but can be gone to, and left like a tap's.
     pub fn switch_dashboard(&mut self, url_path: &str) -> bool {
+        if url_path.starts_with(DETAILS) {
+            self.open(Some(url_path));
+            return true;
+        }
         if !self.dashboards.iter().any(|(path, _)| path == url_path) {
             return false;
         }
-        self.dashboard = url_path.into();
+        self.set_dashboard(url_path.into());
+        self.way_back.clear();
         self.config.view = 0;
-        self.views.clear();
-        self.etag.clear();
-        self.relayout = true;
         self.leave_place();
         true
     }
@@ -445,23 +529,42 @@ impl WallClient {
     /// requests at once has to drop the poll it is holding for a tap to be quick: its answer isn't
     /// lost, because the cursor hasn't moved.
     pub fn tap(&mut self, action: &str) {
-        let Some(screen) = self.screen() else { return };
-        let path = format!(
-            "{API}/actions/{}/{}",
-            encode(&self.dashboard),
-            encode(screen)
-        );
         let body = if action.is_empty() {
             "{}".into()
         } else {
             serde_json::to_string(&Action { action }).unwrap_or_default()
         };
+        self.post("actions", body, Kind::Tap);
+    }
+
+    /// A finger held at (`x`, `y`) on the screen, in dp, with the `ha` host action the document has
+    /// there, or an empty string. Nothing runs: it opens the details of what is there.
+    pub fn hold(&mut self, action: &str, x: u32, y: u32) {
+        let width = self.config.width_dp;
+        let held = Held {
+            action,
+            x,
+            y,
+            width,
+        };
+        let body = serde_json::to_string(&held).unwrap_or_default();
+        self.post("details", body, Kind::Hold);
+    }
+
+    /// Posts something done to the screen shown, if there is one.
+    fn post(&mut self, what: &str, body: String, kind: Kind) {
+        let Some(screen) = self.screen() else { return };
+        let path = format!(
+            "{API}/{what}/{}/{}",
+            encode(&self.dashboard),
+            encode(screen)
+        );
         self.taps.push_back(Request {
             method: Method::Post,
             path,
             body,
-            timeout_ms: 10_000,
-            kind: Kind::Tap,
+            timeout_ms: TAP_TIMEOUT_MS,
+            kind,
             place: self.place,
         });
     }
@@ -560,6 +663,10 @@ impl WallClient {
             .into_iter()
             .map(|v| (v.title.unwrap_or_default(), v.path.unwrap_or_default()))
             .collect();
+        let wanted = core::mem::take(&mut self.wanted_view);
+        if let Some(view) = self.view_named(&wanted) {
+            self.config.view = view;
+        }
         if self.config.view >= self.views.len() {
             self.config.view = 0;
         }
@@ -640,8 +747,11 @@ impl WallClient {
         if at.is_none() {
             self.shown.clear();
         }
+        let wanted = core::mem::take(&mut self.wanted_screen);
+        let wanted = self.screens.iter().position(|s| s.id == wanted);
         let last = self.screens.len().saturating_sub(1);
-        self.current = at.unwrap_or(if self.from_end { last } else { 0 });
+        let first = if self.from_end { last } else { 0 };
+        self.current = at.or(wanted).unwrap_or(first);
     }
 
     /// Put the current screen's design up with all its values, once it is here.
@@ -723,6 +833,8 @@ impl WallClient {
         self.left_out.clear();
         self.current = 0;
         self.from_end = false;
+        self.wanted_view.clear();
+        self.wanted_screen.clear();
         self.shown.clear();
         self.failed.clear();
         self.wait_ms = 0;
@@ -733,26 +845,71 @@ impl WallClient {
         if status != 200 {
             return self.say(format!("tap: {}", http_reason(status, body)));
         }
-        // What the tap did comes back through the poll. Only going to another view is ours to do.
+        // What the tap did comes back through the poll. Only going somewhere else is ours to do.
         let Ok(answer) = serde_json::from_slice::<ActionAnswer>(body) else {
             return;
         };
-        let Some(action) = answer.action.filter(|a| a.kind == "Navigate") else {
-            return;
-        };
+        let Some(action) = answer.action else { return };
         if request.place != self.place {
             return;
         }
-        let path = action.path.unwrap_or_default();
+        match action.kind.as_str() {
+            "Navigate" => self.navigate(&action.path.unwrap_or_default()),
+            "MoreInfo" => self.open(action.dashboard.as_deref()),
+            _ => {}
+        }
+    }
+
+    fn held(&mut self, request: &Request, status: u16, body: &[u8]) {
+        if status == 404 && serde_json::from_slice::<api::Message>(body).is_err() {
+            return self.say("details need a newer Terrazzo integration".into());
+        }
+        if status != 200 {
+            return self.say(format!("details: {}", http_reason(status, body)));
+        }
+        if request.place == self.place
+            && let Ok(answer) = serde_json::from_slice::<HeldAnswer>(body)
+        {
+            self.open(answer.dashboard.as_deref());
+        }
+    }
+
+    /// Opens the dashboard with an entity's details, unless it is on.
+    fn open(&mut self, details: Option<&str>) {
+        if let Some(details) = details.filter(|path| *path != self.dashboard) {
+            self.visit(details, None);
+        }
+    }
+
+    /// Goes where a card's `navigate` says: `/dashboard`, or `/dashboard/view`. A place that isn't a
+    /// dashboard this user can see is nowhere for a panel to go.
+    fn navigate(&mut self, path: &str) {
+        let path = path.split(['?', '#']).next().unwrap_or_default();
         let mut parts = path.trim_matches('/').splitn(2, '/');
-        if parts.next() != Some(self.dashboard.as_str()) {
-            return;
+        let dashboard = parts.next().unwrap_or_default();
+        let view = parts.next().unwrap_or_default();
+        if dashboard == self.dashboard {
+            if let Some(view) = self.view_named(view) {
+                // A tab is as good as paging there. A subview has no other way out.
+                if self.subviews.contains(&view) {
+                    self.visit(dashboard, Some(view));
+                } else {
+                    self.switch_view(view);
+                }
+            } else if view == BACK {
+                self.go_back();
+            }
+        } else if self.dashboards.iter().any(|(path, _)| path == dashboard) {
+            self.visit(dashboard, None);
+            self.wanted_view = view.into();
         }
-        let Some(wanted) = parts.next() else { return };
+    }
+
+    /// The view with this path, or with this number.
+    fn view_named(&self, wanted: &str) -> Option<usize> {
         let by_path = self.views.iter().position(|(_, path)| path == wanted);
-        if let Some(view) = by_path.or_else(|| wanted.parse().ok()) {
-            self.switch_view(view);
-        }
+        let by_number = || wanted.parse().ok().filter(|view| *view < self.views.len());
+        by_path.or_else(by_number)
     }
 
     fn back_off(&mut self) {

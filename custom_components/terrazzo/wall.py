@@ -21,6 +21,7 @@ import logging
 import os
 import time
 from datetime import timedelta
+from types import SimpleNamespace
 from typing import NamedTuple
 
 import voluptuous as vol
@@ -146,11 +147,29 @@ async def _settings(hass, user, query):
     return wall_api.settings_config(dashboards, home, style, dark, preview, entity)
 
 
+def _details(hass, user, entity):
+    """The details dashboard of [entity]. Raises WallError(404) when there is none for [user]."""
+    if not _has_details(hass, user, entity):
+        raise wall_api.WallError(404, f"No entity {entity}")
+    state = hass.states.get(entity)
+    unit = hass.config.units.temperature_unit
+    return wall_api.titled_sections(
+        wall_api.details_config(entity, state.state, state.attributes, unit)
+    )
+
+
+def _has_details(hass, user, entity):
+    """Whether there is such an entity, and [user] may read it."""
+    return user.permissions.check_entity(entity, POLICY_READ) and hass.states.get(entity) is not None
+
+
 async def _dashboard(hass, user, url_path, query=None):
     """(url_path or None, the dashboard's config). [query] is the request's, which the settings
     dashboard is made from. Raises WallError."""
     if url_path == wall_api.SETTINGS_DASHBOARD:
         return url_path, await _settings(hass, user, query or {})
+    if (entity := wall_api.details_entity(url_path)) is not None:
+        return url_path, _details(hass, user, entity)
     key = None if url_path in (None, "", wall_api.DEFAULT_DASHBOARD) else url_path
     found = edits.visible_dashboards(hass, user).get(key)
     if found is None:
@@ -233,10 +252,19 @@ def _rendered(hass, user, card):
 
 
 def _readable(hass, user, card):
-    """[card]'s entities' states that [user] may read, by entity id."""
+    """[card]'s entities' states that [user] may read, by entity id. A graph's row that draws another
+    entity's reading has that for its state."""
     out = {}
+    sources = wall_api.reading_sources(card)
     for entity in wall_api.entity_ids(card):
-        if user.permissions.check_entity(entity, POLICY_READ) and (
+        if (source := sources.get(entity)) is not None:
+            if _has_details(hass, user, source["entity"]):
+                read = hass.states.get(source["entity"])
+                out[entity] = SimpleNamespace(
+                    state=wall_api.reading(source, read.state, read.attributes),
+                    attributes=wall_api.reading_attributes(source),
+                )
+        elif user.permissions.check_entity(entity, POLICY_READ) and (
             state := hass.states.get(entity)
         ) is not None:
             out[entity] = state
@@ -268,33 +296,92 @@ def _pictures(hass, user, card):
     return out
 
 
-async def _recorded(hass, windows):
-    """The readings of each entity over its hours in [windows], from the recorder."""
-    if not windows or "recorder" not in hass.config.components:
-        return {}
+async def _recorded(hass, windows, sources=None):
+    """The readings of each entity over its hours in [windows], from the recorder. One in [sources]
+    has the readings of the entity named there."""
+    sources = sources or {}
+    end = dt_util.utcnow()
+
+    def points(recorded):
+        out = {}
+        for (entity, hours, _), states in recorded.items():
+            start = end - timedelta(hours=hours)
+            for wanted, window in windows.items():
+                source = sources.get(wanted) or {"entity": wanted}
+                if (source["entity"], window) != (entity, hours):
+                    continue
+                read = [
+                    (state.last_updated.timestamp(), wall_api.reading(source, state.state, state.attributes))
+                    for state in states
+                ]
+                out[wanted] = wall_api.readings(read, start.timestamp(), end.timestamp())
+        return out
+
+    wanted = {}
+    for entity, hours in windows.items():
+        source = sources.get(entity) or {"entity": entity}
+        key = (source["entity"], hours)
+        wanted[key] = wanted.get(key, False) or source.get("attribute") is not None
+    asked = [(entity, hours, attributes) for (entity, hours), attributes in wanted.items()]
+    return await _read_recorder(hass, asked, end, points) or {}
+
+
+async def _changed(hass, entity):
+    """[entity]'s last changes of state as (time, state), newest first, or None if the recorder can't
+    say."""
+    end = dt_util.utcnow()
+
+    def points(recorded):
+        states = next(iter(recorded.values()), [])
+        return wall_api.last_changes([(state.last_changed, state.state) for state in states])
+
+    return await _read_recorder(hass, [(entity, wall_api.DETAILS_HOURS, False)], end, points)
+
+
+async def _read_recorder(hass, asked, end, take):
+    """[take] of the states recorded for each (entity, hours, whether with attributes) in [asked], up
+    to [end]. It runs beside the event loop. None without a recorder, or when it fails."""
+    if not asked or "recorder" not in hass.config.components:
+        return None
     from homeassistant.components.recorder import get_instance
     from homeassistant.components.recorder.history import get_significant_states
 
-    now = dt_util.utcnow()
-
     def read():
-        out = {}
-        for hours in set(windows.values()):
-            start = now - timedelta(hours=hours)
-            entities = [entity for entity, wanted in windows.items() if wanted == hours]
+        recorded = {}
+        for hours, attributes in {(hours, attributes) for _, hours, attributes in asked}:
+            entities = [entity for entity, *how in asked if how == [hours, attributes]]
             found = get_significant_states(
-                hass, start, entity_ids=entities, significant_changes_only=False, no_attributes=True
+                hass,
+                end - timedelta(hours=hours),
+                entity_ids=entities,
+                significant_changes_only=False,
+                no_attributes=not attributes,
             )
-            for entity, states in found.items():
-                points = [(state.last_updated.timestamp(), state.state) for state in states]
-                out[entity] = wall_api.readings(points, start.timestamp(), now.timestamp())
-        return out
+            recorded.update({(entity, hours, attributes): states for entity, states in found.items()})
+        return take(recorded)
 
     try:
         return await get_instance(hass).async_add_executor_job(read)
     except Exception:  # noqa: BLE001 - the recorder's own database errors; the card says it has none.
-        _LOGGER.warning("Couldn't read history for a wall display's graph", exc_info=True)
-        return {}
+        _LOGGER.warning("Couldn't read history for a wall display", exc_info=True)
+        return None
+
+
+async def _said(hass, entity, states):
+    """What Home Assistant calls each of [entity]'s [states], in its own language: a door's `on` is
+    Open."""
+    from homeassistant.helpers import entity_registry as er
+    from homeassistant.helpers.translation import async_translate_state
+
+    domain = wall_api.domain_of(entity)
+    entry = er.async_get(hass).async_get(entity)
+    now = hass.states.get(entity)
+    device_class = now.attributes.get("device_class") if now else None
+    platform, key = (entry.platform, entry.translation_key) if entry else (None, None)
+    return {
+        state: async_translate_state(hass, state, domain, platform, key, device_class)
+        for state in states
+    }
 
 
 async def _resolve(hass, user, server, card, look, history=None):
@@ -342,7 +429,7 @@ async def _post_resolve(hass, server, card, states, look, history=None):
     design_id = card.get("design_id") if isinstance(card, dict) else None
     card_style = (card.get("card_style") if isinstance(card, dict) else None) or style
     body = {
-        "card": wall_api.own_pictures(wall_api.strip_wrapper_meta(card)),
+        "card": wall_api.without_own_keys(wall_api.own_pictures(wall_api.strip_wrapper_meta(card))),
         "states": states,
         "cardStyle": card_style,
         "dark": dark,
@@ -406,6 +493,8 @@ class Hub:
         self.by_entity = {}
         self.locks = {}
         self.dirty = set()
+        # The cards with an entity's last changes.
+        self.changing = set()
         for cid in wall_api.view_card_ids(self.layout):
             self._add(cid)
         # Cards whose last resolve carried a shared value (`HA:sun.sun.*`): a shared entity's change
@@ -413,8 +502,11 @@ class Hub:
         self.shared_readers = set()
         # Card id → what its texts' templates read (RenderInfos), and when they were rendered.
         self.texts = {}
-        # (Entity, hours) → its readings, and when they were read; and the cards with graphs.
+        # (Entity, hours) → its readings, and when they were read; and the cards with graphs, or
+        # with an entity's last changes.
         self.readings = {}
+        # Entity → its state's last change when they were read, its last changes, and when.
+        self.changes = {}
         self.graphs = set()
         self.store = wall_api.ValueStore(epoch=_next_epoch())
         self.retry = set()
@@ -442,6 +534,8 @@ class Hub:
             return
         card = wall_api.find_card(self.config, cid)
         self.cards[cid] = card
+        if wall_api.changes_of(card):
+            self.changing.add(cid)
         for entity in wall_api.watched_entities(card):
             self.by_entity.setdefault(entity, set()).add(cid)
         # One resolve per card at a time, so a later one (with later states) is always stored last.
@@ -521,6 +615,10 @@ class Hub:
         if any(at <= due for _, at in self.readings.values()):
             self.readings = {key: kept for key, kept in self.readings.items() if kept[1] > due}
             self.dirty |= self.graphs
+        # A line's Today is Yesterday after midnight.
+        if any(at <= due for _, _, at in self.changes.values()):
+            self.changes.clear()
+            self.dirty |= self.changing
 
     async def _history(self, hass, cid, card):
         """The readings the graphs in [card] draw, of what the user may read, up to the state now."""
@@ -528,7 +626,7 @@ class Hub:
         windows = {e: hours for e, hours in wall_api.history_windows(card).items() if e in allowed}
         (self.graphs.add if windows else self.graphs.discard)(cid)
         missing = {e: hours for e, hours in windows.items() if (e, hours) not in self.readings}
-        found = await _recorded(hass, missing)
+        found = await _recorded(hass, missing, wall_api.reading_sources(card))
         for entity, hours in missing.items():
             self.readings[entity, hours] = (found.get(entity, []), time.monotonic())
         out = {}
@@ -537,6 +635,25 @@ class Hub:
             if past:
                 out[entity] = [*past[:-1], allowed[entity].state]
         return out
+
+    async def _with_changes(self, hass, card):
+        """[card] with the last changes its texts are, of what the user may read."""
+        texts = {}
+        for entity in wall_api.changes_of(card):
+            if not _has_details(hass, self.user, entity):
+                continue
+            state = hass.states.get(entity)
+            if entity not in self.changes or self.changes[entity][0] != state.last_changed:
+                changes = await _changed(hass, entity) or []
+                # The recorder writes a moment later than the change.
+                if not changes or changes[0][1] != state.state:
+                    changes = [(state.last_changed, state.state), *changes]
+                self.changes[entity] = (state.last_changed, changes, time.monotonic())
+            changes = self.changes[entity][1]
+            said = await _said(hass, entity, {state for _, state in changes})
+            local = [(dt_util.as_local(at), said[state]) for at, state in changes]
+            texts[entity] = wall_api.changes_text(local, dt_util.now())
+        return wall_api.with_changes(card, texts)
 
     async def refresh(self, hass, server, card_ids):
         """Resolve the dirty cards among [card_ids]."""
@@ -580,6 +697,7 @@ class Hub:
                         self.texts[cid] = (infos, time.monotonic())
                     else:
                         self.texts.pop(cid, None)
+                    card = await self._with_changes(hass, card)
                     # A settings theme's screen is drawn in that theme, not the panel's.
                     theme, card = wall_api.theme_of(card)
                     look = self.look if theme is None else theme + self.look[2:]
@@ -968,6 +1086,9 @@ class WallActionView(HomeAssistantView):
             return _json({"ran": None, "action": action})
         if call is None:
             # More-info, navigate and url are the device's: it gets what the card's config says.
+            entity = action.get("entity_id") if action["kind"] == "MoreInfo" else None
+            if entity and _has_details(self.hass, user, entity):
+                action = {**action, "dashboard": wall_api.details_path(entity)}
             return _json({"ran": None, "action": action})
         domain, service, data = call
         try:
@@ -981,6 +1102,38 @@ class WallActionView(HomeAssistantView):
         except (HomeAssistantError, ValueError, vol.Invalid) as failure:
             return _json({"message": f"{domain}.{service} failed: {failure}"}, status=400)
         return _json({"ran": f"{domain}.{service}", "action": action})
+
+
+class WallDetailsView(HomeAssistantView):
+    """`POST /details/{url_path}/{card_id}` with `{"action", "x", "y", "width"}`, the action as
+    `/actions` takes it and where on the card's document the finger is: the dashboard with the
+    details of what it is held on, and nothing runs. `null` when that is no entity."""
+
+    url = wall_api.API + "/details/{url_path}/{card_id}"
+    name = "api:terrazzo:wall:details"
+
+    def __init__(self, hass):
+        self.hass = hass
+
+    async def post(self, request, url_path, card_id):
+        user = request["hass_user"]
+        try:
+            _, config = await _dashboard(self.hass, user, url_path, request.query)
+            card = _shown(self.hass, user, wall_api.find_card(config, card_id))
+        except wall_api.WallError as failure:
+            return _error(failure)
+        value = at = None
+        if request.body_exists:
+            try:
+                body = await request.json()
+            except ValueError:
+                return _json({"message": "Not JSON"}, status=400)
+            if isinstance(body, dict):
+                value, at = body.get("action"), wall_api.touched_at(body)
+        entity = wall_api.touched_entity(_rendered(self.hass, user, card)[0], value, at)
+        if entity is None or not _has_details(self.hass, user, entity):
+            return _json({"dashboard": None})
+        return _json({"dashboard": wall_api.details_path(entity)})
 
 
 class WallFontsView(HomeAssistantView):
@@ -1240,6 +1393,7 @@ def async_register(hass):
         WallValuesView,
         WallBlobView,
         WallActionView,
+        WallDetailsView,
         WallFontsView,
         WallFontView,
         WallGlyphsView,

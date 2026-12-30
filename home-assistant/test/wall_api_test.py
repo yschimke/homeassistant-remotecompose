@@ -1,4 +1,5 @@
 """The wall display API's rules, driven with plain data (wall_api.py imports nothing from HA)."""
+import datetime
 import importlib.util
 import json
 import re
@@ -319,6 +320,117 @@ class TapTest(unittest.TestCase):
         # Untrusted HaAction.CallService is still ignored.
         evil = ha_action(kind='CallService', domain='lock', service='unlock', entityId='sensor.s0')
         self.assertEqual({'kind': 'MoreInfo', 'entity_id': 'sensor.dw_state'}, wall.resolve_tap(found, evil))
+
+
+class DetailsTest(unittest.TestCase):
+    def config(self, entity, state, **attributes):
+        return wall.details_config(entity, state, attributes, '\u00b0C')
+
+    def cards(self, config, kind):
+        return [c for s in config['views'][0]['sections'] for c in s['cards'] if c['type'] == kind]
+
+    def test_the_path_names_the_entity(self):
+        self.assertEqual('light.hall', wall.details_entity(wall.details_path('light.hall')))
+        for other in (None, 'wall', 'terrazzo-details.', 'terrazzo-details.nothing'):
+            with self.subTest(other):
+                self.assertIsNone(wall.details_entity(other))
+
+    def test_a_number_has_graphs_of_a_day_and_a_week(self):
+        config = self.config('sensor.t', '20', unit_of_measurement='\u00b0C', friendly_name='Hall')
+        graphs = self.cards(config, 'history-graph')
+        self.assertEqual([24, 168], [g['hours_to_show'] for g in graphs])
+        self.assertEqual({'entity': 'sensor.t', 'attribute': None, 'unit': '\u00b0C'},
+                         next(iter(wall.reading_sources(graphs[0]).values())))
+        self.assertEqual([], wall.changes_of({'cards': self.cards(config, 'markdown')}))
+
+    def test_a_thermostat_has_graphs_of_its_temperatures_and_its_changes(self):
+        config = self.config('climate.hall', 'heat', current_temperature=19, temperature=21)
+        graph = self.cards(config, 'history-graph')[0]
+        self.assertEqual(['Current', 'Target'], [row['name'] for row in graph['entities']])
+        self.assertEqual(['climate.hall'], wall.changes_of({'cards': self.cards(config, 'markdown')}))
+        self.assertEqual(1, len(self.cards(config, 'thermostat')))
+
+    def test_every_reading_on_a_screen_has_its_own_entity(self):
+        config = self.config('climate.hall', 'heat', current_temperature=19, temperature=21)
+        rows = [row['entity'] for g in self.cards(config, 'history-graph') for row in g['entities']]
+        self.assertEqual(4, len(set(rows)))
+
+    def test_what_could_open_a_door_only_shows(self):
+        config = self.config('cover.garage', 'closed')
+        tile, = self.cards(config, 'tile')
+        self.assertIsNone(wall.service_call(wall.resolve_tap(tile)))
+
+    def test_a_tap_beside_the_buttons_of_a_screen_does_nothing(self):
+        config = self.config('switch.boiler', 'on')
+        for cards in ([c for s in config['views'][0]['sections'] for c in s['cards']],
+                      [{'type': 'tile', 'entity': 'switch.a'}, {'type': 'tile', 'entity': 'switch.b'}]):
+            row = {'type': 'horizontal-stack', 'cards': cards}
+            tap = wall.resolve_tap({'type': 'vertical-stack', 'cards': [row]})
+            self.assertIsNone(wall.service_call(tap))
+
+    def test_a_reading_is_the_attribute_as_a_state(self):
+        def read(entity, attribute, state, **attributes):
+            return wall.reading({'entity': entity, 'attribute': attribute}, state, attributes)
+        self.assertEqual('21.5', read('climate.a', 'temperature', 'heat', temperature=21.5))
+        self.assertEqual('21', read('climate.a', 'temperature', 'heat', temperature=21.0))
+        self.assertEqual('unavailable', read('climate.a', 'temperature', 'off', temperature=None))
+        self.assertEqual('0', read('fan.a', 'percentage', 'off', percentage=None))
+        self.assertEqual('7', read('sensor.a', None, '7'))
+
+    def test_only_a_new_state_is_a_change(self):
+        points = [(1, 'on'), (2, 'on'), (3, 'off'), (4, 'on')]
+        self.assertEqual([(4, 'on'), (3, 'off'), (1, 'on')], wall.last_changes(points))
+        self.assertEqual([(4, 'on')], wall.last_changes(points, 1))
+
+    def test_changes_say_the_day(self):
+        now = datetime.datetime(2026, 12, 30, 9, 0)
+        at = [datetime.datetime(2026, 12, day, 8, 5) for day in (30, 29, 27)]
+        self.assertEqual(['Today 08:05  Open', 'Yesterday 08:05  Closed', 'Sun 27 Dec 08:05  Open'],
+                         wall.changes_text(list(zip(at, ('Open', 'Closed', 'Open'))), now).splitlines())
+        self.assertIn('Nothing', wall.changes_text([], now))
+
+    def test_changes_take_only_the_room_they_have(self):
+        card = {'cards': [{'type': 'markdown', wall.CHANGES_OF: 'lock.a', 'content': '-\n-'}]}
+        self.assertEqual({'cards': [{'type': 'markdown', 'content': 'a\nb'}]},
+                         wall.with_changes(card, {'lock.a': 'a\nb\nc'}))
+
+    def test_a_design_server_is_not_sent_our_own_keys(self):
+        config = self.config('climate.hall', 'heat', temperature=21)
+        self.assertNotIn('terrazzo_reading_of', str(wall.without_own_keys(config['views'])))
+        self.assertNotIn('terrazzo_changes_of', str(wall.without_own_keys(config['views'])))
+
+
+class TouchedTest(unittest.TestCase):
+    tiles = {'type': 'horizontal-stack', 'cards': [
+        {'type': 'tile', 'entity': 'light.a'}, {'type': 'tile', 'entity': 'light.b'}]}
+    dial = {'type': 'thermostat', 'entity': 'climate.a'}
+    rows = {'type': 'entities', 'entities': ['light.a', 'light.b', 'light.c']}
+
+    def test_an_actions_slot_comes_first(self):
+        held = ha_action(kind='Toggle', entityId='light.s1')
+        self.assertEqual('light.b', wall.touched_entity(self.tiles, held, (10, 10, 400)))
+
+    def test_without_an_action_it_is_what_is_drawn_there(self):
+        card = {'type': 'vertical-stack', 'cards': [self.tiles, self.dial]}
+        for at, entity in (((10, 20, 400), 'light.a'), ((390, 20, 400), 'light.b'),
+                           ((200, 150, 400), 'climate.a'), ((200, 900, 400), None)):
+            with self.subTest(at):
+                self.assertEqual(entity, wall.touched_entity(card, None, at))
+
+    def test_a_row_of_a_list(self):
+        self.assertEqual('light.a', wall.touched_entity(self.rows, None, (50, 12, 400)))
+        bottom = wall.drawn_height(self.rows, 400) - 12
+        self.assertEqual('light.c', wall.touched_entity(self.rows, None, (50, bottom, 400)))
+
+    def test_without_a_place_only_a_card_of_one_entity_has_one(self):
+        self.assertEqual('climate.a', wall.touched_entity(self.dial))
+        self.assertIsNone(wall.touched_entity(self.tiles))
+
+    def test_a_place_needs_all_its_numbers(self):
+        self.assertEqual((1.0, 2.0, 400.0), wall.touched_at({'x': 1, 'y': 2, 'width': 400}))
+        for body in ({}, {'x': 1, 'y': 2}, {'x': 'a', 'y': 2, 'width': 400}, {'x': 1, 'y': 2, 'width': 0}):
+            with self.subTest(body):
+                self.assertIsNone(wall.touched_at(body))
 
 
 class ValueStoreTest(unittest.TestCase):
