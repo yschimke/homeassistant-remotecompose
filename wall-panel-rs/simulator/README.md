@@ -69,7 +69,8 @@ cd check && cargo build --release
 ../sim.py target/xtensa-esp32s3-none-elf/release/timing     # how long instructions and memory take
 ```
 
-The same programs run on a board, with `espflash flash --monitor`.
+They run on a board too, with `espflash flash --monitor`, to compare what they log. There `screen` shows
+nothing, since it doesn't connect the chip's pins to the glass.
 
 ## Changing it
 

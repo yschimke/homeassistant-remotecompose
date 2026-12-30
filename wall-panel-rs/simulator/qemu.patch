@@ -2183,10 +2183,10 @@ index 2f855d8..1c2cb08 100644
              .name = "rr",
              .type = QEMU_OPT_STRING,
 diff --git a/target/xtensa/cpu.h b/target/xtensa/cpu.h
-index 37c444f..04c2546 100644
+index 37c444f..4ad8367 100644
 --- a/target/xtensa/cpu.h
 +++ b/target/xtensa/cpu.h
-@@ -538,6 +538,14 @@ struct CPUArchState {
+@@ -538,6 +538,15 @@ struct CPUArchState {
      uint64_t time_base;
      uint64_t ccount_time;
      uint32_t ccount_base;
@@ -2198,18 +2198,48 @@ index 37c444f..04c2546 100644
 +    uint32_t pm_count[2];
 +    uint32_t pm_control[2];
 +    uint64_t pm_from[2];
++    bool pm_is_counting[2];
  #endif
  
      int yield_needed;
-@@ -625,6 +633,8 @@ void xtensa_register_core(XtensaConfigList *node);
+@@ -625,6 +634,9 @@ void xtensa_register_core(XtensaConfigList *node);
  void xtensa_sim_open_console(Chardev *chr);
  void check_interrupts(CPUXtensaState *s);
  void xtensa_irq_init(CPUXtensaState *env);
 +bool xt_pm_read(CPUXtensaState *env, uint32_t addr, uint32_t *value);
++void xt_pm_level_changed(CPUXtensaState *env);
 +bool xt_pm_write(CPUXtensaState *env, uint32_t addr, uint32_t value);
  void xtensa_cpu_clock_changed(void *opaque, ClockEvent event);
  qemu_irq *xtensa_get_extints(CPUXtensaState *env);
  qemu_irq xtensa_get_runstall(CPUXtensaState *env);
+diff --git a/target/xtensa/exc_helper.c b/target/xtensa/exc_helper.c
+index ca629f0..d1032b8 100644
+--- a/target/xtensa/exc_helper.c
++++ b/target/xtensa/exc_helper.c
+@@ -104,6 +104,7 @@ void HELPER(waiti)(CPUXtensaState *env, uint32_t pc, uint32_t intlevel)
+     env->pc = pc;
+     env->sregs[PS] = (env->sregs[PS] & ~PS_INTLEVEL) |
+         (intlevel << PS_INTLEVEL_SHIFT);
++    xt_pm_level_changed(env);
+ 
+     bql_lock();
+     check_interrupts(env);
+@@ -120,6 +121,7 @@ void HELPER(waiti)(CPUXtensaState *env, uint32_t pc, uint32_t intlevel)
+ 
+ void HELPER(check_interrupts)(CPUXtensaState *env)
+ {
++    xt_pm_level_changed(env);
+     bql_lock();
+     check_interrupts(env);
+     bql_unlock();
+@@ -257,6 +259,7 @@ void xtensa_cpu_do_interrupt(CPUState *cs)
+                  __func__, env->pc, cs->exception_index);
+         break;
+     }
++    xt_pm_level_changed(env);
+     check_interrupts(env);
+ }
+ 
 diff --git a/target/xtensa/helper.h b/target/xtensa/helper.h
 index 60e8306..c28ea45 100644
 --- a/target/xtensa/helper.h
@@ -2290,10 +2320,10 @@ index dd9359f..fe7fc7c 100644
  #endif
 diff --git a/target/xtensa/timing.c b/target/xtensa/timing.c
 new file mode 100644
-index 0000000..c51c190
+index 0000000..2cc1538
 --- /dev/null
 +++ b/target/xtensa/timing.c
-@@ -0,0 +1,465 @@
+@@ -0,0 +1,494 @@
 +/*
 + * How long instructions and memory take on an ESP32-S3
 + *
@@ -2707,6 +2737,41 @@ index 0000000..c51c190
 +    }
 +}
 +
++/*
++ * Whether a counter counts at the core's interrupt level: up to its own, or with bit 3, above it.
++ */
++static bool pm_counts(CPUXtensaState *env, uint32_t control)
++{
++    bool is_above = xtensa_get_cintlevel(env) > ((control >> 4) & 0xf);
++
++    return is_above == !!(control & 8);
++}
++
++static uint32_t pm_count(CPUXtensaState *env, int i)
++{
++    if (!env->pm_enabled || !env->pm_is_counting[i]) {
++        return env->pm_count[i];
++    }
++    return env->pm_count[i] + pm_event(env, env->pm_control[i]) - env->pm_from[i];
++}
++
++/* To be called when the interrupt level may have changed: it settles what was at the one before. */
++void xt_pm_level_changed(CPUXtensaState *env)
++{
++    if (!env->pm_enabled) {
++        return;
++    }
++    for (int i = 0; i < 2; i++) {
++        bool is_counting = pm_counts(env, env->pm_control[i]);
++
++        if (is_counting != env->pm_is_counting[i]) {
++            env->pm_count[i] = pm_count(env, i);
++            env->pm_from[i] = pm_event(env, env->pm_control[i]);
++            env->pm_is_counting[i] = is_counting;
++        }
++    }
++}
++
 +bool xt_pm_read(CPUXtensaState *env, uint32_t addr, uint32_t *value)
 +{
 +    if (!icount_cycles) {
@@ -2718,10 +2783,7 @@ index 0000000..c51c190
 +    }
 +    for (int i = 0; i < 2; i++) {
 +        if (addr == PM_COUNT0 + 4 * i) {
-+            *value = env->pm_count[i];
-+            if (env->pm_enabled) {
-+                *value += pm_event(env, env->pm_control[i]) - env->pm_from[i];
-+            }
++            *value = pm_count(env, i);
 +            return true;
 +        }
 +        if (addr == PM_CONTROL0 + 4 * i) {
@@ -2739,11 +2801,7 @@ index 0000000..c51c190
 +    }
 +    /* Settles what has been counted so far, then counts on from here. */
 +    for (int i = 0; i < 2; i++) {
-+        uint64_t now = pm_event(env, env->pm_control[i]);
-+
-+        if (env->pm_enabled) {
-+            env->pm_count[i] += now - env->pm_from[i];
-+        }
++        env->pm_count[i] = pm_count(env, i);
 +        if (addr == PM_COUNT0 + 4 * i) {
 +            env->pm_count[i] = value;
 +        }
@@ -2756,6 +2814,7 @@ index 0000000..c51c190
 +    }
 +    for (int i = 0; i < 2; i++) {
 +        env->pm_from[i] = pm_event(env, env->pm_control[i]);
++        env->pm_is_counting[i] = pm_counts(env, env->pm_control[i]);
 +    }
 +    return true;
 +}

@@ -214,6 +214,47 @@ fn main() -> ! {
             unsafe { flash.add(i * 16).read_volatile() };
         }
     });
+    let [all, outside] = counted(|| {
+        spin(1000);
+        critical_section(|| spin(3000));
+    });
+    println!("timing: counted {all} cycles, {outside} of them with interrupts on");
     println!("timing: end");
     loop {}
+}
+
+/// About 1 cycle for each.
+fn spin(cycles: u32) {
+    for _ in 0..cycles / 8 {
+        unsafe { core::arch::asm!("nop", "nop", "nop", "nop") };
+    }
+}
+
+/// With interrupts up to level 5 held back.
+fn critical_section(what: impl FnOnce()) {
+    let was: u32;
+    unsafe { core::arch::asm!("rsil {}, 5", out(reg) was) };
+    what();
+    unsafe { core::arch::asm!("wsr.ps {}", "rsync", in(reg) was) };
+}
+
+/// The cycles that the performance counters make of it, at any interrupt level and at level 0.
+fn counted(what: impl FnOnce()) -> [u32; 2] {
+    let write = |register: u32, value: u32| unsafe {
+        core::arch::asm!("wer {}, {}", in(reg) value, in(reg) register)
+    };
+    let read = |register: u32| {
+        let value: u32;
+        unsafe { core::arch::asm!("rer {}, {}", out(reg) value, in(reg) register) };
+        value
+    };
+    write(0x10_1000, 0);
+    write(0x10_1100, 1 << 16 | 15 << 4);
+    write(0x10_1104, 1 << 16);
+    write(0x10_1080, 0);
+    write(0x10_1084, 0);
+    write(0x10_1000, 1);
+    what();
+    write(0x10_1000, 0);
+    [read(0x10_1080), read(0x10_1084)]
 }

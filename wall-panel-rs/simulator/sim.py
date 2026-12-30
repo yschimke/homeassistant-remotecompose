@@ -98,7 +98,8 @@ class Log:
 
 
 class Board:
-    def __init__(self, path):
+    def __init__(self, path, is_fast):
+        self.is_fast = is_fast
         self.socket = socket.socket(socket.AF_UNIX)
         for _ in range(100):
             try:
@@ -130,10 +131,11 @@ class Board:
         return float(re.search(r"board ([\d.]+) s", self.pace()).group(1))
 
     def wait(self, seconds):
-        """The board's seconds, which are longer than this computer's when it can't keep up."""
+        """The board's seconds. They are longer than this computer's when it can't keep up, and
+        shorter with --fast, so that needs to look often to not miss the end by much."""
         end = self.seconds() + seconds
         while (left := end - self.seconds()) > 0:
-            time.sleep(max(left, 0.002))
+            time.sleep(max(left / 20, 0.0005) if self.is_fast else max(left, 0.002))
 
     def finger(self, x, y, is_down=None):
         def axis(name, value, size):
@@ -222,7 +224,7 @@ def main():
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
         try:
             log = Log(qemu_run.stdout, options.quiet, options.log)
-            board = Board(folder / "qmp")
+            board = Board(folder / "qmp", options.fast)
             if options.do:
                 do(board, log, options.do, options.patience)
                 board.ask("quit")
