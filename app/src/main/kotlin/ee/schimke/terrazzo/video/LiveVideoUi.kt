@@ -18,7 +18,10 @@ import androidx.lifecycle.repeatOnLifecycle
 import ee.schimke.terrazzo.LocalHaImageStack
 import ee.schimke.terrazzo.LocalTerrazzoGraph
 import ee.schimke.terrazzo.core.session.HaSession
+import ee.schimke.terrazzo.core.session.SessionConnectionStatus
 import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.webrtc.EglBase
 import org.webrtc.EglRenderer
@@ -40,12 +43,16 @@ fun ProvideLiveVideos(session: HaSession, content: @Composable () -> Unit) {
   val videos =
     remember(session, player, guard) {
       session.cameraWebRtc?.let { signals ->
-        LiveVideos(scope, guard::awaitAllowed) { entityId, sink ->
+        LiveVideos(scope, guard::awaitAllowed, session.connected()) { entityId, sink ->
           player.play(signals, entityId, sink)
         }
       }
     }
   CompositionLocalProvider(LocalLiveVideos provides videos, content = content)
+}
+
+private fun HaSession.connected(): Flow<Boolean> = connectionStatus.map {
+  it == SessionConnectionStatus.Connected
 }
 
 /**

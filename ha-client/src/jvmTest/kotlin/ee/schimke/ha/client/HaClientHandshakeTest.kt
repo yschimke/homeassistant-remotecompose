@@ -41,6 +41,37 @@ val HaClientHandshakeTest by testSuite {
     }
   }
 
+  // Callers' loops rethrow a CancellationException, so one slow answer would stop them for good.
+  test("an unanswered command or subscription fails without looking cancelled") {
+    testApplication {
+      install(WebSockets)
+      routing {
+        webSocket("/api/websocket") {
+          send(Frame.Text("""{"type":"auth_required"}"""))
+          incoming.receive()
+          send(Frame.Text("""{"type":"auth_ok"}"""))
+          incoming.consumeEach {}
+        }
+      }
+      val client = HaClient(HaConfig("http://localhost", "token"), createClient {}.engine)
+      client.commandTimeoutMillis = 200
+      try {
+        client.connect()
+        val command =
+          assertFailsWith<HaCommandTimeoutException> {
+            client.cameraWebRtc.clientConfig("camera.door")
+          }
+        assertEquals("camera/webrtc/get_client_config", command.command)
+        assertFailsWith<HaCommandTimeoutException> {
+          client.cameraWebRtc.offer("camera.door", "offer").collect {}
+        }
+        assertFailsWith<HaCommandTimeoutException> { client.subscribeEvents("state_changed") }
+      } finally {
+        client.close()
+      }
+    }
+  }
+
   test("unexpected first frame closes the socket and reports an error") {
     testApplication {
       val closed = CompletableDeferred<Unit>()

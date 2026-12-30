@@ -159,7 +159,7 @@ class WebRtcPlayer(private val context: Context, private val guard: VideoCrashGu
           val candidate = signal.candidate.toIce()
           if (answered) connection.addIceCandidate(candidate) else early += candidate
         }
-        is WebRtcSignal.Error -> throw IOException("${signal.code}: ${signal.message}")
+        is WebRtcSignal.Error -> throw CameraVideoException(signal.message.ifBlank { signal.code })
       }
     }
     throw IOException("Home Assistant ended the stream")
@@ -192,7 +192,7 @@ private class ConnectionEvents : PeerConnection.Observer {
 
   override fun onConnectionChange(state: PeerConnection.PeerConnectionState) {
     if (state == PeerConnection.PeerConnectionState.FAILED) {
-      lost.complete(IOException("The connection to the camera failed"))
+      lost.complete(CameraVideoException("couldn't connect to the camera"))
     }
   }
 

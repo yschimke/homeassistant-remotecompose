@@ -52,7 +52,7 @@ val LiveCamerasTest by testSuite {
         fun after(status: VideoStatus) = streamStandsIn(standingIn, status).also { standingIn = it }
         // The first attempt waits for the video; a failure brings the stream in, and it stays.
         assertEquals(false, after(VideoStatus.Connecting))
-        assertEquals(true, after(VideoStatus.Failed))
+        assertEquals(true, after(VideoStatus.Failed()))
         assertEquals(true, after(VideoStatus.Connecting))
         assertEquals(false, after(VideoStatus.Playing(1280, 720)))
       }

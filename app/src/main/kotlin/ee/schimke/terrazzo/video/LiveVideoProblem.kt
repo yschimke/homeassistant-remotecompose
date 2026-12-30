@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ee.schimke.terrazzo.LocalTerrazzoGraph
@@ -38,6 +39,7 @@ internal fun LiveVideoProblemNote(
   modifier: Modifier = Modifier,
 ) {
   val crashed = problem == VideoStatus.Crashed
+  val reason = (problem as? VideoStatus.Failed)?.reason
   Row(
     modifier
       .padding(8.dp)
@@ -46,7 +48,13 @@ internal fun LiveVideoProblemNote(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Text(
-      if (crashed) "Live video crashed the app, so it's off" else "Live video isn't playing",
+      when {
+        crashed -> "Live video crashed the app, so it's off"
+        reason != null -> "Live video isn't playing: $reason"
+        else -> "Live video isn't playing"
+      },
+      maxLines = 3,
+      overflow = TextOverflow.Ellipsis,
       style = MaterialTheme.typography.labelMedium,
       color = Color.White,
       modifier = Modifier.weight(1f, fill = false).padding(end = 12.dp).padding(vertical = 6.dp),

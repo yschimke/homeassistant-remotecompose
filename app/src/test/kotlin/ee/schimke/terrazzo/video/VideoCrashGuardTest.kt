@@ -140,7 +140,12 @@ internal class VideoCrashGuardTestContent :
           compose.setContent {
             MaterialTheme {
               Column {
-                for (problem in listOf(VideoStatus.Crashed, VideoStatus.Failed)) {
+                for (problem in
+                  listOf(
+                    VideoStatus.Crashed,
+                    VideoStatus.Failed(),
+                    VideoStatus.Failed("couldn't connect to the camera"),
+                  )) {
                   Box(Modifier.fillMaxWidth().height(160.dp).background(Color.Gray)) {
                     LiveVideoProblemNote(problem, onTryAgain = { tries++ })
                   }
@@ -149,6 +154,9 @@ internal class VideoCrashGuardTestContent :
             }
           }
           compose.onNodeWithText("Live video isn't playing").assertExists()
+          compose
+            .onNodeWithText("Live video isn't playing: couldn't connect to the camera")
+            .assertExists()
           val directory = File("build/reports/tests/live-video").apply { mkdirs() }
           File(directory, "problems.png").outputStream().use {
             compose
