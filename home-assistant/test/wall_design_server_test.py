@@ -295,6 +295,55 @@ class WallDesignServerTest(unittest.TestCase):
         self.assertTrue(asyncio.run(run())['reset'])
         self.assertEqual(1, len(self.session.calls))
 
+    def test_a_thermostats_plus_sets_the_next_temperature(self):
+        card = {'type': 'thermostat', 'entity': 'climate.hall'}
+        wall.edits.visible_dashboards = lambda hass, user: {'wall': (Dashboard({'views': [{'cards': [card]}]}), {})}
+        self.hass.states['climate.hall'] = state('climate.hall', 'heat', temperature=22)
+        self.hass.config.units = types.SimpleNamespace(temperature_unit='°C')
+        calls = []
+
+        async def async_call(domain, service, data, **_):
+            calls.append((domain, service, data))
+        self.hass.services = types.SimpleNamespace(async_call=async_call)
+        plus = {'type': 'ee.schimke.ha.rc.components.HaAction.CallService', 'domain': 'climate',
+                'service': 'set_temperature', 'entityId': 'climate.s0', 'serviceData': {'temperature': 20.5}}
+
+        async def body():
+            return {'action': json.dumps(plus)}
+        self.request.body_exists, self.request.json = True, body
+        answer = asyncio.run(wall.WallActionView(self.hass).post(self.request, 'wall', 'v0.c0'))
+        self.assertEqual('climate.set_temperature', answer.data['ran'], answer.data)
+        self.assertEqual(
+            [('climate', 'set_temperature', {'temperature': 22.5, 'entity_id': 'climate.hall'})], calls)
+
+    def test_a_poll_dropped_while_it_resolves_leaves_the_change_to_the_next(self):
+        """A panel drops the poll it holds when it is tapped, and Home Assistant cancels it."""
+        async def run():
+            view = wall.WallValuesView(self.hass)
+            self.request.query = {'wait': '0'}
+            since = (await view.get(self.request, 'wall')).data['cursor']
+            begun, answers = asyncio.Event(), asyncio.Event()
+            read = self.session._json
+
+            async def slow(content_type=None):
+                begun.set()
+                await answers.wait()
+                return await read()
+            self.session._json = slow
+            self.session.values = {'light.s0.state': 'Off'}
+            wall._wall(self.hass)._state_changed(types.SimpleNamespace(data={'entity_id': 'light.kitchen'}))
+            self.request.query = {'wait': '5', 'since': since}
+            dropped = asyncio.create_task(view.get(self.request, 'wall'))
+            await begun.wait()
+            # Another panel on the same dashboard waits for that resolve.
+            other = asyncio.create_task(view.get(self.request, 'wall'))
+            await asyncio.sleep(0.01)
+            dropped.cancel()
+            answers.set()
+            return (await asyncio.wait_for(other, 2)).data
+        answer = asyncio.run(run())
+        self.assertEqual({'light.s0.state': 'Off'}, answer['cards']['v0.c0']['values'])
+
     def resolved(self):
         look = wall._look({})
         asyncio.run(wall._resolve(self.hass, self.request['hass_user'], self.find(), CARD, look))

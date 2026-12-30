@@ -177,6 +177,10 @@ never run as is. It only picks which of the card's own actions runs:
    (`defaultTapActionFor`: a toggle for toggleable domains, more-info otherwise). The template's
    action kind, service and service data are never run, so a crafted template can't turn a tap
    into `alarm_disarm` or pass its own parameters.
+   The exception is a control the card's type has besides its tap (`CONTROLS` in `ha-card.js`): a
+   thermostat's and a humidifier's + and −, a light's brightness steps and power, a media player's
+   buttons. The payload only says which control it is, and the card works out the call from the
+   entity's state now, as the app does (`CardConverter.designAction`).
 3. A tap that names no slot, or a slot this card doesn't have, runs the card's own `tap_action`
    or its first entity's default. A URL or navigation path in a template is never followed. Only
    the card config can supply one.

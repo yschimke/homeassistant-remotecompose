@@ -1867,7 +1867,8 @@ def view_card_ids(layout_json, view=None):
 
 # ---------------------------------------------------------------------------------------------
 # Actions: a template only picks which of the card's own actions runs (as embed/ha-card.js's
-# resolveTap and the app's CardTemplatePlayback.resolveTap).
+# resolveTap and the app's CardTemplatePlayback.resolveTap): one of its config, or one of the
+# controls a card of its type has (a thermostat's + and -).
 # ---------------------------------------------------------------------------------------------
 
 HA_ACTION_TYPE = "ee.schimke.ha.rc.components.HaAction."
@@ -2032,10 +2033,93 @@ def resolve_named_action(card, name, value=None):
     return None
 
 
-def resolve_tap(card, value=None):
+def _step(attributes, name, step, direction, low, high):
+    """The number attribute [name] one [step] on, kept in [low]..[high]; None without one."""
+    value = _finite(attributes.get(name))
+    if value is None:
+        return None
+    number = round(min(max(value + direction * step, low), max(low, high)), 2)
+    return int(number) if number == int(number) else number
+
+
+def _or(value, default):
+    number = _finite(value)
+    return default if number is None else number
+
+
+def _thermostat_control(service, data, state, unit):
+    direction = {19.5: -1, 20.5: 1}.get(data.get("temperature")) if len(data) == 1 else None
+    if service != "set_temperature" or direction is None:
+        return None
+    a = state.attributes
+    unit = _text(a.get("temperature_unit")) or _text(a.get("unit_of_measurement")) or unit
+    step = _or(a.get("target_temp_step"), 1 if unit == "\u00b0F" else 0.5)
+    low, high = _or(a.get("min_temp"), 7), _or(a.get("max_temp"), 35)
+    target = _step(a, "temperature", step, direction, low, high)
+    return None if target is None else (service, {"temperature": target})
+
+
+def _humidifier_control(service, data, state, _unit):
+    direction = {45: -1, 55: 1}.get(data.get("humidity")) if len(data) == 1 else None
+    if service != "set_humidity" or direction is None:
+        return None
+    a = state.attributes
+    low, high = _or(a.get("min_humidity"), 0), _or(a.get("max_humidity"), 100)
+    target = _step(a, "humidity", 5, direction, low, high)
+    return None if target is None else (service, {"humidity": target})
+
+
+def _light_control(service, data, state, _unit):
+    if service in ("turn_on", "turn_off") and not data:
+        return service, {}
+    direction = {103: -1, 153: 1}.get(data.get("brightness")) if len(data) == 1 else None
+    if service != "turn_on" or direction is None or state.state != "on":
+        return None
+    now = {"brightness": _or(state.attributes.get("brightness"), 255)}
+    return service, {"brightness": int(_step(now, "brightness", 25, direction, 0, 255))}
+
+
+def _media_control(service, data, state, _unit):
+    if data:
+        return None
+    if service in ("media_play", "media_pause"):  # One button: what it does follows the player.
+        return "media_pause" if state.state == "playing" else "media_play", {}
+    return (service, {}) if service in ("media_previous_track", "media_next_track") else None
+
+
+# The controls in a card's design besides its tap, by the card's type: its entity's domain, and what
+# gives (service, data) for what the template sends. A design is made once, for a made-up entity (a
+# thermostat set to 20, a light at 128), so its + always sends 20.5. That says which control it is;
+# what it does is worked out from the entity as it is now. As the app's `CardConverter.designAction`.
+CONTROLS = {
+    "thermostat": ("climate", _thermostat_control),
+    "humidifier": ("humidifier", _humidifier_control),
+    "light": ("light", _light_control),
+    "media-control": ("media_player", _media_control),
+}
+
+
+def _control(template, config, entity, state, unit):
+    """The action of the control [template] is on [entity]'s card [config], or None if it is none."""
+    domain, control = CONTROLS.get(config.get("type") if config else None, (None, None))
+    if control is None or state is None or template["kind"] != "CallService":
+        return None
+    if not domain == domain_of(entity) == template.get("domain"):
+        return None
+    data = template.get("serviceData") or {}
+    call = control(template.get("service"), data, state, unit) if isinstance(data, dict) else None
+    if call is None:
+        return None
+    return {"kind": "CallService", "domain": domain, "service": call[0], "data": call[1],
+            "target": None, "entity_id": entity}
+
+
+def resolve_tap(card, value=None, states=None, unit=None):
     """The card-local action a tap runs. [value] is the `ha` host action's string the document
     fired, a semantic action name configured in `actions:`, or None for a tap on the card itself.
-    Only a slot or configured action name is taken from it: never a template's service or data."""
+    Only a slot, a configured action name or which control of the card it is ([CONTROLS]) is taken
+    from it: never a template's service or data. [states] are the states the person may read, by
+    entity id, and [unit] the home's temperature unit: a control's step starts from them."""
     entries = slot_entries(card) or []
     first = entries[0][0] if entries and entries[0][0] != NO_ENTITY else None
 
@@ -2070,6 +2154,11 @@ def resolve_tap(card, value=None):
     if real == NO_ENTITY:
         return parse_lovelace_action(config.get("tap_action"), None) or NONE
     configured = parse_lovelace_action(config.get("tap_action"), real) if config else None
+    control = _control(template, config, real, (states or {}).get(real), unit)
+    if control is not None:
+        # It asks what the card's own tap asks.
+        confirmation = (configured or {}).get("confirmation")
+        return control if confirmation is None else {**control, "confirmation": confirmation}
     return configured or default_tap_action(real)
 
 
