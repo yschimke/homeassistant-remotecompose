@@ -66,6 +66,8 @@ with the mouse.
   temperature there: the [wall API](../docs/architecture/wall-display-api.md) never lets a design
   choose a service, and the card's own action is to open its details, which a terminal can't show.
 - Camera pictures aren't drawn.
+- rcli's stream can't be told that a number has become unavailable, so a gauge may show its design's
+  example value beside the word Unavailable.
 - A card without a design is left out, as on a wall panel.
 - Icons are black in rcli's standard profile until
   [rcli#88](https://github.com/AshleyIngram/rcli/pull/88) lands. The Kitty profile, used when the

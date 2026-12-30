@@ -184,7 +184,8 @@ class Rcli:
                                             start_new_session=True)
         except OSError as error:
             raise ClientError(f"Can't run {program}: {error.strerror}") from error
-        self.names = set()
+        self.names, self.lock = set(), threading.Lock()
+        self.changed, self.ticked, self.repaint = time.monotonic(), 0, False
         self.reader = threading.Thread(target=self.read, args=(on_message,), daemon=True)
         self.reader.start()
         self.size(cols, rows, inline)
@@ -196,15 +197,19 @@ class Rcli:
             if start < 0:
                 continue
             try:
-                on_message(json.loads(line[start:]))
+                message = json.loads(line[start:])
             except ValueError:
                 continue
+            if message["type"] == "frame":
+                self.repaint = message.get("needsRepaint", False)
+            on_message(message)
         on_message({"type": "closed"})
 
     def send(self, **message):
         try:
-            self.process.stdin.write((json.dumps(message) + "\n").encode())
-            self.process.stdin.flush()
+            with self.lock:
+                self.process.stdin.write((json.dumps(message) + "\n").encode())
+                self.process.stdin.flush()
         except (OSError, ValueError):
             pass  # `closed` says so
 
@@ -212,11 +217,25 @@ class Rcli:
         self.send(type="resize", columns=cols, rows=rows, cellPixelWidth=CELL_W, cellPixelHeight=CELL_H,
                   density=1, inlineMode=inline)
 
+    def tick(self):
+        """`rcli stream` draws only when it's told something, so a clock or an animation needs a nudge."""
+        now = time.monotonic()
+        every = FRAME_SECONDS if now - self.changed < ANIMATION_SECONDS else 1.0
+        if self.repaint and now - self.ticked >= every:
+            self.ticked, self.repaint = now, False  # until its frame is back, so a slow rcli doesn't fall behind
+            self.send(type="set_variable", name="USER:terrazzo.tick", intValue=0)
+
     def values(self, values):
+        self.changed = time.monotonic()
         for name, value in values.items():
-            if value is None:
-                continue
             wire = name if ":" in name else "USER:" + name
+            if value is None:
+                # A number that isn't one now. rcli's stream has no NaN, so the design's own value
+                # stands in: at least the last reading doesn't stay up as if it were current.
+                if wire in self.names:
+                    self.names.discard(wire)
+                    self.send(type="set_variable", name=wire, clear=True)
+                continue
             self.names.add(wire)
             if isinstance(value, bool):
                 field, value = "intValue", int(value)
@@ -296,7 +315,6 @@ class App:
         self.hold, self.full_next, self.drawn, self.bar_text = [], False, False, None
         self.message, self.message_until, self.problem = "", 0, ""
         self.question = None
-        self.changed, self.ticked, self.repaint = time.monotonic(), 0, False
         self.measure()
 
     # What's on screen
@@ -368,7 +386,6 @@ class App:
         self.shown = page
         if "design" not in card:
             self.write("\x1b[H\x1b[0m\x1b[2J " + clean(card.get("error") or "Nothing to show here just now"))
-            self.repaint = False
             self.draw_bar(force=True)
             return
         try:
@@ -383,7 +400,6 @@ class App:
         self.rcli.show(design, card.get("values", {}))
         self.rcli.size(self.cols, self.rows + 1)
         self.rcli.size(self.cols, self.rows)
-        self.changed = time.monotonic()
 
     def turn(self, by):
         total = len(self.pages.ids)
@@ -409,12 +425,11 @@ class App:
             self.show_page()
         elif page in changed:
             self.rcli.values(answer["cards"][page].get("values", {}))
-            self.changed = time.monotonic()
 
     def on_rcli(self, message):
         kind = message["type"]
         if kind == "frame":
-            self.drawn, self.repaint = True, message.get("needsRepaint", False)  # and so, ready for a tick
+            self.drawn = True
             if self.full_next:
                 self.full_next = False
                 self.hold.pop(0)
@@ -485,7 +500,7 @@ class App:
             _, kind, col, row = event
             if not self.question and (kind == "up" or (row < self.rows and col < self.cols)):
                 self.rcli.send(type="mouse_event", kind=kind, col=min(col, self.cols - 1), row=min(row, self.rows - 1))
-                self.changed = time.monotonic()
+                self.rcli.changed = time.monotonic()
             return True
         key = event[1]
         if self.question:
@@ -506,14 +521,6 @@ class App:
         self.write("\x1b[0m\x1b[2J")
         self.bar_text = None
         self.open_view(self.view, 0)
-
-    def tick(self):
-        """`rcli stream` draws only when it's told something, so a clock or an animation needs a nudge."""
-        now = time.monotonic()
-        every = FRAME_SECONDS if now - self.changed < ANIMATION_SECONDS else 1.0
-        if self.repaint and not self.hold and now - self.ticked >= every:
-            self.ticked, self.repaint = now, False  # until its frame is back, so a slow rcli doesn't fall behind
-            self.rcli.send(type="set_variable", name="USER:terrazzo.tick", intValue=0)
 
     def handle(self, event):
         """False to quit."""
@@ -574,7 +581,8 @@ class App:
                     going = self.handle(self.events.get(timeout=FRAME_SECONDS))
                 except queue.Empty:
                     pass
-                self.tick()
+                if not self.hold:
+                    self.rcli.tick()
         finally:
             self.pages = None
             self.rcli.stop()
@@ -636,6 +644,14 @@ def watch_page(home, dashboard, view, args, write):
             broken.set()
 
     rcli, shown, change = None, None, {}
+    done = threading.Event()
+
+    def tick():
+        while not done.wait(FRAME_SECONDS):
+            if playing := rcli:
+                playing.tick()
+
+    threading.Thread(target=tick, daemon=True).start()
     try:
         while not broken.is_set():
             # The wall API packs the pages again when the dashboard or a card changes: new ids.
@@ -667,6 +683,7 @@ def watch_page(home, dashboard, view, args, write):
                 time.sleep(5)
             send("\x1b[0m")  # notices a curl that has gone, when nothing changes for a while
     finally:
+        done.set()
         if rcli:
             rcli.stop()
 

@@ -172,6 +172,16 @@ class LiveTest(unittest.TestCase):
         self.home.change("On")
         terminal.until("light.s0.name=Kitchen light.s0.state=On]")
 
+    def test_a_number_that_goes_away_isnt_left_up(self):
+        terminal = self.open()
+        self.home.repack(["v0.p0-1", "v0.p2-3"], {"v0.p0-1": {"values": {"light.s0.is_on": None}}})
+        terminal.until("Kitchen0 [light.s0.name=Kitchen light.s0.state=Off]")
+
+    def test_a_clock_keeps_going(self):
+        terminal = self.open()
+        self.home.repack(["v0.p0-1"], {"v0.p0-1": self.home.design("Clock")})
+        terminal.until("Clock [ tick 3]")
+
     def test_a_page_has_none_of_the_last_ones_values(self):
         terminal = self.open()
         terminal.press(b"n")
@@ -291,6 +301,9 @@ class WithoutAKeyboardTest(unittest.TestCase):
                 seen += answer.read1()
             self.home.repack(["v0.p0-5"], {"v0.p0-5": self.home.design("Porch")})
             while b"Porch []" not in seen:
+                seen += answer.read1()
+            self.home.repack(["v0.p0-5"], {"v0.p0-5": self.home.design("Clock")})
+            while b"Clock [ tick 3]" not in seen:
                 seen += answer.read1()
         elsewhere = urllib.request.Request(f"http://localhost:{port}/", headers={"Host": "evil.example"})
         with self.assertRaises(urllib.error.HTTPError) as refused:

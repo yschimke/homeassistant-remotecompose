@@ -4,7 +4,7 @@ import base64
 import json
 import sys
 
-values, document, rows = {}, None, 24
+values, document, rows, ticks = {}, None, 24, 0
 
 
 def send(**message):
@@ -14,7 +14,8 @@ def send(**message):
 def frame():
     if document is not None:
         shown = " ".join(f"{k.removeprefix('USER:')}={v}" for k, v in sorted(values.items()) if "tick" not in k)
-        send(type="frame", wire=f"\x1b[1;1H{document} [{shown}]\x1b[K", columns=80, rows=rows, needsRepaint=False)
+        shown += f" tick {ticks}" if document == "Clock" else ""
+        send(type="frame", wire=f"\x1b[1;1H{document} [{shown}]\x1b[K", columns=80, rows=rows, needsRepaint=document == "Clock")
 
 
 print("Debug message from a document", flush=True)
@@ -26,6 +27,7 @@ for line in sys.stdin:
     if kind == "resize":
         rows = message["rows"]
     elif kind == "set_variable":
+        ticks += "tick" in message["name"]
         if message.get("clear"):
             values.pop(message["name"], None)
         else:
