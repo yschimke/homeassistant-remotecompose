@@ -74,7 +74,8 @@ Not published, and why:
   **publish_maven** is ticked. It then skips the plan and publishes everything, unless `ha-bom` is
   already on Central at that version, and it doesn't look at the label.
 - The release PR carries a comment with the plan for its head (`release-pr-publish-plan.sh`), so
-  what a merge will upload is visible before it happens. `.github/scripts/test-maven-publish-plan.sh`
+  what a merge will upload is visible before it happens. Adding or removing `skip-maven` updates it
+  (`maven-publish-comment.yml`). `.github/scripts/test-maven-publish-plan.sh`
   pins the plan's rules; CI runs it on every PR.
 - Anything else is the next patch after `.github/.release-please-manifest.json` as `-SNAPSHOT`, so
   `./gradlew publishHarcLibrariesToMavenLocal` never claims a released version.
