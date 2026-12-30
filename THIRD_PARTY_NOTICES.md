@@ -33,14 +33,6 @@ one-off made with Greg Bullock from his GShark watch face, which uses the same f
 
 ---
 
-Roboto font (wall-panel-rs/crates/terrazzo-wall-panel/fonts/roboto.face, its letters as bitmaps, and
-wall-fonts in the design server)
-Copyright 2011 Google Inc.
-
-Licensed under the Apache License, Version 2.0.
-
----
-
 Russo One font (card-fonts/russo-one.ttf, as `gspot`, served by the design server)
 Copyright (c) 2011-2012, Jovanny Lemonad (jovanny.ru), with Reserved Font Name "Russo".
 

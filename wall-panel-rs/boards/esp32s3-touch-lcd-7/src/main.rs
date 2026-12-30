@@ -17,7 +17,6 @@
 //! | `HA_TOKEN` | A long-lived access token |
 //! | `HA_DASHBOARD` | A dashboard's `url_path`. Without it, the default one. |
 //! | `PANEL_SCALE` | How large to draw: `2` is twice the size, with half as much across and down, and `1.5` works too. Without it, 1. |
-//! | `PANEL_FONT` | `roboto`, which takes 220 KB and suits a larger scale. Without it, `plain`. |
 //! | `HA_IS_MADE_UP` | Set, nothing in that Home Assistant is real, so the panel takes taps from the network. |
 //! | `PANEL_DEMO` | Set, the panel shows the public demo, whatever the three before say. |
 //! | `PANEL_VERSION` | What the build calls itself. |
@@ -65,7 +64,6 @@ use esp32s3_touch_lcd_7::panel::{HEIGHT, WIDTH};
 use esp32s3_touch_lcd_7::panel_pins;
 use static_cell::{ConstStaticCell, StaticCell};
 use terrazzo_wall_client::Config;
-use terrazzo_wall_panel::Lettering;
 use terrazzo_wall_remote::Key;
 use terrazzo_wall_slots::record::Mode;
 
@@ -79,12 +77,6 @@ const STACK_BYTES: usize = 64 * 1024;
 const SCALE: f32 = match option_env!("PANEL_SCALE") {
     Some(number) => scale(number),
     None => 1.0,
-};
-
-/// What the panel writes with. A name there is no font for stops the build.
-const LETTERING: Lettering = match option_env!("PANEL_FONT") {
-    Some(name) => Lettering::named(name).expect("PANEL_FONT is plain or roboto"),
-    None => Lettering::Plain,
 };
 
 /// Reads a scale such as `2` or `1.5`, so that one which is no number stops the build.

@@ -16,7 +16,6 @@ extern crate alloc;
 mod bench;
 mod drawn;
 mod hold;
-mod lettering;
 mod swipe;
 mod values;
 
@@ -37,7 +36,6 @@ use terrazzo_wall_client::{Config, Event, Method, Request, Step, Value, WallClie
 pub use bench::Change;
 use drawn::Drawn;
 use hold::Hold;
-pub use lettering::Lettering;
 use swipe::{Swipe, Touched};
 use values::Slots;
 

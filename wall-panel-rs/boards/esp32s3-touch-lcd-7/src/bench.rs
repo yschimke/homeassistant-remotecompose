@@ -26,7 +26,6 @@ use rc_device::rc_player::NextFrame;
 use rc_device::rc_player::timing::{self, Part};
 use terrazzo_wall_panel::{Change, WallPanel};
 
-use crate::LETTERING;
 use crate::life;
 use crate::log;
 
@@ -189,10 +188,10 @@ fn draw(
 ) -> NextFrame {
     life::alive();
     let time = board.time();
-    let (target, _) = board.canvas();
+    let (target, fonts) = board.canvas();
     let _ = timing::take();
     let begun = Instant::now();
-    let Ok(frame) = panel.draw(time, target, &LETTERING, age);
+    let Ok(frame) = panel.draw(time, target, fonts, age);
     let took = begun.elapsed();
     if frame.is_drawn {
         samples.take(took);
@@ -227,11 +226,11 @@ fn count(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7, what: Option<Change>, 
         life::alive();
         let age = if what.is_some() { board.frame_age() } else { 0 };
         let time = board.time();
-        let (target, _) = board.canvas();
+        let (target, fonts) = board.canvas();
         let pair = i / 2 % 2;
         counters::start(pairs.get(pair).copied().unwrap_or_default());
         let begun = timing::now();
-        let Ok(frame) = panel.draw(time, target, &LETTERING, age);
+        let Ok(frame) = panel.draw(time, target, fonts, age);
         let took = timing::now().wrapping_sub(begun);
         let found = counters::stop();
         if frame.is_drawn {
@@ -282,9 +281,10 @@ pub(crate) fn run(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7) {
             life::alive();
             panel.redraw();
             let time = board.time();
+            let fonts = board.canvas().1;
             let _ = timing::take();
             let begun = Instant::now();
-            let Ok(_) = panel.draw(time, &mut Nothing, &LETTERING, 0);
+            let Ok(_) = panel.draw(time, &mut Nothing, fonts, 0);
             samples.take(begun.elapsed());
         }
         samples.print(&alloc::format!("on nothing, {how}"), "");
