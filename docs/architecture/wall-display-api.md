@@ -25,6 +25,8 @@ loop:
   GET /pictures/{d}/{card}/{slot}?w=&h=   when a `<slot>.picture_url` changes
 on tap:
   POST /actions/{d}/{card}                {"action": "<the `ha` host action's string>"}
+on a finger held down:
+  POST /details/{d}/{card}                {"action": "<the same>", "x":, "y":, "width":}
 ```
 
 The device never sees a Lovelace card config, an entity's attributes, a formatter or a service
@@ -271,9 +273,10 @@ its own step and within its own range. The answer is the call it made:
 {"ran": null, "action": {"kind": "Navigate", "path": "/wall-panel/lights"}}
 ```
 
-`ran: null` is an action the device handles itself, from the card's config: `MoreInfo` (show
-something or nothing), `Navigate` (switch view when the path is this dashboard's), `Url`. 403 is a
-service the user may not call.
+`ran: null` is an action the device handles itself, from the card's config: `MoreInfo` (its
+`dashboard`, when it has one, is the [details dashboard](#the-details-dashboards) to show),
+`Navigate` (go to the view, or to another dashboard, that the path names), `Url`. 403 is a service
+the user may not call.
 
 A tap runs at once by default, whatever the config's `confirmation:` says. A device that can put a
 question on its screen opts in with `"ask": true` in the body. An action with a confirmation for
@@ -287,6 +290,45 @@ this user then runs nothing and answers with the question:
 On a yes the device posts the same body again without `ask`. `GET /cards`' `tap` carries the
 question too, so a device can ask before its first post. Users the config lists under `exemptions`
 never see one. For an action the device handles itself, asking is up to the device. The state change it causes reaches the device through its poll.
+
+### `POST /details/{url_path}/{card_id}`
+
+For a device that opens a card's details when a finger is held on it. It never runs anything:
+
+```json
+{"action": "<the `ha` host action's string there, or left out>", "x": 212, "y": 40, "width": 400}
+```
+
+`x` and `y` are where on the card's document the finger is, and `width` is the document's, all in
+dp. The entity is the one whose slot the action names. Without an action, as on a thermostat's dial
+or a graph, it is the one drawn there. That is as near as the server's own packing knows, so it can
+be wrong close to a card's edge.
+
+```json
+{"dashboard": "terrazzo-details.light.kitchen"}
+```
+
+`null` means that nothing there has details. It isn't a flag on `/actions` because an older
+integration would ignore the flag and run the tap. Here it answers 404 without a `message`.
+
+## The details dashboards
+
+`terrazzo-details.<entity_id>` is a dashboard the integration makes of one entity, as the app's
+more-info sheet does. `/dashboards` doesn't list it, but `/dashboards/{url_path}`, `/values`,
+`/actions` and `/details` answer for it, so a panel plays it like any other. 404 is an entity that
+doesn't exist, or that the user may not read.
+
+- **The entity**: a card with controls for a thermostat, humidifier, light, media player or weather,
+  and otherwise a tile that only shows, so that a tap there can't open a garage door. Below it are
+  the entity's attributes, and a Back button that navigates to `/<this dashboard>/back`. The device
+  goes to where it came from.
+- **Its history**: graphs of the last 24 hours and 7 days when it has numbers, which are its state or
+  attributes such as a thermostat's temperatures. An entity whose state isn't a number also has a
+  list of its last changes, in Home Assistant's own words for them.
+
+A graph of attributes has a row for each, with a made-up entity (`sensor.terrazzo_reading_1`) that
+only exists in what the design server is sent. It is sent no more than for any other card: the
+readings, and the lines of the texts.
 
 ## The settings dashboard
 

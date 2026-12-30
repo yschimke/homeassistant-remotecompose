@@ -152,6 +152,8 @@ impl Sample {
             (Method::Post, ["actions", dashboard, screen]) => {
                 self.act(dashboard, screen, &request.body)
             }
+            // Nothing in the sample has recorded details.
+            (Method::Post, ["details", ..]) => ok(json!({ "dashboard": null })),
             _ => error(404, "No such thing in the sample"),
         }
     }

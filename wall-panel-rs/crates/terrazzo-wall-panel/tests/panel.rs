@@ -5,7 +5,7 @@ use common::{FIXTURES, Screen, answer, change, design, draw, panel, values};
 use embedded_graphics::geometry::Size;
 use embedded_graphics::pixelcolor::{Rgb565, RgbColor};
 use rc_device::MonoFonts;
-use rc_player::{Time, TouchEvent, TouchPhase};
+use rc_player::{NextFrame, Time, TouchEvent, TouchPhase};
 use terrazzo_wall_client::{Method, Step};
 use terrazzo_wall_panel::WallPanel;
 
@@ -264,4 +264,80 @@ fn two_buffers_that_swap_show_the_same_as_one() {
         buffers.swap(0, 1);
         assert!(buffers[0].pixels == screen.pixels, "at {ms} ms");
     }
+}
+
+/// What the panel posts next. It polls after that, as it does at once on a board.
+#[track_caller]
+fn posted(panel: &mut WallPanel<Rgb565>) -> (String, String) {
+    assert!(panel.is_waiting());
+    let Step::Request(request) = panel.step() else {
+        panic!("waits")
+    };
+    assert_eq!(request.method, Method::Post);
+    panel.handle(&request, 200, b"{}");
+    assert!(answer(panel, 200, br#"{"cursor": "2", "etag": "e"}"#).contains("/values/"));
+    (request.path, request.body)
+}
+
+#[test]
+fn a_finger_held_on_a_tile_asks_for_its_details_and_does_not_tap_it() {
+    let mut panel = tile(&values("tile"));
+    let mut screen = Screen::new(400, 56);
+    draw(&mut panel, &mut screen, 0);
+    touch(&mut panel, TouchPhase::Down, 200.0, 28.0);
+    let frame = draw(&mut panel, &mut screen, 1000);
+    assert_ne!(frame.next, NextFrame::Idle, "nobody else would come round");
+    touch(&mut panel, TouchPhase::Drag, 203.0, 26.0);
+    draw(&mut panel, &mut screen, 1400);
+    assert!(!panel.is_waiting(), "too soon");
+    draw(&mut panel, &mut screen, 1500);
+    let (path, body) = posted(&mut panel);
+    assert_eq!(path, "/api/terrazzo/wall/v1/details/d/s0");
+    assert!(body.contains("light.s0"), "{body}");
+    assert!(body.ends_with(r#""x":200,"y":28,"width":400}"#), "{body}");
+    touch(&mut panel, TouchPhase::Up, 203.0, 26.0);
+    draw(&mut panel, &mut screen, 3000);
+    assert!(!panel.is_waiting(), "it goes up without a tap");
+    tap(&mut panel, 200.0, 28.0);
+    assert!(posted(&mut panel).0.contains("/actions/"));
+}
+
+#[test]
+fn a_finger_held_where_the_card_has_no_action_says_where() {
+    let size = Size::new(400, 400);
+    let mut panel = panel(size, &[(&design("thermostat"), &values("thermostat"))]);
+    let mut screen = Screen::new(400, 400);
+    draw(&mut panel, &mut screen, 0);
+    touch(&mut panel, TouchPhase::Down, 200.0, 8.0);
+    draw(&mut panel, &mut screen, 1000);
+    draw(&mut panel, &mut screen, 1600);
+    assert_eq!(posted(&mut panel).1, r#"{"x":200,"y":8,"width":400}"#);
+}
+
+#[test]
+fn a_drag_is_not_a_hold() {
+    let mut panel = tile(&values("tile"));
+    let mut screen = Screen::new(400, 56);
+    draw(&mut panel, &mut screen, 0);
+    touch(&mut panel, TouchPhase::Down, 200.0, 28.0);
+    draw(&mut panel, &mut screen, 1000);
+    touch(&mut panel, TouchPhase::Drag, 230.0, 28.0);
+    draw(&mut panel, &mut screen, 5000);
+    assert!(!panel.is_waiting());
+}
+
+#[test]
+fn a_finger_held_at_the_edge_does_not_tap_either() {
+    let mut panel = tile(&values("tile"));
+    let mut screen = Screen::new(400, 56);
+    draw(&mut panel, &mut screen, 0);
+    touch(&mut panel, TouchPhase::Down, 12.0, 28.0);
+    draw(&mut panel, &mut screen, 1000);
+    draw(&mut panel, &mut screen, 1500);
+    let (path, body) = posted(&mut panel);
+    assert_eq!(path, "/api/terrazzo/wall/v1/details/d/s0");
+    assert!(body.contains("light.s0"), "{body}");
+    touch(&mut panel, TouchPhase::Up, 12.0, 28.0);
+    draw(&mut panel, &mut screen, 3000);
+    assert!(!panel.is_waiting(), "it goes up without a tap");
 }

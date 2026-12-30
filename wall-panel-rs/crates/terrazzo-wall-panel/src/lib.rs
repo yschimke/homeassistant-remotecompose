@@ -4,7 +4,8 @@
 //! The host makes the requests [`WallPanel::step`] asks for and gives the answers to
 //! [`WallPanel::handle`], passes on touches, and calls [`WallPanel::draw`] with its frame buffer.
 //! In between, this puts live values into the document, turns the document's `ha` actions into
-//! posts, and pages on a swipe in from the left or right edge.
+//! posts, pages on a swipe in from the left or right edge, and opens the details of a card that a
+//! finger is held on.
 //!
 //! The document is laid out at the screen's size in dp, so a touch and the frame are in dp too: a
 //! board with more pixels than that has to scale both.
@@ -14,6 +15,7 @@ extern crate alloc;
 #[cfg(feature = "bench")]
 mod bench;
 mod drawn;
+mod hold;
 mod swipe;
 mod values;
 
@@ -25,13 +27,15 @@ use embedded_graphics::draw_target::DrawTarget;
 use embedded_graphics::geometry::{Point, Size};
 use embedded_graphics::primitives::Rectangle;
 use rc_player::{
-    FontSpec, Fonts, HostTarget, LiveDocument, LoadOptions, NextFrame, PanelColor, Time, TouchEvent,
+    FontSpec, Fonts, HostTarget, LiveDocument, LoadOptions, NextFrame, PanelColor, Time,
+    TouchEvent, TouchPhase,
 };
 use terrazzo_wall_client::{Config, Event, Method, Request, Step, Value, WallClient};
 
 #[cfg(feature = "bench")]
 pub use bench::Change;
 use drawn::Drawn;
+use hold::Hold;
 use swipe::{Swipe, Touched};
 use values::Slots;
 
@@ -61,6 +65,7 @@ pub struct WallPanel<C> {
     /// `None` until the first design is here, and after one that doesn't load.
     playing: Option<Playing<C>>,
     swipe: Swipe,
+    hold: Hold,
     /// What is wrong, the first that isn't empty: with the host, with the design, or what the
     /// client says.
     host: String,
@@ -81,6 +86,7 @@ impl<C: PanelColor> WallPanel<C> {
             client: WallClient::new(config),
             playing: None,
             swipe: Swipe::No,
+            hold: Hold::No,
             host: String::new(),
             problem: String::new(),
             status: String::new(),
@@ -154,6 +160,9 @@ impl<C: PanelColor> WallPanel<C> {
 
     /// Takes what the finger did, in dp.
     pub fn touch(&mut self, touch: TouchEvent) {
+        if !self.hold.follow(touch) {
+            return;
+        }
         match self.swipe.follow(touch, self.size.width as f32) {
             Touched::Kept => {}
             Touched::Page { forward } => self.page(forward),
@@ -166,6 +175,29 @@ impl<C: PanelColor> WallPanel<C> {
                 self.post_actions();
             }
         }
+    }
+
+    /// Asks for the details of what is under a finger that has been down since `start`. To the
+    /// document the finger goes up, so that it says which of its actions is there. That one isn't run.
+    fn open_details(&mut self, start: TouchEvent) {
+        self.post_actions();
+        let kept = self.swipe.give_up();
+        let Some(playing) = &mut self.playing else {
+            return;
+        };
+        if let Some(down) = kept {
+            playing.live.touch(down);
+        }
+        let phase = TouchPhase::Up;
+        playing.live.touch(TouchEvent { phase, ..start });
+        let mut held = String::new();
+        while let Some(action) = playing.live.next_host_action() {
+            if held.is_empty() && is_ours(&action.target) {
+                held = action.value.to_string();
+            }
+        }
+        self.client.hold(&held, start.x as u32, start.y as u32);
+        self.is_post_waiting = true;
     }
 
     /// Says what is wrong with the host, such as no network. Empty: nothing any more.
@@ -198,6 +230,9 @@ impl<C: PanelColor> WallPanel<C> {
             on: target,
             any: false,
         };
+        if let Some(start) = self.hold.at(time.monotonic_ms) {
+            self.open_details(start);
+        }
         let is_stale = core::mem::take(&mut self.is_stale);
         let mut next = NextFrame::Idle;
         if let Some(playing) = &mut self.playing {
@@ -214,6 +249,14 @@ impl<C: PanelColor> WallPanel<C> {
         // The document knows nothing of the line, so each frame it draws needs it again.
         if target.any {
             draw_line(self.status(), &mut target, fonts)?;
+        }
+        // A finger that doesn't move brings no touches, so the host has to come round for it.
+        if let Some(wait) = self.hold.wait(time.monotonic_ms) {
+            next = match next {
+                NextFrame::Now => NextFrame::Now,
+                NextFrame::In(ms) => NextFrame::In(ms.min(wait)),
+                NextFrame::Idle => NextFrame::In(wait),
+            };
         }
         Ok(Frame {
             is_drawn: target.any,
@@ -237,6 +280,10 @@ impl<C: PanelColor> WallPanel<C> {
     }
 
     fn show(&mut self, sha: &str, values: Vec<(String, Value)>) {
+        // A finger still down was on what goes.
+        if matches!(self.hold, Hold::Maybe(..)) {
+            self.hold = Hold::No;
+        }
         // The old one goes first: there may not be room for both.
         self.playing = None;
         self.is_stale = true;
@@ -267,7 +314,7 @@ impl<C: PanelColor> WallPanel<C> {
             return;
         };
         while let Some(action) = playing.live.next_host_action() {
-            if matches!(&action.target, HostTarget::Name(name) if name == ACTION) {
+            if is_ours(&action.target) {
                 self.client.tap(&action.value.to_string());
                 self.is_post_waiting = true;
             }
@@ -279,6 +326,10 @@ impl<C: PanelColor> WallPanel<C> {
         change(self);
         self.is_stale |= was != self.status();
     }
+}
+
+fn is_ours(target: &HostTarget) -> bool {
+    matches!(target, HostTarget::Name(name) if name == ACTION)
 }
 
 /// Writes the status along the bottom, as much of it as fits.
