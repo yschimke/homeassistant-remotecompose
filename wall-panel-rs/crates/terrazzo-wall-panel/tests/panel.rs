@@ -1,4 +1,5 @@
 //! The panel on a frame buffer in memory, against a scripted Home Assistant.
+#![allow(clippy::panic, reason = "a test stops at the first surprise")]
 mod common;
 
 use common::{FIXTURES, Screen, answer, change, design, draw, panel, values};
@@ -7,7 +8,7 @@ use embedded_graphics::pixelcolor::{Rgb565, RgbColor};
 use rc_device::MonoFonts;
 use rc_player::{NextFrame, Time, TouchEvent, TouchPhase};
 use terrazzo_wall_client::{Method, Step};
-use terrazzo_wall_panel::WallPanel;
+use terrazzo_wall_panel::{PanelFonts, WallPanel};
 
 const TILE: Size = Size::new(400, 56);
 
@@ -259,7 +260,12 @@ fn two_buffers_that_swap_show_the_same_as_one() {
         step(&mut one);
         draw(&mut one, &mut screen, ms);
         step(&mut panel);
-        let Ok(frame) = panel.draw(Time::at(ms), &mut buffers[1], &MonoFonts, 2);
+        let Ok(frame) = panel.draw(
+            Time::at(ms),
+            &mut buffers[1],
+            &PanelFonts::new(MonoFonts),
+            2,
+        );
         assert!(frame.is_drawn);
         buffers.swap(0, 1);
         assert!(buffers[0].pixels == screen.pixels, "at {ms} ms");

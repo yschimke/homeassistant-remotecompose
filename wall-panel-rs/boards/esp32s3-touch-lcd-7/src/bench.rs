@@ -21,13 +21,15 @@ use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::primitives::Rectangle;
 use esp32s3_touch_lcd_7::board::Lcd7;
 use esp32s3_touch_lcd_7::panel::{HEIGHT, WIDTH};
-use rc_device::Board;
 use rc_device::rc_player::NextFrame;
 use rc_device::rc_player::timing::{self, Part};
-use terrazzo_wall_panel::{Change, WallPanel};
+use rc_device::{Board, MonoFonts};
+use terrazzo_wall_panel::{Change, PanelFonts, WallPanel};
 
 use crate::life;
 use crate::log;
+
+type Fonts = PanelFonts<MonoFonts>;
 
 /// How often each is drawn, or changed.
 const WHOLE: usize = 9;
@@ -183,12 +185,13 @@ fn ms(micros: u32) -> impl core::fmt::Display {
 fn draw(
     panel: &mut WallPanel<Rgb565>,
     board: &mut Lcd7,
+    fonts: &Fonts,
     age: u8,
     samples: &mut Samples,
 ) -> NextFrame {
     life::alive();
     let time = board.time();
-    let (target, fonts) = board.canvas();
+    let target = board.canvas().0;
     let _ = timing::take();
     let begun = Instant::now();
     let Ok(frame) = panel.draw(time, target, fonts, age);
@@ -205,7 +208,13 @@ fn draw(
 }
 
 /// Prints what the CPU does in a frame, with this change before each or none.
-fn count(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7, what: Option<Change>, name: &str) {
+fn count(
+    panel: &mut WallPanel<Rgb565>,
+    board: &mut Lcd7,
+    fonts: &Fonts,
+    what: Option<Change>,
+    name: &str,
+) {
     let mut counted: [Vec<u32>; 5] = Default::default();
     let pairs = [
         [counters::CYCLES, counters::INSTRUCTIONS],
@@ -226,7 +235,7 @@ fn count(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7, what: Option<Change>, 
         life::alive();
         let age = if what.is_some() { board.frame_age() } else { 0 };
         let time = board.time();
-        let (target, fonts) = board.canvas();
+        let target = board.canvas().0;
         let pair = i / 2 % 2;
         counters::start(pairs.get(pair).copied().unwrap_or_default());
         let begun = timing::now();
@@ -251,7 +260,7 @@ fn count(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7, what: Option<Change>, 
         let mut unused = Samples::default();
         for _ in 0..FRAMES {
             let age = board.frame_age();
-            if draw(panel, board, age, &mut unused) != NextFrame::Now {
+            if draw(panel, board, fonts, age, &mut unused) != NextFrame::Now {
                 break;
             }
         }
@@ -263,7 +272,7 @@ fn count(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7, what: Option<Change>, 
 }
 
 /// Times the screen that is on the panel now, and leaves changed values on it.
-pub(crate) fn run(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7) {
+pub(crate) fn run(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7, fonts: &Fonts) {
     let screen = String::from(panel.client().screen().unwrap_or_default());
     log!("bench: begin {screen}, times in ms");
     for (how, does_all) in [("all again", true), ("parts left out", false)] {
@@ -272,7 +281,7 @@ pub(crate) fn run(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7) {
         let mut samples = Samples::default();
         for _ in 0..WHOLE {
             panel.redraw();
-            draw(panel, board, 0, &mut samples);
+            draw(panel, board, fonts, 0, &mut samples);
         }
         samples.print(&alloc::format!("all of it, {how}"), "");
 
@@ -281,7 +290,6 @@ pub(crate) fn run(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7) {
             life::alive();
             panel.redraw();
             let time = board.time();
-            let fonts = board.canvas().1;
             let _ = timing::take();
             let begun = Instant::now();
             let Ok(_) = panel.draw(time, &mut Nothing, fonts, 0);
@@ -294,7 +302,7 @@ pub(crate) fn run(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7) {
             let mut unused = Samples::default();
             for _ in 0..2 {
                 panel.redraw();
-                draw(panel, board, 0, &mut unused);
+                draw(panel, board, fonts, 0, &mut unused);
             }
             let mut samples = Samples::default();
             let mut until_still = Vec::new();
@@ -307,7 +315,7 @@ pub(crate) fn run(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7) {
                 let begun = Instant::now();
                 for _ in 0..FRAMES {
                     let age = board.frame_age();
-                    if draw(panel, board, age, &mut samples) != NextFrame::Now {
+                    if draw(panel, board, fonts, age, &mut samples) != NextFrame::Now {
                         break;
                     }
                 }
@@ -322,7 +330,7 @@ pub(crate) fn run(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7) {
             }
         }
         for (name, what) in [("all of it", None), ("a number", Some(Change::Number))] {
-            count(panel, board, what, &alloc::format!("{name}, {how}"));
+            count(panel, board, fonts, what, &alloc::format!("{name}, {how}"));
         }
     }
     panel.redraw();

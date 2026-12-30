@@ -1086,34 +1086,39 @@ def card_size(card):
     return w, max(2, count + (1 if _text(card.get("title")) else 0)), True
 
 
-# How tall a small player draws a card, in dp, whatever its width: measured from the designs. The
-# grid gives most of them more, which would leave the bottom of each screen empty.
+# How tall a small player draws a card, in dp, whatever its width. The grid gives most of them more,
+# which would leave the bottom of each screen empty. These and the numbers below are measured from the
+# pixels of terrazzo-wall-desktop at 1 px a dp, each kind of card above two tiles, in Roboto and in the
+# plain font that older firmware has: the taller of the two, in the card's tallest state.
 DRAWN_HEIGHTS = {
-    "tile": 48,
-    "button": 84,
+    "tile": 52,
+    "button": 88,
     "entity": 48,
-    "sensor": 54,
-    "gauge": 170,
+    "sensor": 56,
+    "gauge": 174,
     # With its buttons, which it has while it's on: a screen's cards stay where they are.
-    "light": 276,
-    "humidifier": 276,
-    "thermostat": 276,
-    "media-control": 125,
-    "weather-forecast": 132,
-    "heading": 36,
+    "light": 279,
+    "humidifier": 279,
+    "thermostat": 279,
+    # Playing, with its title and its progress.
+    "media-control": 143,
+    # Without a forecast, which Home Assistant's states don't have.
+    "weather-forecast": 138,
+    "heading": 42,
 }
 # An entities or glance card, or a text: what is around its rows, and what a title adds.
 CARD_PADDING = 20
-CARD_TITLE = 24
+CARD_TITLE = 26
 ENTITY_ROW = 48
-# Around the rows of an entities card, whose controls it frames with a little more.
+# Around the rows of an entities card: a select's row is a little taller than the others.
 ENTITIES_PADDING = 24
-GLANCE_ROW = 72
+GLANCE_ROW = 74
 # A history graph: what is around its rows and above them, and a row's line of words and its graph.
-GRAPH_FRAME = 34
-GRAPH_ROW = 66
-# A text's lines, and its letters: about as wide as the wider of the players' fonts.
-TEXT_LINE = 14
+GRAPH_FRAME = 35
+GRAPH_ROW = 67
+# A text's lines, which are Roboto's (the plain font's are 14), and its letters, which are the plain
+# font's: Roboto's are about 7 wide.
+TEXT_LINE = 17.6
 TEXT_LETTER = 8
 
 
@@ -1138,7 +1143,7 @@ def drawn_height(card, width=None):
     if kind == "markdown" and width and _text(card.get("content")):
         letters = max(1, (width - CARD_PADDING) // TEXT_LETTER)
         lines = sum(max(1, len(textwrap.wrap(line, letters))) for line in card["content"].splitlines())
-        return CARD_PADDING + title + TEXT_LINE * lines
+        return CARD_PADDING + title + math.ceil(TEXT_LINE * lines)
     children = card.get("cards")
     children = [unwrap(c) for c in children if isinstance(c, dict)] if isinstance(children, list) else []
     across = {"horizontal-stack": len(children), "vertical-stack": 1, "grid": _int(card.get("columns"), 3)}.get(kind)
@@ -3036,7 +3041,7 @@ READING = "sensor.terrazzo_reading_"
 CHANGES_OF = "terrazzo_changes_of"
 CHANGES_ROOM = 9
 # The same between graphs of two lines each, and on a screen without graphs.
-SHORT_CHANGES_ROOM = 4
+SHORT_CHANGES_ROOM = 3
 LONG_CHANGES_ROOM = 20
 # How far back they go, in hours. A graph of the same time stands beside the last day's.
 DETAILS_HOURS = 168
@@ -3079,9 +3084,15 @@ _DULL_ATTRIBUTES = (
     "percentage", "restored", "state_class", "supported_features", "target_temp_high",
     "target_temp_low", "target_temp_step", "temperature", "temperature_unit", "unit_of_measurement",
 )
-# How many there is room for under a tile, and under a card with a dial.
+# How many lines of them there is room for under a tile, under a card with controls, and under one of
+# those with a dial.
 _ATTRIBUTE_LINES = 8
 _FEW_ATTRIBUTE_LINES = 3
+_DIAL_ATTRIBUTE_LINES = 2
+_DIALS = {"thermostat", "humidifier", "light"}
+# The letters in a line of a text in one of the two columns of an 800 dp wide panel, whose scroll bar
+# leaves 776.
+_LINE_LETTERS = ((776 - ROW_GAP) // 2 - CARD_PADDING) // TEXT_LETTER
 
 
 def details_path(entity):
@@ -3123,7 +3134,8 @@ def _charted(entity, state, attributes, unit):
 
 
 def _attributes_text(entity, lines):
-    """The template of [entity]'s first [lines] attributes, one a line, and when it was last heard of.
+    """The template of when [entity] was last heard of, and of its first attributes that fit in
+    [lines]. One too long for a line takes two.
     A template, so that its dashboard stays the same while they change."""
     dull = ", ".join(f"'{name}'" for name in _DULL_ATTRIBUTES)
     return (
@@ -3133,17 +3145,18 @@ def _attributes_text(entity, lines):
         "{%- for name, value in s.attributes.items() -%}"
         "{%- if ns.left > 0 and name not in [" + dull + "]"
         " and not name.startswith(('min_', 'max_'))"
-        " and not name.endswith('_step') and (value is string or value is number)"
+        " and not name.endswith('_step') and name | length < 41 and (value is string or value is number)"
         " and value | string | length in range(1, 41)"
         " and '://' not in value | string and not (value | string).startswith('/') -%}"
-        "{%- set ns.left = ns.left - 1 -%}"
         # A time, such as the sun's next rising.
         "{%- set is_time = value is string and value is match('\\\\d{4}-\\\\d\\\\d-\\\\d\\\\dT') -%}"
         "{%- set at = as_datetime(value, none) if is_time else none -%}"
         "{%- set says = ('Yes' if value else 'No') if value is boolean"
         " else (at | as_local).strftime('%a %-d %b, %H:%M') if at"
         " else value | round(2) if value is float else value -%}"
-        "{{ '\n' ~ (name | replace('_', ' ') | capitalize) ~ ': ' ~ says }}"
+        "{%- set line = (name | replace('_', ' ') | capitalize) ~ ': ' ~ says -%}"
+        "{%- set takes = 2 if line | length > " + str(_LINE_LETTERS) + " else 1 -%}"
+        "{%- if takes <= ns.left -%}{%- set ns.left = ns.left - takes -%}{{ '\n' ~ line }}{%- endif -%}"
         "{%- endif -%}{%- endfor -%}{%- endif -%}"
     )
 
@@ -3168,7 +3181,7 @@ def details_config(entity, state, attributes, unit):
         "tap_action": {"action": "none"},
         "grid_options": {"columns": GRID_COLUMNS, "rows": 1},
     }
-    lines = _FEW_ATTRIBUTE_LINES if kind else _ATTRIBUTE_LINES
+    lines = _DIAL_ATTRIBUTE_LINES if kind in _DIALS else _FEW_ATTRIBUTE_LINES if kind else _ATTRIBUTE_LINES
     left = [
         {"type": "heading", "heading": name},
         {**about, "grid_options": {"columns": GRID_COLUMNS, "rows": card_size(about)[1]}},
@@ -3264,14 +3277,16 @@ def last_changes(points, since, count=LONG_CHANGES_ROOM):
 
 
 def changes_text(changes, now):
-    """[changes], (local time, what it says) newest first, as a text's lines. [now] is local too."""
+    """[changes], (local time, what it says) newest first, as a text's lines. [now] is local too. A
+    change is one line, so what it says is cut where it is longer."""
     if not changes:
         return "Nothing was recorded in the last 7 days."
     out = []
     for at, says in changes:
         days = (now.date() - at.date()).days
         day = {0: "Today", 1: "Yesterday"}.get(days) or at.strftime("%a %d %b")
-        out.append(f"{day} {at.strftime('%H:%M')}  {says}")
+        line = f"{day} {at.strftime('%H:%M')}  {says}"
+        out.append(line if len(line) <= _LINE_LETTERS else f"{line[: _LINE_LETTERS - 1].rstrip()}…")
     return "\n".join(out)
 
 

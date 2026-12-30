@@ -11,10 +11,10 @@ use esp32s3_touch_lcd_7::board::Lcd7;
 use esp32s3_touch_lcd_7::panel::Pins;
 use esp32s3_touch_lcd_7::screen::Screen;
 use esp32s3_touch_lcd_7::touch::Touch;
-use rc_device::Board;
 use rc_device::rc_player::{NextFrame, TouchEvent, TouchPhase};
+use rc_device::{Board, MonoFonts};
 use terrazzo_wall_client::{Config, Method, Request, Step};
-use terrazzo_wall_panel::WallPanel;
+use terrazzo_wall_panel::{PanelFonts, WallPanel};
 use terrazzo_wall_remote::{CardError, LeftOut, Trouble};
 
 use crate::life::{self, STEADY};
@@ -83,6 +83,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
             begun.elapsed().as_millis()
         );
     }
+    let fonts = PanelFonts::new(MonoFonts);
     let mut panel = WallPanel::<Rgb565>::new(config);
     // Whether a request is being made, and can be given up for a tap.
     let mut asking: Option<Method> = None;
@@ -108,9 +109,9 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
 
         let time = board.time();
         let age = if is_unshown { 0 } else { board.frame_age() };
-        let (target, fonts) = board.canvas();
+        let target = board.canvas().0;
         let begun = Instant::now();
-        let Ok(frame) = panel.draw(time, target, fonts, age);
+        let Ok(frame) = panel.draw(time, target, &fonts, age);
         if frame.is_drawn {
             times.take(begun.elapsed());
         }
@@ -203,7 +204,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
                 }
                 #[cfg(feature = "bench")]
                 if is_bench {
-                    crate::bench::run(&mut panel, &mut board);
+                    crate::bench::run(&mut panel, &mut board, &fonts);
                 }
             }
         }
