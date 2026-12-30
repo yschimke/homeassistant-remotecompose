@@ -181,6 +181,13 @@ class LiveTest(unittest.TestCase):
         terminal = self.open()
         self.home.repack(["v0.p0-1"], {"v0.p0-1": self.home.design("Clock")})
         terminal.until("Clock [ tick 3]")
+        self.home.repack(["v0.p0-1"], {"v0.p0-1": {"hidden": True}})
+        terminal.until("Nothing to show here just now")
+        terminal.press(b"\x1b[<0;5;1M\x1b[<0;5;1m")
+        while select.select([terminal.fd], [], [], 1.5)[0]:
+            terminal.seen += os.read(terminal.fd, 65536).decode()
+        self.assertNotIn("Clock", terminal.seen)
+        self.assertNotIn("y/n", terminal.seen)
 
     def test_a_page_has_none_of_the_last_ones_values(self):
         terminal = self.open()

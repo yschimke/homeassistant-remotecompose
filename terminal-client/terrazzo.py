@@ -312,6 +312,7 @@ class App:
         self.events = queue.Queue()
         self.layout = home.layout(dashboard)
         self.index, self.shown, self.pages, self.rcli = 0, None, None, None
+        self.playing = False  # whether rcli's document is what's on screen, rather than a message
         self.hold, self.full_next, self.drawn, self.bar_text = [], False, False, None
         self.message, self.message_until, self.problem = "", 0, ""
         self.question = None
@@ -357,7 +358,7 @@ class App:
     # Pages
 
     def open_view(self, view, index=0):
-        self.view, self.index, self.shown = view, index, None
+        self.view, self.index, self.shown, self.playing = view, index, None, False
         self.question = None
         self.pages = Pages(self.home, self.dashboard, view, self.cols, self.rows, self.args.light)
         threading.Thread(target=self.follow, args=(self.pages,), daemon=True).start()
@@ -384,14 +385,15 @@ class App:
             return
         card = self.pages.cards[page]
         self.shown = page
-        if "design" not in card:
+        self.playing = "design" in card
+        if not self.playing:
             self.write("\x1b[H\x1b[0m\x1b[2J " + clean(card.get("error") or "Nothing to show here just now"))
             self.draw_bar(force=True)
             return
         try:
             design = self.home.design(card)
         except OSError as error:
-            self.shown = None
+            self.shown, self.playing = None, False
             self.say(problem(error))
             return
         # Nothing rcli draws is written while the values change under the old document. It sends only
@@ -433,12 +435,12 @@ class App:
             if self.full_next:
                 self.full_next = False
                 self.hold.pop(0)
-                if not self.hold and self.shown:
+                if not self.hold and self.playing:
                     self.write("\x1b[0m\x1b[2J\x1b[H" + message["wire"] + "\x1b[0m")
                     self.draw_bar(force=True)
             elif self.hold:
                 self.full_next = message["rows"] == self.hold[0]
-            elif message["wire"] and self.shown:
+            elif message["wire"] and self.playing:
                 self.write(message["wire"] + "\x1b[0m")
         elif kind == "host_action" and message.get("name") == "ha":
             self.on_tap(message.get("value") or "")
@@ -450,7 +452,7 @@ class App:
             raise ClientError("rcli stopped")
 
     def on_tap(self, action):
-        if self.question or self.shown is None:
+        if self.question or not self.playing:
             return
         tap = {"dashboard": self.dashboard, "page": self.shown, "action": action, "ask": True}
         if self.args.no_ask:
@@ -498,7 +500,7 @@ class App:
     def on_input(self, event):
         if event[0] == "mouse":
             _, kind, col, row = event
-            if not self.question and (kind == "up" or (row < self.rows and col < self.cols)):
+            if self.playing and not self.question and (kind == "up" or (row < self.rows and col < self.cols)):
                 self.rcli.send(type="mouse_event", kind=kind, col=min(col, self.cols - 1), row=min(row, self.rows - 1))
                 self.rcli.changed = time.monotonic()
             return True
@@ -581,7 +583,7 @@ class App:
                     going = self.handle(self.events.get(timeout=FRAME_SECONDS))
                 except queue.Empty:
                     pass
-                if not self.hold:
+                if self.playing and not self.hold:
                     self.rcli.tick()
         finally:
             self.pages = None
