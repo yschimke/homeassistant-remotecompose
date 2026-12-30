@@ -48,6 +48,7 @@ import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.ThemeStyle
 import ee.schimke.ha.rc.decodeHaAction
 import ee.schimke.ha.rc.isRelativeTimeState
+import ee.schimke.ha.rc.liveViewCameras
 import ee.schimke.ha.rc.rememberCaptureHost
 import ee.schimke.terrazzo.shared.RemoteComposeCard
 import ee.schimke.terrazzo.shared.canBindWithCmp
@@ -59,6 +60,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -356,7 +358,10 @@ private fun inputCall(
   return HaAction.CallService(domain, "select_option", id, buildJsonObject { put("option", value) })
 }
 
-/** Gives [content] the card's pictures, and fetches a camera's again every few seconds. */
+/**
+ * Gives [content] the card's pictures, and fetches a camera's again every few seconds: sooner for a
+ * card that asks for its live view.
+ */
 @Composable
 private fun WithPictures(
   host: CardHost,
@@ -368,10 +373,15 @@ private fun WithPictures(
   val ids = remember(card) { cardPictureEntityIds(card) + cardEntityIds(card) }
   val pictures = ids.map { snapshot.states[it]?.attribute("entity_picture") }
   val camera = ids.any { it.startsWith("camera.") }
+  val every =
+    remember(card) { if (liveViewCameras(card).isEmpty()) CAMERA_FRAME else LIVE_CAMERA_FRAME }
+  val loading = remember(host.images) { PicturesLoading() }
   val frame by
-    produceState(0L, camera, host.home) {
+    produceState(0L, camera, every, loading) {
       while (camera) {
-        delay(CAMERA_FRAME)
+        delay(every)
+        // Asking again drops what is on its way, so a camera slower than this would never show.
+        withTimeoutOrNull(CAMERA_FRAME) { loading.awaitNone() }
         // The time, so that a card shown again later doesn't ask for a frame already kept.
         value = Clock.System.now().toEpochMilliseconds()
       }
@@ -379,7 +389,7 @@ private fun WithPictures(
   val current by rememberUpdatedState(resolve)
   val loader =
     remember(host.images, pictures, frame) {
-      CardImages(host.images) { name -> current(name)?.atFrame(frame) }
+      CardImages(host.images, loading) { name -> current(name)?.atFrame(frame) }
     }
   CompositionLocalProvider(LocalRcImageLoader provides loader, content = content)
 }
@@ -416,4 +426,5 @@ private val CHOICES = setOf("select", "input_select")
 private const val MAX_INPUT = 255
 private val DESIGN_WAIT = 400.milliseconds
 private val CAMERA_FRAME = 10.seconds
+private val LIVE_CAMERA_FRAME = 2.seconds
 private val RELATIVE_TIME = 20.seconds

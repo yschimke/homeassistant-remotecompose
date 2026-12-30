@@ -125,7 +125,8 @@ Locks, alarms, doors and gates only work with `allowHighRisk`, and ask first eac
 
 Camera frames, album covers and other pictures load by themselves. The person's sign-in is sent only
 to their own Home Assistant, never to another address a card names. A camera's picture is fetched
-again every ten seconds while it is on screen.
+again every ten seconds while it is on screen, or every two seconds on a card with
+`camera_view: live`.
 
 ## When the home has Terrazzo
 

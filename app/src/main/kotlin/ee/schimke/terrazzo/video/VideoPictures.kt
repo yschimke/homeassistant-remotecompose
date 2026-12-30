@@ -7,6 +7,7 @@ import coil3.decode.DataSource
 import coil3.intercept.Interceptor
 import coil3.request.ImageResult
 import coil3.request.SuccessResult
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -38,6 +39,15 @@ class VideoPictures(private val nowMs: () -> Long = System::currentTimeMillis) {
     return null
   }
 
+  /** The latest picture that stands in for the still at [url], as a file, or null. */
+  internal fun jpeg(url: String): ByteArray? {
+    val bitmap = cameraOfPicture(url)?.let(::get) ?: return null
+    return ByteArrayOutputStream().use {
+      bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it)
+      it.toByteArray()
+    }
+  }
+
   fun clear() = pictures.clear()
 
   /** Keeps [entityId]'s picture current from its video: attach it to the camera's [LiveVideo]. */
@@ -55,6 +65,8 @@ class VideoPictures(private val nowMs: () -> Long = System::currentTimeMillis) {
 
     /** The largest side a picture is kept at: a full-width card on a large phone. */
     const val MAX_DIMENSION_PX = 1_280
+
+    private const val JPEG_QUALITY = 85
   }
 }
 

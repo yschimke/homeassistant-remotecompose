@@ -17,6 +17,9 @@ val HomeImagesTest by testSuite {
       ),
     )) {
     test(name) { assertEquals(expected, url.atFrame(frame)) }
+    test("$name, and is known as the same picture") {
+      assertEquals(url, url.atFrame(frame).withoutFrame())
+    }
   }
 }
 
