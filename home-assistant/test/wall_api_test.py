@@ -1034,8 +1034,22 @@ class ScreensTest(unittest.TestCase):
         self.assertEqual(tall({'type': 'markdown', 'content': 'word ' * 24}), 62)
         self.assertEqual(tall({'type': 'grid', 'columns': 2, 'cards': [tile] * 3}), 104)
         self.assertEqual(tall({'type': 'horizontal-stack', 'cards': [tile, {'type': 'button', 'entity': 'light.a'}]}), 84)
+        # A dial with its buttons below, whatever the card is of.
+        for kind in ('light', 'humidifier', 'thermostat'):
+            self.assertEqual(tall({'type': kind, 'entity': 'x.a', 'grid_options': {'rows': 3}}), 276, kind)
+        self.assertEqual(tall({'type': 'media-control', 'entity': 'media_player.a'}), 125)
+        self.assertEqual(tall({'type': 'weather-forecast', 'entity': 'weather.a'}), 132)
         # Not known: the grid's.
         self.assertEqual(tall({'type': 'picture-entity', 'entity': 'camera.a', 'grid_options': {'rows': 3}}), 223)
+
+    def test_a_light_goes_beside_another_with_no_room_below_it(self):
+        light = {'type': 'light', 'entity': 'light.a', 'grid_options': {'columns': 12}}
+        tile = {'type': 'tile', 'entity': 'sensor.a'}
+        config = {'views': [{'type': 'sections', 'sections': [{'cards': [light, light]}, {'cards': [tile]}]}]}
+        (screen,) = wall.screens(wall.layout(config, 'x'), 480, width=800, config=config)['views'][0]['screens']
+        columns = wall.find_card(config, screen['id'])['cards'][0]['cards']
+        self.assertEqual([['light', 'tile'], ['light']],
+                         [[c['type'] for c in column.get('cards', [column])] for column in columns])
 
     def test_a_card_set_apart_leaves_the_others_their_columns(self):
         gauges = [(0, 0), (0, 1), (0, 2), (0, 3)]

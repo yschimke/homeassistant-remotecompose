@@ -848,8 +848,12 @@ DRAWN_HEIGHTS = {
     "entity": 48,
     "sensor": 54,
     "gauge": 170,
-    "light": 224,
+    # With its buttons, which it has while it's on: a screen's cards stay where they are.
+    "light": 276,
+    "humidifier": 276,
     "thermostat": 276,
+    "media-control": 125,
+    "weather-forecast": 132,
     "heading": 36,
 }
 # An entities or glance card, or a text: what is around its rows, and what a title adds.
