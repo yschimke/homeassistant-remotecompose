@@ -333,6 +333,27 @@ object CardResolve {
   fun resolve(library: DesignLibrary, request: ResolveRequest): CardMatch? =
     resolve(library, request, onlyDesign = null)
 
+  /** Whether [designId] is a design a person published, not the library's. */
+  private fun isOwn(designId: String?): Boolean =
+    designId?.startsWith(DesignEntry.userDesignId("")) == true
+
+  /**
+   * A person's own design for a card in a style it wasn't published for: its entries in one style
+   * it was, in the same mode and [request]'s palette if it can (`DesignsById.find` does the same in
+   * the apps).
+   */
+  private fun inAnotherStyle(
+    candidates: List<LibraryDesign>,
+    request: ResolveRequest,
+  ): List<LibraryDesign> {
+    val inMode = candidates.filter {
+      it.key.theme.endsWith(if (request.dark) ":dark" else ":light")
+    }
+    val palette = DesignKey.bakedTheme(request.palette.orEmpty(), request.dark)
+    val theme = (inMode.firstOrNull { it.key.theme == palette } ?: inMode.firstOrNull())?.key?.theme
+    return inMode.filter { it.key.theme == theme }
+  }
+
   private fun resolve(
     library: DesignLibrary,
     request: ResolveRequest,
@@ -350,31 +371,15 @@ object CardResolve {
     val mode = if (request.dark) "dark" else "light"
     val inStyle =
       if (request.cardStyle == DesignKey.CLASSIC_STYLE) {
-        val baked = candidates.filter { it.key.theme.startsWith("baked:") }
-        val palette = request.palette ?: baked.firstOrNull()?.key?.theme?.split(':')?.getOrNull(1)
-        baked.filter { it.key.theme == DesignKey.bakedTheme(palette.orEmpty(), request.dark) }
-      } else {
-        val styled = candidates.filter { it.key.cardStyle == request.cardStyle }
-        // A style with one mode (Trinitron, Nixie and Console are dark only) uses it either way.
-        styled
-          .filter { it.key.theme.endsWith(":$mode") }
-          .ifEmpty { styled }
-          .ifEmpty {
-            // A person's own design in a style it wasn't published for: as it is in another
-            // (DesignsById.find does the same in the apps).
-            if (onlyDesign?.startsWith(DesignEntry.userDesignId("")) != true) emptyList()
-            else {
-              val inMode = candidates.filter { it.key.theme.endsWith(":$mode") }
-              val theme =
-                (inMode.firstOrNull {
-                    it.key.theme == DesignKey.bakedTheme(request.palette.orEmpty(), request.dark)
-                  } ?: inMode.firstOrNull())
-                  ?.key
-                  ?.theme
-              inMode.filter { it.key.theme == theme }
-            }
-          }
-      }
+          val baked = candidates.filter { it.key.theme.startsWith("baked:") }
+          val palette = request.palette ?: baked.firstOrNull()?.key?.theme?.split(':')?.getOrNull(1)
+          baked.filter { it.key.theme == DesignKey.bakedTheme(palette.orEmpty(), request.dark) }
+        } else {
+          val styled = candidates.filter { it.key.cardStyle == request.cardStyle }
+          // A style with one mode (Trinitron, Nixie and Console are dark only) uses it either way.
+          styled.filter { it.key.theme.endsWith(":$mode") }.ifEmpty { styled }
+        }
+        .ifEmpty { if (isOwn(onlyDesign)) inAnotherStyle(candidates, request) else emptyList() }
     if (inStyle.isEmpty()) return null
     val inVariant =
       inStyle.filter { it.key.variant == DesignKey.DEFAULT_VARIANT }.ifEmpty { inStyle }
