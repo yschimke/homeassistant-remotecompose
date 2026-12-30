@@ -333,7 +333,8 @@ async def _changed(hass, entity):
 
     def points(recorded):
         states = next(iter(recorded.values()), [])
-        return wall_api.last_changes([(state.last_changed, state.state) for state in states])
+        since = end - timedelta(hours=wall_api.DETAILS_HOURS)
+        return wall_api.last_changes([(state.last_changed, state.state) for state in states], since)
 
     return await _read_recorder(hass, [(entity, wall_api.DETAILS_HOURS, False)], end, points)
 

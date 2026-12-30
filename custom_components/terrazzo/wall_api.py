@@ -1007,6 +1007,7 @@ def layout(config, url_path):
                 # Without a tab in Home Assistant: a tap goes there, paging doesn't.
                 "subview": view.get("subview") is True or view.get("visible") is False,
                 "max_columns": _int(view.get("max_columns"), 4),
+                **({"side_by_side": True} if view.get(BESIDE) is True else {}),
                 "sections": sections,
             }
         )
@@ -1441,7 +1442,8 @@ def _parts(cards, shelves, height):
 
 def _column_screens(view, height, columns, apart, skip, config=None, font_scale=1):
     """[view]'s screens with its sections in [columns] side by side: each section, in order, whole
-    in the first column with room for it, or at the top of the next screen. One taller than a
+    in the first column with room for it, or at the top of the next screen. A view that is
+    `side_by_side` starts each in the column after the last one's. One taller than a
     screen is cut ([_parts]), and its parts run on from column to column. One spanning columns
     goes across the screen, below what is there. A card in [apart] has a screen of its own after
     those of its section, and so has a list too long for one ([_long_lists])."""
@@ -1472,7 +1474,7 @@ def _column_screens(view, height, columns, apart, skip, config=None, font_scale=
     for si, section in enumerate(view["sections"]):
         shelves = _section_shelves(cards, [i for i, card in enumerate(cards) if card["section"] == si], gone)
         is_wide = section.get("column_span", 1) > 1
-        first = 0
+        first = si % columns if view.get("side_by_side") else 0
         parts = _parts(cards, shelves, height)
         room = height - max(filled) - ROW_GAP
         if page and not is_wide and room > height * HEADER_ROOM and min(filled) == max(filled):
@@ -2767,18 +2769,22 @@ def theme_of(card):
 # ---------------------------------------------------------------------------------------------
 
 DETAILS_PREFIX = "terrazzo-details."
+# On a view: its sections start in a column each, though one column has room for them all.
+BESIDE = "terrazzo_side_by_side"
 # Where its Back button goes: the device goes to where it came from.
 BACK = "back"
 
-# A graph's row that draws something else than its entity's state: {"entity", "attribute" (None: the
-# state), "unit"}. Its own entity id is made up, so that one entity can have several.
+# A row or a tile that shows something else than its entity's state: {"entity", "attribute" (None: the
+# state), "unit"}, or {"entity", "says"} for these words. Its own entity id is made up, so that one
+# entity can have several.
 READING_OF = "terrazzo_reading_of"
 READING = "sensor.terrazzo_reading_"
 # A text that is an entity's last changes, newest first. Its content is as many lines as there is
 # room for.
 CHANGES_OF = "terrazzo_changes_of"
 CHANGES_ROOM = 9
-# The same on a screen without graphs.
+# The same between graphs of two lines each, and on a screen without graphs.
+SHORT_CHANGES_ROOM = 4
 LONG_CHANGES_ROOM = 20
 # How far back they go, in hours. A graph of the same time stands beside the last day's.
 DETAILS_HOURS = 168
@@ -2818,10 +2824,12 @@ _DULL_ATTRIBUTES = (
     "attribution", "assumed_state", "brightness", "color_mode", "current_humidity",
     "current_position", "current_temperature", "device_class", "editable", "entity_picture",
     "friendly_name", "humidity", "hvac_action", "icon", "id", "is_closed", "last_reset", "options",
-    "percentage", "percentage_step", "restored", "state_class", "supported_features", "target_temp_high",
+    "percentage", "restored", "state_class", "supported_features", "target_temp_high",
     "target_temp_low", "target_temp_step", "temperature", "temperature_unit", "unit_of_measurement",
 )
+# How many there is room for under a tile, and under a card with a dial.
 _ATTRIBUTE_LINES = 8
+_FEW_ATTRIBUTE_LINES = 3
 
 
 def details_path(entity):
@@ -2862,17 +2870,18 @@ def _charted(entity, state, attributes, unit):
     ]
 
 
-def _attributes_text(entity):
-    """The template of [entity]'s attributes, one a line, and when it was last heard of. A template,
-    so that its dashboard stays the same while they change."""
+def _attributes_text(entity, lines):
+    """The template of [entity]'s first [lines] attributes, one a line, and when it was last heard of.
+    A template, so that its dashboard stays the same while they change."""
     dull = ", ".join(f"'{name}'" for name in _DULL_ATTRIBUTES)
     return (
         f"{{%- set s = states['{entity}'] -%}}{{%- if s -%}}"
         "Updated {{ (s.last_updated | as_local).strftime('%a %-d %b, %H:%M') }}"
-        "{%- set ns = namespace(left=" + str(_ATTRIBUTE_LINES) + ") -%}"
+        "{%- set ns = namespace(left=" + str(lines) + ") -%}"
         "{%- for name, value in s.attributes.items() -%}"
         "{%- if ns.left > 0 and name not in [" + dull + "]"
-        " and not name.startswith(('min_', 'max_')) and (value is string or value is number)"
+        " and not name.startswith(('min_', 'max_'))"
+        " and not name.endswith('_step') and (value is string or value is number)"
         " and value | string | length in range(1, 41)"
         " and '://' not in value | string and not (value | string).startswith('/') -%}"
         "{%- set ns.left = ns.left - 1 -%}"
@@ -2891,9 +2900,12 @@ def details_config(entity, state, attributes, unit):
     """The dashboard of [entity]'s details, from its [state] and [attributes] now. It depends only on
     what kind of thing the entity is, so it is the same one while they change."""
     name = _text(attributes.get("friendly_name")) or entity
+    # A tile, as the shortest thing with an action.
     back = {
-        "type": "button",
+        "type": "tile",
+        "entity": f"{READING}back",
         "name": "Back",
+        READING_OF: {"entity": entity, "says": "To the dashboard"},
         "icon": "mdi:arrow-left",
         "tap_action": {"action": "navigate", "navigation_path": f"/{details_path(entity)}/{BACK}"},
     }
@@ -2904,10 +2916,11 @@ def details_config(entity, state, attributes, unit):
         "tap_action": {"action": "none"},
         "grid_options": {"columns": GRID_COLUMNS, "rows": 1},
     }
+    lines = _FEW_ATTRIBUTE_LINES if kind else _ATTRIBUTE_LINES
     left = [
         {"type": "heading", "heading": name},
         {**about, "grid_options": {"columns": GRID_COLUMNS, "rows": card_size(about)[1]}},
-        {"type": "markdown", "content": _attributes_text(entity)},
+        {"type": "markdown", "content": _attributes_text(entity, lines)},
         back,
     ]
     charted = _charted(entity, state, attributes, unit)
@@ -2924,17 +2937,17 @@ def details_config(entity, state, attributes, unit):
     if charted:
         right.append(graph(GRAPH_HOURS))
     if not _is_numeric(entity, state, attributes):
-        room = CHANGES_ROOM if charted else LONG_CHANGES_ROOM
+        room = {0: LONG_CHANGES_ROOM, 2: SHORT_CHANGES_ROOM}.get(len(charted), CHANGES_ROOM)
         right.append({"type": "markdown", CHANGES_OF: entity, "content": "\n".join(["-"] * room)})
     if charted:
         right.append(graph(DETAILS_HOURS))
-    view = {"title": name, "path": "details", "type": "sections", "max_columns": 2}
+    view = {"title": name, "path": "details", "type": "sections", "max_columns": 2, BESIDE: True}
     return {"title": name, "views": [{**view, "sections": [{"cards": left}, {"cards": right}]}]}
 
 
 def reading_sources(card):
-    """The rows of [card]'s graphs that draw another entity's reading: made-up entity id →
-    its [READING_OF]."""
+    """The rows and tiles of [card] that show another entity's reading: made-up entity id → its
+    [READING_OF]."""
     return {
         entity: config[READING_OF]
         for entity, config in slot_entries(card) or []
@@ -2944,6 +2957,8 @@ def reading_sources(card):
 
 def reading(source, state, attributes):
     """What a [READING_OF] says of an entity with this [state] and [attributes], as a state's text."""
+    if "says" in source:
+        return source["says"]
     attribute = source.get("attribute")
     if attribute is None:
         return state
@@ -2985,14 +3000,15 @@ def with_changes(card, texts):
     return out
 
 
-def last_changes(points, count=LONG_CHANGES_ROOM):
-    """The last [count] times an entity's state became another, newest first. [points] are its
-    recorded (time, state), oldest first."""
+def last_changes(points, since, count=LONG_CHANGES_ROOM):
+    """The last [count] times after [since] that an entity's state became another, newest first.
+    [points] are its recorded (time, state), oldest first. The recorder's first is what it was
+    [since] then, which is no change."""
     out = []
     for at, state in points:
         if not out or out[-1][1] != state:
             out.append((at, state))
-    return out[: -count - 1 : -1]
+    return [change for change in out if change[0] > since][: -count - 1 : -1]
 
 
 def changes_text(changes, now):

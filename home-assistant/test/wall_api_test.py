@@ -350,6 +350,24 @@ class DetailsTest(unittest.TestCase):
         self.assertEqual(['climate.hall'], wall.changes_of({'cards': self.cards(config, 'markdown')}))
         self.assertEqual(1, len(self.cards(config, 'thermostat')))
 
+    def test_a_thermostats_details_fit_one_screen(self):
+        config = self.config('climate.hall', 'heat', current_temperature=19, temperature=21)
+        for section in config['views'][0]['sections']:
+            cards = [{**c, 'content': '\n'.join(['Updated', *['Fan mode: auto'] * 3])}
+                     if '{%' in str(c.get('content')) else c for c in section['cards']]
+            self.assertLessEqual(wall.drawn_height({'type': 'vertical-stack', 'cards': cards}, 396), 480)
+
+    def test_history_is_beside_the_entity_though_it_fits_below(self):
+        config = self.config('sensor.t', '20', unit_of_measurement='W')
+        texts = {'v0.s0.c2': {'type': 'markdown', 'content': 'Updated'}}
+        layout = wall.layout(config, None)
+        found = wall.screens(layout, 480, width=800, config=config, texts=texts)['views'][0]['screens']
+        screen = wall.find_card(config, found[0]['id'])
+        self.assertEqual(1, len(found), found)
+        columns = screen['cards'][0]['cards']
+        self.assertEqual(['sensor.t', wall.READING + 'back'], wall.entity_ids(columns[0]))
+        self.assertEqual(2, len(wall.entity_ids(columns[1])))
+
     def test_every_reading_on_a_screen_has_its_own_entity(self):
         config = self.config('climate.hall', 'heat', current_temperature=19, temperature=21)
         rows = [row['entity'] for g in self.cards(config, 'history-graph') for row in g['entities']]
@@ -357,8 +375,9 @@ class DetailsTest(unittest.TestCase):
 
     def test_what_could_open_a_door_only_shows(self):
         config = self.config('cover.garage', 'closed')
-        tile, = self.cards(config, 'tile')
+        tile, back = self.cards(config, 'tile')
         self.assertIsNone(wall.service_call(wall.resolve_tap(tile)))
+        self.assertEqual({'kind': 'Navigate', 'path': '/terrazzo-details.cover.garage/back'}, wall.resolve_tap(back))
 
     def test_a_tap_beside_the_buttons_of_a_screen_does_nothing(self):
         config = self.config('switch.boiler', 'on')
@@ -376,11 +395,13 @@ class DetailsTest(unittest.TestCase):
         self.assertEqual('unavailable', read('climate.a', 'temperature', 'off', temperature=None))
         self.assertEqual('0', read('fan.a', 'percentage', 'off', percentage=None))
         self.assertEqual('7', read('sensor.a', None, '7'))
+        self.assertEqual('Go', wall.reading({'entity': 'sensor.a', 'says': 'Go'}, '7', {}))
 
     def test_only_a_new_state_is_a_change(self):
         points = [(1, 'on'), (2, 'on'), (3, 'off'), (4, 'on')]
-        self.assertEqual([(4, 'on'), (3, 'off'), (1, 'on')], wall.last_changes(points))
-        self.assertEqual([(4, 'on')], wall.last_changes(points, 1))
+        self.assertEqual([(4, 'on'), (3, 'off'), (1, 'on')], wall.last_changes(points, 0))
+        self.assertEqual([(4, 'on')], wall.last_changes(points, 0, 1))
+        self.assertEqual([(4, 'on'), (3, 'off')], wall.last_changes(points, 1), 'what it was at first is no change')
 
     def test_changes_say_the_day(self):
         now = datetime.datetime(2026, 12, 30, 9, 0)
