@@ -3,6 +3,7 @@ import importlib.util
 import json
 import re
 from pathlib import Path
+import types
 import unittest
 
 spec = importlib.util.spec_from_file_location(
@@ -168,6 +169,71 @@ class TapTest(unittest.TestCase):
         tap = ha_action(kind='Toggle', entityId='binary_sensor.s1')
         self.assertEqual({'kind': 'MoreInfo', 'entity_id': 'binary_sensor.back'}, wall.resolve_tap(self.doors, tap))
         self.assertIsNone(wall.service_call(wall.resolve_tap(self.doors, tap)))
+
+    def control(self, kind, entity, call, value, tap_action=None, unit='\u00b0C', **attributes):
+        """(service, data) of the control that sends [call], on [entity] in state [value]."""
+        card = {'type': 'vertical-stack', 'cards': [
+            {'type': 'tile', 'entity': 'light.a'},
+            {'type': kind, 'entity': entity, **({'tap_action': tap_action} if tap_action else {})}]}
+        domain, _, service = call[0].partition('.')
+        tap = ha_action(kind='CallService', domain=domain, service=service,
+                        entityId=f'{entity.partition(".")[0]}.s1', serviceData=call[1])
+        now = {entity: types.SimpleNamespace(state=value, attributes=attributes)}
+        action = wall.resolve_tap(card, tap, now, unit)
+        called = wall.service_call(action)
+        if called is None:
+            return action['kind']
+        self.assertEqual(entity, called[2].pop('entity_id'))
+        return called[1:]
+
+    def test_a_thermostats_steps_start_from_its_set_point_now(self):
+        plus, minus = (('climate.set_temperature', {'temperature': t}) for t in (20.5, 19.5))
+        hall = 'thermostat', 'climate.hall'
+        self.assertEqual(('set_temperature', {'temperature': 23.5}), self.control(*hall, plus, 'heat', temperature=23))
+        self.assertEqual(('set_temperature', {'temperature': 22}),
+                         self.control(*hall, minus, 'heat', temperature=23, target_temp_step=1))
+        self.assertEqual(('set_temperature', {'temperature': 71}),
+                         self.control(*hall, plus, 'heat', unit='\u00b0F', temperature=70, min_temp=45, max_temp=95))
+        self.assertEqual(('set_temperature', {'temperature': 28}),
+                         self.control(*hall, plus, 'heat', temperature=28, max_temp=28))
+        # Off, it has none; and a set point of the template's own is not a step.
+        self.assertEqual('MoreInfo', self.control(*hall, plus, 'off', temperature=None))
+        self.assertEqual('MoreInfo', self.control(
+            *hall, ('climate.set_temperature', {'temperature': 35}), 'heat', temperature=23))
+
+    def test_the_card_asks_before_its_controls_too(self):
+        card = {'type': 'thermostat', 'entity': 'climate.hall',
+                'tap_action': {'action': 'more-info', 'confirmation': {'text': 'Sure?'}}}
+        tap = ha_action(kind='CallService', domain='climate', service='set_temperature',
+                        entityId='climate.s0', serviceData={'temperature': 20.5})
+        now = {'climate.hall': types.SimpleNamespace(state='heat', attributes={'temperature': 23})}
+        action = wall.resolve_tap(card, tap, now)
+        self.assertEqual(('CallService', {'text': 'Sure?'}), (action['kind'], action['confirmation']))
+
+    def test_other_cards_controls(self):
+        damp, lamp, tv = ('humidifier', 'humidifier.a'), ('light', 'light.b'), ('media-control', 'media_player.tv')
+        self.assertEqual(('set_humidity', {'humidity': 45}), self.control(
+            *damp, ('humidifier.set_humidity', {'humidity': 55.0}), 'on', humidity=40))
+        self.assertEqual(('turn_on', {'brightness': 255}), self.control(
+            *lamp, ('light.turn_on', {'brightness': 153}), 'on', brightness=240))
+        self.assertEqual(('turn_off', {}), self.control(*lamp, ('light.turn_off', {}), 'on'))
+        self.assertEqual(('media_pause', {}), self.control(*tv, ('media_player.media_play', {}), 'playing'))
+        self.assertEqual(('media_next_track', {}), self.control(*tv, ('media_player.media_next_track', {}), 'playing'))
+        self.assertEqual(('toggle', {}), self.control(*tv, ('media_player.play_media', {}), 'playing'))
+        # A control is its own card's: a tile's design can't send one.
+        self.assertEqual(('toggle', {}), self.control('tile', 'light.b', ('light.turn_off', {}), 'on'))
+
+    def test_the_designs_still_send_what_the_controls_are_known_by(self):
+        """The made-up entities the app's converters make these designs for."""
+        cards = Path(__file__).resolve().parents[2] / 'rc-converter/src/commonMain/kotlin/ee/schimke/ha/rc/cards'
+        for name, lines in {
+            'ThermostatCardConverter': ['put("temperature", "20")', '?: 0.5f'],
+            'HumidifierCardConverter': ['put("humidity", "50")', 'stepperActions(entity?.entityId, target, 5f)'],
+            'LightCardConverter': ['mapOf("brightness" to "128")', 'val step = 25f'],
+        }.items():
+            source = (cards / f'{name}.kt').read_text()
+            for line in lines:
+                self.assertIn(line, source, f'{name}: change CONTROLS in wall_api.py and embed/ha-card.js too')
 
     def test_a_template_never_picks_the_service(self):
         evil = ha_action(kind='CallService', domain='alarm_control_panel', service='alarm_disarm',
