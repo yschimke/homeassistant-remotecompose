@@ -91,3 +91,11 @@ esp-radio-rtos-driver 0.4.2 (wall-panel-rs/boards/esp32s3-touch-lcd-7/patches, w
 https://github.com/esp-rs/esp-hal
 
 Copyright esp-rs contributors. Licensed under MIT or Apache-2.0, used here under Apache-2.0: see LICENSE.
+
+---
+
+QEMU, Espressif's fork (wall-panel-rs/simulator/qemu.patch is a change to it)
+https://github.com/espressif/qemu
+
+Licensed under the GNU General Public License, version 2 or later, and so is the patch. QEMU itself
+isn't bundled: `build.sh` there downloads it. No firmware or app of this repository contains any of it.
