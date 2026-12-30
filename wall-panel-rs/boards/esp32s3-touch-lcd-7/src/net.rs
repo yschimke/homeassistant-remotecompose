@@ -21,6 +21,7 @@ use terrazzo_wall_sample::{self as sample, Sample};
 
 use crate::log;
 use crate::tls::Tls;
+use crate::wifi;
 
 /// Whether the panel shows the public demo.
 const HAS_DEMO: bool = option_env!("PANEL_DEMO").is_some();
@@ -279,6 +280,7 @@ async fn ask<S: Read + Write>(
 
 /// Tells the panel why there is no answer.
 async fn fail(request: Request, end: End) -> Option<Request> {
+    let is_silent = matches!(end, End::TimedOut(_));
     let why = match end {
         End::GivenUp => {
             NEWS.send(News::GivenUp).await;
@@ -301,6 +303,10 @@ async fn fail(request: Request, end: End) -> Option<Request> {
     };
     if failures.is_power_of_two() {
         log!("home: {why} ({failures} in a row)");
+        // Less and less often: it may be Home Assistant that is away.
+        if is_silent && failures > 1 {
+            wifi::rejoin();
+        }
     }
     note(|c| c.last_error.clone_from(&why));
     NEWS.send(News::Answer(request, Err(why))).await;

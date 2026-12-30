@@ -4,13 +4,15 @@ use alloc::string::String;
 use core::fmt;
 
 use embassy_executor::Spawner;
+use embassy_futures::select::{Either, select};
 use embassy_net::{ConfigV4, DhcpConfig, Runner, Stack, StackResources};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Timer, with_timeout};
 use esp_hal::peripherals::WIFI;
 use esp_hal::rng::Rng;
-use esp_radio::wifi::sta::StationConfig;
+use esp_radio::wifi::sta::{ScanMethod, StationConfig};
 use esp_radio::wifi::{
     AuthenticationMethodConfig, Config, ConnectionError, ControllerConfig, DisconnectReason,
     Interface, PowerSaveMode, WifiController, WifiError,
@@ -25,6 +27,10 @@ const SOCKETS: usize = 6;
 
 static SIGNAL: AtomicI32 = AtomicI32::new(0);
 static LINKS_LOST: AtomicU32 = AtomicU32::new(0);
+/// Asks to leave the access point and join the best one there is now.
+static REJOIN: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+/// How long the radio may take to leave.
+const LEAVE: Duration = Duration::from_secs(5);
 /// How long the radio may take to say whether it joined.
 const JOIN: Duration = Duration::from_secs(30);
 
@@ -167,6 +173,8 @@ fn controller(
     controller.set_config(&Config::Station(
         StationConfig::default()
             .with_ssid(name.try_into()?)
+            // The radio's own way takes the first access point it hears, however weak.
+            .with_scan_method(ScanMethod::AllChannels)
             .with_authentication(authentication),
     ))?;
     // Waking from light sleep has aborted while the panel streamed from PSRAM.
@@ -181,6 +189,12 @@ pub(crate) fn signal() -> Option<i32> {
 
 pub(crate) fn links_lost() -> u32 {
     LINKS_LOST.load(Relaxed)
+}
+
+/// Nothing gets through although the panel has joined: a weak link can stay up like that for minutes.
+/// Looks for a better access point.
+pub(crate) fn rejoin() {
+    REJOIN.signal(());
 }
 
 #[embassy_executor::task]
@@ -215,14 +229,23 @@ async fn keep_joined(mut controller: WifiController<'static>, stack: Stack<'stat
             controller.rssi().ok()
         );
         reached(State::NoAddress);
+        REJOIN.reset();
         // Asked now and then as well, in case the news of a lost link is missed.
         let mut signal = 0;
         let mut wait = FIRST_ASKED;
         while let Ok(now) = controller.rssi() {
             signal = now;
             SIGNAL.store(signal, Relaxed);
-            let lost = controller.wait_for_disconnect_async();
-            match with_timeout(wait, lost).await {
+            let lost = with_timeout(wait, controller.wait_for_disconnect_async());
+            let ended = match select(lost, REJOIN.wait()).await {
+                Either::First(ended) => ended,
+                Either::Second(()) => {
+                    log!("Wi-Fi: nothing gets through, joining again");
+                    let _ = with_timeout(LEAVE, controller.disconnect_async()).await;
+                    break;
+                }
+            };
+            match ended {
                 Ok(Ok(info)) => {
                     log!("Wi-Fi: {:?}", info.reason);
                     break;
