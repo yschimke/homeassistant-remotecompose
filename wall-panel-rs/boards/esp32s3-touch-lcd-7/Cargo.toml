@@ -46,7 +46,7 @@ esp-alloc = { version = "0.12.0", default-features = false, features = [
 esp-rtos = { version = "0.4.0", features = ["esp32s3", "embassy", "esp-alloc", "esp-radio"] }
 esp-bootloader-esp-idf = { version = "0.6.0", features = ["esp32s3"] }
 # Only reads the stack: `life.rs` handles panics.
-esp-backtrace = { version = "=0.20.0", default-features = false, features = ["esp32s3", "println"] }
+esp-backtrace = { version = "=0.21.0", default-features = false, features = ["esp32s3", "println"] }
 # The release that shares its locks with the others.
 esp-println = { version = "0.18.0", default-features = false, features = [
   "critical-section",
