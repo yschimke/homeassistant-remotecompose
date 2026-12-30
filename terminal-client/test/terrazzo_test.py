@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 import pty
+import re
 import select
 import struct
 import subprocess
@@ -24,6 +25,7 @@ import terrazzo  # noqa: E402
 
 os.environ["RCLI"] = str(HERE / "fake_rcli.py")
 WALL = terrazzo.API
+BAR = re.compile(r"\x1b\[24;1H\x1b\[0;7m([^\x1b]*)")
 
 
 class FakeHome:
@@ -54,12 +56,24 @@ class FakeHome:
                 if self.headers.get("Authorization") != "Bearer secret":
                     return self.answer({"message": "no"}, 401)
                 if path == "/dashboards":
-                    return self.answer({"dashboards": [{"url_path": "wall", "title": "Wall\x1b[2J", "default": True}]})
+                    return self.answer({"dashboards": [{"url_path": "wall", "title": "Wall\x1b[2J", "default": True},
+                                                       {"url_path": "shed", "title": "Shed"},
+                                                       {"url_path": "empty", "title": "Empty"}]})
                 if path == "/dashboards/wall":
                     views = [{"title": "Home", "path": "home"}, {"title": "Attic", "path": "attic"}]
                     return self.answer({"title": "Wall", "etag": "e", "views": views})
+                if path == "/dashboards/shed":
+                    return self.answer({"title": "Shed", "etag": "e", "views": [{"title": "Bench"}]})
+                if path == "/dashboards/empty":
+                    return self.answer({"title": "Empty", "etag": "e", "views": []})
                 if path.startswith("/blobs/"):
                     return self.answer(path.removeprefix("/blobs/").encode())
+                if path == "/values/shed":
+                    if "since" in query:
+                        time.sleep(int(query["wait"]))
+                        return self.answer({"cursor": "1", "etag": "e", "cards": {}})
+                    return self.answer({"cursor": "1", "etag": "e", "screens": ["v0.p0-0"],
+                                        "cards": {"v0.p0-0": home.design("Tools")}})
                 if path == "/values/wall":
                     return self.answer(home.values(query))
                 return self.answer({"message": "No such page"}, 404)
@@ -248,6 +262,57 @@ class LiveTest(unittest.TestCase):
         self.home.repack(["v0.p0-5"], {"v0.p0-5": self.home.design("Porch")})
         terminal.until("Porch []")
 
+    def click(self, terminal, text):
+        """A click on [text] in the bar, on the last of 24 rows."""
+        col = terrazzo.clean(BAR.findall(terminal.seen)[-1]).index(text) + 2
+        terminal.press(f"\x1b[<0;{col};24M\x1b[<0;{col};24m".encode())
+
+    def test_the_buttons_change_page_without_tapping_the_card(self):
+        terminal = self.open()
+        self.click(terminal, "[▼]")
+        terminal.until("Garden [HA:sun=3.5]")
+        terminal.until("page 2/2")
+        self.click(terminal, "[▲]")
+        terminal.until("Kitchen0 [")
+        terminal.until("page 1/2")
+        while select.select([terminal.fd], [], [], 1)[0]:
+            terminal.seen += os.read(terminal.fd, 65536).decode()
+        self.assertNotIn("y/n", terminal.seen)
+
+    def test_the_list_opens_views_and_dashboards(self):
+        terminal = self.open()
+        self.click(terminal, "[≡]")
+        terminal.until("Esc back")
+        self.assertIn("\x1b[2;1H\x1b[7m    Home ", terminal.seen)
+        self.assertIn("\x1b[4;1H\x1b[0m Shed ", terminal.seen)
+        self.home.change("On")  # doesn't draw over the list
+        terminal.press(b"\x1b[<0;3;3M\x1b[<0;3;3m")
+        self.assertNotIn("Kitchen0", terminal.until("Kitchen1 ["))
+        terminal.until("Wall > Attic  page 1/2")
+        self.click(terminal, "[≡]")
+        terminal.until("Esc back")
+        terminal.press(b"n\r")
+        terminal.until("Tools []")
+        terminal.until("Shed > Bench  page 1/1")
+
+    def test_the_list_can_be_left(self):
+        terminal = self.open()
+        for leave in (b"\x1b", b"d"):
+            terminal.press(b"d")
+            terminal.until("Esc back")
+            terminal.press(leave)
+            terminal.until("Kitchen0 [")
+            terminal.until("page 1/2")
+
+    def test_a_dashboard_without_views_isnt_opened(self):
+        terminal = self.open()
+        terminal.press(b"d")
+        terminal.until("Esc back")
+        terminal.press(b"nnnn\r")
+        terminal.until("No view 0")
+        terminal.press(b"d")
+        terminal.until("Kitchen0 [")
+
     def test_changing_view_and_size(self):
         terminal = self.open()
         terminal.press(b"2")
@@ -286,7 +351,7 @@ class WithoutAKeyboardTest(unittest.TestCase):
         self.assertIn("Garden [HA:sun=3.5]", printed)
 
     def test_the_list_carries_no_escapes(self):
-        self.assertEqual("wall\tWall [2J\n", self.run_client("--list").stdout)
+        self.assertEqual("wall\tWall [2J\nshed\tShed\nempty\tEmpty\n", self.run_client("--list").stdout)
 
     def test_problems_are_sentences(self):
         for name, args, env, expected in (
@@ -350,6 +415,7 @@ class KeysTest(unittest.TestCase):
             (b"\x1b[<0;3;4M\x1b[<32;5;4M\x1b[<0;5;4m",
              [("mouse", "down", 2, 3), ("mouse", "move", 4, 3), ("mouse", "up", 4, 3)], b""),
             (b"q\x1b[<0;3", [("key", "quit")], b"\x1b[<0;3"),
+            (b"d\r", [("key", "menu"), ("key", "enter")], b""),
             (b"\x1b[", [], b"\x1b["),
             (b"\x1b[<2;1;1M", [], b""),
         ):

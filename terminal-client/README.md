@@ -39,10 +39,16 @@ for a terminal what it does for a wall panel.
 Whoever has the token can do what its user can. A Home Assistant user of its own, without
 administrator rights, keeps that small.
 
-## Keys
+## Buttons and keys
+
+The bottom line has buttons to click: `[▲]` and `[▼]` change page, and `[≡]` lists the dashboards,
+with the views of the one you're on. Click one to open it.
+
+![The list of dashboards](images/dashboards.png)
 
 | | |
 |---|---|
+| `d` | The list of dashboards. Arrows and Enter pick one, Escape goes back. |
 | `n` `p`, arrows, space, Page Up and Down, the wheel | Next and previous page. Pages overlap a little. |
 | `1` to `9` | That view of the dashboard. |
 | Click | Tap. It asks first ("Toggle Kitchen? y/n"), then puts the card's own question if it has one. |
