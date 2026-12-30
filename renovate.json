@@ -13,6 +13,15 @@
   ],
   "packageRules": [
     {
+      "description": "The wall panel's firmware, player and desktop program are Cargo workspaces of their own, built against a player repository CI can't read, so no check compiles them and an automerged bump lands unbuilt (#2157 to #2160 and #2162 did, without their lockfile). Their esp-* crates also only work as one set, and esp-radio-rtos-driver is patched for esp-rtos 0.4. Update them by hand, with a build and a run on a panel.",
+      "matchFileNames": [
+        "wall-panel-rs/boards/**",
+        "wall-panel-rs/crates/terrazzo-wall-panel/**",
+        "wall-panel-rs/crates/terrazzo-wall-desktop/**"
+      ],
+      "enabled": false
+    },
+    {
       "description": "The push relay's `engines.node` names a Cloud Functions runtime major (\"24\"), which is all Firebase accepts there: pinning it to an exact release (v24.22.1, #1244) would be refused at deploy. Keep it a bare major and only move it when a new major comes.",
       "matchFileNames": ["push-relay/**"],
       "matchDepTypes": ["engines"],
