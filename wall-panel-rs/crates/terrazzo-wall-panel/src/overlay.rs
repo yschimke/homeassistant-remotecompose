@@ -1,0 +1,385 @@
+//! What a tap on nothing shows for a while: where the panel is, where it can go, and what can be
+//! tapped.
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use embedded_graphics::draw_target::DrawTarget;
+use embedded_graphics::geometry::{Point, Size};
+use embedded_graphics::primitives::Rectangle;
+use rc_player::{FontSpec, Fonts, PanelColor, TouchEvent, TouchPhase};
+
+use crate::touchable::Area;
+
+/// How long it shows, in milliseconds.
+const SHOWS: u64 = 5000;
+/// How far a finger strays before it is no tap, in dp.
+const SLOP: f32 = 8.0;
+/// How high the bar is, in dp, and how wide a button.
+pub(crate) const BAR: f32 = 48.0;
+const BUTTON: f32 = 56.0;
+/// How wide and high an edge's mark is, in dp.
+const MARK: [f32; 2] = [24.0, 56.0];
+/// How thick an outline is, in dp, and an arrow's line.
+const LINE: f32 = 2.0;
+const ARROW: f32 = 3.0;
+/// The text's size, in dp.
+const TEXT: f32 = 18.0;
+
+const GROUND: [u8; 3] = [0x20, 0x20, 0x20];
+const LIGHT: [u8; 3] = [0xE6, 0xE6, 0xE6];
+const FAINT: [u8; 3] = [0x60, 0x60, 0x60];
+const ACCENT: [u8; 3] = [0x03, 0xA9, 0xF4];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Button {
+    Back,
+    Previous,
+    Next,
+}
+
+/// What the bar says, and which of its buttons do something.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Bar {
+    pub(crate) title: String,
+    /// Which screen of how many, from 1.
+    pub(crate) at: (usize, usize),
+    pub(crate) can_go_back: bool,
+    pub(crate) has_previous: bool,
+    pub(crate) has_next: bool,
+}
+
+impl Bar {
+    /// The button at `x` on a screen this wide, in dp.
+    fn button(&self, x: f32, width: f32) -> Option<Button> {
+        if x < BUTTON {
+            self.can_go_back.then_some(Button::Back)
+        } else if x >= width - BUTTON {
+            self.has_next.then_some(Button::Next)
+        } else if x >= width - 2.0 * BUTTON {
+            self.has_previous.then_some(Button::Previous)
+        } else {
+            None
+        }
+    }
+}
+
+/// What to do about a touch.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Touched {
+    /// Nothing: a button may have it.
+    Kept,
+    Button(Button),
+    /// It is on the card.
+    Card,
+    /// It is on the bar, over the card. It can only become a swipe.
+    Bar,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+enum Finger {
+    #[default]
+    Up,
+    /// On this button since it came down.
+    Button(Button),
+    Elsewhere {
+        start: TouchEvent,
+        is_bar: bool,
+        /// It has stayed in place, and hid nothing.
+        shows: bool,
+    },
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Overlay {
+    /// What is drawn, while it shows.
+    bar: Option<Bar>,
+    /// What can be tapped, as it was drawn.
+    areas: Vec<Area>,
+    /// Since the first frame it was in.
+    since: Option<u64>,
+    finger: Finger,
+    /// It asked for the next design itself.
+    is_paging: bool,
+}
+
+impl Overlay {
+    pub(crate) fn is_shown(&self) -> bool {
+        self.bar.is_some()
+    }
+
+    pub(crate) fn show(&mut self) {
+        self.bar = Some(Bar::default());
+        self.since = None;
+    }
+
+    /// True when it was there.
+    pub(crate) fn hide(&mut self) -> bool {
+        self.is_paging = false;
+        // Kept by nothing: the panel is short of memory.
+        self.areas = Vec::new();
+        self.bar.take().is_some()
+    }
+
+    /// A button of its own turns the page: it stays, for as long as when it came.
+    pub(crate) fn stay(&mut self) {
+        self.is_paging = true;
+        self.since = None;
+    }
+
+    /// The back button leads elsewhere: it goes once that is here.
+    pub(crate) fn leave(&mut self) {
+        self.is_paging = false;
+    }
+
+    /// Another design is on the screen.
+    pub(crate) fn design_changed(&mut self) {
+        if core::mem::take(&mut self.is_paging) && self.is_shown() {
+            self.since = None;
+        } else {
+            self.hide();
+        }
+    }
+
+    /// Hides it when it has been long enough. True when it did.
+    pub(crate) fn expire(&mut self, now: u64) -> bool {
+        if !self.is_shown() {
+            return false;
+        }
+        let since = *self.since.get_or_insert(now);
+        now.saturating_sub(since) >= SHOWS && self.hide()
+    }
+
+    /// When to look again, in milliseconds. None: there is nothing to wait for.
+    pub(crate) fn wait(&self, now: u64) -> Option<u32> {
+        let since = self.since.filter(|_| self.is_shown())?;
+        u32::try_from(SHOWS.saturating_sub(now.saturating_sub(since))).ok()
+    }
+
+    /// Takes what the bar is to say. True when it says something else.
+    pub(crate) fn say(&mut self, bar: Bar) -> bool {
+        let is_new = self.bar.as_ref() != Some(&bar);
+        self.bar = Some(bar);
+        is_new
+    }
+
+    /// Takes what can be tapped. True when that isn't what is outlined.
+    pub(crate) fn outline(&mut self, areas: Vec<Area>) -> bool {
+        let is_new = self.areas != areas;
+        self.areas = areas;
+        is_new
+    }
+
+    /// Takes the next touch, in dp, on a screen of this size.
+    pub(crate) fn follow(&mut self, touch: TouchEvent, [width, height]: [f32; 2]) -> Touched {
+        let on_bar = self.bar.as_ref().filter(|_| touch.y >= height - BAR);
+        let button = on_bar.and_then(|bar| bar.button(touch.x, width));
+        if touch.phase == TouchPhase::Down {
+            if let Some(button) = button {
+                self.finger = Finger::Button(button);
+                return Touched::Kept;
+            }
+            let is_bar = on_bar.is_some();
+            let shows = !self.is_shown();
+            self.finger = Finger::Elsewhere {
+                start: touch,
+                is_bar,
+                shows,
+            };
+            return if is_bar { Touched::Bar } else { Touched::Card };
+        }
+        match &mut self.finger {
+            Finger::Up => Touched::Card,
+            Finger::Button(down) => {
+                let down = *down;
+                if touch.phase == TouchPhase::Drag {
+                    return Touched::Kept;
+                }
+                self.finger = Finger::Up;
+                if touch.phase == TouchPhase::Up && button == Some(down) {
+                    Touched::Button(down)
+                } else {
+                    Touched::Kept
+                }
+            }
+            Finger::Elsewhere {
+                start,
+                is_bar,
+                shows,
+            } => {
+                let strayed = (touch.x - start.x).abs().max((touch.y - start.y).abs());
+                *shows &= strayed <= SLOP && touch.phase != TouchPhase::Cancel;
+                if *is_bar { Touched::Bar } else { Touched::Card }
+            }
+        }
+    }
+
+    /// The finger has done something that is no tap.
+    pub(crate) fn forget(&mut self) {
+        self.finger = Finger::Up;
+    }
+
+    /// Where a finger that has gone up tapped, if a tap on nothing there is to show this.
+    pub(crate) fn tapped(&mut self) -> Option<TouchEvent> {
+        match core::mem::take(&mut self.finger) {
+            Finger::Elsewhere {
+                start, shows: true, ..
+            } => Some(start),
+            _ => None,
+        }
+    }
+
+    /// Draws it over the frame.
+    pub(crate) fn draw<D, F: Fonts>(
+        &self,
+        scale: f32,
+        font_scale: f32,
+        target: &mut D,
+        fonts: &F,
+    ) -> Result<(), D::Error>
+    where
+        D: DrawTarget<Color: PanelColor>,
+    {
+        let Some(bar) = &self.bar else {
+            return Ok(());
+        };
+        let screen = target.bounding_box().size;
+        let (width, height) = (screen.width as f32 / scale, screen.height as f32 / scale);
+        let top = height - BAR;
+        let mut pen = Pen { target, scale };
+        for &[left, above, right, below] in &self.areas {
+            // What the bar covers can't be tapped.
+            let below = below.min(top);
+            if below - above < 2.0 * LINE {
+                continue;
+            }
+            pen.fill([left, above, right, above + LINE], ACCENT)?;
+            pen.fill([left, below - LINE, right, below], ACCENT)?;
+            pen.fill([left, above + LINE, left + LINE, below - LINE], ACCENT)?;
+            pen.fill([right - LINE, above + LINE, right, below - LINE], ACCENT)?;
+        }
+
+        let [wide, high] = MARK;
+        let middle = top / 2.0;
+        let (above, below) = (middle - high / 2.0, middle + high / 2.0);
+        if bar.has_previous {
+            pen.fill([0.0, above, wide, below], GROUND)?;
+            pen.arrow([wide / 2.0, middle], false, false, LIGHT)?;
+        }
+        if bar.has_next {
+            pen.fill([width - wide, above, width, below], GROUND)?;
+            pen.arrow([width - wide / 2.0, middle], true, false, LIGHT)?;
+        }
+
+        pen.fill([0.0, top, width, height], GROUND)?;
+        let middle = top + BAR / 2.0;
+        let color = |works: bool| if works { LIGHT } else { FAINT };
+        let mut left = 12.0;
+        if bar.can_go_back {
+            pen.arrow([BUTTON / 2.0, middle], false, true, LIGHT)?;
+            left = BUTTON;
+        }
+        let at = [width - 1.5 * BUTTON, middle];
+        pen.arrow(at, false, false, color(bar.has_previous))?;
+        let at = [width - 0.5 * BUTTON, middle];
+        pen.arrow(at, true, false, color(bar.has_next))?;
+
+        let font = font(TEXT * scale * font_scale);
+        let metrics = fonts.metrics(&font);
+        let baseline = middle * scale + (metrics.ascent - metrics.descent) / 2.0;
+        let mut right = (width - 2.0 * BUTTON - 8.0) * scale;
+        let (at, count) = bar.at;
+        if at > 0 {
+            let position = alloc::format!("{at} of {count}");
+            let wide: f32 = position.chars().map(|c| fonts.advance(&font, c)).sum();
+            right -= wide;
+            let room = [right, right + wide + 1.0];
+            write(&position, &font, room, baseline, target, fonts)?;
+            right -= 12.0 * scale;
+        }
+        let room = [left * scale, right];
+        write(&bar.title, &font, room, baseline, target, fonts)
+    }
+}
+
+/// Draws in dp.
+struct Pen<'a, D> {
+    target: &'a mut D,
+    scale: f32,
+}
+
+impl<D: DrawTarget<Color: PanelColor>> Pen<'_, D> {
+    fn fill(&mut self, area: Area, [r, g, b]: [u8; 3]) -> Result<(), D::Error> {
+        let [left, top, right, bottom] = area.map(|dp| (dp * self.scale + 0.5) as i32);
+        let size = [right.saturating_sub(left), bottom.saturating_sub(top)];
+        let [width, height] = size.map(|side| u32::try_from(side).unwrap_or(0));
+        let area = Rectangle::new(Point::new(left, top), Size::new(width, height));
+        self.target.fill_solid(&area, D::Color::from_rgb8(r, g, b))
+    }
+
+    /// An arrow to the left or the right around `at`: its head, or all of it.
+    fn arrow(
+        &mut self,
+        [x, y]: [f32; 2],
+        is_right: bool,
+        has_tail: bool,
+        color: [u8; 3],
+    ) -> Result<(), D::Error> {
+        /// Half the height of the head, which is as wide as that.
+        const HALF: i8 = 8;
+        if has_tail {
+            // The head is a little to the left of the middle.
+            let line = ARROW / 2.0;
+            self.fill([x - 8.0, y - line, x + 10.0, y + line], color)?;
+        }
+        let half = f32::from(HALF);
+        // A half dp a row, so that no scale up to 2 leaves a gap.
+        for row in HALF.saturating_mul(-2)..HALF.saturating_mul(2) {
+            let down = f32::from(row) / 2.0;
+            let in_from_tip = down.abs();
+            let left = if is_right {
+                x + half / 2.0 - in_from_tip
+            } else {
+                x - half / 2.0 + in_from_tip
+            };
+            let shift = if has_tail { -half / 2.0 } else { 0.0 };
+            let (left, top) = (left + shift - ARROW / 2.0, y + down);
+            self.fill([left, top, left + ARROW, top + 0.5], color)?;
+        }
+        Ok(())
+    }
+}
+
+/// The panel's own text, in pixels.
+pub(crate) fn font(size: f32) -> FontSpec<'static> {
+    FontSpec {
+        family: Default::default(),
+        weight: 400,
+        italic: false,
+        size,
+    }
+}
+
+/// Writes a line from the start of `room` to its end, as much of it as fits.
+pub(crate) fn write<D, F: Fonts>(
+    text: &str,
+    font: &FontSpec<'_>,
+    [mut x, end]: [f32; 2],
+    baseline: f32,
+    target: &mut D,
+    fonts: &F,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color: PanelColor>,
+{
+    let [r, g, b] = LIGHT;
+    for c in text.chars() {
+        let advance = fonts.advance(font, c);
+        if x + advance > end {
+            break;
+        }
+        let at = Point::new(x as i32, baseline as i32);
+        fonts.draw(font, c, at, D::Color::from_rgb8(r, g, b), target)?;
+        x += advance;
+    }
+    Ok(())
+}
