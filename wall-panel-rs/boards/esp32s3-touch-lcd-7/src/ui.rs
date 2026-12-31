@@ -21,6 +21,7 @@ use terrazzo_wall_remote::{CardError, Display, FailedCopy, LeftOut, Trouble};
 use terrazzo_wall_slots::screen::{Screen as Watched, Seen};
 
 use crate::ahead::Spares;
+use crate::fed;
 use crate::keep::{self, Pages};
 use crate::life::{self, STEADY};
 use crate::log;
@@ -273,6 +274,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
             Either::First(News::GivenUp) => asking = None,
             Either::Second((number, ask)) => {
                 let is_rest = matches!(ask, Ask::Rest);
+                let is_send = matches!(ask, Ask::Send);
                 #[cfg(feature = "bench")]
                 let is_bench = matches!(ask, Ask::Bench);
                 let done = obey(ask, &mut panel, &mut board);
@@ -281,6 +283,9 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
                 let _ = DONE.try_send((number, done));
                 if is_rest {
                     remote::rest();
+                }
+                if is_send {
+                    fed::send();
                 }
                 #[cfg(feature = "bench")]
                 if is_bench {
@@ -311,7 +316,7 @@ fn save(saver: &mut Saver, panel: &WallPanel<Rgb565>) {
 /// Does what came over the network, as a finger would.
 fn obey(ask: Ask, panel: &mut WallPanel<Rgb565>, board: &mut Lcd7) -> Done {
     match ask {
-        Ask::Rest => {}
+        Ask::Rest | Ask::Send => {}
         #[cfg(feature = "bench")]
         Ask::Bench => {}
         Ask::Page { forward } => panel.page(forward),

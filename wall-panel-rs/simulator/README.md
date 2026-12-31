@@ -65,6 +65,7 @@ what no chip has:
 ./sim.py wall-panel --set psram_byte_x16=48     # PSRAM on four lines
 ./sim.py wall-panel --set copies_before_loss=9000   # the 9001st copy by DMA never ends, nor does the next
 ./sim.py wall-panel --set copy_us=270           # each copy by DMA takes so long. They take no time otherwise
+./sim.py wall-panel --set erase_us=400000       # flash that takes that long to erase a sector, not 45 ms
 ```
 
 ## What is the same as on the board
@@ -78,6 +79,7 @@ what no chip has:
 | Screen | 800x480 from `LCD_CAM` and its DMA, a line at a time at the panel's pixel clock. A refill that comes late shows as it does on the glass. |
 | Touch | The GT911 with up to 5 fingers, and the CH422G that resets it and turns the light on, over I2C at its speed. |
 | Rest | Timers, USB serial, watchdogs, flash writes, and the ROM's functions, from Espressif. |
+| Erasing and writing flash | It takes time, and `pace` says if a core reads from flash meanwhile, which goes wrong on a chip. Code that is in the cache counts only with `--trace`. |
 
 ## What isn't
 

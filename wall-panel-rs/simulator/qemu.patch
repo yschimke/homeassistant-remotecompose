@@ -1729,6 +1729,41 @@ index ef75966..bf74d1d 100644
      /* Make sure XTS_AES was set or issue an error */
      if (s->xts_aes == NULL) {
          error_report("[CACHE] XTS_AES controller must be set!");
+diff --git a/hw/ssi/esp32s3_spi.c b/hw/ssi/esp32s3_spi.c
+index d99c749..df50d5f 100644
+--- a/hw/ssi/esp32s3_spi.c
++++ b/hw/ssi/esp32s3_spi.c
+@@ -20,6 +20,7 @@
+ #include "hw/ssi/ssi.h"
+ #include "hw/ssi/esp32s3_spi.h"
+ #include "qemu/error-report.h"
++#include "target/xtensa/timing.h"
+ 
+ #define SPI1_DEBUG      0
+ #define SPI1_WARNING    0
+@@ -196,6 +197,22 @@ static void esp32s3_spi_perform_transaction(ESP32S3SpiState *s, ESP32S3SpiTransa
+     esp32s3_spi_txrx_buffer(s, t->data, t->tx_bytes, t->data, t->rx_bytes);
+     qemu_set_irq(s->cs_gpio[0], 1);
+     esp32s3_spi_cs_set(s, 1);
++
++    switch (t->cmd & 0xff) {
++    case CMD_SE:
++    case CMD_BE:
++        xt_flash_works(xt_timing.erase_us);
++        break;
++    case CMD_PP:
++        xt_flash_works(xt_timing.program_us);
++        break;
++    case CMD_RDSR:
++        /* The first bit: it is still at it. */
++        if (t->rx_bytes && xt_flash_is_busy()) {
++            *(uint8_t *)t->data |= 1;
++        }
++        break;
++    }
+ }
+ 
+ 
 diff --git a/hw/timer/esp_systimer.c b/hw/timer/esp_systimer.c
 index 11b2db5..6f001a4 100644
 --- a/hw/timer/esp_systimer.c
@@ -1762,7 +1797,7 @@ index 5866207..dfc5521 100644
      select UNIMP
      select OPENCORES_ETH
 diff --git a/hw/xtensa/esp32s3.c b/hw/xtensa/esp32s3.c
-index 29d8f9f..ee7e446 100644
+index 29d8f9f..d6fd6dc 100644
 --- a/hw/xtensa/esp32s3.c
 +++ b/hw/xtensa/esp32s3.c
 @@ -71,6 +71,12 @@
@@ -1906,7 +1941,7 @@ index 29d8f9f..ee7e446 100644
  static const MemoryRegionOps esp32s3_io_ops = {
      .read =  esp32s3_io_read,
      .write = esp32s3_io_write,
-@@ -741,6 +799,101 @@ static void esp32s3_soc_add_unimp_device(MemoryRegion *dest, const char* name, h
+@@ -741,6 +799,105 @@ static void esp32s3_soc_add_unimp_device(MemoryRegion *dest, const char* name, h
      g_free(name_apb);
  }
  
@@ -2001,6 +2036,10 @@ index 29d8f9f..ee7e446 100644
 +        monitor_printf(mon, "%s: %" PRIu64 " lines read, %" PRIu64 " written back\n", names[i],
 +                       stats.misses, stats.write_backs);
 +    }
++    if (xt_flash_reads_while_busy()) {
++        monitor_printf(mon, "flash: read %" PRIu64 " times while it was busy\n",
++                       xt_flash_reads_while_busy());
++    }
 +    monitor_printf(mon, "screen: %" PRIu64 " frames, %" PRIu64 " lines without data\n",
 +                   ss->lcd.frames, ss->lcd.underruns);
 +}
@@ -2008,7 +2047,7 @@ index 29d8f9f..ee7e446 100644
  static void esp32s3_machine_init(MachineState *machine)
  {
      DriveInfo *dinfo = drive_get(IF_MTD, 0, 0);
-@@ -758,12 +911,10 @@ static void esp32s3_machine_init(MachineState *machine)
+@@ -758,12 +915,10 @@ static void esp32s3_machine_init(MachineState *machine)
      object_initialize_child(OBJECT(ms), "soc", &ms->esp32s3, TYPE_ESP32S3_SOC);
      Esp32s3SocState *ss = ESP32S3_SOC(&ms->esp32s3);
  
@@ -2023,7 +2062,7 @@ index 29d8f9f..ee7e446 100644
  
  
      memory_region_init_io(&ss->iomem, OBJECT(&ss->cpu[0]), &esp32s3_io_ops,
-@@ -833,6 +984,8 @@ static void esp32s3_machine_init(MachineState *machine)
+@@ -833,6 +988,8 @@ static void esp32s3_machine_init(MachineState *machine)
          sysbus_realize(SYS_BUS_DEVICE(&ss->spi1), &error_fatal);
          MemoryRegion *mr = sysbus_mmio_get_region(SYS_BUS_DEVICE(&ss->spi1), 0);
          memory_region_add_subregion_overlap(sys_mem, DR_REG_SPI1_BASE, mr, 0);
@@ -2032,7 +2071,7 @@ index 29d8f9f..ee7e446 100644
          if (blk) {
              esp32s3_init_spi_flash(ss, blk);
          }
-@@ -850,6 +1003,8 @@ static void esp32s3_machine_init(MachineState *machine)
+@@ -850,6 +1007,8 @@ static void esp32s3_machine_init(MachineState *machine)
              ss->cache.psram = ss->psram;
          }
          ss->cache.xts_aes = &ss->xts_aes;
@@ -2041,7 +2080,7 @@ index 29d8f9f..ee7e446 100644
          sysbus_realize(SYS_BUS_DEVICE(&ss->cache), &error_fatal);
          MemoryRegion *mr = sysbus_mmio_get_region(SYS_BUS_DEVICE(&ss->cache), 0);
          memory_region_add_subregion_overlap(sys_mem, DR_REG_EXTMEM_BASE, mr, 0);
-@@ -950,7 +1105,8 @@ static void esp32s3_machine_init(MachineState *machine)
+@@ -950,7 +1109,8 @@ static void esp32s3_machine_init(MachineState *machine)
          MemoryRegion *dma_dcache = g_new(MemoryRegion, 1);
  
          memory_region_init(dma_view, OBJECT(ss), "esp32s3.gdma-view", UINT64_MAX);
@@ -2051,7 +2090,7 @@ index 29d8f9f..ee7e446 100644
                                   memmap[ESP32S3_MEMREGION_DRAM].size);
          memory_region_add_subregion(dma_view, memmap[ESP32S3_MEMREGION_DRAM].base, dma_dram);
          memory_region_init_alias(dma_dcache, OBJECT(ss), "esp32s3.gdma-dcache", &ss->cache.dcache, 0,
-@@ -970,6 +1126,8 @@ static void esp32s3_machine_init(MachineState *machine)
+@@ -970,6 +1130,8 @@ static void esp32s3_machine_init(MachineState *machine)
          }
     }
  
@@ -2060,7 +2099,7 @@ index 29d8f9f..ee7e446 100644
      /* GP-SPI2 and GP-SPI3 */
      {
          struct {
-@@ -1083,7 +1241,7 @@ static void esp32s3_machine_init(MachineState *machine)
+@@ -1083,7 +1245,7 @@ static void esp32s3_machine_init(MachineState *machine)
      /* RGB display realization */
      {
          /* Give the internal RAM memory region to the display */
@@ -2513,10 +2552,10 @@ index dd9359f..fe7fc7c 100644
  #endif
 diff --git a/target/xtensa/timing.c b/target/xtensa/timing.c
 new file mode 100644
-index 0000000..ae3df8b
+index 0000000..944a0f5
 --- /dev/null
 +++ b/target/xtensa/timing.c
-@@ -0,0 +1,672 @@
+@@ -0,0 +1,711 @@
 +/*
 + * How long instructions and memory take on an ESP32-S3
 + *
@@ -2533,6 +2572,7 @@ index 0000000..ae3df8b
 +#include "cpu.h"
 +#include "exec/helper-proto.h"
 +#include "qemu/cutils.h"
++#include "qemu/timer.h"
 +#include "timing.h"
 +
 +#define WINDOW_BITS 25
@@ -2567,6 +2607,9 @@ index 0000000..ae3df8b
 +    .code_policy = XT_FIFO,
 +    .data_policy = XT_LRU,
 +    .copies_lost = 2,
++    /* What the data sheets of such flash call typical. */
++    .erase_us = 45000,
++    .program_us = 500,
 +};
 +
 +/* What the environment says of the flash, which the firmware's own settings then leave alone. */
@@ -2583,7 +2626,7 @@ index 0000000..ae3df8b
 +        PARAM(mul_cycles), PARAM(div_cycles), PARAM(fp_cycles), PARAM(sync_cycles),
 +        PARAM(code_policy), PARAM(data_policy), PARAM(code_cache_kb), PARAM(code_cache_ways),
 +        PARAM(data_cache_kb), PARAM(data_cache_ways), PARAM(copies_before_loss), PARAM(copies_lost),
-+        PARAM(copies_unmarked), PARAM(copy_us),
++        PARAM(copies_unmarked), PARAM(copy_us), PARAM(erase_us), PARAM(program_us),
 +    };
 +#undef PARAM
 +    const char *given = g_getenv("ESP32_TIMING");
@@ -2834,6 +2877,38 @@ index 0000000..ae3df8b
 +               (is_miss ? TRACE_MISS : 0));
 +}
 +
++static int64_t flash_busy_until;
++static uint64_t reads_while_busy;
++
++void xt_flash_works(uint32_t us)
++{
++    flash_busy_until = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + us * 1000ll;
++}
++
++bool xt_flash_is_busy(void)
++{
++    return flash_busy_until && qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) < flash_busy_until;
++}
++
++uint64_t xt_flash_reads_while_busy(void)
++{
++    return reads_while_busy;
++}
++
++/*
++ * On a chip this reads what the flash says of itself, or never ends. Code that is in the cache is
++ * seen here only with a trace: the translated code doesn't ask for it.
++ */
++static void check_flash(CPUState *cs, XtCacheKind kind, uint32_t offset)
++{
++    if ((kind == XT_ICACHE || !xt_is_psram || !xt_is_psram(xt_is_psram_opaque, offset)) &&
++        xt_flash_is_busy() && !reads_while_busy++) {
++        fprintf(stderr, "flash: core %d reads it at %08x while it is busy, from %08x\n",
++                cs->cpu_index, (kind == XT_ICACHE ? IBUS_BASE : DBUS_BASE) + offset,
++                cpu_env(cs)->pc);
++    }
++}
++
 +static void touch(CPUState *cs, XtCacheKind kind, uint32_t offset, bool is_write)
 +{
 +    Cache *c = &caches[kind];
@@ -2842,6 +2917,9 @@ index 0000000..ae3df8b
 +    int64_t now, done;
 +    bool is_psram, writes_back;
 +
++    if (unlikely(flash_busy_until)) {
++        check_flash(cs, kind, offset);
++    }
 +    if (likely(tag == c->last_tag)) {
 +        c->is_dirty[c->last] |= is_write;
 +        c->stats.hits++;
@@ -3191,10 +3269,10 @@ index 0000000..ae3df8b
 +}
 diff --git a/target/xtensa/timing.h b/target/xtensa/timing.h
 new file mode 100644
-index 0000000..7fed06d
+index 0000000..7be1500
 --- /dev/null
 +++ b/target/xtensa/timing.h
-@@ -0,0 +1,127 @@
+@@ -0,0 +1,139 @@
 +/*
 + * How long instructions and memory take on an ESP32-S3
 + *
@@ -3241,6 +3319,12 @@ index 0000000..7fed06d
 +     * has ended at once.
 +     */
 +    uint32_t copy_us;
++    /*
++     * How long the flash is busy after a sector was erased, and after up to 256 bytes were written.
++     * Nothing can be read from it then. With 0 it is done at once.
++     */
++    uint32_t erase_us;
++    uint32_t program_us;
 +    /*
 +     * A fault, to see what the firmware makes of it: after so many copies from memory to memory by
 +     * DMA, so many never end. None do with 0 before.
@@ -3320,6 +3404,12 @@ index 0000000..7fed06d
 +bool xt_dma_loses_copy(void);
 +
 +XtCacheStats xt_cache_stats(XtCacheKind kind);
++
++/* The flash has begun to erase or to write. */
++void xt_flash_works(uint32_t us);
++bool xt_flash_is_busy(void);
++/* How often a core has asked the caches for code, or for data in flash, while it was. */
++uint64_t xt_flash_reads_while_busy(void);
 +
 +#endif
 diff --git a/target/xtensa/translate.c b/target/xtensa/translate.c

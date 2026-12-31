@@ -296,6 +296,15 @@ impl Shelf {
     }
 }
 
+/// What to write next.
+#[repr(align(4))]
+pub struct Sector {
+    /// Where, from the start of the flash. It's within the partition that ESP-IDF has its settings in.
+    pub at: u32,
+    /// All of it.
+    pub bytes: [u8; SECTOR],
+}
+
 /// Something on its way into flash, a sector at a time: all else waits while one is written.
 pub struct Writing<'a> {
     partition: PartitionEntry,
@@ -320,20 +329,42 @@ impl Writing<'_> {
     ///
     /// If the flash fails.
     pub fn step(&mut self, flash: &mut FlashStorage<'_>) -> Result<bool, Fault> {
+        let partition = self.partition;
+        self.step_with(|sector| {
+            let at = sector.at.saturating_sub(partition.offset());
+            let mut region = partition.as_flash_region(flash)?;
+            region.erase(at, at.saturating_add(SECTOR as u32))?;
+            region.write(at, &sector.bytes)
+        })
+    }
+
+    /// The same, for a firmware with a way of its own to erase a sector and write it.
+    ///
+    /// # Errors
+    ///
+    /// If `write` fails.
+    pub fn step_with(
+        &mut self,
+        write: impl FnOnce(&Sector) -> Result<(), Error>,
+    ) -> Result<bool, Fault> {
         let Some(sector) = self.sectors.checked_sub(1) else {
             return Ok(true);
         };
         let from = sector.saturating_mul(SECTOR);
         let all = self.head.iter().chain(self.bytes);
         // On the stack, for the same reason as above.
-        let mut buffer = [0xFF; SECTOR];
-        for (to, byte) in buffer.iter_mut().zip(all.skip(from)) {
+        let mut next = Sector {
+            at: self
+                .partition
+                .offset()
+                .saturating_add(self.at)
+                .saturating_add(from as u32),
+            bytes: [0xFF; SECTOR],
+        };
+        for (to, byte) in next.bytes.iter_mut().zip(all.skip(from)) {
             *to = *byte;
         }
-        let at = self.at.saturating_add(from as u32);
-        let mut region = self.partition.as_flash_region(flash)?;
-        region.erase(at, at.saturating_add(SECTOR as u32))?;
-        region.write(at, &buffer)?;
+        write(&next)?;
         self.sectors = sector;
         Ok(sector == 0)
     }

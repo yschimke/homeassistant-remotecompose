@@ -52,6 +52,7 @@ mod cases;
 mod census;
 #[cfg(feature = "code-in-psram")]
 mod code;
+mod fed;
 mod keep;
 mod life;
 mod memory;

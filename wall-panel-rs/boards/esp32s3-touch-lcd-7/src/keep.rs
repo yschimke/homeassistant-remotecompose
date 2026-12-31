@@ -17,10 +17,9 @@ use terrazzo_wall_slots::Fault;
 use terrazzo_wall_slots::shelf::{Kept, Shelf};
 
 use crate::life::Life;
-use crate::{log, memory};
+use crate::{fed, log, memory};
 
-/// Between two sectors, for the radio and the screen: both wait while one is erased, and the screen
-/// repeats a few of its rows for that long.
+/// Between two sectors, for the radio and the drawing: both wait while one is erased.
 const PAUSE: Duration = Duration::from_millis(250);
 /// How long nobody has touched the screen when a sector is written: somebody may be looking.
 const UNTOUCHED: Duration = Duration::from_secs(30);
@@ -132,7 +131,7 @@ pub(crate) async fn write_style(life: &'static Life) {
         let Some(flash) = flash.as_mut() else {
             continue;
         };
-        match write_choice(flash, style.as_bytes()) {
+        match write_choice(flash, style.as_bytes()).await {
             Ok(true) => log!("card style: wrote {style}"),
             Ok(false) => log!("card style: no room in flash for {style}"),
             Err(fault) => log!("card style: can't be written: {fault:?}"),
@@ -141,13 +140,13 @@ pub(crate) async fn write_style(life: &'static Life) {
 }
 
 /// False if this flash has no room for it.
-fn write_choice(flash: &mut FlashStorage<'_>, choice: &[u8]) -> Result<bool, Fault> {
+async fn write_choice(flash: &mut FlashStorage<'_>, choice: &[u8]) -> Result<bool, Fault> {
     let Some(shelf) = Shelf::find(flash)? else {
         return Ok(false);
     };
     if shelf.choice(flash)?.as_deref() != Some(choice) {
         let mut writing = shelf.write(flash, Kept::Choice, choice, None)?;
-        while !writing.step(flash)? {}
+        while !fed::step(&mut writing, flash).await? {}
     }
     Ok(true)
 }
@@ -217,7 +216,7 @@ async fn write_one(
             let Some(flash) = flash.as_mut() else {
                 return Ok(None);
             };
-            if writing.step(flash)? {
+            if fed::step(&mut writing, flash).await? {
                 return Ok(Some(writing.number()));
             }
         }
