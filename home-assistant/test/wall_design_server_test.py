@@ -279,9 +279,9 @@ class WallDesignServerTest(unittest.TestCase):
     OWN = {'type': 'custom:remote-compose-card', 'design_id': 'user:garage-pat',
            'card': {'type': 'tile', 'entity': 'light.kitchen'}}
 
-    def link(self, rejected=False):
+    def link(self, rejected=False, login='pat'):
         self.hass.data[wall.DOMAIN] = {
-            'design_account': types.SimpleNamespace(link={'token': 'linked'}, rejected=rejected)}
+            'design_account': types.SimpleNamespace(link={'token': 'linked', 'login': login}, rejected=rejected)}
 
     def show(self, *cards):
         config = {'views': [{'cards': list(cards)}]}
@@ -305,6 +305,15 @@ class WallDesignServerTest(unittest.TestCase):
                 self.poll()
                 self.assertEqual(1, len(self.session.calls))
                 self.assertNotIn('linked', json.dumps([call.headers for call in self.session.calls]))
+
+    def test_another_linked_account_draws_every_card_again(self):
+        self.show(self.OWN)
+        self.link()
+        first = self.poll()
+        self.assertEqual({}, self.poll(since=first['cursor'])['cards'])
+        self.hass.data[wall.DOMAIN]['design_account'].link = {'token': 'other', 'login': 'sam'}
+        self.assertTrue(self.poll(since=first['cursor'])['reset'])
+        self.assertEqual({'Authorization': 'Bearer other'}, self.session.calls[-1].headers)
 
     def test_a_persons_own_design_has_a_screen_of_its_own(self):
         shown = {'condition': 'state', 'entity': 'light.kitchen', 'state': 'on'}

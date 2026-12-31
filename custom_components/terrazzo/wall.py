@@ -221,8 +221,8 @@ async def _design_server(hass, request):
     return DesignServer(url.rstrip("/"), headers, hosted)
 
 
-def _account_token(hass, url):
-    """The token of the design server account linked to this Home Assistant (design_account.py), for
+def _account(hass, url):
+    """The link to a design server account of this Home Assistant (design_account.py), for
     the design server at [url]: only ever the one that gave it out, encrypted. None when there is
     none, or it was refused."""
     if not (url or "").startswith("https://") or not wall_api.is_hosted(url):
@@ -230,7 +230,7 @@ def _account_token(hass, url):
     account = hass.data.get(DOMAIN, {}).get("design_account")
     if account is None or not account.link or account.rejected:
         return None
-    return account.link.get("token")
+    return account.link if account.link.get("token") else None
 
 
 def _state_text(hass, user, entity):
@@ -503,9 +503,9 @@ async def _post_resolve(hass, server, card, states, look, history=None):
         if background := look[5]:
             body["player"]["colors"] = wall_api.card_colors(background, dark)
     headers = server.headers
-    if wall_api.is_own_design(design_id) and (token := _account_token(hass, server.url)):
+    if wall_api.is_own_design(design_id) and (account := _account(hass, server.url)):
         # A person's own design is only for the account it was published to.
-        headers = {**headers, "Authorization": f"Bearer {token}"}
+        headers = {**headers, "Authorization": f"Bearer {account['token']}"}
     try:
         async with async_get_clientsession(hass).post(
             f"{server.url}/api/cards/resolve",
@@ -925,13 +925,14 @@ class Wall:
         now = time.monotonic()
         for key in [k for k, h in self.hubs.items() if now - h.used > IDLE]:
             del self.hubs[key]
-        own = bool(variant) and _account_token(self.hass, variant[1]) is not None
-        key = (url_path, user.id, look, variant, own)
+        account = _account(self.hass, variant[1]) if variant else None
+        # Another account has other designs under the same names, or none.
+        key = (url_path, user.id, look, variant, account and (account.get("login") or True))
         hub = self.hubs.get(key)
         if hub is None or hub.etag != wall_api.config_etag(config):
             if hub is not None:
                 hub.wake.set()
-            hub = self.hubs[key] = Hub(key, user, url_path, look, config, own)
+            hub = self.hubs[key] = Hub(key, user, url_path, look, config, account is not None)
         hub.used = now
         return hub
 
