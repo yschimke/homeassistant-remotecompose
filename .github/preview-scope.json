@@ -43,6 +43,7 @@
     "packaging/**",
     "push-relay/**",
     "wall-client/**",
+    "wall-panel-rs/**",
     "embed/**",
     "lovelace-catalog/**",
     "references/**",
