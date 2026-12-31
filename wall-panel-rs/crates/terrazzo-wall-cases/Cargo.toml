@@ -12,9 +12,9 @@ rust-version = "1.85"
 publish = false
 
 [dev-dependencies]
-rc-codec = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "2e41431ddcaf921d5f7a5b164881b3b0f9ac4027" }
-rc-creator = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "2e41431ddcaf921d5f7a5b164881b3b0f9ac4027" }
-rc-player = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "2e41431ddcaf921d5f7a5b164881b3b0f9ac4027", features = ["deep-nesting", "dim-alpha"] }
+rc-codec = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "8a66cc3a4acff66a4e3716b0bd3c05d865735e23" }
+rc-creator = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "8a66cc3a4acff66a4e3716b0bd3c05d865735e23" }
+rc-player = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "8a66cc3a4acff66a4e3716b0bd3c05d865735e23", features = ["deep-nesting", "dim-alpha"] }
 embedded-graphics = { version = "0.8.2", default-features = false }
 
 # As in the workspace above, which this can't inherit from.
