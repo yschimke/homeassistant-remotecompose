@@ -31,7 +31,7 @@ use rc_player::{
     FontSpec, Fonts, HostTarget, LiveDocument, LoadOptions, NextFrame, PanelColor, Time,
     TouchEvent, TouchPhase,
 };
-use terrazzo_wall_client::{Config, Event, Method, Request, Step, Value, WallClient};
+use terrazzo_wall_client::{Config, Event, Method, Request, Saver, Step, Value, WallClient};
 
 #[cfg(feature = "bench")]
 pub use bench::Change;
@@ -43,6 +43,8 @@ use values::Slots;
 
 /// The host action our documents run. What it carries goes to the server as it is.
 const ACTION: &[u8] = b"ha";
+/// What the line begins with while the screen is from before a restart.
+const SAVED: &str = "Saved values";
 /// The status line's text size, in dp.
 const LINE_SIZE: f32 = 18.0;
 
@@ -77,6 +79,8 @@ pub struct WallPanel<C> {
     host: String,
     problem: String,
     status: String,
+    /// The line made of these.
+    line: String,
     /// The status line changed since it was drawn.
     is_stale: bool,
     is_post_waiting: bool,
@@ -98,10 +102,19 @@ impl<C: PanelColor> WallPanel<C> {
             host: String::new(),
             problem: String::new(),
             status: String::new(),
+            line: String::new(),
             is_stale: true,
             is_post_waiting: false,
             asked: Default::default(),
         }
+    }
+
+    /// Shows what was saved before a restart, until Home Assistant answers. False if nothing of it
+    /// can be shown. Call it first. See [`WallClient::restore`].
+    pub fn restore(&mut self, saver: &mut Saver, text: &[u8], designs: &[u8]) -> bool {
+        let is_shown = saver.restore(&mut self.client, text, designs);
+        self.take_events();
+        is_shown
     }
 
     /// The client, to ask where the panel is.
@@ -182,6 +195,8 @@ impl<C: PanelColor> WallPanel<C> {
         {
             Touched::Kept => {}
             Touched::Page { forward } => self.page(forward),
+            // What was saved may not be so any more. The line says that it isn't connected.
+            Touched::Card(_) if self.client.is_saved() => {}
             Touched::Card(start) => {
                 if let Some(playing) = &mut self.playing {
                     for touch in start.into_iter().chain([touch]) {
@@ -198,6 +213,9 @@ impl<C: PanelColor> WallPanel<C> {
     fn open_details(&mut self, start: TouchEvent) {
         self.post_actions();
         let kept = self.swipe.give_up();
+        if self.client.is_saved() {
+            return;
+        }
         let Some(playing) = &mut self.playing else {
             return;
         };
@@ -213,7 +231,7 @@ impl<C: PanelColor> WallPanel<C> {
             }
         }
         self.client.hold(&held, start.x as u32, start.y as u32);
-        self.is_post_waiting = true;
+        self.is_post_waiting = self.client.is_post_waiting();
     }
 
     /// Says what is wrong with the host, such as no network. Empty: nothing any more.
@@ -223,10 +241,17 @@ impl<C: PanelColor> WallPanel<C> {
 
     /// The line at the bottom of the screen. Empty: all is well.
     pub fn status(&self) -> &str {
-        [&self.host, &self.problem]
-            .into_iter()
-            .find(|line| !line.is_empty())
-            .unwrap_or(&self.status)
+        &self.line
+    }
+
+    fn make_line(&self) -> String {
+        let lines = [&self.host, &self.problem, &self.status];
+        let line = lines.into_iter().find(|line| !line.is_empty());
+        match (self.client.is_saved(), line) {
+            (false, line) => line.cloned().unwrap_or_default(),
+            (true, None) => SAVED.into(),
+            (true, Some(line)) => format!("{SAVED}: {line}"),
+        }
     }
 
     /// Draws what has changed. `age` is what `target` holds: 1 for the last frame drawn, 2 for the
@@ -246,6 +271,7 @@ impl<C: PanelColor> WallPanel<C> {
             on: target,
             any: false,
         };
+        self.client.set_time(time.monotonic_ms);
         if let Some(start) = self.hold.at(time.monotonic_ms) {
             self.open_details(start);
         }
@@ -293,12 +319,15 @@ impl<C: PanelColor> WallPanel<C> {
             match event {
                 Event::Set { name, value } => values.push((name, value)),
                 Event::Show { design, .. } => self.show(&design, core::mem::take(&mut values)),
+                Event::Picture => self.is_stale = true,
                 Event::Status(status) => self.set_line(|panel| panel.status = status),
             }
         }
         if let Some(Playing { live, slots }) = &mut self.playing {
             slots.push(live, values);
         }
+        // They may not be the saved ones any more.
+        self.set_line(|_| {});
     }
 
     fn show(&mut self, sha: &str, values: Vec<(String, Value)>) {
@@ -339,15 +368,16 @@ impl<C: PanelColor> WallPanel<C> {
         while let Some(action) = playing.live.next_host_action() {
             if is_ours(&action.target) {
                 self.client.tap(&action.value.to_string());
-                self.is_post_waiting = true;
+                self.is_post_waiting = self.client.is_post_waiting();
             }
         }
     }
 
     fn set_line(&mut self, change: impl FnOnce(&mut Self)) {
-        let was = self.status().to_string();
         change(self);
-        self.is_stale |= was != self.status();
+        let line = self.make_line();
+        self.is_stale |= line != self.line;
+        self.line = line;
     }
 }
 

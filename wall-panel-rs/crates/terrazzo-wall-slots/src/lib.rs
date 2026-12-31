@@ -15,6 +15,7 @@ pub mod inflate;
 pub mod log;
 mod otadata;
 pub mod record;
+pub mod shelf;
 mod update;
 
 use esp_bootloader_esp_idf::partitions::{

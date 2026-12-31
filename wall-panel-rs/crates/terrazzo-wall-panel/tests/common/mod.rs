@@ -114,6 +114,15 @@ pub fn answer(panel: &mut WallPanel<Rgb565>, status: u16, body: &[u8]) -> String
     }
 }
 
+/// For a screen of this many pixels.
+pub fn config(size: Size) -> Config {
+    Config {
+        width: size.width,
+        height: size.height,
+        ..Config::default()
+    }
+}
+
 /// A panel that has fetched these cards: a design and its values' JSON each.
 pub fn panel(size: Size, cards: &[(&[u8], &str)]) -> WallPanel<Rgb565> {
     scaled(1.0, size, cards)
@@ -123,9 +132,7 @@ pub fn panel(size: Size, cards: &[(&[u8], &str)]) -> WallPanel<Rgb565> {
 pub fn scaled(scale: f32, size: Size, cards: &[(&[u8], &str)]) -> WallPanel<Rgb565> {
     let mut panel = WallPanel::new(Config {
         scale,
-        width: size.width,
-        height: size.height,
-        ..Config::default()
+        ..config(size)
     });
     answer(
         &mut panel,

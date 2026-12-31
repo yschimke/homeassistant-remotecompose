@@ -5,17 +5,26 @@
 //! [`WallClient::handle`] takes the answer and queues [`Event`]s for the player. So the same code
 //! runs over a blocking HTTP client, an async one on a microcontroller, and a script in a test.
 //!
-//! The C++ client in `wall-client/` is the fuller one: this has no settings screen, no pictures
-//! and fetches nothing ahead of a switch.
+//! After a restart, [`WallClient::restore`] shows the pages that [`WallClient::saved`] gave before
+//! it, until Home Assistant answers. Until then nothing can be tapped.
+//!
+//! The C++ client in `wall-client/` is the fuller one: this has no settings screen, and fetches
+//! nothing ahead of a switch.
 #![no_std]
 extern crate alloc;
 
 mod api;
+mod pictures;
+mod saved;
 
-use alloc::collections::{BTreeMap, VecDeque};
+use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+
+use pictures::{Key, Pictures};
+pub use saved::{Save, Saver};
+use saved::{Saved, SavedScreen};
 
 use api::{Action, ActionAnswer, CardAnswer, Dashboards, Held, HeldAnswer, Layout, Values};
 
@@ -25,6 +34,10 @@ const TIMER_MS: u32 = 30_000;
 const FIRST_BACKOFF_MS: u32 = 2_500;
 const MAX_BACKOFF_MS: u32 = 60_000;
 const SHORT_TIMEOUT_MS: u32 = 15_000;
+/// Home Assistant asks the camera first. Meanwhile there are no other values.
+const PICTURE_TIMEOUT_MS: u32 = 10_000;
+/// How the values name where a slot's picture is.
+const PICTURE: &str = ".picture_url";
 const TAP_TIMEOUT_MS: u32 = 10_000;
 /// What the dashboards with one entity's details start with. The server makes them, and lists none.
 const DETAILS: &str = "terrazzo-details.";
@@ -146,6 +159,9 @@ impl Request {
             Kind::Design(sha) => format!("design {}", short(sha)),
             Kind::Tap => "tap".into(),
             Kind::Hold => "details".into(),
+            Kind::Picture(key, _) => {
+                format!("picture {} {}x{}", key.slot, key.width, key.height)
+            }
         }
     }
 
@@ -163,6 +179,8 @@ enum Kind {
     Design(String),
     Tap,
     Hold,
+    /// With the address it was asked for at.
+    Picture(Key, String),
 }
 
 /// A slot's value, in the type the document declares it with.
@@ -206,6 +224,8 @@ pub enum Event {
         /// The design's sha.
         design: String,
     },
+    /// [`WallClient::picture`] has another picture for the document on screen.
+    Picture,
     /// One line for a banner or the log. Empty: all is well.
     Status(String),
 }
@@ -227,6 +247,8 @@ struct Screen {
     error: String,
     hidden: bool,
     values: BTreeMap<String, Value>,
+    /// Where each slot's picture is.
+    pictures: BTreeMap<String, String>,
 }
 
 impl Screen {
@@ -281,12 +303,21 @@ pub struct WallClient {
     /// `wait: 0`: the next poll waits for the timer.
     paused: bool,
     status: String,
+    pictures: Pictures,
+    /// The host's clock.
+    now_ms: u64,
+    /// What is on screen is from before a restart.
+    is_saved: bool,
+    /// The dashboard and view a panel starts with.
+    first: String,
+    start: usize,
 }
 
 impl WallClient {
     /// A panel that has yet to ask for anything.
     pub fn new(mut config: Config) -> Self {
         config.wait_s = config.wait_s.min(55);
+        let start = config.view;
         Self {
             config,
             events: VecDeque::new(),
@@ -313,7 +344,134 @@ impl WallClient {
             wait_ms: 0,
             paused: false,
             status: String::new(),
+            pictures: Pictures::default(),
+            now_ms: 0,
+            is_saved: false,
+            first: String::new(),
+            start,
         }
+    }
+
+    /// Tells the time, in milliseconds since some moment: a picture is asked for again when it is a
+    /// minute old. Call it before [`step`](Self::step) and [`picture`](Self::picture).
+    pub fn set_time(&mut self, now_ms: u64) {
+        self.now_ms = now_ms;
+    }
+
+    /// The JPEG for a picture of the document on screen, with a number that is another one for
+    /// another picture. `url` is what the document calls it, and `width` and `height` are the pixels
+    /// it fills. `None` until it is here: asking for it has it fetched.
+    pub fn picture(&mut self, url: &str, width: u32, height: u32) -> Option<(u32, &[u8])> {
+        let key = Key {
+            screen: self.screen()?.into(),
+            slot: pictures::slot(url)?.into(),
+            width,
+            height,
+        };
+        self.pictures.see(key, self.now_ms)
+    }
+
+    /// Whether a picture on screen has yet to be asked for. A poll the host is holding should give
+    /// way to that.
+    pub fn is_picture_missing(&self) -> bool {
+        !self.is_saved
+            && self.screens.get(self.current).is_some_and(|now| {
+                let address = |slot: &str| now.pictures.get(slot).map(String::as_str);
+                self.pictures.is_missing(&now.id, self.now_ms, address)
+            })
+    }
+
+    fn due_picture(&self) -> Option<Step> {
+        let now = self.screens.get(self.current)?;
+        let address = |slot: &str| now.pictures.get(slot).map(String::as_str);
+        let (key, address) = self.pictures.due(&now.id, self.now_ms, address)?;
+        let path = pictures::path(address, key.width, key.height);
+        let kind = Kind::Picture(key.clone(), address.into());
+        Some(self.get(kind, path, PICTURE_TIMEOUT_MS))
+    }
+
+    /// Whether what is on screen was saved before a restart: Home Assistant has yet to answer.
+    pub fn is_saved(&self) -> bool {
+        self.is_saved
+    }
+
+    /// The first view as it is now, to give to [`restore`](Self::restore) after a restart. A
+    /// [`Saver`] says when, and has its designs. `None` while another view is
+    /// on, or some of it has yet to come. `home` is what else must be the same for it to be shown
+    /// again, such as the server's address.
+    ///
+    /// The text has the home's states in it, but no picture and no token.
+    pub fn saved(&self, home: &str) -> Option<String> {
+        let is_first = self.dashboard == self.first && self.config.view == self.start;
+        if self.is_saved || !is_first || self.cursor.is_empty() || self.relayout {
+            return None;
+        }
+        let shown = || self.screens.iter().filter(|screen| screen.shows());
+        let is_whole = |s: &Screen| self.designs.contains_key(&s.design);
+        if shown().next().is_none() || !shown().all(is_whole) {
+            return None;
+        }
+        let screens = shown().map(|screen| SavedScreen {
+            id: screen.id.clone(),
+            design: screen.design.clone(),
+            values: screen
+                .values
+                .iter()
+                .map(|(name, value)| (name.clone(), saved::json(value)))
+                .collect(),
+        });
+        serde_json::to_string(&Saved {
+            format: saved::FORMAT,
+            asked: self.asked(home),
+            screens: screens.collect(),
+        })
+        .ok()
+    }
+
+    /// The shas of the view's designs, each once.
+    pub fn designs(&self) -> impl Iterator<Item = &str> {
+        let shown = self.screens.iter().filter(|screen| screen.shows());
+        let shas: BTreeSet<&str> = shown.map(|screen| screen.design.as_str()).collect();
+        shas.into_iter()
+    }
+
+    /// Shows what [`saved`](Self::saved) gave before a restart, until Home Assistant answers. A
+    /// screen whose design isn't among `designs`, as a [`Save`] has them, is left out. False if nothing of it can be
+    /// shown, or it was saved for another view, size or home. Call it before the first
+    /// [`step`](Self::step).
+    pub fn restore(&mut self, home: &str, saved: &[u8], designs: &[u8]) -> bool {
+        let Ok(saved) = serde_json::from_slice::<Saved>(saved) else {
+            return false;
+        };
+        if saved.format != saved::FORMAT || saved.asked != self.asked(home) {
+            return false;
+        }
+        let designs = saved::unpack(designs);
+        let screens = saved.screens.into_iter();
+        self.screens = screens
+            .filter(|screen| designs.contains_key(&screen.design))
+            .map(|screen| Screen {
+                id: screen.id,
+                design: screen.design,
+                values: screen
+                    .values
+                    .into_iter()
+                    .filter_map(|(name, value)| Some((name, api::value(value)?)))
+                    .collect(),
+                ..Screen::default()
+            })
+            .collect();
+        self.designs = designs;
+        self.is_saved = !self.screens.is_empty();
+        self.show();
+        self.is_saved
+    }
+
+    /// What decides which screens there are, and how they look.
+    fn asked(&self, home: &str) -> String {
+        let c = &self.config;
+        let what = self.values_query(&c.dashboard, self.start, "", 0);
+        format!("{home}{what}")
     }
 
     /// What to do now. Each wait is given once: after it, ask again.
@@ -343,6 +501,9 @@ impl WallClient {
             self.back_off();
             return self.step();
         }
+        if let Some(picture) = self.due_picture() {
+            return picture;
+        }
         if core::mem::take(&mut self.paused) {
             return Step::WaitMs(TIMER_MS);
         }
@@ -370,7 +531,22 @@ impl WallClient {
         if request.place != self.place {
             return;
         }
+        if let Kind::Picture(key, address) = &request.kind
+            && status != 0
+        {
+            // The others of the view still work, so this is no reason to back off.
+            let bytes = Some(body).filter(|bytes| status == 200 && !bytes.is_empty());
+            let is_new = self.pictures.take(key, address, self.now_ms, bytes);
+            if is_new && self.screen() == Some(&key.screen) {
+                self.events.push_back(Event::Picture);
+            }
+            self.failures = 0;
+            return;
+        }
         if status != 200 {
+            if let Kind::Picture(key, address) = &request.kind {
+                self.pictures.take(key, address, self.now_ms, None);
+            }
             let reason = http_reason(status, body);
             if let Kind::Design(sha) = &request.kind {
                 self.failed.push(sha.clone());
@@ -387,7 +563,7 @@ impl WallClient {
                 self.keep_design(sha.clone(), body.to_vec());
                 Ok(())
             }
-            Kind::Tap | Kind::Hold => Ok(()),
+            Kind::Tap | Kind::Hold | Kind::Picture(..) => Ok(()),
         };
         match read {
             Ok(()) => self.failures = 0,
@@ -446,6 +622,14 @@ impl WallClient {
     /// Before the start of what a tap led to is where the tap was. So is past the end of an
     /// entity's details or a subview, which have nothing after them.
     pub fn page(&mut self, forward: bool) {
+        if self.is_saved {
+            // The other views aren't here.
+            if self.step_screen(forward) {
+                self.shown.clear();
+                self.show();
+            }
+            return;
+        }
         if !self.is_more(forward) && self.leads_back(forward) && self.go_back() {
             return;
         }
@@ -587,8 +771,17 @@ impl WallClient {
         self.post("details", body, Kind::Hold);
     }
 
-    /// Posts something done to the screen shown, if there is one.
+    /// Whether something done to a screen has yet to be posted.
+    pub fn is_post_waiting(&self) -> bool {
+        !self.taps.is_empty()
+    }
+
+    /// Posts something done to the screen shown, if there is one. One from before a restart may not
+    /// say what is so, so nothing is done from it.
     fn post(&mut self, what: &str, body: String, kind: Kind) {
+        if self.is_saved {
+            return;
+        }
         let Some(screen) = self.screen() else { return };
         let path = format!(
             "{API}/{what}/{}/{}",
@@ -617,14 +810,14 @@ impl WallClient {
     }
 
     fn values_path(&self, wait: u32) -> String {
+        self.values_query(&self.dashboard, self.config.view, &self.cursor, wait)
+    }
+
+    fn values_query(&self, dashboard: &str, view: usize, since: &str, wait: u32) -> String {
         let c = &self.config;
-        let mut path = format!(
-            "{API}/values/{}?screens={}",
-            encode(&self.dashboard),
-            c.view
-        );
-        if !self.cursor.is_empty() {
-            path.push_str(&format!("&since={}", encode(&self.cursor)));
+        let mut path = format!("{API}/values/{}?screens={view}", encode(dashboard));
+        if !since.is_empty() {
+            path.push_str(&format!("&since={}", encode(since)));
         }
         path.push_str(&format!("&wait={wait}"));
         if c.style != "classic" {
@@ -677,6 +870,7 @@ impl WallClient {
                 Some(self.config.dashboard.clone())
             };
             self.dashboard = wanted.ok_or("this user can see no dashboards")?;
+            self.first.clone_from(&self.dashboard);
         }
         self.dashboards = list
             .into_iter()
@@ -721,6 +915,7 @@ impl WallClient {
         if !answer.etag.is_empty() && answer.etag != self.etag {
             self.relayout = true;
         }
+        self.is_saved = false;
         self.paused = self.config.wait_s == 0;
         self.cursor = answer.cursor;
         if let Some(ids) = answer.screens {
@@ -866,6 +1061,8 @@ impl WallClient {
 
     fn leave_place(&mut self) {
         self.place = self.place.wrapping_add(1);
+        self.is_saved = false;
+        self.pictures.clear();
         self.cursor.clear();
         self.screens.clear();
         self.left_out.clear();
@@ -972,6 +1169,7 @@ fn update(screen: &mut Screen, card: CardAnswer) -> Vec<String> {
     if !screen.shows() {
         screen.design.clear();
         screen.values.clear();
+        screen.pictures.clear();
         return Vec::new();
     }
     if let Some(design) = card.design {
@@ -981,11 +1179,16 @@ fn update(screen: &mut Screen, card: CardAnswer) -> Vec<String> {
             .unwrap_or_else(|| format!("{API}/blobs/{design}.rc"));
         screen.design = design;
         screen.values.clear();
+        screen.pictures.clear();
     }
     let mut changed = Vec::new();
     for (name, value) in card.values {
         // Where a picture is, for a device that fetches them: not a slot of the document.
-        if name.ends_with(".picture_url") {
+        if let Some(slot) = name.strip_suffix(PICTURE) {
+            match value.as_str().filter(|address| !address.is_empty()) {
+                Some(address) => screen.pictures.insert(slot.into(), address.into()),
+                None => screen.pictures.remove(slot),
+            };
             continue;
         }
         let Some(value) = api::value(value) else {

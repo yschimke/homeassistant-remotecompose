@@ -7,7 +7,7 @@ use embedded_graphics::geometry::Size;
 use embedded_graphics::pixelcolor::{Rgb565, RgbColor};
 use rc_device::MonoFonts;
 use rc_player::{NextFrame, Time, TouchEvent, TouchPhase};
-use terrazzo_wall_client::{Method, Step};
+use terrazzo_wall_client::{Method, Saver, Step};
 use terrazzo_wall_panel::{PanelFonts, WallPanel};
 
 const TILE: Size = Size::new(400, 56);
@@ -421,4 +421,52 @@ fn a_finger_held_at_the_edge_does_not_tap_either() {
     touch(&mut panel, TouchPhase::Up, 12.0, 28.0);
     draw(&mut panel, &mut screen, 3000);
     assert!(!panel.is_waiting(), "it goes up without a tap");
+}
+
+/// A tile that is on when it's saved, and the panel after a restart.
+fn restarted() -> WallPanel<Rgb565> {
+    let mut before = tile(&values("tile"));
+    let mut screen = Screen::new(400, 56);
+    draw(&mut before, &mut screen, 0);
+    let mut saver = Saver::new("home");
+    assert!(saver.next(before.client(), 0).is_none());
+    let Some(save) = saver.next(before.client(), 60_000) else {
+        panic!("nothing is saved")
+    };
+    let mut after = WallPanel::new(common::config(TILE));
+    let designs = save.designs.unwrap_or_default();
+    assert!(after.restore(&mut Saver::new("home"), save.text.as_bytes(), &designs));
+    after
+}
+
+#[test]
+fn after_a_restart_the_saved_screen_is_there_and_says_so() {
+    let mut panel = restarted();
+    assert_eq!(panel.status(), "Saved values");
+    panel.say("joining Wi-Fi");
+    assert_eq!(panel.status(), "Saved values: joining Wi-Fi");
+    let mut screen = Screen::new(400, 56);
+    assert!(draw(&mut panel, &mut screen, 0).is_drawn);
+    // Above the line it is as it was.
+    let mut before = Screen::new(400, 56);
+    draw(&mut tile(&values("tile")), &mut before, 0);
+    assert!(screen.pixels[..400 * 10] == before.pixels[..400 * 10]);
+    assert!(screen.pixels != before.pixels);
+}
+
+#[test]
+fn a_saved_screen_takes_no_taps() {
+    let mut panel = restarted();
+    let mut screen = Screen::new(400, 56);
+    draw(&mut panel, &mut screen, 0);
+    tap(&mut panel, 200.0, 28.0);
+    touch(&mut panel, TouchPhase::Down, 200.0, 28.0);
+    draw(&mut panel, &mut screen, 100);
+    draw(&mut panel, &mut screen, 1000);
+    touch(&mut panel, TouchPhase::Up, 200.0, 28.0);
+    assert!(!panel.is_waiting());
+    match panel.step() {
+        Step::Request(request) => assert_eq!(request.method, Method::Get),
+        Step::WaitMs(ms) => panic!("waits {ms} ms"),
+    }
 }

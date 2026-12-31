@@ -1,0 +1,240 @@
+//! Two things kept in flash for the next start: a short text that changes, and what it is about,
+//! which is longer and seldom does.
+//!
+//! They are in the data partition that ESP-IDF has its settings in (`nvs`). This firmware has none,
+//! and neither firmware slot is touched. Each thing has two places in it, written in turn, and
+//! counts only with the right hash: after a power cut on the way, the one from before is still there.
+use alloc::vec::Vec;
+
+use esp_bootloader_esp_idf::partitions::{
+    Error, FlashStorage, PARTITION_TABLE_MAX_LEN, PartitionEntry, read_partition_table,
+};
+use sha2::{Digest, Sha256};
+
+use crate::{DATA, Fault, SECTOR};
+
+const NVS: u8 = 2;
+/// How much room each place for the short one has.
+const SHORT: u32 = 32 * 1024;
+/// A sector in each place.
+const PAIR: u32 = 2 * SECTOR as u32;
+const MAGIC: [u8; 4] = *b"TZs1";
+/// The magic, the number of the save, the length and the hash.
+const HEAD: usize = 4 + 4 + 4 + 32;
+
+/// Which of the two.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kept {
+    /// At most 32 KB, with a few bytes for the hash.
+    Short,
+    /// As much as half of the rest.
+    Long,
+}
+
+/// The partition they are in.
+#[derive(Clone, Copy)]
+pub struct Shelf {
+    partition: PartitionEntry,
+}
+
+#[derive(Clone, Copy)]
+struct Head {
+    number: u32,
+    length: u32,
+    sha256: [u8; 32],
+}
+
+impl Head {
+    fn to_bytes(self) -> [u8; HEAD] {
+        let mut bytes = [0; HEAD];
+        let (number, length) = (self.number.to_le_bytes(), self.length.to_le_bytes());
+        let parts = [&MAGIC[..], &number, &length, &self.sha256];
+        for (to, from) in bytes.iter_mut().zip(parts.into_iter().flatten()) {
+            *to = *from;
+        }
+        bytes
+    }
+
+    fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let (magic, rest) = bytes.split_first_chunk::<4>()?;
+        let (number, rest) = rest.split_first_chunk::<4>()?;
+        let (length, rest) = rest.split_first_chunk::<4>()?;
+        (*magic == MAGIC).then_some(Self {
+            number: u32::from_le_bytes(*number),
+            length: u32::from_le_bytes(*length),
+            sha256: *rest.first_chunk::<32>()?,
+        })
+    }
+}
+
+impl Shelf {
+    /// Finds room for them. `None` if this flash has none.
+    ///
+    /// # Errors
+    ///
+    /// If the flash or its partition table can't be read.
+    pub fn find(flash: &mut FlashStorage<'_>) -> Result<Option<Self>, Fault> {
+        let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
+        let table = read_partition_table(flash, &mut buffer)?;
+        let partition = table
+            .iter()
+            .find(|p| p.raw_type() == DATA && p.raw_subtype() == NVS);
+        Ok(partition
+            .map(|partition| Self { partition })
+            .filter(|shelf| shelf.room(Kept::Long) > SHORT))
+    }
+
+    /// How long it may be, with its head.
+    fn room(&self, kept: Kept) -> u32 {
+        match kept {
+            Kept::Short => SHORT,
+            Kept::Long => {
+                let rest = self.partition.len().saturating_sub(2 * SHORT);
+                (rest / PAIR).saturating_mul(PAIR / 2)
+            }
+        }
+    }
+
+    /// Where one of its two places starts.
+    fn place(&self, kept: Kept, second: bool) -> u32 {
+        let (first, room) = match kept {
+            Kept::Short => (0, SHORT),
+            Kept::Long => (2 * SHORT, self.room(kept)),
+        };
+        if second {
+            first.saturating_add(room)
+        } else {
+            first
+        }
+    }
+
+    fn head(&self, flash: &mut FlashStorage<'_>, at: u32) -> Result<Option<Head>, Error> {
+        let mut bytes = [0; HEAD];
+        self.partition
+            .as_flash_region(flash)?
+            .read(at, &mut bytes)?;
+        Ok(Head::from_bytes(&bytes))
+    }
+
+    /// The heads of both places, the newer one first, each with whether it is in the second.
+    fn heads(
+        &self,
+        flash: &mut FlashStorage<'_>,
+        kept: Kept,
+    ) -> Result<[Option<(bool, Head)>; 2], Error> {
+        let mut heads = [None; 2];
+        for (to, second) in heads.iter_mut().zip([false, true]) {
+            let head = self.head(flash, self.place(kept, second))?;
+            *to = head.map(|head| (second, head));
+        }
+        heads.sort_by_key(|head| core::cmp::Reverse(head.map(|(_, head)| head.number)));
+        Ok(heads)
+    }
+
+    /// What was written last. `None` if nothing whole is there.
+    ///
+    /// # Errors
+    ///
+    /// If the flash fails.
+    pub fn read(&self, flash: &mut FlashStorage<'_>, kept: Kept) -> Result<Option<Vec<u8>>, Fault> {
+        for (second, head) in self.heads(flash, kept)?.into_iter().flatten() {
+            let from = self.place(kept, second);
+            if let Some(bytes) = self.read_at(flash, from, head, self.room(kept))? {
+                return Ok(Some(bytes));
+            }
+        }
+        Ok(None)
+    }
+
+    fn read_at(
+        &self,
+        flash: &mut FlashStorage<'_>,
+        from: u32,
+        head: Head,
+        room: u32,
+    ) -> Result<Option<Vec<u8>>, Error> {
+        let mut bytes = Vec::new();
+        let length = head.length as usize;
+        if length.saturating_add(HEAD) > room as usize || bytes.try_reserve_exact(length).is_err() {
+            return Ok(None);
+        }
+        // On the stack: the heap may be in PSRAM, which can't be used while flash is.
+        let mut some = [0; 1024];
+        let mut region = self.partition.as_flash_region(flash)?;
+        while bytes.len() < length {
+            let count = some.len().min(length.saturating_sub(bytes.len()));
+            let some = some.get_mut(..count).unwrap_or_default();
+            let at = HEAD.saturating_add(bytes.len()) as u32;
+            region.read(from.saturating_add(at), some)?;
+            bytes.extend_from_slice(some);
+        }
+        let is_whole = <[u8; 32]>::from(Sha256::digest(&bytes)) == head.sha256;
+        Ok(is_whole.then_some(bytes))
+    }
+
+    /// Starts writing it, in place of the older of the two.
+    ///
+    /// # Errors
+    ///
+    /// If it is too long, or the flash fails.
+    pub fn write<'a>(
+        &self,
+        flash: &mut FlashStorage<'_>,
+        kept: Kept,
+        bytes: &'a [u8],
+    ) -> Result<Writing<'a>, Fault> {
+        let length = bytes.len().saturating_add(HEAD);
+        if length > self.room(kept) as usize {
+            return Err(Fault::WrongSize);
+        }
+        let newest = self.heads(flash, kept)?.into_iter().flatten().next();
+        let head = Head {
+            number: newest.map_or(0, |(_, head)| head.number.wrapping_add(1)),
+            length: bytes.len() as u32,
+            sha256: Sha256::digest(bytes).into(),
+        };
+        Ok(Writing {
+            partition: self.partition,
+            at: self.place(kept, newest.is_some_and(|(second, _)| !second)),
+            head: head.to_bytes(),
+            bytes,
+            sectors: length.div_ceil(SECTOR),
+        })
+    }
+}
+
+/// Something on its way into flash, a sector at a time: all else waits while one is written.
+pub struct Writing<'a> {
+    partition: PartitionEntry,
+    at: u32,
+    head: [u8; HEAD],
+    bytes: &'a [u8],
+    /// Still to write. The first one is the last, as it says that all of it is there.
+    sectors: usize,
+}
+
+impl Writing<'_> {
+    /// Writes the next sector. True once that was the last.
+    ///
+    /// # Errors
+    ///
+    /// If the flash fails.
+    pub fn step(&mut self, flash: &mut FlashStorage<'_>) -> Result<bool, Fault> {
+        let Some(sector) = self.sectors.checked_sub(1) else {
+            return Ok(true);
+        };
+        let from = sector.saturating_mul(SECTOR);
+        let all = self.head.iter().chain(self.bytes);
+        // On the stack, for the same reason as above.
+        let mut buffer = [0xFF; SECTOR];
+        for (to, byte) in buffer.iter_mut().zip(all.skip(from)) {
+            *to = *byte;
+        }
+        let at = self.at.saturating_add(from as u32);
+        let mut region = self.partition.as_flash_region(flash)?;
+        region.erase(at, at.saturating_add(SECTOR as u32))?;
+        region.write(at, &buffer)?;
+        self.sectors = sector;
+        Ok(sector == 0)
+    }
+}

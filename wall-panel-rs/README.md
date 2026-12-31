@@ -129,6 +129,12 @@ public demo, which refuses them, but never with a real home behind it.
 - **A new build is on trial** until it has joined Wi-Fi, drawn a frame and answered a request with
   the key. It has five minutes. Any restart before that brings back the build before it, if the
   bootloader has ESP-IDF's rollback. `panel.py update` makes that request.
+- **After a restart** the first view's pages come up from flash within a second or two, with "Saved
+  values" on the bottom line until Home Assistant answers. They can be paged, but nothing can be
+  tapped. The panel saves them half a minute after it starts, and then once an hour at most, if anything
+  has changed, so the values can be older than they were at the restart. They are in the `nvs` data
+  partition, unencrypted, without pictures. ESP-IDF's settings that were there are written over. A
+  panel whose flash has no such partition of 136 KB or more starts without them.
 - **The bottom line of the screen** says why there is no Wi-Fi, once joining has taken 10 seconds,
   and for five minutes how the last run ended if it ended by itself. A longer text takes turns.
 - **A panic restarts** the panel, and so does a watchdog when either core gets stuck for 20 seconds.

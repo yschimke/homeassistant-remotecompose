@@ -43,6 +43,13 @@ pub(crate) const SOURCE: &str = if HAS_DEMO {
     "sample"
 };
 
+/// Which home it is: another one's pages aren't shown after a restart.
+pub(crate) const WHERE: &str = match (option_env!("HA_URL"), HAS_DEMO) {
+    (_, true) => "demo",
+    (Some(url), false) => url,
+    (None, false) => "sample",
+};
+
 /// Whether the made-up home lets the panel join Wi-Fi before there is anything to draw, to tell
 /// whether drawing gets in the way of joining.
 const WAITS: bool = option_env!("PANEL_WAITS_FOR_WIFI").is_some();

@@ -1,0 +1,118 @@
+//! The first view's pages and values in flash, for the panel to show them right after a restart.
+//!
+//! `terrazzo-wall-client`'s `Saver` decides when to write: half a minute after a start, and then
+//! once an hour at most, if anything has changed. What the home shows is in flash unencrypted, as the
+//! network's password is.
+use alloc::vec::Vec;
+
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::channel::Channel;
+use embassy_time::{Duration, Instant, Timer};
+use portable_atomic::{AtomicBool, Ordering::Relaxed};
+use terrazzo_wall_client::Save;
+use terrazzo_wall_slots::Fault;
+use terrazzo_wall_slots::shelf::{Kept, Shelf};
+
+use crate::life::Life;
+use crate::{log, memory};
+
+/// Between two sectors, for the radio and the screen: both wait while one is written.
+const PAUSE: Duration = Duration::from_millis(250);
+/// After this many crashes in a row, what was saved may be why.
+const CRASHES: u32 = 2;
+
+/// What to write next.
+pub(crate) static SAVES: Channel<CriticalSectionRawMutex, Save, 1> = Channel::new();
+/// The last one couldn't be written.
+pub(crate) static HAS_FAILED: AtomicBool = AtomicBool::new(false);
+
+/// What was saved: the text, and the designs it is about.
+pub(crate) struct Pages {
+    pub(crate) text: Vec<u8>,
+    pub(crate) designs: Vec<u8>,
+}
+
+/// Reads it. Call it before the second core starts, which would have to wait meanwhile.
+pub(crate) async fn read(life: &Life) -> Option<Pages> {
+    if life.start.crashes >= CRASHES {
+        log!("saved pages: left out after {} crashes", life.start.crashes);
+        return None;
+    }
+    let mut flash = life.flash.lock().await;
+    let flash = flash.as_mut()?;
+    let began = Instant::now();
+    let pages = memory::home(|| {
+        let Some(shelf) = Shelf::find(flash)? else {
+            return Ok(None);
+        };
+        let Some(text) = shelf.read(flash, Kept::Short)? else {
+            return Ok(None);
+        };
+        let designs = shelf.read(flash, Kept::Long)?;
+        Ok::<_, Fault>(designs.map(|designs| Pages { text, designs }))
+    });
+    let took = began.elapsed().as_millis();
+    match &pages {
+        Ok(Some(pages)) => {
+            let (text, designs) = (pages.text.len(), pages.designs.len());
+            log!("saved pages: read {text} and {designs} bytes in {took} ms");
+        }
+        Ok(None) => log!("saved pages: none"),
+        Err(fault) => log!("saved pages: can't be read: {fault:?}"),
+    }
+    pages.ok().flatten()
+}
+
+/// Writes what comes.
+#[embassy_executor::task]
+pub(crate) async fn write(life: &'static Life) {
+    loop {
+        let save = SAVES.receive().await;
+        let began = Instant::now();
+        let (text, designs) = (save.text.as_bytes(), save.designs.as_deref());
+        // The designs first: a text without its designs is no use.
+        let mut written = match designs {
+            Some(designs) => write_one(life, Kept::Long, designs).await,
+            None => Ok(()),
+        };
+        if written.is_ok() {
+            written = write_one(life, Kept::Short, text).await;
+        }
+        match written {
+            Ok(()) => {
+                let (text, designs) = (text.len(), designs.map_or(0, <[u8]>::len));
+                let took = began.elapsed().as_millis();
+                log!("saved pages: wrote {text} and {designs} bytes in {took} ms");
+            }
+            Err(fault) => {
+                log!("saved pages: can't be written: {fault:?}");
+                HAS_FAILED.store(true, Relaxed);
+            }
+        }
+    }
+}
+
+async fn write_one(life: &Life, kept: Kept, bytes: &[u8]) -> Result<(), Fault> {
+    let mut writing = {
+        let mut flash = life.flash.lock().await;
+        let Some(flash) = flash.as_mut() else {
+            return Ok(());
+        };
+        let Some(shelf) = Shelf::find(flash)? else {
+            return Ok(());
+        };
+        shelf.write(flash, kept, bytes)?
+    };
+    loop {
+        {
+            let mut flash = life.flash.lock().await;
+            let Some(flash) = flash.as_mut() else {
+                return Ok(());
+            };
+            if writing.step(flash)? {
+                return Ok(());
+            }
+        }
+        Timer::after(PAUSE).await;
+    }
+}

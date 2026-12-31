@@ -13,14 +13,16 @@ use esp32s3_touch_lcd_7::screen::Screen;
 use esp32s3_touch_lcd_7::touch::Touch;
 use rc_device::rc_player::{NextFrame, TouchEvent, TouchPhase};
 use rc_device::{Board, MonoFonts};
-use terrazzo_wall_client::{Config, Method, Request, Step};
+use portable_atomic::Ordering::Relaxed;
+use terrazzo_wall_client::{Config, Method, Request, Saver, Step};
 use terrazzo_wall_panel::{PanelFonts, WallPanel};
 use terrazzo_wall_remote::{CardError, LeftOut, Trouble};
 
+use crate::keep::{self, Pages};
 use crate::life::{self, STEADY};
 use crate::log;
 use crate::memory;
-use crate::net::{GIVE_UP, NEWS, News, REQUESTS};
+use crate::net::{GIVE_UP, NEWS, News, REQUESTS, WHERE};
 use crate::remote::{self, ASKS, Ask, DONE, Done, Shown};
 use crate::stage::Stage;
 use crate::wifi;
@@ -71,9 +73,10 @@ async fn board(parts: Parts) -> Lcd7 {
     Lcd7::new(screen, touch).expect("PSRAM holds two frames")
 }
 
-/// Runs the panel. `last_run` is what went wrong with the last one, if anything did.
+/// Runs the panel. `last_run` is what went wrong with the last one, if anything did, and `kept` the
+/// pages it saved.
 #[embassy_executor::task]
-pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
+pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Option<Pages>) {
     let mut board = board(parts).await;
     {
         // What of a draw is only writing pixels: each one starts with this.
@@ -86,6 +89,11 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
     }
     let fonts = PanelFonts::for_scale(MonoFonts, SCALE, FONT_SCALE);
     let mut panel = WallPanel::<Rgb565>::new(config);
+    let mut saver = Saver::new(WHERE);
+    if let Some(Pages { text, designs }) = kept {
+        let is_shown = memory::home(|| panel.restore(&mut saver, &text, &designs));
+        log!("saved pages: shown: {is_shown}");
+    }
     // Whether a request is being made, and can be given up for a tap.
     let mut asking: Option<Method> = None;
     let mut ask_at = Instant::now();
@@ -143,6 +151,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
             let shown = shown(&panel, &times);
             told.tell(&shown);
             remote::show(shown);
+            save(&mut saver, &panel);
         }
 
         tapped.waits(panel.is_waiting());
@@ -209,6 +218,23 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String) {
                 }
             }
         }
+    }
+}
+
+/// Has the first view written to flash, if it's time to.
+fn save(saver: &mut Saver, panel: &WallPanel<Rgb565>) {
+    // A build that may not stay leaves what the one before it saved.
+    if life::is_on_trial() {
+        return;
+    }
+    if keep::HAS_FAILED.swap(false, Relaxed) {
+        saver.failed();
+    }
+    let now = Instant::now().as_millis();
+    if let Some(save) = memory::home(|| saver.next(panel.client(), now))
+        && keep::SAVES.try_send(save).is_err()
+    {
+        saver.failed();
     }
 }
 
@@ -344,6 +370,7 @@ fn shown(panel: &WallPanel<Rgb565>, times: &Times) -> Shown {
         kind: kind.clone(),
     });
     Shown {
+        is_saved: client.is_saved(),
         dashboard: client.place().0.into(),
         screen: client.screen().unwrap_or_default().into(),
         position: [at, count],

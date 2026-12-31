@@ -4,6 +4,8 @@
 //! finger, so a long frame holds up neither Wi-Fi nor an answer. A tap drops the poll Home
 //! Assistant is holding, is posted, and the poll is asked again.
 //!
+//! After a restart it shows its last pages from flash until Home Assistant answers: see `keep.rs`.
+//!
 //! With the key, the panel can be looked at, restarted and updated over the network: see
 //! `remote.rs`, and `life.rs` for how it stays that way when a build goes wrong.
 //!
@@ -43,6 +45,7 @@ extern crate alloc;
 #[cfg(feature = "bench")]
 mod bench;
 mod census;
+mod keep;
 mod life;
 mod memory;
 mod net;
@@ -128,7 +131,10 @@ async fn main(spawner: Spawner) {
         spawner.spawn(beat);
     }
 
+    static LIFE: StaticCell<Life> = StaticCell::new();
+    let life: &'static Life = LIFE.init(life);
     if mode == Mode::Normal {
+        let kept = keep::read(life).await;
         let parts = ui::Parts {
             i2c: peripherals.I2C0,
             sda: peripherals.GPIO8,
@@ -156,12 +162,18 @@ async fn main(spawner: Spawner) {
                 second_core::started();
                 static EXECUTOR: StaticCell<Executor> = StaticCell::new();
                 EXECUTOR.init(Executor::new()).run(|spawner| {
-                    if let Ok(panel) = ui::run(parts, config, last_run) {
+                    if let Ok(panel) = ui::run(parts, config, last_run, kept) {
                         spawner.spawn(panel);
                     }
                 })
             },
         );
+    }
+
+    if mode == Mode::Normal
+        && let Ok(keep) = keep::write(life)
+    {
+        spawner.spawn(keep);
     }
 
     Stage::Join.begin();
@@ -177,8 +189,6 @@ async fn main(spawner: Spawner) {
         spawner.spawn(watch);
     }
     if let Some(key) = option_env!("PANEL_KEY").and_then(Key::new) {
-        static LIFE: StaticCell<Life> = StaticCell::new();
-        let life: &Life = LIFE.init(life);
         for _ in 0..remote::CALLERS {
             if let Ok(serve) = remote::serve(stack, key, life) {
                 spawner.spawn(serve);
