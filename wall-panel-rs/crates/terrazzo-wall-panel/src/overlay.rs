@@ -13,28 +13,32 @@ use crate::touchable::Area;
 /// How long it shows, in milliseconds.
 const SHOWS: u64 = 5000;
 /// How far a finger strays before it is no tap, in dp.
-const SLOP: f32 = 8.0;
+pub(crate) const SLOP: f32 = 8.0;
 /// How high the bar is, in dp, and how wide a button.
 pub(crate) const BAR: f32 = 48.0;
-const BUTTON: f32 = 56.0;
+pub(crate) const BUTTON: f32 = 56.0;
+/// How wide the button with a word on it is.
+const STYLE: f32 = 88.0;
 /// How wide and high an edge's mark is, in dp.
 const MARK: [f32; 2] = [24.0, 56.0];
 /// How thick an outline is, in dp, and an arrow's line.
-const LINE: f32 = 2.0;
+pub(crate) const LINE: f32 = 2.0;
 const ARROW: f32 = 3.0;
 /// The text's size, in dp.
-const TEXT: f32 = 18.0;
+pub(crate) const TEXT: f32 = 18.0;
 
-const GROUND: [u8; 3] = [0x20, 0x20, 0x20];
-const LIGHT: [u8; 3] = [0xE6, 0xE6, 0xE6];
-const FAINT: [u8; 3] = [0x60, 0x60, 0x60];
-const ACCENT: [u8; 3] = [0x03, 0xA9, 0xF4];
+pub(crate) const GROUND: [u8; 3] = [0x20, 0x20, 0x20];
+pub(crate) const LIGHT: [u8; 3] = [0xE6, 0xE6, 0xE6];
+pub(crate) const FAINT: [u8; 3] = [0x60, 0x60, 0x60];
+pub(crate) const ACCENT: [u8; 3] = [0x03, 0xA9, 0xF4];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Button {
     Back,
     Previous,
     Next,
+    /// Opens the list of card styles.
+    Style,
 }
 
 /// What the bar says, and which of its buttons do something.
@@ -57,6 +61,8 @@ impl Bar {
             self.has_next.then_some(Button::Next)
         } else if x >= width - 2.0 * BUTTON {
             self.has_previous.then_some(Button::Previous)
+        } else if x >= width - 2.0 * BUTTON - STYLE {
+            Some(Button::Style)
         } else {
             None
         }
@@ -286,7 +292,16 @@ impl Overlay {
         let font = font(TEXT * scale * font_scale);
         let metrics = fonts.metrics(&font);
         let baseline = middle * scale + (metrics.ascent - metrics.descent) / 2.0;
-        let mut right = (width - 2.0 * BUTTON - 8.0) * scale;
+        let style = width - 2.0 * BUTTON - STYLE;
+        // Lighter than the bar, as nothing else says that the word is a button.
+        let button = [style + 4.0, top + 6.0, style + STYLE - 4.0, height - 6.0];
+        pen.fill(button, FAINT)?;
+        let word = "Style";
+        let wide: f32 = word.chars().map(|c| fonts.advance(&font, c)).sum();
+        let from = (style + STYLE / 2.0) * scale - wide / 2.0;
+        let room = [from, (style + STYLE) * scale];
+        write(word, &font, room, baseline, target, fonts)?;
+        let mut right = (style - 8.0) * scale;
         let (at, count) = bar.at;
         if at > 0 {
             let position = alloc::format!("{at} of {count}");
@@ -302,13 +317,13 @@ impl Overlay {
 }
 
 /// Draws in dp.
-struct Pen<'a, D> {
-    target: &'a mut D,
-    scale: f32,
+pub(crate) struct Pen<'a, D> {
+    pub(crate) target: &'a mut D,
+    pub(crate) scale: f32,
 }
 
 impl<D: DrawTarget<Color: PanelColor>> Pen<'_, D> {
-    fn fill(&mut self, area: Area, [r, g, b]: [u8; 3]) -> Result<(), D::Error> {
+    pub(crate) fn fill(&mut self, area: Area, [r, g, b]: [u8; 3]) -> Result<(), D::Error> {
         let [left, top, right, bottom] = area.map(|dp| (dp * self.scale + 0.5) as i32);
         let size = [right.saturating_sub(left), bottom.saturating_sub(top)];
         let [width, height] = size.map(|side| u32::try_from(side).unwrap_or(0));
@@ -317,7 +332,7 @@ impl<D: DrawTarget<Color: PanelColor>> Pen<'_, D> {
     }
 
     /// An arrow to the left or the right around `at`: its head, or all of it.
-    fn arrow(
+    pub(crate) fn arrow(
         &mut self,
         [x, y]: [f32; 2],
         is_right: bool,

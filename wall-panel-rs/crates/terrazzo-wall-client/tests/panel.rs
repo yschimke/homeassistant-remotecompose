@@ -691,3 +691,46 @@ fn it_says_which_ways_paging_goes_anywhere() {
     is_back(&mut client);
     assert!(!client.can_go_back());
 }
+
+#[test]
+fn another_style_is_asked_for_at_once_and_keeps_the_place() {
+    let mut client = loaded(config());
+    client.page(true);
+    events(&mut client);
+    assert!(!client.set_style("home-assistant"), "it is in use");
+    assert!(client.set_style("ev-dash"));
+    assert_eq!(client.style(), "ev-dash");
+    // What is on the screen stays, and the status says what is coming.
+    assert_eq!(events(&mut client), [Event::Status("EV Dash".into())]);
+    let path = answer(
+        &mut client,
+        &format!("{API}/values/wall-panel?screens=0&wait=0"),
+        200,
+        &FIRST.replace("d1", "e1").replace("d2", "e2"),
+    );
+    assert!(path.contains("&style=ev-dash"));
+    answer(&mut client, "/rc/e2", 200, "two");
+    let events = events(&mut client);
+    assert!(events.contains(&show("b", "e2")));
+    assert_eq!(events.last(), Some(&Event::Status(String::new())));
+}
+
+#[test]
+fn after_a_style_that_cannot_be_fetched_another_can() {
+    let mut client = loaded(config());
+    events(&mut client);
+    client.set_style("lcars");
+    answer(&mut client, API, 200, &FIRST.replace("d1", "e1"));
+    answer(&mut client, "/rc/e1", 500, "");
+    let said = events(&mut client);
+    assert!(matches!(said.last(), Some(Event::Status(why)) if why.contains("500")));
+    assert!(client.set_style("home-assistant"));
+    let path = answer(&mut client, &format!("{API}/values/"), 200, FIRST);
+    assert!(path.contains("&style=home-assistant"));
+    let events = events(&mut client);
+    assert!(
+        events.contains(&show("a", "d1")),
+        "its designs are still here"
+    );
+    assert_eq!(events.last(), Some(&Event::Status(String::new())));
+}

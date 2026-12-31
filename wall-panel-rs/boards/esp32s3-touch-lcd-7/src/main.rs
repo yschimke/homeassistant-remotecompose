@@ -4,7 +4,8 @@
 //! finger, so a long frame holds up neither Wi-Fi nor an answer. A tap drops the poll Home
 //! Assistant is holding, is posted, and the poll is asked again.
 //!
-//! After a restart it shows its last pages from flash until Home Assistant answers: see `keep.rs`.
+//! After a restart it shows its last pages from flash until Home Assistant answers, in the card style
+//! that was picked on it: see `keep.rs`.
 //!
 //! With the key, the panel can be looked at, restarted and updated over the network: see
 //! `remote.rs`, and `life.rs` for how it stays that way when a build goes wrong.
@@ -18,7 +19,7 @@
 //! | `HA_URL` | Home Assistant, as `http[s]://<name or address>[:<port>]`. Without it, a made-up home. |
 //! | `HA_TOKEN` | A long-lived access token |
 //! | `HA_DASHBOARD` | A dashboard's `url_path`. Without it, the default one. |
-//! | `PANEL_STYLE` | The card style, such as `ev-dash`. Without it, `home-assistant`. The README says which suit a panel. |
+//! | `PANEL_STYLE` | The card style until one is picked on the panel, such as `ev-dash`. Without it, `home-assistant`. The README says which suit a panel. |
 //! | `PANEL_SCALE` | How large to draw: `2` is twice the size, with half as much across and down, and `1.5` works too. Without it, 1. Build it with `--no-default-features --features fonts-2x` (or `fonts-1.5x`, or `fonts-1.5x-text-2x` for text at 4/3 of that), as `image.sh` does, or large text is in the plain font. |
 //! | `PANEL_FONT_SCALE` | How much larger to draw text, on top of `PANEL_SCALE`: `1.33333` with a scale of `1.5` is twice its size. Without it, 1. |
 //! | `HA_IS_MADE_UP` | Set, nothing in that Home Assistant is real, so the panel takes taps from the network. |
@@ -37,7 +38,7 @@
 //! - Names that end in `.local`, or answers in chunks, which some proxies send.
 //! - Answers over 512 KB. The screen says so.
 //! - The time of day. Nothing sets the clock, so a design that shows it is wrong.
-//! - Settings, cameras, fonts of a design's own, and dimming.
+//! - Settings other than the card style, cameras, fonts of a design's own, and dimming.
 #![no_std]
 #![no_main]
 #![feature(asm_experimental_arch)]
@@ -136,6 +137,7 @@ async fn main(spawner: Spawner) {
     let life: &'static Life = LIFE.init(life);
     if mode == Mode::Normal {
         let kept = keep::read(life).await;
+        let picked = keep::read_style(life).await;
         let parts = ui::Parts {
             i2c: peripherals.I2C0,
             sda: peripherals.GPIO8,
@@ -147,7 +149,8 @@ async fn main(spawner: Spawner) {
         };
         let config = Config {
             dashboard: option_env!("HA_DASHBOARD").unwrap_or("default").into(),
-            style: option_env!("PANEL_STYLE")
+            style: picked
+                .or(option_env!("PANEL_STYLE"))
                 .unwrap_or("home-assistant")
                 .into(),
             width: WIDTH as u32,
@@ -176,6 +179,11 @@ async fn main(spawner: Spawner) {
 
     if mode == Mode::Normal
         && let Ok(keep) = keep::write(life)
+    {
+        spawner.spawn(keep);
+    }
+    if mode == Mode::Normal
+        && let Ok(keep) = keep::write_style(life)
     {
         spawner.spawn(keep);
     }

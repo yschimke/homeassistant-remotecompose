@@ -18,6 +18,7 @@ mod drawn;
 mod fonts;
 mod hold;
 mod overlay;
+mod picker;
 mod pictures;
 mod swipe;
 mod touchable;
@@ -42,6 +43,7 @@ use drawn::Drawn;
 pub use fonts::{CHARACTERS, PanelFonts};
 use hold::Hold;
 use overlay::{BAR, Bar, Button, Overlay};
+use picker::{Picked, Picker};
 pub use pictures::DecodedPicture;
 use pictures::Pictures;
 use swipe::{Swipe, Touched};
@@ -95,6 +97,10 @@ pub struct WallPanel<C> {
     swipe: Swipe,
     hold: Hold,
     overlay: Overlay,
+    /// The list of styles, while it is open. The document waits behind it.
+    picker: Option<Picker>,
+    /// What was picked from it, for the host to keep.
+    picked: Option<&'static str>,
     /// What is wrong, the first that isn't empty: with the host, with the design, or what the
     /// client says.
     host: String,
@@ -110,8 +116,8 @@ pub struct WallPanel<C> {
     /// There may be a picture to decode, now that the last frame is on the screen.
     has_pictures: bool,
     now_ms: fn() -> u64,
-    /// The dashboard and view the last request was for.
-    asked: (String, usize),
+    /// The dashboard, view and card style the last request was for.
+    asked: (String, usize, String),
 }
 
 impl<C: PanelColor> WallPanel<C> {
@@ -121,11 +127,14 @@ impl<C: PanelColor> WallPanel<C> {
             size: Size::new(config.width, config.height),
             scale: config.scale(),
             font_scale: config.font_scale(),
+            asked: (String::new(), 0, config.style.clone()),
             client: WallClient::new(config),
             playing: None,
             swipe: Swipe::No,
             hold: Hold::No,
             overlay: Overlay::default(),
+            picker: None,
+            picked: None,
             host: String::new(),
             problem: String::new(),
             trouble: String::new(),
@@ -135,7 +144,6 @@ impl<C: PanelColor> WallPanel<C> {
             is_polling: false,
             has_pictures: false,
             now_ms: || 0,
-            asked: Default::default(),
         }
     }
 
@@ -182,16 +190,16 @@ impl<C: PanelColor> WallPanel<C> {
     }
 
     /// Whether something waits that a poll the host is holding should give way to: a tap, another
-    /// dashboard to fetch, or a picture that isn't there yet. What the poll would have answered comes with the next one.
+    /// dashboard or card style to fetch, or a picture that isn't there yet. What the poll would have answered comes with the next one.
     pub fn is_waiting(&self) -> bool {
         self.is_post_waiting
             || self.asked != self.place()
             || self.is_polling && self.client.is_picture_missing()
     }
 
-    fn place(&self) -> (String, usize) {
+    fn place(&self) -> (String, usize, String) {
         let (dashboard, _, view) = self.client.place();
-        (dashboard.into(), view)
+        (dashboard.into(), view, self.client.style().into())
     }
 
     /// Goes to the next screen or the one before.
@@ -212,6 +220,43 @@ impl<C: PanelColor> WallPanel<C> {
         self.client.switch_view(view)
     }
 
+    /// The card style that was just picked on the panel, once: keep it for the next start's
+    /// [`Config::style`].
+    pub fn picked_style(&mut self) -> Option<&'static str> {
+        self.picked.take()
+    }
+
+    /// The screen's size in dp.
+    fn size_dp(&self) -> [f32; 2] {
+        [self.size.width, self.size.height].map(|side| side as f32 / self.scale)
+    }
+
+    /// Closes the list of styles, if it is open. The overlay it came from is there again.
+    fn close_picker(&mut self) {
+        if self.picker.take().is_some() {
+            self.overlay.show();
+            self.is_stale = true;
+        }
+    }
+
+    /// Does what a touch on the list of styles says.
+    fn pick(&mut self, picked: Picked) {
+        match picked {
+            Picked::Kept => {}
+            Picked::Turned => self.is_stale = true,
+            Picked::Close => self.close_picker(),
+            Picked::Style(style) => {
+                self.close_picker();
+                if self.client.set_style(style) {
+                    self.picked = Some(style);
+                    // For another try, once this one is on the screen.
+                    self.overlay.stay();
+                    self.take_events();
+                }
+            }
+        }
+    }
+
     /// Takes what the finger did, in pixels.
     pub fn touch(&mut self, touch: TouchEvent) {
         let touch = TouchEvent {
@@ -219,7 +264,11 @@ impl<C: PanelColor> WallPanel<C> {
             y: touch.y / self.scale,
             ..touch
         };
-        let size = [self.size.width, self.size.height].map(|side| side as f32 / self.scale);
+        if let Some(picker) = &mut self.picker {
+            let picked = picker.follow(touch);
+            return self.pick(picked);
+        }
+        let size = self.size_dp();
         let [width, _] = size;
         let is_on_bar = match self.overlay.follow(touch, size) {
             overlay::Touched::Kept => return,
@@ -290,6 +339,12 @@ impl<C: PanelColor> WallPanel<C> {
             }
             Button::Previous => self.page(false),
             Button::Next => self.page(true),
+            Button::Style => {
+                self.overlay.hide();
+                let style = self.client.style();
+                self.picker = Some(Picker::new(self.size_dp(), self.font_scale, style));
+                self.is_stale = true;
+            }
         }
     }
 
@@ -401,6 +456,21 @@ impl<C: PanelColor> WallPanel<C> {
             any: false,
         };
         self.client.set_time(time.monotonic_ms);
+        if let Some(picker) = &mut self.picker
+            && picker.is_over(time.monotonic_ms)
+        {
+            self.picker = None;
+            self.is_stale = true;
+        }
+        if let Some(picker) = &self.picker {
+            if core::mem::take(&mut self.is_stale) {
+                picker.draw(self.client.style(), self.scale, &mut target, fonts)?;
+            }
+            return Ok(Frame {
+                is_drawn: target.any,
+                next: NextFrame::In(picker.wait(time.monotonic_ms)),
+            });
+        }
         if let Some(start) = self.hold.at(time.monotonic_ms) {
             self.open_details(start);
         }

@@ -1,5 +1,5 @@
-//! Two things kept in flash for the next start: a short text that changes, and what it is about,
-//! which is longer and seldom does.
+//! Things kept in flash for the next start: a short text that changes, and what it is about, which is
+//! longer and seldom does. And by itself, what someone chose on the panel.
 //!
 //! They are in the data partition that ESP-IDF has its settings in (`nvs`). This firmware has none,
 //! and neither firmware slot is touched. Each thing has two places in it, written in turn, and
@@ -15,8 +15,9 @@ use sha2::{Digest, Sha256};
 use crate::{DATA, Fault, SECTOR};
 
 const NVS: u8 = 2;
-/// How much room each place for the short one has.
+/// How much room each place for the short one has, with the sector at its end for a choice.
 const SHORT: u32 = 32 * 1024;
+const CHOICE: u32 = SECTOR as u32;
 /// A sector in each place.
 const PAIR: u32 = 2 * SECTOR as u32;
 const MAGIC: [u8; 4] = *b"TZs1";
@@ -26,10 +27,12 @@ const HEAD: usize = 4 + 4 + 4 + 4 + 32;
 /// Which of the two.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kept {
-    /// At most 32 KB, with a few bytes for the hash.
+    /// At most 28 KB, with a few bytes for the hash.
     Short,
     /// As much as half of the rest.
     Long,
+    /// A few words, about nothing else. Each of its places is the sector after a short one's.
+    Choice,
 }
 
 /// The short one and the long one.
@@ -103,22 +106,24 @@ impl Shelf {
     /// How long it may be, with its head.
     fn room(&self, kept: Kept) -> u32 {
         match kept {
-            Kept::Short => SHORT,
+            Kept::Short => SHORT.saturating_sub(CHOICE),
             Kept::Long => {
                 let rest = self.partition.len().saturating_sub(2 * SHORT);
                 (rest / PAIR).saturating_mul(PAIR / 2)
             }
+            Kept::Choice => CHOICE,
         }
     }
 
     /// Where one of its two places starts.
     fn place(&self, kept: Kept, second: bool) -> u32 {
-        let (first, room) = match kept {
+        let (first, next) = match kept {
             Kept::Short => (0, SHORT),
             Kept::Long => (2 * SHORT, self.room(kept)),
+            Kept::Choice => (SHORT.saturating_sub(CHOICE), SHORT),
         };
         if second {
-            first.saturating_add(room)
+            first.saturating_add(next)
         } else {
             first
         }
@@ -165,6 +170,28 @@ impl Shelf {
                 && let Some(long) = self.read_one(flash, Kept::Long, long)?
             {
                 return Ok(Some((short, long)));
+            }
+        }
+        Ok(None)
+    }
+
+    /// What was chosen last. `None` if nothing whole is there.
+    ///
+    /// # Errors
+    ///
+    /// If the flash fails.
+    pub fn choice(&self, flash: &mut FlashStorage<'_>) -> Result<Option<Vec<u8>>, Fault> {
+        Ok(self.choice_in_use(flash)?.map(|(_, choice)| choice))
+    }
+
+    /// The newest whole choice, with its place and head.
+    fn choice_in_use(
+        &self,
+        flash: &mut FlashStorage<'_>,
+    ) -> Result<Option<(Placed, Vec<u8>)>, Error> {
+        for placed in self.heads(flash, Kept::Choice)?.into_iter().flatten() {
+            if let Some(choice) = self.read_one(flash, Kept::Choice, placed)? {
+                return Ok(Some((placed, choice)));
             }
         }
         Ok(None)
@@ -249,6 +276,7 @@ impl Shelf {
                 in_use.map(|(short, _)| short),
             ),
             Kept::Long => (number, in_use.map(|(_, long)| long)),
+            Kept::Choice => (number, self.choice_in_use(flash)?.map(|(placed, _)| placed)),
         };
         let keep = keep.or(newest);
         let head = Head {

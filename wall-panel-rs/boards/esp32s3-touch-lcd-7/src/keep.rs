@@ -1,4 +1,5 @@
-//! The first view's pages and values in flash, for the panel to show them right after a restart.
+//! The first view's pages and values in flash, for the panel to show them right after a restart, and
+//! the card style that was picked on it.
 //!
 //! `terrazzo-wall-client`'s `Saver` decides when to write: half a minute after a start, and then
 //! once an hour at most, if anything has changed. What the home shows is in flash unencrypted, as the
@@ -7,9 +8,11 @@ use alloc::vec::Vec;
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
-use embassy_time::{Duration, Instant, Timer};
+use embassy_sync::signal::Signal;
+use embassy_time::{Duration, Instant, Timer, with_timeout};
+use esp_bootloader_esp_idf::partitions::FlashStorage;
 use portable_atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
-use terrazzo_wall_client::{Save, fitting};
+use terrazzo_wall_client::{Save, fitting, known_style};
 use terrazzo_wall_slots::Fault;
 use terrazzo_wall_slots::shelf::{Kept, Shelf};
 
@@ -26,6 +29,11 @@ const LOOK: Duration = Duration::from_secs(1);
 /// After this many crashes in a row, what was saved may be why.
 const CRASHES: u32 = 2;
 
+/// How long after a style was picked it is written: somebody may be trying one after the other.
+const SETTLED: Duration = Duration::from_secs(2);
+
+/// The style picked last, to write.
+pub(crate) static STYLE: Signal<CriticalSectionRawMutex, &'static str> = Signal::new();
 /// What to write next.
 pub(crate) static SAVES: Channel<CriticalSectionRawMutex, Save, 1> = Channel::new();
 /// The last one couldn't be written.
@@ -76,6 +84,72 @@ pub(crate) async fn read(life: &Life) -> Option<Pages> {
         Err(fault) => log!("saved pages: can't be read: {fault:?}"),
     }
     pages.ok().flatten()
+}
+
+/// The card style picked on this panel, if it's one that this build has. Call it when
+/// [`read`] is.
+pub(crate) async fn read_style(life: &Life) -> Option<&'static str> {
+    if life.start.crashes >= CRASHES {
+        log!(
+            "card style: the build's, after {} crashes",
+            life.start.crashes
+        );
+        return None;
+    }
+    let mut flash = life.flash.lock().await;
+    let flash = flash.as_mut()?;
+    let choice = Shelf::find(flash).and_then(|shelf| match shelf {
+        Some(shelf) => shelf.choice(flash),
+        None => Ok(None),
+    });
+    match choice {
+        Ok(Some(id)) => {
+            let style = known_style(&id);
+            match style {
+                Some(style) => log!("card style: {style}, picked on the panel"),
+                None => log!("card style: the build's, as the picked one is unknown"),
+            }
+            style
+        }
+        Ok(None) => None,
+        Err(fault) => {
+            log!("card style: can't be read: {fault:?}");
+            None
+        }
+    }
+}
+
+/// Writes each style that is picked. It doesn't wait for the screen to be left alone, as the pages do:
+/// it is one sector, and a power cut soon after shouldn't lose it.
+#[embassy_executor::task]
+pub(crate) async fn write_style(life: &'static Life) {
+    loop {
+        let mut style = STYLE.wait().await;
+        while let Ok(newer) = with_timeout(SETTLED, STYLE.wait()).await {
+            style = newer;
+        }
+        let mut flash = life.flash.lock().await;
+        let Some(flash) = flash.as_mut() else {
+            continue;
+        };
+        match write_choice(flash, style.as_bytes()) {
+            Ok(true) => log!("card style: wrote {style}"),
+            Ok(false) => log!("card style: no room in flash for {style}"),
+            Err(fault) => log!("card style: can't be written: {fault:?}"),
+        }
+    }
+}
+
+/// False if this flash has no room for it.
+fn write_choice(flash: &mut FlashStorage<'_>, choice: &[u8]) -> Result<bool, Fault> {
+    let Some(shelf) = Shelf::find(flash)? else {
+        return Ok(false);
+    };
+    if shelf.choice(flash)?.as_deref() != Some(choice) {
+        let mut writing = shelf.write(flash, Kept::Choice, choice, None)?;
+        while !writing.step(flash)? {}
+    }
+    Ok(true)
 }
 
 /// Writes what comes.

@@ -9,7 +9,8 @@
 mod common;
 
 use common::{
-    FIXTURES, Screen, answer, change, design, draw, panel, posted, scaled, tap, touch, values,
+    FIXTURES, Screen, answer, change, design, draw, panel, posted, scaled, scaled_by, tap, touch,
+    values,
 };
 use embedded_graphics::geometry::Size;
 use embedded_graphics::pixelcolor::{Rgb565, Rgb888};
@@ -22,7 +23,7 @@ use rc_codec::ops::{
 use rc_codec::{Header, Op, UntaggedHeader};
 use rc_device::MonoFonts;
 use rc_player::{NextFrame, Time, TouchPhase};
-use terrazzo_wall_client::{Method, Saver, Step};
+use terrazzo_wall_client::{Config, Method, Saver, Step};
 use terrazzo_wall_panel::{PanelFonts, WallPanel};
 
 const SIZE: Size = Size::new(400, 400);
@@ -390,12 +391,12 @@ fn a_tap_on_a_card_hides_it_and_still_runs_its_action() {
 #[test]
 fn a_swipe_hides_it_and_still_turns_the_page() {
     let (mut panel, mut screen) = started(2);
-    // From the bar too.
+    // From the bar too, beside its buttons.
     for (from, name) in [(FREE.1, "s1"), (390.0, "s0")] {
         tap(&mut panel, FREE.0, FREE.1);
         draw(&mut panel, &mut screen, 1000);
         assert!(has_bar(&screen));
-        swipe(&mut panel, (200.0, from), (100.0, from));
+        swipe(&mut panel, (190.0, from), (90.0, from));
         assert_eq!(panel.client().screen(), Some(name));
         draw(&mut panel, &mut screen, 2000);
         assert!(!has_bar(&screen));
@@ -704,4 +705,123 @@ fn on_a_saved_screen_a_swipe_can_start_on_a_slider() {
     let (mut panel, _) = restarted(2);
     swipe(&mut panel, (200.0, 150.0), (120.0, 150.0));
     assert_eq!(panel.client().screen(), Some("s1"));
+}
+
+/// The board's screen in its larger size, with the list of styles open.
+fn picking() -> (WallPanel<Rgb565>, Screen, PanelFonts<MonoFonts>) {
+    let config = Config {
+        scale: 1.5,
+        font_scale: 1.333_33,
+        ..common::config(Size::new(800, 480))
+    };
+    let card = (&design("heading")[..], &values("heading")[..]);
+    let panel = scaled_by(config, &[card, card]);
+    let fonts = PanelFonts::for_scale(MonoFonts, 1.5, 1.333_33);
+    let mut on = (panel, Screen::new(800, 480), fonts);
+    show_at(&mut on, 0);
+    tap(&mut on.0, 400.0, 300.0);
+    show_at(&mut on, 100);
+    assert!(has_bar(&on.1));
+    tap(&mut on.0, STYLE.0, STYLE.1);
+    show_at(&mut on, 200);
+    on
+}
+
+/// The overlay's button, the list's arrow back, and the first and the third of its tiles, in pixels.
+const STYLE: (f32, f32) = (566.0, 444.0);
+const CLOSE: (f32, f32) = (40.0, 444.0);
+const NEXT: (f32, f32) = (760.0, 444.0);
+const HOME_ASSISTANT: (f32, f32) = (200.0, 40.0);
+const CLASSIC: (f32, f32) = (200.0, 105.0);
+
+/// The bar has the status line's colour, so where both can be, its button tells them apart.
+fn has_button(screen: &Screen) -> bool {
+    at(screen, 510, 422) == color(0x60_6060)
+}
+
+fn show_at(
+    (panel, screen, fonts): &mut (WallPanel<Rgb565>, Screen, PanelFonts<MonoFonts>),
+    ms: u64,
+) {
+    let Ok(_) = panel.draw(Time::at(ms), screen, fonts, 1);
+}
+
+#[test]
+fn a_style_is_picked_from_the_list() {
+    let mut on = picking();
+    // The one in use is outlined.
+    assert_eq!(at(&on.1, 8, 30), color(0x03_A9F4));
+    assert_eq!(at(&on.1, 8, 100), color(0x20_2020));
+    // The host is holding a poll, which has to give way.
+    assert!(matches!(on.0.step(), Step::Request(request) if request.is_poll()));
+    assert!(!on.0.is_waiting());
+    tap(&mut on.0, CLASSIC.0, CLASSIC.1);
+    assert!(on.0.is_waiting());
+    assert_eq!(on.0.picked_style(), Some("classic"));
+    assert_eq!(on.0.picked_style(), None, "it is told once");
+    let Step::Request(request) = on.0.step() else {
+        panic!("waits")
+    };
+    assert!(request.path.contains("/values/") && !request.path.contains("style="));
+    show_at(&mut on, 300);
+    assert!(has_bar(&on.1), "the overlay is there for another try");
+}
+
+#[test]
+fn a_style_that_cannot_be_fetched_leaves_the_way_to_another() {
+    let mut on = picking();
+    tap(&mut on.0, CLASSIC.0, CLASSIC.1);
+    answer(&mut on.0, 502, b"");
+    assert!(on.0.status().contains("502"), "{}", on.0.status());
+    // Long after the bar has gone.
+    show_at(&mut on, 1000);
+    show_at(&mut on, 9000);
+    assert!(!has_button(&on.1));
+    tap(&mut on.0, 400.0, 300.0);
+    show_at(&mut on, 9100);
+    assert!(has_button(&on.1));
+    tap(&mut on.0, STYLE.0, STYLE.1);
+    tap(&mut on.0, HOME_ASSISTANT.0, HOME_ASSISTANT.1);
+    assert_eq!(on.0.picked_style(), Some("home-assistant"));
+}
+
+#[test]
+fn the_style_in_use_changes_nothing() {
+    let mut on = picking();
+    tap(&mut on.0, HOME_ASSISTANT.0, HOME_ASSISTANT.1);
+    assert_eq!(on.0.picked_style(), None);
+    assert!(!on.0.is_waiting());
+}
+
+#[test]
+fn the_list_turns_its_pages_and_closes() {
+    let mut on = picking();
+    let first = on.1.pixels.clone();
+    tap(&mut on.0, NEXT.0, NEXT.1);
+    show_at(&mut on, 300);
+    let second = on.1.pixels.clone();
+    assert!(second != first);
+    swipe(&mut on.0, (200.0, 200.0), (400.0, 210.0));
+    show_at(&mut on, 400);
+    assert!(on.1.pixels == first);
+    swipe(&mut on.0, (400.0, 200.0), (200.0, 210.0));
+    show_at(&mut on, 500);
+    assert!(on.1.pixels == second);
+    // A finger that slides off a name picks nothing, and nothing goes to the cards behind.
+    swipe(&mut on.0, CLASSIC, (CLASSIC.0, CLASSIC.1 + 60.0));
+    tap(&mut on.0, CLOSE.0, CLOSE.1);
+    show_at(&mut on, 600);
+    assert!(has_bar(&on.1) && on.1.pixels != second);
+    assert_eq!(on.0.picked_style(), None);
+    assert!(!on.0.is_waiting());
+}
+
+#[test]
+fn the_list_goes_when_nobody_touches_it() {
+    let mut on = picking();
+    let list = on.1.pixels.clone();
+    show_at(&mut on, 29_000);
+    assert!(on.1.pixels == list);
+    show_at(&mut on, 30_300);
+    assert!(on.1.pixels != list && !has_bar(&on.1));
 }
