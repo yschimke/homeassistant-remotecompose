@@ -78,7 +78,7 @@ pub struct WallPanel<C> {
     /// client says.
     host: String,
     problem: String,
-    status: String,
+    trouble: String,
     /// The line made of these.
     line: String,
     /// The status line changed since it was drawn.
@@ -101,7 +101,7 @@ impl<C: PanelColor> WallPanel<C> {
             hold: Hold::No,
             host: String::new(),
             problem: String::new(),
-            status: String::new(),
+            trouble: String::new(),
             line: String::new(),
             is_stale: true,
             is_post_waiting: false,
@@ -245,7 +245,7 @@ impl<C: PanelColor> WallPanel<C> {
     }
 
     fn make_line(&self) -> String {
-        let lines = [&self.host, &self.problem, &self.status];
+        let lines = [&self.host, &self.problem, &self.trouble];
         let line = lines.into_iter().find(|line| !line.is_empty());
         match (self.client.is_saved(), line) {
             (false, line) => line.cloned().unwrap_or_default(),
@@ -320,7 +320,7 @@ impl<C: PanelColor> WallPanel<C> {
                 Event::Set { name, value } => values.push((name, value)),
                 Event::Show { design, .. } => self.show(&design, core::mem::take(&mut values)),
                 Event::Picture => self.is_stale = true,
-                Event::Status(status) => self.set_line(|panel| panel.status = status),
+                Event::Status(status) => self.set_line(|panel| panel.trouble = status),
             }
         }
         if let Some(Playing { live, slots }) = &mut self.playing {

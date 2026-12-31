@@ -428,11 +428,12 @@ impl WallClient {
         .ok()
     }
 
-    /// The shas of the view's designs, each once.
+    /// The shas of the view's designs, each once, those of its first pages first.
     pub fn designs(&self) -> impl Iterator<Item = &str> {
+        let mut seen = BTreeSet::new();
         let shown = self.screens.iter().filter(|screen| screen.shows());
-        let shas: BTreeSet<&str> = shown.map(|screen| screen.design.as_str()).collect();
-        shas.into_iter()
+        let shas = shown.map(|screen| screen.design.as_str());
+        shas.filter(move |sha| seen.insert(*sha))
     }
 
     /// Shows what [`saved`](Self::saved) gave before a restart, until Home Assistant answers. A

@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_time::{Duration, Instant, Timer};
-use portable_atomic::{AtomicBool, Ordering::Relaxed};
+use portable_atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use terrazzo_wall_client::Save;
 use terrazzo_wall_slots::Fault;
 use terrazzo_wall_slots::shelf::{Kept, Shelf};
@@ -16,8 +16,13 @@ use terrazzo_wall_slots::shelf::{Kept, Shelf};
 use crate::life::Life;
 use crate::{log, memory};
 
-/// Between two sectors, for the radio and the screen: both wait while one is written.
+/// Between two sectors, for the radio and the screen: both wait while one is erased, and the screen
+/// repeats a few of its rows for that long.
 const PAUSE: Duration = Duration::from_millis(250);
+/// How long nobody has touched the screen when a sector is written: somebody may be looking.
+const UNTOUCHED: Duration = Duration::from_secs(30);
+/// How often to look whether that is so.
+const LOOK: Duration = Duration::from_secs(1);
 /// After this many crashes in a row, what was saved may be why.
 const CRASHES: u32 = 2;
 
@@ -25,6 +30,19 @@ const CRASHES: u32 = 2;
 pub(crate) static SAVES: Channel<CriticalSectionRawMutex, Save, 1> = Channel::new();
 /// The last one couldn't be written.
 pub(crate) static HAS_FAILED: AtomicBool = AtomicBool::new(false);
+
+/// Until when nothing is written, in seconds since the start.
+static UNTIL: AtomicU32 = AtomicU32::new(0);
+
+/// Tells of a finger. One that stays down holds writing off until it's up.
+pub(crate) fn touched(is_down: bool) {
+    let until = if is_down {
+        u32::MAX
+    } else {
+        Instant::now().saturating_add(UNTOUCHED).as_secs() as u32
+    };
+    UNTIL.store(until, Relaxed);
+}
 
 /// What was saved: the text, and the designs it is about.
 pub(crate) struct Pages {
@@ -104,9 +122,21 @@ async fn write_one(
         let Some(shelf) = Shelf::find(flash)? else {
             return Ok(None);
         };
+        let most = shelf.most(kept);
+        // The last pages' designs may go: the others are still shown. Half a text is nothing.
+        let bytes = match bytes.get(..most) {
+            Some(first) if kept == Kept::Long => {
+                log!("saved pages: room for {most} of {} bytes", bytes.len());
+                first
+            }
+            _ => bytes,
+        };
         shelf.write(flash, kept, bytes, about)?
     };
     loop {
+        while (Instant::now().as_secs() as u32) < UNTIL.load(Relaxed) {
+            Timer::after(LOOK).await;
+        }
         {
             let mut flash = life.flash.lock().await;
             let Some(flash) = flash.as_mut() else {

@@ -77,7 +77,8 @@ const LOOK_MS: u64 = 60_000;
 /// What to write, for [`WallClient::restore`] to have after a restart.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Save {
-    /// The designs, if they aren't those written last. Write them before the text.
+    /// The designs, if they aren't those written last. Write them before the text. Without room for
+    /// all of it, cut the end off: the first pages are still whole.
     pub designs: Option<Vec<u8>>,
     /// The first view and its values.
     pub text: String,

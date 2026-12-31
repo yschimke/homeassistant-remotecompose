@@ -170,6 +170,7 @@ fn what_is_too_long_is_refused() {
     let mut flash = Flash::new(2, SIZE);
     let shelf = flash.shelf();
     for (kept, room) in [(Kept::Short, SHORT), (Kept::Long, LONG)] {
+        assert_eq!(shelf.most(kept), room - HEAD);
         let bytes = some(room - HEAD + 1, 0);
         let refused = shelf.write(&mut flash.flash, kept, &bytes, None).err();
         assert_eq!(refused, Some(Fault::WrongSize));

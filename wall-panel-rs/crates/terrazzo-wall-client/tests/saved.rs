@@ -252,3 +252,15 @@ fn what_was_restored_is_not_written_again() {
     assert_eq!(saver.next(&client, MINUTE), None);
     assert!(saver.next(&live(), 9 * MINUTE).is_none());
 }
+
+#[test]
+fn without_room_for_all_designs_the_first_pages_are_there() {
+    let before = live();
+    let saved = before.saved(HOME).unwrap();
+    let mut designs = designs(&before);
+    designs.pop();
+    let mut client = WallClient::new(Config::default());
+    assert!(client.restore(HOME, saved.as_bytes(), &designs));
+    assert_eq!(client.position(), (0, 1));
+    assert_eq!(client.design("d1"), Some(&b"one"[..]));
+}

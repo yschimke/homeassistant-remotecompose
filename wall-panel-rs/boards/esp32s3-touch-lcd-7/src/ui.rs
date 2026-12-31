@@ -11,9 +11,9 @@ use esp32s3_touch_lcd_7::board::Lcd7;
 use esp32s3_touch_lcd_7::panel::Pins;
 use esp32s3_touch_lcd_7::screen::Screen;
 use esp32s3_touch_lcd_7::touch::Touch;
+use portable_atomic::Ordering::Relaxed;
 use rc_device::rc_player::{NextFrame, TouchEvent, TouchPhase};
 use rc_device::{Board, MonoFonts};
-use portable_atomic::Ordering::Relaxed;
 use terrazzo_wall_client::{Config, Method, Request, Saver, Step};
 use terrazzo_wall_panel::{PanelFonts, WallPanel};
 use terrazzo_wall_remote::{CardError, LeftOut, Trouble};
@@ -113,6 +113,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
     loop {
         life::alive();
         while let Some(touch) = board.touch() {
+            keep::touched(!matches!(touch.phase, TouchPhase::Up | TouchPhase::Cancel));
             panel.touch(touch);
         }
 

@@ -92,6 +92,11 @@ impl Shelf {
             .filter(|shelf| shelf.room(Kept::Long) > SHORT))
     }
 
+    /// The most bytes there is room for.
+    pub fn most(&self, kept: Kept) -> usize {
+        (self.room(kept) as usize).saturating_sub(HEAD)
+    }
+
     /// How long it may be, with its head.
     fn room(&self, kept: Kept) -> u32 {
         match kept {
