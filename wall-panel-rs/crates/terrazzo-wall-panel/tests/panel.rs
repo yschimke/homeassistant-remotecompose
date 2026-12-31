@@ -2,12 +2,14 @@
 #![allow(clippy::panic, reason = "a test stops at the first surprise")]
 mod common;
 
-use common::{FIXTURES, Screen, answer, change, design, draw, panel, scaled, values};
+use common::{
+    FIXTURES, Screen, answer, change, design, draw, panel, posted, scaled, tap, touch, values,
+};
 use embedded_graphics::geometry::Size;
 use embedded_graphics::pixelcolor::{Rgb565, RgbColor};
 use rc_device::MonoFonts;
-use rc_player::{NextFrame, Time, TouchEvent, TouchPhase};
-use terrazzo_wall_client::{Method, Step};
+use rc_player::{NextFrame, Time, TouchPhase};
+use terrazzo_wall_client::{Method, Saver, Step};
 use terrazzo_wall_panel::{PanelFonts, WallPanel};
 
 const TILE: Size = Size::new(400, 56);
@@ -21,15 +23,6 @@ fn first_frame(values: &str) -> Vec<Rgb565> {
     let mut screen = Screen::new(400, 56);
     assert!(draw(&mut tile(values), &mut screen, 0).is_drawn);
     screen.pixels
-}
-
-fn touch(panel: &mut WallPanel<Rgb565>, phase: TouchPhase, x: f32, y: f32) {
-    panel.touch(TouchEvent { phase, x, y });
-}
-
-fn tap(panel: &mut WallPanel<Rgb565>, x: f32, y: f32) {
-    touch(panel, TouchPhase::Down, x, y);
-    touch(panel, TouchPhase::Up, x, y);
 }
 
 #[test]
@@ -347,19 +340,6 @@ fn touches_are_in_pixels_and_distances_in_dp() {
     assert!(body.ends_with(r#""x":200,"y":28,"width":400}"#), "{body}");
 }
 
-/// What the panel posts next. It polls after that, as it does at once on a board.
-#[track_caller]
-fn posted(panel: &mut WallPanel<Rgb565>) -> (String, String) {
-    assert!(panel.is_waiting());
-    let Step::Request(request) = panel.step() else {
-        panic!("waits")
-    };
-    assert_eq!(request.method, Method::Post);
-    panel.handle(&request, 200, b"{}");
-    assert!(answer(panel, 200, br#"{"cursor": "2", "etag": "e"}"#).contains("/values/"));
-    (request.path, request.body)
-}
-
 #[test]
 fn a_finger_held_on_a_tile_asks_for_its_details_and_does_not_tap_it() {
     let mut panel = tile(&values("tile"));
@@ -421,4 +401,52 @@ fn a_finger_held_at_the_edge_does_not_tap_either() {
     touch(&mut panel, TouchPhase::Up, 12.0, 28.0);
     draw(&mut panel, &mut screen, 3000);
     assert!(!panel.is_waiting(), "it goes up without a tap");
+}
+
+/// A tile that is on when it's saved, and the panel after a restart.
+fn restarted() -> WallPanel<Rgb565> {
+    let mut before = tile(&values("tile"));
+    let mut screen = Screen::new(400, 56);
+    draw(&mut before, &mut screen, 0);
+    let mut saver = Saver::new("home");
+    assert!(saver.next(before.client(), 0).is_none());
+    let Some(save) = saver.next(before.client(), 60_000) else {
+        panic!("nothing is saved")
+    };
+    let mut after = WallPanel::new(common::config(TILE));
+    let designs = save.designs.unwrap_or_default();
+    assert!(after.restore(&mut Saver::new("home"), save.text.as_bytes(), &designs));
+    after
+}
+
+#[test]
+fn after_a_restart_the_saved_screen_is_there_and_says_so() {
+    let mut panel = restarted();
+    assert_eq!(panel.status(), "Saved values");
+    panel.say("joining Wi-Fi");
+    assert_eq!(panel.status(), "Saved values: joining Wi-Fi");
+    let mut screen = Screen::new(400, 56);
+    assert!(draw(&mut panel, &mut screen, 0).is_drawn);
+    // Above the line it is as it was.
+    let mut before = Screen::new(400, 56);
+    draw(&mut tile(&values("tile")), &mut before, 0);
+    assert!(screen.pixels[..400 * 10] == before.pixels[..400 * 10]);
+    assert!(screen.pixels != before.pixels);
+}
+
+#[test]
+fn a_saved_screen_takes_no_taps() {
+    let mut panel = restarted();
+    let mut screen = Screen::new(400, 56);
+    draw(&mut panel, &mut screen, 0);
+    tap(&mut panel, 200.0, 28.0);
+    touch(&mut panel, TouchPhase::Down, 200.0, 28.0);
+    draw(&mut panel, &mut screen, 100);
+    draw(&mut panel, &mut screen, 1000);
+    touch(&mut panel, TouchPhase::Up, 200.0, 28.0);
+    assert!(!panel.is_waiting());
+    match panel.step() {
+        Step::Request(request) => assert_eq!(request.method, Method::Get),
+        Step::WaitMs(ms) => panic!("waits {ms} ms"),
+    }
 }

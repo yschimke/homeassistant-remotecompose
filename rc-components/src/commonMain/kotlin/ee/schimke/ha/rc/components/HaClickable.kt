@@ -28,6 +28,11 @@ fun RemoteModifier.haClickable(action: RemoteAction, label: RemoteString? = null
     if (label != null) contentDescription = label
   }
 
+/** The whole card as [haClickable] for [action]; nothing for a card that has none. */
+@Composable
+internal fun cardTap(action: HaAction): RemoteModifier =
+  action.toRemoteAction()?.let { RemoteModifier.haClickable(it) } ?: RemoteModifier
+
 /**
  * The tap target of the row [data] draws. One that ends in a switch shows on or off by the knob
  * alone, so the target says the entity's state in words, as the text of any other row does. Not

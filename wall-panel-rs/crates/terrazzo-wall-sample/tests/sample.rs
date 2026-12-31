@@ -64,6 +64,8 @@ impl Panel {
                     self.shown.push(screen);
                 }
                 Event::Status(status) => self.status = status,
+                // The sample home has no pictures.
+                Event::Picture => {}
             }
         }
     }

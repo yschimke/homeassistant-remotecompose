@@ -339,8 +339,9 @@ doesn't exist, or that the user may not read.
   the entity's attributes, and a Back button that navigates to `/<this dashboard>/back`. The device
   goes to where it came from.
 - **Its history**: graphs of the last 24 hours and 7 days when it has numbers, which are its state or
-  attributes such as a thermostat's temperatures. An entity whose state isn't a number also has a
-  list of its last changes, in Home Assistant's own words for them.
+  attributes such as a thermostat's temperatures. Weather has its temperature, humidity, wind and
+  pressure, so on a small screen its last 7 days are on a second one. An entity whose state isn't a
+  number also has a list of its last changes, in Home Assistant's own words for them.
 
 A graph of attributes has a row for each, with a made-up entity (`sensor.terrazzo_reading_1`) that
 only exists in what the design server is sent. It is sent no more than for any other card: the
@@ -354,7 +355,9 @@ and `/cards` all answer for it, so a panel plays it like any other:
 
 - **The first view**: a button for each dashboard the user can see, for light and dark, and for
   each theme (24, as `HaUberTheme.all` lists them, `wall_api.THEMES`), the panel's current ones
-  (`home=`, `dark=`, `style=`) ticked. A theme's button goes to its view.
+  (`home=`, `dark=`, `style=`) ticked. The themes that draw best on an ESP32 panel
+  (`RECOMMENDED_THEMES`, [how they were chosen](../../wall-panel-rs/README.md#which-look-to-use))
+  come first, under a heading of their own. A theme's button goes to its view.
 - **A view per theme**: the theme's name, small cards with entities from the home dashboard's
   first view drawn in that theme (resolved in it, and in its only mode for a theme with one, not
   in the panel's), a button to use it and one back to the list. A view each, not a screen each: a
@@ -488,11 +491,15 @@ this: they compute values themselves.) `wall_api.hosted_card` and `hosted_states
 | The sun, only for a design that reads it, to a whole degree and ten minutes | Its exact position and times, which would place the home to about a kilometre |
 | The home's time zone, the style, the panel's size and player profile | The device's token, any Home Assistant address, and who is asking |
 | A glyph request's characters (text the panel draws in a size its fonts lack) | |
+| For a card set to a private `user:` design, the design's id and the token of the card design account linked to this Home Assistant, which ha.coo.ee gave out | That token with any other card, or to any other server |
 
 An entity's state is sent as it is, so a sensor whose state is private is private no longer. Install
-the add-on, or leave the option off, to keep it home. Two limits: a card row that shows a left-out
-attribute shows it empty, and a private `user:` design isn't found, so its card has its ordinary
-design.
+the add-on, or leave the option off, to keep it home. A limit: a card row that shows a left-out
+attribute shows it empty.
+
+A private `user:` design is found when its account is linked (`design_account.py`), and its card then
+has a screen of its own, since a design is a whole document and can't be drawn inside a stack. With no
+linked account the card has its ordinary design.
 
 ## Trying it
 

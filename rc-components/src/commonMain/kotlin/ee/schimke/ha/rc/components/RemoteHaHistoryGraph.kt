@@ -139,6 +139,7 @@ fun RemoteHaSensorHero(
     modifier =
       modifier
         .fillMaxSize()
+        .then(cardTap(data.tapAction))
         .then(cardChrome(theme.cardBackground, theme.divider))
         .padding(horizontal = 14.rdp, vertical = 10.rdp),
     contentAlignment = RemoteAlignment.Center,

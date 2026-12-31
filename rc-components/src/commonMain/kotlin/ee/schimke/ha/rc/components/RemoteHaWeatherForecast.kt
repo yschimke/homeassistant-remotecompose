@@ -56,6 +56,7 @@ fun RemoteHaWeatherForecast(
     modifier =
       modifier
         .fillMaxWidth()
+        .then(cardTap(data.tapAction))
         .then(cardChrome(theme.cardBackground, theme.divider))
         .padding(horizontal = 14.rdp, vertical = 12.rdp),
   ) {
@@ -257,6 +258,7 @@ fun RemoteHaWeatherForecastWide(
   RemoteRow(
     modifier =
       modifier
+        .then(cardTap(data.tapAction))
         .then(cardChrome(theme.cardBackground, theme.divider))
         .padding(horizontal = 10.rdp, vertical = 8.rdp),
     verticalAlignment = RemoteAlignment.CenterVertically,
@@ -357,6 +359,7 @@ fun RemoteHaWeatherForecastCurrent(
     modifier =
       modifier
         .fillMaxSize()
+        .then(cardTap(data.tapAction))
         .then(cardChrome(theme.cardBackground, theme.divider))
         .padding(horizontal = 14.rdp, vertical = 12.rdp),
     horizontalAlignment = RemoteAlignment.CenterHorizontally,
@@ -396,6 +399,7 @@ fun RemoteHaWeatherForecastRow(
     modifier =
       modifier
         .fillMaxSize()
+        .then(cardTap(data.tapAction))
         .then(cardChrome(theme.cardBackground, theme.divider))
         .padding(horizontal = 14.rdp, vertical = 6.rdp),
     verticalAlignment = RemoteAlignment.CenterVertically,
@@ -479,7 +483,11 @@ fun RemoteHaWeatherForecastNarrow(
 ) {
   val theme = haTheme()
   RemoteColumn(
-    modifier = modifier.fillMaxSize().then(cardChrome(theme.cardBackground, theme.divider)),
+    modifier =
+      modifier
+        .fillMaxSize()
+        .then(cardTap(data.tapAction))
+        .then(cardChrome(theme.cardBackground, theme.divider)),
     horizontalAlignment = RemoteAlignment.CenterHorizontally,
     verticalArrangement = RemoteArrangement.spacedBy(4.rdp, RemoteAlignment.CenterVertically),
   ) {
@@ -517,6 +525,7 @@ fun RemoteHaWeatherForecastWear(
   RemoteRow(
     modifier =
       modifier
+        .then(cardTap(data.tapAction))
         .then(cardChrome(theme.cardBackground, theme.divider))
         .padding(horizontal = 12.rdp, vertical = (if (large) 8 else 2).rdp),
     verticalAlignment = RemoteAlignment.CenterVertically,

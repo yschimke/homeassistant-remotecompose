@@ -38,6 +38,8 @@ pub struct Status {
     pub links_lost: u32,
     /// How it gets on with Home Assistant. None, for the made-up home.
     pub home: Option<Connection>,
+    /// The screen is from before the last restart: Home Assistant has yet to answer.
+    pub is_saved: bool,
     /// The dashboard's `url_path`.
     pub dashboard: String,
     /// The screen's id.

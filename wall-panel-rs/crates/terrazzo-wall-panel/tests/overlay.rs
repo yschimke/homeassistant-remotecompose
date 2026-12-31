@@ -1,0 +1,707 @@
+//! What a tap on nothing shows, and swipes that start anywhere, on a frame buffer in memory.
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "a test stops at the first surprise"
+)]
+mod common;
+
+use common::{
+    FIXTURES, Screen, answer, change, design, draw, panel, posted, scaled, tap, touch, values,
+};
+use embedded_graphics::geometry::Size;
+use embedded_graphics::pixelcolor::{Rgb565, Rgb888};
+use rc_codec::nan::as_nan;
+use rc_codec::ops::{
+    BoxLayout, CanvasLayout, ClickModifier, ColumnLayout, ContainerEnd, DrawRect, FloatWords,
+    HeightModifier, HostNamedAction, LayoutContent, PaddingModifier, PaintData, RootLayout,
+    ScrollModifier, TextData, TouchExpression, WidthModifier,
+};
+use rc_codec::{Header, Op, UntaggedHeader};
+use rc_device::MonoFonts;
+use rc_player::{NextFrame, Time, TouchPhase};
+use terrazzo_wall_client::{Method, Saver, Step};
+use terrazzo_wall_panel::{PanelFonts, WallPanel};
+
+const SIZE: Size = Size::new(400, 400);
+/// In the free part of [`controls`].
+const FREE: (f32, f32) = (200.0, 320.0);
+
+/// A document from the top down, 100 dp each: a button of 100 by 60 at (30, 20), a slider, a
+/// scroller, and nothing.
+fn controls() -> Vec<u8> {
+    let mut document = Vec::new();
+    let header = UntaggedHeader {
+        major: 1,
+        minor: 1,
+        patch: 0,
+        width: 400,
+        height: 400,
+        capabilities: 0,
+    };
+    Header::Untagged(header).encode(&mut document).unwrap();
+    let mut id = 0;
+    let mut add = |op: Op<'_>| op.encode(&mut document).unwrap();
+    let mut next = || {
+        id -= 1;
+        id
+    };
+    let (exact, fill) = (0, 1);
+    let sized = |add: &mut dyn FnMut(Op<'_>), width: Option<f32>, height: f32| {
+        add(Op::WidthModifier(WidthModifier {
+            kind: if width.is_some() { exact } else { fill },
+            value: width.unwrap_or(1.0),
+        }));
+        add(Op::HeightModifier(HeightModifier {
+            kind: exact,
+            value: height,
+        }));
+    };
+    let frame = |component_id| {
+        Op::BoxLayout(BoxLayout {
+            component_id,
+            animation_id: -1,
+            horizontal_positioning: 1,
+            vertical_positioning: 4,
+        })
+    };
+    let content = |component_id| Op::LayoutContent(LayoutContent { component_id });
+    let end = || Op::ContainerEnd(ContainerEnd {});
+    let paint = |argb: u32| {
+        let words = [[0, 0, 0, 4], argb.to_be_bytes()].concat();
+        move |add: &mut dyn FnMut(Op<'_>)| {
+            add(Op::PaintData(PaintData { words: &words }));
+        }
+    };
+    let rect = |left, top, right, bottom| {
+        Op::DrawRect(DrawRect {
+            left,
+            top,
+            right,
+            bottom,
+        })
+    };
+
+    add(Op::TextData(TextData {
+        id: 90,
+        text: b"ha",
+    }));
+    add(Op::TextData(TextData {
+        id: 91,
+        text: b"{}",
+    }));
+    add(Op::RootLayout(RootLayout {
+        component_id: next(),
+    }));
+    add(Op::ColumnLayout(ColumnLayout {
+        component_id: next(),
+        animation_id: -1,
+        horizontal_positioning: 1,
+        vertical_positioning: 4,
+        spaced_by: 0.0,
+    }));
+    sized(&mut add, None, 400.0);
+    add(content(next()));
+
+    add(frame(next()));
+    sized(&mut add, None, 100.0);
+    add(Op::PaddingModifier(PaddingModifier {
+        left: 30.0,
+        top: 20.0,
+        right: 0.0,
+        bottom: 0.0,
+    }));
+    add(content(next()));
+    add(frame(next()));
+    add(Op::ClickModifier(ClickModifier {}));
+    add(Op::HostNamedAction(HostNamedAction {
+        text_id: 90,
+        value_type: 2,
+        value_id: 91,
+    }));
+    add(end());
+    sized(&mut add, Some(100.0), 60.0);
+    add(content(next()));
+    add(end());
+    add(end());
+    add(end());
+    add(end());
+
+    // 50 dp wide, and as much more as a finger drags it.
+    add(Op::CanvasLayout(CanvasLayout {
+        component_id: next(),
+        animation_id: -1,
+    }));
+    sized(&mut add, None, 100.0);
+    add(content(next()));
+    let finger_x = as_nan(13).to_be_bytes();
+    add(Op::TouchExpression(TouchExpression {
+        id: 100,
+        value: 50.0,
+        min: 0.0,
+        max: 400.0,
+        velocity_id: 0.0,
+        touch_effects: 0,
+        exp_len_high: 0,
+        exp: FloatWords::from_bytes(&finger_x).unwrap(),
+        stop_mode: 0,
+        stops: FloatWords::EMPTY,
+        easing: FloatWords::EMPTY,
+    }));
+    paint(0xFFFF_0000)(&mut add);
+    add(rect(0.0, 0.0, as_nan(100), 100.0));
+    add(end());
+    add(end());
+
+    // The top of what scrolls is green, and what comes after it blue.
+    add(frame(next()));
+    sized(&mut add, None, 100.0);
+    add(Op::ScrollModifier(ScrollModifier {
+        direction: 0,
+        position: 0.0,
+        max: 0.0,
+        notch_max: 0.0,
+    }));
+    add(end());
+    add(content(next()));
+    add(Op::CanvasLayout(CanvasLayout {
+        component_id: next(),
+        animation_id: -1,
+    }));
+    sized(&mut add, None, 300.0);
+    add(content(next()));
+    paint(0xFF00_FF00)(&mut add);
+    add(rect(0.0, 0.0, 400.0, 100.0));
+    paint(0xFF00_00FF)(&mut add);
+    add(rect(0.0, 100.0, 400.0, 300.0));
+    add(end());
+    add(end());
+    add(end());
+    add(end());
+
+    add(end());
+    add(end());
+    add(end());
+    document
+}
+
+/// A panel of so many screens, all [`controls`], with the first of them drawn.
+fn started(screens: usize) -> (WallPanel<Rgb565>, Screen) {
+    let document = controls();
+    let mut panel = panel(SIZE, &vec![(&document[..], "{}"); screens]);
+    assert_eq!(panel.status(), "");
+    let mut screen = Screen::new(400, 400);
+    draw(&mut panel, &mut screen, 0);
+    (panel, screen)
+}
+
+/// The same after a restart, before Home Assistant answers.
+fn restarted(screens: usize) -> (WallPanel<Rgb565>, Screen) {
+    let (before, _) = started(screens);
+    let mut saver = Saver::new("home");
+    assert!(saver.next(before.client(), 0).is_none());
+    let save = saver.next(before.client(), 60_000).unwrap();
+    let mut panel = WallPanel::new(common::config(SIZE));
+    let (text, designs) = (save.text.as_bytes(), save.designs.unwrap());
+    assert!(panel.restore(&mut Saver::new("home"), text, &designs));
+    let mut screen = Screen::new(400, 400);
+    draw(&mut panel, &mut screen, 0);
+    (panel, screen)
+}
+
+fn color(rgb: u32) -> Rgb565 {
+    let [_, r, g, b] = rgb.to_be_bytes();
+    Rgb888::new(r, g, b).into()
+}
+
+fn at(screen: &Screen, x: u32, y: u32) -> Rgb565 {
+    screen.pixels[(y * screen.size.width + x) as usize]
+}
+
+/// Whether the bar is there: its last row, which has nothing else in it.
+fn has_bar(screen: &Screen) -> bool {
+    let (width, y) = (screen.size.width, screen.size.height - 1);
+    (0..width).all(|x| at(screen, x, y) == color(0x20_2020))
+}
+
+fn swipe(panel: &mut WallPanel<Rgb565>, from: (f32, f32), to: (f32, f32)) {
+    touch(panel, TouchPhase::Down, from.0, from.1);
+    touch(panel, TouchPhase::Drag, to.0, to.1);
+    touch(panel, TouchPhase::Up, to.0, to.1);
+}
+
+#[test]
+fn a_tap_on_nothing_shows_it() {
+    let (mut panel, mut screen) = started(2);
+    assert!(!has_bar(&screen));
+    tap(&mut panel, FREE.0, FREE.1);
+    assert!(draw(&mut panel, &mut screen, 1000).is_drawn);
+    assert!(has_bar(&screen));
+    assert!(!panel.is_waiting());
+}
+
+#[test]
+fn a_tap_on_a_card_without_an_action_shows_it() {
+    let card = (&design("heading")[..], &values("heading")[..]);
+    let mut panel = panel(Size::new(400, 56), &[card]);
+    let mut screen = Screen::new(400, 56);
+    draw(&mut panel, &mut screen, 0);
+    tap(&mut panel, 200.0, 28.0);
+    draw(&mut panel, &mut screen, 1000);
+    assert!(has_bar(&screen));
+}
+
+#[test]
+fn a_tap_with_no_design_shows_it() {
+    let mut panel = panel(SIZE, &[(&[1, 2, 3], "{}")]);
+    let mut screen = Screen::new(400, 400);
+    draw(&mut panel, &mut screen, 0);
+    tap(&mut panel, 200.0, 100.0);
+    draw(&mut panel, &mut screen, 1000);
+    assert!(has_bar(&screen));
+}
+
+#[test]
+fn a_tap_that_is_answered_does_not_show_it() {
+    let (mut panel, mut screen) = started(1);
+    tap(&mut panel, 80.0, 50.0);
+    assert!(posted(&mut panel).0.contains("/actions/"));
+    draw(&mut panel, &mut screen, 1000);
+    assert!(!has_bar(&screen));
+}
+
+#[test]
+fn a_tap_on_a_slider_does_not_show_it() {
+    let (mut panel, mut screen) = started(1);
+    tap(&mut panel, 300.0, 150.0);
+    draw(&mut panel, &mut screen, 1000);
+    assert!(!has_bar(&screen));
+}
+
+/// The player is the measure for what takes a tap: one either does something or shows the overlay.
+#[test]
+fn every_tap_on_a_fixture_does_one_or_the_other() {
+    for (name, width, height) in FIXTURES {
+        let card = (&design(name)[..], &values(name)[..]);
+        let (mut answered, mut shown) = (0, 0);
+        for x in (5..width).step_by(width as usize / 5) {
+            for y in (5..height).step_by((height as usize / 5).max(11)) {
+                let mut panel = panel(Size::new(width, height), &[card]);
+                let mut screen = Screen::new(width, height);
+                draw(&mut panel, &mut screen, 0);
+                tap(&mut panel, x as f32, y as f32);
+                draw(&mut panel, &mut screen, 1000);
+                let (is_answered, is_shown) = (panel.is_waiting(), has_bar(&screen));
+                assert!(is_answered != is_shown, "{name} at {x}, {y}: {is_shown}");
+                answered += usize::from(is_answered);
+                shown += usize::from(is_shown);
+            }
+        }
+        println!("{name}: {answered} answered, {shown} not");
+    }
+}
+
+#[test]
+fn a_hold_does_not_show_it() {
+    let (mut panel, mut screen) = started(1);
+    touch(&mut panel, TouchPhase::Down, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 1000);
+    draw(&mut panel, &mut screen, 1500);
+    assert!(posted(&mut panel).0.contains("/details/"));
+    touch(&mut panel, TouchPhase::Up, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 2000);
+    assert!(!has_bar(&screen));
+}
+
+#[test]
+fn a_drag_does_not_show_it() {
+    let (mut panel, mut screen) = started(1);
+    swipe(&mut panel, FREE, (FREE.0, FREE.1 - 40.0));
+    // There and back again.
+    touch(&mut panel, TouchPhase::Down, FREE.0, FREE.1);
+    touch(&mut panel, TouchPhase::Drag, FREE.0 + 30.0, FREE.1);
+    touch(&mut panel, TouchPhase::Up, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 1000);
+    assert!(!has_bar(&screen));
+}
+
+#[test]
+fn a_swipe_does_not_show_it() {
+    let (mut panel, mut screen) = started(2);
+    swipe(&mut panel, FREE, (FREE.0 - 100.0, FREE.1));
+    draw(&mut panel, &mut screen, 1000);
+    assert_eq!(panel.client().screen(), Some("s1"));
+    assert!(!has_bar(&screen));
+}
+
+#[test]
+fn a_touch_that_is_cancelled_does_not_show_it() {
+    let (mut panel, mut screen) = started(1);
+    touch(&mut panel, TouchPhase::Down, FREE.0, FREE.1);
+    touch(&mut panel, TouchPhase::Cancel, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 1000);
+    assert!(!has_bar(&screen));
+}
+
+#[test]
+fn it_goes_after_five_seconds_and_leaves_the_frame_as_it_was() {
+    let (mut panel, mut screen) = started(2);
+    let clean = screen.pixels.clone();
+    tap(&mut panel, FREE.0, FREE.1);
+    let frame = draw(&mut panel, &mut screen, 1000);
+    assert_eq!(
+        frame.next,
+        NextFrame::In(5000),
+        "nobody else would come round"
+    );
+    draw(&mut panel, &mut screen, 5900);
+    assert!(has_bar(&screen));
+    assert!(draw(&mut panel, &mut screen, 6000).is_drawn);
+    assert!(screen.pixels == clean);
+}
+
+#[test]
+fn a_tap_on_nothing_hides_it() {
+    let (mut panel, mut screen) = started(2);
+    let clean = screen.pixels.clone();
+    tap(&mut panel, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 1000);
+    tap(&mut panel, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 2000);
+    assert!(screen.pixels == clean);
+    tap(&mut panel, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 3000);
+    assert!(has_bar(&screen), "and the one after shows it again");
+}
+
+#[test]
+fn a_tap_on_a_card_hides_it_and_still_runs_its_action() {
+    let (mut panel, mut screen) = started(2);
+    tap(&mut panel, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 1000);
+    tap(&mut panel, 80.0, 50.0);
+    assert!(posted(&mut panel).0.contains("/actions/"));
+    draw(&mut panel, &mut screen, 2000);
+    assert!(!has_bar(&screen));
+}
+
+#[test]
+fn a_swipe_hides_it_and_still_turns_the_page() {
+    let (mut panel, mut screen) = started(2);
+    // From the bar too.
+    for (from, name) in [(FREE.1, "s1"), (390.0, "s0")] {
+        tap(&mut panel, FREE.0, FREE.1);
+        draw(&mut panel, &mut screen, 1000);
+        assert!(has_bar(&screen));
+        swipe(&mut panel, (200.0, from), (100.0, from));
+        assert_eq!(panel.client().screen(), Some(name));
+        draw(&mut panel, &mut screen, 2000);
+        assert!(!has_bar(&screen));
+    }
+}
+
+#[test]
+fn the_bar_covers_what_is_under_it() {
+    let card = (&design("tile")[..], &values("tile")[..]);
+    // The tile fills the screen, but for no tap to be left to show the bar with.
+    let document = controls();
+    let mut panel = panel(SIZE, &[(&document, "{}"), card]);
+    let mut screen = Screen::new(400, 400);
+    draw(&mut panel, &mut screen, 0);
+    tap(&mut panel, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 1000);
+    tap(&mut panel, 372.0, 380.0);
+    assert_eq!(panel.client().screen(), Some("s1"));
+    draw(&mut panel, &mut screen, 2000);
+    assert!(has_bar(&screen));
+    // On the title: it hides the bar, and doesn't reach the tile.
+    tap(&mut panel, 100.0, 380.0);
+    assert!(!panel.is_waiting());
+    draw(&mut panel, &mut screen, 3000);
+    assert!(!has_bar(&screen));
+}
+
+#[test]
+fn its_buttons_turn_the_page_and_it_stays_for_five_seconds_more() {
+    let (mut panel, mut screen) = started(3);
+    tap(&mut panel, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 1000);
+    for (x, name, ms) in [
+        (372.0, "s1", 5000),
+        (372.0, "s2", 9000),
+        (316.0, "s1", 13_000),
+    ] {
+        let before = screen.pixels.clone();
+        tap(&mut panel, x, 376.0);
+        assert_eq!(panel.client().screen(), Some(name));
+        draw(&mut panel, &mut screen, ms);
+        assert!(has_bar(&screen), "{name}");
+        assert!(screen.pixels != before, "it says where that is");
+    }
+    draw(&mut panel, &mut screen, 17_900);
+    assert!(has_bar(&screen));
+    draw(&mut panel, &mut screen, 18_000);
+    assert!(!has_bar(&screen));
+}
+
+#[test]
+fn a_finger_that_leaves_a_button_does_not_press_it() {
+    let (mut panel, mut screen) = started(2);
+    tap(&mut panel, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 1000);
+    swipe(&mut panel, (372.0, 376.0), (372.0, 200.0));
+    assert_eq!(panel.client().screen(), Some("s0"));
+}
+
+#[test]
+fn without_another_screen_it_has_no_arrows_and_its_buttons_do_nothing() {
+    let middle = (400 - 48) / 2;
+    let is_marked = |screen: &Screen, x| at(screen, x, middle + 27) == color(0x20_2020);
+    let (mut panel, mut screen) = started(1);
+    tap(&mut panel, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 1000);
+    assert!(!is_marked(&screen, 1) && !is_marked(&screen, 398));
+    tap(&mut panel, 372.0, 376.0);
+    assert_eq!(panel.client().screen(), Some("s0"));
+    draw(&mut panel, &mut screen, 2000);
+    assert!(!has_bar(&screen), "a tap on nothing");
+
+    let (mut panel, mut screen) = started(2);
+    tap(&mut panel, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 1000);
+    assert!(is_marked(&screen, 1) && is_marked(&screen, 398));
+}
+
+/// Taps the button, which leads to the other dashboard, and has its one screen drawn.
+fn led_away() -> (WallPanel<Rgb565>, Screen) {
+    let (mut panel, mut screen) = started(1);
+    tap(&mut panel, 80.0, 50.0);
+    let path = answer(
+        &mut panel,
+        200,
+        br#"{"action": {"kind": "Navigate", "path": "/d2"}}"#,
+    );
+    assert!(path.contains("/actions/"));
+    answer(
+        &mut panel,
+        200,
+        br#"{"etag": "x", "views": [{"title": "Hall"}]}"#,
+    );
+    let first = r#"{"cursor": "9", "etag": "x", "screens": ["only"], "cards": {
+        "only": {"design": "d9", "rc": "/rc/9"}}}"#;
+    answer(&mut panel, 200, first.as_bytes());
+    answer(&mut panel, 200, &controls());
+    assert_eq!(panel.client().place().0, "d2");
+    draw(&mut panel, &mut screen, 1000);
+    (panel, screen)
+}
+
+#[test]
+fn it_has_a_way_back_where_there_is_one() {
+    let (mut panel, mut screen) = led_away();
+    tap(&mut panel, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 2000);
+    assert!(has_bar(&screen));
+    // The arrow at the left, as the swipe from there goes back too.
+    assert_eq!(at(&screen, 1, 176 + 27), color(0x20_2020));
+    tap(&mut panel, 28.0, 376.0);
+    assert_eq!(panel.client().place().0, "d");
+}
+
+#[test]
+fn another_dashboard_hides_it() {
+    let (mut panel, mut screen) = started(1);
+    tap(&mut panel, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 1000);
+    assert!(panel.switch_dashboard("d2"));
+    answer(&mut panel, 200, br#"{"etag": "x", "views": [{}]}"#);
+    let first = r#"{"cursor": "9", "etag": "x", "screens": ["only"], "cards": {
+        "only": {"design": "d9", "rc": "/rc/9"}}}"#;
+    answer(&mut panel, 200, first.as_bytes());
+    answer(&mut panel, 200, &controls());
+    draw(&mut panel, &mut screen, 2000);
+    assert!(!has_bar(&screen));
+}
+
+#[test]
+fn a_new_design_hides_it() {
+    let (mut panel, mut screen) = started(1);
+    tap(&mut panel, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 1000);
+    answer(
+        &mut panel,
+        200,
+        br#"{"cursor": "2", "etag": "e", "cards": {"s0": {"design": "new", "rc": "/rc/n"}}}"#,
+    );
+    answer(&mut panel, 200, &design("tile"));
+    draw(&mut panel, &mut screen, 2000);
+    assert!(!has_bar(&screen));
+}
+
+#[test]
+fn it_outlines_what_can_be_tapped() {
+    let outline = color(0x03_A9F4);
+    let (mut panel, mut screen) = started(1);
+    tap(&mut panel, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 1000);
+    let outlined: Vec<_> = (0..350)
+        .flat_map(|y| (0..400).map(move |x| (x, y)))
+        .filter(|&(x, y)| at(&screen, x, y) == outline)
+        .collect();
+    // The button, inside the padding around it, and the slider. The scroller takes no tap.
+    let is_edge = |x: u32, y: u32, [left, top, right, bottom]: [u32; 4]| {
+        let is_in = (left..right).contains(&x) && (top..bottom).contains(&y);
+        is_in && (x < left + 2 || x >= right - 2 || y < top + 2 || y >= bottom - 2)
+    };
+    let expected: Vec<_> = (0..350)
+        .flat_map(|y| (0..400).map(move |x| (x, y)))
+        .filter(|&(x, y)| is_edge(x, y, [30, 20, 130, 80]) || is_edge(x, y, [0, 100, 400, 200]))
+        .collect();
+    assert!(
+        outlined == expected,
+        "{} not {}",
+        outlined.len(),
+        expected.len()
+    );
+}
+
+#[test]
+fn it_is_as_large_in_dp_at_any_scale() {
+    let document = controls();
+    let mut panel = scaled(1.5, Size::new(600, 600), &[(&document, "{}")]);
+    let mut screen = Screen::new(600, 600);
+    draw(&mut panel, &mut screen, 0);
+    tap(&mut panel, 1.5 * FREE.0, 1.5 * FREE.1);
+    draw(&mut panel, &mut screen, 1000);
+    assert!(has_bar(&screen));
+    let ground = color(0x20_2020);
+    assert_eq!(at(&screen, 300, 600 - 72), ground);
+    assert_ne!(at(&screen, 300, 600 - 73), ground);
+    assert_eq!(at(&screen, 45, 30), color(0x03_A9F4));
+}
+
+/// Shows it, changes what is under it, and lets it go, on one buffer and on two.
+#[test]
+fn two_buffers_that_swap_show_the_same_as_one() {
+    let card = (&design("entities")[..], &values("entities")[..]);
+    let new = || panel(Size::new(400, 300), &[card, card]);
+    let (mut one, mut panel) = (new(), new());
+    let mut screen = Screen::new(400, 300);
+    let mut buffers = [screen.clone(), screen.clone()];
+    type Step = fn(&mut WallPanel<Rgb565>);
+    let steps: [(u64, Step); 9] = [
+        (0, |_| {}),
+        (500, |panel| tap(panel, 200.0, 5.0)),
+        (1000, |panel| change(panel, r#"{"light.s0.name": "Hall"}"#)),
+        (1500, |panel| change(panel, r#"{"light.s0.name": "Den"}"#)),
+        // It goes.
+        (6000, |_| {}),
+        (6500, |panel| change(panel, r#"{"light.s0.name": "Attic"}"#)),
+        (7000, |panel| tap(panel, 200.0, 5.0)),
+        // Next.
+        (7500, |panel| tap(panel, 372.0, 280.0)),
+        (13_000, |_| {}),
+    ];
+    for (ms, step) in steps {
+        step(&mut one);
+        step(&mut panel);
+        // More than once, so that each buffer has been the older one.
+        for ms in ms..ms + 3 {
+            let one_drew = draw(&mut one, &mut screen, ms).is_drawn;
+            let fonts = PanelFonts::new(MonoFonts);
+            let Ok(frame) = panel.draw(Time::at(ms), &mut buffers[1], &fonts, 2);
+            assert_eq!(frame.is_drawn, one_drew, "at {ms} ms");
+            if frame.is_drawn {
+                buffers.swap(0, 1);
+            }
+            assert!(buffers[0].pixels == screen.pixels, "at {ms} ms");
+        }
+    }
+}
+
+#[test]
+fn a_status_goes_above_the_bar() {
+    let (mut panel, mut screen) = started(1);
+    tap(&mut panel, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 1000);
+    let without = screen.pixels.clone();
+    panel.say("no Wi-Fi");
+    draw(&mut panel, &mut screen, 2000);
+    assert!(has_bar(&screen));
+    let bar = 400 * (400 - 48);
+    assert!(screen.pixels[bar..] == without[bar..]);
+    assert!(screen.pixels[..bar] != without[..bar]);
+}
+
+#[test]
+fn a_swipe_can_start_anywhere() {
+    let (mut panel, _) = started(2);
+    swipe(&mut panel, FREE, (FREE.0 - 61.0, FREE.1 + 10.0));
+    assert_eq!(panel.client().screen(), Some("s1"));
+    // On a button too, which it doesn't press.
+    swipe(&mut panel, (80.0, 50.0), (150.0, 50.0));
+    assert_eq!(panel.client().screen(), Some("s0"));
+    assert!(!panel.is_waiting());
+}
+
+#[test]
+fn a_drag_on_a_slider_reaches_it() {
+    let (mut panel, mut screen) = started(2);
+    let red = color(0xFF_0000);
+    assert!(at(&screen, 40, 150) == red && at(&screen, 240, 150) != red);
+    swipe(&mut panel, (100.0, 150.0), (300.0, 150.0));
+    assert_eq!(panel.client().screen(), Some("s0"));
+    draw(&mut panel, &mut screen, 1000);
+    assert_eq!(at(&screen, 240, 150), red);
+    assert!(!has_bar(&screen));
+}
+
+#[test]
+fn a_drag_on_a_scroller_reaches_it() {
+    let (mut panel, mut screen) = started(2);
+    assert_eq!(at(&screen, 200, 250), color(0x00_FF00));
+    swipe(&mut panel, (200.0, 290.0), (200.0, 210.0));
+    assert_eq!(panel.client().screen(), Some("s0"));
+    draw(&mut panel, &mut screen, 1000);
+    assert_eq!(at(&screen, 200, 250), color(0x00_00FF));
+    assert!(!has_bar(&screen));
+}
+
+#[test]
+fn a_swipe_over_a_slider_starts_at_the_edge() {
+    let (mut panel, mut screen) = started(2);
+    swipe(&mut panel, (390.0, 150.0), (300.0, 150.0));
+    assert_eq!(panel.client().screen(), Some("s1"));
+    draw(&mut panel, &mut screen, 1000);
+    // The next screen's is as wide as ever.
+    let red = color(0xFF_0000);
+    assert!(at(&screen, 40, 150) == red && at(&screen, 60, 150) != red);
+}
+
+#[test]
+fn on_a_saved_screen_a_tap_on_a_button_shows_it_and_posts_nothing() {
+    let (mut panel, mut screen) = restarted(2);
+    // The line that says so is at the bottom, and is not as high as the bar.
+    let is_high = |screen: &Screen| at(screen, 0, 360) == color(0x20_2020);
+    assert!(!is_high(&screen));
+    tap(&mut panel, 80.0, 50.0);
+    assert!(draw(&mut panel, &mut screen, 1000).is_drawn);
+    assert!(is_high(&screen) && has_bar(&screen));
+    // The button and the slider take no tap now.
+    let outline = color(0x03_A9F4);
+    assert!(!screen.pixels[..400 * 300].contains(&outline));
+    assert!(!panel.is_waiting());
+    match panel.step() {
+        Step::Request(request) => assert_eq!(request.method, Method::Get),
+        Step::WaitMs(ms) => panic!("waits {ms} ms"),
+    }
+}
+
+#[test]
+fn on_a_saved_screen_a_swipe_can_start_on_a_slider() {
+    let (mut panel, _) = restarted(2);
+    swipe(&mut panel, (200.0, 150.0), (120.0, 150.0));
+    assert_eq!(panel.client().screen(), Some("s1"));
+}

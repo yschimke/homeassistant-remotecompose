@@ -27,7 +27,7 @@ impl<C: PanelColor> WallPanel<C> {
     /// Changes a value on the screen to one of two, by turns. The entity's slots, or `None` if the
     /// screen shows none like it.
     pub fn change(&mut self, what: Change, is_first: bool) -> Option<String> {
-        let Playing { live, slots } = self.playing.as_mut()?;
+        let Playing { live, slots, .. } = self.playing.as_mut()?;
         let (found, end) = match what {
             Change::Number => slots
                 .first(|name| name.ends_with(".numeric_state"))

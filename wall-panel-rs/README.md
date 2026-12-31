@@ -38,7 +38,7 @@ directory runs the same client against the same made-up home, but draws nothing.
 | [`terrazzo-wall-memory`](crates/terrazzo-wall-memory) | Who gets the chip's small, fast memory, so that a home of any size leaves the radio its share. `no_std`. | no |
 | [`terrazzo-wall-remote`](crates/terrazzo-wall-remote) | What a panel lets someone with its key do over the network: the requests, the key and the answers. `no_std`, and does no I/O itself. | no |
 | [`terrazzo-wall-slots`](crates/terrazzo-wall-slots) | Updates and the way back from a bad one, and a record of how the last run ended. `no_std`. | no |
-| [`terrazzo-wall-panel`](crates/terrazzo-wall-panel) | The client and the design it says to show: live values, taps, paging and a status line, drawn on any `DrawTarget`. `no_std`. | yes |
+| [`terrazzo-wall-panel`](crates/terrazzo-wall-panel) | The client and the design it says to show: live values, taps, paging, [what a tap on nothing shows](#getting-around) and a status line, drawn on any `DrawTarget`. `no_std`. | yes |
 | [`terrazzo-wall-desktop`](crates/terrazzo-wall-desktop) | The panel without a panel. | yes |
 | [`boards/esp32s3-touch-lcd-7`](boards/esp32s3-touch-lcd-7) | The firmware for Waveshare's 7" 800x480 board. | yes |
 | [`simulator`](simulator) | That board on a computer: runs the firmware unchanged, at the board's speed, with its memory, screen and touch. Not a crate. | no |
@@ -51,6 +51,27 @@ design server. A build with `SAMPLE_HOME=<folder>` has another recording of the 
 trying screens on a panel with nothing behind them. With the same setting,
 `cargo test -p terrazzo-wall-memory -- --nocapture` says what internal memory that would leave the
 radio.
+
+## Getting around
+
+Nothing on the screen is there only for this: cards have all of it.
+
+- **A swipe** to the left or right, from anywhere, turns to the next screen or the one before. After
+  the last screen of a view comes the next view. Where a card led to another dashboard, a swipe to the
+  right on its first screen goes back.
+- On a slider or something that scrolls, a finger drags that. There a swipe starts within 24 dp of the
+  edge of the screen.
+- **A tap** does what the card says, and **a finger held** on a card opens its details.
+- **A tap on nothing**, such as the space between cards or a card without an action, shows a bar for
+  5 seconds. It has the view's name, which screen this is of how many, and buttons for back (where there
+  is a way back), previous and next. Arrows at the sides show which swipes go anywhere, and outlines
+  what can be tapped. The next touch hides it, and still does its
+  own job. The bar's previous and next buttons leave it there.
+
+A tap that something in the design takes shows no bar, whatever comes of it. So on a screen that is
+all one card with an action there is nowhere to tap for it, and a swipe is the way on.
+
+![A home at a scale of 1.5, with the bar, the arrows and the outlines](renders/touch-overlay/middle.png)
 
 ## Status
 
@@ -73,12 +94,51 @@ hasn't been seen on one yet: only its client on a computer, with the same TLS li
 - The faces of the `rugged` and `trinitron` card styles are left out, unless built with
   `--features more-fonts`. They take 64 KB of flash. Without them, `rugged` has Roboto, and `trinitron`
   the plain font. [`make.py`](crates/terrazzo-wall-panel/fonts/make.py) makes all of them.
-- There are no pictures (cameras), no fonts that a design brings and no settings screen, and nothing is
-  fetched ahead of a switch. The C++ client in [`wall-client/`](../wall-client) does the first and
-  the last two.
+- A card that keeps its shape, such as one drawn over a photo, and is too high for the screen at its
+  full width is laid out narrower, in the middle, with black on both sides.
+- Translucent colours blend with what is under them, each shape on its own: two that overlap in one
+  faded layer both show. A picture's own pixels show or don't, and nothing in between. A layer that
+  is tilted has no perspective: it is drawn lower or narrower.
+- A camera's picture is asked for again each minute. A large one takes the panel about a second to
+  decode, during which it doesn't follow a finger, and is decoded again when its page comes back. One
+  of over a megapixel is left out, and the log says so. So is a PNG that is interlaced.
+- There are no fonts that a design brings and no settings screen, and nothing is fetched ahead of a
+  switch. The C++ client in [`wall-client/`](../wall-client) does the last two.
 - The panel's key crosses the network unencrypted, and so does the access token if Home Assistant's
   address is an `http` one. Over `https`, it takes only a certificate from Let's Encrypt. The rest of its limits are at the top of its
   [`main.rs`](boards/esp32s3-touch-lcd-7/src/main.rs).
+
+## Which look to use
+
+Every card style, drawn with the panel's player at a scale of 1.5 with text at twice its size, and
+timed in the [simulator](simulator), with a made-up home. These suit a panel best, best first. The
+[settings dashboard](../docs/architecture/wall-display-api.md#the-settings-dashboard) offers them
+before the others, and `PANEL_STYLE` builds one in.
+
+| `PANEL_STYLE` | Why | A whole screen | A number changes |
+|---|---|---:|---:|
+| `home-assistant` | The strongest contrast and the largest gauges | 121 ms | 48 ms |
+| `ev-dash` | The fastest, and its cards stand out from the black behind them | 105 ms | 36 ms |
+| `classic` | Like it, with lighter cards | 120 ms | 41 ms |
+| `ikea` | The largest values on a tile, and keys that look like keys | 137 ms | 49 ms |
+| `braun` | Dials with a pointer. Names are smaller. | 108 ms | 41 ms |
+| `lcd` | One colour, easy on the eye in a dark room. The only one that is also right in light mode. | 118 ms | 39 ms |
+
+![The six, each with tiles, gauges, a thermostat and a list](renders/looks/recommended.png)
+
+The others draw too, each with something against it:
+
+- `rugged` and `console` take 1.5 s for a whole screen, up to 2.7 s.
+- `aeon`, `arctic`, `bubble`, `catppuccin`, `cupertino`, `lcars`, `minimalist`, `mushroom`, `noctis`
+  and `obsidian` make a gauge as tall as the screen, so the cards below it aren't seen.
+  `obsidian` also cuts off its value.
+- `aurora` and `expressive` cut off the names of tiles.
+- `cockpit` and `trinitron` draw a thermostat's scale through its text.
+- `engineered` and `nixie` have nothing wrong. They have smaller names on tiles or fainter ones.
+- In light mode, the panel is still black between the cards, so headings can't be read in most styles,
+  and `home-assistant` can't be read at all.
+
+![Two gauges above two tiles in every style](renders/looks/all.png)
 
 ## Building the firmware
 
@@ -94,6 +154,7 @@ export HA_URL=http://192.168.1.10:8123 HA_TOKEN=…   # leave these out for the 
 # HA_IS_MADE_UP=yes lets the panel be tapped over the network. Only for a home that isn't real.
 export HA_DASHBOARD=wall-panel   # or leave it out for the default dashboard
 export PANEL_FONT_SCALE=1.33333   # text larger still: with a scale of 1.5, twice its size
+export PANEL_STYLE=ev-dash   # another card style than home-assistant: see below
 export PANEL_SCALE=2   # everything twice as large, half as much across and down; 1.5 works too
 cargo build --release
 ```
@@ -129,6 +190,13 @@ public demo, which refuses them, but never with a real home behind it.
 - **A new build is on trial** until it has joined Wi-Fi, drawn a frame and answered a request with
   the key. It has five minutes. Any restart before that brings back the build before it, if the
   bootloader has ESP-IDF's rollback. `panel.py update` makes that request.
+- **After a restart** the first view's pages come up from flash within a second or two, with "Saved
+  values" on the bottom line until Home Assistant answers. They can be paged, but nothing can be
+  tapped. The panel saves them half a minute after it starts, and then once an hour at most, if anything
+  has changed, so the values can be older than they were at the restart. It writes only when nobody
+  has touched the screen for half a minute, as some rows may flicker meanwhile. They are in the `nvs` data
+  partition, unencrypted, without pictures. ESP-IDF's settings that were there are written over. A
+  panel whose flash has no such partition of 136 KB or more starts without them.
 - **The bottom line of the screen** says why there is no Wi-Fi, once joining has taken 10 seconds,
   and for five minutes how the last run ended if it ended by itself. A longer text takes turns.
 - **A panic restarts** the panel, and so does a watchdog when either core gets stuck for 20 seconds.

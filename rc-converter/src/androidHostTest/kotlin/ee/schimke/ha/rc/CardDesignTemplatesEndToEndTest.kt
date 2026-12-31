@@ -252,6 +252,33 @@ internal class CardDesignTemplatesEndToEndTestContent :
       assertTrue(bytes === CardDesignLibrary.template(context, key))
     }
 
+    for ((type, entity) in
+      listOf(
+        "weather-forecast" to EntityState("weather.home", "cloudy"),
+        "sensor" to EntityState("sensor.porch", "71.6"),
+        "statistic" to EntityState("sensor.porch", "71.6"),
+      )) {
+      test("a tap on a $type card opens its details") {
+        val oneEntity =
+          CardConfig(
+            type = type,
+            raw =
+              buildJsonObject {
+                put("type", type)
+                put("entity", entity.entityId)
+              },
+          )
+        val states = HaSnapshot(states = mapOf(entity.entityId to entity))
+        val key =
+          assertNotNull(
+            CardDesignTemplates.keyFor(oneEntity, states, ThemeStyle.Material3, dark = true),
+          )
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val document = String(CardDesignLibrary.template(context, key), Charsets.ISO_8859_1)
+        assertTrue("HaAction.MoreInfo" in document)
+      }
+    }
+
     test("configured off resolves nothing") {
       val repository = DesignRepository(DesignServerConfig.Off, InMemoryDesignStore(), null) { NOW }
       assertEquals(RefreshResult.Disabled, repository.refresh(force = true))

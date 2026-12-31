@@ -221,6 +221,18 @@ async def _design_server(hass, request):
     return DesignServer(url.rstrip("/"), headers, hosted)
 
 
+def _account(hass, url):
+    """The link to a design server account of this Home Assistant (design_account.py), for
+    the design server at [url]: only ever the one that gave it out, encrypted. None when there is
+    none, or it was refused."""
+    if not (url or "").startswith("https://") or not wall_api.is_hosted(url):
+        return None
+    account = hass.data.get(DOMAIN, {}).get("design_account")
+    if account is None or not account.link or account.rejected:
+        return None
+    return account.link if account.link.get("token") else None
+
+
 def _state_text(hass, user, entity):
     """[entity]'s state string if [user] may read it, else None."""
     if not user.permissions.check_entity(entity, POLICY_READ):
@@ -490,11 +502,15 @@ async def _post_resolve(hass, server, card, states, look, history=None):
             body["player"]["profile"] = player[4]
         if background := look[5]:
             body["player"]["colors"] = wall_api.card_colors(background, dark)
+    headers = server.headers
+    if wall_api.is_own_design(design_id) and (account := _account(hass, server.url)):
+        # A person's own design is only for the account it was published to.
+        headers = {**headers, "Authorization": f"Bearer {account['token']}"}
     try:
         async with async_get_clientsession(hass).post(
             f"{server.url}/api/cards/resolve",
             json=body,
-            headers=server.headers,
+            headers=headers,
             timeout=RESOLVE_TIMEOUT,
         ) as response:
             if response.status == 404:
@@ -519,7 +535,7 @@ class Hub:
     """One dashboard in one look for one user: its cards, the entities they show, and a
     ValueStore. Per user, since what a user may read decides the values."""
 
-    def __init__(self, key, user, url_path, look, config):
+    def __init__(self, key, user, url_path, look, config, has_own_designs=False):
         self.key = key
         self.user = user
         self.url_path = url_path
@@ -561,6 +577,9 @@ class Hub:
             for view in self.layout["views"]
             for cid in wall_api.alike({c: cards[c] for c in wall_api.view_card_ids({"views": [view]})})
         }
+        if has_own_designs:
+            # One of these is a whole document, so it can't be drawn inside a stack.
+            self.alike |= {cid for cid, card in cards.items() if wall_api.has_own_design(card)}
         self.apart = set(self.alike)
         # Card id → when it was last found to have no design.
         self.skip = {}
@@ -906,12 +925,14 @@ class Wall:
         now = time.monotonic()
         for key in [k for k, h in self.hubs.items() if now - h.used > IDLE]:
             del self.hubs[key]
-        key = (url_path, user.id, look, variant)
+        account = _account(self.hass, variant[1]) if variant else None
+        # Another account has other designs under the same names, or none.
+        key = (url_path, user.id, look, variant, account and (account.get("login") or True))
         hub = self.hubs.get(key)
         if hub is None or hub.etag != wall_api.config_etag(config):
             if hub is not None:
                 hub.wake.set()
-            hub = self.hubs[key] = Hub(key, user, url_path, look, config)
+            hub = self.hubs[key] = Hub(key, user, url_path, look, config, account is not None)
         hub.used = now
         return hub
 

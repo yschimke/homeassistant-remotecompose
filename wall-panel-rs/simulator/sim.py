@@ -233,6 +233,9 @@ def main():
                        help="another time or cache than the device's")
     about.add_argument("--trace", type=Path, metavar="FILE",
                        help="write what the caches are asked for while the firmware counts, for code.py")
+    about.add_argument("--flash", type=Path, metavar="FILE",
+                       help="keep the flash in FILE. If it's there, the firmware starts from that,\n"
+                            "with what an earlier run wrote; delete it for a new one")
     about.add_argument("--display", help="QEMU's -display (gtk, sdl, vnc=:1...)")
     about.add_argument("--quiet", action="store_true", help="no log")
     about.add_argument("--log", type=argparse.FileType("w"), metavar="FILE", help="save the log")
@@ -260,7 +263,12 @@ def main():
         environment["ESP32_TRACE"] = str(options.trace.resolve())
     with tempfile.TemporaryDirectory(prefix="esp32-sim-") as folder:
         folder = Path(folder)
-        image = flash_image(options.firmware, folder, device.flash_mb)
+        if options.flash and options.flash.exists():
+            image = options.flash.resolve()
+        else:
+            image = flash_image(options.firmware, folder, device.flash_mb)
+            if options.flash:
+                image = Path(shutil.move(image, options.flash)).resolve()
         command = [
             str(qemu), "-machine", "esp32s3", "-m", f"{device.psram_mb}M",
             "-global", f"gt911.width={device.width}", "-global", f"gt911.height={device.height}",

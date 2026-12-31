@@ -17,6 +17,7 @@ import ee.schimke.ha.rc.HaIconIdentity
 import ee.schimke.ha.rc.HaStateColor
 import ee.schimke.ha.rc.cardDataSignature
 import ee.schimke.ha.rc.cardEntityIds
+import ee.schimke.ha.rc.cardTapAction
 import ee.schimke.ha.rc.components.HaMeasureVisual
 import ee.schimke.ha.rc.components.HaPresentation
 import ee.schimke.ha.rc.components.HaSensorCardData
@@ -143,6 +144,7 @@ class SensorCardConverter : DesignedCardConverter() {
       accent = HaStateColor.activeFor(entity),
       points = history.mapNotNull { it.state.toFloatOrNull() },
       rangeLabel = historyRangeLabel(card),
+      tapAction = cardTapAction(card, entityId),
     )
   }
 

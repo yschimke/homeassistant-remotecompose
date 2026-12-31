@@ -7,8 +7,8 @@ use embedded_io_async::{Read, Write};
 
 use crate::{Error, Server};
 
-/// The largest body to take, the size of the client's design cache.
-const BODY_BYTES: usize = 256 * 1024;
+/// The largest body to take: a screen with a design or two that bring their photos.
+const BODY_BYTES: usize = 512 * 1024;
 /// The most an answer's status line and headers may take.
 const HEAD_BYTES: usize = 4 * 1024;
 /// What is set aside for an answer at first. A host with two kinds of memory can tell from the size

@@ -276,6 +276,58 @@ class WallDesignServerTest(unittest.TestCase):
                 self.assertEqual({}, found.headers)
                 self.assertTrue(found.hosted)
 
+    OWN = {'type': 'custom:remote-compose-card', 'design_id': 'user:garage-pat',
+           'card': {'type': 'tile', 'entity': 'light.kitchen'}}
+
+    def link(self, rejected=False, login='pat'):
+        self.hass.data[wall.DOMAIN] = {
+            'design_account': types.SimpleNamespace(link={'token': 'linked', 'login': login}, rejected=rejected)}
+
+    def show(self, *cards):
+        config = {'views': [{'cards': list(cards)}]}
+        wall.edits.visible_dashboards = lambda hass, user: {'wall': (Dashboard(config), {})}
+
+    def test_only_a_persons_own_design_is_asked_for_with_their_linked_account(self):
+        self.show(self.OWN, {'type': 'tile', 'entity': 'light.kitchen'})
+        self.link()
+        self.poll()
+        sent = {call.json.get('designId'): call.headers for call in self.session.calls}
+        self.assertEqual({'user:garage-pat': {'Authorization': 'Bearer linked'}, None: {}}, sent)
+
+    def test_and_never_from_another_server_in_the_clear_or_once_refused(self):
+        self.show(self.OWN)
+        for url, rejected in (('http://designs.lan', False), ('http://ha.coo.ee', False),
+                              ('https://ha.coo.ee', True)):
+            with self.subTest(url=url, rejected=rejected):
+                os.environ[wall.ENV_DESIGN_SERVER] = url
+                self.link(rejected)
+                self.session.calls.clear()
+                self.poll()
+                self.assertEqual(1, len(self.session.calls))
+                self.assertNotIn('linked', json.dumps([call.headers for call in self.session.calls]))
+
+    def test_another_linked_account_draws_every_card_again(self):
+        self.show(self.OWN)
+        self.link()
+        first = self.poll()
+        self.assertEqual({}, self.poll(since=first['cursor'])['cards'])
+        self.hass.data[wall.DOMAIN]['design_account'].link = {'token': 'other', 'login': 'sam'}
+        self.assertTrue(self.poll(since=first['cursor'])['reset'])
+        self.assertEqual({'Authorization': 'Bearer other'}, self.session.calls[-1].headers)
+
+    def test_a_persons_own_design_has_a_screen_of_its_own(self):
+        shown = {'condition': 'state', 'entity': 'light.kitchen', 'state': 'on'}
+        screen = dict(screens='0', density='1', width='800', height='480')
+        for card in (self.OWN, {'type': 'conditional', 'conditions': [shown], 'card': self.OWN}):
+            with self.subTest(card['type']):
+                self.hass.data.clear()
+                self.show({'type': 'tile', 'entity': 'light.kitchen'}, card)
+                self.assertEqual(1, len(self.poll(**screen)['screens']), 'its ordinary design, without an account')
+                self.link()
+                self.session.calls.clear()
+                self.assertEqual(2, len(self.poll(**screen)['screens']))
+                self.assertIn('user:garage-pat', [call.json.get('designId') for call in self.session.calls])
+
     def test_the_homes_own_server_gets_it_on_every_route(self):
         self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}
         self.every_route()
