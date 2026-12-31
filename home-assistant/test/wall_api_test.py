@@ -1607,16 +1607,35 @@ class SettingsTest(unittest.TestCase):
         self.assertTrue(screens[0]['id'].startswith('v0.p0-'), screens[0]['id'])
         # The first view stays a few screens: a panel loads every screen of a view at once.
         self.assertLessEqual(len(screens), 5)
-        # The theme heading shares a screen with the first themes.
-        themes = [s for s in screens if 'Theme' in str(wall.find_card(config, s['id']))]
-        self.assertTrue(themes)
+        # The recommended themes share a screen with their heading.
+        themes = [str(wall.find_card(config, s['id'])) for s in screens]
+        themes = [card for card in themes if 'Recommended themes' in card]
+        self.assertEqual(len(themes), 1)
+        self.assertIn(f'/terrazzo-settings/{wall.RECOMMENDED_THEMES[-1]}', themes[0])
+
+    def test_the_themes_that_suit_a_panel_come_first(self):
+        def groups(style):
+            cards = self.config(style=style)['views'][0]['sections'][0]['cards'][4:]
+            found = {}
+            for card in cards:
+                if card['type'] == 'heading':
+                    buttons = found.setdefault(card['heading'], [])
+                else:
+                    buttons += [b['tap_action']['navigation_path'].rpartition('/')[2] for b in card['cards']]
+            return found
+
+        recommended, others = groups('ev-dash').values()
+        self.assertEqual(tuple(recommended), wall.RECOMMENDED_THEMES)
+        # Every theme once, whichever group it is in.
+        self.assertEqual(sorted(recommended + others), sorted(t[0] for t in wall.THEMES))
+        self.assertEqual(list(groups('ev-dash')), ['Recommended themes · EV Dash', 'More themes'])
+        self.assertEqual(list(groups('rugged')), ['Recommended themes', 'More themes · Rugged Digital'])
 
     def test_each_theme_is_a_view_drawn_in_it(self):
         config = self.config(style='rugged', dark=False)
         self.assertEqual(len(config['views']), 1 + len(wall.THEMES))
         general = config['views'][0]['sections'][0]['cards']
-        self.assertEqual(general[4]['heading'], 'Theme · Rugged Digital')
-        rugged_button = [b for g in general[5:] for b in g['cards'] if b['icon'] == 'mdi:check-circle'][0]
+        rugged_button = [b for g in general[4:] for b in g.get('cards', []) if b['icon'] == 'mdi:check-circle'][0]
         self.assertEqual(rugged_button['tap_action']['navigation_path'], '/terrazzo-settings/rugged')
         lay = wall.layout(config, wall.SETTINGS_DASHBOARD)
         index = 1 + [t[0] for t in wall.THEMES].index('rugged')
