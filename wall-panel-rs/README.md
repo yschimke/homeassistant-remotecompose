@@ -210,8 +210,9 @@ public demo, which refuses them, but never with a real home behind it.
   panel whose flash has no such partition of 136 KB or more starts without them.
 - **The card style picked on the panel** is in that partition too, written two seconds after the last
   pick. It goes before `PANEL_STYLE`, also after an update. If it is damaged, or none that the build
-  knows, or the panel has crashed twice in a row, the panel starts in `PANEL_STYLE`. Pages saved in
-  another style aren't shown. Without such a partition, it lasts until the restart.
+  knows, or the panel has crashed twice in a row, the panel starts in `PANEL_STYLE`. After
+  crashes, the pick stays for the next start, until one is tapped in the list, which can be the one in
+  use. Pages saved in another style aren't shown. Without such a partition, it lasts until the restart.
 - **The bottom line of the screen** says why there is no Wi-Fi, once joining has taken 10 seconds,
   and for five minutes how the last run ended if it ended by itself. A longer text takes turns.
 - **A panic restarts** the panel, and so does a watchdog when either core gets stuck for 20 seconds.

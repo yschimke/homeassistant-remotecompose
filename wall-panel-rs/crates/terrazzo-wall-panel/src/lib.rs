@@ -247,8 +247,9 @@ impl<C: PanelColor> WallPanel<C> {
             Picked::Close => self.close_picker(),
             Picked::Style(style) => {
                 self.close_picker();
+                // The one in use too: the panel may have started in another than was picked last.
+                self.picked = Some(style);
                 if self.client.set_style(style) {
-                    self.picked = Some(style);
                     // For another try, once this one is on the screen.
                     self.overlay.stay();
                     self.take_events();
