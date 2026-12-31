@@ -13,10 +13,10 @@ use std::path::PathBuf;
 
 use embedded_graphics::Pixel;
 use embedded_graphics::draw_target::DrawTarget;
-use embedded_graphics::geometry::{OriginDimensions, Size};
+use embedded_graphics::geometry::{Dimensions, OriginDimensions, Point, Size};
 use embedded_graphics::pixelcolor::Rgb565;
 use rc_device::MonoFonts;
-use rc_player::{Time, TouchEvent, TouchPhase};
+use rc_player::{ReadPixels, Time, TouchEvent, TouchPhase};
 use terrazzo_wall_client::{Config, Method, Step};
 use terrazzo_wall_panel::{Frame, PanelFonts, WallPanel};
 
@@ -71,6 +71,16 @@ impl Screen {
 impl OriginDimensions for Screen {
     fn size(&self) -> Size {
         self.size
+    }
+}
+
+impl ReadPixels for Screen {
+    fn read_pixels(&self, at: Point, into: &mut [Rgb565]) {
+        for (x, pixel) in (at.x..).zip(into) {
+            if self.bounding_box().contains(Point::new(x, at.y)) {
+                *pixel = self.pixels[(at.y as u32 * self.size.width + x as u32) as usize];
+            }
+        }
     }
 }
 
@@ -130,10 +140,16 @@ pub fn panel(size: Size, cards: &[(&[u8], &str)]) -> WallPanel<Rgb565> {
 
 /// The same, drawn this many times as large on a screen of `size` pixels.
 pub fn scaled(scale: f32, size: Size, cards: &[(&[u8], &str)]) -> WallPanel<Rgb565> {
-    let mut panel = WallPanel::new(Config {
+    let config = Config {
         scale,
         ..config(size)
-    });
+    };
+    scaled_by(config, cards)
+}
+
+/// The same, for a panel with any configuration.
+pub fn scaled_by(config: Config, cards: &[(&[u8], &str)]) -> WallPanel<Rgb565> {
+    let mut panel = WallPanel::new(config);
     answer(
         &mut panel,
         200,

@@ -5,8 +5,9 @@ use std::path::Path;
 
 use embedded_graphics::Pixel;
 use embedded_graphics::draw_target::DrawTarget;
-use embedded_graphics::geometry::{OriginDimensions, Size};
+use embedded_graphics::geometry::{Dimensions, OriginDimensions, Point, Size};
 use embedded_graphics::pixelcolor::{Rgb565, Rgb888, RgbColor};
+use rc_player::ReadPixels;
 
 use crate::Failure;
 
@@ -37,6 +38,16 @@ impl Screen {
 impl OriginDimensions for Screen {
     fn size(&self) -> Size {
         self.size
+    }
+}
+
+impl ReadPixels for Screen {
+    fn read_pixels(&self, at: Point, into: &mut [Rgb565]) {
+        for (x, pixel) in (at.x..).zip(into) {
+            if self.bounding_box().contains(Point::new(x, at.y)) {
+                *pixel = self.pixels[(at.y as u32 * self.size.width + x as u32) as usize];
+            }
+        }
     }
 }
 

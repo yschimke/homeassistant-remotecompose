@@ -16,13 +16,13 @@ use core::fmt::Write as _;
 use embassy_time::{Duration, Instant};
 use embedded_graphics::Pixel;
 use embedded_graphics::draw_target::DrawTarget;
-use embedded_graphics::geometry::{OriginDimensions, Size};
+use embedded_graphics::geometry::{OriginDimensions, Point, Size};
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::primitives::Rectangle;
 use esp32s3_touch_lcd_7::board::Lcd7;
 use esp32s3_touch_lcd_7::panel::{HEIGHT, WIDTH};
-use rc_device::rc_player::NextFrame;
 use rc_device::rc_player::timing::{self, Part};
+use rc_device::rc_player::{NextFrame, ReadPixels};
 use rc_device::{Board, MonoFonts};
 use terrazzo_wall_panel::{Change, PanelFonts, WallPanel};
 
@@ -94,6 +94,10 @@ impl OriginDimensions for Nothing {
     fn size(&self) -> Size {
         Size::new(WIDTH as u32, HEIGHT as u32)
     }
+}
+
+impl ReadPixels for Nothing {
+    fn read_pixels(&self, _: Point, _: &mut [Rgb565]) {}
 }
 
 impl DrawTarget for Nothing {
