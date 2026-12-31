@@ -18,6 +18,7 @@ use rc_device::rc_player::{LiveDocument, LoadOptions, NextFrame, Time, TouchEven
 use terrazzo_wall_cases::{CASES, Case, Moves, finger};
 use terrazzo_wall_panel::{Change, WallPanel};
 
+use crate::ahead::Spares;
 use crate::bench::{Fonts, MHZ, NAMES, PARTS, counters, median, micros};
 use crate::{life, log};
 
@@ -153,7 +154,13 @@ fn settle(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7, fonts: &Fonts) {
 }
 
 /// Times all cases: those of each screen of the home, and then the documents that move.
-pub(crate) fn run(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7, fonts: &Fonts, scale: f32) {
+pub(crate) fn run(
+    panel: &mut WallPanel<Rgb565>,
+    board: &mut Lcd7,
+    fonts: &Fonts,
+    spares: &mut Spares,
+    scale: f32,
+) {
     let free = crate::memory::free();
     log!("cases: scale {scale}, {free} bytes of internal memory left");
     timing::do_all(false);
@@ -164,7 +171,7 @@ pub(crate) fn run(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7, fonts: &Fonts
         panel.page(true);
         settle(panel, board, fonts);
     }
-    turns(panel, board, fonts, counted, count);
+    turns(panel, board, fonts, spares, counted, count);
     for case in CASES {
         if is_wanted(case.name) {
             moving(case, board, fonts, counted, scale);
@@ -204,6 +211,8 @@ fn screen(
         // What moves after a change, such as a dial's needle on its way.
         let mut rest = Vec::new();
         for i in 0..=CHANGES {
+            // As the panel does while nothing happens.
+            board.even_out();
             if panel.change(change, i % 2 == 0).is_none() {
                 break;
             }
@@ -232,6 +241,7 @@ fn turns(
     panel: &mut WallPanel<Rgb565>,
     board: &mut Lcd7,
     fonts: &Fonts,
+    spares: &mut Spares,
     counted: &mut Counted,
     count: usize,
 ) {
@@ -250,8 +260,10 @@ fn turns(
             // The others are turned to all the same, to get to the ones after them.
             let is_shown = is_wanted(&name);
             let mut frames = Frames::new(name, counted);
-            idle(panel, board, fonts);
-            frames.take(counted, board, |board| (true, turn(panel, board, fonts)));
+            idle(panel, board, fonts, spares);
+            frames.take(counted, board, |board| {
+                (true, turn(panel, board, fonts, spares))
+            });
             if is_shown {
                 frames.print();
             }
@@ -261,14 +273,18 @@ fn turns(
 }
 
 /// What the panel does before a turn while nobody touches it.
-fn idle(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7, fonts: &Fonts) {
+fn idle(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7, fonts: &Fonts, spares: &mut Spares) {
     settle(panel, board, fonts);
+    while spares.prepare(panel, board, fonts) {
+        life::alive();
+    }
 }
 
-fn turn(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7, fonts: &Fonts) {
+fn turn(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7, fonts: &Fonts, spares: &mut Spares) {
     panel.page(true);
+    let is_turned = spares.turned(panel, board);
     let time = board.time();
-    let Ok(_) = panel.draw(time, board.canvas().0, fonts, 0);
+    let Ok(_) = panel.draw(time, board.canvas().0, fonts, u8::from(is_turned));
 }
 
 /// A document that is different in each frame. Its first frame has loading it.

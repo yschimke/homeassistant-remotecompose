@@ -44,6 +44,7 @@
 #![feature(asm_experimental_arch)]
 extern crate alloc;
 
+mod ahead;
 #[cfg(feature = "bench")]
 mod bench;
 #[cfg(feature = "bench-at-start")]

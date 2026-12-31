@@ -10,7 +10,7 @@ use embedded_graphics::pixelcolor::{Rgb565, RgbColor};
 use rc_device::MonoFonts;
 use rc_player::{NextFrame, Time, TouchPhase};
 use terrazzo_wall_client::{Method, Saver, Step};
-use terrazzo_wall_panel::{PanelFonts, WallPanel};
+use terrazzo_wall_panel::{PanelFonts, Prepared, WallPanel};
 
 const TILE: Size = Size::new(400, 56);
 
@@ -448,5 +448,102 @@ fn a_saved_screen_takes_no_taps() {
     match panel.step() {
         Step::Request(request) => assert_eq!(request.method, Method::Get),
         Step::WaitMs(ms) => panic!("waits {ms} ms"),
+    }
+}
+
+/// A host with two frames, and one more for the next screen.
+struct Frames {
+    shown: Screen,
+    back: Screen,
+    spare: Screen,
+    is_even: bool,
+}
+
+impl Frames {
+    fn new() -> Self {
+        let [shown, back, spare] = [(); 3].map(|()| Screen::new(400, 56));
+        Self {
+            shown,
+            back,
+            spare,
+            is_even: false,
+        }
+    }
+
+    fn draw(&mut self, panel: &mut WallPanel<Rgb565>, ms: u64) {
+        let is_turned = panel.take_turned() == Some(true);
+        if is_turned {
+            std::mem::swap(&mut self.back, &mut self.spare);
+        }
+        let fonts = PanelFonts::new(MonoFonts);
+        let age = if is_turned || self.is_even { 1 } else { 2 };
+        let Ok(frame) = panel.draw(Time::at(ms), &mut self.back, &fonts, age);
+        if frame.is_drawn || is_turned {
+            std::mem::swap(&mut self.back, &mut self.shown);
+            self.is_even = false;
+        }
+    }
+
+    /// What a host does when it has nothing else to do.
+    fn even_out(&mut self) {
+        self.back.pixels.clone_from(&self.shown.pixels);
+        self.is_even = true;
+    }
+
+    fn prepare(&mut self, panel: &mut WallPanel<Rgb565>, ms: u64) -> usize {
+        let fonts = PanelFonts::new(MonoFonts);
+        let mut step = || panel.prepare(true, Time::at(ms), &mut self.spare, &fonts);
+        std::iter::from_fn(|| (step() == Ok(Prepared::Some)).then_some(())).count()
+    }
+}
+
+#[test]
+fn a_screen_drawn_ahead_is_the_same_as_one_that_is_not() {
+    let values = [
+        r#"{"light.s0.name": "Hall"}"#,
+        r#"{"light.s0.name": "Attic"}"#,
+    ];
+    let design = design("tile");
+    let new = || panel(TILE, &[(&design, values[0]), (&design, values[1])]);
+    let (mut ahead, mut plain) = (new(), new());
+    let (mut a, mut b) = (Frames::new(), Frames::new());
+    for (panel, frames) in [(&mut ahead, &mut a), (&mut plain, &mut b)] {
+        frames.draw(panel, 0);
+        frames.draw(panel, 20);
+    }
+    assert_eq!(a.prepare(&mut ahead, 40), 2, "it loads, and draws");
+    assert_eq!(a.prepare(&mut ahead, 60), 0);
+    for (n, name) in ["Loft", "Cellar", "Porch"].into_iter().enumerate() {
+        // The other screen changes while it is ahead, and then the one that is shown does.
+        for (panel, frames) in [(&mut ahead, &mut a), (&mut plain, &mut b)] {
+            let ms = 100 * n as u64 + 100;
+            let other = if n % 2 == 0 { "s1" } else { "s0" };
+            let body = format!(
+                r#"{{"cursor": "2", "etag": "e", "cards": {{"{other}": {{"values": {{"light.s0.name": "{name}"}}}}}}}}"#
+            );
+            answer(panel, 200, body.as_bytes());
+            frames.draw(panel, ms);
+        }
+        assert!(a.prepare(&mut ahead, 100 * n as u64 + 120) > 0);
+        for (panel, frames) in [(&mut ahead, &mut a), (&mut plain, &mut b)] {
+            let ms = 100 * n as u64 + 140;
+            panel.page(true);
+            frames.draw(panel, ms);
+        }
+        assert!(a.shown.pixels == b.shown.pixels, "turned to it, {n}");
+        if n > 0 {
+            a.even_out();
+        }
+        for (i, value) in ["A", "B", "C"].into_iter().enumerate() {
+            for (panel, frames) in [(&mut ahead, &mut a), (&mut plain, &mut b)] {
+                let shown = if n % 2 == 0 { "s1" } else { "s0" };
+                let body = format!(
+                    r#"{{"cursor": "2", "etag": "e", "cards": {{"{shown}": {{"values": {{"light.s0.name": "{value}"}}}}}}}}"#
+                );
+                answer(panel, 200, body.as_bytes());
+                frames.draw(panel, 100 * n as u64 + 150 + i as u64);
+            }
+            assert!(a.shown.pixels == b.shown.pixels, "changed to {value}, {n}");
+        }
     }
 }

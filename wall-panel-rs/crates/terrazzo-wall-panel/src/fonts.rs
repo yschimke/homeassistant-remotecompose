@@ -190,9 +190,8 @@ impl<F: Fonts> PanelFonts<F> {
         if let Some((place, _)) = of_face.clone().find(is_it) {
             return Some(place);
         }
-        let off = |style: &Style| {
-            (size - style.size) * PIXEL + f32::from(style.weight.abs_diff(weight))
-        };
+        let off =
+            |style: &Style| (size - style.size) * PIXEL + f32::from(style.weight.abs_diff(weight));
         let fits = |(_, style): &(usize, &Style)| style.size <= size && style.size >= size * 0.75;
         // Of two as close, the larger.
         of_face
