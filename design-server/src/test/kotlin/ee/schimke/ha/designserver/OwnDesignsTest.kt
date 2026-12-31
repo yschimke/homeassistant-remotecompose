@@ -4,6 +4,7 @@ import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testScope
 import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.composeai.rcplayer.edit.namedVariables
+import ee.schimke.composeai.rcplayer.protocol.RcBitmapData
 import ee.schimke.composeai.rcplayer.protocol.RcDocLayout
 import ee.schimke.composeai.rcplayer.protocol.RcDocument
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
@@ -92,6 +93,15 @@ val OwnDesignsTest by
           .map { it.text }
       assertContains(texts, """{"entityId":"cover.s1","action":"close_cover"}""")
       assertFalse("ha.entity_action" in texts)
+    }
+
+    test("a picture of its entity is asked for from its card's own slot") {
+      val pictures =
+        RcDocumentCodec.decode(drawn(stack(light, gate)).bytes)
+          .operations
+          .filterIsInstance<RcBitmapData>()
+          .map { it.data.decodeToString() }
+      assertEquals(listOf("rc-slot://cover.s1/entity_picture"), pictures)
     }
 
     test("it is drawn in a grid in the stack") {
@@ -281,7 +291,7 @@ private fun names(drawn: OwnDesigns.Outcome.Drawn): List<String> =
 
 /**
  * A made-up design of a cover's tile: the built-in one, which also reads the sun ([level] until it
- * is told) and names an action.
+ * is told), and names an action and its entity's picture.
  */
 private suspend fun design(level: Float = 45f): OwnDesigns.Offered {
   val key =
@@ -301,6 +311,14 @@ private suspend fun design(level: Float = 45f): OwnDesigns.Offered {
       RcFloatConstant(9_001, RcFloatWord.literal(level)),
       RcTextData(9_002, "ha.entity_action"),
       RcTextData(9_003, """{"entityId":"cover.s0","action":"close_cover"}"""),
+      RcBitmapData(
+        imageId = 9_004,
+        width = 16,
+        height = 9,
+        type = RcBitmapData.TYPE_PNG_8888,
+        encoding = RcBitmapData.ENCODING_URL,
+        data = "rc-slot://cover.s0/entity_picture".encodeToByteArray(),
+      ),
     )
   val bytes =
     RcDocumentCodec.encode(

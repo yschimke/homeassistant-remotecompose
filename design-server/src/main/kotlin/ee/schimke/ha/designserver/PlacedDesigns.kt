@@ -1,6 +1,7 @@
 package ee.schimke.ha.designserver
 
 import ee.schimke.composeai.rcplayer.edit.inlineEmbeddedDocuments
+import ee.schimke.composeai.rcplayer.protocol.RcBitmapData
 import ee.schimke.composeai.rcplayer.protocol.RcColorConstant
 import ee.schimke.composeai.rcplayer.protocol.RcCoreText
 import ee.schimke.composeai.rcplayer.protocol.RcDimensionType
@@ -34,7 +35,7 @@ import ee.schimke.composeai.rcplayer.protocol.RcWidthModifier
 object PlacedDesigns {
   /**
    * One document to put in: [design] where [marker] is drawn, its named values (with their `USER:`
-   * prefix) and the texts in it renamed by [rename] and [text].
+   * prefix) and the texts and picture addresses in it renamed by [rename] and [text].
    */
   class Placed(
     val marker: String,
@@ -137,7 +138,7 @@ object PlacedDesigns {
 
   /**
    * This document as a child that takes the size its content has (with a canvas of its own it would
-   * be laid out at that), its texts as [text] has them.
+   * be laid out at that), its texts and pictures' addresses as [text] has them.
    */
   private fun RcDocument.asChild(text: (String) -> String): RcDocument =
     copy(
@@ -155,7 +156,14 @@ object PlacedDesigns {
       operations =
         operations
           .filter { it !is RcRootContentBehavior }
-          .map { if (it is RcTextData) it.copy(text = text(it.text)) else it }
+          .map {
+            when {
+              it is RcTextData -> it.copy(text = text(it.text))
+              it is RcBitmapData && it.encoding == RcBitmapData.ENCODING_URL ->
+                it.copy(data = text(it.data.decodeToString()).encodeToByteArray())
+              else -> it
+            }
+          }
           .withRootContent(),
     )
 

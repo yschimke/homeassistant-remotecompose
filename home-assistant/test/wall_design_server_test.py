@@ -791,6 +791,13 @@ class OwnDesignsTest(PanelTest):
         self.assertEqual('terrazzo-details.light.kitchen', self.hold(held, 'v0.p0-1c1b0k0'))
         self.poll()
         self.assertEqual('terrazzo-details.cover.garage', self.hold(held, 'v0.p0-1c1b0k0'))
+        # A panel as wide with larger text has it lower.
+        self.heights = {'user:door': 80}
+        for _ in range(2):
+            self.poll(font_scale='2')
+        larger = {**held, 'font_scale': 2}
+        self.assertEqual('terrazzo-details.light.kitchen', self.hold(larger, 'v0.p0-1c1b0k0'))
+        self.assertEqual('terrazzo-details.cover.garage', self.hold(held, 'v0.p0-1c1b0k0'))
 
 
 

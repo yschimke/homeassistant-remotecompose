@@ -1009,11 +1009,13 @@ class Wall:
 
     def drawn_config(self, user, url_path, config, at):
         """[config] with the sizes its own designs have on the screen that is touched [at], which is
-        only known by its width: from the hub that draws it."""
-        width = at and round(at[2])
+        only known by its width and font scale: from the hub that draws it."""
+        touched = at and (round(at[2]), round(at[3], 2))
         for hub in self.hubs.values():
             player = hub.look[3]
-            if hub.shapes and hub.url_path == url_path and hub.user.id == user.id and player[2] == width:
+            if not hub.shapes or hub.url_path != url_path or hub.user.id != user.id:
+                continue
+            if (player[2], round(player[1], 2)) == touched:
                 return _shaped(config, hub.shapes, hub.look)
         return config
 

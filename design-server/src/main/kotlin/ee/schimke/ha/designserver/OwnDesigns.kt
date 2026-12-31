@@ -261,7 +261,8 @@ object OwnDesigns {
                   when {
                     // The wall's one kind of action: its host tells them apart by what they say.
                     text == HA_ENTITY_ACTION_NAME -> HA_ACTION_NAME
-                    text.startsWith("{") -> offset(text, own.firstSlot)
+                    text.startsWith("{") || text.startsWith(SLOT_PICTURE) ->
+                      offset(text, own.firstSlot)
                     else -> text
                   }
                 },
@@ -321,6 +322,9 @@ object OwnDesigns {
 
   /** A slot id, as in `cover.s0.is_on`. */
   private val SLOT = Regex("""\b([a-z_]+)\.s(\d+)\b""")
+
+  /** How a picture of a slot's entity is named (`CardDesignSlots`), for the host to fetch. */
+  private const val SLOT_PICTURE = "rc-slot://"
 
   private const val MAX_OFFERED = 256
   private const val MAX_KEPT = 64
