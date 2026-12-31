@@ -579,7 +579,7 @@ class Hub:
         }
         if has_own_designs:
             # One of these is a whole document, so it can't be drawn inside a stack.
-            self.alike |= {cid for cid, card in cards.items() if wall_api.is_own_design(card.get("design_id"))}
+            self.alike |= {cid for cid, card in cards.items() if wall_api.has_own_design(card)}
         self.apart = set(self.alike)
         # Card id → when it was last found to have no design.
         self.skip = {}

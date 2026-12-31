@@ -137,6 +137,13 @@ def is_own_design(design_id):
     return isinstance(design_id, str) and design_id.strip().startswith("user:")
 
 
+def has_own_design(card):
+    """Whether [card], or the one its `conditional` wrappers show, is set to a person's own design."""
+    while isinstance(card, dict) and card.get("type") == CONDITIONAL_CARD:
+        card = unwrap(card.get("card"))
+    return isinstance(card, dict) and is_own_design(card.get("design_id"))
+
+
 def wrapper_meta(card):
     """The Remote Compose wrapper metadata present on [card], as a plain dict."""
     if not isinstance(card, dict):

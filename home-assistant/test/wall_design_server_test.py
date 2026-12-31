@@ -307,13 +307,17 @@ class WallDesignServerTest(unittest.TestCase):
                 self.assertNotIn('linked', json.dumps([call.headers for call in self.session.calls]))
 
     def test_a_persons_own_design_has_a_screen_of_its_own(self):
-        self.show({'type': 'tile', 'entity': 'light.kitchen'}, self.OWN)
+        shown = {'condition': 'state', 'entity': 'light.kitchen', 'state': 'on'}
         screen = dict(screens='0', density='1', width='800', height='480')
-        self.assertEqual(1, len(self.poll(**screen)['screens']), 'its ordinary design, without an account')
-        self.link()
-        self.session.calls.clear()
-        self.assertEqual(2, len(self.poll(**screen)['screens']))
-        self.assertIn('user:garage-pat', [call.json.get('designId') for call in self.session.calls])
+        for card in (self.OWN, {'type': 'conditional', 'conditions': [shown], 'card': self.OWN}):
+            with self.subTest(card['type']):
+                self.hass.data.clear()
+                self.show({'type': 'tile', 'entity': 'light.kitchen'}, card)
+                self.assertEqual(1, len(self.poll(**screen)['screens']), 'its ordinary design, without an account')
+                self.link()
+                self.session.calls.clear()
+                self.assertEqual(2, len(self.poll(**screen)['screens']))
+                self.assertIn('user:garage-pat', [call.json.get('designId') for call in self.session.calls])
 
     def test_the_homes_own_server_gets_it_on_every_route(self):
         self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}
