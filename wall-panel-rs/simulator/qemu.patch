@@ -1215,10 +1215,10 @@ index e72dca0..b77c766 100644
  i2c_ss.add(when: 'CONFIG_BCM2835_I2C', if_true: files('bcm2835_i2c.c'))
 diff --git a/hw/input/gt911.c b/hw/input/gt911.c
 new file mode 100644
-index 0000000..b722c13
+index 0000000..0570f3a
 --- /dev/null
 +++ b/hw/input/gt911.c
-@@ -0,0 +1,271 @@
+@@ -0,0 +1,277 @@
 +/*
 + * The GT911: a touch controller for up to 5 fingers, on I2C
 + *
@@ -1279,6 +1279,12 @@ index 0000000..b722c13
 +    GT911State *s = opaque;
 +    int count = 0;
 +
++    if (s->status & 0x80) {
++        /* What the host hasn't read yet stays, and is announced again. */
++        qemu_irq_pulse(s->irq);
++        timer_mod(&s->scan, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + GT911_PERIOD_NS);
++        return;
++    }
 +    memset(s->points, 0, sizeof(s->points));
 +    for (int i = 0; i < GT911_FINGERS; i++) {
 +        uint8_t *point = &s->points[count * 8];
