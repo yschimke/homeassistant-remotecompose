@@ -4,8 +4,8 @@
 //! The host makes the requests [`WallPanel::step`] asks for and gives the answers to
 //! [`WallPanel::handle`], passes on touches, and calls [`WallPanel::draw`] with its frame buffer.
 //! In between, this puts live values into the document, turns the document's `ha` actions into
-//! posts, pages on a swipe in from the left or right edge, and opens the details of a card that a
-//! finger is held on.
+//! posts, pages on a swipe to the left or right, and opens the details of a card that a finger is
+//! held on. A tap on nothing shows where the panel is and can go, and what can be tapped.
 //!
 //! The document is laid out at the screen's size in dp, and drawn [`Config::scale`] times as large.
 //! The frame, a touch and all else the host sees are in the screen's pixels.
@@ -17,7 +17,9 @@ mod bench;
 mod drawn;
 mod fonts;
 mod hold;
+mod overlay;
 mod swipe;
+mod touchable;
 mod values;
 
 use alloc::format;
@@ -28,8 +30,8 @@ use embedded_graphics::draw_target::DrawTarget;
 use embedded_graphics::geometry::{Point, Size};
 use embedded_graphics::primitives::Rectangle;
 use rc_player::{
-    FontSpec, Fonts, HostTarget, LiveDocument, LoadOptions, NextFrame, PanelColor, Time,
-    TouchEvent, TouchPhase,
+    Fonts, HostTarget, LiveDocument, LoadOptions, NextFrame, PanelColor, Time, TouchEvent,
+    TouchPhase,
 };
 use terrazzo_wall_client::{Config, Event, Method, Request, Saver, Step, Value, WallClient};
 
@@ -38,7 +40,9 @@ pub use bench::Change;
 use drawn::Drawn;
 pub use fonts::{CHARACTERS, PanelFonts};
 use hold::Hold;
+use overlay::{BAR, Bar, Button, Overlay};
 use swipe::{Swipe, Touched};
+use touchable::{Takes, Touchable, is_in};
 use values::Slots;
 
 /// The host action our documents run. What it carries goes to the server as it is.
@@ -60,6 +64,18 @@ pub struct Frame {
 struct Playing<C> {
     live: LiveDocument<C>,
     slots: Slots,
+    touchable: Touchable,
+}
+
+impl<C: PanelColor> Playing<C> {
+    /// Whether something at this place, in dp, takes a finger like that.
+    fn takes(&self, touch: TouchEvent, is_it: impl Fn(Takes) -> bool) -> bool {
+        let mut takes = false;
+        self.touchable.each(&self.live, |what, area| {
+            takes |= is_it(what) && is_in(area, touch.x, touch.y);
+        });
+        takes
+    }
 }
 
 /// One panel: its place in Home Assistant, and the document on its screen.
@@ -74,6 +90,7 @@ pub struct WallPanel<C> {
     playing: Option<Playing<C>>,
     swipe: Swipe,
     hold: Hold,
+    overlay: Overlay,
     /// What is wrong, the first that isn't empty: with the host, with the design, or what the
     /// client says.
     host: String,
@@ -99,6 +116,7 @@ impl<C: PanelColor> WallPanel<C> {
             playing: None,
             swipe: Swipe::No,
             hold: Hold::No,
+            overlay: Overlay::default(),
             host: String::new(),
             problem: String::new(),
             trouble: String::new(),
@@ -186,32 +204,113 @@ impl<C: PanelColor> WallPanel<C> {
             y: touch.y / self.scale,
             ..touch
         };
-        if !self.hold.follow(touch) {
+        let size = [self.size.width, self.size.height].map(|side| side as f32 / self.scale);
+        let [width, _] = size;
+        let is_on_bar = match self.overlay.follow(touch, size) {
+            overlay::Touched::Kept => return,
+            overlay::Touched::Button(button) => return self.press(button),
+            overlay::Touched::Bar => true,
+            overlay::Touched::Card => false,
+        };
+        if touch.phase == TouchPhase::Down {
+            self.is_stale |= self.overlay.hide();
+        }
+        if !is_on_bar && !self.hold.follow(touch) {
             return;
         }
-        match self
-            .swipe
-            .follow(touch, self.size.width as f32 / self.scale)
-        {
+        let (playing, is_saved) = (&self.playing, self.client.is_saved());
+        let is_dragging = || {
+            let playing = playing.as_ref().filter(|_| !is_on_bar && !is_saved);
+            playing.is_some_and(|playing| {
+                playing.touchable.follows_all || playing.takes(touch, |what| what != Takes::Tap)
+            })
+        };
+        match self.swipe.follow(touch, width, is_dragging) {
             Touched::Kept => {}
             Touched::Page { forward } => self.page(forward),
-            // What was saved may not be so any more. The line says that it isn't connected.
-            Touched::Card(_) if self.client.is_saved() => {}
+            Touched::Card(_) if is_on_bar => {}
+            // What was saved may not be so any more, so no card takes a tap. The line says that it
+            // isn't connected.
+            Touched::Card(_) if is_saved => {
+                if touch.phase == TouchPhase::Up {
+                    self.show_overlay(false);
+                }
+            }
             Touched::Card(start) => {
                 if let Some(playing) = &mut self.playing {
                     for touch in start.into_iter().chain([touch]) {
                         playing.live.touch(touch);
                     }
                 }
-                self.post_actions();
+                let is_answered = self.post_actions();
+                if touch.phase == TouchPhase::Up {
+                    self.show_overlay(is_answered);
+                }
             }
         }
+    }
+
+    /// Shows the overlay after a tap that did nothing.
+    fn show_overlay(&mut self, is_answered: bool) {
+        let Some(at) = self.overlay.tapped() else {
+            return;
+        };
+        let is_saved = self.client.is_saved();
+        let answers =
+            |playing: &Playing<C>| !is_saved && playing.takes(at, |what| what != Takes::Scroll);
+        if !is_answered && !self.playing.as_ref().is_some_and(answers) {
+            self.overlay.show();
+            self.is_stale = true;
+        }
+    }
+
+    /// Does what a button of the overlay says.
+    fn press(&mut self, button: Button) {
+        self.overlay.stay();
+        match button {
+            Button::Back => {
+                self.overlay.leave();
+                self.client.go_back();
+                self.take_events();
+            }
+            Button::Previous => self.page(false),
+            Button::Next => self.page(true),
+        }
+    }
+
+    /// What the overlay says of where the panel is.
+    fn bar(&self) -> Bar {
+        Bar {
+            title: self.client.title().into(),
+            at: self.client.page_number(),
+            can_go_back: self.client.can_go_back(),
+            has_previous: self.client.can_page(false),
+            has_next: self.client.can_page(true),
+        }
+    }
+
+    /// What of the document can be tapped, for the overlay.
+    fn tappable(&self) -> Vec<touchable::Area> {
+        let mut areas = Vec::new();
+        if let Some(Playing {
+            live, touchable, ..
+        }) = &self.playing
+            && !self.client.is_saved()
+        {
+            touchable.each(live, |what, area| {
+                if what != Takes::Scroll {
+                    areas.push(area);
+                }
+            });
+        }
+        areas
     }
 
     /// Asks for the details of what is under a finger that has been down since `start`. To the
     /// document the finger goes up, so that it says which of its actions is there. That one isn't run.
     fn open_details(&mut self, start: TouchEvent) {
         self.post_actions();
+        self.overlay.forget();
         let kept = self.swipe.give_up();
         if self.client.is_saved() {
             return;
@@ -275,6 +374,11 @@ impl<C: PanelColor> WallPanel<C> {
         if let Some(start) = self.hold.at(time.monotonic_ms) {
             self.open_details(start);
         }
+        self.is_stale |= self.overlay.expire(time.monotonic_ms);
+        if self.overlay.is_shown() {
+            let bar = self.bar();
+            self.is_stale |= self.overlay.say(bar);
+        }
         let is_stale = core::mem::take(&mut self.is_stale);
         let mut next = NextFrame::Idle;
         if let Some(playing) = &mut self.playing {
@@ -288,18 +392,26 @@ impl<C: PanelColor> WallPanel<C> {
         } else if is_stale {
             target.clear(C::from_rgb8(0, 0, 0))?;
         }
-        // The document knows nothing of the line, so each frame it draws needs it again.
+        // The document knows nothing of these, so each frame it draws needs them again.
         if target.any {
-            draw_line(
-                self.status(),
-                self.scale,
-                self.font_scale,
-                &mut target,
-                fonts,
-            )?;
+            if self.overlay.is_shown() {
+                let areas = self.tappable();
+                if self.overlay.outline(areas) && !is_stale {
+                    // The frame may have kept what was outlined before.
+                    self.is_stale = true;
+                    next = NextFrame::Now;
+                }
+                let (scale, font_scale) = (self.scale, self.font_scale);
+                self.overlay.draw(scale, font_scale, &mut target, fonts)?;
+            }
+            self.draw_line(&mut target, fonts)?;
         }
         // A finger that doesn't move brings no touches, so the host has to come round for it.
-        if let Some(wait) = self.hold.wait(time.monotonic_ms) {
+        let now = time.monotonic_ms;
+        for wait in [self.hold.wait(now), self.overlay.wait(now)]
+            .into_iter()
+            .flatten()
+        {
             next = match next {
                 NextFrame::Now => NextFrame::Now,
                 NextFrame::In(ms) => NextFrame::In(ms.min(wait)),
@@ -323,7 +435,7 @@ impl<C: PanelColor> WallPanel<C> {
                 Event::Status(status) => self.set_line(|panel| panel.trouble = status),
             }
         }
-        if let Some(Playing { live, slots }) = &mut self.playing {
+        if let Some(Playing { live, slots, .. }) = &mut self.playing {
             slots.push(live, values);
         }
         // They may not be the saved ones any more.
@@ -338,6 +450,7 @@ impl<C: PanelColor> WallPanel<C> {
         // The old one goes first: there may not be room for both.
         self.playing = None;
         self.is_stale = true;
+        self.overlay.design_changed();
         let document = self.client.design(sha).unwrap_or_default();
         let mut bytes = Vec::new();
         let problem = if bytes.try_reserve_exact(document.len()).is_err() {
@@ -345,11 +458,16 @@ impl<C: PanelColor> WallPanel<C> {
         } else {
             bytes.extend_from_slice(document);
             let slots = Slots::of(&bytes);
+            let touchable = Touchable::of(&bytes);
             match LiveDocument::load(bytes, self.size, LoadOptions::default()) {
                 Ok(mut live) => {
                     live.set_scale(self.scale);
                     slots.push(&mut live, values);
-                    self.playing = Some(Playing { live, slots });
+                    self.playing = Some(Playing {
+                        live,
+                        slots,
+                        touchable,
+                    });
                     String::new()
                 }
                 Err(error) => {
@@ -361,16 +479,49 @@ impl<C: PanelColor> WallPanel<C> {
         self.set_line(|panel| panel.problem = problem);
     }
 
-    fn post_actions(&mut self) {
+    /// Posts what the document asks for. True when it asked for anything.
+    fn post_actions(&mut self) -> bool {
         let Some(playing) = &mut self.playing else {
-            return;
+            return false;
         };
+        let mut is_any = false;
         while let Some(action) = playing.live.next_host_action() {
+            is_any = true;
             if is_ours(&action.target) {
                 self.client.tap(&action.value.to_string());
                 self.is_post_waiting = self.client.is_post_waiting();
             }
         }
+        is_any
+    }
+
+    /// Writes the status along the bottom, or over the overlay's bar there, as much of it as fits.
+    fn draw_line<D, F: Fonts>(&self, target: &mut D, fonts: &F) -> Result<(), D::Error>
+    where
+        D: DrawTarget<Color = C>,
+    {
+        let line = self.status();
+        if line.is_empty() {
+            return Ok(());
+        }
+        let font = overlay::font(LINE_SIZE * self.scale * self.font_scale);
+        let (metrics, area) = (fonts.metrics(&font), target.bounding_box());
+        let height = (metrics.ascent + metrics.descent) as u32;
+        let gap = 4.0 * self.scale;
+        let room = height.saturating_add((2.0 * gap) as u32);
+        let mut bottom = area.size.height;
+        if self.overlay.is_shown() {
+            bottom = bottom.saturating_sub((BAR * self.scale) as u32);
+        }
+        let top = bottom.saturating_sub(room);
+        let band = Rectangle::new(
+            Point::new(0, top as i32),
+            Size::new(area.size.width, bottom.saturating_sub(top)),
+        );
+        target.fill_solid(&band, C::from_rgb8(0x20, 0x20, 0x20))?;
+        let across = [2.0 * gap, area.size.width as f32];
+        let baseline = top as f32 + gap + metrics.ascent;
+        overlay::write(line, &font, across, baseline, target, fonts)
     }
 
     fn set_line(&mut self, change: impl FnOnce(&mut Self)) {
@@ -383,48 +534,4 @@ impl<C: PanelColor> WallPanel<C> {
 
 fn is_ours(target: &HostTarget) -> bool {
     matches!(target, HostTarget::Name(name) if name == ACTION)
-}
-
-/// Writes the status along the bottom, as much of it as fits.
-fn draw_line<D, F: Fonts>(
-    line: &str,
-    scale: f32,
-    font_scale: f32,
-    target: &mut D,
-    fonts: &F,
-) -> Result<(), D::Error>
-where
-    D: DrawTarget<Color: PanelColor>,
-{
-    if line.is_empty() {
-        return Ok(());
-    }
-    let font = FontSpec {
-        family: Default::default(),
-        weight: 400,
-        italic: false,
-        size: LINE_SIZE * scale * font_scale,
-    };
-    let (metrics, area) = (fonts.metrics(&font), target.bounding_box());
-    let height = (metrics.ascent + metrics.descent) as u32;
-    let gap = 4.0 * scale;
-    let room = height.saturating_add((2.0 * gap) as u32);
-    let top = area.size.height.saturating_sub(room);
-    let band = Rectangle::new(
-        Point::new(0, top as i32),
-        Size::new(area.size.width, area.size.height.saturating_sub(top)),
-    );
-    target.fill_solid(&band, D::Color::from_rgb8(0x20, 0x20, 0x20))?;
-    let baseline = top as f32 + gap + metrics.ascent;
-    let mut x = 2.0 * gap;
-    for c in line.chars() {
-        let advance = fonts.advance(&font, c);
-        if x + advance > area.size.width as f32 {
-            break;
-        }
-        let at = Point::new(x as i32, baseline as i32);
-        fonts.draw(&font, c, at, D::Color::from_rgb8(0xE6, 0xE6, 0xE6), target)?;
-        x += advance;
-    }
-    Ok(())
 }

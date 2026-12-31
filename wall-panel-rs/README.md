@@ -38,7 +38,7 @@ directory runs the same client against the same made-up home, but draws nothing.
 | [`terrazzo-wall-memory`](crates/terrazzo-wall-memory) | Who gets the chip's small, fast memory, so that a home of any size leaves the radio its share. `no_std`. | no |
 | [`terrazzo-wall-remote`](crates/terrazzo-wall-remote) | What a panel lets someone with its key do over the network: the requests, the key and the answers. `no_std`, and does no I/O itself. | no |
 | [`terrazzo-wall-slots`](crates/terrazzo-wall-slots) | Updates and the way back from a bad one, and a record of how the last run ended. `no_std`. | no |
-| [`terrazzo-wall-panel`](crates/terrazzo-wall-panel) | The client and the design it says to show: live values, taps, paging and a status line, drawn on any `DrawTarget`. `no_std`. | yes |
+| [`terrazzo-wall-panel`](crates/terrazzo-wall-panel) | The client and the design it says to show: live values, taps, paging, [what a tap on nothing shows](#getting-around) and a status line, drawn on any `DrawTarget`. `no_std`. | yes |
 | [`terrazzo-wall-desktop`](crates/terrazzo-wall-desktop) | The panel without a panel. | yes |
 | [`boards/esp32s3-touch-lcd-7`](boards/esp32s3-touch-lcd-7) | The firmware for Waveshare's 7" 800x480 board. | yes |
 | [`simulator`](simulator) | That board on a computer: runs the firmware unchanged, at the board's speed, with its memory, screen and touch. Not a crate. | no |
@@ -51,6 +51,27 @@ design server. A build with `SAMPLE_HOME=<folder>` has another recording of the 
 trying screens on a panel with nothing behind them. With the same setting,
 `cargo test -p terrazzo-wall-memory -- --nocapture` says what internal memory that would leave the
 radio.
+
+## Getting around
+
+Nothing on the screen is there only for this: cards have all of it.
+
+- **A swipe** to the left or right, from anywhere, turns to the next screen or the one before. After
+  the last screen of a view comes the next view. Where a card led to another dashboard, a swipe to the
+  right on its first screen goes back.
+- On a slider or something that scrolls, a finger drags that. There a swipe starts within 24 dp of the
+  edge of the screen.
+- **A tap** does what the card says, and **a finger held** on a card opens its details.
+- **A tap on nothing**, such as the space between cards or a card without an action, shows a bar for
+  5 seconds. It has the view's name, which screen this is of how many, and buttons for back (where there
+  is a way back), previous and next. Arrows at the sides show which swipes go anywhere, and outlines
+  what can be tapped. The next touch hides it, and still does its
+  own job. The bar's previous and next buttons leave it there.
+
+A tap that something in the design takes shows no bar, whatever comes of it. So on a screen that is
+all one card with an action there is nowhere to tap for it, and a swipe is the way on.
+
+![A home at a scale of 1.5, with the bar, the arrows and the outlines](renders/touch-overlay/middle.png)
 
 ## Status
 
