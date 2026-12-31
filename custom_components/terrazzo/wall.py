@@ -225,6 +225,13 @@ async def _design_server(hass, request):
     return DesignServer(url.rstrip("/"), headers, hosted)
 
 
+def _linked_account(hass):
+    """Who is linked to this Home Assistant's designs (design_account.py), or None. The name of the
+    account, never its token."""
+    account = hass.data.get(DOMAIN, {}).get("design_account")
+    return (account.link.get("login") or True) if account is not None and account.link else None
+
+
 def _state_text(hass, user, entity):
     """[entity]'s state string if [user] may read it, else None."""
     if not user.permissions.check_entity(entity, POLICY_READ):
@@ -999,7 +1006,8 @@ class Wall:
         now = time.monotonic()
         for key in [k for k, h in self.hubs.items() if now - h.used > IDLE]:
             del self.hubs[key]
-        key = (url_path, user.id, look, variant)
+        # Another account has other designs under the same names, or none.
+        key = (url_path, user.id, look, variant, _linked_account(self.hass))
         hub = self.hubs.get(key)
         used = wall_api.own_designs(config.get("views")) if self.own_shapes else ()
         shapes = {d: shape for d, shape in _own_shapes(self.hass, look).items() if d in used}

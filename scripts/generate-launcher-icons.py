@@ -353,18 +353,20 @@ def console():
 def lcars():
   """A starship panel: elbow bands and a bank of asymmetric command keys."""
   bg = [full("#07060C")]
+  # The elbows' wide outer curve and the short end bars keep the whole panel inside a circular mask.
   fg = [
-    P("M20,22 A10,10 0 0,1 30,12 H64 V22 H38 A6,6 0 0,0 32,28 V46 H20 Z", fill="#FFBE78"),
-    P(rect(67, 12, 21, 10), fill="#D3B5E6"),
-    P(rect(91, 12, 8, 10, 5), fill="#F6DFC0"),
-    P(rect(20, 49, 12, 16), fill="#D3B5E6"),
-    P("M20,68 H32 V80 A6,6 0 0,0 38,86 H58 V96 H30 A10,10 0 0,1 20,86 Z", fill="#E58A6A"),
-    P(rect(61, 86, 26, 10, 5), fill="#FFBE78"),
+    P("M15.5,46 V42.5 A27,27 0 0,1 42.5,15.5 H57 V25.5 H38 A10,10 0 0,0 28,35.5 V46 Z",
+      fill="#FFBE78"),
+    P("M60,15.5 H69 A5,5 0 0,1 69,25.5 H60 Z", fill="#D3B5E6"),
+    P(rect(15.5, 49, 12.5, 14), fill="#D3B5E6"),
+    P("M15.5,66 H28 V72.5 A10,10 0 0,0 38,82.5 H54 V92.5 H42 A26.5,26.5 0 0,1 15.5,66 Z",
+      fill="#E58A6A"),
+    P("M57,82.5 H69 A5,5 0 0,1 69,92.5 H57 Z", fill="#FFBE78"),
   ]
-  for x, y, w, c in ((38, 30, 30, "#FFBE78"), (71, 30, 14, "#D3B5E6"), (38, 44, 18, "#E58A6A"),
-                     (59, 44, 26, "#F6DFC0"), (38, 58, 40, "#D3B5E6"), (38, 72, 12, "#FFBE78"),
-                     (53, 72, 24, "#9C8BD8")):
-    fg.append(P(rect(x, y, w, 10, 5), fill=c))
+  for x, y, w, c in ((34, 30, 28, "#FFBE78"), (65, 30, 21, "#D3B5E6"), (34, 43, 18, "#E58A6A"),
+                     (55, 43, 35, "#F6DFC0"), (34, 56, 50, "#D3B5E6"), (34, 69, 12, "#FFBE78"),
+                     (49, 69, 34, "#9C8BD8")):
+    fg.append(P(rect(x, y, w, 9.5, 4.75), fill=c))
   # Themed: the two elbows and fewer, fatter keys, drawn inside the launcher's circle.
   mono = [P(d, fill="#000000") for d in (
     "M22,50 V37 A13,13 0 0,1 35,24 H60 V36 H42 A6,6 0 0,0 36,42 V50 Z",

@@ -662,10 +662,11 @@ class OwnDesignsTest(PanelTest):
         self.account = Account([ENTRY, {**ENTRY, 'designId': 'user:other'}])
         self.hass.data[wall.DOMAIN] = {'design_account': self.account}
         self.session = self
-        self.calls = []
+        self.calls, self.headers = [], []
 
     def post(self, url, json=None, headers=None, **_):
         self.calls.append(json)
+        self.headers.append(headers)
         status, body = self.answer(json)
 
         class Answer:
@@ -702,7 +703,23 @@ class OwnDesignsTest(PanelTest):
 
     def test_and_never_the_accounts_token(self):
         self.poll()
-        self.assertNotIn('the-accounts-token', json.dumps(self.calls))
+        self.assertNotIn('the-accounts-token', json.dumps([self.calls, self.headers]))
+
+    def test_one_shown_on_a_condition_shares_the_screen_too(self):
+        shown = {'condition': 'state', 'entity': 'cover.garage', 'state': 'closed'}
+        self.config = {'views': [{'cards': [
+            {'type': 'tile', 'entity': 'light.kitchen'},
+            {'type': 'conditional', 'conditions': [shown], 'card': GARAGE}]}]}
+        self.assertEqual(1, len(self.poll()['screens']))
+        self.assertEqual([ENTRY], self.calls[0]['ownDesigns'])
+        self.assertIn('user:door', json.dumps(self.calls[0]['card']))
+
+    def test_another_linked_account_draws_every_card_again(self):
+        self.account.link = {'token': 'the-accounts-token', 'login': 'pat'}
+        cursor = self.poll(self.poll()['cursor'])['cursor']
+        self.assertFalse(self.poll(cursor)['reset'])
+        self.account.link = {'token': 'another-token', 'login': 'sam'}
+        self.assertTrue(self.poll(cursor)['reset'])
 
     def test_a_server_without_a_design_gets_its_bytes(self):
         self.answers = [(409, {'missing': ['d' * 64]})]

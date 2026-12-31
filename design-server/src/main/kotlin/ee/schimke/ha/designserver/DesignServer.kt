@@ -460,11 +460,23 @@ fun Application.designServer(
         )
       }
       val drawn = own as? OwnDesigns.Outcome.Drawn
+      // A person's own design by its id alone, for the person whose it is (or anyone, once shared).
+      val chosen =
+        request.designId
+          ?.takeIf { face == null && drawn == null && userDesigns != null && CardResolve.isOwn(it) }
+          ?.let { id ->
+            val login = github?.user(call)
+            login?.let { live?.refresh(it) }
+            val designs = userDesigns!!.shared() + login?.let(userDesigns::designs).orEmpty()
+            val entries = designs.map { it.served }.filter { it.stableDesignId == id }.distinct()
+            entries.takeIf { it.isNotEmpty() }?.let { holder.current().of(it, userDesigns::blob) }
+          }
       // The card's exact design when its states say what it is; the closest library one if not.
       val match =
         face
           ?: drawn?.match
           // A design the card was set to, ahead of the one its config would pick.
+          ?: chosen?.let { CardResolve.resolveChosen(it, request) }
           ?: CardResolve.resolveChosen(holder.current(), request)
           ?: runCatching { CardResolve.resolveExact(generator, request) }.getOrNull()
           ?: CardResolve.resolve(holder.current(), request)
@@ -480,6 +492,7 @@ fun Application.designServer(
               ?: holder.current().blob(match.sha256)
               ?: generator.blob(match.sha256)
               ?: WatchFaceBlobs.blob(match.sha256)
+              ?: chosen?.blob(match.sha256)
           val folded = bytes?.let {
             PlayerFolding.forPlayer(match.sha256, it, player, match.bindings.keys)
           }

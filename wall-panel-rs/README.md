@@ -94,9 +94,12 @@ hasn't been seen on one yet: only its client on a computer, with the same TLS li
 - The faces of the `rugged` and `trinitron` card styles are left out, unless built with
   `--features more-fonts`. They take 64 KB of flash. Without them, `rugged` has Roboto, and `trinitron`
   the plain font. [`make.py`](crates/terrazzo-wall-panel/fonts/make.py) makes all of them.
-- There are no pictures (cameras), no fonts that a design brings and no settings screen, and nothing is
-  fetched ahead of a switch. The C++ client in [`wall-client/`](../wall-client) does the first and
-  the last two.
+- Pictures have a pixel that shows or doesn't, and nothing in between. A camera's is asked for again
+  each minute. A large one takes the panel about a second to decode, during which it doesn't follow a
+  finger, and is decoded again when its page comes back. One of over a megapixel is left out, and the
+  log says so. So is a PNG that is interlaced.
+- There are no fonts that a design brings and no settings screen, and nothing is fetched ahead of a
+  switch. The C++ client in [`wall-client/`](../wall-client) does the last two.
 - The panel's key crosses the network unencrypted, and so does the access token if Home Assistant's
   address is an `http` one. Over `https`, it takes only a certificate from Let's Encrypt. The rest of its limits are at the top of its
   [`main.rs`](boards/esp32s3-touch-lcd-7/src/main.rs).
@@ -150,6 +153,13 @@ public demo, which refuses them, but never with a real home behind it.
 - **A new build is on trial** until it has joined Wi-Fi, drawn a frame and answered a request with
   the key. It has five minutes. Any restart before that brings back the build before it, if the
   bootloader has ESP-IDF's rollback. `panel.py update` makes that request.
+- **After a restart** the first view's pages come up from flash within a second or two, with "Saved
+  values" on the bottom line until Home Assistant answers. They can be paged, but nothing can be
+  tapped. The panel saves them half a minute after it starts, and then once an hour at most, if anything
+  has changed, so the values can be older than they were at the restart. It writes only when nobody
+  has touched the screen for half a minute, as some rows may flicker meanwhile. They are in the `nvs` data
+  partition, unencrypted, without pictures. ESP-IDF's settings that were there are written over. A
+  panel whose flash has no such partition of 136 KB or more starts without them.
 - **The bottom line of the screen** says why there is no Wi-Fi, once joining has taken 10 seconds,
   and for five minutes how the last run ended if it ended by itself. A longer text takes turns.
 - **A panic restarts** the panel, and so does a watchdog when either core gets stuck for 20 seconds.

@@ -12,76 +12,84 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Roof: terracotta base + tile fragments. Clipped to the roof triangle. -->
-    <group>
-        <clip-path android:pathData="M54,32 L22,60 L28,60 L86,60 Z" />
+    <!-- Placed so that a circular launcher mask keeps the bottom corners. -->
+    <group
+        android:pivotX="54"
+        android:pivotY="58"
+        android:scaleX="0.92"
+        android:scaleY="0.92"
+        android:translateY="-4">
+        <!-- Roof: terracotta base + tile fragments. Clipped to the roof triangle. -->
+        <group>
+            <clip-path android:pathData="M54,32 L22,60 L28,60 L86,60 Z" />
 
-        <!-- Mortar / base tile colour -->
-        <path
-            android:fillColor="#B5532E"
-            android:pathData="M54,32 L22,60 L28,60 L86,60 Z" />
+            <!-- Mortar / base tile colour -->
+            <path
+                android:fillColor="#B5532E"
+                android:pathData="M54,32 L22,60 L28,60 L86,60 Z" />
 
-        <!-- Darker tile fragments -->
-        <path
-            android:fillColor="#8C3A1C"
-            android:pathData="M30,58 L42,52 L48,58 L46,60 L30,60 Z" />
-        <path
-            android:fillColor="#8C3A1C"
-            android:pathData="M58,44 L66,48 L62,56 L54,52 Z" />
-        <path
-            android:fillColor="#8C3A1C"
-            android:pathData="M70,55 L80,58 L78,60 L66,60 Z" />
+            <!-- Darker tile fragments -->
+            <path
+                android:fillColor="#8C3A1C"
+                android:pathData="M30,58 L42,52 L48,58 L46,60 L30,60 Z" />
+            <path
+                android:fillColor="#8C3A1C"
+                android:pathData="M58,44 L66,48 L62,56 L54,52 Z" />
+            <path
+                android:fillColor="#8C3A1C"
+                android:pathData="M70,55 L80,58 L78,60 L66,60 Z" />
 
-        <!-- Lighter tile fragments -->
+            <!-- Lighter tile fragments -->
+            <path
+                android:fillColor="#D67149"
+                android:pathData="M44,40 L52,38 L52,46 L44,48 Z" />
+            <path
+                android:fillColor="#D67149"
+                android:pathData="M50,52 L60,52 L62,60 L50,60 Z" />
+            <path
+                android:fillColor="#D67149"
+                android:pathData="M62,55 L72,56 L72,60 L60,60 Z" />
+        </group>
+
+        <!-- Walls: warm stucco base + chunkier tile chips. Clipped to the wall body. -->
+        <group>
+            <clip-path android:pathData="M28,60 L80,60 L80,84 L28,84 Z" />
+
+            <!-- Mortar / base wall colour -->
+            <path
+                android:fillColor="#E8CFA6"
+                android:pathData="M28,60 L80,60 L80,84 L28,84 Z" />
+
+            <!-- Umber chips -->
+            <path
+                android:fillColor="#A88456"
+                android:pathData="M30,63 L46,64 L44,71 L30,70 Z" />
+            <path
+                android:fillColor="#A88456"
+                android:pathData="M62,73 L78,72 L78,82 L62,82 Z" />
+            <path
+                android:fillColor="#A88456"
+                android:pathData="M30,73 L46,74 L46,82 L30,82 Z" />
+
+            <!-- Cream highlight chips -->
+            <path
+                android:fillColor="#F4E4C4"
+                android:pathData="M62,63 L78,63 L78,70 L62,70 Z" />
+            <path
+                android:fillColor="#F4E4C4"
+                android:pathData="M48,63 L60,64 L60,69 L48,68 Z" />
+        </group>
+
+        <!-- Door, anchored to the floor of the body -->
         <path
-            android:fillColor="#D67149"
-            android:pathData="M44,40 L52,38 L52,46 L44,48 Z" />
+            android:fillColor="#3A1E12"
+            android:pathData="M49,71 L59,71 L59,84 L49,84 Z" />
+
+        <!-- House outline for definition at small sizes -->
         <path
-            android:fillColor="#D67149"
-            android:pathData="M50,52 L60,52 L62,60 L50,60 Z" />
-        <path
-            android:fillColor="#D67149"
-            android:pathData="M62,55 L72,56 L72,60 L60,60 Z" />
+            android:pathData="M54,32 L22,60 L28,60 L28,84 L80,84 L80,60 L86,60 Z"
+            android:strokeColor="#3A1E12"
+            android:strokeWidth="1.6"
+            android:strokeLineJoin="round" />
     </group>
-
-    <!-- Walls: warm stucco base + chunkier tile chips. Clipped to the wall body. -->
-    <group>
-        <clip-path android:pathData="M28,60 L80,60 L80,84 L28,84 Z" />
-
-        <!-- Mortar / base wall colour -->
-        <path
-            android:fillColor="#E8CFA6"
-            android:pathData="M28,60 L80,60 L80,84 L28,84 Z" />
-
-        <!-- Umber chips -->
-        <path
-            android:fillColor="#A88456"
-            android:pathData="M30,63 L46,64 L44,71 L30,70 Z" />
-        <path
-            android:fillColor="#A88456"
-            android:pathData="M62,73 L78,72 L78,82 L62,82 Z" />
-        <path
-            android:fillColor="#A88456"
-            android:pathData="M30,73 L46,74 L46,82 L30,82 Z" />
-
-        <!-- Cream highlight chips -->
-        <path
-            android:fillColor="#F4E4C4"
-            android:pathData="M62,63 L78,63 L78,70 L62,70 Z" />
-        <path
-            android:fillColor="#F4E4C4"
-            android:pathData="M48,63 L60,64 L60,69 L48,68 Z" />
-    </group>
-
-    <!-- Door, anchored to the floor of the body -->
-    <path
-        android:fillColor="#3A1E12"
-        android:pathData="M49,71 L59,71 L59,84 L49,84 Z" />
-
-    <!-- House outline for definition at small sizes -->
-    <path
-        android:pathData="M54,32 L22,60 L28,60 L28,84 L80,84 L80,60 L86,60 Z"
-        android:strokeColor="#3A1E12"
-        android:strokeWidth="1.6"
-        android:strokeLineJoin="round" />
 </vector>
