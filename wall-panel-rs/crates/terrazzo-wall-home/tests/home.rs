@@ -159,6 +159,14 @@ fn the_end_of_a_connection_is_told() {
 }
 
 #[test]
+fn a_design_with_photos_is_taken() {
+    let photos = "x".repeat(500 * 1024);
+    let whole = answer("200 OK", &photos);
+    let last = run(home().ask(&mut Script::new([&whole]), &request(), 0)).unwrap();
+    assert_eq!(last.body.len(), photos.len());
+}
+
+#[test]
 fn an_answer_that_is_too_large_is_refused() {
     let head = "HTTP/1.1 200 OK\r\nContent-Length: 999999\r\n\r\n";
     let error = run(home().ask(&mut Script::new([head]), &request(), 0)).err();

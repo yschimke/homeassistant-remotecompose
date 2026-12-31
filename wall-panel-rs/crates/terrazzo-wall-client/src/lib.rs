@@ -92,7 +92,7 @@ impl Default for Config {
             scale: 1.0,
             font_scale: 1.0,
             profile: "androidx".into(),
-            design_bytes: 256 * 1024,
+            design_bytes: 1024 * 1024,
         }
     }
 }

@@ -37,8 +37,12 @@ pub(crate) fn json(value: &Value) -> Json {
 }
 
 /// The designs as one piece: each one's name and contents, each with its length before it.
-pub(crate) fn pack<'a>(designs: impl Iterator<Item = (&'a str, &'a [u8])>) -> Vec<u8> {
-    let mut packed = Vec::new();
+pub(crate) fn pack<'a>(designs: impl Iterator<Item = (&'a str, &'a [u8])> + Clone) -> Vec<u8> {
+    // At its size from the start: designs with photos would take up to three times that as it grows.
+    let sizes = designs
+        .clone()
+        .map(|(sha, rc)| sha.len().saturating_add(rc.len()).saturating_add(8));
+    let mut packed = Vec::with_capacity(sizes.sum());
     for (sha, rc) in designs {
         for part in [sha.as_bytes(), rc] {
             packed.extend((part.len() as u32).to_le_bytes());
