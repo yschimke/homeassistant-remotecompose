@@ -155,6 +155,9 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
         let Ok(frame) = panel.draw(time, target, &fonts, age);
         if frame.is_drawn {
             times.take(begun.elapsed());
+        } else if is_turned {
+            // It was drawn before, and is new on the screen all the same.
+            times.frames = times.frames.wrapping_add(1);
         }
         if let Some(problem) = panel.picture_problem() {
             log!("{problem}");
@@ -432,6 +435,19 @@ impl Glass {
             Seen::Back(ms) => log!("screen: it is back after {ms} ms"),
             Seen::Gone => life::stop(format_args!("the screen got no picture for 10 s")),
         }
+        if stats.resyncs > 0 {
+            if self.display.resyncs == 0 {
+                log!("screen: the rows were out of step, and are put right");
+            }
+            self.display.resyncs = self.display.resyncs.saturating_add(stats.resyncs);
+            self.display.resync_at_ms = now;
+        }
+        if stats.unmarked > 0 {
+            if self.display.unmarked == 0 {
+                log!("screen: a copy ended without the DMA saying so");
+            }
+            self.display.unmarked = self.display.unmarked.saturating_add(stats.unmarked);
+        }
         if self.display.failed_copy.is_none()
             && let Some(copy) = board.failed_copy()
         {
@@ -442,6 +458,11 @@ impl Glass {
                 out_events: copy.out_events,
                 in_state: copy.in_state,
                 out_state: copy.out_state,
+                in_fifo: copy.in_fifo,
+                last: copy.last,
+                place: copy.place,
+                resyncs: self.display.resyncs,
+                unmarked: self.display.unmarked,
             });
         }
         let is_steady = self.screen.is_steady(now);
@@ -450,8 +471,7 @@ impl Glass {
             is_on: self.screen.is_on(),
             is_steady,
             stops: self.screen.stops,
-            resyncs: self.display.resyncs.saturating_add(stats.resyncs),
-            is_by_cpu: cfg!(feature = "copy-with-cpu") || self.display.failed_copy.is_some(),
+            is_by_cpu: !cfg!(feature = "copy-with-dma") || self.display.failed_copy.is_some(),
             ..self.display
         };
         self.display

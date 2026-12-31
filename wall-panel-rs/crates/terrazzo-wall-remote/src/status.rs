@@ -52,7 +52,7 @@ pub struct Status {
     pub left_out: Vec<LeftOut>,
     /// The line at the bottom of the screen.
     pub line: String,
-    /// Frames drawn.
+    /// Frames drawn, and turns to a page that was drawn ahead.
     pub frames: u32,
     /// How long the last one took.
     pub last_draw_ms: u32,
@@ -78,6 +78,10 @@ pub struct Display {
     pub missed: u32,
     /// How often its rows were out of step and put right, which shows for a moment.
     pub resyncs: u32,
+    /// When that last happened, by the panel's clock, or 0.
+    pub resync_at_ms: u64,
+    /// Copies of rows that the DMA finished without saying so. They do no harm.
+    pub unmarked: u32,
     /// The core copies the rows for it, and not the DMA.
     pub is_by_cpu: bool,
     /// The DMA's copy that never ended. The core copies since.
@@ -97,6 +101,16 @@ pub struct FailedCopy {
     pub in_state: u32,
     /// `DMA_OUT_STATE`.
     pub out_state: u32,
+    /// `DMA_INFIFO_STATUS`.
+    pub in_fifo: u32,
+    /// The first word of the last descriptor that it was to write.
+    pub last: u32,
+    /// Where in the picture: the first of its 96 parts, and 256 times how many.
+    pub place: u32,
+    /// [`Display::resyncs`] until then.
+    pub resyncs: u32,
+    /// [`Display::unmarked`] until then.
+    pub unmarked: u32,
 }
 
 /// Free memory, in bytes.
