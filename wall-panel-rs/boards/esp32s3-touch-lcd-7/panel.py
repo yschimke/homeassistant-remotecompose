@@ -170,15 +170,21 @@ class Panel:
         self.status()
         before = self.status()
         if before["on_trial"]:
-            raise Failure("the build on the panel is on trial, and hasn't drawn a frame yet")
+            raise Failure("the build on the panel is on trial until its screen has worked for three minutes")
         print("rehearsal:", self.send(image, rehearse=True))
         if before["mode"] != "safe":
             self.restart("safe")
         print("update:", self.send(image, rehearse=False))
         time.sleep(self.pause)
-        # Each look can confirm it, so the one after tells.
+        # Each look can confirm it, so the one after tells. That takes three minutes of a screen that works.
+        told = None
+
         def is_confirmed(status):
-            print(f"{status['version']} answers, on trial: {status['on_trial']}")
+            nonlocal told
+            now = f"{status['version']} answers, on trial: {status['on_trial']}"
+            if now != told:
+                told = now
+                print(now, flush=True)
             return status["mode"] == "normal" and not status["on_trial"]
 
         after = self.wait(is_confirmed, TRIAL_S + START_S)

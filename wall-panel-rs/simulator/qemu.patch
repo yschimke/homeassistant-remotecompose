@@ -848,7 +848,7 @@ index 36a9ace..9d72f64 100644
 +system_ss.add(when: 'CONFIG_XTENSA_ESP32S3', if_true: files('ch422g.c'))
 +specific_ss.add(when: 'CONFIG_XTENSA_ESP32S3', if_true: files('esp32s3_lcd.c'))
 diff --git a/hw/dma/esp_gdma.c b/hw/dma/esp_gdma.c
-index 29d16ab..a5b1617 100644
+index 29d16ab..edf2141 100644
 --- a/hw/dma/esp_gdma.c
 +++ b/hw/dma/esp_gdma.c
 @@ -17,6 +17,7 @@
@@ -859,7 +859,18 @@ index 29d16ab..a5b1617 100644
  
  #define GDMA_WARNING 0
  #define GDMA_DEBUG   0
-@@ -1101,6 +1102,9 @@ static void esp_gdma_check_and_start_mem_transfer(ESPGdmaState *s, uint32_t chan
+@@ -1017,6 +1018,10 @@ static void esp_gdma_check_and_start_mem_transfer(ESPGdmaState *s, uint32_t chan
+                               R_GDMA_INTERRUPT_OUT_DONE_MASK |
+                               R_GDMA_INTERRUPT_OUT_EOF_MASK  );
+ 
++        if (xt_dma_loses_copy()) {
++            return;
++        }
++
+         /* Get highest 12 bits of the DRAM address */
+         const uint32_t high = (ESP_GDMA_GET_CLASS(s)->ram_addr >> 20) << 20;
+ 
+@@ -1101,6 +1106,9 @@ static void esp_gdma_check_and_start_mem_transfer(ESPGdmaState *s, uint32_t chan
  
              /* Perform the actual copy, for the same reasons as stated above, use the error boolean */
              valid = esp_gdma_read_guest(s, out_list.buf_addr + consumed, tmp_buffer, min);
@@ -2420,10 +2431,10 @@ index dd9359f..fe7fc7c 100644
  #endif
 diff --git a/target/xtensa/timing.c b/target/xtensa/timing.c
 new file mode 100644
-index 0000000..c264cc4
+index 0000000..f69cd94
 --- /dev/null
 +++ b/target/xtensa/timing.c
-@@ -0,0 +1,658 @@
+@@ -0,0 +1,671 @@
 +/*
 + * How long instructions and memory take on an ESP32-S3
 + *
@@ -2473,6 +2484,7 @@ index 0000000..c264cc4
 +    /* A guess: with this, a panel's bench comes out closest. XT_RANDOM is as close. */
 +    .code_policy = XT_FIFO,
 +    .data_policy = XT_LRU,
++    .copies_lost = 2,
 +};
 +
 +/* What the environment says of the flash, which the firmware's own settings then leave alone. */
@@ -2488,7 +2500,7 @@ index 0000000..c264cc4
 +        PARAM(io_write), PARAM(branch_cycles), PARAM(jump_cycles), PARAM(load_use_cycles),
 +        PARAM(mul_cycles), PARAM(div_cycles), PARAM(fp_cycles), PARAM(sync_cycles),
 +        PARAM(code_policy), PARAM(data_policy), PARAM(code_cache_kb), PARAM(code_cache_ways),
-+        PARAM(data_cache_kb), PARAM(data_cache_ways),
++        PARAM(data_cache_kb), PARAM(data_cache_ways), PARAM(copies_before_loss), PARAM(copies_lost),
 +    };
 +#undef PARAM
 +    const char *given = g_getenv("ESP32_TIMING");
@@ -2616,6 +2628,18 @@ index 0000000..c264cc4
 +        copy.next = bus_free + each;
 +        copy.left -= bytes;
 +    }
++}
++
++bool xt_dma_loses_copy(void)
++{
++    static uint32_t copies;
++
++    if (!xt_timing.copies_before_loss) {
++        return false;
++    }
++    copies += copies < UINT32_MAX;
++    return copies > xt_timing.copies_before_loss &&
++           copies - xt_timing.copies_before_loss <= xt_timing.copies_lost;
 +}
 +
 +void xt_dma_reads_psram(uint32_t bytes)
@@ -3084,10 +3108,10 @@ index 0000000..c264cc4
 +}
 diff --git a/target/xtensa/timing.h b/target/xtensa/timing.h
 new file mode 100644
-index 0000000..0530516
+index 0000000..9a411e2
 --- /dev/null
 +++ b/target/xtensa/timing.h
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,120 @@
 +/*
 + * How long instructions and memory take on an ESP32-S3
 + *
@@ -3129,6 +3153,12 @@ index 0000000..0530516
 +    uint32_t code_cache_ways;
 +    uint32_t data_cache_kb;
 +    uint32_t data_cache_ways;
++    /*
++     * A fault, to see what the firmware makes of it: after so many copies from memory to memory by
++     * DMA, so many never end. None do with 0 before.
++     */
++    uint32_t copies_before_loss;
++    uint32_t copies_lost;
 +} XtTimingParams;
 +
 +typedef enum {
@@ -3196,6 +3226,8 @@ index 0000000..0530516
 +uint64_t xt_stream_late(void);
 +/* A copy by the DMA out of PSRAM starts now, and takes its turns on the bus with everyone else. */
 +void xt_dma_reads_psram(uint32_t bytes);
++/* Whether the copy that is about to start is one that never ends. */
++bool xt_dma_loses_copy(void);
 +
 +XtCacheStats xt_cache_stats(XtCacheKind kind);
 +
