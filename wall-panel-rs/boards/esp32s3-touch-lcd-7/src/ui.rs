@@ -119,6 +119,12 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
             keep::touched(!matches!(touch.phase, TouchPhase::Up | TouchPhase::Cancel));
             panel.touch(touch);
         }
+        if let Some(style) = panel.picked_style() {
+            log!("card style: {style} was picked");
+            keep::STYLE.signal(style);
+            // The pages in flash are in the last one, and aren't shown in this one.
+            saver.hurry();
+        }
 
         let time = board.time();
         let age = if is_unshown { 0 } else { board.frame_age() };

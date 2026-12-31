@@ -8,14 +8,15 @@
 //! After a restart, [`WallClient::restore`] shows the pages that [`WallClient::saved`] gave before
 //! it, until Home Assistant answers. Until then nothing can be tapped.
 //!
-//! The C++ client in `wall-client/` is the fuller one: this has no settings screen, and fetches
-//! nothing ahead of a switch.
+//! The C++ client in `wall-client/` is the fuller one: this has no settings screen but only
+//! [`WallClient::set_style`], and fetches nothing ahead of a switch.
 #![no_std]
 extern crate alloc;
 
 mod api;
 mod pictures;
 mod saved;
+mod styles;
 
 use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::format;
@@ -25,6 +26,7 @@ use alloc::vec::Vec;
 use pictures::{Key, Pictures};
 pub use saved::{Save, Saver, fitting};
 use saved::{Saved, SavedScreen};
+pub use styles::{RECOMMENDED, STYLES, known_style};
 
 use api::{Action, ActionAnswer, CardAnswer, Dashboards, Held, HeldAnswer, Layout, Values};
 
@@ -649,6 +651,30 @@ impl WallClient {
     /// The dashboard in use, its views as (title, path), and the view showing.
     pub fn place(&self) -> (&str, &[(String, String)], usize) {
         (&self.dashboard, &self.views, self.config.view)
+    }
+
+    /// The card style in use.
+    pub fn style(&self) -> &str {
+        &self.config.style
+    }
+
+    /// Shows this place in another card style. What is on screen stays until the new designs are
+    /// here, with the style's name as the status. False when it is the one in use.
+    pub fn set_style(&mut self, style: &str) -> bool {
+        if style == self.config.style {
+            return false;
+        }
+        self.config.style = style.into();
+        // On its way somewhere, it still goes there.
+        let view = core::mem::take(&mut self.wanted_view);
+        let screen = self.screen().map(ToString::to_string);
+        let screen = screen.unwrap_or(core::mem::take(&mut self.wanted_screen));
+        self.leave_place();
+        self.wanted_view = view;
+        self.wanted_screen = screen;
+        let name = STYLES.iter().find(|(id, _)| *id == style);
+        self.say(name.map_or(style, |(_, name)| name).into());
+        true
     }
 
     /// Page through the dashboard: the view's screens, past those with nothing to show, then those

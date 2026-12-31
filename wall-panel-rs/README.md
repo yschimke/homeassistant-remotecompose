@@ -64,14 +64,24 @@ Nothing on the screen is there only for this: cards have all of it.
 - **A tap** does what the card says, and **a finger held** on a card opens its details.
 - **A tap on nothing**, such as the space between cards or a card without an action, shows a bar for
   5 seconds. It has the view's name, which screen this is of how many, and buttons for back (where there
-  is a way back), previous and next. Arrows at the sides show which swipes go anywhere, and outlines
-  what can be tapped. The next touch hides it, and still does its
+  is a way back), the card style, previous and next. Arrows at the sides show
+  which swipes go anywhere, and outlines what can be tapped. The next touch hides it, and still does its
   own job. The bar's previous and next buttons leave it there.
+- **The bar's Style button** opens a list of the card styles, with [those that suit a
+  panel](#which-look-to-use) first and the one in use outlined. A tap on one shows this screen in it,
+  with the bar there for another try. The panel keeps it for its next start. The list turns its pages
+  with a swipe or its arrows, and goes after 30 seconds without a touch.
 
 A tap that something in the design takes shows no bar, whatever comes of it. So on a screen that is
 all one card with an action there is nowhere to tap for it, and a swipe is the way on.
 
 ![A home at a scale of 1.5, with the bar, the arrows and the outlines](renders/touch-overlay/middle.png)
+
+![The list of styles at a scale of 1.5 with text at twice its size](renders/style-picker/recommended.png)
+
+The panel draws the list itself, so it needs no newer integration and no memory for previews, and is
+there when a style can't be fetched: the bottom line says why, and the cards from before stay. The
+made-up home was recorded in one style, so there the cards look the same in all of them.
 
 ## Status
 
@@ -102,8 +112,8 @@ hasn't been seen on one yet: only its client on a computer, with the same TLS li
 - A camera's picture is asked for again each minute. A large one takes the panel about a second to
   decode, during which it doesn't follow a finger, and is decoded again when its page comes back. One
   of over a megapixel is left out, and the log says so. So is a PNG that is interlaced.
-- There are no fonts that a design brings and no settings screen, and nothing is fetched ahead of a
-  switch. The C++ client in [`wall-client/`](../wall-client) does the last two.
+- There are no fonts that a design brings and no settings but the card style, and nothing
+  is fetched ahead of a switch. The C++ client in [`wall-client/`](../wall-client) does the last two.
 - The panel's key crosses the network unencrypted, and so does the access token if Home Assistant's
   address is an `http` one. Over `https`, it takes only a certificate from Let's Encrypt. The rest of its limits are at the top of its
   [`main.rs`](boards/esp32s3-touch-lcd-7/src/main.rs).
@@ -113,7 +123,8 @@ hasn't been seen on one yet: only its client on a computer, with the same TLS li
 Every card style, drawn with the panel's player at a scale of 1.5 with text at twice its size, and
 timed in the [simulator](simulator), with a made-up home. These suit a panel best, best first. The
 [settings dashboard](../docs/architecture/wall-display-api.md#the-settings-dashboard) offers them
-before the others, and `PANEL_STYLE` builds one in.
+before the others, and so does the panel's own [list](#getting-around). `PANEL_STYLE` builds in the
+one that a panel has until another is picked on it.
 
 | `PANEL_STYLE` | Why | A whole screen | A number changes |
 |---|---|---:|---:|
@@ -154,7 +165,7 @@ export HA_URL=http://192.168.1.10:8123 HA_TOKEN=…   # leave these out for the 
 # HA_IS_MADE_UP=yes lets the panel be tapped over the network. Only for a home that isn't real.
 export HA_DASHBOARD=wall-panel   # or leave it out for the default dashboard
 export PANEL_FONT_SCALE=1.33333   # text larger still: with a scale of 1.5, twice its size
-export PANEL_STYLE=ev-dash   # another card style than home-assistant: see below
+export PANEL_STYLE=ev-dash   # the card style until one is picked on the panel: see above
 export PANEL_SCALE=2   # everything twice as large, half as much across and down; 1.5 works too
 cargo build --release
 ```
@@ -197,6 +208,10 @@ public demo, which refuses them, but never with a real home behind it.
   has touched the screen for half a minute, as some rows may flicker meanwhile. They are in the `nvs` data
   partition, unencrypted, without pictures. ESP-IDF's settings that were there are written over. A
   panel whose flash has no such partition of 136 KB or more starts without them.
+- **The card style picked on the panel** is in that partition too, written two seconds after the last
+  pick. It goes before `PANEL_STYLE`, also after an update. If it is damaged, or none that the build
+  knows, or the panel has crashed twice in a row, the panel starts in `PANEL_STYLE`. Pages saved in
+  another style aren't shown. Without such a partition, it lasts until the restart.
 - **The bottom line of the screen** says why there is no Wi-Fi, once joining has taken 10 seconds,
   and for five minutes how the last run ended if it ended by itself. A longer text takes turns.
 - **A panic restarts** the panel, and so does a watchdog when either core gets stuck for 20 seconds.

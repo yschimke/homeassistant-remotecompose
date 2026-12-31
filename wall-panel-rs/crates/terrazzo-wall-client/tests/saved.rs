@@ -282,3 +282,35 @@ fn without_room_for_all_designs_the_first_pages_are_there() {
     assert_eq!(client.position(), (0, 1));
     assert_eq!(client.design("d1"), Some(&b"one"[..]));
 }
+
+#[test]
+fn pages_saved_in_another_style_do_not_come_back() {
+    let config = Config {
+        style: "ev-dash".into(),
+        ..Config::default()
+    };
+    let (mut client, is_shown) = restarted(config);
+    assert!(!is_shown && !client.is_saved());
+    assert_eq!(events(&mut client), []);
+}
+
+#[test]
+fn a_new_style_is_saved_soon() {
+    let mut client = live();
+    let mut saver = Saver::new(HOME);
+    assert_eq!(saver.next(&client, 0), None);
+    assert!(saver.next(&client, MINUTE).is_some());
+    client.set_style("ev-dash");
+    saver.hurry();
+    assert_eq!(saver.next(&client, 2 * MINUTE), None);
+    answer(&mut client, &VALUES.replace("d1", "e1").replace("d2", "e2"));
+    for _ in 0..2 {
+        answer(&mut client, "design");
+    }
+    let save = saver.next(&client, 3 * MINUTE).unwrap();
+    let mut after = WallClient::new(Config {
+        style: "ev-dash".into(),
+        ..Config::default()
+    });
+    assert!(after.restore(HOME, save.text.as_bytes(), &save.designs.unwrap()));
+}

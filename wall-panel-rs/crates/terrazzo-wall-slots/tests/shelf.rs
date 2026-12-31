@@ -14,9 +14,11 @@ use terrazzo_wall_slots::shelf::{Kept, Shelf};
 
 const NVS: u32 = 0x1_0000;
 const SIZE: u32 = 0x2_4000;
-const SHORT: usize = 32 * 1024;
+const SHORT: usize = 28 * 1024;
 const LONG: usize = 40 * 1024;
 const HEAD: usize = 48;
+/// From the first place of the short one to the second, with a choice after each.
+const PLACE: u32 = 32 * 1024;
 
 struct Flash {
     flash: FlashStorage<'static>,
@@ -81,6 +83,10 @@ impl Flash {
         let about = self.write(Kept::Long, long, None, 99);
         assert!(about.is_some());
         assert!(self.write(Kept::Short, short, about, 99).is_some());
+    }
+
+    fn choice(&mut self) -> Option<Vec<u8>> {
+        self.shelf().choice(&mut self.flash).unwrap()
     }
 
     /// What is outside the partition.
@@ -158,7 +164,7 @@ fn a_damaged_one_does_not_count() {
     let (old, new, long) = (some(5000, 1), some(5000, 2), some(5000, 3));
     flash.write_both(&old, &long);
     flash.write(Kept::Short, &new, None, 99);
-    let second = NVS + SHORT as u32;
+    let second = NVS + PLACE;
     flash.flash.write(second + 4500, &[0]).unwrap();
     assert_eq!(flash.read(), Some((old, long)));
     flash.flash.write(NVS + 100, &[0; 4]).unwrap();
@@ -173,10 +179,7 @@ fn a_damaged_last_one_is_written_over_first() {
         flash.write_both(short, long);
     }
     // The power went while the last short one's first sector was written: its head is there.
-    flash
-        .flash
-        .write(NVS + SHORT as u32 + 2000, &[0; 64])
-        .unwrap();
+    flash.flash.write(NVS + PLACE + 2000, &[0; 64]).unwrap();
     let before = Some(both[0].clone());
     assert_eq!(flash.read(), before);
     let (short, long) = (some(6000, 3), some(LONG - HEAD, 3));
@@ -206,4 +209,61 @@ fn flash_without_room_has_no_shelf() {
         let mut flash = Flash::new(subtype, size);
         assert!(Shelf::find(&mut flash.flash).unwrap().is_none());
     }
+}
+
+#[test]
+fn a_choice_is_kept_beside_the_pages() {
+    let mut flash = Flash::new(2, SIZE);
+    let around = flash.around();
+    assert_eq!(
+        flash.choice(),
+        None,
+        "what something else wrote is no choice"
+    );
+    let mut expected = None;
+    for version in 0..5 {
+        let (short, long) = (some(SHORT - HEAD, version), some(LONG - HEAD, version));
+        flash.write_both(&short, &long);
+        assert_eq!(flash.choice(), expected);
+        let choice = some(9, version);
+        assert!(flash.write(Kept::Choice, &choice, None, 1).is_some());
+        expected = Some(choice);
+        assert_eq!(flash.choice(), expected);
+        assert_eq!(flash.read(), Some((short, long)));
+    }
+    assert!(flash.around() == around);
+}
+
+#[test]
+fn a_damaged_choice_leaves_the_one_before() {
+    let mut flash = Flash::new(2, SIZE);
+    let places = [0, PLACE].map(|place| NVS + place + SHORT as u32);
+    for choice in [&b"first"[..], b"second"] {
+        assert!(flash.write(Kept::Choice, choice, None, 1).is_some());
+    }
+    // A bit of the second one's text, then of the first one's.
+    for (at, left) in places
+        .into_iter()
+        .rev()
+        .zip([Some(b"first".to_vec()), None])
+    {
+        flash.flash.write(at + HEAD as u32, &[0; 4]).unwrap();
+        assert_eq!(flash.choice(), left);
+    }
+    // The next one is whole again, and the one after that keeps it until it is written.
+    for choice in [&b"third"[..], b"fourth", b"fifth"] {
+        assert!(flash.write(Kept::Choice, choice, None, 1).is_some());
+        assert_eq!(flash.choice().as_deref(), Some(choice));
+    }
+}
+
+#[test]
+fn the_smallest_partition_has_room_for_all() {
+    let mut flash = Flash::new(2, 0x2_2000);
+    let (short, long) = (some(SHORT - HEAD, 1), some(36 * 1024 - HEAD, 1));
+    assert!(flash.write(Kept::Choice, b"ikea", None, 1).is_some());
+    flash.write_both(&short, &long);
+    flash.write_both(&short, &long);
+    assert_eq!(flash.choice().as_deref(), Some(&b"ikea"[..]));
+    assert_eq!(flash.read(), Some((short, long)));
 }

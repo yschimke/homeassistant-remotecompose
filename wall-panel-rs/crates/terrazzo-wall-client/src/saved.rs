@@ -176,6 +176,12 @@ impl Saver {
         Some(Save { designs, text })
     }
 
+    /// What was written is no longer what a restart should show: saves again as soon as after a
+    /// start, not after an hour.
+    pub fn hurry(&mut self) {
+        self.look_at = None;
+    }
+
     /// The last [`Save`] couldn't be written: the next one is whole again.
     pub fn failed(&mut self) {
         self.written.clear();
