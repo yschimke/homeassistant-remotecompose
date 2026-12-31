@@ -159,26 +159,18 @@ fn the_end_of_a_connection_is_told() {
 }
 
 #[test]
+fn a_design_with_photos_is_taken() {
+    let photos = "x".repeat(500 * 1024);
+    let whole = answer("200 OK", &photos);
+    let last = run(home().ask(&mut Script::new([&whole]), &request(), 0)).unwrap();
+    assert_eq!(last.body.len(), photos.len());
+}
+
+#[test]
 fn an_answer_that_is_too_large_is_refused() {
     let head = "HTTP/1.1 200 OK\r\nContent-Length: 999999\r\n\r\n";
     let error = run(home().ask(&mut Script::new([head]), &request(), 0)).err();
     assert_eq!(error, Some(Error::TooLarge));
-}
-
-#[test]
-fn how_large_an_answer_may_be_is_the_hosts_choice() {
-    let body = "x".repeat(300 * 1024);
-    // With its length before it, and ending where the connection does.
-    let known = answer("200 OK", &body);
-    let open = format!("HTTP/1.1 200 OK\r\n\r\n{body}");
-    for whole in [&known, &open] {
-        let ask = |mut home: Home| run(home.ask(&mut Script::new([whole]), &request(), 0));
-        assert_eq!(ask(home()).err(), Some(Error::TooLarge));
-        let larger = home().with_answers_up_to(body.len());
-        assert_eq!(ask(larger).unwrap().body.len(), body.len());
-        let smaller = home().with_answers_up_to(body.len() - 1);
-        assert_eq!(ask(smaller).err(), Some(Error::TooLarge));
-    }
 }
 
 #[test]

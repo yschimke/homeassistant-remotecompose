@@ -36,7 +36,7 @@ const MAX_BACKOFF_MS: u32 = 60_000;
 const SHORT_TIMEOUT_MS: u32 = 15_000;
 /// Home Assistant asks the camera first. Meanwhile there are no other values.
 const PICTURE_TIMEOUT_MS: u32 = 10_000;
-/// Half a megabyte takes 25 s on poor Wi-Fi.
+/// Half a megabyte, the most a design may have, takes 25 s on poor Wi-Fi.
 const DESIGN_TIMEOUT_MS: u32 = 40_000;
 /// How the values name where a slot's picture is.
 const PICTURE: &str = ".picture_url";
@@ -94,7 +94,7 @@ impl Default for Config {
             scale: 1.0,
             font_scale: 1.0,
             profile: "androidx".into(),
-            design_bytes: 256 * 1024,
+            design_bytes: 1024 * 1024,
         }
     }
 }

@@ -355,7 +355,9 @@ and `/cards` all answer for it, so a panel plays it like any other:
 
 - **The first view**: a button for each dashboard the user can see, for light and dark, and for
   each theme (24, as `HaUberTheme.all` lists them, `wall_api.THEMES`), the panel's current ones
-  (`home=`, `dark=`, `style=`) ticked. A theme's button goes to its view.
+  (`home=`, `dark=`, `style=`) ticked. The themes that draw best on an ESP32 panel
+  (`RECOMMENDED_THEMES`, [how they were chosen](../../wall-panel-rs/README.md#which-look-to-use))
+  come first, under a heading of their own. A theme's button goes to its view.
 - **A view per theme**: the theme's name, small cards with entities from the home dashboard's
   first view drawn in that theme (resolved in it, and in its only mode for a theme with one, not
   in the panel's), a button to use it and one back to the list. A view each, not a screen each: a

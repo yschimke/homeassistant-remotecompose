@@ -7,6 +7,8 @@ use embedded_io_async::{Read, Write};
 
 use crate::{Error, Server};
 
+/// The largest body to take: a screen with a design or two that bring their photos.
+const BODY_BYTES: usize = 512 * 1024;
 /// The most an answer's status line and headers may take.
 const HEAD_BYTES: usize = 4 * 1024;
 /// What is set aside for an answer at first. A host with two kinds of memory can tell from the size
@@ -20,15 +22,13 @@ pub(crate) struct Answer {
     pub(crate) retry_after_s: Option<u32>,
 }
 
-/// Sends a request, a POST if it has a kind of body and a body, and reads the answer, whose body may
-/// have `most` bytes.
+/// Sends a request, a POST if it has a kind of body and a body, and reads the answer.
 pub(crate) async fn exchange<S: Read + Write>(
     stream: &mut S,
     server: &Server,
     path: &str,
     token: Option<&str>,
     post: Option<(&str, &str)>,
-    most: usize,
 ) -> Result<Answer, Error> {
     send(stream, server, path, token, post)
         .await
@@ -55,7 +55,7 @@ pub(crate) async fn exchange<S: Read + Write>(
     };
     answer.drain(..head.bytes);
     match head.length {
-        Some(length) if length > most => return Err(Error::TooLarge),
+        Some(length) if length > BODY_BYTES => return Err(Error::TooLarge),
         Some(length) => {
             let missing = length.saturating_sub(answer.len());
             answer
@@ -70,8 +70,8 @@ pub(crate) async fn exchange<S: Read + Write>(
         }
         // It ends where the connection does.
         None => {
-            while read(stream, &mut answer, most.saturating_add(1)).await? > 0 {
-                if answer.len() > most {
+            while read(stream, &mut answer, BODY_BYTES.saturating_add(1)).await? > 0 {
+                if answer.len() > BODY_BYTES {
                     return Err(Error::TooLarge);
                 }
             }
