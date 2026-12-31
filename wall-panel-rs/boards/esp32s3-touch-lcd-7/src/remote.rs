@@ -61,6 +61,8 @@ pub(crate) enum Ask {
     Bench,
     /// Answer, and then allocate nothing until [`IS_PROBED`].
     Rest,
+    /// Answer, and then do nothing but [send the screen its picture](crate::fed::send).
+    Send,
 }
 
 /// What came of it.
@@ -274,7 +276,7 @@ async fn write(socket: &mut TcpSocket<'_>, bytes: &[u8]) -> Result<(), Gone> {
 }
 
 /// Has the panel task do something. One frame may be drawn first.
-async fn have(ask: Ask, timeout: Duration) -> Option<Done> {
+pub(crate) async fn have(ask: Ask, timeout: Duration) -> Option<Done> {
     with_timeout(timeout, async {
         let _turn = TURN.lock().await;
         let number = ASKED.load(Ordering::Relaxed).wrapping_add(1);

@@ -267,3 +267,29 @@ fn the_smallest_partition_has_room_for_all() {
     assert_eq!(flash.choice().as_deref(), Some(&b"ikea"[..]));
     assert_eq!(flash.read(), Some((short, long)));
 }
+
+#[test]
+fn a_firmware_can_write_the_sectors_itself() {
+    let mut flash = Flash::new(2, SIZE);
+    let (short, long) = (some(5_000, 1), some(9_000, 2));
+    let around = flash.around();
+    let shelf = flash.shelf();
+    let mut about = None;
+    for (kept, bytes) in [(Kept::Long, &long), (Kept::Short, &short)] {
+        let mut writing = shelf.write(&mut flash.flash, kept, bytes, about).unwrap();
+        let mut is_done = false;
+        while !is_done {
+            let step = writing.step_with(|sector| {
+                assert!(sector.at.is_multiple_of(4096));
+                assert!((NVS..NVS + SIZE).contains(&sector.at));
+                flash.flash.erase(sector.at, sector.at + 4096).unwrap();
+                flash.flash.write(sector.at, &sector.bytes).unwrap();
+                Ok(())
+            });
+            is_done = step.unwrap();
+        }
+        about = Some(writing.number());
+    }
+    assert_eq!(flash.read(), Some((short, long)));
+    assert_eq!(flash.around(), around);
+}
