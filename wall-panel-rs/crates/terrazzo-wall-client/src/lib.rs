@@ -23,7 +23,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use pictures::{Key, Pictures};
-pub use saved::{Save, Saver};
+pub use saved::{Save, Saver, fitting};
 use saved::{Saved, SavedScreen};
 
 use api::{Action, ActionAnswer, CardAnswer, Dashboards, Held, HeldAnswer, Layout, Values};
@@ -36,6 +36,8 @@ const MAX_BACKOFF_MS: u32 = 60_000;
 const SHORT_TIMEOUT_MS: u32 = 15_000;
 /// Home Assistant asks the camera first. Meanwhile there are no other values.
 const PICTURE_TIMEOUT_MS: u32 = 10_000;
+/// Half a megabyte, the most a design may have, takes 25 s on poor Wi-Fi.
+const DESIGN_TIMEOUT_MS: u32 = 40_000;
 /// How the values name where a slot's picture is.
 const PICTURE: &str = ".picture_url";
 const TAP_TIMEOUT_MS: u32 = 10_000;
@@ -496,7 +498,7 @@ impl WallClient {
             return self.get(Kind::Layout, path, SHORT_TIMEOUT_MS);
         }
         if let Some((sha, path)) = self.missing_design() {
-            return self.get(Kind::Design(sha), path, 20_000);
+            return self.get(Kind::Design(sha), path, DESIGN_TIMEOUT_MS);
         }
         if !self.failed.is_empty() {
             self.back_off();

@@ -36,23 +36,54 @@ pub(crate) fn json(value: &Value) -> Json {
     }
 }
 
-/// The designs as one piece: each one's name and contents, each with its length before it.
-pub(crate) fn pack<'a>(designs: impl Iterator<Item = (&'a str, &'a [u8])> + Clone) -> Vec<u8> {
-    // At its size from the start: designs with photos would take up to three times that as it grows.
-    let sizes = designs
-        .clone()
-        .map(|(sha, rc)| sha.len().saturating_add(rc.len()).saturating_add(8));
-    let mut packed = Vec::with_capacity(sizes.sum());
+/// The designs as one piece: each one's name and contents, each with its length before it. `None`
+/// without the memory for it.
+pub(crate) fn pack<'a>(
+    designs: impl Iterator<Item = (&'a str, &'a [u8])> + Clone,
+) -> Option<Vec<u8>> {
+    let parts = designs.clone().flat_map(|(sha, rc)| [sha.len(), rc.len()]);
+    let bytes = parts.fold(0_usize, |sum, part| {
+        sum.saturating_add(4).saturating_add(part)
+    });
+    let mut packed = Vec::new();
+    packed.try_reserve_exact(bytes).ok()?;
     for (sha, rc) in designs {
         for part in [sha.as_bytes(), rc] {
             packed.extend((part.len() as u32).to_le_bytes());
             packed.extend(part);
         }
     }
-    packed
+    Some(packed)
 }
 
-/// As many of them as can be read.
+/// The packed designs that go into `most` bytes, each one whole: one that is too large doesn't cost
+/// the ones after it. `None` without the memory for them.
+pub fn fitting(packed: &[u8], most: usize) -> Option<Vec<u8>> {
+    let mut fit = Vec::new();
+    fit.try_reserve_exact(most.min(packed.len())).ok()?;
+    let mut rest = packed;
+    while let Some(bytes) = record(rest) {
+        let (one, after) = rest.split_at_checked(bytes)?;
+        if fit.len().saturating_add(bytes) <= most {
+            fit.extend_from_slice(one);
+        }
+        rest = after;
+    }
+    Some(fit)
+}
+
+/// How many bytes the first design takes, with its name and the lengths. `None` if it isn't whole.
+fn record(packed: &[u8]) -> Option<usize> {
+    let mut end = 0_usize;
+    for _ in 0..2 {
+        let (length, _) = packed.get(end..)?.split_first_chunk::<4>()?;
+        let length = u32::from_le_bytes(*length) as usize;
+        end = end.checked_add(4)?.checked_add(length)?;
+    }
+    (end <= packed.len()).then_some(end)
+}
+
+/// As many of them as can be read, and as there is memory for.
 pub(crate) fn unpack(mut packed: &[u8]) -> BTreeMap<String, Vec<u8>> {
     let mut part = || {
         let (length, rest) = packed.split_first_chunk::<4>()?;
@@ -65,7 +96,12 @@ pub(crate) fn unpack(mut packed: &[u8]) -> BTreeMap<String, Vec<u8>> {
         if let Ok(sha) = core::str::from_utf8(sha)
             && !rc.is_empty()
         {
-            designs.insert(sha.into(), rc.to_vec());
+            let mut design = Vec::new();
+            if design.try_reserve_exact(rc.len()).is_err() {
+                break;
+            }
+            design.extend_from_slice(rc);
+            designs.insert(sha.into(), design);
         }
     }
     designs
@@ -82,7 +118,7 @@ const LOOK_MS: u64 = 60_000;
 #[derive(Debug, PartialEq, Eq)]
 pub struct Save {
     /// The designs, if they aren't those written last. Write them before the text. Without room for
-    /// all of it, cut the end off: the first pages are still whole.
+    /// all of them, write what [`fitting`] leaves.
     pub designs: Option<Vec<u8>>,
     /// The first view and its values.
     pub text: String,
@@ -130,7 +166,11 @@ impl Saver {
         let shas: Vec<String> = client.designs().map(String::from).collect();
         let designs = shas.iter().map(String::as_str);
         let designs = designs.map(|sha| (sha, client.design(sha).unwrap_or_default()));
-        let designs = (shas != self.designs).then(|| pack(designs));
+        let designs = if shas == self.designs {
+            None
+        } else {
+            Some(pack(designs)?)
+        };
         self.designs = shas;
         self.written.clone_from(&text);
         Some(Save { designs, text })
