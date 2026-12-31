@@ -17,7 +17,7 @@ use rc_device::rc_player::{NextFrame, TouchEvent, TouchPhase};
 use rc_device::{Board, MonoFonts};
 use terrazzo_wall_client::{Config, Method, Request, Saver, Step};
 use terrazzo_wall_panel::{PanelFonts, WallPanel};
-use terrazzo_wall_remote::{CardError, Display, FailedCopy, LeftOut, Trouble};
+use terrazzo_wall_remote::{CardError, Display, LeftOut, Trouble};
 use terrazzo_wall_slots::screen::{Screen as Watched, Seen};
 
 use crate::ahead::Spares;
@@ -447,36 +447,12 @@ impl Glass {
             self.display.resyncs = self.display.resyncs.saturating_add(stats.resyncs);
             self.display.resync_at_ms = now;
         }
-        if stats.unmarked > 0 {
-            if self.display.unmarked == 0 {
-                log!("screen: a copy ended without the DMA saying so");
-            }
-            self.display.unmarked = self.display.unmarked.saturating_add(stats.unmarked);
-        }
-        if self.display.failed_copy.is_none()
-            && let Some(copy) = board.failed_copy()
-        {
-            log!("screen: the core copies from now on, as the DMA didn't end: {copy:x?}");
-            self.display.failed_copy = Some(FailedCopy {
-                at_ms: now,
-                in_events: copy.in_events,
-                out_events: copy.out_events,
-                in_state: copy.in_state,
-                out_state: copy.out_state,
-                in_fifo: copy.in_fifo,
-                last: copy.last,
-                place: copy.place,
-                resyncs: self.display.resyncs,
-                unmarked: self.display.unmarked,
-            });
-        }
         let is_steady = self.screen.is_steady(now);
         life::screen(is_steady);
         self.display = Display {
             is_on: self.screen.is_on(),
             is_steady,
             stops: self.screen.stops,
-            is_by_cpu: !cfg!(feature = "copy-with-dma") || self.display.failed_copy.is_some(),
             ..self.display
         };
         self.display

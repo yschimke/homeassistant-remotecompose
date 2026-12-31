@@ -33,9 +33,6 @@ fonts-2x = ["terrazzo-wall-panel/fonts-2x"]
 bench-at-start = ["bench", "dep:terrazzo-wall-cases"]
 # Runs the program from PSRAM, which is faster than flash. It takes as much PSRAM as the program is large.
 code-in-psram = []
-# The DMA copies the picture to the display, and not the core, which makes drawing faster. Copies have
-# failed on a real panel for reasons unknown, so it is for trying only.
-copy-with-dma = ["esp32s3-touch-lcd-7/copy-with-dma"]
 # Draws nothing before it is needed: not the pages beside this one, nor the second frame.
 draw-on-demand = []
 
