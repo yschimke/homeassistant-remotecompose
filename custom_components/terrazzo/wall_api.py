@@ -2931,6 +2931,10 @@ THEMES = (
     ("rugged", "Rugged Digital", ("light", "dark")),
 )
 
+# The themes that draw best on an ESP32 panel, best first: the settings offer these before the others.
+# Chosen by drawing every theme with the panel's own player (wall-panel-rs/README.md, "Which look to use").
+RECOMMENDED_THEMES = ("home-assistant", "ev-dash", "classic", "ikea", "braun", "lcd")
+
 # A card's own theme in the settings dashboard: its screen is resolved in it, not the panel's.
 THEME_KEY = "terrazzo_theme"
 DARK_KEY = "terrazzo_dark"
@@ -3007,7 +3011,7 @@ def _choices(cards):
 
 def settings_config(dashboards, home, style, dark, preview, entity=SETTINGS_ENTITY):
     """The settings dashboard: a first view with the home dashboard, the mode and a button per
-    theme, then a view per theme drawing [preview] (cards from the home dashboard) in it, with a
+    theme, the [RECOMMENDED_THEMES] before the others, then a view per theme drawing [preview] (cards from the home dashboard) in it, with a
     button to use it and one back to the list. A view per theme, not a screen: a panel loads every
     screen of the view it shows, and two dozen previews at once are more than one holds.
 
@@ -3021,7 +3025,18 @@ def settings_config(dashboards, home, style, dark, preview, entity=SETTINGS_ENTI
         card["tap_action"] = {"action": "navigate", "navigation_path": f"/{SETTINGS_DASHBOARD}/{path}"}
         return card
 
-    current = next((name for tid, name, _ in THEMES if tid == style), style)
+    names = {tid: name for tid, name, _ in THEMES}
+
+    def themes(heading, ids):
+        if style in ids:
+            heading = f"{heading} · {names[style]}"
+        # Eight a grid, two rows: the heading stays with the first, and the screens cut between.
+        rows = [ids[i : i + 8] for i in range(0, len(ids), 8)]
+        return [
+            {"type": "heading", "heading": heading},
+            *[_choices([go(names[tid], "mdi:palette-outline", tid, tid == style) for tid in row]) for row in rows],
+        ]
+
     general = [
         {"type": "heading", "heading": "Home dashboard"},
         _choices(
@@ -3037,12 +3052,8 @@ def settings_config(dashboards, home, style, dark, preview, entity=SETTINGS_ENTI
                 _choice("Dark", "mdi:weather-night", dark, "dark", "1", entity),
             ]
         ),
-        {"type": "heading", "heading": f"Theme · {current}"},
-        # Eight a grid, two rows: the heading stays with the first, and the screens cut between.
-        *[
-            _choices([go(name, "mdi:palette-outline", tid, tid == style) for tid, name, _ in THEMES[i : i + 8]])
-            for i in range(0, len(THEMES), 8)
-        ],
+        *themes("Recommended themes", RECOMMENDED_THEMES),
+        *themes("More themes", [tid for tid in names if tid not in RECOMMENDED_THEMES]),
     ]
     views = [{"title": "Settings", "path": "settings", "type": "sections", "max_columns": 1, "sections": [{"cards": general}]}]
     for tid, name, _ in THEMES:

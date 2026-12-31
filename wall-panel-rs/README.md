@@ -101,6 +101,38 @@ hasn't been seen on one yet: only its client on a computer, with the same TLS li
   address is an `http` one. Over `https`, it takes only a certificate from Let's Encrypt. The rest of its limits are at the top of its
   [`main.rs`](boards/esp32s3-touch-lcd-7/src/main.rs).
 
+## Which look to use
+
+Every card style, drawn with the panel's player at a scale of 1.5 with text at twice its size, and
+timed in the [simulator](simulator), with a made-up home. These suit a panel best, best first. The
+[settings dashboard](../docs/architecture/wall-display-api.md#the-settings-dashboard) offers them
+before the others, and `PANEL_STYLE` builds one in.
+
+| `PANEL_STYLE` | Why | A whole screen | A number changes |
+|---|---|---:|---:|
+| `home-assistant` | The strongest contrast and the largest gauges | 121 ms | 48 ms |
+| `ev-dash` | The fastest, and its cards stand out from the black behind them | 105 ms | 36 ms |
+| `classic` | Like it, with lighter cards | 120 ms | 41 ms |
+| `ikea` | The largest values on a tile, and keys that look like keys | 137 ms | 49 ms |
+| `braun` | Dials with a pointer. Names are smaller. | 108 ms | 41 ms |
+| `lcd` | One colour, easy on the eye in a dark room. The only one that is also right in light mode. | 118 ms | 39 ms |
+
+![The six, each with tiles, gauges, a thermostat and a list](renders/looks/recommended.png)
+
+The others draw too, each with something against it:
+
+- `rugged` and `console` take 1.5 s for a whole screen, up to 2.7 s.
+- `aeon`, `arctic`, `bubble`, `catppuccin`, `cupertino`, `lcars`, `minimalist`, `mushroom`, `noctis`
+  and `obsidian` make a gauge as tall as the screen, so the cards below it aren't seen.
+  `obsidian` also cuts off its value.
+- `aurora` and `expressive` cut off the names of tiles.
+- `cockpit` and `trinitron` draw a thermostat's scale through its text.
+- `engineered` and `nixie` have nothing wrong. They have smaller names on tiles or fainter ones.
+- In light mode, the panel is still black between the cards, so headings can't be read in most styles,
+  and `home-assistant` can't be read at all.
+
+![Two gauges above two tiles in every style](renders/looks/all.png)
+
 ## Building the firmware
 
 It needs the Xtensa toolchain from [espup](https://github.com/esp-rs/espup), with Rust 1.100 or
@@ -115,6 +147,7 @@ export HA_URL=http://192.168.1.10:8123 HA_TOKEN=…   # leave these out for the 
 # HA_IS_MADE_UP=yes lets the panel be tapped over the network. Only for a home that isn't real.
 export HA_DASHBOARD=wall-panel   # or leave it out for the default dashboard
 export PANEL_FONT_SCALE=1.33333   # text larger still: with a scale of 1.5, twice its size
+export PANEL_STYLE=ev-dash   # another card style than home-assistant: see below
 export PANEL_SCALE=2   # everything twice as large, half as much across and down; 1.5 works too
 cargo build --release
 ```
