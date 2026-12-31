@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.18.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.17.0...v1.18.0) (2026-12-30)
+
+
+### Features
+
+* give each device app its own launcher and watch widget ([#2180](https://github.com/yschimke/homeassistant-remotecompose/issues/2180)) ([8a0c023](https://github.com/yschimke/homeassistant-remotecompose/commit/8a0c0238d08c3323cbcc3050d845a2c86ea4e7b7))
+* give the LCD, Nixie, Console and LCARS icons a themed version ([#2190](https://github.com/yschimke/homeassistant-remotecompose/issues/2190)) ([bf8fe03](https://github.com/yschimke/homeassistant-remotecompose/commit/bf8fe0395672da261a0a971a27460f4e725e81c4))
+* set each card style in its own Google font ([#2188](https://github.com/yschimke/homeassistant-remotecompose/issues/2188)) ([4bf12e1](https://github.com/yschimke/homeassistant-remotecompose/commit/4bf12e15ded8f83a4413a886c642aa034b2b5ca3))
+* show the printer's camera live on the Print Watch page ([#2186](https://github.com/yschimke/homeassistant-remotecompose/issues/2186)) ([cf2e2cf](https://github.com/yschimke/homeassistant-remotecompose/commit/cf2e2cf14b35c57404f73acbca9f70d8df7b66a5))
+* **wall-panel:** draw everything larger ([#2192](https://github.com/yschimke/homeassistant-remotecompose/issues/2192)) ([45b2a6b](https://github.com/yschimke/homeassistant-remotecompose/commit/45b2a6b4844e5a7224883b1b5dec6c30d5d910aa))
+* **wall-panel:** draw text larger than the rest ([#2194](https://github.com/yschimke/homeassistant-remotecompose/issues/2194)) ([ce78363](https://github.com/yschimke/homeassistant-remotecompose/commit/ce78363eca67e505eb1f7562100b7a29bc2a9a31))
+* **wall-panel:** simulate the ESP32-S3 panel at the board's own pace ([#2184](https://github.com/yschimke/homeassistant-remotecompose/issues/2184)) ([bf1c0f2](https://github.com/yschimke/homeassistant-remotecompose/commit/bf1c0f23b8e54d25e17f8d15e1d7c65aa02d7387))
+* **wall-panel:** write in Roboto, in the sizes and weights that cards use ([#2187](https://github.com/yschimke/homeassistant-remotecompose/issues/2187)) ([bc594d2](https://github.com/yschimke/homeassistant-remotecompose/commit/bc594d2cf1f4001590c14e8efc4d719685ae32ce))
+* **wall:** fill a low screen, with a dial's buttons beside it ([#2193](https://github.com/yschimke/homeassistant-remotecompose/issues/2193)) ([7c7d6f8](https://github.com/yschimke/homeassistant-remotecompose/commit/7c7d6f894afe973941913a0e8c8b9d63343388b2))
+* **wall:** open a card's details and history on a wall panel ([#2185](https://github.com/yschimke/homeassistant-remotecompose/issues/2185)) ([b5bd59c](https://github.com/yschimke/homeassistant-remotecompose/commit/b5bd59c3a874a1fec9e52abb91d26cacbab27941))
+
+
+### Bug Fixes
+
+* draw a person's own design in every card style ([#2181](https://github.com/yschimke/homeassistant-remotecompose/issues/2181)) ([0d505b6](https://github.com/yschimke/homeassistant-remotecompose/commit/0d505b6ae74598982404921c38a7d7380060d285))
+* join the strongest access point on wall panels, and rejoin when nothing gets through ([#2182](https://github.com/yschimke/homeassistant-remotecompose/issues/2182)) ([03d3b9e](https://github.com/yschimke/homeassistant-remotecompose/commit/03d3b9efbaa051543d6df9a9575589fec8e9bf6a))
+* live camera video comes back as soon as Home Assistant does ([#2183](https://github.com/yschimke/homeassistant-remotecompose/issues/2183)) ([e6c7e25](https://github.com/yschimke/homeassistant-remotecompose/commit/e6c7e25a46803c01d1789a33eca7b0de3ae8af06))
+* make a card's own controls work on wall panels and web cards ([#2178](https://github.com/yschimke/homeassistant-remotecompose/issues/2178)) ([6faf0e0](https://github.com/yschimke/homeassistant-remotecompose/commit/6faf0e0c2ae60478473514f69f25c59c981e3485))
+* **wall:** draw a printer's card, which names only its device ([#2189](https://github.com/yschimke/homeassistant-remotecompose/issues/2189)) ([7e16c02](https://github.com/yschimke/homeassistant-remotecompose/commit/7e16c0220b8839c9ec33bf70fdec270f91f92ba7))
+* **wall:** show a left-out card at once when it can be drawn again ([#2191](https://github.com/yschimke/homeassistant-remotecompose/issues/2191)) ([a66e281](https://github.com/yschimke/homeassistant-remotecompose/commit/a66e281538ed8b9e378fa45e0a8a72f0bdbcd14b))
+
 ## [1.17.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.16.0...v1.17.0) (2026-12-30)
 
 
