@@ -18,6 +18,7 @@ mod drawn;
 mod fonts;
 mod hold;
 mod overlay;
+mod pictures;
 mod swipe;
 mod touchable;
 mod values;
@@ -41,6 +42,7 @@ use drawn::Drawn;
 pub use fonts::{CHARACTERS, PanelFonts};
 use hold::Hold;
 use overlay::{BAR, Bar, Button, Overlay};
+use pictures::Pictures;
 use swipe::{Swipe, Touched};
 use touchable::{Takes, Touchable, is_in};
 use values::Slots;
@@ -65,6 +67,7 @@ struct Playing<C> {
     live: LiveDocument<C>,
     slots: Slots,
     touchable: Touchable,
+    pictures: Pictures,
 }
 
 impl<C: PanelColor> Playing<C> {
@@ -101,6 +104,10 @@ pub struct WallPanel<C> {
     /// The status line changed since it was drawn.
     is_stale: bool,
     is_post_waiting: bool,
+    /// The last request made only asks for what has changed.
+    is_polling: bool,
+    /// There may be a picture to decode, now that the last frame is on the screen.
+    has_pictures: bool,
     /// The dashboard and view the last request was for.
     asked: (String, usize),
 }
@@ -123,6 +130,8 @@ impl<C: PanelColor> WallPanel<C> {
             line: String::new(),
             is_stale: true,
             is_post_waiting: false,
+            is_polling: false,
+            has_pictures: false,
             asked: Default::default(),
         }
     }
@@ -143,6 +152,7 @@ impl<C: PanelColor> WallPanel<C> {
     /// What to do next about the network. See [`WallClient::step`].
     pub fn step(&mut self) -> Step {
         let step = self.client.step();
+        self.is_polling = matches!(&step, Step::Request(request) if request.is_poll());
         if !matches!(&step, Step::Request(request) if request.method == Method::Post) {
             self.is_post_waiting = false;
             self.asked = self.place();
@@ -168,10 +178,12 @@ impl<C: PanelColor> WallPanel<C> {
         self.take_events();
     }
 
-    /// Whether something waits that a poll the host is holding should give way to: a tap, or
-    /// another dashboard to fetch. What the poll would have answered comes with the next one.
+    /// Whether something waits that a poll the host is holding should give way to: a tap, another
+    /// dashboard to fetch, or a picture that isn't there yet. What the poll would have answered comes with the next one.
     pub fn is_waiting(&self) -> bool {
-        self.is_post_waiting || self.asked != self.place()
+        self.is_post_waiting
+            || self.asked != self.place()
+            || self.is_polling && self.client.is_picture_missing()
     }
 
     fn place(&self) -> (String, usize) {
@@ -338,6 +350,11 @@ impl<C: PanelColor> WallPanel<C> {
         self.set_line(|panel| panel.host = problem.into());
     }
 
+    /// Why a picture isn't shown, once for each, for the log.
+    pub fn picture_problem(&mut self) -> Option<String> {
+        self.playing.as_mut()?.pictures.problem.take()
+    }
+
     /// The line at the bottom of the screen. Empty: all is well.
     pub fn status(&self) -> &str {
         &self.line
@@ -387,7 +404,16 @@ impl<C: PanelColor> WallPanel<C> {
                 playing.live.resize(Size::zero());
                 playing.live.resize(self.size);
             }
+            if self.has_pictures {
+                let Playing { live, pictures, .. } = playing;
+                self.has_pictures = pictures.add_one(live, &mut self.client);
+            }
             next = playing.live.step_over(time, &mut target, fonts, age)?;
+            // Now it is known how large they are. The frame is shown before one is decoded.
+            self.has_pictures |= target.any && playing.live.pictures().next().is_some();
+            if self.has_pictures {
+                next = NextFrame::Now;
+            }
             self.post_actions();
         } else if is_stale {
             target.clear(C::from_rgb8(0, 0, 0))?;
@@ -431,7 +457,7 @@ impl<C: PanelColor> WallPanel<C> {
             match event {
                 Event::Set { name, value } => values.push((name, value)),
                 Event::Show { design, .. } => self.show(&design, core::mem::take(&mut values)),
-                Event::Picture => self.is_stale = true,
+                Event::Picture => self.has_pictures = true,
                 Event::Status(status) => self.set_line(|panel| panel.trouble = status),
             }
         }
@@ -467,6 +493,7 @@ impl<C: PanelColor> WallPanel<C> {
                         live,
                         slots,
                         touchable,
+                        pictures: Pictures::default(),
                     });
                     String::new()
                 }

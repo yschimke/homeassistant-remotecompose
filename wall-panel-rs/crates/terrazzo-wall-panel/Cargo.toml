@@ -13,9 +13,12 @@ publish = false
 
 [dependencies]
 terrazzo-wall-client = { path = "../terrazzo-wall-client" }
-rc-codec = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "9a13c3b9c2b687f8d211e91daa2b5fc4b287942c" }
-rc-player = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "9a13c3b9c2b687f8d211e91daa2b5fc4b287942c", features = ["deep-nesting", "dim-alpha"] }
+rc-codec = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "b279629ecf7e04236fdf49b7cf1af73409943cc3" }
+rc-player = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "b279629ecf7e04236fdf49b7cf1af73409943cc3", features = ["deep-nesting", "dim-alpha"] }
 embedded-graphics = { version = "0.8.2", default-features = false }
+# As they are here, neither has unsafe code or needs an operating system.
+minipng = "1.0.0"
+zune-jpeg = { version = "0.5.15", default-features = false }
 
 [features]
 # Roboto in the sizes that cards have at a scale: 55 KB for 1, 91 KB for 1.5 and 139 KB for 2.
@@ -32,7 +35,7 @@ more-fonts = []
 
 [dev-dependencies]
 ab_glyph = "0.2.32"
-rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "9a13c3b9c2b687f8d211e91daa2b5fc4b287942c" }
+rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "b279629ecf7e04236fdf49b7cf1af73409943cc3" }
 png = "0.18.1"
 
 # As in the workspace above, which this can't inherit from.

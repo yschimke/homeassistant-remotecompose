@@ -125,6 +125,9 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
         if frame.is_drawn {
             times.take(begun.elapsed());
         }
+        if let Some(problem) = panel.picture_problem() {
+            log!("{problem}");
+        }
         is_unshown |= frame.is_drawn;
         if is_unshown {
             match board.flush() {
