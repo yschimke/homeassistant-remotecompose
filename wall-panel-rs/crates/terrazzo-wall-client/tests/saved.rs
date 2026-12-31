@@ -205,7 +205,7 @@ fn a_design_too_large_for_the_room_there_is_costs_only_its_own_page() {
     let room = small.len() * 2;
     assert_eq!(fitting(&all, room).unwrap(), [&small[..], &small].concat());
     assert_eq!(fitting(&all, room - 1).unwrap(), small);
-    assert_eq!(fitting(&all, 0).unwrap(), []);
+    assert!(fitting(&all, 0).unwrap().is_empty());
     // The end of it is missing.
     let cut = &all[..all.len() - 1];
     assert_eq!(fitting(cut, room).unwrap(), small);
