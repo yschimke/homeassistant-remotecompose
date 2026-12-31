@@ -16,8 +16,8 @@ use embedded_graphics::draw_target::DrawTarget;
 use embedded_graphics::geometry::{OriginDimensions, Size};
 use embedded_graphics::pixelcolor::Rgb565;
 use rc_device::MonoFonts;
-use rc_player::Time;
-use terrazzo_wall_client::{Config, Step};
+use rc_player::{Time, TouchEvent, TouchPhase};
+use terrazzo_wall_client::{Config, Method, Step};
 use terrazzo_wall_panel::{Frame, PanelFonts, WallPanel};
 
 /// Each fixture, and the size it was captured at.
@@ -163,4 +163,26 @@ pub fn change(panel: &mut WallPanel<Rgb565>, values: &str) {
     let body =
         format!(r#"{{"cursor": "2", "etag": "e", "cards": {{"s0": {{"values": {values}}}}}}}"#);
     answer(panel, 200, body.as_bytes());
+}
+
+pub fn touch(panel: &mut WallPanel<Rgb565>, phase: TouchPhase, x: f32, y: f32) {
+    panel.touch(TouchEvent { phase, x, y });
+}
+
+pub fn tap(panel: &mut WallPanel<Rgb565>, x: f32, y: f32) {
+    touch(panel, TouchPhase::Down, x, y);
+    touch(panel, TouchPhase::Up, x, y);
+}
+
+/// What the panel posts next. It polls after that, as it does at once on a board.
+#[track_caller]
+pub fn posted(panel: &mut WallPanel<Rgb565>) -> (String, String) {
+    assert!(panel.is_waiting());
+    let Step::Request(request) = panel.step() else {
+        panic!("waits")
+    };
+    assert_eq!(request.method, Method::Post);
+    panel.handle(&request, 200, b"{}");
+    assert!(answer(panel, 200, br#"{"cursor": "2", "etag": "e"}"#).contains("/values/"));
+    (request.path, request.body)
 }

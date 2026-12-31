@@ -418,6 +418,38 @@ impl WallClient {
         (self.current, self.screens.len())
     }
 
+    /// The same of the screens that paging stops at, counted from 1. 0 when this isn't one of them.
+    pub fn page_number(&self) -> (usize, usize) {
+        let mut shown = self.screens.iter().enumerate().filter(|(_, s)| s.shows());
+        let count = shown.clone().count();
+        let at = shown.position(|(at, _)| at == self.current);
+        (at.map_or(0, |at| at.saturating_add(1)), count)
+    }
+
+    /// What is on the screen, by name: the view's title, or the dashboard's. It may have neither.
+    pub fn title(&self) -> &str {
+        let view = self.views.get(self.config.view).map(|(title, _)| title);
+        let mut dashboards = self.dashboards.iter();
+        let dashboard = dashboards.find(|(path, _)| *path == self.dashboard);
+        view.filter(|title| !title.is_empty())
+            .or(dashboard.map(|(_, title)| title))
+            .map_or("", String::as_str)
+    }
+
+    /// Whether [`page`](Self::page) that way goes anywhere.
+    pub fn can_page(&self, forward: bool) -> bool {
+        self.is_more(forward)
+            || (self.leads_back(forward) && self.can_go_back())
+            || self.next_view(forward).is_some()
+            // Round the end.
+            || self.is_more(!forward)
+    }
+
+    /// Whether [`go_back`](Self::go_back) goes anywhere.
+    pub fn can_go_back(&self) -> bool {
+        !self.way_back.is_empty()
+    }
+
     /// The screens that can't be shown, by id, with why.
     pub fn errors(&self) -> impl Iterator<Item = (&str, &str)> {
         let failed = self.screens.iter().filter(|s| !s.error.is_empty());

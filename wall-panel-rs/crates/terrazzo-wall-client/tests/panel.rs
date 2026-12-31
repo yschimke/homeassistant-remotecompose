@@ -635,3 +635,59 @@ fn a_font_scale_asks_for_larger_text_on_the_same_screen() {
         assert!(request.path.contains(&display), "{}", request.path);
     }
 }
+
+#[test]
+fn it_says_which_screen_of_how_many_and_what_it_is_called() {
+    let mut client = WallClient::new(config());
+    assert_eq!((client.page_number(), client.title()), ((0, 0), ""));
+    client = loaded(config());
+    assert_eq!((client.page_number(), client.title()), ((1, 2), "Home"));
+    client.page(true);
+    assert_eq!(client.page_number(), (2, 2));
+    // Paging doesn't stop at a hidden screen.
+    answer(
+        &mut client,
+        API,
+        200,
+        r#"{"cursor": "1-2", "etag": "e1", "cards": {"a": {"hidden": true}}}"#,
+    );
+    assert_eq!(client.page_number(), (1, 1));
+}
+
+#[test]
+fn a_view_without_a_title_has_its_dashboards() {
+    let mut client = WallClient::new(config());
+    answer(&mut client, &format!("{API}/dashboards"), 200, DASHBOARDS);
+    let layout = r#"{"etag": "e1", "views": [{"path": "home"}]}"#;
+    answer(&mut client, &format!("{API}/dashboards/"), 200, layout);
+    assert_eq!(client.title(), "Wall panel");
+}
+
+#[test]
+fn it_says_which_ways_paging_goes_anywhere() {
+    // One view with one screen: nowhere.
+    let mut client = WallClient::new(config());
+    answer(&mut client, &format!("{API}/dashboards"), 200, DASHBOARDS);
+    arrives(&mut client, "wall-panel");
+    let ways = |client: &WallClient| {
+        (
+            client.can_page(false),
+            client.can_page(true),
+            client.can_go_back(),
+        )
+    };
+    assert_eq!(ways(&client), (false, false, false));
+    // Once a card has led here there is a way back, and paging either way takes it.
+    let mut client = loaded(config());
+    assert_eq!(ways(&client), (true, true, false));
+    client.page(true);
+    tapped(
+        &mut client,
+        r#"{"action": {"kind": "Navigate", "path": "/lovelace"}}"#,
+    );
+    arrives(&mut client, "lovelace");
+    assert!(client.can_go_back() && client.can_page(false));
+    client.go_back();
+    is_back(&mut client);
+    assert!(!client.can_go_back());
+}

@@ -2,11 +2,13 @@
 #![allow(clippy::panic, reason = "a test stops at the first surprise")]
 mod common;
 
-use common::{FIXTURES, Screen, answer, change, design, draw, panel, scaled, values};
+use common::{
+    FIXTURES, Screen, answer, change, design, draw, panel, posted, scaled, tap, touch, values,
+};
 use embedded_graphics::geometry::Size;
 use embedded_graphics::pixelcolor::{Rgb565, RgbColor};
 use rc_device::MonoFonts;
-use rc_player::{NextFrame, Time, TouchEvent, TouchPhase};
+use rc_player::{NextFrame, Time, TouchPhase};
 use terrazzo_wall_client::{Method, Step};
 use terrazzo_wall_panel::{PanelFonts, WallPanel};
 
@@ -21,15 +23,6 @@ fn first_frame(values: &str) -> Vec<Rgb565> {
     let mut screen = Screen::new(400, 56);
     assert!(draw(&mut tile(values), &mut screen, 0).is_drawn);
     screen.pixels
-}
-
-fn touch(panel: &mut WallPanel<Rgb565>, phase: TouchPhase, x: f32, y: f32) {
-    panel.touch(TouchEvent { phase, x, y });
-}
-
-fn tap(panel: &mut WallPanel<Rgb565>, x: f32, y: f32) {
-    touch(panel, TouchPhase::Down, x, y);
-    touch(panel, TouchPhase::Up, x, y);
 }
 
 #[test]
@@ -345,19 +338,6 @@ fn touches_are_in_pixels_and_distances_in_dp() {
     draw(&mut held, &mut screen, 1500);
     let (_, body) = posted(&mut held);
     assert!(body.ends_with(r#""x":200,"y":28,"width":400}"#), "{body}");
-}
-
-/// What the panel posts next. It polls after that, as it does at once on a board.
-#[track_caller]
-fn posted(panel: &mut WallPanel<Rgb565>) -> (String, String) {
-    assert!(panel.is_waiting());
-    let Step::Request(request) = panel.step() else {
-        panic!("waits")
-    };
-    assert_eq!(request.method, Method::Post);
-    panel.handle(&request, 200, b"{}");
-    assert!(answer(panel, 200, br#"{"cursor": "2", "etag": "e"}"#).contains("/values/"));
-    (request.path, request.body)
 }
 
 #[test]
