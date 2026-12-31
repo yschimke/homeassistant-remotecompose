@@ -132,6 +132,11 @@ WRAPPER_META_KEYS = (
 )
 
 
+def is_own_design(design_id):
+    """Whether [design_id] is a design a person published to their account, not the library's."""
+    return isinstance(design_id, str) and design_id.strip().startswith("user:")
+
+
 def wrapper_meta(card):
     """The Remote Compose wrapper metadata present on [card], as a plain dict."""
     if not isinstance(card, dict):
@@ -2095,6 +2100,8 @@ def panel_card(card, player=None, max_share=None):
             del out["show_header_toggle"]  # There'd be no switch in its header anyway.
     if kind in _PANEL_KEYS:
         out = {k: v for k, v in card.items() if k in _PANEL_KEYS[kind]}
+        if is_own_design(card.get("design_id")):
+            out["design_id"] = card["design_id"]
         if camera := _camera_image(card):
             out["camera_image"] = camera  # Kept to find its picture by ([own_pictures]).
         if kind == "markdown" and isinstance(out.get("content"), str):

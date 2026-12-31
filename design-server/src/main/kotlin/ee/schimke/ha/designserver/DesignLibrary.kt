@@ -108,6 +108,24 @@ private constructor(
       .flatMap { listOfNotNull(it.previews.example, it.previews.template) }
       .toSet()
 
+  /**
+   * A library of [designs] alone, a person's own, with the [blob]s they name: what
+   * [CardResolve.resolveChosen] looks in for a design the shared library doesn't have.
+   */
+  fun of(designs: List<DesignEntry>, blob: (String) -> ByteArray?): DesignLibrary {
+    val bytes =
+      designs.mapNotNull { entry -> blob(entry.sha256)?.let { entry.sha256 to it } }.toMap()
+    return DesignLibrary(
+      dir = dir,
+      manifest = manifest.copy(designs = designs.filter { it.sha256 in bytes }, signature = null),
+      manifestBytes = manifestBytes,
+      catalog = null,
+      blobBytes = bytes,
+      sources = emptyMap(),
+      paths = paths,
+    )
+  }
+
   /** What a template binds and how big it is: decoded once per blob. */
   fun decode(design: LibraryDesign): DecodedTemplate = decode(design.entry)
 

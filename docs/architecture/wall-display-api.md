@@ -488,11 +488,15 @@ this: they compute values themselves.) `wall_api.hosted_card` and `hosted_states
 | The sun, only for a design that reads it, to a whole degree and ten minutes | Its exact position and times, which would place the home to about a kilometre |
 | The home's time zone, the style, the panel's size and player profile | The device's token, any Home Assistant address, and who is asking |
 | A glyph request's characters (text the panel draws in a size its fonts lack) | |
+| For a card set to a private `user:` design, the design's id and the token of the card design account linked to this Home Assistant, which ha.coo.ee gave out | That token with any other card, or to any other server |
 
 An entity's state is sent as it is, so a sensor whose state is private is private no longer. Install
-the add-on, or leave the option off, to keep it home. Two limits: a card row that shows a left-out
-attribute shows it empty, and a private `user:` design isn't found, so its card has its ordinary
-design.
+the add-on, or leave the option off, to keep it home. A limit: a card row that shows a left-out
+attribute shows it empty.
+
+A private `user:` design is found when its account is linked (`design_account.py`), and its card then
+has a screen of its own, since a design is a whole document and can't be drawn inside a stack. With no
+linked account the card has its ordinary design.
 
 ## Trying it
 

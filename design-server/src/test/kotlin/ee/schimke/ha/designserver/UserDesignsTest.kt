@@ -1336,6 +1336,46 @@ val UserDesignsTest by testSuite {
         }
       }
 
+      test("a card set to a private design resolves to it for its owner until its shared") {
+        testApplication {
+          val f = fixture()
+          val design =
+            json.decodeFromString(UserDesign.serializer(), f.publish("good").bodyAsText())
+          suspend fun resolve(token: String?, player: Boolean = false): CardMatch? {
+            val size = if (player) ""","player":{"density":1,"fontScale":1}""" else ""
+            val response =
+              f.client.post("/api/cards/resolve") {
+                token?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+                contentType(ContentType.Application.Json)
+                setBody(
+                  """{"card":{"type":"tile","entity":"light.kitchen"},"palette":"Material3",""" +
+                    """"dark":false,"designId":"${design.entry.stableDesignId}"$size}""",
+                )
+              }
+            return if (response.status == HttpStatusCode.OK) {
+              json.decodeFromString(CardMatch.serializer(), response.bodyAsText())
+            } else {
+              null
+            }
+          }
+          val token = f.deviceToken()
+          assertEquals("garage", assertNotNull(resolve(token)).key.variant)
+          assertTrue(resolve(null)?.key?.variant != "garage")
+          assertTrue(resolve("someone-elses")?.key?.variant != "garage")
+          // A small player's copy of it is made and served like any other.
+          val small = assertNotNull(resolve(token, player = true))
+          assertEquals("garage", small.key.variant)
+          assertTrue(small.notes.none { "Couldn't simplify" in it }, "${small.notes}")
+          assertEquals(HttpStatusCode.OK, f.client.get(small.blob).status)
+
+          f.client.post("/api/my/designs/${design.entry.sha256}/share") {
+            header(HttpHeaders.Cookie, f.cookie)
+            setBody("""{"shared":true}""")
+          }
+          assertEquals("garage", assertNotNull(resolve(null)).key.variant)
+        }
+      }
+
       test("with the hosts sign in my pages follow its session and only its cookie is sent") {
         testApplication {
           val forwarded = mutableListOf<String?>()
