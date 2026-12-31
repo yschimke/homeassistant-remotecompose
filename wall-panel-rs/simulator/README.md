@@ -79,21 +79,16 @@ The panel's own bench on one screen, gauges and a thermostat, in milliseconds:
 
 | | Panel | Simulated | |
 |---|---:|---:|---:|
-| **All of a screen** | **360** | **342** | **-5%** |
-| Working out the layout | 91 | 75 | -18% |
-| Clearing it | 27 | 31 | +17% |
-| Round shapes | 105 | 97 | -8% |
-| Straight ones | 25 | 25.5 | +2% |
-| Text | 41 | 42 | +4% |
-| The rest | 69 | 69 | -1% |
-| One number changes | 94 | 89 | -6% |
+| **All of a screen** | **360** | **352** | **-2%** |
+| Working out the layout | 91 | 78 | -14% |
+| What isn't in a part of the bench | 69 | 71 | +3% |
+| One number changes | 94 | 92 | -2% |
 | Waits for data, in millions of cycles | 7.3 | 7.3 | 0% |
-| Waits for code | 17.7 | 14.0 | -21% |
-
-The panel's waits for code have those for slow divisions in them, and the simulator's here don't. It counts
-both now, and this table is from before that.
+| Waits for code, and slow divisions | 17.7 | 15.4 | -13% |
 
 So it is a little fast, most of all where a lot of code runs once. It also starts 0.2 to 0.3 s sooner.
+This is with the code cache giving up the line that came first. Any line is as close, and the one that
+wasn't used for the longest is further off: 336 ms, and 13.0 million cycles of waits for code.
 The panel had Wi-Fi on, and its figures are from a few builds of the firmware, which may be some of it.
 This is one screen: others can be further off.
 
@@ -111,9 +106,9 @@ cd check && cargo build --release
 ../sim.py target/xtensa-esp32s3-none-elf/release/timing     # how long instructions and memory take
 ```
 
-`timing` also says which line the code cache gives up for another. The simulator takes the one that wasn't
-used for the longest, and that is a guess: Espressif doesn't say. `--set code_policy=1` is the one that came
-first, and `2` any. A run of `timing` on a board tells them apart, by its lines with `code cache`.
+`timing` also says which line the code cache gives up for another. The simulator takes the one that came
+first, as that [fits a panel's bench](#how-close-it-is), but it is a guess: Espressif doesn't say.
+`--set code_policy=0` is the one that wasn't used for the longest, and `2` any. A run of `timing` on a board tells them apart, by its lines with `code cache`.
 
 They run on a board too, with `espflash flash --monitor`, to compare what they log. There `screen` shows
 nothing, since it doesn't connect the chip's pins to the glass.

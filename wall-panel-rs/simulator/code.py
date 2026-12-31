@@ -106,9 +106,9 @@ def without_repeats(lines, sets):
     return kept
 
 
-def read_again(lines, kb, ways, line_bytes, internal=frozenset()):
+def read_again(lines, kb, ways, line_bytes, internal=frozenset(), policy="first"):
     """How many lines a cache of this size reads, after it has seen it all once: as in each frame but the
-    first. The line that goes is the one that wasn't used for the longest."""
+    first. The line that goes is the one that came first, or that wasn't used for the longest."""
     sets = [OrderedDict() for _ in range(kb * 1024 // line_bytes // ways)]
     count = 0
     lines = without_repeats((line for line in lines if line not in internal), len(sets))
@@ -116,7 +116,8 @@ def read_again(lines, kb, ways, line_bytes, internal=frozenset()):
         for line in lines:
             one = sets[line % len(sets)]
             if line in one:
-                one.move_to_end(line)
+                if policy == "unused":
+                    one.move_to_end(line)
                 continue
             count += is_counted
             if len(one) == ways:
@@ -150,11 +151,14 @@ def report(number, ticks, words, functions, options):
         name, whole = ("?", 0) if i is None else (functions.names[i], functions.sizes[i])
         print(f"  {count:10.0f} {kb_of[i]:10.1f} {whole / 1024:9.1f}  {name[:110]}")
 
-    now = read_again(code, options.kb, options.ways, size)
+    def again(kb, internal=frozenset()):
+        return read_again(code, kb, options.ways, size, internal, options.policy)
+
+    now = again(options.kb)
     print(f"  over and over: {now} lines with {options.kb} KB")
     for kb in options.what_if:
         if kb > options.kb:
-            print(f"    with a cache of {kb} KB: {read_again(code, kb, options.ways, size)}")
+            print(f"    with a cache of {kb} KB: {again(kb)}")
     order = [i for i, count in sorted(by_function.items(), key=lambda of: -of[1] / kb_of[of[0]])
              if i is not None and count]
     for kb in options.internal:
@@ -166,7 +170,7 @@ def report(number, ticks, words, functions, options):
         lines_moved = {line for line in used
                        if (users := set(functions.of_line(line, size))) and users <= moved}
         print(f"    with {len(moved)} functions, {kb - left / 1024:.0f} KB, in internal memory:"
-              f" {read_again(code, options.kb, options.ways, size, lines_moved)}")
+              f" {again(options.kb, lines_moved)}")
 
 
 def main():
@@ -182,6 +186,8 @@ def main():
     about.add_argument("--kb", type=int, default=32, help="the code cache (%(default)s)")
     about.add_argument("--ways", type=int, default=8, help="its ways (%(default)s)")
     about.add_argument("--line", type=int, default=32, help="the bytes of its lines (%(default)s)")
+    about.add_argument("--policy", choices=["first", "unused"], default="first",
+                       help="which line goes: the one that came first, or that was unused for longest")
     about.add_argument("--what-if", type=numbers, default=[64, 128], metavar="KB,KB",
                        help="other sizes of cache")
     about.add_argument("--internal", type=numbers, default=[8, 16, 32], metavar="KB,KB",

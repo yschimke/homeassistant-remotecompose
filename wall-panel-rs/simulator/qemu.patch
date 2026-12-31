@@ -2414,10 +2414,10 @@ index dd9359f..fe7fc7c 100644
  #endif
 diff --git a/target/xtensa/timing.c b/target/xtensa/timing.c
 new file mode 100644
-index 0000000..d7a8cb5
+index 0000000..c264cc4
 --- /dev/null
 +++ b/target/xtensa/timing.c
-@@ -0,0 +1,657 @@
+@@ -0,0 +1,658 @@
 +/*
 + * How long instructions and memory take on an ESP32-S3
 + *
@@ -2464,7 +2464,8 @@ index 0000000..d7a8cb5
 +    .div_cycles = 10,
 +    .fp_cycles = 3,
 +    .sync_cycles = 4,
-+    .code_policy = XT_LRU,
++    /* A guess: with this, a panel's bench comes out closest. XT_RANDOM is as close. */
++    .code_policy = XT_FIFO,
 +    .data_policy = XT_LRU,
 +};
 +
