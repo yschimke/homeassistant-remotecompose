@@ -22,6 +22,7 @@ use rc_codec::ops::{
 use rc_codec::{Header, Op, UntaggedHeader};
 use rc_device::MonoFonts;
 use rc_player::{NextFrame, Time, TouchPhase};
+use terrazzo_wall_client::{Method, Saver, Step};
 use terrazzo_wall_panel::{PanelFonts, WallPanel};
 
 const SIZE: Size = Size::new(400, 400);
@@ -191,6 +192,20 @@ fn started(screens: usize) -> (WallPanel<Rgb565>, Screen) {
     let document = controls();
     let mut panel = panel(SIZE, &vec![(&document[..], "{}"); screens]);
     assert_eq!(panel.status(), "");
+    let mut screen = Screen::new(400, 400);
+    draw(&mut panel, &mut screen, 0);
+    (panel, screen)
+}
+
+/// The same after a restart, before Home Assistant answers.
+fn restarted(screens: usize) -> (WallPanel<Rgb565>, Screen) {
+    let (before, _) = started(screens);
+    let mut saver = Saver::new("home");
+    assert!(saver.next(before.client(), 0).is_none());
+    let save = saver.next(before.client(), 60_000).unwrap();
+    let mut panel = WallPanel::new(common::config(SIZE));
+    let (text, designs) = (save.text.as_bytes(), save.designs.unwrap());
+    assert!(panel.restore(&mut Saver::new("home"), text, &designs));
     let mut screen = Screen::new(400, 400);
     draw(&mut panel, &mut screen, 0);
     (panel, screen)
@@ -663,4 +678,30 @@ fn a_swipe_over_a_slider_starts_at_the_edge() {
     // The next screen's is as wide as ever.
     let red = color(0xFF_0000);
     assert!(at(&screen, 40, 150) == red && at(&screen, 60, 150) != red);
+}
+
+#[test]
+fn on_a_saved_screen_a_tap_on_a_button_shows_it_and_posts_nothing() {
+    let (mut panel, mut screen) = restarted(2);
+    // The line that says so is at the bottom, and is not as high as the bar.
+    let is_high = |screen: &Screen| at(screen, 0, 360) == color(0x20_2020);
+    assert!(!is_high(&screen));
+    tap(&mut panel, 80.0, 50.0);
+    assert!(draw(&mut panel, &mut screen, 1000).is_drawn);
+    assert!(is_high(&screen) && has_bar(&screen));
+    // The button and the slider take no tap now.
+    let outline = color(0x03_A9F4);
+    assert!(!screen.pixels[..400 * 300].contains(&outline));
+    assert!(!panel.is_waiting());
+    match panel.step() {
+        Step::Request(request) => assert_eq!(request.method, Method::Get),
+        Step::WaitMs(ms) => panic!("waits {ms} ms"),
+    }
+}
+
+#[test]
+fn on_a_saved_screen_a_swipe_can_start_on_a_slider() {
+    let (mut panel, _) = restarted(2);
+    swipe(&mut panel, (200.0, 150.0), (120.0, 150.0));
+    assert_eq!(panel.client().screen(), Some("s1"));
 }

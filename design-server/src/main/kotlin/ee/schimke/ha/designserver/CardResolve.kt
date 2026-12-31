@@ -334,8 +334,7 @@ object CardResolve {
     resolve(library, request, onlyDesign = null)
 
   /** Whether [designId] is a design a person published, not the library's. */
-  private fun isOwn(designId: String?): Boolean =
-    designId?.startsWith(DesignEntry.userDesignId("")) == true
+  fun isOwn(designId: String?): Boolean = designId?.startsWith(DesignEntry.userDesignId("")) == true
 
   /**
    * A person's own design for a card in a style it wasn't published for: its entries in one style

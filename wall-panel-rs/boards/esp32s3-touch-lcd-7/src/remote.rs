@@ -84,6 +84,7 @@ const PROBE: Duration = Duration::from_millis(20);
 /// What the panel task shows.
 #[derive(Clone, Default)]
 pub(crate) struct Shown {
+    pub(crate) is_saved: bool,
     pub(crate) dashboard: String,
     pub(crate) screen: String,
     pub(crate) position: [usize; 2],
@@ -477,6 +478,7 @@ fn status(life: &Life, largest: Option<[usize; 2]>) -> Status {
         signal: wifi::signal(),
         links_lost: wifi::links_lost(),
         home: net::connection(),
+        is_saved: shown.is_saved,
         dashboard: shown.dashboard,
         screen: shown.screen,
         position: shown.position,

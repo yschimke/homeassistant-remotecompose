@@ -191,6 +191,9 @@ def main():
     about.add_argument("--do", metavar="STEPS", help="steps, with ; between them")
     about.add_argument("--fast", action="store_true",
                        help="don't wait for the clock: as fast as this computer can, in the same board time")
+    about.add_argument("--flash", type=Path, metavar="FILE",
+                       help="keep the flash in FILE. If it's there, the firmware starts from that,\n"
+                            "with what an earlier run wrote; delete it for a new one")
     about.add_argument("--display", help="QEMU's -display (gtk, sdl, vnc=:1...)")
     about.add_argument("--quiet", action="store_true", help="no log")
     about.add_argument("--log", type=argparse.FileType("w"), metavar="FILE", help="save the log")
@@ -207,7 +210,12 @@ def main():
         fail(f"{qemu} isn't there: run {HERE / 'build.sh'} first")
     with tempfile.TemporaryDirectory(prefix="esp32-sim-") as folder:
         folder = Path(folder)
-        image = flash_image(options.firmware, folder)
+        if options.flash and options.flash.exists():
+            image = options.flash.resolve()
+        else:
+            image = flash_image(options.firmware, folder)
+            if options.flash:
+                image = Path(shutil.move(image, options.flash)).resolve()
         command = [
             str(qemu), "-machine", "esp32s3", "-m", "8M",
             "-icount", "shift=0,cycles=on" + (",pace=off" if options.fast else ""),

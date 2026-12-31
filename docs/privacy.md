@@ -82,6 +82,8 @@ dashboard, it sends the server the cards on it with their entities' ids, names,
 states and attributes, and your time zone, each time one of them changes. It leaves out access
 tokens, picture addresses, coordinates, your Home Assistant's address and what
 a tap does. The server uses this to answer the request and doesn't store it.
+For a card set to one of your own private designs, it also sends the sign-in of
+the card design account you linked to Home Assistant, which that server issued.
 
 To stop it, install the add-on or turn the option off again.
 
