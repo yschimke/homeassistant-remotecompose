@@ -24,7 +24,7 @@ use rc_codec::{Header, Op, UntaggedHeader};
 use rc_device::MonoFonts;
 use rc_player::{NextFrame, Time, TouchPhase};
 use terrazzo_wall_client::{Config, Method, Saver, Step};
-use terrazzo_wall_panel::{PanelFonts, WallPanel};
+use terrazzo_wall_panel::{PanelFonts, Prepared, WallPanel};
 
 const SIZE: Size = Size::new(400, 400);
 /// In the free part of [`controls`].
@@ -792,6 +792,20 @@ fn the_style_in_use_is_kept_too_and_fetches_nothing() {
     // After crashes the panel starts in the build's style, with another one in flash.
     assert_eq!(on.0.picked_style(), Some("home-assistant"));
     assert!(!on.0.is_waiting());
+}
+
+/// The page can be turned over the network while someone looks at the list.
+#[test]
+fn a_turn_to_a_screen_drawn_ahead_leaves_the_list_open() {
+    let mut on = picking();
+    let list = on.1.pixels.clone();
+    let mut spare = Screen::new(800, 480);
+    while on.0.prepare(true, Time::at(210), &mut spare, &on.2) == Ok(Prepared::Some) {}
+    on.0.page(true);
+    assert_eq!(on.0.take_turned(), Some(true));
+    std::mem::swap(&mut on.1, &mut spare);
+    show_at(&mut on, 300);
+    assert!(on.1.pixels == list);
 }
 
 #[test]

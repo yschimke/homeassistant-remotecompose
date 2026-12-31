@@ -44,11 +44,14 @@
 #![feature(asm_experimental_arch)]
 extern crate alloc;
 
+mod ahead;
 #[cfg(feature = "bench")]
 mod bench;
 #[cfg(feature = "bench-at-start")]
 mod cases;
 mod census;
+#[cfg(feature = "code-in-psram")]
+mod code;
 mod keep;
 mod life;
 mod memory;
@@ -146,6 +149,7 @@ async fn main(spawner: Spawner) {
             scl: peripherals.GPIO9,
             lcd_cam: peripherals.LCD_CAM,
             dma: peripherals.DMA_CH0,
+            copy_dma: peripherals.DMA_CH1,
             pins: panel_pins!(peripherals),
             interrupt: peripherals.GPIO4,
         };

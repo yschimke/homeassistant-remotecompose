@@ -202,7 +202,7 @@ pub enum Value {
 
 impl Value {
     /// Equal, with NaN the same as NaN: a reading that stays unavailable hasn't changed.
-    fn same(&self, other: &Self) -> bool {
+    pub fn is_same(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Float(a), Self::Float(b)) => a == b || (a.is_nan() && b.is_nan()),
             _ => self == other,
@@ -708,6 +708,19 @@ impl WallClient {
         }
     }
 
+    /// The design and the values that [`page`](Self::page) would show, if they are here: those of
+    /// another screen of this view.
+    pub fn beside(&self, forward: bool) -> Option<(&str, impl Iterator<Item = (String, &Value)>)> {
+        let leaves = self.leads_back(forward) && !self.way_back.is_empty();
+        let is_there = self.is_more(forward) || (!leaves && self.next_view(forward).is_none());
+        let at = self.next_screen(forward).filter(|_| is_there)?;
+        let next = self.screens.get(at)?;
+        let values = next.values.iter();
+        let values = values.map(|(name, value)| (document_name(name), value));
+        let is_here = self.designs.contains_key(&next.design);
+        is_here.then_some((next.design.as_str(), values))
+    }
+
     /// Whether paging that way from the view's last screen, or its first, leaves what a tap led to.
     fn leads_back(&self, forward: bool) -> bool {
         let is_tab = |view: usize| !self.subviews.contains(&view);
@@ -1079,16 +1092,20 @@ impl WallClient {
 
     /// To the next screen with something to show, round the end. False when there is no other.
     fn step_screen(&mut self, forward: bool) -> bool {
+        let next = self.next_screen(forward);
+        self.current = next.unwrap_or(self.current);
+        next.is_some()
+    }
+
+    fn next_screen(&self, forward: bool) -> Option<usize> {
         let shows = |at: &usize| self.screens.get(*at).is_some_and(Screen::shows);
         let after = self.current.saturating_add(1)..self.screens.len();
         let before = 0..self.current.min(self.screens.len());
-        let next = if forward {
+        if forward {
             after.chain(before).find(shows)
         } else {
             before.rev().chain(after.rev()).find(shows)
-        };
-        self.current = next.unwrap_or(self.current);
-        next.is_some()
+        }
     }
 
     fn keep_design(&mut self, sha: String, rc: Vec<u8>) {
@@ -1255,7 +1272,11 @@ fn update(screen: &mut Screen, card: CardAnswer) -> Vec<String> {
         let Some(value) = api::value(value) else {
             continue;
         };
-        if !screen.values.get(&name).is_some_and(|old| old.same(&value)) {
+        if !screen
+            .values
+            .get(&name)
+            .is_some_and(|old| old.is_same(&value))
+        {
             screen.values.insert(name.clone(), value);
             changed.push(name);
         }

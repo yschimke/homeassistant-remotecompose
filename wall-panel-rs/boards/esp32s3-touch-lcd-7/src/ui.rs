@@ -7,7 +7,7 @@ use embedded_graphics::draw_target::DrawTarget as _;
 use embedded_graphics::geometry::Size;
 use embedded_graphics::pixelcolor::{Rgb565, RgbColor as _};
 use esp_alloc::ExternalMemory;
-use esp_hal::peripherals::{DMA_CH0, GPIO4, GPIO8, GPIO9, I2C0, LCD_CAM};
+use esp_hal::peripherals::{DMA_CH0, DMA_CH1, GPIO4, GPIO8, GPIO9, I2C0, LCD_CAM};
 use esp32s3_touch_lcd_7::board::Lcd7;
 use esp32s3_touch_lcd_7::panel::Pins;
 use esp32s3_touch_lcd_7::screen::Screen;
@@ -19,6 +19,7 @@ use terrazzo_wall_client::{Config, Method, Request, Saver, Step};
 use terrazzo_wall_panel::{PanelFonts, WallPanel};
 use terrazzo_wall_remote::{CardError, LeftOut, Trouble};
 
+use crate::ahead::Spares;
 use crate::keep::{self, Pages};
 use crate::life::{self, STEADY};
 use crate::log;
@@ -37,6 +38,8 @@ const TELL: Duration = Duration::from_millis(500);
 /// When the made-up home has given all it has.
 #[cfg(feature = "bench-at-start")]
 const FETCHED: Duration = Duration::from_secs(2);
+/// Nothing has moved for this long before the screens beside this one are drawn ahead.
+const STILL: Duration = Duration::from_millis(300);
 /// How long joining Wi-Fi takes when all is well, at most.
 const JOIN: Duration = Duration::from_secs(10);
 
@@ -47,6 +50,7 @@ pub(crate) struct Parts {
     pub(crate) scl: GPIO9<'static>,
     pub(crate) lcd_cam: LCD_CAM<'static>,
     pub(crate) dma: DMA_CH0<'static>,
+    pub(crate) copy_dma: DMA_CH1<'static>,
     pub(crate) pins: Pins,
     pub(crate) interrupt: GPIO4<'static>,
 }
@@ -63,11 +67,12 @@ async fn board(parts: Parts) -> Lcd7 {
         scl,
         lcd_cam,
         dma,
+        copy_dma,
         pins,
         interrupt,
     } = parts;
     Stage::Screen.begin();
-    let mut screen = Screen::new(i2c, sda, scl, lcd_cam, dma, pins)
+    let mut screen = Screen::new(i2c, sda, scl, lcd_cam, dma, copy_dma, pins)
         .await
         .expect("the screen turns on");
     Stage::Touch.begin();
@@ -104,6 +109,9 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
     let mut asking: Option<Method> = None;
     let mut ask_at = Instant::now();
     let mut is_unshown = false;
+    let mut spares = Spares::default();
+    let mut still_since = Instant::now();
+    let mut is_down = false;
     #[cfg(feature = "bench-at-start")]
     let mut is_timed = false;
     let mut tapped = Tapped::default();
@@ -121,7 +129,9 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
     loop {
         life::alive();
         while let Some(touch) = board.touch() {
-            keep::touched(!matches!(touch.phase, TouchPhase::Up | TouchPhase::Cancel));
+            is_down = !matches!(touch.phase, TouchPhase::Up | TouchPhase::Cancel);
+            keep::touched(is_down);
+            still_since = Instant::now();
             panel.touch(touch);
         }
         if let Some(style) = panel.picked_style() {
@@ -131,8 +141,13 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
             saver.hurry();
         }
 
+        let is_turned = spares.turned(&mut panel, &mut board);
         let time = board.time();
-        let age = if is_unshown { 0 } else { board.frame_age() };
+        let age = match () {
+            () if is_turned => 1,
+            () if is_unshown => 0,
+            () => board.frame_age(),
+        };
         let target = board.canvas().0;
         let begun = Instant::now();
         let Ok(frame) = panel.draw(time, target, &fonts, age);
@@ -150,7 +165,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
                 picture.id
             );
         }
-        is_unshown |= frame.is_drawn;
+        is_unshown |= frame.is_drawn || is_turned;
         if is_unshown {
             match board.flush() {
                 Ok(()) => {
@@ -167,7 +182,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
             // As with a network, when drawing has internal memory too.
             memory::share();
             memory::crowd();
-            crate::cases::run(&mut panel, &mut board, &fonts, SCALE);
+            crate::cases::run(&mut panel, &mut board, &fonts, &mut spares, SCALE);
         }
 
         if told_at.is_none_or(|at: Instant| at.elapsed() >= TELL) {
@@ -214,6 +229,13 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
             NextFrame::In(ms) => TOUCH.min(Duration::from_millis(ms.into())),
             NextFrame::Idle => TOUCH,
         };
+        // A step takes about as long as a frame, so not while a finger may want one.
+        if frame.is_drawn {
+            still_since = Instant::now();
+        }
+        if !is_down && still_since.elapsed() > STILL && !board.even_out() {
+            spares.prepare(&mut panel, &mut board, &fonts);
+        }
         let Ok(news) = with_timeout(wait, select(NEWS.receive(), ASKS.receive())).await else {
             continue;
         };

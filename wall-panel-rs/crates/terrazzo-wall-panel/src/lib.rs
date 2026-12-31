@@ -12,6 +12,7 @@
 #![no_std]
 extern crate alloc;
 
+mod ahead;
 #[cfg(feature = "bench")]
 mod bench;
 mod drawn;
@@ -37,6 +38,8 @@ use rc_player::{
 };
 use terrazzo_wall_client::{Config, Event, Method, Request, Saver, Step, Value, WallClient};
 
+use ahead::Ahead;
+pub use ahead::Prepared;
 #[cfg(feature = "bench")]
 pub use bench::Change;
 use drawn::Drawn;
@@ -84,6 +87,41 @@ impl<C: PanelColor> Playing<C> {
     }
 }
 
+impl<C: PanelColor> Playing<C> {
+    /// A design with these values, or why it can't be shown.
+    fn load(
+        (sha, document): (&str, &[u8]),
+        size: Size,
+        [scale, font_scale]: [f32; 2],
+        values: Vec<(String, Value)>,
+    ) -> Result<Self, String> {
+        let mut bytes = Vec::new();
+        if bytes.try_reserve_exact(document.len()).is_err() {
+            return Err("no memory for this design".into());
+        }
+        bytes.extend_from_slice(document);
+        let slots = Slots::of(&bytes);
+        let touchable = Touchable::of(&bytes);
+        let mut live =
+            LiveDocument::load(bytes, size, LoadOptions::default()).map_err(|error| {
+                let short: String = sha.chars().take(8).collect();
+                format!("design {short} doesn't load: {error}")
+            })?;
+        live.set_scale(scale);
+        // The screen is as high as it is, whatever the design was made for.
+        live.set_narrows(true);
+        // As Android's player has it, at a density of 1.
+        live.set_font_size(14.0 * font_scale);
+        slots.push(&mut live, values);
+        Ok(Self {
+            live,
+            slots,
+            touchable,
+            pictures: Pictures::default(),
+        })
+    }
+}
+
 /// One panel: its place in Home Assistant, and the document on its screen.
 pub struct WallPanel<C> {
     client: WallClient,
@@ -118,6 +156,24 @@ pub struct WallPanel<C> {
     now_ms: fn() -> u64,
     /// The dashboard, view and card style the last request was for.
     asked: (String, usize, String),
+    /// What paging back and paging on would show.
+    ahead: [Option<Ahead<C>>; 2],
+    /// Counts what may have changed them, and says which of it each has taken in.
+    news: u32,
+    prepared: [Option<u32>; 2],
+    turned: Option<bool>,
+    since_turn: SinceTurn,
+}
+
+/// What a host with two frames has in the other one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SinceTurn {
+    /// The screen turned to was drawn ahead, and is about to be shown.
+    Showing,
+    /// It is shown, and the other frame still has the screen before.
+    Shown,
+    /// The frame before the last.
+    Drawn,
 }
 
 impl<C: PanelColor> WallPanel<C> {
@@ -144,6 +200,11 @@ impl<C: PanelColor> WallPanel<C> {
             is_polling: false,
             has_pictures: false,
             now_ms: || 0,
+            ahead: [None, None],
+            news: 0,
+            prepared: [None; 2],
+            turned: None,
+            since_turn: SinceTurn::Drawn,
         }
     }
 
@@ -481,14 +542,19 @@ impl<C: PanelColor> WallPanel<C> {
             self.is_stale |= self.overlay.say(bar);
         }
         let is_stale = core::mem::take(&mut self.is_stale);
+        // A host that has made its other frame the same since says 1.
+        let age = if self.since_turn == SinceTurn::Shown && age != 1 {
+            0
+        } else {
+            age
+        };
         let mut next = NextFrame::Idle;
         if let Some(playing) = &mut self.playing {
             if is_stale {
-                // The player has no other way to ask for all of the frame again.
-                playing.live.resize(Size::zero());
-                playing.live.resize(self.size);
+                playing.live.redraw();
             }
-            if self.has_pictures {
+            // What was drawn ahead is shown before one is decoded.
+            if self.has_pictures && self.since_turn != SinceTurn::Showing {
                 let Playing { live, pictures, .. } = playing;
                 self.has_pictures = pictures.add_one(live, &mut self.client, self.now_ms);
             }
@@ -514,8 +580,20 @@ impl<C: PanelColor> WallPanel<C> {
                 let (scale, font_scale) = (self.scale, self.font_scale);
                 self.overlay.draw(scale, font_scale, &mut target, fonts)?;
             }
-            self.draw_line(&mut target, fonts)?;
+            let bar = if self.overlay.is_shown() { BAR } else { 0.0 };
+            draw_line(
+                self.status(),
+                [self.scale, self.font_scale],
+                bar,
+                &mut target,
+                fonts,
+            )?;
         }
+        self.since_turn = match self.since_turn {
+            SinceTurn::Showing => SinceTurn::Shown,
+            SinceTurn::Shown if !target.any => SinceTurn::Shown,
+            _ => SinceTurn::Drawn,
+        };
         // A finger that doesn't move brings no touches, so the host has to come round for it.
         let now = time.monotonic_ms;
         for wait in [self.hold.wait(now), self.overlay.wait(now)]
@@ -535,6 +613,7 @@ impl<C: PanelColor> WallPanel<C> {
     }
 
     fn take_events(&mut self) {
+        self.news = self.news.wrapping_add(1);
         // Values come before the document they are for.
         let mut values: Vec<(String, Value)> = Vec::new();
         while let Some(event) = self.client.event() {
@@ -560,37 +639,32 @@ impl<C: PanelColor> WallPanel<C> {
         // The old one goes first: there may not be room for both.
         self.playing = None;
         self.is_stale = true;
-        self.overlay.design_changed();
-        let document = self.client.design(sha).unwrap_or_default();
-        let mut bytes = Vec::new();
-        let problem = if bytes.try_reserve_exact(document.len()).is_err() {
-            "no memory for this design".into()
+        self.turned = None;
+        self.since_turn = SinceTurn::Drawn;
+        let problem = if let Some((mut ready, new)) = self.take_ahead(sha, &values) {
+            ready.slots.push(&mut ready.live, new);
+            // They aren't decoded ahead.
+            self.has_pictures = true;
+            self.playing = Some(ready);
+            String::new()
         } else {
-            bytes.extend_from_slice(document);
-            let slots = Slots::of(&bytes);
-            let touchable = Touchable::of(&bytes);
-            match LiveDocument::load(bytes, self.size, LoadOptions::default()) {
-                Ok(mut live) => {
-                    live.set_scale(self.scale);
-                    // The screen is as high as it is, whatever the design was made for.
-                    live.set_narrows(true);
-                    // As Android's player has it, at a density of 1.
-                    live.set_font_size(14.0 * self.font_scale);
-                    slots.push(&mut live, values);
-                    self.playing = Some(Playing {
-                        live,
-                        slots,
-                        touchable,
-                        pictures: Pictures::default(),
-                    });
+            let document = self.client.design(sha).unwrap_or_default();
+            match Playing::load(
+                (sha, document),
+                self.size,
+                [self.scale, self.font_scale],
+                values,
+            ) {
+                Ok(playing) => {
+                    self.playing = Some(playing);
                     String::new()
                 }
-                Err(error) => {
-                    let short: String = sha.chars().take(8).collect();
-                    format!("design {short} doesn't load: {error}")
-                }
+                Err(problem) => problem,
             }
         };
+        self.overlay.design_changed();
+        // Neither is drawn ahead.
+        self.is_stale |= self.overlay.is_shown() || self.picker.is_some();
         self.set_line(|panel| panel.problem = problem);
     }
 
@@ -610,41 +684,40 @@ impl<C: PanelColor> WallPanel<C> {
         is_any
     }
 
-    /// Writes the status along the bottom, or over the overlay's bar there, as much of it as fits.
-    fn draw_line<D, F: Fonts>(&self, target: &mut D, fonts: &F) -> Result<(), D::Error>
-    where
-        D: DrawTarget<Color = C>,
-    {
-        let line = self.status();
-        if line.is_empty() {
-            return Ok(());
-        }
-        let font = overlay::font(LINE_SIZE * self.scale * self.font_scale);
-        let (metrics, area) = (fonts.metrics(&font), target.bounding_box());
-        let height = (metrics.ascent + metrics.descent) as u32;
-        let gap = 4.0 * self.scale;
-        let room = height.saturating_add((2.0 * gap) as u32);
-        let mut bottom = area.size.height;
-        if self.overlay.is_shown() {
-            bottom = bottom.saturating_sub((BAR * self.scale) as u32);
-        }
-        let top = bottom.saturating_sub(room);
-        let band = Rectangle::new(
-            Point::new(0, top as i32),
-            Size::new(area.size.width, bottom.saturating_sub(top)),
-        );
-        target.fill_solid(&band, C::from_rgb8(0x20, 0x20, 0x20))?;
-        let across = [2.0 * gap, area.size.width as f32];
-        let baseline = top as f32 + gap + metrics.ascent;
-        overlay::write(line, &font, across, baseline, target, fonts)
-    }
-
     fn set_line(&mut self, change: impl FnOnce(&mut Self)) {
         change(self);
         let line = self.make_line();
         self.is_stale |= line != self.line;
         self.line = line;
     }
+}
+
+/// Writes the status along the bottom, or over a bar of this height there, as much of it as fits.
+pub(crate) fn draw_line<D: DrawTarget<Color: PanelColor>, F: Fonts>(
+    line: &str,
+    [scale, font_scale]: [f32; 2],
+    bar: f32,
+    target: &mut D,
+    fonts: &F,
+) -> Result<(), D::Error> {
+    if line.is_empty() {
+        return Ok(());
+    }
+    let font = overlay::font(LINE_SIZE * scale * font_scale);
+    let (metrics, area) = (fonts.metrics(&font), target.bounding_box());
+    let height = (metrics.ascent + metrics.descent) as u32;
+    let gap = 4.0 * scale;
+    let room = height.saturating_add((2.0 * gap) as u32);
+    let bottom = area.size.height.saturating_sub((bar * scale) as u32);
+    let top = bottom.saturating_sub(room);
+    let band = Rectangle::new(
+        Point::new(0, top as i32),
+        Size::new(area.size.width, bottom.saturating_sub(top)),
+    );
+    target.fill_solid(&band, D::Color::from_rgb8(0x20, 0x20, 0x20))?;
+    let across = [2.0 * gap, area.size.width as f32];
+    let baseline = top as f32 + gap + metrics.ascent;
+    overlay::write(line, &font, across, baseline, target, fonts)
 }
 
 fn is_ours(target: &HostTarget) -> bool {
