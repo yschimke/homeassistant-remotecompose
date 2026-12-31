@@ -551,7 +551,7 @@ async def _post_resolve(hass, server, card, states, look, history=None):
     heights = match.get("ownHeights")
     if player and player[2] and isinstance(heights, dict):
         _wall(hass).own_shapes.update(
-            {(design, player[2]): tall / player[2] for design, tall in heights.items() if tall}
+            {(design, look): tall / player[2] for design, tall in heights.items() if tall}
         )
     return sha, bool(match.get("exact")), dict(match.get("bindings") or {})
 
@@ -583,9 +583,8 @@ def _by_time(info):
 
 
 def _own_shapes(hass, look):
-    """How tall each own design drawn on [look]'s screen turned out, for its width, by its id."""
-    width = look[3] and look[3][2]
-    return {design: shape for (design, at), shape in _wall(hass).own_shapes.items() if at == width}
+    """How tall each own design drawn in [look] turned out, for its width, by its id."""
+    return {design: shape for (design, drawn), shape in _wall(hass).own_shapes.items() if drawn == look}
 
 
 def _shaped(config, shapes, look):
@@ -963,7 +962,8 @@ class Wall:
         # The account link and its designs when they were last read, and when to ask again.
         self.account_entries = (None, [])
         self.account_retry = 0
-        # (Own design, the screen's width) → its height there for a width of 1.
+        # (Own design, the look it was drawn in) → its height there for a width of 1. By the whole look:
+        # another text size, or a light panel's version of a design, may be taller.
         self.own_shapes = {}
         hass.bus.async_listen(EVENT_STATE_CHANGED, self._state_changed)
         hass.bus.async_listen(LOVELACE_UPDATED, self._lovelace_updated)

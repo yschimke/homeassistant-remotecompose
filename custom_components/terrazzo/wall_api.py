@@ -173,13 +173,13 @@ def own_design(card):
 
 
 def own_designs(card):
-    """The own designs [card] and the cards in it are set to."""
+    """The own designs [card] and the cards in it are set to, or those of a view's or its sections'."""
     if isinstance(card, list):
         return set().union(*map(own_designs, card))
     if not isinstance(card, dict):
         return set()
     design = own_design(card)
-    return own_designs([card.get("card"), card.get("cards")]) | ({design} if design else set())
+    return own_designs([card.get(key) for key in ("card", "cards", "sections")]) | ({design} if design else set())
 
 
 def with_own_shapes(value, shapes, height, max_area=None):

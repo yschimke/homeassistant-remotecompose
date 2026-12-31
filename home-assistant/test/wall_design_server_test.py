@@ -684,8 +684,8 @@ class OwnDesignsTest(PanelTest):
         match = {'sha256': SHA, 'exact': True, 'bindings': {}}
         return 200, {**match, 'ownHeights': self.heights} if 'ownDesigns' in sent else match
 
-    def poll(self, since=''):
-        self.request.query = {'wait': '0', 'since': since, 'screens': '0', 'density': '1.5', 'width': '533', 'height': '320'}
+    def poll(self, since='', **look):
+        self.request.query = {'wait': '0', 'since': since, 'screens': '0', 'density': '1.5', 'width': '533', 'height': '320', **look}
         return asyncio.run(wall.WallValuesView(self.hass).get(self.request, 'wall')).data
 
     def leaves(self, card):
@@ -757,6 +757,24 @@ class OwnDesignsTest(PanelTest):
             k: v for k, v in self.calls[-1]['card'].items() if k != 'cards'})
         self.assertNotIn(wall.wall_api.OWN_SHAPE, json.dumps(self.calls))
         self.assertFalse(self.poll(again['cursor'])['reset'])
+
+    def test_so_is_one_in_a_section(self):
+        wide = {**GARAGE, 'grid_options': {'columns': 'full'}}
+        self.config = {'views': [{'type': 'sections', 'sections': [
+            {'cards': [{'type': 'tile', 'entity': 'light.kitchen'}, wide]}]}]}
+        self.heights = {'user:door': 533}
+        again = self.poll(self.poll()['cursor'])
+        self.assertTrue(again['reset'])
+        self.assertEqual(2, len(again['screens']), again['screens'])
+
+    def test_panels_with_other_text_sizes_do_not_repack_each_other(self):
+        cursors = {}
+        for heights in (150, 190), (150, 190), (150, 190):
+            for scale, height in zip(('1', '2'), heights):
+                self.heights = {'user:door': height}
+                answer = self.poll(cursors.get(scale, ''), font_scale=scale)
+                cursors[scale] = answer['cursor']
+        self.assertFalse(answer['reset'])
 
     def test_a_low_one_stays_where_it_is(self):
         self.heights = {'user:door': 150}
