@@ -34,7 +34,7 @@
 //!   network you trust.
 //! - Signing in with a name and a password, but for the demo's.
 //! - Names that end in `.local`, or answers in chunks, which some proxies send.
-//! - Answers over 256 KB. The screen says so.
+//! - Answers over 512 KB. The screen says so.
 //! - The time of day. Nothing sets the clock, so a design that shows it is wrong.
 //! - Settings, cameras, fonts of a design's own, and dimming.
 #![no_std]
