@@ -106,6 +106,11 @@ fun defaultTapActionFor(entityId: String?): HaAction {
   return if (domain in DOMAINS_TOGGLE) HaAction.Toggle(entityId) else HaAction.MoreInfo(entityId)
 }
 
+/** A one-entity [card]'s own tap: its `tap_action`, else [defaultTapActionFor] its [entityId]. */
+internal fun cardTapAction(card: CardConfig, entityId: String?): HaAction =
+  (card.raw["tap_action"] as? JsonObject)?.let { parseHaAction(it, entityId) }
+    ?: defaultTapActionFor(entityId)
+
 /**
  * The default tap of [card] (or one of its rows) on [entityId], when there is no `tap_action`:
  * [defaultTapActionFor], except that a `picture-glance` with `force_dialog: true` opens more-info

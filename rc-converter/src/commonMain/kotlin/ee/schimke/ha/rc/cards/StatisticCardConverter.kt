@@ -23,6 +23,7 @@ import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.HaStateColor
 import ee.schimke.ha.rc.LocalWidgetCaptureSizeDp
+import ee.schimke.ha.rc.cardTapAction
 import ee.schimke.ha.rc.components.CARD_BINDING_PREFIX
 import ee.schimke.ha.rc.components.HaStatisticCardData
 import ee.schimke.ha.rc.components.HaStatisticHero
@@ -157,6 +158,7 @@ class StatisticCardConverter : DesignedCardConverter() {
         periodLabel = statistic.period,
         accent = statistic.color,
         trend = statistic.trend,
+        tapAction = cardTapAction(card, entityId),
       ),
       modifier = modifier,
       compact = compact,

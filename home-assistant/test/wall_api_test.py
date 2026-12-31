@@ -417,6 +417,27 @@ class DetailsTest(unittest.TestCase):
                     self.assertGreater(len(said.splitlines()), 1)
                     self.assert_fits(config, said, said='A state of very many words, ' * 5)
 
+    WEATHER = {'temperature': 3.9, 'temperature_unit': '\u00b0C', 'humidity': 80, 'wind_speed': 20.2,
+               'wind_speed_unit': 'km/h', 'pressure': 993.9, 'pressure_unit': 'hPa'}
+
+    def test_the_weather_has_graphs_of_all_its_card_shows(self):
+        day, week = self.cards(self.config('weather.home', 'cloudy', **self.WEATHER), 'history-graph')
+        for graph in (day, week):
+            self.assertEqual(['Temperature', 'Humidity', 'Wind', 'Pressure'], [r['name'] for r in graph['entities']])
+            self.assertEqual(['\u00b0C', '%', 'km/h', 'hPa'], [s['unit'] for s in wall.reading_sources(graph).values()])
+
+    def test_a_tap_on_the_weathers_details_does_not_open_them_again(self):
+        (card,) = self.cards(self.config('weather.home', 'cloudy', **self.WEATHER), 'weather-forecast')
+        self.assertEqual('None', wall.resolve_tap(card)['kind'])
+
+    def test_the_weathers_last_day_is_on_the_first_screen_and_its_week_on_the_next(self):
+        config = self.config('weather.home', 'cloudy', **self.WEATHER)
+        texts = {'v0.s0.c2': {'type': 'markdown', 'content': 'Updated\nDew point: 0.7\nUv index: 0'}}
+        layout = wall.screens(wall.layout(config, None), 480, width=776, config=config, texts=texts)
+        first, second = layout['views'][0]['screens']
+        self.assertEqual(['v0.s0.c0', 'v0.s0.c1', 'v0.s0.c2', 'v0.s0.c3', 'v0.s1.c0', 'v0.s1.c1', 'v0.s1.c2'], first['cards'])
+        self.assertEqual(['v0.s1.c3'], second['cards'])
+
     def test_history_is_beside_the_entity_though_it_fits_below(self):
         config = self.config('sensor.t', '20', unit_of_measurement='W')
         texts = {'v0.s0.c2': {'type': 'markdown', 'content': 'Updated'}}
