@@ -4,6 +4,7 @@ use allocator_api2::vec::Vec;
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, with_timeout};
 use embedded_graphics::draw_target::DrawTarget as _;
+use embedded_graphics::geometry::Size;
 use embedded_graphics::pixelcolor::{Rgb565, RgbColor as _};
 use esp_alloc::ExternalMemory;
 use esp_hal::peripherals::{DMA_CH0, GPIO4, GPIO8, GPIO9, I2C0, LCD_CAM};
@@ -24,6 +25,7 @@ use crate::log;
 use crate::memory;
 use crate::net::{GIVE_UP, NEWS, News, REQUESTS, WHERE};
 use crate::remote::{self, ASKS, Ask, DONE, Done, Shown};
+use crate::second_core;
 use crate::stage::Stage;
 use crate::wifi;
 use crate::{FONT_SCALE, SCALE};
@@ -89,6 +91,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
     }
     let fonts = PanelFonts::for_scale(MonoFonts, SCALE, FONT_SCALE);
     let mut panel = WallPanel::<Rgb565>::new(config);
+    panel.set_clock(|| Instant::now().as_millis());
     let mut saver = Saver::new(WHERE);
     if let Some(Pages { text, designs }) = kept {
         let is_shown = memory::home(|| panel.restore(&mut saver, &text, &designs));
@@ -127,6 +130,14 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
         }
         if let Some(problem) = panel.picture_problem() {
             log!("{problem}");
+        }
+        if let Some(picture) = panel.decoded_picture() {
+            let (Size { width, height }, ms) = (picture.size, picture.ms);
+            let used = second_core::stack().map_or(0, |stack| stack.most_used);
+            log!(
+                "picture {}: {width}x{height} in {ms} ms, stack used: {used}",
+                picture.id
+            );
         }
         is_unshown |= frame.is_drawn;
         if is_unshown {

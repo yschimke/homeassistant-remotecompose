@@ -20,6 +20,17 @@ const MOST: usize = 1024 * 1024;
 /// much, and others next to nothing.
 const JPEG_WORK: usize = 6;
 
+/// A picture that was decoded, for the log.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DecodedPicture {
+    /// The player's number for it.
+    pub id: usize,
+    /// In pixels.
+    pub size: Size,
+    /// How long that took. 0 without a [clock](crate::WallPanel::set_clock).
+    pub ms: u64,
+}
+
 /// Which pictures the document has, or can't have.
 #[derive(Default)]
 pub(crate) struct Pictures {
@@ -28,6 +39,8 @@ pub(crate) struct Pictures {
     done: Vec<(usize, u32)>,
     /// One that can't be shown, and why, for the log.
     pub(crate) problem: Option<String>,
+    /// The last one that can be.
+    pub(crate) decoded: Option<DecodedPicture>,
 }
 
 impl Pictures {
@@ -39,7 +52,9 @@ impl Pictures {
         &mut self,
         live: &mut LiveDocument<C>,
         client: &mut WallClient,
+        now_ms: fn() -> u64,
     ) -> bool {
+        let began = now_ms();
         let Some((id, version, picture)) = self.next(live, client) else {
             return false;
         };
@@ -47,13 +62,17 @@ impl Pictures {
             Some((_, had)) => *had = version,
             None => self.done.push((id, version)),
         }
+        let ms = now_ms().saturating_sub(began);
         let shown = picture.and_then(|picture| {
+            let size = picture.size;
             live.set_picture(id, Some(picture))
-                .map_err(|_| "isn't the size that the design says")
+                .map_err(|_| "isn't the size that the design says")?;
+            Ok(DecodedPicture { id, size, ms })
         });
-        if let Err(why) = shown {
+        match shown {
+            Ok(decoded) => self.decoded = Some(decoded),
             // The one before stays.
-            self.problem = Some(format!("the design's picture {id} {why}"));
+            Err(why) => self.problem = Some(format!("the design's picture {id} {why}")),
         }
         true
     }

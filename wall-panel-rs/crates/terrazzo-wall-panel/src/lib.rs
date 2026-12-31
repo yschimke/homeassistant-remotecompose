@@ -42,6 +42,7 @@ use drawn::Drawn;
 pub use fonts::{CHARACTERS, PanelFonts};
 use hold::Hold;
 use overlay::{BAR, Bar, Button, Overlay};
+pub use pictures::DecodedPicture;
 use pictures::Pictures;
 use swipe::{Swipe, Touched};
 use touchable::{Takes, Touchable, is_in};
@@ -108,6 +109,7 @@ pub struct WallPanel<C> {
     is_polling: bool,
     /// There may be a picture to decode, now that the last frame is on the screen.
     has_pictures: bool,
+    now_ms: fn() -> u64,
     /// The dashboard and view the last request was for.
     asked: (String, usize),
 }
@@ -132,6 +134,7 @@ impl<C: PanelColor> WallPanel<C> {
             is_post_waiting: false,
             is_polling: false,
             has_pictures: false,
+            now_ms: || 0,
             asked: Default::default(),
         }
     }
@@ -355,6 +358,16 @@ impl<C: PanelColor> WallPanel<C> {
         self.playing.as_mut()?.pictures.problem.take()
     }
 
+    /// What tells the time in milliseconds, to say how long a picture takes.
+    pub fn set_clock(&mut self, now_ms: fn() -> u64) {
+        self.now_ms = now_ms;
+    }
+
+    /// The picture that the last frame was the first to have, once, for the log.
+    pub fn decoded_picture(&mut self) -> Option<DecodedPicture> {
+        self.playing.as_mut()?.pictures.decoded.take()
+    }
+
     /// The line at the bottom of the screen. Empty: all is well.
     pub fn status(&self) -> &str {
         &self.line
@@ -406,7 +419,7 @@ impl<C: PanelColor> WallPanel<C> {
             }
             if self.has_pictures {
                 let Playing { live, pictures, .. } = playing;
-                self.has_pictures = pictures.add_one(live, &mut self.client);
+                self.has_pictures = pictures.add_one(live, &mut self.client, self.now_ms);
             }
             next = playing.live.step_over(time, &mut target, fonts, age)?;
             // Now it is known how large they are. The frame is shown before one is decoded.

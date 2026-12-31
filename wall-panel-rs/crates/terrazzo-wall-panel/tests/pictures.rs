@@ -8,6 +8,8 @@
 )]
 mod common;
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use common::{Screen, answer, draw, panel, scaled};
 use embedded_graphics::geometry::Size;
 use embedded_graphics::pixelcolor::{Rgb565, RgbColor};
@@ -17,6 +19,7 @@ use rc_player::NextFrame;
 use terrazzo_wall_client::Step;
 use terrazzo_wall_panel::WallPanel;
 
+static CLOCK: AtomicU64 = AtomicU64::new(0);
 const SIZE: Size = Size::new(100, 60);
 /// 64 by 32: red on the left, blue on the right.
 const JPEG: &[u8] = include_bytes!("fixtures/halves.jpg");
@@ -107,6 +110,8 @@ fn a_cameras_picture_is_fetched_at_its_size_and_shown() {
         let size = Size::new(100 * scale, 60 * scale);
         let mut panel = scaled(scale as f32, size, &[(&camera(), VALUES)]);
         let mut screen = Screen::new(size.width, size.height);
+        // Each look at it takes 20 ms.
+        panel.set_clock(|| CLOCK.fetch_add(20, Ordering::Relaxed));
         settle(&mut panel, &mut screen);
         assert_eq!(at(&screen, 2, 16), Rgb565::BLACK);
 
@@ -118,6 +123,10 @@ fn a_cameras_picture_is_fetched_at_its_size_and_shown() {
         );
         settle(&mut panel, &mut screen);
         is_halves(&screen, scale);
+        let decoded = panel.decoded_picture().unwrap();
+        assert_eq!(decoded.size, Size::new(64, 32));
+        assert_eq!(decoded.ms, 20);
+        assert_eq!(panel.decoded_picture(), None);
         assert_eq!(panel.status(), "");
         assert_eq!(panel.picture_problem(), None);
     }
