@@ -30,7 +30,7 @@ type whose weight changes. It takes the firmware with `bench-at-start`, which dr
 home from [`terrazzo-wall-cases`](../crates/terrazzo-wall-cases):
 
 ```sh
-SAMPLE_HOME=$PWD/../crates/terrazzo-wall-cases/homes/1x cargo build --release --features bench-at-start   # in the board's folder
+SAMPLE_HOME=$PWD/../../crates/terrazzo-wall-cases/homes/1x cargo build --release --features bench-at-start   # in the board's folder
 ./bench.py wall-panel.elf --save before.json
 ./bench.py wall-panel.elf --against before.json     # after a change: what is faster, and a * where pixels differ
 ```

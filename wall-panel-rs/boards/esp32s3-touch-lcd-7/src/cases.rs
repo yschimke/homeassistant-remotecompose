@@ -235,7 +235,8 @@ fn turns(
     counted: &mut Counted,
     count: usize,
 ) {
-    if !is_wanted("turn/") {
+    // A case that begins so, or all of them.
+    if ONLY.is_some_and(|only| !only.starts_with("turn/") && !"turn/".starts_with(only)) {
         return;
     }
     for round in 1..=2 {
@@ -245,10 +246,15 @@ fn turns(
             } else {
                 from.saturating_add(1)
             };
-            let mut frames = Frames::new(alloc::format!("turn/{number}/round-{round}"), counted);
+            let name = alloc::format!("turn/{number}/round-{round}");
+            // The others are turned to all the same, to get to the ones after them.
+            let is_shown = is_wanted(&name);
+            let mut frames = Frames::new(name, counted);
             idle(panel, board, fonts);
             frames.take(counted, board, |board| (true, turn(panel, board, fonts)));
-            frames.print();
+            if is_shown {
+                frames.print();
+            }
             settle(panel, board, fonts);
         }
     }
