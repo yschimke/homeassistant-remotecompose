@@ -22,6 +22,22 @@ For a script or an agent, without a window:
 `./sim.py --help` has all the steps. `--fast` doesn't wait for the clock, where the computer is quicker
 than the board: the firmware still measures the board's times.
 
+## How long drawing takes
+
+`bench.py` times typical cases, one after the other: all of a screen, one reading or light that changes,
+turning to a screen, a slider under a finger, and documents that move in each frame, one of them a line of
+type whose weight changes. It takes the firmware with `bench-at-start`, which draws them by itself, and a
+home from [`terrazzo-wall-cases`](../crates/terrazzo-wall-cases):
+
+```sh
+SAMPLE_HOME=$PWD/../crates/terrazzo-wall-cases/homes/1x cargo build --release --features bench-at-start   # in the board's folder
+./bench.py wall-panel.elf --save before.json
+./bench.py wall-panel.elf --against before.json     # after a change: what is faster, and a * where pixels differ
+```
+
+The home in `homes/1.5x` is for a build at a scale of 1.5. `BENCH_ONLY=spinner` at build time keeps to the
+cases that begin so, for a trace of one.
+
 ## What a frame needs of the code cache
 
 The firmware runs from flash through a cache of 32 KB. Code that doesn't fit is read again, each frame:

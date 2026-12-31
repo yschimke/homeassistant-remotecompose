@@ -51,6 +51,22 @@ pub(crate) fn free() -> usize {
     HEAP.free_caps(MemoryCapability::Internal.into())
 }
 
+/// Takes internal memory for good, in pieces of what a frame that waits takes, until only
+/// `BENCH_LEAVES` bytes are left. The radio has about as much of it when it's up.
+#[cfg(feature = "bench-at-start")]
+pub(crate) fn crowd() {
+    let leaves = option_env!("BENCH_LEAVES").and_then(|bytes| bytes.parse().ok());
+    let Ok(layout) = Layout::from_size_align(1704, 4) else {
+        return;
+    };
+    while leaves.is_some_and(|leaves: usize| free() > leaves) {
+        // SAFETY: the layout has a size.
+        if unsafe { HEAP.alloc_caps(MemoryCapability::Internal.into(), layout) }.is_null() {
+            return;
+        }
+    }
+}
+
 /// Does something for the home: what it allocates meanwhile gets PSRAM.
 pub(crate) fn home<T>(work: impl FnOnce() -> T) -> T {
     let Some(from) = HOME_FROM.get(Cpu::current() as usize) else {

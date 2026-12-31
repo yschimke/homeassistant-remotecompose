@@ -40,6 +40,7 @@ directory runs the same client against the same made-up home, but draws nothing.
 | [`terrazzo-wall-slots`](crates/terrazzo-wall-slots) | Updates and the way back from a bad one, and a record of how the last run ended. `no_std`. | no |
 | [`terrazzo-wall-panel`](crates/terrazzo-wall-panel) | The client and the design it says to show: live values, taps, paging, [what a tap on nothing shows](#getting-around) and a status line, drawn on any `DrawTarget`. `no_std`. | yes |
 | [`terrazzo-wall-desktop`](crates/terrazzo-wall-desktop) | The panel without a panel. | yes |
+| [`terrazzo-wall-cases`](crates/terrazzo-wall-cases) | What the firmware draws to [time drawing](simulator/README.md#how-long-drawing-takes): documents that move, and two made-up homes. | only to write the documents |
 | [`boards/esp32s3-touch-lcd-7`](boards/esp32s3-touch-lcd-7) | The firmware for Waveshare's 7" 800x480 board. | yes |
 | [`simulator`](simulator) | That board on a computer: runs the firmware unchanged, at the board's speed, with its memory, screen and touch. Not a crate. | no |
 

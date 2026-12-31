@@ -2939,6 +2939,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "terrazzo-wall-cases"
+version = "0.1.0"
+
+[[package]]
 name = "terrazzo-wall-client"
 version = "0.1.0"
 dependencies = [
@@ -3029,6 +3033,7 @@ dependencies = [
  "rc-device",
  "rtt-target",
  "static_cell",
+ "terrazzo-wall-cases",
  "terrazzo-wall-client",
  "terrazzo-wall-home",
  "terrazzo-wall-memory",
