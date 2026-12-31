@@ -53,6 +53,12 @@ class PlacedDesignCardConverter : CardConverter {
     )
   }
 
+  /** A host narrows a design that is too high for its screen with a grid's column, alone in it. */
+  override fun gridKeepsColumnWidth(card: CardConfig, snapshot: HaSnapshot): Boolean = true
+
+  /** As narrow as the host asks: it has measured the design at that width. */
+  override fun gridMinCellWidthDp(card: CardConfig, snapshot: HaSnapshot): Int = 1
+
   @Composable
   override fun Render(card: CardConfig, snapshot: HaSnapshot, modifier: RemoteModifier) {
     val index = card.raw[INDEX]?.primitiveOrNull?.contentOrNull?.toIntOrNull() ?: 0

@@ -19,9 +19,11 @@ import ee.schimke.ha.design.DesignEntry
 import ee.schimke.ha.design.DesignKey
 import ee.schimke.ha.design.DesignSurface
 import ee.schimke.ha.design.Sha256
+import ee.schimke.ha.designs.JvmCardPreviewRenderer
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.CardDesignTemplates
+import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.components.ThemeStyle
 import io.ktor.client.request.get
 import io.ktor.client.request.post
@@ -114,6 +116,34 @@ val OwnDesignsTest by
         put("cards", JsonArray(listOf(gate)))
       }
       assertEquals("Gate", drawn(stack(light, grid)).match.bindings["cover.s1.name"]?.content)
+    }
+
+    test("alone in a grid it is a column wide, however narrow") {
+      val note = note()
+      val heights =
+        listOf(1, 4, 8).map { columns ->
+          val grid = buildJsonObject {
+            put("type", "grid")
+            put("columns", columns)
+            put("square", false)
+            put("cards", JsonArray(listOf(markdown(LONG))))
+          }
+          val drawn =
+            assertIs<OwnDesigns.Outcome.Drawn>(
+              resolve(request(stack(light, grid)).copy(ownDesigns = listOf(note))),
+            )
+          val values =
+            drawn.match.bindings.filterKeys { "card.md" in it }.mapValues { it.value.content }
+          JvmCardPreviewRenderer()
+            .heightDp(
+              drawn.bytes,
+              400,
+              1f,
+              CardSnapshotBindings(values, emptyMap(), emptyMap(), emptyMap()),
+            )
+        }
+      assertTrue(heights[1] > heights[0] * 2, "a long text in 1, 4 and 8 columns: $heights")
+      assertTrue(heights[2] > heights[1] * 3 / 2, "a long text in 1, 4 and 8 columns: $heights")
     }
 
     test("a card alone on the screen draws its design") {
