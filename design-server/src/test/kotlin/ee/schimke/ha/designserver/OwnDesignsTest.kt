@@ -175,8 +175,27 @@ val OwnDesignsTest by
       }
     }
 
-    test("a full player's card is resolved as before") {
-      assertNull(resolve(request(stack(light, gate)).copy(player = null)))
+    for ((what, card) in listOf("alone" to gate, "in a stack" to stack(light, gate))) {
+      test("a full player gets it too, $what") {
+        testApplication {
+          application { designServer(LibraryHolder(libraryDir())) }
+          // Another compile, so that the server doesn't have the one of the tests below.
+          val design = design(level = 8f)
+          val sent =
+            client.post("/api/cards/resolve") {
+              setBody(body(design, design.data, card, player = null))
+            }
+          assertEquals(HttpStatusCode.OK, sent.status, sent.bodyAsText())
+          val match = Json.decodeFromString(CardMatch.serializer(), sent.bodyAsText())
+          assertContains(match.bindings.values.map { it.content }, "Gate")
+          val blob = client.get(match.blob)
+          assertEquals(HttpStatusCode.OK, blob.status)
+          assertEquals(match.sha256, Sha256.hex(blob.bodyAsBytes()))
+          val texts =
+            RcDocumentCodec.decode(blob.bodyAsBytes()).operations.filterIsInstance<RcTextData>()
+          assertTrue(texts.any { "close_cover" in it.text }, "the design's own button")
+        }
+      }
     }
 
     test("a server without the design asks for it once, and then has it") {
@@ -263,22 +282,27 @@ private val states = buildJsonObject {
   )
 }
 
-private suspend fun body(design: OwnDesigns.Offered, data: ByteArray?): String {
+private suspend fun body(
+  design: OwnDesigns.Offered,
+  data: ByteArray?,
+  card: JsonObject = stack(light, gate),
+  player: JsonObject? = smallPlayer,
+): String {
   val entry = Json.encodeToJsonElement(DesignEntry.serializer(), design.entry).jsonObject
   val offered =
     if (data == null) entry
     else JsonObject(entry + ("data" to JsonPrimitive(Base64.getEncoder().encodeToString(data))))
   return buildJsonObject {
-    put("card", stack(light, gate))
+    put("card", card)
     put("states", states)
     put("dark", true)
-    put("player", player)
+    if (player != null) put("player", player)
     put("ownDesigns", JsonArray(listOf(offered)))
   }
     .toString()
 }
 
-private val player = buildJsonObject {
+private val smallPlayer = buildJsonObject {
   put(
     "display",
     buildJsonObject {
@@ -294,7 +318,7 @@ private suspend fun request(card: JsonObject): ResolveRequest =
         put("card", card)
         put("states", states)
         put("dark", true)
-        put("player", player)
+        put("player", smallPlayer)
       },
     )
     .copy(ownDesigns = listOf(design()))

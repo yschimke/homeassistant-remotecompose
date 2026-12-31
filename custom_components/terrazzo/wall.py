@@ -514,7 +514,7 @@ async def _with_blobs(hass, own, missing):
 async def _post_resolve(hass, server, card, states, look, history=None):
     """[server]'s answer for [card] with [states]: (sha, exact, values). Raises WallError."""
     style, dark, palette, player = look[:4]
-    own = await _own_designs(hass, card) if player else []
+    own = await _own_designs(hass, card)
     named = {entry["designId"] for entry in own}
     design_id = card.get("design_id") if isinstance(card, dict) else None
     card_style = (card.get("card_style") if isinstance(card, dict) else None) or style

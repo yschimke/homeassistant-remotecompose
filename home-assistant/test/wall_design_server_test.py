@@ -706,6 +706,14 @@ class OwnDesignsTest(PanelTest):
         self.assertEqual([ENTRY], sent['ownDesigns'])
         self.assertEqual([None, 'user:door'], [c.get('design_id') for c in self.leaves(sent['card'])])
 
+    def test_so_it_is_for_a_player_that_gives_no_size(self):
+        self.request.query = {'wait': '0'}
+        asyncio.run(wall.WallValuesView(self.hass).get(self.request, 'wall'))
+        sent = next(call for call in self.calls if 'ownDesigns' in call)
+        self.assertEqual([ENTRY], sent['ownDesigns'])
+        self.assertNotIn('player', sent)
+        self.assertEqual('user:door', sent['designId'])
+
     def test_and_never_the_accounts_token(self):
         self.poll()
         self.assertNotIn('the-accounts-token', json.dumps([self.calls, self.headers]))

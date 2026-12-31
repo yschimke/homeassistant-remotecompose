@@ -86,7 +86,7 @@ object OwnDesigns {
     stored: (String) -> ByteArray?,
     keepsSent: Boolean,
   ): Outcome? {
-    if (request.player == null || request.ownDesigns.isEmpty()) return null
+    if (request.ownDesigns.isEmpty()) return null
     if (keepsSent) request.ownDesigns.forEach(::keep)
     val snapshot = HaSnapshot(states = request.states, history = request.history)
     val own = mutableListOf<Own>()
@@ -250,7 +250,7 @@ object OwnDesigns {
     placed: List<Pair<Own, ByteArray>>,
   ): ByteArray? {
     val id = "$frameSha " + placed.joinToString(" ") { (own, _) -> own.entry.sha256 }
-    synchronized(composites) { composites[id] }
+    synchronized(composites) { composites[id]?.also { served[Sha256.hex(it)] = it } }
       ?.let {
         return it
       }
@@ -283,7 +283,10 @@ object OwnDesigns {
         document?.let(RcDocumentCodec::encode)
       }
         .getOrNull() ?: return null
-    synchronized(composites) { composites[id] = bytes }
+    synchronized(composites) {
+      composites[id] = bytes
+      served[Sha256.hex(bytes)] = bytes
+    }
     return bytes
   }
 
@@ -348,6 +351,9 @@ object OwnDesigns {
       .also { synchronized(measured) { measured[measure] = it } }
   }
 
+  /** A card with its own designs in it as a full player gets it: a small one's is folded. */
+  fun blob(sha256: String): ByteArray? = synchronized(composites) { served[sha256] }
+
   private fun keep(offered: Offered) {
     val data = offered.data ?: return
     if (data.size > MAX_BYTES || Sha256.hex(data) != offered.entry.sha256) return
@@ -363,6 +369,7 @@ object OwnDesigns {
 
   private val sent = recent<String, ByteArray>(MAX_KEPT)
   private val composites = recent<String, ByteArray>(MAX_KEPT)
+  private val served = recent<String, ByteArray>(MAX_KEPT)
   private val measured = recent<Measure, Int>(1024)
   private val renderer by lazy { JvmCardPreviewRenderer() }
   private val lenient = Json { ignoreUnknownKeys = true }
