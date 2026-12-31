@@ -4,6 +4,7 @@
 //! `fonts/make.py` makes the packs: for each style, a bitmap and an advance for each of
 //! [`CHARACTERS`]. They stay in flash.
 use alloc::vec::Vec;
+use core::cell::Cell;
 
 use embedded_graphics::draw_target::DrawTarget;
 use embedded_graphics::geometry::{Point, Size};
@@ -96,7 +97,12 @@ struct Glyph {
 pub struct PanelFonts<F> {
     styles: Vec<Style>,
     plain: F,
+    /// The last style asked for, and its place: texts ask again for every character.
+    last: Cell<Option<(Asked, Option<usize>)>>,
 }
+
+/// The face, size and weight of a text.
+type Asked = (Face, f32, u16);
 
 fn bytes<const N: usize>(from: &[u8], at: usize) -> Option<[u8; N]> {
     from.get(at..)?.first_chunk().copied()
@@ -149,6 +155,7 @@ impl<F: Fonts> PanelFonts<F> {
         Self {
             styles: styles.collect(),
             plain,
+            last: Cell::new(None),
         }
     }
 
@@ -161,22 +168,37 @@ impl<F: Fonts> PanelFonts<F> {
             Family::Monospace => Face::Monospace,
             _ => Face::Sans,
         };
-        let of_face = self.styles.iter().filter(|style| style.face == face);
-        // Layout asks for every character, and most texts are in a style that is here.
+        let asked = (face, font.size, font.weight);
+        let place = match self.last.get() {
+            Some((last, place)) if last == asked => place,
+            _ => {
+                let place = self.closest(asked);
+                self.last.set(Some((asked, place)));
+                place
+            }
+        };
+        self.styles.get(place?)
+    }
+
+    fn closest(&self, (face, size, weight): Asked) -> Option<usize> {
+        let of_face = self.styles.iter().enumerate();
+        let of_face = of_face.filter(|(_, style)| style.face == face);
+        // Most texts are in a style that is here.
         // A size is a product of scales such as 4/3, so it can be a little under a whole number.
-        let size = (font.size * 16.0 + 0.5) as u32 as f32 / 16.0;
-        let is_it = |style: &&Style| style.size == size && style.weight == font.weight;
-        if let Some(style) = of_face.clone().find(is_it) {
-            return Some(style);
+        let size = (size * 16.0 + 0.5) as u32 as f32 / 16.0;
+        let is_it = |(_, style): &(usize, &Style)| style.size == size && style.weight == weight;
+        if let Some((place, _)) = of_face.clone().find(is_it) {
+            return Some(place);
         }
         let off = |style: &Style| {
-            (size - style.size) * PIXEL + f32::from(style.weight.abs_diff(font.weight))
+            (size - style.size) * PIXEL + f32::from(style.weight.abs_diff(weight))
         };
-        let fits = |style: &&Style| style.size <= size && style.size >= size * 0.75;
+        let fits = |(_, style): &(usize, &Style)| style.size <= size && style.size >= size * 0.75;
         // Of two as close, the larger.
         of_face
             .filter(fits)
-            .min_by(|a, b| off(a).total_cmp(&off(b)).then(b.size.total_cmp(&a.size)))
+            .min_by(|(_, a), (_, b)| off(a).total_cmp(&off(b)).then(b.size.total_cmp(&a.size)))
+            .map(|(place, _)| place)
     }
 
     fn glyph(&self, font: &FontSpec<'_>, c: char) -> Option<Glyph> {
