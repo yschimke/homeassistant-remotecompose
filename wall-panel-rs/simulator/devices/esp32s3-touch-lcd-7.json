@@ -1,0 +1,7 @@
+{
+  "about": "Waveshare ESP32-S3-Touch-LCD-7, as the wall panel's firmware uses it",
+  "screen": [800, 480],
+  "flash_mb": 8,
+  "psram_mb": 8,
+  "timing": {}
+}

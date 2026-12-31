@@ -12,6 +12,10 @@ FIRMWARE is an ELF file, which needs espflash, or an image of the whole flash. T
   tap X Y                 a finger, for a tenth of a second
   swipe X Y X Y [SECONDS] a finger that moves
   pace                    how the time went: the board's, this computer's, the caches, the screen
+
+--device is a file, or the name of one in devices/, with what a board has. --set changes how long
+something takes or what a cache is like, on top of that: "--set code_cache_kb=64" is a chip that there
+isn't. The names and what they are now are in target/xtensa/timing.c of the patch.
 """
 
 import argparse
@@ -29,32 +33,64 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-WIDTH, HEIGHT = 800, 480
-FLASH = 8 * 1024 * 1024
+DEVICE = "esp32s3-touch-lcd-7"
 
 
 def fail(message):
     sys.exit(f"sim.py: {message}")
 
 
-def flash_image(firmware, folder):
+class Device:
+    """What a board has. The size and pace of its screen are the firmware's to set."""
+
+    KEYS = {"about", "screen", "flash_mb", "psram_mb", "timing"}
+
+    def __init__(self, given):
+        path = Path(given) if given.endswith(".json") else HERE / "devices" / f"{given}.json"
+        try:
+            device = json.loads(path.read_text())
+            if odd := set(device) - self.KEYS:
+                fail(f"{path}: nothing is called {', '.join(sorted(odd))}")
+            self.width, self.height = device["screen"]
+            self.flash_mb = device["flash_mb"]
+            self.psram_mb = device["psram_mb"]
+            self.timing = dict(device.get("timing", {}))
+        except OSError as error:
+            fail(f"no such device: {error}")
+        except (KeyError, TypeError, ValueError) as error:
+            fail(f"{path} isn't a device: {error!r}")
+        if self.flash_mb not in (2, 4, 8, 16):
+            fail(f"{path}: the flash can have 2, 4, 8 or 16 MB")
+        if self.psram_mb not in (2, 4, 8, 16, 32):
+            fail(f"{path}: the PSRAM can have 2, 4, 8, 16 or 32 MB")
+
+    def set(self, pair):
+        name, is_there, value = pair.partition("=")
+        if not is_there or not value.isdigit():
+            fail(f"--set {pair}: write it as name=number")
+        self.timing[name] = int(value)
+
+
+def flash_image(firmware, folder, megabytes):
     """A copy of the firmware as the flash it runs from, which the firmware may write to."""
     image = folder / "flash.bin"
     with open(firmware, "rb") as file:
         is_elf = file.read(4) == b"\x7fELF"
     if is_elf:
         espflash = shutil.which("espflash") or fail("an ELF file needs espflash")
-        command = [espflash, "save-image", "--chip", "esp32s3", "--flash-size", "8mb", "--merge"]
+        command = [espflash, "save-image", "--chip", "esp32s3", "--flash-size", f"{megabytes}mb",
+                   "--merge"]
         made = subprocess.run([*command, str(firmware), str(image)], capture_output=True, text=True)
         if made.returncode:
             fail(made.stderr.strip() or "espflash failed")
     else:
         shutil.copyfile(firmware, image)
     size = image.stat().st_size
-    if size > FLASH:
-        fail(f"the image is {size} bytes, and the board's flash {FLASH}")
+    flash = megabytes * 1024 * 1024
+    if size > flash:
+        fail(f"the image is {size} bytes, and the board's flash {flash}")
     with open(image, "ab") as file:
-        file.write(b"\xff" * (FLASH - size))
+        file.write(b"\xff" * (flash - size))
     return image
 
 
@@ -98,8 +134,9 @@ class Log:
 
 
 class Board:
-    def __init__(self, path, is_fast):
+    def __init__(self, path, is_fast, device):
         self.is_fast = is_fast
+        self.device = device
         self.socket = socket.socket(socket.AF_UNIX)
         for _ in range(100):
             try:
@@ -142,7 +179,7 @@ class Board:
             at = round((min(max(value, 0), size - 1) + 0.5) * 32767 / size)
             return {"type": "abs", "data": {"axis": name, "value": at}}
 
-        events = [axis("x", x, WIDTH), axis("y", y, HEIGHT)]
+        events = [axis("x", x, self.device.width), axis("y", y, self.device.height)]
         if is_down is not None:
             events.append({"type": "btn", "data": {"button": "left", "down": is_down}})
         self.ask("input-send-event", events=events)
@@ -191,6 +228,11 @@ def main():
     about.add_argument("--do", metavar="STEPS", help="steps, with ; between them")
     about.add_argument("--fast", action="store_true",
                        help="don't wait for the clock: as fast as this computer can, in the same board time")
+    about.add_argument("--device", default=DEVICE, help="which board (%(default)s)")
+    about.add_argument("--set", action="append", default=[], metavar="NAME=NUMBER",
+                       help="another time or cache than the device's")
+    about.add_argument("--trace", type=Path, metavar="FILE",
+                       help="write what the caches are asked for while the firmware counts, for code.py")
     about.add_argument("--flash", type=Path, metavar="FILE",
                        help="keep the flash in FILE. If it's there, the firmware starts from that,\n"
                             "with what an earlier run wrote; delete it for a new one")
@@ -208,16 +250,28 @@ def main():
     qemu = options.qemu or HERE / "build" / "bin" / "qemu-system-xtensa"
     if not Path(qemu).exists():
         fail(f"{qemu} isn't there: run {HERE / 'build.sh'} first")
+    device = Device(options.device)
+    for pair in options.set:
+        device.set(pair)
+    environment = dict(os.environ)
+    # What the environment has goes last, so that it wins.
+    timing = [f"{name}={value}" for name, value in device.timing.items()]
+    timing += filter(None, [environment.get("ESP32_TIMING")])
+    if timing:
+        environment["ESP32_TIMING"] = ",".join(timing)
+    if options.trace:
+        environment["ESP32_TRACE"] = str(options.trace.resolve())
     with tempfile.TemporaryDirectory(prefix="esp32-sim-") as folder:
         folder = Path(folder)
         if options.flash and options.flash.exists():
             image = options.flash.resolve()
         else:
-            image = flash_image(options.firmware, folder)
+            image = flash_image(options.firmware, folder, device.flash_mb)
             if options.flash:
                 image = Path(shutil.move(image, options.flash)).resolve()
         command = [
-            str(qemu), "-machine", "esp32s3", "-m", "8M",
+            str(qemu), "-machine", "esp32s3", "-m", f"{device.psram_mb}M",
+            "-global", f"gt911.width={device.width}", "-global", f"gt911.height={device.height}",
             "-icount", "shift=0,cycles=on" + (",pace=off" if options.fast else ""),
             "-drive", f"file={image},if=mtd,format=raw",
             "-D", str(folder / "qemu.log"), "-monitor", "none", "-qmp", f"unix:{folder / 'qmp'},server=on,wait=off",
@@ -228,11 +282,12 @@ def main():
         command += ["-nic", "user,model=open_eth" if options.net else "none"]
         if options.gdb:
             command += ["-s", "-S"]
-        qemu_run = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+        qemu_run = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    env=environment)
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
         try:
             log = Log(qemu_run.stdout, options.quiet, options.log)
-            board = Board(folder / "qmp", options.fast)
+            board = Board(folder / "qmp", options.fast, device)
             if options.do:
                 do(board, log, options.do, options.patience)
                 board.ask("quit")
