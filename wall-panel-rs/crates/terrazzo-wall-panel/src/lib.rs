@@ -31,8 +31,8 @@ use embedded_graphics::draw_target::DrawTarget;
 use embedded_graphics::geometry::{Point, Size};
 use embedded_graphics::primitives::Rectangle;
 use rc_player::{
-    Fonts, HostTarget, LiveDocument, LoadOptions, NextFrame, PanelColor, Time, TouchEvent,
-    TouchPhase,
+    Fonts, HostTarget, LiveDocument, LoadOptions, NextFrame, PanelColor, ReadPixels, Time,
+    TouchEvent, TouchPhase,
 };
 use terrazzo_wall_client::{Config, Event, Method, Request, Saver, Step, Value, WallClient};
 
@@ -384,12 +384,12 @@ impl<C: PanelColor> WallPanel<C> {
     }
 
     /// Draws what has changed. `age` is what `target` holds: 1 for the last frame drawn, 2 for the
-    /// one before, 0 for neither.
+    /// one before, 0 for neither. What is under a translucent colour is read back from it.
     ///
     /// # Errors
     ///
     /// Whatever `target` fails with.
-    pub fn draw<D: DrawTarget<Color = C>, F: Fonts>(
+    pub fn draw<D: ReadPixels<Color = C>, F: Fonts>(
         &mut self,
         time: Time,
         target: &mut D,
@@ -421,7 +421,7 @@ impl<C: PanelColor> WallPanel<C> {
                 let Playing { live, pictures, .. } = playing;
                 self.has_pictures = pictures.add_one(live, &mut self.client, self.now_ms);
             }
-            next = playing.live.step_over(time, &mut target, fonts, age)?;
+            next = playing.live.step_blending(time, &mut target, fonts, age)?;
             // Now it is known how large they are. The frame is shown before one is decoded.
             self.has_pictures |= target.any && playing.live.pictures().next().is_some();
             if self.has_pictures {
@@ -501,6 +501,10 @@ impl<C: PanelColor> WallPanel<C> {
             match LiveDocument::load(bytes, self.size, LoadOptions::default()) {
                 Ok(mut live) => {
                     live.set_scale(self.scale);
+                    // The screen is as high as it is, whatever the design was made for.
+                    live.set_narrows(true);
+                    // As Android's player has it, at a density of 1.
+                    live.set_font_size(14.0 * self.font_scale);
                     slots.push(&mut live, values);
                     self.playing = Some(Playing {
                         live,
