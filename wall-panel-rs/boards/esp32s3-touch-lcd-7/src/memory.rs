@@ -22,9 +22,9 @@ use core::future::poll_fn;
 use core::pin::pin;
 
 use esp_alloc::export::enumset::EnumSet;
-use esp_alloc::{EspHeap, HEAP, MemoryCapability};
+use esp_alloc::{EspHeap, HEAP, HeapRegion, MemoryCapability};
 use esp_hal::peripherals::PSRAM;
-use esp_hal::psram::{PsramConfig, PsramMode, SpiRamFreq};
+use esp_hal::psram::{Psram, PsramConfig, PsramMode, SpiRamFreq};
 use esp_hal::system::Cpu;
 use mbedtls_rs::sys::mbedtls_platform_set_calloc_free;
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
@@ -224,6 +224,17 @@ pub(crate) fn init(psram: Option<PSRAM<'static>>) {
             ram_frequency: SpiRamFreq::Freq80m,
             ..Default::default()
         };
-        esp_alloc::psram_allocator!(psram, esp_hal::psram, config);
+        let (start, size) = Psram::new(psram, config).raw_parts();
+        // SAFETY: the second core is off, and the heap has none of PSRAM yet.
+        #[cfg(feature = "code-in-psram")]
+        let size = unsafe { crate::code::move_to(start.addr(), size) };
+        // SAFETY: this is all there for good, and nothing else uses it.
+        unsafe {
+            HEAP.add_region(HeapRegion::new(
+                start,
+                size,
+                MemoryCapability::External.into(),
+            ));
+        }
     }
 }

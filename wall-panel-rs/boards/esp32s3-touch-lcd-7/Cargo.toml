@@ -31,6 +31,8 @@ fonts-2x = ["terrazzo-wall-panel/fonts-2x"]
 "fonts-1.5x-text-2x" = ["terrazzo-wall-panel/fonts-1.5x-text-2x"]
 # Times a list of cases once, when the first screen is on, for `simulator/bench.py`.
 bench-at-start = ["bench", "dep:terrazzo-wall-cases"]
+# Runs the program from PSRAM, which is faster than flash. It takes as much PSRAM as the program is large.
+code-in-psram = []
 
 [dependencies]
 terrazzo-wall-cases = { path = "../../crates/terrazzo-wall-cases", optional = true }

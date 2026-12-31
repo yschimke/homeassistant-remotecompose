@@ -49,6 +49,8 @@ mod bench;
 #[cfg(feature = "bench-at-start")]
 mod cases;
 mod census;
+#[cfg(feature = "code-in-psram")]
+mod code;
 mod keep;
 mod life;
 mod memory;
