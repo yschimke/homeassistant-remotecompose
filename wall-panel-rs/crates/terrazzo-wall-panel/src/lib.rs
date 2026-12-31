@@ -484,9 +484,7 @@ impl<C: PanelColor> WallPanel<C> {
         let mut next = NextFrame::Idle;
         if let Some(playing) = &mut self.playing {
             if is_stale {
-                // The player has no other way to ask for all of the frame again.
-                playing.live.resize(Size::zero());
-                playing.live.resize(self.size);
+                playing.live.redraw();
             }
             if self.has_pictures {
                 let Playing { live, pictures, .. } = playing;
