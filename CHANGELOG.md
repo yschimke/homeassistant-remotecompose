@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.19.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.18.0...v1.19.0) (2026-12-31)
+
+
+### Features
+
+* **wall-panel:** show what a frame needs of the code cache, and simulate other boards ([#2206](https://github.com/yschimke/homeassistant-remotecompose/issues/2206)) ([eef9ef3](https://github.com/yschimke/homeassistant-remotecompose/commit/eef9ef394fab6b4f754da91453bc02932a14ea22))
+* **wall:** draw a card's own design on a wall panel's shared screen ([#2201](https://github.com/yschimke/homeassistant-remotecompose/issues/2201)) ([70e989e](https://github.com/yschimke/homeassistant-remotecompose/commit/70e989e2c790f835299097482c428eabb0d0ab35))
+* **wall:** offer the card styles that suit a wall panel first ([#2202](https://github.com/yschimke/homeassistant-remotecompose/issues/2202)) ([93340c5](https://github.com/yschimke/homeassistant-remotecompose/commit/93340c517b0c61c3ea898098129a22ddb387e9f0))
+* **wall:** open the weather's details with a tap, and chart its readings ([#2196](https://github.com/yschimke/homeassistant-remotecompose/issues/2196)) ([1208d81](https://github.com/yschimke/homeassistant-remotecompose/commit/1208d81f451e0a92854c3e84ea14433ac1ca0743))
+* **wall:** photos and saved pages on a wall panel ([#2198](https://github.com/yschimke/homeassistant-remotecompose/issues/2198)) ([c790978](https://github.com/yschimke/homeassistant-remotecompose/commit/c790978ce289a46ebbaf1cd812cb27792cd326fc))
+* **wall:** see-through colours, tilted layers and cards that fit on the panel ([#2203](https://github.com/yschimke/homeassistant-remotecompose/issues/2203)) ([28a4301](https://github.com/yschimke/homeassistant-remotecompose/commit/28a43018c4699279723b28c9fdee324bb93e476d))
+* **wall:** show where a wall panel can go after a tap on nothing ([#2197](https://github.com/yschimke/homeassistant-remotecompose/issues/2197)) ([43c6b27](https://github.com/yschimke/homeassistant-remotecompose/commit/43c6b27bbaa5cd51f38534d8a8402e90895cec59))
+* **wall:** take designs of up to 512 KB on a wall panel ([#2204](https://github.com/yschimke/homeassistant-remotecompose/issues/2204)) ([68a492d](https://github.com/yschimke/homeassistant-remotecompose/commit/68a492dba96eafa8a0f42f4986de015ac866fc7a))
+
+
+### Bug Fixes
+
+* keep the LCARS and demo launcher icons whole in a circle ([#2199](https://github.com/yschimke/homeassistant-remotecompose/issues/2199)) ([8f0a60e](https://github.com/yschimke/homeassistant-remotecompose/commit/8f0a60ed58124e6ece4814d96c94373d27408ef2))
+* **wall:** draw missing backgrounds and keep pages beside a large design ([#2205](https://github.com/yschimke/homeassistant-remotecompose/issues/2205)) ([24f1112](https://github.com/yschimke/homeassistant-remotecompose/commit/24f11121f0b2c3df7959fb4aa044f0dff2e3aec4))
+
 ## [1.18.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.17.0...v1.18.0) (2026-12-30)
 
 
