@@ -489,17 +489,40 @@ this: they compute values themselves.) `wall_api.hosted_card` and `hosted_states
 | Each shown entity's name, state and attributes | Attributes that hold tokens, passwords, coordinates, addresses, network names or user ids; for a person, tracker or zone everything but name, icon and the like. An address, in a card or an attribute, becomes `withheld`; one inside a longer text loses its query |
 | For a Bambu Lab card, the state of each printer sensor and button its design reads, with a unit, and a tray's colour and what is left; under a name of ours (`sensor.printer1_…`), with the printer's name | Its serial number, which is in the entity ids and often the device's name; the device's id; every other entity of the printer (access code, IP address, file name, camera) and attribute (a spool's tag) |
 | The sun, only for a design that reads it, to a whole degree and ten minutes | Its exact position and times, which would place the home to about a kilometre |
+| For a card set to a design of the linked account, that design's entry in the account's list (its hash, card type and version) | The account's token |
 | The home's time zone, the style, the panel's size and player profile | The device's token, any Home Assistant address, and who is asking |
 | A glyph request's characters (text the panel draws in a size its fonts lack) | |
-| For a card set to a private `user:` design, the design's id and the token of the card design account linked to this Home Assistant, which ha.coo.ee gave out | That token with any other card, or to any other server |
 
 An entity's state is sent as it is, so a sensor whose state is private is private no longer. Install
-the add-on, or leave the option off, to keep it home. A limit: a card row that shows a left-out
+the add-on, or leave the option off, to keep it home. One limit: a card row that shows a left-out
 attribute shows it empty.
 
-A private `user:` design is found when its account is linked (`design_account.py`), and its card then
-has a screen of its own, since a design is a whole document and can't be drawn inside a stack. With no
-linked account the card has its ordinary design.
+## A person's own designs
+
+A card set to a design of the household's own (`design_id: user:…`) is drawn with it, alone or on a
+screen with others, once Home Assistant is linked to the design server account that has it
+(`design_account.py`):
+
+1. The integration sends the account's manifest entries of the designs the screen's cards name, as
+   the resolve's `ownDesigns`. It reads them with the link, whose token no resolve carries.
+2. The server picks the entry that draws the card, as the apps do, captures the screen with room for
+   it, and puts the design's document there (`OwnDesigns`, `PlacedDesigns`): the panel gets one
+   document. Its values and its buttons' slots are renumbered to the card's place on the screen.
+3. ha.coo.ee has its accounts' designs. The add-on answers `409 {"missing": [sha256…]}` for those it
+   lacks, and the integration sends the resolve again with their bytes (`data`, base64). It keeps
+   them in memory.
+4. The answer's `ownHeights` (`{design id: {width: height}}`, in dp) says how tall each is across the
+   screen and in parts of it, which the config can't tell.
+   The views are then packed again with it, and a design taller than the screen (or larger than
+   `picture_max`) is drawn narrower, as pictures are.
+
+A design's own buttons ([entity actions](../design/device-packs.md#entity-actions)) reach the panel as
+its one kind of action, `ha`, and `resolve_tap` runs them by the same table as the apps: one that isn't
+the entity's does nothing, never the card's tap.
+
+A card has its ordinary design when there is no link, the account lacks the design, the server is too
+old to know `ownDesigns`, or the card is an entities list split over several screens. What a design
+draws is still up to the panel's player: one it can't play a part of shows without that part.
 
 ## Trying it
 

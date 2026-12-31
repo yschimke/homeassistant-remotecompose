@@ -32,7 +32,11 @@ unsupported combinations link to available modes while preserving the other filt
   the states of every entity the card shows, the server runs its converter: the exact design
   (captured if the library lacks it) and the converter's own values (`exact: true`). Without
   them, when several shapes fit it picks the first (`exact: false`). A card that binds no entity
-  (markdown, a clock) needs no states, and is never drawn with the library example's words
+  (markdown, a clock) needs no states, and is never drawn with the library example's words. For a
+  small player (`player`), `ownDesigns` lists the manifest entries of the caller's own designs its
+  cards name by `design_id`; one this server lacks is answered with 409 and `missing`, and is sent
+  as `data`
+  ([wall-display-api.md](../docs/architecture/wall-display-api.md#a-persons-own-designs))
 - Watch faces: `POST /api/cards/resolve` with a `{"type": "watchface", "face": "<id>"}` card
   answers with a Wear OS face published on a Watch Face Push site, compiled to `.rc` with
   compose-ai-tools' `dwf-remote-compose` and served from `/designs/v1/blobs/` (`WatchFaces`).

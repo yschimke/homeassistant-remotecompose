@@ -132,18 +132,6 @@ WRAPPER_META_KEYS = (
 )
 
 
-def is_own_design(design_id):
-    """Whether [design_id] is a design a person published to their account, not the library's."""
-    return isinstance(design_id, str) and design_id.strip().startswith("user:")
-
-
-def has_own_design(card):
-    """Whether [card], or the one its `conditional` wrappers show, is set to a person's own design."""
-    while isinstance(card, dict) and card.get("type") == CONDITIONAL_CARD:
-        card = unwrap(card.get("card"))
-    return isinstance(card, dict) and is_own_design(card.get("design_id"))
-
-
 def wrapper_meta(card):
     """The Remote Compose wrapper metadata present on [card], as a plain dict."""
     if not isinstance(card, dict):
@@ -151,16 +139,110 @@ def wrapper_meta(card):
     return {key: card[key] for key in WRAPPER_META_KEYS if card.get(key) is not None}
 
 
-def strip_wrapper_meta(card):
-    """[card] without Remote Compose wrapper keys, for `/api/cards/resolve` card bodies."""
+def strip_wrapper_meta(card, own=()):
+    """[card] without Remote Compose wrapper keys, for `/api/cards/resolve` card bodies. The cards in
+    it keep a `design_id` that is one of [own], the account's designs the server is told of."""
+    def inner(child):
+        out = strip_wrapper_meta(child, own)
+        if isinstance(child, dict) and own_design(child) in own:
+            out["design_id"] = own_design(child)
+        return out
+
     if not isinstance(card, dict):
         return card
     out = {k: v for k, v in card.items() if k not in WRAPPER_META_KEYS}
     if isinstance(out.get("cards"), list):
-        out["cards"] = [strip_wrapper_meta(c) for c in out["cards"]]
+        out["cards"] = [inner(c) for c in out["cards"]]
     if isinstance(out.get("card"), dict):
-        out["card"] = strip_wrapper_meta(out["card"])
+        out["card"] = inner(out["card"])
     return out
+
+
+# A design of the household's own account (design_account.py), which only a request that says what
+# the account has gets drawn.
+OWN_PREFIX = "user:"
+# How such a card's design is drawn: (its heights ([own_shape]), the tallest it may be, the most of
+# the screen it may take in dp², or None). Set by [with_own_shapes] and never sent.
+OWN_SHAPE = "_own_shape"
+
+
+def own_design(card):
+    """The own design [card] is set to, or None."""
+    design = _text(card.get("design_id")) if isinstance(card, dict) else None
+    return design.strip() if design and design.strip().startswith(OWN_PREFIX) else None
+
+
+def own_designs(card):
+    """The own designs [card] and the cards in it are set to, or those of a view's or its sections'."""
+    if isinstance(card, list):
+        return set().union(*map(own_designs, card))
+    if not isinstance(card, dict):
+        return set()
+    design = own_design(card)
+    return own_designs([card.get(key) for key in ("card", "cards", "sections")]) | ({design} if design else set())
+
+
+def own_shape(heights):
+    """What the design server says of how tall a design is (`{width: height}`, in dp) as ascending
+    (width, height)s, or None when it says nothing of use."""
+    if not isinstance(heights, dict):
+        return None
+    return tuple(sorted((int(w), h) for w, h in heights.items() if w.isdecimal() and isinstance(h, int) and h > 0)) or None
+
+
+def taller(known, shape):
+    """The tallest a design has been at each width, of two [own_shape]s: cards that share it have other
+    texts and states, and the screens mustn't come and go with them."""
+    if [width for width, _ in known] != [width for width, _ in shape]:
+        return shape
+    return tuple((width, max(a, b)) for (width, a), (_, b) in zip(known, shape))
+
+
+def _own_height(points, width):
+    """How tall a design is [width] dp wide, between the widths it was measured at ([own_shape]): not
+    in proportion to its width, since its texts, paddings and heights may be of a fixed size."""
+    below = [p for p in points if p[0] <= width]
+    above = [p for p in points if p[0] >= width]
+    if not below or not above:
+        return (above or below)[0 if above else -1][1]
+    (narrow, low), (wide, high) = below[-1], above[0]
+    return low if narrow == wide else low + (high - low) * (width - narrow) / (wide - narrow)
+
+
+def with_own_shapes(value, shapes, height, max_area=None):
+    """A dashboard's config (or a part, [value]) with each card set to an own design in [shapes] (id →
+    [own_shape]) marked with how it is drawn ([OWN_SHAPE]) on a screen [height] tall."""
+    if not shapes:
+        return value
+    if isinstance(value, list):
+        return [with_own_shapes(item, shapes, height, max_area) for item in value]
+    if not isinstance(value, dict):
+        return value
+    out = {key: with_own_shapes(item, shapes, height, max_area) for key, item in value.items()}
+    if (points := shapes.get(own_design(value))) and height:
+        shape = (points, height, max_area)
+        # On the card itself, which [unwrap] keeps.
+        if value.get("type") == WRAPPER_CARD and isinstance(out.get("card"), dict):
+            out["card"] = {**out["card"], OWN_SHAPE: shape}
+        else:
+            out[OWN_SHAPE] = shape
+    return out
+
+
+def own_columns(card, width):
+    """(columns, height): the grid [card]'s own design is put in the first cell of to fit the screen, in
+    [width] dp, and how tall it is there. One that is too tall however narrow keeps the whole width.
+    None when its size isn't known."""
+    shape = card.get(OWN_SHAPE)
+    if not shape or not width:
+        return None
+    points, tallest, max_area = shape
+    for columns in range(1, 9):
+        share = (width - ROW_GAP * (columns - 1)) / columns
+        height = _own_height(points, share)
+        if height <= tallest and (max_area is None or share * height <= max_area * PICTURE_SLACK):
+            return columns, math.ceil(height)
+    return 1, math.ceil(_own_height(points, width))
 
 
 def unwrap(card):
@@ -1157,6 +1239,8 @@ TEXT_LETTER = 8
 def drawn_height(card, width=None, font_scale=1):
     """About how tall [card] is drawn on a small player, in dp, in a column [width] dp wide, with text
     [font_scale] times its size. Where it isn't known, as tall as its rows on the grid."""
+    if own := own_columns(card, width):
+        return own[1]
     larger = max(0, font_scale - 1)
     kind = card.get("type")
     if kind == CONDITIONAL_CARD and isinstance(card.get("card"), dict):
@@ -2039,13 +2123,18 @@ def picture_max(value):
 
 
 def cap_pictures(card, width, max_area):
-    """[card] with each picture that would take more than [max_area] (dp²) of the screen, drawn
-    [width] dp wide (a stack's children share it, a grid's columns split it), drawn narrower: put
-    in a grid of as many columns as it takes, as its first. Its slots are unchanged."""
+    """[card] with each picture that would take more than [max_area] (dp²) of the screen (None for no
+    limit), drawn [width] dp wide (a stack's children share it, a grid's columns split it), drawn
+    narrower: put in a grid of as many columns as it takes, as its first. So is a card with an own
+    design that doesn't fit the screen ([own_columns]). Its slots are unchanged."""
     if not isinstance(card, dict) or width <= 0:
         return card
     kind = card.get("type")
+    if own := own_columns(card, width):
+        return card if own[0] == 1 else {"type": "grid", "columns": own[0], "square": False, "cards": [card]}
     if kind == "picture-entity":
+        if max_area is None:
+            return card
         columns = 1
         while columns < 8 and (width / columns) ** 2 / PICTURE_ASPECT > max_area * PICTURE_SLACK:
             columns += 1
@@ -2054,12 +2143,8 @@ def cap_pictures(card, width, max_area):
     if isinstance(card.get("card"), dict):
         out["card"] = cap_pictures(card["card"], width, max_area)
     if isinstance(card.get("cards"), list):
-        if kind == "horizontal-stack":
-            share = width / max(1, len(card["cards"]))
-        elif kind == "grid":
-            share = width / max(1, _int(card.get("columns"), 3))
-        else:
-            share = width
+        across = {"horizontal-stack": len(card["cards"]), "grid": _int(card.get("columns"), 3)}.get(kind, 1) or 1
+        share = (width - ROW_GAP * (across - 1)) / across
         out["cards"] = [cap_pictures(c, share, max_area) for c in card["cards"]]
     return out
 
@@ -2075,6 +2160,8 @@ def low_dials(card, width, height, font_scale=1):
     if not isinstance(card, dict):
         return card
     kind = card.get("type")
+    if own_design(card):
+        return card  # Drawn as it was published.
     if kind in _DIALS:
         return {**card, "controls": "beside"} if height < drawn_height(card, width, font_scale) and width >= WIDE_DIAL else card
     out = dict(card)
@@ -2094,7 +2181,7 @@ def panel_card(card, player=None, max_share=None):
     for them ([low_dials]). Its slots are unchanged."""
     if player is not None and player[2] is not None:
         out = low_dials(panel_card(card), player[2], player[3], player[1])
-        return out if max_share is None else cap_pictures(out, player[2], max_share * player[2] * player[3])
+        return cap_pictures(out, player[2], None if max_share is None else max_share * player[2] * player[3])
     if not isinstance(card, dict):
         return card
     kind = card.get("type")
@@ -2107,8 +2194,6 @@ def panel_card(card, player=None, max_share=None):
             del out["show_header_toggle"]  # There'd be no switch in its header anyway.
     if kind in _PANEL_KEYS:
         out = {k: v for k, v in card.items() if k in _PANEL_KEYS[kind]}
-        if is_own_design(card.get("design_id")):
-            out["design_id"] = card["design_id"]
         if camera := _camera_image(card):
             out["camera_image"] = camera  # Kept to find its picture by ([own_pictures]).
         if kind == "markdown" and isinstance(out.get("content"), str):
@@ -2116,6 +2201,8 @@ def panel_card(card, player=None, max_share=None):
             for pattern, replacement in _INLINE_MARKUP:
                 content = pattern.sub(replacement, content)
             out["content"] = content
+    if own_design(card):
+        out.update({k: card[k] for k in ("design_id", OWN_SHAPE) if k in card})
     if isinstance(card.get("cards"), list):
         out["cards"] = [panel_card(c) for c in card["cards"]]
     if isinstance(card.get("card"), dict):
@@ -2442,13 +2529,93 @@ def _control(template, config, entity, state, unit):
             "target": None, "entity_id": entity}
 
 
+def _entity_service(domain, service, feature=0):
+    def call(state, _unit):
+        supported = _finite(state.attributes.get("supported_features")) if state else None
+        if feature and supported is not None and not int(supported) & feature:
+            return None
+        return domain, service, {}
+
+    return call
+
+
+def _entity_step(direction):
+    def call(state, unit):
+        # The step a thermostat card's own + and − take.
+        data = {"temperature": 20 + direction * 0.5}
+        done = _thermostat_control("set_temperature", data, state, unit) if state else None
+        return None if done is None else ("climate", *done)
+
+    return call
+
+
+# What a design's control may do to its card's own entity, by its domain: a port of ha-model's
+# CardEntityActions (and `entityActionCall` in embed/ha-card.js).
+ENTITY_ACTIONS = {
+    "cover": {
+        "open_cover": _entity_service("cover", "open_cover", 1),
+        "close_cover": _entity_service("cover", "close_cover", 2),
+        "stop_cover": _entity_service("cover", "stop_cover", 8),
+        "toggle": _entity_service("cover", "toggle"),
+    },
+    "climate": {
+        "turn_on": _entity_service("climate", "turn_on"),
+        "turn_off": _entity_service("climate", "turn_off"),
+        "temperature_up": _entity_step(1),
+        "temperature_down": _entity_step(-1),
+    },
+    **{
+        domain: {name: _entity_service(domain, name) for name in ("turn_on", "turn_off", "toggle")}
+        for domain in ("light", "switch", "fan", "input_boolean")
+    },
+}
+
+
+def decode_entity_action(value):
+    """(slot, action) of an entity action's payload, `{"entityId": "cover.s0", "action":
+    "close_cover"}`, or None when [value] is another action's."""
+    try:
+        parsed = json.loads(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    if not isinstance(parsed, dict) or "type" in parsed:
+        return None
+    slot, action = parsed.get("entityId"), parsed.get("action")
+    return (slot, action) if isinstance(slot, str) and isinstance(action, str) else None
+
+
+def _entity_action(card, slot, action, states, unit):
+    """What the entity action [action] does to the entity [card] has in [slot]. Nothing when it isn't
+    one of its domain's, or the entity can't: never the card's own tap, which would open a closed
+    door on Close."""
+    match = SLOT_ENTITY.match(slot)
+    entries = slot_entries(card) or []
+    if not match or int(match.group(1)) >= len(entries):
+        return NONE
+    index = int(match.group(1))
+    entity, config = entries[index]
+    domain = domain_of(entity)
+    rule = ENTITY_ACTIONS.get(domain, {}).get(action)
+    if slot_id(domain, index) != slot or rule is None:
+        return NONE
+    call = rule((states or {}).get(entity), unit)
+    if call is None:
+        return NONE
+    done = {"kind": "CallService", "domain": call[0], "service": call[1], "data": call[2],
+            "target": None, "entity_id": entity}
+    # It asks what the card's own tap asks.
+    tap = config.get("tap_action") if config else None
+    confirmation = parse_confirmation(tap) if isinstance(tap, dict) else None
+    return done if confirmation is None else {**done, "confirmation": confirmation}
+
+
 def touched_entity(card, value=None, at=None):
     """The entity of [card] a finger is on, for its details: the one whose slot the document's action
     [value] names; else the one drawn [at] (x, y, the width it is drawn in, and its font scale), as a thermostat's dial
     has no action; else the card's own when it has only one. None for none of these."""
     entries = slot_entries(card) or []
     template = decode_template_action(value)
-    slot = template.get("entityId") if template else None
+    slot = template.get("entityId") if template else (decode_entity_action(value) or (None,))[0]
     match = SLOT_ENTITY.match(slot) if isinstance(slot, str) else None
     if match and int(match.group(1)) < len(entries):
         entity = entries[int(match.group(1))][0]
@@ -2522,6 +2689,9 @@ def resolve_tap(card, value=None, states=None, unit=None):
         if _count_cards(card) > 1:
             return parse_lovelace_action(card.get("tap_action"), None) or NONE
         return parse_lovelace_action(card.get("tap_action"), first) or default_tap_action(first)
+
+    if (asked := decode_entity_action(value)) is not None:
+        return _entity_action(card, *asked, states, unit)
 
     if isinstance(value, str) and value.strip():
         named = resolve_named_action(card, value)
@@ -3392,4 +3562,4 @@ def without_own_keys(card):
         return [without_own_keys(item) for item in card]
     if not isinstance(card, dict):
         return card
-    return {k: without_own_keys(v) for k, v in card.items() if k not in (READING_OF, CHANGES_OF)}
+    return {k: without_own_keys(v) for k, v in card.items() if k not in (READING_OF, CHANGES_OF, OWN_SHAPE)}

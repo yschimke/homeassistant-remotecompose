@@ -150,7 +150,9 @@ STATES = [
 ]
 
 
-class WallDesignServerTest(unittest.TestCase):
+class PanelTest(unittest.TestCase):
+    """A panel that asks a Home Assistant for its dashboard, `wall`."""
+
     def setUp(self):
         self.addon = None
         self.options = {'hosted_designs': True}
@@ -218,6 +220,8 @@ class WallDesignServerTest(unittest.TestCase):
         self.assertEqual(200, answer.status, answer.data)
         return answer.data['dashboard']
 
+
+class WallDesignServerTest(PanelTest):
     def test_a_finger_held_on_a_row_answers_its_details_and_runs_nothing(self):
         held = '{"type": "ee.schimke.ha.rc.components.HaAction.CallService", "entityId": "camera.s0"}'
         self.assertEqual('terrazzo-details.camera.drive', self.hold({'action': held}))
@@ -275,58 +279,6 @@ class WallDesignServerTest(unittest.TestCase):
                 found = self.find()
                 self.assertEqual({}, found.headers)
                 self.assertTrue(found.hosted)
-
-    OWN = {'type': 'custom:remote-compose-card', 'design_id': 'user:garage-pat',
-           'card': {'type': 'tile', 'entity': 'light.kitchen'}}
-
-    def link(self, rejected=False, login='pat'):
-        self.hass.data[wall.DOMAIN] = {
-            'design_account': types.SimpleNamespace(link={'token': 'linked', 'login': login}, rejected=rejected)}
-
-    def show(self, *cards):
-        config = {'views': [{'cards': list(cards)}]}
-        wall.edits.visible_dashboards = lambda hass, user: {'wall': (Dashboard(config), {})}
-
-    def test_only_a_persons_own_design_is_asked_for_with_their_linked_account(self):
-        self.show(self.OWN, {'type': 'tile', 'entity': 'light.kitchen'})
-        self.link()
-        self.poll()
-        sent = {call.json.get('designId'): call.headers for call in self.session.calls}
-        self.assertEqual({'user:garage-pat': {'Authorization': 'Bearer linked'}, None: {}}, sent)
-
-    def test_and_never_from_another_server_in_the_clear_or_once_refused(self):
-        self.show(self.OWN)
-        for url, rejected in (('http://designs.lan', False), ('http://ha.coo.ee', False),
-                              ('https://ha.coo.ee', True)):
-            with self.subTest(url=url, rejected=rejected):
-                os.environ[wall.ENV_DESIGN_SERVER] = url
-                self.link(rejected)
-                self.session.calls.clear()
-                self.poll()
-                self.assertEqual(1, len(self.session.calls))
-                self.assertNotIn('linked', json.dumps([call.headers for call in self.session.calls]))
-
-    def test_another_linked_account_draws_every_card_again(self):
-        self.show(self.OWN)
-        self.link()
-        first = self.poll()
-        self.assertEqual({}, self.poll(since=first['cursor'])['cards'])
-        self.hass.data[wall.DOMAIN]['design_account'].link = {'token': 'other', 'login': 'sam'}
-        self.assertTrue(self.poll(since=first['cursor'])['reset'])
-        self.assertEqual({'Authorization': 'Bearer other'}, self.session.calls[-1].headers)
-
-    def test_a_persons_own_design_has_a_screen_of_its_own(self):
-        shown = {'condition': 'state', 'entity': 'light.kitchen', 'state': 'on'}
-        screen = dict(screens='0', density='1', width='800', height='480')
-        for card in (self.OWN, {'type': 'conditional', 'conditions': [shown], 'card': self.OWN}):
-            with self.subTest(card['type']):
-                self.hass.data.clear()
-                self.show({'type': 'tile', 'entity': 'light.kitchen'}, card)
-                self.assertEqual(1, len(self.poll(**screen)['screens']), 'its ordinary design, without an account')
-                self.link()
-                self.session.calls.clear()
-                self.assertEqual(2, len(self.poll(**screen)['screens']))
-                self.assertIn('user:garage-pat', [call.json.get('designId') for call in self.session.calls])
 
     def test_the_homes_own_server_gets_it_on_every_route(self):
         self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}
@@ -672,6 +624,255 @@ class WallDesignServerTest(unittest.TestCase):
         values = self.poll()['cards']['v0.c0']['values']
         self.assertEqual('## zq0q\n1. zq1q: zq2q\n- zq3q.zq4q °zq5q', self.session.calls[-1].json['card']['content'])
         self.assertEqual({'card.md.0': 'Who', 'card.md.1': 'Pat: home', 'card.md.2': '21.5 °C'}, values)
+
+
+GARAGE = {'type': 'custom:remote-compose-card', 'design_id': 'user:door', 'card': {
+    'type': 'tile', 'entity': 'cover.garage', 'tap_action': {'action': 'more-info'}}}
+ENTRY = {'designId': 'user:door', 'sha256': 'd' * 64, 'bytes': 3, 'slots': 1}
+
+
+class Account:
+    """The linked design account: [entries], or the failure reading them gives."""
+
+    def __init__(self, entries, blob=b'doc'):
+        self.link, self.entries, self.blob = {'token': 'the-accounts-token'}, entries, blob
+        self.asked = []
+
+    async def async_entries(self):
+        self.asked.append('list')
+        if isinstance(self.entries, Exception):
+            raise self.entries
+        return self.entries
+
+    async def async_blob(self, sha):
+        self.asked.append(sha)
+        return self.blob
+
+
+class OwnDesignsTest(PanelTest):
+    """A card set to a design of the linked account, on a panel's shared screen."""
+
+    def setUp(self):
+        super().setUp()
+        self.answers = []
+        self.heights = {'user:door': 400}
+        self.config = {'views': [{'cards': [{'type': 'tile', 'entity': 'light.kitchen'}, GARAGE]}]}
+        wall.edits.visible_dashboards = lambda hass, user: {'wall': (Dashboard(self.config), {})}
+        self.hass.states['cover.garage'] = state('cover.garage', 'closed', supported_features=3)
+        self.account = Account([ENTRY, {**ENTRY, 'designId': 'user:other'}])
+        self.hass.data[wall.DOMAIN] = {'design_account': self.account}
+        self.session = self
+        self.calls, self.headers = [], []
+
+    def post(self, url, json=None, headers=None, **_):
+        self.calls.append(json)
+        self.headers.append(headers)
+        status, body = self.answer(json)
+
+        class Answer:
+            async def __aenter__(_):
+                async def read(content_type=None):
+                    return body
+                return types.SimpleNamespace(status=status, json=read)
+
+            async def __aexit__(*_):
+                return False
+        return Answer()
+
+    def answer(self, sent):
+        if self.answers:
+            return self.answers.pop(0)
+        match = {'sha256': SHA, 'exact': True, 'bindings': {}}
+        if 'ownDesigns' not in sent:
+            return 200, match
+        # A height is one that goes with the width, unless the test says it for each.
+        heights = {design: tall if isinstance(tall, dict) else {str(533 // n): tall // n for n in (1, 2, 4, 8)}
+                   for design, tall in self.heights.items()}
+        return 200, {**match, 'ownHeights': heights}
+
+    def poll(self, since='', **look):
+        self.request.query = {'wait': '0', 'since': since, 'screens': '0', 'density': '1.5', 'width': '533', 'height': '320', **look}
+        return asyncio.run(wall.WallValuesView(self.hass).get(self.request, 'wall')).data
+
+    def leaves(self, card):
+        """The cards that stand in [card]'s stacks, a grid's own not among them."""
+        if 'stack' not in card['type']:
+            return [card]
+        return [leaf for child in card['cards'] for leaf in self.leaves(child)]
+
+    def test_the_server_is_told_which_designs_the_cards_are_set_to(self):
+        self.poll()
+        sent = self.calls[0]
+        self.assertEqual([ENTRY], sent['ownDesigns'])
+        self.assertEqual([None, 'user:door'], [c.get('design_id') for c in self.leaves(sent['card'])])
+
+    def test_so_it_is_for_a_player_that_gives_no_size(self):
+        self.request.query = {'wait': '0'}
+        asyncio.run(wall.WallValuesView(self.hass).get(self.request, 'wall'))
+        sent = next(call for call in self.calls if 'ownDesigns' in call)
+        self.assertEqual([ENTRY], sent['ownDesigns'])
+        self.assertNotIn('player', sent)
+        self.assertEqual('user:door', sent['designId'])
+
+    def test_and_never_the_accounts_token(self):
+        self.poll()
+        self.assertNotIn('the-accounts-token', json.dumps([self.calls, self.headers]))
+
+    def test_one_shown_on_a_condition_shares_the_screen_too(self):
+        shown = {'condition': 'state', 'entity': 'cover.garage', 'state': 'closed'}
+        self.config = {'views': [{'cards': [
+            {'type': 'tile', 'entity': 'light.kitchen'},
+            {'type': 'conditional', 'conditions': [shown], 'card': GARAGE}]}]}
+        self.assertEqual(1, len(self.poll()['screens']))
+        self.assertEqual([ENTRY], self.calls[0]['ownDesigns'])
+        self.assertIn('user:door', json.dumps(self.calls[0]['card']))
+
+    def test_another_linked_account_draws_every_card_again(self):
+        self.account.link = {'token': 'the-accounts-token', 'login': 'pat'}
+        cursor = self.poll(self.poll()['cursor'])['cursor']
+        self.assertFalse(self.poll(cursor)['reset'])
+        self.account.link = {'token': 'another-token', 'login': 'sam'}
+        self.assertTrue(self.poll(cursor)['reset'])
+
+    def test_a_server_without_a_design_gets_its_bytes(self):
+        self.answers = [(409, {'missing': ['d' * 64]})]
+        self.poll()
+        self.assertEqual([{**ENTRY, 'data': 'ZG9j'}], self.calls[1]['ownDesigns'])
+
+    def ordinary(self):
+        """The one screen's last request, for the ordinary designs of its cards."""
+        answer = self.poll()
+        self.assertEqual(1, len(answer['screens']), answer)
+        self.assertNotIn('ownDesigns', self.calls[-1])
+        self.assertNotIn('design_id', json.dumps(self.calls[-1]))
+
+    def test_a_design_whose_bytes_cannot_be_had_leaves_the_ordinary_one(self):
+        self.answers, self.account.blob = [(409, {'missing': ['d' * 64]})], None
+        self.ordinary()
+
+    def test_so_does_a_server_that_does_not_take_them(self):
+        self.answers = [(409, {'missing': ['d' * 64]})] * 2
+        self.ordinary()
+
+    def test_so_does_a_server_from_before_own_designs(self):
+        self.answers = [(404, None)]
+        self.ordinary()
+
+    def test_so_does_an_account_without_the_design(self):
+        self.account.entries = []
+        self.ordinary()
+
+    def test_so_does_no_link(self):
+        self.account.link = None
+        self.ordinary()
+        self.assertEqual([], self.account.asked)
+
+    def test_so_does_a_list_that_cannot_be_read_which_is_not_asked_for_each_time(self):
+        self.account.entries = wall.Unreachable('down')
+        self.ordinary()
+        self.hass.states['cover.garage'] = state('cover.garage', 'open')
+        wall._wall(self.hass)._state_changed(types.SimpleNamespace(data={'entity_id': 'cover.garage'}))
+        self.poll()
+        self.assertEqual(['list'], self.account.asked)
+
+    def test_once_its_size_is_known_the_screen_is_packed_with_it(self):
+        self.heights = {'user:door': 533}
+        first = self.poll()
+        self.assertEqual(['v0.p0-1c1b0k0'], first['screens'])
+        again = self.poll(first['cursor'])
+        self.assertTrue(again['reset'])
+        # As tall as wide: in half the width it is 262 dp, which is too low for the tile above it.
+        self.assertEqual(['v0.p0-0c1', 'v0.p1-1c1'], again['screens'])
+        self.assertEqual({'type': 'grid', 'columns': 2, 'square': False}, {
+            k: v for k, v in self.calls[-1]['card'].items() if k != 'cards'})
+        self.assertNotIn(wall.wall_api.OWN_SHAPE, json.dumps(self.calls))
+        self.assertFalse(self.poll(again['cursor'])['reset'])
+
+    def test_so_is_one_in_a_section(self):
+        wide = {**GARAGE, 'grid_options': {'columns': 'full'}}
+        self.config = {'views': [{'type': 'sections', 'sections': [
+            {'cards': [{'type': 'tile', 'entity': 'light.kitchen'}, wide]}]}]}
+        self.heights = {'user:door': 533}
+        again = self.poll(self.poll()['cursor'])
+        self.assertTrue(again['reset'])
+        self.assertEqual(2, len(again['screens']), again['screens'])
+
+    def test_panels_with_other_text_sizes_do_not_repack_each_other(self):
+        cursors = {}
+        for heights in (150, 190), (150, 190), (150, 190):
+            for scale, height in zip(('1', '2'), heights):
+                self.heights = {'user:door': height}
+                answer = self.poll(cursors.get(scale, ''), font_scale=scale)
+                cursors[scale] = answer['cursor']
+        self.assertFalse(answer['reset'])
+
+    def test_an_unlinked_accounts_design_leaves_the_card_its_ordinary_size(self):
+        self.heights = {'user:door': 533}
+        cursor = self.poll(self.poll()['cursor'])['cursor']
+        self.account.link = None
+        self.hass.states['cover.garage'] = state('cover.garage', 'open')
+        wall._wall(self.hass)._state_changed(types.SimpleNamespace(data={'entity_id': 'cover.garage'}))
+        cursor = self.poll(cursor)['cursor']
+        again = self.poll(cursor)
+        self.assertEqual(['v0.p0-1c1b0k0'], again['screens'])
+        self.assertEqual('tile', self.leaves(self.calls[-1]['card'])[1]['type'])
+        self.assertFalse(self.poll(again['cursor'])['reset'])
+
+    def test_a_lower_text_does_not_pack_the_screens_again_but_a_new_design_does(self):
+        self.heights = {'user:door': 533}
+        cursor = self.poll(self.poll()['cursor'])['cursor']
+        self.heights = {'user:door': 80}
+        for sha, screens in ('d', 2), ('e', 1):
+            with self.subTest(sha):
+                self.account.entries = [{**ENTRY, 'sha256': sha * 64}]
+                self.hass.states['cover.garage'] = state('cover.garage', 'open' if sha == 'd' else 'closed')
+                wall._wall(self.hass)._state_changed(types.SimpleNamespace(data={'entity_id': 'cover.garage'}))
+                cursor = self.poll(cursor)['cursor']
+                self.assertEqual(screens, len(self.poll()['screens']))
+
+    def test_one_as_tall_however_narrow_takes_that_height_in_a_column(self):
+        low = {str(533 // n): 150 for n in (1, 2, 4, 8)}
+        shape = wall.wall_api.own_shape(low)
+        marked = wall.wall_api.with_own_shapes(GARAGE, {'user:door': shape}, 320)['card']
+        self.assertEqual((1, 150), wall.wall_api.own_columns(marked, 262))
+
+    def test_one_too_tall_however_narrow_keeps_the_whole_width(self):
+        self.heights = {'user:door': {str(533 // n): 400 for n in (1, 2, 4, 8)}}
+        again = self.poll(self.poll()['cursor'])
+        self.assertEqual(2, len(again['screens']))
+        self.assertNotIn('"grid"', json.dumps(self.calls[-1]))
+
+    def test_an_account_that_turns_the_link_down_has_its_designs_drawn_no_more(self):
+        self.poll()
+        self.assertIn('ownDesigns', self.calls[-1])
+        self.account.entries = wall.Rejected()
+        self.hass.states['cover.garage'] = state('cover.garage', 'open')
+        wall._wall(self.hass)._state_changed(types.SimpleNamespace(data={'entity_id': 'cover.garage'}))
+        self.ordinary()
+
+    def test_a_low_one_stays_where_it_is(self):
+        self.heights = {'user:door': 150}
+        first = self.poll()
+        again = self.poll(first['cursor'])
+        self.assertEqual(['v0.p0-1c1b0k0'], again['screens'])
+        self.assertEqual('tile', self.leaves(self.calls[-1]['card'])[1]['type'])
+
+    def test_a_finger_held_below_it_is_on_the_next_card(self):
+        self.config = {'views': [{'cards': [GARAGE, {'type': 'tile', 'entity': 'light.kitchen'}]}]}
+        self.heights = {'user:door': 150}
+        self.poll()
+        held = {'x': 100, 'y': 100, 'width': 533}
+        self.assertEqual('terrazzo-details.light.kitchen', self.hold(held, 'v0.p0-1c1b0k0'))
+        self.poll()
+        self.assertEqual('terrazzo-details.cover.garage', self.hold(held, 'v0.p0-1c1b0k0'))
+        # A panel as wide with larger text has it lower.
+        self.heights = {'user:door': 80}
+        for _ in range(2):
+            self.poll(font_scale='2')
+        larger = {**held, 'font_scale': 2}
+        self.assertEqual('terrazzo-details.light.kitchen', self.hold(larger, 'v0.p0-1c1b0k0'))
+        self.assertEqual('terrazzo-details.cover.garage', self.hold(held, 'v0.p0-1c1b0k0'))
+
 
 
 if __name__ == '__main__':

@@ -14,6 +14,7 @@ ha.coo.ee never gets it, and gets the cards and states without what a design doe
 (wall_api.hosted_card, hosted_states).
 """
 import asyncio
+import base64
 import hashlib
 import io
 import json
@@ -38,6 +39,7 @@ from homeassistant.util import dt as dt_util
 
 from . import design_server, edits, wall_api
 from .const import CONF_DASHBOARD, CONF_HOSTED_DESIGNS, DOMAIN
+from .design_account_route import Rejected, Unreachable
 from .design_route import ADDON_PORT
 
 _LOGGER = logging.getLogger(__name__)
@@ -52,6 +54,8 @@ TEXT_FRESH_FOR = 60
 HISTORY_FRESH_FOR = 300
 # A card without a design is asked for again at most this often (s).
 SKIPPED_FOR = 300
+# The linked account's design list isn't asked for again for this long after it couldn't be read (s).
+ACCOUNT_RETRY = 60
 # Resolves in flight per poll.
 PARALLEL = 4
 # A hub nobody polled for this long is dropped.
@@ -221,16 +225,11 @@ async def _design_server(hass, request):
     return DesignServer(url.rstrip("/"), headers, hosted)
 
 
-def _account(hass, url):
-    """The link to a design server account of this Home Assistant (design_account.py), for
-    the design server at [url]: only ever the one that gave it out, encrypted. None when there is
-    none, or it was refused."""
-    if not (url or "").startswith("https://") or not wall_api.is_hosted(url):
-        return None
+def _linked_account(hass):
+    """Who is linked to this Home Assistant's designs (design_account.py), or None. The name of the
+    account, never its token."""
     account = hass.data.get(DOMAIN, {}).get("design_account")
-    if account is None or not account.link or account.rejected:
-        return None
-    return account.link if account.link.get("token") else None
+    return (account.link.get("login") or True) if account is not None and account.link else None
 
 
 def _state_text(hass, user, entity):
@@ -443,7 +442,7 @@ async def _resolve(hass, user, server, card, look, history=None):
         return await _post_resolve(hass, server, card, states, look, history)
     # ha.coo.ee gets only what this card draws: not its `bindings:` entities, which a resolve
     # doesn't read, and the sun only once a design turns out to read it.
-    drawn = wall_api.hosted_card(wall_api.strip_wrapper_meta(card))
+    drawn = wall_api.hosted_card(wall_api.strip_wrapper_meta(card, wall_api.own_designs(card)))
     states = wall_api.hosted_states({**_sent_states(hass, user, drawn), **printers})
     unread = set(wall_api.SHARED_ENTITIES) - set(wall_api.entity_ids(drawn))
     shared = {entity: states.pop(entity) for entity in unread & set(states)}
@@ -473,13 +472,53 @@ def _sent_states(hass, user, card):
     return states
 
 
+async def _own_designs(hass, card):
+    """The linked account's entries of the own designs (`user:`) that [card] and the cards in it are
+    set to: which designs an account has is for the server to be told, never the account's token.
+    Empty without a link, or when its list was never read: those cards have their ordinary designs."""
+    ids = wall_api.own_designs(card)
+    account = hass.data.get(DOMAIN, {}).get("design_account") if ids else None
+    if account is None or account.link is None:
+        return []
+    wall = _wall(hass)
+    if time.monotonic() >= wall.account_retry:
+        try:
+            wall.account_entries = (account.link, await account.async_entries())
+        except (Rejected, Unreachable) as failure:
+            _LOGGER.debug("Couldn't list the linked account's designs: %s", failure)
+            if isinstance(failure, Rejected):
+                wall.account_entries = (None, [])  # The account no longer lets this home have them.
+            wall.account_retry = time.monotonic() + ACCOUNT_RETRY
+    link, entries = wall.account_entries
+    return [entry for entry in entries if entry.get("designId") in ids] if link is account.link else []
+
+
+async def _with_blobs(hass, own, missing):
+    """[own] with the bytes of those the server is [missing], or None when they can't be had."""
+    account = hass.data[DOMAIN]["design_account"]
+    out = []
+    for entry in own:
+        if entry.get("sha256") in missing:
+            try:
+                data = await account.async_blob(entry["sha256"])
+            except (Rejected, Unreachable) as failure:
+                _LOGGER.warning("Couldn't fetch a linked card design: %s", failure)
+                return None
+            if data is None:
+                return None
+            entry = {**entry, "data": base64.b64encode(data).decode()}
+        out.append(entry)
+    return out
+
+
 async def _post_resolve(hass, server, card, states, look, history=None):
     """[server]'s answer for [card] with [states]: (sha, exact, values). Raises WallError."""
     style, dark, palette, player = look[:4]
+    own = await _own_designs(hass, card)
+    named = {entry["designId"] for entry in own}
     design_id = card.get("design_id") if isinstance(card, dict) else None
     card_style = (card.get("card_style") if isinstance(card, dict) else None) or style
     body = {
-        "card": wall_api.without_own_keys(wall_api.own_pictures(wall_api.strip_wrapper_meta(card))),
         "states": states,
         "cardStyle": card_style,
         "dark": dark,
@@ -502,28 +541,57 @@ async def _post_resolve(hass, server, card, states, look, history=None):
             body["player"]["profile"] = player[4]
         if background := look[5]:
             body["player"]["colors"] = wall_api.card_colors(background, dark)
-    headers = server.headers
-    if wall_api.is_own_design(design_id) and (account := _account(hass, server.url)):
-        # A person's own design is only for the account it was published to.
-        headers = {**headers, "Authorization": f"Bearer {account['token']}"}
+    status, match = await _ask_resolve(hass, server, body, own, named, card)
+    if status == 409 and own and isinstance(match, dict):
+        # The add-on, which hasn't these designs yet.
+        own = await _with_blobs(hass, own, match.get("missing") or [])
+        if own:
+            status, match = await _ask_resolve(hass, server, body, own, named, card)
+    if status in (404, 409, 413) and named:
+        # A server that doesn't know of own designs, or couldn't get one: the ordinary designs.
+        named = set()
+        status, match = await _ask_resolve(hass, server, body, [], (), card)
+    if status == 404:
+        raise wall_api.WallError(404, f"No design draws this {card.get('type')} card yet.")
+    if status >= 400 or not isinstance(match, dict):
+        raise wall_api.WallError(502, f"The design server answered {status}.")
+    sha = match.get("sha256")
+    if not isinstance(sha, str) or not wall_api.SHA256.match(sha):
+        raise wall_api.WallError(502, "The design server's answer has no design.")
+    # A card whose own design is gone (unlinked, removed) has its ordinary size again.
+    for design in wall_api.own_designs(card) - named:
+        _wall(hass).own_shapes.pop((design, look), None)
+    heights = match.get("ownHeights")
+    if player and player[2] and isinstance(heights, dict):
+        shapes = _wall(hass).own_shapes
+        for design, tall in heights.items():
+            if shape := wall_api.own_shape(tall):
+                # A design published again starts anew.
+                made = sorted(entry["sha256"] for entry in own if entry["designId"] == design)
+                before, known = shapes.get((design, look), (None, None))
+                shapes[design, look] = (made, wall_api.taller(known, shape) if before == made else shape)
+    return sha, bool(match.get("exact")), dict(match.get("bindings") or {})
+
+
+async def _ask_resolve(hass, server, body, own, named, card):
+    """(status, JSON) of [server]'s answer to the resolve [body] of [card], with the own designs
+    [own], whose ids are [named]. The JSON is None but for a match, or designs the server lacks."""
+    sent = wall_api.own_pictures(wall_api.strip_wrapper_meta(card, named))
+    body = {"card": wall_api.without_own_keys(sent), **body}
+    if own:
+        body["ownDesigns"] = own
     try:
         async with async_get_clientsession(hass).post(
             f"{server.url}/api/cards/resolve",
             json=body,
-            headers=headers,
+            headers=server.headers,
             timeout=RESOLVE_TIMEOUT,
         ) as response:
-            if response.status == 404:
-                raise wall_api.WallError(404, f"No design draws this {card.get('type')} card yet.")
-            if response.status >= 400:
-                raise wall_api.WallError(502, f"The design server answered {response.status}.")
-            match = await response.json(content_type=None)
+            if response.status >= 400 and response.status != 409:
+                return response.status, None
+            return response.status, await response.json(content_type=None)
     except (ClientError, TimeoutError, ValueError) as failure:
         raise wall_api.WallError(502, f"The design server didn't answer: {failure}") from None
-    sha = match.get("sha256")
-    if not isinstance(sha, str) or not wall_api.SHA256.match(sha):
-        raise wall_api.WallError(502, "The design server's answer has no design.")
-    return sha, bool(match.get("exact")), dict(match.get("bindings") or {})
 
 
 def _by_time(info):
@@ -531,17 +599,33 @@ def _by_time(info):
     return info.has_time or info.all_states
 
 
+def _own_shapes(hass, look):
+    """How tall each own design drawn in [look] is at a few widths (wall_api.own_shape), by its id."""
+    return {design: shape for (design, drawn), (_, shape) in _wall(hass).own_shapes.items() if drawn == look}
+
+
+def _shaped(config, shapes, look):
+    """[config] with its own designs' sizes on [look]'s screen, which its cards are packed by."""
+    player, max_share = look[3], look[4]
+    if not shapes or player is None:
+        return config
+    max_area = None if max_share is None else max_share * player[2] * player[3]
+    return wall_api.with_own_shapes(config, shapes, player[3], max_area)
+
+
 class Hub:
     """One dashboard in one look for one user: its cards, the entities they show, and a
     ValueStore. Per user, since what a user may read decides the values."""
 
-    def __init__(self, key, user, url_path, look, config, has_own_designs=False):
+    def __init__(self, key, user, url_path, look, config, shapes=None):
+        """[shapes]: how tall each own design is, where it's known (_own_shapes)."""
         self.key = key
         self.user = user
         self.url_path = url_path
         self.look = look
         self.etag = wall_api.config_etag(config)
-        self.config = config
+        self.shapes = shapes or {}
+        config = self.config = _shaped(config, self.shapes, look)
         self.layout = wall_api.layout(config, url_path)
         self.cards = {}
         self.by_entity = {}
@@ -577,9 +661,6 @@ class Hub:
             for view in self.layout["views"]
             for cid in wall_api.alike({c: cards[c] for c in wall_api.view_card_ids({"views": [view]})})
         }
-        if has_own_designs:
-            # One of these is a whole document, so it can't be drawn inside a stack.
-            self.alike |= {cid for cid, card in cards.items() if wall_api.has_own_design(card)}
         self.apart = set(self.alike)
         # Card id → when it was last found to have no design.
         self.skip = {}
@@ -895,6 +976,12 @@ class Wall:
         self.fonts = {}
         self.font_manifest = (None, 0, None)
         self.pictures = {}
+        # The account link and its designs when they were last read, and when to ask again.
+        self.account_entries = (None, [])
+        self.account_retry = 0
+        # (Own design, the look it was drawn in) → (its entries' shas, wall_api.own_shape). By the whole look:
+        # another text size, or a light panel's version of a design, may be taller.
+        self.own_shapes = {}
         hass.bus.async_listen(EVENT_STATE_CHANGED, self._state_changed)
         hass.bus.async_listen(LOVELACE_UPDATED, self._lovelace_updated)
         for registry in REGISTRIES_UPDATED:
@@ -925,16 +1012,30 @@ class Wall:
         now = time.monotonic()
         for key in [k for k, h in self.hubs.items() if now - h.used > IDLE]:
             del self.hubs[key]
-        account = _account(self.hass, variant[1]) if variant else None
         # Another account has other designs under the same names, or none.
-        key = (url_path, user.id, look, variant, account and (account.get("login") or True))
+        key = (url_path, user.id, look, variant, _linked_account(self.hass))
         hub = self.hubs.get(key)
-        if hub is None or hub.etag != wall_api.config_etag(config):
+        used = wall_api.own_designs(config.get("views")) if self.own_shapes else ()
+        shapes = {d: shape for d, shape in _own_shapes(self.hass, look).items() if d in used}
+        # An own design's size is known once it was drawn: the views are packed again with it.
+        if hub is None or hub.etag != wall_api.config_etag(config) or hub.shapes != shapes:
             if hub is not None:
                 hub.wake.set()
-            hub = self.hubs[key] = Hub(key, user, url_path, look, config, account is not None)
+            hub = self.hubs[key] = Hub(key, user, url_path, look, config, shapes)
         hub.used = now
         return hub
+
+    def drawn_config(self, user, url_path, config, at):
+        """[config] with the sizes its own designs have on the screen that is touched [at], which is
+        only known by its width and font scale: from the hub that draws it."""
+        touched = at and (round(at[2]), round(at[3], 2))
+        for hub in self.hubs.values():
+            player = hub.look[3]
+            if not hub.shapes or hub.url_path != url_path or hub.user.id != user.id:
+                continue
+            if (player[2], round(player[1], 2)) == touched:
+                return _shaped(config, hub.shapes, hub.look)
+        return config
 
 
 def _wall(hass):
@@ -1242,8 +1343,7 @@ class WallDetailsView(HomeAssistantView):
     async def post(self, request, url_path, card_id):
         user = request["hass_user"]
         try:
-            _, config = await _dashboard(self.hass, user, url_path, request.query)
-            card = _shown(self.hass, user, wall_api.find_card(config, card_id))
+            key, config = await _dashboard(self.hass, user, url_path, request.query)
         except wall_api.WallError as failure:
             return _error(failure)
         value = at = None
@@ -1254,6 +1354,11 @@ class WallDetailsView(HomeAssistantView):
                 return _json({"message": "Not JSON"}, status=400)
             if isinstance(body, dict):
                 value, at = body.get("action"), wall_api.touched_at(body)
+        try:
+            card = wall_api.find_card(_wall(self.hass).drawn_config(user, key, config, at), card_id)
+            card = _shown(self.hass, user, card)
+        except wall_api.WallError as failure:
+            return _error(failure)
         entity = wall_api.touched_entity(_rendered(self.hass, user, card)[0], value, at)
         if entity is None or not _has_details(self.hass, user, entity):
             return _json({"dashboard": None})

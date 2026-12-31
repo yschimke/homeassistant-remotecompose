@@ -1558,6 +1558,49 @@ class ScreensTest(unittest.TestCase):
         self.assertIsNone(wall.shown_card({'type': 'vertical-stack', 'cards': [stack['cards'][0]]}, {}.get))
         self.assertEqual(wall.watched_entities(stack), ['light.x', 'light.y'])
 
+    def entity_action(self, card, slot, action, states=None, unit='°C'):
+        return wall.resolve_tap(card, json.dumps({'entityId': slot, 'action': action}), states, unit)
+
+    def test_a_designs_own_buttons_run_on_the_cards_entity(self):
+        card = {'type': 'tile', 'entity': 'cover.my_garage', 'tap_action': {'action': 'toggle'}}
+        states = {'cover.my_garage': types.SimpleNamespace(state='closed', attributes={'supported_features': 15})}
+        for service in ('open_cover', 'stop_cover', 'close_cover'):
+            with self.subTest(service):
+                self.assertEqual(
+                    ('cover', service, {'entity_id': 'cover.my_garage'}),
+                    wall.service_call(self.entity_action(card, 'cover.s0', service, states)))
+        stack = {'type': 'vertical-stack', 'cards': [{'type': 'tile', 'entity': 'light.hall'}, card]}
+        self.assertEqual('cover.my_garage', self.entity_action(stack, 'cover.s1', 'close_cover')['entity_id'])
+
+    def test_one_that_is_not_the_entitys_does_nothing_and_never_the_cards_tap(self):
+        card = {'type': 'tile', 'entity': 'cover.my_garage', 'tap_action': {'action': 'toggle'}}
+        gate = {'cover.my_garage': types.SimpleNamespace(state='open', attributes={'supported_features': 3})}
+        for slot, action, states in (
+            ('cover.s0', 'stop_cover', gate), ('cover.s1', 'open_cover', None), ('lock.s0', 'unlock', None),
+            ('cover.s0', 'unlock', None), ('cover.my_garage', 'open_cover', None),
+        ):
+            with self.subTest((slot, action)):
+                self.assertEqual(wall.NONE, self.entity_action(card, slot, action, states))
+
+    def test_a_designs_button_asks_what_the_cards_tap_asks(self):
+        card = {'type': 'tile', 'entity': 'cover.my_garage',
+                'tap_action': {'action': 'more-info', 'confirmation': {'text': 'Sure?'}}}
+        self.assertEqual({'text': 'Sure?'}, self.entity_action(card, 'cover.s0', 'open_cover')['confirmation'])
+
+    def test_a_design_steps_a_thermostat_within_its_range(self):
+        card = {'type': 'thermostat', 'entity': 'climate.hall'}
+        for attributes, action, unit, target in (
+            ({'temperature': 21, 'max_temp': 21.2}, 'temperature_down', '°C', 20.5),
+            ({'temperature': 21, 'max_temp': 21.2}, 'temperature_up', '°C', 21.2),
+            ({'temperature': 70, 'max_temp': 90}, 'temperature_up', '°F', 71),
+            ({'temperature': 20, 'target_temp_step': 0.1}, 'temperature_up', '°C', 20.1),
+        ):
+            with self.subTest((attributes, action)):
+                states = {'climate.hall': types.SimpleNamespace(state='heat', attributes=attributes)}
+                self.assertEqual({'temperature': target}, self.entity_action(card, 'climate.s0', action, states, unit)['data'])
+        self.assertEqual(wall.NONE, self.entity_action(card, 'climate.s0', 'temperature_up'))
+
+
 if __name__ == '__main__':
     unittest.main()
 

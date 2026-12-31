@@ -105,6 +105,9 @@ class DesignGenerator(
   fun bytes(design: GeneratedDesign): ByteArray? =
     if (design.generated) blob(design.sha256) else holder.current().blob(design.sha256)
 
+  /** The library this captures beside. */
+  internal fun library(): DesignLibrary = holder.current()
+
   private fun cached(library: DesignLibrary, key: DesignKey): BuiltDesign? =
     synchronized(this) {
       if (generatedFor !== library) {

@@ -71,6 +71,11 @@ data class CardMatch(
    */
   val bindings: Map<String, JsonPrimitive>,
   val notes: List<String> = emptyList(),
+  /**
+   * How tall each own design drawn in it ([OwnDesigns]) is, in dp, by its design id and then by the
+   * width it has: a host that packs cards onto a screen can't tell from the card.
+   */
+  val ownHeights: Map<String, Map<Int, Int>>? = null,
 )
 
 /** A resolve request: the card, its states, and the look wanted. */
@@ -112,6 +117,8 @@ data class ResolveRequest(
    * Empty when the caller has none, and the graph then says it has no history.
    */
   val history: Map<String, List<HistoryPoint>> = emptyMap(),
+  /** The caller's own designs that cards in [card] name by their `design_id` ([OwnDesigns]). */
+  val ownDesigns: List<OwnDesigns.Offered> = emptyList(),
 ) {
   /** The clock values are computed with: now, in [timeZone]. */
   val clock: HaClock
@@ -128,7 +135,8 @@ data class ResolveRequest(
   companion object {
     /**
      * [CardSchema.parseRequest]'s body, plus optional `cardStyle`, `dark`, `palette`, `shapeHint`,
-     * `timeZone`, `player`, `designId`, `history` (`{"sensor.a": ["20.5", "21"]}`).
+     * `timeZone`, `player`, `designId`, `history` (`{"sensor.a": ["20.5", "21"]}`), `ownDesigns`
+     * ([OwnDesigns.parse]).
      */
     fun parse(body: JsonElement): ResolveRequest {
       val (card, states) = CardSchema.parseRequest(body)
@@ -152,6 +160,7 @@ data class ResolveRequest(
         player = (obj["player"] as? JsonObject)?.let(PlayerFolding::parsePlayer),
         designId = text("designId")?.takeIf { it.isNotBlank() },
         history = (obj["history"] as? JsonObject)?.mapValues { (_, v) -> readings(v) }.orEmpty(),
+        ownDesigns = OwnDesigns.parse(obj["ownDesigns"]),
       )
     }
 
@@ -280,7 +289,7 @@ object CardResolve {
   }
 
   /** Every binding as JSON; a number with no JSON form (NaN, an unavailable reading) is null. */
-  private fun CardSnapshotBindings.toJson(): Map<String, JsonPrimitive> = buildMap {
+  internal fun CardSnapshotBindings.toJson(): Map<String, JsonPrimitive> = buildMap {
     strings.forEach { (k, v) -> put(k, JsonPrimitive(v)) }
     booleans.forEach { (k, v) -> put(k, JsonPrimitive(v)) }
     ints.forEach { (k, v) -> put(k, JsonPrimitive(v)) }
