@@ -333,6 +333,7 @@ data class HaWeatherForecastData(
    * the limited canvas first).
    */
   val extras: List<HaWeatherExtra> = emptyList(),
+  val tapAction: HaAction = HaAction.None,
 )
 
 /** One supplementary current-conditions read-out in a weather card's extra-info row. */
@@ -859,6 +860,7 @@ data class HaStatisticCardData(
   val accent: Color,
   /** How the value came about over the period, drawn beside it; null draws none. */
   val trend: HaStatisticTrend? = null,
+  val tapAction: HaAction = HaAction.None,
 )
 
 /** A statistic's course over its period: what a meter counted as [bars], else a line. */
@@ -875,4 +877,5 @@ data class HaSensorCardData(
   val accent: Color,
   val points: List<Float>,
   val rangeLabel: String?,
+  val tapAction: HaAction = HaAction.None,
 )

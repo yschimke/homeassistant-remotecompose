@@ -339,8 +339,9 @@ doesn't exist, or that the user may not read.
   the entity's attributes, and a Back button that navigates to `/<this dashboard>/back`. The device
   goes to where it came from.
 - **Its history**: graphs of the last 24 hours and 7 days when it has numbers, which are its state or
-  attributes such as a thermostat's temperatures. An entity whose state isn't a number also has a
-  list of its last changes, in Home Assistant's own words for them.
+  attributes such as a thermostat's temperatures. Weather has its temperature, humidity, wind and
+  pressure, so on a small screen its last 7 days are on a second one. An entity whose state isn't a
+  number also has a list of its last changes, in Home Assistant's own words for them.
 
 A graph of attributes has a row for each, with a made-up entity (`sensor.terrazzo_reading_1`) that
 only exists in what the design server is sent. It is sent no more than for any other card: the

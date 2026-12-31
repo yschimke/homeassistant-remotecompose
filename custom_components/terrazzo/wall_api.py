@@ -3099,7 +3099,7 @@ READING = "sensor.terrazzo_reading_"
 # room for.
 CHANGES_OF = "terrazzo_changes_of"
 CHANGES_ROOM = 9
-# The same between graphs of two lines each, and on a screen without graphs.
+# The same beside graphs of two lines or more, and on a screen without graphs.
 SHORT_CHANGES_ROOM = 3
 LONG_CHANGES_ROOM = 20
 # How far back they go, in hours. A graph of the same time stands beside the last day's.
@@ -3118,12 +3118,19 @@ _CHARTED = {
     "climate": _TEMPERATURES,
     "water_heater": _TEMPERATURES,
     "humidifier": (("current_humidity", "Current"), ("humidity", "Target")),
-    "weather": (("temperature", "Temperature"),),
+    "weather": (
+        ("temperature", "Temperature"),
+        ("humidity", "Humidity"),
+        ("wind_speed", "Wind"),
+        ("pressure", "Pressure"),
+    ),
     "cover": (("current_position", "Position"),),
     "valve": (("current_position", "Position"),),
     "fan": (("percentage", "Speed"),),
 }
 _IN_DEGREES = {"climate", "water_heater", "weather"}
+# The attribute that says what unit one of these is in, where that isn't the domain's.
+_UNIT_ATTRIBUTES = {"wind_speed": "wind_speed_unit", "pressure": "pressure_unit"}
 
 # The domains whose details have a card with controls. Any other gets a tile that only shows: a tap
 # there would open a garage door that the dashboard asks about first.
@@ -3183,9 +3190,15 @@ def _charted(entity, state, attributes, unit):
         name = _text(attributes.get("friendly_name")) or entity
         return [(name, {"entity": entity, "attribute": None, "unit": measured})]
     domain = domain_of(entity)
-    unit = (_text(attributes.get("temperature_unit")) or unit) if domain in _IN_DEGREES else "%"
+    degrees = _text(attributes.get("temperature_unit")) or unit
+
+    def unit_of(attribute):
+        if attribute in _UNIT_ATTRIBUTES:
+            return _text(attributes.get(_UNIT_ATTRIBUTES[attribute]))
+        return degrees if domain in _IN_DEGREES and attribute != "humidity" else "%"
+
     return [
-        (name, {"entity": entity, "attribute": attribute, "unit": unit})
+        (name, {"entity": entity, "attribute": attribute, "unit": unit_of(attribute)})
         for attribute, name in _CHARTED.get(domain, ())
         # A fan that is off has no speed. A thermostat has only the targets of its mode.
         if attributes.get(attribute) is not None or (domain == "fan" and attribute in attributes)
@@ -3234,12 +3247,10 @@ def details_config(entity, state, attributes, unit):
         "tap_action": {"action": "navigate", "navigation_path": f"/{details_path(entity)}/{BACK}"},
     }
     kind = _DETAILS_CARDS.get(domain_of(entity))
-    about = {"type": kind, "entity": entity} if kind else {
-        "type": "tile",
-        "entity": entity,
-        "tap_action": {"action": "none"},
-        "grid_options": {"columns": GRID_COLUMNS, "rows": 1},
-    }
+    about = {"type": kind or "tile", "entity": entity}
+    if kind in (None, "weather-forecast"):
+        # Its tap would open these details again.
+        about["tap_action"] = {"action": "none"}
     lines = _DIAL_ATTRIBUTE_LINES if kind in _DIALS else _FEW_ATTRIBUTE_LINES if kind else _ATTRIBUTE_LINES
     left = [
         {"type": "heading", "heading": name},
@@ -3261,7 +3272,8 @@ def details_config(entity, state, attributes, unit):
     if charted:
         right.append(graph(GRAPH_HOURS))
     if not _is_numeric(entity, state, attributes):
-        room = {0: LONG_CHANGES_ROOM, 2: SHORT_CHANGES_ROOM}.get(len(charted), CHANGES_ROOM)
+        few = SHORT_CHANGES_ROOM if len(charted) > 1 else CHANGES_ROOM
+        room = few if charted else LONG_CHANGES_ROOM
         right.append({"type": "markdown", CHANGES_OF: entity, "content": "\n".join(["-"] * room)})
     if charted:
         right.append(graph(DETAILS_HOURS))

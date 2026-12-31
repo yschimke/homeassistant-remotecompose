@@ -13,6 +13,7 @@ import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
 import ee.schimke.ha.rc.cardDataSignature
 import ee.schimke.ha.rc.cardEntityIds
+import ee.schimke.ha.rc.cardTapAction
 import ee.schimke.ha.rc.components.HaWeatherDay
 import ee.schimke.ha.rc.components.HaWeatherExtra
 import ee.schimke.ha.rc.components.HaWeatherForecastData
@@ -289,6 +290,7 @@ internal fun weatherData(card: CardConfig, snapshot: HaSnapshot): HaWeatherForec
     icon = weatherIcon(condition),
     days = days,
     extras = weatherExtras(attrs),
+    tapAction = cardTapAction(card, entityId),
   )
 }
 

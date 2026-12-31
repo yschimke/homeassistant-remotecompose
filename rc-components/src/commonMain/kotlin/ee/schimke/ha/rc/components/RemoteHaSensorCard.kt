@@ -28,6 +28,6 @@ fun RemoteHaSensorCard(data: HaSensorCardData, modifier: RemoteModifier = Remote
           ),
         ),
     ),
-    modifier = modifier,
+    modifier = modifier.then(cardTap(data.tapAction)),
   )
 }

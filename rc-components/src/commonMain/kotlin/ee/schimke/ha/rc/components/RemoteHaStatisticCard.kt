@@ -48,6 +48,7 @@ fun RemoteHaStatisticCard(
     modifier =
       modifier
         .fillMaxWidth()
+        .then(cardTap(data.tapAction))
         .then(cardChrome(theme.cardBackground, theme.divider))
         .padding(
           horizontal = 14.rdp,
