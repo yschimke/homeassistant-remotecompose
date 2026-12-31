@@ -235,9 +235,9 @@ None of this needs the panel in front of you. `$P` is `./panel.py <address> <key
    how much of its stack drawing has used, `errors` which cards can't be shown, and `left_out` which
    there is no design for. `display` says whether the glass gets its picture (`is_on`), and how often it
    stopped (`stops`), a drawn picture wasn't taken in time (`missed`) or rows were out of step
-   (`resyncs`). `failed_copy` is there once the DMA has failed to copy rows for it: the core copies
-   since, and drawing is slower until the restart. Builds with the features `copy-with-cpu` and
-   `draw-on-demand` do without the DMA and without drawing ahead, to tell which is at fault. `mode` is `safe` after three crashes in a row. With a Home Assistant, `home` says how far connecting got (`step`), how long
+   (`resyncs`). The rest of it is about builds with the feature `copy-with-dma`, which draw faster but
+   aren't reliable: `failed_copy` is there once the DMA has failed to copy rows to the display, and the
+   core copies since. A build with `draw-on-demand` draws nothing ahead. `mode` is `safe` after three crashes in a row. With a Home Assistant, `home` says how far connecting got (`step`), how long
    each step took, and the last error.
 3. `$P log > panel.log`. It has what the last run and this one printed, with the seconds since each
    started: Wi-Fi joins and why they failed, each step to Home Assistant, how long a tap took to show, what the least memory was
