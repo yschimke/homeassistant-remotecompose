@@ -63,8 +63,6 @@ what no chip has:
 ```sh
 ./sim.py wall-panel --set code_cache_kb=64      # would a larger cache help?
 ./sim.py wall-panel --set psram_byte_x16=48     # PSRAM on four lines
-./sim.py wall-panel --set copies_before_loss=9000   # the 9001st copy by DMA never ends, nor does the next
-./sim.py wall-panel --set copy_us=270           # each copy by DMA takes so long. They take no time otherwise
 ./sim.py wall-panel --set erase_us=400000       # flash that takes that long to erase a sector, not 45 ms
 ```
 

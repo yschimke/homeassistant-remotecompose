@@ -80,37 +80,6 @@ pub struct Display {
     pub resyncs: u32,
     /// When that last happened, by the panel's clock, or 0.
     pub resync_at_ms: u64,
-    /// Copies of rows that the DMA finished without saying so. They do no harm.
-    pub unmarked: u32,
-    /// The core copies the rows for it, and not the DMA.
-    pub is_by_cpu: bool,
-    /// The DMA's copy that never ended. The core copies since.
-    pub failed_copy: Option<FailedCopy>,
-}
-
-/// What the DMA was at when a copy was given up, as its registers have it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
-pub struct FailedCopy {
-    /// When that was noticed, by the panel's clock.
-    pub at_ms: u64,
-    /// `DMA_IN_INT_RAW`.
-    pub in_events: u32,
-    /// `DMA_OUT_INT_RAW`.
-    pub out_events: u32,
-    /// `DMA_IN_STATE`.
-    pub in_state: u32,
-    /// `DMA_OUT_STATE`.
-    pub out_state: u32,
-    /// `DMA_INFIFO_STATUS`.
-    pub in_fifo: u32,
-    /// The first word of the last descriptor that it was to write.
-    pub last: u32,
-    /// Where in the picture: the first of its 96 parts, and 256 times how many.
-    pub place: u32,
-    /// [`Display::resyncs`] until then.
-    pub resyncs: u32,
-    /// [`Display::unmarked`] until then.
-    pub unmarked: u32,
 }
 
 /// Free memory, in bytes.
