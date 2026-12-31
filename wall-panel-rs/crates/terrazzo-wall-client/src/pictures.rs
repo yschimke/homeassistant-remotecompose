@@ -80,9 +80,10 @@ impl Pictures {
             return None;
         }
         if !self.kept.contains_key(&key) {
-            // Another size of it isn't drawn any more.
-            self.kept
-                .retain(|k, _| k.screen != key.screen || k.slot != key.slot);
+            // Another size of it that wasn't asked for just now isn't drawn any more.
+            self.kept.retain(|k, picture| {
+                k.screen != key.screen || k.slot != key.slot || picture.seen_at >= now
+            });
         }
         let picture = self.kept.entry(key).or_default();
         picture.seen_at = now;

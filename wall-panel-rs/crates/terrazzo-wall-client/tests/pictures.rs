@@ -158,6 +158,7 @@ fn only_the_screen_that_is_on_has_its_pictures_fetched() {
 fn another_size_replaces_the_one_before() {
     let mut client = live();
     client.picture(CAMERA, 40, 30);
+    client.set_time(100);
     client.picture(CAMERA, 80, 60);
     assert!(fetch(&mut client, 200, b"large").contains("w=80&h=60"));
     assert!(request(&mut client).is_poll());
@@ -166,5 +167,27 @@ fn another_size_replaces_the_one_before() {
     }
     client.picture(OTHER, 0, 30);
     client.picture(OTHER, 4000, 30);
+    assert!(request(&mut client).is_poll());
+}
+
+#[test]
+fn the_same_one_at_two_sizes_is_kept_twice_until_one_is_gone() {
+    let mut client = live();
+    for now in [0, 100] {
+        client.set_time(now);
+        client.picture(CAMERA, 40, 30);
+        client.picture(CAMERA, 80, 60);
+        fetch(&mut client, 200, b"jpeg");
+    }
+    client.set_time(200);
+    assert!(client.picture(CAMERA, 40, 30).is_some());
+    assert!(client.picture(CAMERA, 80, 60).is_some());
+    assert!(request(&mut client).is_poll());
+    // The screen is drawn again, with one other size of it.
+    client.set_time(300);
+    assert!(client.picture(CAMERA, 50, 50).is_none());
+    assert!(fetch(&mut client, 200, b"jpeg").contains("w=50"));
+    client.set_time(70_000);
+    assert!(fetch(&mut client, 200, b"jpeg").contains("w=50"));
     assert!(request(&mut client).is_poll());
 }
