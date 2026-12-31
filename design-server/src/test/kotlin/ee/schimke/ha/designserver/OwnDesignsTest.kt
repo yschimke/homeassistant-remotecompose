@@ -132,9 +132,13 @@ val OwnDesignsTest by
       assertIs<OwnDesigns.Outcome.Drawn>(resolve(request))
     }
 
-    test("its height at the player's width is told") {
-      val height = drawn(stack(light, gate)).match.ownHeights?.get(DESIGN)
-      assertTrue(height != null && height in 30..120, "a tile's height: $height")
+    test("its height is told at the player's width and in parts of it, not in proportion") {
+      val heights = drawn(stack(light, gate)).match.ownHeights?.get(DESIGN).orEmpty()
+      assertEquals(6, heights.size, "$heights")
+      val widest = heights.keys.max()
+      val (whole, half) = heights.getValue(widest) to heights.getValue(widest / 2)
+      assertTrue(whole in 30..120, "a tile's height: $heights")
+      assertTrue(half > whole * 3 / 4, "a tile is as tall in half the width: $heights")
     }
 
     test("what is placed plays on a small player") {

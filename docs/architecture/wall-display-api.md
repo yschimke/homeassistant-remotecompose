@@ -509,7 +509,8 @@ screen with others, once Home Assistant is linked to the design server account t
 3. ha.coo.ee has its accounts' designs. The add-on answers `409 {"missing": [sha256…]}` for those it
    lacks, and the integration sends the resolve again with their bytes (`data`, base64). It keeps
    them in memory.
-4. The answer's `ownHeights` says how tall each is across the screen, which the config can't tell.
+4. The answer's `ownHeights` (`{design id: {width: height}}`, in dp) says how tall each is across the
+   screen and in parts of it, which the config can't tell.
    The views are then packed again with it, and a design taller than the screen (or larger than
    `picture_max`) is drawn narrower, as pictures are.
 

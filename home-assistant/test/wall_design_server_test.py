@@ -683,7 +683,12 @@ class OwnDesignsTest(PanelTest):
         if self.answers:
             return self.answers.pop(0)
         match = {'sha256': SHA, 'exact': True, 'bindings': {}}
-        return 200, {**match, 'ownHeights': self.heights} if 'ownDesigns' in sent else match
+        if 'ownDesigns' not in sent:
+            return 200, match
+        # A height is one that goes with the width, unless the test says it for each.
+        heights = {design: tall if isinstance(tall, dict) else {str(533 // n): tall // n for n in (1, 2, 4, 8)}
+                   for design, tall in self.heights.items()}
+        return 200, {**match, 'ownHeights': heights}
 
     def poll(self, since='', **look):
         self.request.query = {'wait': '0', 'since': since, 'screens': '0', 'density': '1.5', 'width': '533', 'height': '320', **look}
@@ -804,6 +809,26 @@ class OwnDesignsTest(PanelTest):
         self.assertEqual(['v0.p0-1c1b0k0'], again['screens'])
         self.assertEqual('tile', self.leaves(self.calls[-1]['card'])[1]['type'])
         self.assertFalse(self.poll(again['cursor'])['reset'])
+
+    def test_one_as_tall_however_narrow_takes_that_height_in_a_column(self):
+        low = {str(533 // n): 150 for n in (1, 2, 4, 8)}
+        shape = wall.wall_api.own_shape(low)
+        marked = wall.wall_api.with_own_shapes(GARAGE, {'user:door': shape}, 320)['card']
+        self.assertEqual((1, 150), wall.wall_api.own_columns(marked, 262))
+
+    def test_one_too_tall_however_narrow_keeps_the_whole_width(self):
+        self.heights = {'user:door': {str(533 // n): 400 for n in (1, 2, 4, 8)}}
+        again = self.poll(self.poll()['cursor'])
+        self.assertEqual(2, len(again['screens']))
+        self.assertNotIn('"grid"', json.dumps(self.calls[-1]))
+
+    def test_an_account_that_turns_the_link_down_has_its_designs_drawn_no_more(self):
+        self.poll()
+        self.assertIn('ownDesigns', self.calls[-1])
+        self.account.entries = wall.Rejected()
+        self.hass.states['cover.garage'] = state('cover.garage', 'open')
+        wall._wall(self.hass)._state_changed(types.SimpleNamespace(data={'entity_id': 'cover.garage'}))
+        self.ordinary()
 
     def test_a_low_one_stays_where_it_is(self):
         self.heights = {'user:door': 150}

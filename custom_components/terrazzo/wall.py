@@ -486,6 +486,8 @@ async def _own_designs(hass, card):
             wall.account_entries = (account.link, await account.async_entries())
         except (Rejected, Unreachable) as failure:
             _LOGGER.debug("Couldn't list the linked account's designs: %s", failure)
+            if isinstance(failure, Rejected):
+                wall.account_entries = (None, [])  # The account no longer lets this home have them.
             wall.account_retry = time.monotonic() + ACCOUNT_RETRY
     link, entries = wall.account_entries
     return [entry for entry in entries if entry.get("designId") in ids] if link is account.link else []
@@ -562,7 +564,7 @@ async def _post_resolve(hass, server, card, states, look, history=None):
     heights = match.get("ownHeights")
     if player and player[2] and isinstance(heights, dict):
         _wall(hass).own_shapes.update(
-            {(design, look): tall / player[2] for design, tall in heights.items() if tall}
+            {(design, look): shape for design, tall in heights.items() if (shape := wall_api.own_shape(tall))}
         )
     return sha, bool(match.get("exact")), dict(match.get("bindings") or {})
 
@@ -594,7 +596,7 @@ def _by_time(info):
 
 
 def _own_shapes(hass, look):
-    """How tall each own design drawn in [look] turned out, for its width, by its id."""
+    """How tall each own design drawn in [look] is at a few widths (wall_api.own_shape), by its id."""
     return {design: shape for (design, drawn), shape in _wall(hass).own_shapes.items() if drawn == look}
 
 
@@ -612,7 +614,7 @@ class Hub:
     ValueStore. Per user, since what a user may read decides the values."""
 
     def __init__(self, key, user, url_path, look, config, shapes=None):
-        """[shapes]: how tall each own design is for its width, where it's known (_own_shapes)."""
+        """[shapes]: how tall each own design is, where it's known (_own_shapes)."""
         self.key = key
         self.user = user
         self.url_path = url_path

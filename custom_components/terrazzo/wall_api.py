@@ -161,7 +161,7 @@ def strip_wrapper_meta(card, own=()):
 # A design of the household's own account (design_account.py), which only a request that says what
 # the account has gets drawn.
 OWN_PREFIX = "user:"
-# How such a card's design is drawn: (its height for a width of 1, the tallest it may be, the most of
+# How such a card's design is drawn: (its heights ([own_shape]), the tallest it may be, the most of
 # the screen it may take in dp², or None). Set by [with_own_shapes] and never sent.
 OWN_SHAPE = "_own_shape"
 
@@ -182,9 +182,28 @@ def own_designs(card):
     return own_designs([card.get(key) for key in ("card", "cards", "sections")]) | ({design} if design else set())
 
 
+def own_shape(heights):
+    """What the design server says of how tall a design is (`{width: height}`, in dp) as ascending
+    (width, height)s, or None when it says nothing of use."""
+    if not isinstance(heights, dict):
+        return None
+    return tuple(sorted((int(w), h) for w, h in heights.items() if w.isdecimal() and isinstance(h, int) and h > 0)) or None
+
+
+def _own_height(points, width):
+    """How tall a design is [width] dp wide, between the widths it was measured at ([own_shape]): not
+    in proportion to its width, since its texts, paddings and heights may be of a fixed size."""
+    below = [p for p in points if p[0] <= width]
+    above = [p for p in points if p[0] >= width]
+    if not below or not above:
+        return (above or below)[0 if above else -1][1]
+    (narrow, low), (wide, high) = below[-1], above[0]
+    return low if narrow == wide else low + (high - low) * (width - narrow) / (wide - narrow)
+
+
 def with_own_shapes(value, shapes, height, max_area=None):
     """A dashboard's config (or a part, [value]) with each card set to an own design in [shapes] (id →
-    how tall it is for its width) marked with how it is drawn ([OWN_SHAPE]) on a screen [height] tall."""
+    [own_shape]) marked with how it is drawn ([OWN_SHAPE]) on a screen [height] tall."""
     if not shapes:
         return value
     if isinstance(value, list):
@@ -192,8 +211,8 @@ def with_own_shapes(value, shapes, height, max_area=None):
     if not isinstance(value, dict):
         return value
     out = {key: with_own_shapes(item, shapes, height, max_area) for key, item in value.items()}
-    if (ratio := shapes.get(own_design(value))) and height:
-        shape = (ratio, height, max_area)
+    if (points := shapes.get(own_design(value))) and height:
+        shape = (points, height, max_area)
         # On the card itself, which [unwrap] keeps.
         if value.get("type") == WRAPPER_CARD and isinstance(out.get("card"), dict):
             out["card"] = {**out["card"], OWN_SHAPE: shape}
@@ -204,17 +223,18 @@ def with_own_shapes(value, shapes, height, max_area=None):
 
 def own_columns(card, width):
     """(columns, height): the grid [card]'s own design is put in the first cell of to fit the screen, in
-    [width] dp, and how tall it is there. None when its size isn't known."""
+    [width] dp, and how tall it is there. One that is too tall however narrow keeps the whole width.
+    None when its size isn't known."""
     shape = card.get(OWN_SHAPE)
     if not shape or not width:
         return None
-    ratio, tallest, max_area = shape
+    points, tallest, max_area = shape
     for columns in range(1, 9):
         share = (width - ROW_GAP * (columns - 1)) / columns
-        area = share * share * ratio
-        if share * ratio <= tallest and (max_area is None or area <= max_area * PICTURE_SLACK):
-            break
-    return columns, math.ceil(share * ratio)
+        height = _own_height(points, share)
+        if height <= tallest and (max_area is None or share * height <= max_area * PICTURE_SLACK):
+            return columns, math.ceil(height)
+    return 1, math.ceil(_own_height(points, width))
 
 
 def unwrap(card):

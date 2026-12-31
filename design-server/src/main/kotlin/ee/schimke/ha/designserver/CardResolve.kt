@@ -72,10 +72,10 @@ data class CardMatch(
   val bindings: Map<String, JsonPrimitive>,
   val notes: List<String> = emptyList(),
   /**
-   * How tall each own design drawn in it ([OwnDesigns]) is at the player's width, in dp, by its
-   * design id: a host that packs cards onto a screen can't tell from the card.
+   * How tall each own design drawn in it ([OwnDesigns]) is, in dp, by its design id and then by the
+   * width it has: a host that packs cards onto a screen can't tell from the card.
    */
-  val ownHeights: Map<String, Int>? = null,
+  val ownHeights: Map<String, Map<Int, Int>>? = null,
 )
 
 /** A resolve request: the card, its states, and the look wanted. */

@@ -276,29 +276,41 @@ object OwnDesigns {
     return bytes
   }
 
-  /** How tall each design is across the player's screen, by its id; none when it has no size. */
+  /**
+   * How tall each design is, by its id and then by its width: across the player's screen and in
+   * parts of it, since one with texts or sizes of its own isn't half as tall in half the width.
+   */
   private suspend fun heights(
     placed: List<Pair<Own, ByteArray>>,
     player: PlayerFolding.Player,
-  ): Map<String, Int> {
+  ): Map<String, Map<Int, Int>> {
     val width = player.display.width ?: return emptyMap()
+    val fontScale = player.display.fontScale
     return buildMap {
       for ((own, design) in placed) {
-        val measure = Triple(own.entry.sha256, width, player.display.fontScale)
-        val height =
-          synchronized(measured) { measured[measure] }
-            ?: try {
-              withContext(compiles) {
-                  renderer.heightDp(design, width, player.display.fontScale)
-                }
-                .also { synchronized(measured) { measured[measure] = it } }
-            } catch (e: Exception) {
-              if (e is CancellationException) throw e
-              continue
-            }
-        own.entry.designId?.let { put(it, height) }
+        val id = own.entry.designId ?: continue
+        try {
+          put(
+            id,
+            PARTS.associate {
+              width / it to height(own.entry.sha256, design, width / it, fontScale)
+            },
+          )
+        } catch (e: Exception) {
+          if (e is CancellationException) throw e
+        }
       }
     }
+  }
+
+  private suspend fun height(sha: String, design: ByteArray, width: Int, fontScale: Float): Int {
+    val measure = Triple(sha, width, fontScale)
+    synchronized(measured) { measured[measure] }
+      ?.let {
+        return it
+      }
+    return withContext(compiles) { renderer.heightDp(design, width, fontScale) }
+      .also { synchronized(measured) { measured[measure] = it } }
   }
 
   private fun keep(offered: Offered) {
@@ -325,6 +337,9 @@ object OwnDesigns {
 
   /** How a picture of a slot's entity is named (`CardDesignSlots`), for the host to fetch. */
   private const val SLOT_PICTURE = "rc-slot://"
+
+  /** The parts of the screen's width a design is measured in. A host reckons those between. */
+  private val PARTS = listOf(1, 2, 3, 4, 6, 8)
 
   private const val MAX_OFFERED = 256
   private const val MAX_KEPT = 64
