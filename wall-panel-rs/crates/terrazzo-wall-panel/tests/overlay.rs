@@ -786,10 +786,11 @@ fn a_style_that_cannot_be_fetched_leaves_the_way_to_another() {
 }
 
 #[test]
-fn the_style_in_use_changes_nothing() {
+fn the_style_in_use_is_kept_too_and_fetches_nothing() {
     let mut on = picking();
     tap(&mut on.0, HOME_ASSISTANT.0, HOME_ASSISTANT.1);
-    assert_eq!(on.0.picked_style(), None);
+    // After crashes the panel starts in the build's style, with another one in flash.
+    assert_eq!(on.0.picked_style(), Some("home-assistant"));
     assert!(!on.0.is_waiting());
 }
 
