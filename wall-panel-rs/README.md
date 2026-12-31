@@ -94,6 +94,8 @@ hasn't been seen on one yet: only its client on a computer, with the same TLS li
 - The faces of the `rugged` and `trinitron` card styles are left out, unless built with
   `--features more-fonts`. They take 64 KB of flash. Without them, `rugged` has Roboto, and `trinitron`
   the plain font. [`make.py`](crates/terrazzo-wall-panel/fonts/make.py) makes all of them.
+- A card that keeps its shape, such as one drawn over a photo, and is too high for the screen at its
+  full width is laid out narrower, in the middle, with black on both sides.
 - Translucent colours blend with what is under them, each shape on its own: two that overlap in one
   faded layer both show. A picture's own pixels show or don't, and nothing in between. A layer that
   is tilted has no perspective: it is drawn lower or narrower.

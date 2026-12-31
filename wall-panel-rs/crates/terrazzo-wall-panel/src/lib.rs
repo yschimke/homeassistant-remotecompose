@@ -501,6 +501,8 @@ impl<C: PanelColor> WallPanel<C> {
             match LiveDocument::load(bytes, self.size, LoadOptions::default()) {
                 Ok(mut live) => {
                     live.set_scale(self.scale);
+                    // The screen is as high as it is, whatever the design was made for.
+                    live.set_narrows(true);
                     // As Android's player has it, at a density of 1.
                     live.set_font_size(14.0 * self.font_scale);
                     slots.push(&mut live, values);
