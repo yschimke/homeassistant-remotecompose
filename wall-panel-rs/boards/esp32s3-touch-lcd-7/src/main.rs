@@ -46,6 +46,8 @@ extern crate alloc;
 
 #[cfg(feature = "bench")]
 mod bench;
+#[cfg(feature = "bench-at-start")]
+mod cases;
 mod census;
 mod keep;
 mod life;

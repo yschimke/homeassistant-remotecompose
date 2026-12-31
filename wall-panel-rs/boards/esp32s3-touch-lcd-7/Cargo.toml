@@ -29,8 +29,11 @@ fonts-1x = ["terrazzo-wall-panel/fonts-1x"]
 "fonts-1.5x" = ["terrazzo-wall-panel/fonts-1.5x"]
 fonts-2x = ["terrazzo-wall-panel/fonts-2x"]
 "fonts-1.5x-text-2x" = ["terrazzo-wall-panel/fonts-1.5x-text-2x"]
+# Times a list of cases once, when the first screen is on, for `simulator/bench.py`.
+bench-at-start = ["bench", "dep:terrazzo-wall-cases"]
 
 [dependencies]
+terrazzo-wall-cases = { path = "../../crates/terrazzo-wall-cases", optional = true }
 terrazzo-wall-client = { path = "../../crates/terrazzo-wall-client" }
 terrazzo-wall-home = { path = "../../crates/terrazzo-wall-home" }
 terrazzo-wall-memory = { path = "../../crates/terrazzo-wall-memory" }

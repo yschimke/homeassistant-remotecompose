@@ -29,7 +29,7 @@ use terrazzo_wall_panel::{Change, PanelFonts, WallPanel};
 use crate::life;
 use crate::log;
 
-type Fonts = PanelFonts<MonoFonts>;
+pub(crate) type Fonts = PanelFonts<MonoFonts>;
 
 /// How often each is drawn, or changed.
 const WHOLE: usize = 9;
@@ -38,22 +38,22 @@ const CHANGES: usize = 8;
 const FRAMES: usize = 60;
 
 /// Of the CPU, which the main task sets to its fastest.
-const MHZ: u32 = 240;
-const PARTS: usize = Part::ALL.len();
-const NAMES: [&str; PARTS] = [
+pub(crate) const MHZ: u32 = 240;
+pub(crate) const PARTS: usize = Part::ALL.len();
+pub(crate) const NAMES: [&str; PARTS] = [
     "layout", "clear", "survey", "round", "straight", "paths", "text", "bitmaps",
 ];
 
 /// The CPU's two counters, of the many things they can count.
-mod counters {
+pub(crate) mod counters {
     #![expect(unsafe_code, reason = "they have no other way in")]
     use core::arch::asm;
 
     /// What to count, and which kinds of it.
-    pub(super) const CYCLES: u32 = 1 << 16;
-    pub(super) const INSTRUCTIONS: u32 = 0x8DFF << 16 | 2 << 8;
-    pub(super) const DATA_STALLS: u32 = 0x01FE << 16 | 3 << 8;
-    pub(super) const CODE_STALLS: u32 = 0x01FF << 16 | 4 << 8;
+    pub(crate) const CYCLES: u32 = 1 << 16;
+    pub(crate) const INSTRUCTIONS: u32 = 0x8DFF << 16 | 2 << 8;
+    pub(crate) const DATA_STALLS: u32 = 0x01FE << 16 | 3 << 8;
+    pub(crate) const CODE_STALLS: u32 = 0x01FF << 16 | 4 << 8;
 
     const ENABLE: u32 = 0x10_1000;
     const COUNTS: [u32; 2] = [0x10_1080, 0x10_1084];
@@ -72,7 +72,7 @@ mod counters {
     }
 
     /// Counts two things from 0, outside interrupts.
-    pub(super) fn start(what: [u32; 2]) {
+    pub(crate) fn start(what: [u32; 2]) {
         write(ENABLE, 0);
         for (control, what) in CONTROLS.into_iter().zip(what) {
             write(control, what);
@@ -81,7 +81,17 @@ mod counters {
         write(ENABLE, 1);
     }
 
-    pub(super) fn stop() -> [u32; 2] {
+    /// Empties the cache for code.
+    #[cfg(feature = "bench-at-start")]
+    pub(crate) fn forget_code() {
+        unsafe extern "C" {
+            fn Cache_Invalidate_ICache_All();
+        }
+        // SAFETY: the cache only has copies.
+        unsafe { Cache_Invalidate_ICache_All() }
+    }
+
+    pub(crate) fn stop() -> [u32; 2] {
         write(ENABLE, 0);
         COUNTS.map(read)
     }
@@ -169,12 +179,12 @@ impl Samples {
     }
 }
 
-fn micros(time: Duration) -> u32 {
+pub(crate) fn micros(time: Duration) -> u32 {
     u32::try_from(time.as_micros()).unwrap_or(u32::MAX)
 }
 
 /// The middle one. Sorts them.
-fn median(samples: &mut [u32]) -> u32 {
+pub(crate) fn median(samples: &mut [u32]) -> u32 {
     samples.sort_unstable();
     samples.get(samples.len() / 2).copied().unwrap_or(0)
 }

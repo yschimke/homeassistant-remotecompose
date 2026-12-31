@@ -1,0 +1,24 @@
+# Outside the workspace: writing the documents needs the RemoteCompose player's repository, which not
+# everyone can read.
+[workspace]
+
+[package]
+name = "terrazzo-wall-cases"
+description = "Documents that move as cards do, to time how a wall panel draws a frame of each"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.85"
+publish = false
+
+[dev-dependencies]
+rc-codec = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "3cbb77ddc1016cff49568efb82abb52fe90fa21f" }
+rc-creator = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "3cbb77ddc1016cff49568efb82abb52fe90fa21f" }
+rc-player = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "3cbb77ddc1016cff49568efb82abb52fe90fa21f", features = ["deep-nesting", "dim-alpha"] }
+embedded-graphics = { version = "0.8.2", default-features = false }
+
+# As in the workspace above, which this can't inherit from.
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"

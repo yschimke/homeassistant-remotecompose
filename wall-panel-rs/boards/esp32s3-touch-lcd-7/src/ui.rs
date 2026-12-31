@@ -34,6 +34,9 @@ use crate::{FONT_SCALE, SCALE};
 const TOUCH: Duration = Duration::from_millis(10);
 /// How often to tell the panel's own server what is on.
 const TELL: Duration = Duration::from_millis(500);
+/// When the made-up home has given all it has.
+#[cfg(feature = "bench-at-start")]
+const FETCHED: Duration = Duration::from_secs(2);
 /// How long joining Wi-Fi takes when all is well, at most.
 const JOIN: Duration = Duration::from_secs(10);
 
@@ -101,6 +104,8 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
     let mut asking: Option<Method> = None;
     let mut ask_at = Instant::now();
     let mut is_unshown = false;
+    #[cfg(feature = "bench-at-start")]
+    let mut is_timed = false;
     let mut tapped = Tapped::default();
     let mut told_at = None;
     let mut told = Told::default();
@@ -154,6 +159,15 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
                 }
                 Err(error) => log!("screen: {error}"),
             }
+        }
+        // Later than the first frame, so that all of the screens are here.
+        #[cfg(feature = "bench-at-start")]
+        if !is_timed && !is_unshown && panel.is_playing() && began.elapsed() > FETCHED {
+            is_timed = true;
+            // As with a network, when drawing has internal memory too.
+            memory::share();
+            memory::crowd();
+            crate::cases::run(&mut panel, &mut board, &fonts, SCALE);
         }
 
         if told_at.is_none_or(|at: Instant| at.elapsed() >= TELL) {

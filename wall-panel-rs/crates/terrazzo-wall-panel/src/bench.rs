@@ -24,6 +24,11 @@ impl<C: PanelColor> WallPanel<C> {
         self.is_stale = true;
     }
 
+    /// Whether there is a design on the screen, or about to be.
+    pub fn is_playing(&self) -> bool {
+        self.playing.is_some()
+    }
+
     /// Changes a value on the screen to one of two, by turns. The entity's slots, or `None` if the
     /// screen shows none like it.
     pub fn change(&mut self, what: Change, is_first: bool) -> Option<String> {
