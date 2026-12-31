@@ -23,7 +23,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use pictures::{Key, Pictures};
-pub use saved::{Save, Saver};
+pub use saved::{Save, Saver, fitting};
 use saved::{Saved, SavedScreen};
 
 use api::{Action, ActionAnswer, CardAnswer, Dashboards, Held, HeldAnswer, Layout, Values};

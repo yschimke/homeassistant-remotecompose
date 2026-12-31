@@ -4,7 +4,7 @@
     clippy::unwrap_used,
     reason = "a test stops at the first thing it did not expect"
 )]
-use terrazzo_wall_client::{Config, Event, Saver, Step, Value, WallClient};
+use terrazzo_wall_client::{Config, Event, Saver, Step, Value, WallClient, fitting};
 
 const MINUTE: u64 = 60_000;
 const HOME: &str = "http://192.168.1.10:8123";
@@ -191,6 +191,24 @@ fn a_page_without_its_design_is_left_out() {
     assert!(client.restore(HOME, saved.as_bytes(), second));
     assert_eq!((client.screen(), client.position()), (Some("b"), (0, 1)));
     assert!(!client.restore(HOME, saved.as_bytes(), &[]));
+}
+
+#[test]
+fn a_design_too_large_for_the_room_there_is_costs_only_its_own_page() {
+    let packed = |rc: usize| {
+        let sha = [&2_u32.to_le_bytes()[..], b"d1"].concat();
+        [&sha[..], &(rc as u32).to_le_bytes(), &vec![7; rc]].concat()
+    };
+    let (large, small) = (packed(100), packed(20));
+    let all = [&large[..], &small, &large, &small].concat();
+    assert_eq!(fitting(&all, all.len()).unwrap(), all);
+    let room = small.len() * 2;
+    assert_eq!(fitting(&all, room).unwrap(), [&small[..], &small].concat());
+    assert_eq!(fitting(&all, room - 1).unwrap(), small);
+    assert_eq!(fitting(&all, 0).unwrap(), []);
+    // The end of it is missing.
+    let cut = &all[..all.len() - 1];
+    assert_eq!(fitting(cut, room).unwrap(), small);
 }
 
 #[test]
