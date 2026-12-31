@@ -166,6 +166,29 @@ fn a_damaged_one_does_not_count() {
 }
 
 #[test]
+fn a_damaged_last_one_is_written_over_first() {
+    let mut flash = Flash::new(2, SIZE);
+    let both = [1, 2].map(|version| (some(5000, version), some(LONG - HEAD, version)));
+    for (short, long) in &both {
+        flash.write_both(short, long);
+    }
+    // The power went while the last short one's first sector was written: its head is there.
+    flash
+        .flash
+        .write(NVS + SHORT as u32 + 2000, &[0; 64])
+        .unwrap();
+    let before = Some(both[0].clone());
+    assert_eq!(flash.read(), before);
+    let (short, long) = (some(6000, 3), some(LONG - HEAD, 3));
+    let about = flash.write(Kept::Long, &long, None, 99);
+    assert_eq!(flash.read(), before);
+    assert_eq!(flash.write(Kept::Short, &short, about, 1), None);
+    assert_eq!(flash.read(), before);
+    assert!(flash.write(Kept::Short, &short, about, 99).is_some());
+    assert_eq!(flash.read(), Some((short, long)));
+}
+
+#[test]
 fn what_is_too_long_is_refused() {
     let mut flash = Flash::new(2, SIZE);
     let shelf = flash.shelf();

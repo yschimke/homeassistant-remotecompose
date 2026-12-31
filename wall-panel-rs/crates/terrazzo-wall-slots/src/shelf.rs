@@ -50,6 +50,9 @@ struct Head {
     sha256: [u8; 32],
 }
 
+/// Whether it is in the second place, and its head.
+type Placed = (bool, Head);
+
 impl Head {
     fn to_bytes(self) -> [u8; HEAD] {
         let mut bytes = [0; HEAD];
@@ -167,11 +170,26 @@ impl Shelf {
         Ok(None)
     }
 
+    /// The places and heads of the newest whole short one and of the long one it is about.
+    fn in_use(&self, flash: &mut FlashStorage<'_>) -> Result<Option<(Placed, Placed)>, Error> {
+        let longs = self.heads(flash, Kept::Long)?;
+        for short in self.heads(flash, Kept::Short)?.into_iter().flatten() {
+            let about = short.1.about;
+            let long = longs.into_iter().flatten().find(|(_, h)| h.number == about);
+            if let Some(long) = long
+                && self.read_one(flash, Kept::Short, short)?.is_some()
+            {
+                return Ok(Some((short, long)));
+            }
+        }
+        Ok(None)
+    }
+
     fn read_one(
         &self,
         flash: &mut FlashStorage<'_>,
         kept: Kept,
-        (second, head): (bool, Head),
+        (second, head): Placed,
     ) -> Result<Option<Vec<u8>>, Error> {
         self.read_at(flash, self.place(kept, second), head, self.room(kept))
     }
@@ -220,18 +238,19 @@ impl Shelf {
         if length > self.room(kept) as usize {
             return Err(Fault::WrongSize);
         }
-        let [newest, older] = self.heads(flash, kept)?;
+        let [newest, _] = self.heads(flash, kept)?;
         let number = newest.map_or(0, |(_, head)| head.number.wrapping_add(1));
-        let [last_short, _] = self.heads(flash, Kept::Short)?;
-        let last_about = last_short.map(|(_, head)| head.about);
+        // What a start would show now stays until the new one is whole.
+        let in_use = self.in_use(flash)?;
+        let last_about = in_use.map(|(_, (_, long))| long.number);
         let (about, keep) = match kept {
-            Kept::Short => (about.or(last_about).unwrap_or(0), newest),
-            Kept::Long => {
-                let mut longs = [newest, older].into_iter().flatten();
-                let in_use = longs.find(|(_, head)| Some(head.number) == last_about);
-                (number, in_use.or(newest))
-            }
+            Kept::Short => (
+                about.or(last_about).unwrap_or(0),
+                in_use.map(|(short, _)| short),
+            ),
+            Kept::Long => (number, in_use.map(|(_, long)| long)),
         };
+        let keep = keep.or(newest);
         let head = Head {
             number,
             about,
