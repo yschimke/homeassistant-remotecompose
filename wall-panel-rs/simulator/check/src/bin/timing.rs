@@ -11,6 +11,9 @@ use esp_hal::time::Instant;
 use esp_println::println;
 esp_bootloader_esp_idf::esp_app_desc!();
 
+#[path = "../code_cache.rs"]
+mod code_cache;
+
 #[inline(always)]
 fn ccount() -> u32 {
     let v: u32;
@@ -226,6 +229,7 @@ fn main() -> ! {
         critical_section(|| spin(3000));
     });
     println!("timing: counted {all} cycles, {outside} of them with interrupts on");
+    code_cache::time(|line| println!("timing: {line}"));
     println!("timing: end");
     loop {}
 }

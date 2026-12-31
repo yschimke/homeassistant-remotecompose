@@ -22,6 +22,33 @@ For a script or an agent, without a window:
 `./sim.py --help` has all the steps. `--fast` doesn't wait for the clock, where the computer is quicker
 than the board: the firmware still measures the board's times.
 
+## What a frame needs of the code cache
+
+The firmware runs from flash through a cache of 32 KB. Code that doesn't fit is read again, each frame:
+
+```sh
+./sim.py wall-panel.elf --trace frame.trace --do "until bench: end"
+./code.py frame.trace wall-panel.elf --stretch -1
+```
+
+The trace has each line of the caches that is used while the firmware has the processor's performance
+counters on, as the panel's bench has around a frame. `code.py` says how much code that is, which functions
+wait for theirs, and what a larger cache or some functions in internal memory would save. A trace takes
+4 bytes for each, so some tens of MB a frame.
+
+## Other boards
+
+`--device` is a file like [`devices/esp32s3-touch-lcd-7.json`](devices/esp32s3-touch-lcd-7.json): the size
+of the screen for the touch controller, the flash, the PSRAM, and under `timing` whatever differs from the
+patch. The firmware itself sets the clocks, the form of the caches and the screen, and the simulator
+follows. It has to be an ESP32-S3 with a parallel RGB screen. `--set` changes one thing for a run, also to
+what no chip has:
+
+```sh
+./sim.py wall-panel --set code_cache_kb=64      # would a larger cache help?
+./sim.py wall-panel --set psram_byte_x16=48     # PSRAM on four lines
+```
+
 ## What is the same as on the board
 
 | | |
@@ -63,6 +90,9 @@ The panel's own bench on one screen, gauges and a thermostat, in milliseconds:
 | Waits for data, in millions of cycles | 7.3 | 7.3 | 0% |
 | Waits for code | 17.7 | 14.0 | -21% |
 
+The panel's waits for code have those for slow divisions in them, and the simulator's here don't. It counts
+both now, and this table is from before that.
+
 So it is a little fast, most of all where a lot of code runs once. It also starts 0.2 to 0.3 s sooner.
 The panel had Wi-Fi on, and its figures are from a few builds of the firmware, which may be some of it.
 This is one screen: others can be further off.
@@ -81,6 +111,10 @@ cd check && cargo build --release
 ../sim.py target/xtensa-esp32s3-none-elf/release/timing     # how long instructions and memory take
 ```
 
+`timing` also says which line the code cache gives up for another. The simulator takes the one that wasn't
+used for the longest, and that is a guess: Espressif doesn't say. `--set code_policy=1` is the one that came
+first, and `2` any. A run of `timing` on a board tells them apart, by its lines with `code cache`.
+
 They run on a board too, with `espflash flash --monitor`, to compare what they log. There `screen` shows
 nothing, since it doesn't connect the chip's pins to the glass.
 
@@ -93,8 +127,8 @@ cd build/qemu && ninja -C build qemu-system-xtensa
 git add --intent-to-add . && git diff > ../../qemu.patch
 ```
 
-The numbers are at the top of `target/xtensa/timing.c`. `ESP32_TIMING="psram_read_over=60,branch_cycles=3"`
-in the environment tries others without building.
+The numbers are at the top of `target/xtensa/timing.c`. `--set psram_read_over=60`
+tries others without building.
 
 `qemu.patch` is under QEMU's license, the GPL, version 2 or later. The rest is under this repository's.
 Nothing of QEMU is in the firmware.

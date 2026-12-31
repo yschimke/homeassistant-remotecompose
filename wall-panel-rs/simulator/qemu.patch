@@ -847,6 +847,28 @@ index 36a9ace..9d72f64 100644
  modules += { 'hw-display': hw_display_modules }
 +system_ss.add(when: 'CONFIG_XTENSA_ESP32S3', if_true: files('ch422g.c'))
 +specific_ss.add(when: 'CONFIG_XTENSA_ESP32S3', if_true: files('esp32s3_lcd.c'))
+diff --git a/hw/dma/esp_gdma.c b/hw/dma/esp_gdma.c
+index 29d16ab..a5b1617 100644
+--- a/hw/dma/esp_gdma.c
++++ b/hw/dma/esp_gdma.c
+@@ -17,6 +17,7 @@
+ #include "hw/qdev-properties.h"
+ #include "hw/qdev-properties-system.h"
+ #include "qemu/error-report.h"
++#include "target/xtensa/timing.h"
+ 
+ #define GDMA_WARNING 0
+ #define GDMA_DEBUG   0
+@@ -1101,6 +1102,9 @@ static void esp_gdma_check_and_start_mem_transfer(ESPGdmaState *s, uint32_t chan
+ 
+             /* Perform the actual copy, for the same reasons as stated above, use the error boolean */
+             valid = esp_gdma_read_guest(s, out_list.buf_addr + consumed, tmp_buffer, min);
++            if (out_list.buf_addr >= 0x3c000000u && out_list.buf_addr < 0x3e000000u) {
++                xt_dma_reads_psram(min);
++            }
+             if (!valid) {
+                 esp_gdma_set_status(&state_out->int_state, R_GDMA_INTERRUPT_OUT_DSCR_ERR_MASK);
+                 error = true;
 diff --git a/hw/i2c/esp32s3_i2c.c b/hw/i2c/esp32s3_i2c.c
 new file mode 100644
 index 0000000..ddc15bc
@@ -2254,10 +2276,10 @@ index 2f855d8..1c2cb08 100644
              .name = "rr",
              .type = QEMU_OPT_STRING,
 diff --git a/target/xtensa/cpu.h b/target/xtensa/cpu.h
-index 37c444f..4ad8367 100644
+index 37c444f..8ee5a6c 100644
 --- a/target/xtensa/cpu.h
 +++ b/target/xtensa/cpu.h
-@@ -538,6 +538,15 @@ struct CPUArchState {
+@@ -538,6 +538,16 @@ struct CPUArchState {
      uint64_t time_base;
      uint64_t ccount_time;
      uint32_t ccount_base;
@@ -2265,6 +2287,7 @@ index 37c444f..4ad8367 100644
 +    /* See timing.c: what was waited for, and the performance counters. */
 +    uint64_t data_wait;
 +    uint64_t code_wait;
++    uint64_t div_wait;
 +    bool pm_enabled;
 +    uint32_t pm_count[2];
 +    uint32_t pm_control[2];
@@ -2273,7 +2296,7 @@ index 37c444f..4ad8367 100644
  #endif
  
      int yield_needed;
-@@ -625,6 +634,9 @@ void xtensa_register_core(XtensaConfigList *node);
+@@ -625,6 +635,9 @@ void xtensa_register_core(XtensaConfigList *node);
  void xtensa_sim_open_console(Chardev *chr);
  void check_interrupts(CPUXtensaState *s);
  void xtensa_irq_init(CPUXtensaState *env);
@@ -2391,10 +2414,10 @@ index dd9359f..fe7fc7c 100644
  #endif
 diff --git a/target/xtensa/timing.c b/target/xtensa/timing.c
 new file mode 100644
-index 0000000..9108652
+index 0000000..d7a8cb5
 --- /dev/null
 +++ b/target/xtensa/timing.c
-@@ -0,0 +1,518 @@
+@@ -0,0 +1,657 @@
 +/*
 + * How long instructions and memory take on an ESP32-S3
 + *
@@ -2411,7 +2434,6 @@ index 0000000..9108652
 +#include "cpu.h"
 +#include "exec/helper-proto.h"
 +#include "qemu/cutils.h"
-+#include "qemu/error-report.h"
 +#include "timing.h"
 +
 +#define WINDOW_BITS 25
@@ -2442,6 +2464,8 @@ index 0000000..9108652
 +    .div_cycles = 10,
 +    .fp_cycles = 3,
 +    .sync_cycles = 4,
++    .code_policy = XT_LRU,
++    .data_policy = XT_LRU,
 +};
 +
 +/* What the environment says of the flash, which the firmware's own settings then leave alone. */
@@ -2456,6 +2480,8 @@ index 0000000..9108652
 +        PARAM(flash_over), PARAM(flash_byte_x16), PARAM(miss_over), PARAM(io_read),
 +        PARAM(io_write), PARAM(branch_cycles), PARAM(jump_cycles), PARAM(load_use_cycles),
 +        PARAM(mul_cycles), PARAM(div_cycles), PARAM(fp_cycles), PARAM(sync_cycles),
++        PARAM(code_policy), PARAM(data_policy), PARAM(code_cache_kb), PARAM(code_cache_ways),
++        PARAM(data_cache_kb), PARAM(data_cache_ways),
 +    };
 +#undef PARAM
 +    const char *given = g_getenv("ESP32_TIMING");
@@ -2474,7 +2500,9 @@ index 0000000..9108652
 +            }
 +        }
 +        if (!is_known) {
-+            error_report("ESP32_TIMING: there is no %s", pairs[i]);
++            /* It is too early for QEMU's own way. */
++            fprintf(stderr, "ESP32_TIMING: there is no %s\n", pairs[i]);
++            exit(1);
 +        }
 +    }
 +}
@@ -2488,8 +2516,11 @@ index 0000000..9108652
 +    uint32_t used[MAX_LINES];
 +    bool is_dirty[MAX_LINES];
 +    uint32_t now;
++    uint32_t random;
 +    /* Of code: what is surely there, so that the translated code needn't ask. By the tag's end. */
 +    uint32_t hot[XT_HOT_LINES];
++    /* When that was used last, which the translated code writes without asking. */
++    uint32_t hot_used[XT_HOT_LINES];
 +    /* The line that was used last, which needs no search. */
 +    uint32_t last_tag;
 +    uint32_t last;
@@ -2502,6 +2533,42 @@ index 0000000..9108652
 +
 +/* When the bus is free. */
 +static int64_t bus_free;
++
++/*
++ * ESP32_TRACE=file: each line of the caches that is used while the performance counters are on, in
++ * order, for what a stretch of code needs of them. `code.py` reads it. A word each: the line, and
++ * above that who used it and how. A stretch ends with two words that aren't lines.
++ */
++#define TRACE_CORE (1u << 24)
++#define TRACE_IN_INTERRUPT (1u << 25)
++#define TRACE_DATA (1u << 26)
++#define TRACE_WRITE (1u << 27)
++#define TRACE_MISS (1u << 28)
++#define TRACE_BEGIN 0x40000000u
++#define TRACE_END 0x80000000u
++static FILE *trace;
++static uint32_t tracing;
++
++static void __attribute__((constructor)) xt_trace_from_environment(void)
++{
++    const char *path = g_getenv("ESP32_TRACE");
++
++    if (path && !(trace = fopen(path, "wb"))) {
++        fprintf(stderr, "ESP32_TRACE: %s can't be written\n", path);
++        exit(1);
++    }
++}
++
++static void trace_word(uint32_t word)
++{
++    fwrite(&word, sizeof(word), 1, trace);
++}
++
++bool xt_is_traced(void)
++{
++    return trace;
++}
++
 +static struct {
 +    /* 0 if there is none. */
 +    uint64_t every_x16;
@@ -2522,11 +2589,45 @@ index 0000000..9108652
 +    return xt_timing.flash_over + bytes * xt_timing.flash_byte_x16 / 16;
 +}
 +
++/*
++ * A copy by the DMA that is under way: the bytes it is yet to read, and when it wants the bus. How it
++ * shares the bus is a guess. To the firmware, the copy is over at once.
++ */
++static struct {
++    uint32_t left;
++    int64_t next;
++} copy;
++
++/* Has a copy take its turns up to a time: a burst, and as long again for everyone else. */
++static void copy_until(int64_t now)
++{
++    while (copy.left && copy.next <= now) {
++        uint32_t bytes = MIN(copy.left, 64);
++        uint32_t each = psram_time(bytes, false);
++
++        bus_free = MAX(bus_free, copy.next) + each;
++        copy.next = bus_free + each;
++        copy.left -= bytes;
++    }
++}
++
++void xt_dma_reads_psram(uint32_t bytes)
++{
++    if (!icount_cycles || !current_cpu) {
++        return;
++    }
++    if (!copy.left) {
++        copy.next = icount_cpu_ticks(current_cpu);
++    }
++    copy.left += bytes;
++}
++
 +/* Has the stream take the turns that it is due by a time. */
 +static void stream_until(int64_t now)
 +{
 +    uint32_t each;
 +
++    copy_until(now);
 +    if (!stream.every_x16) {
 +        return;
 +    }
@@ -2577,20 +2678,46 @@ index 0000000..9108652
 +    return NO_TAG;
 +}
 +
++/* When a line was used last. */
++static uint32_t used(Cache *c, uint32_t line)
++{
++    uint32_t slot = c->tag[line] % XT_HOT_LINES;
++
++    /* First in, first out: what came later doesn't count. */
++    if (c == &caches[XT_ICACHE] && xt_timing.code_policy != XT_FIFO &&
++        c->hot[slot] == c->tag[line]) {
++        return c->hot_used[slot];
++    }
++    return c->used[line];
++}
++
 +static uint32_t oldest(Cache *c, uint32_t tag)
 +{
 +    uint32_t first = (tag % c->sets) * c->ways;
 +    uint32_t found = first;
++    uint32_t policy = c == &caches[XT_ICACHE] ? xt_timing.code_policy : xt_timing.data_policy;
 +
 +    for (uint32_t i = first; i < first + c->ways; i++) {
 +        if (c->tag[i] == NO_TAG) {
 +            return i;
 +        }
-+        if ((int32_t)(c->used[i] - c->used[found]) < 0) {
++        if ((int32_t)(used(c, i) - used(c, found)) < 0) {
 +            found = i;
 +        }
 +    }
++    if (policy == XT_RANDOM) {
++        c->random = c->random * 1664525 + 1013904223;
++        found = first + (c->random >> 16) % c->ways;
++    }
 +    return found;
++}
++
++static void trace_touch(CPUState *cs, XtCacheKind kind, uint32_t tag, bool is_write, bool is_miss)
++{
++    trace_word(tag | (cs->cpu_index ? TRACE_CORE : 0) |
++               (xtensa_get_cintlevel(cpu_env(cs)) ? TRACE_IN_INTERRUPT : 0) |
++               (kind == XT_DCACHE ? TRACE_DATA : 0) | (is_write ? TRACE_WRITE : 0) |
++               (is_miss ? TRACE_MISS : 0));
 +}
 +
 +static void touch(CPUState *cs, XtCacheKind kind, uint32_t offset, bool is_write)
@@ -2609,10 +2736,24 @@ index 0000000..9108652
 +    if (unlikely(!c->sets)) {
 +        return;
 +    }
-+    c->hot[tag % XT_HOT_LINES] = tag;
++    if (kind == XT_ICACHE) {
++        uint32_t slot = tag % XT_HOT_LINES;
++
++        if (c->hot[slot] != tag && c->hot[slot] != NO_TAG &&
++            (line = find(c, c->hot[slot])) != NO_TAG) {
++            c->used[line] = used(c, line);
++        }
++        c->hot[slot] = tag;
++        c->hot_used[slot] = c->now + 1;
++    }
 +    line = find(c, tag);
++    if (unlikely(tracing)) {
++        trace_touch(cs, kind, tag, is_write, line == NO_TAG);
++    }
 +    if (likely(line != NO_TAG)) {
-+        c->used[line] = ++c->now;
++        if ((kind == XT_ICACHE ? xt_timing.code_policy : xt_timing.data_policy) != XT_FIFO) {
++            c->used[line] = ++c->now;
++        }
 +        c->is_dirty[line] |= is_write;
 +        c->last_tag = tag;
 +        c->last = line;
@@ -2674,7 +2815,14 @@ index 0000000..9108652
 +                        uint32_t line)
 +{
 +    Cache *c = &caches[kind];
-+    uint32_t sets = size / line / ways;
++    uint32_t kb = kind == XT_ICACHE ? xt_timing.code_cache_kb : xt_timing.data_cache_kb;
++    uint32_t given_ways = kind == XT_ICACHE ? xt_timing.code_cache_ways : xt_timing.data_cache_ways;
++    uint32_t sets;
++
++    /* Another chip's, or one that there isn't, to see what it would do. */
++    size = kb ? kb * 1024 : size;
++    ways = given_ways ? given_ways : ways;
++    sets = size / line / ways;
 +
 +    if (c->sets == sets && c->ways == ways && c->line_bits == ctz32(line)) {
 +        return false;
@@ -2690,11 +2838,12 @@ index 0000000..9108652
 +    return true;
 +}
 +
-+const uint32_t *xt_hot_code(uint32_t offset)
++XtHotCode xt_hot_code(uint32_t offset)
 +{
 +    Cache *c = &caches[XT_ICACHE];
++    uint32_t slot = (offset >> c->line_bits) % XT_HOT_LINES;
 +
-+    return &c->hot[(offset >> c->line_bits) % XT_HOT_LINES];
++    return (XtHotCode) { &c->hot[slot], &c->hot_used[slot], &c->now };
 +}
 +
 +uint32_t xt_code_line_bits(void)
@@ -2826,7 +2975,12 @@ index 0000000..9108652
 +    case 3:
 +        return env->data_wait;
 +    case 4:
-+        return env->code_wait;
++        /*
++         * What holds instructions up, by the kinds in the mask: a cache miss, or a memory that is
++         * busy, as one of them is with this chip's caches outside the core. And divisions.
++         */
++        return ((control >> 16) & 0x23 ? env->code_wait : 0) +
++               ((control >> 16) & 0x100 ? env->div_wait : 0);
 +    default:
 +        return 0;
 +    }
@@ -2905,6 +3059,14 @@ index 0000000..9108652
 +        }
 +    }
 +    if (addr == PM_GLOBAL) {
++        if (trace && env->pm_enabled != (value & 1)) {
++            CPUState *cs = env_cpu(env);
++
++            trace_word(value & 1 ? TRACE_BEGIN : TRACE_END);
++            trace_word(icount_cpu_ticks(cs));
++            tracing += value & 1 ? 1 : -1;
++            fflush(trace);
++        }
 +        env->pm_enabled = value & 1;
 +    }
 +    for (int i = 0; i < 2; i++) {
@@ -2915,10 +3077,10 @@ index 0000000..9108652
 +}
 diff --git a/target/xtensa/timing.h b/target/xtensa/timing.h
 new file mode 100644
-index 0000000..227a577
+index 0000000..0530516
 --- /dev/null
 +++ b/target/xtensa/timing.h
-@@ -0,0 +1,84 @@
+@@ -0,0 +1,112 @@
 +/*
 + * How long instructions and memory take on an ESP32-S3
 + *
@@ -2952,7 +3114,23 @@ index 0000000..227a577
 +    uint32_t div_cycles;
 +    uint32_t fp_cycles;
 +    uint32_t sync_cycles;
++    /* Which line of a set goes: an XtPolicy. */
++    uint32_t code_policy;
++    uint32_t data_policy;
++    /* What the caches have whatever the firmware sets, or 0. */
++    uint32_t code_cache_kb;
++    uint32_t code_cache_ways;
++    uint32_t data_cache_kb;
++    uint32_t data_cache_ways;
 +} XtTimingParams;
++
++typedef enum {
++    /* The one that wasn't used for the longest. */
++    XT_LRU,
++    /* The one that came first. */
++    XT_FIFO,
++    XT_RANDOM,
++} XtPolicy;
 +
 +extern XtTimingParams xt_timing;
 +
@@ -2970,9 +3148,19 @@ index 0000000..227a577
 +} XtCacheKind;
 +
 +#define XT_HOT_LINES 1024
-+/* For the translator: where a line of code's number is while the cache has it, and its size. */
-+const uint32_t *xt_hot_code(uint32_t offset);
++/*
++ * For the translator: where a line of code's number is while the cache has it, where to write when it
++ * was used, and the count that is the time for that. And its size.
++ */
++typedef struct XtHotCode {
++    const uint32_t *line;
++    uint32_t *used;
++    uint32_t *now;
++} XtHotCode;
++XtHotCode xt_hot_code(uint32_t offset);
 +uint32_t xt_code_line_bits(void);
++/* Whether each use of a line has to be told, also of one that is there. */
++bool xt_is_traced(void);
 +
 +/* The caches, from the registers that set their form. Returns whether it has changed. */
 +bool xt_cache_configure(XtCacheKind kind, uint32_t size, uint32_t ways,
@@ -2999,12 +3187,14 @@ index 0000000..227a577
 +void xt_stream_configure(uint64_t bytes_per_second, uint32_t burst,
 +                         uint32_t buffer);
 +uint64_t xt_stream_late(void);
++/* A copy by the DMA out of PSRAM starts now, and takes its turns on the bus with everyone else. */
++void xt_dma_reads_psram(uint32_t bytes);
 +
 +XtCacheStats xt_cache_stats(XtCacheKind kind);
 +
 +#endif
 diff --git a/target/xtensa/translate.c b/target/xtensa/translate.c
-index b511e86..40eb7ed 100644
+index b511e86..bedf253 100644
 --- a/target/xtensa/translate.c
 +++ b/target/xtensa/translate.c
 @@ -48,6 +48,7 @@
@@ -3015,7 +3205,7 @@ index b511e86..40eb7ed 100644
  
  static TCGv_i32 cpu_pc;
  static TCGv_i32 cpu_R[16];
-@@ -330,6 +331,165 @@ static bool gen_check_cpenable(DisasContext *dc, uint32_t cp_mask)
+@@ -330,6 +331,186 @@ static bool gen_check_cpenable(DisasContext *dc, uint32_t cp_mask)
  
  static int gen_postprocess(DisasContext *dc, int slot);
  
@@ -3079,19 +3269,33 @@ index b511e86..40eb7ed 100644
 +    }
 +    for (uint32_t line = offset >> bits; line <= (offset + len - 1) >> bits;
 +         line++) {
-+        TCGv_i32 hot;
-+        TCGLabel *is_there;
++        TCGv_i32 hot, now;
++        TCGLabel *is_there, *is_told;
++        XtHotCode at;
 +
 +        if (line + 1 == dc->pipe.code_line) {
 +            continue;
 +        }
 +        dc->pipe.code_line = line + 1;
++        if (xt_is_traced()) {
++            gen_helper_timing_code(tcg_env, tcg_constant_i32(line << bits));
++            continue;
++        }
 +        hot = tcg_temp_new_i32();
 +        is_there = gen_new_label();
-+        tcg_gen_ld_i32(hot, tcg_constant_ptr(xt_hot_code(line << bits)), 0);
++        is_told = gen_new_label();
++        at = xt_hot_code(line << bits);
++        tcg_gen_ld_i32(hot, tcg_constant_ptr(at.line), 0);
 +        tcg_gen_brcondi_i32(TCG_COND_EQ, hot, line, is_there);
 +        gen_helper_timing_code(tcg_env, tcg_constant_i32(line << bits));
++        tcg_gen_br(is_told);
 +        gen_set_label(is_there);
++        now = tcg_temp_new_i32();
++        tcg_gen_ld_i32(now, tcg_constant_ptr(at.now), 0);
++        tcg_gen_addi_i32(now, now, 1);
++        tcg_gen_st_i32(now, tcg_constant_ptr(at.now), 0);
++        tcg_gen_st_i32(now, tcg_constant_ptr(at.used), 0);
++        gen_set_label(is_told);
 +    }
 +}
 +
@@ -3132,6 +3336,13 @@ index b511e86..40eb7ed 100644
 +        latency = t->mul_cycles;
 +    } else if (starts(name, "quo") || starts(name, "rem")) {
 +        busy = t->div_cycles;
++        if (icount_cycles) {
++            TCGv_i64 wait = tcg_temp_new_i64();
++
++            tcg_gen_ld_i64(wait, tcg_env, offsetof(CPUXtensaState, div_wait));
++            tcg_gen_addi_i64(wait, wait, busy);
++            tcg_gen_st_i64(wait, tcg_env, offsetof(CPUXtensaState, div_wait));
++        }
 +    } else if (starts(name, "div0") || starts(name, "sqrt0") ||
 +               starts(name, "recip0") || starts(name, "rsqrt0") ||
 +               starts(name, "divn") || starts(name, "maddn") ||
@@ -3181,7 +3392,7 @@ index b511e86..40eb7ed 100644
  static void gen_jump_slot(DisasContext *dc, TCGv dest, int slot)
  {
      tcg_gen_mov_i32(cpu_pc, dest);
-@@ -408,6 +568,7 @@ static void gen_brcond(DisasContext *dc, TCGCond cond,
+@@ -408,6 +589,7 @@ static void gen_brcond(DisasContext *dc, TCGCond cond,
      tcg_gen_brcond_i32(cond, t0, t1, label);
      gen_jumpi_check_loop_end(dc, 0);
      gen_set_label(label);
@@ -3189,7 +3400,7 @@ index b511e86..40eb7ed 100644
      gen_jumpi(dc, addr, 1);
  }
  
-@@ -823,6 +984,8 @@ static void disas_xtensa_insn(CPUXtensaState *env, DisasContext *dc)
+@@ -823,6 +1005,8 @@ static void disas_xtensa_insn(CPUXtensaState *env, DisasContext *dc)
      uint32_t debug_cause = 0;
      uint32_t windowed_register = 0;
      uint32_t coprocessor = 0;
@@ -3198,7 +3409,7 @@ index b511e86..40eb7ed 100644
  
      if (len == XTENSA_UNDEFINED) {
          qemu_log_mask(LOG_GUEST_ERROR,
-@@ -863,6 +1026,9 @@ static void disas_xtensa_insn(CPUXtensaState *env, DisasContext *dc)
+@@ -863,6 +1047,9 @@ static void disas_xtensa_insn(CPUXtensaState *env, DisasContext *dc)
              return;
          }
          opnds = xtensa_opcode_num_operands(isa, opc);
@@ -3208,7 +3419,7 @@ index b511e86..40eb7ed 100644
  
          for (opnd = vopnd = 0; opnd < opnds; ++opnd) {
              void **register_file = NULL;
-@@ -880,6 +1046,24 @@ static void disas_xtensa_insn(CPUXtensaState *env, DisasContext *dc)
+@@ -880,6 +1067,24 @@ static void disas_xtensa_insn(CPUXtensaState *env, DisasContext *dc)
                      xtensa_operand_decode(isa, opc, opnd, &v);
                      windowed_register |= 1u << v;
                  }
@@ -3233,7 +3444,7 @@ index b511e86..40eb7ed 100644
              }
              if (xtensa_operand_is_visible(isa, opc, opnd)) {
                  uint32_t v;
-@@ -1006,6 +1190,14 @@ static void disas_xtensa_insn(CPUXtensaState *env, DisasContext *dc)
+@@ -1006,6 +1211,14 @@ static void disas_xtensa_insn(CPUXtensaState *env, DisasContext *dc)
          return;
      }
  
@@ -3248,7 +3459,7 @@ index b511e86..40eb7ed 100644
      if (windowed_register && !gen_window_check(dc, windowed_register)) {
          return;
      }
-@@ -1185,6 +1377,7 @@ static void xtensa_tr_tb_stop(DisasContextBase *dcbase, CPUState *cpu)
+@@ -1185,6 +1398,7 @@ static void xtensa_tr_tb_stop(DisasContextBase *dcbase, CPUState *cpu)
      case DISAS_NORETURN:
          break;
      case DISAS_TOO_MANY:
