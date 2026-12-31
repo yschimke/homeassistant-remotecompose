@@ -540,6 +540,7 @@ async def _post_resolve(hass, server, card, states, look, history=None):
             status, match = await _ask_resolve(hass, server, body, own, named, card)
     if status in (404, 409, 413) and named:
         # A server that doesn't know of own designs, or couldn't get one: the ordinary designs.
+        named = set()
         status, match = await _ask_resolve(hass, server, body, [], (), card)
     if status == 404:
         raise wall_api.WallError(404, f"No design draws this {card.get('type')} card yet.")
@@ -548,6 +549,9 @@ async def _post_resolve(hass, server, card, states, look, history=None):
     sha = match.get("sha256")
     if not isinstance(sha, str) or not wall_api.SHA256.match(sha):
         raise wall_api.WallError(502, "The design server's answer has no design.")
+    # A card whose own design is gone (unlinked, removed) has its ordinary size again.
+    for design in wall_api.own_designs(card) - named:
+        _wall(hass).own_shapes.pop((design, look), None)
     heights = match.get("ownHeights")
     if player and player[2] and isinstance(heights, dict):
         _wall(hass).own_shapes.update(

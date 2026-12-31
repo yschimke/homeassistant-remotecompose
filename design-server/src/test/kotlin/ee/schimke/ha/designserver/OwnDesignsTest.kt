@@ -118,6 +118,15 @@ val OwnDesignsTest by
       assertEquals("Gate", drawn(gate).match.bindings["cover.s0.name"]?.content)
     }
 
+    test("a custom card draws a design published for its entity's tile") {
+      val shutter = buildJsonObject {
+        put("type", "custom:enhanced-shutter-card")
+        put("entities", JsonArray(listOf(buildJsonObject { put("entity", "cover.gate") })))
+        put("design_id", DESIGN)
+      }
+      assertEquals("Gate", drawn(stack(light, shutter)).match.bindings["cover.s1.name"]?.content)
+    }
+
     test("a card style it wasn't published for draws it all the same") {
       val request = request(stack(light, gate)).copy(cardStyle = "home-assistant")
       assertIs<OwnDesigns.Outcome.Drawn>(resolve(request))

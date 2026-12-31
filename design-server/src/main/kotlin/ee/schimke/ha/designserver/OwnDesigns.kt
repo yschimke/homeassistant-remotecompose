@@ -172,7 +172,7 @@ object OwnDesigns {
         .filter { it.key.surface == DesignSurface.MobileApp && it.slots == slotsOf(card).size }
     if (offered.isEmpty()) return null
     val key =
-      CardDesignTemplates.keyFor(
+      CardDesignTemplates.selectedDesignKeyFor(
         CardConfig(card.type, PlainCards.of(card.raw)),
         snapshot,
         request.palette?.let { name -> ThemeStyle.entries.firstOrNull { it.name == name } }

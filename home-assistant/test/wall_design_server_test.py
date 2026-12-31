@@ -776,6 +776,18 @@ class OwnDesignsTest(PanelTest):
                 cursors[scale] = answer['cursor']
         self.assertFalse(answer['reset'])
 
+    def test_an_unlinked_accounts_design_leaves_the_card_its_ordinary_size(self):
+        self.heights = {'user:door': 533}
+        cursor = self.poll(self.poll()['cursor'])['cursor']
+        self.account.link = None
+        self.hass.states['cover.garage'] = state('cover.garage', 'open')
+        wall._wall(self.hass)._state_changed(types.SimpleNamespace(data={'entity_id': 'cover.garage'}))
+        cursor = self.poll(cursor)['cursor']
+        again = self.poll(cursor)
+        self.assertEqual(['v0.p0-1c1b0k0'], again['screens'])
+        self.assertEqual('tile', self.leaves(self.calls[-1]['card'])[1]['type'])
+        self.assertFalse(self.poll(again['cursor'])['reset'])
+
     def test_a_low_one_stays_where_it_is(self):
         self.heights = {'user:door': 150}
         first = self.poll()
