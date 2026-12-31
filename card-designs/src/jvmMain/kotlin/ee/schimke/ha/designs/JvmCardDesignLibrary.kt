@@ -162,13 +162,25 @@ class JvmCardPreviewRenderer(private val density: Float = 2f) : CardPreviewRende
     return requireNotNull(image.encodeToData(EncodedImageFormat.PNG)).bytes
   }
 
-  /** How tall the template [bytes] draws itself in [widthDp] of room at [fontScale], in dp. */
-  fun heightDp(bytes: ByteArray, widthDp: Int, fontScale: Float): Int {
+  /**
+   * How tall the template [bytes] draws itself with [bindings]' values in [widthDp] of room at
+   * [fontScale], in dp.
+   */
+  fun heightDp(
+    bytes: ByteArray,
+    widthDp: Int,
+    fontScale: Float,
+    bindings: CardSnapshotBindings,
+  ): Int {
+    val values = namedValues(bindings)
     var height = 0
     ImageComposeScene(widthDp, MAX_HEIGHT_PX, Density(1f, fontScale)) {
         CompositionLocalProvider(LocalRcTimeSource provides PreviewTimeSource) {
           Box(Modifier.width(widthDp.dp).onSizeChanged { height = it.height }) {
-            RcComposePlayer(bytes)
+            RcComposePlayer(
+              bytes,
+              namedValues = mutableStateMapOf<String, RcNamedValue>().apply { putAll(values) },
+            )
           }
         }
       }

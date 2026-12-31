@@ -19,6 +19,8 @@ import ee.schimke.ha.design.DesignEntry
 import ee.schimke.ha.design.DesignKey
 import ee.schimke.ha.design.DesignSurface
 import ee.schimke.ha.design.Sha256
+import ee.schimke.ha.model.CardConfig
+import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.rc.CardDesignTemplates
 import ee.schimke.ha.rc.components.ThemeStyle
 import io.ktor.client.request.get
@@ -141,6 +143,13 @@ val OwnDesignsTest by
       assertTrue(half > whole * 3 / 4, "a tile is as tall in half the width: $heights")
     }
 
+    test("its height is that of the text its card has now") {
+      val note = note()
+      val heights = listOf(SHORT, LONG).map { heightOf(note, markdown(it)) }
+      assertTrue(heights[1] > heights[0] * 2, "a short and a long text's heights: $heights")
+      assertEquals(heights[1], heightOf(note, markdown(LONG), markdown(SHORT)), "the taller one's")
+    }
+
     test("what is placed plays on a small player") {
       val drawn = drawn(stack(light, gate))
       val folded =
@@ -211,6 +220,8 @@ val OwnDesignsTest by
   }
 
 private const val DESIGN = "user:gate"
+private const val SHORT = "Bins out"
+private val LONG = "Put the bins out before the lorry comes. ".repeat(12).trim()
 private const val SUN = "HA:sun.sun.elevation"
 
 private val light = buildJsonObject {
@@ -301,6 +312,36 @@ private suspend fun drawn(card: JsonObject): OwnDesigns.Outcome.Drawn =
 
 private fun names(drawn: OwnDesigns.Outcome.Drawn): List<String> =
   RcDocumentCodec.decode(drawn.bytes).namedVariables.map { it.name }
+
+private fun markdown(text: String) = buildJsonObject {
+  put("type", "markdown")
+  put("content", text)
+  put("design_id", DESIGN)
+}
+
+/** A made-up design of a markdown card: the built-in one, compiled for a short text. */
+private suspend fun note(): OwnDesigns.Offered {
+  val key =
+    CardDesignTemplates.selectedDesignKeyFor(
+      CardConfig("markdown", JsonObject(markdown(SHORT) - "design_id")),
+      HaSnapshot(states = emptyMap()),
+      ThemeStyle.entries.first(),
+      true,
+    )!!
+  val generator = DesignGenerator(LibraryHolder(libraryDir()))
+  val bytes = generator.bytes(generator.design(key))!!
+  return OwnDesigns.Offered(
+    DesignEntry(key, Sha256.hex(bytes), bytes.size, 0, designId = DESIGN),
+    bytes,
+  )
+}
+
+/** How tall [design] is told to be across the screen for [cards] that are set to it. */
+private suspend fun heightOf(design: OwnDesigns.Offered, vararg cards: JsonObject): Int {
+  val request = request(stack(light, *cards)).copy(ownDesigns = listOf(design))
+  val drawn = assertIs<OwnDesigns.Outcome.Drawn>(resolve(request))
+  return drawn.match.ownHeights!!.getValue(DESIGN).maxBy { it.key }.value
+}
 
 /**
  * A made-up design of a cover's tile: the built-in one, which also reads the sun ([level] until it

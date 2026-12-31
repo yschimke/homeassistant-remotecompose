@@ -14,6 +14,7 @@ import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardDesignTemplates
+import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.cards.PlacedDesignCardConverter
 import ee.schimke.ha.rc.cards.PlainCards
 import ee.schimke.ha.rc.components.HA_ACTION_NAME
@@ -92,7 +93,8 @@ object OwnDesigns {
     var slot = 0
     fun withRoom(card: JsonObject, chosen: String?): JsonObject {
       val type = card["type"]?.primitiveOrNull?.contentOrNull ?: return card
-      val config = CardConfig(type = type, raw = card)
+      // A card's own design is found by its config alone, as the apps have it.
+      val config = CardConfig(type = type, raw = JsonObject(card - "design_id"))
       val designId = card["design_id"]?.primitiveOrNull?.contentOrNull ?: chosen
       val entry = designId?.let { entryFor(it, config, snapshot, request) }
       if (entry != null) {
@@ -147,7 +149,7 @@ object OwnDesigns {
             placed.fold(emptyMap<String, JsonPrimitive>()) { all, (one, design) ->
               all + values(one, design, snapshot, request)
             },
-        ownHeights = heights(placed, request.player),
+        ownHeights = heights(placed, snapshot, request),
       ),
       bytes,
     )
@@ -201,14 +203,8 @@ object OwnDesigns {
     snapshot: HaSnapshot,
     request: ResolveRequest,
   ): Map<String, JsonPrimitive> {
-    val declared =
-      RcDocumentCodec.decode(design, RcWireLimits()).namedVariables.mapTo(mutableSetOf()) {
-        it.name.removePrefix(DesignLibrary.USER_PREFIX)
-      }
-    val card = CardDesignTemplates.designCard(own.card, snapshot)
-    return with(CardResolve) {
-        CardDesignTemplates.playback(card, design).bindings(snapshot, request.clock).toJson()
-      }
+    val declared = namesIn(design)
+    return with(CardResolve) { bindings(own, design, snapshot, request).toJson() }
       .filterKeys { it in declared }
       .flatMap { (name, value) ->
         // A shared value also under its own name: how a host knows that the screen reads it.
@@ -219,6 +215,21 @@ object OwnDesigns {
       }
       .toMap()
   }
+
+  private fun bindings(
+    own: Own,
+    design: ByteArray,
+    snapshot: HaSnapshot,
+    request: ResolveRequest,
+  ): CardSnapshotBindings {
+    val card = CardDesignTemplates.designCard(own.card, snapshot)
+    return CardDesignTemplates.playback(card, design).bindings(snapshot, request.clock)
+  }
+
+  private fun namesIn(design: ByteArray): Set<String> =
+    RcDocumentCodec.decode(design, RcWireLimits()).namedVariables.mapTo(mutableSetOf()) {
+      it.name.removePrefix(DesignLibrary.USER_PREFIX)
+    }
 
   /** The name [own]'s value [name] has on the screen: its slots', and apart from other cards'. */
   private fun nameOf(own: Own, name: String): String =
@@ -278,38 +289,62 @@ object OwnDesigns {
 
   /**
    * How tall each design is, by its id and then by its width: across the player's screen and in
-   * parts of it, since one with texts or sizes of its own isn't half as tall in half the width.
+   * parts of it, since one with texts or sizes of its own isn't half as tall in half the width. The
+   * tallest of the cards that share a design: they may have other texts, or other states' entries.
    */
   private suspend fun heights(
     placed: List<Pair<Own, ByteArray>>,
-    player: PlayerFolding.Player,
+    snapshot: HaSnapshot,
+    request: ResolveRequest,
   ): Map<String, Map<Int, Int>> {
-    val width = player.display.width ?: return emptyMap()
-    val fontScale = player.display.fontScale
-    return buildMap {
-      for ((own, design) in placed) {
-        val id = own.entry.designId ?: continue
-        try {
-          put(
-            id,
-            PARTS.associate {
-              width / it to height(own.entry.sha256, design, width / it, fontScale)
-            },
-          )
-        } catch (e: Exception) {
-          if (e is CancellationException) throw e
+    val display = request.player?.display ?: return emptyMap()
+    val width = display.width ?: return emptyMap()
+    val all = mutableMapOf<String, Map<Int, Int>>()
+    for ((own, design) in placed) {
+      val id = own.entry.designId ?: continue
+      try {
+        val values = bindings(own, design, snapshot, request)
+        val shown = shown(values, namesIn(design))
+        val heights = PARTS.associate { part ->
+          val measure = Measure(own.entry.sha256, width / part, display.fontScale, shown)
+          width / part to height(measure, design, values)
         }
+        val others = all[id].orEmpty()
+        all[id] = heights.mapValues { (at, height) -> maxOf(height, others[at] ?: 0) }
+      } catch (e: Exception) {
+        if (e is CancellationException) throw e
       }
     }
+    return all
   }
 
-  private suspend fun height(sha: String, design: ByteArray, width: Int, fontScale: Float): Int {
-    val measure = Triple(sha, width, fontScale)
+  /**
+   * What a design's height may depend on, of the [values] it reads ([names]): its texts and what is
+   * on. A digit counts as any other, or each new reading would be measured.
+   */
+  private fun shown(values: CardSnapshotBindings, names: Set<String>): Map<String, String> =
+    values.strings.filterKeys { it in names }.mapValues { DIGIT.replace(it.value, "0") } +
+      values.booleans.filterKeys { it in names }.mapValues { "${it.value}" }
+
+  private data class Measure(
+    val sha256: String,
+    val width: Int,
+    val fontScale: Float,
+    val shown: Map<String, String>,
+  )
+
+  private suspend fun height(
+    measure: Measure,
+    design: ByteArray,
+    values: CardSnapshotBindings,
+  ): Int {
     synchronized(measured) { measured[measure] }
       ?.let {
         return it
       }
-    return withContext(compiles) { renderer.heightDp(design, width, fontScale) }
+    return withContext(compiles) {
+        renderer.heightDp(design, measure.width, measure.fontScale, values)
+      }
       .also { synchronized(measured) { measured[measure] = it } }
   }
 
@@ -328,12 +363,14 @@ object OwnDesigns {
 
   private val sent = recent<String, ByteArray>(MAX_KEPT)
   private val composites = recent<String, ByteArray>(MAX_KEPT)
-  private val measured = recent<Triple<String, Int, Float>, Int>(1024)
+  private val measured = recent<Measure, Int>(1024)
   private val renderer by lazy { JvmCardPreviewRenderer() }
   private val lenient = Json { ignoreUnknownKeys = true }
 
   /** A slot id, as in `cover.s0.is_on`. */
   private val SLOT = Regex("""\b([a-z_]+)\.s(\d+)\b""")
+
+  private val DIGIT = Regex("[0-9]")
 
   /** How a picture of a slot's entity is named (`CardDesignSlots`), for the host to fetch. */
   private const val SLOT_PICTURE = "rc-slot://"

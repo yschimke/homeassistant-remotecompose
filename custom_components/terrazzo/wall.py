@@ -563,9 +563,13 @@ async def _post_resolve(hass, server, card, states, look, history=None):
         _wall(hass).own_shapes.pop((design, look), None)
     heights = match.get("ownHeights")
     if player and player[2] and isinstance(heights, dict):
-        _wall(hass).own_shapes.update(
-            {(design, look): shape for design, tall in heights.items() if (shape := wall_api.own_shape(tall))}
-        )
+        shapes = _wall(hass).own_shapes
+        for design, tall in heights.items():
+            if shape := wall_api.own_shape(tall):
+                # A design published again starts anew.
+                made = sorted(entry["sha256"] for entry in own if entry["designId"] == design)
+                before, known = shapes.get((design, look), (None, None))
+                shapes[design, look] = (made, wall_api.taller(known, shape) if before == made else shape)
     return sha, bool(match.get("exact")), dict(match.get("bindings") or {})
 
 
@@ -597,7 +601,7 @@ def _by_time(info):
 
 def _own_shapes(hass, look):
     """How tall each own design drawn in [look] is at a few widths (wall_api.own_shape), by its id."""
-    return {design: shape for (design, drawn), shape in _wall(hass).own_shapes.items() if drawn == look}
+    return {design: shape for (design, drawn), (_, shape) in _wall(hass).own_shapes.items() if drawn == look}
 
 
 def _shaped(config, shapes, look):
@@ -975,7 +979,7 @@ class Wall:
         # The account link and its designs when they were last read, and when to ask again.
         self.account_entries = (None, [])
         self.account_retry = 0
-        # (Own design, the look it was drawn in) → its height there for a width of 1. By the whole look:
+        # (Own design, the look it was drawn in) → (its entries' shas, wall_api.own_shape). By the whole look:
         # another text size, or a light panel's version of a design, may be taller.
         self.own_shapes = {}
         hass.bus.async_listen(EVENT_STATE_CHANGED, self._state_changed)

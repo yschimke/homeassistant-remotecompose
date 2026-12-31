@@ -810,6 +810,18 @@ class OwnDesignsTest(PanelTest):
         self.assertEqual('tile', self.leaves(self.calls[-1]['card'])[1]['type'])
         self.assertFalse(self.poll(again['cursor'])['reset'])
 
+    def test_a_lower_text_does_not_pack_the_screens_again_but_a_new_design_does(self):
+        self.heights = {'user:door': 533}
+        cursor = self.poll(self.poll()['cursor'])['cursor']
+        self.heights = {'user:door': 80}
+        for sha, screens in ('d', 2), ('e', 1):
+            with self.subTest(sha):
+                self.account.entries = [{**ENTRY, 'sha256': sha * 64}]
+                self.hass.states['cover.garage'] = state('cover.garage', 'open' if sha == 'd' else 'closed')
+                wall._wall(self.hass)._state_changed(types.SimpleNamespace(data={'entity_id': 'cover.garage'}))
+                cursor = self.poll(cursor)['cursor']
+                self.assertEqual(screens, len(self.poll()['screens']))
+
     def test_one_as_tall_however_narrow_takes_that_height_in_a_column(self):
         low = {str(533 // n): 150 for n in (1, 2, 4, 8)}
         shape = wall.wall_api.own_shape(low)

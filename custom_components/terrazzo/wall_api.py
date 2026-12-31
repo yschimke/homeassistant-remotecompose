@@ -190,6 +190,14 @@ def own_shape(heights):
     return tuple(sorted((int(w), h) for w, h in heights.items() if w.isdecimal() and isinstance(h, int) and h > 0)) or None
 
 
+def taller(known, shape):
+    """The tallest a design has been at each width, of two [own_shape]s: cards that share it have other
+    texts and states, and the screens mustn't come and go with them."""
+    if [width for width, _ in known] != [width for width, _ in shape]:
+        return shape
+    return tuple((width, max(a, b)) for (width, a), (_, b) in zip(known, shape))
+
+
 def _own_height(points, width):
     """How tall a design is [width] dp wide, between the widths it was measured at ([own_shape]): not
     in proportion to its width, since its texts, paddings and heights may be of a fixed size."""
