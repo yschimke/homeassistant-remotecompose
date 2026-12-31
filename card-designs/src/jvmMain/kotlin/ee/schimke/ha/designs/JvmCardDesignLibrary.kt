@@ -162,6 +162,20 @@ class JvmCardPreviewRenderer(private val density: Float = 2f) : CardPreviewRende
     return requireNotNull(image.encodeToData(EncodedImageFormat.PNG)).bytes
   }
 
+  /** How tall the template [bytes] draws itself in [widthDp] of room at [fontScale], in dp. */
+  fun heightDp(bytes: ByteArray, widthDp: Int, fontScale: Float): Int {
+    var height = 0
+    ImageComposeScene(widthDp, MAX_HEIGHT_PX, Density(1f, fontScale)) {
+        CompositionLocalProvider(LocalRcTimeSource provides PreviewTimeSource) {
+          Box(Modifier.width(widthDp.dp).onSizeChanged { height = it.height }) {
+            RcComposePlayer(bytes)
+          }
+        }
+      }
+      .use { it.render() }
+    return height
+  }
+
   /**
    * [card] as its converter draws it with [snapshot]'s values, for one no library design covers: a
    * stack or grid, a camera picture (its placeholder), a tile with unusual options. The app draws

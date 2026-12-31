@@ -35,9 +35,12 @@ import java.security.MessageDigest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 
 /**
  * The library a running server serves: reloaded when `manifest.json` changes on disk (checked at
@@ -438,9 +441,29 @@ fun Application.designServer(
             )
           }
         }
+      // Cards that name a design of the host's own account, on whatever screen they are.
+      val own =
+        if (face != null) null
+        else
+          OwnDesigns.resolve(
+            generator,
+            request,
+            stored = { sha -> userDesigns?.blob(sha) },
+            // A public server has its accounts' designs, and keeps nobody else's.
+            keepsSent = userDesigns == null,
+          )
+      if (own is OwnDesigns.Outcome.Missing) {
+        return@post call.respondText(
+          buildJsonObject { put("missing", JsonArray(own.sha256.map(::JsonPrimitive))) }.toString(),
+          ContentType.Application.Json,
+          HttpStatusCode.Conflict,
+        )
+      }
+      val drawn = own as? OwnDesigns.Outcome.Drawn
       // The card's exact design when its states say what it is; the closest library one if not.
       val match =
         face
+          ?: drawn?.match
           // A design the card was set to, ahead of the one its config would pick.
           ?: CardResolve.resolveChosen(holder.current(), request)
           ?: runCatching { CardResolve.resolveExact(generator, request) }.getOrNull()
@@ -453,7 +476,8 @@ fun Application.designServer(
       val served =
         request.player?.let { player ->
           val bytes =
-            holder.current().blob(match.sha256)
+            drawn?.bytes
+              ?: holder.current().blob(match.sha256)
               ?: generator.blob(match.sha256)
               ?: WatchFaceBlobs.blob(match.sha256)
           val folded = bytes?.let {
