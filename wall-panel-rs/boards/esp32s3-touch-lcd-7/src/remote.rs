@@ -18,8 +18,8 @@ use esp_bootloader_esp_idf::partitions::FlashStorage;
 use esp32s3_touch_lcd_7::panel::{HEIGHT, WIDTH};
 use portable_atomic::{AtomicBool, AtomicU32, Ordering};
 use terrazzo_wall_remote::{
-    Call, CardError, HEAD_BYTES, Key, LeftOut, Memory, Refusal, Status, Update, bmp, head, read,
-    runs,
+    Call, CardError, Display, HEAD_BYTES, Key, LeftOut, Memory, Refusal, Status, Update, bmp, head,
+    read, runs,
 };
 use terrazzo_wall_slots::Fault;
 use terrazzo_wall_slots::inflate::Inflate;
@@ -94,6 +94,7 @@ pub(crate) struct Shown {
     pub(crate) frames: u32,
     pub(crate) last_draw_ms: u32,
     pub(crate) slowest_draw_ms: u32,
+    pub(crate) display: Option<Display>,
 }
 
 static SHOWN: Mutex<CriticalSectionRawMutex, Option<Shown>> = Mutex::new(None);
@@ -488,6 +489,7 @@ fn status(life: &Life, largest: Option<[usize; 2]>) -> Status {
         frames: shown.frames,
         last_draw_ms: shown.last_draw_ms,
         slowest_draw_ms: shown.slowest_draw_ms,
+        display: shown.display,
         takes_packed: true,
     }
 }

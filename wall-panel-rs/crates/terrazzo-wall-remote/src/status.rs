@@ -58,8 +58,45 @@ pub struct Status {
     pub last_draw_ms: u32,
     /// How long the slowest one took, since the restart.
     pub slowest_draw_ms: u32,
+    /// How the glass gets its picture. None, when nothing is drawn.
+    pub display: Option<Display>,
     /// It takes updates packed.
     pub takes_packed: bool,
+}
+
+/// How the glass gets its picture, which it can't keep by itself. The counts are since the last
+/// restart.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Display {
+    /// It gets one now. If not, it shows an old one or none.
+    pub is_on: bool,
+    /// It has got one for long enough that a build may stay.
+    pub is_steady: bool,
+    /// How often it stopped getting one.
+    pub stops: u32,
+    /// Drawn pictures that it didn't take in time. They are tried again.
+    pub missed: u32,
+    /// How often its rows were out of step and put right, which shows for a moment.
+    pub resyncs: u32,
+    /// The core copies the rows for it, and not the DMA.
+    pub is_by_cpu: bool,
+    /// The DMA's copy that never ended. The core copies since.
+    pub failed_copy: Option<FailedCopy>,
+}
+
+/// What the DMA was at when a copy was given up, as its registers have it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct FailedCopy {
+    /// When that was noticed, by the panel's clock.
+    pub at_ms: u64,
+    /// `DMA_IN_INT_RAW`.
+    pub in_events: u32,
+    /// `DMA_OUT_INT_RAW`.
+    pub out_events: u32,
+    /// `DMA_IN_STATE`.
+    pub in_state: u32,
+    /// `DMA_OUT_STATE`.
+    pub out_state: u32,
 }
 
 /// Free memory, in bytes.

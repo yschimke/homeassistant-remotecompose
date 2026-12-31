@@ -33,6 +33,11 @@ fonts-2x = ["terrazzo-wall-panel/fonts-2x"]
 bench-at-start = ["bench", "dep:terrazzo-wall-cases"]
 # Runs the program from PSRAM, which is faster than flash. It takes as much PSRAM as the program is large.
 code-in-psram = []
+# To find out which part is at fault when the screen misbehaves. The core copies the picture to the
+# display, and not the DMA, which makes drawing slower.
+copy-with-cpu = ["esp32s3-touch-lcd-7/copy-with-cpu"]
+# Draws nothing before it is needed: not the pages beside this one, nor the second frame.
+draw-on-demand = []
 
 [dependencies]
 terrazzo-wall-cases = { path = "../../crates/terrazzo-wall-cases", optional = true }
@@ -44,8 +49,8 @@ terrazzo-wall-remote = { path = "../../crates/terrazzo-wall-remote" }
 terrazzo-wall-sample = { path = "../../crates/terrazzo-wall-sample" }
 terrazzo-wall-slots = { path = "../../crates/terrazzo-wall-slots" }
 # The board, brought up: panel, touch and Wi-Fi.
-esp32s3-touch-lcd-7 = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "8a66cc3a4acff66a4e3716b0bd3c05d865735e23", default-features = false }
-rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "8a66cc3a4acff66a4e3716b0bd3c05d865735e23" }
+esp32s3-touch-lcd-7 = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "535545a2a60b6523bd972b828c2a40f32979d153", default-features = false }
+rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "535545a2a60b6523bd972b828c2a40f32979d153" }
 
 # The versions the board's crate builds with.
 esp-hal = { version = "~1.3.0", features = ["esp32s3", "unstable"] }

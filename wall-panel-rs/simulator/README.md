@@ -63,6 +63,7 @@ what no chip has:
 ```sh
 ./sim.py wall-panel --set code_cache_kb=64      # would a larger cache help?
 ./sim.py wall-panel --set psram_byte_x16=48     # PSRAM on four lines
+./sim.py wall-panel --set copies_before_loss=9000   # the 9001st copy by DMA never ends, nor does the next
 ```
 
 ## What is the same as on the board

@@ -62,6 +62,8 @@ static RWDT: Mutex<CriticalSectionRawMutex, Option<Rwdt>> = Mutex::new(None);
 static BEAT: AtomicU32 = AtomicU32::new(0);
 static BEAT_SEEN: AtomicU32 = AtomicU32::new(0);
 static IS_ON_TRIAL: AtomicBool = AtomicBool::new(true);
+/// The screen has been fine for long enough to end a trial.
+static IS_SCREEN_STEADY: AtomicBool = AtomicBool::new(false);
 /// From here on only a reset helps, so the watchdog gets nothing more.
 static IS_STOPPING: AtomicBool = AtomicBool::new(false);
 
@@ -200,9 +202,9 @@ impl Life {
         Trouble::of_run(&steps, last.reason())
     }
 
-    /// Ends the trial, if this is one: this build starts from now on.
+    /// Ends the trial, if this is one and the screen has been fine: this build starts from now on.
     pub(crate) fn confirm(&self) {
-        if !is_on_trial() {
+        if !is_on_trial() || !IS_SCREEN_STEADY.load(Relaxed) {
             return;
         }
         let Ok(slots) = self.slots else {
@@ -231,6 +233,11 @@ pub(crate) fn is_on_trial() -> bool {
     IS_ON_TRIAL.load(Relaxed)
 }
 
+/// Says whether the screen has been fine for long enough to end a trial.
+pub(crate) fn screen(is_steady: bool) {
+    IS_SCREEN_STEADY.store(is_steady, Relaxed);
+}
+
 /// Notes a stage, which also gives the next one its time.
 pub(crate) fn reached(stage: Stage) {
     if let Some(record) = record() {
@@ -251,7 +258,7 @@ pub(crate) fn restart(next: Mode) -> ! {
 }
 
 /// Restarts because something is wrong.
-fn stop(reason: fmt::Arguments<'_>) -> ! {
+pub(crate) fn stop(reason: fmt::Arguments<'_>) -> ! {
     // The first failure can be cut short by another, on the other core or its own doing.
     let again = if IS_STOPPING.swap(true, Relaxed) {
         " again"
@@ -316,7 +323,9 @@ pub(crate) async fn beat(mode: Mode, began: Instant) {
         }
         let age = began.elapsed();
         if is_on_trial() && age > TRIAL {
-            stop(format_args!("no request with the key while on trial"));
+            stop(format_args!(
+                "no request with the key while on trial, or no steady screen"
+            ));
         }
         if !is_steady && age > STEADY {
             is_steady = true;

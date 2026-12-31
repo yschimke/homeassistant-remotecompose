@@ -17,7 +17,8 @@ use rc_device::rc_player::{NextFrame, TouchEvent, TouchPhase};
 use rc_device::{Board, MonoFonts};
 use terrazzo_wall_client::{Config, Method, Request, Saver, Step};
 use terrazzo_wall_panel::{PanelFonts, WallPanel};
-use terrazzo_wall_remote::{CardError, LeftOut, Trouble};
+use terrazzo_wall_remote::{CardError, Display, FailedCopy, LeftOut, Trouble};
+use terrazzo_wall_slots::screen::{Screen as Watched, Seen};
 
 use crate::ahead::Spares;
 use crate::keep::{self, Pages};
@@ -123,6 +124,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
         last_run,
         ..Trouble::default()
     };
+    let mut glass = Glass::new();
     // What the host says. Trouble goes before it.
     let mut host = String::new();
     Stage::Draw.begin();
@@ -170,9 +172,10 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
             match board.flush() {
                 Ok(()) => {
                     is_unshown = false;
+                    glass.taken();
                     tapped.shown();
                 }
-                Err(error) => log!("screen: {error}"),
+                Err(error) => glass.missed(&error),
             }
         }
         // Later than the first frame, so that all of the screens are here.
@@ -198,7 +201,10 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
             }
             let line = trouble.line(age.as_millis());
             panel.say(if line.is_empty() { &host } else { &line });
-            let shown = shown(&panel, &times);
+            let shown = Shown {
+                display: Some(glass.look(&mut board)),
+                ..shown(&panel, &times)
+            };
             told.tell(&shown);
             remote::show(shown);
             save(&mut saver, &panel);
@@ -233,7 +239,11 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
         if frame.is_drawn {
             still_since = Instant::now();
         }
-        if !is_down && still_since.elapsed() > STILL && !board.even_out() {
+        if !cfg!(feature = "draw-on-demand")
+            && !is_down
+            && still_since.elapsed() > STILL
+            && !board.even_out()
+        {
             spares.prepare(&mut panel, &mut board, &fonts);
         }
         let Ok(news) = with_timeout(wait, select(NEWS.receive(), ASKS.receive())).await else {
@@ -375,6 +385,79 @@ impl Tapped {
     }
 }
 
+/// Whether the glass gets its picture.
+struct Glass {
+    screen: Watched,
+    display: Display,
+    /// Drawn pictures in a row that it didn't take.
+    missed: u32,
+}
+
+impl Glass {
+    fn new() -> Self {
+        Self {
+            screen: Watched::new(Instant::now().as_millis()),
+            display: Display::default(),
+            missed: 0,
+        }
+    }
+
+    /// Prints only the first in a row: the log has room for little, and what came before it matters.
+    fn missed(&mut self, error: &impl core::fmt::Display) {
+        if self.missed == 0 {
+            log!("screen: {error}");
+        }
+        self.missed = self.missed.saturating_add(1);
+        self.display.missed = self.display.missed.saturating_add(1);
+    }
+
+    fn taken(&mut self) {
+        if self.missed > 0 {
+            log!(
+                "screen: it takes pictures again, after {} tries",
+                self.missed
+            );
+            self.missed = 0;
+        }
+    }
+
+    /// To be called every [`TELL`]. Ends the run if the glass has had no picture for long, as only a
+    /// restart is left then, and a build on trial shouldn't stay.
+    fn look(&mut self, board: &mut Lcd7) -> Display {
+        let now = Instant::now().as_millis();
+        let stats = board.take_stats();
+        match self.screen.look(stats.refreshes, now) {
+            Seen::Same => {}
+            Seen::Stopped => log!("screen: no picture reaches the glass"),
+            Seen::Back(ms) => log!("screen: it is back after {ms} ms"),
+            Seen::Gone => life::stop(format_args!("the screen got no picture for 10 s")),
+        }
+        if self.display.failed_copy.is_none()
+            && let Some(copy) = board.failed_copy()
+        {
+            log!("screen: the core copies from now on, as the DMA didn't end: {copy:x?}");
+            self.display.failed_copy = Some(FailedCopy {
+                at_ms: now,
+                in_events: copy.in_events,
+                out_events: copy.out_events,
+                in_state: copy.in_state,
+                out_state: copy.out_state,
+            });
+        }
+        let is_steady = self.screen.is_steady(now);
+        life::screen(is_steady);
+        self.display = Display {
+            is_on: self.screen.is_on(),
+            is_steady,
+            stops: self.screen.stops,
+            resyncs: self.display.resyncs.saturating_add(stats.resyncs),
+            is_by_cpu: cfg!(feature = "copy-with-cpu") || self.display.failed_copy.is_some(),
+            ..self.display
+        };
+        self.display
+    }
+}
+
 #[derive(Default)]
 struct Times {
     frames: u32,
@@ -437,5 +520,6 @@ fn shown(panel: &WallPanel<Rgb565>, times: &Times) -> Shown {
         frames: times.frames,
         last_draw_ms: times.last,
         slowest_draw_ms: times.slowest,
+        display: None,
     }
 }

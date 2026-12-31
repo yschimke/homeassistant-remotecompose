@@ -7,7 +7,8 @@
 //! takes a bootloader with ESP-IDF's rollback.
 //!
 //! [`record`] keeps what a restart shouldn't clear: why the last run ended, and how often in a row
-//! one ended badly. [`log`] keeps what it printed.
+//! one ended badly. [`log`] keeps what it printed. [`screen`] tells whether a screen still works, which
+//! is part of being good.
 #![no_std]
 extern crate alloc;
 
@@ -15,6 +16,7 @@ pub mod inflate;
 pub mod log;
 mod otadata;
 pub mod record;
+pub mod screen;
 pub mod shelf;
 mod update;
 

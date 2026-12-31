@@ -1541,7 +1541,7 @@ dependencies = [
 [[package]]
 name = "esp32s3-touch-lcd-7"
 version = "0.1.0"
-source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=8a66cc3a4acff66a4e3716b0bd3c05d865735e23#8a66cc3a4acff66a4e3716b0bd3c05d865735e23"
+source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=535545a2a60b6523bd972b828c2a40f32979d153#535545a2a60b6523bd972b828c2a40f32979d153"
 dependencies = [
  "allocator-api2",
  "defmt 1.2.0",
@@ -2409,7 +2409,7 @@ checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 [[package]]
 name = "rc-codec"
 version = "0.1.0"
-source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=8a66cc3a4acff66a4e3716b0bd3c05d865735e23#8a66cc3a4acff66a4e3716b0bd3c05d865735e23"
+source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=535545a2a60b6523bd972b828c2a40f32979d153#535545a2a60b6523bd972b828c2a40f32979d153"
 dependencies = [
  "defmt 1.2.0",
  "thiserror 2.0.27",
@@ -2418,7 +2418,7 @@ dependencies = [
 [[package]]
 name = "rc-device"
 version = "0.1.0"
-source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=8a66cc3a4acff66a4e3716b0bd3c05d865735e23#8a66cc3a4acff66a4e3716b0bd3c05d865735e23"
+source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=535545a2a60b6523bd972b828c2a40f32979d153#535545a2a60b6523bd972b828c2a40f32979d153"
 dependencies = [
  "defmt 1.2.0",
  "embedded-graphics",
@@ -2431,7 +2431,7 @@ dependencies = [
 [[package]]
 name = "rc-link"
 version = "0.1.0"
-source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=8a66cc3a4acff66a4e3716b0bd3c05d865735e23#8a66cc3a4acff66a4e3716b0bd3c05d865735e23"
+source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=535545a2a60b6523bd972b828c2a40f32979d153#535545a2a60b6523bd972b828c2a40f32979d153"
 dependencies = [
  "defmt 1.2.0",
  "embedded-io 0.7.1",
@@ -2441,7 +2441,7 @@ dependencies = [
 [[package]]
 name = "rc-player"
 version = "0.1.0"
-source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=8a66cc3a4acff66a4e3716b0bd3c05d865735e23#8a66cc3a4acff66a4e3716b0bd3c05d865735e23"
+source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=535545a2a60b6523bd972b828c2a40f32979d153#535545a2a60b6523bd972b828c2a40f32979d153"
 dependencies = [
  "defmt 1.2.0",
  "embedded-graphics",

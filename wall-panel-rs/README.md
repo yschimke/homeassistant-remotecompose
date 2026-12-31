@@ -199,9 +199,10 @@ public demo, which refuses them, but never with a real home behind it.
 - **An update** is written to the app slot that isn't running, and selected only once all of it is
   there with the right hash. The panel does that in safe mode, which `panel.py` sees to, so the
   screen is dark for a minute.
-- **A new build is on trial** until it has joined Wi-Fi, drawn a frame and answered a request with
-  the key. It has five minutes. Any restart before that brings back the build before it, if the
-  bootloader has ESP-IDF's rollback. `panel.py update` makes that request.
+- **A new build is on trial** until it has joined Wi-Fi, its screen has worked for three minutes without
+  a break, and it has answered a request with the key after that. It has five minutes. Any restart before
+  that brings back the build before it, if the bootloader has ESP-IDF's rollback. `panel.py update` makes
+  that request.
 - **After a restart** the first view's pages come up from flash within a second or two, with "Saved
   values" on the bottom line until Home Assistant answers. They can be paged, but nothing can be
   tapped. The panel saves them half a minute after it starts, and then once an hour at most, if anything
@@ -217,7 +218,8 @@ public demo, which refuses them, but never with a real home behind it.
 - **The bottom line of the screen** says why there is no Wi-Fi, once joining has taken 10 seconds,
   and for five minutes how the last run ended if it ended by itself. A longer text takes turns.
 - **A panic restarts** the panel, and so does a watchdog when either core gets stuck for 20 seconds.
-  If that leads nowhere, it resets the whole chip ten seconds later.
+  If that leads nowhere, it resets the whole chip ten seconds later. So does a screen that has got no
+  picture for ten seconds.
   The status then says why, and how far each core had got.
 - **Safe mode** follows three such restarts in a row, each within five minutes of its start. It has
   no screen, only the status, the log, updates and restarts. A power cut or `panel.py … restart` ends it.
@@ -231,7 +233,11 @@ None of this needs the panel in front of you. `$P` is `./panel.py <address> <key
 2. `$P status`. `crashes`, `last_stop` and `last_steps` say how the last run ended, `signal` and
    `links_lost` how the Wi-Fi is, `memory` what is left and was left at the least, `drawing_stack`
    how much of its stack drawing has used, `errors` which cards can't be shown, and `left_out` which
-   there is no design for. `mode` is `safe` after three crashes in a row. With a Home Assistant, `home` says how far connecting got (`step`), how long
+   there is no design for. `display` says whether the glass gets its picture (`is_on`), and how often it
+   stopped (`stops`), a drawn picture wasn't taken in time (`missed`) or rows were out of step
+   (`resyncs`). `failed_copy` is there once the DMA has failed to copy rows for it: the core copies
+   since, and drawing is slower until the restart. Builds with the features `copy-with-cpu` and
+   `draw-on-demand` do without the DMA and without drawing ahead, to tell which is at fault. `mode` is `safe` after three crashes in a row. With a Home Assistant, `home` says how far connecting got (`step`), how long
    each step took, and the last error.
 3. `$P log > panel.log`. It has what the last run and this one printed, with the seconds since each
    started: Wi-Fi joins and why they failed, each step to Home Assistant, how long a tap took to show, what the least memory was
