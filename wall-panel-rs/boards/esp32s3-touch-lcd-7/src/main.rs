@@ -146,6 +146,7 @@ async fn main(spawner: Spawner) {
             scl: peripherals.GPIO9,
             lcd_cam: peripherals.LCD_CAM,
             dma: peripherals.DMA_CH0,
+            copy_dma: peripherals.DMA_CH1,
             pins: panel_pins!(peripherals),
             interrupt: peripherals.GPIO4,
         };

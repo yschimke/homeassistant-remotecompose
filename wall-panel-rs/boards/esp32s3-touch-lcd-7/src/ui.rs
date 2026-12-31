@@ -7,7 +7,7 @@ use embedded_graphics::draw_target::DrawTarget as _;
 use embedded_graphics::geometry::Size;
 use embedded_graphics::pixelcolor::{Rgb565, RgbColor as _};
 use esp_alloc::ExternalMemory;
-use esp_hal::peripherals::{DMA_CH0, GPIO4, GPIO8, GPIO9, I2C0, LCD_CAM};
+use esp_hal::peripherals::{DMA_CH0, DMA_CH1, GPIO4, GPIO8, GPIO9, I2C0, LCD_CAM};
 use esp32s3_touch_lcd_7::board::Lcd7;
 use esp32s3_touch_lcd_7::panel::Pins;
 use esp32s3_touch_lcd_7::screen::Screen;
@@ -47,6 +47,7 @@ pub(crate) struct Parts {
     pub(crate) scl: GPIO9<'static>,
     pub(crate) lcd_cam: LCD_CAM<'static>,
     pub(crate) dma: DMA_CH0<'static>,
+    pub(crate) copy_dma: DMA_CH1<'static>,
     pub(crate) pins: Pins,
     pub(crate) interrupt: GPIO4<'static>,
 }
@@ -63,11 +64,12 @@ async fn board(parts: Parts) -> Lcd7 {
         scl,
         lcd_cam,
         dma,
+        copy_dma,
         pins,
         interrupt,
     } = parts;
     Stage::Screen.begin();
-    let mut screen = Screen::new(i2c, sda, scl, lcd_cam, dma, pins)
+    let mut screen = Screen::new(i2c, sda, scl, lcd_cam, dma, copy_dma, pins)
         .await
         .expect("the screen turns on");
     Stage::Touch.begin();
