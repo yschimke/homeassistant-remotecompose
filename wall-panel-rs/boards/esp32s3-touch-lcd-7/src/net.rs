@@ -54,6 +54,8 @@ pub(crate) const WHERE: &str = match (option_env!("HA_URL"), HAS_DEMO) {
 /// whether drawing gets in the way of joining.
 const WAITS: bool = option_env!("PANEL_WAITS_FOR_WIFI").is_some();
 const WAIT: Duration = Duration::from_secs(10);
+/// The largest answer to take. PSRAM has room for one of these many times over.
+const ANSWER_BYTES: usize = 512 * 1024;
 
 /// How long each step of connecting may take. Without help from the chip, checking a certificate
 /// takes seconds.
@@ -108,7 +110,7 @@ pub(crate) fn home() -> Option<Result<Home, &'static str>> {
     };
     let home = Server::parse(url).zip(access);
     Some(
-        home.map(|(server, access)| Home::new(server, access))
+        home.map(|(server, access)| Home::new(server, access).with_answers_up_to(ANSWER_BYTES))
             .ok_or("built without a good HA_URL and an HA_TOKEN"),
     )
 }

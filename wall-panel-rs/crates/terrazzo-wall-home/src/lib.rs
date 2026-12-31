@@ -110,8 +110,12 @@ pub enum SignedIn {
     Renewed,
 }
 
+/// The largest answer to take, unless [`Home::with_answers_up_to`] says otherwise.
+const ANSWER_BYTES: usize = 256 * 1024;
+
 /// Home Assistant, and what lets the panel in.
 pub struct Home {
+    answer_bytes: usize,
     server: Server,
     access: Access,
     token: String,
@@ -147,6 +151,7 @@ impl Home {
             Access::Guest(_) => String::new(),
         };
         Self {
+            answer_bytes: ANSWER_BYTES,
             server,
             access,
             token,
@@ -154,6 +159,14 @@ impl Home {
             renew_at_ms: 0,
             rests: None,
         }
+    }
+
+    /// Takes answers of up to so many bytes instead of 256 KB. A design is one answer, and there are
+    /// up to three copies of it in memory at once.
+    #[must_use]
+    pub fn with_answers_up_to(mut self, bytes: usize) -> Self {
+        self.answer_bytes = bytes;
+        self
     }
 
     /// Where it is.
@@ -251,7 +264,15 @@ impl Home {
             Method::Post => Some(("application/json", request.body.as_str())),
         };
         let token = Some(self.token.as_str());
-        let answer = http::exchange(stream, &self.server, &request.path, token, post).await?;
+        let answer = http::exchange(
+            stream,
+            &self.server,
+            &request.path,
+            token,
+            post,
+            self.answer_bytes,
+        )
+        .await?;
         self.heed(&answer, now_ms);
         if answer.status == UNAUTHORIZED {
             // Whatever this token was good for. One that was given can't be replaced.
@@ -314,7 +335,8 @@ impl Home {
         now_ms: u64,
     ) -> Result<Vec<u8>, Error> {
         let post = Some((kind, body));
-        let answer = http::exchange(stream, &self.server, path, None, post).await?;
+        let answer =
+            http::exchange(stream, &self.server, path, None, post, self.answer_bytes).await?;
         self.heed(&answer, now_ms);
         if answer.status != OK {
             return Err(Error::Refused(step, format!("HTTP {}", answer.status)));

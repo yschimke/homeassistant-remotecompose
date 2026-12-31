@@ -166,6 +166,22 @@ fn an_answer_that_is_too_large_is_refused() {
 }
 
 #[test]
+fn how_large_an_answer_may_be_is_the_hosts_choice() {
+    let body = "x".repeat(300 * 1024);
+    // With its length before it, and ending where the connection does.
+    let known = answer("200 OK", &body);
+    let open = format!("HTTP/1.1 200 OK\r\n\r\n{body}");
+    for whole in [&known, &open] {
+        let ask = |mut home: Home| run(home.ask(&mut Script::new([whole]), &request(), 0));
+        assert_eq!(ask(home()).err(), Some(Error::TooLarge));
+        let larger = home().with_answers_up_to(body.len());
+        assert_eq!(ask(larger).unwrap().body.len(), body.len());
+        let smaller = home().with_answers_up_to(body.len() - 1);
+        assert_eq!(ask(smaller).err(), Some(Error::TooLarge));
+    }
+}
+
+#[test]
 fn a_guest_signs_in_and_gets_the_next_token_in_time() {
     let [page, code, token] = login();
     let next = answer("200 OK", r#"{"access_token":"two","expires_in":1800}"#);

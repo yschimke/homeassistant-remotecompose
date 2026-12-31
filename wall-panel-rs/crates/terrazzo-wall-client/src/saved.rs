@@ -36,19 +36,27 @@ pub(crate) fn json(value: &Value) -> Json {
     }
 }
 
-/// The designs as one piece: each one's name and contents, each with its length before it.
-pub(crate) fn pack<'a>(designs: impl Iterator<Item = (&'a str, &'a [u8])>) -> Vec<u8> {
+/// The designs as one piece: each one's name and contents, each with its length before it. `None`
+/// without the memory for it.
+pub(crate) fn pack<'a>(
+    designs: impl Iterator<Item = (&'a str, &'a [u8])> + Clone,
+) -> Option<Vec<u8>> {
+    let parts = designs.clone().flat_map(|(sha, rc)| [sha.len(), rc.len()]);
+    let bytes = parts.fold(0_usize, |sum, part| {
+        sum.saturating_add(4).saturating_add(part)
+    });
     let mut packed = Vec::new();
+    packed.try_reserve_exact(bytes).ok()?;
     for (sha, rc) in designs {
         for part in [sha.as_bytes(), rc] {
             packed.extend((part.len() as u32).to_le_bytes());
             packed.extend(part);
         }
     }
-    packed
+    Some(packed)
 }
 
-/// As many of them as can be read.
+/// As many of them as can be read, and as there is memory for.
 pub(crate) fn unpack(mut packed: &[u8]) -> BTreeMap<String, Vec<u8>> {
     let mut part = || {
         let (length, rest) = packed.split_first_chunk::<4>()?;
@@ -61,7 +69,12 @@ pub(crate) fn unpack(mut packed: &[u8]) -> BTreeMap<String, Vec<u8>> {
         if let Ok(sha) = core::str::from_utf8(sha)
             && !rc.is_empty()
         {
-            designs.insert(sha.into(), rc.to_vec());
+            let mut design = Vec::new();
+            if design.try_reserve_exact(rc.len()).is_err() {
+                break;
+            }
+            design.extend_from_slice(rc);
+            designs.insert(sha.into(), design);
         }
     }
     designs
@@ -126,7 +139,11 @@ impl Saver {
         let shas: Vec<String> = client.designs().map(String::from).collect();
         let designs = shas.iter().map(String::as_str);
         let designs = designs.map(|sha| (sha, client.design(sha).unwrap_or_default()));
-        let designs = (shas != self.designs).then(|| pack(designs));
+        let designs = if shas == self.designs {
+            None
+        } else {
+            Some(pack(designs)?)
+        };
         self.designs = shas;
         self.written.clone_from(&text);
         Some(Save { designs, text })
