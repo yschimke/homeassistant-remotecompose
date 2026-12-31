@@ -45,11 +45,8 @@ pub(crate) async fn read(life: &Life) -> Option<Pages> {
         let Some(shelf) = Shelf::find(flash)? else {
             return Ok(None);
         };
-        let Some(text) = shelf.read(flash, Kept::Short)? else {
-            return Ok(None);
-        };
-        let designs = shelf.read(flash, Kept::Long)?;
-        Ok::<_, Fault>(designs.map(|designs| Pages { text, designs }))
+        let pages = shelf.read(flash)?;
+        Ok::<_, Fault>(pages.map(|(text, designs)| Pages { text, designs }))
     });
     let took = began.elapsed().as_millis();
     match &pages {
@@ -70,16 +67,16 @@ pub(crate) async fn write(life: &'static Life) {
         let save = SAVES.receive().await;
         let began = Instant::now();
         let (text, designs) = (save.text.as_bytes(), save.designs.as_deref());
-        // The designs first: a text without its designs is no use.
+        // The designs first, for the text to say which ones it is about.
         let mut written = match designs {
-            Some(designs) => write_one(life, Kept::Long, designs).await,
-            None => Ok(()),
+            Some(designs) => write_one(life, Kept::Long, designs, None).await,
+            None => Ok(None),
         };
-        if written.is_ok() {
-            written = write_one(life, Kept::Short, text).await;
+        if let Ok(about) = written {
+            written = write_one(life, Kept::Short, text, about).await;
         }
         match written {
-            Ok(()) => {
+            Ok(_) => {
                 let (text, designs) = (text.len(), designs.map_or(0, <[u8]>::len));
                 let took = began.elapsed().as_millis();
                 log!("saved pages: wrote {text} and {designs} bytes in {took} ms");
@@ -92,25 +89,31 @@ pub(crate) async fn write(life: &'static Life) {
     }
 }
 
-async fn write_one(life: &Life, kept: Kept, bytes: &[u8]) -> Result<(), Fault> {
+/// Its number, if there is room in this flash for it.
+async fn write_one(
+    life: &Life,
+    kept: Kept,
+    bytes: &[u8],
+    about: Option<u32>,
+) -> Result<Option<u32>, Fault> {
     let mut writing = {
         let mut flash = life.flash.lock().await;
         let Some(flash) = flash.as_mut() else {
-            return Ok(());
+            return Ok(None);
         };
         let Some(shelf) = Shelf::find(flash)? else {
-            return Ok(());
+            return Ok(None);
         };
-        shelf.write(flash, kept, bytes)?
+        shelf.write(flash, kept, bytes, about)?
     };
     loop {
         {
             let mut flash = life.flash.lock().await;
             let Some(flash) = flash.as_mut() else {
-                return Ok(());
+                return Ok(None);
             };
             if writing.step(flash)? {
-                return Ok(());
+                return Ok(Some(writing.number()));
             }
         }
         Timer::after(PAUSE).await;

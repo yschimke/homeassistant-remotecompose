@@ -4,6 +4,7 @@
 //! They are in the data partition that ESP-IDF has its settings in (`nvs`). This firmware has none,
 //! and neither firmware slot is touched. Each thing has two places in it, written in turn, and
 //! counts only with the right hash: after a power cut on the way, the one from before is still there.
+//! The short one says which long one it is about, so they are only ever read as they were saved.
 use alloc::vec::Vec;
 
 use esp_bootloader_esp_idf::partitions::{
@@ -19,8 +20,8 @@ const SHORT: u32 = 32 * 1024;
 /// A sector in each place.
 const PAIR: u32 = 2 * SECTOR as u32;
 const MAGIC: [u8; 4] = *b"TZs1";
-/// The magic, the number of the save, the length and the hash.
-const HEAD: usize = 4 + 4 + 4 + 32;
+/// The magic, the number of the save, the long one it is about, the length and the hash.
+const HEAD: usize = 4 + 4 + 4 + 4 + 32;
 
 /// Which of the two.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +32,9 @@ pub enum Kept {
     Long,
 }
 
+/// The short one and the long one.
+pub type Both = (Vec<u8>, Vec<u8>);
+
 /// The partition they are in.
 #[derive(Clone, Copy)]
 pub struct Shelf {
@@ -40,6 +44,8 @@ pub struct Shelf {
 #[derive(Clone, Copy)]
 struct Head {
     number: u32,
+    /// A short one's: the number of the long one. A long one's own.
+    about: u32,
     length: u32,
     sha256: [u8; 32],
 }
@@ -47,8 +53,8 @@ struct Head {
 impl Head {
     fn to_bytes(self) -> [u8; HEAD] {
         let mut bytes = [0; HEAD];
-        let (number, length) = (self.number.to_le_bytes(), self.length.to_le_bytes());
-        let parts = [&MAGIC[..], &number, &length, &self.sha256];
+        let [number, about, length] = [self.number, self.about, self.length].map(u32::to_le_bytes);
+        let parts = [&MAGIC[..], &number, &about, &length, &self.sha256];
         for (to, from) in bytes.iter_mut().zip(parts.into_iter().flatten()) {
             *to = *from;
         }
@@ -58,9 +64,11 @@ impl Head {
     fn from_bytes(bytes: &[u8]) -> Option<Self> {
         let (magic, rest) = bytes.split_first_chunk::<4>()?;
         let (number, rest) = rest.split_first_chunk::<4>()?;
+        let (about, rest) = rest.split_first_chunk::<4>()?;
         let (length, rest) = rest.split_first_chunk::<4>()?;
         (*magic == MAGIC).then_some(Self {
             number: u32::from_le_bytes(*number),
+            about: u32::from_le_bytes(*about),
             length: u32::from_le_bytes(*length),
             sha256: *rest.first_chunk::<32>()?,
         })
@@ -131,19 +139,36 @@ impl Shelf {
         Ok(heads)
     }
 
-    /// What was written last. `None` if nothing whole is there.
+    /// The short one written last, and the long one it is about. `None` if no two whole ones are
+    /// there that belong together.
     ///
     /// # Errors
     ///
     /// If the flash fails.
-    pub fn read(&self, flash: &mut FlashStorage<'_>, kept: Kept) -> Result<Option<Vec<u8>>, Fault> {
-        for (second, head) in self.heads(flash, kept)?.into_iter().flatten() {
-            let from = self.place(kept, second);
-            if let Some(bytes) = self.read_at(flash, from, head, self.room(kept))? {
-                return Ok(Some(bytes));
+    pub fn read(&self, flash: &mut FlashStorage<'_>) -> Result<Option<Both>, Fault> {
+        let longs = self.heads(flash, Kept::Long)?;
+        for short in self.heads(flash, Kept::Short)?.into_iter().flatten() {
+            let about = short.1.about;
+            let long = longs.into_iter().flatten().find(|(_, h)| h.number == about);
+            let Some(long) = long else {
+                continue;
+            };
+            if let Some(short) = self.read_one(flash, Kept::Short, short)?
+                && let Some(long) = self.read_one(flash, Kept::Long, long)?
+            {
+                return Ok(Some((short, long)));
             }
         }
         Ok(None)
+    }
+
+    fn read_one(
+        &self,
+        flash: &mut FlashStorage<'_>,
+        kept: Kept,
+        (second, head): (bool, Head),
+    ) -> Result<Option<Vec<u8>>, Error> {
+        self.read_at(flash, self.place(kept, second), head, self.room(kept))
     }
 
     fn read_at(
@@ -172,7 +197,9 @@ impl Shelf {
         Ok(is_whole.then_some(bytes))
     }
 
-    /// Starts writing it, in place of the older of the two.
+    /// Starts writing it, in place of the older of the two, or for a long one, of the one that the
+    /// last short one isn't about. `about` is for a short one: the [number](Writing::number) of the
+    /// long one just written. Without it, it is about the same one as the short one before it.
     ///
     /// # Errors
     ///
@@ -182,20 +209,34 @@ impl Shelf {
         flash: &mut FlashStorage<'_>,
         kept: Kept,
         bytes: &'a [u8],
+        about: Option<u32>,
     ) -> Result<Writing<'a>, Fault> {
         let length = bytes.len().saturating_add(HEAD);
         if length > self.room(kept) as usize {
             return Err(Fault::WrongSize);
         }
-        let newest = self.heads(flash, kept)?.into_iter().flatten().next();
+        let [newest, older] = self.heads(flash, kept)?;
+        let number = newest.map_or(0, |(_, head)| head.number.wrapping_add(1));
+        let [last_short, _] = self.heads(flash, Kept::Short)?;
+        let last_about = last_short.map(|(_, head)| head.about);
+        let (about, keep) = match kept {
+            Kept::Short => (about.or(last_about).unwrap_or(0), newest),
+            Kept::Long => {
+                let mut longs = [newest, older].into_iter().flatten();
+                let in_use = longs.find(|(_, head)| Some(head.number) == last_about);
+                (number, in_use.or(newest))
+            }
+        };
         let head = Head {
-            number: newest.map_or(0, |(_, head)| head.number.wrapping_add(1)),
+            number,
+            about,
             length: bytes.len() as u32,
             sha256: Sha256::digest(bytes).into(),
         };
         Ok(Writing {
             partition: self.partition,
-            at: self.place(kept, newest.is_some_and(|(second, _)| !second)),
+            at: self.place(kept, keep.is_some_and(|(second, _)| !second)),
+            number,
             head: head.to_bytes(),
             bytes,
             sectors: length.div_ceil(SECTOR),
@@ -207,6 +248,7 @@ impl Shelf {
 pub struct Writing<'a> {
     partition: PartitionEntry,
     at: u32,
+    number: u32,
     head: [u8; HEAD],
     bytes: &'a [u8],
     /// Still to write. The first one is the last, as it says that all of it is there.
@@ -214,6 +256,12 @@ pub struct Writing<'a> {
 }
 
 impl Writing<'_> {
+    /// Which one this is, for the short one that is about it.
+    #[must_use]
+    pub fn number(&self) -> u32 {
+        self.number
+    }
+
     /// Writes the next sector. True once that was the last.
     ///
     /// # Errors
