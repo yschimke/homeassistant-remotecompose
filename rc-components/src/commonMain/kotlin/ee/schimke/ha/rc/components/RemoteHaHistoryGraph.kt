@@ -390,7 +390,7 @@ private fun StateBar(entityId: String?, runs: List<HaStateRun>, theme: RemoteHaT
   val colors = padded.mapIndexed { i, run -> entityColor(entityId, "run_color.$i", run.color) }
   val track = theme.divider
   RemoteCanvas(modifier = RemoteModifier.fillMaxWidth().height(STATE_BAR_HEIGHT_DP.rdp)) {
-    fillRect(track, 0f.rf, height * 0.44f, width, height * 0.12f)
+    fillRect(track, 0f.rf, height * 0.44f, width * starts.first(), height * 0.12f)
     starts.forEachIndexed { i, start ->
       val end = starts.getOrNull(i + 1) ?: 1f.rf
       fillRect(colors[i], width * start, 0f.rf, width * (end - start), height)
