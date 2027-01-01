@@ -83,6 +83,19 @@ test('one never reported is given up after a while', async (t) => {
   assert.deepEqual(home.given, [ID]);
 });
 
+test('one that left the device where it was is let go without a complaint', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const home = thermostat(22);
+  home.ask(22.5);
+  await home.answer();
+  home.ask(22);
+  await home.answer();
+  t.mock.timers.tick(30_000);
+  assert.deepEqual(home.given, []);
+  home.report(21);
+  assert.equal(home.shown(), 21);
+});
+
 test('a device may round a set point, but one step short is not there', async () => {
   const home = thermostat(22);
   home.ask(22.5);

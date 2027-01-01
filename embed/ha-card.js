@@ -1792,6 +1792,12 @@ export class PendingSetPoints {
     return this.sending.has(key) ? Promise.resolve() : this.drain(key);
   }
 
+  /** Sends nothing more: what still waits was asked for by someone who has left. */
+  cancel() {
+    this.waiting.clear();
+    this.pending.clear();
+  }
+
   async drain(key) {
     this.sending.add(key);
     try {
@@ -1816,7 +1822,8 @@ export class PendingSetPoints {
       if (this.pending.get(key) !== sent) return;
       this.pending.delete(key);
       this.changed();
-      this.unconfirmed(sent.entityId);
+      // Held though it matches: + and − that left the device where it was has nothing to report.
+      if (!this.isReported(sent, attrNumber(this.reported[sent.entityId], sent.attribute))) this.unconfirmed(sent.entityId);
     }, SET_POINT_UNCONFIRMED_MS);
     timer.unref?.();
   }
@@ -2829,6 +2836,7 @@ export class HaCardElement extends BaseElement {
 
   /** Start with no set point asked for: a new card, or another person's. */
   forgetSetPoints() {
+    this.setPoints?.cancel();
     const setPoints = new PendingSetPoints(
       () => { if (this.setPoints === setPoints) this.render(); },
       (entityId) => {
