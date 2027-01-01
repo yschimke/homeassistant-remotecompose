@@ -17,7 +17,6 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.RemoteViews
 import de.infix.testBalloon.framework.core.TestConfig
-import de.infix.testBalloon.framework.core.disable
 import de.infix.testBalloon.framework.core.testSuite
 import de.infix.testBalloon.integration.robolectric.RobolectricTestSuiteContent
 import de.infix.testBalloon.integration.robolectric.robolectric
@@ -65,11 +64,7 @@ val LauncherPlayerParityTest by testSuite {
 internal class LauncherPlayerParityTestContent :
   RobolectricTestSuiteContent({
     for (name in launcherSweepCards.keys) for ((columns, rows) in Cases.CELLS) {
-      val waits = (name to "${columns}x$rows") in Cases.WAITING
-      test(
-        "$name at ${columns}x$rows",
-        testConfig = if (waits) TestConfig.disable() else TestConfig,
-      ) {
+      test("$name at ${columns}x$rows") {
         val widget = widget(launcherSweepCards.getValue(name), columns, rows)
         val view = widget.launch()
         val launcher = view.picture(widget)
@@ -141,15 +136,6 @@ private class Change(
 private object Cases {
   /** Sizes from the smallest to one with room, as columns to rows. */
   val CELLS = listOf(1 to 1, 2 to 1, 2 to 2, 4 to 2)
-
-  /**
-   * Widgets that rc-players 5.0.0 can't prepare yet (rc-players PR 1482, in the release after it):
-   * on Android 16 a logbook with a date in it, and everywhere elements placed by a share of a
-   * picture's height. Remove this with that release.
-   */
-  val WAITING =
-    setOf("logbook" to "4x2") +
-      CELLS.map { (columns, rows) -> "picture-elements" to "${columns}x$rows" }
 
   val CHANGES =
     listOf(
