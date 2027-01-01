@@ -107,11 +107,12 @@ class ComposeTest(unittest.TestCase):
 
 
 class NavigateTest(unittest.TestCase):
-    SHOWN = ['energy.rooms', 'lovelace.1', 'lovelace.rooms']
+    SHOWN = compose([('energy', 'rooms'), ('lovelace', '1'), ('lovelace', 'rooms')])['views']
 
     def test_a_cards_link_goes_to_the_panels_own_view(self):
         self.assertEqual('lovelace.rooms', pages.moved('/lovelace/rooms', self.SHOWN))
         self.assertEqual('lovelace.1', pages.moved('/lovelace', self.SHOWN))
+        self.assertEqual('lovelace.rooms', pages.moved('/lovelace/0', self.SHOWN), 'by its number')
 
     def test_a_link_to_what_the_panel_lacks_is_left_as_it_is(self):
         for path in ('/lovelace/other', '/other', 'rooms', '/', None):

@@ -16,6 +16,8 @@ import json
 
 PANEL_PREFIX = "terrazzo-panel."
 OVERVIEW = "lovelace"
+# In a view of a panel's dashboard: its `place` by its number, which links may have too.
+NUMBERED = "terrazzo_numbered"
 MAX_PAGES = 64
 MAX_HIDDEN = 512
 MAX_TEXT = 255
@@ -229,12 +231,14 @@ def compose(configs, pages, hidden, default):
     for page in pages:
         dashboard, name = page["dashboard"], page["view"]
         config = configs.get(dashboard)
-        view = next((v for n, v in views_of(config) if n == name), None)
+        number, view = next(
+            ((at, v) for at, (n, v) in enumerate(views_of(config)) if n == name), (None, None)
+        )
         if view is None:
             continue
         had_cards = bool(_cards(view))
         view = without(view, hidden_keys(view, _of_view(hidden, dashboard, name)))
-        view = {**view, "path": place(dashboard, name)}
+        view = {**view, "path": place(dashboard, name), NUMBERED: place(dashboard, number)}
         if not view.get("title") and isinstance(config.get("title"), str):
             view["title"] = config["title"]
         if "terrazzo_layout" in config:
@@ -249,17 +253,21 @@ def compose(configs, pages, hidden, default):
     return {**({"title": title} if isinstance(title, str) else {}), "views": views or emptied[:1]}
 
 
-def moved(path, pages_shown):
-    """Where the navigation [path] of a card (`/lovelace/rooms`) goes in a panel's dashboard, as the
-    path of one of its views, or None when it has no such view. [pages_shown] is those paths."""
+def moved(path, views):
+    """Where the navigation [path] of a card (`/lovelace/rooms`, or `/lovelace/0` by its number) goes
+    in a panel's dashboard, as the path of one of its [views] (compose's), or None when it has no
+    such view."""
     if not isinstance(path, str) or not path.startswith("/"):
         return None
     dashboard, _, view = path[1:].split("?")[0].split("#")[0].strip("/").partition("/")
+    shown = [v["path"] for v in views]
     if view:
         wanted = place(dashboard, view)
-        return wanted if wanted in pages_shown else None
+        if wanted in shown:
+            return wanted
+        return next((v["path"] for v in views if v.get(NUMBERED) == wanted), None)
     first = f"{dashboard}."
-    return next((shown for shown in pages_shown if dashboard and shown.startswith(first)), None)
+    return next((one for one in shown if dashboard and one.startswith(first)), None)
 
 
 def catalogue(dashboard, title, config, hidden=()):

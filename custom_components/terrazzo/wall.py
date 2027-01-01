@@ -1444,8 +1444,7 @@ class WallActionView(HomeAssistantView):
                 action = {**action, "dashboard": wall_api.details_path(entity)}
             if action["kind"] == "Navigate" and wall_pages.panel_of(url_path):
                 # To the panel's own copy of that view, which has the hidden cards left out.
-                shown = [view.get("path") for view in config["views"]]
-                if view := wall_pages.moved(action["path"], shown):
+                if view := wall_pages.moved(action["path"], config["views"]):
                     action = {**action, "path": f"/{url_path}/{view}"}
             return _json({"ran": None, "action": action})
         domain, service, data = call
