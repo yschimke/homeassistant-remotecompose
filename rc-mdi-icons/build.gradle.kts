@@ -33,7 +33,6 @@ kotlin {
       api(libs.cmp.ui)
       implementation(libs.cmp.runtime)
       api(libs.rc.creation.compose)
-      api(libs.rc.creation.compose.ui)
       api(libs.rc.creation.foundation)
     }
     jvmTest.dependencies {

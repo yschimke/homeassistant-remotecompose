@@ -555,3 +555,56 @@ test('kiosk mode asks for one tap to go full screen, and again after leaving it'
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
+
+test('the round thermostat\'s needle stays on its dial when the set point changes after a rest', async () => {
+  const dial = readFileSync(`${root}home-assistant/test/thermostat-controls-round.rc`);
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 400, height: 400 }, deviceScaleFactor: 1 });
+    await page.route('https://ha.test/**', (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('.js')) {
+        const name = path.split('/').pop();
+        const file = name === 'ha-card.js' ? `${root}embed/ha-card.js` : name === 'rc-player.js' ? playerPath : `${frontend}${name}`;
+        return route.fulfill({ contentType: 'text/javascript', body: readFileSync(file) });
+      }
+      if (path.endsWith('.rc')) return route.fulfill({ body: dial, contentType: 'application/octet-stream' });
+      return route.fulfill({ contentType: 'text/html', body: `<!doctype html><meta charset="utf-8">
+        <style>remote-compose-card{display:block;width:280px}</style>
+        <script type="module" src="/terrazzo-static/remote-compose-card.js"></script>` });
+    });
+    await page.goto('https://ha.test/lovelace/0');
+    await page.evaluate(async () => {
+      await customElements.whenDefined('remote-compose-card');
+      // Every angle the player turns the canvas by, in radians: the needle and the room reading.
+      window.turns = [];
+      const { rotate } = CanvasRenderingContext2D.prototype;
+      CanvasRenderingContext2D.prototype.rotate = function (angle) { turns.push(angle); return rotate.call(this, angle); };
+      window.setTo = (temperature) => ({
+        states: { 'climate.study': { state: 'heat', attributes: {
+          friendly_name: 'Study', temperature, current_temperature: 19, min_temp: 5, max_temp: 35, hvac_action: 'idle' } } },
+        themes: { darkMode: false }, user: { id: 'user' }, callService: async () => {},
+      });
+      window.card = document.createElement('remote-compose-card');
+      card.setConfig({ type: 'custom:remote-compose-card', template_url: '/local/dial.rc',
+        card: { type: 'thermostat', entity: 'climate.study' } });
+      card.hass = setTo(16.5);
+      document.body.append(card);
+    });
+    await page.waitForFunction(() => card.dataset.status === 'live' && card.player);
+    // One change to start the spring, then a rest long enough for it to ask for no frames.
+    await page.evaluate(() => { card.hass = setTo(17); });
+    await page.waitForTimeout(3000);
+    await page.evaluate(() => { turns.length = 0; card.hass = setTo(17.5); });
+    await page.waitForTimeout(1000);
+    const turns = await page.evaluate(() => window.turns);
+    // 17 and 17.5 on a scale of 5 to 35 that sweeps 300 degrees.
+    const degrees = turns.map((t) => t * 180 / Math.PI);
+    const furthest = Math.max(...degrees.map(Math.abs));
+    assert.ok(furthest <= 300, `the needle turned ${Math.round(furthest)} degrees, past the end of its scale`);
+    assert.ok(degrees.some((d) => d > 121 && d < 124), 'the needle is drawn between the two set points');
+    assert.ok(degrees.some((d) => Math.abs(d - 125) < 0.5), 'the needle arrives at 17.5');
+  } finally {
+    await browser.close();
+  }
+});

@@ -144,7 +144,7 @@ cmp-adaptive = "1.3.0"
 # (`ee.schimke.composeai.rccreation`) and modules (`rc-creation-*`), so it sits beside AndroidX's
 # `remote-creation-compose` on Android. Cards are written against it on every target, which needs
 # 3.1.0: its writer keeps a declaration where it is made and its capture takes a `Profile`.
-rc-players = "5.0.0"
+rc-players = "4.22.0"
 # Livery (yschimke/livery): the agent session relay design-server runs on.
 livery = "0.34.0"
 compose-webview = "2.0.3"
@@ -187,8 +187,6 @@ rc-player-protocol = { module = "ee.schimke.composeai:rc-player-protocol" }
 # are written against and captured with on every target. It brings `rc-creation-expression` and
 # `rc-creation-writer`; `rc-creation-foundation` holds `RemoteBasicIcon` and the other basics.
 rc-creation-compose = { module = "ee.schimke.composeai:rc-creation-compose" }
-# What of it needs Compose UI: `ImageVector`, `Color`, `TextStyle` and the rest to their remote types.
-rc-creation-compose-ui = { module = "ee.schimke.composeai:rc-creation-compose-ui" }
 rc-creation-foundation = { module = "ee.schimke.composeai:rc-creation-foundation" }
 # The capture profiles for a launcher and a Wear widget (`RcCaptureProfiles`), on that API.
 rc-widget-creation = { module = "ee.schimke.composeai:rc-widget-creation" }

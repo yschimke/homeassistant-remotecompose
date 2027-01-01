@@ -120,6 +120,22 @@ val DevicePackLibraryTest by testSuite {
         )
       }
 
+      /**
+       * In the Home Assistant style, whose needle moves by a spring: what a dashboard's own card
+       * plays in the web player (`home-assistant/test/frontend.test.mjs`).
+       */
+      test("the web cards round thermostat fixture is this design in the Home Assistant style") {
+        val round = DevicePackLibrary.published.first { it.designId == "thermostat-controls-round" }
+        val key = DevicePackLibrary.keys(round).first { it.cardStyle == "home-assistant" }
+        val bytes = DevicePackLibrary.capture(host, key, round).bytes
+        val fixture = File("../home-assistant/test/thermostat-controls-round.rc")
+        if (System.getProperty("updateFixtures") == "true") fixture.writeBytes(bytes)
+        assertTrue(
+          fixture.isFile && fixture.readBytes().contentEquals(bytes),
+          "${fixture.path} is stale: run with -PupdateFixtures=true",
+        )
+      }
+
       for (design in DevicePackLibrary.published) {
         test("every value a pack reads is pushed and follows the entity: ${design.designId}") {
           val example = DevicePackLibrary.example(design)
