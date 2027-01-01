@@ -34,6 +34,11 @@ impl Glitches {
         self.watch.touched(now, is_down);
     }
 
+    /// What is touched is marked on the screen now, or no longer.
+    pub(crate) fn marked(&mut self, now: u64) {
+        self.watch.marked(now);
+    }
+
     /// Looks at the screen, if it `is_new`, and says what has been wrong.
     pub(crate) fn look(
         &mut self,

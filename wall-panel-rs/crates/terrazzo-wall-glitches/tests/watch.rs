@@ -343,6 +343,45 @@ fn a_touch_that_shows_late_is_slow() {
 }
 
 #[test]
+fn a_mark_answers_a_touch() {
+    let mut panel = Panel::on(&home(1, 104));
+    // While the finger is down, or for a short tap just after.
+    panel.watch.touched(60_000, true);
+    panel.watch.marked(60_020);
+    panel.watch.touched(60_080, false);
+    panel.show(60_980, &home(9, 104));
+    panel.tap(70_000);
+    panel.watch.marked(70_090);
+    panel.show(70_980, &home(1, 104));
+    // Not one that is late itself, nor one from before.
+    panel.tap(80_000);
+    panel.watch.marked(80_780);
+    panel.show(81_500, &home(9, 104));
+    panel.tap(90_000);
+    panel.show(90_980, &home(1, 104));
+    assert_eq!(panel.whats(), [What::Slow(700), What::Slow(900)]);
+}
+
+#[test]
+fn a_mark_that_goes_is_no_flicker() {
+    let marked = || home(1, 104).fill([404, 0, 396, 4], 0x001f);
+    let mut panel = Panel::on(&home(1, 104));
+    panel.tap(60_000);
+    // An answer to that, and then the mark is in one picture and not in the next.
+    panel.show(60_100, &home(1, 104).fill([0, 300, 64, 32], 0x07e0));
+    panel.watch.marked(61_500);
+    panel.show(61_500, &marked());
+    panel.show(61_700, &home(1, 104));
+    assert_eq!(panel.whats(), []);
+
+    // As it is without one.
+    let mut panel = Panel::on(&home(1, 104));
+    panel.show(61_500, &marked());
+    panel.show(61_700, &home(1, 104));
+    assert_eq!(panel.whats(), [What::Flickered(200)]);
+}
+
+#[test]
 fn a_panel_that_lets_a_finger_wait_is_stuck() {
     let mut panel = Panel::on(&home(1, 104));
     // Nobody waits for this one,

@@ -73,7 +73,7 @@ pub enum What {
         /// How much of the screen.
         percent: usize,
     },
-    /// So many milliseconds went by from the end of a touch to the first change.
+    /// So many milliseconds went by from the end of a touch to the first change or mark.
     Slow(u64),
     /// A finger came down or went up while the panel did one thing for so many milliseconds.
     Stuck(u64),
@@ -182,6 +182,8 @@ pub struct Watch {
     touched_at: Option<u64>,
     /// When a finger last came down.
     pressed_at: Option<u64>,
+    /// When the glass last showed what is touched.
+    marked_at: Option<u64>,
     is_down: bool,
     /// How often a finger came down that no change has answered yet.
     presses: u32,
@@ -209,6 +211,7 @@ impl Watch {
             streak: 0,
             touched_at: None,
             pressed_at: None,
+            marked_at: None,
             is_down: false,
             presses: 0,
             waiting: None,
@@ -234,13 +237,22 @@ impl Watch {
             self.presses = self.presses.saturating_add(1);
         } else if !is_down && self.is_down {
             // What changed while it was down was its answer.
-            let is_answered = self.touched_at.is_some_and(|at| self.changed_at >= at);
+            let is_answered = self
+                .touched_at
+                .is_some_and(|at| self.changed_at >= at || self.marked_at >= Some(at));
             self.waiting = (!is_answered).then_some(at_ms);
         }
         if !is_down || !self.is_down {
             self.touched_at = Some(at_ms);
         }
         self.is_down = is_down;
+    }
+
+    /// A mark on what is touched came, went, or is in the next picture. It is over what the page shows,
+    /// and answers a touch before anything in that changes.
+    pub fn marked(&mut self, at_ms: u64) {
+        self.marked_at = Some(at_ms);
+        self.answer(at_ms);
     }
 
     /// From `at_ms` on, the panel did one thing for so long, and looked for no finger. To be called before
@@ -284,12 +296,7 @@ impl Watch {
         if at_ms.saturating_sub(self.changed_at) >= TOGETHER_MS {
             self.end_streak();
         }
-        if let Some(ms) = self.waiting.take().map(|at| at_ms.saturating_sub(at))
-            && ms > SLOW_MS
-            && ms <= ANSWER_MS
-        {
-            self.find(at_ms, What::Slow(ms), None);
-        }
+        self.answer(at_ms);
 
         // Each change answers one press. One that did nothing isn't waited for.
         let is_recent = self
@@ -315,6 +322,16 @@ impl Watch {
             self.compare(&before, at_ms, is_pressed);
         }
         self.changed_at = at_ms;
+    }
+
+    /// Something shows, which a touch may have waited for.
+    fn answer(&mut self, at_ms: u64) {
+        if let Some(ms) = self.waiting.take().map(|at| at_ms.saturating_sub(at))
+            && ms > SLOW_MS
+            && ms <= ANSWER_MS
+        {
+            self.find(at_ms, What::Slow(ms), None);
+        }
     }
 
     /// Looks for what is wrong with a change within a page. `is_pressed`: a press asked for it.
@@ -345,10 +362,11 @@ impl Watch {
                 changed_at: at_ms,
             };
             let ms = at_ms.saturating_sub(last.changed_at);
-            // With a touch in between, both may be what it asked for.
+            // With a touch in between, both may be what it asked for. With a mark, one may be that.
             if last.changed_at == 0
                 || ms > FLICKER_MS
                 || is_pressed
+                || self.marked_at.is_some_and(|at| at >= last.changed_at)
                 || touched_at.is_some_and(|at| at >= last.changed_at)
             {
                 continue;
