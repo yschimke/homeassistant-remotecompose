@@ -1780,6 +1780,8 @@ export class PendingSetPoints {
     const key = `${entityId} ${attribute}`;
     const value = fields[0][1];
     const earlier = this.pending.get(key);
+    // + at the highest it goes: nothing to hold, and holding it would hide a change made elsewhere.
+    if (!earlier && value === attrNumber(this.reported[entityId], attribute)) return null;
     const from = earlier ? earlier.from : attrNumber(this.reported[entityId], attribute);
     const previous = earlier ? earlier.value : from;
     const change = previous === null ? 0 : Math.abs(value - previous);
@@ -2881,7 +2883,10 @@ export class HaCardElement extends BaseElement {
   }
 
   attributeChangedCallback(name, previous, next) {
-    if (previous === next || !this.isConnected) return;
+    if (previous === next) return;
+    // What was asked of one Home Assistant is nothing to another.
+    if (name === 'hass') this.forgetSetPoints();
+    if (!this.isConnected) return;
     // The host's state, pushed into the running card: a reload would skip the design's transition.
     if (name === 'ambient' || name === 'actions') {
       this.render();
@@ -3191,6 +3196,7 @@ export class HaCardElement extends BaseElement {
     }
     if (!current()) return;
     if (!session.auth.signedIn) {
+      this.forgetSetPoints();
       return this.setStatus('signed-out', '', {
         label: `Connect to Home Assistant (${new URL(hassUrl).host})`,
         run: () => session.auth.signIn(),

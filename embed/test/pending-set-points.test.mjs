@@ -1,7 +1,7 @@
 // The set points a card shows before Home Assistant reports them, as the app's PendingSetPointsTest.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PendingSetPoints } from '../ha-card.js';
+import { HaCardElement, PendingSetPoints } from '../ha-card.js';
 
 const ID = 'climate.hall';
 const at = (temperature) => ({ [ID]: { state: 'heat', attributes: { temperature, hvac_action: 'idle' } } });
@@ -94,6 +94,54 @@ test('one that left the device where it was is let go without a complaint', asyn
   assert.deepEqual(home.given, []);
   home.report(21);
   assert.equal(home.shown(), 21);
+});
+
+test('a set point that is already there is not held, so a change made elsewhere shows', () => {
+  const home = thermostat(35);
+  assert.equal(home.ask(35), null, 'the caller just sends it');
+  home.report(22);
+  assert.equal(home.shown(), 22);
+});
+
+/** An embedded card with one call on its way and another waiting behind it. */
+function embedded() {
+  const card = Object.create(HaCardElement.prototype);
+  const sent = [];
+  Object.assign(card, { isConnected: true, render() {}, start() {}, setStatus() {}, hasAttribute: () => false });
+  card.forgetSetPoints();
+  card.states = at(22);
+  const ask = (value) => card.sendCall(call(value), () => new Promise((resolve) => { sent.push(value); card.answer = resolve; }));
+  const asked = ask(22.5);
+  ask(23);
+  return { card, sent, asked };
+}
+
+test('an embedded card pointed at another Home Assistant sends and shows nothing it was asked before', async () => {
+  const { card, sent, asked } = embedded();
+  card.attributeChangedCallback('theme', 'light', 'dark');
+  assert.equal(card.states[ID].attributes.temperature, 23, 'another attribute leaves it');
+  card.attributeChangedCallback('hass', 'https://one.test', 'https://two.test');
+  card.answer();
+  await asked;
+  assert.deepEqual(sent, [22.5]);
+  assert.equal(card.states[ID].attributes.temperature, 22);
+});
+
+test('nor does one whose viewer signed out', async () => {
+  const { card, sent, asked } = embedded();
+  card.getAttribute = () => 'https://signed-out.test';
+  const { localStorage, sessionStorage, location } = globalThis;
+  const empty = { getItem: () => null, setItem() {}, removeItem() {} };
+  Object.assign(globalThis, { localStorage: empty, sessionStorage: empty, location: new URL('https://page.test/') });
+  try {
+    await card.connectHass({ type: 'thermostat', entity: ID }, () => true);
+  } finally {
+    Object.assign(globalThis, { localStorage, sessionStorage, location });
+  }
+  card.answer();
+  await asked;
+  assert.deepEqual(sent, [22.5]);
+  assert.equal(card.states[ID].attributes.temperature, 22);
 });
 
 test('a device may round a set point, but one step short is not there', async () => {
