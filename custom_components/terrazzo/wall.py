@@ -28,7 +28,7 @@ from typing import NamedTuple
 
 import voluptuous as vol
 from aiohttp import ClientError, ClientTimeout, web
-from homeassistant.auth.permissions.const import POLICY_READ
+from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import Context, callback
@@ -37,7 +37,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.template import Template
 from homeassistant.util import dt as dt_util
 
-from . import design_server, edits, wall_api, wall_pages, wall_panels
+from . import design_server, edits, wall_api, wall_pages, wall_panels, wall_pending
 from .const import CONF_DASHBOARD, CONF_HOSTED_DESIGNS, DOMAIN
 from .design_account_route import Rejected, Unreachable
 from .design_route import ADDON_PORT
@@ -336,8 +336,9 @@ def _with_printers(hass, user, card):
 
 def _readable(hass, user, card):
     """[card]'s entities' states that [user] may read, by entity id. A graph's row that draws another
-    entity's reading has that for its state."""
+    entity's reading has that for its state, and a set point a panel asked for is already moved."""
     out = {}
+    pending = _wall(hass).pending
     sources = wall_api.reading_sources(card)
     for entity in [*wall_api.entity_ids(card), *wall_api.printer_entities(card)]:
         if (source := sources.get(entity)) is not None:
@@ -350,7 +351,7 @@ def _readable(hass, user, card):
         elif user.permissions.check_entity(entity, POLICY_READ) and (
             state := hass.states.get(entity)
         ) is not None:
-            out[entity] = state
+            out[entity] = pending.shown(entity, state)
     return out
 
 
@@ -1066,6 +1067,7 @@ class Wall:
     def __init__(self, hass):
         self.hass = hass
         self.hubs = {}
+        self.pending = wall_pending.PendingSetPoints(lambda entity: hass.states.get(entity), self._entity_changed)
         self.blobs = {}
         self.fonts = {}
         self.font_manifest = (None, 0, None)
@@ -1084,6 +1086,11 @@ class Wall:
     @callback
     def _state_changed(self, event):
         entity = event.data.get("entity_id")
+        self.pending.reported(entity)
+        self._entity_changed(entity)
+
+    @callback
+    def _entity_changed(self, entity):
         for hub in self.hubs.values():
             hub.entity_changed(entity)
 
@@ -1451,10 +1458,23 @@ class WallActionView(HomeAssistantView):
                     action = {**action, "path": f"/{url_path}/{view}"}
             return _json({"ran": None, "action": action})
         domain, service, data = call
-        try:
+
+        async def run():
             await self.hass.services.async_call(
                 domain, service, data, blocking=True, context=Context(user_id=user.id)
             )
+
+        try:
+            if (asked := wall_pending.set_point(call)) is not None:
+                # A thermostat's own service can take seconds: the card shows the new target now.
+                key, target = asked
+                if not user.permissions.check_entity(key[0], POLICY_CONTROL):
+                    return _json({"message": f"Not allowed: {domain}.{service}"}, status=403)
+                if not self.hass.services.has_service(domain, service):
+                    return _json({"message": f"No service {domain}.{service}"}, status=400)
+                _wall(self.hass).pending.ask(key, target, run)
+            else:
+                await run()
         except Unauthorized:
             return _json({"message": f"Not allowed: {domain}.{service}"}, status=403)
         except ServiceNotFound:
