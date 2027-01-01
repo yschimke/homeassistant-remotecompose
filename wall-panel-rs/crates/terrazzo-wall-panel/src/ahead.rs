@@ -7,7 +7,7 @@ use rc_player::{Fonts, NextFrame, PanelColor, ReadPixels, Time};
 use terrazzo_wall_client::Value;
 
 use crate::overlay::BAR;
-use crate::{Playing, SinceTurn, WallPanel, draw_line};
+use crate::{Playing, SinceTurn, WallPanel, draw_line, note};
 
 /// A screen that isn't shown yet.
 pub(crate) struct Ahead<C> {
@@ -80,11 +80,12 @@ impl<C: PanelColor> WallPanel<C> {
         let Some(mut same) = old else {
             let values: Vec<_> = values.map(|(name, value)| (name, value.clone())).collect();
             let document = self.client.design(sha).unwrap_or_default();
-            let playing = Playing::load((sha, document), size, scales, values.clone()).ok();
+            let playing = Playing::load((sha, document), size, scales, values.clone());
+            note(&mut self.loaded, sha, &playing);
             *ahead = Some(Ahead {
                 sha: sha.into(),
                 values,
-                playing,
+                playing: playing.ok(),
                 line: None,
                 moves: MOVES,
             });

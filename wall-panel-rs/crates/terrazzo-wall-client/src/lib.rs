@@ -716,10 +716,16 @@ impl WallClient {
         !self.way_back.is_empty()
     }
 
-    /// The screens that can't be shown, by id, with why.
+    /// The screens that Home Assistant has nothing to show for, by id, with why.
     pub fn errors(&self) -> impl Iterator<Item = (&str, &str)> {
         let failed = self.screens.iter().filter(|s| !s.error.is_empty());
         failed.map(|s| (s.id.as_str(), s.error.as_str()))
+    }
+
+    /// The screens that have a design, in order: each one's id and the design's sha.
+    pub fn designed(&self) -> impl Iterator<Item = (&str, &str)> {
+        let designed = self.screens.iter().filter(|s| !s.design.is_empty());
+        designed.map(|s| (s.id.as_str(), s.design.as_str()))
     }
 
     /// The view's cards that are on no screen, because there is no design for them: each one's id
