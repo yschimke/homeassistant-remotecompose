@@ -121,6 +121,7 @@ One endpoint does both the initial load and the updates, for many cards at once:
 | `style`, `dark`, `palette` | The look: an `HaUberTheme` id (`classic` default), `dark=1`, a `ThemeStyle` palette. |
 | `screens` | A view's index, instead of `cards`: that view a screen at a time (needs `width` and `height`). The answer then carries `screens`, the view's screen ids in order, whenever they changed after `since`. |
 | `picture_max` | With `width` and `height`: the most of that screen one picture may take, in percent. A `picture-entity` card that would take more (at 16:9, the width it's drawn at) is drawn in a grid of as many columns as it takes to fit, so it's narrower and other cards fit with it. Its slots, and so `/actions` and `/pictures`, are unchanged. Without it, no picture is capped. |
+| `panel`, `panel_since` | A [panel Home Assistant knows](#panels-home-assistant-knows): its id, and the `cursor` of what it was last told. The poll also ends when there is something for it, and the answer then has `panel`. |
 | `home` | The panel's home dashboard (a `url_path`): the settings dashboard marks it. Other dashboards ignore it. |
 | `card_background` | With a small player: the colour behind each card, as `rrggbb`. Only the `home-assistant` style takes it; every other keeps its own. |
 | `density`, `font_scale`, `width`, `height` | A small player's display (either alone is enough; the other is 1). Each design is then made for it on the design server (`PlayerFolding`): sizes written as numbers instead of expressions over the player's density and font size, `CoreText` as `TextLayout`, values the device won't push frozen, so a player that can't evaluate those (an ESP32 panel's rccore) draws it. Served under its own sha. `width` and `height` (dp, both or neither) also make each design's canvas the whole screen, for a device that shows one card at a time. With a `width`, a card whose layout depends on its width (a `grid`'s columns, a card's width tiers) is laid out for that width when its design is made, rather than by a size gate the player evaluates as it plays: the same picture, with fewer layout passes on a microcontroller. An ESPHome panel whose player lays out in dp sends `density=1&font_scale=1` and its screen's size in dp. |
@@ -327,6 +328,50 @@ be wrong close to a card's edge.
 
 `null` means that nothing there has details. It isn't a flag on `/actions` because an older
 integration would ignore the flag and run the tap. Here it answers 404 without a `message`.
+
+## Panels Home Assistant knows
+
+A device can be one that Home Assistant knows, sets up and controls. Code:
+[`wall_panels.py`](../../custom_components/terrazzo/wall_panels.py), with its rules in
+[`wall_panel_rules.py`](../../custom_components/terrazzo/wall_panel_rules.py).
+
+### `POST /panels/{id}`
+
+The panel says who it is and what it shows: as it starts, before all else, and again each time what it
+shows has changed for 0.3 s. The first one registers it. `{id}` is its own and always the same: 4 to
+40 small letters, digits and dashes.
+
+```json
+{"since": "3.1798797419000", "name": "Kitchen wall", "model": "ESP32-S3-Touch-LCD-7", "version": "fed1a3042",
+ "width": 800, "height": 480, "scale": 1.5, "font_scale": 1.33333,
+ "style": "ikea", "dark": true, "keeps_bar": false,
+ "dashboard": "wall-panel", "view": 0, "view_title": "Home", "screen": "v0.p0-5",
+ "picked": {"style": "ikea"}}
+```
+
+`picked` is what was changed on the panel itself since the last report. It is kept with the settings.
+The answer is `{"panel": …}`, with what the panel is told after the cursor `since`:
+
+```json
+{"cursor": "4.1798797419001", "watch": 0,
+ "settings": {"name": null, "style": "braun", "dark": null, "keeps_bar": null, "start": null},
+ "commands": [{"id": 1798797419001, "kind": "show", "dashboard": "wall-panel", "view": "door", "seconds": 30}]}
+```
+
+- **`/values` carries the same** as `panel`, when there is something after `panel_since`. So a panel
+  holds no second connection, and hears of a command at once. `"panel": null` is one that isn't known:
+  it was deleted, or registered by another user. It registers again.
+- **`settings`** come whole, and only when they changed. `null` is as the panel has it itself.
+- **`show`** goes to a dashboard, or one of its views by path or number. With `seconds`, the panel goes
+  back to where it was once it hasn't been touched for so long. Without, it stays. A command a panel
+  doesn't know is left. One it didn't ask for within a minute is dropped, and so is what was for it
+  before it started.
+- **`watch`** is for how many seconds somebody looks at its screen from elsewhere.
+- **A panel belongs to the user** whose token registered it. Another user's request can't be it while it
+  is connected. It is when it holds a poll, or asked for something in the last minute.
+- **Any other answer than 200** means no reports: an integration from before this has a 404, and the
+  public demo refuses every `POST`. The panel works without, and tries again when Home Assistant was
+  away. A home has at most 50 panels.
 
 ## The details dashboards
 

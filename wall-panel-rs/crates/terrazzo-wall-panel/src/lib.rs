@@ -37,7 +37,9 @@ use rc_player::{
     Fonts, HostTarget, LiveDocument, LoadOptions, NextFrame, PanelColor, ReadPixels, Time,
     TouchEvent, TouchPhase,
 };
-use terrazzo_wall_client::{Config, Event, Method, Request, Saver, Step, Value, WallClient};
+use terrazzo_wall_client::{
+    Config, Event, Method, Request, Saver, Step, Value, WallClient, known_style,
+};
 
 use ahead::Ahead;
 pub use ahead::Prepared;
@@ -265,7 +267,8 @@ impl<C: PanelColor> WallPanel<C> {
     pub fn is_waiting(&self) -> bool {
         self.is_post_waiting
             || self.asked != self.place()
-            || self.is_polling && self.client.is_picture_missing()
+            || self.is_polling
+                && (self.client.is_picture_missing() || self.client.is_report_waiting())
     }
 
     fn place(&self) -> (String, usize, String, bool) {
@@ -334,6 +337,19 @@ impl<C: PanelColor> WallPanel<C> {
         self.take_events();
     }
 
+    /// Takes the card style and the bar as Home Assistant has set them, for the host to keep too.
+    fn configure(&mut self) {
+        self.picked = known_style(self.client.style().as_bytes()).or(self.picked);
+        let keeps_bar = self.client.keeps_bar();
+        self.picked_bar = Some(keeps_bar);
+        self.overlay.keep_bar(keeps_bar);
+        // The list may have another as the one in use, and these are as high as they were to be.
+        self.close_picker();
+        self.ahead = [None, None];
+        self.prepared = [None; 2];
+        self.is_stale = true;
+    }
+
     /// The screen's size in dp.
     fn size_dp(&self) -> [f32; 2] {
         [self.size.width, self.size.height].map(|side| side as f32 / self.scale)
@@ -368,6 +384,7 @@ impl<C: PanelColor> WallPanel<C> {
 
     /// Takes what the finger did, in pixels.
     pub fn touch(&mut self, touch: TouchEvent) {
+        self.client.touched();
         let touch = TouchEvent {
             x: touch.x / self.scale,
             y: touch.y / self.scale,
@@ -693,6 +710,7 @@ impl<C: PanelColor> WallPanel<C> {
                 Event::Set { name, value } => values.push((name, value)),
                 Event::Show { design, .. } => self.show(&design, core::mem::take(&mut values)),
                 Event::Picture => self.has_pictures = true,
+                Event::Configured => self.configure(),
                 Event::Status(status) => self.set_line(|panel| panel.trouble = status),
             }
         }

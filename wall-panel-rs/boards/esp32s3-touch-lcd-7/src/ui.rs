@@ -138,7 +138,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
             panel.touch(touch);
         }
         if let Some(style) = panel.picked_style() {
-            log!("card style: {style} was picked");
+            log!("card style: {style} from now on");
             keep::STYLE.signal(style);
             // The pages in flash are in the last one, and aren't shown in this one.
             saver.hurry();
@@ -230,7 +230,9 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
                     asking = Some(request.method);
                     // A wait was for what the panel has left since: ask on after this answer.
                     ask_at = Instant::now();
-                    tapped.asks(request.method);
+                    if !request.is_report() {
+                        tapped.asks(request.method);
+                    }
                     REQUESTS.send(request).await;
                 }
                 Step::WaitMs(ms) => {
@@ -379,6 +381,9 @@ impl Tapped {
         let Some(at) = self.at else {
             return;
         };
+        if request.is_report() {
+            return;
+        }
         if request.method == Method::Post {
             log!("tap: status {status} after {} ms", at.elapsed().as_millis());
             self.is_done = status == 200;

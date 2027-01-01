@@ -72,6 +72,7 @@ from . import (
     preview_data,
     push,
     wall,
+    wall_panels,
     web_origins,
 )
 from .mcp_view import TerrazzoMcpMetadataView, TerrazzoMcpView
@@ -201,6 +202,11 @@ async def async_setup_entry(hass, entry):
     if not state.get("wall_views"):
         wall.async_register(hass)
         state["wall_views"] = True
+    # The panels among them that say who they are: their settings, and what each is to do
+    # (wall_panels.py).
+    if "wall_panels" not in state:
+        state["wall_panels"] = await wall_panels.WallPanels.async_load(hass)
+        wall_panels.async_register(hass)
     # A dashboard's current values by a short-lived link, for an agent to draw (preview_data.py).
     if not state.get("preview_data"):
         preview_data.async_register(hass)
