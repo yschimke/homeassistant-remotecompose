@@ -280,7 +280,7 @@ pub enum Event {
         /// The design's sha.
         design: String,
     },
-    /// The view has no screens now, as when all its cards were hidden: what is on goes.
+    /// The view has no screens now, or all are hidden: what is on goes.
     Nothing,
     /// [`WallClient::picture`] has another picture for the document on screen.
     Picture,
@@ -1210,6 +1210,9 @@ impl WallClient {
             return;
         };
         if now.hidden {
+            // What was on may be one of them, and no longer true.
+            self.shown.clear();
+            self.events.push_back(Event::Nothing);
             return self.say("every card is hidden by its conditions".into());
         }
         if !now.error.is_empty() {

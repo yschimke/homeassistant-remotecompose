@@ -721,6 +721,19 @@ fn a_view_whose_cards_were_all_hidden_takes_what_was_on_away() {
 }
 
 #[test]
+fn cards_hidden_by_their_conditions_are_taken_away_and_come_back() {
+    let mut client = loaded(config());
+    events(&mut client);
+    let hidden = r#"{"cursor": "1-2", "etag": "e1",
+        "cards": {"a": {"hidden": true}, "b": {"hidden": true}}}"#;
+    answer(&mut client, API, 200, hidden);
+    assert!(events(&mut client).contains(&Event::Nothing));
+    let back = r#"{"cursor": "1-3", "etag": "e1", "cards": {"a": {"design": "d1", "values": {}}}}"#;
+    answer(&mut client, API, 200, back);
+    assert!(events(&mut client).contains(&show("a", "d1")));
+}
+
+#[test]
 fn a_view_without_a_title_has_its_dashboards() {
     let mut client = WallClient::new(config());
     answer(&mut client, &format!("{API}/dashboards"), 200, DASHBOARDS);
