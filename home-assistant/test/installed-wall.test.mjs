@@ -203,3 +203,112 @@ test('a wall display gets a slot picture scaled for it, and the fonts designs na
   const digest = Buffer.from(await crypto.subtle.digest('SHA-256', await font.arrayBuffer())).toString('hex');
   assert.equal(digest, face.sha256);
 });
+
+/** Calls Home Assistant's websocket as [accessToken]'s user: `call({type, …})` gives its result. */
+async function socket(accessToken) {
+  const ws = new WebSocket(`${base.replace('http', 'ws')}/api/websocket`);
+  const waiting = new Map();
+  let id = 0;
+  await new Promise((resolve, reject) => {
+    ws.onmessage = (event) => {
+      const message = JSON.parse(event.data);
+      if (message.type === 'auth_required') ws.send(JSON.stringify({type: 'auth', access_token: accessToken}));
+      else if (message.type === 'auth_ok') resolve();
+      else if (message.type === 'auth_invalid') reject(new Error('auth_invalid'));
+      else if (message.type === 'result') waiting.get(message.id)?.(message);
+    };
+  });
+  return {
+    call: (message) => new Promise((resolve, reject) => {
+      waiting.set(++id, (answer) => answer.success ? resolve(answer.result) : reject(new Error(answer.error.message)));
+      ws.send(JSON.stringify({id, ...message}));
+    }),
+    close: () => ws.close(),
+  };
+}
+
+test('a wall panel is a device that automations can have show something', async () => {
+  const tokens = await signIn('panel', 'fixture-only-password', 'Test panel user');
+  const auth = {Authorization: `Bearer ${await longLivedToken(tokens.access_token)}`, 'Content-Type': 'application/json'};
+  const ha = await socket(tokens.access_token);
+  try {
+    const about = {name: 'Test wall', model: 'ESP32', version: 'one', width: 800, height: 480};
+    const place = {style: 'ikea', dark: true, keeps_bar: false, dashboard: 'wall-panel', view: 0, view_title: 'Home'};
+    const report = async (body) => {
+      const response = await fetch(`${wall}/panels/test-panel-1`,
+        {method: 'POST', headers: auth, body: JSON.stringify({...about, ...place, ...body})});
+      assert.equal(response.status, 200, await response.clone().text());
+      return (await response.json()).panel;
+    };
+    const first = await report({});
+    assert.equal(first.settings.style, null);
+
+    /** The panel's entity whose unique id ends in [key], once it has [expected] for its state. */
+    const entity = async (key, expected) => {
+      let found;
+      for (let tries = 0; tries < 50; tries++) {
+        const entities = await ha.call({type: 'config/entity_registry/list'});
+        found = entities.find((e) => e.unique_id === `wall_panel_test-panel-1_${key}`);
+        if (found && await state(auth, found.entity_id) === expected) return found.entity_id;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      assert.fail(`${key} is ${found && await state(auth, found.entity_id)}, not ${expected}`);
+    };
+    await entity('connected', 'on');
+    await entity('view', 'Home');
+    const dashboard = await entity('dashboard', 'Wall panel');
+    const style = await entity('style', 'IKEA Showroom');
+    const bar = await entity('keeps_bar', 'off');
+    const device = (await ha.call({type: 'config/device_registry/list'}))
+      .find((d) => d.identifiers.some(([, id]) => id === 'test-panel-1'));
+    assert.equal(device.name, 'Test wall');
+
+    const run = (domain, service, service_data) => ha.call({type: 'call_service', domain, service, service_data});
+    await run('terrazzo', 'show_on_wall_panel',
+      {device_id: [device.id], dashboard: 'second-panel', view: '0', duration: {seconds: 30}});
+    const told = await report({since: first.cursor});
+    const [show] = told.commands;
+    assert.deepEqual([show.kind, show.dashboard, show.view, show.seconds], ['show', 'second-panel', '0', 30]);
+    assert.ok(!('settings' in told), 'only what is new');
+
+    await run('terrazzo', 'show_on_wall_panel', {device_id: device.id, entity_id: 'light.wall_light'});
+    const details = await report({since: told.cursor});
+    assert.deepEqual(details.commands.map((c) => [c.dashboard, c.seconds]), [['terrazzo-details.light.wall_light', 0]]);
+
+    await run('select', 'select_option', {entity_id: dashboard, option: 'Second panel'});
+    await run('select', 'select_option', {entity_id: style, option: 'Braun'});
+    await run('switch', 'turn_on', {entity_id: bar});
+    const set = await report({since: details.cursor, version: 'two'});
+    assert.deepEqual(set.commands.map((c) => c.dashboard), ['second-panel']);
+    assert.deepEqual([set.settings.style, set.settings.keeps_bar], ['braun', true]);
+
+    await report({since: set.cursor, dashboard: 'second-panel', style: 'braun', view_title: 'Other', version: 'two'});
+    await entity('dashboard', 'Second panel');
+    await entity('style', 'Braun');
+    await entity('view', 'Other');
+
+    for (const wrong of [{dashboard: 'nope'}, {dashboard: 'second-panel', view: 'nope'}, {entity_id: 'light.nope'}, {}]) {
+      await assert.rejects(run('terrazzo', 'show_on_wall_panel', {device_id: [device.id], ...wrong}), JSON.stringify(wrong));
+    }
+
+    if (withDesigns) {
+      // A command ends the poll the panel holds.
+      const values = (query) => fetch(`${wall}/values/wall-panel?cards=v0.c1&${query}`, {headers: auth}).then((r) => r.json());
+      const {cursor} = await values('wait=0');
+      const {cursor: since} = await report({since: set.cursor, version: 'two'});
+      const started = Date.now();
+      const held = values(`since=${cursor}&wait=20&panel=test-panel-1&panel_since=${since}`);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await run('terrazzo', 'show_on_wall_panel', {device_id: [device.id], dashboard: 'second-panel'});
+      assert.equal((await held).panel.commands[0].dashboard, 'second-panel');
+      assert.ok(Date.now() - started < 5000, 'at once');
+      assert.equal((await values('wait=0&panel=test-panel-2&panel_since=')).panel, null, 'one it does not know');
+    }
+
+    // One that is connected stays: it would register again.
+    await assert.rejects(ha.call({type: 'config/device_registry/remove_config_entry',
+      device_id: device.id, config_entry_id: device.config_entries[0]}));
+  } finally {
+    ha.close();
+  }
+});
