@@ -237,9 +237,12 @@ try:
             old_reads = len(image_reads)
             update('image.p2s_cover', '2026-10-18T17:30:00')
             expect(page.get_by_role('button', name='Cover preview', exact=True)).to_be_visible()
-            page.wait_for_timeout(500)
+            # Fetched, decoded and drawn: about half a second, and longer on a busy machine.
+            deadline = time.monotonic() + 10
+            while painted_color((164, 45, 52)) <= 500:
+                assert time.monotonic() < deadline, 'A fresh frame must replace the displayed pixels'
+                page.wait_for_timeout(100)
             assert len(image_reads) > old_reads, 'New image state must refetch even when URL is unchanged'
-            assert painted_color((164, 45, 52)) > 500, 'A fresh frame must replace the displayed pixels'
             # Lazy disposal must not resolve/download every design again on return.
             old_resolutions = len(resolutions)
             page.mouse.move(width // 2, height - 160)
