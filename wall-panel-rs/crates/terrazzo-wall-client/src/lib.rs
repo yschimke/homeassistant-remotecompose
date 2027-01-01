@@ -991,6 +991,7 @@ impl WallClient {
         }
         self.is_saved = false;
         self.paused = self.config.wait_s == 0;
+        let was_whole = self.cursor.is_empty();
         self.cursor = answer.cursor;
         if let Some(ids) = answer.screens {
             self.take_screens(ids);
@@ -1007,6 +1008,12 @@ impl WallClient {
             if at == self.current {
                 changed = names;
             }
+        }
+        // An older server doesn't send a screen that comes back whole, and it isn't here any more.
+        // Only after an answer that wasn't everything, or this would ask over and over.
+        let is_unknown = |s: &Screen| s.shows() && s.design.is_empty();
+        if !was_whole && self.screens.iter().any(is_unknown) {
+            self.cursor.clear();
         }
         self.drop_designs();
         let Some(now) = self.screens.get(self.current) else {
