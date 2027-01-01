@@ -146,6 +146,8 @@ pub struct Picture<'a> {
     /// Another number for each page that somebody turned to. Within one, things should stay where they
     /// are, also if the page gets another name.
     pub turn: u32,
+    /// There are marks in it, over what the page shows, of what is touched.
+    pub is_marked: bool,
     /// The screen's rows, one after the other.
     pub pixels: &'a [u16],
 }
@@ -184,6 +186,9 @@ pub struct Watch {
     pressed_at: Option<u64>,
     /// When the glass last showed what is touched.
     marked_at: Option<u64>,
+    /// The last picture had marks, and since when that is so or not.
+    has_marks: bool,
+    marks_at: u64,
     is_down: bool,
     /// How often a finger came down that no change has answered yet.
     presses: u32,
@@ -212,6 +217,8 @@ impl Watch {
             touched_at: None,
             pressed_at: None,
             marked_at: None,
+            has_marks: false,
+            marks_at: 0,
             is_down: false,
             presses: 0,
             waiting: None,
@@ -248,8 +255,8 @@ impl Watch {
         self.is_down = is_down;
     }
 
-    /// A mark on what is touched came, went, or is in the next picture. It is over what the page shows,
-    /// and answers a touch before anything in that changes.
+    /// A mark on what is touched came or went. It is over what the page shows, and answers a touch before
+    /// anything in that changes.
     pub fn marked(&mut self, at_ms: u64) {
         self.marked_at = Some(at_ms);
         self.answer(at_ms);
@@ -278,8 +285,13 @@ impl Watch {
             at_ms,
             page,
             turn,
+            is_marked,
             pixels,
         } = picture;
+        if self.has_marks != is_marked {
+            self.has_marks = is_marked;
+            self.marks_at = at_ms;
+        }
         let lines = lines(pixels, self.width);
         let is_first = self.lines.len() != lines.len();
         let is_turned = is_first || self.turn != Some(turn);
@@ -362,11 +374,11 @@ impl Watch {
                 changed_at: at_ms,
             };
             let ms = at_ms.saturating_sub(last.changed_at);
-            // With a touch in between, both may be what it asked for. With a mark, one may be that.
+            // With a touch in between, both may be what it asked for. If marks came or went, one may be that.
             if last.changed_at == 0
                 || ms > FLICKER_MS
                 || is_pressed
-                || self.marked_at.is_some_and(|at| at >= last.changed_at)
+                || self.marks_at >= last.changed_at
                 || touched_at.is_some_and(|at| at >= last.changed_at)
             {
                 continue;

@@ -70,14 +70,12 @@ mod on {
         /// Takes what is on the glass since just now.
         pub(crate) fn shown(&mut self, panel: &WallPanel<Rgb565>, board: &mut Lcd7) {
             let begun = Instant::now();
-            if panel.is_marked() {
-                self.marked();
-            }
             let client = panel.client();
             let picture = Picture {
                 at_ms: begun.as_millis(),
                 page: client.screen().unwrap_or("nothing"),
                 turn: client.turn_number(),
+                is_marked: panel.is_marked(),
                 pixels: board.shown().pixels(),
             };
             memory::home(|| self.watch.frame(picture));
