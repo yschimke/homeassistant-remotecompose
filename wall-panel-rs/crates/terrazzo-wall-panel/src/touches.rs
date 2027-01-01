@@ -175,6 +175,14 @@ impl Touches {
         };
     }
 
+    /// Whether a finger came down that wasn't taken yet.
+    pub fn has_press(&self) -> bool {
+        (0..self.count).any(|nth| {
+            let entry = self.entries.get(place(self.first, nth));
+            entry.is_some_and(|entry| entry.touch.phase == TouchPhase::Down)
+        })
+    }
+
     /// The next one, in order.
     pub fn take(&mut self, now: u64) -> Option<Seen> {
         self.taken_at = now;

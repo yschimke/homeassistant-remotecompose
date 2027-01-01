@@ -256,6 +256,37 @@ fn a_tap_goes_before_the_next_poll() {
 }
 
 #[test]
+fn each_tap_is_told_when_it_is_answered() {
+    let mut client = loaded(config());
+    events(&mut client);
+    assert!(client.tap("a") && client.tap("b"));
+    let mut told = Vec::new();
+    for status in [200, 0] {
+        answer(&mut client, &format!("{API}/actions/"), status, "{}");
+        told.extend(
+            events(&mut client)
+                .into_iter()
+                .filter(|event| matches!(event, Event::Tapped(_))),
+        );
+    }
+    assert_eq!(told, [Event::Tapped(true), Event::Tapped(false)]);
+}
+
+#[test]
+fn what_a_tap_did_is_asked_for_at_once_also_after_a_failure() {
+    let mut client = loaded(config());
+    answer(&mut client, &format!("{API}/values/"), 503, "");
+    assert!(client.tap("a"));
+    answer(&mut client, &format!("{API}/actions/"), 200, "{}");
+    answer(
+        &mut client,
+        &format!("{API}/values/"),
+        200,
+        r#"{"cursor": "1-2", "etag": "e1"}"#,
+    );
+}
+
+#[test]
 fn navigate_goes_to_the_view_by_its_path() {
     let mut client = loaded(config());
     client.tap("");

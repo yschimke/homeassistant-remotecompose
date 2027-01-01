@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 use rc_player::{Fonts, NextFrame, PanelColor, ReadPixels, Time};
 use terrazzo_wall_client::Value;
 
+use crate::drawn::{Stop, Stopping};
 use crate::overlay::BAR;
 use crate::pictures::Step as Decoding;
 use crate::{NEEDED, Playing, SPARE, SinceTurn, WallPanel, draw_line, note};
@@ -82,7 +83,7 @@ impl<C: PanelColor> WallPanel<C> {
         fonts: &F,
     ) -> Result<Prepared, D::Error> {
         let side = usize::from(forward);
-        let (now_ms, free) = (self.now_ms, self.free);
+        let (now_ms, free, is_touched) = (self.now_ms, self.free, self.is_touched);
         if free() < NEEDED && !self.is_tight {
             // They are made ready again, without pictures.
             self.ahead = [None, None];
@@ -145,7 +146,20 @@ impl<C: PanelColor> WallPanel<C> {
                 playing.live.redraw();
             }
             playing.slots.push(&mut playing.live, new.clone());
-            let next = playing.live.step_blending(time, target, fonts, age)?;
+            let mut stopping = Stopping {
+                on: target,
+                stops: is_touched,
+            };
+            let next = match playing.live.step_blending(time, &mut stopping, fonts, age) {
+                Ok(next) => next,
+                Err(Stop::Failed(error)) => return Err(error),
+                Err(Stop::Touched) => {
+                    // All of it again, once there is time.
+                    same.line = None;
+                    *ahead = Some(same);
+                    return Ok(Prepared::Some);
+                }
+            };
             same.moves = match next {
                 NextFrame::Now => same.moves.saturating_sub(1),
                 _ => 0,

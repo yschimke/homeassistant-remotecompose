@@ -287,6 +287,8 @@ pub enum Event {
     /// Home Assistant set the card style, or whether the bar stays: [`WallClient::style`] and
     /// [`WallClient::keeps_bar`] have them. Keep them for the next start.
     Configured,
+    /// A tap has its answer, in the order they were made: whether Home Assistant did what it asks.
+    Tapped(bool),
     /// One line for a banner or the log. Empty: all is well.
     Status(String),
 }
@@ -365,6 +367,10 @@ pub struct WallClient {
     wait_ms: u32,
     /// `wait: 0`: the next poll waits for the timer.
     paused: bool,
+    /// A tap was answered, and the values weren't asked for since.
+    is_tapped: bool,
+    /// Nor did they come since.
+    is_behind: bool,
     status: String,
     pictures: Pictures,
     /// The host's clock.
@@ -412,6 +418,8 @@ impl WallClient {
             failures: 0,
             wait_ms: 0,
             paused: false,
+            is_tapped: false,
+            is_behind: false,
             status: String::new(),
             pictures: Pictures::default(),
             now_ms: 0,
@@ -580,11 +588,14 @@ impl WallClient {
             self.back_off();
             return self.step();
         }
-        if self.is_report_waiting() {
-            return Step::Request(self.report());
-        }
-        if let Some(picture) = self.due_picture() {
-            return picture;
+        // What a tap did goes before both.
+        if !self.is_tapped {
+            if self.is_report_waiting() {
+                return Step::Request(self.report());
+            }
+            if let Some(picture) = self.due_picture() {
+                return picture;
+            }
         }
         if core::mem::take(&mut self.paused) {
             if self.is_watched() {
@@ -594,6 +605,7 @@ impl WallClient {
                 return Step::WaitMs(TIMER_MS);
             }
         }
+        self.is_tapped = false;
         let wait = if self.cursor.is_empty() || self.is_watched() {
             0
         } else {
@@ -608,6 +620,11 @@ impl WallClient {
         )
     }
 
+    /// Whether a tap was answered, and the values it may have changed are yet to come.
+    pub fn is_behind(&self) -> bool {
+        self.is_behind
+    }
+
     /// The answer to [`request`](Request): its HTTP status (0 when the server couldn't be reached)
     /// and body.
     pub fn handle(&mut self, request: &Request, status: u16, body: &[u8]) {
@@ -615,6 +632,8 @@ impl WallClient {
             Kind::Tap => return self.tapped(request, status, body),
             Kind::Hold => return self.held(request, status, body),
             Kind::Report => return self.reported(status, body),
+            // If that failed, nothing better is to be had soon.
+            Kind::Values => self.is_behind = false,
             _ => {}
         }
         if request.place != self.place {
@@ -963,13 +982,13 @@ impl WallClient {
     /// The server decides what it does. Posted before the next poll, so a host that can't make two
     /// requests at once has to drop the poll it is holding for a tap to be quick: its answer isn't
     /// lost, because the cursor hasn't moved.
-    pub fn tap(&mut self, action: &str) {
+    pub fn tap(&mut self, action: &str) -> bool {
         let body = if action.is_empty() {
             "{}".into()
         } else {
             serde_json::to_string(&Action { action }).unwrap_or_default()
         };
-        self.post("actions", body, Kind::Tap);
+        self.post("actions", body, Kind::Tap)
     }
 
     /// A finger held at (`x`, `y`) on the screen, in dp, with the `ha` host action the document has
@@ -994,11 +1013,13 @@ impl WallClient {
 
     /// Posts something done to the screen shown, if there is one. One from before a restart may not
     /// say what is so, so nothing is done from it.
-    fn post(&mut self, what: &str, body: String, kind: Kind) {
+    fn post(&mut self, what: &str, body: String, kind: Kind) -> bool {
         if self.is_saved {
-            return;
+            return false;
         }
-        let Some(screen) = self.screen() else { return };
+        let Some(screen) = self.screen() else {
+            return false;
+        };
         let path = format!(
             "{API}/{what}/{}/{}",
             encode(&self.dashboard),
@@ -1012,6 +1033,7 @@ impl WallClient {
             kind,
             place: self.place,
         });
+        true
     }
 
     fn get(&self, kind: Kind, path: String, timeout_ms: u32) -> Step {
@@ -1320,6 +1342,14 @@ impl WallClient {
     }
 
     fn tapped(&mut self, request: &Request, status: u16, body: &[u8]) {
+        self.events.push_back(Event::Tapped(status == 200));
+        if status == 200 {
+            // It is there, so what it has now is asked for at once.
+            self.is_tapped = true;
+            self.is_behind = true;
+            self.wait_ms = 0;
+            self.paused = false;
+        }
         if status != 200 {
             return self.say(format!("tap: {}", http_reason(status, body)));
         }

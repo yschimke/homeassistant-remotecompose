@@ -10,6 +10,7 @@ use esp_hal::interrupt::Priority;
 use esp_hal::peripherals::FROM_CPU_INTR3;
 use esp_rtos::embassy::InterruptExecutor;
 use esp32s3_touch_lcd_7::board::TouchReader;
+use portable_atomic::{AtomicBool, Ordering::Relaxed};
 use static_cell::StaticCell;
 use terrazzo_wall_panel::{Seen, Touches};
 
@@ -21,10 +22,27 @@ pub(crate) static READER: Signal<CriticalSectionRawMutex, TouchReader> = Signal:
 static TOUCHES: Mutex<CriticalSectionRawMutex, RefCell<Touches>> =
     Mutex::new(RefCell::new(Touches::new()));
 
+/// Whether a finger came down that wasn't taken yet.
+static IS_PRESSED: AtomicBool = AtomicBool::new(false);
+
 /// The next of what the finger did, in order.
 pub(crate) fn take() -> Option<Seen> {
     let now = Instant::now().as_millis();
-    TOUCHES.lock(|touches| touches.borrow_mut().take(now))
+    change(|touches| touches.take(now))
+}
+
+fn change<T>(how: impl FnOnce(&mut Touches) -> T) -> T {
+    TOUCHES.lock(|touches| {
+        let mut touches = touches.borrow_mut();
+        let result = how(&mut touches);
+        IS_PRESSED.store(touches.has_press(), Relaxed);
+        result
+    })
+}
+
+/// Whether a finger came down that wasn't taken yet: what is being drawn can wait.
+pub(crate) fn is_pressed() -> bool {
+    IS_PRESSED.load(Relaxed)
 }
 
 /// Starts to look for a finger. That goes before all else on this core but the screen's interrupts, and
@@ -49,7 +67,7 @@ async fn read() {
             Ok(touch) => {
                 has_failed = false;
                 let now = Instant::now().as_millis();
-                TOUCHES.lock(|touches| touches.borrow_mut().look(touch, now));
+                change(|touches| touches.look(touch, now));
             }
             // The first in a row, as the log has room for little.
             Err(error) if !has_failed => {

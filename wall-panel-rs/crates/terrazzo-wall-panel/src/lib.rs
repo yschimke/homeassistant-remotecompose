@@ -8,6 +8,8 @@
 //! held on. A tap on nothing shows where the panel is and can go, and what can be tapped. The bar of
 //! that can stay, with the document in the room above it.
 //!
+//! What a finger taps is marked at once, in the frame on the glass: see [`WallPanel::mark`].
+//!
 //! A frame can take a second, and the finger doesn't wait for it. So that a swipe meanwhile isn't
 //! taken for a tap where it ends, a host reads touches in another task, which leaves them in
 //! [`Touches`], and passes them on with their time. What was aimed at a page that is gone by then does
@@ -26,6 +28,7 @@ mod fonts;
 mod glass;
 mod hold;
 mod inflate;
+mod marks;
 mod overlay;
 mod picker;
 mod pictures;
@@ -55,10 +58,11 @@ use ahead::Ahead;
 pub use ahead::Prepared;
 #[cfg(feature = "bench")]
 pub use bench::Change;
-use drawn::Drawn;
+use drawn::{Drawn, Stop, Stopping};
 pub use fonts::{CHARACTERS, PanelFonts};
 use glass::{Face, Glass};
 use hold::Hold;
+use marks::{Marks, Which};
 use overlay::{BAR, Bar, Button, Overlay};
 use picker::{Picked, Picker};
 pub use pictures::DecodedPicture;
@@ -84,6 +88,15 @@ pub struct Frame {
     pub next: NextFrame,
 }
 
+/// What a document asked its host for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Asked {
+    Nothing,
+    Something,
+    /// It isn't sent.
+    Refused,
+}
+
 struct Playing<C> {
     sha: String,
     live: LiveDocument<C>,
@@ -102,6 +115,18 @@ impl<C: PanelColor> Playing<C> {
             takes |= is_it(what) && is_in(area, touch.x, touch.y);
         });
         takes
+    }
+
+    /// What a tap here runs something in, in dp. None for what shows by itself that it was touched.
+    fn tapped(&self, touch: TouchEvent) -> Option<touchable::Area> {
+        let mut found = None;
+        // What is on top comes last.
+        self.touchable.each(&self.live, |what, area| {
+            if what != Takes::Scroll && is_in(area, touch.x, touch.y) {
+                found = (what == Takes::Tap).then_some(area);
+            }
+        });
+        found
     }
 }
 
@@ -154,6 +179,7 @@ pub struct WallPanel<C> {
     playing: Option<Playing<C>>,
     swipe: Swipe,
     hold: Hold,
+    marks: Marks<C>,
     /// The finger came down on what isn't there any more, or nobody knows where. It can only swipe.
     is_late: bool,
     glass: Glass,
@@ -185,6 +211,8 @@ pub struct WallPanel<C> {
     now_ms: fn() -> u64,
     /// How much memory there is for pictures.
     free: fn() -> usize,
+    /// Whether a finger has come down that wasn't passed on yet.
+    is_touched: fn() -> bool,
     /// It was too little for those of the screens beside this one: none until the next turn.
     is_tight: bool,
     /// The pictures of the design shown before this one, to go back to.
@@ -233,6 +261,7 @@ impl<C: PanelColor> WallPanel<C> {
             playing: None,
             swipe: Swipe::No,
             hold: Hold::No,
+            marks: Marks::default(),
             is_late: false,
             glass: Glass::default(),
             documents: 0,
@@ -251,6 +280,7 @@ impl<C: PanelColor> WallPanel<C> {
             has_pictures: false,
             now_ms: || 0,
             free: || usize::MAX,
+            is_touched: || false,
             is_tight: false,
             left: None,
             loaded: BTreeMap::new(),
@@ -557,13 +587,29 @@ impl<C: PanelColor> WallPanel<C> {
                 overlay::Touched::Card => false,
             }
         };
+        let mut is_hiding = false;
         if touch.phase == TouchPhase::Down && !self.is_late {
-            self.is_stale |= self.overlay.hide();
+            is_hiding = self.overlay.hide();
+            self.is_stale |= is_hiding;
         }
         if !can_only_swipe && !self.hold.follow(touch, at) {
             return;
         }
         let (playing, is_saved) = (&self.playing, self.client.is_saved());
+        if touch.phase != TouchPhase::Down {
+            self.marks.follow(touch);
+        } else if let Some(area) = playing
+            .as_ref()
+            .filter(|_| !can_only_swipe && !is_saved)
+            .and_then(|playing| playing.tapped(touch))
+        {
+            self.marks.down(area, touch);
+            if is_hiding {
+                self.marks.draw_now();
+            }
+        } else {
+            self.marks.draw_now();
+        }
         let is_dragging = || {
             let playing = playing.as_ref().filter(|_| !can_only_swipe && !is_saved);
             playing.is_some_and(|playing| {
@@ -572,7 +618,10 @@ impl<C: PanelColor> WallPanel<C> {
         };
         match self.swipe.follow(touch, width, is_dragging) {
             Touched::Kept => {}
-            Touched::Page { forward } => self.page(forward),
+            Touched::Page { forward } => {
+                self.marks.drop_finger();
+                self.page(forward);
+            }
             Touched::Card(_) if can_only_swipe => {}
             // What was saved may not be so any more, so no card takes a tap. The line says that it
             // isn't connected.
@@ -587,11 +636,15 @@ impl<C: PanelColor> WallPanel<C> {
                         playing.live.touch(touch);
                     }
                 }
-                let is_answered = self.post_actions();
+                let asked = self.post_actions();
                 if touch.phase == TouchPhase::Up {
-                    self.show_overlay(is_answered);
+                    self.marks.up(asked != Asked::Refused);
+                    self.show_overlay(asked != Asked::Nothing);
                 }
             }
+        }
+        if matches!(touch.phase, TouchPhase::Up | TouchPhase::Cancel) {
+            self.marks.drop_finger();
         }
     }
 
@@ -661,6 +714,7 @@ impl<C: PanelColor> WallPanel<C> {
     /// Asks for the details of what is under a finger that has been down since `start`. To the
     /// document the finger goes up, so that it says which of its actions is there. That one isn't run.
     fn open_details(&mut self, start: TouchEvent) {
+        self.marks.drop_finger();
         self.post_actions();
         self.overlay.forget();
         let kept = self.swipe.give_up();
@@ -706,6 +760,13 @@ impl<C: PanelColor> WallPanel<C> {
         self.free = free;
     }
 
+    /// What tells whether a finger has come down that the host hasn't passed on yet. A document is then
+    /// not drawn to its end, and nothing of it is to be shown: [`mark`](Self::mark) goes before it. All
+    /// of it is drawn after that.
+    pub fn set_touched(&mut self, is_touched: fn() -> bool) {
+        self.is_touched = is_touched;
+    }
+
     /// The picture that was decoded before the last frame, once, for the log. One inside a design may
     /// have to wait for the others there.
     pub fn decoded_picture(&mut self) -> Option<DecodedPicture> {
@@ -740,6 +801,7 @@ impl<C: PanelColor> WallPanel<C> {
         fonts: &F,
         age: u8,
     ) -> Result<Frame, D::Error> {
+        self.marks.undo(target)?;
         let mut target = Drawn {
             on: target,
             any: false,
@@ -762,6 +824,17 @@ impl<C: PanelColor> WallPanel<C> {
         }
         if let Some(start) = self.hold.at(time.monotonic_ms) {
             self.open_details(start);
+        }
+        // What was drawn ahead is there at once.
+        let can_wait = self.since_turn != SinceTurn::Showing
+            && self
+                .marks
+                .can_wait(time.monotonic_ms, self.client.is_behind());
+        if can_wait {
+            return Ok(Frame {
+                is_drawn: false,
+                next: NextFrame::In(marks::COMES_ROUND),
+            });
         }
         self.is_stale |= self.overlay.expire(time.monotonic_ms);
         // This frame was drawn ahead, and is right but for the bar.
@@ -797,7 +870,23 @@ impl<C: PanelColor> WallPanel<C> {
                 let step = pictures.add_one(live, client, now_ms, STEP_MS);
                 self.has_pictures = step != Decoding::Nothing;
             }
-            next = playing.live.step_blending(time, &mut target, fonts, age)?;
+            let mut stopping = Stopping {
+                on: &mut target,
+                // What was drawn ahead is shown in any case.
+                stops: if is_turned { || false } else { self.is_touched },
+            };
+            next = match playing.live.step_blending(time, &mut stopping, fonts, age) {
+                Ok(next) => next,
+                Err(Stop::Failed(error)) => return Err(error),
+                Err(Stop::Touched) => {
+                    self.is_stale = true;
+                    self.client.screen_busy();
+                    return Ok(Frame {
+                        is_drawn: false,
+                        next: NextFrame::Now,
+                    });
+                }
+            };
             // Now it is known how large they are. The frame is shown before one is decoded.
             self.has_pictures |= target.any && playing.live.pictures().next().is_some();
             if self.has_pictures {
@@ -831,6 +920,10 @@ impl<C: PanelColor> WallPanel<C> {
                 fonts,
             )?;
         }
+        if target.any {
+            let now = Some(time.monotonic_ms);
+            self.marks.paint(Which::Drawn, target.on, self.scale, now)?;
+        }
         if target.any || is_turned || self.has_pictures {
             self.client.screen_busy();
         }
@@ -841,10 +934,12 @@ impl<C: PanelColor> WallPanel<C> {
         };
         // A finger that doesn't move brings no touches, so the host has to come round for it.
         let now = time.monotonic_ms;
-        for wait in [self.hold.wait(now), self.overlay.wait(now)]
-            .into_iter()
-            .flatten()
-        {
+        let waits = [
+            self.hold.wait(now),
+            self.overlay.wait(now),
+            self.marks.wait(now),
+        ];
+        for wait in waits.into_iter().flatten() {
             next = match next {
                 NextFrame::Now => NextFrame::Now,
                 NextFrame::In(ms) => NextFrame::In(ms.min(wait)),
@@ -855,6 +950,67 @@ impl<C: PanelColor> WallPanel<C> {
             is_drawn: target.any,
             next,
         })
+    }
+
+    /// Marks what a finger is on or has tapped, in the frame that is `shown`: a document takes too long
+    /// to draw for somebody who waits to see whether the panel felt it. True if that changed.
+    ///
+    /// A host calls it right after it has passed touches on, and before it draws. One with two frames
+    /// also says when they have changed places, with [`swapped`](Self::swapped), and doesn't copy one
+    /// to the other while this [`is_marked`](Self::is_marked). One with a single frame calls
+    /// [`mark_drawn`](Self::mark_drawn) after it has drawn instead.
+    ///
+    /// # Errors
+    ///
+    /// Whatever `shown` fails with.
+    pub fn mark<D: ReadPixels<Color = C>>(
+        &mut self,
+        time: Time,
+        shown: &mut D,
+    ) -> Result<bool, D::Error> {
+        self.mark_in(Which::Shown, time, shown)
+    }
+
+    /// The same for a host with a single frame, which it shows as it is drawn.
+    ///
+    /// # Errors
+    ///
+    /// Whatever `target` fails with.
+    pub fn mark_drawn<D: ReadPixels<Color = C>>(
+        &mut self,
+        time: Time,
+        target: &mut D,
+    ) -> Result<bool, D::Error> {
+        self.mark_in(Which::Drawn, time, target)
+    }
+
+    fn mark_in<D: ReadPixels<Color = C>>(
+        &mut self,
+        which: Which,
+        time: Time,
+        frame: &mut D,
+    ) -> Result<bool, D::Error> {
+        // The list of styles is over all of it.
+        let now = self.picker.is_none().then_some(time.monotonic_ms);
+        let is_new = self.marks.paint(which, frame, self.scale, now)?;
+        if is_new {
+            self.client.screen_busy();
+        }
+        Ok(is_new)
+    }
+
+    /// Whether the frame on the glass is marked, so that it isn't what the document has drawn.
+    pub fn is_marked(&self) -> bool {
+        self.marks.is_any()
+    }
+
+    /// The frame that was drawn is on the glass now, and `next` the one to draw on.
+    ///
+    /// # Errors
+    ///
+    /// Whatever `next` fails with.
+    pub fn swapped<D: DrawTarget<Color = C>>(&mut self, next: &mut D) -> Result<(), D::Error> {
+        self.marks.swapped(next)
     }
 
     /// Clears what a document leaves free that was made for the room above the bar, when the bar has
@@ -888,6 +1044,7 @@ impl<C: PanelColor> WallPanel<C> {
                 Event::Show { design, .. } => self.show(&design, core::mem::take(&mut values)),
                 Event::Nothing => self.clear(),
                 Event::Picture => self.has_pictures = true,
+                Event::Tapped(is_done) => self.marks.answered(is_done),
                 Event::Configured => self.configure(),
                 Event::Status(status) => self.set_line(|panel| panel.trouble = status),
             }
@@ -913,6 +1070,7 @@ impl<C: PanelColor> WallPanel<C> {
         self.since_turn = SinceTurn::Drawn;
         self.problem.clear();
         self.overlay.design_changed();
+        self.marks.clear();
     }
 
     /// Takes the document away, and keeps its pictures if there is room, as somebody may turn back.
@@ -971,20 +1129,24 @@ impl<C: PanelColor> WallPanel<C> {
         self.set_line(|panel| panel.problem = problem);
     }
 
-    /// Posts what the document asks for. True when it asked for anything.
-    fn post_actions(&mut self) -> bool {
+    /// Posts what the document asks for.
+    fn post_actions(&mut self) -> Asked {
+        let mut asked = Asked::Nothing;
         let Some(playing) = &mut self.playing else {
-            return false;
+            return asked;
         };
-        let mut is_any = false;
         while let Some(action) = playing.live.next_host_action() {
-            is_any = true;
-            if is_ours(&action.target) {
-                self.client.tap(&action.value.to_string());
+            if !is_ours(&action.target) {
+                asked = asked.max(Asked::Something);
+            } else if self.client.tap(&action.value.to_string()) {
+                asked = asked.max(Asked::Something);
+                self.marks.sends();
                 self.is_post_waiting = self.client.is_post_waiting();
+            } else {
+                asked = Asked::Refused;
             }
         }
-        is_any
+        asked
     }
 
     fn set_line(&mut self, change: impl FnOnce(&mut Self)) {
