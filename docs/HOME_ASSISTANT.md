@@ -136,6 +136,32 @@ It goes full screen at the first tap, keeps the screen awake, goes back to the f
 and shows a clock when nobody is using it. Each of these can be
 [changed or turned off](home-assistant-reference.md#wall-panels).
 
+### Show something on an ESP32 wall panel
+
+An [ESP32 panel](../wall-panel-rs/README.md) that runs Terrazzo is a device under **Settings → Devices &
+services → Terrazzo** once it has started. You can rename it there, choose its dashboard, card style and
+navigation bar, and see which view it shows and whether it is connected. An automation can use all of
+these.
+
+**Terrazzo: Show on a wall panel** shows a dashboard, one of its views, or one entity's details. With a
+time, the panel goes back to what it showed once nobody has touched it for that long:
+
+```yaml
+alias: Show who rings the doorbell
+triggers:
+  - trigger: state
+    entity_id: event.front_door_doorbell
+actions:
+  - action: terrazzo.show_on_wall_panel
+    data:
+      device_id: YOUR-PANEL   # picked from a list in the editor
+      dashboard: wall-panel
+      view: front-door
+      duration: "00:00:30"
+```
+
+The panel's own user has to be allowed to see the dashboard.
+
 ## Update
 
 New releases appear under **Settings → Updates**. Install one, restart Home Assistant, then reload

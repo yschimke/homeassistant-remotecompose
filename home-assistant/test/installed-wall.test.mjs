@@ -227,6 +227,9 @@ async function socket(accessToken) {
   };
 }
 
+// A new one each time, so that this can run again on the same Home Assistant.
+const PANEL = `test-panel-${Date.now()}`;
+
 test('a wall panel is a device that automations can have show something', async () => {
   const tokens = await signIn('panel', 'fixture-only-password', 'Test panel user');
   const auth = {Authorization: `Bearer ${await longLivedToken(tokens.access_token)}`, 'Content-Type': 'application/json'};
@@ -235,7 +238,7 @@ test('a wall panel is a device that automations can have show something', async 
     const about = {name: 'Test wall', model: 'ESP32', version: 'one', width: 800, height: 480};
     const place = {style: 'ikea', dark: true, keeps_bar: false, dashboard: 'wall-panel', view: 0, view_title: 'Home'};
     const report = async (body) => {
-      const response = await fetch(`${wall}/panels/test-panel-1`,
+      const response = await fetch(`${wall}/panels/${PANEL}`,
         {method: 'POST', headers: auth, body: JSON.stringify({...about, ...place, ...body})});
       assert.equal(response.status, 200, await response.clone().text());
       return (await response.json()).panel;
@@ -248,7 +251,7 @@ test('a wall panel is a device that automations can have show something', async 
       let found;
       for (let tries = 0; tries < 50; tries++) {
         const entities = await ha.call({type: 'config/entity_registry/list'});
-        found = entities.find((e) => e.unique_id === `wall_panel_test-panel-1_${key}`);
+        found = entities.find((e) => e.unique_id === `wall_panel_${PANEL}_${key}`);
         if (found && await state(auth, found.entity_id) === expected) return found.entity_id;
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
@@ -260,7 +263,7 @@ test('a wall panel is a device that automations can have show something', async 
     const style = await entity('style', 'IKEA Showroom');
     const bar = await entity('keeps_bar', 'off');
     const device = (await ha.call({type: 'config/device_registry/list'}))
-      .find((d) => d.identifiers.some(([, id]) => id === 'test-panel-1'));
+      .find((d) => d.identifiers.some(([, id]) => id === PANEL));
     assert.equal(device.name, 'Test wall');
 
     const run = (domain, service, service_data) => ha.call({type: 'call_service', domain, service, service_data});
@@ -297,7 +300,7 @@ test('a wall panel is a device that automations can have show something', async 
       const {cursor} = await values('wait=0');
       const {cursor: since} = await report({since: set.cursor, version: 'two'});
       const started = Date.now();
-      const held = values(`since=${cursor}&wait=20&panel=test-panel-1&panel_since=${since}`);
+      const held = values(`since=${cursor}&wait=20&panel=${PANEL}&panel_since=${since}`);
       await new Promise((resolve) => setTimeout(resolve, 500));
       await run('terrazzo', 'show_on_wall_panel', {device_id: [device.id], dashboard: 'second-panel'});
       assert.equal((await held).panel.commands[0].dashboard, 'second-panel');
