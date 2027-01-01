@@ -66,6 +66,13 @@ Nothing on the screen is there only for this, unless you pin the bar: cards have
 - On a slider or something that scrolls, a finger drags that. There a swipe starts within 24 dp of the
   edge of the screen.
 - **A tap** does what the card says, and **a finger held** on a card opens its details.
+- What a tap does something in is **marked as the finger comes down**: a button gets lighter or darker,
+  and a card a ring. That goes straight to the glass, without waiting for the card to be drawn. Three
+  dots say that the tap is on its way, if Home Assistant doesn't answer at once, and an exclamation mark
+  that it failed. More taps can follow meanwhile, and are sent in turn.
+
+  ![A button that is pressed, one whose tap is on its way, and one whose tap failed](renders/tap-marks/marks.png)
+
 - A touch counts from where and when it began, also while a page is being drawn, which can take over a
   second. A tap meant for the page before does nothing, while a swipe still turns the page.
 - **A tap on nothing**, such as the space between cards or a card without an action, shows a bar for

@@ -319,6 +319,17 @@ fn with_a_report_waiting() -> (Home, Request) {
 }
 
 #[test]
+fn what_a_tap_did_goes_before_a_report() {
+    let (mut home, _) = with_a_report_waiting();
+    assert!(home.client.tap("light.toggle"));
+    let tap = home.next();
+    assert_eq!(tap.method, Method::Post);
+    home.client.handle(&tap, 200, b"{}");
+    assert!(home.client.is_report_waiting());
+    assert!(home.next().is_poll());
+}
+
+#[test]
 fn a_report_goes_beside_a_held_poll() {
     let (mut home, poll) = with_a_report_waiting();
     let Some(report) = home.client.report_beside() else {

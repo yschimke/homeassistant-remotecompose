@@ -133,6 +133,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
     let mut spares = Spares::default();
     let mut still_since = Instant::now();
     let mut is_down = false;
+    let mut pressed_at = None;
     #[cfg(feature = "bench-at-start")]
     let mut is_timed = false;
     let mut tapped = Tapped::default();
@@ -160,6 +161,19 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
             watcher.touched(is_down, seen.touch.x, seen.touch.y);
             glitches.touched(seen.at, is_down);
             panel.touch_at(seen.touch, seen.at);
+            if seen.touch.phase == TouchPhase::Down {
+                pressed_at = seen.at;
+            }
+        }
+        // It takes up to a refresh for it to reach the glass from there.
+        let time = board.time();
+        let Ok(is_marked) = memory::home(|| panel.mark(time, board.shown()));
+        if is_marked {
+            watcher.is_new = true;
+            if let Some(at) = pressed_at.take() {
+                let ms = time.monotonic_ms.saturating_sub(at);
+                log!("touch: marked {ms} ms after it began");
+            }
         }
         if let Some(style) = panel.picked_style() {
             log!("card style: {style} from now on");
@@ -191,6 +205,12 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
             () if is_unshown => 0,
             () => board.frame_age(),
         };
+        // A frame that is still to be shown is drawn to its end.
+        panel.set_touched(if is_unshown {
+            || false
+        } else {
+            touches::is_pressed
+        });
         let target = board.canvas().0;
         let begun = Instant::now();
         let Ok(frame) = panel.draw(time, target, &fonts, age);
@@ -216,6 +236,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
             match board.flush() {
                 Ok(()) => {
                     is_unshown = false;
+                    let Ok(()) = panel.swapped(board.canvas().0);
                     glass.taken();
                     watcher.is_new = true;
                     tapped.shown();
@@ -305,8 +326,10 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
         if frame.is_drawn {
             still_since = Instant::now();
         }
-        let may_prepare =
-            !cfg!(feature = "draw-on-demand") && !is_down && still_since.elapsed() > STILL;
+        let may_prepare = !cfg!(feature = "draw-on-demand")
+            && !is_down
+            && !panel.is_marked()
+            && still_since.elapsed() > STILL;
         let mut is_evening = false;
         if may_prepare {
             is_evening = board.even_out_rows(ROWS);
