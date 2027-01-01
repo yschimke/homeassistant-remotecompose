@@ -13,8 +13,8 @@ publish = false
 
 [dependencies]
 terrazzo-wall-client = { path = "../terrazzo-wall-client" }
-rc-codec = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "08a06ae31dda0d6829e693fea021cbb4e961f49b" }
-rc-player = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "08a06ae31dda0d6829e693fea021cbb4e961f49b", features = ["deep-nesting", "dim-alpha"] }
+rc-codec = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "4c1804dd8c2216668226b95604655dd3d841f213" }
+rc-player = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "4c1804dd8c2216668226b95604655dd3d841f213", features = ["deep-nesting", "dim-alpha"] }
 embedded-graphics = { version = "0.8.2", default-features = false }
 # As it is here, it has no unsafe code and needs no operating system.
 zune-jpeg = { version = "0.5.15", default-features = false }
@@ -36,7 +36,7 @@ more-fonts = []
 
 [dev-dependencies]
 ab_glyph = "0.2.32"
-rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "08a06ae31dda0d6829e693fea021cbb4e961f49b" }
+rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "4c1804dd8c2216668226b95604655dd3d841f213" }
 png = "0.18.1"
 
 # As in the workspace above, which this can't inherit from.
