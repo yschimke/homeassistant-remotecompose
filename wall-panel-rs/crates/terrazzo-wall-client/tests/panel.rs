@@ -340,6 +340,44 @@ fn errors_back_off_and_say_why() {
 }
 
 #[test]
+fn a_screen_that_comes_back_without_its_design_is_asked_for() {
+    let mut client = loaded(config());
+    answer(
+        &mut client,
+        API,
+        200,
+        r#"{"cursor": "1-2", "etag": "e1", "screens": ["c", "b"], "cards": {
+        "c": {"design": "d3", "rc": "/rc/d3", "values": {}}}}"#,
+    );
+    answer(&mut client, "/rc/d3", 200, "three");
+    answer(&mut client, API, 0, "");
+    assert_eq!(client.step(), Step::WaitMs(2_500));
+    events(&mut client);
+    // What an older server says when the first screens are back.
+    let back = r#"{"cursor": "1-3", "etag": "e1", "screens": ["a", "b"], "cards": {}}"#;
+    answer(&mut client, API, 200, back);
+    let path = answer(&mut client, API, 200, FIRST);
+    assert!(!path.contains("since="), "asks for everything: {path}");
+    let events = events(&mut client);
+    assert!(events.contains(&show("a", "d1")), "{events:?}");
+    assert_eq!(events.last(), Some(&Event::Status(String::new())));
+}
+
+#[test]
+fn a_screen_no_answer_has_a_design_for_is_asked_for_once() {
+    let mut client = loaded(config());
+    let without = r#"{"cursor": "1-2", "etag": "e1", "screens": ["c"], "cards": {}}"#;
+    answer(&mut client, API, 200, without);
+    let path = answer(&mut client, API, 200, without);
+    assert!(!path.contains("since="), "{path}");
+    for _ in 0..3 {
+        let nothing = r#"{"cursor": "1-2", "etag": "e1", "cards": {}}"#;
+        let path = answer(&mut client, API, 200, nothing);
+        assert!(path.contains("since=1-2"), "waits for a change: {path}");
+    }
+}
+
+#[test]
 fn a_design_that_fails_is_asked_for_again() {
     let mut client = WallClient::new(config());
     answer(&mut client, API, 200, DASHBOARDS);

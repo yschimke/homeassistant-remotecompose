@@ -194,7 +194,8 @@ One endpoint does both the initial load and the updates, for many cards at once:
   across, narrower cards as they are): a wide section's picture beside its tiles, rather than each
   across a screen that has fewer columns than the dashboard was made for.
 - A card hidden by its conditions takes no room: the screens are packed again when one hides or
-  shows, and `screens` comes with the change. An entities card too long for a screen goes on beside
+  shows, and `screens` comes with the change. A screen that comes back to the list comes whole,
+  as a device keeps nothing of one that left it. An entities card too long for a screen goes on beside
   itself and on the screens after, in parts (`v0.p1-2c2r7s1` is part 1 of card 2, 7 rows a column,
   under heading 1), so no row is lost.
 - A view's header card is its first section, across the view.

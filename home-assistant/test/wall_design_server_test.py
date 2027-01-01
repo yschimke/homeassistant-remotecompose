@@ -414,6 +414,25 @@ class WallDesignServerTest(PanelTest):
         self.assertEqual(['v0.p0-0c1'], answer['screens'])
         self.assertIn('design', answer['cards']['v0.p0-0c1'])
 
+    def test_screens_are_whole_again_when_a_conditional_card_has_gone(self):
+        """A panel showed a garage door as unavailable for an hour after it was back."""
+        warning = {'type': 'conditional', 'conditions': [{'entity': 'sensor.link', 'state': 'off'}],
+                   'card': {'type': 'tile', 'entity': 'sensor.link'}}
+        cards = [warning, {'type': 'tile', 'entity': 'light.kitchen'}]
+        wall.edits.visible_dashboards = lambda hass, user: {'wall': (Dashboard({'views': [{'cards': cards}]}), {})}
+        screen = dict(screens='0', density='1', width='800', height='480')
+        answers = []
+        for link in ('on', 'off', 'on'):
+            self.hass.states['sensor.link'] = state('sensor.link', link)
+            wall._wall(self.hass)._state_changed(types.SimpleNamespace(data={'entity_id': 'sensor.link'}))
+            since = {'since': answers[-1]['cursor']} if answers else {}
+            answers.append(self.poll(**screen, **since))
+        first, warned, last = answers
+        self.assertEqual(first['screens'], last['screens'])
+        self.assertNotEqual(first['screens'], warned['screens'])
+        for sid in last['screens']:
+            self.assertIn('design', last['cards'][sid])
+
     def test_two_printers_cards_are_on_screens_of_their_own(self):
         come, _ = self.printers(self.PRINTER, self.PRINTER, {'type': 'tile', 'entity': 'light.kitchen'})
         come()

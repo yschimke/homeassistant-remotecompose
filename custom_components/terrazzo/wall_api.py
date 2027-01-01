@@ -2823,6 +2823,11 @@ class ValueStore:
         if old is not None and old[0] == list(ids):
             return False
         self.seq += 1
+        # A device forgets a screen that leaves the list. One that comes back, as when a card is
+        # hidden again, has to come whole, though its design is the one it had.
+        for cid in set(ids).difference(old[0] if old is not None else ()):
+            if cid in self.cards:
+                self.cards[cid]["at"] = self.seq
         self.screens[view] = (list(ids), self.seq)
         return True
 

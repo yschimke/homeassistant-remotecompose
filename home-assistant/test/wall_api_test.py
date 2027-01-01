@@ -1505,6 +1505,20 @@ class ScreensTest(unittest.TestCase):
         store.set_screens(0, ['v0.p0-1', 'v0.p2-3'])
         self.assertEqual(store.screens_since(0, 1), ['v0.p0-1', 'v0.p2-3'])
 
+    def test_a_screen_that_comes_back_comes_whole(self):
+        store = wall.ValueStore(epoch=1)
+        store.set_screens(0, ['a', 'b'])
+        store.update('a', 'd1', '/rc/d1', True, {'x': 1})
+        store.update('b', 'd2', '/rc/d2', True, {'y': 2})
+        store.set_screens(0, ['c', 'b'])
+        store.update('c', 'd3', '/rc/d3', True, {})
+        since = store.seq
+        store.set_screens(0, ['a', 'b'])
+        self.assertFalse(store.update('a', 'd1', '/rc/d1', True, {'x': 1}))
+        changes = store.changes(['a', 'b'], since)
+        self.assertEqual(['a'], list(changes), 'b was there all along')
+        self.assertEqual(('d1', {'x': 1}), (changes['a']['design'], changes['a']['values']))
+
     def test_a_panel_card_drops_what_its_template_cant_draw(self):
         card = wall.panel_card(wall.find_card(self.CONFIG, 'v0.p0-3'))
         self.assertEqual(card['cards'][0], {'type': 'heading', 'heading': 'Speeds'})
