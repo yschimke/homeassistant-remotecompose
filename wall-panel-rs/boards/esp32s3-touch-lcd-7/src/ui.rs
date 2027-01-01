@@ -218,7 +218,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
         }
 
         if !is_unshown {
-            watcher.look(&mut panel, &board);
+            watcher.look(&mut panel, &mut board);
         }
         if told_at.is_none_or(|at: Instant| at.elapsed() >= TELL) {
             told_at = Some(Instant::now());
@@ -399,7 +399,7 @@ impl Watcher {
         self.is_new = true;
     }
 
-    fn look(&mut self, panel: &mut WallPanel<Rgb565>, board: &Lcd7) {
+    fn look(&mut self, panel: &mut WallPanel<Rgb565>, board: &mut Lcd7) {
         if let Some((status, body)) = net::POSTED.try_take() {
             self.is_sending = false;
             self.sender.sent(panel.posted(status, &body));
