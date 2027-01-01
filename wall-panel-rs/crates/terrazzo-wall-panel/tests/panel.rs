@@ -200,6 +200,37 @@ fn a_damaged_design_is_a_status_and_the_next_one_plays() {
 }
 
 #[test]
+fn a_design_that_doesnt_load_is_an_error_of_its_screen_also_when_another_is_on() {
+    let tile = design("tile");
+    let half = &tile[..tile.len() / 2];
+    let cards = [(&tile[..], "{}"), (half, "{}"), (&tile[..], "{}")];
+    let mut panel = panel(TILE, &cards);
+    let errors = |panel: &WallPanel<Rgb565>| {
+        let errors = panel.errors();
+        errors
+            .map(|(screen, why)| (screen.to_string(), why.to_string()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(errors(&panel), []);
+    while panel.check() {}
+    let found = errors(&panel);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "s1");
+    let why = &found[0].1;
+    assert!(why.starts_with("design design-1 doesn't load"), "{why}");
+    assert_eq!(panel.status(), "");
+
+    // It is no error of the next view or of another design in its place.
+    let body = r#"{"cursor": "2", "etag": "e", "cards": {"s1": {"design": "other", "rc": "/rc/o",
+        "values": {}}}}"#;
+    answer(&mut panel, 200, body.as_bytes());
+    assert_eq!(errors(&panel), []);
+    assert_eq!(answer(&mut panel, 200, &tile), "/rc/o");
+    while panel.check() {}
+    assert_eq!(errors(&panel), []);
+}
+
+#[test]
 fn a_status_goes_over_the_design_and_away_again() {
     let mut panel = tile("{}");
     let mut screen = Screen::new(400, 56);

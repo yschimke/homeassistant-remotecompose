@@ -377,7 +377,7 @@ impl Desk {
             client.screen().unwrap_or("nothing"),
             (at + 1).min(count),
         );
-        for (screen, error) in client.errors() {
+        for (screen, error) in self.panel.errors() {
             println!("  {screen}: {error}");
         }
         for (card, kind) in client.left_out() {
@@ -389,7 +389,7 @@ impl Desk {
             println!("  {status}");
         }
         (status.is_empty() || is_refusal)
-            && client.errors().next().is_none()
+            && self.panel.errors().next().is_none()
             && client.screen().is_some()
     }
 }

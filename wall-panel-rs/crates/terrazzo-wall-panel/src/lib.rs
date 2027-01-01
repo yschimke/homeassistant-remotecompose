@@ -33,6 +33,7 @@ mod touchable;
 mod touches;
 mod values;
 
+use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -180,6 +181,8 @@ pub struct WallPanel<C> {
     now_ms: fn() -> u64,
     /// The dashboard, view and card style the last request was for, and whether the bar was to stay.
     asked: (u32, String, usize, String, bool),
+    /// The view's designs that were loaded, by sha, with why one doesn't load. Empty for one that does.
+    loaded: BTreeMap<String, String>,
     /// What paging back and paging on would show.
     ahead: [Option<Ahead<C>>; 2],
     /// Counts what may have changed them, and says which of it each has taken in.
@@ -231,6 +234,7 @@ impl<C: PanelColor> WallPanel<C> {
             is_polling: false,
             has_pictures: false,
             now_ms: || 0,
+            loaded: BTreeMap::new(),
             ahead: [None, None],
             news: 0,
             prepared: [None; 2],
@@ -250,6 +254,34 @@ impl<C: PanelColor> WallPanel<C> {
     /// The client, to ask where the panel is.
     pub fn client(&self) -> &WallClient {
         &self.client
+    }
+
+    /// The view's screens that can't be shown, by id, with why: Home Assistant says so, or the design
+    /// doesn't load. One that isn't on is known once [`check`](Self::check) has been at it.
+    pub fn errors(&self) -> impl Iterator<Item = (&str, &str)> {
+        let broken = self.client.designed().filter_map(|(screen, sha)| {
+            let why = self.loaded.get(sha).filter(|why| !why.is_empty())?;
+            Some((screen, why.as_str()))
+        });
+        self.client.errors().chain(broken)
+    }
+
+    /// Loads one of the view's designs that wasn't yet, and lets go of it again, for
+    /// [`errors`](Self::errors) to know. Says whether there was one. It takes about as long as a
+    /// frame, so the host calls it when it has nothing else to do.
+    pub fn check(&mut self) -> bool {
+        let client = &self.client;
+        let next = client.designed().find_map(|(_, sha)| {
+            let is_new = !self.loaded.contains_key(sha);
+            Some((sha, client.design(sha).filter(|_| is_new)?))
+        });
+        let Some(design) = next else {
+            return false;
+        };
+        let scales = [self.scale, self.font_scale];
+        let playing = Playing::<C>::load(design, self.document_size(), scales, Vec::new());
+        note(&mut self.loaded, design.0, &playing);
+        true
     }
 
     /// What to do next about the network. See [`WallClient::step`].
@@ -793,6 +825,9 @@ impl<C: PanelColor> WallPanel<C> {
 
     fn take_events(&mut self) {
         self.news = self.news.wrapping_add(1);
+        let client = &self.client;
+        self.loaded
+            .retain(|sha, _| client.designed().any(|(_, design)| design == sha));
         // Values come before the document they are for.
         let mut values: Vec<(String, Value)> = Vec::new();
         while let Some(event) = self.client.event() {
@@ -840,7 +875,10 @@ impl<C: PanelColor> WallPanel<C> {
             String::new()
         } else {
             let document = self.client.design(sha).unwrap_or_default();
-            match Playing::load((sha, document), size, [self.scale, self.font_scale], values) {
+            let playing =
+                Playing::load((sha, document), size, [self.scale, self.font_scale], values);
+            note(&mut self.loaded, sha, &playing);
+            match playing {
                 Ok(playing) => {
                     self.playing = Some(playing);
                     String::new()
@@ -875,6 +913,12 @@ impl<C: PanelColor> WallPanel<C> {
         self.is_stale |= line != self.line;
         self.line = line;
     }
+}
+
+/// Keeps whether a design loads.
+fn note<C>(loaded: &mut BTreeMap<String, String>, sha: &str, playing: &Result<Playing<C>, String>) {
+    let why = playing.as_ref().err().cloned().unwrap_or_default();
+    loaded.insert(sha.into(), why);
 }
 
 /// Writes the status along the bottom, or over a bar of this height there, as much of it as fits.

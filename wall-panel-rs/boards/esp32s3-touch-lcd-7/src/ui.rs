@@ -288,7 +288,11 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
             && still_since.elapsed() > STILL
             && !board.even_out()
         {
-            spares.prepare(&mut panel, &mut board, &fonts);
+            let is_ready = !spares.prepare(&mut panel, &mut board, &fonts);
+            if is_ready {
+                // In PSRAM, as it is let go at once.
+                memory::home(|| panel.check());
+            }
         }
         let Ok(news) = with_timeout(wait, select(NEWS.receive(), ASKS.receive())).await else {
             continue;
@@ -610,7 +614,7 @@ impl Times {
 fn shown(panel: &WallPanel<Rgb565>, times: &Times) -> Shown {
     let client = panel.client();
     let (at, count) = client.position();
-    let errors = client.errors().map(|(screen, error)| CardError {
+    let errors = panel.errors().map(|(screen, error)| CardError {
         screen: screen.into(),
         error: error.into(),
     });
