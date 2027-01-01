@@ -3,13 +3,14 @@
 mod common;
 
 use common::{
-    FIXTURES, Screen, answer, change, design, draw, panel, posted, scaled, tap, touch, values,
+    FIXTURES, Screen, answer, change, config, design, draw, panel, posted, scaled, scaled_by, tap,
+    touch, values,
 };
 use embedded_graphics::geometry::Size;
 use embedded_graphics::pixelcolor::{Rgb565, RgbColor};
 use rc_device::MonoFonts;
 use rc_player::{NextFrame, Time, TouchPhase};
-use terrazzo_wall_client::{Method, Saver, Step};
+use terrazzo_wall_client::{Config, Identity, Method, Saver, Step};
 use terrazzo_wall_panel::{PanelFonts, Prepared, WallPanel};
 
 const TILE: Size = Size::new(400, 56);
@@ -305,6 +306,70 @@ fn at_a_scale_a_change_still_repaints_part_of_the_frame() {
         draw(&mut panel, &mut screen, 4000);
         assert!(screen.pixels == partly, "at {scale}");
     }
+}
+
+/// Home Assistant sets another size while the panel runs: the host hears of it once, and the next
+/// design is as large as on a panel that started like that.
+#[test]
+fn another_scale_from_home_assistant_is_kept_and_draws_the_next_design() {
+    let (tile, values) = (design("tile"), values("tile"));
+    let size = Size::new(800, 112);
+    let mut panel = WallPanel::new(Config {
+        identity: Some(Identity {
+            id: "desk-1".into(),
+            name: "Desk".into(),
+            model: "Test".into(),
+            version: "1".into(),
+        }),
+        ..config(size)
+    });
+    let mut screen = Screen::new(size.width, size.height);
+    let card = |sha: &str| {
+        format!(
+            r#"{{"cursor": "1", "etag": "e", "screens": ["s0"],
+                "cards": {{"s0": {{"design": "{sha}", "rc": "/rc/{sha}", "values": {values}}}}}}}"#
+        )
+    };
+    let told = br#"{"panel": {"cursor": "1.1"}}"#;
+    assert!(answer(&mut panel, 200, told).ends_with("/panels/desk-1"));
+    let list = br#"{"dashboards": [{"url_path": "d", "title": "D", "default": true}]}"#;
+    answer(&mut panel, 200, list);
+    let layout =
+        br#"{"dashboard": "d", "etag": "e", "views": [{"index": 0, "path": "v", "title": "V"}]}"#;
+    answer(&mut panel, 200, layout);
+    answer(&mut panel, 200, card("small").as_bytes());
+    assert_eq!(answer(&mut panel, 200, &tile), "/rc/small");
+    draw(&mut panel, &mut screen, 0);
+    assert_eq!(panel.scales(), [1.0, 1.0]);
+    assert_eq!(panel.set_up(), None);
+    let small = screen.pixels.clone();
+
+    let settings = br#"{"cursor": "2", "etag": "e",
+        "panel": {"cursor": "2.1", "settings": {"scale": 2, "font_scale": 1.25}}}"#;
+    assert!(answer(&mut panel, 200, settings).contains("/values/d?"));
+    assert_eq!(panel.scales(), [2.0, 1.25]);
+    let set_up = panel.set_up();
+    let set_up = set_up.map(|set_up| (set_up.scale, set_up.font_scale));
+    assert_eq!(set_up, Some((Some(2.0), Some(1.25))));
+    assert_eq!(panel.set_up(), None, "once");
+
+    let asked = answer(&mut panel, 200, card("large").as_bytes());
+    assert!(asked.contains("width=400&height=56"), "{asked}");
+    assert_eq!(answer(&mut panel, 200, &tile), "/rc/large");
+    draw(&mut panel, &mut screen, 1000);
+    assert!(screen.pixels != small);
+    let started = Config {
+        scale: 2.0,
+        font_scale: 1.25,
+        ..config(size)
+    };
+    let mut expected = Screen::new(size.width, size.height);
+    draw(
+        &mut scaled_by(started, &[(&tile, &values)]),
+        &mut expected,
+        0,
+    );
+    assert!(screen.pixels == expected.pixels);
 }
 
 #[test]
