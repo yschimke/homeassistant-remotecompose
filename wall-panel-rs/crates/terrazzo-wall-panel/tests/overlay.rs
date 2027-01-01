@@ -396,7 +396,7 @@ fn a_swipe_hides_it_and_still_turns_the_page() {
         tap(&mut panel, FREE.0, FREE.1);
         draw(&mut panel, &mut screen, 1000);
         assert!(has_bar(&screen));
-        swipe(&mut panel, (190.0, from), (90.0, from));
+        swipe(&mut panel, (130.0, from), (30.0, from));
         assert_eq!(panel.client().screen(), Some(name));
         draw(&mut panel, &mut screen, 2000);
         assert!(!has_bar(&screen));
@@ -906,8 +906,9 @@ fn a_bar_that_stays_still_turns_pages_and_lets_cards_be_tapped() {
     assert_eq!(panel.client().screen(), Some("s1"));
     draw(&mut panel, &mut screen, 400);
     assert!(is_kept(&screen));
-    swipe(&mut panel, (200.0, 376.0), (350.0, 376.0));
+    swipe(&mut panel, (100.0, 376.0), (250.0, 376.0));
     assert_eq!(panel.client().screen(), Some("s0"));
+    draw(&mut panel, &mut screen, 500);
     tap(&mut panel, 80.0, 50.0);
     assert!(posted(&mut panel).0.contains("/actions/"));
 }

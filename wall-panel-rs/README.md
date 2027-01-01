@@ -82,7 +82,7 @@ all one card with an action there is nowhere to tap for it, and a swipe is the w
 
 ![A home at a scale of 1.5, with the bar, the arrows and the outlines](renders/touch-overlay/middle.png)
 
-![The same home with the bar pinned](renders/pinned-bar/pinned.png)
+![The public demo at that scale, with text at twice its size and the bar pinned](renders/pinned-bar/pinned.png)
 
 ![The list of styles at a scale of 1.5 with text at twice its size](renders/style-picker/recommended.png)
 

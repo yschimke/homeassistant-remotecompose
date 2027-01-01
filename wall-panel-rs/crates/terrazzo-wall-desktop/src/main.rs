@@ -29,7 +29,7 @@
 //! `--style ev-dash` starts in that card style. The made-up home has only the one it was recorded in.
 //!
 //! `--keep-bar` starts with the bar below the cards, as after a tap on its pin. The made-up home was
-//! recorded without it, so there cards come out narrower for it.
+//! recorded without it, so there cards come out narrower for it, or end below the bar.
 //!
 //! It fails if the panel had anything to complain about at the end of a step, other than a tap the
 //! demo refused.

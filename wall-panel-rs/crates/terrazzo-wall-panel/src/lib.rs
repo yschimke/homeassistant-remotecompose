@@ -160,8 +160,8 @@ pub struct WallPanel<C> {
     /// There may be a picture to decode, now that the last frame is on the screen.
     has_pictures: bool,
     now_ms: fn() -> u64,
-    /// The dashboard, view and card style the last request was for.
-    asked: (String, usize, String),
+    /// The dashboard, view and card style the last request was for, and whether the bar was to stay.
+    asked: (String, usize, String, bool),
     /// What paging back and paging on would show.
     ahead: [Option<Ahead<C>>; 2],
     /// Counts what may have changed them, and says which of it each has taken in.
@@ -191,7 +191,7 @@ impl<C: PanelColor> WallPanel<C> {
             size: Size::new(config.width, config.height),
             scale: config.scale(),
             font_scale: config.font_scale(),
-            asked: (String::new(), 0, config.style.clone()),
+            asked: (String::new(), 0, config.style.clone(), config.keeps_bar),
             client: WallClient::new(config),
             playing: None,
             swipe: Swipe::No,
@@ -260,16 +260,18 @@ impl<C: PanelColor> WallPanel<C> {
     }
 
     /// Whether something waits that a poll the host is holding should give way to: a tap, another
-    /// dashboard or card style to fetch, or a picture that isn't there yet. What the poll would have answered comes with the next one.
+    /// dashboard or card style to fetch, designs of another height for the bar, or a picture that isn't
+    /// there yet. What the poll would have answered comes with the next one.
     pub fn is_waiting(&self) -> bool {
         self.is_post_waiting
             || self.asked != self.place()
             || self.is_polling && self.client.is_picture_missing()
     }
 
-    fn place(&self) -> (String, usize, String) {
+    fn place(&self) -> (String, usize, String, bool) {
         let (dashboard, _, view) = self.client.place();
-        (dashboard.into(), view, self.client.style().into())
+        let style = self.client.style().into();
+        (dashboard.into(), view, style, self.client.keeps_bar())
     }
 
     /// Goes to the next screen or the one before.
