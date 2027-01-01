@@ -143,6 +143,12 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
             // The pages in flash are in the last one, and aren't shown in this one.
             saver.hurry();
         }
+        if let Some(stays) = panel.picked_bar() {
+            log!("bar: stays: {stays}");
+            keep::BAR.signal(stays);
+            // The pages in flash are of another height.
+            saver.hurry();
+        }
 
         let is_turned = spares.turned(&mut panel, &mut board);
         let time = board.time();

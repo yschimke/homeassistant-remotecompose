@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 use rc_player::{Fonts, NextFrame, PanelColor, ReadPixels, Time};
 use terrazzo_wall_client::Value;
 
+use crate::overlay::BAR;
 use crate::{Playing, SinceTurn, WallPanel, draw_line};
 
 /// A screen that isn't shown yet.
@@ -56,6 +57,9 @@ impl<C: PanelColor> WallPanel<C> {
         let news = self.news;
         let scales = [self.scale, self.font_scale];
         let line = self.status().to_string();
+        let size = self.document_size();
+        // One that stays is drawn once it is shown.
+        let bar = if self.client.keeps_bar() { BAR } else { 0.0 };
         let Some((ahead, seen)) = self.ahead.get_mut(side).zip(self.prepared.get_mut(side)) else {
             return Ok(Prepared::Nothing);
         };
@@ -76,7 +80,7 @@ impl<C: PanelColor> WallPanel<C> {
         let Some(mut same) = old else {
             let values: Vec<_> = values.map(|(name, value)| (name, value.clone())).collect();
             let document = self.client.design(sha).unwrap_or_default();
-            let playing = Playing::load((sha, document), self.size, scales, values.clone()).ok();
+            let playing = Playing::load((sha, document), size, scales, values.clone()).ok();
             *ahead = Some(Ahead {
                 sha: sha.into(),
                 values,
@@ -103,7 +107,7 @@ impl<C: PanelColor> WallPanel<C> {
                 NextFrame::Now => same.moves.saturating_sub(1),
                 _ => 0,
             };
-            draw_line(&line, scales, 0.0, target, fonts)?;
+            draw_line(&line, scales, bar, target, fonts)?;
             same.line = Some(line);
         }
         for (name, value) in new {

@@ -4,7 +4,7 @@
 //! ```text
 //! terrazzo-wall-desktop [--out <directory>] [--demo | --server <url>]
 //!                       [--dashboard <url_path>] [--scale <number>] [--font-scale <number>]
-//!                       [--style <id>]
+//!                       [--style <id>] [--keep-bar]
 //!                       [step…]
 //! ```
 //!
@@ -27,6 +27,9 @@
 //! `--scale 1.5 --font-scale 1.3333334` draws text at twice its size, and the rest at 1.5 times.
 //!
 //! `--style ev-dash` starts in that card style. The made-up home has only the one it was recorded in.
+//!
+//! `--keep-bar` starts with the bar below the cards, as after a tap on its pin. The made-up home was
+//! recorded without it, so there cards come out narrower for it.
 //!
 //! It fails if the panel had anything to complain about at the end of a step, other than a tap the
 //! demo refused.
@@ -93,6 +96,7 @@ fn run() -> Result<bool, Failure> {
     let mut scale = 1.0;
     let mut font_scale = 1.0;
     let mut style = None;
+    let mut keeps_bar = false;
     let mut steps = Vec::new();
     let mut arguments = std::env::args().skip(1);
     while let Some(argument) = arguments.next() {
@@ -102,6 +106,7 @@ fn run() -> Result<bool, Failure> {
             "--dashboard" => dashboard = Some(value()?),
             "--server" => server = Some(value()?),
             "--demo" => is_demo = true,
+            "--keep-bar" => keeps_bar = true,
             "--scale" => scale = value()?.parse()?,
             "--style" => style = Some(value()?),
             "--font-scale" => font_scale = value()?.parse()?,
@@ -119,7 +124,18 @@ fn run() -> Result<bool, Failure> {
     }
 
     std::fs::create_dir_all(&out)?;
-    let mut desk = Desk::new(home, dashboard, style, scale, font_scale);
+    let config = Config::default();
+    let config = Config {
+        dashboard: dashboard.unwrap_or(config.dashboard.clone()),
+        style: style.unwrap_or(config.style.clone()),
+        width: WIDTH,
+        height: HEIGHT,
+        scale,
+        font_scale,
+        keeps_bar,
+        ..config
+    };
+    let mut desk = Desk::new(home, config);
     desk.is_demo = is_demo;
     let mut is_fine = true;
     desk.pass(SETTLE_MS);
@@ -160,23 +176,9 @@ struct Desk {
 }
 
 impl Desk {
-    fn new(
-        home: Home,
-        dashboard: Option<String>,
-        style: Option<String>,
-        scale: f32,
-        font_scale: f32,
-    ) -> Self {
-        let config = Config::default();
-        let panel = WallPanel::new(Config {
-            dashboard: dashboard.unwrap_or(config.dashboard.clone()),
-            style: style.unwrap_or(config.style.clone()),
-            width: WIDTH,
-            height: HEIGHT,
-            scale,
-            font_scale,
-            ..config
-        });
+    fn new(home: Home, config: Config) -> Self {
+        let (scale, font_scale) = (config.scale, config.font_scale);
+        let panel = WallPanel::new(config);
         Self {
             panel,
             scale,

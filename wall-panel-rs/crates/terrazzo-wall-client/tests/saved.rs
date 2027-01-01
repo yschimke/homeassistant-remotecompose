@@ -295,6 +295,17 @@ fn pages_saved_in_another_style_do_not_come_back() {
 }
 
 #[test]
+fn pages_saved_without_the_bar_do_not_come_back_with_it() {
+    let config = Config {
+        keeps_bar: true,
+        ..Config::default()
+    };
+    let (mut client, is_shown) = restarted(config);
+    assert!(!is_shown && !client.is_saved());
+    assert_eq!(events(&mut client), []);
+}
+
+#[test]
 fn a_new_style_is_saved_soon() {
     let mut client = live();
     let mut saver = Saver::new(HOME);
