@@ -592,13 +592,12 @@ impl WallClient {
         if let Kind::Picture(key, address) = &request.kind
             && status != 0
         {
-            // The others of the view still work, so this is no reason to back off.
+            // The others of the view still work, so this is no reason to back off. Nor to stop.
             let bytes = Some(body).filter(|bytes| status == 200 && !bytes.is_empty());
             let is_new = self.pictures.take(key, address, self.now_ms, bytes);
             if is_new && self.screen() == Some(&key.screen) {
                 self.events.push_back(Event::Picture);
             }
-            self.failures = 0;
             return;
         }
         if status != 200 {
