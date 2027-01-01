@@ -125,6 +125,7 @@ impl<C: PanelColor> Png<C> {
             .try_reserve_exact(count)
             .map_err(|_| Fault::NoMemory)?;
         let mut palette = [[0, 0, 0, 0xFF]; 256];
+        let mut clear = None;
         let first = loop {
             match chunks.next().ok_or(Fault::Damaged)? {
                 (b"IDAT", data) => break data,
@@ -137,6 +138,9 @@ impl<C: PanelColor> Png<C> {
                     for ([.., alpha], from) in palette.iter_mut().zip(data) {
                         *alpha = *from;
                     }
+                }
+                (b"tRNS", data) if matches!(kind, Kind::Gray | Kind::Rgb) => {
+                    clear = Some(clear_one(data, kind, bits).ok_or(Fault::Damaged)?);
                 }
                 ([b'a'..=b'z', ..], _) => {}
                 _ => return Err(Fault::Damaged),
@@ -154,6 +158,7 @@ impl<C: PanelColor> Png<C> {
                 width,
                 count,
                 palette,
+                clear,
                 pixels,
                 mask: Vec::new(),
             },
@@ -187,6 +192,22 @@ impl<C: PanelColor> Png<C> {
     pub(crate) fn done(self) -> (Vec<C>, Vec<u8>) {
         (self.colors.pixels, self.colors.mask)
     }
+}
+
+/// The one pixel that isn't shown, as it is in a row, and its size. It is told in two bytes for each
+/// channel, however many bits there are.
+fn clear_one(data: &[u8], kind: Kind, bits: usize) -> Option<([u8; 6], usize)> {
+    let channels = if kind == Kind::Rgb { 3_usize } else { 1 };
+    let all = data.get(..channels.saturating_mul(2))?;
+    let mut clear = [0; 6];
+    let from = all.iter().enumerate();
+    // The second of the two is all there is of up to eight bits.
+    let used = from.filter(|(i, _)| bits == 16 || i % 2 == 1);
+    clear
+        .iter_mut()
+        .zip(used)
+        .for_each(|(to, (_, from))| *to = *from);
+    Some((clear, channels.saturating_mul(bits.div_ceil(8))))
 }
 
 /// The parts of a PNG, each with its name.
@@ -402,6 +423,8 @@ struct Colors<C> {
     /// How many pixels there are in all.
     count: usize,
     palette: [[u8; 4]; 256],
+    /// The pixel that isn't shown, as it is in a row, in a picture without transparency of its own.
+    clear: Option<([u8; 6], usize)>,
     pixels: Vec<C>,
     /// Empty until there is a pixel that isn't shown.
     mask: Vec<u8>,
@@ -409,6 +432,9 @@ struct Colors<C> {
 
 impl<C: PanelColor> Colors<C> {
     fn add(&mut self, row: &[u8]) -> Result<(), Fault> {
+        if let Some((clear, size)) = self.clear {
+            return self.add_but(row, clear.get(..size).unwrap_or_default());
+        }
         let gray = |v: u8| [v, v, v, 0xFF];
         match (self.kind, self.bits) {
             (Kind::Rgb, 8) => self.opaque(row.chunks_exact(3)),
@@ -445,12 +471,7 @@ impl<C: PanelColor> Colors<C> {
             (Kind::Gray, 16) => self.each(row.iter().step_by(2).map(|v| gray(*v)))?,
             (Kind::Gray, 8) => self.each(row.iter().map(|v| gray(*v)))?,
             (Kind::Gray, bits) => {
-                // From as many shades as it has to 256.
-                let scale = match bits {
-                    1 => 0xFF,
-                    2 => 0x55,
-                    _ => 0x11,
-                };
+                let scale = shades(bits);
                 self.each(small(row, bits).map(|v| gray(v.wrapping_mul(scale))))?;
             }
             (Kind::Indexed, bits) => {
@@ -460,6 +481,23 @@ impl<C: PanelColor> Colors<C> {
             }
         }
         Ok(())
+    }
+
+    /// The same where one color isn't shown.
+    fn add_but(&mut self, row: &[u8], clear: &[u8]) -> Result<(), Fault> {
+        let alpha = |pixel: &[u8]| if pixel == clear { 0 } else { 0xFF };
+        if self.kind == Kind::Gray && self.bits < 8 {
+            let scale = shades(self.bits);
+            return self.each(small(row, self.bits).map(|v| {
+                let shade = v.wrapping_mul(scale);
+                [shade, shade, shade, alpha(&[v])]
+            }));
+        }
+        self.each(row.chunks_exact(clear.len().max(1)).map(|p| match *p {
+            [v] | [v, _] => [v, v, v, alpha(p)],
+            [r, g, b] | [r, _, g, _, b, _] => [r, g, b, alpha(p)],
+            _ => [0; 4],
+        }))
     }
 
     /// Pixels that are all shown, and begin with red, green and blue.
@@ -493,6 +531,15 @@ impl<C: PanelColor> Colors<C> {
             self.pixels.push(C::from_rgb8(r, g, b));
         }
         Ok(())
+    }
+}
+
+/// What makes 256 shades of as many as these bits have.
+fn shades(bits: usize) -> u8 {
+    match bits {
+        1 => 0xFF,
+        2 => 0x55,
+        _ => 0x11,
     }
 }
 
