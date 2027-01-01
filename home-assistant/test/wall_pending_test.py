@@ -101,6 +101,13 @@ class PendingTest(unittest.IsolatedAsyncioTestCase):
         self.report(20)
         self.assertEqual({}, self.pending._asked)
 
+    async def test_one_that_is_already_set_hides_nothing_reported_later(self):
+        """A + at the top of the range."""
+        self.ask(20)
+        await self.answer()
+        self.report(18)
+        self.assertEqual(18, self.shown())
+
     async def test_a_failure_brings_the_old_one_back(self):
         self.ask(20.5, failure=RuntimeError('no cloud'))
         with self.assertLogs(wall_pending._LOGGER, 'WARNING'):

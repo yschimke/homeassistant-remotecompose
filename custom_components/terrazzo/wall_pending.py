@@ -124,7 +124,7 @@ class PendingSetPoints:
         if key in self._sending or not asked.is_reported_as(now):
             return
         # Back where it started (+ then −): the value between may still be on its way.
-        if asked.value == asked.before and not asked.moved:
+        if asked.step and asked.value == asked.before and not asked.moved:
             return
         self._drop(key)
 
