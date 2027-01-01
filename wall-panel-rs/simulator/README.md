@@ -40,18 +40,22 @@ cases that begin so, for a trace of one.
 
 ## What annoys on the screen
 
-Firmware built with the feature `glitches` looks at each picture on the glass, and logs a line that begins
-with `glitch:` for what shouldn't be there:
+`--glitches` lists at the end what shouldn't have been on the screen, and the exit code is then 1. The step
+`glitches` lists it so far. There are two places to look:
+
+- **The glass**, with any firmware. The simulator compares each refresh, 39 a second, with the one before and
+  the one after. Rows that were elsewhere for only one of them slipped on their way from memory to the
+  display, where no picture of the firmware's own shows it. A slip that stays for longer isn't found.
+  `--pictures FOLDER` saves the glass before and during each.
+- **The pictures that the firmware draws**, if it is built with the feature `glitches`. It logs a line that
+  begins with `glitch:` for each, on a real panel too.
 
 ```sh
 cargo build --release --features glitches   # in the board's folder
 ./sim.py wall-panel.elf --glitches --do "until start:; wait 8; swipe 600 240 200 240; wait 8"
 ```
 
-With `--glitches`, `sim.py` lists them at the end, and its exit code is 1 if there were any. The step
-`glitches` lists them so far.
-
-| It says | When |
+| The firmware says | When |
 |---|---|
 | moved 40 px down | Rows are higher or lower than before, on a page that nobody turned. If they went back at once, it says after how long. |
 | flickered | Something changed and was as before within 0.7 s |
@@ -59,9 +63,9 @@ With `--glitches`, `sim.py` lists them at the end, and its exit code is 1 if the
 | 25% came 1200 ms after the rest of the page | At least 3% of a page changed within 3 s of its first picture, such as a photo |
 | a touch showed after 900 ms | The first change after a finger went up took more than 0.4 s |
 | a finger waited | It came down or went up while the panel did one thing for more than 0.4 s |
-| the glass showed rows out of step | The picture on the display slipped. Only a real panel has shown this so far. |
+| the glass showed rows out of step | The display's driver noticed that rows slipped, and put them right |
 
-It knows pixels and touches, not the design. So it takes more than three changes in a row for an animation,
+The firmware knows pixels and touches, not the design. So it takes more than three changes in a row for an animation,
 and says nothing of what is in it, or beside it at the time. It doesn't see what moves sideways, what jumps
 within a second of a touch, or what is wrong all the time, such as letters that are cut off.
 
