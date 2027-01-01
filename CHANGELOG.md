@@ -1,5 +1,34 @@
 # Changelog
 
+## [1.23.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.22.0...v1.23.0) (2027-01-01)
+
+
+### Features
+
+* **assistant:** offer the phone's App Functions and App Search to Home Assistant ([#2245](https://github.com/yschimke/homeassistant-remotecompose/issues/2245)) ([be22e6a](https://github.com/yschimke/homeassistant-remotecompose/commit/be22e6adb7b8a117f0ef965c532b788bfd52245a))
+* draw a text state's history as a coloured bar ([#2253](https://github.com/yschimke/homeassistant-remotecompose/issues/2253)) ([19f20b7](https://github.com/yschimke/homeassistant-remotecompose/commit/19f20b7be25cada9b40b758512e16c7c95d3e2b9))
+* **wall:** find what annoys on a panel's screen, in the simulator and a debug build ([#2255](https://github.com/yschimke/homeassistant-remotecompose/issues/2255)) ([aea014d](https://github.com/yschimke/homeassistant-remotecompose/commit/aea014db50b5a9b709e67c6b51cfc52796c44382))
+* **wall:** mark what is tapped on a wall panel at once ([#2258](https://github.com/yschimke/homeassistant-remotecompose/issues/2258)) ([eeba412](https://github.com/yschimke/homeassistant-remotecompose/commit/eeba412b5925d93e9e4ebcc2131169b1159da27a))
+* **wall:** shift the simulated picture, and see late pictures after a swipe ([#2257](https://github.com/yschimke/homeassistant-remotecompose/issues/2257)) ([1a90a8c](https://github.com/yschimke/homeassistant-remotecompose/commit/1a90a8ce1f2db4139ab46e348948288e6c5b877a))
+
+
+### Bug Fixes
+
+* **cards:** keep the letters of a round thermostat's name whole where text is larger ([#2259](https://github.com/yschimke/homeassistant-remotecompose/issues/2259)) ([a6deeb1](https://github.com/yschimke/homeassistant-remotecompose/commit/a6deeb1a9008821d54ed2e2be7a5037cf56f585d))
+* **cards:** move a thermostat's dial on the tap on Home Assistant dashboards ([#2251](https://github.com/yschimke/homeassistant-remotecompose/issues/2251)) ([d550fb6](https://github.com/yschimke/homeassistant-remotecompose/commit/d550fb63cd933af599d4e6e8b55080810d26ad0a))
+* **wall:** count a mark on what is touched as the panel's answer ([#2261](https://github.com/yschimke/homeassistant-remotecompose/issues/2261)) ([c4a693d](https://github.com/yschimke/homeassistant-remotecompose/commit/c4a693df29df33f48ee4c495c0ec4baaef6a19c6))
+* **wall:** don't ring a card for a moment when a swipe begins on it ([#2262](https://github.com/yschimke/homeassistant-remotecompose/issues/2262)) ([c0f82fc](https://github.com/yschimke/homeassistant-remotecompose/commit/c0f82fc136acc6f6abcb204486ceee0d874e449d))
+* **wall:** keep the cards below a display stall where they are ([#2252](https://github.com/yschimke/homeassistant-remotecompose/issues/2252)) ([9478b48](https://github.com/yschimke/homeassistant-remotecompose/commit/9478b4840ad23f8e11de391279c92df040551097))
+* **wall:** keep the cards below a display stall where they are, without moving good pictures ([#2260](https://github.com/yschimke/homeassistant-remotecompose/issues/2260)) ([2bd8c31](https://github.com/yschimke/homeassistant-remotecompose/commit/2bd8c314ffd2c69387c07c77d7b63e88e806c49c))
+* **wall:** keep the display's place after something blocks the panel ([#2263](https://github.com/yschimke/homeassistant-remotecompose/issues/2263)) ([dc9eb37](https://github.com/yschimke/homeassistant-remotecompose/commit/dc9eb37447469faa6c86be6c6634e5325d3b14e1))
+* **wall:** show a thermostat's new target at once on a wall panel ([#2249](https://github.com/yschimke/homeassistant-remotecompose/issues/2249)) ([3c7b1cc](https://github.com/yschimke/homeassistant-remotecompose/commit/3c7b1ccd1786c0c57386093712802cbc29cd427f))
+* **wall:** start a picture again when it changes, and keep a PNG's see-through color ([#2248](https://github.com/yschimke/homeassistant-remotecompose/issues/2248)) ([ad8ef47](https://github.com/yschimke/homeassistant-remotecompose/commit/ad8ef47fb0809bda2e441aa4e992797696315ae9))
+
+
+### Reverts
+
+* keep the cards below a display stall where they are ([#2252](https://github.com/yschimke/homeassistant-remotecompose/issues/2252)) ([#2256](https://github.com/yschimke/homeassistant-remotecompose/issues/2256)) ([b5aa9e2](https://github.com/yschimke/homeassistant-remotecompose/commit/b5aa9e2da2a79196cc29e89e4206e4c1f3b6dd32))
+
 ## [1.22.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.21.0...v1.22.0) (2027-01-01)
 
 
