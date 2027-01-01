@@ -124,6 +124,8 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
     }
     // Whether a request is being made, and can be given up for a tap.
     let mut asking: Option<Method> = None;
+    // And a report beside that. There is one report at a time, here or there.
+    let mut is_reporting = false;
     let mut ask_at = Instant::now();
     let mut is_unshown = false;
     let mut spares = Spares::default();
@@ -259,6 +261,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
             && net::takes_reports()
             && let Some(report) = panel.report_beside()
         {
+            is_reporting = true;
             REPORTS.send(report).await;
         }
         tapped.waits(panel.is_waiting());
@@ -318,8 +321,11 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
         match news {
             Either::First(News::Say(line)) => host = line,
             Either::First(News::Answer(request, answer)) => {
-                // The answer to a report beside it says nothing of the poll.
-                if !(request.is_report() && asking == Some(Method::Get)) {
+                // The answer to a report beside it says nothing of what is asked here: by now that may be
+                // a tap, which mustn't be given up as a poll may.
+                if request.is_report() && is_reporting {
+                    is_reporting = false;
+                } else {
                     asking = None;
                 }
                 match answer {
