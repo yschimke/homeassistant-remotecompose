@@ -70,6 +70,7 @@ mod touches;
 mod ui;
 mod wifi;
 
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 
@@ -269,7 +270,12 @@ async fn serve_screen(stack: Option<embassy_net::Stack<'static>>, waiting: &str)
     if let Some(stack) = stack {
         stack.wait_config_up().await;
         say("").await;
-        net::run(stack, home).await
+        let (mut incoming, mut outgoing) = ([0; net::INCOMING], [0; net::OUTGOING]);
+        let main = net::run(net::Lane::Main, stack, home, &mut incoming, &mut outgoing);
+        let beside = net::home().and_then(Result::ok);
+        // It is 10 KB, so not in internal memory.
+        let beside = Box::pin(net::run_reports(stack, beside));
+        join(main, beside).await;
     }
 }
 

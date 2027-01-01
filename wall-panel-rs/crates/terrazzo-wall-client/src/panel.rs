@@ -15,6 +15,12 @@ const RETRY_MS: u64 = 60_000;
 /// What it shows is told once it has shown it for this long, so that a few pages in a row are one
 /// report.
 const SETTLED_MS: u64 = 300;
+/// The screen goes first: a report waits until nothing has been done for it for this long.
+const QUIET_MS: u64 = 2000;
+/// But no longer than this, as something on the screen may never stop.
+const LONGEST_WAIT_MS: u64 = 30_000;
+/// How long after a report that didn't arrive, beside a poll that may have, comes the next.
+const AGAIN_MS: u64 = 5000;
 /// What a dashboard that Home Assistant makes for one panel starts with.
 const OWN: &str = "terrazzo-panel.";
 
@@ -65,11 +71,26 @@ pub(crate) struct Reports {
     told: Option<Shown>,
     /// What there is to tell, and since when.
     news: Option<(Shown, u64)>,
+    /// Since when there has been something to tell, whatever it was at first.
+    waits_since: Option<u64>,
+    /// When something was last done for the screen.
+    busy_ms: Option<u64>,
+    /// There is none before this.
+    not_before_ms: u64,
     /// What was picked on the panel since.
     pub(crate) picked: Picked,
     /// What of that is in the report being made.
     picked_sent: Picked,
     sent: Shown,
+    /// It is on its way. A poll may be too, and hear the same news: each is for what was known when it was
+    /// asked, so the second one's is left for the next poll.
+    is_on_its_way: bool,
+    /// There is a poll too, which says how things are with the connection.
+    is_beside: bool,
+    /// What was known then.
+    sent_since: String,
+    /// The same for the last poll.
+    polled_since: String,
     /// It didn't take one: no more until it may be another.
     is_refused: bool,
     /// It failed at one, and is asked again from then.
@@ -79,7 +100,7 @@ pub(crate) struct Reports {
 impl Reports {
     /// Whether there has been none yet.
     pub(crate) fn is_first(&self) -> bool {
-        self.told.is_none() && !self.is_refused
+        self.told.is_none() && !self.is_refused && !self.is_on_its_way
     }
 
     /// Home Assistant may not know this panel any more.
@@ -94,14 +115,41 @@ impl WallClient {
     /// Whether there is something to tell Home Assistant. A poll the host is holding should give way
     /// to it.
     pub fn is_report_waiting(&self) -> bool {
-        let is_settled = |since: u64| self.now_ms.saturating_sub(since) >= SETTLED_MS;
+        let reports = &self.reports;
+        let is_past = |since: u64, ms: u64| self.now_ms.saturating_sub(since) >= ms;
+        let is_settled = reports
+            .news
+            .as_ref()
+            .is_some_and(|(_, since)| is_past(*since, SETTLED_MS));
+        let is_quiet = reports.busy_ms.is_none_or(|at| is_past(at, QUIET_MS));
+        let is_late = reports
+            .waits_since
+            .is_some_and(|since| is_past(since, LONGEST_WAIT_MS));
         self.config.identity.is_some()
-            && !self.reports.is_refused
-            && self
-                .reports
-                .news
-                .as_ref()
-                .is_some_and(|(_, since)| is_settled(*since))
+            && !reports.is_refused
+            && !reports.is_on_its_way
+            && self.now_ms >= reports.not_before_ms
+            && (is_settled && is_quiet || reports.news.is_some() && is_late)
+    }
+
+    /// Something is done for the screen: somebody touches it, or it is drawn, or made ready. Reports wait
+    /// until that is over, for 30 seconds at most. Nothing else waits for it, nor does the first report.
+    pub fn screen_busy(&mut self) {
+        self.reports.busy_ms = Some(self.now_ms);
+    }
+
+    /// The report that is waiting, for a host with another connection than the one it holds a poll on.
+    /// The poll then needn't give way. `None` if there is none, or nothing was told yet: the first
+    /// comes from [`step`](Self::step).
+    ///
+    /// Give its answer to [`handle`](Self::handle), before or after the poll's.
+    pub fn report_beside(&mut self) -> Option<Request> {
+        let is_due = self.reports.told.is_some() && self.is_report_waiting();
+        is_due.then(|| {
+            let report = self.report();
+            self.reports.is_beside = true;
+            report
+        })
     }
 
     /// Somebody touched the panel: what it was made to show stays for longer.
@@ -125,10 +173,17 @@ impl WallClient {
             return;
         }
         let is_picked = self.reports.picked != Picked::default();
-        if self.is_shown(self.reports.told.as_ref()) && !is_picked {
+        let told = if self.reports.is_on_its_way {
+            Some(&self.reports.sent)
+        } else {
+            self.reports.told.as_ref()
+        };
+        if self.is_shown(told) && !is_picked {
             self.reports.news = None;
+            self.reports.waits_since = None;
         } else if !self.is_shown(self.reports.news.as_ref().map(|(shown, _)| shown)) {
             self.reports.news = Some((self.what_is_shown(), self.now_ms));
+            self.reports.waits_since.get_or_insert(self.now_ms);
         }
     }
 
@@ -162,7 +217,8 @@ impl WallClient {
     }
 
     /// What the poll says of the panel.
-    pub(crate) fn panel_query(&self) -> String {
+    pub(crate) fn panel_query(&mut self) -> String {
+        self.reports.polled_since.clone_from(&self.reports.cursor);
         match &self.config.identity {
             Some(who) if self.reports.told.is_some() => format!(
                 "&panel={}&panel_since={}",
@@ -202,8 +258,12 @@ impl WallClient {
         let body = serde_json::to_string(&report).unwrap_or_default();
         let path = format!("{API}/panels/{}", encode(id));
         self.reports.news = None;
+        self.reports.waits_since = None;
+        self.reports.is_beside = false;
         self.reports.picked_sent = picked;
         self.reports.sent = shown;
+        self.reports.is_on_its_way = true;
+        self.reports.sent_since.clone_from(&self.reports.cursor);
         Request {
             method: Method::Post,
             path,
@@ -215,6 +275,7 @@ impl WallClient {
     }
 
     pub(crate) fn reported(&mut self, status: u16, body: &[u8]) {
+        self.reports.is_on_its_way = false;
         let picked = core::mem::take(&mut self.reports.picked_sent);
         if status == 0 || status >= 500 {
             // What was picked since then is newer.
@@ -227,6 +288,11 @@ impl WallClient {
                 // All else may work, so that doesn't wait for this.
                 self.reports.is_refused = true;
                 self.reports.retry_ms = Some(self.now_ms.saturating_add(RETRY_MS));
+                return;
+            }
+            if self.reports.is_beside {
+                // It is still to be told.
+                self.reports.not_before_ms = self.now_ms.saturating_add(AGAIN_MS);
                 return;
             }
             self.reports.again();
@@ -242,12 +308,17 @@ impl WallClient {
             return;
         };
         self.reports.told = Some(core::mem::take(&mut self.reports.sent));
-        self.take_news(answer.panel);
+        if self.reports.sent_since == self.reports.cursor {
+            self.take_news(answer.panel);
+        }
     }
 
     pub(crate) fn take_panel(&mut self, told: Option<Told>) {
         match told {
-            Some(Told::News(news)) => self.take_news(news),
+            Some(Told::News(news)) if self.reports.polled_since == self.reports.cursor => {
+                self.take_news(news);
+            }
+            Some(Told::News(_)) => {}
             Some(Told::Unknown) => self.reports.again(),
             None => {}
         }

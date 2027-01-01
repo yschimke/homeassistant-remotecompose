@@ -307,6 +307,214 @@ fn one_that_was_deleted_registers_again() {
     said(&home.next());
 }
 
+/// Another card style is something to tell, and the panel stays where it is.
+fn with_a_report_waiting() -> (Home, Request) {
+    let mut home = running();
+    home.client.set_style("braun");
+    let poll = home.settle();
+    home.wait(0);
+    assert_eq!(home.client.report_beside(), None, "it may not stay so");
+    home.wait(400);
+    (home, poll)
+}
+
+#[test]
+fn a_report_goes_beside_a_held_poll() {
+    let (mut home, poll) = with_a_report_waiting();
+    let Some(report) = home.client.report_beside() else {
+        panic!("no report")
+    };
+    assert_eq!(said(&report)["picked"], json!({"style": "braun"}));
+    // The poll needn't give way, and nothing is told twice.
+    home.wait(1000);
+    assert!(!home.client.is_report_waiting());
+    home.answer(&report, &json!({"panel": {"cursor": "1.1"}}));
+    home.wait(1000);
+    assert!(!home.client.is_report_waiting());
+    // What the poll brings is still for this place.
+    home.answer(
+        &poll,
+        &json!({"cursor": "1-99", "etag": "e", "cards": {"home-0": {"values": {"a.s0.n": 7}}}}),
+    );
+    assert!(home.next().path.contains("since=1-99"));
+}
+
+#[test]
+fn what_changes_while_a_report_is_on_its_way_is_told_after_it() {
+    let (mut home, _poll) = with_a_report_waiting();
+    let report = home.client.report_beside();
+    home.client.set_style("ikea");
+    home.settle();
+    home.wait(0);
+    home.wait(1000);
+    assert_eq!(home.client.report_beside(), None, "one at a time");
+    let Some(report) = report else {
+        panic!("no report")
+    };
+    home.answer(&report, &json!({"panel": {"cursor": "1.1"}}));
+    home.wait(0);
+    home.wait(400);
+    let next = home.client.report_beside().map(|report| said(&report));
+    assert_eq!(next.map(|said| said["style"].clone()), Some(json!("ikea")));
+}
+
+/// Home Assistant may end the poll for what it also answers the report with.
+#[test]
+fn news_that_comes_with_both_is_taken_once() {
+    let show = json!({"id": 2, "kind": "show", "dashboard": "door", "seconds": 0});
+    let news = json!({"cursor": "1.7", "commands": [show]});
+    for is_poll_first in [true, false] {
+        let (mut home, poll) = with_a_report_waiting();
+        let Some(report) = home.client.report_beside() else {
+            panic!("no report")
+        };
+        let to_poll = json!({"cursor": "1-99", "etag": "e", "panel": news});
+        let to_report = json!({"panel": news});
+        let mut both = [(&poll, to_poll), (&report, to_report)];
+        if !is_poll_first {
+            both.reverse();
+        }
+        let before = home.client.place_number();
+        for (request, body) in &both {
+            home.answer(request, body);
+        }
+        let went = home.client.place_number().wrapping_sub(before);
+        assert_eq!(went, 1, "poll first: {is_poll_first}");
+        let poll = home.settle();
+        assert_eq!(home.screen(), "door-0");
+        assert!(poll.path.ends_with("&panel_since=1.7"), "{}", poll.path);
+    }
+}
+
+#[test]
+fn a_report_that_fails_beside_a_poll_is_made_again() {
+    let (mut home, poll) = with_a_report_waiting();
+    let Some(report) = home.client.report_beside() else {
+        panic!("no report")
+    };
+    home.client.handle(&report, 0, b"");
+    // The poll may be all right, so nothing else waits.
+    home.answer(&poll, &json!({"cursor": "1-99", "etag": "e"}));
+    assert!(home.next().is_poll());
+    home.wait(0);
+    home.wait(4999);
+    assert_eq!(home.client.report_beside(), None);
+    home.wait(1);
+    let next = home.client.report_beside().map(|report| said(&report));
+    let picked = next.map(|said| said["picked"].clone());
+    assert_eq!(picked, Some(json!({"style": "braun"})));
+}
+
+/// Turns the page, which takes this long to draw.
+fn turn(home: &mut Home, forward: bool, ms: u64) {
+    home.client.page(forward);
+    home.settle();
+    home.client.screen_busy();
+    home.wait(ms);
+    home.client.screen_busy();
+}
+
+/// The view a report says, if there is one now.
+fn told(home: &mut Home) -> Option<Value> {
+    let report = home.client.report_beside()?;
+    said(&report).get("view").cloned()
+}
+
+#[test]
+fn a_report_waits_until_the_screen_is_quiet() {
+    let mut home = running();
+    turn(&mut home, true, 100);
+    for _ in 0..19 {
+        home.wait(100);
+        assert_eq!(told(&mut home), None);
+        assert!(!home.client.is_report_waiting(), "nor does a poll give way");
+    }
+    home.wait(100);
+    assert!(home.client.is_report_waiting());
+    assert_eq!(told(&mut home), Some(json!(1)));
+}
+
+#[test]
+fn several_turns_are_one_report_of_the_last() {
+    let mut home = running();
+    for forward in [true, false, true, false, true] {
+        turn(&mut home, forward, 100);
+        home.wait(1900);
+        assert_eq!(told(&mut home), None);
+    }
+    home.wait(100);
+    assert_eq!(told(&mut home), Some(json!(1)));
+    home.wait(60_000);
+    assert_eq!(told(&mut home), None, "only one");
+    // Where it was before is nothing to tell.
+    let mut home = running();
+    turn(&mut home, true, 100);
+    turn(&mut home, false, 100);
+    home.wait(60_000);
+    assert_eq!(told(&mut home), None);
+}
+
+#[test]
+fn a_screen_that_never_rests_holds_a_report_off_for_half_a_minute() {
+    let mut home = running();
+    turn(&mut home, true, 0);
+    home.wait(0);
+    for _ in 0..299 {
+        home.wait(100);
+        home.client.screen_busy();
+        assert_eq!(told(&mut home), None);
+    }
+    // More to tell doesn't make it longer.
+    home.client.set_style("braun");
+    home.settle();
+    home.wait(100);
+    home.client.screen_busy();
+    let report = home.client.report_beside().map(|report| said(&report));
+    let what = report.map(|said| [said["view"].clone(), said["style"].clone()]);
+    assert_eq!(what, Some([json!(1), json!("braun")]));
+}
+
+#[test]
+fn a_turn_while_a_report_is_sent_goes_first() {
+    let mut home = running();
+    turn(&mut home, true, 0);
+    home.wait(2000);
+    let Some(report) = home.client.report_beside() else {
+        panic!("no report")
+    };
+    assert_eq!(said(&report)["view"], 1);
+    // The screen is there at once, and what it needs can be asked for.
+    turn(&mut home, false, 0);
+    assert_eq!(home.screen(), "home-0");
+    assert!(home.next().is_poll());
+    home.wait(5000);
+    assert_eq!(told(&mut home), None, "one at a time");
+    home.client.screen_busy();
+    home.answer(&report, &json!({"panel": {"cursor": "1.1"}}));
+    assert_eq!(home.screen(), "home-0", "the answer changes nothing of it");
+    home.wait(1999);
+    assert_eq!(told(&mut home), None);
+    home.wait(1);
+    assert_eq!(told(&mut home), Some(json!(0)));
+}
+
+#[test]
+fn what_else_is_asked_does_not_wait_for_the_screen() {
+    // The first report says who it is, and all else comes after it.
+    let mut home = Home::new();
+    home.client.screen_busy();
+    assert!(said(&home.next()).get("name").is_some());
+
+    let mut home = running();
+    home.client.screen_busy();
+    home.client.tap("light.toggle");
+    assert!(home.client.is_post_waiting());
+    assert_eq!(home.next().method, Method::Post);
+    home.client.screen_busy();
+    home.show("door", Some("second"), 30);
+    assert_eq!(home.screen(), "door-1", "nor does a command");
+}
+
 /// What the answers of a Home Assistant that has chosen views for this panel have.
 fn with_own_dashboard(home: &mut Home, settings: &Value) {
     home.tell(&json!({"cursor": "2.1", "settings": settings}));

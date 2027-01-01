@@ -619,8 +619,14 @@ impl Frames {
 
     /// What a host does when it has nothing else to do.
     fn even_out(&mut self) {
-        self.back.pixels.clone_from(&self.shown.pixels);
-        self.is_even = true;
+        self.even_out_rows(56);
+    }
+
+    /// The first rows of it: it may be interrupted.
+    fn even_out_rows(&mut self, rows: usize) {
+        let pixels = ..rows.saturating_mul(400);
+        self.back.pixels[pixels].copy_from_slice(&self.shown.pixels[pixels]);
+        self.is_even = rows == 56;
     }
 
     fn prepare(&mut self, panel: &mut WallPanel<Rgb565>, ms: u64) -> usize {
@@ -679,6 +685,95 @@ fn a_screen_drawn_ahead_is_the_same_as_one_that_is_not() {
             assert!(a.shown.pixels == b.shown.pixels, "changed to {value}, {n}");
         }
     }
+}
+
+#[test]
+fn a_frame_that_is_copied_in_part_is_drawn_right() {
+    let values = [
+        r#"{"light.s0.name": "Hall"}"#,
+        r#"{"light.s0.name": "Attic"}"#,
+    ];
+    let design = design("tile");
+    for rows in [0, 8, 24, 32, 55, 56] {
+        let mut panel = panel(TILE, &[(&design, values[0]), (&design, values[1])]);
+        let mut frames = Frames::new();
+        frames.draw(&mut panel, 0);
+        frames.draw(&mut panel, 20);
+        assert!(frames.prepare(&mut panel, 40) > 0);
+        // The other frame has the screen before this, and then what this one had before each change.
+        panel.page(true);
+        frames.draw(&mut panel, 60);
+        for (ms, name) in (80..).step_by(20).zip(["Loft", "Cellar", "Porch"]) {
+            frames.even_out_rows(rows);
+            let body = format!(
+                r#"{{"cursor": "2", "etag": "e", "cards": {{"s1": {{"values": {{"light.s0.name": "{name}"}}}}}}}}"#
+            );
+            answer(&mut panel, 200, body.as_bytes());
+            frames.draw(&mut panel, ms);
+            let whole = first_frame(&format!(r#"{{"light.s0.name": "{name}"}}"#));
+            assert!(frames.shown.pixels == whole, "{name}, {rows} rows");
+        }
+    }
+}
+
+/// A panel that Home Assistant knows, with two cards, and a poll held.
+fn known() -> WallPanel<Rgb565> {
+    let mut panel = WallPanel::new(Config {
+        identity: Some(Identity {
+            id: "esp32s3-0011".into(),
+            name: "Kitchen".into(),
+            model: "Wall panel".into(),
+            version: "1".into(),
+        }),
+        ..config(TILE)
+    });
+    answer(&mut panel, 200, br#"{"panel": {"cursor": "1.1"}}"#);
+    let tile = (&design("tile")[..], &values("tile")[..]);
+    common::fetch(&mut panel, &[tile, tile]);
+    let Step::Request(poll) = panel.step() else {
+        panic!("no poll")
+    };
+    assert!(poll.is_poll());
+    panel
+}
+
+#[test]
+fn a_report_waits_for_all_that_is_done_for_the_screen() {
+    let mut panel = known();
+    let mut frames = Frames::new();
+    frames.draw(&mut panel, 1000);
+    // What it shows first.
+    frames.draw(&mut panel, 3000);
+    let report = panel.report_beside();
+    let report = report.unwrap_or_else(|| panic!("no report"));
+    panel.handle(&report, 200, br#"{"panel": {"cursor": "1.1"}}"#);
+
+    let mut now = 10_000;
+    let mut quiet_at = |panel: &mut WallPanel<Rgb565>, frames: &mut Frames, what: &str| {
+        // Each is the last thing that was done.
+        frames.draw(panel, now + 1999);
+        assert!(
+            panel.report_beside().is_none() && !panel.is_waiting(),
+            "{what}"
+        );
+        now += 1999;
+        now
+    };
+    frames.draw(&mut panel, 10_000);
+    panel.page(true);
+    frames.draw(&mut panel, 10_000);
+    let at = quiet_at(&mut panel, &mut frames, "a turn");
+    assert!(frames.prepare(&mut panel, at) > 0 || panel.check());
+    quiet_at(&mut panel, &mut frames, "the next screen made ready");
+    // Neither a tap nor a swipe.
+    touch(&mut panel, TouchPhase::Down, 200.0, 5.0);
+    touch(&mut panel, TouchPhase::Drag, 200.0, 50.0);
+    touch(&mut panel, TouchPhase::Up, 200.0, 50.0);
+    quiet_at(&mut panel, &mut frames, "a finger");
+    panel.screen_busy();
+    let at = quiet_at(&mut panel, &mut frames, "what the host does");
+    frames.draw(&mut panel, at + 1);
+    assert!(panel.report_beside().is_some());
 }
 
 /// Two cards, the first on the glass since 1000 ms.

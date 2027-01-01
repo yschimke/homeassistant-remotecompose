@@ -27,7 +27,7 @@ use crate::keep::{self, Pages};
 use crate::life::{self, STEADY};
 use crate::log;
 use crate::memory;
-use crate::net::{self, GIVE_UP, NEWS, News, REQUESTS, WHERE};
+use crate::net::{self, GIVE_UP, NEWS, News, REPORTS, REQUESTS, WHERE};
 use crate::remote::{self, ASKS, Ask, DONE, Done, Shown};
 use crate::second_core;
 use crate::stage::Stage;
@@ -43,6 +43,11 @@ const TELL: Duration = Duration::from_millis(500);
 const FETCHED: Duration = Duration::from_secs(2);
 /// Nothing has moved for this long before the screens beside this one are drawn ahead.
 const STILL: Duration = Duration::from_millis(300);
+/// How many rows of the frame on the glass are copied to the other one at a time, and how long the
+/// PSRAM is left to the screen after that. Each has less than 1 ms of its rows ready, and a copy of all
+/// at once took the PSRAM for 35. In all, it is done in about a tenth of a second.
+const ROWS: usize = 8;
+const PAUSE: Duration = Duration::from_millis(1);
 /// How long joining Wi-Fi takes when all is well, at most.
 const JOIN: Duration = Duration::from_secs(10);
 
@@ -119,6 +124,8 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
     }
     // Whether a request is being made, and can be given up for a tap.
     let mut asking: Option<Method> = None;
+    // And a report beside that. There is one report at a time, here or there.
+    let mut is_reporting = false;
     let mut ask_at = Instant::now();
     let mut is_unshown = false;
     let mut spares = Spares::default();
@@ -249,6 +256,14 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
             save(&mut saver, &panel);
         }
 
+        // The poll stays, as this goes beside it.
+        if asking == Some(Method::Get)
+            && net::takes_reports()
+            && let Some(report) = panel.report_beside()
+        {
+            is_reporting = true;
+            REPORTS.send(report).await;
+        }
         tapped.waits(panel.is_waiting());
         match asking {
             // Its answer isn't lost: the next poll asks from the same place.
@@ -283,24 +298,36 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
         if frame.is_drawn {
             still_since = Instant::now();
         }
-        if !cfg!(feature = "draw-on-demand")
-            && !is_down
-            && still_since.elapsed() > STILL
-            && !board.even_out()
-        {
+        let may_prepare =
+            !cfg!(feature = "draw-on-demand") && !is_down && still_since.elapsed() > STILL;
+        let mut is_evening = false;
+        if may_prepare {
+            is_evening = board.even_out_rows(ROWS);
+        }
+        if is_down || is_evening {
+            panel.screen_busy();
+        }
+        if may_prepare && !is_evening {
             let is_ready = !spares.prepare(&mut panel, &mut board, &fonts);
             if is_ready {
                 // In PSRAM, as it is let go at once.
                 memory::home(|| panel.check());
             }
         }
+        let wait = if is_evening { wait.min(PAUSE) } else { wait };
         let Ok(news) = with_timeout(wait, select(NEWS.receive(), ASKS.receive())).await else {
             continue;
         };
         match news {
             Either::First(News::Say(line)) => host = line,
             Either::First(News::Answer(request, answer)) => {
-                asking = None;
+                // The answer to a report beside it says nothing of what is asked here: by now that may be
+                // a tap, which mustn't be given up as a poll may.
+                if request.is_report() && is_reporting {
+                    is_reporting = false;
+                } else {
+                    asking = None;
+                }
                 match answer {
                     Ok(answer) => {
                         host.clear();

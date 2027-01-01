@@ -53,6 +53,20 @@ impl<C: PanelColor> WallPanel<C> {
         target: &mut D,
         fonts: &F,
     ) -> Result<Prepared, D::Error> {
+        let done = self.prepare_one(forward, time, target, fonts);
+        if !matches!(done, Ok(Prepared::Nothing)) {
+            self.screen_busy();
+        }
+        done
+    }
+
+    fn prepare_one<D: ReadPixels<Color = C>, F: Fonts>(
+        &mut self,
+        forward: bool,
+        time: Time,
+        target: &mut D,
+        fonts: &F,
+    ) -> Result<Prepared, D::Error> {
         let side = usize::from(forward);
         let news = self.news;
         let scales = [self.scale, self.font_scale];

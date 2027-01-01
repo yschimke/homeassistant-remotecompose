@@ -121,7 +121,7 @@ dependencies = [
 [[package]]
 name = "rc-codec"
 version = "0.1.0"
-source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=0c7f74b6640f5416c21b5170c1eed33e4c7b02f1#0c7f74b6640f5416c21b5170c1eed33e4c7b02f1"
+source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=08a06ae31dda0d6829e693fea021cbb4e961f49b#08a06ae31dda0d6829e693fea021cbb4e961f49b"
 dependencies = [
  "thiserror",
 ]
@@ -129,7 +129,7 @@ dependencies = [
 [[package]]
 name = "rc-creator"
 version = "0.1.0"
-source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=0c7f74b6640f5416c21b5170c1eed33e4c7b02f1#0c7f74b6640f5416c21b5170c1eed33e4c7b02f1"
+source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=08a06ae31dda0d6829e693fea021cbb4e961f49b#08a06ae31dda0d6829e693fea021cbb4e961f49b"
 dependencies = [
  "rc-codec",
 ]
@@ -137,7 +137,7 @@ dependencies = [
 [[package]]
 name = "rc-player"
 version = "0.1.0"
-source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=0c7f74b6640f5416c21b5170c1eed33e4c7b02f1#0c7f74b6640f5416c21b5170c1eed33e4c7b02f1"
+source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=08a06ae31dda0d6829e693fea021cbb4e961f49b#08a06ae31dda0d6829e693fea021cbb4e961f49b"
 dependencies = [
  "embedded-graphics",
  "libm",
