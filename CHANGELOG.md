@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.20.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.19.0...v1.20.0) (2027-01-01)
+
+
+### Features
+
+* **wall:** keep the navigation bar on the wall panel's screen ([#2223](https://github.com/yschimke/homeassistant-remotecompose/issues/2223)) ([dbf9ef5](https://github.com/yschimke/homeassistant-remotecompose/commit/dbf9ef55e522623004f9c99c1ffb90ffcabe8e9e))
+* **wall:** pick a card style on the wall panel itself ([#2209](https://github.com/yschimke/homeassistant-remotecompose/issues/2209)) ([eb74fd9](https://github.com/yschimke/homeassistant-remotecompose/commit/eb74fd95b20a9a23344f26f7a5f318038ef095fa))
+
+
+### Bug Fixes
+
+* **wall-panel:** bring the simulator's code cache closer to the panel's ([#2207](https://github.com/yschimke/homeassistant-remotecompose/issues/2207)) ([dfc782d](https://github.com/yschimke/homeassistant-remotecompose/commit/dfc782dbdf3dbdcef7912c1c9a0727c4cbc4301b))
+* **wall-panel:** keep unread touches in the panel simulator ([#2211](https://github.com/yschimke/homeassistant-remotecompose/issues/2211)) ([7ecd514](https://github.com/yschimke/homeassistant-remotecompose/commit/7ecd514362aa866991e864902f8f8971cfa2f7d1))
+* **wall-panel:** time one turn alone, and name the sample home's folder rightly ([#2214](https://github.com/yschimke/homeassistant-remotecompose/issues/2214)) ([3889d56](https://github.com/yschimke/homeassistant-remotecompose/commit/3889d5678ede12f6a25acf6075ac6eeef1883b86))
+* **wall:** copy the picture to the display with the core by default ([#2219](https://github.com/yschimke/homeassistant-remotecompose/issues/2219)) ([a6486c3](https://github.com/yschimke/homeassistant-remotecompose/commit/a6486c3f28ce4e00eacdaae5dff89e769d217a7c))
+* **wall:** keep a tapped card style that is already in use ([#2213](https://github.com/yschimke/homeassistant-remotecompose/issues/2213)) ([72f9c31](https://github.com/yschimke/homeassistant-remotecompose/commit/72f9c31ab5d74e4d35f73b5958f1fdfc3e48e0cb))
+* **wall:** keep the picture on the panel while pages are saved ([#2220](https://github.com/yschimke/homeassistant-remotecompose/issues/2220)) ([89c7cc3](https://github.com/yschimke/homeassistant-remotecompose/commit/89c7cc3e5b46b9593d7cc3fa4d064696a6165245))
+* **wall:** keep the screen going when a copy to it never ends ([#2218](https://github.com/yschimke/homeassistant-remotecompose/issues/2218)) ([5156bce](https://github.com/yschimke/homeassistant-remotecompose/commit/5156bce376623a5bcff5defbdeb8c9e413bc95e4))
+* **wall:** show a screen again when it comes back to the list ([#2222](https://github.com/yschimke/homeassistant-remotecompose/issues/2222)) ([9bb6b51](https://github.com/yschimke/homeassistant-remotecompose/commit/9bb6b5117a36a3a7debdbae4b1d42527ba09591c))
+
+
+### Performance Improvements
+
+* **wall:** draw the wall panel's screens in about half the time ([#2216](https://github.com/yschimke/homeassistant-remotecompose/issues/2216)) ([f137991](https://github.com/yschimke/homeassistant-remotecompose/commit/f13799157dee4c82100e1d955eb7af512ec5a75a))
+* **wall:** go through only the changed parts of a screen on the wall panel ([#2217](https://github.com/yschimke/homeassistant-remotecompose/issues/2217)) ([95ac7c1](https://github.com/yschimke/homeassistant-remotecompose/commit/95ac7c17c9c20da4064b93de891ec561e456946b))
+
 ## [1.19.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.18.0...v1.19.0) (2026-12-31)
 
 
