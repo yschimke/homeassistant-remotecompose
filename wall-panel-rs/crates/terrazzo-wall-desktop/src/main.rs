@@ -355,7 +355,8 @@ impl Desk {
             let Ok(is_marked) = self.panel.mark_drawn(Time::at(now), &mut self.screen);
             self.slowest_ms = self.slowest_ms.max(begun.elapsed().as_millis());
             if let Some(glitches) = &mut self.glitches {
-                if is_marked {
+                // What is drawn has its marks by then, and isn't marked anew.
+                if is_marked || self.panel.is_drawn_marked() {
                     glitches.marked(now);
                 }
                 glitches.look(now, self.panel.client(), &self.screen, frame.is_drawn)?;
