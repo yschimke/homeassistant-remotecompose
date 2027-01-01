@@ -86,7 +86,7 @@ struct Playing<C> {
     live: LiveDocument<C>,
     slots: Slots,
     touchable: Touchable,
-    pictures: Pictures,
+    pictures: Pictures<C>,
     /// In pixels.
     height: u32,
 }
@@ -667,7 +667,8 @@ impl<C: PanelColor> WallPanel<C> {
         self.now_ms = now_ms;
     }
 
-    /// The picture that the last frame was the first to have, once, for the log.
+    /// The picture that was decoded before the last frame, once, for the log. One inside a design may
+    /// have to wait for the others there.
     pub fn decoded_picture(&mut self) -> Option<DecodedPicture> {
         self.playing.as_mut()?.pictures.decoded.take()
     }

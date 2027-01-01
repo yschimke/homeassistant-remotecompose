@@ -6,7 +6,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use embedded_graphics::geometry::Size;
-use rc_player::{LiveDocument, PanelColor, Picture, PictureSource};
+use rc_player::{LiveDocument, PanelColor, Picture, PictureRequest, PictureSource};
 use terrazzo_wall_client::WallClient;
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::bytestream::ZCursor;
@@ -32,59 +32,109 @@ pub struct DecodedPicture {
 }
 
 /// Which pictures the document has, or can't have.
-#[derive(Default)]
-pub(crate) struct Pictures {
+///
+/// Those inside a design are parts of one drawing: one may be there to cover another. So the
+/// document gets them all at once, when the last of them is decoded, and none is seen without the
+/// rest.
+pub(crate) struct Pictures<C> {
     /// Each by the player's number for it, with the client's for what came. One inside the design
     /// has 0, which the client doesn't use.
     done: Vec<(usize, u32)>,
+    /// Those inside the design that wait for the rest of them.
+    waiting: Vec<(usize, Picture<C>)>,
     /// One that can't be shown, and why, for the log.
     pub(crate) problem: Option<String>,
     /// The last one that can be.
     pub(crate) decoded: Option<DecodedPicture>,
 }
 
-impl Pictures {
+impl<C> Default for Pictures<C> {
+    fn default() -> Self {
+        Self {
+            done: Vec::new(),
+            waiting: Vec::new(),
+            problem: None,
+            decoded: None,
+        }
+    }
+}
+
+impl<C: PanelColor> Pictures<C> {
     /// Decodes one that the document doesn't have yet. False if there is none. The client is asked
     /// for those the last frame had room for.
     ///
     /// It can take a while, so draw the frame before it first.
-    pub(crate) fn add_one<C: PanelColor>(
+    pub(crate) fn add_one(
         &mut self,
         live: &mut LiveDocument<C>,
         client: &mut WallClient,
         now_ms: fn() -> u64,
     ) -> bool {
         let began = now_ms();
-        let Some((id, version, picture)) = self.next(live, client) else {
+        let Some(next) = self.next(live, client) else {
             return false;
         };
+        let Next { id, version, .. } = next;
         match self.done.iter_mut().find(|(i, _)| *i == id) {
             Some((_, had)) => *had = version,
             None => self.done.push((id, version)),
         }
         let ms = now_ms().saturating_sub(began);
-        let shown = picture.and_then(|picture| {
+        let shown = next.picture.and_then(|picture| {
             let size = picture.size;
-            live.set_picture(id, Some(picture))
-                .map_err(|_| "isn't the size that the design says")?;
+            if next.declared.is_some_and(|declared| declared != size) {
+                return Err(WRONG_SIZE);
+            }
+            if next.declared.is_some() {
+                self.waiting.push((id, picture));
+            } else {
+                live.set_picture(id, Some(picture))
+                    .map_err(|_| WRONG_SIZE)?;
+            }
             Ok(DecodedPicture { id, size, ms })
         });
         match shown {
             Ok(decoded) => self.decoded = Some(decoded),
             // The one before stays.
-            Err(why) => self.problem = Some(format!("the design's picture {id} {why}")),
+            Err(why) => self.say(id, why),
+        }
+        // One that can't be shown doesn't keep the others waiting.
+        if !self.is_one_left(live) {
+            for (id, picture) in core::mem::take(&mut self.waiting) {
+                if live.set_picture(id, Some(picture)).is_err() {
+                    self.say(id, WRONG_SIZE);
+                }
+            }
         }
         true
     }
 
-    fn next<C: PanelColor>(
-        &self,
-        live: &LiveDocument<C>,
-        client: &mut WallClient,
-    ) -> Option<(usize, u32, Decoded<C>)> {
-        live.pictures().find_map(|request| {
+    fn say(&mut self, id: usize, why: &str) {
+        self.problem = Some(format!("the design's picture {id} {why}"));
+    }
+
+    /// Whether one inside the design is still to be decoded.
+    fn is_one_left(&self, live: &LiveDocument<C>) -> bool {
+        live.pictures().any(|request| {
+            matches!(request.source, PictureSource::Encoded(_))
+                && !self.done.iter().any(|(id, _)| *id == request.id)
+        })
+    }
+
+    fn next(&self, live: &LiveDocument<C>, client: &mut WallClient) -> Option<Next<C>> {
+        // A camera's first: looking for one has it fetched, which takes as long as some of the
+        // others do.
+        let is_inside =
+            |request: &PictureRequest<'_>| matches!(request.source, PictureSource::Encoded(_));
+        let cameras = live.pictures().filter(|request| !is_inside(request));
+        let mut all = cameras.chain(live.pictures().filter(is_inside));
+        all.find_map(|request| {
+            let mut declared = None;
             let (version, bytes) = match (request.source, request.size) {
-                (PictureSource::Encoded(bytes), _) => (0, bytes),
+                (PictureSource::Encoded(bytes), size) => {
+                    declared = size;
+                    (0, bytes)
+                }
                 (PictureSource::Url(url), Some(size)) => {
                     let url = core::str::from_utf8(url).ok()?;
                     client.picture(url, size.width, size.height)?
@@ -92,9 +142,23 @@ impl Pictures {
                 (PictureSource::Url(_), None) => return None,
             };
             let is_done = self.done.contains(&(request.id, version));
-            (!is_done).then(|| (request.id, version, decode(bytes)))
+            (!is_done).then(|| Next {
+                id: request.id,
+                version,
+                declared,
+                picture: decode(bytes),
+            })
         })
     }
+}
+
+/// One that was just decoded.
+struct Next<C> {
+    id: usize,
+    version: u32,
+    /// The size the design says, for one inside it.
+    declared: Option<Size>,
+    picture: Decoded<C>,
 }
 
 /// One of the reasons below, if there is no picture.
@@ -110,6 +174,7 @@ fn decode<C: PanelColor>(bytes: &[u8]) -> Decoded<C> {
 
 const NOT_JPEG: &str = "isn't a JPEG that can be read";
 const NOT_PNG: &str = "isn't a PNG that can be read";
+const WRONG_SIZE: &str = "isn't the size that the design says";
 const TOO_LARGE: &str = "is too large";
 const NO_MEMORY: &str = "has no room in memory";
 
