@@ -7,7 +7,8 @@ use rc_player::{Fonts, NextFrame, PanelColor, ReadPixels, Time};
 use terrazzo_wall_client::Value;
 
 use crate::overlay::BAR;
-use crate::{Playing, SinceTurn, WallPanel, draw_line, note};
+use crate::pictures::Step as Decoding;
+use crate::{NEEDED, Playing, SPARE, SinceTurn, WallPanel, draw_line, note};
 
 /// A screen that isn't shown yet.
 pub(crate) struct Ahead<C> {
@@ -20,6 +21,15 @@ pub(crate) struct Ahead<C> {
     pub(crate) line: Option<String>,
     /// How many more frames it may have for what moves on it to be still.
     pub(crate) moves: u8,
+    /// There may be one to decode yet.
+    pub(crate) has_pictures: bool,
+}
+
+impl<C> Ahead<C> {
+    /// Whether it is as it is to be shown with this line, but for pictures.
+    fn is_drawn(&self, line: &str) -> bool {
+        self.moves == 0 && self.line.as_deref() == Some(line)
+    }
 }
 
 /// A screen that was drawn ahead, with the values that are new to it.
@@ -27,6 +37,10 @@ pub(crate) type Taken<C> = (Playing<C>, Vec<(String, Value)>);
 
 /// Something that never stops goes on once it is shown.
 const MOVES: u8 = 8;
+
+/// For how long a picture is decoded at a time. Something is on the glass meanwhile, and its rows come from
+/// the same memory: so the host waits a while after each.
+const PICTURE_MS: u64 = 8;
 
 /// What [`WallPanel::prepare`] did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,9 +53,9 @@ pub enum Prepared {
 
 impl<C: PanelColor> WallPanel<C> {
     /// Does one step to have the screen that [`page`](Self::page) turns to ready in `target`: loads
-    /// it, draws it, or draws what has changed on it. Each takes as long as a frame may. The host
-    /// calls it when it has nothing else to do, with a target for each way that nothing else is
-    /// drawn on.
+    /// it, draws it, decodes a part of a picture, or draws what has changed on it. Each takes as long as
+    /// a frame may. The host calls it when it has nothing else to do, with a target for each way that
+    /// nothing else is drawn on.
     ///
     /// # Errors
     ///
@@ -68,6 +82,14 @@ impl<C: PanelColor> WallPanel<C> {
         fonts: &F,
     ) -> Result<Prepared, D::Error> {
         let side = usize::from(forward);
+        let (now_ms, free) = (self.now_ms, self.free);
+        if free() < NEEDED && !self.is_tight {
+            // They are made ready again, without pictures.
+            self.ahead = [None, None];
+            self.prepared = [None; 2];
+            self.left = None;
+            self.is_tight = true;
+        }
         let news = self.news;
         let scales = [self.scale, self.font_scale];
         let line = self.status().to_string();
@@ -79,7 +101,7 @@ impl<C: PanelColor> WallPanel<C> {
         };
         let is_drawn = ahead
             .as_ref()
-            .is_none_or(|a| a.playing.is_none() || a.moves == 0 && a.line.as_ref() == Some(&line));
+            .is_none_or(|a| a.playing.is_none() || a.is_drawn(&line) && !a.has_pictures);
         if *seen == Some(news) && is_drawn {
             return Ok(Prepared::Nothing);
         }
@@ -94,14 +116,20 @@ impl<C: PanelColor> WallPanel<C> {
         let Some(mut same) = old else {
             let values: Vec<_> = values.map(|(name, value)| (name, value.clone())).collect();
             let document = self.client.design(sha).unwrap_or_default();
-            let playing = Playing::load((sha, document), size, scales, values.clone());
+            let mut playing = Playing::load((sha, document), size, scales, values.clone());
             note(&mut self.loaded, sha, &playing);
+            if let Ok(Playing { live, pictures, .. }) = &mut playing
+                && let Some((_, inside)) = self.left.take_if(|(of, _)| of == sha)
+            {
+                pictures.give(live, inside);
+            }
             *ahead = Some(Ahead {
                 sha: sha.into(),
                 values,
                 playing: playing.ok(),
                 line: None,
                 moves: MOVES,
+                has_pictures: !self.is_tight,
             });
             return Ok(Prepared::Some);
         };
@@ -109,7 +137,7 @@ impl<C: PanelColor> WallPanel<C> {
         if !new.is_empty() {
             same.moves = MOVES;
         }
-        let is_same = same.moves == 0 && same.line.as_ref() == Some(&line);
+        let is_same = same.is_drawn(&line);
         if let Some(playing) = same.playing.as_mut().filter(|_| !is_same) {
             // The line isn't the document's, so another one takes all of the screen again.
             let age = u8::from(same.line.is_some());
@@ -124,6 +152,27 @@ impl<C: PanelColor> WallPanel<C> {
             };
             draw_line(&line, scales, bar, target, fonts)?;
             same.line = Some(line);
+        }
+        if is_same
+            && same.has_pictures
+            && let Some(Playing { live, pictures, .. }) = &mut same.playing
+        {
+            let has_room = pictures.room_for_next(live).saturating_add(SPARE) <= free();
+            let done = if has_room {
+                // A camera's would be fetched for nobody.
+                pictures.add_one(live, None, now_ms, PICTURE_MS)
+            } else {
+                Decoding::Nothing
+            };
+            match done {
+                Decoding::Nothing => {
+                    same.has_pictures = false;
+                    *ahead = Some(same);
+                    return Ok(Prepared::Nothing);
+                }
+                Decoding::Some => {}
+                Decoding::Shown => same.moves = MOVES,
+            }
         }
         for (name, value) in new {
             match same.values.iter_mut().find(|(known, _)| *known == name) {

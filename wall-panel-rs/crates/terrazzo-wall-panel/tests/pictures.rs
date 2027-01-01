@@ -35,6 +35,11 @@ fn document(width: i32, height: i32, bitmap: &[u8]) -> Vec<u8> {
     drawing(&[(0.0, width, height, bitmap)])
 }
 
+/// A document with this PNG in the corner, each of its pixels one of the screen's.
+fn exact(width: i32, height: i32, png: &[u8]) -> Vec<u8> {
+    sized(&[], width as f32, &[(0.0, PNG | width, height, png)])
+}
+
 fn drawing(bitmaps: &[(f32, i32, i32, &[u8])]) -> Vec<u8> {
     drawing_and(&[], bitmaps)
 }
@@ -42,6 +47,11 @@ fn drawing(bitmaps: &[(f32, i32, i32, &[u8])]) -> Vec<u8> {
 /// A document with these operations and then these bitmaps, each in a box of 64 by 32 this far down
 /// and over the one before.
 fn drawing_and(first: &[Op<'_>], bitmaps: &[(f32, i32, i32, &[u8])]) -> Vec<u8> {
+    sized(first, 64.0, bitmaps)
+}
+
+/// The same with boxes of this width.
+fn sized(first: &[Op<'_>], right: f32, bitmaps: &[(f32, i32, i32, &[u8])]) -> Vec<u8> {
     let mut document = Vec::new();
     let header = UntaggedHeader {
         major: 1,
@@ -67,7 +77,7 @@ fn drawing_and(first: &[Op<'_>], bitmaps: &[(f32, i32, i32, &[u8])]) -> Vec<u8> 
                 image_id,
                 left: 0.0,
                 top,
-                right: 64.0,
+                right,
                 bottom: top + 32.0,
                 description_id: 0,
             }),
@@ -396,24 +406,295 @@ fn a_page_turned_while_its_pictures_are_decoded_starts_over() {
     let mut screen = Screen::new(100, 60);
     draw(&mut panel, &mut screen, 0);
     draw(&mut panel, &mut screen, 0);
-    for forward in [true, false] {
-        panel.page(forward);
-        let turned = seen(&mut panel, &mut screen, 16);
-        assert_eq!(turned, [Rgb565::BLACK, Rgb565::BLUE]);
+    panel.page(true);
+    let turned = seen(&mut panel, &mut screen, 16);
+    assert_eq!(turned, [Rgb565::BLACK, Rgb565::BLUE]);
+}
+
+/// Does all there is to do for the next page, in `spare`. Says how many steps that took.
+fn prepare(panel: &mut WallPanel<Rgb565>, forward: bool, spare: &mut Screen) -> usize {
+    let fonts = PanelFonts::new(MonoFonts);
+    let mut step = || panel.prepare(forward, Time::at(0), spare, &fonts);
+    (0..200)
+        .take_while(|_| step() == Ok(Prepared::Some))
+        .count()
+}
+
+#[test]
+fn a_page_made_ready_has_its_pictures_when_it_is_turned_to() {
+    let plain = drawing(&[]);
+    let mut panel = panel(SIZE, &[(&plain, "{}"), (&covered(), "{}")]);
+    let (mut screen, mut spare) = (Screen::new(100, 60), Screen::new(100, 60));
+    settle(&mut panel, &mut screen);
+    // It loads, draws, decodes both, and draws them.
+    assert!(prepare(&mut panel, true, &mut spare) >= 5);
+    assert_eq!(at(&spare, 2, 16), Rgb565::BLUE);
+    panel.page(true);
+    assert_eq!(panel.take_turned(), Some(true));
+    assert_eq!(seen(&mut panel, &mut spare, 16), [Rgb565::BLUE]);
+}
+
+#[test]
+fn a_page_turned_to_early_goes_on_with_its_pictures() {
+    // Any number of steps before it, and both pictures are still shown together.
+    for steps in 2..6 {
+        let plain = drawing(&[]);
+        let mut panel = panel(SIZE, &[(&plain, "{}"), (&covered(), "{}")]);
+        let (mut screen, mut spare) = (Screen::new(100, 60), Screen::new(100, 60));
+        settle(&mut panel, &mut screen);
+        let fonts = PanelFonts::new(MonoFonts);
+        for _ in 0..steps {
+            let done = panel.prepare(true, Time::at(0), &mut spare, &fonts);
+            assert_eq!(done, Ok(Prepared::Some));
+        }
+        panel.page(true);
+        assert_eq!(panel.take_turned(), Some(true));
+        let seen = seen(&mut panel, &mut spare, 16);
+        assert!(!seen.contains(&Rgb565::RED), "{steps}: {seen:?}");
+        assert_eq!(seen.last(), Some(&Rgb565::BLUE), "{steps}");
     }
 }
 
 #[test]
-fn a_page_drawn_ahead_shows_its_pictures_together_too() {
+fn a_cameras_picture_is_not_fetched_ahead() {
     let plain = drawing(&[]);
-    let mut panel = panel(SIZE, &[(&plain, "{}"), (&covered(), "{}")]);
-    let mut screen = Screen::new(100, 60);
-    let mut spare = Screen::new(100, 60);
+    let mut panel = panel(SIZE, &[(&plain, "{}"), (&camera(), VALUES)]);
+    let (mut screen, mut spare) = (Screen::new(100, 60), Screen::new(100, 60));
     settle(&mut panel, &mut screen);
-    let fonts = PanelFonts::new(MonoFonts);
-    while panel.prepare(true, Time::at(0), &mut spare, &fonts) == Ok(Prepared::Some) {}
+    prepare(&mut panel, true, &mut spare);
+    assert!(matches!(panel.step(), Step::Request(request) if request.is_poll()));
+    assert!(!panel.is_waiting());
+    panel.page(true);
+    settle(&mut panel, &mut spare);
+    assert!(answer(&mut panel, 200, JPEG).starts_with("/api/pictures/1?"));
+    settle(&mut panel, &mut spare);
+    is_halves(&spare, 1);
+}
+
+#[test]
+fn the_page_just_left_keeps_its_pictures() {
+    let plain = drawing(&[]);
+    let mut panel = panel(SIZE, &[(&covered(), "{}"), (&plain, "{}")]);
+    let mut screen = Screen::new(100, 60);
+    settle(&mut panel, &mut screen);
+    assert!(panel.decoded_picture().is_some());
+    panel.page(true);
+    settle(&mut panel, &mut screen);
+    panel.page(false);
+    assert_eq!(seen(&mut panel, &mut screen, 16), [Rgb565::BLUE]);
+    assert_eq!(panel.decoded_picture(), None, "nothing was decoded again");
+}
+
+#[test]
+fn pictures_of_other_pages_go_when_memory_is_short() {
+    static FREE: AtomicU64 = AtomicU64::new(0);
+    let free = |bytes| FREE.store(bytes, Ordering::Relaxed);
+    let plain = drawing(&[]);
+    let new = || {
+        let mut panel = panel(SIZE, &[(&plain, "{}"), (&covered(), "{}")]);
+        panel.set_free(|| FREE.load(Ordering::Relaxed) as usize);
+        panel
+    };
+    let (mut screen, mut spare) = (Screen::new(100, 60), Screen::new(100, 60));
+    // None is decoded ahead then, and the rest is as ready as ever.
+    free(1_200_000);
+    let mut panel = new();
+    settle(&mut panel, &mut screen);
+    assert_eq!(prepare(&mut panel, true, &mut spare), 2);
+    assert_eq!(at(&spare, 2, 16), Rgb565::BLACK);
     panel.page(true);
     assert_eq!(panel.take_turned(), Some(true));
-    let seen = seen(&mut panel, &mut spare, 16);
-    assert_eq!(seen, [Rgb565::BLACK, Rgb565::BLUE]);
+    let turned = seen(&mut panel, &mut spare, 16);
+    assert_eq!(turned, [Rgb565::BLACK, Rgb565::BLUE]);
+    // Nor kept.
+    panel.page(false);
+    settle(&mut panel, &mut screen);
+    panel.page(true);
+    let turned = seen(&mut panel, &mut spare, 16);
+    assert_eq!(turned, [Rgb565::BLACK, Rgb565::BLUE]);
+
+    // Those that are there go when it gets short later.
+    free(4_000_000);
+    let mut panel = new();
+    settle(&mut panel, &mut screen);
+    prepare(&mut panel, true, &mut spare);
+    assert_eq!(at(&spare, 2, 16), Rgb565::BLUE);
+    free(1_000_000);
+    assert!(prepare(&mut panel, true, &mut spare) > 0);
+    assert_eq!(at(&spare, 2, 16), Rgb565::BLACK);
+    assert_eq!(prepare(&mut panel, true, &mut spare), 0, "once");
+}
+
+/// Something of every shade, with parts that repeat, the same each time.
+fn noise(bytes: usize) -> Vec<u8> {
+    let mut last = 1_u32;
+    (0..bytes)
+        .map(|i| {
+            last = last.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            let steady = (i / 3) as u8;
+            if i / 40 % 3 == 0 {
+                steady
+            } else {
+                steady ^ (last >> 20) as u8
+            }
+        })
+        .collect()
+}
+
+/// The same picture as another decoder reads it.
+fn reference(bytes: &[u8]) -> Vec<Option<Rgb565>> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().unwrap();
+    let mut out = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut out).unwrap();
+    let pixels = out[..info.buffer_size()].chunks_exact(info.color_type.samples());
+    let all = pixels.map(|p| match *p {
+        [v] => [v, v, v, 255],
+        [v, a] => [v, v, v, a],
+        [r, g, b] => [r, g, b, 255],
+        [r, g, b, a] => [r, g, b, a],
+        _ => panic!("no pixel"),
+    });
+    all.map(|[r, g, b, a]| (a >= 128).then(|| Rgb565::new(r >> 3, g >> 2, b >> 3)))
+        .collect()
+}
+
+#[test]
+fn every_kind_of_png_is_read_as_another_decoder_does() {
+    use png::{BitDepth, ColorType, Filter};
+    const KINDS: [(ColorType, usize, &[BitDepth]); 5] = {
+        use BitDepth::{Eight, Four, One, Sixteen, Two};
+        [
+            (ColorType::Grayscale, 1, &[One, Two, Four, Eight, Sixteen]),
+            (ColorType::Rgb, 3, &[Eight, Sixteen]),
+            (ColorType::Indexed, 1, &[One, Two, Four, Eight]),
+            (ColorType::GrayscaleAlpha, 2, &[Eight, Sixteen]),
+            (ColorType::Rgba, 4, &[Eight, Sixteen]),
+        ]
+    };
+    let filters = [
+        Filter::NoFilter,
+        Filter::Sub,
+        Filter::Up,
+        Filter::Avg,
+        Filter::Paeth,
+        Filter::Adaptive,
+    ];
+    // Of a width that doesn't fill its last byte, in a box as large as it is.
+    let (width, height) = (61_usize, 32_usize);
+    for (color, channels, depths) in KINDS {
+        for &depth in depths {
+            for filter in filters {
+                let mut bytes = Vec::new();
+                let mut encoder = png::Encoder::new(&mut bytes, width as u32, height as u32);
+                encoder.set_color(color);
+                encoder.set_depth(depth);
+                encoder.set_filter(filter);
+                if color == ColorType::Indexed {
+                    encoder.set_palette(noise(3 << (depth as u8)));
+                    encoder.set_trns(vec![0, 127, 128, 255]);
+                }
+                let row = (width * channels * depth as usize).div_ceil(8);
+                let mut writer = encoder.write_header().unwrap();
+                writer.write_image_data(&noise(row * height)).unwrap();
+                writer.finish().unwrap();
+                let what = format!("{color:?} {depth:?} {filter:?}");
+
+                let document = exact(width as i32, height as i32, &bytes);
+                let mut panel = panel(SIZE, &[(&document, "{}")]);
+                let mut screen = Screen::new(100, 60);
+                settle(&mut panel, &mut screen);
+                assert_eq!(panel.picture_problem(), None, "{what}");
+                for (i, want) in reference(&bytes).into_iter().enumerate() {
+                    let (x, y) = (i % width, i / width);
+                    let want = want.unwrap_or(Rgb565::BLACK);
+                    let is = at(&screen, x as u32, y as u32);
+                    assert_eq!(is, want, "{what} at {x}, {y}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_png_is_unpacked_however_it_was_packed() {
+    use png::{Compression, Filter};
+    let (width, height) = (97, 32);
+    let row = width * 3;
+    let noise = noise(row * height);
+    // What comes again at once, after a few bytes, after some rows, and never.
+    let again = |every: usize| -> Vec<u8> {
+        let bytes = (0..row * height).map(|i| noise[i % every]);
+        bytes.collect()
+    };
+    let mut all = [1, 2, 3, 7, 40, row * 5].map(again).to_vec();
+    all.push(noise.iter().map(|v| v & 3).collect());
+    all.push(noise.clone());
+    for (which, pixels) in all.iter().enumerate() {
+        for packed in [
+            Compression::NoCompression,
+            Compression::Fastest,
+            Compression::Balanced,
+            Compression::High,
+        ] {
+            let mut bytes = Vec::new();
+            let mut encoder = png::Encoder::new(&mut bytes, width as u32, height as u32);
+            encoder.set_color(png::ColorType::Rgb);
+            encoder.set_compression(packed);
+            encoder.set_filter(Filter::NoFilter);
+            let mut writer = encoder.write_header().unwrap();
+            writer.write_image_data(pixels).unwrap();
+            writer.finish().unwrap();
+
+            let document = exact(width as i32, height as i32, &bytes);
+            let mut panel = panel(SIZE, &[(&document, "{}")]);
+            let mut screen = Screen::new(100, 60);
+            settle(&mut panel, &mut screen);
+            assert_eq!(panel.picture_problem(), None, "{which} {packed:?}");
+            for (i, want) in reference(&bytes).into_iter().enumerate() {
+                let is = at(&screen, (i % width) as u32, (i / width) as u32);
+                assert_eq!(Some(is), want, "{which} {packed:?} at {i}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_large_picture_is_decoded_in_parts() {
+    static NOW: AtomicU64 = AtomicU64::new(0);
+    let (width, height) = (400, 300);
+    let pixels = noise(width * height * 3);
+    let bytes = png(width as u32, height as u32, png::ColorType::Rgb, &pixels);
+    let document = inside(width as u32, height as u32, &bytes);
+    let plain = drawing(&[]);
+    let mut whole = panel(SIZE, &[(&document, "{}")]);
+    let mut want = Screen::new(100, 60);
+    settle(&mut whole, &mut want);
+
+    // Each look at the clock takes 1 ms.
+    let mut panel = panel(SIZE, &[(&plain, "{}"), (&document, "{}")]);
+    panel.set_clock(|| NOW.fetch_add(1, Ordering::Relaxed));
+    let (mut screen, mut spare) = (Screen::new(100, 60), Screen::new(100, 60));
+    settle(&mut panel, &mut screen);
+    assert!(prepare(&mut panel, true, &mut spare) > 8);
+    assert!(spare.pixels == want.pixels);
+    // Turned to in between, it goes on, with looks at the rest.
+    panel.page(true);
+    settle(&mut panel, &mut spare);
+    panel.page(false);
+    panel.page(true);
+    settle(&mut panel, &mut screen);
+    assert!(screen.pixels == want.pixels);
+}
+
+#[test]
+fn a_damaged_png_is_told_wherever_it_ends() {
+    let good = png(61, 32, png::ColorType::Rgba, &noise(61 * 32 * 4));
+    for end in (0..good.len() - 16).step_by(97) {
+        let mut panel = panel(SIZE, &[(&inside(61, 32, &good[..end]), "{}")]);
+        settle(&mut panel, &mut Screen::new(100, 60));
+        let problem = panel.picture_problem().unwrap();
+        assert!(problem.contains("isn't a PNG"), "{end}: {problem}");
+    }
 }

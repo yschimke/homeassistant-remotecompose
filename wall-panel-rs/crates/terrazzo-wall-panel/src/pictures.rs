@@ -1,6 +1,7 @@
 //! The pictures of the document on screen: a camera's, which Home Assistant sends as a JPEG, and
 //! those a design has inside it as a PNG or JPEG. Each is decoded once, into the screen's own
 //! colors, and goes when its document does.
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -13,12 +14,19 @@ use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 
+use crate::png::{self, Fault, Png};
+
 /// The most pixels a picture may have: over twice the 7" screen's. One takes some bytes for each
 /// while it's decoded, and a decoder can't say what it does without them.
 const MOST: usize = 1024 * 1024;
 /// How large the parts are that a JPEG's decoder asks for, a pixel. A progressive one takes this
 /// much, and others next to nothing.
 const JPEG_WORK: usize = 6;
+/// What a PNG takes for each pixel while it is decoded, and besides: what is unpacked last, and how.
+const PNG_WORK: usize = 64 * 1024;
+/// For how long one is decoded before the host can look after the rest again, such as a finger. A JPEG is
+/// decoded in one go.
+pub(crate) const STEP_MS: u64 = 50;
 
 /// A picture that was decoded, for the log.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,17 +50,41 @@ pub(crate) struct Pictures<C> {
     done: Vec<(usize, u32)>,
     /// Those inside the design that wait for the rest of them.
     waiting: Vec<(usize, Picture<C>)>,
+    /// One that is decoded in part.
+    reading: Option<Reading<C>>,
     /// One that can't be shown, and why, for the log.
     pub(crate) problem: Option<String>,
     /// The last one that can be.
     pub(crate) decoded: Option<DecodedPicture>,
 }
 
+struct Reading<C> {
+    id: usize,
+    png: Box<Png<C>>,
+    /// What it has taken so far.
+    ms: u64,
+}
+
+/// What came of looking for a picture to decode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Step {
+    /// The document has all there are.
+    Nothing,
+    /// There may be more to do.
+    Some,
+    /// The document has one more than before, or all of those inside it.
+    Shown,
+}
+
+/// Those inside a design, by the player's number for each.
+pub(crate) type Inside<C> = Vec<(usize, Picture<C>)>;
+
 impl<C> Default for Pictures<C> {
     fn default() -> Self {
         Self {
             done: Vec::new(),
             waiting: Vec::new(),
+            reading: None,
             problem: None,
             decoded: None,
         }
@@ -60,27 +92,34 @@ impl<C> Default for Pictures<C> {
 }
 
 impl<C: PanelColor> Pictures<C> {
-    /// Decodes one that the document doesn't have yet. False if there is none. The client is asked
-    /// for those the last frame had room for.
+    /// Decodes one that the document doesn't have yet, or a part of it that takes about `step_ms`. A
+    /// client is asked for a camera's, if the last frame had room for it.
     ///
     /// It can take a while, so draw the frame before it first.
     pub(crate) fn add_one(
         &mut self,
         live: &mut LiveDocument<C>,
-        client: &mut WallClient,
+        client: Option<&mut WallClient>,
         now_ms: fn() -> u64,
-    ) -> bool {
-        let began = now_ms();
-        let Some(next) = self.next(live, client) else {
-            return false;
+        step_ms: u64,
+    ) -> Step {
+        let Some(next) = self.next(live, client, now_ms, step_ms) else {
+            return Step::Nothing;
         };
         let Next { id, version, .. } = next;
+        let (ms, picture) = match next.came {
+            Came::Part(reading) => {
+                self.reading = Some(reading);
+                return Step::Some;
+            }
+            Came::All(ms, picture) => (ms, picture),
+        };
         match self.done.iter_mut().find(|(i, _)| *i == id) {
             Some((_, had)) => *had = version,
             None => self.done.push((id, version)),
         }
-        let ms = now_ms().saturating_sub(began);
-        let shown = next.picture.and_then(|picture| {
+        let mut step = Step::Some;
+        let shown = picture.and_then(|picture| {
             let size = picture.size;
             if next.declared.is_some_and(|declared| declared != size) {
                 return Err(WRONG_SIZE);
@@ -90,6 +129,7 @@ impl<C: PanelColor> Pictures<C> {
             } else {
                 live.set_picture(id, Some(picture))
                     .map_err(|_| WRONG_SIZE)?;
+                step = Step::Shown;
             }
             Ok(DecodedPicture { id, size, ms })
         });
@@ -101,12 +141,58 @@ impl<C: PanelColor> Pictures<C> {
         // One that can't be shown doesn't keep the others waiting.
         if !self.is_one_left(live) {
             for (id, picture) in core::mem::take(&mut self.waiting) {
+                step = Step::Shown;
                 if live.set_picture(id, Some(picture)).is_err() {
                     self.say(id, WRONG_SIZE);
                 }
             }
         }
-        true
+        step
+    }
+
+    /// How much memory decoding the next one inside the design takes, at most. 0 if there is none.
+    pub(crate) fn room_for_next(&self, live: &LiveDocument<C>) -> usize {
+        if self.reading.is_some() {
+            return 0;
+        }
+        let next = live.pictures().find_map(|request| match request.source {
+            PictureSource::Encoded(bytes) if !self.has(request.id) => Some((bytes, request.size?)),
+            _ => None,
+        });
+        next.map_or(0, |(bytes, size)| {
+            let count = (size.width as usize).saturating_mul(size.height as usize);
+            let work = if is_jpeg(bytes) {
+                count.saturating_mul(JPEG_WORK.saturating_add(3))
+            } else {
+                count.div_ceil(8).saturating_add(PNG_WORK)
+            };
+            count.saturating_mul(size_of::<C>()).saturating_add(work)
+        })
+    }
+
+    /// Takes those inside the design out of the document that goes, if all of them were there.
+    pub(crate) fn take(&mut self, live: &mut LiveDocument<C>) -> Inside<C> {
+        if self.is_one_left(live) {
+            return Vec::new();
+        }
+        let mut ids = Vec::new();
+        ids.extend(live.pictures().filter(is_inside).map(|request| request.id));
+        ids.into_iter()
+            .filter_map(|id| Some((id, live.set_picture(id, None).ok()??)))
+            .collect()
+    }
+
+    /// Gives them to a document with the same design.
+    pub(crate) fn give(&mut self, live: &mut LiveDocument<C>, inside: Inside<C>) {
+        for (id, picture) in inside {
+            if live.set_picture(id, Some(picture)).is_ok() {
+                self.done.push((id, 0));
+            }
+        }
+    }
+
+    fn has(&self, id: usize) -> bool {
+        self.done.iter().any(|(done, _)| *done == id)
     }
 
     fn say(&mut self, id: usize, why: &str) {
@@ -115,20 +201,23 @@ impl<C: PanelColor> Pictures<C> {
 
     /// Whether one inside the design is still to be decoded.
     fn is_one_left(&self, live: &LiveDocument<C>) -> bool {
-        live.pictures().any(|request| {
-            matches!(request.source, PictureSource::Encoded(_))
-                && !self.done.iter().any(|(id, _)| *id == request.id)
-        })
+        live.pictures()
+            .any(|request| is_inside(&request) && !self.has(request.id))
     }
 
-    fn next(&self, live: &LiveDocument<C>, client: &mut WallClient) -> Option<Next<C>> {
+    fn next(
+        &mut self,
+        live: &LiveDocument<C>,
+        mut client: Option<&mut WallClient>,
+        now_ms: fn() -> u64,
+        step_ms: u64,
+    ) -> Option<Next<C>> {
         // A camera's first: looking for one has it fetched, which takes as long as some of the
         // others do.
-        let is_inside =
-            |request: &PictureRequest<'_>| matches!(request.source, PictureSource::Encoded(_));
         let cameras = live.pictures().filter(|request| !is_inside(request));
         let mut all = cameras.chain(live.pictures().filter(is_inside));
         all.find_map(|request| {
+            let id = request.id;
             let mut declared = None;
             let (version, bytes) = match (request.source, request.size) {
                 (PictureSource::Encoded(bytes), size) => {
@@ -137,39 +226,88 @@ impl<C: PanelColor> Pictures<C> {
                 }
                 (PictureSource::Url(url), Some(size)) => {
                     let url = core::str::from_utf8(url).ok()?;
+                    let client = client.as_deref_mut()?;
                     client.picture(url, size.width, size.height)?
                 }
                 (PictureSource::Url(_), None) => return None,
             };
-            let is_done = self.done.contains(&(request.id, version));
-            (!is_done).then(|| Next {
-                id: request.id,
+            if self.done.contains(&(id, version)) {
+                return None;
+            }
+            Some(Next {
+                id,
                 version,
                 declared,
-                picture: decode(bytes),
+                came: self.decode(id, bytes, now_ms, step_ms),
             })
         })
     }
+
+    /// Goes on with this one, or begins.
+    fn decode(&mut self, id: usize, bytes: &[u8], now_ms: fn() -> u64, step_ms: u64) -> Came<C> {
+        let began = now_ms();
+        if is_jpeg(bytes) {
+            let picture = decode_jpeg(bytes);
+            return Came::All(now_ms().saturating_sub(began), picture);
+        }
+        let had = self.reading.take().filter(|had| had.id == id);
+        let reading = had.map_or_else(|| Reading::new(id, bytes), Ok);
+        let mut reading = match reading {
+            Ok(reading) => reading,
+            Err(why) => return Came::All(0, Err(why)),
+        };
+        let is_enough = || now_ms().saturating_sub(began) >= step_ms;
+        let is_all = reading.png.read(bytes, is_enough);
+        let ms = reading.ms.saturating_add(now_ms().saturating_sub(began));
+        reading.ms = ms;
+        match is_all {
+            Ok(false) => Came::Part(reading),
+            Ok(true) => Came::All(ms, reading.done()),
+            Err(fault) => Came::All(ms, Err(why(fault))),
+        }
+    }
 }
 
-/// One that was just decoded.
+impl<C: PanelColor> Reading<C> {
+    fn new(id: usize, bytes: &[u8]) -> Result<Self, &'static str> {
+        let (width, height) = png::size(bytes).ok_or(NOT_PNG)?;
+        area(width, height)?;
+        let png = Box::new(Png::new(bytes).map_err(why)?);
+        Ok(Self { id, png, ms: 0 })
+    }
+
+    fn done(self) -> Decoded<C> {
+        let (width, height) = (self.png.width, self.png.height);
+        let count = area(width, height)?;
+        let (pixels, mask) = self.png.done();
+        finish(width, height, count, pixels, mask).ok_or(NOT_PNG)
+    }
+}
+
+/// What came of looking at one.
 struct Next<C> {
     id: usize,
     version: u32,
     /// The size the design says, for one inside it.
     declared: Option<Size>,
-    picture: Decoded<C>,
+    came: Came<C>,
+}
+
+enum Came<C> {
+    Part(Reading<C>),
+    /// With how long it took.
+    All(u64, Decoded<C>),
 }
 
 /// One of the reasons below, if there is no picture.
 type Decoded<C> = Result<Picture<C>, &'static str>;
 
-fn decode<C: PanelColor>(bytes: &[u8]) -> Decoded<C> {
-    if bytes.starts_with(&[0xFF, 0xD8]) {
-        decode_jpeg(bytes)
-    } else {
-        decode_png(bytes)
-    }
+fn is_inside(request: &PictureRequest<'_>) -> bool {
+    matches!(request.source, PictureSource::Encoded(_))
+}
+
+fn is_jpeg(bytes: &[u8]) -> bool {
+    bytes.starts_with(&[0xFF, 0xD8])
 }
 
 const NOT_JPEG: &str = "isn't a JPEG that can be read";
@@ -197,28 +335,11 @@ fn decode_jpeg<C: PanelColor>(bytes: &[u8]) -> Decoded<C> {
     finish(width, height, count, pixels, Vec::new()).ok_or(NOT_JPEG)
 }
 
-fn decode_png<C: PanelColor>(bytes: &[u8]) -> Decoded<C> {
-    let header = minipng::decode_png_header(bytes).map_err(|_| NOT_PNG)?;
-    let (width, height) = (header.width() as usize, header.height() as usize);
-    let count = area(width, height)?;
-    let (mut pixels, mut mask) = (Vec::new(), room(count.div_ceil(8))?);
-    pixels.try_reserve_exact(count).map_err(|_| NO_MEMORY)?;
-    let mut rgba = room(header.required_bytes_rgba8bpc())?;
-    let mut image = minipng::decode_png(bytes, &mut rgba).map_err(|_| NOT_PNG)?;
-    image.convert_to_rgba8bpc().map_err(|_| NOT_PNG)?;
-    let mut is_opaque = true;
-    for (i, rgba) in image.pixels().chunks_exact(4).enumerate() {
-        let &[r, g, b, a] = rgba else { break };
-        pixels.push(C::from_rgb8(r, g, b));
-        // The screen has no half transparent pixels.
-        if a < 0x80 {
-            is_opaque = false;
-        } else if let Some(bits) = mask.get_mut(i / 8) {
-            *bits |= 1 << (i % 8);
-        }
+fn why(fault: Fault) -> &'static str {
+    match fault {
+        Fault::Damaged => NOT_PNG,
+        Fault::NoMemory => NO_MEMORY,
     }
-    let mask = if is_opaque { Vec::new() } else { mask };
-    finish(width, height, count, pixels, mask).ok_or(NOT_PNG)
 }
 
 fn area(width: usize, height: usize) -> Result<usize, &'static str> {

@@ -51,9 +51,14 @@ pub(crate) fn free() -> usize {
     HEAP.free_caps(MemoryCapability::Internal.into())
 }
 
-/// Whether so much PSRAM is free.
+/// How much PSRAM is free.
+pub(crate) fn free_psram() -> usize {
+    HEAP.free_caps(MemoryCapability::External.into())
+}
+
+/// Whether so much of it is.
 pub(crate) fn has_psram(bytes: usize) -> bool {
-    HEAP.free_caps(MemoryCapability::External.into()) >= bytes
+    free_psram() >= bytes
 }
 
 /// Takes internal memory for good, in pieces of what a frame that waits takes, until only
