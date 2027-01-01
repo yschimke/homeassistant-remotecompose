@@ -152,7 +152,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
     Stage::Draw.begin();
     loop {
         life::alive();
-        glitches.listens();
+        glitches.worked();
         while let Some(seen) = touches::take() {
             is_down = !matches!(seen.touch.phase, TouchPhase::Up | TouchPhase::Cancel);
             keep::touched(is_down);
@@ -322,6 +322,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
             }
         }
         let wait = if is_evening { wait.min(PAUSE) } else { wait };
+        glitches.worked();
         let news = with_timeout(wait, select(NEWS.receive(), ASKS.receive())).await;
         glitches.rested();
         let Ok(news) = news else {

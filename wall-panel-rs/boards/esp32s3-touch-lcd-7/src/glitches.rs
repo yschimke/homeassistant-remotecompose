@@ -42,8 +42,9 @@ mod on {
             }
         }
 
-        /// The panel is about to take what the finger did.
-        pub(crate) fn listens(&mut self) {
+        /// What the panel was busy with is done. To be called before it waits for more, and before it
+        /// takes what the finger did meanwhile.
+        pub(crate) fn worked(&mut self) {
             let ms = self.busy_since.elapsed().as_millis();
             let ms = ms.saturating_sub(core::mem::take(&mut self.own_ms));
             self.watch.busy(self.busy_since.as_millis(), ms);
@@ -116,7 +117,7 @@ mod off {
         pub(crate) fn new() -> Self {
             Self
         }
-        pub(crate) fn listens(&mut self) {}
+        pub(crate) fn worked(&mut self) {}
         pub(crate) fn rested(&mut self) {}
         pub(crate) fn touched(&mut self, _: Option<u64>, _: bool) {}
         pub(crate) fn shown(&mut self, _: &WallPanel<Rgb565>, _: &mut Lcd7) {}
