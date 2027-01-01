@@ -396,11 +396,14 @@ private fun SizeSetting(
   Row(verticalAlignment = Alignment.CenterVertically) {
     Column(Modifier.weight(1f)) {
       Text(title, style = MaterialTheme.typography.titleMedium)
-      if (chosen == null) SettingsNote("As the panel was set up")
-      else
-        TextButton(onClick = { onChange(null) }, contentPadding = PaddingValues(0.dp)) {
-          Text("Use the panel's own")
-        }
+      // As high either way, so that the buttons stay under the finger.
+      Box(Modifier.height(32.dp), contentAlignment = Alignment.CenterStart) {
+        if (chosen == null) SettingsNote("As the panel was set up")
+        else
+          TextButton(onClick = { onChange(null) }, contentPadding = PaddingValues(0.dp)) {
+            Text("Use the panel's own")
+          }
+      }
     }
     val from = value ?: 1f
     val smaller = stepped(from, steps, up = false)
