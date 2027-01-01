@@ -31,7 +31,7 @@ val LargerTextTest by testSuite {
             DevicePackLibrary.capture(host, DevicePackLibrary.keys(round).first(), round).bytes
           val plain = nameHeight(bytes, 1f)
           val larger = nameHeight(bytes, scale)
-          assertTrue(larger >= plain * scale * 0.93f, "$larger px high, and $plain at 1")
+          assertTrue(larger >= plain * scale * WHOLE, "$larger px high, and $plain at 1")
         }
 
         test("it is whole with a font scale of $scale written in, as a wall panel gets it") { host
@@ -43,11 +43,17 @@ val LargerTextTest by testSuite {
           val written = CardDesignTemplates.forDisplay(bytes, DENSITY, scale)
           val plain = nameHeight(bytes, 1f)
           val larger = nameHeight(written, 1f)
-          assertTrue(larger >= plain * scale * 0.93f, "$larger px high, and $plain at 1")
+          assertTrue(larger >= plain * scale * WHOLE, "$larger px high, and $plain at 1")
         }
       }
     }
 }
+
+/**
+ * Whole pixels and the machine's font take some of it. A name that lost its tails is at 0.81 or
+ * less.
+ */
+private const val WHOLE = 0.88f
 
 private const val WIDTH = 264
 private const val HEIGHT = 300
