@@ -19,6 +19,8 @@ it ships, with no simulator checks in it.
 | `client_id_mirror.py` | Opt-in, for sandboxes only: serves the app's `client_id` page to an instance with no route to github.io |
 | `terrazzo.py` | The app's own steps on the simulator's Python client: launch, connect, sign in |
 | `zero_tap_restore_test.py` | Zero-tap sign-in restoration (#1595, #1636): a new phone signs in with no taps; a reinstall does not |
+| `widgets_test.py` | A card as a home screen widget on Android 16 and 17: adding it from the dashboard, the same look as its preview, taps, and a camera's picture. Home Assistant runs with its demo devices |
+| `png.py` | Reads a screenshot's pixels, to compare a widget with its preview |
 | `phone_dns_test.py` | The phone resolving home network names for its watch (`PhoneDnsService`): no Home Assistant needed; the control channel plays the watch. Skipped on an android-simulator without home network names (`lanHosts`) |
 
 ## Running
@@ -64,6 +66,19 @@ Home Assistant approves the app's `rcha://auth-callback` redirect by fetching it
 instance fetches the real one. Where it cannot, `HA_SERVE_CLIENT_ID=1` serves the repo's copy under
 the same name: a throwaway CA, a hosts entry and that CA in the container's trust stores, all set
 before Home Assistant starts. Home Assistant itself is unchanged, and still does the check.
+
+## What the widget test shows
+
+A launcher plays a widget with the player in its own version of Android, so each test runs on
+Android 16 (`--sdk 36`) and Android 17 (`--sdk 37`), on the simulator's home screen (`--launcher`).
+
+1. A long press on a card, **Add to home screen**, **Add widget** and the launcher's question place
+   the widget, which looks the same as in that question.
+2. A tap switches the light in Home Assistant, and the widget shows it.
+3. The light is then switched in Home Assistant while the app is in the background, so the widget is
+   out of date. A tap toggles the light, and the widget ends up showing what the light is rather
+   than the opposite of what it showed.
+4. A camera's widget shows its picture.
 
 ## What the zero-tap test shows
 

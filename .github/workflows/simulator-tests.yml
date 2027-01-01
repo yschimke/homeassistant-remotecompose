@@ -53,14 +53,14 @@ jobs:
           run=false
           while IFS= read -r file; do
             case "$file" in
-              terrazzo-core/src/androidMain/kotlin/ee/schimke/terrazzo/core/auth/*|app/src/main/AndroidManifest.xml|app/src/main/res/xml/data_extraction_rules.xml|app-container-tests/src/test/resources/ha-config/*|deploy/demo-ha/compose.yaml|docs/terrazzo-auth/*|simulator/*|.github/workflows/simulator-tests.yml) run=true ;;
+              terrazzo-core/src/androidMain/kotlin/ee/schimke/terrazzo/core/auth/*|app/src/main/AndroidManifest.xml|app/src/main/res/xml/data_extraction_rules.xml|app-container-tests/src/test/resources/ha-config/*|deploy/demo-ha/compose.yaml|docs/terrazzo-auth/*|simulator/*|.github/workflows/simulator-tests.yml|app/src/main/kotlin/ee/schimke/terrazzo/widget/*|rc-converter/src/*Main/kotlin/ee/schimke/ha/rc/*Launcher*|rc-converter/src/androidMain/kotlin/ee/schimke/ha/rc/PlatformWidgetDocument.kt|gradle/libs.versions.toml) run=true ;;
             esac
           done <<< "$files"
           echo "simulator=$run" >> "$GITHUB_OUTPUT"
           echo "Simulator tests needed: $run"
 
   simulator-tests:
-    name: Zero-tap restore (simulator, real Home Assistant)
+    name: Sign-in restore and widgets (simulator, real Home Assistant)
     needs: changes
     if: ${{ needs.changes.outputs.simulator == 'true' }}
     uses: yschimke/android-simulator/.github/workflows/simulator-tests.yml@v1.8.0

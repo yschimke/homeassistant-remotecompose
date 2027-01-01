@@ -37,10 +37,10 @@ SIGN_IN_SCREEN = "Connect to Home Assistant"
 SIGN_IN_AGAIN = "but not your sign-in"
 
 
-def launch(log: Path, browser: str = BROWSER) -> Simulator:
+def launch(log: Path, browser: str = BROWSER, args: tuple[str, ...] = ()) -> Simulator:
     """The app on a phone with a screen lock: end-to-end encrypted backup, so cloud backups and
-    cloud-backed restore keys happen, as on most real phones."""
-    return Simulator([str(APK)], args=["--screen-lock", "--browser", browser], log=str(log))
+    cloud-backed restore keys happen, as on most real phones. [args]: more of the simulator's."""
+    return Simulator([str(APK)], args=["--screen-lock", "--browser", browser, *args], log=str(log))
 
 
 def connect(sim: Simulator, url: str) -> None:
@@ -52,8 +52,11 @@ def connect(sim: Simulator, url: str) -> None:
     sim.tap("Connect")
 
 
-def sign_in(sim: Simulator, ha: HomeAssistant, browser: str = BROWSER) -> None:
-    """Signs in to [ha] as its owner, through the app's browser sign-in."""
+def sign_in(
+    sim: Simulator, ha: HomeAssistant, browser: str = BROWSER, shown: str = SIGNED_IN
+) -> None:
+    """Signs in to [ha] as its owner, through the app's browser sign-in, until its dashboard shows
+    [shown]."""
     mark = sim.mark()
     connect(sim, ha.device_url)
     opened = sim.wait_event("browser", op="open", since=mark, timeout=90)
@@ -61,7 +64,7 @@ def sign_in(sim: Simulator, ha: HomeAssistant, browser: str = BROWSER) -> None:
         sim.cmd("browser", url=ha.login(opened["url"]))
     else:
         _log_in(sim, mark)
-    wait_signed_in(sim)
+    wait_signed_in(sim, shown)
 
 
 def wait_signed_in(sim: Simulator, shown: str = SIGNED_IN, timeout: float = 90) -> None:

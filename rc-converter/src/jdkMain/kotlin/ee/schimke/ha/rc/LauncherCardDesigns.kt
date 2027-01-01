@@ -9,9 +9,14 @@ import ee.schimke.composeai.rcplayer.edit.RcProfileViolation
 import ee.schimke.composeai.rcplayer.edit.RcTargetProfile
 import ee.schimke.composeai.rcplayer.edit.RcTargetProfiles
 import ee.schimke.composeai.rcplayer.edit.adaptTo
+import ee.schimke.composeai.rcplayer.edit.collapseConstantStateLayouts
 import ee.schimke.composeai.rcplayer.edit.graphicsLayersAsImages
 import ee.schimke.composeai.rcplayer.edit.hardcodeDensity
+import ee.schimke.composeai.rcplayer.edit.hardcodeLayoutSizes
+import ee.schimke.composeai.rcplayer.edit.hardcodeUnboundNamedValues
 import ee.schimke.composeai.rcplayer.edit.optimize
+import ee.schimke.composeai.rcplayer.edit.withEllipsesWritten
+import ee.schimke.composeai.rcplayer.edit.withoutExpressionAnimations
 import ee.schimke.composeai.rcplayer.protocol.RcBackgroundModifier
 import ee.schimke.composeai.rcplayer.protocol.RcBoxLayout
 import ee.schimke.composeai.rcplayer.protocol.RcColumnLayout
@@ -33,6 +38,7 @@ import ee.schimke.composeai.rcplayer.protocol.RcPaddingModifier
 import ee.schimke.composeai.rcplayer.protocol.RcRootLayout
 import ee.schimke.composeai.rcplayer.protocol.RcRowLayout
 import ee.schimke.composeai.rcplayer.protocol.RcTextData
+import ee.schimke.composeai.rcplayer.protocol.RcTextLayout
 import ee.schimke.composeai.rcplayer.protocol.RcTouchExpression
 import ee.schimke.composeai.rcplayer.protocol.RcWidthModifier
 import ee.schimke.composeai.rcplayer.protocol.RcWireLimits
@@ -97,31 +103,68 @@ object LauncherCardDesigns {
     class Refused(val reason: String) : Outcome
   }
 
+  /**
+   * What a widget gives up to be drawn whole on its launcher: text styling and the system palette
+   * Android 16 doesn't have, and its player's running every click under the finger, so that a tap
+   * on a card's switch doesn't also open the app.
+   */
+  private val WIDGET_APPROXIMATIONS =
+    setOf(RcApproximation.TEXT, RcApproximation.THEME_COLORS, RcApproximation.INNERMOST_CLICK)
+
   /** The launcher profile a capture profile is played by. */
   fun targetFor(systemTheme: Boolean): RcTargetProfile =
     if (systemTheme) RcTargetProfiles.WIDGETS_V7 else RcTargetProfiles.WIDGETS_V6
 
   /**
-   * [bytes], a widget the app captured itself, as [target] can play it: the same generic step a
-   * person's design goes through ([adaptTo]). Android 16's player has no size in dp, for one, and
-   * shows a warning sign for a card with an icon in it.
+   * [bytes], a widget the app captured itself for a [widthPx] × [heightPx] cell, as [target] can
+   * play it: generic steps, none of them about one card, that a person's design goes through too.
+   *
+   * No launcher can bind a named value or play the widget at another size than its cell's, so both
+   * are written in first: a colour or a size worked out from them is then the constant Android 16's
+   * player needs. It shows a warning sign for a size in dp, and nothing for a colour it would have
+   * to look up. A widget changes by being given another document, so a change of value has nothing
+   * to animate from. [adaptTo] then rewrites what is left.
    */
   internal fun playableBy(
+    context: CaptureHost,
     target: RcTargetProfile,
     bytes: ByteArray,
+    widthPx: Int,
+    heightPx: Int,
     densityDpi: Int,
     fontScale: Float,
   ): ByteArray = runCatching {
     val document = RcDocumentCodec.decode(bytes, RcWireLimits())
     val adapted =
-      document.adaptTo(
-        target,
-        setOf(RcApproximation.TEXT, RcApproximation.THEME_COLORS),
-        RcDisplay(densityDpi / 160f, fontScale),
-      )
-    RcDocumentCodec.encode(adapted.document.copy(header = document.header))
+      document
+        .hardcodeUnboundNamedValues()
+        .hardcodeLayoutSizes(widthPx.toFloat(), heightPx.toFloat())
+        .collapseConstantStateLayouts()
+        .withoutExpressionAnimations()
+        .optimize()
+        .adaptTo(target, WIDGET_APPROXIMATIONS, RcDisplay(densityDpi / 160f, fontScale))
+        .document
+        .copy(header = document.header)
+        .withLongLinesShortened(context, widthPx, heightPx)
+    RcDocumentCodec.encode(adapted)
   }
     .getOrDefault(bytes)
+
+  /**
+   * This document with the ellipsis of each one-line text that needs one written into it, since the
+   * launcher's player cuts such a line off mid-letter ([withEllipsesWritten]): shortened to the
+   * width it is laid out in at [widthPx] × [heightPx].
+   */
+  private fun RcDocument.withLongLinesShortened(
+    context: CaptureHost,
+    widthPx: Int,
+    heightPx: Int,
+  ): RcDocument {
+    if (operations.none { it is RcTextLayout }) return this
+    val textWidth = platformTextWidth() ?: return this
+    val sizes = componentSizesPx(context, RcDocumentCodec.encode(this), widthPx, heightPx)
+    return withEllipsesWritten(sizes.mapValues { it.value.width }, textWidth)
+  }
 
   /**
    * [template] (a host-density dashboard design) as a launcher widget [widthDp] × [heightDp] on
@@ -252,10 +295,7 @@ object LauncherCardDesigns {
       )
     }
     val adapted = runCatching {
-      fitted
-        .optimize()
-        .copy(header = header)
-        .adaptTo(target, setOf(RcApproximation.TEXT, RcApproximation.THEME_COLORS), display)
+      fitted.optimize().copy(header = header).adaptTo(target, WIDGET_APPROXIMATIONS, display)
     }
       .getOrElse {
         return Outcome.Refused("it couldn't be adapted to the launcher's player: ${it.message}")
@@ -268,7 +308,11 @@ object LauncherCardDesigns {
       )
     }
     val bytes = runCatching {
-      RcDocumentCodec.encode(adapted.document.copy(header = header))
+      RcDocumentCodec.encode(
+        adapted.document
+          .copy(header = header)
+          .withLongLinesShortened(context, header.width, header.height),
+      )
     }
       .getOrElse {
         return Outcome.Refused("it couldn't be written for the launcher: ${it.message}")

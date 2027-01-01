@@ -25,6 +25,7 @@ import ee.schimke.composeai.rcplayer.compose.RcTypefaceLoader
 import ee.schimke.composeai.rcplayer.edit.RcComponentSize
 import ee.schimke.composeai.rcplayer.edit.RcLayerImage
 import ee.schimke.composeai.rcplayer.edit.RcLayerPicture
+import ee.schimke.composeai.rcplayer.edit.RcTextWidth
 import ee.schimke.composeai.rcplayer.protocol.RcDimensionType
 import ee.schimke.composeai.rcplayer.protocol.RcDocument
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
@@ -253,6 +254,12 @@ internal fun componentSizesPx(
     )
     .first
     .mapValues { (_, at) -> RcComponentSize(at.width, at.height) }
+
+/**
+ * No measure of Android's text here: a widget drawn on a computer is a picture of one, by a player
+ * that draws its own ellipses.
+ */
+internal fun platformTextWidth(): RcTextWidth? = null
 
 /** [picture], a graphics layer, drawn as a still image. */
 internal fun layerImage(context: CaptureHost, picture: RcLayerPicture): RcLayerImage {

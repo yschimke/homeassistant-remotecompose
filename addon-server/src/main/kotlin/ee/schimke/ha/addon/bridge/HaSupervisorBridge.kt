@@ -73,7 +73,8 @@ class HaSupervisorBridge(
   }
   private val http = HttpClient(CIO) { install(WebSockets) }
 
-  private val idMutex = Mutex()
+  // Held from taking an id until its message is sent: Home Assistant refuses one out of order.
+  private val sendMutex = Mutex()
   private var nextId = 1
   private val pending = mutableMapOf<Int, CompletableDeferred<JsonObject>>()
   private val pendingMutex = Mutex()
@@ -226,19 +227,8 @@ class HaSupervisorBridge(
   }
 
   private suspend fun subscribe(eventType: String): Int {
-    val id = idMutex.withLock { nextId++ }
     val deferred = CompletableDeferred<JsonObject>()
-    pendingMutex.withLock { pending[id] = deferred }
-    val frame =
-      json.encodeToString(
-        JsonObject.serializer(),
-        buildJsonObject {
-          put("id", id)
-          put("type", "subscribe_events")
-          put("event_type", eventType)
-        },
-      )
-    session!!.send(frame)
+    val id = sendCommand(session!!, "subscribe_events", deferred) { put("event_type", eventType) }
     withTimeout(10_000) {
       val resp = deferred.await()
       require(resp["success"]?.jsonPrimitive?.content != "false") {
@@ -264,20 +254,30 @@ class HaSupervisorBridge(
     return response["result"]?.jsonArray ?: JsonArray(emptyList())
   }
 
+  private suspend fun sendCommand(
+    s: DefaultWebSocketSession,
+    type: String,
+    deferred: CompletableDeferred<JsonObject>,
+    extra: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit,
+  ): Int = sendMutex.withLock {
+    val id = nextId++
+    pendingMutex.withLock { pending[id] = deferred }
+    val message = buildJsonObject {
+      put("id", id)
+      put("type", type)
+      extra()
+    }
+    s.send(json.encodeToString(JsonObject.serializer(), message))
+    id
+  }
+
   private suspend fun awaitCommand(
     type: String,
     extra: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit,
   ): JsonObject {
     val s = session ?: error("HA bridge not connected")
-    val id = idMutex.withLock { nextId++ }
     val deferred = CompletableDeferred<JsonObject>()
-    pendingMutex.withLock { pending[id] = deferred }
-    val msg = buildJsonObject {
-      put("id", id)
-      put("type", type)
-      extra()
-    }
-    s.send(json.encodeToString(JsonObject.serializer(), msg))
+    sendCommand(s, type, deferred, extra)
     return withTimeout(30_000) {
       val resp = deferred.await()
       val success = resp["success"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true

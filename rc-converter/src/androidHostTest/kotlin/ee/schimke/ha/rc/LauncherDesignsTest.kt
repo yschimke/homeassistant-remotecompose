@@ -199,7 +199,7 @@ internal class LauncherDesignsTestContent :
           val baked = bake(card, snapshot, widthDp, heightDp)
           val widthPx = widthDp * density / 160
           val heightPx = heightDp * density / 160
-          val direct = runBlocking {
+          val captured = runBlocking {
             captureSingleRemoteDocument(
                 context = context,
                 creationDisplayInfo = RemoteCreationDisplayInfo(widthPx, heightPx, density),
@@ -220,6 +220,17 @@ internal class LauncherDesignsTestContent :
               }
               .bytes
           }
+          // The provider writes a direct capture the way its launcher plays it too.
+          val direct =
+            LauncherCardDesigns.playableBy(
+              context,
+              LauncherCardDesigns.targetFor(systemTheme = false),
+              captured,
+              widthPx,
+              heightPx,
+              density,
+              context.captureFontScale,
+            )
 
           var bytes by mutableStateOf(direct)
           compose.setContent {

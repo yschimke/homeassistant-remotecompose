@@ -5,6 +5,8 @@ package ee.schimke.ha.rc
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
@@ -31,6 +33,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import ee.schimke.composeai.rcplayer.edit.RcComponentSize
 import ee.schimke.composeai.rcplayer.edit.RcLayerImage
 import ee.schimke.composeai.rcplayer.edit.RcLayerPicture
+import ee.schimke.composeai.rcplayer.edit.RcTextWidth
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
 import ee.schimke.ha.rc.components.enableRemoteImageUrls
 import ee.schimke.terrazzo.shared.RcErrorBoundary
@@ -311,7 +314,7 @@ fun measureDocumentHeightPx(
   .getOrNull()
 
 /** [bytes] in the AndroidX View player, laid out and ready to draw at [widthPx] × [heightPx]. */
-private fun playedAt(
+internal fun playedAt(
   context: android.content.Context,
   bytes: ByteArray,
   widthPx: Int,
@@ -341,6 +344,28 @@ internal fun componentSizesPx(
   }
   playedAt(context, bytes, widthPx, heightPx).document.document.rootLayoutComponent?.let(::visit)
   return sizes
+}
+
+/** Measures a widget's text as the platform's player draws it: its paint, face and weight. */
+internal fun platformTextWidth(): RcTextWidth? {
+  val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+  return RcTextWidth { text, style, fontFamily ->
+    val family =
+      when (fontFamily?.lowercase()) {
+        "sans-serif" -> Typeface.SANS_SERIF
+        "serif" -> Typeface.SERIF
+        "monospace" -> Typeface.MONOSPACE
+        else -> Typeface.DEFAULT
+      }
+    paint.textSize = style.fontSize.value
+    paint.typeface =
+      Typeface.create(
+        family,
+        style.fontWeight.value.roundToInt().coerceIn(1, 1000),
+        style.fontStyle == 1,
+      )
+    paint.measureText(text)
+  }
 }
 
 /**

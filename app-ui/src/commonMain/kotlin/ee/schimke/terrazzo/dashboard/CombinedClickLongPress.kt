@@ -80,6 +80,11 @@ private class LongPressBeforeChildNode(var onLongPress: () -> Unit) :
       requireLayoutCoordinates().takeIf { it.isAttached }?.localToWindow(position) ?: position
     else position
 
+  private fun longPress() {
+    onLongPress()
+    currentValueOf(LocalHapticFeedback).performHapticFeedback(HapticFeedbackType.LongPress)
+  }
+
   init {
     delegate(
       SuspendingPointerInputModifierNode {
@@ -96,19 +101,27 @@ private class LongPressBeforeChildNode(var onLongPress: () -> Unit) :
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 val change: PointerInputChange =
                   event.changes.firstOrNull { it.id == downId } ?: return@withTimeout
-                if (!change.pressed) return@withTimeout
                 if (
                   (change.windowPosition() - downPosition).getDistance() >
                     viewConfiguration.touchSlop
                 ) {
                   return@withTimeout
                 }
+                if (!change.pressed) {
+                  // A busy main thread gets the release before the timeout above, however long
+                  // the finger was held: the events' own times say which it was.
+                  val held = change.uptimeMillis - down.uptimeMillis
+                  if (held >= viewConfiguration.longPressTimeoutMillis) {
+                    event.changes.forEach { it.consume() }
+                    longPress()
+                  }
+                  return@withTimeout
+                }
                 pressed = change.pressed
               }
             }
           } catch (_: PointerEventTimeoutCancellationException) {
-            onLongPress()
-            currentValueOf(LocalHapticFeedback).performHapticFeedback(HapticFeedbackType.LongPress)
+            longPress()
             firedLongPress = true
           }
           if (firedLongPress) {
