@@ -377,24 +377,23 @@ private fun RowGraph(row: HaHistoryGraphRow, theme: RemoteHaTheme, plotHeightDp:
 }
 
 /**
- * A text state's history as one bar of coloured runs across the window; a thin line shows where
- * there is no history, so it never reads as a grey state. Always [MAX_STATE_RUNS] runs, each a
- * start (`<entityId>.run_start.<i>`) and a colour (`<entityId>.run_color.<i>`), so how often the
- * state changed is never part of the document's structure. A run ends where the next one starts,
- * the last at the window's end.
+ * A text state's history as one bar of coloured runs across the window, in the theme's own design
+ * ([HaChartRenderer.stateBar]). Always [MAX_STATE_RUNS] runs, each a start
+ * (`<entityId>.run_start.<i>`) and a colour (`<entityId>.run_color.<i>`), so how often the state
+ * changed is never part of the document's structure. A run ends where the next one starts, the last
+ * at the window's end.
  */
 @Composable
 private fun StateBar(entityId: String?, runs: List<HaStateRun>, theme: RemoteHaTheme) {
   val padded = paddedStateRuns(runs)
   val starts = padded.mapIndexed { i, run -> entityFloat(entityId, "run_start.$i", run.start) }
   val colors = padded.mapIndexed { i, run -> entityColor(entityId, "run_color.$i", run.color) }
-  val track = theme.divider
+  // The runs' colours are the data; the theme's charts draw their shape.
+  val look = meterLook(theme.primaryText, theme.divider)
+  val charts = chartRenderer()
+  val grammar = haGrammar()
   RemoteCanvas(modifier = RemoteModifier.fillMaxWidth().height(STATE_BAR_HEIGHT_DP.rdp)) {
-    fillRect(track, 0f.rf, height * 0.44f, width * starts.first(), height * 0.12f)
-    starts.forEachIndexed { i, start ->
-      val end = starts.getOrNull(i + 1) ?: 1f.rf
-      fillRect(colors[i], width * start, 0f.rf, width * (end - start), height)
-    }
+    with(charts) { stateBar(look, grammar, starts, colors) }
   }
 }
 

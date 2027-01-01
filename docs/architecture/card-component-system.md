@@ -340,7 +340,8 @@ previews are `Uber_*` in the `:previews` sheet, and the builder catalog shows Co
 
 **Control dials and graphs.** The 270° dial of the thermostat, humidifier and light cards is
 drawn per family too (`Dials.kt`; Console's knob in `MetersConsole.kt`), and so are graph rows
-(`Charts.kt`): history sparklines and statistics bars.
+(`Charts.kt`): history sparklines, statistics bars and a text state's bar (one grammar
+drawing for every theme, its colours the data's).
 
 | Theme | Control dial | Sparkline | Bars |
 |---|---|---|---|

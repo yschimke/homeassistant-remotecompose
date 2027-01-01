@@ -4,7 +4,9 @@ package ee.schimke.ha.rc.components
 
 import ee.schimke.composeai.rccreation.compose.layout.RemoteDrawScope
 import ee.schimke.composeai.rccreation.compose.layout.RemoteOffset
+import ee.schimke.composeai.rccreation.compose.state.RemoteColor
 import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
+import ee.schimke.composeai.rccreation.compose.state.max
 import ee.schimke.composeai.rccreation.compose.state.min
 import ee.schimke.composeai.rccreation.compose.state.rf
 
@@ -35,6 +37,18 @@ internal interface HaChartRenderer : HaSlotRenderer {
     base: RemoteFloat,
     span: RemoteFloat,
   )
+
+  /**
+   * A text state's history: one run per colour, from its start in [starts] (a fraction of the
+   * width) to the next one's, the last to the end. A run without width draws nothing. The colours
+   * say which state it was, so a style shapes the bar and never recolours it.
+   */
+  fun RemoteDrawScope.stateBar(
+    look: MeterLook,
+    grammar: HaComponentGrammar,
+    starts: List<RemoteFloat>,
+    colors: List<RemoteColor>,
+  ) = with(GrammarCharts) { grammarStateBar(look, grammar, starts, colors) }
 }
 
 /** The graph rows the active theme draws: its own, else its family's. */
@@ -172,6 +186,53 @@ internal object GrammarCharts : HaChartRenderer {
       fillRound(look.value, x, y, bw, plot.bottom - y, min(r, plot.bottom - y))
     }
   }
+
+  /**
+   * The one drawing of a state bar, which every style shapes by its grammar: runs with softened
+   * corners for round caps, apart where the grammar parts its track; cells cut out of the bar when
+   * segmented; a narrow band over index ticks for a pointer. A thin line marks the time before the
+   * first run, so no history never reads as a grey state.
+   */
+  fun RemoteDrawScope.grammarStateBar(
+    look: MeterLook,
+    grammar: HaComponentGrammar,
+    starts: List<RemoteFloat>,
+    colors: List<RemoteColor>,
+  ) {
+    if (starts.isEmpty()) return
+    val pointer = grammar.level == HaLevelStyle.Pointer
+    val barHeight = if (pointer) height * 0.5f.rf else height
+    fillRect(look.track, 0f.rf, barHeight * 0.44f.rf, width * starts.first(), barHeight * 0.12f.rf)
+    val gap = if (grammar.trackGap) 2f.rf else 0f.rf
+    starts.forEachIndexed { i, start ->
+      val x = width * start
+      val w = max(width * (starts.getOrNull(i + 1) ?: 1f.rf) - x - gap, 0f.rf)
+      if (grammar.roundCaps && grammar.level == HaLevelStyle.Continuous)
+        fillRound(colors[i], x, 0f.rf, w, barHeight, min(barHeight * 0.2f.rf, w / 2f.rf))
+      else fillRect(colors[i], x, 0f.rf, w, barHeight)
+    }
+    if (grammar.level == HaLevelStyle.Segmented) {
+      val cells = STATE_BAR_CELLS
+      for (k in 1 until cells) {
+        fillRect(look.surface, width * (k.toFloat() / cells).rf - 1f.rf, 0f.rf, 2f.rf, height)
+      }
+    }
+    if (pointer) {
+      val ticks = grammar.ticks.takeIf { it > 0 } ?: 10
+      for (i in 0..ticks) {
+        // Inside the canvas at both ends.
+        val x = 0.5f.rf + (width - 1f.rf) * (i.toFloat() / ticks).rf
+        drawLine(
+          strokePaint(1f, look.muted, round = false),
+          RemoteOffset(x, height * 0.65f.rf),
+          RemoteOffset(x, height),
+        )
+      }
+    }
+  }
+
+  /** Enough cells that a segmented bar still shows an hour of a day. */
+  private const val STATE_BAR_CELLS = 48
 
   /** A column of [cells] per sample, ghosted, lit up to the sample as layers. */
   private fun RemoteDrawScope.segmentColumns(
